@@ -30,6 +30,11 @@ static REGISTERED: Mutex<Option<String>> = Mutex::new(None);
 pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri_plugin_global_shortcut::Builder::new()
         .with_handler(|app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent| {
+            // Escape while «Управление экраном» acts stops its work before anything else: the mouse is the person's
+            // again (touch.rs).
+            if crate::strip::is_escape(shortcut) && event.state() == ShortcutState::Pressed && crate::touch::escape() {
+                return;
+            }
             // Dictation's combination, and Escape while a dictation holds it (dictation.rs).
             if crate::dictation::shortcut(shortcut, event.state()) {
                 return;
@@ -41,6 +46,11 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
                 }
                 return;
             }
+            // «Управление экраном»'s own key, registered while it is on (touch.rs).
+            if crate::touch::is_key(shortcut) {
+                crate::touch::key(app, event.state());
+                return;
+            }
             match event.state() {
                 ShortcutState::Pressed => pressed(app),
                 ShortcutState::Released => released(app),
@@ -49,11 +59,12 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .build()
 }
 
-/// Who holds Escape now: the strip's open island, a dictation by a combination. It is registered with the system while
-/// anyone holds it, so one letting go does not take it from the other.
+/// Who holds Escape now: the strip's open island, a dictation by a combination, a work of «Управление экраном» that
+/// acts. It is registered with the system while anyone holds it, so one letting go does not take it from the others.
 static ESCAPE_HOLDERS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 pub const STRIP: u8 = 1;
 pub const DICTATION: u8 = 2;
+pub const TOUCH: u8 = 4;
 
 /// Holds Escape for one of its holders, or lets it go. Called on the main thread.
 pub fn hold_escape(app: &AppHandle, holder: u8, on: bool) {

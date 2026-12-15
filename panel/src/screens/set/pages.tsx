@@ -1,6 +1,7 @@
 // The list of the settings (docs/plans/one-interface.md, «The map»): one list, each thing in one place. No caption over
 // the first ones, then «Агент», «Дом», «Система». «Диктовка» (docs/plans/dictation.md, Д6) follows «Голос и слух», and
-// «Встречи» (docs/plans/hearing-core-and-apps.md, stage 3) follows it, both only in the DuoWave app on this computer.
+// «Встречи» (docs/plans/hearing-core-and-apps.md, stage 3) follows it, both only in the DuoWave app on this computer;
+// «Управление экраном» (docs/plans/touch.md) after them, on a Mac with the DuoWave app; its page has its own switch.
 
 import type { FunctionComponent } from 'preact';
 
@@ -8,6 +9,7 @@ import { can } from '../../api';
 import { tr } from '../../i18n';
 import { dictationShown } from '../../voice/dictation';
 import { meetingsShown } from '../../voice/meetings';
+import { touchShown } from '../../voice/touch';
 import {
     KAgent,
     KCharacter,
@@ -27,6 +29,7 @@ import {
 } from '../../kit/icons';
 import { DictationSetPage, KDictation } from '../dictation';
 import { KMeetings, MeetingsSetPage } from '../meetings';
+import { KTouch, TouchSetPage } from '../touch';
 import { AccessSetPage } from './access';
 import { AgentPage } from './agent';
 import { CharacterSetPage } from './character';
@@ -48,6 +51,7 @@ export type SetPageId =
     | 'voice'
     | 'dictation'
     | 'meetings'
+    | 'touch'
     | 'character'
     | 'memory'
     | 'agent'
@@ -81,6 +85,7 @@ export const SET_PAGES: SetPageDef[] = [
     { id: 'voice', icon: KMic, Page: VoiceHearingPage, shown: () => can('station.view') },
     { id: 'dictation', icon: KDictation, Page: DictationSetPage, shown: dictationShown },
     { id: 'meetings', icon: KMeetings, Page: MeetingsSetPage, shown: meetingsShown, deeper: 'any' },
+    { id: 'touch', icon: KTouch, Page: TouchSetPage, shown: touchShown },
     { id: 'character', icon: KCharacter, Page: CharacterSetPage, shown: () => can('station.view'), deeper: ['all'] },
     { id: 'memory', icon: KMemory, Page: MemoryPage, shown: () => can('memory.view') },
     { id: 'agent', icon: KAgent, group: 'agent', Page: AgentPage, shown: () => can('connectors.view') },

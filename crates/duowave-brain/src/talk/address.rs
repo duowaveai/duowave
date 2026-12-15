@@ -294,7 +294,13 @@ impl TalkLayer {
         let lately = work.ended_at.is_some_and(|ended| now_ms().saturating_sub(ended) < super::recent::SAID_MS);
         // A work that takes no words (a session its system only watches) is not where the phrase goes on: it is a new
         // task, as if that work were not there (N44).
-        if work.kind != SYSTEM || !(work.going() || lately) || !self.takes_words(&work) {
+        let goes_on = match work.kind.as_str() {
+            SYSTEM => work.going() || lately,
+            // A command on the screen takes its corrections while it acts («нет, на последнее письмо»), not after.
+            super::works::TOUCH => work.going(),
+            _ => false,
+        };
+        if !goes_on || !self.takes_words(&work) {
             return None;
         }
         let since = now_ms();

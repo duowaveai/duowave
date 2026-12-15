@@ -34,6 +34,7 @@ const en: Translation<typeof ru> = {
         voice: { title: 'Voice and hearing', lead: 'How DuoWave hears you and the voice it answers with.' },
         dictation: { title: 'Dictation', lead: 'Speak, and the text goes where the cursor is, in any program.' },
         meetings: { title: 'Meetings', lead: 'Calls and meetings recorded: the transcript and the notes stay on this computer.' },
+        touch: { title: 'Screen control', lead: 'DuoWave clicks and types on this Mac’s screen as you speak.' },
         character: { title: 'Character', lead: 'Who answers, its manner and its word.' },
         memory: { title: 'Memory', lead: 'What DuoWave remembers about you and the home.' },
         agent: { title: 'Agent', lead: 'Does works on its own: searches, reads, writes.' },

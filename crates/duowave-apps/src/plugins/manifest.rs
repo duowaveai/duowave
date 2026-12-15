@@ -37,6 +37,48 @@ const MAX_TOOLS: usize = 20;
 const MAX_SETTINGS: usize = 30;
 /// A licence line, as the catalog's card shows it.
 pub const MAX_LICENSE: usize = 200;
+/// An author's name, as the catalog's card shows it.
+pub const MAX_AUTHOR: usize = 80;
+
+/// Who made a package, for people: the catalog's card shows the name and a link to the page (a package of the
+/// community: PR duowaveai/duowave-packages#1). Our own packages name none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Author {
+    pub name: String,
+    /// Their page, https only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+/// `author` of a manifest or a feed entry: a name («Silikin») or `{name, url}`; none when absent, or why not.
+pub fn author_of(value: Option<&Value>) -> Result<Option<Author>, String> {
+    let (name, url) = match value {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::String(name)) => (name.as_str(), None),
+        Some(Value::Object(fields)) => (
+            fields.get("name").and_then(Value::as_str).unwrap_or_default(),
+            match fields.get("url") {
+                None | Some(Value::Null) => None,
+                Some(url) => Some(url.as_str().unwrap_or_default()),
+            },
+        ),
+        Some(_) => return Err(crate::tr!("author: имя строкой или объект с name и url")),
+    };
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > MAX_AUTHOR || name.contains(['\n', '\r']) {
+        return Err(crate::tr!("author.name: одна строка до {MAX_AUTHOR} знаков", MAX_AUTHOR = MAX_AUTHOR));
+    }
+    let url = match url {
+        None => None,
+        Some(url) => match url::Url::parse(url.trim()) {
+            Ok(page) if page.scheme() == "https" && page.host_str().is_some() && url.len() <= 300 => {
+                Some(page.to_string())
+            }
+            _ => return Err(crate::tr!("author.url: адрес https")),
+        },
+    };
+    Ok(Some(Author { name: name.to_string(), url }))
+}
 
 /// Events a plugin may follow: the coarse ones, without anyone's words; and what the station said of the plugin's
 /// own item our player plays (stage 5а) — `player.silent` and `player.failed` may be answered with what to play
@@ -584,6 +626,8 @@ pub struct Manifest {
     pub description: Option<String>,
     /// Its licence for people, one line («CC BY-NC 4.0, некоммерчески»): every kind may carry one.
     pub license: Option<String>,
+    /// Who made it (`author`): shown on the catalog's card.
+    pub author: Option<Author>,
     /// The Host API it needs, as written (`^1`).
     pub api: String,
     /// Its engine: `js` when the manifest does not say.
@@ -1457,6 +1501,10 @@ pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
     if license.as_ref().is_some_and(|license| license.chars().count() > MAX_LICENSE) {
         problems.push(crate::tr!("license: одна строка до {MAX_LICENSE} знаков", MAX_LICENSE = MAX_LICENSE));
     }
+    let author = author_of(root.get("author")).unwrap_or_else(|why| {
+        problems.push(why);
+        None
+    });
 
     let api = text("api").unwrap_or_default().to_string();
     // The Host API is code's: a character or a theme is data, any version of it reads.
@@ -1723,6 +1771,7 @@ pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
         title,
         description,
         license,
+        author,
         api,
         runtime,
         mcp_url,
@@ -3099,6 +3148,22 @@ mod tests {
         assert_eq!(check(&licensed).unwrap().license.as_deref(), Some("CC BY-NC 4.0, некоммерчески"));
         licensed["license"] = json!("x".repeat(201));
         assert_eq!(problems(licensed), ["license: одна строка до 200 знаков"]);
+        // The author: a name or {name, url}, the page https only; our packages name none.
+        assert_eq!(manifest.author, None);
+        let mut authored = character.clone();
+        authored["author"] = json!({"name": "Silikin", "url": "https://github.com/Silikin"});
+        assert_eq!(
+            check(&authored).unwrap().author,
+            Some(Author { name: "Silikin".into(), url: Some("https://github.com/Silikin".into()) })
+        );
+        authored["author"] = json!(" Silikin ");
+        assert_eq!(check(&authored).unwrap().author, Some(Author { name: "Silikin".into(), url: None }));
+        authored["author"] = json!({"name": "Silikin", "url": "http://example.com"});
+        assert_eq!(problems(authored.clone()), ["author.url: адрес https"]);
+        authored["author"] = json!({"url": "https://github.com/Silikin"});
+        assert_eq!(problems(authored.clone()), ["author.name: одна строка до 80 знаков"]);
+        authored["author"] = json!(["Silikin"]);
+        assert_eq!(problems(authored), ["author: имя строкой или объект с name и url"]);
         assert_eq!(manifest.contributes.characters.unwrap()[0]["id"], "ded-moroz");
         assert!(PackageKind::Character.not_a_plugin().is_some() && PackageKind::Plugin.not_a_plugin().is_none());
         let unknown = with(character.clone(), "/kind", json!("skin"));

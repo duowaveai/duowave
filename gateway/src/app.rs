@@ -149,6 +149,9 @@ pub struct App {
     pub simple_agent: Arc<crate::agents::simple::SimpleAgent>,
     /// Our Thinking behind the door (docs/plans/thinking.md): the doors of the audio side stand on its switch.
     pub thinking: Arc<crate::thinking::OurThinking>,
+    /// The computer's own parts behind those doors («Управление экраном», docs/plans/touch-voice.md): the computer's
+    /// switch and the stations' share them, and the chat reads which one «На компьютере …» calls.
+    pub own_parts: Arc<crate::thinking::OwnParts>,
     /// The always-on spine (docs/plans/always-on.md): the inbox of events and its worker, the one clock, the outbox.
     pub inbox: Arc<crate::inbox::Inbox>,
     pub worker: Arc<crate::inbox::worker::Worker>,
@@ -1682,6 +1685,8 @@ impl App {
         plugins.set_devices(home_devices.clone());
         // A station's request offered to the brain that answers its phrase.
         let offers = Arc::new(crate::core::requests::RequestOffers::default());
+        // The computer's own parts: added once the gateway is built (src/computer), heard by every switch.
+        let own_parts = Arc::new(crate::thinking::OwnParts::default());
         // Our Thinking behind the door (docs/plans/thinking.md), from the talk's parts as the routes get them.
         let thinking = {
             let (journal, connectors, offered) = (requests.clone(), connectors.clone(), offers.clone());
@@ -1753,10 +1758,21 @@ impl App {
                 door: station_door.clone(),
                 // Thinking takes the station's phrases while the setting gives it the station (docs/plans/thinking.md).
                 thinking: Some(crate::gateway::uniproxy::StationThinking {
-                    door: Arc::new(crate::thinking::Switch::new(station_door, thinking.clone(), settings.clone())),
+                    door: Arc::new(crate::thinking::Switch::with_parts(
+                        station_door,
+                        thinking.clone(),
+                        settings.clone(),
+                        own_parts.clone(),
+                    )),
                     takes: {
                         let settings = settings.clone();
                         Arc::new(move || crate::thinking::settings::Settings::of(&settings).takes_station())
+                    },
+                    // «На компьютере …» (docs/plans/touch-voice.md): a phrase that calls the computer's own part goes
+                    // through the door whatever the setting, and the part answers.
+                    calls: {
+                        let parts = own_parts.clone();
+                        Arc::new(move |text: &str| parts.called(text).is_some())
                     },
                     offers: offers.clone(),
                 }),
@@ -2345,6 +2361,7 @@ impl App {
             agent_skills,
             simple_agent,
             thinking,
+            own_parts,
             inbox: spine.inbox,
             worker: spine.worker,
             clock: spine.clock,

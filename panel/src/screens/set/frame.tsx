@@ -14,6 +14,7 @@ import { useOfferedVersion } from '../../updates';
 import { useVoiceAttention } from '../../voice/pending-voice';
 import { useDictationShown } from '../../voice/dictation';
 import { useMeetingsShown } from '../../voice/meetings';
+import { useTouchShown } from '../../voice/touch';
 import { useStationOffer } from '../desk-widgets';
 import { Boundary } from '../../shell/slot';
 import { SET_PAGES, groupTitle, isDeeper, isSetPage } from './pages';
@@ -25,10 +26,11 @@ export function SettingsPlace() {
     const stationOffer = useStationOffer(panel.role.role === 'helper');
     const offered = !!useOfferedVersion() || !!stationOffer;
     const voiceAsks = useVoiceAttention();
-    // «Диктовка» and «Встречи» show once this computer's gateway says the app gave its hands and its ears: the list is
-    // drawn again then.
+    // «Диктовка» and «Встречи» show once this computer's gateway says the app gave its hands and its ears, «Управление экраном»
+    // once it is switched on as well: the list is drawn again then.
     useDictationShown();
     useMeetingsShown();
+    useTouchShown();
     const [devLeft, setDevLeft] = useState<number | null>(null);
     const pages = SET_PAGES.filter((page) => page.shown());
     // On a phone the address names the page: `#/settings` is the list, even when a page was open before.

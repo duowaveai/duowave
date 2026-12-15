@@ -1097,7 +1097,6 @@ impl DialogService {
         // A background round is a deal of its own, on its own seat through the router's door: «Быстрая» stands there.
         let ask = Ask { tools: !tools.is_empty(), step, ..Ask::of(Seat::Background, Reason::Seat) };
         let (slot, asked) = self.door(ask, slot);
-        let tally = Tally::new(self.usage.get().cloned(), key, asked);
         let tools = if slot.client.tools() { tools } else { Vec::new() };
         let tool_choice = if tools.is_empty() { ToolChoice::None } else { ToolChoice::Auto };
         let request = LlmRequest {
@@ -1108,6 +1107,57 @@ impl DialogService {
             tool_choice,
             ..LlmRequest::default()
         };
+        self.streamed(&slot, key, asked, request, cancel).await
+    }
+
+    /// The model of «Управление экраном»'s planner (docs/plans/touch.md): the seat «Управление экраном», where «Умная»
+    /// stands until the router's table names another. None: no model is chosen.
+    pub fn touch_model(&self) -> Option<ModelSlot> {
+        let slot = self.brain.slot(ModelProfile::Smart)?;
+        Some(self.door(Self::touch_ask(), slot).0)
+    }
+
+    fn touch_ask() -> Ask {
+        Ask { tools: true, ..Ask::of(Seat::Touch, Reason::Seat) }
+    }
+
+    /// One step of «Управление экраном»'s planner: its rules, the request with the frames so far (the newest as a
+    /// picture), Dexter's `act` and DuoWave's own tools. A deal of its own under `key` (`work:touch:<target>`), so
+    /// «Расход» shows what a command on the screen cost.
+    pub async fn touch_round(
+        &self,
+        key: &str,
+        system: String,
+        messages: Vec<LlmMessage>,
+        tools: Vec<LlmTool>,
+        cancel: CancellationToken,
+    ) -> anyhow::Result<AssistantTurn> {
+        let slot = self.brain.slot(ModelProfile::Smart).ok_or_else(|| anyhow!("модель не выбрана"))?;
+        let (slot, asked) = self.door(Self::touch_ask(), slot);
+        if !slot.client.tools() {
+            return Err(anyhow!("{} does not call tools", slot.title));
+        }
+        let request = LlmRequest {
+            system,
+            messages,
+            model: Some(slot.model.clone()),
+            tools,
+            tool_choice: ToolChoice::Auto,
+            ..LlmRequest::default()
+        };
+        self.streamed(&slot, key, asked, request, cancel).await
+    }
+
+    /// One round streamed to its end, its deal closed: the turn, with the text gathered when the turn carries none.
+    async fn streamed(
+        &self,
+        slot: &ModelSlot,
+        key: &str,
+        asked: Answerer,
+        request: LlmRequest,
+        cancel: CancellationToken,
+    ) -> anyhow::Result<AssistantTurn> {
+        let tally = Tally::new(self.usage.get().cloned(), key, asked);
         tally.asking();
         let mut events = slot.client.stream(request, cancel.clone());
         let (mut text, mut turn) = (String::new(), None);

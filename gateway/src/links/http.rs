@@ -253,6 +253,7 @@ provides! {
     agent_skills: Arc<crate::agent_skills::SkillStore>,
     simple_agent: Arc<crate::agents::simple::SimpleAgent>,
     thinking: Arc<crate::thinking::OurThinking>,
+    own_parts: Arc<crate::thinking::OwnParts>,
     placement: Arc<crate::placement::PlacementService>,
     modes: Arc<crate::ear::mode::ModeService>,
     memory: Arc<crate::memory::MemoryService>,

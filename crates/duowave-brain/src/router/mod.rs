@@ -76,10 +76,13 @@ pub enum Seat {
     /// «Чутьё»'s model step (docs/plans/always-on.md, section 7): the kinds `route` and `speak`. The fast seat's model
     /// stands there until the router's table names another (R2).
     Sense,
+    /// «Управление экраном»'s planner (docs/plans/touch.md): the step on the screen, with the frame as a picture. The
+    /// smart seat's model stands there until the router's table names another.
+    Touch,
 }
 
 impl Seat {
-    pub const ALL: [Seat; 10] = [
+    pub const ALL: [Seat; 11] = [
         Seat::Fast,
         Seat::Smart,
         Seat::Backup,
@@ -90,8 +93,9 @@ impl Seat {
         Seat::Worker,
         Seat::Agent,
         Seat::Sense,
+        Seat::Touch,
     ];
-    /// The five a model is put on: «Разговор» (fast), «Умная», «Запасная», «Мастерская», «Исполнитель». The other five
+    /// The five a model is put on: «Разговор» (fast), «Умная», «Запасная», «Мастерская», «Исполнитель». The other six
     /// take what «Мозг» or their own settings have (the agent names «Быстрая» or «Умная» itself); people see them only
     /// in «Расход».
     pub const PLACED: [Seat; 5] = [Seat::Fast, Seat::Smart, Seat::Backup, Seat::Workshop, Seat::Worker];
@@ -108,6 +112,7 @@ impl Seat {
             Seat::Worker => "worker",
             Seat::Agent => "agent",
             Seat::Sense => "sense",
+            Seat::Touch => "touch",
         }
     }
 
@@ -1108,8 +1113,9 @@ mod tests {
     fn names_the_seats_and_the_reasons() {
         assert_eq!(
             Seat::ALL.map(Seat::as_str),
-            ["fast", "smart", "backup", "workshop", "memory", "app", "background", "worker", "agent", "sense"]
+            ["fast", "smart", "backup", "workshop", "memory", "app", "background", "worker", "agent", "sense", "touch"]
         );
+        assert_eq!(Seat::parse("touch"), Some(Seat::Touch));
         assert_eq!(Seat::parse("sense"), Some(Seat::Sense));
         assert_eq!(Seat::parse("memory"), Some(Seat::Memory));
         assert_eq!(Seat::parse("agent"), Some(Seat::Agent));
@@ -1192,6 +1198,7 @@ mod tests {
             (Seat::Background, Reason::Seat),
             (Seat::Agent, Reason::Seat),
             (Seat::Sense, Reason::Seat),
+            (Seat::Touch, Reason::Seat),
         ] {
             let ask = policy::Ask::of(seat, reason.clone());
             let (slot, answerer) = router.slot(&ask, model("openrouter", "m", true), &resolve);

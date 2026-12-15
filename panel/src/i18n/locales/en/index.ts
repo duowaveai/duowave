@@ -92,6 +92,7 @@ import setHome from './setHome';
 import device from './device';
 import dictation from './dictation';
 import meetings from './meetings';
+import touch from './touch';
 import course from './course';
 import sense from './sense';
 
@@ -186,6 +187,7 @@ const en: Translation<Messages> = {
     device,
     dictation,
     meetings,
+    touch,
     course,
     sense,
 };

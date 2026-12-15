@@ -62,7 +62,10 @@ export function releaseAppVoice(heldMs: number): void {
 
 /** Полоса по сообщению уха: «Слушаю» с уровнем, «Распознаю», «Думаю», окно с отсчётом, «Жду продолжения». */
 export function heardAppVoice(message: LiveVoice): void {
-    if (view) view = { ...view, state: { ...view.state, state: message.state, why: message.why, wait: message.wait, parked: message.parked } };
+    if (view) {
+        const state = { ...view.state, state: message.state, why: message.why, wait: message.wait, parked: message.parked, session: message.session };
+        view = { ...view, state };
+    }
     tell();
     if (!appVoiceHere()) return;
     const chip = { text: tr.voice.heardHere, tone: 'own' as const };

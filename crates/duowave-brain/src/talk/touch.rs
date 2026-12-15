@@ -1,0 +1,292 @@
+//! «Управление экраном»'s door in the talk (docs/plans/touch.md, «Как части связаны»; docs/plans/touch-voice.md). In
+//! the code it is `touch`. A phrase said by its own key (`to.part = "touch"`), or one that begins with «На компьютере …»
+//! (`called`), goes past the agents and the face to the computer's floor, which makes it a work on the screen. The floor
+//! gives its socket; the switch of Thinking (thinking/switch.rs) hands such phrases here. What the work does next — its
+//! steps, its questions, its «готово» — goes through the talk layer like any work's.
+//!
+//! - **Who may.** This computer always. A station of the home (or a box) only when the admin chose «Вы и колонки дома»
+//!   (`TouchSocket::stations`). Any other place never.
+//! - **«Стоп».** A phrase that closes a window («стоп», «хватит», «отмена») stops the work that acts and begins none.
+
+use std::sync::{Arc, Weak};
+use std::time::Instant;
+
+use futures::StreamExt;
+
+use super::layer::TalkLayer;
+use super::origin::Origin;
+use crate::door::{self, Event, Events, Failure, Kind, News, Notices, Outcome, Phrase, What};
+
+/// The part's name in `to.part`.
+pub const PART: &str = "touch";
+
+/// The words a command for the screen begins with (the owner chose «На компьютере …», 16.12.2026), as recognition
+/// writes them: Russian and English, a word at a time.
+const CALLS: &[&str] = &[
+    "на компьютере",
+    "на компе",
+    "на маке",
+    "на макбуке",
+    "на ноутбуке",
+    "на ноуте",
+    "on the computer",
+    "on my computer",
+    "on the mac",
+    "on my mac",
+    "on the macbook",
+    "on my macbook",
+    "on the laptop",
+    "on my laptop",
+];
+
+/// What follows `call` at the start of `text`, word by word, its case and the spaces between its words aside. None —
+/// the text does not begin with it, or a word of it only begins one of the text («на маке», not «на макете»).
+fn after_call<'a>(text: &'a str, call: &str) -> Option<&'a str> {
+    let mut rest = text;
+    for word in call.split(' ') {
+        rest = rest.trim_start();
+        let mut end = 0;
+        for want in word.chars() {
+            let got = rest[end..].chars().next()?;
+            if !got.to_lowercase().eq(want.to_lowercase()) {
+                return None;
+            }
+            end += got.len_utf8();
+        }
+        rest = &rest[end..];
+        if rest.chars().next().is_some_and(char::is_alphanumeric) {
+            return None;
+        }
+    }
+    Some(rest)
+}
+
+/// The command a phrase gives the screen by its words: what follows «На компьютере», without the comma or dash after
+/// it. None — the phrase does not begin with them, or nothing follows.
+pub fn called(text: &str) -> Option<&str> {
+    let rest = CALLS.iter().find_map(|call| after_call(text.trim_start(), call))?;
+    let rest =
+        rest.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, ',' | ':' | ';' | '.' | '—' | '–' | '-'));
+    (!rest.trim().is_empty()).then(|| rest.trim_end())
+}
+
+/// What the computer's floor gives: a command for its screen becomes a work.
+pub trait TouchSocket: Send + Sync {
+    /// The command as a work: what DuoWave says now, and the work's id. Err: why not, in words.
+    fn begin(&self, origin: Origin, text: &str) -> Result<(String, String), String>;
+    /// «Стоп»: the work that acts stops. False — none acted.
+    fn stop(&self) -> bool;
+    /// The home's stations may call it: the admin chose «Вы и колонки дома» in «Кто может вызывать голосом».
+    fn stations(&self) -> bool;
+}
+
+/// The part behind the door: one phrase, one work.
+pub struct TouchThinking {
+    socket: Arc<dyn TouchSocket>,
+    talk: Weak<TalkLayer>,
+}
+
+impl TouchThinking {
+    pub fn new(socket: Arc<dyn TouchSocket>, talk: &Arc<TalkLayer>) -> TouchThinking {
+        TouchThinking { socket, talk: Arc::downgrade(talk) }
+    }
+
+    /// The door's events of one phrase.
+    fn answer(&self, phrase: &Phrase) -> Vec<What> {
+        let started = Instant::now();
+        let ms = || started.elapsed().as_millis() as u64;
+        let failed = |why: String| {
+            vec![
+                What::Say { text: why.clone() },
+                What::End {
+                    outcome: Outcome::Failed,
+                    reason: Some(Failure::Error),
+                    said: why.clone(),
+                    ms: ms(),
+                    error: Some(why),
+                },
+            ]
+        };
+        let dropped =
+            || vec![What::End { outcome: Outcome::Dropped, reason: None, said: String::new(), ms: ms(), error: None }];
+        // The screen is this computer's: its own voice and chat command it, a station of the home only by the admin's
+        // choice.
+        match phrase.place.kind {
+            Kind::Computer => {}
+            Kind::Station | Kind::Box if self.socket.stations() => {}
+            Kind::Station | Kind::Box => {
+                return failed(crate::tr!(
+                    "Управлять экраном с колонки нельзя. Администратор может разрешить это в «Настройки» → «Управление экраном» → «Кто может вызывать голосом»."
+                ))
+            }
+            Kind::Phone | Kind::Other => return failed(crate::tr!("Управление экраном работает только на этом компьютере.")),
+        }
+        let text = called(&phrase.text).unwrap_or_else(|| phrase.text.trim());
+        if text.is_empty() {
+            return dropped();
+        }
+        // «Стоп», «хватит»: the work that acts stops, and nothing new begins.
+        if crate::sense::home().window(text, phrase.lang.as_deref()) == crate::sense::Window::Close {
+            if !self.socket.stop() {
+                return dropped();
+            }
+            let said = crate::tr!("Остановил.");
+            return vec![
+                What::Say { text: said.clone() },
+                What::End { outcome: Outcome::Answered, reason: None, said, ms: ms(), error: None },
+            ];
+        }
+        let origin = super::thinking::turn_of(phrase).origin;
+        match self.socket.begin(origin, text) {
+            Ok((said, id)) => {
+                let work = self.talk.upgrade().and_then(|talk| talk.works.get(&id));
+                vec![
+                    What::Say { text: said.clone() },
+                    What::Work {
+                        work: id,
+                        title: work.as_ref().map(|work| work.title.clone()),
+                        state: work.as_ref().map(|work| work.state.as_str().to_string()),
+                    },
+                    What::End { outcome: Outcome::Answered, reason: None, said, ms: ms(), error: None },
+                ]
+            }
+            Err(why) => failed(why),
+        }
+    }
+}
+
+impl door::Thinking for TouchThinking {
+    fn phrase(&self, phrase: Phrase) -> Events {
+        let turn = phrase.turn.clone();
+        let events: Vec<Event> = self.answer(&phrase).into_iter().map(|what| Event::new(&turn, None, what)).collect();
+        futures::stream::iter(events).boxed()
+    }
+
+    /// A stop of the turn changes nothing: the turn is over at once, and the work is stopped as a work («стоп», Esc).
+    fn tell(&self, _news: News) {}
+
+    fn notices(&self) -> Notices {
+        futures::stream::pending().boxed()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::door::{Context, Opened, Place, To, Who};
+
+    /// The floor as a test sees it: its answer, whether a work acts, whether stations may call, and the commands it got.
+    struct Socket {
+        answer: Result<(String, String), String>,
+        acting: std::sync::atomic::AtomicBool,
+        stations: bool,
+        got: std::sync::Mutex<Vec<String>>,
+    }
+
+    impl TouchSocket for Socket {
+        fn begin(&self, _origin: Origin, text: &str) -> Result<(String, String), String> {
+            self.got.lock().unwrap().push(text.to_string());
+            self.answer.clone()
+        }
+
+        fn stop(&self) -> bool {
+            self.acting.swap(false, std::sync::atomic::Ordering::SeqCst)
+        }
+
+        fn stations(&self) -> bool {
+            self.stations
+        }
+    }
+
+    fn socket(answer: Result<(String, String), String>) -> Socket {
+        Socket { answer, acting: false.into(), stations: false, got: Default::default() }
+    }
+
+    fn phrase(kind: Kind, text: &str) -> Phrase {
+        Phrase {
+            v: door::V,
+            turn: "t-1".into(),
+            text: text.into(),
+            lang: Some("ru".into()),
+            alts: Vec::new(),
+            who: Who::default(),
+            to: To { part: Some(PART.into()), ..To::default() },
+            place: Place { device: super::super::COMPUTER.into(), room: None, kind, screen: true, speaker: true },
+            hands: Vec::new(),
+            opened: Opened::Button,
+            context: Context::default(),
+            budget: Default::default(),
+            heard: None,
+            at: None,
+        }
+    }
+
+    fn thinking(answer: Result<(String, String), String>) -> TouchThinking {
+        with(socket(answer)).0
+    }
+
+    fn with(socket: Socket) -> (TouchThinking, Arc<Socket>) {
+        let socket = Arc::new(socket);
+        (TouchThinking { socket: socket.clone(), talk: Weak::new() }, socket)
+    }
+
+    #[test]
+    fn a_command_becomes_a_work_and_its_line_is_the_answer() {
+        let whats = thinking(Ok(("Начато: создать заметку.".into(), "w1".into())))
+            .answer(&phrase(Kind::Computer, "создай заметку Hello"));
+        assert!(matches!(&whats[0], What::Say { text } if text == "Начато: создать заметку."));
+        assert!(matches!(&whats[1], What::Work { work, .. } if work == "w1"));
+        assert!(matches!(&whats[2], What::End { outcome: Outcome::Answered, .. }));
+    }
+
+    #[test]
+    fn a_refusal_is_said_and_the_turn_fails() {
+        let whats = thinking(Err("Модель Dexter-1 не скачана.".into())).answer(&phrase(Kind::Computer, "открой почту"));
+        assert!(matches!(&whats[0], What::Say { text } if text.contains("не скачана")));
+        assert!(matches!(&whats[1], What::End { outcome: Outcome::Failed, .. }));
+    }
+
+    #[test]
+    fn only_this_computer_commands_its_screen_unless_the_admin_lets_the_stations() {
+        let whats = thinking(Ok(("x".into(), "w".into()))).answer(&phrase(Kind::Station, "открой почту"));
+        assert!(matches!(&whats[0], What::Say { text } if text.contains("Кто может вызывать голосом")));
+        assert!(matches!(&whats[1], What::End { outcome: Outcome::Failed, .. }));
+        let (allowed, floor) = with(Socket { stations: true, ..socket(Ok(("Начато.".into(), "w".into()))) });
+        let whats = allowed.answer(&phrase(Kind::Station, "на компьютере открой почту"));
+        assert!(matches!(&whats[1], What::Work { work, .. } if work == "w"));
+        assert_eq!(*floor.got.lock().unwrap(), ["открой почту"]);
+        let phone = with(Socket { stations: true, ..socket(Ok(("x".into(), "w".into()))) }).0;
+        assert!(matches!(
+            &phone.answer(&phrase(Kind::Phone, "открой почту"))[1],
+            What::End { outcome: Outcome::Failed, .. }
+        ));
+        let quiet = thinking(Ok(("x".into(), "w".into()))).answer(&phrase(Kind::Computer, "  "));
+        assert!(matches!(&quiet[0], What::End { outcome: Outcome::Dropped, .. }));
+    }
+
+    #[test]
+    fn on_the_computer_calls_the_screen_and_its_words_are_cut() {
+        assert_eq!(called("На компьютере, открой Заметки"), Some("открой Заметки"));
+        assert_eq!(called("  на   компьютере открой почту."), Some("открой почту."));
+        assert_eq!(called("На маке — напиши в Claude привет"), Some("напиши в Claude привет"));
+        assert_eq!(called("on my Mac: open Notes"), Some("open Notes"));
+        assert_eq!(called("на макете поправь шрифт"), None, "a word only begins with the call");
+        assert_eq!(called("открой на компьютере заметки"), None, "only at the start");
+        assert_eq!(called("На компьютере"), None, "nothing to do");
+        let (thinking, floor) = with(socket(Ok(("Начато.".into(), "w".into()))));
+        thinking.answer(&phrase(Kind::Computer, "На компьютере открой Заметки"));
+        thinking.answer(&phrase(Kind::Computer, "создай заметку"));
+        assert_eq!(*floor.got.lock().unwrap(), ["открой Заметки", "создай заметку"], "by the key, as said");
+    }
+
+    #[test]
+    fn stop_stops_the_work_that_acts_and_begins_none() {
+        let (thinking, floor) = with(Socket { acting: true.into(), ..socket(Ok(("x".into(), "w".into()))) });
+        let whats = thinking.answer(&phrase(Kind::Computer, "Стоп"));
+        assert!(matches!(&whats[0], What::Say { text } if text == "Остановил."));
+        assert!(matches!(&whats[1], What::End { outcome: Outcome::Answered, .. }));
+        let again = thinking.answer(&phrase(Kind::Computer, "на компьютере хватит"));
+        assert!(matches!(&again[0], What::End { outcome: Outcome::Dropped, .. }), "nothing acts now");
+        assert!(floor.got.lock().unwrap().is_empty(), "no work began");
+    }
+}

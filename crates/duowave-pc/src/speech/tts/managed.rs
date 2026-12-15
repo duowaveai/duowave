@@ -798,8 +798,9 @@ impl ManagedTts {
     }
 }
 
-/// The app's own uv (DUOWAVE_UV), else uv on PATH.
-async fn find_uv() -> Option<String> {
+/// The app's own uv (DUOWAVE_UV), else uv on PATH. «Управление экраном» builds its environments with the same one
+/// (touch/install.rs).
+pub(crate) async fn find_uv() -> Option<String> {
     if let Some(bundled) = std::env::var_os(BUNDLED_UV_ENV).map(PathBuf::from).filter(|path| path.is_file()) {
         return Some(bundled.to_string_lossy().into_owned());
     }

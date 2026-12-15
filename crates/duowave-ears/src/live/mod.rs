@@ -198,6 +198,9 @@ pub enum LiveMessage {
         /// The computer's timers, the ringing ones first; their names only to those who read the journal.
         #[serde(skip_serializing_if = "Vec::is_empty")]
         timers: Vec<Value>,
+        /// The part whose session stands (`touch`, docs/plans/touch-voice.md).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
     },
 }
 
@@ -524,6 +527,7 @@ impl LiveHub {
                 problem,
                 language,
                 timers,
+                session,
             } => {
                 deliver(&mut listeners, &|listener| LiveMessage::Voice {
                     device: device.clone(),
@@ -538,6 +542,7 @@ impl LiveHub {
                     problem: problem.clone(),
                     language: language.clone(),
                     timers: if listener.words { timers.clone() } else { nameless(timers) },
+                    session: session.clone(),
                 });
             }
             other if RELAYED.contains(&other.name()) => {

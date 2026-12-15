@@ -883,6 +883,7 @@ fn turn_of(body: &Value) -> Result<Turn, ApiError> {
 async fn talk(
     Uses(parts): Uses<Parts>,
     Uses(thinking): Uses<Arc<crate::thinking::OurThinking>>,
+    Uses(own): Uses<Arc<crate::thinking::OwnParts>>,
     Uses(chat): Uses<Arc<super::chat::Chat>>,
     caller: Caller,
     headers: HeaderMap,
@@ -918,7 +919,15 @@ async fn talk(
     let ours =
         card.is_none() && thinking.settings().implementation(place) == crate::thinking::settings::Implementation::Ours;
     let ours = ours && parts.dialog.enabled();
-    let mut talk = if ours {
+    // «На компьютере …» typed on this computer (docs/plans/touch-voice.md): its own part takes it, as by voice. The
+    // screen is this computer's: from elsewhere (a phone) the phrase is the chat's like any other.
+    let part = (card.is_none() && caller.zone == crate::platform::http::Zone::Local)
+        .then(|| own.called(&turn.text))
+        .flatten()
+        .and_then(|name| own.thinking(&name).map(|thinking| (name, thinking)));
+    let mut talk = if let Some((name, part)) = part {
+        crate::thinking::panel::to_part(&name, part, &principal, &turn)
+    } else if ours {
         crate::thinking::panel::talk(&thinking, &principal, &turn)
     } else {
         super::begin(&parts, &principal, turn)?

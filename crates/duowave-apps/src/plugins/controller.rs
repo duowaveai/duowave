@@ -3456,6 +3456,7 @@ with `{ROOM}` set to its name.",
             description: manifest.as_ref().and_then(|manifest| manifest.description_in(&languages)),
             languages: manifest.as_ref().map(|manifest| manifest.languages.clone()).unwrap_or_default(),
             license: manifest.as_ref().and_then(|manifest| manifest.license.clone()),
+            author: manifest.as_ref().and_then(|manifest| manifest.author.clone()),
             source,
             verified,
             version: shown.as_ref().map(|package| package.version()),
@@ -4098,6 +4099,8 @@ pub struct PackageView {
     /// The languages it speaks, its own first (`languages` of its manifest).
     pub languages: Vec<String>,
     pub license: Option<String>,
+    /// Who made it (`author` of its manifest).
+    pub author: Option<super::manifest::Author>,
     /// catalog: installed from the catalog by a button; local: copied in by hand.
     pub source: String,
     /// The catalog vouched for it; one put in by hand never is.

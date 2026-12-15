@@ -3,8 +3,14 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
-## 0.34.1 — 16.12.2026
+## 0.35.0 — 16.12.2026
 
+- **Screen control on a Mac** (experimental, off by default). DuoWave presses and types on the Mac's screen by your
+  command, with the Dexter-1 model running on the Mac (Apple silicon). Call it with its own key, ⌃⌥ Space, with
+  «На компьютере …», or with «Экран» on the island; from a speaker only if the admin allows it. Sending, paying and
+  deleting wait for a press in DuoWave's window. The model is downloaded only when you ask.
+- **The author of a community app on its card.** A package may name who made it (`author` in its manifest); the
+  catalog's card shows «Автор» with a link to their page. Radio Garden by @Silikin is the first.
 - **Moving the hub keeps the works' files.** They go with the home, and the old hub no longer clears them away.
 - **A computer joined with a code can take the hub.** «Сделать хабом» now shows on a computer added the usual way.
 - After a move the hub no longer lists itself as a Турбо, and the old hub pairs back with the new one after a

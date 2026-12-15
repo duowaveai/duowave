@@ -14,7 +14,9 @@
 //!   docs/plans/agent-first-decisions.md): from this computer, whoever is at it; works without the ear too.
 //! - `POST /api/v1/talk/voice/panel {work?, place?}` — the strip asks for the panel's window (from this computer); with
 //!   a work, the window opens at that work's card in the chat («Показать», docs/plans/own-agent/result-cards.md); with
-//!   a place, where a tool's window stands, `chat` or a project's thread («Открыть», docs/plans/mcp-apps.md).
+//!   a place, where a tool's window stands, `chat` or a project's thread («Открыть», docs/plans/mcp-apps.md), or a
+//!   settings page, `settings:<page>` (the island's «Экран» before «Управление экраном» is set up,
+//!   docs/plans/touch-voice.md).
 //! - `POST /api/v1/talk/voice/strip` (`{width, height, shown}`) — the strip's page says how big its pill is and whether
 //!   it shows anything (from this computer); the app sizes and hides the strip's window by it (docs/plans/voice-pill.md).
 //!   This, `…/panel` and `…/stop` work without the ear too: works' questions and results come over the windows of a
@@ -342,6 +344,9 @@ async fn panel(
     super::strip::bus().open_panel();
     if let Some(work) = id_of(at.work) {
         events.emit(GatewayEvent::TalkOpen { kind: "work".into(), id: work });
+    } else if let Some(page) = id_of(at.place.clone()).filter(|place| place.starts_with("settings:")) {
+        // A settings page: the panels go there as when a voice asked for it (`talk.place`).
+        events.emit(GatewayEvent::TalkPlace { place: page, device: crate::channel::DEVICE.to_string() });
     } else if let Some(place) = id_of(at.place) {
         events.emit(GatewayEvent::TalkOpen { kind: "place".into(), id: place });
     }

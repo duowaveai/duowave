@@ -12,7 +12,7 @@
     { "name": "ears", "title": "Уши", "modules": ["gateway", "stations", "activator", "live", "requests", "channel"] },
     { "name": "apps", "title": "Приложения", "modules": ["plugins", "agents", "agent_skills", "apps", "bus", "capabilities", "client", "connectors", "mcp", "screen", "midi"] },
     { "name": "home", "title": "Дом", "modules": ["placement", "helpers", "home", "home_server", "egress", "updates", "health_status"] },
-    { "name": "pc", "title": "Только компьютер", "modules": ["calls", "works", "permissions", "own_agent", "dictation", "meetings"] },
+    { "name": "pc", "title": "Только компьютер", "modules": ["calls", "works", "permissions", "own_agent", "dictation", "meetings", "touch"] },
     { "name": "program", "title": "Программа", "modules": ["app", "computer", "links", "panel", "tools", "home_copy", "whole_tests"] }
   ],
   "exceptions": []

@@ -1,0 +1,170 @@
+//! «Управление экраном»'s hands in the app (docs/plans/touch.md, «Порт приложения»): what the gateway's touch module
+//! cannot do by itself. «Запись экрана» is asked here — macOS knows the app, and Dexter's processes are its children,
+//! so they see the screen by its right. While a work acts, the strip stays folded into its line and lets every click
+//! through (strip.rs), and Escape stops the work. «Управление экраном»'s own key opens a thought said to «Управление
+//! экраном» on the computer's own voice channel (`press_held_for`), as the talk key opens one said to the home
+//! (hotkey.rs). Typing and «Универсальный доступ» are dictation's (dictation.rs).
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use duowave::computer::touch::port::{Acting, TouchPort};
+use tauri::{AppHandle, Manager};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+
+use crate::engine::Gateway;
+
+/// The work that acts now: Escape calls its stop.
+static ACTING: Mutex<Option<Acting>> = Mutex::new(None);
+static ACTS: AtomicBool = AtomicBool::new(false);
+/// «Управление экраном»'s key as registered now, and why the last one asked for was not.
+static KEY: Mutex<Option<String>> = Mutex::new(None);
+static KEY_PROBLEM: Mutex<Option<&'static str>> = Mutex::new(None);
+/// When the key went down: macOS repeats a held hot key's press, the hold is measured from the first (hotkey.rs).
+static PRESSED_AT: Mutex<Option<Instant>> = Mutex::new(None);
+/// A key down longer than this without its release is taken as lost.
+const HELD_AT_MOST: Duration = Duration::from_secs(120);
+
+fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+// The port is given only on a Mac (main.rs): elsewhere «Управление экраном» has no hands, and nothing makes one.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub struct AppTouch(AppHandle);
+
+impl AppTouch {
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn new(app: AppHandle) -> Arc<AppTouch> {
+        Arc::new(AppTouch(app))
+    }
+}
+
+/// Whether a work acts now: the strip stays folded and takes no mouse (strip.rs).
+pub fn acts() -> bool {
+    ACTS.load(Ordering::SeqCst)
+}
+
+/// Escape went down: the work that acts stops. False — none acts, the Escape is the strip's or dictation's.
+pub fn escape() -> bool {
+    let acting = locked(&ACTING).clone();
+    match acting {
+        Some(acting) => {
+            (acting.stop)();
+            true
+        }
+        None => false,
+    }
+}
+
+impl TouchPort for AppTouch {
+    fn screen_recording(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            core_graphics::access::ScreenCaptureAccess.preflight()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
+        }
+    }
+
+    fn ask_screen_recording(&self) {
+        #[cfg(target_os = "macos")]
+        let _ = self.0.run_on_main_thread(|| {
+            // macOS asks once; after that the gateway opens System Settings' pane (touch/port.rs).
+            let _ = core_graphics::access::ScreenCaptureAccess.request();
+        });
+    }
+
+    fn acting(&self, acting: Option<Acting>) {
+        let on = acting.is_some();
+        *locked(&ACTING) = acting;
+        if ACTS.swap(on, Ordering::SeqCst) == on {
+            return;
+        }
+        let app = self.0.clone();
+        let _ = self
+            .0
+            .run_on_main_thread(move || crate::hotkey::hold_escape(&app, crate::hotkey::TOUCH, on));
+    }
+
+    fn watch_key(&self, key: Option<&str>) {
+        let (app, key) = (self.0.clone(), key.map(str::to_string));
+        let _ = self.0.run_on_main_thread(move || register(&app, key.as_deref()));
+    }
+
+    fn key_problem(&self) -> Option<&'static str> {
+        *locked(&KEY_PROBLEM)
+    }
+}
+
+/// Registers «Управление экраном»'s key, the old one goes; None — none is watched. On the main thread.
+fn register(app: &AppHandle, key: Option<&str>) {
+    let shortcuts = app.global_shortcut();
+    let mut registered = locked(&KEY);
+    if registered.as_deref() == key {
+        return;
+    }
+    if let Some(old) = registered.take().and_then(|old| crate::hotkey::shortcut_of(&old)) {
+        let _ = shortcuts.unregister(old);
+    }
+    let problem = match key.map(|key| (key, crate::hotkey::shortcut_of(key))) {
+        None => None,
+        Some((_, None)) => Some("unreadable"),
+        Some((key, Some(shortcut))) => match shortcuts.register(shortcut) {
+            Ok(()) => {
+                *registered = Some(key.to_string());
+                None
+            }
+            Err(error) => {
+                app.state::<Arc<Gateway>>().note(&format!(
+                    "Screen control (touch): the key «{key}» is not registered: {error}"
+                ));
+                Some("taken")
+            }
+        },
+    };
+    *locked(&KEY_PROBLEM) = problem;
+}
+
+/// The plugin's key is «Управление экраном»'s (hotkey.rs routes it here).
+pub fn is_key(shortcut: &Shortcut) -> bool {
+    let registered = locked(&KEY).clone();
+    registered
+        .as_deref()
+        .and_then(crate::hotkey::shortcut_of)
+        .is_some_and(|key| key.id() == shortcut.id())
+}
+
+/// «Управление экраном»'s key went down or up: a thought said to «Управление экраном» opens and ends on the computer's
+/// voice channel — in either mode of the microphone, as the screen is this computer's.
+pub fn key(app: &AppHandle, state: ShortcutState) {
+    let Some(channel) = app
+        .state::<Arc<Gateway>>()
+        .app()
+        .and_then(|core| core.pc.voice.get().cloned())
+    else {
+        return;
+    };
+    match state {
+        ShortcutState::Pressed => {
+            let now = Instant::now();
+            {
+                let mut pressed_at = locked(&PRESSED_AT);
+                if pressed_at.is_some_and(|at| now.duration_since(at) < HELD_AT_MOST) {
+                    return;
+                }
+                *pressed_at = Some(now);
+            }
+            channel.press_held_for(duowave::talk::touch::PART);
+        }
+        ShortcutState::Released => {
+            let held = locked(&PRESSED_AT)
+                .take()
+                .map_or(0, |at| at.elapsed().as_millis() as u64);
+            channel.release(held);
+        }
+    }
+}

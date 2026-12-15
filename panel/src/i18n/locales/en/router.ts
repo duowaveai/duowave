@@ -115,6 +115,7 @@ const en: Translation<typeof ru> = {
     seatBackground: 'Background',
     seatAgent: 'Agent',
     seatSense: 'Sense',
+    seatTouch: 'Screen control',
     reasonSeat: "the seat's model",
     reasonBackup: 'Backup took over',
     reasonCommand: 'rule: a command',

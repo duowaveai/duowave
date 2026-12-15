@@ -126,6 +126,17 @@ impl crate::door::Thinking for Door {
 
 /// A session whose phrases Thinking takes, through `door`.
 fn session_thinking(app: &App, door: Arc<Door>) -> (Arc<StationSession>, mpsc::UnboundedReceiver<Outgoing>) {
+    session_through(app, door, true, Arc::new(|_: &str| false))
+}
+
+/// A session with Thinking behind `door`: it takes the station's phrases (`takes`), or only those that call the
+/// computer's own part (`calls`, «На компьютере …»).
+fn session_through(
+    app: &App,
+    door: Arc<Door>,
+    takes: bool,
+    calls: Arc<dyn Fn(&str) -> bool + Send + Sync>,
+) -> (Arc<StationSession>, mpsc::UnboundedReceiver<Outgoing>) {
     let deps = Arc::new(SessionDeps {
         codec: Arc::new(AapiCodec::new()),
         config: Arc::new(app.config.gateway.clone()),
@@ -145,7 +156,8 @@ fn session_thinking(app: &App, door: Arc<Door>) -> (Arc<StationSession>, mpsc::U
         door: Arc::new(crate::talk::thinking::DialogThinking::new(app.dialog.clone(), app.personas.clone())),
         thinking: Some(StationThinking {
             door,
-            takes: Arc::new(|| true),
+            takes: Arc::new(move || takes),
+            calls,
             offers: Arc::new(crate::core::requests::RequestOffers::default()),
         }),
         titles: None,
@@ -212,6 +224,30 @@ async fn while_thinking_takes_the_station_a_phrase_goes_to_it_plain_and_a_new_on
     .await;
     assert_eq!(stopped, Ok(StopWhy::New), "the new phrase stopped the turn: {:?}", door.told.lock().unwrap());
     assert_eq!(door.phrases.lock().unwrap().len(), 3, "every phrase went to Thinking");
+}
+
+/// «На компьютере …» (docs/plans/touch-voice.md): while Thinking does not take the station, a phrase that calls the
+/// computer's own part still goes through the door — the part says itself whether a station may command that screen.
+/// Every other phrase stays the station's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_phrase_that_calls_the_computer_goes_through_the_door_even_when_thinking_does_not_take_the_station() {
+    use crate::door::What;
+    let app = memory_gateway();
+    let door = Door::new(vec![What::Say { text: "Начинаю.".into() }], "");
+    let calls = Arc::new(|text: &str| text.starts_with("на компьютере"));
+    let (session, _outgoing) = session_through(&app, door.clone(), false, calls);
+    {
+        let mut inner = session.lock();
+        session.handle_request(&mut inner, "r-1", &unknown_request(), "на компьютере открой почту", false);
+    }
+    let phrase = door.phrases.lock().unwrap().first().cloned().expect("the phrase went through the door");
+    assert_eq!(phrase.text, "на компьютере открой почту");
+    {
+        let mut inner = session.lock();
+        session.handle_request(&mut inner, "r-2", &unknown_request(), "расскажи сказку", false);
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(door.phrases.lock().unwrap().len(), 1, "a phrase of its own is not the door's");
 }
 
 /// Nothing on disk: no database, no session journal folder (the latest events stay in memory).

@@ -57,6 +57,8 @@ export function seatWord(seat: string): string {
             return tr.router.seatAgent;
         case 'sense':
             return tr.router.seatSense;
+        case 'touch':
+            return tr.router.seatTouch;
         default:
             return seat;
     }

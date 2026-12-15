@@ -578,10 +578,13 @@ fn look(app: &AppHandle, port: u16, state: &mut Looking, tick: Tick) {
         hold_escape(app, open);
         state.escape_held = open;
     }
-    if CLICKED.swap(false, Ordering::SeqCst) && open {
+    // While «Управление экраном» acts, the island stays folded into its line and takes no mouse: every click goes to
+    // the program under it (touch.rs).
+    let acting = crate::touch::acts();
+    if (CLICKED.swap(false, Ordering::SeqCst) || acting) && open {
         fold(app);
     }
-    let over = state.shown && state.rect.is_some_and(|rect| mouse_over(app, rect));
+    let over = state.shown && !acting && state.rect.is_some_and(|rect| mouse_over(app, rect));
     // The window takes the mouse over the island only; everywhere else it goes through to the windows under it.
     if state.taking != Some(over) {
         if let Some(window) = app.get_webview_window(LABEL) {

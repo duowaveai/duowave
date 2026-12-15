@@ -806,3 +806,89 @@ async fn in_a_call_a_timer_s_line_is_a_notification() {
     let length = tones::ring(100).samples.len();
     assert!(rig.port.played().iter().any(|(samples, _)| samples.len() == length), "the ring sounds");
 }
+
+/// «Управлять голосом» (docs/plans/touch-voice.md): a part's session sends each phrase to the part and listens again
+/// after each answer by itself; «хватит» said in it goes to the part, and then the session is over.
+#[tokio::test(start_paused = true)]
+async fn a_session_sends_each_phrase_to_its_part_and_listens_again_until_enough() {
+    let rig = rig(Script::saying("Делаю."), &["открой заметки", "создай заметку", "хватит"]);
+    rig.channel.session("touch");
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    assert_eq!(rig.channel.view().session.as_deref(), Some("touch"));
+    rig.port.hear(&said(900));
+    until("the first phrase reaches Thinking", || rig.script.phrases().len() == 1).await;
+    until_in(&rig, "it listens again by itself", || rig.channel.view().state == State::Window).await;
+    assert_eq!(rig.channel.view().why.as_deref(), Some("session"));
+    rig.port.hear(&said(900));
+    until("the second phrase reaches Thinking", || rig.script.phrases().len() == 2).await;
+    until_in(&rig, "it listens again", || rig.channel.view().state == State::Window).await;
+    rig.port.hear(&said(600));
+    until("«хватит» reaches the part", || rig.script.phrases().len() == 3).await;
+    until_in(&rig, "the session is over", || {
+        let view = rig.channel.view();
+        view.session.is_none() && view.state == State::Quiet
+    })
+    .await;
+    let phrases = rig.script.phrases();
+    assert!(phrases.iter().all(|phrase| phrase.to.part.as_deref() == Some("touch")), "every phrase is the part's");
+    assert_eq!((phrases[0].opened, phrases[1].opened), (Opened::Button, Opened::Window));
+    assert_eq!(rig.port.capturing(), None, "the microphone is closed");
+    assert_eq!(rig.trips.all().len(), 3, "a trip for each phrase said, none for the quiet listening");
+}
+
+/// A minute without a word ends the session: the microphone closes and nothing went to Thinking.
+#[tokio::test(start_paused = true)]
+async fn a_session_ends_after_a_minute_of_quiet() {
+    let rig = rig(Script::saying("Делаю."), &[]);
+    rig.channel.session("touch");
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    for _ in 0..70 {
+        if rig.channel.view().session.is_none() {
+            break;
+        }
+        rig.port.hear(&silence(1_000));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    until_in(&rig, "the session is over", || rig.channel.view().session.is_none()).await;
+    until("quiet", || rig.channel.view().state == State::Quiet).await;
+    assert!(rig.script.phrases().is_empty());
+    assert_eq!(rig.channel.view().problem, None, "the quiet is no problem");
+    let tones = rig.port.played().len();
+    assert_eq!(tones, 1, "one «слушаю» at the start, the listening on after a silence makes no sound");
+}
+
+/// The usual key in a session: the talk as usual from now on, and its phrase goes home.
+#[tokio::test(start_paused = true)]
+async fn the_usual_key_ends_the_session_and_its_phrase_goes_home() {
+    let rig = rig(Script::saying("Сейчас пять."), &["который час"]);
+    rig.channel.session("touch");
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.channel.press();
+    until("the session is over", || rig.channel.view().session.is_none()).await;
+    until("it listens", || rig.channel.view().state == State::Listening).await;
+    rig.port.hear(&said(900));
+    until("the phrase reaches Thinking", || rig.script.phrases().len() == 1).await;
+    assert_eq!(rig.script.phrases()[0].to.part, None);
+}
+
+/// A notice while the session listens and nobody speaks: it is said, and the session listens again after it. The
+/// answer to its question goes home, not to the part.
+#[tokio::test(start_paused = true)]
+async fn a_notice_is_said_in_a_session_and_its_answer_goes_home() {
+    let rig = rig(Script::saying("На столе."), &["да"]);
+    rig.channel.session("touch");
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.script.notice(ready_notice());
+    until("the line is said", || spoken(&rig).iter().any(|line| line.starts_with("Курс валют"))).await;
+    until("the window opens for the answer", || rig.channel.view().state == State::Window).await;
+    assert_eq!(rig.channel.view().why.as_deref(), Some("ready"));
+    rig.port.hear(&said(500));
+    until("«да» reaches Thinking", || rig.script.phrases().len() == 1).await;
+    let answer = rig.script.phrases().remove(0);
+    assert_eq!((answer.context.answer_to.as_deref(), answer.to.part), (Some("ready"), None));
+    until_in(&rig, "the session listens again", || rig.channel.view().why.as_deref() == Some("session")).await;
+    rig.channel.end_session();
+    until("quiet", || rig.channel.view().state == State::Quiet).await;
+    assert_eq!(rig.channel.view().session, None);
+    assert_eq!(rig.port.capturing(), None, "«Хватит» closes the microphone nobody spoke into");
+}

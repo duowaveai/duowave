@@ -52,7 +52,7 @@ use sha2::Digest;
 
 use super::controller::{PackageView, PlacementNow, PluginHost};
 use super::install::{self, Expected, MAX_ARCHIVE};
-use super::manifest::{agent_card, valid_id, AgentCard, PackageKind, HOST_API, MAX_LICENSE};
+use super::manifest::{agent_card, author_of, valid_id, AgentCard, Author, PackageKind, HOST_API, MAX_LICENSE};
 use super::registry;
 use crate::config::PluginsConfig;
 use crate::core::availability::Placement;
@@ -166,6 +166,8 @@ pub struct Entry {
     /// What it will need (an engine, room): the same language as a voice's `needs`, as the feed gives it.
     pub needs: Value,
     pub license: Option<String>,
+    /// Who made it (`author` of the feed, from its manifest): a package of the community names its author.
+    pub author: Option<Author>,
     pub verified: bool,
     /// Its `budget.memoryMb`, as the feed tells it: on the station, what does not fit is shown as not going here.
     pub memory_mb: Option<u64>,
@@ -598,6 +600,8 @@ fn entry(value: &Value, base: &url::Url) -> Result<Entry, String> {
         Some(_) => return Err(at(&crate::tr!("needs: список"))),
     };
     let license = text("license").map(|license| license.chars().take(MAX_LICENSE).collect());
+    // A wrong author leaves the entry as it is, without the line: the catalog's own build checks it (tools/check.mjs).
+    let author = author_of(value.get("author")).ok().flatten();
     let publisher = text("publisher").filter(|publisher| valid_id(publisher)).map(str::to_string);
     let verified = value.get("verified").and_then(Value::as_bool).unwrap_or(false);
     let memory_mb = value.pointer("/budget/memoryMb").and_then(Value::as_u64);
@@ -687,6 +691,7 @@ fn entry(value: &Value, base: &url::Url) -> Result<Entry, String> {
         samples,
         needs,
         license,
+        author,
         verified,
         memory_mb,
         runtime,
@@ -1114,6 +1119,7 @@ pub struct CatalogEntryView {
     /// that speaks several names them all here, so one package may later hold a kit per language.
     pub languages: Vec<String>,
     pub license: Option<String>,
+    pub author: Option<Author>,
     pub verified: bool,
     pub runs: Vec<&'static str>,
     pub min_gateway: Option<String>,
@@ -2474,6 +2480,7 @@ impl PackageCatalog {
                                 entry.languages.clone()
                             },
                             license: entry.license.clone(),
+                            author: entry.author.clone(),
                             verified: entry.verified,
                             runs: entry.runs.iter().map(|runs| runs.as_str()).collect(),
                             min_gateway: entry.min_gateway.as_ref().map(ToString::to_string),
@@ -3823,6 +3830,16 @@ pub mod tests {
         value["sha256"] = json!("a".repeat(64));
         value["size"] = json!(10);
         let character = entry(&value, &base).unwrap();
+        assert_eq!(character.author, None, "ours name no author");
+        // A package of the community names its author; a wrong one leaves the entry without the line.
+        let mut authored = value.clone();
+        authored["author"] = json!({"name": "Silikin", "url": "https://github.com/Silikin"});
+        assert_eq!(
+            entry(&authored, &base).unwrap().author,
+            Some(Author { name: "Silikin".into(), url: Some("https://github.com/Silikin".into()) })
+        );
+        authored["author"] = json!({"name": "Silikin", "url": "javascript:alert(1)"});
+        assert_eq!(entry(&authored, &base).unwrap().author, None);
         let installed = semver::Version::new(1, 1, 0);
         assert_eq!(entry_state(&character, None, Placement::Pc, false, None).0, EntryState::Available);
         assert_eq!(entry_state(&character, Some(&installed), Placement::Pc, false, None).0, EntryState::Update);

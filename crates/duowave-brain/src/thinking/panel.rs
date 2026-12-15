@@ -34,7 +34,7 @@ pub fn phrase_of(principal: &Principal, turn: &Turn) -> Phrase {
         lang: None,
         alts: Vec::new(),
         who: Who { person: Some(principal.id.clone()), name: Some(principal.name.clone()), sure: door::Sure::Known },
-        to: To { agent: turn.origin.character.clone(), by: By::Chat, name: turn.origin.name.clone() },
+        to: To { agent: turn.origin.character.clone(), by: By::Chat, name: turn.origin.name.clone(), part: None },
         place: Place { device: COMPUTER.to_string(), room: None, kind: Kind::Computer, screen: true, speaker: true },
         hands: Vec::new(),
         opened,
@@ -60,11 +60,24 @@ pub fn talk(thinking: &std::sync::Arc<OurThinking>, principal: &Principal, turn:
     let mut phrase = phrase_of(principal, turn);
     // The chat is said to the computer: its hands (its timers) as its voice has them.
     phrase.hands = thinking.hands_of(COMPUTER);
+    through(thinking.clone(), phrase)
+}
+
+/// The panel's phrase to one of the computer's own parts (`to.part`): «На компьютере …» typed on this computer goes to
+/// «Управление экраном» as it would by voice (docs/plans/touch-voice.md).
+pub fn to_part(part: &str, thinking: std::sync::Arc<dyn door::Thinking>, principal: &Principal, turn: &Turn) -> Talk {
+    let mut phrase = phrase_of(principal, turn);
+    phrase.to.part = Some(part.to_string());
+    through(thinking, phrase)
+}
+
+/// A phrase through a door: its events as the talk's.
+fn through<T: door::Thinking + ?Sized + 'static>(thinking: std::sync::Arc<T>, phrase: Phrase) -> Talk {
     let id = phrase.turn.clone();
-    let mut events = door::Thinking::phrase(&**thinking, phrase);
+    let mut events = door::Thinking::phrase(&*thinking, phrase);
     let (sender, receiver) = mpsc::unbounded_channel();
     let cancel = CancellationToken::new();
-    let (stop, thinking) = (cancel.clone(), thinking.clone());
+    let stop = cancel.clone();
     tokio::spawn(async move {
         let (mut by, mut work, mut asks) = ("home", None::<String>, false);
         loop {

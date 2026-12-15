@@ -8,8 +8,9 @@ publish.workspace = true
 
 [features]
 # The floor itself: without it the crate is empty (lib.rs), so a station's build of the whole workspace leaves it out.
-# The gateway's feature `pc` turns it on.
-pc = []
+# The gateway's feature `pc` turns it on. It stands on the computer's own ear: «Управление экраном» opens its session
+# (touch/routes.rs, docs/plans/touch-voice.md).
+pc = ["duowave-ears/computer-ear"]
 # A browser on the call page (/calls) over WebRTC: webrtc-rs, pure Rust (calls/webrtc_endpoint.rs).
 webrtc = ["pc", "dep:webrtc", "dep:rtc"]
 # Calls through a LiveKit room: LiveKit's Rust SDK, which downloads a prebuilt libwebrtc at build time.

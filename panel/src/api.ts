@@ -1324,6 +1324,88 @@ export type MeetingEvent =
     | { type: 'failed'; error: string }
     | { type: 'notes'; id: string; state: 'writing' | 'done' | 'failed'; error: string | null };
 
+// ─── «Управление экраном» (docs/plans/touch.md; crates/duowave-pc/src/touch/routes.rs) ─────────────────────────────────────────
+
+/** Whether this Mac takes «Управление экраном»: Apple silicon with 16 GB and more; 8 to 16 GB is tight; less does not fit. */
+export type TouchFit = 'fits' | 'tight' | 'lowMemory' | 'notHere';
+
+export interface TouchMachine {
+    /** «Apple M4 Max». */
+    chip?: string;
+    memoryGb?: number;
+    fit: TouchFit;
+}
+
+/** `PUT /api/v1/touch` takes any part of it. `key` is a combination as the app names it (`Ctrl+Alt+Space`). */
+export interface TouchSettings {
+    /** The developer's switch (stage 1): the page, the key and the works exist only with it on. */
+    on: boolean;
+    key: string;
+    /** «ОЗУ впритык»: on all the same. */
+    tightOk: boolean;
+    /** «Кто может вызывать голосом» → «Вы и колонки дома»: «На компьютере …» said to a station commands this screen. */
+    stations: boolean;
+}
+
+/** Where the model and its environments are. `ready`: downloaded, the server asleep until a command. */
+export type TouchPhase = 'off' | 'missing' | 'installing' | 'ready' | 'starting' | 'running' | 'failed';
+
+/** The download's step now. */
+export type TouchStep =
+    | { step: 'checking' }
+    | { step: 'environment'; server: boolean }
+    | { step: 'model'; bytes: number; total: number }
+    | { step: 'verifying' };
+
+/**
+ * `GET /api/v1/touch`: only a caller on this computer with the settings right. `app` false: the desktop app gave no
+ * hands, and there is no «Управление экраном» here.
+ */
+export interface TouchView {
+    app: boolean;
+    os: 'mac' | 'windows' | 'linux';
+    settings: TouchSettings;
+    machine: TouchMachine;
+    phase: TouchPhase;
+    step?: TouchStep;
+    error?: string;
+    /** The server fell three times in five minutes: it waits for «Повторить». */
+    paused: boolean;
+    sizes: { model: number; environments: number; toCome: number };
+    permissions: { accessibility: boolean; screenRecording: boolean };
+    /** The model that plans the steps: it must see pictures; `cloud` — the frames leave this Mac. */
+    thinking?: { title: string; cloud: boolean; pictures: boolean };
+    keyProblem?: 'taken' | 'unreadable';
+    /** The work that acts now. */
+    acting?: { target: string; line?: string; steps: number };
+    /** A command could act now: «Управлять голосом» and the pill's «Экран» begin a session. */
+    ready: boolean;
+}
+
+/** One app's rule in «Что можно на экране». */
+export interface TouchAppRule {
+    bundle: string;
+    name: string;
+    right: AgentRight;
+}
+
+/** «Что можно на экране» (`GET|PUT /api/v1/touch/rights`); `PUT` takes any part, `apps` whole. */
+export interface TouchRights {
+    act: AgentRight;
+    open: AgentRight;
+    /** Sending, paying, publishing, deleting: `ask` or `never` («allow» reads as «ask»). */
+    dangerous: AgentRight;
+    online: AgentRight;
+    apps: TouchAppRule[];
+    steps: number;
+    minutes: number;
+}
+
+/** The rights, and the apps never touched whatever is stored (DuoWave, Keychain Access, Passwords). */
+export interface TouchRightsView extends TouchRights {
+    never: string[];
+}
+
 /** Облачный слух и голос колонки (`/api/v1/speech/cloud`, docs/plans/speaker-alone.md). */
 export type CloudService = 'openai' | 'groq' | 'custom' | 'off';
 export type CloudPart = 'hearing' | 'voice';
@@ -3036,7 +3118,7 @@ export interface LiveVoice {
     device: string;
     state: AppVoiceState;
     level?: number;
-    why?: 'question' | 'work' | 'ready' | 'barge';
+    why?: 'question' | 'work' | 'ready' | 'barge' | 'session';
     wait?: number;
     request?: string;
     parked?: string;
@@ -3046,6 +3128,8 @@ export interface LiveVoice {
     language?: string;
     /** Таймеры компьютера, звенящие первыми: пилюля ведёт отсчёт ближайшего и показывает звенящий со «Стоп». */
     timers?: TimerView[];
+    /** Сессия части (`touch`, docs/plans/touch-voice.md): каждая фраза идёт ей, ухо слушает снова после каждой. */
+    session?: string;
 }
 
 /** Ухо приложения сейчас (`GET /api/v1/talk/voice` → `state`). */
@@ -3062,6 +3146,8 @@ export interface VoiceView {
     language?: string;
     /** Таймеры компьютера, как в `LiveVoice`. */
     timers?: TimerView[];
+    /** Сессия части, как в `LiveVoice`. */
+    session?: string;
 }
 
 /** Пилюля полосы поверх окон: её рамка в CSS px и есть ли что показать (`POST /api/v1/talk/voice/strip`). */
@@ -4007,6 +4093,8 @@ export interface PackageView {
     /** Проверен нами: всё из нашего каталога; поставленное руками и из чужих каталогов — нет. */
     verified?: boolean;
     license?: string | null;
+    /** Кто сделал (`author` манифеста). Шлюз постарше не присылает. */
+    author?: PackageAuthor | null;
     /** Откуда пакет — от этого зависят кнопки: системный не выключить, встроенный не удалить, свой — всё. */
     origin?: PackageOrigin;
     /** Плагин с prefer: home на колонке с сервером: где он работает сейчас. */
@@ -5049,6 +5137,12 @@ export interface PackagesView {
 export type CatalogState = 'available' | 'installed' | 'update' | 'incompatible' | 'needsSignature';
 
 /** Пакет из ленты каталога с его состоянием на этом шлюзе. */
+/** Автор пакета сообщества, как его называет манифест: имя и, если есть, страница (только https). */
+export interface PackageAuthor {
+    name: string;
+    url?: string | null;
+}
+
 export interface CatalogEntry {
     id: string;
     kind: PackageKind;
@@ -5058,6 +5152,8 @@ export interface CatalogEntry {
     /** The languages it speaks, its own first; none from an older gateway — Russian. */
     languages?: string[];
     license?: string | null;
+    /** Кто сделал пакет сообщества: имя и страница (https). У наших пакетов нет. */
+    author?: PackageAuthor | null;
     verified?: boolean;
     runs?: string[];
     minGateway?: string | null;
@@ -6782,6 +6878,33 @@ export const api = {
         ownCall<{ template: string; text: string }>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/notes`, template ? { template } : {}),
     /** «Показать в папке»: the meeting's folder in Finder or Explorer. */
     revealMeeting: (id: string) => ownCall<{ shown: boolean }>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/reveal`, {}),
+    // «Управление экраном» (docs/plans/touch.md): this computer's own gateway, past the pass — the screen, the model and the rights
+    // are this Mac's.
+    touch: () => ownCall<TouchView>('GET', '/api/v1/touch'),
+    /** Any part of the settings; 409 for a gateway without the app. */
+    setTouch: (change: Partial<TouchSettings>) => ownCall<TouchView>('PUT', '/api/v1/touch', change),
+    /** «Проверить снова»: the chip and the memory read again. */
+    checkTouch: () => ownCall<TouchView>('POST', '/api/v1/touch/check', {}),
+    /** «Скачать»: the model and its environments in the background; 409 when the Mac does not take it. */
+    installTouch: () => ownCall<TouchView>('POST', '/api/v1/touch/install', {}),
+    /** «Отменить»: what came down stays for the next try. */
+    cancelTouch: () => ownCall<TouchView>('POST', '/api/v1/touch/cancel', {}),
+    /** «Повторить»: the server's falls and the last error forgotten. */
+    retryTouch: () => ownCall<TouchView>('POST', '/api/v1/touch/retry', {}),
+    /** «Удалить модель»: 409 while a work acts or the model comes down. */
+    removeTouchModel: () => ownCall<TouchView>('DELETE', '/api/v1/touch/model'),
+    /** «Разрешить»: the system's question and System Settings' pane; `screen` — «Запись экрана». */
+    touchPermission: (screen: boolean) => ownCall<TouchView>('POST', '/api/v1/touch/permission', { screen }),
+    touchRights: () => ownCall<TouchRightsView>('GET', '/api/v1/touch/rights'),
+    setTouchRights: (change: Partial<TouchRights>) => ownCall<TouchRightsView>('PUT', '/api/v1/touch/rights', change),
+    /** A command typed on the page, as one said by the key: what DuoWave says, and the work. */
+    touchCommand: (text: string) => ownCall<{ said: string; work: string }>('POST', '/api/v1/touch/command', { text }),
+    /** The work that acts stops, as Escape does. */
+    stopTouch: () => ownCall<TouchView>('POST', '/api/v1/touch/stop', {}),
+    /** «Управлять голосом» (docs/plans/touch-voice.md): every phrase goes to the screen until «хватит» or a minute of quiet. */
+    touchListen: () => ownCall<{ listening: boolean }>('POST', '/api/v1/touch/listen', {}),
+    /** «Хватит»: the session ends, a command already said goes on. */
+    touchListenStop: () => ownCall<{ listening: boolean }>('DELETE', '/api/v1/touch/listen'),
     /** «Безопасность Windows» на странице, где Smart App Control: решает человек, шлюз ничего не меняет. */
     openWindowsSecurity: () => ownCall<{ opened: boolean }>('POST', '/api/v1/system/windows-security/open', {}),
     /** `password` — свой пароль root колонки, когда пустой не подошёл: шлюз хранит его зашифрованным, только если подошёл. */

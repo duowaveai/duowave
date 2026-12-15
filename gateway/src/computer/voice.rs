@@ -552,10 +552,16 @@ fn people_of(app: &App) -> People {
 }
 
 impl door::Thinking for HomeThinking {
-    fn phrase(&self, phrase: Phrase) -> Events {
-        if let Some(app) = self.app.upgrade() {
-            if let Some((hub, peer)) = hub(&app) {
-                return self.through(&app, hub, peer, phrase);
+    fn phrase(&self, mut phrase: Phrase) -> Events {
+        // A phrase for one of this computer's own parts («Управление экраном» acts on this screen) stays here, hub or
+        // not: said by its own key, or calling it by its words («На компьютере …», docs/plans/touch-voice.md).
+        if phrase.to.part.is_none() {
+            if let Some(app) = self.app.upgrade() {
+                if let Some(part) = app.own_parts.called(&phrase.text) {
+                    phrase.to.part = Some(part);
+                } else if let Some((hub, peer)) = hub(&app) {
+                    return self.through(&app, hub, peer, phrase);
+                }
             }
         }
         door::Thinking::phrase(&*self.local, phrase)
