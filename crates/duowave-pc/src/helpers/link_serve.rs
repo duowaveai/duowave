@@ -811,6 +811,9 @@ pub struct LinkServer {
     /// The connection key a hub was offered for a window only (docs/plans/self-host.md, stage 1): the pairing it
     /// proves gives that home nothing, «Помогать» off. Its owner turns that on later on «Этот компьютер».
     window_key: Mutex<Option<ConnectionKey>>,
+    /// The connection key a hub was offered when this computer asked into its home with a code («Подключить к
+    /// дому»): the pairing it proves is with the home this computer joined, whose hub it may take (2.3).
+    joining_key: Mutex<Option<ConnectionKey>>,
     pub shared: Arc<LinkServerShared>,
     pub throttle: LinkThrottle,
     /// Wrong link keys over plain HTTP waiting their second (`PLAIN_WAITS`).
@@ -897,6 +900,7 @@ impl LinkServer {
             key: Mutex::new(None),
             armed_until: Mutex::new(None),
             window_key: Mutex::new(None),
+            joining_key: Mutex::new(None),
             shared: Arc::new(LinkServerShared {
                 pairing: PairGate {
                     open: Mutex::new(HashSet::new()),
@@ -1082,6 +1086,30 @@ impl LinkServer {
         locked(&self.window_key).as_ref().is_some_and(|window| same(window.bytes(), key.bytes()))
     }
 
+    /// The pairing that proves this key is with a home this computer asked into with a code: the home it joined.
+    pub fn joining(&self, key: &ConnectionKey) {
+        *locked(&self.joining_key) = Some(key.clone());
+    }
+
+    /// Whether a pairing that proved `key` is with a home this computer asked into.
+    fn for_joining(&self, key: &ConnectionKey) -> bool {
+        locked(&self.joining_key).as_ref().is_some_and(|joining| same(joining.bytes(), key.bytes()))
+    }
+
+    /// The kept key taken again for what is left of its quarter of an hour, never a new key: an old hub armed it for
+    /// the new hub in a move's commit (docs/plans/self-host.md, 2.3) and started again as its Турбо, and that start
+    /// forgot the arm while the new hub comes with that very key (the hand check of 15.12 found it refused so).
+    pub fn arm_again(&self, left: Duration) {
+        if left.is_zero() || self.key_state().is_none() {
+            return;
+        }
+        let until = Instant::now() + left.min(ARMED_FOR);
+        let mut armed = locked(&self.armed_until);
+        if armed.is_none_or(|at| at < until) {
+            *armed = Some(until);
+        }
+    }
+
     /// «Сменить ключ»: a new key, taken for the next 15 minutes; the old one opens nothing more.
     pub fn rotate(&self, actor: Option<Actor>) -> ConnectionKey {
         let key = ConnectionKey::new();
@@ -1124,6 +1152,7 @@ impl LinkServer {
         self.store_key(&key);
         *state = Some(KeyState { key, since: Some(now_iso()) });
         *locked(&self.window_key) = None;
+        *locked(&self.joining_key) = None;
         true
     }
 
@@ -1706,6 +1735,9 @@ async fn exchange(
         secrets.get(HOME_KEY).is_some_and(|home_key| same(&field("homeMac"), &transcript.home_proof(&home_key)));
     // A window only (docs/plans/self-host.md, stage 1): the hub on a server shows its panel here and takes nothing.
     let window = server.for_window(&key);
+    // The hub of a home this computer asked into with a code, or one typed by its address for a window: the home it
+    // joined, whose hub it may take (`HubTake`).
+    let joined = window || server.for_joining(&key);
     let abilities =
         if window { super::contract::Abilities::default() } else { super::clients::given_at_pairing(own_home) };
     // Things at hand are told as not at home until the link itself comes: its own address says (`LinkOrigin.near`).
@@ -1724,7 +1756,7 @@ async fn exchange(
     // «Помогаю» that does not read is never written over: no key given out, the connection key not spent.
     let (client, link_key) = server
         .clients
-        .pair_giving(&home, &gateway, own_home, Some(binding), abilities, window)
+        .pair_giving(&home, &gateway, own_home, Some(binding), abilities, window, joined)
         .map_err(|_| Spoiled::Quiet)?;
     pending.id = Some(client.clone());
     // Wrapped: behind a proxy this answer crosses a plain hop, and the key must not be read there.

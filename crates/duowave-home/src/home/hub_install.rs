@@ -1,8 +1,8 @@
 //! The hub's snapshot and its install (docs/plans/self-host.md, 2.3).
 //!
 //! The old hub packs the home: the database (`VACUUM INTO`, read only) with its secrets sealed again under the move's
-//! one-time key — the hub's own key never leaves it —, the skills, the packages, the apps' files and history, and the
-//! content. The archive goes in pieces of at most 8 MB, each sealed (AES-256-GCM, bound to the move, its place and
+//! one-time key — the hub's own key never leaves it —, the skills, the packages, the apps' files and history, the
+//! content, and the works' files (`files/work`: what the works' cards show). The archive goes in pieces of at most 8 MB, each sealed (AES-256-GCM, bound to the move, its place and
 //! their count) and named by its sha256. The person's own files (`files/home`) stay where they are.
 //!
 //! The new hub keeps the pieces in a folder of its own and checks each; nothing else on it changes until the commit.
@@ -13,7 +13,9 @@
 //! `hub-install.failed` saying why; the old hub reads it and goes on as the hub.
 //!
 //! The old hub steps down the same way (`step_down_at_start`): its home's database is set aside as a file, for
-//! «Вернуть хаб сюда», and it starts again with its own parts only — a device joined to the new hub.
+//! «Вернуть хаб сюда», the home's folders with it, and it starts again with its own parts only — a device joined to
+//! the new hub. Nothing of the home stays in place beside a database that no longer knows it: the start's sweeps
+//! would take it for leftovers (the hand check of 15.12 lost the works' files so).
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -38,7 +40,8 @@ pub const SPARE: u64 = 256 * 1024 * 1024;
 /// The largest piece sent over the link.
 pub const PIECE: usize = 8 * 1024 * 1024;
 /// The folders of the home that go with the hub, by their names in the snapshot.
-pub const FOLDERS: [&str; 6] = ["skills", "packages", "packages-dev", "package-history", "plugin-files", "content"];
+pub const FOLDERS: [&str; 7] =
+    ["skills", "packages", "packages-dev", "package-history", "plugin-files", "content", "works"];
 /// Secrets that are each device's own, kept where they are: the link's identity and the homes it helps, the pair's and
 /// the ears' keys, the pair's door, the agent's machine, the work systems and the stations of this computer, the
 /// panel's sign-in.
@@ -143,6 +146,11 @@ pub fn new_move() -> String {
     format!("m-{}", crate::utils::ids::random_hex(6))
 }
 
+/// The name in the snapshot of a folder at `path` on this gateway.
+fn folder_name(config: &Config, path: &Path) -> Option<String> {
+    FOLDERS.iter().find(|name| folder_path(config, name).as_deref() == Some(path)).map(|name| name.to_string())
+}
+
 /// Where a folder of the snapshot is on this gateway; None for a name that is none of `FOLDERS`.
 pub fn folder_path(config: &Config, name: &str) -> Option<PathBuf> {
     match name {
@@ -152,6 +160,8 @@ pub fn folder_path(config: &Config, name: &str) -> Option<PathBuf> {
         "package-history" => Some(config.plugins.history_dir()),
         "plugin-files" => Some(crate::plugins::files::root_of(&config.data_dir)),
         "content" => Some(config.skills.content_dir.clone()),
+        // The works' files: what DuoWave took for the works' cards (`files/work/<id>`, places.rs in duowave-apps).
+        "works" => Some(config.data_dir.clone().unwrap_or_else(|| PathBuf::from("data")).join("files").join("work")),
         _ => None,
     }
 }
@@ -638,6 +648,9 @@ pub struct Installed {
     pub at: String,
     /// Where this gateway's own database was set aside.
     pub aside: String,
+    /// The home's folders put in place, by their names in the snapshot.
+    #[serde(default)]
+    pub folders: Vec<String>,
     /// The event `hub.moved` was written.
     #[serde(default)]
     pub told: bool,
@@ -711,6 +724,7 @@ pub fn install_at_start(state_dir: &Path, config: &Config) -> Result<Option<Inst
         ms: install.ms,
         at: now_iso(),
         aside: aside.display().to_string(),
+        folders: moved_folders.iter().filter_map(|(target, _)| folder_name(config, target)).collect(),
         told: false,
     };
     write_json(&state_dir.join(INSTALLED), &installed).map_err(|error| error.to_string())?;
@@ -811,6 +825,7 @@ fn keep_own(home: &Path, own: &Path, install: &Install) -> Result<(), String> {
             keep_rows(&connection, table, "1")?;
         }
         set_setting(&connection, "hub_epoch", &serde_json::json!(install.epoch))?;
+        drop_own_entry(&connection)?;
         // The hub is here now: a step-down of before («Вернуть хаб сюда») is over.
         connection.execute("DELETE FROM main.settings WHERE key = 'hub_moved'", [])?;
         Ok(())
@@ -864,6 +879,40 @@ fn keep_rows(connection: &Connection, table: &str, filter: &str) -> rusqlite::Re
     )
 }
 
+/// The home's helpers list as the old hub kept it names this gateway too, the Турбо it was: a hub is no Турбо of
+/// itself (the hand check of 15.12 showed the hub twice, as itself and as «Турбо на связи»). That entry goes, its pin
+/// and its key with it; this gateway's own id says which one it is, never its address.
+fn drop_own_entry(connection: &Connection) -> rusqlite::Result<()> {
+    use rusqlite::OptionalExtension;
+    use serde_json::Value;
+    let own: Option<String> = connection
+        .query_row("SELECT items FROM main.state WHERE kind = ?1 AND device = ''", params![OWN_ID], |row| row.get(0))
+        .optional()?;
+    let Some(own) = own.and_then(|text| serde_json::from_str::<String>(&text).ok()) else { return Ok(()) };
+    let setting = |key: &str| -> rusqlite::Result<Option<Value>> {
+        let text: Option<String> = connection
+            .query_row("SELECT value FROM main.settings WHERE key = ?1", params![key], |row| row.get(0))
+            .optional()?;
+        Ok(text.and_then(|text| serde_json::from_str(&text).ok()))
+    };
+    let Some(Value::Array(list)) = setting("helpers")? else { return Ok(()) };
+    let (mine, rest): (Vec<Value>, Vec<Value>) =
+        list.into_iter().partition(|entry| entry.get("helperId").and_then(Value::as_str) == Some(own.as_str()));
+    if mine.is_empty() {
+        return Ok(());
+    }
+    set_setting(connection, "helpers", &Value::Array(rest))?;
+    let ids: Vec<&str> = mine.iter().filter_map(|entry| entry.get("id").and_then(Value::as_str)).collect();
+    if let Some(Value::Object(mut pins)) = setting("helper_pins")? {
+        pins.retain(|id, _| !ids.contains(&id.as_str()));
+        set_setting(connection, "helper_pins", &Value::Object(pins))?;
+    }
+    for id in ids {
+        connection.execute("DELETE FROM main.secrets WHERE id = ?1", params![format!("helper:{id}:key")])?;
+    }
+    Ok(())
+}
+
 fn set_setting(connection: &Connection, key: &str, value: &serde_json::Value) -> rusqlite::Result<usize> {
     connection.execute(
         "INSERT INTO main.settings (key, value, is_default, updated_at) VALUES (?1, ?2, 0, ?3)
@@ -900,6 +949,9 @@ pub struct Moved {
     /// the voice of a station in «Ваш ИИ» to Yandex.
     #[serde(default)]
     pub alice: Vec<String>,
+    /// The home's folders set aside with its database at the step-down, by their names in the snapshot.
+    #[serde(default)]
+    pub folders: Vec<String>,
 }
 
 /// Where the hub went, on a device that was the hub: its own (`transfer::LOCAL_SETTINGS`).
@@ -948,7 +1000,7 @@ pub fn step_down_later(state_dir: &Path, moved: &Moved) -> std::io::Result<()> {
 /// secrets, the home's name and key (it stays a device of that home), its id, the people who sign in at it, its
 /// folders, the stations it let in (their voice still comes here) — and says where the hub went (`hub_moved`).
 /// Anything failing puts the home's database back as it was.
-pub fn step_down_at_start(state_dir: &Path) -> Result<Option<Moved>, String> {
+pub fn step_down_at_start(state_dir: &Path, config: &Config) -> Result<Option<Moved>, String> {
     let marker = state_dir.join(STEP_DOWN);
     if !marker.is_file() {
         return Ok(None);
@@ -991,6 +1043,17 @@ pub fn step_down_at_start(state_dir: &Path) -> Result<Option<Moved>, String> {
         tracing::error!(target: "home", "hub step-down: failed, the home's database put back: {why}");
         put_back(state_dir, &kept);
         return Err(why);
+    }
+    // The home's folders go aside with its database: the new hub has them, and here a database that no longer knows
+    // the home would take them for leftovers. One that does not move stays where it is, said in the log.
+    for name in FOLDERS {
+        let Some(target) = folder_path(config, name).filter(|path| path.exists()) else { continue };
+        let aside = kept.join("folders").join(name);
+        let gone = std::fs::create_dir_all(kept.join("folders")).and_then(|()| move_path(&target, &aside));
+        match gone {
+            Ok(()) => moved.folders.push(name.to_string()),
+            Err(error) => tracing::warn!(target: "home", "hub step-down: the folder {name} stays in place: {error}"),
+        }
     }
     write_json(&state_dir.join(STEPPED_DOWN), &moved).map_err(|error| error.to_string())?;
     tracing::info!(target: "home", "hub step-down: the hub is «{}» now; the home's database is in {}", moved.to_name, kept.display());

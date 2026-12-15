@@ -100,6 +100,10 @@ fn hub() -> Gateway {
     let content = folder_path(&config, "content").unwrap();
     std::fs::create_dir_all(&content).unwrap();
     std::fs::write(content.join("big.bin"), vec![7u8; PIECE + 1000]).unwrap();
+    // A work's card's picture: on disk only, its card in the database.
+    let work = folder_path(&config, "works").unwrap().join("w0123456789ab");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::write(work.join("chart.png"), b"png").unwrap();
     hub
 }
 
@@ -176,6 +180,25 @@ fn pieces_open_only_for_their_move_their_place_and_their_count() {
 #[test]
 fn a_home_packed_on_the_hub_is_put_in_place_on_the_turbo_which_keeps_its_own() {
     let hub = hub();
+    let turbo = turbo();
+    let turbo_id = turbo.own_id().unwrap();
+    // The hub's list of its Турбо names the one that takes the home, with its pin and key, beside another.
+    let entry = |id: &str, helper: &str| serde_json::json!({ "id": id, "name": id, "url": "https://192.0.2.7:7781", "kind": "home", "enabled": true, "helperId": helper });
+    let set = |key: &str, value: serde_json::Value| {
+        hub.db
+            .with(|c| {
+                c.execute(
+                    "INSERT INTO settings (key, value, is_default, updated_at) VALUES (?1, ?2, 0, '2026-12-15T17:00:00Z') \
+                     ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                    params![key, value.to_string()],
+                )
+            })
+            .unwrap();
+    };
+    set("helpers", serde_json::json!([entry("home-taker", &turbo_id), entry("home-other", "gateway-other")]));
+    set("helper_pins", serde_json::json!({ "home-taker": "pin-1", "home-other": "pin-2" }));
+    hub.secrets.set("helper:home-taker:key", Some("dwk-taker")).unwrap();
+    hub.secrets.set("helper:home-other:key", Some("dwk-other")).unwrap();
     // An event still in the log's queue as the move begins goes with the home.
     hub.db.course().write(
         crate::course::Event::new(
@@ -200,8 +223,6 @@ fn a_home_packed_on_the_hub_is_put_in_place_on_the_turbo_which_keeps_its_own() {
         assert!(!String::from_utf8_lossy(&piece).contains(hub_key.trim()), "the hub's own key never leaves it");
     }
 
-    let turbo = turbo();
-    let turbo_id = turbo.own_id().unwrap();
     let home = hub.identity.home().unwrap().id;
     assert_ne!(turbo.identity.home().unwrap().id, home);
     take(&hub, &turbo, &packed, "m-0123456789ab", 1);
@@ -218,6 +239,7 @@ fn a_home_packed_on_the_hub_is_put_in_place_on_the_turbo_which_keeps_its_own() {
         drop((turbo.db, turbo.settings, turbo.secrets, turbo.identity));
         let installed = install_at_start(&root.path().join("state"), &config).unwrap().expect("installed");
         assert_eq!((installed.epoch, installed.bytes > PIECE as u64, installed.told), (1, true, false));
+        assert_eq!(installed.folders, ["skills", "packages", "content", "works"], "the folders it put in place");
         let (db, settings, secrets, identity) = open(root.path());
         Gateway { root, db, settings, secrets, identity }
     };
@@ -232,6 +254,13 @@ fn a_home_packed_on_the_hub_is_put_in_place_on_the_turbo_which_keeps_its_own() {
     assert_eq!(turbo.own_id().as_deref(), Some(turbo_id.as_str()), "its gateway id kept");
     assert_eq!(turbo.settings.get(&GATEWAY_SELF, None).map(|me| me.id).as_deref(), Some(turbo_id.as_str()));
     assert_eq!(turbo.folders(), vec!["files/home/Подключено/Флешка"], "its folders kept, not the hub's");
+    // A hub is no Турбо of itself: its own entry went, with its pin and key; the other Турбо stays.
+    let helpers = turbo.settings.raw("helpers").unwrap();
+    let ids: Vec<&str> = helpers.as_array().unwrap().iter().map(|entry| entry["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["home-other"]);
+    assert_eq!(turbo.settings.raw("helper_pins"), Some(serde_json::json!({ "home-other": "pin-2" })));
+    assert_eq!(turbo.secrets.get("helper:home-taker:key"), None);
+    assert_eq!(turbo.secrets.get("helper:home-other:key").as_deref(), Some("dwk-other"));
     let came: i64 = turbo
         .db
         .with(|c| {
@@ -242,6 +271,8 @@ fn a_home_packed_on_the_hub_is_put_in_place_on_the_turbo_which_keeps_its_own() {
     let config = turbo.config();
     assert!(folder_path(&config, "skills").unwrap().join("morning.md").is_file(), "the skills came");
     assert!(folder_path(&config, "packages").unwrap().join("p-0123456789ab/1.0.0/manifest.json").is_file());
+    let work = folder_path(&config, "works").unwrap().join("w0123456789ab/chart.png");
+    assert_eq!(std::fs::read(work).unwrap(), b"png", "the works' files came with their cards (hand check 15.12)");
     assert_eq!(
         std::fs::metadata(folder_path(&config, "content").unwrap().join("big.bin")).unwrap().len(),
         PIECE as u64 + 1000
@@ -419,14 +450,27 @@ fn an_old_hub_steps_down_to_its_own_parts_its_home_kept_aside() {
         ms: 20,
         told: false,
         alice: vec!["kitchen".into()],
+        folders: Vec::new(),
     };
     step_down_later(&hub.state(), &moved).unwrap();
     let home_key = hub.secrets.get(HOME_KEY);
+    let config = hub.config();
     let root = hub.root;
     drop((hub.db, hub.settings, hub.secrets, hub.identity));
     let state = root.path().join("state");
-    let done = step_down_at_start(&state).unwrap().expect("stepped down");
-    assert!(PathBuf::from(&done.kept).join(DB_FILE).is_file(), "the home's database kept aside");
+    let done = step_down_at_start(&state, &config).unwrap().expect("stepped down");
+    let aside = PathBuf::from(&done.kept);
+    assert!(aside.join(DB_FILE).is_file(), "the home's database kept aside");
+    // The home's folders go aside with it: in place, a database that no longer knows the home would sweep them.
+    assert_eq!(done.folders, ["skills", "packages", "content", "works"]);
+    for name in &done.folders {
+        assert!(!folder_path(&config, name).unwrap().exists(), "{name} is no longer in place");
+    }
+    assert_eq!(std::fs::read(aside.join("folders/works/w0123456789ab/chart.png")).unwrap(), b"png");
+    assert!(aside.join("folders/skills/morning.md").is_file());
+    let found = kept(&state, &config);
+    assert_eq!(found.iter().map(|kept| kept.path.as_path()).collect::<Vec<_>>(), [aside.as_path()], "one copy");
+    assert!(found[0].bytes > PIECE as u64, "the folders count in its size");
     let (db, settings, secrets, identity) = open(root.path());
     let device = Gateway { root, db, settings, secrets, identity };
     assert_eq!(device.own_id().as_deref(), Some(own.as_str()));
@@ -456,4 +500,7 @@ fn an_old_hub_steps_down_to_its_own_parts_its_home_kept_aside() {
     assert_eq!(device.folders(), vec!["files/home/Фото хаба"]);
     assert!(stepped_down_untold(&device.state()).is_some());
     assert_eq!(stored(&device.state().join(DB_FILE), "hub_epoch"), Some(serde_json::json!(2)));
+    // «Старые копии дома» removes the folders with the database.
+    assert_eq!(remove_kept(&device.state(), &config).0, 1);
+    assert!(!aside.exists());
 }

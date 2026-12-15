@@ -33,7 +33,7 @@ use crate::config::{Config, Env};
 use crate::core::events::GatewayEvent;
 use crate::core::identity::home::HOME_KEY;
 use crate::helpers::clients::{LinkClient, Names};
-use crate::helpers::contract::{Ability, HelperIdentity};
+use crate::helpers::contract::{Ability, HelperIdentity, HubTake};
 use crate::helpers::link::{
     client_config, encode_chunk, link_key_hash, link_key_id, link_proof, pair_over, tungstenite_wire, wrapped_link_key,
     Binding, ConnectionKey, FirstMeeting, LinkTiming, Out, PairError, Paired, Pinned, Transcript, UpPerson, WireSink,
@@ -433,6 +433,45 @@ async fn a_window_only_pairing_gives_the_hub_nothing() {
     assert_eq!(given(pairing(&app, &key, false, true).await.unwrap()), Abilities::default());
     let next = app.pc.link.connection_key(true);
     assert_ne!(given(pairing(&app, &next, false, true).await.unwrap()), Abilities::default());
+}
+
+/// A computer asked into a home with a code («Подключить к дому») pairs with that home's hub as the home it joined:
+/// it gives what a pairing gives and takes that hub (docs/plans/self-host.md, 2.3). The hand check of 15.12 found it
+/// a home it only lent its muscles to. A pairing with the next key, from no join, is still another home's.
+#[tokio::test]
+async fn a_pairing_from_a_join_by_code_is_the_home_this_computer_joined() {
+    let app = computer(&[]);
+    let confirmed = |paired: Paired| {
+        let client = app.pc.clients.check(&paired.key.expect("a link key")).unwrap().expect("its client");
+        assert!(app.pc.clients.record_of(&client.id).unwrap().confirmed, "the home said ok");
+        client.id
+    };
+    let key = app.pc.link.connection_key(true);
+    app.pc.link.joining(&key);
+    let joined = confirmed(pairing(&app, &key, false, true).await.unwrap());
+    let record = app.pc.clients.record_of(&joined).unwrap();
+    assert!(record.joined && !record.window && !record.gives.is_empty(), "{record:?}");
+    assert_eq!(app.pc.clients.hub_take(&joined, false), HubTake::Yes);
+    let next = app.pc.link.connection_key(true);
+    let other = confirmed(pairing(&app, &next, false, true).await.unwrap());
+    assert!(!app.pc.clients.record_of(&other).unwrap().joined);
+    assert_eq!(app.pc.clients.hub_take(&other, false), HubTake::OtherHome);
+}
+
+/// An old hub armed its key for the new hub in a move's commit and started again as its Турбо: the start forgot the
+/// arm, and the very key is taken again for what is left of its quarter of an hour, never a new one (hand check of
+/// 15.12: the new hub's pairing with it was refused every 20 s).
+#[tokio::test]
+async fn a_key_armed_for_the_new_hub_is_taken_again_after_the_old_hubs_start() {
+    let app = computer(&[]);
+    let key = app.pc.link.connection_key(true);
+    *locked(&app.pc.link.armed_until) = None;
+    assert!(matches!(pairing(&app, &key, true, true).await, Err(PairError::Refused)), "the start forgot the arm");
+    app.pc.link.arm_again(Duration::ZERO);
+    assert!(matches!(pairing(&app, &key, true, true).await, Err(PairError::Refused)), "nothing left of it");
+    app.pc.link.arm_again(Duration::from_secs(300));
+    assert!(pairing(&app, &key, true, true).await.is_ok(), "the same key, taken again");
+    assert_eq!(app.pc.link.connection_key(true), key, "never a new key");
 }
 
 #[tokio::test(start_paused = true)]
@@ -1644,6 +1683,7 @@ async fn the_hubs_place_and_move_are_an_admins_at_home_and_the_regulator_holds_t
         (Some("home"), Some(true), Some(0))
     );
     assert_eq!(view["candidates"], json!([]));
+    assert_eq!(view["otherHome"], json!([]), "no Турбо that keeps a home of its own");
     let alice = app.modes.yandex_allowed_for(Some("kitchen"));
     assert_eq!(view["stations"], json!([{ "name": "Колонка", "alice": alice }]));
     assert_eq!(view["hubOnStation"], Value::Null, "the hub is this computer");

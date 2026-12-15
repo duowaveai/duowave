@@ -215,7 +215,8 @@ kinds! {
     HUB_MOVED = "hub.moved", Hidden => "The hub moved to another device of the home (docs/plans/self-host.md, 2.3). \
         how=seen, who=person-… (the admin who moved it) or duowave, data: from, to (the gateways' ids), to_name, \
         epoch (the home's epoch after the move), bytes (the snapshot's), ms (from the pause to the commit), outcome \
-        (installed: written by the new hub at its start; stepped_down: by the old one as it became a device).";
+        (installed: written by the new hub at its start; stepped_down: by the old one as it became a device), folders \
+        (the home's folders by their names in the snapshot: put in place at an install, set aside at a step-down).";
     HUB_MOVE_FAILED = "hub.move.failed", Hidden => "A move of the hub did not happen and the old hub went on as the \
         hub. how=seen, who=person-… or duowave, data: from, to, epoch (the one it would have been), bytes, ms, \
         outcome (aborted: a person stopped it; refused: the Турбо or the regulator said no; failed: the pieces or the \

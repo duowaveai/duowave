@@ -1589,6 +1589,8 @@ export interface HubView {
     hubOnStation?: string | null;
     /** Turbos joined to this hub with «Помогать хабу» off: the hub moves to one once it is on there. */
     helpOff?: string[];
+    /** Turbos that only help this home and keep one of their own: the hub never moves there (their window says so). */
+    otherHome?: string[];
     /** The copies moves of the hub left on this device: how many, their bytes, their size in words. */
     kept?: { count: number; bytes: number; size: string };
 }

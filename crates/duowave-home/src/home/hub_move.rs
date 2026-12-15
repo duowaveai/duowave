@@ -124,6 +124,8 @@ pub trait HubSeat: Send + Sync {
     fn addresses(&self) -> Vec<String>;
     /// A connection key armed for the new hub: its quarter of an hour starts now.
     fn arm(&self) -> String;
+    /// The key `arm` gave, taken again for `left` after this computer started again as the new hub's Турбо.
+    fn arm_again(&self, _left: Duration) {}
     /// The stations whose voice comes to this computer. They stay with it after a move: the sheet names them before the
     /// move starts, and the move's word keeps which of them answer as the usual Alice afterwards (`Moved::alice`).
     fn stations(&self) -> Vec<SeatStation> {
@@ -587,6 +589,7 @@ impl HubMove {
                     .filter(|station| station.alice)
                     .map(|station| station.device)
                     .collect(),
+                folders: Vec::new(),
             },
         };
         // Kept on disk: a start meanwhile waits on, paused, and never takes the home back by itself.
@@ -753,14 +756,23 @@ impl HubMove {
             let event = Event::new(course::NONE, kinds::HUB_MOVED, course::DUOWAVE, How::Seen).data(json!({
                 "from": installed.from, "to": self.identity.as_helper().id, "to_name": self.identity.as_helper().name,
                 "epoch": installed.epoch, "bytes": installed.bytes, "ms": installed.ms, "outcome": "installed",
+                "folders": installed.folders,
             }));
             self.db.course().write(event);
             hub_install::mark_told(&state_dir, installed);
         }
+        // An old hub started again as the new hub's Турбо: the key it armed for the new hub in the commit is taken
+        // again for what is left of its quarter of an hour, which the start forgot (the hand check of 15.12).
+        if let (Some(moved), Some(seat)) = (self.moved(), self.seat.get()) {
+            if let Ok(at) = chrono::DateTime::parse_from_rfc3339(&moved.at) {
+                let since = (chrono::Utc::now() - at.with_timezone(&chrono::Utc)).to_std().unwrap_or_default();
+                seat.arm_again(STAY_AFTER.saturating_sub(since));
+            }
+        }
         if let Some(moved) = hub_install::stepped_down_untold(&state_dir) {
             let event = Event::new(course::NONE, kinds::HUB_MOVED, course::DUOWAVE, How::Seen).data(json!({
                 "from": self.identity.as_helper().id, "to": moved.to, "to_name": moved.to_name, "epoch": moved.epoch,
-                "bytes": moved.bytes, "ms": moved.ms, "outcome": "stepped_down",
+                "bytes": moved.bytes, "ms": moved.ms, "outcome": "stepped_down", "folders": moved.folders,
             }));
             self.db.course().write(event);
             hub_install::mark_stepped_down_told(&state_dir, moved);
@@ -1143,6 +1155,8 @@ impl HubMove {
         view["candidates"] = json!(with(takes));
         // A Турбо joined to this hub with «Помогать хабу» off: its window says what to switch on there.
         view["helpOff"] = json!(with(|take| take == Some(HubTake::HelpOff)));
+        // A Турбо that only lends this home its muscles: its window says why the hub never moves there.
+        view["otherHome"] = json!(with(|take| take == Some(HubTake::OtherHome)));
         view["moved"] = json!(self.moved());
         view["paused"] = json!(self.paused());
         view["canStay"] = json!(self.may_stay());

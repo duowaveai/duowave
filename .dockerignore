@@ -43,3 +43,7 @@ panel/.impeccable
 **/*.opus
 **/*.pcm
 **/*.mp3
+# Except the sounds the dictation and the panel carry inside (crates/duowave-dictation/src/sounds/clips.rs,
+# panel/src/voice/tones.ts): the rules above keep recordings and voices out.
+!crates/duowave-dictation/sounds/*.wav
+!panel/src/voice/sounds/*.mp3

@@ -31,7 +31,8 @@ pub const PRIVATE: &str = "private";
 pub const PATHS: usize = 4;
 /// The router's address is read again after this.
 const ROUTERS_FOR: Duration = Duration::from_secs(30);
-/// The route table's program has this long to answer.
+/// The route table's program has this long to answer (Linux reads the table from a file).
+#[cfg(any(target_os = "macos", windows))]
 const ROUTE_TABLE_WITHIN: Duration = Duration::from_secs(3);
 
 /// A device's call on the link port, as its listener saw it: where it came from, and the address of this computer it

@@ -182,7 +182,12 @@ export function TurboHubRow({ helper }: { helper: HelperView }) {
     const offered = view.canMove && view.candidates.includes(helper.id) && !running(view.move);
     // A Turbo that would refuse the hub while «Помогать хабу» is off there: what to switch on, no button.
     const helpOff = view.canMove && !!view.helpOff?.includes(helper.id) && !running(view.move);
-    if (!offered && !move) return helpOff ? <Row title={t.makeHub} sub={t.makeHubHelpOff} /> : null;
+    // A Турбо that only helps this home and keeps one of its own: why the hub never moves there, and what to do.
+    const otherHome = view.canMove && !!view.otherHome?.includes(helper.id) && !running(view.move);
+    if (!offered && !move) {
+        if (helpOff) return <Row title={t.makeHub} sub={t.makeHubHelpOff} />;
+        return otherHome ? <Row title={t.makeHub} sub={t.makeHubOtherHome} /> : null;
+    }
     const run = async (): Promise<void> => {
         // The stations whose voice comes here stay with this computer: said first, above what the move does. What is
         // said or done while the home moves stays here (owner 14.12): said last, right above the button.

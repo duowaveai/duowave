@@ -728,6 +728,9 @@ pub mod pc {
             // server's. The pairing that proves this key gives that hub nothing of this computer.
             if body.get("window").and_then(Value::as_bool) == Some(true) {
                 link_service.window_only(&key);
+            } else {
+                // Asked into the home with a code: its hub is the one this computer joined, and may move here.
+                link_service.joining(&key);
             }
             Some(json!({ "url": url, "key": key.shown() }))
         } else {

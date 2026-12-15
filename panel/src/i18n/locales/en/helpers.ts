@@ -257,6 +257,8 @@ const en: Translation<typeof ru> = {
     makeHub: 'Make the hub',
     makeHubSub: 'the home moves to this computer',
     makeHubHelpOff: 'First turn on “Help the hub” on this computer. Then the hub can move to it.',
+    makeHubOtherHome:
+        'The hub can’t move here: this computer only helps the home and keeps a home of its own. Update DuoWave on it, remove it from the home and connect it again with “Join the home”.',
     makeHubAsk: (name: string) => `Make “${name}” the hub?`,
     hubOnStation: (station: string) =>
         `This home’s hub is on the speaker “${station}”. To move it, first bring the hub back to this computer: “Move the hub back to the computer” in the speaker’s window. Then “Make the hub” takes it further.`,
@@ -269,7 +271,7 @@ const en: Translation<typeof ru> = {
             ? `The speaker “${names[0]}” is in “Your AI” mode and never talks to Yandex. After the move it goes silent.`
             : `The speakers ${names.map((name) => `“${name}”`).join(', ')} are in “Your AI” mode and never talk to Yandex. After the move they go silent.`,
     makeHubText:
-        'The home’s settings, people, keys, skills, apps and their data move. The folders with people’s files and what is plugged into this computer stay here. Then this computer becomes a Turbo of the new hub, and the home’s panel opens there.',
+        'The home’s settings, people, keys, skills, apps and their data, and the works with their files move. The folders with people’s files and what is plugged into this computer stay here. Then this computer becomes a Turbo of the new hub, and the home’s panel opens there.',
     makeHubMeanwhile: (stations: boolean): string =>
         stations
             ? 'While the home moves, no changes are taken. What people say to a speaker meanwhile and the results of works already running stay on this computer. They do not reach the new hub.'

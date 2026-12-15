@@ -118,7 +118,7 @@ async fn a_computer_joined_to_a_hub_elsewhere_takes_no_joins() {
         || send(&app, "POST", "/api/v1/home/join", None, json!({ "kind": "turbo", "name": "Ноутбук" }), "192.168.1.20");
     let (status, asked) = ask().await;
     assert_eq!(status, StatusCode::CREATED, "a hub of its own: {asked}");
-    let (hub, _) = app.pc.clients.pair_giving("home-hub", "gw-hub", false, None, Abilities::NONE, true).unwrap();
+    let (hub, _) = app.pc.clients.pair_giving("home-hub", "gw-hub", false, None, Abilities::NONE, true, true).unwrap();
     assert!(app.pc.clients.confirm(&hub, Names { gateway: "Сервер".into(), home: "Дом на сервере".into() }));
     let (status, refused) = ask().await;
     assert_eq!(status, StatusCode::CONFLICT, "{refused}");

@@ -925,6 +925,10 @@ impl crate::home::hub_move::HubSeat for HubSeat {
         self.link.connection_key(true).shown()
     }
 
+    fn arm_again(&self, left: std::time::Duration) {
+        self.link.arm_again(left);
+    }
+
     fn stations(&self) -> Vec<crate::home::hub_move::SeatStation> {
         let since = crate::utils::time::now_ms().saturating_sub(HEARD_LATELY_MS);
         self.stations
