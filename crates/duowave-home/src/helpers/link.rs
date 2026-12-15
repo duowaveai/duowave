@@ -998,14 +998,28 @@ pub fn plain_path(rest: &str) -> bool {
         })
 }
 
-/// What a helper may ask this gateway over its link (`up`): the panel's API, and the health for a reading — the panel
-/// reads it through the pass —; never `/home/v1` (the help a helper gives, not takes), a station's pass (`/station/…`),
-/// the bridge, the debug routes or anything else. Every segment plain (`plain_path`); the query is the router's.
+/// What a helper may ask this gateway over its link (`up`): the panel's API; for a reading the health — the panel
+/// reads it through the pass — and what the panel itself reads by its address (`panel_reading`). Never `/home/v1` (the
+/// help a helper gives, not takes), a station's pass (`/station/…`), the bridge, the debug routes or anything else.
+/// Every segment plain (`plain_path`); the query is the router's.
 pub fn up_path(path: &str, method: &Method) -> bool {
     let path = path.split('?').next().unwrap_or("");
     let Some(rest) = path.strip_prefix('/') else { return false };
     let reading = matches!(*method, Method::GET | Method::HEAD);
-    plain_path(rest) && (rest.starts_with("api/v1/") || (reading && rest == "health"))
+    plain_path(rest) && (rest.starts_with("api/v1/") || (reading && (rest == "health" || panel_reading(rest))))
+}
+
+/// What the panel reads by its address, with no key: its page (`panel`, asked without the slash, which `plain_path`
+/// takes for an empty segment) and its files, the plugins' panel parts, the workshop's previews, the media (`/media/v/
+/// <key>`, a package's files) and the windows of the MCP tools and the apps. The phone app shows the whole panel in its
+/// tab «Пульт», every request of it over its line (docs/plans/self-host-phone-spec.md, 10.4): its `HEAD /panel` tells
+/// it the hub serves the panel so. Each route keeps its own rules — the media's «only from home», a window's outside
+/// door —, the same as the station's pass lets through (placement/proxy.rs, `passable`).
+fn panel_reading(rest: &str) -> bool {
+    rest == "panel"
+        || ["panel/", "panel-plugins/", "panel-preview/", "media/", "mcp-view/", "app-window/"]
+            .iter()
+            .any(|prefix| rest.starts_with(prefix))
 }
 
 // ── The first meeting ──

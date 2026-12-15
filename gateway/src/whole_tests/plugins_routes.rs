@@ -342,7 +342,8 @@ async fn an_apps_widgets_are_shown_and_called_only_inside_its_audience() {
 
 /// docs/plans/widgets-apps.md, stage 6: an app's HTML window is served to the panel's frame without a key, under a
 /// content policy of no network, the storage and the helper first in its head; only for the version on, with its
-/// file, at home. The page reaches the app's own calls only, and a person outside the app's audience gets no window.
+/// file, at home or to a paired phone over its line. The page reaches the app's own calls only, and a person outside
+/// the app's audience gets no window.
 #[tokio::test]
 async fn an_app_window_has_no_network_and_reaches_only_its_own_functions() {
     use crate::mcp::mcp_service::McpServerInput;
@@ -419,6 +420,20 @@ async fn an_app_window_has_no_network_and_reaches_only_its_own_functions() {
         assert_eq!(get(uri.clone(), home).await.0, StatusCode::NOT_FOUND, "{uri}");
     }
     assert_eq!(get(format!("/app-window/{tally}/1.0.0"), [8, 8, 8, 8]).await.0, StatusCode::NOT_FOUND, "outside");
+    // A paired phone over its line from outside (its panel in the app, docs/plans/self-host-phone-spec.md, 10.4): the
+    // panel answers it there, so its windows open too.
+    let phone = |uri: String| {
+        let router = router.clone();
+        async move {
+            let mut request = axum::http::Request::builder().uri(uri).body(axum::body::Body::empty()).unwrap();
+            request.extensions_mut().insert(ConnectInfo(std::net::SocketAddr::from(([0, 0, 0, 0], 0))));
+            let principal = user_principal("u-1", "Маша", Role::Member, None);
+            let origin = crate::platform::http::UpOrigin { entry: "phone-1".into(), principal, near: false };
+            request.extensions_mut().insert(origin);
+            router.oneshot(request).await.unwrap().status()
+        }
+    };
+    assert_eq!(phone(format!("/app-window/{tally}/1.0.0")).await, StatusCode::OK, "a phone over its line");
     std::fs::remove_file(packages.join(till).join("1.0.0/window.html")).unwrap();
     assert_eq!(get(format!("/app-window/{till}/1.0.0"), home).await.0, StatusCode::NOT_FOUND, "no file");
     app.plugins.disable(tally, None).await.unwrap();

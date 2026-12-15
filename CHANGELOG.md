@@ -9,6 +9,7 @@ What a gateway user can see, release by release. The format follows
 - **A computer joined with a code can take the hub.** «Сделать хабом» now shows on a computer added the usual way.
 - After a move the hub no longer lists itself as a Турбо, and the old hub pairs back with the new one after a
   restart.
+- **Apps' and tools' windows open in the Remote panel** too, not only in the panel at home.
 - The server image is built again with each release, and a build from source finds the dictation's sounds.
 
 ## 0.34.0 — 15.12.2026
