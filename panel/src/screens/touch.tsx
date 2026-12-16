@@ -7,10 +7,10 @@
 
 import { useEffect, useState } from 'preact/hooks';
 
-import { type TouchRights, type TouchRightsView, type TouchView, api, problemOf } from '../api';
+import { type TouchNotes, type TouchRights, type TouchRightsView, type TouchView, api, problemOf } from '../api';
 import { tr } from '../i18n';
 import { KMic, KShield, type KIcon, type KIconProps } from '../kit/icons';
-import { Banner, Button, Chip, DangerRow, Input, Note, Progress, Row, Section, Select, SkeletonRows, State, Tile, Toggle } from '../kit/parts';
+import { Banner, Button, Chip, DangerRow, Field, Input, Note, Progress, Row, Section, Select, SkeletonRows, State, TextArea, Tile, Toggle } from '../kit/parts';
 import { usePanel } from '../shell/context';
 import { ask } from '../ui/confirm';
 import { sizeText } from '../ui/needs';
@@ -48,6 +48,9 @@ export const KTouch: KIcon = ({ size = 18, class: cls }: KIconProps) => (
 const TOUCH_KEY = 'Ctrl+Alt+Space';
 const STEPS = [10, 20, 30, 50, 100];
 const MINUTES = [2, 4, 8, 15, 30];
+/** «Модель засыпает»: minutes without commands, 0 — never. A number set elsewhere stays among them. */
+const SLEEP = [10, 30, 60, 180, 0];
+const sleepChoices = (now: number): number[] => (SLEEP.includes(now) ? SLEEP : [...SLEEP.slice(0, -1), now, 0].sort((a, b) => (a === 0 ? 1 : b === 0 ? -1 : a - b)));
 
 const sizeOf = (bytes: number): string => sizeText(bytes / (1024 * 1024));
 
@@ -67,7 +70,7 @@ function phaseWords(view: TouchView): { text: string; tone: 'ok' | 'warn' | 'dan
         case 'off':
             return { text: t.phaseOff, tone: 'off' };
         case 'missing':
-            return { text: t.phaseMissing, tone: 'off' };
+            return { text: view.outdated ? t.phaseOutdated : t.phaseMissing, tone: view.outdated ? 'warn' : 'off' };
         case 'installing':
             return { text: t.phaseInstalling, tone: 'run' };
         case 'ready':
@@ -87,7 +90,7 @@ export function TouchSetPage() {
     const view = useTouch();
     const [busy, setBusy] = useState<string | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
-    const [open, setOpen] = useState<'rights' | 'key' | null>(null);
+    const [open, setOpen] = useState<'rights' | 'notes' | 'key' | null>(null);
     const [asked, setAsked] = useState(false);
     const [command, setCommand] = useState('');
     const [said, setSaid] = useState<string | null>(null);
@@ -154,14 +157,15 @@ export function TouchSetPage() {
             setBusy(null);
         }
     };
-    const send = async (): Promise<void> => {
+    // «Попробовать без нажатий» (docs/plans/touch-ux.md, item 9): planned once on the real screen, drawn, nothing pressed.
+    const send = async (trying = false): Promise<void> => {
         const text = command.trim();
         if (!text) return;
-        setBusy('command');
+        setBusy(trying ? 'try' : 'command');
         setProblem(null);
         setSaid(null);
         try {
-            const begun = await api.touchCommand(text);
+            const begun = await (trying ? api.touchTry(text) : api.touchCommand(text));
             setSaid(begun.said);
             setCommand('');
             void readTouch();
@@ -189,7 +193,7 @@ export function TouchSetPage() {
         if (view.phase === 'missing') {
             return (
                 <Button kind="dark" size="sm" busy={busy === 'install'} disabled={!fits || busy !== null} onClick={() => void run('install', api.installTouch)}>
-                    {t.download(sizeOf(view.sizes.toCome))}
+                    {(view.outdated ? t.update : t.download)(sizeOf(view.sizes.toCome))}
                 </Button>
             );
         }
@@ -255,6 +259,13 @@ export function TouchSetPage() {
                     }
                 />
             )}
+            {view.acting && view.acting.trail.length > 0 && (
+                <ol class="k-set-voice-note k-touch-trail" aria-label={t.trailTitle}>
+                    {view.acting.trail.map((line, index) => (
+                        <li key={index}>{line}</li>
+                    ))}
+                </ol>
+            )}
 
             <Section title={t.modelSection} group>
                 <Row
@@ -280,6 +291,29 @@ export function TouchSetPage() {
                         </span>
                     </div>
                 )}
+                {installed && (
+                    <Row
+                        title={t.sleepTitle}
+                        sub={view.settings.sleepMinutes === 0 ? t.sleepNeverSub : t.sleepSub}
+                        end={
+                            <Select
+                                aria-label={t.sleepTitle}
+                                value={String(view.settings.sleepMinutes)}
+                                disabled={busy !== null}
+                                onChange={(event) => {
+                                    const sleepMinutes = Number((event.currentTarget as HTMLSelectElement).value);
+                                    void run('sleep', () => api.setTouch({ sleepMinutes }));
+                                }}
+                            >
+                                {sleepChoices(view.settings.sleepMinutes).map((minutes) => (
+                                    <option key={minutes} value={String(minutes)}>
+                                        {minutes === 0 ? t.sleepNever : t.sleepAfter(minutes)}
+                                    </option>
+                                ))}
+                            </Select>
+                        }
+                    />
+                )}
                 <Row
                     title={t.machine(machine.chip ?? t.machineChip, machine.memoryGb ?? 0)}
                     end={
@@ -289,7 +323,13 @@ export function TouchSetPage() {
                     }
                 />
             </Section>
-            {!installed && <p class="k-set-voice-note">{t.downloadNote(sizeOf(view.sizes.model + view.sizes.environments))}</p>}
+            {!installed && (
+                <p class="k-set-voice-note">
+                    {view.outdated
+                        ? t.updateNote(sizeOf(view.sizes.environments))
+                        : t.downloadNote(sizeOf(view.sizes.model + view.sizes.environments))}
+                </p>
+            )}
             {machine.fit === 'notHere' && <Note tone="danger">{t.notThisMac}</Note>}
             {machine.fit === 'lowMemory' && <Note tone="danger">{t.lowMemory}</Note>}
             {machine.fit === 'tight' && (
@@ -347,7 +387,7 @@ export function TouchSetPage() {
                     sub={
                         thinking ? (
                             <span class="k-set-voice-pair">
-                                {thinking.title} {thinking.cloud && <Chip tone="warn">{t.online}</Chip>}
+                                {thinking.title} {thinking.cloud && <Chip tone="warn">{t.online}</Chip>} · {thinking.recipient}
                             </span>
                         ) : (
                             t.thinkingNone
@@ -410,11 +450,20 @@ export function TouchSetPage() {
                             value={command}
                             placeholder={t.commandPlaceholder}
                             aria-label={t.commandTitle}
-                            disabled={busy === 'command'}
+                            disabled={busy === 'command' || busy === 'try'}
                             onInput={(event) => setCommand((event.currentTarget as HTMLInputElement).value)}
                         />
                     </span>
                     <span class="k-row-end">
+                        <Button
+                            size="sm"
+                            busy={busy === 'try'}
+                            disabled={!command.trim() || !!view.acting || busy !== null}
+                            title={t.commandTryHint}
+                            onClick={() => void send(true)}
+                        >
+                            {t.commandTry}
+                        </Button>
                         <Button kind="dark" type="submit" busy={busy === 'command'} disabled={!command.trim() || !!view.acting}>
                             {t.commandGo}
                         </Button>
@@ -435,6 +484,7 @@ export function TouchSetPage() {
                     sub={t.maySub}
                     onClick={() => setOpen('rights')}
                 />
+                <Row title={t.notesTitle} sub={t.notesSub} onClick={() => setOpen('notes')} />
                 <Row
                     title={t.whoTitle}
                     sub={view.settings.stations ? t.whoStationsSub : t.whoSub}
@@ -467,6 +517,7 @@ export function TouchSetPage() {
             )}
 
             {open === 'rights' && <TouchRightsSheet onClose={() => setOpen(null)} />}
+            {open === 'notes' && <TouchNotesSheet onClose={() => setOpen(null)} />}
             {open === 'key' && <TouchKeyWindow view={view} onClose={() => setOpen(null)} />}
         </SetPage>
     );
@@ -576,6 +627,143 @@ function TouchRightsSheet({ onClose }: { onClose: () => void }) {
                         {limit(t.steps, rights.steps, STEPS, (steps) => change('steps', { steps }))}
                         {limit(t.minutes, rights.minutes, MINUTES, (minutes) => change('minutes', { minutes }))}
                     </WinSection>
+                </>
+            )}
+            {problem && <Note tone="danger">{problem}</Note>}
+        </Sheet>
+    );
+}
+
+/**
+ * «Заметки к приложениям» (docs/plans/touch-ux.md, item 10): a few lines per app the planner reads while it works there
+ * («В Telegram отвечай только в личных чатах»). The sheet lists only the apps that have notes, one row each; another
+ * comes in by «Добавить приложение», from the apps the rights already know, so many apps never make a long page. One app
+ * is edited at a time, below the list.
+ */
+function TouchNotesSheet({ onClose }: { onClose: () => void }) {
+    const t = tr.touch;
+    const [notes, setNotes] = useState<TouchNotes | null>(null);
+    const [known, setKnown] = useState<{ bundle: string; name: string }[]>([]);
+    const [editing, setEditing] = useState<{ bundle: string; name: string; text: string } | null>(null);
+    const [busy, setBusy] = useState(false);
+    const [problem, setProblem] = useState<string | null>(null);
+    useEffect(() => {
+        void Promise.all([api.touchNotes(), api.touchRights()]).then(
+            ([stored, rights]) => {
+                setNotes(stored);
+                const names = new Map<string, string>();
+                for (const app of stored.apps) names.set(app.bundle, app.name);
+                for (const rule of rights.apps) if (!names.has(rule.bundle)) names.set(rule.bundle, rule.name);
+                setKnown([...names].map(([bundle, name]) => ({ bundle, name: name || bundle })).sort((a, b) => a.name.localeCompare(b.name)));
+            },
+            (error) => setProblem(problemOf(error)),
+        );
+    }, []);
+    const store = (bundle: string, name: string, lines: string[]): void => {
+        if (!notes) return;
+        const others = notes.apps.filter((app) => app.bundle !== bundle);
+        const next: TouchNotes = { apps: lines.length > 0 ? [...others, { bundle, name, notes: lines }] : others };
+        setBusy(true);
+        setProblem(null);
+        void api
+            .setTouchNotes(next)
+            .then((saved) => {
+                setNotes(saved);
+                setEditing(null);
+            })
+            .catch((error) => setProblem(problemOf(error)))
+            .finally(() => setBusy(false));
+    };
+    const save = (): void => {
+        if (!editing) return;
+        const lines = editing.text
+            .split('\n')
+            .map((line) => line.trim())
+            .filter((line) => line.length > 0);
+        store(editing.bundle, editing.name, lines);
+    };
+    const withNotes = notes ? [...notes.apps].sort((a, b) => (a.name || a.bundle).localeCompare(b.name || b.bundle)) : [];
+    const addable = known.filter((app) => !withNotes.some((has) => has.bundle === app.bundle));
+    return (
+        <Sheet title={t.notesTitle} icon={<KShield size={20} />} onClose={onClose}>
+            {!notes && !problem && <SkeletonRows rows={3} label={t.reading} />}
+            {notes && (
+                <>
+                    <p class="k-set-voice-note">{t.notesHint}</p>
+                    {withNotes.length > 0 && (
+                        <WinSection title={t.notesWith} group>
+                            {withNotes.map((app) => (
+                                <Row
+                                    key={app.bundle}
+                                    title={app.name || app.bundle}
+                                    sub={app.notes.join(' · ')}
+                                    chevron
+                                    disabled={busy}
+                                    onClick={() => setEditing({ bundle: app.bundle, name: app.name || app.bundle, text: app.notes.join('\n') })}
+                                />
+                            ))}
+                        </WinSection>
+                    )}
+                    {!editing &&
+                        (addable.length > 0 ? (
+                            <Field label={t.notesAdd}>
+                                {(id) => (
+                                    <Select
+                                        id={id}
+                                        value=""
+                                        disabled={busy}
+                                        onChange={(event) => {
+                                            const bundle = (event.currentTarget as HTMLSelectElement).value;
+                                            const app = addable.find((one) => one.bundle === bundle);
+                                            if (app) setEditing({ bundle: app.bundle, name: app.name, text: '' });
+                                        }}
+                                    >
+                                        <option value="" disabled>
+                                            {t.notesPick}
+                                        </option>
+                                        {addable.map((app) => (
+                                            <option key={app.bundle} value={app.bundle}>
+                                                {app.name}
+                                            </option>
+                                        ))}
+                                    </Select>
+                                )}
+                            </Field>
+                        ) : (
+                            withNotes.length === 0 && <p class="k-set-voice-note">{t.notesNoApps}</p>
+                        ))}
+                    {editing && (
+                        <>
+                            <Field label={editing.name}>
+                                {(id) => (
+                                    <TextArea
+                                        id={id}
+                                        rows={4}
+                                        placeholder={t.notesPlaceholder}
+                                        value={editing.text}
+                                        disabled={busy}
+                                        onInput={(event) => {
+                                            const text = (event.currentTarget as HTMLTextAreaElement).value;
+                                            setEditing((now) => (now ? { ...now, text } : now));
+                                        }}
+                                    />
+                                )}
+                            </Field>
+                            <div class="k-win-x-actions">
+                                <Button kind="dark" busy={busy} disabled={busy} onClick={save}>
+                                    {t.notesSave}
+                                </Button>
+                                <Button disabled={busy} onClick={() => setEditing(null)}>
+                                    {t.notesCancel}
+                                </Button>
+                                {withNotes.some((app) => app.bundle === editing.bundle) && (
+                                    <Button kind="danger" disabled={busy} onClick={() => store(editing.bundle, editing.name, [])}>
+                                        {t.notesDelete}
+                                    </Button>
+                                )}
+                            </div>
+                        </>
+                    )}
                 </>
             )}
             {problem && <Note tone="danger">{problem}</Note>}

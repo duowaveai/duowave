@@ -20,8 +20,16 @@ const en: Translation<typeof ru> = {
     onDisk: (size: string) => `${size} on disk`,
     phaseStarting: 'Starting',
     phaseRunning: 'Running',
+    sleepTitle: 'The model sleeps',
+    sleepSub: 'A sleeping model gives back about 4.2 GB of memory; the first command after sleep waits for it to start, up to a minute.',
+    sleepNeverSub: 'The model never sleeps and holds about 4.2 GB of memory, so commands start at once.',
+    sleepAfter: (minutes: number) => (minutes < 60 ? `After ${minutes} min without commands` : `After ${minutes / 60} h without commands`),
+    sleepNever: 'Never',
     phaseFailed: 'Did not start',
     download: (size: string) => `Download, ${size}`,
+    phaseOutdated: 'A new version is out',
+    update: (size: string) => `Update, ${size}`,
+    updateNote: (size: string) => `A new version of Dexter is out. The model is already on disk: only its programs come down, ${size}.`,
     cancel: 'Cancel',
     retry: 'Try again',
     stepChecking: 'Checking the computer',
@@ -30,7 +38,7 @@ const en: Translation<typeof ru> = {
     stepModel: (got: string, total: string) => `Downloading the model: ${got} of ${total}`,
     stepVerifying: 'Checking the files',
     downloadNote: (size: string) =>
-        `Only Dexter-1 and its environment come down, ${size}. The hearing, the voice and the thinking are the ones already chosen in DuoWave. While the model works it takes about 4.2 GB of memory, and it sleeps after 10 quiet minutes.`,
+        `Only Dexter-1 and its environment come down, ${size}. The hearing, the voice and the thinking are the ones already chosen in DuoWave. While the model works it takes about 4.2 GB of memory; without commands it goes to sleep, when is chosen below.`,
     machine: (chip: string, memory: number) => `${chip}, ${memory} GB of memory`,
     machineChip: 'Mac',
     checkAgain: 'Check again',
@@ -79,6 +87,8 @@ const en: Translation<typeof ru> = {
     commandTitle: 'Or write it',
     commandPlaceholder: 'For example: open Notes and create a note «Buy bread»',
     commandGo: 'Do it',
+    commandTry: 'Try without pressing',
+    commandTryHint: 'One step on the real screen: what the model would press is marked on it, nothing is pressed',
 
     // Safety
     safetySection: 'Safety',
@@ -131,6 +141,22 @@ const en: Translation<typeof ru> = {
     onTitle: 'Screen control on this Mac',
     onSub: 'DuoWave clicks and types on the screen at your command. The Dexter-1 model runs on this Mac.',
     experimental: 'Experimental feature',
+    // Steps and notes (docs/plans/touch-ux.md)
+    trailTitle: 'Steps of the command',
+    notesTitle: 'Notes for apps',
+    notesSub: 'Hints DuoWave reads while it works in an app.',
+    notesHint: 'Each line is a note, up to five per app. Notes never replace the questions of «What is allowed on the screen».',
+    notesNoApps: 'Apps appear here once DuoWave has worked in them and you answered «Always».',
+    notesPlaceholder: 'For example: reply only in private chats',
+    notesSave: 'Save',
+    notesCancel: 'Cancel',
+    notesDelete: 'Delete the notes',
+    notesWith: 'With notes',
+    notesAdd: 'Add an app',
+    notesPick: 'Choose an app',
+    // The layer over the screen: the question in place
+    layerLeft: (seconds: number) => `${seconds} s left`,
+    layerHeld: 'waiting',
 };
 
 export default en;

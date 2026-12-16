@@ -1,7 +1,8 @@
 //! «Управление экраном»'s hands in the app (docs/plans/touch.md, «Порт приложения»): what the gateway's touch module
 //! cannot do by itself. «Запись экрана» is asked here — macOS knows the app, and Dexter's processes are its children,
 //! so they see the screen by its right. While a work acts, the strip stays folded into its line and lets every click
-//! through (strip.rs), and Escape stops the work. «Управление экраном»'s own key opens a thought said to «Управление
+//! through (strip.rs), a border lines the screen (border.rs), the guard holds what cannot be undone (hands.rs), and Escape
+//! stops the work. «Управление экраном»'s own key opens a thought said to «Управление
 //! экраном» on the computer's own voice channel (`press_held_for`), as the talk key opens one said to the home
 //! (hotkey.rs). Typing and «Универсальный доступ» are dictation's (dictation.rs).
 
@@ -9,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use duowave::computer::touch::port::{Acting, TouchPort};
+use duowave::computer::touch::port::{Acting, Border, TouchPort};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
@@ -89,6 +90,35 @@ impl TouchPort for AppTouch {
         let _ = self
             .0
             .run_on_main_thread(move || crate::hotkey::hold_escape(&app, crate::hotkey::TOUCH, on));
+    }
+
+    fn border(&self, border: Option<Border>) {
+        let _ = self.0.run_on_main_thread(move || crate::border::show(border));
+    }
+
+    fn press_keys(&self, keys: &str) -> Result<(), String> {
+        crate::hands::press_keys(keys)
+    }
+
+    fn scroll(&self, notches: i32) -> Result<(), String> {
+        crate::hands::scroll(notches)
+    }
+
+    fn layer(&self, layer: Option<duowave::computer::touch::port::Layer>) {
+        let app = self.0.clone();
+        let _ = self.0.run_on_main_thread(move || crate::layer::show(&app, layer));
+    }
+
+    fn guard(&self, guard: Option<bool>) {
+        crate::hands::guard(guard);
+    }
+
+    fn held(&self) -> Vec<duowave::computer::touch::guard::Held> {
+        crate::hands::held()
+    }
+
+    fn keys_held(&self, keys: &str) -> Option<duowave::computer::touch::guard::Held> {
+        crate::hands::keys_held(keys)
     }
 
     fn watch_key(&self, key: Option<&str>) {

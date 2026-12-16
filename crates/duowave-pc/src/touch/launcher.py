@@ -1,4 +1,4 @@
-# «Касание»'s launcher of the Dexter-1 server (server.rs, `server_args`): the server ends when DuoWave's pipe closes,
+# «Управление экраном»'s launcher of the Dexter-1 server (server.rs, `server_args`): the server ends when DuoWave's pipe closes,
 # then Dexter's own command line runs. A file of its own, not a Rust string: a string's line continuations drop the
 # spaces that start the next line, and Python's indentation with them.
 import os

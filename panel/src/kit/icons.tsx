@@ -164,6 +164,9 @@ export const KGlobe = make(
         <path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5z" />
     </>,
 );
+// Where an answer was thought: at home, or in the cloud through the internet.
+export const KHome = make(<path d="M4 11l8-6.5 8 6.5M6 9.5V19a1 1 0 0 0 1 1h3.5v-5h3v5H17a1 1 0 0 0 1-1V9.5" />);
+export const KCloud = make(<path d="M7 18.5a4 4 0 0 1-.6-7.96A5.5 5.5 0 0 1 17 9.1a4.7 4.7 0 0 1 .3 9.4H7z" />);
 export const KDownload = make(<path d="M12 4v11M7 10l5 5 5-5M5 20h14" />);
 export const KPin = make(<path d="M9 4h6l-1 5 3 3v2H7v-2l3-3-1-5zM12 14v6" />);
 

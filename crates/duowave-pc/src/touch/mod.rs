@@ -18,15 +18,20 @@
 //! - routes.rs — the page's API.
 
 pub mod front;
+pub mod guard;
 pub mod install;
+pub mod instant;
 pub mod machine;
 pub mod model;
+pub mod notes;
 pub mod port;
 pub mod prompt;
+pub mod recipient;
 pub mod rights;
 pub mod routes;
 pub mod server;
 pub mod session;
+pub mod show;
 pub mod source;
 pub mod work;
 
@@ -45,7 +50,7 @@ use crate::talk::layer::TalkLayer;
 use crate::talk::origin::Origin;
 use install::Step;
 use machine::Machine;
-use rights::TouchRights;
+use rights::{TouchRights, Verdict};
 use server::{Phase, Server};
 use work::TouchExecutor;
 
@@ -68,6 +73,15 @@ fn key_default() -> String {
     KEY_DEFAULT.to_string()
 }
 
+/// Quiet minutes before the server sleeps, unless another number is chosen (10 until 16.12).
+pub const SLEEP_DEFAULT: u32 = 30;
+/// The longest the page offers: a day.
+const SLEEP_MAX: u32 = 24 * 60;
+
+fn sleep_default() -> u32 {
+    SLEEP_DEFAULT
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TouchSettings {
@@ -86,11 +100,21 @@ pub struct TouchSettings {
     /// station could.
     #[serde(default)]
     pub stations: bool,
+    /// «Модель засыпает»: after this many quiet minutes the Dexter server ends and gives its memory back; 0 — never
+    /// (the owner, 16.12: «я бы дал больше … и выключить засыпание вообще»).
+    #[serde(default = "sleep_default")]
+    pub sleep_minutes: u32,
 }
 
 impl Default for TouchSettings {
     fn default() -> Self {
-        TouchSettings { on: false, key: key_default(), tight_ok: false, stations: false }
+        TouchSettings {
+            on: false,
+            key: key_default(),
+            tight_ok: false,
+            stations: false,
+            sleep_minutes: sleep_default(),
+        }
     }
 }
 
@@ -106,6 +130,8 @@ struct State {
     /// Why the last install stopped.
     install_error: Option<String>,
     machine: Option<Machine>,
+    /// What «ещё» repeats.
+    last: instant::Last,
 }
 
 pub struct TouchService {
@@ -133,6 +159,8 @@ pub struct ThinkingView {
     pub cloud: bool,
     /// It sees pictures: without it «Управление экраном» cannot work.
     pub pictures: bool,
+    /// Where the screen goes, in the page's language: «Экран → Claude», «Экран остаётся дома».
+    pub recipient: String,
 }
 
 /// The work that acts now.
@@ -143,6 +171,8 @@ pub struct ActingView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line: Option<String>,
     pub steps: u32,
+    /// Its steps with their times (docs/plans/touch-ux.md, item 1).
+    pub trail: Vec<String>,
 }
 
 /// The sizes the page names.
@@ -184,6 +214,8 @@ pub struct TouchView {
     pub acting: Option<ActingView>,
     /// A command could act now (`ready_to_act`): «Управлять голосом» and the pill's «Экран» begin a session.
     pub ready: bool,
+    /// An older Dexter's install is on disk (`install::outdated`): «Скачать» reads «Обновить», the model stays.
+    pub outdated: bool,
 }
 
 fn os() -> &'static str {
@@ -236,11 +268,13 @@ impl TouchService {
                 }
                 let Some(service) = me.upgrade() else { return };
                 let acting = service.executor.get().and_then(|executor| executor.acting()).is_some();
+                let minutes = service.settings().sleep_minutes;
                 if !acting
+                    && minutes > 0
                     && service.server.view().phase == Phase::Running
-                    && service.server.quiet_for() > server::SLEEP_AFTER
+                    && service.server.quiet_for() > Duration::from_secs(u64::from(minutes) * 60)
                 {
-                    tracing::info!(target: "touch", "ten quiet minutes: the Dexter server goes to sleep");
+                    tracing::info!(target: "touch", "{minutes} quiet minutes: the Dexter server goes to sleep");
                     service.server.sleep().await;
                 }
             }
@@ -286,6 +320,22 @@ impl TouchService {
         }
     }
 
+    /// The person's notes for apps (docs/plans/touch-ux.md, item 10).
+    pub fn notes(&self) -> notes::TouchNotes {
+        notes::read(&self.settings)
+    }
+
+    /// `PUT /api/v1/touch/notes`: the notes whole.
+    pub fn set_notes(
+        &self,
+        body: &serde_json::Value,
+        actor: Option<crate::core::events::Actor>,
+    ) -> Result<notes::TouchNotes, ApiError> {
+        let next = notes::changed(body)?;
+        self.settings.set(&notes::TOUCH_NOTES, &next, actor)?;
+        Ok(next)
+    }
+
     /// `PUT /api/v1/touch/rights`.
     pub fn set_rights(
         &self,
@@ -297,7 +347,7 @@ impl TouchService {
         Ok(rights::view(next))
     }
 
-    /// `PUT /api/v1/touch`: the flag, the key, «всё равно».
+    /// `PUT /api/v1/touch`: the flag, the key, «всё равно», who may call, when the model sleeps.
     pub fn set_settings(
         &self,
         body: &serde_json::Value,
@@ -317,6 +367,15 @@ impl TouchService {
         if let Some(stations) = given.get("stations") {
             next.stations =
                 stations.as_bool().ok_or_else(|| ApiError::bad_request(crate::tr!("stations: true или false.")))?;
+        }
+        if let Some(minutes) = given.get("sleepMinutes") {
+            next.sleep_minutes = minutes
+                .as_u64()
+                .and_then(|minutes| u32::try_from(minutes).ok())
+                .filter(|minutes| *minutes <= SLEEP_MAX)
+                .ok_or_else(|| {
+                    ApiError::bad_request(crate::tr!("sleepMinutes: минуты от 0 до 1440, 0 — не засыпать."))
+                })?;
         }
         if let Some(key) = given.get("key") {
             let key = key.as_str().map(str::trim).filter(|key| !key.is_empty() && key.len() <= 60);
@@ -372,12 +431,14 @@ impl TouchService {
             },
         };
         let error = if step.is_some() { None } else { state.install_error.clone().or(server.error) };
-        let thinking = self
-            .dialog
-            .get()
-            .and_then(Weak::upgrade)
-            .and_then(|dialog| dialog.touch_model())
-            .map(|slot| ThinkingView { title: slot.title.clone(), cloud: slot.cloud, pictures: slot.pictures });
+        let thinking = self.dialog.get().and_then(Weak::upgrade).and_then(|dialog| dialog.touch_model()).map(|slot| {
+            ThinkingView {
+                title: slot.title.clone(),
+                cloud: slot.cloud,
+                pictures: slot.pictures,
+                recipient: work::recipient_line(&slot, &page_lang()),
+            }
+        });
         let acting = self.executor.get().and_then(|executor| executor.acting());
         TouchView {
             app: port::port().is_some(),
@@ -396,8 +457,14 @@ impl TouchService {
             permissions: port::permissions(),
             thinking,
             key_problem: port::port().and_then(|port| port.key_problem()),
-            acting: acting.map(|(target, line, steps)| ActingView { target, line, steps }),
+            acting: acting.map(|(target, line, steps)| ActingView {
+                target,
+                line,
+                steps,
+                trail: self.executor.get().map(|executor| executor.acting_trail()).unwrap_or_default(),
+            }),
             ready,
+            outdated: install::outdated(&self.dir),
         }
     }
 
@@ -504,7 +571,8 @@ impl TouchService {
             return Err(words.downloading.into());
         }
         if !install::installed(&self.dir) {
-            return Err(words.not_downloaded.into());
+            let why = if install::outdated(&self.dir) { words.outdated } else { words.not_downloaded };
+            return Err(why.into());
         }
         if !port::permissions().all() {
             return Err(words.permissions.into());
@@ -512,16 +580,91 @@ impl TouchService {
         Ok(())
     }
 
-    /// A command for the screen by voice, from the page or a key: a work, or why not — in the language the person is
-    /// answered in (their phrase's, else the device's).
-    pub fn command(&self, origin: Origin, text: &str) -> Result<(String, String), String> {
+    /// A command for the screen by voice, from the page or a key: an instant command done at once (nothing said, no
+    /// work: an empty id), else a work; or why not — in the language the person is answered in (their phrase's, else
+    /// the device's).
+    pub async fn command(&self, origin: Origin, text: &str) -> Result<(String, String), String> {
+        let Some(executor) = self.executor.get() else {
+            let lang = origin.language.as_deref().unwrap_or(crate::locale::SOURCE);
+            return Err(crate::talk::pack::of(lang).screen.unavailable.into());
+        };
+        let lang = executor.lang_of(&origin);
+        if let Some(done) = self.instant(text, lang).await {
+            return done.map(|()| (String::new(), String::new()));
+        }
+        self.ready_to_act(lang)?;
+        executor.begin(origin, text, lang)
+    }
+
+    /// «Попробовать без нажатий» (docs/plans/touch-ux.md, item 9): one planning round on the real screen, its presses
+    /// drawn and none made. What DuoWave says, and the work.
+    pub fn try_command(&self, origin: Origin, text: &str) -> Result<(String, String), String> {
         let Some(executor) = self.executor.get() else {
             let lang = origin.language.as_deref().unwrap_or(crate::locale::SOURCE);
             return Err(crate::talk::pack::of(lang).screen.unavailable.into());
         };
         let lang = executor.lang_of(&origin);
         self.ready_to_act(lang)?;
-        executor.begin(origin, text, lang)
+        executor.begin_as(origin, text, lang, show::Mode::Try)
+    }
+
+    /// An instant command (docs/plans/touch-ux.md, item 6): done at once with no model and no Dexter, by the same
+    /// rights as a work's step. None — it is not one, or it needs what only a work has (a question, a browser in front,
+    /// the mouse a work holds): the planner has it.
+    async fn instant(&self, text: &str, lang: &str) -> Option<Result<(), String>> {
+        let command = instant::of_packs().parse(text)?;
+        let executor = self.executor.get()?;
+        if executor.acting().is_some() {
+            return None;
+        }
+        let words = crate::talk::pack::of(lang).screen;
+        if !self.settings().on {
+            return Some(Err(words.off.into()));
+        }
+        let Some(port) = port::port() else { return Some(Err(words.app_only.into())) };
+        if !port::permissions().accessibility {
+            return Some(Err(words.permissions.into()));
+        }
+        let command = locked(&self.state).last.resolve(command, std::time::Instant::now())?;
+        let rights = self.rights();
+        let started = std::time::Instant::now();
+        let (app, done) = match command {
+            instant::Command::Open(name) => {
+                let app = front::resolve(&name).await?;
+                match rights.opening(&app, false) {
+                    Verdict::Go => {}
+                    Verdict::Ask => return None,
+                    Verdict::Refuse(why) => return Some(Err(why)),
+                }
+                let done = front::open(&app).await;
+                (Some(app), done)
+            }
+            command => {
+                let app = front::front().await;
+                match rights.in_app(app.as_ref(), false) {
+                    Verdict::Go => {}
+                    Verdict::Ask => return None,
+                    Verdict::Refuse(why) => return Some(Err(why)),
+                }
+                let done = match command {
+                    instant::Command::Scroll(notches) => port.scroll(notches),
+                    instant::Command::Keys(keys) => match port.keys_held(keys) {
+                        Some(held) => return Some(Err(crate::talk::pack::fill(words.held, &[("name", held.name())]))),
+                        None => port.press_keys(keys),
+                    },
+                    instant::Command::BrowserKeys(keys) => {
+                        if !app.as_ref().is_some_and(|app| instant::BROWSERS.contains(&app.bundle.as_str())) {
+                            return None;
+                        }
+                        port.press_keys(keys)
+                    }
+                    instant::Command::Open(_) | instant::Command::Again { .. } => return None,
+                };
+                (app, done)
+            }
+        };
+        executor.instant_done(text, app.as_ref(), done.is_err(), started.elapsed());
+        Some(done)
     }
 }
 
@@ -532,8 +675,12 @@ pub fn page_lang() -> String {
 
 /// The talk's socket (talk/touch.rs): a phrase said by «Управление экраном»'s key becomes a work here.
 impl crate::talk::touch::TouchSocket for TouchService {
-    fn begin(&self, origin: Origin, text: &str) -> Result<(String, String), String> {
-        self.command(origin, text)
+    fn begin<'a>(
+        &'a self,
+        origin: Origin,
+        text: &'a str,
+    ) -> futures::future::BoxFuture<'a, Result<(String, String), String>> {
+        Box::pin(self.command(origin, text))
     }
 
     fn stop(&self) -> bool {
@@ -553,6 +700,10 @@ mod tests {
     #[test]
     fn stored_settings_without_new_fields_read_with_their_defaults() {
         let settings: TouchSettings = serde_json::from_value(serde_json::json!({"on": true})).unwrap();
-        assert_eq!(settings, TouchSettings { on: true, key: KEY_DEFAULT.into(), tight_ok: false, stations: false });
+        assert_eq!(
+            settings,
+            TouchSettings { on: true, key: KEY_DEFAULT.into(), tight_ok: false, ..TouchSettings::default() }
+        );
+        assert_eq!(settings.sleep_minutes, SLEEP_DEFAULT);
     }
 }

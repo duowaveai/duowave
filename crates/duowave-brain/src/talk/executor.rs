@@ -14,6 +14,8 @@ use super::works::{End, Face, Work, WorkState};
 /// What an executor is at, in a few words of the language pack.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Doing {
+    /// A local model starts before the work can begin.
+    Starting,
     Thinking,
     Writing,
     Reading,

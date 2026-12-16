@@ -8,6 +8,7 @@ mod appimage;
 #[cfg(target_os = "macos")]
 mod audio_port;
 mod awake;
+mod border;
 // Dictation's hands: the key, the microphone, the field and the paste (docs/plans/dictation.md).
 mod dictation;
 mod engine;
@@ -15,6 +16,9 @@ mod envfile;
 // The guide window beside System Settings («Разрешения», docs/plans/permissions.md).
 #[cfg(target_os = "macos")]
 mod guide;
+mod hands;
+// The layer over the screen while «Управление экраном» acts: the badge and the question in place.
+mod layer;
 // The key «Сказать» from any program («К4»).
 mod hotkey;
 // The computer's own ear and voice on Windows and Linux (and on a Mac with DUOWAVE_PC_PORT, to try it).

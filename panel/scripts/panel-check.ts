@@ -2157,6 +2157,22 @@ check('the_meta_says_who_thought_and_where_and_the_said_mark_how_a_phrase_came',
     expect(saidOf({ who: 'character', via: 'voice' }) === null, 'only a person\'s phrase has the mark');
 });
 
+check('the_meta_names_who_thought_only_where_it_changed', () => {
+    const { namedAnswers } = chatLines;
+    const qwen = { by: 'own', kind: 'model', name: 'qwen3:8b' } as const;
+    const claude = { by: 'cloud', kind: 'model', name: 'claude-sonnet-5' } as const;
+    const lines = [
+        { id: 1, thought: qwen },
+        { id: 2 },
+        { id: 3, thought: { ...qwen, name: 'qwen3:14b' } },
+        { id: 4, thought: claude },
+        { id: 5, thought: claude },
+        { id: 6, thought: qwen },
+    ];
+    const named = [...namedAnswers(lines)].join(' ');
+    expect(named === '4 6', `the first names nobody, a line without a thought is skipped, one family is one name: ${named}`);
+});
+
 check('a_card_joins_the_answer_above_it_inside_when_short_and_one_inside_at_most', () => {
     const { columnOf } = chatLines;
     let id = 0;

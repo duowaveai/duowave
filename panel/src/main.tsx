@@ -43,6 +43,7 @@ import { MediaViewerHost } from './media/viewer';
 import { initLanguage, useLanguage } from './i18n';
 import { VoiceStripPage } from './screens/voice-strip';
 import { DictationPillPage } from './voice/dictation-pill';
+import { ScreenLayerPage } from './screens/screen-layer';
 import { GuidePage } from './screens/guide';
 import type { PermissionItem } from './api';
 
@@ -59,6 +60,8 @@ const herePlayer = /^#\/player\b/.test(location.hash);
 // The dictation pill (voice/dictation-pill.tsx, docs/plans/dictation.md, Д7): the app's own small window over the
 // windows while a dictation goes on.
 const dictationPill = /^#\/dictation-pill/.test(location.hash);
+// The layer over the screen while «Управление экраном» acts (screens/screen-layer.tsx): the badge and the question in place.
+const screenLayer = /^#\/screen-layer/.test(location.hash);
 // Окно-подсказка рядом с «Системными настройками» Mac (screens/guide.tsx): своё окно приложения, пока человек включает
 // разрешение.
 const guide = /^#\/guide\/(localNetwork|microphone)\b/.exec(location.hash);
@@ -73,6 +76,7 @@ function Root() {
     if (herePlayer) return <HerePlayerPage />;
     if (strip) return <VoiceStripPage key={language} />;
     if (dictationPill) return <DictationPillPage key={language} />;
+    if (screenLayer) return <ScreenLayerPage key={language} />;
     if (guide) return <GuidePage key={language} item={guide[1] as PermissionItem} />;
     return screen ? (
         <ScreenPage key={language} id={decodeURIComponent(screen[1])} />

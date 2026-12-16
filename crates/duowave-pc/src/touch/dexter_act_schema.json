@@ -1,0 +1,441 @@
+{
+  "$defs": {
+    "Area": {
+      "properties": {
+        "h": {
+          "description": "Height in screen points.",
+          "title": "H",
+          "type": "integer"
+        },
+        "w": {
+          "description": "Width in screen points.",
+          "title": "W",
+          "type": "integer"
+        },
+        "x": {
+          "description": "Left edge in screen points.",
+          "title": "X",
+          "type": "integer"
+        },
+        "y": {
+          "description": "Top edge in screen points.",
+          "title": "Y",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ],
+      "title": "Area",
+      "type": "object"
+    },
+    "ClickSpec": {
+      "properties": {
+        "button": {
+          "default": "left",
+          "enum": [
+            "left",
+            "right"
+          ],
+          "title": "Button",
+          "type": "string"
+        },
+        "count": {
+          "default": 1,
+          "description": "2 for a double click, 3 for a triple click.",
+          "maximum": 3,
+          "minimum": 1,
+          "title": "Count",
+          "type": "integer"
+        },
+        "id": {
+          "description": "Names the action for later steering. A queued id rewrites that action; a new id adds one.",
+          "pattern": "^[A-Za-z0-9_-]{1,40}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "tool": {
+          "const": "click",
+          "description": "Click at a pixel of the last frame.",
+          "title": "Tool",
+          "type": "string"
+        },
+        "x": {
+          "description": "x in pixels of the last frame.",
+          "title": "X",
+          "type": "integer"
+        },
+        "y": {
+          "description": "y in pixels of the last frame.",
+          "title": "Y",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "tool",
+        "x",
+        "y"
+      ],
+      "title": "ClickSpec",
+      "type": "object"
+    },
+    "DragSpec": {
+      "properties": {
+        "id": {
+          "description": "Names the action for later steering. A queued id rewrites that action; a new id adds one.",
+          "pattern": "^[A-Za-z0-9_-]{1,40}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "to_x": {
+          "description": "End x in pixels of the last frame.",
+          "title": "To X",
+          "type": "integer"
+        },
+        "to_y": {
+          "description": "End y in pixels of the last frame.",
+          "title": "To Y",
+          "type": "integer"
+        },
+        "tool": {
+          "const": "drag",
+          "description": "Hold the left button at one pixel of the last frame and let go at another.",
+          "title": "Tool",
+          "type": "string"
+        },
+        "x": {
+          "description": "x in pixels of the last frame.",
+          "title": "X",
+          "type": "integer"
+        },
+        "y": {
+          "description": "y in pixels of the last frame.",
+          "title": "Y",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "tool",
+        "x",
+        "y",
+        "to_x",
+        "to_y"
+      ],
+      "title": "DragSpec",
+      "type": "object"
+    },
+    "KeySpec": {
+      "properties": {
+        "id": {
+          "description": "Names the action for later steering. A queued id rewrites that action; a new id adds one.",
+          "pattern": "^[A-Za-z0-9_-]{1,40}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "keys": {
+          "description": "Such as [\"cmd\", \"a\"]. A key is one character or a pynput Key name, such as enter, esc, tab, backspace, delete, space, up, down, left, right, cmd, shift, ctrl, alt.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Keys",
+          "type": "array"
+        },
+        "tool": {
+          "const": "key",
+          "description": "Press keys together into the app in front.",
+          "title": "Tool",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tool",
+        "keys"
+      ],
+      "title": "KeySpec",
+      "type": "object"
+    },
+    "MoveSpec": {
+      "properties": {
+        "id": {
+          "description": "Names the action for later steering. A queued id rewrites that action; a new id adds one.",
+          "pattern": "^[A-Za-z0-9_-]{1,40}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "tool": {
+          "const": "move",
+          "description": "Move the pointer to a pixel of the last frame, such as to show a tooltip.",
+          "title": "Tool",
+          "type": "string"
+        },
+        "x": {
+          "description": "x in pixels of the last frame.",
+          "title": "X",
+          "type": "integer"
+        },
+        "y": {
+          "description": "y in pixels of the last frame.",
+          "title": "Y",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "tool",
+        "x",
+        "y"
+      ],
+      "title": "MoveSpec",
+      "type": "object"
+    },
+    "PointerSpec": {
+      "properties": {
+        "end": {
+          "default": "release",
+          "enum": [
+            "release",
+            "status"
+          ],
+          "title": "End",
+          "type": "string"
+        },
+        "id": {
+          "description": "Names the action for later steering. A queued id rewrites that action; a new id adds one.",
+          "pattern": "^[A-Za-z0-9_-]{1,40}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "instruction": {
+          "title": "Instruction",
+          "type": "string"
+        },
+        "timeout_s": {
+          "default": 15.0,
+          "exclusiveMinimum": 0,
+          "maximum": 60.0,
+          "title": "Timeout S",
+          "type": "number"
+        },
+        "tool": {
+          "const": "pointer",
+          "description": "The VLA model plays one instruction until the first button release or timeout_s.",
+          "title": "Tool",
+          "type": "string"
+        },
+        "view": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "$ref": "#/$defs/Area"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the model sees: a window number or a screen area. The main display when omitted.",
+          "title": "View"
+        }
+      },
+      "required": [
+        "id",
+        "tool",
+        "instruction"
+      ],
+      "title": "PointerSpec",
+      "type": "object"
+    },
+    "ScrollSpec": {
+      "properties": {
+        "id": {
+          "description": "Names the action for later steering. A queued id rewrites that action; a new id adds one.",
+          "pattern": "^[A-Za-z0-9_-]{1,40}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "notches": {
+          "description": "Wheel notches. Negative scrolls down.",
+          "title": "Notches",
+          "type": "integer"
+        },
+        "tool": {
+          "const": "scroll",
+          "description": "Turn the wheel at a pixel of the last frame.",
+          "title": "Tool",
+          "type": "string"
+        },
+        "x": {
+          "description": "x in pixels of the last frame.",
+          "title": "X",
+          "type": "integer"
+        },
+        "y": {
+          "description": "y in pixels of the last frame.",
+          "title": "Y",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "tool",
+        "x",
+        "y",
+        "notches"
+      ],
+      "title": "ScrollSpec",
+      "type": "object"
+    },
+    "TypeSpec": {
+      "properties": {
+        "id": {
+          "description": "Names the action for later steering. A queued id rewrites that action; a new id adds one.",
+          "pattern": "^[A-Za-z0-9_-]{1,40}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "tool": {
+          "const": "type",
+          "description": "Type text into the app in front. On Linux under Wayland, only ASCII, newline and tab can be typed.",
+          "title": "Tool",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tool",
+        "text"
+      ],
+      "title": "TypeSpec",
+      "type": "object"
+    },
+    "WaitSpec": {
+      "properties": {
+        "id": {
+          "description": "Names the action for later steering. A queued id rewrites that action; a new id adds one.",
+          "pattern": "^[A-Za-z0-9_-]{1,40}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "seconds": {
+          "maximum": 20.0,
+          "minimum": 0,
+          "title": "Seconds",
+          "type": "number"
+        },
+        "tool": {
+          "const": "wait",
+          "description": "Hold the batch for some seconds.",
+          "title": "Tool",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tool",
+        "seconds"
+      ],
+      "title": "WaitSpec",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "actions": {
+      "description": "Play in the order listed, from the place of the first queued id among them, or after the queue.",
+      "items": {
+        "discriminator": {
+          "mapping": {
+            "click": "#/$defs/ClickSpec",
+            "drag": "#/$defs/DragSpec",
+            "key": "#/$defs/KeySpec",
+            "move": "#/$defs/MoveSpec",
+            "pointer": "#/$defs/PointerSpec",
+            "scroll": "#/$defs/ScrollSpec",
+            "type": "#/$defs/TypeSpec",
+            "wait": "#/$defs/WaitSpec"
+          },
+          "propertyName": "tool"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/PointerSpec"
+          },
+          {
+            "$ref": "#/$defs/ClickSpec"
+          },
+          {
+            "$ref": "#/$defs/DragSpec"
+          },
+          {
+            "$ref": "#/$defs/MoveSpec"
+          },
+          {
+            "$ref": "#/$defs/ScrollSpec"
+          },
+          {
+            "$ref": "#/$defs/TypeSpec"
+          },
+          {
+            "$ref": "#/$defs/KeySpec"
+          },
+          {
+            "$ref": "#/$defs/WaitSpec"
+          }
+        ]
+      },
+      "title": "Actions",
+      "type": "array"
+    },
+    "remove": {
+      "description": "Queued ids to drop.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Remove",
+      "type": "array"
+    },
+    "stop": {
+      "default": false,
+      "description": "Empty the queue and stop the playing action, before the change.",
+      "title": "Stop",
+      "type": "boolean"
+    },
+    "wait_s": {
+      "default": 10.0,
+      "description": "Return after this many seconds, at most 20.",
+      "maximum": 20.0,
+      "minimum": 0,
+      "title": "Wait S",
+      "type": "number"
+    },
+    "watch": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "$ref": "#/$defs/Area"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "What the frame shows: a window number or a screen area in points. The whole main display when omitted. A pointer action's view does not change it.",
+      "title": "Watch"
+    }
+  },
+  "title": "ActArgs",
+  "type": "object"
+}

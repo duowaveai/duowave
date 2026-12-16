@@ -1345,6 +1345,8 @@ export interface TouchSettings {
     tightOk: boolean;
     /** «Кто может вызывать голосом» → «Вы и колонки дома»: «На компьютере …» said to a station commands this screen. */
     stations: boolean;
+    /** «Модель засыпает»: after this many quiet minutes the server ends and gives its memory back; 0 — never. */
+    sleepMinutes: number;
 }
 
 /** Where the model and its environments are. `ready`: downloaded, the server asleep until a command. */
@@ -1374,10 +1376,12 @@ export interface TouchView {
     sizes: { model: number; environments: number; toCome: number };
     permissions: { accessibility: boolean; screenRecording: boolean };
     /** The model that plans the steps: it must see pictures; `cloud` — the frames leave this Mac. */
-    thinking?: { title: string; cloud: boolean; pictures: boolean };
+    thinking?: { title: string; cloud: boolean; pictures: boolean; recipient: string };
     keyProblem?: 'taken' | 'unreadable';
     /** The work that acts now. */
-    acting?: { target: string; line?: string; steps: number };
+    acting?: { target: string; line?: string; steps: number; trail: string[] };
+    /** An older Dexter's install is on disk: «Скачать» reads «Обновить», the model stays. */
+    outdated: boolean;
     /** A command could act now: «Управлять голосом» and the pill's «Экран» begin a session. */
     ready: boolean;
 }
@@ -1387,6 +1391,17 @@ export interface TouchAppRule {
     bundle: string;
     name: string;
     right: AgentRight;
+}
+
+/** The person's notes for an app (`GET|PUT /api/v1/touch/notes`, docs/plans/touch-ux.md, item 10): the planner reads them while it works in that app. */
+export interface TouchAppNotes {
+    bundle: string;
+    name: string;
+    notes: string[];
+}
+
+export interface TouchNotes {
+    apps: TouchAppNotes[];
 }
 
 /** «Что можно на экране» (`GET|PUT /api/v1/touch/rights`); `PUT` takes any part, `apps` whole. */
@@ -6898,7 +6913,12 @@ export const api = {
     touchRights: () => ownCall<TouchRightsView>('GET', '/api/v1/touch/rights'),
     setTouchRights: (change: Partial<TouchRights>) => ownCall<TouchRightsView>('PUT', '/api/v1/touch/rights', change),
     /** A command typed on the page, as one said by the key: what DuoWave says, and the work. */
+    touchNotes: () => ownCall<TouchNotes>('GET', '/api/v1/touch/notes'),
+    /** The notes whole: an app without notes goes. */
+    setTouchNotes: (notes: TouchNotes) => ownCall<TouchNotes>('PUT', '/api/v1/touch/notes', notes),
     touchCommand: (text: string) => ownCall<{ said: string; work: string }>('POST', '/api/v1/touch/command', { text }),
+    /** «Попробовать без нажатий»: planned once on the real screen and drawn, nothing pressed. */
+    touchTry: (text: string) => ownCall<{ said: string; work: string }>('POST', '/api/v1/touch/try', { text }),
     /** The work that acts stops, as Escape does. */
     stopTouch: () => ownCall<TouchView>('POST', '/api/v1/touch/stop', {}),
     /** «Управлять голосом» (docs/plans/touch-voice.md): every phrase goes to the screen until «хватит» or a minute of quiet. */

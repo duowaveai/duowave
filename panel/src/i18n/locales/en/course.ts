@@ -101,6 +101,8 @@ const en: Translation<typeof ru> = {
         'timer.cancelled': 'Timer cancelled',
         'timer.missed': 'Timer missed',
         'touch.step': 'Screen control: a step',
+        'touch.instant': 'Screen control: an instant command',
+        'touch.held': 'Screen control: a press held',
     },
     outcomes: {
         ready: 'ready',

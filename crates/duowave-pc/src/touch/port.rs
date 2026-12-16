@@ -9,6 +9,58 @@ use serde::Serialize;
 
 use crate::dictation::port::{Field, Outcome};
 
+/// The border around the screen while a work holds it (the owner, 16.12: «чтобы было более явно»): DuoWave sees and
+/// acts, or it waits for the person's answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Border {
+    Acting,
+    Asking,
+}
+
+/// The layer over the screen while a work acts (docs/plans/touch-ux.md, «B», items 2 and 7): a badge beside the
+/// pointer that clicks go through, or the dangerous question in place, beside what it would press.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Layer {
+    /// `acting`, `waiting`, `done`, `failed`, `held`: the badge's colour.
+    pub tone: &'static str,
+    /// The badge's words: the step, or the packs' `badge_*`.
+    pub word: String,
+    /// The dangerous question in place: the work whose question it is, and where.
+    pub ask: Option<InPlace>,
+    /// «Покажи»'s marks and a try's planned presses (item 8, 9): the layer covers the screen while they are up.
+    pub marks: Vec<Mark>,
+}
+
+/// A mark on the layer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mark {
+    /// `circle`, `arrow`, `frame`, `label`.
+    pub kind: String,
+    /// Fractions of the main screen from the top left; None — in the row of labels at the top.
+    pub at: Option<(f64, f64)>,
+    /// A frame's size, or an arrow's way, in fractions.
+    pub span: Option<(f64, f64)>,
+    pub label: String,
+}
+
+impl Mark {
+    /// Words with no place: in the row at the top.
+    pub fn label(text: String) -> Mark {
+        Mark { kind: "label".into(), at: None, span: None, label: text }
+    }
+}
+
+/// Where the dangerous question stands.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InPlace {
+    /// The work's id: the page shows its question card and answers it by a tap.
+    pub work: String,
+    /// The press's point as fractions of the main screen (0..1, from the top left); None — beside the pointer.
+    pub at: Option<(f64, f64)>,
+    /// The countdown: then it is a no. A pointer over it holds it.
+    pub seconds: u32,
+}
+
 /// A work acts on the screen now.
 #[derive(Clone)]
 pub struct Acting {
@@ -25,6 +77,32 @@ pub trait TouchPort: Send + Sync {
     fn ask_screen_recording(&self);
     /// A work acts (Some): the pill folds into its line and lets clicks through; Escape calls `stop`. None: as before.
     fn acting(&self, acting: Option<Acting>);
+    /// The border around the screen: from a work's start to its end (None), in its own colour while a question waits.
+    /// Clicks go through it. An app without one draws nothing.
+    fn border(&self, _border: Option<Border>) {}
+    /// An instant command's keys (`cmd+t`, `ctrl+shift+tab`, `return`), posted to the app in front by key codes,
+    /// whatever the keyboard's layout (docs/plans/touch-ux.md, item 6). An app without hands refuses.
+    fn press_keys(&self, _keys: &str) -> Result<(), String> {
+        Err(crate::tr!("Нажимать клавиши может только приложение DuoWave на Mac."))
+    }
+    /// An instant command's scroll at the pointer: wheel notches, positive down.
+    fn scroll(&self, _notches: i32) -> Result<(), String> {
+        Err(crate::tr!("Прокручивать может только приложение DuoWave на Mac."))
+    }
+    /// The layer over the screen (None: gone). An app without one shows the pill alone.
+    fn layer(&self, _layer: Option<Layer>) {}
+    /// The guard of presses (docs/plans/touch-ux.md, «C»): Some(false) — a work acts, each press Dexter posts goes
+    /// through `guard::verdict` first; Some(true) — the act the person said yes to plays, open; None — off. An app
+    /// without one guards nothing: the planner's `effect` still asks.
+    fn guard(&self, _guard: Option<bool>) {}
+    /// The presses the guard held since the last call.
+    fn held(&self) -> Vec<super::guard::Held> {
+        Vec::new()
+    }
+    /// Whether these keys of an instant command would be held now (the app in front, the focused field).
+    fn keys_held(&self, _keys: &str) -> Option<super::guard::Held> {
+        None
+    }
     /// Watches «Управление экраном»'s own key from any program (None: stops): a press opens a thought said to
     /// «Управление экраном», as the talk key's opens one said to the home. The system takes the key on the app's main
     /// thread, later.

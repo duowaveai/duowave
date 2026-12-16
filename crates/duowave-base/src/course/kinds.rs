@@ -243,6 +243,12 @@ kinds! {
         (docs/plans/touch.md): one step of a command — Dexter-1's actions, the typing, an app opened. how=seen, \
         who=duowave, work, text: the step's words for the person, data: app (the bundle id in front), effect (none, \
         send, pay, publish, delete), actions (how many), failed, ms.";
+    TOUCH_INSTANT = "touch.instant", Shown => "An instant command of «Управление экраном» (touch) ran on this Mac with \
+        no model (docs/plans/touch-ux.md, item 6): a scroll, keys, an app opened. how=said, who=duowave, text: the \
+        command as said, data: app (the bundle id in front or opened), failed, ms.";
+    TOUCH_HELD = "touch.held", Shown => "The guard of presses held a press of «Управление экраном» (touch) on a button \
+        that cannot be undone, or keys the rules keep (docs/plans/touch-ux.md, item 3). how=seen, who=duowave, work, \
+        text: the button's name, data: app, role, why (risky, never, key).";
     TOUCH_SERVER = "touch.server", Hidden => "The model server of «Управление экраном» (touch) on this Mac started, \
         fell or went to sleep. how=seen, who=duowave, data: phase (running, failed, asleep), ms (how long the start \
         took), why (a fall's last line), paused (three falls in five minutes: it waits for «Повторить»).";

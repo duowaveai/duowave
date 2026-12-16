@@ -68,6 +68,7 @@ fn short(text: &str, max: usize) -> String {
 pub(super) fn doing_words(pack: &Pack, doing: Doing) -> &'static str {
     let words = &pack.work.doing;
     match doing {
+        Doing::Starting => words.starting,
         Doing::Thinking => words.thinking,
         Doing::Writing => words.writing,
         Doing::Reading => words.reading,

@@ -136,9 +136,12 @@
 .k-chat-bub > :is(.k-card, .k-chat-folded, .k-cards-at, .k-cards-inline, .k-chat-work) { align-self: stretch; }
 .k-chat-bub.is-wide { align-self: stretch; }
 
-/* How a phrase came in, at the head of its bubble; «Поправка» in the same place. */
+/* Who said a phrase, at the head of its bubble; «Поправка» in the same place. */
 .k-chat-said { display: flex; align-items: center; gap: 4px; margin-bottom: -6px; font-size: 12px; line-height: 16px; opacity: 0.7; }
 .k-chat-said > svg { flex: none; }
+/* How a phrase came in: a mark at the end of its words, a room beside it (the owner's choice of 16.12). */
+.k-chat-said-tag { display: inline-flex; align-items: center; gap: 3px; margin-inline-start: 6px; vertical-align: -1px; font-size: 11px; line-height: 14px; white-space: nowrap; opacity: 0.55; }
+.k-chat-said-tag > svg { flex: none; }
 .k-chat-stamp { font-size: 12px; line-height: 16px; color: var(--k-sub); font-variant-numeric: tabular-nums; }
 
 /* The line under an answer: who thought it and when, «⋯» at its end. */
@@ -153,6 +156,11 @@
 .k-chat-dot.is-own { background: var(--k-own); }
 .k-chat-dot.is-out { background: var(--k-out); }
 .k-chat-dot.is-agent { background: var(--k-agent); }
+/* Where an answer was thought, a mark in the same colours: a house at home, a cloud out of it, the agent. */
+.k-chat-place { flex: none; color: var(--k-off); }
+.k-chat-place.is-own { color: var(--k-own); }
+.k-chat-place.is-out { color: var(--k-out); }
+.k-chat-place.is-agent { color: var(--k-agent); }
 
 /* While it thinks: three dots of 6, each moving for a second; the tool it called beside them. Still with reduced motion. */
 .k-chat-bub.is-typing { flex-direction: row; align-items: center; gap: 4px; padding: 14px 16px; }
@@ -287,6 +295,8 @@
 .k-chat-work-state.is-ok { color: color-mix(in srgb, var(--k-ok) 75%, var(--k-text)); }
 .k-chat-work-state.is-danger { color: color-mix(in srgb, var(--k-danger) 80%, var(--k-text)); }
 .k-chat-work-state.is-wait { padding: 3px 10px; border-radius: var(--k-r-pill); background: color-mix(in srgb, var(--k-warn) 18%, transparent); color: color-mix(in srgb, var(--k-warn) 80%, var(--k-text)); }
+/* A state said by its mark alone: done, queued, failed, stopped. */
+.k-chat-work-state.is-mark { width: 22px; height: 22px; justify-content: center; }
 .k-chat-work-verbs { display: flex; flex-wrap: wrap; gap: 8px; }
 .k-chat-work > .k-small { margin: 0; }
 

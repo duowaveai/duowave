@@ -1,4 +1,4 @@
-<!-- From Steelman-Labs/dexter v0.1.0, plugin/skills/plan-with-the-vla/SKILL.md, Apache License 2.0. Copied as is, frontmatter left out. -->
+<!-- From Steelman-Labs/dexter v0.1.2, plugins/dexter/skills/plan-with-the-vla/SKILL.md (the same as in v0.1.0), Apache License 2.0. Copied as is, frontmatter left out. -->
 
 # Plan and execute desktop actions with Dexter-1
 

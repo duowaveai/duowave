@@ -60,8 +60,9 @@ ISC, Zlib, Unicode-3.0, а корни сертификатов webpki-roots — 
 - Ничего от Яндекса: ни звуков, ни анимаций подсветки, ни прошивки, ни схем protobuf. Анимации каждый шлюз снимает у
   себя, из ответов Яндекса в журнале сессий; протокол колонки описан нами (`crates/duowave-ears/proto/station-protocol.proto`).
 - `crates/duowave-pc/src/touch/dexter_guide.md` — навык Dexter «Plan and execute desktop actions with Dexter-1» из
-  [Steelman-Labs/dexter](https://github.com/Steelman-Labs/dexter) v0.1.0 (`plugin/skills/plan-with-the-vla/SKILL.md`),
-  скопирован как есть, без заголовка YAML. Apache License 2.0, © Steelman Labs. Его читает Мышление «Управления экраном».
+  [Steelman-Labs/dexter](https://github.com/Steelman-Labs/dexter) v0.1.2
+  (`plugins/dexter/skills/plan-with-the-vla/SKILL.md`), скопирован как есть, без заголовка YAML. Apache License 2.0,
+  © Steelman Labs. Его читает Мышление «Управления экраном».
 - Каталог новостных лент (`gateway/src/skills/lookups/news_catalog.json`) — только названия изданий и адреса их
   RSS-лент, собраны 06.11.2026. Подсказкой служили открытые списки с лицензией CC0:
   [awesome-rss-feeds](https://github.com/plenaryapp/awesome-rss-feeds) и Wikidata (свойство P1019, «адрес
@@ -172,7 +173,7 @@ SOFTWARE.
 - Свой голос: OmniVoice (k2-fsa) — код Apache-2.0; CosyVoice 3 (FunAudioLLM) — Apache-2.0; VoxCPM (OpenBMB) —
   Apache-2.0. Веса — см. ниже.
 - «Управление экраном» (только Mac, по кнопке на своей странице): сервер, клиент экрана и MCP Dexter
-  ([Steelman-Labs/dexter](https://github.com/Steelman-Labs/dexter) v0.1.0, коммит закреплён) — Apache-2.0. Его среды
+  ([Steelman-Labs/dexter](https://github.com/Steelman-Labs/dexter) v0.1.2, коммит закреплён) — Apache-2.0. Его среды
   ставит uv по lock-файлам Dexter: torch — BSD-3-Clause, MLX — MIT, transformers и lerobot — Apache-2.0. В
   приложение ничего из этого не входит.
 

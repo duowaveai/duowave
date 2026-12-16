@@ -126,13 +126,20 @@ words! {
         pub downloading: &'static str,
         /// The model is not downloaded.
         pub not_downloaded: &'static str,
+        /// A whole install of an older Dexter is on disk: DuoWave pins a newer one, «Обновить» brings it, the model
+        /// stays.
+        pub outdated: &'static str,
         /// macOS's permissions are missing.
         pub permissions: &'static str,
         /// The screen's floor is not up (the app starts or stops).
         pub unavailable: &'static str,
         /// A command of no words.
         pub empty: &'static str,
-        /// What a work does now, for the pill and «как там?»: the model starts.
+        /// Said when a command begins: short, without the command again (it stays in the work's card).
+        pub started: &'static str,
+        /// Said when a command waits behind the one that acts.
+        pub queued: &'static str,
+        /// What a work does now, for the pill and «как там?»: the local model starts, cold (up to a minute).
         pub starting: &'static str,
         /// The planning model thinks over the next step.
         pub thinking: &'static str,
@@ -188,6 +195,77 @@ words! {
         pub gone: &'static str,
         /// A screen work asked to open again: it is done, a new command is a new work.
         pub done_before: &'static str,
+        /// The trail of a work's steps on its card and its page (docs/plans/touch-ux.md, item 1): the request,
+        /// `{text}`.
+        pub heard: &'static str,
+        /// A step with the time it took: `{line}`, `{seconds}` (one decimal).
+        pub took: &'static str,
+        /// A question and how long it waited: `{seconds}`.
+        pub waited: &'static str,
+        /// A press the guard held until the person's yes: `{name}`, the button.
+        pub held: &'static str,
+        /// Where the screen goes while a work acts (item 4): `{who}`, the provider people know.
+        pub goes_to: &'static str,
+        /// Through a router: `{router}`, `{company}` whose model gets the request.
+        pub goes_via: &'static str,
+        /// A model in the house: nothing leaves it.
+        pub stays: &'static str,
+        /// The badge next to the pointer (item 7), a word or two: waiting for the person, done, failed, a press held.
+        pub badge_waiting: &'static str,
+        pub badge_done: &'static str,
+        pub badge_failed: &'static str,
+        pub badge_held: &'static str,
+        /// The guard of presses (item 3): names of buttons, menu items and links whose press cannot be undone (send,
+        /// delete, pay, buy, order, publish), as macOS and the web show them in this language; English ones too where
+        /// the language's Macs show English. Whole words, any case.
+        pub risky: &'static [&'static str],
+        /// Names that back out and pass even with a risky word in them («Не отправлять», «Cancel»).
+        pub back_out: &'static [&'static str],
+        /// Instant commands with no model (item 6).
+        pub instant: &'static InstantWords,
+        /// The words that make a command «Покажи» (item 8): it points and marks, never presses or types. At the
+        /// command's start, or at its end in a language whose verb comes last.
+        pub show: &'static [&'static str],
+        /// The label of a mark with nothing of its own.
+        pub mark_here: &'static str,
+        /// The try without presses (item 9): a press it would make, a text it would type (`{text}`).
+        pub would_press: &'static str,
+        pub would_type: &'static str,
+    }
+
+    /// Instant commands (crates/duowave-pc/src/touch/instant.rs): whole commands after the call words, matched as
+    /// normalized words. Several phrasings each; a language whose verb comes last puts its verbs in the `_last` lists.
+    pub struct InstantWords {
+        pub scroll_down: &'static [&'static str],
+        pub scroll_down_little: &'static [&'static str],
+        pub page_down: &'static [&'static str],
+        pub scroll_up: &'static [&'static str],
+        pub scroll_up_little: &'static [&'static str],
+        pub page_up: &'static [&'static str],
+        /// The last scroll or keys again, within 15 s.
+        pub again: &'static [&'static str],
+        /// Half of the last scroll.
+        pub little_more: &'static [&'static str],
+        pub next_tab: &'static [&'static str],
+        pub previous_tab: &'static [&'static str],
+        /// Back, forward, reload, a new tab: in a browser only.
+        pub back: &'static [&'static str],
+        pub forward: &'static [&'static str],
+        pub reload: &'static [&'static str],
+        pub new_tab: &'static [&'static str],
+        pub find: &'static [&'static str],
+        pub zoom_in: &'static [&'static str],
+        pub zoom_out: &'static [&'static str],
+        pub undo: &'static [&'static str],
+        /// The words before an app's name that open it («открой», «open»), and after it («Notları aç»).
+        pub opens: &'static [&'static str],
+        pub opens_last: &'static [&'static str],
+        /// The words before a key's name that press it («нажми», «press»), and after it («Enter'a bas»).
+        pub presses: &'static [&'static str],
+        pub presses_last: &'static [&'static str],
+        /// The keys' spoken names: (`return` | `escape` | `tab` | `space` | `backspace` | `up` | `down` | `left` |
+        /// `right`, the name).
+        pub keys: &'static [(&'static str, &'static str)],
     }
 
     /// The chat by voice (talk/chat.rs, docs/plans/own-agent/home-agent.md, stage 8): regular expressions over the
@@ -341,6 +419,8 @@ words! {
 
     /// What the agent is doing now, in a few words.
     pub struct DoingWords {
+        /// A local model starts before the work can begin (the screen's Dexter-1).
+        pub starting: &'static str,
         pub thinking: &'static str,
         pub writing: &'static str,
         pub reading: &'static str,

@@ -429,31 +429,15 @@
 .vpill-next {
     color: rgba(245, 243, 241, 0.4);
 }
-.vpill-chip {
-    align-self: flex-start;
+.vpill-where {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    height: 24px;
-    padding: 0 10px;
-    border-radius: 999px;
-    font-size: 12px;
-    font-weight: 500;
-    white-space: nowrap;
 }
-.vpill-chip.is-out {
-    background: rgba(217, 119, 6, 0.2);
+.vpill-where.is-out {
     color: #f6b26b;
 }
-.vpill-chip.is-own {
-    background: rgba(132, 204, 22, 0.16);
+.vpill-where.is-own {
     color: #b5e37a;
-}
-.vpill-chip-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 999px;
-    background: currentColor;
 }
 .vpill-code {
     align-self: flex-start;

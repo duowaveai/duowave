@@ -79,6 +79,23 @@ export function metaOf(thought: ChatThought | undefined): MetaView {
     }
 }
 
+/**
+ * The lines whose meta names who thought them: only where that changed since the answer before (the owner's choice of
+ * 16.12, «модель — только когда сменилась»). The first answer on the page names nobody; its mark and the «⋯» say it.
+ */
+export function namedAnswers(lines: readonly Pick<ChatLineView, 'id' | 'thought'>[]): Set<ChatLineView['id']> {
+    const named = new Set<ChatLineView['id']>();
+    let before: string | null = null;
+    for (const line of lines) {
+        if (!line.thought) continue;
+        const who = metaOf(line.thought).who;
+        const key = who ? (who.t === 'name' ? `name:${who.name}` : who.t) : '';
+        if (before !== null && key && key !== before) named.add(line.id);
+        before = key;
+    }
+    return named;
+}
+
 // ─── How a phrase came in ───────────────────────────────────────────────────────────────────
 
 /** The said mark at the head of a person's bubble; none for a phrase typed on this computer. */

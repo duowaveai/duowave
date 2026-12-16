@@ -3,6 +3,27 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.36.0 — 16.12.2026
+
+- **Screen control runs Dexter v0.1.2.** Key shortcuts are pressed right with any keyboard layout. Whoever already
+  has Dexter updates it with one button, without downloading the model again.
+- **Screen control answers short and frames the screen.** It says «Делаю на экране.» instead of repeating the command,
+  shows that the local model is starting, and keeps a border along the screen's edge while a command runs. The model
+  can stay awake: the setting «Модель засыпает» goes from 30 minutes to «Никогда».
+- **Dangerous buttons wait for your «yes».** «Send», «Delete», «Pay» and the like are pressed only after you agree,
+  and the question appears right at the button.
+- **Simple commands are instant.** «Scroll down», «back», «a new tab», «open Mail» run at once, with no model.
+- **New: «Покажи» and «Попробовать без нажатий».** One marks the place on the screen, the other plans the steps
+  without pressing anything. A badge beside the pointer, the steps with their time, and DuoWave's own windows kept
+  out of what the model sees.
+- **Notes for apps.** Screen control keeps a note for an app, and the list shows the apps that have one.
+- **Quieter chat bubbles and island.** How a phrase came in is a small mark at the end of its words (a microphone, a
+  phone, Telegram, and the room of the speaker) instead of «сказано вслух» above them. Under an answer stand a house
+  or a cloud and the time; the model is named only when it changed. A work's row says «Готово», «В очереди», «Не
+  получилось» and «Остановлено» by a mark, and only «Ждёт вас» in words. While thinking, the island shows a cloud or
+  a house beside its dots instead of «думает через интернет · model», and the language badge only for another
+  language. The words stay in the hover and for screen readers.
+
 ## 0.35.2 — 16.12.2026
 
 - **The Linux AppImage starts again.** Its first window no longer stops the app with «Unable to spawn …

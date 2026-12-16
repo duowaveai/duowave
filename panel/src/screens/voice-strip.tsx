@@ -796,11 +796,10 @@ function voiceView(
             const rows: PillRow[] = [];
             if (you) rows.push({ t: 'you', text: you, language: voice.language });
             if (place?.tool) rows.push({ t: 'sub', text: tr.voice.looking(place.tool.name) });
-            if (place) {
-                const where = place.out ? tr.voice.pillThinksOut : tr.voice.pillThinksHome;
-                rows.push({ t: 'chip', out: place.out, text: place.model ? `${where} · ${place.model}` : where });
-            }
-            return { face: 'think', dots: true, rows, open: openPanel };
+            // Where it thinks is a mark beside the dots; the words and the model are the hover's (the owner's choice of 16.12).
+            const said = place && (place.out ? tr.voice.pillThinksOut : tr.voice.pillThinksHome);
+            const where = place && said ? { out: place.out, label: place.model ? `${said} · ${place.model}` : said } : undefined;
+            return { face: 'think', dots: true, where, rows, open: openPanel };
         }
         case 'speaking': {
             const parts = splitAnswer(answer, voice.saying);
