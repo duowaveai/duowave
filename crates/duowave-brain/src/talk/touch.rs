@@ -13,6 +13,7 @@
 use std::sync::{Arc, Weak};
 use std::time::Instant;
 
+use futures::future::BoxFuture;
 use futures::StreamExt;
 
 use super::layer::TalkLayer;
@@ -73,8 +74,9 @@ fn called_by<'a>(text: &'a str, mut calls: Vec<&str>) -> Option<&'a str> {
 
 /// What the computer's floor gives: a command for its screen becomes a work.
 pub trait TouchSocket: Send + Sync {
-    /// The command as a work: what DuoWave says now, and the work's id. Err: why not, in words.
-    fn begin(&self, origin: Origin, text: &str) -> Result<(String, String), String>;
+    /// The command as a work: what DuoWave says now, and the work's id; an instant command is done before it returns,
+    /// with nothing said and no work (both empty). Err: why not, in words.
+    fn begin<'a>(&'a self, origin: Origin, text: &'a str) -> BoxFuture<'a, Result<(String, String), String>>;
     /// «Стоп»: the work that acts stops. False — none acted.
     fn stop(&self) -> bool;
     /// The home's stations may call it: the admin chose «Вы и колонки дома» in «Кто может вызывать голосом».
@@ -82,6 +84,7 @@ pub trait TouchSocket: Send + Sync {
 }
 
 /// The part behind the door: one phrase, one work.
+#[derive(Clone)]
 pub struct TouchThinking {
     socket: Arc<dyn TouchSocket>,
     talk: Weak<TalkLayer>,
@@ -93,7 +96,7 @@ impl TouchThinking {
     }
 
     /// The door's events of one phrase, said in its language.
-    fn answer(&self, phrase: &Phrase) -> Vec<What> {
+    async fn answer(&self, phrase: &Phrase) -> Vec<What> {
         let words = pack::of(&crate::locale::of_phrase(None, phrase.lang.as_deref(), &phrase.text)).screen;
         let started = Instant::now();
         let ms = || started.elapsed().as_millis() as u64;
@@ -135,7 +138,11 @@ impl TouchThinking {
             ];
         }
         let origin = super::thinking::turn_of(phrase).origin;
-        match self.socket.begin(origin, text) {
+        match self.socket.begin(origin, text).await {
+            // An instant command: done, and the screen shows it; nothing to say.
+            Ok((said, id)) if id.is_empty() => {
+                vec![What::End { outcome: Outcome::Answered, reason: None, said, ms: ms(), error: None }]
+            }
             Ok((said, id)) => {
                 let work = self.talk.upgrade().and_then(|talk| talk.works.get(&id));
                 vec![
@@ -155,9 +162,14 @@ impl TouchThinking {
 
 impl door::Thinking for TouchThinking {
     fn phrase(&self, phrase: Phrase) -> Events {
-        let turn = phrase.turn.clone();
-        let events: Vec<Event> = self.answer(&phrase).into_iter().map(|what| Event::new(&turn, None, what)).collect();
-        futures::stream::iter(events).boxed()
+        let thinking = self.clone();
+        futures::stream::once(async move {
+            let events: Vec<Event> =
+                thinking.answer(&phrase).await.into_iter().map(|what| Event::new(&phrase.turn, None, what)).collect();
+            futures::stream::iter(events)
+        })
+        .flatten()
+        .boxed()
     }
 
     /// A stop of the turn changes nothing: the turn is over at once, and the work is stopped as a work («стоп», Esc).
@@ -182,9 +194,9 @@ mod tests {
     }
 
     impl TouchSocket for Socket {
-        fn begin(&self, _origin: Origin, text: &str) -> Result<(String, String), String> {
+        fn begin<'a>(&'a self, _origin: Origin, text: &'a str) -> BoxFuture<'a, Result<(String, String), String>> {
             self.got.lock().unwrap().push(text.to_string());
-            self.answer.clone()
+            Box::pin(std::future::ready(self.answer.clone()))
         }
 
         fn stop(&self) -> bool {
@@ -193,6 +205,13 @@ mod tests {
 
         fn stations(&self) -> bool {
             self.stations
+        }
+    }
+
+    impl TouchThinking {
+        /// The answer, waited for.
+        fn said(&self, phrase: &Phrase) -> Vec<What> {
+            futures::executor::block_on(self.answer(phrase))
         }
     }
 
@@ -231,34 +250,41 @@ mod tests {
     #[test]
     fn a_command_becomes_a_work_and_its_line_is_the_answer() {
         let whats = thinking(Ok(("Начато: создать заметку.".into(), "w1".into())))
-            .answer(&phrase(Kind::Computer, "создай заметку Hello"));
+            .said(&phrase(Kind::Computer, "создай заметку Hello"));
         assert!(matches!(&whats[0], What::Say { text } if text == "Начато: создать заметку."));
         assert!(matches!(&whats[1], What::Work { work, .. } if work == "w1"));
         assert!(matches!(&whats[2], What::End { outcome: Outcome::Answered, .. }));
     }
 
     #[test]
+    fn an_instant_command_is_done_with_nothing_said_and_no_work() {
+        let whats = thinking(Ok((String::new(), String::new()))).said(&phrase(Kind::Computer, "прокрути вниз"));
+        assert_eq!(whats.len(), 1);
+        assert!(matches!(&whats[0], What::End { outcome: Outcome::Answered, .. }));
+    }
+
+    #[test]
     fn a_refusal_is_said_and_the_turn_fails() {
-        let whats = thinking(Err("Модель Dexter-1 не скачана.".into())).answer(&phrase(Kind::Computer, "открой почту"));
+        let whats = thinking(Err("Модель Dexter-1 не скачана.".into())).said(&phrase(Kind::Computer, "открой почту"));
         assert!(matches!(&whats[0], What::Say { text } if text.contains("не скачана")));
         assert!(matches!(&whats[1], What::End { outcome: Outcome::Failed, .. }));
     }
 
     #[test]
     fn only_this_computer_commands_its_screen_unless_the_admin_lets_the_stations() {
-        let whats = thinking(Ok(("x".into(), "w".into()))).answer(&phrase(Kind::Station, "открой почту"));
+        let whats = thinking(Ok(("x".into(), "w".into()))).said(&phrase(Kind::Station, "открой почту"));
         assert!(matches!(&whats[0], What::Say { text } if text.contains("Кто может вызывать голосом")));
         assert!(matches!(&whats[1], What::End { outcome: Outcome::Failed, .. }));
         let (allowed, floor) = with(Socket { stations: true, ..socket(Ok(("Начато.".into(), "w".into()))) });
-        let whats = allowed.answer(&phrase(Kind::Station, "на компьютере открой почту"));
+        let whats = allowed.said(&phrase(Kind::Station, "на компьютере открой почту"));
         assert!(matches!(&whats[1], What::Work { work, .. } if work == "w"));
         assert_eq!(*floor.got.lock().unwrap(), ["открой почту"]);
         let phone = with(Socket { stations: true, ..socket(Ok(("x".into(), "w".into()))) }).0;
         assert!(matches!(
-            &phone.answer(&phrase(Kind::Phone, "открой почту"))[1],
+            &phone.said(&phrase(Kind::Phone, "открой почту"))[1],
             What::End { outcome: Outcome::Failed, .. }
         ));
-        let quiet = thinking(Ok(("x".into(), "w".into()))).answer(&phrase(Kind::Computer, "  "));
+        let quiet = thinking(Ok(("x".into(), "w".into()))).said(&phrase(Kind::Computer, "  "));
         assert!(matches!(&quiet[0], What::End { outcome: Outcome::Dropped, .. }));
     }
 
@@ -272,18 +298,18 @@ mod tests {
         assert_eq!(called("открой на компьютере заметки"), None, "only at the start");
         assert_eq!(called("На компьютере"), None, "nothing to do");
         let (thinking, floor) = with(socket(Ok(("Начато.".into(), "w".into()))));
-        thinking.answer(&phrase(Kind::Computer, "На компьютере открой Заметки"));
-        thinking.answer(&phrase(Kind::Computer, "создай заметку"));
+        thinking.said(&phrase(Kind::Computer, "На компьютере открой Заметки"));
+        thinking.said(&phrase(Kind::Computer, "создай заметку"));
         assert_eq!(*floor.got.lock().unwrap(), ["открой Заметки", "создай заметку"], "by the key, as said");
     }
 
     #[test]
     fn stop_stops_the_work_that_acts_and_begins_none() {
         let (thinking, floor) = with(Socket { acting: true.into(), ..socket(Ok(("x".into(), "w".into()))) });
-        let whats = thinking.answer(&phrase(Kind::Computer, "Стоп"));
+        let whats = thinking.said(&phrase(Kind::Computer, "Стоп"));
         assert!(matches!(&whats[0], What::Say { text } if text == pack::of("ru").screen.stopped));
         assert!(matches!(&whats[1], What::End { outcome: Outcome::Answered, .. }));
-        let again = thinking.answer(&phrase(Kind::Computer, "на компьютере хватит"));
+        let again = thinking.said(&phrase(Kind::Computer, "на компьютере хватит"));
         assert!(matches!(&again[0], What::End { outcome: Outcome::Dropped, .. }), "nothing acts now");
         assert!(floor.got.lock().unwrap().is_empty(), "no work began");
     }
@@ -321,7 +347,7 @@ mod tests {
 
         let mut english = phrase(Kind::Station, "on my Mac open Notes");
         english.lang = Some("en".into());
-        let whats = thinking(Ok(("x".into(), "w".into()))).answer(&english);
+        let whats = thinking(Ok(("x".into(), "w".into()))).said(&english);
         assert!(matches!(&whats[0], What::Say { text } if text == pack::of("en").screen.from_station));
     }
 }

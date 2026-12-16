@@ -4,7 +4,8 @@
 //! `type` and no `setup`, every call says what its actions do and a line for the pill, and a step that sends, pays,
 //! publishes or deletes waits for the person's tap.
 
-/// The Dexter guide, copied as is from Steelman-Labs/dexter v0.1.0 (plugin/skills/plan-with-the-vla/SKILL.md).
+/// The Dexter guide, copied as is from Steelman-Labs/dexter v0.1.2 (plugins/dexter/skills/plan-with-the-vla/SKILL.md,
+/// unchanged since v0.1.0).
 pub const DEXTER_GUIDE: &str = include_str!("dexter_guide.md");
 
 /// DuoWave's rules for the planning model. `{lang}` is the person's language, for the words it says to them.

@@ -174,17 +174,13 @@ export default {
     chooseProject: 'Выберите проект слева или заведите новый.',
     projectEmpty: (title: string) => `Здесь будет разговор о проекте «${title}». Дела, начатые здесь, отчитываются сюда.`,
 
-    // Пузыри (docs/plans/landing-chat-tasks.md, §1): как пришла фраза, кто думал ответ.
-    saidVoice: 'сказано вслух',
-    saidVoiceAt: (place: string) => `сказано вслух · ${place}`,
+    // Пузыри (docs/plans/landing-chat-tasks.md, §1): как пришла фраза, кто думал ответ. Видны значки, слова — для
+    // подсказки и чтения с экрана (выбор владельца 16.12).
+    saidVoice: 'голосом',
+    saidVoiceAt: (place: string) => `голосом, ${place}`,
     saidPhone: 'с телефона',
     saidTelegram: 'из Telegram',
     correctionMark: 'Поправка',
-    metaHome: 'дома',
-    metaCloud: 'облако',
-    metaBox: 'своя машина',
-    metaTurbo: 'Турбо',
-    metaHub: 'хаб',
     metaYandex: 'Яндекс',
     metaAgent: 'Агент',
     metaSimple: 'Простой агент',

@@ -1,6 +1,6 @@
 [package]
 name = "duowave-desktop"
-version = "0.35.2"
+version = "0.36.0"
 description = "The voice gateway in the tray: runs the gateway (the Rust engine, crate duowave, inside the app) and shows its panel"
 edition = "2021"
 publish = false
@@ -70,7 +70,8 @@ objc2-core-audio-types = "0.3"
 block2 = "0.6"
 # The guide window beside System Settings (src/guide.rs): the window server's list of windows. Both are in the tree
 # already (Tauri's).
-core-graphics = "0.25"
+# «highsierra»: the wheel event of instant commands (src/hands.rs).
+core-graphics = { version = "0.25", features = ["highsierra"] }
 core-foundation = "0.10"
 
 # Thin LTO over the default codegen units: the app's dependency tree is large, and fat LTO with one unit, the slowest

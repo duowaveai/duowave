@@ -3,6 +3,10 @@
 //! model's files (model.rs) through the hearing core's downloader: a dropped download resumes, each file is checked by
 //! its size and SHA-256. `ready.json` is written last, so a half-made install is never taken for a whole one.
 //!
+//! A newer pin (another Dexter commit or model revision) makes the install on disk an older one (`outdated`): the page
+//! offers «Обновить», which brings only what changed, and once that install is whole the older pin's environments and
+//! sources go (`drop_stale`).
+//!
 //! The folder (`DATA_DIR/touch`):
 //! - `source/<commit>` — Dexter's sources at the pinned commit;
 //! - `env-server-<commit>`, `env-mcp-<commit>` — the server's environment (PyTorch, MLX, transformers, lerobot) and the
@@ -75,13 +79,21 @@ fn ready_path(dir: &Path) -> PathBuf {
     dir.join("ready.json")
 }
 
+fn read_ready(dir: &Path) -> Option<Ready> {
+    std::fs::read(ready_path(dir)).ok().and_then(|bytes| serde_json::from_slice::<Ready>(&bytes).ok())
+}
+
 /// Whether the install is whole for today's pins: its record, both environments, every model file.
 pub fn installed(dir: &Path) -> bool {
-    let ready = std::fs::read(ready_path(dir)).ok().and_then(|bytes| serde_json::from_slice::<Ready>(&bytes).ok());
-    ready.is_some_and(|ready| ready.commit == source::COMMIT && ready.revision == model::REVISION)
+    read_ready(dir).is_some_and(|ready| ready.commit == source::COMMIT && ready.revision == model::REVISION)
         && python_of(&server_env(dir)).exists()
         && python_of(&mcp_env(dir)).exists()
         && model::complete(dir)
+}
+
+/// Whether an install of older pins was whole here: this DuoWave takes a newer Dexter, and «Обновить» brings it.
+pub fn outdated(dir: &Path) -> bool {
+    read_ready(dir).is_some_and(|ready| ready.commit != source::COMMIT || ready.revision != model::REVISION)
 }
 
 /// What is still to come down: the model's missing bytes, and the environments when they are not there.
@@ -116,7 +128,7 @@ pub async fn install(
     let sources = source::dir(dir);
     if !python_of(&server_env(dir)).exists() {
         step(Step::Environment { server: true });
-        let project = sources.join("server");
+        let project = sources.join("src").join("server");
         sync(dir, uv, &server_env(dir), &[arg("--project"), project.display().to_string()], cancel).await?;
     }
     if !python_of(&mcp_env(dir)).exists() {
@@ -159,7 +171,39 @@ pub async fn install(
     std::fs::write(ready_path(dir), bytes).map_err(|error| error.to_string())?;
     // uv's downloads are in the environments now; its cache would only keep a second copy.
     let _ = std::fs::remove_dir_all(dir.join("cache"));
+    drop_stale(dir);
     Ok(())
+}
+
+/// What older pins left beside today's install: the environments and sources of another commit (an update from
+/// v0.1.0 leaves about 1.7 GB of them), and a fetch's unpacked folder that a stop left.
+fn stale(dir: &Path) -> Vec<PathBuf> {
+    let today = [server_env(dir), mcp_env(dir), source::dir(dir)];
+    let mut found = Vec::new();
+    let mut look = |folder: &Path, taken: &dyn Fn(&str) -> bool| {
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            if taken(&name.to_string_lossy()) && !today.contains(&path) {
+                found.push(path);
+            }
+        }
+    };
+    look(dir, &|name| name.starts_with("env-server-") || name.starts_with("env-mcp-"));
+    look(&dir.join("source"), &|_| true);
+    found.sort();
+    found
+}
+
+/// Removes what older pins left (`stale`), once today's install is whole. What cannot go now stays for the next
+/// install.
+fn drop_stale(dir: &Path) {
+    for path in stale(dir) {
+        let gone = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+        if let Err(error) = gone {
+            tracing::warn!(target: "touch", "an older Dexter's {} stays: {error}", path.display());
+        }
+    }
 }
 
 /// Everything «Управление экраном» put on disk goes: the model, the environments, the sources, the logs.
@@ -250,8 +294,8 @@ mod tests {
     #[test]
     fn the_environments_are_named_by_the_commit() {
         let dir = Path::new("/t");
-        assert_eq!(server_env(dir), Path::new("/t/env-server-92e4d53e40e5"));
-        assert_eq!(mcp_env(dir), Path::new("/t/env-mcp-92e4d53e40e5"));
+        assert_eq!(server_env(dir), Path::new("/t/env-server-ea80ceb79aeb"));
+        assert_eq!(mcp_env(dir), Path::new("/t/env-mcp-ea80ceb79aeb"));
     }
 
     #[test]
@@ -273,13 +317,40 @@ mod tests {
         std::fs::write(model::main_ref(dir.path()), model::REVISION).unwrap();
         assert_eq!(bytes_to_come(dir.path()), 0);
         assert!(!installed(dir.path()), "no ready.json yet");
+        assert!(!outdated(dir.path()), "a half-made first install is no update");
         let old = Ready { commit: "0".repeat(40), revision: model::REVISION.into(), installed_at: 1 };
         std::fs::write(ready_path(dir.path()), serde_json::to_vec(&old).unwrap()).unwrap();
         assert!(!installed(dir.path()), "another commit's install");
+        assert!(outdated(dir.path()), "an older Dexter's install asks for «Обновить»");
         let ready = Ready { commit: source::COMMIT.into(), revision: model::REVISION.into(), installed_at: 1 };
         std::fs::write(ready_path(dir.path()), serde_json::to_vec(&ready).unwrap()).unwrap();
         assert!(installed(dir.path()));
+        assert!(!outdated(dir.path()));
         remove(dir.path()).unwrap();
         assert!(!dir.path().exists());
+    }
+
+    #[test]
+    fn an_update_leaves_only_todays_environments_and_sources() {
+        let dir = tempfile::tempdir().unwrap();
+        let older =
+            ["env-server-92e4d53e40e5", "env-mcp-92e4d53e40e5", "source/92e4d53e40e5", "source/.unpacking-4242"];
+        for path in older.iter().map(|path| dir.path().join(path)).chain([
+            server_env(dir.path()),
+            mcp_env(dir.path()),
+            source::dir(dir.path()),
+            model::hub_dir(dir.path()),
+            logs(dir.path()),
+        ]) {
+            std::fs::create_dir_all(path.join("bin")).unwrap();
+        }
+        let mut expected: Vec<PathBuf> = older.iter().map(|path| dir.path().join(path)).collect();
+        expected.sort();
+        assert_eq!(stale(dir.path()), expected);
+        drop_stale(dir.path());
+        assert!(stale(dir.path()).is_empty());
+        for kept in [server_env(dir.path()), mcp_env(dir.path()), source::dir(dir.path()), model::hub_dir(dir.path())] {
+            assert!(kept.exists(), "{}", kept.display());
+        }
     }
 }

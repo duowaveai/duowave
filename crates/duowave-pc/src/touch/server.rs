@@ -1,6 +1,6 @@
 //! The Dexter server's keeper (docs/plans/touch.md, «Сервер»), as the own voice's (speech/tts/managed.rs): the
-//! server runs on this Mac only while «Управление экраном» needs it. A work wakes it; ten quiet minutes put it to
-//! sleep, since it holds about 4 GB of memory with the GPU's. Three falls in five minutes stop the tries until
+//! server runs on this Mac only while «Управление экраном» needs it. A work wakes it; quiet minutes put it to sleep
+//! (`TouchSettings::sleep_minutes`, 30 unless chosen, or never), since it holds about 4 GB of memory with the GPU's. Three falls in five minutes stop the tries until
 //! «Повторить».
 //!
 //! The server (`dexter-server serve`, Dexter's own, from its environment) has no flag to end with its parent, so a
@@ -38,8 +38,6 @@ const PROBE_EVERY: Duration = Duration::from_millis(500);
 const ROUND_TRIP: Duration = Duration::from_secs(5);
 /// After its input closes, the server ends within this, or it is killed.
 const END_WAIT: Duration = Duration::from_secs(3);
-/// Quiet this long, the server sleeps.
-pub const SLEEP_AFTER: Duration = Duration::from_secs(10 * 60);
 /// Three falls in this window stop the tries.
 const FALLS_WINDOW: Duration = Duration::from_secs(5 * 60);
 const FALLS_MAX: usize = 3;

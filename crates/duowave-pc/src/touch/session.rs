@@ -6,6 +6,11 @@
 //! which refuses password fields), and three fields of DuoWave's own that never reach the MCP: `effect` (what the
 //! actions do: a send, a payment, a post, a deletion is asked first), `ask` (the question for such an act) and `line`
 //! (what the pill and «как там?» say).
+//!
+//! The MCP starts through a launcher of DuoWave's (mcp_launcher.py) that leaves DuoWave's own process out of Dexter's
+//! frames (docs/plans/touch-ux.md, «A»): the pill, the border and the layer never reach the planner. When ScreenCaptureKit
+//! does not list DuoWave (no window of it on screen), Dexter refuses to start its capture; the session then starts
+//! again without hiding, rather than not at all.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -22,18 +27,25 @@ use crate::mcp::mcp_connection::{open_connection, ConnectionAuth, ConnectionSpec
 use crate::mcp::mcp_presets::TransportKind;
 use crate::mcp::mcp_tools::ToolCallResult;
 
-/// How long the person's mouse must move before Dexter's client gives it back (`DEXTER_TAKEOVER_S`; its own default
-/// is 1 s): DuoWave lets go sooner.
+/// How long the person's mouse must move before Dexter's client gives it back (`DEXTER_TAKEOVER_S`, read by
+/// dexter_setup/settings.py at the pinned commit; its own default is 1 s): DuoWave lets go sooner.
 const TAKEOVER_S: &str = "0.4";
 /// The program starts and lists its tools within this.
 const OPEN_WITHIN: Duration = Duration::from_secs(60);
 /// An `act` returns after its `wait_s`, at most 20 s; a call that takes longer than this is lost.
 const ACT_WITHIN: Duration = Duration::from_secs(60);
-/// What Dexter's client says when the person took the mouse (`TOOK_CONTROL` in dexter_client/config.py at the pinned
-/// commit): the session is over, and the work with it.
+/// What Dexter's MCP says when the person took the mouse (the start of `TOOK_CONTROL_TEXT` in dexter_mcp/config.py at
+/// the pinned commit): the session is over, and the work with it.
 const TOOK_CONTROL: &str = "the user took control of the mouse";
 /// The kind of action DuoWave takes out of `act`.
 const TYPE_ACTION: &str = "type";
+/// The MCP's launcher (mcp_launcher.py): DuoWave's process out of the frames, then `python -m dexter_mcp`.
+const LAUNCHER: &str = include_str!("mcp_launcher.py");
+/// Where the launcher reads the process to hide.
+const HIDDEN_PID: &str = "DUOWAVE_HIDDEN_PID";
+/// What Dexter's capture says when ScreenCaptureKit lists no application of the hidden process (`find_application`
+/// in dexter_adapter_mac/capture.py at the pinned commit).
+const NOT_HIDDEN: &str = "so its windows cannot be hidden";
 
 /// What an `act` brought back.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,10 +57,47 @@ pub struct Frame {
     pub failed: bool,
 }
 
+/// A JPEG's width and height, from its frame header; None for anything else.
+pub fn jpeg_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.get(..2)? != [0xFF, 0xD8] {
+        return None;
+    }
+    let mut at = 2;
+    while at + 9 < bytes.len() {
+        if bytes[at] != 0xFF {
+            return None;
+        }
+        let marker = bytes[at + 1];
+        let length = usize::from(u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]));
+        // Start of frame: baseline, progressive and the rest, not the tables between them (C4, C8, CC).
+        if (0xC0..=0xCF).contains(&marker) && ![0xC4, 0xC8, 0xCC].contains(&marker) {
+            let height = u16::from_be_bytes([bytes[at + 5], bytes[at + 6]]);
+            let width = u16::from_be_bytes([bytes[at + 7], bytes[at + 8]]);
+            return Some((u32::from(width), u32::from(height)));
+        }
+        at += 2 + length;
+    }
+    None
+}
+
+/// The point of an act's first action that has one (`click`, `move`, `drag`): pixels of the last frame.
+pub fn point_in(input: &Map<String, Value>) -> Option<(f64, f64)> {
+    input.get("actions")?.as_array()?.iter().find_map(|action| {
+        let x = action.get("x")?.as_f64()?;
+        let y = action.get("y")?.as_f64()?;
+        Some((x, y))
+    })
+}
+
 impl Frame {
     /// The person took the mouse: Dexter let go and the session ended.
     pub fn took_control(&self) -> bool {
         self.text.contains(TOOK_CONTROL)
+    }
+
+    /// Dexter could not leave DuoWave out of its capture: its process has no window ScreenCaptureKit lists.
+    pub fn not_hidden(&self) -> bool {
+        self.failed && self.text.contains(NOT_HIDDEN)
     }
 }
 
@@ -91,27 +140,39 @@ pub struct Session {
 }
 
 impl Session {
-    /// Starts the MCP for the server at `server` and reads its `act`. Why not: its own words, said by the work
-    /// (`ScreenWords::client_failed`).
-    pub async fn open(dir: &Path, server: &str) -> Result<Session, String> {
-        let python = install::python_of(&install::mcp_env(dir));
-        let mut env = BTreeMap::new();
-        env.insert("DEXTER_SERVER_URL".to_string(), server.to_string());
-        env.insert("DEXTER_TAKEOVER_S".to_string(), TAKEOVER_S.to_string());
-        env.insert("PYTHONUNBUFFERED".to_string(), "1".to_string());
-        env.insert("PYTHONPYCACHEPREFIX".to_string(), dir.join("pycache").display().to_string());
-        let spec = ConnectionSpec {
-            id: "touch-dexter".into(),
-            transport: TransportKind::Stdio,
-            command: Some(python.display().to_string()),
-            args: vec!["-m".into(), "dexter_mcp".into()],
-            env,
-            cwd: Some(dir.join("mcp-home")),
-            url: None,
-            headers: Vec::new(),
-            auth: ConnectionAuth::None,
-            elicit: None,
-        };
+    /// Starts the MCP with DuoWave left out of its frames, and its first frame; when Dexter cannot leave DuoWave out,
+    /// once more without that. Why not: `open`'s or `begin`'s words.
+    pub async fn start(dir: &Path, server: &str, cancel: &CancellationToken) -> Result<(Session, Frame), NoSession> {
+        let (session, first) = Session::started(dir, server, Some(std::process::id()), cancel).await?;
+        if !first.not_hidden() {
+            return Ok((session, first));
+        }
+        tracing::warn!(target: "touch", "Dexter cannot leave DuoWave out of its frames: {}", first.text);
+        session.finish().await;
+        Session::started(dir, server, None, cancel).await
+    }
+
+    /// The MCP opened and its first frame; a session whose first `act` failed is closed.
+    async fn started(
+        dir: &Path,
+        server: &str,
+        hidden: Option<u32>,
+        cancel: &CancellationToken,
+    ) -> Result<(Session, Frame), NoSession> {
+        let session = Session::open(dir, server, hidden).await.map_err(NoSession::Open)?;
+        match session.begin(cancel).await {
+            Ok(first) => Ok((session, first)),
+            Err(why) => {
+                session.finish().await;
+                Err(NoSession::Begin(why))
+            }
+        }
+    }
+
+    /// Starts the MCP for the server at `server` and reads its `act`; `hidden` — the process its frames leave out. Why
+    /// not: its own words, said by the work (`ScreenWords::client_failed`).
+    pub async fn open(dir: &Path, server: &str, hidden: Option<u32>) -> Result<Session, String> {
+        let spec = spec_of(dir, server, hidden);
         let log = Arc::new(|line: String| tracing::debug!(target: "touch", "dexter mcp: {line}"));
         let (connection, _events) = tokio::time::timeout(OPEN_WITHIN, open_connection(&spec, log))
             .await
@@ -168,6 +229,39 @@ impl Session {
         }
         let _ = self.connection.call("close", Map::new(), &cancel, Duration::from_secs(15)).await;
         self.connection.close().await;
+    }
+}
+
+/// Why a session did not start: the MCP did not open, or its first `act` got no answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoSession {
+    Open(String),
+    Begin(String),
+}
+
+/// How the MCP is started: the launcher on Python's command line, Dexter's settings and the process to hide in its
+/// environment.
+fn spec_of(dir: &Path, server: &str, hidden: Option<u32>) -> ConnectionSpec {
+    let python = install::python_of(&install::mcp_env(dir));
+    let mut env = BTreeMap::new();
+    env.insert("DEXTER_SERVER_URL".to_string(), server.to_string());
+    env.insert("DEXTER_TAKEOVER_S".to_string(), TAKEOVER_S.to_string());
+    env.insert("PYTHONUNBUFFERED".to_string(), "1".to_string());
+    env.insert("PYTHONPYCACHEPREFIX".to_string(), dir.join("pycache").display().to_string());
+    if let Some(pid) = hidden {
+        env.insert(HIDDEN_PID.to_string(), pid.to_string());
+    }
+    ConnectionSpec {
+        id: "touch-dexter".into(),
+        transport: TransportKind::Stdio,
+        command: Some(python.display().to_string()),
+        args: vec!["-c".into(), LAUNCHER.into()],
+        env,
+        cwd: Some(dir.join("mcp-home")),
+        url: None,
+        headers: Vec::new(),
+        auth: ConnectionAuth::None,
+        elicit: None,
     }
 }
 
@@ -305,6 +399,24 @@ mod tests {
         assert_eq!(schema["required"], json!(["effect", "line"]));
     }
 
+    /// The pinned MCP's own `act` schema, as its `tools/list` gave it (Dexter v0.1.2, `DEXTER_SERVER_URL` set): a new
+    /// pin brings a new copy.
+    #[test]
+    fn the_pinned_mcps_own_act_loses_typing_and_gains_duowaves_fields() {
+        let mcp: Value = serde_json::from_str(include_str!("dexter_act_schema.json")).unwrap();
+        let schema = planner_schema(&mcp).unwrap();
+        assert!(!schema.to_string().contains("TypeSpec"));
+        let kinds = schema.pointer("/properties/actions/items/discriminator/mapping").unwrap().as_object().unwrap();
+        let mut kinds: Vec<&str> = kinds.keys().map(String::as_str).collect();
+        kinds.sort_unstable();
+        assert_eq!(kinds, ["click", "drag", "key", "move", "pointer", "scroll", "wait"]);
+        assert_eq!(schema.pointer("/properties/actions/items/oneOf").unwrap().as_array().unwrap().len(), 7);
+        for kept in ["actions", "remove", "stop", "wait_s", "watch", "effect", "ask", "line"] {
+            assert!(schema["properties"].get(kept).is_some(), "{kept}");
+        }
+        assert_eq!(schema["required"], json!(["effect", "line"]));
+    }
+
     #[test]
     fn a_schema_of_another_shape_is_refused() {
         assert!(planner_schema(&json!({"type": "object", "properties": {}})).is_err());
@@ -341,11 +453,63 @@ mod tests {
         assert!(taken.took_control());
     }
 
+    /// DuoWave's process goes to the launcher, which runs Dexter's MCP; without a process to hide, nothing is hidden.
+    #[test]
+    fn the_mcp_starts_through_the_launcher_with_duowave_hidden() {
+        let dir = Path::new("/tmp/touch");
+        let spec = spec_of(dir, "ws://127.0.0.1:8765", Some(4242));
+        assert_eq!(spec.args, vec!["-c".to_string(), LAUNCHER.to_string()]);
+        assert_eq!(spec.env.get(HIDDEN_PID).map(String::as_str), Some("4242"));
+        assert_eq!(spec.env.get("DEXTER_SERVER_URL").map(String::as_str), Some("ws://127.0.0.1:8765"));
+        assert!(!spec_of(dir, "ws://127.0.0.1:8765", None).env.contains_key(HIDDEN_PID));
+        assert!(LAUNCHER.contains(&format!("os.environ.get(\"{HIDDEN_PID}\"")));
+        assert!(LAUNCHER.contains("dexter_adapter_mac.MacAdapter.__init__ = _hiding"));
+        assert!(LAUNCHER.contains("runpy.run_module(\"dexter_mcp\", run_name=\"__main__\""));
+    }
+
+    /// The launcher reaches `-c` with its indentation, and Python compiles it where this machine has Python.
+    #[test]
+    fn the_mcp_launcher_is_python_as_written() {
+        assert!(LAUNCHER.contains("\n    def _hiding(self, hidden_app_pid=None):\n        _init(self, "));
+        let checked = std::process::Command::new("python3")
+            .args(["-c", "import sys; compile(sys.argv[1], '<launcher>', 'exec')", LAUNCHER])
+            .output();
+        match checked {
+            Ok(output) => assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr)),
+            Err(error) => eprintln!("no python3 here, the launcher is not compiled: {error}"),
+        }
+    }
+
+    /// Dexter's words when it cannot hide DuoWave start the session again without hiding; other failures do not.
+    #[test]
+    fn only_dexters_own_refusal_to_hide_is_taken_as_not_hidden() {
+        let refused = Frame {
+            text: "ScreenCaptureKit lists no application with pid 4242, so its windows cannot be hidden".into(),
+            jpeg: None,
+            failed: true,
+        };
+        assert!(refused.not_hidden());
+        assert!(!Frame { failed: false, ..refused.clone() }.not_hidden());
+        assert!(!Frame { text: "the screen recording permission is missing".into(), ..refused }.not_hidden());
+    }
+
     #[test]
     fn effects_read_both_ways() {
         for name in Effect::ALL {
             assert_eq!(Effect::parse(name).unwrap().as_str(), name);
         }
         assert_eq!(Effect::parse("buy"), None);
+    }
+
+    #[test]
+    fn a_frames_size_and_an_acts_point_are_read() {
+        // SOI, an APP0 of 2 bytes, then SOF0: precision, height 900, width 1440.
+        let jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x02, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x03, 0x84, 0x05, 0xA0, 0x03];
+        assert_eq!(jpeg_size(&jpeg), Some((1440, 900)));
+        assert_eq!(jpeg_size(b"not a jpeg"), None);
+        let input =
+            json!({"actions": [{"type": "key", "keys": ["cmd", "a"]}, {"type": "click", "x": 700, "y": 450.5}]});
+        assert_eq!(point_in(input.as_object().unwrap()), Some((700.0, 450.5)));
+        assert_eq!(point_in(json!({"actions": []}).as_object().unwrap()), None);
     }
 }

@@ -3,13 +3,15 @@
 //!
 //! - `GET /api/v1/touch` — the flag, the machine, the install's phase and step, the permissions, the thinking model, the
 //!   work that acts;
-//! - `PUT /api/v1/touch` — `{on?, key?, tightOk?, stations?}`;
+//! - `PUT /api/v1/touch` — `{on?, key?, tightOk?, stations?, sleepMinutes?}` (0 — the model never sleeps);
 //! - `POST /api/v1/touch/check` — «Проверить снова»: the machine is read again;
 //! - `POST /api/v1/touch/install`, `/cancel`, `/retry` — «Скачать», «Отменить», «Повторить»;
 //! - `DELETE /api/v1/touch/model` — «Удалить модель»;
 //! - `POST /api/v1/touch/permission` — `{screen}`: the system's question, and System Settings' pane;
 //! - `GET|PUT /api/v1/touch/rights` — «Что можно на экране»;
+//! - `GET|PUT /api/v1/touch/notes` — the person's notes for apps (docs/plans/touch-ux.md, item 10);
 //! - `POST /api/v1/touch/command` — `{text}`: a command typed on the page, as the key's;
+//! - `POST /api/v1/touch/try` — `{text}`: the same planned once and drawn on the screen, nothing pressed;
 //! - `POST /api/v1/touch/stop` — the work that acts stops;
 //! - `POST /api/v1/touch/listen` — «Управлять голосом» (docs/plans/touch-voice.md): the computer's microphone opens, and
 //!   every phrase goes to the screen until a minute of quiet, «хватит» or `DELETE /api/v1/touch/listen`.
@@ -20,7 +22,7 @@ use axum::routing::{get, post};
 use axum::Router;
 use serde::{Deserialize, Serialize};
 
-use super::{rights, RouteNeeds, TouchService, TouchView};
+use super::{notes, rights, RouteNeeds, TouchService, TouchView};
 use crate::core::identity::permissions::SETTINGS_EDIT;
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses, Zone};
 
@@ -34,7 +36,9 @@ pub fn routes<S: RouteNeeds>() -> Router<S> {
         .route("/api/v1/touch/model", axum::routing::delete(remove))
         .route("/api/v1/touch/permission", post(permission))
         .route("/api/v1/touch/rights", get(read_rights).put(write_rights))
+        .route("/api/v1/touch/notes", get(read_notes).put(write_notes))
         .route("/api/v1/touch/command", post(command))
+        .route("/api/v1/touch/try", post(try_command))
         .route("/api/v1/touch/stop", post(stop))
         .route("/api/v1/touch/listen", post(listen).delete(listen_end))
 }
@@ -126,6 +130,20 @@ async fn write_rights(
     Ok(ok(service.set_rights(&body, caller.actor())?))
 }
 
+async fn read_notes(caller: Caller, Uses(service): Uses<Arc<TouchService>>) -> ApiResult<notes::TouchNotes> {
+    here(&caller)?;
+    Ok(ok(service.notes()))
+}
+
+async fn write_notes(
+    caller: Caller,
+    Uses(service): Uses<Arc<TouchService>>,
+    Body(body): Body<serde_json::Value>,
+) -> ApiResult<notes::TouchNotes> {
+    here(&caller)?;
+    Ok(ok(service.set_notes(&body, caller.actor())?))
+}
+
 #[derive(Debug, Deserialize)]
 struct CommandInput {
     text: String,
@@ -149,7 +167,21 @@ async fn command(
     let mut origin = crate::talk::Origin::computer(crate::talk::Activator::Text).by(person);
     // Typed, it is answered in its own language, as the chat answers a typed phrase.
     origin.language = Some(crate::locale::of_phrase(None, None, &input.text));
-    let (said, work) = service.command(origin, &input.text).map_err(ApiError::conflict)?;
+    let (said, work) = service.command(origin, &input.text).await.map_err(ApiError::conflict)?;
+    Ok(ok(Begun { said, work }))
+}
+
+/// «Попробовать без нажатий»: a command planned once and drawn, nothing pressed.
+async fn try_command(
+    caller: Caller,
+    Uses(service): Uses<Arc<TouchService>>,
+    Body(input): Body<CommandInput>,
+) -> ApiResult<Begun> {
+    here(&caller)?;
+    let person = caller.principal().map(|principal| principal.id.clone());
+    let mut origin = crate::talk::Origin::computer(crate::talk::Activator::Text).by(person);
+    origin.language = Some(crate::locale::of_phrase(None, None, &input.text));
+    let (said, work) = service.try_command(origin, &input.text).map_err(ApiError::conflict)?;
     Ok(ok(Begun { said, work }))
 }
 

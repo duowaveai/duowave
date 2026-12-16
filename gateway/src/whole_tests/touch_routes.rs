@@ -59,7 +59,8 @@ async fn only_the_admin_at_this_computer_reads_touch() {
     let view = &answer["message"];
     assert_eq!(view["app"], json!(false), "no app gave its hands in a test: {view}");
     assert_eq!(view["phase"], json!("off"), "{view}");
-    let settings = json!({ "on": false, "key": "Ctrl+Alt+Space", "tightOk": false, "stations": false });
+    let settings =
+        json!({ "on": false, "key": "Ctrl+Alt+Space", "tightOk": false, "stations": false, "sleepMinutes": 30 });
     assert_eq!(view["settings"], settings, "{view}");
     assert_eq!(view["ready"], json!(false), "{view}");
     assert!(view["sizes"]["model"].as_u64().unwrap() > 4_000_000_000, "the weights' size is known before: {view}");
@@ -99,6 +100,15 @@ async fn the_switch_comes_first_and_a_command_needs_the_app() {
     let (status, answer) = send(&app, "PUT", "/api/v1/touch", Some(&admin), json!({ "stations": true }), here).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
     assert_eq!(answer["message"]["settings"]["stations"], json!(true), "{answer}");
+    // «Модель засыпает»: minutes up to a day, 0 — never.
+    for wrong in [json!(-1), json!(1441), json!("30")] {
+        let change = json!({ "sleepMinutes": wrong });
+        let (status, answer) = send(&app, "PUT", "/api/v1/touch", Some(&admin), change, here).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    }
+    let (status, answer) = send(&app, "PUT", "/api/v1/touch", Some(&admin), json!({ "sleepMinutes": 0 }), here).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["message"]["settings"]["sleepMinutes"], json!(0), "never: {answer}");
     // «Управлять голосом»: only here, and only once a command could act.
     let (status, answer) = send(&app, "POST", "/api/v1/touch/listen", Some(&admin), Value::Null, "192.168.1.21").await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
@@ -140,4 +150,55 @@ async fn the_rights_sheet_is_kept_and_never_lets_a_dangerous_step_go() {
 
     let (status, answer) = send(&app, "PUT", "/api/v1/touch/rights", Some(&admin), json!({ "steps": 0 }), here).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+}
+
+/// Notes for an app (docs/plans/touch-ux.md, item 10) are kept through the real store, only here, within their limits;
+/// an app left with no notes goes.
+#[tokio::test]
+async fn the_notes_for_apps_are_kept_here_within_their_limits() {
+    let app = computer();
+    let admin = app.access.auth.setup("admin-password-1", "Мама", "test").await.unwrap().unwrap().token;
+    let here = "127.0.0.1";
+
+    let (status, _) = send(&app, "GET", "/api/v1/touch/notes", Some(&admin), Value::Null, "192.168.1.21").await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, answer) = send(&app, "GET", "/api/v1/touch/notes", Some(&admin), Value::Null, here).await;
+    assert_eq!((status, answer["message"]["apps"].clone()), (StatusCode::OK, json!([])), "{answer}");
+
+    let mail = json!({ "apps": [{ "bundle": "com.apple.mail", "name": "Почта",
+        "notes": ["  Подписывай   «С уважением»  ", ""] }] });
+    let (status, answer) = send(&app, "PUT", "/api/v1/touch/notes", Some(&admin), mail, here).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let (_, answer) = send(&app, "GET", "/api/v1/touch/notes", Some(&admin), Value::Null, here).await;
+    assert_eq!(answer["message"]["apps"][0]["notes"], json!(["Подписывай «С уважением»"]), "{answer}");
+
+    let long = json!({ "apps": [{ "bundle": "com.apple.mail", "name": "Почта", "notes": ["я".repeat(201)] }] });
+    let (status, _) = send(&app, "PUT", "/api/v1/touch/notes", Some(&admin), long, here).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let ours = json!({ "apps": [{ "bundle": "app.duowave.desktop", "name": "DuoWave", "notes": ["x"] }] });
+    let (status, _) = send(&app, "PUT", "/api/v1/touch/notes", Some(&admin), ours, here).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "DuoWave is never a screen work's app");
+
+    let emptied = json!({ "apps": [{ "bundle": "com.apple.mail", "name": "Почта", "notes": [] }] });
+    let (status, answer) = send(&app, "PUT", "/api/v1/touch/notes", Some(&admin), emptied, here).await;
+    assert_eq!((status, answer["message"]["apps"].clone()), (StatusCode::OK, json!([])), "{answer}");
+}
+
+/// «Попробовать без нажатий» (item 9) is refused as a command is: off, or on with no app's hands, it starts nothing.
+#[tokio::test]
+async fn a_try_without_presses_is_refused_as_a_command_is() {
+    let app = computer();
+    let admin = app.access.auth.setup("admin-password-1", "Мама", "test").await.unwrap().unwrap().token;
+    let here = "127.0.0.1";
+    let try_it = json!({ "text": "открой Заметки" });
+
+    let (status, _) = send(&app, "POST", "/api/v1/touch/try", Some(&admin), try_it.clone(), "192.168.1.21").await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, answer) = send(&app, "POST", "/api/v1/touch/try", Some(&admin), try_it.clone(), here).await;
+    assert_eq!(status, StatusCode::CONFLICT, "off: {answer}");
+    let (status, _) = send(&app, "PUT", "/api/v1/touch", Some(&admin), json!({ "on": true }), here).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, answer) = send(&app, "POST", "/api/v1/touch/try", Some(&admin), try_it, here).await;
+    assert_eq!(status, StatusCode::CONFLICT, "no hands: {answer}");
+    assert!(app.talk.works.all(None, None).iter().all(|work| work.kind != "touch"), "nothing was started");
 }

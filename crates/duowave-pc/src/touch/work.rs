@@ -20,10 +20,12 @@ use serde_json::{json, Map, Value};
 use tokio_util::sync::CancellationToken;
 
 use super::front::{self, App};
-use super::port::{self, Acting};
+use super::guard;
+use super::port::{self, Acting, Border, InPlace, Layer, Mark};
 use super::rights::{TouchRights, Verdict};
-use super::server::Down;
-use super::session::{self, Effect, Frame, Session};
+use super::server::{Down, Phase};
+use super::session::{self, Effect, Frame, NoSession, Session};
+use super::show::{self, Mode};
 use super::{prompt, TouchService};
 use crate::dialog::llm::{LlmMessage, LlmPicture, LlmTool, ToolCall, ToolResult};
 use crate::dialog::DialogService;
@@ -35,12 +37,22 @@ use crate::talk::layer::TalkLayer;
 use crate::talk::origin::Origin;
 use crate::talk::pack::{self, fill};
 use crate::talk::system::{Expects, Reply};
-use crate::talk::work_tools::in_sentence;
 use crate::talk::works::{End, NewWork, Work, WorkState, TOUCH};
 use crate::utils::time::now_ms;
 
 /// The executor's name in the records.
 pub const TOUCH_EXECUTOR: &str = "touch";
+/// How long the dangerous question waits in place before it is a no; a pointer over it holds the count.
+const IN_PLACE_SECONDS: u32 = 60;
+/// How long «Покажи»'s marks and a try's stay up.
+const MARK_LAST: Duration = Duration::from_secs(6);
+/// How long the badge says how a work ended.
+const BADGE_LAST: Duration = Duration::from_secs(2);
+/// The trail's lines: the first two (the request, where the screen goes) stay, the oldest step after them goes.
+const TRAIL_MAX: usize = 40;
+const TRAIL_KEPT: usize = 2;
+/// How long after an act the guard's tap may still be looking at its last press.
+const GUARD_SETTLES: Duration = Duration::from_millis(150);
 /// A question waits this long for the person; a dangerous one longer, it needs a walk to the window.
 const ASK_WAIT: Duration = Duration::from_secs(120);
 const DANGEROUS_WAIT: Duration = Duration::from_secs(300);
@@ -83,6 +95,18 @@ struct Run {
     /// The person's words added while it goes («нет, на последнее письмо»).
     added: Mutex<Vec<String>>,
     steps: AtomicU32,
+    /// Its steps with their times, for the page and the work's card (docs/plans/touch-ux.md, item 1).
+    trail: Mutex<Vec<String>>,
+    /// The work's id: the layer's question card is its.
+    work: String,
+    /// The last frame's size in pixels: an act's point becomes a place on the screen.
+    frame_size: Mutex<Option<(u32, u32)>>,
+    /// The point the dangerous act would press, in the last frame's pixels.
+    point: Mutex<Option<(f64, f64)>>,
+    /// Acts, shows or tries (items 8 and 9).
+    mode: Mode,
+    /// The marks up on the layer, and when they went up.
+    marks: Mutex<(Vec<Mark>, Option<Instant>)>,
 }
 
 struct Waiting {
@@ -98,7 +122,7 @@ pub struct TouchExecutor {
     service: Weak<TouchService>,
     reporter: OnceLock<Reporter>,
     /// A work's request, kept from its creation to its start (a queued one starts later).
-    staged: Mutex<HashMap<String, String>>,
+    staged: Mutex<HashMap<String, (String, Mode)>>,
     runs: Mutex<HashMap<String, Arc<Run>>>,
     waiting: Mutex<HashMap<String, Waiting>>,
     told: Mutex<HashMap<String, Told>>,
@@ -109,6 +133,46 @@ fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 /// A work's title: its request, cut.
+/// The marks still up, and how long they stay.
+fn marks_left(run: &Run) -> (Vec<Mark>, Duration) {
+    let marks = locked(&run.marks);
+    match marks.1.map(|up| MARK_LAST.saturating_sub(up.elapsed())) {
+        Some(left) if !left.is_zero() => (marks.0.clone(), left),
+        _ => (Vec::new(), Duration::ZERO),
+    }
+}
+
+/// The last frame's size, kept for the next act's point.
+fn sized(run: &Run, frame: &Frame) {
+    if let Some(size) = frame.jpeg.as_deref().and_then(session::jpeg_size) {
+        *locked(&run.frame_size) = Some(size);
+    }
+}
+
+/// The dangerous act's point as fractions of the screen, when the frame's size is known.
+fn in_place(run: &Run) -> Option<(f64, f64)> {
+    let (x, y) = (*locked(&run.point))?;
+    let (width, height) = (*locked(&run.frame_size))?;
+    (width > 0 && height > 0).then(|| ((x / f64::from(width)).clamp(0.0, 1.0), (y / f64::from(height)).clamp(0.0, 1.0)))
+}
+
+/// Seconds with one decimal: «2.4».
+fn seconds(took: Duration) -> String {
+    format!("{:.1}", took.as_secs_f64())
+}
+
+/// Where the screen goes, in `lang` (docs/plans/touch-ux.md, item 4): «Экран → Claude», through a router «Экран →
+/// OpenRouter (модель Google)», a model in the house «Экран остаётся дома».
+pub fn recipient_line(model: &crate::dialog::llm::brain::ModelSlot, lang: &str) -> String {
+    use super::recipient::{self, Recipient};
+    let screen = pack::of(lang).screen;
+    match recipient::of(&model.title, &model.model, model.cloud) {
+        Recipient::Home => screen.stays.to_string(),
+        Recipient::To(who) => fill(screen.goes_to, &[("who", &who)]),
+        Recipient::Via { router, company } => fill(screen.goes_via, &[("router", &router), ("company", &company)]),
+    }
+}
+
 pub fn title_of(text: &str) -> String {
     let text = text.trim();
     if text.chars().count() <= TITLE_MAX {
@@ -148,13 +212,17 @@ impl TouchExecutor {
     /// A command for the screen becomes a work: at once, or queued behind the one that acts (one mouse). What
     /// DuoWave says in `lang`, and the work's id.
     pub fn begin(&self, origin: Origin, text: &str, lang: &str) -> Result<(String, String), String> {
+        self.begin_as(origin, text, lang, Mode::of(text))
+    }
+
+    /// As `begin`, with the kind of work given: the page's try is one.
+    pub fn begin_as(&self, origin: Origin, text: &str, lang: &str, mode: Mode) -> Result<(String, String), String> {
         let screen = pack::of(lang).screen;
         let layer = self.layer.upgrade().ok_or_else(|| screen.unavailable.to_string())?;
         let text = text.trim();
         if text.is_empty() {
             return Err(screen.empty.into());
         }
-        let words = &pack::of(lang).work.background;
         let title = title_of(text);
         let wait = layer.works.may_start_kind(TOUCH, &origin, false, now_ms()).is_err();
         let work = layer.works.create(NewWork {
@@ -167,13 +235,14 @@ impl TouchExecutor {
             origin,
             again: false,
         });
-        locked(&self.staged).insert(work.id.clone(), text.to_string());
+        locked(&self.staged).insert(work.id.clone(), (text.to_string(), mode));
         if wait {
             layer.enqueue(&work, None);
-            return Ok((fill(words.queued, &[("title", &title)]), work.id));
+            return Ok((screen.queued.into(), work.id));
         }
         let work = layer.launch(work).map_err(|refusal| format!("{refusal:?}"))?;
-        Ok((fill(words.task_started, &[("title", &in_sentence(&work.title))]), work.id))
+        // Short, without the command again (the owner, 16.12: «он полностью фразу повторяет»): it is in the card.
+        Ok((screen.started.into(), work.id))
     }
 
     /// The work that acts now, for the page: its id, its line, its step.
@@ -206,15 +275,35 @@ impl TouchExecutor {
 
     async fn run(self: Arc<Self>, target: String, work: Work, text: String, run: Arc<Run>) {
         let outcome = self.drive(&target, &work, &text, &run).await;
+        let trail = Some(locked(&run.trail).join("\n")).filter(|trail| !trail.is_empty());
         if let Some(port) = port::port() {
             port.acting(None);
+            port.border(None);
+            port.guard(None);
+            let screen = pack::of(run.lang).screen;
+            let (tone, word) = match &outcome {
+                Ok(_) => ("done", screen.badge_done),
+                Err(Ended::Stopped(_)) => ("done", screen.stopped.trim_end_matches('.')),
+                Err(Ended::Failed(_)) => ("failed", screen.badge_failed),
+            };
+            let (marks, last) = marks_left(&run);
+            port.layer(Some(Layer { tone, word: word.into(), ask: None, marks }));
+            let me = self.me.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(last.max(BADGE_LAST)).await;
+                // A queued work may have begun meanwhile: its badge stays.
+                if me.upgrade().is_none_or(|me| locked(&me.runs).is_empty()) {
+                    port.layer(None);
+                }
+            });
         }
         let (state, told) = match outcome {
-            Ok(said) => (WorkState::Ready, Told { summary: Some(said), ..Told::default() }),
-            Err(Ended::Stopped(said)) => (WorkState::Stopped, Told { summary: said, ..Told::default() }),
+            // «Подробнее»: the trail of its steps.
+            Ok(said) => (WorkState::Ready, Told { summary: Some(said), more: trail, ..Told::default() }),
+            Err(Ended::Stopped(said)) => (WorkState::Stopped, Told { summary: said, more: trail, ..Told::default() }),
             Err(Ended::Failed(why)) => {
                 tracing::warn!(target: "touch", "a work failed: {why}");
-                (WorkState::Failed, Told { error: Some(why), ..Told::default() })
+                (WorkState::Failed, Told { error: Some(why), more: trail, ..Told::default() })
             }
         };
         self.end(&target, state, told);
@@ -229,6 +318,8 @@ impl TouchExecutor {
         service.ready_to_act(run.lang).map_err(Ended::Failed)?;
         let mut rights = service.rights();
         let model = dialog.touch_model().ok_or_else(|| Ended::Failed(screen.no_model.into()))?;
+        self.trail(run, fill(screen.heard, &[("text", text)]));
+        self.trail(run, recipient_line(&model, run.lang));
         if !model.pictures {
             return Err(Ended::Failed(fill(screen.blind_model, &[("model", &model.title)])));
         }
@@ -249,7 +340,16 @@ impl TouchExecutor {
                 }
             }
         }
-        self.line(run, screen.starting.into(), Doing::Thinking);
+        if let Some(port) = port::port() {
+            port.border(Some(Border::Acting));
+            port.guard(Some(false));
+        }
+        // A cold start takes up to a minute (16.12: 66 s, most of it Python's imports): it is said as a start, not as
+        // thinking, and the pill shows it at once.
+        if service.server().view().phase != Phase::Running {
+            self.line(run, screen.starting.into(), Doing::Starting);
+            self.fold(run);
+        }
         let address = service.server().ensure(&run.cancel).await.map_err(|down| match down {
             _ if run.cancel.is_cancelled() => Ended::Stopped(None),
             Down::Paused => Ended::Failed(screen.server_paused.into()),
@@ -258,10 +358,11 @@ impl TouchExecutor {
             Down::Slow(seconds) => Ended::Failed(fill(screen.server_slow, &[("seconds", &seconds.to_string())])),
             Down::Stopped => Ended::Failed(screen.gone.into()),
         })?;
-        let session = Session::open(service.dir(), &address)
-            .await
-            .map_err(|why| Ended::Failed(fill(screen.client_failed, &[("why", &why)])))?;
-        let outcome = self.steps(&session, &dialog, &service, target, work, text, run, &mut rights).await;
+        let (session, first) = Session::start(service.dir(), &address, &run.cancel).await.map_err(|no| match no {
+            NoSession::Open(why) => Ended::Failed(fill(screen.client_failed, &[("why", &why)])),
+            NoSession::Begin(error) => Ended::Failed(fill(screen.no_answer, &[("error", &error)])),
+        })?;
+        let outcome = self.steps(&session, first, &dialog, &service, target, work, text, run, &mut rights).await;
         session.finish().await;
         service.server().used();
         outcome
@@ -271,6 +372,7 @@ impl TouchExecutor {
     async fn steps(
         &self,
         session: &Session,
+        first: Frame,
         dialog: &DialogService,
         service: &TouchService,
         target: &str,
@@ -284,19 +386,20 @@ impl TouchExecutor {
         let limit = Duration::from_secs(u64::from(rights.minutes) * 60);
         let front = front::front().await;
         self.fold(run);
-        let first = session
-            .begin(&run.cancel)
-            .await
-            .map_err(|error| Ended::Failed(fill(screen.no_answer, &[("error", &error)])))?;
         if first.failed {
             return Err(Ended::Failed(fill(screen.no_session, &[("why", &first_line(&first.text))])));
         }
-        let system = prompt::system(run.lang, &session.instructions);
-        let tools = tools(session);
+        sized(run, &first);
+        let system = match run.mode.for_planner() {
+            Some(mode) => format!("{}\n\n{mode}", prompt::system(run.lang, &session.instructions)),
+            None => prompt::system(run.lang, &session.instructions),
+        };
+        let tools = tools(session, run.mode);
         let key = format!("work:{TOUCH_EXECUTOR}:{target}");
         let mut messages = vec![LlmMessage::User(prompt::request(text, front.as_ref()))];
         push_frame(&mut messages, &first);
         let mut allowed = Allowed::default();
+        let mut noted: HashSet<String> = HashSet::new();
         for round in 1..=rights.steps {
             if run.cancel.is_cancelled() {
                 return Err(Ended::Stopped(None));
@@ -306,6 +409,12 @@ impl TouchExecutor {
             }
             for added in std::mem::take(&mut *locked(&run.added)) {
                 messages.push(LlmMessage::User(format!("The person adds, while you work: {added}")));
+            }
+            // The person's notes for the app in front, once per app in a work (docs/plans/touch-ux.md, item 10).
+            if let Some(app) = front::front().await {
+                if let Some(notes) = service.notes().of(&app.bundle).filter(|_| noted.insert(app.bundle.clone())) {
+                    messages.push(LlmMessage::User(notes.for_planner()));
+                }
             }
             self.line(run, screen.thinking.into(), Doing::Thinking);
             let turn = tokio::select! {
@@ -319,6 +428,9 @@ impl TouchExecutor {
             }
             let calls = turn.tool_calls.clone();
             let words = turn.content.trim().to_string();
+            if run.mode == Mode::Try {
+                return Ok(self.tried(run, &calls, words));
+            }
             messages.push(LlmMessage::Assistant(turn));
             if calls.is_empty() {
                 return Ok(if words.is_empty() {
@@ -366,7 +478,27 @@ impl TouchExecutor {
         }
         let input = &call.input;
         match call.name.as_str() {
+            "act" if run.mode == Mode::Show && show::not_shown(input).is_some() => Ok(Step::error(
+                call,
+                format!(
+                    "error: this work only shows: {} is not allowed, use move, scroll, wait and mark",
+                    show::not_shown(input).unwrap_or_default()
+                ),
+            )),
             "act" => self.act(call, session, service, target, work, run, rights, allowed).await,
+            "type_text" if run.mode == Mode::Show => {
+                Ok(Step::error(call, "error: this work only shows: nothing is typed".into()))
+            }
+            "mark" if run.mode == Mode::Show => {
+                let size = *locked(&run.frame_size);
+                match show::mark_of(input, size) {
+                    Ok(mark) => {
+                        self.mark(run, vec![mark]);
+                        Ok(Step::ok(call, "the mark is up for 6 seconds".into()))
+                    }
+                    Err(error) => Ok(Step::error(call, error)),
+                }
+            }
             "open_app" => self.open_app(call, service, target, run, rights, allowed).await,
             "type_text" => self.type_text(call, service, target, work, run, rights, allowed).await,
             "ask_person" => {
@@ -420,6 +552,7 @@ impl TouchExecutor {
         let line = text_of(input, "line");
         let count = session::actions_in(input);
         let app = front::front().await;
+        let mut confirmed = false;
         if count > 0 {
             if let Some(refused) = self.may_act_in(call, service, target, run, rights, allowed, app.as_ref()).await? {
                 return Ok(refused);
@@ -440,8 +573,9 @@ impl TouchExecutor {
                         } else {
                             asked
                         };
+                        *locked(&run.point) = session::point_in(input);
                         match self.ask(target, run, &question, Expects::YesNo, true).await {
-                            Some(Reply::Yes) => {}
+                            Some(Reply::Yes) => confirmed = true,
                             None if run.cancel.is_cancelled() => return Err(Ended::Stopped(None)),
                             _ => {
                                 return Ok(Step::refused(
@@ -458,17 +592,45 @@ impl TouchExecutor {
         self.line(run, if line.is_empty() { looking.into() } else { line.clone() }, Doing::Trying);
         self.fold(run);
         let began = Instant::now();
+        let guard = port::port();
+        // The act the person said yes to plays with the guard open: its press is theirs.
+        if let (true, Some(guard)) = (confirmed, &guard) {
+            guard.guard(Some(true));
+        }
         let frame = tokio::select! {
             frame = session.act(input, &run.cancel) => frame,
             _ = run.cancel.cancelled() => return Err(Ended::Stopped(None)),
         };
+        // The tap sees the last events a moment after Dexter posted them.
+        tokio::time::sleep(GUARD_SETTLES).await;
+        let held = guard.as_ref().map(|guard| guard.held()).unwrap_or_default();
+        if let (true, Some(guard)) = (confirmed, &guard) {
+            guard.guard(Some(false));
+        }
         let frame = match frame {
             Ok(frame) => frame,
             Err(why) => return Ok(Step::error(call, format!("error: Dexter did not answer: {why}"))),
         };
-        self.course(work, &line, app.as_ref(), effect, count, frame.failed, began.elapsed());
+        sized(run, &frame);
+        self.course(run, work, &line, app.as_ref(), effect, count, frame.failed, began.elapsed());
         if frame.took_control() {
             return Err(Ended::Stopped(Some(pack::of(run.lang).screen.mouse_taken.into())));
+        }
+        if !held.is_empty() {
+            let screen = pack::of(run.lang).screen;
+            for press in &held {
+                self.held_course(work, press);
+                self.trail(run, fill(screen.held, &[("name", press.name())]));
+            }
+            self.line(run, fill(screen.held, &[("name", held[0].name())]), Doing::Trying);
+            if let Some(port) = port::port() {
+                port.layer(Some(Layer { tone: "held", word: screen.badge_held.into(), ask: None, marks: Vec::new() }));
+            }
+            self.fold(run);
+            let refusals: Vec<String> = held.iter().map(guard::Held::for_planner).collect();
+            let content = format!("{}\n{}", refusals.join("\n"), frame.text);
+            let result = ToolResult { id: call.id.clone(), content, is_error: true };
+            return Ok(Step { result, frame: Some(frame), finished: None });
         }
         let result = ToolResult { id: call.id.clone(), content: frame.text.clone(), is_error: frame.failed };
         Ok(Step { result, frame: Some(frame), finished: None })
@@ -585,7 +747,7 @@ impl TouchExecutor {
         self.line(run, typing.into(), Doing::Writing);
         let began = Instant::now();
         let typed = super::port::type_text(&text).await;
-        self.course(work, typing, app.as_ref(), Effect::None, 0, typed.is_err(), began.elapsed());
+        self.course(run, work, typing, app.as_ref(), Effect::None, 0, typed.is_err(), began.elapsed());
         match typed {
             Ok(()) => Ok(Step::ok(call, "typed".into())),
             Err(why) => Ok(Step::error(call, format!("error: {why}"))),
@@ -617,19 +779,100 @@ impl TouchExecutor {
         let (answer, answered) = tokio::sync::oneshot::channel();
         locked(&self.waiting).insert(target.to_string(), Waiting { expects: expects.clone(), dangerous, answer });
         *locked(&run.doing) = Doing::Phrase;
+        if let Some(port) = port::port() {
+            port.border(Some(Border::Asking));
+            // The dangerous question stands in place, beside what it would press (docs/plans/touch-ux.md, item 2).
+            let ask =
+                dangerous.then(|| InPlace { work: run.work.clone(), at: in_place(run), seconds: IN_PLACE_SECONDS });
+            let word = pack::of(run.lang).screen.badge_waiting.into();
+            port.layer(Some(Layer { tone: "waiting", word, ask, marks: marks_left(run).0 }));
+        }
         layer.ask_on(TOUCH_EXECUTOR, target, pack::of(run.lang).screen.title, text, Some(expects), dangerous);
         let wait = if dangerous { DANGEROUS_WAIT } else { ASK_WAIT };
+        let asked = Instant::now();
         let reply = tokio::select! {
             reply = tokio::time::timeout(wait, answered) => reply.ok().and_then(Result::ok),
             _ = run.cancel.cancelled() => None,
         };
+        self.trail(run, text.to_string());
+        self.trail(run, fill(pack::of(run.lang).screen.waited, &[("seconds", &seconds(asked.elapsed()))]));
         locked(&self.waiting).remove(target);
+        *locked(&run.point) = None;
+        if let Some(port) = port::port() {
+            port.border(Some(Border::Acting));
+        }
+        self.badge(run);
         reply
     }
 
     fn line(&self, run: &Run, line: String, doing: Doing) {
         *locked(&run.line) = Some(line);
         *locked(&run.doing) = doing;
+        self.badge(run);
+    }
+
+    /// Marks go up on the layer for `MARK_LAST`, the newest `show::MARKS_MAX` of them.
+    fn mark(&self, run: &Run, more: Vec<Mark>) {
+        {
+            let mut marks = locked(&run.marks);
+            if marks.1.is_none_or(|up| up.elapsed() >= MARK_LAST) {
+                marks.0.clear();
+            }
+            show::keep(&mut marks.0, more);
+            marks.1 = Some(Instant::now());
+        }
+        self.badge(run);
+    }
+
+    /// A try's one round: its calls drawn, none run; its words, or its steps' lines.
+    fn tried(&self, run: &Run, calls: &[ToolCall], words: String) -> String {
+        let screen = pack::of(run.lang).screen;
+        let size = *locked(&run.frame_size);
+        let mut marks = Vec::new();
+        let mut lines = Vec::new();
+        let mut said = None;
+        for call in calls {
+            if call.name == "finish" {
+                said = Some(text_of(&call.input, "said")).filter(|said| !said.is_empty());
+                continue;
+            }
+            marks.extend(show::would(&call.name, &call.input, size, screen.would_press, screen.would_type));
+            let line = text_of(&call.input, "line");
+            if !line.is_empty() {
+                self.trail(run, line.clone());
+                lines.push(line);
+            }
+        }
+        self.mark(run, marks);
+        said.or(Some(words).filter(|words| !words.is_empty())).unwrap_or_else(|| {
+            if lines.is_empty() {
+                screen.looking.into()
+            } else {
+                lines.join(", ")
+            }
+        })
+    }
+
+    /// The badge beside the pointer says the step (docs/plans/touch-ux.md, item 7).
+    fn badge(&self, run: &Run) {
+        let Some(port) = port::port() else { return };
+        let word = locked(&run.line).clone().unwrap_or_else(|| pack::of(run.lang).screen.looking.into());
+        port.layer(Some(Layer { tone: "acting", word, ask: None, marks: marks_left(run).0 }));
+    }
+
+    /// A line of the trail: the request and where the screen goes stay first, the latest steps after them.
+    fn trail(&self, run: &Run, line: String) {
+        let mut trail = locked(&run.trail);
+        if trail.len() >= TRAIL_MAX {
+            trail.remove(TRAIL_KEPT);
+        }
+        trail.push(line);
+    }
+
+    /// The trail of the work that acts now, for the page.
+    pub fn acting_trail(&self) -> Vec<String> {
+        let runs = locked(&self.runs);
+        runs.values().next().map(|run| locked(&run.trail).clone()).unwrap_or_default()
     }
 
     /// The pill folds into its line, lets every click through, and Escape stops the work.
@@ -640,10 +883,48 @@ impl TouchExecutor {
         port.acting(Some(Acting { line, stop: Arc::new(move || cancel.cancel()) }));
     }
 
-    /// `touch.step` in the course (rule 4): the app, the effect, how many actions, whether Dexter refused.
+    /// A press the guard held: `touch.held` in the course.
+    fn held_course(&self, work: &Work, press: &guard::Held) {
+        use crate::course::{self, kinds, Event, How};
+        let Some(layer) = self.layer.upgrade() else { return };
+        let Some(db) = layer.works.db() else { return };
+        let (app, role) = match press {
+            guard::Held::Never { bundle } => (bundle.clone(), String::new()),
+            guard::Held::Risky { role, bundle, .. } => (bundle.clone(), role.clone()),
+            guard::Held::Key { app, .. } => (app.clone(), String::new()),
+        };
+        let course = work.course.clone().unwrap_or_else(|| course::NONE.into());
+        db.course().write(
+            Event::new(course, kinds::TOUCH_HELD, course::DUOWAVE, How::Seen)
+                .work(work.id.clone())
+                .text(press.name().chars().take(200).collect::<String>())
+                .data(json!({ "app": app, "role": role, "why": press.why() })),
+        );
+    }
+
+    /// An instant command ran (or failed): `touch.instant` in the course, with no work.
+    pub fn instant_done(&self, text: &str, app: Option<&App>, failed: bool, took: Duration) {
+        use crate::course::{self, kinds, Event, How};
+        let Some(layer) = self.layer.upgrade() else { return };
+        let Some(db) = layer.works.db() else { return };
+        let data = json!({
+            "app": app.map(|app| app.bundle.clone()),
+            "failed": failed,
+            "ms": took.as_millis() as u64,
+        });
+        db.course().write(
+            Event::new(course::NONE, kinds::TOUCH_INSTANT, course::DUOWAVE, How::Said)
+                .text(text.chars().take(200).collect::<String>())
+                .data(data),
+        );
+    }
+
+    /// `touch.step` in the course (rule 4): the app, the effect, how many actions, whether Dexter refused; and the
+    /// step with its time in the trail.
     #[allow(clippy::too_many_arguments)]
     fn course(
         &self,
+        run: &Run,
         work: &Work,
         line: &str,
         app: Option<&App>,
@@ -653,6 +934,9 @@ impl TouchExecutor {
         took: Duration,
     ) {
         use crate::course::{self, kinds, Event, How};
+        let screen = pack::of(run.lang).screen;
+        let shown = if line.is_empty() { screen.looking } else { line };
+        self.trail(run, fill(screen.took, &[("line", shown), ("seconds", &seconds(took))]));
         let Some(layer) = self.layer.upgrade() else { return };
         let Some(db) = layer.works.db() else { return };
         let course = work.course.clone().unwrap_or_else(|| course::NONE.into());
@@ -718,11 +1002,15 @@ fn push_frame(messages: &mut Vec<LlmMessage>, frame: &Frame) {
 }
 
 /// The planner's tools: Dexter's `act` as changed (session.rs), and DuoWave's own.
-fn tools(session: &Session) -> Vec<LlmTool> {
+fn tools(session: &Session, mode: Mode) -> Vec<LlmTool> {
     let line =
         json!({"type": "string", "description": "What you do, for the person, in their language, 2 to 6 words."});
-    vec![
-        session.act.clone(),
+    let act = match mode {
+        Mode::Show => LlmTool { parameters: show::show_schema(&session.act.parameters), ..session.act.clone() },
+        Mode::Do | Mode::Try => session.act.clone(),
+    };
+    let mut tools = vec![
+        act,
         LlmTool {
             name: "open_app".into(),
             description: "Bring an app to the front, starting it if needed, by its name as macOS knows it (Mail, \
@@ -771,7 +1059,13 @@ fn tools(session: &Session) -> Vec<LlmTool> {
                 "required": ["said"]
             }),
         },
-    ]
+    ];
+    // «Покажи» types nothing and marks instead.
+    if mode == Mode::Show {
+        tools.retain(|tool| tool.name != "type_text");
+        tools.push(show::mark_tool());
+    }
+    tools
 }
 
 impl Executor for TouchExecutor {
@@ -784,7 +1078,8 @@ impl Executor for TouchExecutor {
     }
 
     fn start(&self, work: &Work) -> Result<Started, String> {
-        let text = locked(&self.staged).remove(&work.id).unwrap_or_else(|| work.brief.clone());
+        let (text, mode) =
+            locked(&self.staged).remove(&work.id).unwrap_or_else(|| (work.brief.clone(), Mode::of(&work.brief)));
         let target = format!("touch{}", work.id);
         let lang = self.layer.upgrade().map_or(crate::locale::SOURCE, |layer| layer.lang_of_work(work));
         let run = Arc::new(Run {
@@ -794,6 +1089,12 @@ impl Executor for TouchExecutor {
             doing: Mutex::new(Doing::Thinking),
             added: Mutex::new(Vec::new()),
             steps: AtomicU32::new(0),
+            trail: Mutex::new(Vec::new()),
+            work: work.id.clone(),
+            frame_size: Mutex::new(None),
+            point: Mutex::new(None),
+            mode,
+            marks: Mutex::new((Vec::new(), None)),
         });
         let (Some(me), Ok(handle)) = (self.me.upgrade(), tokio::runtime::Handle::try_current()) else {
             return Err("no runtime for a screen work".into());

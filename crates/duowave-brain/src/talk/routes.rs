@@ -698,6 +698,7 @@ impl<'a> Shelf<'a> {
 /// What an app's agent is at, by name for the panel's words.
 fn doing_name(doing: Doing) -> &'static str {
     match doing {
+        Doing::Starting => "starting",
         Doing::Thinking => "thinking",
         Doing::Writing => "writing",
         Doing::Reading => "reading",

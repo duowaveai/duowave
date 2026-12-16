@@ -9,7 +9,10 @@
 #
 # <app> is a bundle, signed in place, or the updater's archive (DuoWave.app at its top, release.yml «The app's update
 # file»): unpacked, signed and packed again under its own name. <dmg> is the disk image Tauri made in the same build.
-# Its app is replaced by the signed one, its layout is kept, and the image itself is signed and notarized.
+# Its app is replaced by the signed one, its layout is kept, and the image itself is signed. With an image only the
+# image goes to Apple: Apple's notary gives a ticket to the image and to the app inside it, so the app's ticket is
+# stapled from that one notarization (one wait per Mac, not two). The app inside the image carries no ticket of its
+# own; Gatekeeper asks Apple about it on its first start. Without an image the app goes to Apple by itself.
 #
 # The certificate: APPLE_CERTIFICATE (a .p12 in base64) with APPLE_CERTIFICATE_PASSWORD, imported into a keychain of
 # its own that goes at the end (CI). Otherwise --identity or APPLE_SIGNING_IDENTITY from this Mac's keychains,
@@ -126,18 +129,42 @@ fi
 if [ "$identity" = "-" ]; then timestamp="--timestamp=none"; else timestamp="--timestamp"; fi
 sign() { codesign --force --sign "$identity" "$timestamp" "$@"; }
 
-# Notarized means Accepted, and Apple's log says why when it is not.
+# A field of a JSON answer, empty when there is none. plutil prints its own errors to stdout, so only its success
+# counts (0.35.2 took one of those errors for a submission's id).
+json_field() {
+  local value
+  if value=$(plutil -extract "$2" raw -o - "$1" 2>/dev/null); then printf '%s' "$value"; fi
+}
+
+# Notarized means Accepted, and Apple's log says why when it is not. The upload and the wait are apart: the notary
+# service's answers time out now and then (0.35.2 lost a wait to «The request timed out» after half an hour while the
+# submission itself went on), so a wait that breaks waits again on the same submission, up to NOTARY_WAIT_MINUTES.
 notarize() {
-  local file=$1 answer id status
-  answer="$work/notary-$(basename "$file").json"
-  echo "Notarizing $(basename "$file") (minutes, sometimes more)"
-  notarytool submit "$file" --wait --timeout 2h --output-format json > "$answer" || true
-  id=$(plutil -extract id raw -o - "$answer" 2>/dev/null || true)
-  status=$(plutil -extract status raw -o - "$answer" 2>/dev/null || true)
+  local file=$1 name answer id status try deadline
+  name=$(basename "$file")
+  answer="$work/notary-$name.json"
+  echo "Notarizing $name (minutes, sometimes more)"
+  id=""
+  for try in 1 2 3; do
+    if notarytool submit "$file" --output-format json > "$answer"; then id=$(json_field "$answer" id); fi
+    [ -z "$id" ] || break
+    echo "mac-sign: the upload of $name failed (try $try of 3)" >&2
+    [ "$try" = 3 ] || sleep 30
+  done
+  [ -n "$id" ] || die "Apple did not take $name"
+  echo "submitted: $id"
+  deadline=$(( $(date +%s) + ${NOTARY_WAIT_MINUTES:-100} * 60 ))
+  while :; do
+    notarytool wait "$id" --timeout 20m || echo "mac-sign: the wait for $id broke off: asking again" >&2
+    status=""
+    if notarytool info "$id" --output-format json > "$answer"; then status=$(json_field "$answer" status); fi
+    case "$status" in Accepted|Invalid|Rejected) break ;; esac
+    [ "$(date +%s)" -lt "$deadline" ] || die "no answer about $name in ${NOTARY_WAIT_MINUTES:-100} minutes (submission $id)"
+    sleep 20
+  done
   if [ "$status" != "Accepted" ]; then
-    cat "$answer" >&2 || true
-    if [ -n "$id" ]; then notarytool log "$id" >&2 || true; fi
-    die "notarization of $(basename "$file"): ${status:-no answer}"
+    if notarytool log "$id" "$work/notary-log.json"; then cat "$work/notary-log.json" >&2; fi
+    die "notarization of $name: $status (submission $id)"
   fi
   echo "Accepted: $id"
 }
@@ -213,26 +240,6 @@ esac
 
 sign_app "$app"
 check_app "$app"
-if [ "$notarize" = 1 ]; then
-  ditto -c -k --keepParent "$app" "$work/app.zip"
-  notarize "$work/app.zip"
-  rm -f "$work/app.zip"
-  xcrun stapler staple "$app"
-  xcrun stapler validate "$app"
-  gatekeeper --type execute "$app"
-fi
-
-if [ -n "$archive" ]; then
-  COPYFILE_DISABLE=1 tar -czf "$work/repacked.tar.gz" -C "$(dirname "$app")" "$(basename "$app")"
-  # What the updater will unpack: the signature (and the ticket) hold there too.
-  mkdir "$work/repacked"
-  tar -xzf "$work/repacked.tar.gz" -C "$work/repacked"
-  codesign --verify --strict --deep "$work/repacked/$(basename "$app")"
-  if [ "$notarize" = 1 ]; then xcrun stapler validate -q "$work/repacked/$(basename "$app")"; fi
-  rm -rf "$work/repacked"
-  mv -f "$work/repacked.tar.gz" "$archive"
-  echo "packed again: $archive"
-fi
 
 # The disk image: opened writable with room to spare, its app swapped for the signed one (the window's layout, the
 # background and the Applications link stay), closed in its own format, then signed and notarized as a whole.
@@ -269,4 +276,33 @@ if [ -n "$dmg" ]; then
   fi
   mv -f "$out" "$dmg"
   echo "image done: $dmg ($format)"
+elif [ "$notarize" = 1 ]; then
+  ditto -c -k --keepParent "$app" "$work/app.zip"
+  notarize "$work/app.zip"
+  rm -f "$work/app.zip"
+fi
+
+# The app's ticket, stapled to the bundle so the updater's copy opens without asking Apple. Right after an image's
+# notarization the ticket of the app inside may take a moment to be found: a few tries.
+if [ "$notarize" = 1 ]; then
+  for try in 1 2 3 4 5 6; do
+    if xcrun stapler staple "$app"; then break; fi
+    [ "$try" != 6 ] || die "Apple has no ticket for $(basename "$app")"
+    echo "mac-sign: no ticket for the app yet (try $try of 6)" >&2
+    sleep 20
+  done
+  xcrun stapler validate "$app"
+  gatekeeper --type execute "$app"
+fi
+
+if [ -n "$archive" ]; then
+  COPYFILE_DISABLE=1 tar -czf "$work/repacked.tar.gz" -C "$(dirname "$app")" "$(basename "$app")"
+  # What the updater will unpack: the signature (and the ticket) hold there too.
+  mkdir "$work/repacked"
+  tar -xzf "$work/repacked.tar.gz" -C "$work/repacked"
+  codesign --verify --strict --deep "$work/repacked/$(basename "$app")"
+  if [ "$notarize" = 1 ]; then xcrun stapler validate -q "$work/repacked/$(basename "$app")"; fi
+  rm -rf "$work/repacked"
+  mv -f "$work/repacked.tar.gz" "$archive"
+  echo "packed again: $archive"
 fi

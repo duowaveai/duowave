@@ -1,5 +1,5 @@
 //! Dexter's sources (docs/plans/touch.md, «Установка»): the server and the MCP «Управление экраном» runs, from Steelman
-//! Labs' repository at a pinned commit (tag v0.1.0, Apache-2.0). They come as GitHub's archive of that commit, and the
+//! Labs' repository at a pinned commit (tag v0.1.2, Apache-2.0). They come as GitHub's archive of that commit, and the
 //! unpacked files are checked by their tree hash: GitHub does not promise the archive's bytes, so the bytes are not
 //! pinned, the files are.
 //!
@@ -14,11 +14,14 @@ use std::path::{Component, Path, PathBuf};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
-/// The commit the sources are taken from: tag v0.1.0 of github.com/Steelman-Labs/dexter.
-pub const COMMIT: &str = "92e4d53e40e5eaf059d5b615927f03422083dc7c";
+/// The commit the sources are taken from: tag v0.1.2 of github.com/Steelman-Labs/dexter (15.12.2026; v0.1.0, the
+/// first pin, was 92e4d53e). The server is `src/server`, the MCP the workspace's package `dexter-mcp`. A new pin is
+/// checked against mcp_launcher.py too: `MacAdapter(hidden_app_pid=None)` in dexter_adapter_mac/adapter.py and the
+/// words of `find_application` in capture.py («so its windows cannot be hidden», session.rs `NOT_HIDDEN`).
+pub const COMMIT: &str = "ea80ceb79aeb5815b3e1f7d556d64b18dbd65609";
 /// The tree hash of that commit's files.
-pub const TREE_SHA256: &str = "a738b8c77c95fb8d05234c9aec5ad22ca8b8453a9140d54b7f4e9baba6b815ed";
-/// The archive is about 0.9 MB packed and 1.5 MB unpacked: anything far bigger is not it.
+pub const TREE_SHA256: &str = "9d4a3ce76b6166ecb32da641426ddbac4505fad61dac0c3a3807e3e2f5ab9e94";
+/// The archive is about 0.6 MB packed and 2.5 MB unpacked: anything far bigger is not it.
 const ARCHIVE_MAX: u64 = 32 * 1024 * 1024;
 const UNPACKED_MAX: u64 = 64 * 1024 * 1024;
 
@@ -256,6 +259,6 @@ mod tests {
         assert_eq!(COMMIT.len(), 40);
         assert_eq!(TREE_SHA256.len(), 64);
         assert!(url().ends_with(&format!("{COMMIT}.tar.gz")));
-        assert!(dir(Path::new("/t")).ends_with("source/92e4d53e40e5"));
+        assert!(dir(Path::new("/t")).ends_with("source/ea80ceb79aeb"));
     }
 }

@@ -1,7 +1,8 @@
 // «Чат» (docs/plans/own-agent/home-agent.md, этап 6; docs/plans/one-interface.md, stage 3; docs/plans/landing-chat-tasks.md,
-// stages 3, 5 and 6): one general talk, a column of bubbles. The person's phrase is a dark bubble on the right, its
-// head says how it came in («сказано вслух · Кухня», «с телефона»); the character's answer is a bubble on the left with
-// its mark at the foot, and the line under its words says who thought it and where («Claude · облако · 08:13»). A short
+// stages 3, 5 and 6): one general talk, a column of bubbles. The person's phrase is a dark bubble on the right, a mark
+// at the end of its words says how it came in (a microphone and the room, a phone, Telegram); the character's answer is
+// a bubble on the left with its mark at the foot, and the line under its words is where it was thought and when («☁
+// 08:13»), the model only where it changed (the owner's choice of 16.12: marks, not words). A short
 // card of the answer stands inside its bubble, a longer one under it at the bubble's width; the computer's timer under
 // the answer that set it. A work is one card inside its line's bubble, whatever it does (chat/work.ts): its head the
 // row, under it only what it has. A step that matters asks by a sheet (screens/ask-sheet.tsx). «⋯» at an answer, a card
@@ -40,7 +41,7 @@ import { panelMedia } from '../cards/media';
 import { CardMediaContext, CardParts } from '../cards/parts';
 import { ResultLine, TimerLine, fitsInline } from '../cards/line-card';
 import { foundInChat, useSought } from '../chat/focus';
-import { answeredAfter, columnOf, metaOf, newestWaitingQuestion, requestOf, saidOf, stepLinesOf, type AnswerGroup, type MetaView, type SaidMark, type StepLine } from '../chat/lines';
+import { answeredAfter, columnOf, metaOf, namedAnswers, newestWaitingQuestion, requestOf, saidOf, stepLinesOf, type AnswerGroup, type MetaView, type SaidMark, type StepLine } from '../chat/lines';
 import { intoKeyField, noteTalkChange, noteWorksShown, offerKeyField, onPhone, talkThread, useNarrow, useTalkVersion } from '../chat/state';
 import { workLookOf, workPlacesOf, type WorkBody, type WorkCardView, type WorkLook, type WorkPlace, type WorkSaid } from '../chat/work';
 import { Pending, sendLine, usePending } from '../chat/send';
@@ -49,7 +50,7 @@ import { FileThumb } from '../kit/file-thumb';
 import { closeFace } from '../face/state';
 import { locale, tr } from '../i18n';
 import { Aside, Line, LineInput } from '../kit/frame';
-import { KAgent, KCheck, KClose, KCode, KDots, KEdit, KExternal, KHistory, KList, KMic, KPhone, KPin, KPlus, KSend, KStop, type KIcon, type KIconProps } from '../kit/icons';
+import { KAgent, KCheck, KClock, KClose, KCloud, KCode, KDots, KEdit, KExternal, KHistory, KHome, KList, KMic, KPhone, KPin, KPlus, KSend, KStop, KWarn, type KIcon, type KIconProps } from '../kit/icons';
 import { Button, CardActions, CardHead, Card, Chip, IconButton, Input, Note, Stage } from '../kit/parts';
 import { usePoll } from '../poll';
 import { recordingSupport } from '../recorder';
@@ -186,6 +187,8 @@ interface Where {
     onFit?: (fitting: Fitting) => void;
     /** Where each work's row stands on this page, and its card as it is now (chat/work.ts, D2). */
     works?: Map<string, WorkPlace>;
+    /** The answers whose meta names who thought them: where that changed (chat/lines.ts, `namedAnswers`). */
+    named?: Set<ChatLineView['id']>;
 }
 
 /** The last line an item of the column draws: the next day's chip compares with it. */
@@ -304,7 +307,7 @@ export function Conversation({ thread, work, empty, onFit }: { thread: string; w
     });
     if (!page && problem) return <Problem text={problem} onRetry={reread} />;
     if (!page) return <p class="k-chat-quiet k-sub">{t.loading}</p>;
-    const where: Where = { thread, project: page.thread.kind === 'project' ? thread : undefined, onFit, works: workPlacesOf(lines) };
+    const where: Where = { thread, project: page.thread.kind === 'project' ? thread : undefined, onFit, works: workPlacesOf(lines), named: namedAnswers(lines) };
     const answered = new Set(lines.filter((line, at) => line.who === 'person' && answeredAfter(lines, at)).map((line) => line.id));
     const items = columnOf(
         lines.filter((line) => line !== pinned),
@@ -388,16 +391,26 @@ function KPlane({ size = 18, class: cls }: KIconProps) {
 
 // ─── Bubbles ─────────────────────────────────────────────────
 
-/** The head of a person's bubble: how the phrase came in, and who said it when it was not you. */
-function SaidHead({ said, by }: { said: SaidMark | null; by?: string }) {
+/** The head of a person's bubble: who said it, when it was not you. How it came in is a mark at the end of the words. */
+function SaidHead({ by }: { by?: string }) {
+    if (!by) return null;
+    return <span class="k-chat-said">{by}</span>;
+}
+
+/**
+ * How a phrase came in, as a mark at the end of its words (the owner's choice of 16.12): a microphone, a phone or
+ * Telegram's plane, and the room a speaker stands in. The words are for a hover and a screen reader only.
+ */
+function SaidTag({ said }: { said: SaidMark }) {
     const t = tr.chat;
-    if (!said && !by) return null;
-    const Icon = said?.t === 'phone' ? KPhone : said?.t === 'telegram' ? KPlane : KMic;
-    const words = !said ? '' : said.t === 'voice' ? (said.place ? t.saidVoiceAt(said.place) : t.saidVoice) : said.t === 'phone' ? t.saidPhone : t.saidTelegram;
+    const Icon = said.t === 'phone' ? KPhone : said.t === 'telegram' ? KPlane : KMic;
+    const place = said.t === 'voice' ? said.place : undefined;
+    const words = said.t === 'voice' ? t.saidVoice : said.t === 'phone' ? t.saidPhone : t.saidTelegram;
     return (
-        <span class="k-chat-said">
-            {said && <Icon size={12} />}
-            {[by, words].filter(Boolean).join(' · ')}
+        <span class="k-chat-said-tag" title={place ? t.saidVoiceAt(place) : words}>
+            <Icon size={12} />
+            <span class="k-hide">{words}</span>
+            {place && <span>{place}</span>}
         </span>
     );
 }
@@ -412,8 +425,13 @@ function Person({ text, said, by, pending, files, time }: { text: string; said: 
             <div class="k-chat-msg-body is-end">
                 {(text || said || by) && (
                     <div class="k-chat-bub">
-                        <SaidHead said={said} by={by} />
-                        {text && <p class="k-chat-words">{text}</p>}
+                        <SaidHead by={by} />
+                        {(text || said) && (
+                            <p class="k-chat-words">
+                                {text}
+                                {said && <SaidTag said={said} />}
+                            </p>
+                        )}
                     </div>
                 )}
                 {files && <div class="k-chat-sent-files">{files}</div>}
@@ -449,36 +467,24 @@ function whoOf(view: MetaView): string {
     return who.t === 'name' ? who.name : who.t === 'yandex' ? t.metaYandex : who.t === 'agent' ? t.metaAgent : t.metaSimple;
 }
 
-function whereOf(view: MetaView): string {
-    const t = tr.chat;
-    switch (view.where) {
-        case 'home':
-            return t.metaHome;
-        case 'cloud':
-            return t.metaCloud;
-        case 'box':
-            return t.metaBox;
-        case 'turbo':
-            return t.metaTurbo;
-        case 'hub':
-            return t.metaHub;
-        default:
-            return '';
-    }
-}
+/** The mark of where an answer was thought: a house at home, a cloud out of it, the agent's face for an agent. */
+const PLACE_MARK: Record<NonNullable<MetaView['dot']>, KIcon> = { own: KHome, out: KCloud, agent: KAgent };
 
 /**
- * The line under an answer: a dot of who thought it, «Claude · облако · 08:13», and the message's one «⋯» at its end. A
- * press on it opens the same items as «⋯» (on a phone, at the bottom of the screen; docs/plans/chat-look.md, D3).
+ * The line under an answer: the mark of where it was thought and its time, «☁ 08:13», and the message's one «⋯» at its
+ * end. Who thought it is named only where that changed (`named`); the whole sentence is the hover's and a screen
+ * reader's (the owner's choice of 16.12). A press on it opens the same items as «⋯» (on a phone, at the bottom of the
+ * screen; docs/plans/chat-look.md, D3).
  */
-function Meta({ line, at, onPress, more }: { line: ChatLineView; at: number; onPress?: (at: DOMRect) => void; more?: ComponentChildren }) {
+function Meta({ line, at, named, onPress, more }: { line: ChatLineView; at: number; named?: boolean; onPress?: (at: DOMRect) => void; more?: ComponentChildren }) {
     const view = metaOf(line.thought);
     const who = whoOf(view);
-    const words = [who, whereOf(view), timeOf(at)].filter(Boolean).join(' · ');
+    const words = [named ? who : '', timeOf(at)].filter(Boolean).join(' · ');
     const said = tr.chat.thoughtSaid(who, view.where ? tr.chat.thoughtWhere(view.where) : '', timeOf(at));
+    const Mark = view.dot ? PLACE_MARK[view.dot] : null;
     const inner = (
         <>
-            {view.dot && <span class={`k-chat-dot is-${view.dot}`} aria-hidden="true" />}
+            {Mark && <Mark size={13} class={`k-chat-place is-${view.dot}`} />}
             <span>{words}</span>
         </>
     );
@@ -489,13 +495,14 @@ function Meta({ line, at, onPress, more }: { line: ChatLineView; at: number; onP
                     type="button"
                     class="k-chat-meta-words is-press"
                     aria-label={said}
+                    title={said}
                     aria-haspopup="menu"
                     onClick={(event) => onPress(((event.currentTarget as HTMLElement).parentElement ?? (event.currentTarget as HTMLElement)).getBoundingClientRect())}
                 >
                     {inner}
                 </button>
             ) : (
-                <span class="k-chat-meta-words" aria-label={said} role="note">
+                <span class="k-chat-meta-words" aria-label={said} title={said} role="note">
                     {inner}
                 </span>
             )}
@@ -794,7 +801,7 @@ function Answer({ group, where }: { group: AnswerGroup; where: Where }) {
     const open = (at: DOMRect) => setMenu({ at: noHover() ? null : at });
     const more = items.length > 0 && <MoreButton label={t.moreAnswer} open={!!menu} onOpen={open} />;
     const metaLine = group.correction ?? line;
-    const meta = <Meta line={line} at={metaLine.at} onPress={items.length > 0 ? open : undefined} more={more} />;
+    const meta = <Meta line={line} at={metaLine.at} named={where.named?.has(line.id)} onPress={items.length > 0 ? open : undefined} more={more} />;
     const opened = steps && request && <AnswerSteps request={request} onClose={() => setSteps(false)} onAll={all} />;
     const bubble = !!words || !!inline || !!row || (!!work && !!body && hasInside(work, body));
     const wide = under.length > 0 || holdsUnder || !!opened;
@@ -883,7 +890,7 @@ function Said({ line, where, answered }: { line: ChatLineView; where: Where; ans
                 <Bubble tone={card.quiet ? 'quiet' : undefined}>
                     <p class="k-chat-words">{outboxText(card, line.text)}</p>
                     {marked && <OutboxMarks card={card} />}
-                    <Meta line={line} at={line.at} />
+                    <Meta line={line} at={line.at} named={where.named?.has(line.id)} />
                 </Bubble>
             </CharMsg>
         );
@@ -905,7 +912,7 @@ function Said({ line, where, answered }: { line: ChatLineView; where: Where; ans
         <CharMsg>
             <Bubble>
                 {line.text && <p class="k-chat-words">{line.text}</p>}
-                <Meta line={line} at={line.at} />
+                <Meta line={line} at={line.at} named={where.named?.has(line.id)} />
             </Bubble>
         </CharMsg>
     );
@@ -1225,6 +1232,13 @@ function saidWords(said: WorkSaid): string {
     }
 }
 
+/**
+ * The states a work's row says by a mark alone (the owner's choice of 16.12): done, queued, failed, stopped. Their words
+ * are the hover's and the row's label. «Ждёт вас» keeps its words, as it asks for you; how a work ended («На столе»,
+ * «Отложено») keeps them too, as no mark says it.
+ */
+const STATE_MARK: Partial<Record<WorkSaid, KIcon>> = { done: KCheck, queued: KClock, failed: KWarn, stopped: KStop };
+
 /** A line under a title starts with a capital: «Готово», «Ждёт вас». */
 const upFirst = (text: string): string => text.charAt(0).toLocaleUpperCase(locale()) + text.slice(1);
 
@@ -1249,6 +1263,7 @@ function WorkRow({ card, look, thread }: { card: WorkCardView; look: WorkLook; t
     const { head } = look;
     const { busy, problem, tap } = useCardTap(card.card, { thread, onOpen: () => panel.go('works', card.work), onSaid: (words) => setSaid(words || null) });
     const named = 'state' in head.says ? saidWords(head.says.state) : head.says.step;
+    const Mark = 'state' in head.says ? STATE_MARK[head.says.state] : undefined;
     // A work that is gone has no title: the words of its state stand in its place.
     const title = head.title || named;
     const says = head.title ? named : '';
@@ -1286,12 +1301,17 @@ function WorkRow({ card, look, thread }: { card: WorkCardView; look: WorkLook; t
                         <KStop size={14} />
                     </button>
                 ) : (
-                    says && (
+                    says &&
+                    (Mark ? (
+                        <span class={`k-chat-work-state is-${tone} is-mark`} title={upFirst(says)}>
+                            <Mark size={15} />
+                        </span>
+                    ) : (
                         <span class={`k-chat-work-state is-${tone}`}>
                             {tone === 'ok' && <KCheck size={14} />}
                             {upFirst(says)}
                         </span>
-                    )
+                    ))
                 )}
             </div>
             {!stop && verbs.length > 0 && <div class="k-chat-work-verbs">{verbs}</div>}

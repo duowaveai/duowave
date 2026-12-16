@@ -455,7 +455,9 @@ jobs:
       matrix:
         name: [macos-aarch64, macos-15-intel]
     runs-on: macos-15-intel
-    timeout-minutes: 120
+    # One notarization per Mac, the image's (its ticket covers the app inside, mac-sign.sh), waited for up to 100
+    # minutes: a new account's first ones took Apple more than half an hour.
+    timeout-minutes: 180
     environment: release
     env:
       MAC_SIGNING: ${{ secrets.APPLE_CERTIFICATE != '' }}

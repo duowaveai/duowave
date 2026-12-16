@@ -12,7 +12,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { type DiviMark, type DiviState, mountDivi } from '@duowave/mascot/mark';
 
-import { tr } from '../i18n';
+import { language, tr } from '../i18n';
+import { KCloud, KHome } from '../kit/icons';
 import { type Notch, islandTop, lineBox, rowKeys, shoulderOf } from './pill-model';
 import { ISLAND_SPRINGS, POP, type Spring, SpringValue, springKeyframes } from './spring';
 import '../ui/pill.css';
@@ -54,8 +55,6 @@ export type PillRow =
     | { t: 'sub'; text: string }
     /** Ответ: сказанное, звучащее сейчас (подчёркнуто), ещё не сказанное (бледнее). */
     | { t: 'answer'; said: string; now: string; next: string }
-    /** Где идёт работа: через интернет (янтарь) или на этом компьютере (лайм). */
-    | { t: 'chip'; text: string; out: boolean }
     | { t: 'code'; text: string }
     | { t: 'buttons'; items: PillButton[]; note?: string }
     /** «Можно сказать»: фразы-подсказки, не кнопки. */
@@ -77,6 +76,11 @@ export interface PillView {
     wave?: boolean;
     /** Думает: три точки справа. */
     dots?: boolean;
+    /**
+     * Где думает, значком у точек (выбор владельца 16.12): облако — через интернет (янтарь), дом — на этом компьютере
+     * (лайм). Слова — для подсказки и чтения с экрана.
+     */
+    where?: { out: boolean; label: string };
     /** Окно ответа: кольцо вокруг ДиВи тает за столько секунд. */
     ring?: number;
     /** Клавиша «Сказать», когда пилюля подсказывает её. */
@@ -126,7 +130,6 @@ export function pillHeightGuess(view: PillView, notch: Notch): number {
         text: 44,
         sub: 36,
         answer: 66,
-        chip: 24,
         code: 26,
         buttons: 32,
         say: 30,
@@ -260,6 +263,18 @@ function Buttons({ items, note }: { items: PillButton[]; note?: string }) {
     );
 }
 
+/** The hearing's language as a badge only when it is not the panel's (the owner's choice of 16.12): «EN» on a Russian panel. */
+const otherLanguage = (code?: string): string | undefined => (code && code.split('-')[0].toLowerCase() !== language().split('-')[0].toLowerCase() ? code.toUpperCase() : undefined);
+
+function Language({ code }: { code?: string }) {
+    const shown = otherLanguage(code);
+    return shown ? (
+        <span class="vpill-lang" aria-label={tr.voice.pillLanguage(shown)}>
+            {shown}
+        </span>
+    ) : null;
+}
+
 function Row({ row }: { row: PillRow }) {
     switch (row.t) {
         case 'hint':
@@ -267,14 +282,14 @@ function Row({ row }: { row: PillRow }) {
         case 'you':
             return (
                 <div class="vpill-you">
-                    {row.language && <span class="vpill-lang" aria-label={tr.voice.pillLanguage(row.language.toUpperCase())}>{row.language.toUpperCase()}</span>}
+                    <Language code={row.language} />
                     <span class="vpill-you-text">{row.text}</span>
                 </div>
             );
         case 'words':
             return (
                 <div class="vpill-words">
-                    {row.language && <span class="vpill-lang" aria-label={tr.voice.pillLanguage(row.language.toUpperCase())}>{row.language.toUpperCase()}</span>}
+                    <Language code={row.language} />
                     {row.text}
                     <span class="vpill-caret" aria-hidden="true" />
                 </div>
@@ -292,13 +307,6 @@ function Row({ row }: { row: PillRow }) {
                     {row.now && <span class="vpill-now">{row.now}</span>}
                     {row.next && <span class="vpill-next">{row.next}</span>}
                 </div>
-            );
-        case 'chip':
-            return (
-                <span class={`vpill-chip ${row.out ? 'is-out' : 'is-own'}`}>
-                    <span class="vpill-chip-dot" aria-hidden="true" />
-                    {row.text}
-                </span>
             );
         case 'code':
             return <code class="vpill-code">{row.text}</code>;
@@ -593,6 +601,11 @@ export function Pill({
                     <span />
                     <span />
                     <span />
+                </span>
+            )}
+            {shown.where && (
+                <span class={`vpill-where ${shown.where.out ? 'is-out' : 'is-own'}`} role="img" aria-label={shown.where.label} title={shown.where.label}>
+                    {shown.where.out ? <KCloud size={15} /> : <KHome size={15} />}
                 </span>
             )}
             {shown.wave && (
