@@ -116,11 +116,7 @@ impl StationWatch {
                 let Some(me) = me.upgrade() else { return };
                 let address = address.clone();
                 tokio::spawn(async move {
-                    me.alert(&crate::tr!(
-                        "Новая колонка с адреса {address} просит подключиться к хабу. Разрешить — в пульте, раздел «Колонки».",
-                        address = address
-                    ))
-                    .await;
+                    me.alert(&crate::tr!(services::new_speaker_from, address = address)).await;
                 });
             }
         });
@@ -176,7 +172,7 @@ impl StationWatch {
         if connected {
             seen.ever = true;
             seen.last_seen = now;
-            return std::mem::take(&mut seen.alerted).then(|| crate::tr!("Колонка снова на связи с хабом."));
+            return std::mem::take(&mut seen.alerted).then(|| crate::tr!(services::speaker_is_back));
         }
         // The clock not set yet (a station's boot): nothing counted. Set now while the watch's last look was before:
         // the count starts now.
@@ -197,10 +193,7 @@ impl StationWatch {
         }
         seen.alerted = true;
         let minutes = (now.saturating_sub(seen.last_seen) as f64 / 60_000.0).round() as u64;
-        Some(crate::tr!(
-            "Колонка не подключена к хабу {minutes} мин: Алиса на ней сейчас молчит. Вернуть обычную Алису — в пульте: «Колонки» → «Вернуть к Яндексу».",
-            minutes = minutes
-        ))
+        Some(crate::tr!(services::speaker_has_not, minutes = minutes))
     }
 
     /// Whether a word to the owner reaches them now: a chat «Оповещения» chosen in Telegram, a webhook, or the Mac's

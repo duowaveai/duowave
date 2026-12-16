@@ -58,6 +58,9 @@ const MARKS = [
     { id: 'asterisk', source: SIMPLE, name: 'asterisk' },
     { id: 'huggingface', source: SIMPLE, name: 'huggingface' },
     { id: 'rss', source: SIMPLE, name: 'rss' },
+    // Microsoft 365, the card of the server inside the hub: Microsoft's four squares, its blue the brand colour (Simple Icons has no Microsoft).
+    // Its four squares do not overlap (merge); LobeHub's file is titled «Azure», so the title is given here.
+    { id: 'microsoft365', source: LOBE, name: 'microsoft', pick: '#00A4EF', merge: true, title: 'Microsoft' },
     // Агенты для кода из каталога (Junie, Codex CLI, OpenCode): знаки их владельцев, в Simple Icons их нет.
     { id: 'junie', source: LOBE, name: 'junie' },
     { id: 'codex', source: LOBE, name: 'codex', pick: '#3941FF' },
@@ -150,7 +153,8 @@ function save(file, text) {
 
 async function readMark(mark) {
     const where = `${mark.source.pkg}@${mark.source.version}/icons/${mark.name}.svg`;
-    const shape = readShape(await need(mark.source, `icons/${mark.name}.svg`), where);
+    const shape = readShape(await need(mark.source, `icons/${mark.name}.svg`), where, mark.merge);
+    if (mark.title) shape.title = checkedTitle(mark.title, `MARKS «${mark.id}»`);
     if (mark.source === SIMPLE) {
         const brand = simple.get(mark.name);
         if (!brand) throw new Error(`simple-icons.json: нет записи для «${mark.name}»`);
@@ -197,7 +201,7 @@ function tags(svg) {
  * Одноцветный знак: только <svg>, <title> и <path> с заливкой текущим цветом. Всё остальное (группы, фигуры,
  * прозрачность, трансформации) останавливает скрипт, а не теряется молча.
  */
-function readShape(svg, where) {
+function readShape(svg, where, merge = false) {
     const all = tags(svg);
     const root = all.find((tag) => tag.name === 'svg');
     if (!root) throw new Error(`${where}: нет <svg>`);
@@ -217,7 +221,9 @@ function readShape(svg, where) {
     if (!paths.length) throw new Error(`${where}: нет <path>`);
     const rules = new Set(paths.map((path) => path.fillRule));
     if (rules.size > 1 || !['nonzero', 'evenodd'].includes(paths[0].fillRule)) throw new Error(`${where}: разные или странные fill-rule`);
-    if (paths.length > 1) throw new Error(`${where}: ${paths.length} контура — проверьте, что их можно слить в один, и разрешите это здесь`);
+    // merge (MARKS): parts checked by eye not to overlap, so one path draws them all the same.
+    if (paths.length > 1 && !merge) throw new Error(`${where}: ${paths.length} контура — проверьте, что их можно слить в один, и разрешите это здесь`);
+    if (merge) paths.splice(0, paths.length, { ...paths[0], d: paths.map((path) => path.d).join(' ') });
     const title = svg.match(/<title>([^<]*)<\/title>/)?.[1];
     return {
         title: title === undefined ? undefined : checkedTitle(decodeEntities(title), where),

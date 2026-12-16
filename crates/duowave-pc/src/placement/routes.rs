@@ -46,7 +46,7 @@ pub(crate) fn chosen(
 ) -> Result<Arc<super::watch::StationGateway>, ApiError> {
     station_gateway
         .pick(pick.station.as_deref())
-        .ok_or_else(|| ApiError::conflict(crate::tr!("Какая колонка? Хаб есть на нескольких — укажите её (station).")))
+        .ok_or_else(|| ApiError::conflict(crate::tr!(placement::which_speaker_several)))
 }
 
 pub mod pc {
@@ -65,9 +65,8 @@ pub mod pc {
         Body(body): Body<Value>,
     ) -> ApiResult<MoveJob> {
         caller.permitted(STATIONS_MANAGE)?;
-        let to: MoveTo = serde_json::from_value(body.get("to").cloned().unwrap_or(Value::Null)).map_err(|_| {
-            ApiError::bad_request(crate::tr!("to: station, stationServer, pc, yandex, ear, away или forget"))
-        })?;
+        let to: MoveTo = serde_json::from_value(body.get("to").cloned().unwrap_or(Value::Null))
+            .map_err(|_| ApiError::bad_request(crate::tr!(placement::to_station_stationserver)))?;
         let picked = body.get("station").and_then(Value::as_str);
         let record = station_gateway.pick(picked).and_then(|station| station.record());
         let address = body
@@ -76,12 +75,12 @@ pub mod pc {
             .map(str::to_string)
             .or_else(|| record.as_ref().map(|record| record.address.clone()))
             .and_then(|address| plain_address(&address))
-            .ok_or_else(|| ApiError::bad_request(crate::tr!("address: адрес колонки, IPv4")))?;
+            .ok_or_else(|| ApiError::bad_request(crate::tr!(placement::address_speaker_s)))?;
         let gateway = match body.get("gateway").and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty()) {
             // Typed without a port: this gateway's own port, not 80.
             Some(text) => Some(
                 parse_gateway_host_or(text, station_connect.port())
-                    .ok_or_else(|| ApiError::bad_request(crate::tr!("gateway: адрес[:порт]")))?,
+                    .ok_or_else(|| ApiError::bad_request(crate::tr!(placement::gateway_address_port)))?,
             ),
             // Nobody typed it: this computer's address in the station's network.
             None if !matches!(to, MoveTo::Yandex | MoveTo::Away | MoveTo::Forget) => {
@@ -97,9 +96,7 @@ pub mod pc {
         if matches!(to, MoveTo::Away | MoveTo::Forget) {
             let hub = crate::home::devices::centre_elsewhere(&station_gateway).and_then(|centre| centre.record());
             if hub.is_some_and(|hub| plain_address(&hub.address).as_deref() == Some(address.as_str())) {
-                return Err(ApiError::conflict(crate::tr!(
-                    "На этой колонке хаб дома: убрать её из дома нельзя. Вернуть её Яндексу — «Вернуть колонку Яндексу»."
-                )));
+                return Err(ApiError::conflict(crate::tr!(placement::this_speaker_is)));
             }
         }
         // The home's settings live at its centre, never on a computer (docs/plans/home-and-devices.md, stage 3).
@@ -146,7 +143,7 @@ pub mod pc {
         let on = body
             .get("on")
             .and_then(Value::as_bool)
-            .ok_or_else(|| ApiError::bad_request(crate::tr!("on: true или false")))?;
+            .ok_or_else(|| ApiError::bad_request(crate::tr!(placement::on_true_or)))?;
         chosen(&station_gateway, &pick)?.set_auto_update(on, caller.actor())?;
         Ok(created(json!({ "on": on })))
     }
@@ -171,7 +168,7 @@ pub mod pc {
         chosen(station_gateway, pick)?
             .record()
             .map(|record| record.address)
-            .ok_or_else(|| ApiError::conflict(crate::tr!("Хаб не на колонке.")))
+            .ok_or_else(|| ApiError::conflict(crate::tr!(placement::hub_is_not)))
     }
 
     /// «Что случилось»: the station's own account, over SSH.
@@ -198,11 +195,11 @@ pub mod pc {
         let path = match body.get("to").and_then(Value::as_str) {
             Some("local") => "/api/v1/placement/point-local",
             Some("yandex") => "/api/v1/placement/give-back",
-            _ => return Err(ApiError::bad_request(crate::tr!("to: local или yandex"))),
+            _ => return Err(ApiError::bad_request(crate::tr!(placement::to_local_or))),
         };
         let client = chosen(&station_gateway, &pick)?
             .client()
-            .ok_or_else(|| ApiError::conflict(crate::tr!("Хаб не на колонке.")))?;
+            .ok_or_else(|| ApiError::conflict(crate::tr!(placement::hub_is_not)))?;
         let answer = client.post(path, json!({})).await.map_err(ApiError::unavailable)?;
         Ok(created(answer))
     }
@@ -219,12 +216,12 @@ pub mod pc {
             .get("address")
             .and_then(Value::as_str)
             .and_then(plain_address)
-            .ok_or_else(|| ApiError::bad_request(crate::tr!("address: адрес колонки, IPv4")))?;
+            .ok_or_else(|| ApiError::bad_request(crate::tr!(placement::address_speaker_s)))?;
         let port =
             body.get("port").and_then(Value::as_u64).filter(|port| (1..=65535).contains(port)).unwrap_or(8790) as u16;
         let key = body.get("key").and_then(Value::as_str).map(str::trim).unwrap_or("");
         if key.len() < 16 {
-            return Err(ApiError::bad_request(crate::tr!("key: ключ пары — PEER_KEY из .env DuoWave на колонке")));
+            return Err(ApiError::bad_request(crate::tr!(placement::key_pair_key)));
         }
         let view = station_gateway.link(&address, port, key, caller.actor()).await.map_err(ApiError::conflict)?;
         Ok(created(serde_json::to_value(view)?))
@@ -243,7 +240,7 @@ pub mod pc {
             .get("address")
             .and_then(Value::as_str)
             .and_then(plain_address)
-            .ok_or_else(|| ApiError::bad_request(crate::tr!("address: адрес колонки, IPv4")))?;
+            .ok_or_else(|| ApiError::bad_request(crate::tr!(placement::address_speaker_s)))?;
         let port =
             body.get("port").and_then(Value::as_u64).filter(|port| (1..=65535).contains(port)).unwrap_or(8790) as u16;
         let key = take_pair_key(&address, port, &body).await?;
@@ -264,8 +261,8 @@ pub mod pc {
         let station = body.get("station").and_then(Value::as_str).unwrap_or("");
         let watch = station_gateway
             .find(station)
-            .ok_or_else(|| ApiError::not_found(crate::tr!("Такой колонки у этого компьютера нет.")))?;
-        let record = watch.on_station().ok_or_else(|| ApiError::conflict(crate::tr!("Хаб не на колонке.")))?;
+            .ok_or_else(|| ApiError::not_found(crate::tr!(placement::this_computer_has)))?;
+        let record = watch.on_station().ok_or_else(|| ApiError::conflict(crate::tr!(placement::hub_is_not)))?;
         let key = take_pair_key(&record.address, record.port, &body).await?;
         let view = watch.relink(&key).await.map_err(ApiError::conflict)?;
         Ok(ok(serde_json::to_value(view)?))
@@ -276,7 +273,7 @@ pub mod pc {
     async fn take_pair_key(address: &str, port: u16, body: &Value) -> Result<String, ApiError> {
         let password = body.get("password").and_then(Value::as_str).unwrap_or("");
         if password.is_empty() {
-            return Err(ApiError::bad_request(crate::tr!("password: пароль пульта колонки")));
+            return Err(ApiError::bad_request(crate::tr!(placement::password_speaker_panel)));
         }
         let name = body.get("name").and_then(Value::as_str).map(str::trim).filter(|name| !name.is_empty());
         let base = format!("http://{address}:{port}");
@@ -287,7 +284,7 @@ pub mod pc {
             .timeout(std::time::Duration::from_secs(15))
             .send()
             .await
-            .map_err(|_| ApiError::unavailable(crate::tr!("DuoWave на колонке не отвечает по этому адресу.")))?;
+            .map_err(|_| ApiError::unavailable(crate::tr!(placement::duowave_on_speaker_does)))?;
         let status = login.status();
         let answer: Value = login.json().await.unwrap_or(Value::Null);
         if !status.is_success() {
@@ -295,12 +292,13 @@ pub mod pc {
                 .get("message")
                 .and_then(Value::as_str)
                 .map(str::to_string)
-                .unwrap_or_else(|| crate::tr!("пароль не подошёл"));
-            return Err(ApiError::conflict(crate::tr!("Пульт колонки не пустил: {said}", said = said)));
+                .unwrap_or_else(|| crate::tr!(placement::password_did_not));
+            return Err(ApiError::conflict(crate::tr!(placement::speaker_s_panel, said = said)));
         }
-        let token = answer.pointer("/message/token").and_then(Value::as_str).ok_or_else(|| {
-            ApiError::conflict(crate::tr!("Пульт колонки ответил без входа: нужен пароль администратора."))
-        })?;
+        let token = answer
+            .pointer("/message/token")
+            .and_then(Value::as_str)
+            .ok_or_else(|| ApiError::conflict(crate::tr!(placement::speaker_s_panel_answered)))?;
         let paired = client
             .post(format!("{base}/api/v1/placement/pair"))
             .bearer_auth(token)
@@ -308,7 +306,7 @@ pub mod pc {
             .timeout(std::time::Duration::from_secs(15))
             .send()
             .await
-            .map_err(|_| ApiError::unavailable(crate::tr!("DuoWave на колонке не отвечает по этому адресу.")))?;
+            .map_err(|_| ApiError::unavailable(crate::tr!(placement::duowave_on_speaker_does)))?;
         let ok_pair = paired.status().is_success();
         let answer: Value = paired.json().await.unwrap_or(Value::Null);
         let Some(key) = answer.pointer("/message/key").and_then(Value::as_str).filter(|_| ok_pair) else {
@@ -316,8 +314,8 @@ pub mod pc {
                 .get("message")
                 .and_then(Value::as_str)
                 .map(str::to_string)
-                .unwrap_or_else(|| crate::tr!("DuoWave на колонке постарше: обновите его"));
-            return Err(ApiError::conflict(crate::tr!("Ключ пары колонка не отдала: {said}", said = said)));
+                .unwrap_or_else(|| crate::tr!(placement::duowave_on_speaker_is_older));
+            return Err(ApiError::conflict(crate::tr!(placement::speaker_did_not_give, said = said)));
         };
         Ok(key.to_string())
     }
@@ -327,13 +325,13 @@ pub mod pc {
     /// it again every few seconds and holds the computer awake or lets it sleep.
     fn desktop_json(config: &Arc<Config>) -> Result<std::path::PathBuf, ApiError> {
         if config.placement.managed_by.as_deref() != Some("desktop") {
-            return Err(ApiError::conflict(crate::tr!("Это настройка приложения DuoWave на компьютере.")));
+            return Err(ApiError::conflict(crate::tr!(placement::this_is_setting)));
         }
         config
             .data_dir
             .as_ref()
             .map(|dir| dir.join("desktop.json"))
-            .ok_or_else(|| ApiError::conflict(crate::tr!("Нет папки данных.")))
+            .ok_or_else(|| ApiError::conflict(crate::tr!(placement::no_data_folder)))
     }
 
     fn read_desktop(path: &std::path::Path) -> Value {
@@ -360,12 +358,12 @@ pub mod pc {
         let on = body
             .get("on")
             .and_then(Value::as_bool)
-            .ok_or_else(|| ApiError::bad_request(crate::tr!("on: true или false")))?;
+            .ok_or_else(|| ApiError::bad_request(crate::tr!(placement::on_true_or)))?;
         let path = desktop_json(&config)?;
         let mut settings = read_desktop(&path);
         settings["keepAwake"] = Value::Bool(on);
         std::fs::write(&path, format!("{}\n", serde_json::to_string_pretty(&settings).unwrap_or_default()))
-            .map_err(|error| ApiError::unavailable(crate::tr!("Настройка не записалась: {error}", error = error)))?;
+            .map_err(|error| ApiError::unavailable(crate::tr!(placement::setting_was_not, error = error)))?;
         Ok(ok(json!({ "managed": true, "keepAwake": on })))
     }
 
@@ -390,18 +388,16 @@ pub mod pc {
         let on = body
             .get("on")
             .and_then(Value::as_bool)
-            .ok_or_else(|| ApiError::bad_request(crate::tr!("on: true или false")))?;
+            .ok_or_else(|| ApiError::bad_request(crate::tr!(placement::on_true_or)))?;
         let port = crate::placement::login::port();
         let switched = tokio::task::spawn_blocking(move || crate::placement::login::switch(port.as_deref(), on))
             .await
             .map_err(|error| ApiError::internal(error.to_string()))?;
         match switched {
             Ok(view) => Ok(ok(view)),
-            Err(NotSwitched::NoApp) => {
-                Err(ApiError::conflict(crate::tr!("Это настройка приложения DuoWave на компьютере.")))
-            }
+            Err(NotSwitched::NoApp) => Err(ApiError::conflict(crate::tr!(placement::this_is_setting))),
             Err(NotSwitched::Refused(error)) => {
-                Err(ApiError::unavailable(crate::tr!("Запуск при входе не переключился: {error}", error = error)))
+                Err(ApiError::unavailable(crate::tr!(placement::start_at_login, error = error)))
             }
         }
     }
@@ -416,7 +412,7 @@ pub mod pc {
         let address = query
             .get("address")
             .and_then(|address| plain_address(address))
-            .ok_or_else(|| ApiError::bad_request(crate::tr!("address: адрес колонки, IPv4")))?;
+            .ok_or_else(|| ApiError::bad_request(crate::tr!(placement::address_speaker_s)))?;
         let port = query.get("port").and_then(|port| port.parse::<u16>().ok()).unwrap_or(8790);
         let answer = crate::utils::http::client()
             .get(format!("http://{address}:{port}/health"))
@@ -464,7 +460,7 @@ pub mod pc {
         let on = body
             .get("on")
             .and_then(Value::as_bool)
-            .ok_or_else(|| ApiError::bad_request(crate::tr!("on: true или false")))?;
+            .ok_or_else(|| ApiError::bad_request(crate::tr!(placement::on_true_or)))?;
         switch_helper(&access, &station, on, caller.actor()).await?;
         Ok(created(serde_json::to_value(station.view())?))
     }
@@ -500,10 +496,7 @@ pub mod pc {
         if let Some(body) = body {
             request = request.json(&body);
         }
-        let answer = request
-            .send()
-            .await
-            .map_err(|_| ApiError::unavailable(crate::tr!("Хаб дома не отвечает по этому адресу.")))?;
+        let answer = request.send().await.map_err(|_| ApiError::unavailable(crate::tr!(placement::home_s_hub_does)))?;
         let status = answer.status();
         let value: Value = answer.json().await.unwrap_or(Value::Null);
         if status.is_success() {
@@ -512,7 +505,7 @@ pub mod pc {
         let said = value.get("message").and_then(Value::as_str).map(str::to_string);
         Err(ApiError::new(
             status,
-            said.unwrap_or_else(|| crate::tr!("Хаб дома отказал: {status}.", status = status.as_u16())),
+            said.unwrap_or_else(|| crate::tr!(placement::home_s_hub_refused, status = status.as_u16())),
         ))
     }
 
@@ -599,9 +592,11 @@ pub mod pc {
         if grant.get("helper").is_some() && grant.get("key").is_none() {
             return Ok(json!({ "joined": true, "helper": true, "address": outgoing.address, "port": outgoing.port }));
         }
-        let key = grant.get("key").and_then(Value::as_str).filter(|key| key.len() >= 16).ok_or_else(|| {
-            ApiError::conflict(crate::tr!("Хаб дома впустил, но не дал ключ пары: обновите DuoWave на нём."))
-        })?;
+        let key = grant
+            .get("key")
+            .and_then(Value::as_str)
+            .filter(|key| key.len() >= 16)
+            .ok_or_else(|| ApiError::conflict(crate::tr!(placement::home_s_hub_let)))?;
         if outgoing.kind == crate::home::join::JoinKind::Ear {
             return joined_as_ear(station_gateway, events, outgoing, key, actor).await;
         }
@@ -610,9 +605,9 @@ pub mod pc {
             .await
             .map_err(ApiError::conflict)?;
         // By the key the link gave it: two stations may share an address (a test's sockets), never a key.
-        let station = station_gateway.find(&view.key).ok_or_else(|| {
-            ApiError::conflict(crate::tr!("Колонка связалась, но её не видно среди колонок этого компьютера."))
-        })?;
+        let station = station_gateway
+            .find(&view.key)
+            .ok_or_else(|| ApiError::conflict(crate::tr!(placement::speaker_linked_but)))?;
         // Helping on at once (stage 3): a failure leaves the link — the switch is in «Что даёт этот компьютер».
         let helping = switch_helper(access, &station, true, actor).await;
         if let Err(error) = &helping {
@@ -636,13 +631,14 @@ pub mod pc {
     ) -> Result<Value, ApiError> {
         let (address, port, centre_key, name) = crate::home::ear::centre_for_ear(station_gateway)?;
         if address == outgoing.address && port == outgoing.port {
-            return Err(ApiError::conflict(crate::tr!("Это и есть хаб дома.")));
+            return Err(ApiError::conflict(crate::tr!(placement::this_is_home)));
         }
         let view =
             station_gateway.link(&outgoing.address, outgoing.port, key, actor).await.map_err(ApiError::conflict)?;
-        let client = station_gateway.find(&view.key).and_then(|station| station.client()).ok_or_else(|| {
-            ApiError::conflict(crate::tr!("Колонка связалась, но её не видно среди колонок этого компьютера."))
-        })?;
+        let client = station_gateway
+            .find(&view.key)
+            .and_then(|station| station.client())
+            .ok_or_else(|| ApiError::conflict(crate::tr!(placement::speaker_linked_but)))?;
         client
             .put("/api/v1/home/ear", json!({ "address": address, "port": port, "key": centre_key, "name": name }))
             .await
@@ -669,8 +665,7 @@ pub mod pc {
         // A station by its IPv4 on the home network; a hub on a computer or a server by any address, a private
         // network's too: an IPv6, or a name (docs/plans/self-host.md, stage 1).
         let typed = body.get("address").and_then(Value::as_str).unwrap_or_default();
-        let address = hub_host(typed)
-            .ok_or_else(|| ApiError::bad_request(crate::tr!("address: адрес хаба: IPv4, IPv6 или имя")))?;
+        let address = hub_host(typed).ok_or_else(|| ApiError::bad_request(crate::tr!(placement::address_hub_s)))?;
         let port =
             body.get("port").and_then(Value::as_u64).filter(|port| (1..=65535).contains(port)).unwrap_or(8790) as u16;
         // «Ещё колонка» (stage 5): this computer, the home's Turbo, takes a station with DuoWave of its own in as the
@@ -685,7 +680,7 @@ pub mod pc {
         };
         // A station is linked by its IPv4 alone.
         if role.as_deref() != Some("pc") && plain_address(&address).is_none() {
-            return Err(ApiError::bad_request(crate::tr!("address: адрес колонки, IPv4")));
+            return Err(ApiError::bad_request(crate::tr!(placement::address_speaker_s)));
         }
         // This computer's address as the hub reaches it: for a station, the home network's that matches it, with this
         // gateway's port, as always; for a hub on a computer or a server, the route the system takes there — a private
@@ -709,15 +704,14 @@ pub mod pc {
         // A centre on a computer or a server (stage 6 finds those): it pairs with this computer's own connection key
         // over the link, as «Подключить Турбо» with that key does — offered with the request, armed for its minutes.
         let link = if kind == crate::home::join::JoinKind::Turbo && role.as_deref() == Some("pc") {
-            let link_port = link_service.port().filter(|_| link_service.helps()).ok_or_else(|| {
-                ApiError::conflict(crate::tr!(
-                    "Этот компьютер сейчас не принимает связь Турбо: обновите или перезапустите DuoWave."
-                ))
-            })?;
+            let link_port = link_service
+                .port()
+                .filter(|_| link_service.helps())
+                .ok_or_else(|| ApiError::conflict(crate::tr!(placement::this_computer_doesn)))?;
             let host = mine
                 .as_deref()
                 .map(link_host)
-                .ok_or_else(|| ApiError::conflict(crate::tr!("Не нашёл адрес этого компьютера в сети хаба.")))?;
+                .ok_or_else(|| ApiError::conflict(crate::tr!(placement::couldn_t_find)))?;
             let url = if host.contains(':') {
                 format!("https://[{host}]:{link_port}")
             } else {
@@ -745,20 +739,16 @@ pub mod pc {
         .map_err(|error| match error.status.as_u16() {
             // The hub takes a join only from home: this computer's network is not one of its «Сети дома».
             403 if plain_address(&address).is_none() || role.as_deref() == Some("pc") => {
-                ApiError::forbidden(crate::tr!(
-                    "Хаб не считает этот компьютер домашним. На хабе откройте «Доступ» → «Сети дома» и добавьте сеть, через которую этот компьютер его видит."
-                ))
+                ApiError::forbidden(crate::tr!(placement::hub_does_not))
             }
             // A centre from before the codes: the panel offers the password of its panel instead.
-            404 | 405 => ApiError::conflict(crate::tr!(
-                "DuoWave на колонке постарше и кода не знает: обновите его — или подключите по паролю пульта колонки."
-            )),
+            404 | 405 => ApiError::conflict(crate::tr!(placement::duowave_on_speaker_is_older_and)),
             _ => error,
         })?;
         let id = asked.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
         let token = asked.get("token").and_then(Value::as_str).unwrap_or_default().to_string();
         if id.is_empty() || token.is_empty() {
-            return Err(ApiError::conflict(crate::tr!("Хаб дома ответил без запроса: обновите DuoWave на нём.")));
+            return Err(ApiError::conflict(crate::tr!(placement::home_s_hub_answered)));
         }
         let expires_ms = asked
             .get("expiresAt")
@@ -780,7 +770,7 @@ pub mod pc {
     }
 
     fn outgoing_of(joins: &Arc<Joins>, id: &str) -> Result<crate::home::join::Outgoing, ApiError> {
-        joins.outgoing(id).ok_or_else(|| ApiError::not_found(crate::tr!("Такого запроса нет: попросите новый код.")))
+        joins.outgoing(id).ok_or_else(|| ApiError::not_found(crate::tr!(placement::there_is_no_such_request_ask)))
     }
 
     /// The code the household heard: `{code}` → the centre's answer; the right one links and helps.

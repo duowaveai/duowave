@@ -62,7 +62,7 @@ pub fn pump(host: Arc<PluginHost>, tasks: Arc<Tasks>, app: String, id: String, s
             }
             if began.elapsed() > limit {
                 let minutes = limit.as_secs() / 60;
-                let why = crate::tr!("задача не уложилась в {minutes} мин", minutes = minutes);
+                let why = crate::tr!(plugins::task_did_not, minutes = minutes);
                 let _ = tasks.finish(&app, &id, Outcome::Failed(why));
                 return;
             }

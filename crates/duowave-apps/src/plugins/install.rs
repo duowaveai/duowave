@@ -50,14 +50,14 @@ pub struct Installed {
 /// The archive is what the catalog said: its size, then its hash.
 pub fn check_archive(bytes: &[u8], sha256: &str, size: u64) -> Result<(), String> {
     if bytes.len() as u64 > MAX_ARCHIVE {
-        return Err(crate::tr!("архив больше {max} МБ", max = MAX_ARCHIVE / 1024 / 1024));
+        return Err(crate::tr!(plugins::archive_is_larger, max = MAX_ARCHIVE / 1024 / 1024));
     }
     if bytes.len() as u64 != size {
-        return Err(crate::tr!("размер архива {got} байт, а в каталоге — {size}", got = bytes.len(), size = size));
+        return Err(crate::tr!(plugins::archive_is_got, got = bytes.len(), size = size));
     }
     let actual = hex::encode(Sha256::digest(bytes));
     if !actual.eq_ignore_ascii_case(sha256) {
-        return Err(crate::tr!("хеш архива не совпал с каталогом: архив подменён или испорчен"));
+        return Err(crate::tr!(plugins::archive_s_hash));
     }
     Ok(())
 }
@@ -71,7 +71,7 @@ pub(crate) fn inside(path: &Path) -> Result<Option<PathBuf>, String> {
             Component::Normal(part) => clean.push(part),
             Component::CurDir => {}
             Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err(crate::tr!("путь «{path}» ведёт из папки приложения", path = path.display()));
+                return Err(crate::tr!(plugins::path_path_leads, path = path.display()));
             }
         }
     }
@@ -137,7 +137,7 @@ fn read_against(entry: &mut impl std::io::Read, old: Option<&Path>, limit: u64) 
 /// archive is in memory already; this is what the room on the disk is counted by, before anything is unpacked.
 /// Within the same limits as `unpack`; what `unpack` refuses besides is left to it.
 pub fn beside(bytes: &[u8], previous: Option<&Path>) -> Result<Beside, String> {
-    let broken = |error: std::io::Error| crate::tr!("архив не читается: {error}", error = error);
+    let broken = |error: std::io::Error| crate::tr!(plugins::archive_cannot_be, error = error);
     let mut result = Beside { dir: previous.map(Path::to_path_buf), ..Beside::default() };
     let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(bytes));
     let (mut entries, mut total) = (0usize, 0u64);
@@ -149,7 +149,7 @@ pub fn beside(bytes: &[u8], previous: Option<&Path>) -> Result<Beside, String> {
         }
         entries += 1;
         if entries > MAX_FILES * 2 {
-            return Err(crate::tr!("в архиве больше {max} файлов", max = MAX_FILES));
+            return Err(crate::tr!(plugins::archive_has_more, max = MAX_FILES));
         }
         if !matches!(kind, tar::EntryType::Regular | tar::EntryType::Continuous) {
             continue;
@@ -162,7 +162,7 @@ pub fn beside(bytes: &[u8], previous: Option<&Path>) -> Result<Beside, String> {
         let (read, same) = read_against(&mut entry, old.as_deref(), MAX_UNPACKED - total).map_err(broken)?;
         total += read;
         if total > MAX_UNPACKED {
-            return Err(crate::tr!("распакованное приложение больше {max} МБ", max = MAX_UNPACKED / 1024 / 1024));
+            return Err(crate::tr!(plugins::unpacked_app_is, max = MAX_UNPACKED / 1024 / 1024));
         }
         if same {
             result.same.insert(relative);
@@ -178,7 +178,7 @@ pub fn beside(bytes: &[u8], previous: Option<&Path>) -> Result<Beside, String> {
 /// same filesystem, both under PACKAGES_DIR — and written as any other when the link cannot be made. Whatever reads
 /// the files afterwards (the hash of an app's build, `apps::supervisor::checked_build`) reads the same bytes.
 pub fn unpack(bytes: &[u8], into: &Path, previous: Option<&Beside>) -> Result<(), String> {
-    let broken = |error: std::io::Error| crate::tr!("архив не читается: {error}", error = error);
+    let broken = |error: std::io::Error| crate::tr!(plugins::archive_cannot_be, error = error);
     std::fs::create_dir_all(into).map_err(|error| format!("{}: {error}", into.display()))?;
     let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(bytes));
     let (mut files, mut entries, mut total) = (0usize, 0usize, 0u64);
@@ -191,7 +191,7 @@ pub fn unpack(bytes: &[u8], into: &Path, previous: Option<&Beside>) -> Result<()
         }
         entries += 1;
         if entries > MAX_FILES * 2 {
-            return Err(crate::tr!("в архиве больше {max} файлов", max = MAX_FILES));
+            return Err(crate::tr!(plugins::archive_has_more, max = MAX_FILES));
         }
         let path = entry.path().map_err(broken)?.into_owned();
         let Some(relative) = inside(&path)? else { continue };
@@ -203,11 +203,11 @@ pub fn unpack(bytes: &[u8], into: &Path, previous: Option<&Beside>) -> Result<()
             tar::EntryType::Regular | tar::EntryType::Continuous => {
                 files += 1;
                 if files > MAX_FILES {
-                    return Err(crate::tr!("в архиве больше {max} файлов", max = MAX_FILES));
+                    return Err(crate::tr!(plugins::archive_has_more, max = MAX_FILES));
                 }
                 let extension = relative.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
                 if REFUSED.contains(&extension.as_str()) {
-                    return Err(crate::tr!("«{path}»: SVG в приложении нельзя", path = relative.display()));
+                    return Err(crate::tr!(plugins::path_svg_is, path = relative.display()));
                 }
                 if let Some(parent) = target.parent() {
                     std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
@@ -218,10 +218,7 @@ pub fn unpack(bytes: &[u8], into: &Path, previous: Option<&Beside>) -> Result<()
                         Ok(()) => {
                             total += entry.size();
                             if total > MAX_UNPACKED {
-                                return Err(crate::tr!(
-                                    "распакованное приложение больше {max} МБ",
-                                    max = MAX_UNPACKED / 1024 / 1024
-                                ));
+                                return Err(crate::tr!(plugins::unpacked_app_is, max = MAX_UNPACKED / 1024 / 1024));
                             }
                             continue;
                         }
@@ -240,23 +237,16 @@ pub fn unpack(bytes: &[u8], into: &Path, previous: Option<&Beside>) -> Result<()
                 let written = std::io::copy(&mut (&mut entry).take(room + 1), &mut file).map_err(broken)?;
                 total += written;
                 if total > MAX_UNPACKED {
-                    return Err(crate::tr!(
-                        "распакованное приложение больше {max} МБ",
-                        max = MAX_UNPACKED / 1024 / 1024
-                    ));
+                    return Err(crate::tr!(plugins::unpacked_app_is, max = MAX_UNPACKED / 1024 / 1024));
                 }
             }
             other => {
-                return Err(crate::tr!(
-                    "«{path}»: в приложении только файлы и папки, а это {other}",
-                    path = relative.display(),
-                    other = format!("{other:?}")
-                ));
+                return Err(crate::tr!(plugins::path_app_has, path = relative.display(), other = format!("{other:?}")));
             }
         }
     }
     if !into.join("manifest.json").is_file() {
-        return Err(crate::tr!("в корне архива нет manifest.json"));
+        return Err(crate::tr!(plugins::there_is_no_manifest));
     }
     Ok(())
 }
@@ -284,7 +274,7 @@ pub fn install_archive_beside(
     previous: Option<&Beside>,
 ) -> Result<Installed, String> {
     if !valid_id(expected.id) || semver::Version::parse(expected.version).is_err() {
-        return Err(crate::tr!("не то приложение: {id} {version}", id = expected.id, version = expected.version));
+        return Err(crate::tr!(plugins::wrong_app_id, id = expected.id, version = expected.version));
     }
     check_archive(bytes, expected.sha256, expected.size)?;
     std::fs::create_dir_all(root).map_err(|error| format!("{}: {error}", root.display()))?;
@@ -295,7 +285,7 @@ pub fn install_archive_beside(
         let package = match registry::read_package(&partial, expected.id, expected.version) {
             Candidate::Ready(package) => package,
             Candidate::Broken { problems, .. } => {
-                return Err(crate::tr!("приложение не читается: {problems}", problems = problems.join("; ")))
+                return Err(crate::tr!(plugins::app_cannot_be_read, problems = problems.join("; ")))
             }
         };
         let target = root.join(expected.id).join(expected.version);
@@ -372,7 +362,7 @@ pub fn keep_versions(root: &Path, id: &str, keep: usize) -> std::io::Result<()> 
 /// A package's folder, every version of it.
 pub fn remove_package(root: &Path, id: &str) -> std::io::Result<()> {
     if !valid_id(id) {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, crate::tr!("не приложение: {id}", id = id)));
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, crate::tr!(plugins::not_app_id, id = id)));
     }
     remove_dir(&root.join(id))
 }
@@ -405,23 +395,20 @@ pub async fn fetch_within(url: &str, max: u64, timeout: Duration, stall: Option<
     if let Some(stall) = stall {
         builder = builder.read_timeout(stall);
     }
-    let client = builder.build().map_err(|error| failed(crate::tr!("загрузка: {error}", error = error)))?;
-    let mut response = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|error| failed(crate::tr!("загрузка: {error}", error = crate::utils::http::why_failed(&error))))?;
+    let client = builder.build().map_err(|error| failed(crate::tr!(plugins::download_error, error = error)))?;
+    let mut response =
+        client.get(url).send().await.map_err(|error| {
+            failed(crate::tr!(plugins::download_error, error = crate::utils::http::why_failed(&error)))
+        })?;
     let status = response.status();
     if !status.is_success() {
         return Err(Failed {
-            message: crate::tr!("загрузка: HTTP {status}", status = status),
+            message: crate::tr!(plugins::download_http_status, status = status),
             missing: matches!(status.as_u16(), 404 | 410),
             too_big: false,
         });
     }
-    let too_big = || Failed {
-        too_big: true, ..failed(crate::tr!("загрузка: файл больше {max} КБ", max = max / 1024))
-    };
+    let too_big = || Failed { too_big: true, ..failed(crate::tr!(plugins::download_file_is, max = max / 1024)) };
     if response.content_length().is_some_and(|length| length > max) {
         return Err(too_big());
     }
@@ -429,7 +416,7 @@ pub async fn fetch_within(url: &str, max: u64, timeout: Duration, stall: Option<
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|error| failed(crate::tr!("загрузка: {error}", error = crate::utils::http::why_failed(&error))))?
+        .map_err(|error| failed(crate::tr!(plugins::download_error, error = crate::utils::http::why_failed(&error))))?
     {
         bytes.extend_from_slice(&chunk);
         if bytes.len() as u64 > max {

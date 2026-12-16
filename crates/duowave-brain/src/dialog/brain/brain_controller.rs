@@ -44,7 +44,7 @@ pub async fn local(caller: Caller) -> ApiResult<Value> {
 /// Keys are entered by people, never by a script's key.
 fn person(principal: &Principal) -> Result<(), ApiError> {
     if principal.kind != PrincipalKind::User {
-        return Err(ApiError::forbidden(crate::tr!("Это для людей, не для ключей.")));
+        return Err(ApiError::forbidden(crate::tr!(services::this_is_for)));
     }
     Ok(())
 }
@@ -154,7 +154,7 @@ fn invite_of(given: Option<&str>) -> Result<Option<String>, ApiError> {
     match given.map(str::trim).filter(|code| !code.is_empty()) {
         None => Ok(None),
         Some(code) if invite_code(code) => Ok(Some(code.to_string())),
-        Some(_) => Err(ApiError::bad_request(crate::tr!("Код приглашения не похож на настоящий. Проверьте его."))),
+        Some(_) => Err(ApiError::bad_request(crate::tr!(services::this_does_not))),
     }
 }
 

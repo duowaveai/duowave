@@ -73,9 +73,7 @@ async fn check(caller: Caller, Uses(service): Uses<Arc<TouchService>>) -> ApiRes
 async fn install(caller: Caller, Uses(service): Uses<Arc<TouchService>>) -> ApiResult<TouchView> {
     here(&caller)?;
     if !service.settings().on {
-        return Err(ApiError::conflict(crate::tr!(
-            "Управление экраном выключено: включите его в «Настройки» → «Управление экраном»."
-        )));
+        return Err(ApiError::conflict(crate::tr!(touch::screen_control_is_off)));
     }
     service.install().await.map_err(ApiError::conflict)?;
     Ok(ok(service.view().await))
@@ -200,11 +198,7 @@ async fn listen(
 ) -> ApiResult<serde_json::Value> {
     here(&caller)?;
     service.ready_to_act(&super::page_lang()).map_err(ApiError::conflict)?;
-    let voice = voice.0.ok_or_else(|| {
-        ApiError::conflict(crate::tr!(
-            "Голосовой канал этого компьютера не запущен: нужен микрофон приложения DuoWave."
-        ))
-    })?;
+    let voice = voice.0.ok_or_else(|| ApiError::conflict(crate::tr!(touch::this_computer_s)))?;
     voice.session(crate::talk::touch::PART);
     Ok(ok(serde_json::json!({ "listening": true })))
 }

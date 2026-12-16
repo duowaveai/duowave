@@ -95,16 +95,9 @@ fn setup(options: Options, here: Here) -> i32 {
     let silent = || {
         let program = std::env::args().next().unwrap_or_else(|| "duowave".into());
         if on_station {
-            crate::tr!(
-                "DuoWave на колонке не отвечает на порту {port}. Что с ним — {program} station status и {program} station log.",
-                port = port,
-                program = program
-            )
+            crate::tr!(services::duowave_on_speaker, port = port, program = program)
         } else {
-            crate::tr!(
-                "DuoWave на этом компьютере не отвечает на порту {port}: запустите его — или назовите его порт: --port.",
-                port = port
-            )
+            crate::tr!(services::duowave_on_this, port = port)
         }
     };
     let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
@@ -126,7 +119,7 @@ fn setup(options: Options, here: Here) -> i32 {
     }
     match runtime.block_on(set_up(port, &name, &password)) {
         Outcome::Made(name) => {
-            println!("{}", crate::tr!("Пароль пульта задан: администратор «{name}» входит с ним.", name = name));
+            println!("{}", crate::tr!(services::panel_s_password, name = name));
             0
         }
         Outcome::AlreadySetUp => said(&already(), ALREADY_SET_UP),
@@ -136,7 +129,7 @@ fn setup(options: Options, here: Here) -> i32 {
 }
 
 fn already() -> String {
-    crate::tr!("Пульт уже настроен — войдите с его паролем.")
+    crate::tr!(services::panel_is_already)
 }
 
 /// A word to stderr, and the exit code it ends with.
@@ -215,7 +208,7 @@ pub fn input(name: &str, password: &str) -> String {
 fn parse_input(text: &str) -> Result<(String, String), String> {
     let mut lines = text.lines();
     let (Some(name), Some(password)) = (lines.next(), lines.next()) else {
-        return Err(crate::tr!("Нужны две строки: имя (пусто — admin), затем пароль."));
+        return Err(crate::tr!(services::two_lines_are));
     };
     Ok((name.trim().to_string(), password.trim_end_matches('\r').to_string()))
 }
@@ -229,13 +222,13 @@ fn read_input() -> Result<(String, String), String> {
         stdin.lock().take(INPUT_LIMIT).read_to_string(&mut text).map_err(|error| error.to_string())?;
         return parse_input(&text);
     }
-    eprint!("{}", crate::tr!("Имя администратора (пусто — admin): "));
+    eprint!("{}", crate::tr!(services::administrator_s_name));
     let _ = std::io::stderr().flush();
     let mut name = String::new();
     stdin.lock().read_line(&mut name).map_err(|error| error.to_string())?;
-    let password = hidden(&crate::tr!("Пароль пульта (символы не видны): ")).map_err(|error| error.to_string())?;
-    if hidden(&crate::tr!("Ещё раз: ")).map_err(|error| error.to_string())? != password {
-        return Err(crate::tr!("Пароли не совпали."));
+    let password = hidden(&crate::tr!(services::panel_s_password_hidden)).map_err(|error| error.to_string())?;
+    if hidden(&crate::tr!(services::once_more)).map_err(|error| error.to_string())? != password {
+        return Err(crate::tr!(services::passwords_do_not));
     }
     Ok((name.trim().to_string(), password))
 }

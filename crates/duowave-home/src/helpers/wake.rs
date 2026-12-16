@@ -57,12 +57,12 @@ pub fn magic_packet(mac: &[u8; 6]) -> [u8; 102] {
 pub async fn send(macs: &[String]) -> Result<usize, String> {
     let macs: Vec<[u8; 6]> = macs.iter().filter_map(|mac| parse_mac(mac)).filter(burned_in).collect();
     if macs.is_empty() {
-        return Err(crate::tr!("Этот компьютер не сказал, как его будить по сети."));
+        return Err(crate::tr!(devices::this_computer_did));
     }
     let socket = tokio::net::UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0))
         .await
-        .map_err(|error| crate::tr!("Сигнал пробуждения не ушёл: {error}", error = error))?;
-    socket.set_broadcast(true).map_err(|error| crate::tr!("Сигнал пробуждения не ушёл: {error}", error = error))?;
+        .map_err(|error| crate::tr!(devices::wake_signal_did, error = error))?;
+    socket.set_broadcast(true).map_err(|error| crate::tr!(devices::wake_signal_did, error = error))?;
     let mut sent = 0;
     for mac in &macs {
         let packet = magic_packet(mac);
@@ -73,7 +73,7 @@ pub async fn send(macs: &[String]) -> Result<usize, String> {
         }
     }
     if sent == 0 {
-        return Err(crate::tr!("Сигнал пробуждения не ушёл: сеть его не приняла."));
+        return Err(crate::tr!(devices::wake_signal_did_not));
     }
     tracing::info!(target: "devices", "a wake sent to {} address(es)", macs.len());
     Ok(sent)

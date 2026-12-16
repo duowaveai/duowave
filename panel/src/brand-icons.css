@@ -26,6 +26,7 @@ html[data-theme='dark'] {
     --brand-asterisk: #F68F1E;
     --brand-huggingface: #FFD21E;
     --brand-rss: #FFA500;
+    --brand-microsoft365: #00A4EF;
     --brand-junie: #47E054;
     --brand-codex: currentColor;
     --brand-opencode: currentColor;
@@ -54,6 +55,7 @@ html[data-theme='light'] {
     --brand-asterisk: currentColor;
     --brand-huggingface: currentColor;
     --brand-rss: currentColor;
+    --brand-microsoft365: currentColor;
     --brand-junie: currentColor;
     --brand-codex: #3941FF;
     --brand-opencode: currentColor;

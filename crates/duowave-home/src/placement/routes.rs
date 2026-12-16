@@ -61,18 +61,14 @@ async fn pair(Uses(placement): Uses<Arc<PlacementService>>, caller: Caller) -> A
     use crate::core::identity::roles::Role as PersonRole;
     caller.zone_at_least(crate::platform::http::Zone::Home)?;
     if super::peer::from_peer(&caller, placement.peer_key()) {
-        return Err(ApiError::forbidden(crate::tr!(
-            "Ключ пары отдаётся администратору, вошедшему в пульт самой колонки."
-        )));
+        return Err(ApiError::forbidden(crate::tr!(placement::pair_key_is)));
     }
     let principal = caller.permitted(USERS_MANAGE)?;
     if principal.kind != PrincipalKind::User || principal.role != Some(PersonRole::Admin) {
-        return Err(ApiError::forbidden(crate::tr!(
-            "Ключ пары отдаётся только администратору колонки, вошедшему по паролю."
-        )));
+        return Err(ApiError::forbidden(crate::tr!(placement::pair_key_is_given)));
     }
     if placement.role() != Role::Station {
-        return Err(ApiError::conflict(crate::tr!("Ключ пары отдаёт колонка, а это компьютер.")));
+        return Err(ApiError::conflict(crate::tr!(placement::pair_key_is_given_by)));
     }
     let key = placement.pair_key()?;
     tracing::info!(target: "placement", "pair: the key given to a computer from {}", caller.source);
@@ -144,7 +140,7 @@ async fn safety(
     let on = body
         .get("on")
         .and_then(Value::as_bool)
-        .ok_or_else(|| ApiError::bad_request(crate::tr!("on: true или false")))?;
+        .ok_or_else(|| ApiError::bad_request(crate::tr!(placement::on_true_or)))?;
     match placement.role() {
         Role::Station => {
             super::peer::peer_or_permitted(&caller, placement.peer_key(), SETTINGS_EDIT)?;
@@ -162,7 +158,7 @@ async fn safety(
 
 fn on_station(placement: &Arc<PlacementService>) -> Result<(), ApiError> {
     if placement.role() != Role::Station {
-        return Err(ApiError::conflict(crate::tr!("Это делает хаб на самой колонке.")));
+        return Err(ApiError::conflict(crate::tr!(placement::this_is_done)));
     }
     // Its voice switched in the station's files, then a reboot: none of it on a pretend station.
     if crate::stations::pretend::is_station() {
@@ -224,7 +220,7 @@ async fn point_local(
 /// The computer asks the station's gateway to start again (new settings are applied at the start).
 async fn restart(Uses(placement): Uses<Arc<PlacementService>>, caller: Caller) -> ApiResult<Value> {
     if !super::peer::from_peer(&caller, placement.peer_key()) {
-        return Err(ApiError::forbidden(crate::tr!("Только для компьютера пары.")));
+        return Err(ApiError::forbidden(crate::tr!(placement::only_for_pair)));
     }
     placement.restart();
     Ok(created(json!({ "restarting": true })))
@@ -248,7 +244,7 @@ async fn rename(
     let name = match body.get("name") {
         None | Some(Value::Null) => None,
         Some(Value::String(name)) => Some(name.as_str()),
-        Some(_) => return Err(ApiError::bad_request(crate::tr!("{name}: нужна строка.", name = "name"))),
+        Some(_) => return Err(ApiError::bad_request(crate::tr!(services::name_string_is, name = "name"))),
     };
     Ok(ok(identity.rename(name, caller.actor())?))
 }
@@ -305,15 +301,13 @@ async fn import(
     let bundle: Bundle = if peer {
         transfer::open(&body, placement.peer_key().unwrap_or_default()).map_err(ApiError::bad_request)?
     } else {
-        serde_json::from_value(body).map_err(|_| ApiError::bad_request(crate::tr!("Это не набор настроек DuoWave.")))?
+        serde_json::from_value(body).map_err(|_| ApiError::bad_request(crate::tr!(placement::this_is_not_duowave)))?
     };
     if bundle.format != transfer::FORMAT || bundle.schema > transfer::SCHEMA {
         return Err(ApiError::bad_request(transfer::NOT_FOR_THIS_GATEWAY));
     }
     let dir =
-        config.skills.state_dir.clone().ok_or_else(|| {
-            ApiError::conflict(crate::tr!("У DuoWave здесь нет папки данных: настройки не сохранить."))
-        })?;
+        config.skills.state_dir.clone().ok_or_else(|| ApiError::conflict(crate::tr!(placement::duowave_has_no)))?;
     if peer {
         transfer::note_sync(&db, "received");
     }

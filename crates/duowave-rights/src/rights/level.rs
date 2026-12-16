@@ -47,25 +47,25 @@ impl Level {
     /// What reaching this step is, in people's words for a question: «звать», «читать».
     pub fn verb(self, kind: &str) -> String {
         match (self, kind == FILES) {
-            (Level::None, _) => crate::tr!("ничего"),
-            (Level::See, _) => crate::tr!("видеть"),
-            (Level::Listen, _) => crate::tr!("слышать"),
-            (Level::Call, false) => crate::tr!("звать"),
-            (Level::Call, true) => crate::tr!("читать файлы в папке"),
-            (Level::Edit, false) => crate::tr!("править"),
-            (Level::Edit, true) => crate::tr!("менять файлы в папке"),
+            (Level::None, _) => crate::tr!(plugins::nothing),
+            (Level::See, _) => crate::tr!(plugins::see),
+            (Level::Listen, _) => crate::tr!(plugins::hear),
+            (Level::Call, false) => crate::tr!(plugins::call),
+            (Level::Call, true) => crate::tr!(plugins::read_files_in),
+            (Level::Edit, false) => crate::tr!(plugins::edit),
+            (Level::Edit, true) => crate::tr!(plugins::change_files_in),
         }
     }
 
     /// The step in people's words, as it reads for a participant of this kind.
     pub fn word(self, kind: &str) -> String {
         match (self, kind == FILES) {
-            (Level::None, _) => crate::tr!("не знает"),
-            (Level::See, _) => crate::tr!("видит"),
-            (Level::Listen, _) => crate::tr!("слышит"),
-            (Level::Call, false) => crate::tr!("зовёт"),
-            (Level::Call, true) => crate::tr!("читает"),
-            (Level::Edit, _) => crate::tr!("правит"),
+            (Level::None, _) => crate::tr!(plugins::does_not_know),
+            (Level::See, _) => crate::tr!(plugins::sees),
+            (Level::Listen, _) => crate::tr!(plugins::hears),
+            (Level::Call, false) => crate::tr!(plugins::calls),
+            (Level::Call, true) => crate::tr!(plugins::reads),
+            (Level::Edit, _) => crate::tr!(plugins::edits),
         }
     }
 }

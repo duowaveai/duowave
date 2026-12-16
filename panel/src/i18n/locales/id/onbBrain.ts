@@ -1,0 +1,88 @@
+// Indonesian: a draft by scripts/i18n/draft-panel.mjs from en/onbBrain.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/onbBrain';
+
+const id: PartialTranslation<typeof ru> = {
+    title1: 'Siapa yang akan berpikir',
+    title2: 'tentang jawabannya?',
+    lead: 'Pilih model AI mana yang akan menjawab. Anda membayar layanannya secara langsung.',
+    groupLabel: 'Siapa yang berpikir tentang jawabannya',
+
+    dwTitle: 'DuoWave',
+    dwChip: 'Paling mudah',
+    dwSub: 'Model kami. Masuk dengan Google atau email, sisanya diatur sendiri. Hadiah menanti Anda lewat undangan.',
+    orTitle: 'OpenRouter',
+    orChipMany: 'Banyak model',
+    orSub: 'Satu masuk, banyak model: ChatGPT, Claude, Gemini, DeepSeek. Anda membayar OpenRouter sesuai pemakaian.',
+    gptTitle: 'Langganan ChatGPT',
+    gptSub: 'Punya ChatGPT Plus atau Pro? Masuk dengan akun yang sama dan jawaban datang dari langganan Anda.',
+    keyTitle: 'Kunci Anda sendiri',
+    keySub: 'Kunci API dari OpenAI, Anthropic, DeepSeek, atau layanan lain.',
+    localTitle: 'Model di komputer ini',
+    localChip: 'luring',
+    localSub: 'Ollama atau LM Studio: pertanyaan tidak pernah meninggalkan rumah. Butuh komputer yang kuat.',
+    localSubAway: 'Ollama atau LM Studio: jawaban diberikan model di komputer ini. Butuh komputer yang kuat.',
+
+    dwSignIn: 'Hubungkan DuoWave',
+    dwGift: 'Ambil hadiah Anda',
+    dwSignInNote: 'Situs DuoWave terbuka: masuk dengan Google atau email lalu tekan “Hubungkan dan kembali”. Model diatur untuk Anda.',
+    dwGiftNote: 'Kode undangan Anda sudah terisi. Situs DuoWave terbuka: masuk lalu tekan “Hubungkan dan kembali”. Hadiahnya datang sendiri.',
+    dwInviteAsk: 'Punya kode undangan?',
+    dwInviteLabel: 'Kode undangan',
+    dwInvitePlaceholder: 's_…',
+    dwInviteSave: 'Terapkan',
+    dwInviteWhy: 'Masukkan sebelum masuk: hadiah undangan hanya diberikan saat Anda pertama kali masuk di situs.',
+    dwNoCode: 'Hubungkan tanpa kode',
+    dwDone: 'DuoWave menjawab',
+    dwDoneNote: (access: string) => `${access}. Layanan memilih modelnya; Anda bisa menggantinya di “Pengaturan” → “Model”.`,
+    orSignIn: 'Masuk dengan OpenRouter',
+    orSignInNote: 'Halaman OpenRouter terbuka: masuk lalu tekan “Authorize”. Kuncinya datang sendiri, tak perlu menyalin apa pun.',
+    orDone: 'Masuk ke OpenRouter',
+    gptSignIn: 'Masuk dengan ChatGPT',
+    gptSignInNote: 'Halaman masuk OpenAI terbuka. Berlaku untuk Plus dan Pro.',
+    gptDone: 'Masuk ke ChatGPT',
+    chosenNote: 'Kami memilih dua model: yang cepat untuk jawaban singkat dan yang pintar untuk widget dan permainan. Anda bisa menggantinya di “Pengaturan” → “Model”.',
+    opening: 'Membuka…',
+    checking: (title: string) => `Memeriksa ${title}…`,
+    checkingNote: 'Mengajukan pertanyaan singkat ke model, beberapa detik saja.',
+
+    keyLabel: 'Kunci API',
+    keyPlaceholder: 'sk-…',
+    keyCheck: 'Periksa',
+    keyChecking: 'Memeriksa…',
+    keyNote: 'Saya bisa mengenali layanannya dari kunci. Kunci tetap di komputer ini.',
+    keyKnown: (title: string) => `Ini kunci ${title}. Kunci tetap di komputer ini.`,
+    keyUnknown: 'Saya tidak mengenali layanan dari kunci ini. Tambahkan di “Pengaturan” → “Model”, di sana Anda bisa memilih layanannya sendiri.',
+    keyUnknownNote: 'Saya tidak mengenali layanan dari kunci ini. Masukkan alamatnya — apa pun yang kompatibel dengan OpenAI bisa dipakai.',
+    keyUrlLabel: 'Alamat layanan',
+    keyUrlPlaceholder: 'https://api.example.com/v1',
+    keyModelLabel: 'Model',
+    keyModelPlaceholder: 'Model — jika layanannya tidak menyebutkan sendiri',
+    keyNeedsUrl: 'Masukkan alamat layanan: diawali https://.',
+    keyDone: (title: string) => `Kunci ${title} berfungsi`,
+
+    localSearching: 'Mencari Ollama dan LM Studio…',
+    localSearchingNote: 'Memeriksa apakah salah satunya berjalan di komputer ini.',
+    localAgain: 'Periksa lagi',
+    localNone: 'Ollama dan LM Studio tidak ditemukan',
+    localNoneNote: 'Pasang salah satunya lalu tekan “Periksa lagi”. Atau mulai dengan model cloud dan tambahkan model di komputer ini nanti.',
+    localFound: (title: string) => `Menemukan ${title}`,
+    localFoundNote: (model: string) => `${model} menjawab, dan pertanyaan tidak pernah meninggalkan rumah. Kami memilihnya untuk Anda; untuk mengganti, buka “Pengaturan” → “Model”.`,
+    localFoundBackup: (model: string, title: string) =>
+        `${model} menjawab. Saat model di komputer ini diam, pertanyaan dikirim ke cadangan, “${title}”, lewat internet. Untuk mengganti, buka “Pengaturan” → “Model”.`,
+    localFoundSmart: (model: string, title: string) =>
+        `${model} menjawab; pertanyaan sulit dikirim ke “${title}” lewat internet. Untuk mengganti, buka “Pengaturan” → “Model”.`,
+    noBackup: 'Tanpa cadangan',
+
+    earTitle: 'Menyiapkan pengenalan ucapan',
+    earDownloading: 'mengunduh model ucapan sekali saja, lalu bekerja tanpa internet',
+    earLoading: 'memuat model ucapan',
+    earFailed: 'Pengenalan ucapan tidak bisa dimulai',
+    earSize: (done: number, total: number) => `${done} dari ${total} MB`,
+    earProgress: 'Terunduh',
+
+    later: 'Putuskan nanti',
+    noModelNote: 'Tanpa model, DuoWave tidak bisa menjawab. Pengingat tetap ada di layar utama.',
+};
+
+export default id;

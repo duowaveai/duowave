@@ -329,11 +329,11 @@ impl Folders {
     /// whole home, the gateway's data or the home folder itself — and none of these is inside it.
     fn allowed(&self, path: &Path) -> Result<PathBuf, String> {
         if !path.is_absolute() {
-            return Err(crate::tr!("нужен полный путь к папке"));
+            return Err(crate::tr!(plugins::full_path_to));
         }
-        let real = path.canonicalize().map_err(|_| crate::tr!("папки {path} нет", path = path.display()))?;
+        let real = path.canonicalize().map_err(|_| crate::tr!(plugins::there_is_no_folder, path = path.display()))?;
         if !real.is_dir() {
-            return Err(crate::tr!("{path} — не папка", path = path.display()));
+            return Err(crate::tr!(plugins::path_is_not, path = path.display()));
         }
         let data = self.places.files.parent().map(Path::to_path_buf).unwrap_or_default();
         let guarded = [Some(data), Some(self.places.home.clone()), Some(self.places.apps.clone())]
@@ -342,16 +342,14 @@ impl Folders {
             .filter_map(|path| path.canonicalize().ok());
         for kept in guarded {
             if real.starts_with(&kept) || kept.starts_with(&real) {
-                return Err(crate::tr!(
-                    "эту папку подключить нельзя: в ней данные DuoWave или она сама в домашней папке"
-                ));
+                return Err(crate::tr!(plugins::this_folder_cannot_be));
             }
         }
         let person_home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
         if real.parent().is_none()
             || person_home.and_then(|home| home.canonicalize().ok()).is_some_and(|home| home == real)
         {
-            return Err(crate::tr!("весь диск или всю папку пользователя подключить нельзя — выберите папку в ней"));
+            return Err(crate::tr!(plugins::whole_disk_or));
         }
         Ok(real)
     }
@@ -389,7 +387,7 @@ impl Folders {
             .unwrap_or_else(|| "Папка".into());
         let name = self.free_name(&wanted);
         let address = Address::parse(&format!("files/home/{ATTACHED}/{name}"))
-            .map_err(|error| crate::tr!("имя «{name}»: {error}", name = name, error = error))?;
+            .map_err(|error| crate::tr!(plugins::name_name_error, name = name, error = error))?;
         let rule = Rule {
             path: Some(real),
             volume,
@@ -407,7 +405,7 @@ impl Folders {
     /// Takes an attached folder away: its row, its link. The folder itself stays where it is.
     pub fn detach(&self, name: &str) -> Result<(), String> {
         let Some(rule) = self.attached().into_iter().find(|rule| rule.name() == name) else {
-            return Err(crate::tr!("«{name}» не подключено", name = name));
+            return Err(crate::tr!(plugins::name_is_not_connected, name = name));
         };
         self.db
             .with(|c| c.execute("DELETE FROM folders WHERE address = ?1", params![rule.address.as_str()]))
@@ -432,7 +430,7 @@ impl Folders {
     /// A person's change of a folder's word; a home folder gets its row on its first change.
     pub fn change(&self, folder: &Address, change: &Change) -> Result<Rule, String> {
         if self.places.spot(folder).is_none_or(|spot| &spot.folder != folder) {
-            return Err(crate::tr!("нет такой папки: {folder}", folder = folder));
+            return Err(crate::tr!(plugins::no_such_folder_folder, folder = folder));
         }
         let mut rule = self.rule(folder);
         if let Some(roles) = &change.roles {
@@ -444,7 +442,7 @@ impl Folders {
         }
         if let Some(write) = change.write {
             if !rule.attached() {
-                return Err(crate::tr!("писать в папки дома можно всегда — по связям приложений"));
+                return Err(crate::tr!(plugins::writing_to_home));
             }
             rule.write = write;
         }

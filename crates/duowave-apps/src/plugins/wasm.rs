@@ -142,13 +142,13 @@ fn linker(engine: &Engine) -> Result<Linker<State>, wasmi::Error> {
             .and_then(|memory| text(&caller, &memory, ptr, len))
             .and_then(|text| serde_json::from_str::<Value>(&text).ok());
         let Some(request) = request else {
-            return give(&mut caller, &serde_json::json!({ "error": crate::tr!("запрос — JSON") }));
+            return give(&mut caller, &serde_json::json!({ "error": crate::tr!(plugins::request_is_json) }));
         };
         let future = caller.data().host.fetch(request);
         let answer = match wait(&caller.data().handle, future) {
             Some(Ok(answer)) => answer,
             Some(Err(why)) => serde_json::json!({ "error": why }),
-            None => serde_json::json!({ "error": crate::tr!("сеть недоступна") }),
+            None => serde_json::json!({ "error": crate::tr!(plugins::network_is_unavailable) }),
         };
         give(&mut caller, &answer)
     })?;
@@ -169,7 +169,7 @@ fn linker(engine: &Engine) -> Result<Linker<State>, wasmi::Error> {
             let answer = match wait(&caller.data().handle, future) {
                 Some(Ok(value)) => serde_json::json!({ "value": value }),
                 Some(Err(why)) => serde_json::json!({ "error": why }),
-                None => serde_json::json!({ "error": crate::tr!("DuoWave недоступен") }),
+                None => serde_json::json!({ "error": crate::tr!(plugins::duowave_is_unavailable) }),
             };
             give(&mut caller, &answer)
         },
@@ -195,7 +195,7 @@ fn start(
     config.consume_fuel(true);
     let engine = Engine::new(&config);
     let module = Module::new(&engine, &code.bytes)
-        .map_err(|error| PluginError::Load(crate::tr!("модуль не читается: {error}", error = error)))?;
+        .map_err(|error| PluginError::Load(crate::tr!(plugins::module_cannot_be, error = error)))?;
     let limits = StoreLimitsBuilder::new().memory_size((code.memory_mb * 1024 * 1024) as usize).build();
     let mut store = Store::new(&engine, State { limits, host, handle });
     store.limiter(|state| &mut state.limits);
@@ -205,13 +205,12 @@ fn start(
     let linker = linker(&engine).map_err(|error| PluginError::Load(error.to_string()))?;
     let instance = linker
         .instantiate_and_start(&mut store, &module)
-        .map_err(|error| PluginError::Load(crate::tr!("модуль не запустился: {error}", error = error)))?;
-    let memory = instance
-        .get_memory(&store, "memory")
-        .ok_or_else(|| PluginError::Load(crate::tr!("модуль не отдаёт memory")))?;
+        .map_err(|error| PluginError::Load(crate::tr!(plugins::module_did_not, error = error)))?;
+    let memory =
+        instance.get_memory(&store, "memory").ok_or_else(|| PluginError::Load(crate::tr!(plugins::module_does_not)))?;
     let alloc = instance
         .get_typed_func::<i32, i32>(&store, "alloc")
-        .map_err(|_| PluginError::Load(crate::tr!("модуль не отдаёт alloc(len) -> ptr")))?;
+        .map_err(|_| PluginError::Load(crate::tr!(plugins::module_does_not_export)))?;
     Ok(Started { store, memory, alloc, instance })
 }
 
@@ -251,20 +250,20 @@ fn call(started: &mut Started, function: &str, input: &Value, kind: CallKind) ->
     started
         .memory
         .write(&mut started.store, ptr as u32 as usize, &bytes)
-        .map_err(|_| PluginError::Script(crate::tr!("вход не поместился в память модуля")))?;
+        .map_err(|_| PluginError::Script(crate::tr!(plugins::input_did_not)))?;
     let packed = handler.call(&mut started.store, (ptr, bytes.len() as i32)).map_err(trap)?;
     if packed == 0 {
         return Ok(Value::Null);
     }
     let (at, len) = unpack(packed);
     if len > MAX_ANSWER {
-        return Err(PluginError::Answer(crate::tr!("ответ больше {max} КБ", max = MAX_ANSWER / 1024)));
+        return Err(PluginError::Answer(crate::tr!(plugins::answer_is_larger, max = MAX_ANSWER / 1024)));
     }
     let data = started.memory.data(&started.store);
     let answer = data
         .get(at..at.saturating_add(len))
-        .ok_or_else(|| PluginError::Answer(crate::tr!("ответ вне памяти модуля")))?;
-    serde_json::from_slice(answer).map_err(|_| PluginError::Answer(crate::tr!("ответ — не JSON")))
+        .ok_or_else(|| PluginError::Answer(crate::tr!(plugins::answer_is_outside)))?;
+    serde_json::from_slice(answer).map_err(|_| PluginError::Answer(crate::tr!(plugins::answer_is_not_json)))
 }
 
 enum Job {
@@ -278,7 +277,7 @@ struct Instance {
 }
 
 fn stopped() -> PluginError {
-    PluginError::Unavailable(crate::tr!("приложение выгружено"))
+    PluginError::Unavailable(crate::tr!(plugins::app_is_unloaded))
 }
 
 impl PluginInstance for Instance {
@@ -369,10 +368,10 @@ impl PluginRuntime for Wasm {
                         }
                     }
                 })
-                .map_err(|error| PluginError::Load(crate::tr!("поток не запустился: {error}", error = error)))?;
+                .map_err(|error| PluginError::Load(crate::tr!(plugins::thread_did_not, error = error)))?;
             let exports = match tokio::time::timeout(LOAD_LIMIT + GRACE, started).await {
                 Ok(Ok(loaded)) => loaded?,
-                Ok(Err(_)) => return Err(PluginError::Load(crate::tr!("поток приложения завершился"))),
+                Ok(Err(_)) => return Err(PluginError::Load(crate::tr!(plugins::app_s_thread))),
                 Err(_) => return Err(PluginError::Timeout(LOAD_LIMIT.as_millis() as u64)),
             };
             Ok(Arc::new(Instance { jobs: Mutex::new(Some(jobs)), exports }) as Arc<dyn PluginInstance>)

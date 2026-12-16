@@ -164,19 +164,13 @@ fn alicebridge_stuck(config: &str) -> bool {
 /// The likely cause of the drops, as far as the station sees it; None — nothing seen.
 pub fn wifi_hint(alicebridge: Option<&str>, dbm: Option<f64>, memory: Option<&Counters>) -> Option<String> {
     if alicebridge.is_some_and(alicebridge_stuck) {
-        return Some(crate::tr!("Похоже, виноват агент AliceBridge: он застрял на смене Wi-Fi, и колонка уходит из сети каждые 40–50 секунд. Задайте домашний Wi-Fi в приложении AliceBridge заново."));
+        return Some(crate::tr!(placement::probably_alicebridge_s));
     }
     if let Some(dbm) = dbm.filter(|dbm| *dbm <= WEAK_DBM) {
-        return Some(crate::tr!(
-            "Сигнал Wi-Fi слабый — {dbm} дБм: поставьте колонку ближе к роутеру.",
-            dbm = dbm.round() as i64
-        ));
+        return Some(crate::tr!(placement::wi_fi_signal, dbm = dbm.round() as i64));
     }
     if let Some(memory) = memory.filter(|memory| memory.pressure != Pressure::Normal) {
-        return Some(crate::tr!(
-            "Свободной ОЗУ мало — {mb} МБ: при нехватке памяти колонка может терять Wi-Fi.",
-            mb = memory.pool_mb
-        ));
+        return Some(crate::tr!(placement::little_free_ram, mb = memory.pool_mb));
     }
     None
 }
@@ -202,20 +196,17 @@ fn wifi_fact() -> Option<WifiFact> {
 /// The speaker's voice: through DuoWave, past it, away, or no speaker yet.
 fn voice_row(facts: &Facts) -> Row {
     match (facts.voice, facts.on_station) {
-        (Some(true), _) => row("voice", RowState::Ok, crate::tr!("Голос колонки идёт через DuoWave."), None),
-        (Some(false), true) => row(
-            "voice",
-            RowState::Bad,
-            crate::tr!("Голос колонки идёт мимо DuoWave — прямо к Яндексу."),
-            Some("pointLocal"),
-        ),
+        (Some(true), _) => row("voice", RowState::Ok, crate::tr!(placement::speaker_s_voice), None),
+        (Some(false), true) => {
+            row("voice", RowState::Bad, crate::tr!(placement::speaker_s_voice_goes), Some("pointLocal"))
+        }
         (Some(false), false) if facts.station_returning => {
-            row("voice", RowState::Ok, crate::tr!("Колонка подключается к хабу."), None)
+            row("voice", RowState::Ok, crate::tr!(placement::speaker_is_connecting), None)
         }
         (Some(false), false) => {
-            row("voice", RowState::Warn, crate::tr!("Колонка сейчас не на связи с этим хабом."), Some("station"))
+            row("voice", RowState::Warn, crate::tr!(placement::speaker_is_not_connected), Some("station"))
         }
-        (None, _) => row("voice", RowState::Warn, crate::tr!("Колонки в доме пока нет."), Some("station")),
+        (None, _) => row("voice", RowState::Warn, crate::tr!(placement::there_is_no_speaker), Some("station")),
     }
 }
 
@@ -228,26 +219,22 @@ pub fn rows(facts: &Facts) -> Vec<Row> {
     }
     // A station that lost its Wi-Fi in the last day: what else fails may well be that.
     if let Some(wifi) = &facts.wifi {
-        let said = crate::tr!(
-            "За сутки колонка теряла Wi-Fi — пропаданий: {drops}, без сети всего: {minutes} мин.",
-            drops = wifi.drops,
-            minutes = wifi.minutes
-        );
+        let said = crate::tr!(placement::in_last_day, drops = wifi.drops, minutes = wifi.minutes);
         let text = match &wifi.hint {
             Some(hint) => format!("{said} {hint}"),
             None => said,
         };
         rows.push(row("wifi", RowState::Warn, text, None));
     }
-    let brain_title = facts.brain_title.clone().unwrap_or_else(|| crate::tr!("модель"));
+    let brain_title = facts.brain_title.clone().unwrap_or_else(|| crate::tr!(placement::model));
     rows.push(match facts.brain {
-        Way::Ready => row("brain", RowState::Ok, crate::tr!("ИИ отвечает: {title}.", title = brain_title), None),
+        Way::Ready => row("brain", RowState::Ok, crate::tr!(placement::ai_answers_title, title = brain_title), None),
         Way::Fallback => row(
             "brain",
             RowState::Warn,
             crate::tr!(
-                "Отвечает запасная модель: {why}",
-                why = facts.brain_reason.clone().unwrap_or_else(|| crate::tr!("выбранная не отвечает."))
+                placement::backup_model_answers,
+                why = facts.brain_reason.clone().unwrap_or_else(|| crate::tr!(placement::chosen_one_does))
             ),
             Some("brain"),
         ),
@@ -256,8 +243,8 @@ pub fn rows(facts: &Facts) -> Vec<Row> {
             // In «Алиса» Yandex answers: no model is needed yet.
             if facts.mode == PanelMode::Relay { RowState::Warn } else { RowState::Bad },
             crate::tr!(
-                "ИИ не отвечает: {why}",
-                why = facts.brain_reason.clone().unwrap_or_else(|| crate::tr!("модель не выбрана."))
+                placement::ai_does_not,
+                why = facts.brain_reason.clone().unwrap_or_else(|| crate::tr!(placement::no_model_is))
             ),
             Some("brain"),
         ),
@@ -269,22 +256,17 @@ pub fn rows(facts: &Facts) -> Vec<Row> {
     rows.push(if let Some(failed) = &facts.voice_failed {
         voice_failed_row(failed)
     } else if facts.own_voice {
-        row("characterVoice", RowState::Ok, crate::tr!("Ответы звучат голосом персонажа."), None)
+        row("characterVoice", RowState::Ok, crate::tr!(placement::answers_sound_in), None)
     } else {
-        row(
-            "characterVoice",
-            RowState::Warn,
-            crate::tr!("Ответы звучат голосом Алисы: голос персонажа не выбран."),
-            Some("voice"),
-        )
+        row("characterVoice", RowState::Warn, crate::tr!(placement::answers_sound_in_speaker), Some("voice"))
     });
     rows.push(row(
         "mode",
         RowState::Ok,
         match facts.mode {
-            PanelMode::Relay => crate::tr!("Отвечает Алиса — режим «Алиса»."),
-            PanelMode::Gateway => crate::tr!("Отвечают Алиса и ваш ИИ — режим «Алиса + ваш ИИ»."),
-            PanelMode::Own => crate::tr!("Отвечает ваш ИИ — режим «Ваш ИИ»."),
+            PanelMode::Relay => crate::tr!(placement::speaker_answers_this),
+            PanelMode::Gateway => crate::tr!(placement::speaker_and_your),
+            PanelMode::Own => crate::tr!(placement::your_ai_answers),
         },
         Some("mode"),
     ));
@@ -295,17 +277,14 @@ pub fn rows(facts: &Facts) -> Vec<Row> {
 /// computer (`windowsVoice`, owner 22.11: tell what to do — keep Alice's voice or open Windows' settings, with a
 /// warning). Another reason: its words, and the voice to choose.
 fn voice_failed_row(failed: &VoiceFailed) -> Row {
-    let name = failed.name.clone().unwrap_or_else(|| crate::tr!("Турбо"));
+    let name = failed.name.clone().unwrap_or_else(|| crate::tr!(placement::turbo));
     if failed.blocked_by_windows {
         return Row {
             turbo: failed.turbo.clone(),
             ..row(
                 "characterVoice",
                 RowState::Warn,
-                crate::tr!(
-                    "Голос персонажа на «{name}» не запускается: защита Windows (Smart App Control) не пускает его файлы. Пока отвечает голос Алисы.",
-                    name = name
-                ),
+                crate::tr!(placement::character_s_voice, name = name),
                 Some("windowsVoice"),
             )
         };
@@ -314,7 +293,7 @@ fn voice_failed_row(failed: &VoiceFailed) -> Row {
         "characterVoice",
         RowState::Warn,
         crate::tr!(
-            "Голос персонажа на «{name}» не ответил: {why}. Пока отвечает голос Алисы.",
+            placement::character_s_voice_on,
             name = name,
             why = failed.why.trim_end_matches('.').chars().take(200).collect::<String>()
         ),
@@ -332,25 +311,20 @@ pub fn turbo_row(turbos: &[TurboFact]) -> Row {
     let down =
         turbos.iter().find(|turbo| !turbo.up && turbo.firewall).or_else(|| turbos.iter().find(|turbo| !turbo.up));
     match (turbos.is_empty(), down) {
-        (true, _) => row(
-            "turbo",
-            RowState::Warn,
-            crate::tr!("Турбо нет: голос персонажа и слух — в облаке или у Алисы."),
-            Some("turbo"),
-        ),
+        (true, _) => row("turbo", RowState::Warn, crate::tr!(placement::no_turbo_character), Some("turbo")),
         (false, Some(turbo)) => {
             let away = match &turbo.error {
                 Some(error) => crate::tr!(
-                    "Турбо «{name}» не на связи: {error}",
+                    placement::turbo_name_is,
                     name = turbo.name.clone(),
                     error = error.trim_end_matches('.').to_string()
                 ),
-                None => crate::tr!("Турбо «{name}» не на связи", name = turbo.name.clone()),
+                None => crate::tr!(placement::turbo_name_is_offline, name = turbo.name.clone()),
             };
             let text = if up.is_empty() {
                 format!("{away}.")
             } else {
-                crate::tr!("{away}. Пока помогает {names}.", away = away, names = names(&up))
+                crate::tr!(placement::away_names_helps, away = away, names = names(&up))
             };
             let state = if up.is_empty() { RowState::Bad } else { RowState::Warn };
             Row {
@@ -359,9 +333,11 @@ pub fn turbo_row(turbos: &[TurboFact]) -> Row {
             }
         }
         (false, None) if up.len() == 1 => {
-            row("turbo", RowState::Ok, crate::tr!("Турбо «{name}» на связи.", name = up[0].name.clone()), None)
+            row("turbo", RowState::Ok, crate::tr!(placement::turbo_name_is_online, name = up[0].name.clone()), None)
         }
-        (false, None) => row("turbo", RowState::Ok, crate::tr!("Турбо на связи: {names}.", names = names(&up)), None),
+        (false, None) => {
+            row("turbo", RowState::Ok, crate::tr!(placement::turbos_online_names, names = names(&up)), None)
+        }
     }
 }
 
@@ -412,7 +388,7 @@ pub fn facts(parts: &Parts) -> Facts {
         if state != "none" && turbos.is_empty() {
             let said = if state == "up" { None } else { turbo_says(None) };
             turbos.push(TurboFact {
-                name: crate::tr!("Компьютер"),
+                name: crate::tr!(services::computer),
                 up: state == "up",
                 firewall: said.is_some(),
                 error: said.or_else(|| home.get("error").and_then(Value::as_str).map(str::to_string)),
@@ -496,9 +472,7 @@ async fn turbo_network(
     crate::platform::http::Body(body): crate::platform::http::Body<Value>,
 ) -> ApiResult<Value> {
     if !crate::placement::peer::from_peer(&caller, parts.placement.peer_key()) {
-        return Err(crate::platform::http::ApiError::forbidden(crate::tr!(
-            "Сеть Турбо сообщает только компьютер дома, ключом пары."
-        )));
+        return Err(crate::platform::http::ApiError::forbidden(crate::tr!(placement::only_home_s_computer)));
     }
     let advice = body.get("advice").and_then(Value::as_str).map(|text| text.chars().take(400).collect::<String>());
     let closed = body.get("closed").and_then(Value::as_bool).unwrap_or(false);

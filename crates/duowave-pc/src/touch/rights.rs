@@ -123,16 +123,13 @@ impl TouchRights {
     /// A step in the app in front: clicks, keys, typing. `yes` — the person already allowed this app in this work.
     pub fn in_app(&self, app: Option<&App>, yes: bool) -> Verdict {
         if self.act == Right::Never {
-            return Verdict::Refuse(crate::tr!("Нажимать запрещено в листе «Что можно на экране»."));
+            return Verdict::Refuse(crate::tr!(touch::clicking_is_forbidden));
         }
         let Some(app) = app else {
             return if self.act == Right::Allow || yes { Verdict::Go } else { Verdict::Ask };
         };
         match self.rule_of(&app.bundle).unwrap_or(self.act) {
-            Right::Never => Verdict::Refuse(crate::tr!(
-                "В «{app}» управлять экраном нельзя: так в листе «Что можно на экране».",
-                app = app.name
-            )),
+            Right::Never => Verdict::Refuse(crate::tr!(touch::screen_control_may, app = app.name)),
             Right::Allow => Verdict::Go,
             Right::Ask if yes => Verdict::Go,
             Right::Ask => Verdict::Ask,
@@ -144,15 +141,10 @@ impl TouchRights {
     pub fn opening(&self, app: &App, yes: bool) -> Verdict {
         let rule = self.rule_of(&app.bundle);
         if rule == Some(Right::Never) {
-            return Verdict::Refuse(crate::tr!(
-                "В «{app}» управлять экраном нельзя: так в листе «Что можно на экране».",
-                app = app.name
-            ));
+            return Verdict::Refuse(crate::tr!(touch::screen_control_may, app = app.name));
         }
         match self.open {
-            Right::Never => {
-                Verdict::Refuse(crate::tr!("Открывать приложения запрещено в листе «Что можно на экране»."))
-            }
+            Right::Never => Verdict::Refuse(crate::tr!(touch::opening_apps_is)),
             Right::Allow => Verdict::Go,
             Right::Ask if yes || rule == Some(Right::Allow) => Verdict::Go,
             Right::Ask => Verdict::Ask,
@@ -162,9 +154,7 @@ impl TouchRights {
     /// A send, a payment, a post, a deletion: asked by a tap every time, or never.
     pub fn dangerous_step(&self) -> Verdict {
         match self.dangerous {
-            Right::Never => {
-                Verdict::Refuse(crate::tr!("Отправлять, покупать и удалять запрещено в листе «Что можно на экране»."))
-            }
+            Right::Never => Verdict::Refuse(crate::tr!(touch::sending_buying_and)),
             Right::Allow | Right::Ask => Verdict::Ask,
         }
     }
@@ -214,7 +204,7 @@ pub fn view(rights: TouchRights) -> RightsView {
 /// `apps` replaces the list whole.
 pub fn changed(mut rights: TouchRights, body: &Value) -> Result<TouchRights, ApiError> {
     let Some(given) = body.as_object() else {
-        return Err(ApiError::bad_request(crate::tr!("Нужен объект с правами управления экраном.")));
+        return Err(ApiError::bad_request(crate::tr!(touch::screen_control_s_rights)));
     };
     for (field, right) in [
         ("act", &mut rights.act),
@@ -226,7 +216,7 @@ pub fn changed(mut rights: TouchRights, body: &Value) -> Result<TouchRights, Api
         *right = value
             .as_str()
             .and_then(Right::parse)
-            .ok_or_else(|| ApiError::bad_request(crate::tr!("{field}: allow, ask или never.", field = field)))?;
+            .ok_or_else(|| ApiError::bad_request(crate::tr!(own_agent::field_allow_ask, field = field)))?;
     }
     if rights.dangerous == Right::Allow {
         rights.dangerous = Right::Ask;
@@ -234,14 +224,15 @@ pub fn changed(mut rights: TouchRights, body: &Value) -> Result<TouchRights, Api
     for (field, value, max) in [("steps", &mut rights.steps, STEPS_MAX), ("minutes", &mut rights.minutes, MINUTES_MAX)]
     {
         let Some(given) = given.get(field) else { continue };
-        let number = given.as_u64().filter(|number| (1..=u64::from(max)).contains(number)).ok_or_else(|| {
-            ApiError::bad_request(crate::tr!("{field}: число от 1 до {max}.", field = field, max = max))
-        })?;
+        let number = given
+            .as_u64()
+            .filter(|number| (1..=u64::from(max)).contains(number))
+            .ok_or_else(|| ApiError::bad_request(crate::tr!(touch::field_number_from, field = field, max = max)))?;
         *value = number as u32;
     }
     if let Some(apps) = given.get("apps") {
-        let list: Vec<AppRule> = serde_json::from_value(apps.clone())
-            .map_err(|_| ApiError::bad_request(crate::tr!("apps: список правил приложений.")))?;
+        let list: Vec<AppRule> =
+            serde_json::from_value(apps.clone()).map_err(|_| ApiError::bad_request(crate::tr!(touch::apps_list_of)))?;
         let mut kept: Vec<AppRule> = Vec::new();
         for rule in list {
             let bundle = rule.bundle.trim().to_string();
@@ -249,14 +240,14 @@ pub fn changed(mut rights: TouchRights, body: &Value) -> Result<TouchRights, Api
                 && bundle.len() <= 255
                 && bundle.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b));
             if !fits {
-                return Err(ApiError::bad_request(crate::tr!("Не похоже на приложение: {bundle}", bundle = bundle)));
+                return Err(ApiError::bad_request(crate::tr!(touch::this_does_not, bundle = bundle)));
             }
             if !kept.iter().any(|kept| kept.bundle == bundle) {
                 kept.push(AppRule { bundle, name: rule.name.trim().chars().take(80).collect(), right: rule.right });
             }
         }
         if kept.len() > APPS_MAX {
-            return Err(ApiError::bad_request(crate::tr!("Не больше {max} приложений.", max = APPS_MAX)));
+            return Err(ApiError::bad_request(crate::tr!(touch::no_more_than_max, max = APPS_MAX)));
         }
         rights.apps = kept;
     }

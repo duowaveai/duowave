@@ -132,7 +132,7 @@ pub async fn look(
     let plain = match body.pick.as_str() {
         "plain" => true,
         "dressy" => false,
-        _ => return Err(ApiError::field("pick", crate::tr!("plain или dressy"))),
+        _ => return Err(ApiError::field("pick", crate::tr!(plugins::plain_or_dressy))),
     };
     Ok(ok(workshop.pick_look(&id, plain, actor.as_ref())?))
 }
@@ -393,7 +393,7 @@ pub async fn make(
 ) -> ApiResult<super::Made> {
     let actor = admin(&caller)?;
     let words = words_of(&body.words)
-        .ok_or_else(|| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, crate::tr!("Напишите, что сделать.")))?;
+        .ok_or_else(|| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, crate::tr!(plugins::write_what_to)))?;
     let draft = body.draft.as_deref().map(str::trim).filter(|draft| !draft.is_empty());
     if let Some(draft) = draft {
         workshop.draft(draft)?;
@@ -494,7 +494,7 @@ pub async fn install(
     if body.approve && caller.zone == Zone::Remote {
         let plan = workshop.plan(&id).await?;
         if !plan.added.is_empty() || !plan.hosts_added.is_empty() {
-            return Err(ApiError::forbidden(crate::tr!("Новые права и сайты приложению даются только из дома.")));
+            return Err(ApiError::forbidden(crate::tr!(plugins::new_rights_and)));
         }
     }
     let report = workshop.install(&id, body.approve, &body.settings, actor).await?;
@@ -591,10 +591,10 @@ pub async fn set_agent_model(
         Some(pick) => {
             let pick = BrainPick { provider: pick.provider.trim().to_string(), model: pick.model.trim().to_string() };
             if pick.model.is_empty() {
-                return Err(ApiError::field("model", crate::tr!("выберите модель")));
+                return Err(ApiError::field("model", crate::tr!(plugins::choose_model)));
             }
             if !brain.view().providers.iter().any(|provider| provider.id == pick.provider) {
-                return Err(ApiError::field("provider", crate::tr!("такого провайдера нет среди аккаунтов ИИ")));
+                return Err(ApiError::field("provider", crate::tr!(plugins::there_is_no_such_provider)));
             }
             settings.set(&WORKSHOP_AGENT, &pick, actor)?;
         }
@@ -629,13 +629,13 @@ async fn chat(
     Body(body): Body<ChatBody>,
 ) -> Result<Response, ApiError> {
     let actor = admin(&caller)?;
-    let message = words_of(&body.message).ok_or_else(|| ApiError::bad_request(crate::tr!("Напишите, что сделать.")))?;
+    let message = words_of(&body.message).ok_or_else(|| ApiError::bad_request(crate::tr!(plugins::write_what_to)))?;
     workshop.draft(&id)?;
     let said = match to_agent(&workshop, &talk, &caller, &message, Some(&id)).await? {
         Some(said) => said,
         None => {
             workshop.make(&message, Some(&id), super::activity::By::Panel, actor.map(|actor| actor.name))?;
-            crate::tr!("Начинаю")
+            crate::tr!(services::starting)
         }
     };
     Ok(handed_stream(said))

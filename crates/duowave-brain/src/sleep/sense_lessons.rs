@@ -866,7 +866,7 @@ impl SenseLessons {
         let mark = self.mark();
         let events = self.events(&mark);
         let Some(last) = events.last() else {
-            return PartReport::new(self, PartState::Nothing, crate::tr!("Новых решений в журнале нет."));
+            return PartReport::new(self, PartState::Nothing, crate::tr!(always_on::no_new_decisions));
         };
         // Decisions this fresh may still be corrected: they and what came after them wait for the next night. A full
         // read ends where it was cut.
@@ -933,7 +933,7 @@ impl SenseLessons {
         let (examples, moved, dropped) = match written {
             Ok(written) => written,
             Err(error) => {
-                let why = crate::tr!("Не записала: {error}", error = error.message.clone());
+                let why = crate::tr!(services::could_not_write, error = error.message.clone());
                 return PartReport::new(self, PartState::Failed, why);
             }
         };
@@ -961,12 +961,21 @@ impl SenseLessons {
         report.lines = examples
             .iter()
             .map(|example| {
-                let part = if example.part == Part::Sense { crate::tr!("Чутьё") } else { crate::tr!("окно") };
-                crate::tr!("{part}: «{said}» → {right}", part = part, said = example.said.clone(), right = right_words(&example.right))
+                let part = if example.part == Part::Sense {
+                    crate::tr!(always_on::sense)
+                } else {
+                    crate::tr!(always_on::window)
+                };
+                crate::tr!(
+                    always_on::part_said_right,
+                    part = part,
+                    said = example.said.clone(),
+                    right = right_words(&example.right)
+                )
             })
             .chain(moved.iter().map(|one| {
                 crate::tr!(
-                    "Порог {key}: {from} → {to} (ошибок выше: {wrong}, поправленных ниже: {missed}, решений: {decisions})",
+                    always_on::threshold_key_from,
                     key = key_words(&one.key),
                     from = format!("{:.2}", one.from),
                     to = format!("{:.2}", one.to),
@@ -1070,7 +1079,7 @@ impl SenseLessons {
     /// Accepted: in use from the next question; rejected and removed: gone. How many changed.
     pub fn review(&self, ids: &[String], review: Review, actor: &Principal) -> Result<usize, ApiError> {
         if review == Review::Removed && ids.is_empty() {
-            return Err(ApiError::bad_request(crate::tr!("Назовите, что убрать.")));
+            return Err(ApiError::bad_request(crate::tr!(always_on::name_what_to)));
         }
         let from = if review == Review::Removed { State::Applied } else { State::Proposed };
         let named = |id: &str| ids.is_empty() || ids.iter().any(|one| one == id);
@@ -1181,20 +1190,13 @@ impl SenseLessons {
 fn summary(record: &Record, examples: &[Example], moved: &[Move], apply: bool) -> String {
     let decisions = record.decisions.len();
     if examples.is_empty() && moved.is_empty() {
-        return crate::tr!(
-            "Решений прочитано: {decisions}; поправок, из которых учиться, нет.",
-            decisions = decisions.to_string()
-        );
+        return crate::tr!(always_on::decisions_read_decisions, decisions = decisions.to_string());
     }
     let sense = examples.iter().filter(|example| example.part == Part::Sense).count();
     let window = examples.len() - sense;
-    let state = if apply {
-        crate::tr!("применено")
-    } else {
-        crate::tr!("ждёт «Принять» в «Настройки → Чутьё»")
-    };
+    let state = if apply { crate::tr!(always_on::applied) } else { crate::tr!(always_on::waits_for_accept) };
     crate::tr!(
-        "Решений прочитано: {decisions}. Примеров: {sense} для «Чутья», {window} для окна; сдвигов порогов: {moved} — {state}.",
+        always_on::decisions_read_decisions_examples,
         decisions = decisions.to_string(),
         sense = sense.to_string(),
         window = window.to_string(),
@@ -1206,20 +1208,20 @@ fn summary(record: &Record, examples: &[Example], moved: &[Move], apply: bool) -
 /// An example's right answer in words.
 fn right_words(right: &str) -> String {
     match right {
-        "self" => crate::tr!("отвечать самой"),
-        "new" => crate::tr!("новая задача агенту"),
-        "work" => crate::tr!("к работе, которую называет"),
-        "take" => crate::tr!("брать"),
-        _ => crate::tr!("не брать"),
+        "self" => crate::tr!(always_on::answer_itself),
+        "new" => crate::tr!(always_on::new_task_for),
+        "work" => crate::tr!(always_on::to_work_it),
+        "take" => crate::tr!(always_on::take),
+        _ => crate::tr!(always_on::do_not_take),
     }
 }
 
 /// A threshold's key in words.
 fn key_words(key: &str) -> String {
     match key.split_once(':') {
-        Some(("small", lang)) => crate::tr!("малой модели ({lang})", lang = lang.to_string()),
-        Some(("seat", lang)) => crate::tr!("места «Чутьё» ({lang})", lang = lang.to_string()),
-        _ => crate::tr!("«агенту»"),
+        Some(("small", lang)) => crate::tr!(always_on::of_small_model, lang = lang.to_string()),
+        Some(("seat", lang)) => crate::tr!(always_on::of_sense_seat, lang = lang.to_string()),
+        _ => crate::tr!(always_on::to_agent),
     }
 }
 
@@ -1229,7 +1231,7 @@ impl SleepPart for SenseLessons {
     }
 
     fn title(&self) -> String {
-        crate::tr!("Чутьё учится")
+        crate::tr!(always_on::sense_learns)
     }
 
     fn enabled(&self) -> bool {
@@ -1246,7 +1248,7 @@ impl SleepPart for SenseLessons {
             ..Filter::default()
         };
         if course::read(&self.db, &filter).unwrap_or_default().is_empty() {
-            return Err(crate::tr!("С прошлой ночи «Чутьё» и окно ничего не решали."));
+            return Err(crate::tr!(always_on::since_last_night));
         }
         Ok(())
     }

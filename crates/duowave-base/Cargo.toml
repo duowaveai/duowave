@@ -71,3 +71,7 @@ http-body-util.workspace = true
 minisign.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
+
+[build-dependencies]
+# The keys of the gateway's words read from gateway/locales/ru (build.rs).
+serde_json.workspace = true

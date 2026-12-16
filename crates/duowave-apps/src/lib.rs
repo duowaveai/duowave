@@ -27,3 +27,4 @@ pub mod mcp;
 pub mod midi;
 pub mod plugins;
 pub mod screen;
+pub mod sets;

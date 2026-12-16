@@ -112,7 +112,7 @@ pub fn gather(sources: &Sources) -> Vec<Goer> {
     if let Some(host) = sources.alice_url.as_deref().and_then(host_of).filter(|host| !is_local(host)) {
         rows.push(Goer {
             id: ALICE.into(),
-            name: crate::tr!("Алиса — разговор с Яндексом"),
+            name: crate::tr!(services::speaker_talk_with),
             section: Section::Alice,
             hosts: vec![host],
             keyed: false,
@@ -195,7 +195,7 @@ pub fn gather(sources: &Sources) -> Vec<Goer> {
     }
     rows.push(Goer {
         id: OTHER.into(),
-        name: crate::tr!("Остальное: каталог, обновления, загрузки"),
+        name: crate::tr!(services::everything_else_catalog),
         section: Section::Other,
         hosts: Vec::new(),
         keyed: false,

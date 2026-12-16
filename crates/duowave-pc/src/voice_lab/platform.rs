@@ -467,7 +467,7 @@ async fn taskpolicy_takes(probe: &dyn Probe, os: OsName) -> Taskpolicy {
 /// «Мак, Apple M4 Max, 36 ГБ» — the panel's line about this computer.
 pub fn describe_platform(platform: &PlatformInfo) -> String {
     let os = match platform.os {
-        OsName::Darwin => crate::tr!("Мак"),
+        OsName::Darwin => crate::tr!(services::mac),
         OsName::Linux => "Linux".to_string(),
         OsName::Win32 => "Windows".to_string(),
         OsName::Other => "other".to_string(),
@@ -478,19 +478,19 @@ pub fn describe_platform(platform: &PlatformInfo) -> String {
             let name = platform.gpu.name.clone().unwrap_or_default();
             match platform.gpu.vram_mb.filter(|mb| *mb > 0) {
                 Some(mb) => {
-                    crate::tr!("{name}, {size} ГБ видеопамяти", name = name, size = js::round_i64(mb as f64 / 1024.0))
+                    crate::tr!(services::name_size_gb, name = name, size = js::round_i64(mb as f64 / 1024.0))
                 }
                 None => name,
             }
         }
         GpuKind::None => match &platform.cpu_name {
-            Some(cpu) => crate::tr!("{cpu}, без видеокарты NVIDIA", cpu = cpu),
-            None => crate::tr!("без видеокарты NVIDIA"),
+            Some(cpu) => crate::tr!(services::cpu_no_nvidia, cpu = cpu),
+            None => crate::tr!(services::no_nvidia_video),
         },
     };
     let docker = if platform.docker { " (Docker)" } else { "" };
     crate::tr!(
-        "{os}{docker}, {gpu}, {size} ГБ ОЗУ",
+        services::os_docker_gpu,
         os = os,
         docker = docker,
         gpu = gpu,

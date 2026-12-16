@@ -450,7 +450,7 @@ pub fn answered(answer: Value) -> Result<Value, Failed> {
 }
 
 fn away() -> Failed {
-    Failed::Away(crate::tr!("Турбо не ответило."))
+    Failed::Away(crate::tr!(devices::turbo_did_not_answer))
 }
 
 /// A letter to one Турбо at its `/home/v1/works/call`.
@@ -470,8 +470,7 @@ fn call_of(remote: Arc<RemoteHelper>) -> Call {
             let answer: Value = response.json().await.unwrap_or(Value::Null);
             if !status.is_success() {
                 let words = answer.get("message").and_then(Value::as_str).map(str::to_string);
-                let words =
-                    words.unwrap_or_else(|| crate::tr!("Турбо отказало (HTTP {status}).", status = status.as_u16()));
+                let words = words.unwrap_or_else(|| crate::tr!(devices::turbo_refused_http, status = status.as_u16()));
                 // The bridge's «not on the link», a gateway starting: the letter goes again.
                 return Err(match status.as_u16() {
                     502..=504 => Failed::Away(words),
@@ -494,12 +493,12 @@ fn read_of(remote: Arc<RemoteHelper>) -> Read {
                 .timeout(Duration::from_secs(15))
                 .send()
                 .await
-                .map_err(|_| crate::tr!("Турбо не ответило."))?;
+                .map_err(|_| crate::tr!(devices::turbo_did_not_answer))?;
             let header =
                 |name: &str| response.headers().get(name).and_then(|value| value.to_str().ok()).map(str::to_string);
             let (kind, disposition) = (header("content-type").unwrap_or_default(), header("content-disposition"));
             let status = response.status().as_u16();
-            let bytes = response.bytes().await.map_err(|_| crate::tr!("Турбо не ответило."))?.to_vec();
+            let bytes = response.bytes().await.map_err(|_| crate::tr!(devices::turbo_did_not_answer))?.to_vec();
             Ok(Page { status, kind, disposition, bytes })
         })
     })
@@ -733,7 +732,7 @@ impl RemoteWorks {
             let target = self.target(&id);
             let ended = self.change(&id, |follow| {
                 follow.letters = vec![json!({ "verb": "stop", "work": follow.id })];
-                ended_failed(follow, &target, &crate::tr!("Турбо не ответило."))
+                ended_failed(follow, &target, &crate::tr!(devices::turbo_did_not_answer))
             });
             if let Some(event) = ended {
                 self.shared.emit(event);
@@ -779,7 +778,7 @@ impl RemoteWorks {
         let changed = self.change(id, |follow| {
             if !look.known {
                 if !follow.ended {
-                    out.push(ended_failed(follow, &target, &crate::tr!("Такой работы нет.")));
+                    out.push(ended_failed(follow, &target, &crate::tr!(services::there_is_no_such)));
                 }
                 return;
             }
@@ -1137,7 +1136,7 @@ impl RemotePorts for TurboWorks {
         Box::pin(async move {
             match read {
                 Some(read) => read(path).await,
-                None => Err(crate::tr!("Турбо не ответило.")),
+                None => Err(crate::tr!(devices::turbo_did_not_answer)),
             }
         })
     }
@@ -1394,7 +1393,10 @@ mod hub_tests {
         let late = port.start(start).unwrap();
         works.change(&late, |follow| follow.asked = 0);
         hub.look().await;
-        assert_eq!(port.told(&late).unwrap().error.as_deref(), Some(crate::tr!("Турбо не ответило.").as_str()));
+        assert_eq!(
+            port.told(&late).unwrap().error.as_deref(),
+            Some(crate::tr!(devices::turbo_did_not_answer).as_str())
+        );
         assert_eq!(locked(&works.follows)[&late].letters[0]["verb"], "stop", "should it have begun, it stops");
     }
 }

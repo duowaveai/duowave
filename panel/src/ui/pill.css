@@ -580,9 +580,37 @@
     left: 50%;
     top: 50%;
     transform: translate(-50%, -50%);
-    transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
-    will-change: transform;
+    transition:
+        transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.2s ease-out;
+    will-change: transform, opacity;
 }
+/* At rest the capsule is the notch alone (16.12, the owner: «в pill надо бы прятать лого»): the mark comes back under
+   the mouse, in a talk, with a waiting work or a timer. */
+.vpill-line-in > .vpill-face.is-quiet {
+    opacity: 0;
+}
+/* A character's own picture in DiVi's place. */
+.vpill-avatar {
+    display: block;
+    border-radius: 50%;
+    object-fit: cover;
+}
+/* The state of the work on the screen (16.12): a dot by the step's number, as the app's own works show it. */
+.vpill-status {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: rgb(92, 120, 255);
+}
+.vpill-status.is-acting { animation: vpill-beat 1.4s ease-in-out infinite; }
+.vpill-status.is-waiting,
+.vpill-status.is-held { background: rgb(255, 179, 41); }
+.vpill-status.is-done { background: var(--pill-lime); }
+.vpill-status.is-failed { background: rgb(240, 82, 82); }
+@keyframes vpill-beat { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .vpill-status.is-acting { animation: none; } }
 .vpill.is-notch .vpill-line-in {
     /* It fills the capsule: no centering by a translate of a fractional width. */
     margin-left: 0;

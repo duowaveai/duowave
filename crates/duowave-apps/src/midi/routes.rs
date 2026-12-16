@@ -78,7 +78,7 @@ fn at_turbo(parts: &Parts) -> bool {
 /// own owners (`@…`) for a page.
 pub fn may_hear(parts: &Parts, package: &str, zone: Zone) -> Result<(), String> {
     if super::own_owner(package) {
-        return Err(crate::tr!("приложение «{app}» выключено или не стоит здесь", app = package));
+        return Err(crate::tr!(plugins::app_app_is, app = package));
     }
     if !at_turbo(parts) {
         if !parts.midi.available() && parts.house.knows("midi") {
@@ -87,7 +87,7 @@ pub fn may_hear(parts: &Parts, package: &str, zone: Zone) -> Result<(), String> 
         return parts.midi.may_hear(package, zone);
     }
     if zone == Zone::Remote && !parts.config.midi.remote {
-        return Err(crate::tr!("Клавиатуру слышно только дома: пульт вне дома её не слышит (MIDI_REMOTE)."));
+        return Err(crate::tr!(placement::keyboard_can_be));
     }
     parts.plugins.may_hear_midi(package)
 }
@@ -112,7 +112,7 @@ async fn view(Uses(parts): Uses<Parts>, caller: Caller) -> ApiResult<MidiView> {
     let midi = parts.midi.clone();
     let mut view = tokio::task::spawn_blocking(move || midi.view())
         .await
-        .map_err(|_| ApiError::internal(crate::tr!("MIDI не прочитался")))?;
+        .map_err(|_| ApiError::internal(crate::tr!(placement::midi_could_not)))?;
     if !at_turbo(&parts) {
         if !view.available && parts.house.knows("midi") {
             view.why = Some(parts.house.why_none("midi"));
@@ -169,15 +169,13 @@ async fn ticket(
 async fn station_ticket(parts: &Parts, caller: &Caller, station: &str, package: &str) -> ApiResult<serde_json::Value> {
     // The station's own build has no station's window of its own.
     let Some(stations) = &parts.stations else {
-        return Err(ApiError::not_found(crate::tr!("Такой колонки у этого компьютера нет.")));
+        return Err(ApiError::not_found(crate::tr!(placement::this_computer_has)));
     };
     caller.zone_at_least(Zone::Home)?;
     let principal = caller.permitted(crate::core::identity::permissions::STATION_VIEW)?.clone();
     let (base, key) = match stations.pair_of(station) {
-        StationPair::Unknown => return Err(ApiError::not_found(crate::tr!("Такой колонки у этого компьютера нет."))),
-        StationPair::Unpaired => {
-            return Err(ApiError::conflict(crate::tr!("Колонка не связана с этим компьютером: нет ключа пары.")))
-        }
+        StationPair::Unknown => return Err(ApiError::not_found(crate::tr!(placement::this_computer_has))),
+        StationPair::Unpaired => return Err(ApiError::conflict(crate::tr!(placement::speaker_is_not))),
         StationPair::Paired { base, key } => (base, key),
     };
     let answer = crate::platform::http::peer::as_person(
@@ -188,12 +186,15 @@ async fn station_ticket(parts: &Parts, caller: &Caller, station: &str, package: 
     .json(&json!({ "package": package }))
     .send()
     .await
-    .map_err(|_| ApiError::new(StatusCode::BAD_GATEWAY, crate::tr!("Колонка не ответила.")))?;
+    .map_err(|_| ApiError::new(StatusCode::BAD_GATEWAY, crate::tr!(devices::speaker_did_not)))?;
     let status = answer.status();
     if !status.is_success() {
         let body: Value = answer.json().await.unwrap_or(Value::Null);
-        let words =
-            body.get("message").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| crate::tr!("отказ"));
+        let words = body
+            .get("message")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .unwrap_or_else(|| crate::tr!(plugins::refused));
         return Err(ApiError::forbidden(words));
     }
     parts.midi.may_hear(super::CENTRE, caller.zone).map_err(ApiError::forbidden)?;
@@ -219,7 +220,7 @@ async fn socket(
         .ticket
         .as_deref()
         .and_then(|ticket| parts.midi.tickets.take(ticket))
-        .ok_or_else(|| ApiError::unauthorized(crate::tr!("Билет канала нот не подошёл: возьмите новый.")))?;
+        .ok_or_else(|| ApiError::unauthorized(crate::tr!(placement::note_channel_ticket)))?;
     // The station's window here: this computer's own keyboard, as its ticket said.
     if super::own_owner(&package) {
         parts.midi.may_hear(&package, caller.zone).map_err(ApiError::forbidden)?;
@@ -255,6 +256,6 @@ async fn read(Uses(parts): Uses<Parts>, caller: Caller, bytes: Bytes) -> ApiResu
     match tokio::time::timeout(Duration::from_secs(1), reading).await {
         Ok(Ok(Ok(song))) => Ok(ok(serde_json::to_value::<SongView>(song).unwrap_or(Value::Null))),
         Ok(Ok(Err(why))) => Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, why)),
-        _ => Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, crate::tr!("Файл не прочитался за секунду."))),
+        _ => Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, crate::tr!(placement::file_was_not))),
     }
 }

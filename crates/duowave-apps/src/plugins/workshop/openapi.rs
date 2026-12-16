@@ -76,20 +76,16 @@ fn server(spec: &Value) -> Result<url::Url, String> {
     let address = match spec.pointer("/servers/0/url").and_then(Value::as_str) {
         Some(address) => address.to_string(),
         None => {
-            let host = spec
-                .get("host")
-                .and_then(Value::as_str)
-                .ok_or_else(|| crate::tr!("в описании нет servers[0].url (или host)"))?;
+            let host = spec.get("host").and_then(Value::as_str).ok_or_else(|| crate::tr!(plugins::document_has_no))?;
             format!("https://{host}{}", spec.get("basePath").and_then(Value::as_str).unwrap_or(""))
         }
     };
-    let url = url::Url::parse(&address)
-        .map_err(|_| crate::tr!("адрес сервера «{address}» не читается", address = address))?;
+    let url = url::Url::parse(&address).map_err(|_| crate::tr!(plugins::server_address_address, address = address))?;
     if url.scheme() != "https" {
-        return Err(crate::tr!("сервер {address}: плагин ходит в сеть только по https", address = address));
+        return Err(crate::tr!(plugins::server_address_plugin, address = address));
     }
     if url.host_str().is_none_or(|host| host.parse::<std::net::IpAddr>().is_ok() || !host.contains('.')) {
-        return Err(crate::tr!("у сервера нет имени в интернете"));
+        return Err(crate::tr!(plugins::server_has_no));
     }
     Ok(url)
 }
@@ -188,13 +184,13 @@ fn handler_of(name: &str) -> String {
 
 /// The draft's files from a document in JSON.
 pub fn draft_from(id: &str, title: Option<&str>, document: &str) -> Result<Vec<(String, String)>, String> {
-    let spec: Value = serde_json::from_str(document).map_err(|_| crate::tr!("нужен JSON (YAML переведите в JSON)"))?;
+    let spec: Value = serde_json::from_str(document).map_err(|_| crate::tr!(plugins::document_must_be))?;
     let server = server(&spec)?;
     let host = server.host_str().unwrap_or_default().to_ascii_lowercase();
     let base = server.as_str().trim_end_matches('/').to_string();
     let operations = operations(&spec);
     if operations.is_empty() {
-        return Err(crate::tr!("в описании нет операций (paths)"));
+        return Err(crate::tr!(plugins::document_has_no_operations));
     }
     let title =
         title.map(str::to_string).or_else(|| spec.pointer("/info/title").and_then(Value::as_str).map(str::to_string));

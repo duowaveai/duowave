@@ -238,7 +238,7 @@ pub struct SkillsService {
 /// The panel's «продолжить» for the station's own radio after we stopped it: its player_continue brings nothing back
 /// once the queue is cleared (live 03.11, `yandex_content`) — the words that do.
 fn station_radio_stopped() -> String {
-    crate::tr!("Радио колонки так не вернуть — скажите ей «Алиса, включи радио».")
+    crate::tr!(services::speaker_s_radio)
 }
 
 /// What plays on a station, for the panel's widget: our player's item, else what the station said it plays.
@@ -1098,9 +1098,9 @@ fn words_of(action: &str) -> Option<&'static str> {
 fn yandex_plays(action: &str) -> String {
     match words_of(action) {
         Some(words) => {
-            crate::tr!("Это играет Яндекс: им управляет он — скажите колонке «Алиса, {words}».", words = words)
+            crate::tr!(services::speaker_plays_this, words = words)
         }
-        None => crate::tr!("Это играет Яндекс: им управляет он — скажите колонке голосом."),
+        None => crate::tr!(services::speaker_plays_this_and),
     }
 }
 

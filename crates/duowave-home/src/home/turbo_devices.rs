@@ -130,7 +130,7 @@ pub trait TurboSource: Send + Sync {
     }
     /// A body posted to one of its routes (`/home/v1/devices/midi/read`), its answer back.
     fn post(&self, _turbo: &str, _path: &str, _body: Vec<u8>) -> BoxFuture<'static, Result<Value, String>> {
-        Box::pin(async { Err(crate::tr!("Турбо не ответило.")) })
+        Box::pin(async { Err(crate::tr!(devices::turbo_did_not_answer)) })
     }
     /// A letter to its home folder (`/home/v1/files/call`): a folder's list, a file read, put, removed.
     fn files(
@@ -140,7 +140,7 @@ pub trait TurboSource: Send + Sync {
         _handle: &str,
         _input: Value,
     ) -> BoxFuture<'static, Result<Value, BusError>> {
-        Box::pin(async { Err(BusError::Failed(crate::tr!("Турбо не ответило."))) })
+        Box::pin(async { Err(BusError::Failed(crate::tr!(devices::turbo_did_not_answer))) })
     }
     /// Where its files are fetched from by the engine's key (`/media/v/<key>`): its home address; none over the link.
     fn media_base(&self, _turbo: &str) -> Option<String> {
@@ -186,7 +186,7 @@ impl HouseDevices {
             source: OnceLock::new(),
             db,
             shares: OnceLock::new(),
-            name_here: Mutex::new(crate::tr!("этот компьютер")),
+            name_here: Mutex::new(crate::tr!(devices::this_computer)),
             waking: Mutex::new(BTreeSet::new()),
             waker: OnceLock::new(),
         })
@@ -328,9 +328,9 @@ impl HouseDevices {
             .find(|given| given.kind == kind)
             .map(|given| given.title.clone())
             .unwrap_or_else(|| match kind {
-                "midi" => crate::tr!("MIDI-клавиатура"),
-                "screen" => crate::tr!("Экран компьютера"),
-                "storage" => crate::tr!("Флешки и диски"),
+                "midi" => crate::tr!(plugins::midi_keyboard),
+                "screen" => crate::tr!(placement::computer_screen),
+                "storage" => crate::tr!(devices::flash_drives_and),
                 other => other.to_string(),
             })
     }
@@ -416,17 +416,14 @@ impl HouseDevices {
     pub fn why_none(&self, kind: &str) -> String {
         let title = self.title_of(kind);
         match self.whereabouts(kind) {
-            Whereabouts::Here | Whereabouts::Turbo(_) => crate::tr!("«{title}» сейчас не отвечает.", title = title),
+            Whereabouts::Here | Whereabouts::Turbo(_) => crate::tr!(devices::title_does_not, title = title),
             Whereabouts::Unplugged(name) => unplugged(&title, &name),
             Whereabouts::Asleep(name) => asleep(&title, &name),
             Whereabouts::Away(name) => away(&title, &name),
             Whereabouts::Never => {
-                crate::tr!("«{title}» в доме пока не видно: подключите к компьютеру с DuoWave.", title = title)
+                crate::tr!(devices::no_title_is, title = title)
             }
-            Whereabouts::NoTurbo => crate::tr!(
-                "«{title}» подключают к компьютеру с DuoWave, а в доме его нет: подключите компьютер к дому как Турбо.",
-                title = title
-            ),
+            Whereabouts::NoTurbo => crate::tr!(devices::title_is_plugged, title = title),
         }
     }
 
@@ -465,7 +462,7 @@ impl HouseDevices {
 
     /// A letter to a Турбо's home folder.
     pub async fn files_at(&self, place: &str, to: &str, handle: &str, input: Value) -> Result<Value, BusError> {
-        let source = self.source.get().cloned().ok_or_else(|| BusError::Failed(crate::tr!("Турбо в доме нет.")))?;
+        let source = self.source.get().cloned().ok_or_else(|| BusError::Failed(crate::tr!(devices::home_has_no)))?;
         source.files(place, to, handle, input).await
     }
 
@@ -523,7 +520,7 @@ impl HouseDevices {
             .find(|place| place.place.to_lowercase() == named)
             .or_else(|| places.iter().find(|place| !named.is_empty() && place.name.to_lowercase().contains(&named)))
             .ok_or_else(|| {
-                BusError::Failed(crate::tr!("Такого места для «{title}» нет.", title = self.title_of(kind)))
+                BusError::Failed(crate::tr!(devices::there_is_no_such_place, title = self.title_of(kind)))
             })?;
         self.store_choice(kind, ear, &found.place, true);
         Ok(Choice { place: found.place.clone(), name: found.name.clone(), said: None })
@@ -716,18 +713,18 @@ impl HouseDevices {
     /// Wakes a sleeping Турбо over the home network and waits for it up to `wait` (owner 20.11, 5): true once it is on
     /// the line.
     pub async fn wake(&self, helper: &str, wait: Duration) -> Result<bool, String> {
-        let source = self.source.get().cloned().ok_or_else(|| crate::tr!("Турбо в доме нет."))?;
+        let source = self.source.get().cloned().ok_or_else(|| crate::tr!(devices::home_has_no))?;
         if self.turbos().iter().any(|turbo| turbo.id == helper && turbo.up) {
             return Ok(true);
         }
         let macs = self.macs_of(helper);
         if macs.is_empty() {
-            return Err(crate::tr!("Этот компьютер не сказал, как его будить по сети."));
+            return Err(crate::tr!(devices::this_computer_did));
         }
         {
             let mut waking = self.waking.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             if !waking.insert(helper.to_string()) {
-                return Err(crate::tr!("Уже бужу его. Подождите немного."));
+                return Err(crate::tr!(devices::already_waking_it));
             }
         }
         let outcome = async {
@@ -798,10 +795,10 @@ fn screen_place(input: &mut Value, ready: &[PlaceOf]) -> Result<Option<String>, 
             if ready.iter().any(|ready| ready.place == place) {
                 Ok(Some(place))
             } else {
-                Err(BusError::Failed(crate::tr!("Экрана у компьютера, где лежит этот файл, сейчас нет.")))
+                Err(BusError::Failed(crate::tr!(devices::computer_this_file)))
             }
         }
-        _ => Err(BusError::Failed(crate::tr!("Файлы с разных компьютеров на одном экране не показать."))),
+        _ => Err(BusError::Failed(crate::tr!(devices::files_of_different))),
     }
 }
 
@@ -815,17 +812,17 @@ enum Reason {
 
 /// «MIDI-клавиатура: у Mac и у ПК. Беру у Mac, потому что там пользовались последним. Если надо, скажите «у ПК».»
 fn choice_words(title: &str, ready: &[PlaceOf], chosen: &str, reason: Reason) -> String {
-    let names: Vec<String> = ready.iter().map(|place| crate::tr!("у {name}", name = place.name)).collect();
+    let names: Vec<String> = ready.iter().map(|place| crate::tr!(devices::at_name, name = place.name)).collect();
     let other = ready.iter().find(|place| place.name != chosen).map(|place| place.name.clone()).unwrap_or_default();
     let why = match reason {
-        Reason::Chosen => crate::tr!("так выбрали в прошлый раз"),
-        Reason::Used => crate::tr!("там пользовались последним"),
-        Reason::First => crate::tr!("он первый в списке Турбо"),
+        Reason::Chosen => crate::tr!(devices::it_was_chosen),
+        Reason::Used => crate::tr!(devices::it_was_used),
+        Reason::First => crate::tr!(devices::it_is_first),
     };
     crate::tr!(
-        "{title}: {places}. Беру у {chosen}, потому что {why}. Если надо, скажите «у {other}».",
+        devices::title_places_using,
         title = title,
-        places = names.join(&crate::tr!(" и ")),
+        places = names.join(&crate::tr!(devices::and)),
         chosen = chosen,
         why = why,
         other = other
@@ -1003,7 +1000,7 @@ impl HouseDevices {
         };
         let name = found.name;
         match found.state {
-            PlaceState::Ready => crate::tr!("«{title}» сейчас не отвечает.", title = title),
+            PlaceState::Ready => crate::tr!(devices::title_does_not, title = title),
             PlaceState::Unplugged => unplugged(&title, &name),
             PlaceState::Asleep => asleep(&title, &name),
             PlaceState::Away => away(&title, &name),
@@ -1013,15 +1010,15 @@ impl HouseDevices {
 
 /// «У Mac сейчас нет «MIDI-клавиатура»…»: the words name no gender — a keyboard and a screen alike.
 fn unplugged(title: &str, name: &str) -> String {
-    crate::tr!("У {name} сейчас нет «{title}»: подключите к нему и скажите ещё раз.", title = title, name = name)
+    crate::tr!(devices::name_has_no, title = title, name = name)
 }
 
 fn asleep(title: &str, name: &str) -> String {
-    crate::tr!("«{title}» — у {name}, а он сейчас спит или выключен.", title = title, name = name)
+    crate::tr!(devices::title_is_at, title = title, name = name)
 }
 
 fn away(title: &str, name: &str) -> String {
-    crate::tr!("«{title}» — у {name}, а он сейчас не дома: на связи не из домашней сети.", title = title, name = name)
+    crate::tr!(devices::title_is_at_name, title = title, name = name)
 }
 
 /// The helpers as the home's devices read them.
@@ -1100,7 +1097,7 @@ impl TurboSource for HelpersSource {
             self.helpers.upgrade().and_then(|helpers| helpers.entry(turbo).and_then(|entry| helpers.remote(&entry)));
         let (kind, handle) = (kind.to_string(), handle.to_string());
         Box::pin(async move {
-            let remote = remote.ok_or_else(|| crate::tr!("Такого Турбо в доме нет."))?;
+            let remote = remote.ok_or_else(|| crate::tr!(devices::home_has_no_such))?;
             let response = crate::utils::http::client_without_redirects()
                 .post(format!("{}/home/v1/devices/{kind}/call", remote.base().trim_end_matches('/')))
                 .bearer_auth(remote.credential())
@@ -1108,14 +1105,12 @@ impl TurboSource for HelpersSource {
                 .json(&json!({ "handle": handle, "input": input }))
                 .send()
                 .await
-                .map_err(|_| crate::tr!("Турбо не ответило."))?;
+                .map_err(|_| crate::tr!(devices::turbo_did_not_answer))?;
             let status = response.status();
             let body: Value = response.json().await.unwrap_or(Value::Null);
             if !status.is_success() {
                 let words = body.get("message").and_then(Value::as_str).map(str::to_string);
-                return Err(
-                    words.unwrap_or_else(|| crate::tr!("Турбо отказало (HTTP {status}).", status = status.as_u16()))
-                );
+                return Err(words.unwrap_or_else(|| crate::tr!(devices::turbo_refused_http, status = status.as_u16())));
             }
             Ok(body.get("message").cloned().unwrap_or(body))
         })
@@ -1149,7 +1144,7 @@ impl TurboSource for HelpersSource {
             self.helpers.upgrade().and_then(|helpers| helpers.entry(turbo).and_then(|entry| helpers.remote(&entry)));
         let path = path.to_string();
         Box::pin(async move {
-            let remote = remote.ok_or_else(|| crate::tr!("Такого Турбо в доме нет."))?;
+            let remote = remote.ok_or_else(|| crate::tr!(devices::home_has_no_such))?;
             let response = crate::utils::http::client_without_redirects()
                 .post(format!("{}{path}", remote.base().trim_end_matches('/')))
                 .bearer_auth(remote.credential())
@@ -1157,14 +1152,12 @@ impl TurboSource for HelpersSource {
                 .body(body)
                 .send()
                 .await
-                .map_err(|_| crate::tr!("Турбо не ответило."))?;
+                .map_err(|_| crate::tr!(devices::turbo_did_not_answer))?;
             let status = response.status();
             let answer: Value = response.json().await.unwrap_or(Value::Null);
             if !status.is_success() {
                 let words = answer.get("message").and_then(Value::as_str).map(str::to_string);
-                return Err(
-                    words.unwrap_or_else(|| crate::tr!("Турбо отказало (HTTP {status}).", status = status.as_u16()))
-                );
+                return Err(words.unwrap_or_else(|| crate::tr!(devices::turbo_refused_http, status = status.as_u16())));
             }
             Ok(answer.get("message").cloned().unwrap_or(answer))
         })
@@ -1175,7 +1168,7 @@ impl TurboSource for HelpersSource {
             self.helpers.upgrade().and_then(|helpers| helpers.entry(turbo).and_then(|entry| helpers.remote(&entry)));
         let body = json!({ "to": to, "handle": handle, "input": input });
         Box::pin(async move {
-            let remote = remote.ok_or_else(|| BusError::Failed(crate::tr!("Такого Турбо в доме нет.")))?;
+            let remote = remote.ok_or_else(|| BusError::Failed(crate::tr!(devices::home_has_no_such)))?;
             let response = crate::utils::http::client_without_redirects()
                 .post(format!("{}/home/v1/files/call", remote.base().trim_end_matches('/')))
                 .bearer_auth(remote.credential())
@@ -1183,7 +1176,7 @@ impl TurboSource for HelpersSource {
                 .json(&body)
                 .send()
                 .await
-                .map_err(|_| BusError::Failed(crate::tr!("Турбо не ответило.")))?;
+                .map_err(|_| BusError::Failed(crate::tr!(devices::turbo_did_not_answer)))?;
             let status = response.status();
             let answer: Value = response.json().await.unwrap_or(Value::Null);
             let words = || {
@@ -1191,7 +1184,7 @@ impl TurboSource for HelpersSource {
                     .get("message")
                     .and_then(Value::as_str)
                     .map(str::to_string)
-                    .unwrap_or_else(|| crate::tr!("Турбо отказало (HTTP {status}).", status = status.as_u16()))
+                    .unwrap_or_else(|| crate::tr!(devices::turbo_refused_http, status = status.as_u16()))
             };
             match status.as_u16() {
                 200..=299 => Ok(answer.get("message").cloned().unwrap_or(Value::Null)),

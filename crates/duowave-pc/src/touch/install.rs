@@ -118,11 +118,7 @@ pub async fn install(
     let need = bytes_to_come(dir) + SPARE_BYTES;
     let free = crate::voice_lab::platform::free_disk_bytes(dir);
     if free < need {
-        return Err(crate::tr!(
-            "Не поместится: нужно {need} ГБ, свободно {free} ГБ.",
-            need = gigabytes(need),
-            free = gigabytes(free)
-        ));
+        return Err(crate::tr!(touch::it_will_not, need = gigabytes(need), free = gigabytes(free)));
     }
     source::fetch(http, dir, cancel).await?;
     let sources = source::dir(dir);
@@ -160,7 +156,7 @@ pub async fn install(
     }
     std::fs::write(&named, model::REVISION).map_err(|error| error.to_string())?;
     if !model::complete(dir) {
-        return Err(crate::tr!("Файлы модели не сошлись по размеру: скачайте заново."));
+        return Err(crate::tr!(touch::model_s_files));
     }
     let ready = Ready {
         commit: source::COMMIT.into(),
@@ -250,13 +246,13 @@ async fn sync(dir: &Path, uv: &str, env: &Path, project: &[String], cancel: &Can
         .stdout(Stdio::from(log))
         .stderr(Stdio::from(err))
         .kill_on_drop(true);
-    let mut child = command.spawn().map_err(|error| crate::tr!("uv не запустился: {error}", error = error))?;
+    let mut child = command.spawn().map_err(|error| crate::tr!(services::uv_did_not, error = error))?;
     let status = tokio::select! {
         status = child.wait() => status.map_err(|error| error.to_string())?,
         _ = cancel.cancelled() => {
             let _ = child.kill().await;
             let _ = std::fs::remove_dir_all(env);
-            return Err(crate::tr!("остановлено"));
+            return Err(crate::tr!(services::stopped_2));
         }
     };
     if status.success() && python_of(env).exists() {
@@ -265,7 +261,7 @@ async fn sync(dir: &Path, uv: &str, env: &Path, project: &[String], cancel: &Can
     let _ = std::fs::remove_dir_all(env);
     let text = std::fs::read_to_string(&log_path).unwrap_or_default();
     let last = text.lines().map(str::trim).rfind(|line| !line.is_empty()).unwrap_or("");
-    Err(crate::tr!("Среда Dexter не собралась: {why}", why = last.chars().take(200).collect::<String>()))
+    Err(crate::tr!(touch::dexter_environment_was, why = last.chars().take(200).collect::<String>()))
 }
 
 #[cfg(test)]

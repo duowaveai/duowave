@@ -3,6 +3,41 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.37.0 — 17.12.2026
+
+- **Connections come as cards.** «Подключения» show services by kind, and DuoWave's catalog brings new cards and
+  their updates without a release; an update keeps your changes. The first new ones: Linear, Atlassian (Jira,
+  Confluence), Supabase, monday.com and ClickUp sign in by themselves; Slack, HubSpot, Asana, Canva, Gmail, Google
+  Calendar and Google Drive with «Свой ключ», the Client ID of your own app at that service.
+- **«Найти ещё»** searches the open MCP Registry from the add window. A find is added like your own server.
+- **Sets.** A set is skills for the agents with the apps they need and the services they work with. Its skills are
+  told which service of each kind your home has. «Удалить набор» takes the set away, «Удалить набор и его приложения»
+  also what it brought that no other set needs. The first four are made from Anthropic's plugins: Продуктивность,
+  Управление продуктом, Маркетинг, Продажи.
+- **A Claude plugin in.** By a GitHub link, a .zip or, on a computer hub, a folder: its skills and commands become a
+  set, and the window says what was not taken.
+- **MagicPlace has shelves:** Обзор, Приложения, Подключения, Наборы, Персонажи, Темы, Языки.
+- **Microsoft 365 inside the hub.** Outlook mail, calendar and contacts, To Do, OneDrive, OneNote and Teams chats
+  through Microsoft Graph, signed in with «Свой ключ» from your organisation's Entra app. It reads; sending mail is
+  off until you turn it on.
+- **An app waiting for its setting gives way to a connection.** «Календарь» without its iCal link is no longer asked
+  when Google Calendar is connected: it switches itself off with a note on its page, and «Включить» brings it back for
+  good. While nothing of its kind is connected, the assistant names both ways.
+- **The common chat scrolls again.** In 0.36.0 «Общий чат» grew past the window: it did not scroll and its line
+  «Напишите или скажите…» was out of sight. A project's chat was not touched.
+- **Google asks only for what the card needs.** Gmail, Google Calendar and Google Drive ask for a few permissions
+  instead of every one, and after signing in the page sends you back to the DuoWave window.
+
+- **The interface in 14 languages.** The panel and the gateway's own words come in German, Spanish, French,
+  Portuguese, Ukrainian, Turkish, Indonesian, Filipino, Vietnamese, Hindi and Bengali besides Russian and English, as
+  language packs from DuoWave's catalog.
+- **Screen control asks in the pill.** A dangerous step's «Разрешить» is pressed right in the pill, without opening
+  DuoWave's window; a question with an estimate or a contract is still confirmed in the window. The pill shows the
+  work's step («шаг 2 из 5») and a coloured dot, the pointer only a dot of the state. A send after «yes» no longer
+  breaks off, and the screen control key no longer closes the microphone while a work runs. «Заметки к приложениям»
+  list the apps where a work already ran.
+- **Checks on Linux and Windows pass again:** two tests wait for a slow machine.
+
 ## 0.36.0 — 16.12.2026
 
 - **Screen control runs Dexter v0.1.2.** Key shortcuts are pressed right with any keyboard layout. Whoever already

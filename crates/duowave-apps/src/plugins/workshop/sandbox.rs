@@ -94,7 +94,7 @@ impl Examples {
             Err(_) => return Ok(None),
             Ok(meta) if meta.len() > MAX_EXAMPLES => {
                 return Err(crate::tr!(
-                    "{EXAMPLES} больше {max_examples} КБ",
+                    plugins::examples_is_larger,
                     EXAMPLES = EXAMPLES,
                     max_examples = MAX_EXAMPLES / 1024
                 ));
@@ -102,10 +102,10 @@ impl Examples {
             Ok(_) => {}
         }
         let text = std::fs::read_to_string(&file)
-            .map_err(|error| crate::tr!("{EXAMPLES} не читается: {error}", EXAMPLES = EXAMPLES, error = error))?;
+            .map_err(|error| crate::tr!(plugins::examples_cannot_be, EXAMPLES = EXAMPLES, error = error))?;
         serde_json::from_str(&text)
             .map(Some)
-            .map_err(|error| crate::tr!("{EXAMPLES} не читается: {error}", EXAMPLES = EXAMPLES, error = error))
+            .map_err(|error| crate::tr!(plugins::examples_cannot_be, EXAMPLES = EXAMPLES, error = error))
     }
 
     /// The network's answer from the example, as `fetch_checked` gives it: the address checked against the rights
@@ -122,7 +122,7 @@ impl Examples {
             .max_by_key(|example| example.url.len())
             .ok_or_else(|| {
                 crate::tr!(
-                    "нет примера для {list}: допишите его в {EXAMPLES}",
+                    plugins::no_example_for,
                     list = text.chars().take(200).collect::<String>(),
                     EXAMPLES = EXAMPLES
                 )
@@ -169,7 +169,7 @@ impl SandboxHost {
         if self.manifest.asks(to) > crate::bus::Level::None {
             Ok(())
         } else {
-            Err(crate::tr!("нет такого: {to} — приложение не просило связь (permissions: call:{to})", to = to))
+            Err(crate::tr!(plugins::no_such_thing, to = to))
         }
     }
 
@@ -178,13 +178,11 @@ impl SandboxHost {
         let own = format!("files/app/{}/", self.manifest.id);
         let path = match at.strip_prefix(&own) {
             Some(rest) => rest.to_string(),
-            None if at.starts_with("files/") => {
-                return Err(crate::tr!("в песочнице только своя папка: {at} — после установки", at = at))
-            }
+            None if at.starts_with("files/") => return Err(crate::tr!(plugins::sandbox_has_only, at = at)),
             None => at.trim_matches('/').to_string(),
         };
         if path.split('/').any(|part| part.is_empty() || part == "." || part == "..") {
-            return Err(crate::tr!("путь «{at}» не читается", at = at));
+            return Err(crate::tr!(plugins::path_at_cannot, at = at));
         }
         Ok(path)
     }
@@ -197,22 +195,17 @@ impl SandboxHost {
         if at.starts_with("files/") && at != own && !at.starts_with(&format!("{own}/")) {
             let handle = name.trim_start_matches("folders.");
             if self.manifest.asks(at) == crate::bus::Level::None {
-                return Err(crate::tr!(
-                    "нет такого: {at} — приложение не просило связь (permissions: call:{at})",
-                    at = at
-                ));
+                return Err(crate::tr!(plugins::no_such_thing_at, at = at));
             }
             return self
                 .bus
                 .iter()
                 .find(|example| example.to == at && example.handle == handle)
                 .map(|example| {
-                    self.note("files", crate::tr!("{at}: {handle} — из примера", at = at, handle = handle));
+                    self.note("files", crate::tr!(plugins::at_handle_from, at = at, handle = handle));
                     example.result.clone()
                 })
-                .ok_or_else(|| {
-                    crate::tr!("в «Примерке» домашней папки нет: ответ «{at}» на {handle} — допишите пример в {EXAMPLES}, «bus»", at = at, handle = handle, EXAMPLES = EXAMPLES)
-                });
+                .ok_or_else(|| crate::tr!(plugins::fitting_has_no, at = at, handle = handle, EXAMPLES = EXAMPLES));
         }
         let mut kv = self.kv.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if name == "folders.list" {
@@ -240,13 +233,13 @@ impl SandboxHost {
                 Ok(json!({ "at": format!("files/app/{}/{path}", self.manifest.id), "size": size }))
             }
             "folders.read" => {
-                let file = kv.get(&key).ok_or_else(|| crate::tr!("нет такого: {at}", at = at))?;
+                let file = kv.get(&key).ok_or_else(|| crate::tr!(plugins::no_such_thing_at_2, at = at))?;
                 Ok(json!({ "text": file.get("text"), "base64": file.get("base64"), "size": file.get("size") }))
             }
             "folders.stat" => match kv.get(&key) {
                 Some(file) => Ok(json!({ "size": file.get("size"), "folder": false })),
                 None if kv.keys().any(|known| known.starts_with(&format!("{key}/"))) => Ok(json!({ "folder": true })),
-                None => Err(crate::tr!("нет такого: {at}", at = at)),
+                None => Err(crate::tr!(plugins::no_such_thing_at_2, at = at)),
             },
             "folders.remove" => {
                 let inside = format!("{key}/");
@@ -257,12 +250,12 @@ impl SandboxHost {
             "folders.move" => {
                 let to = input.get("to").and_then(Value::as_str).unwrap_or_default();
                 let target = format!("{FOLDER}{}", self.own_path(to)?);
-                let file = kv.remove(&key).ok_or_else(|| crate::tr!("нет такого: {at}", at = at))?;
+                let file = kv.remove(&key).ok_or_else(|| crate::tr!(plugins::no_such_thing_at_2, at = at))?;
                 kv.insert(target, file);
                 Ok(json!({ "moved": true }))
             }
             "folders.mkdir" => Ok(json!({ "made": true })),
-            other => Err(crate::tr!("нет функции {other}", other = other)),
+            other => Err(crate::tr!(plugins::no_function_other, other = other)),
         }
     }
 
@@ -282,7 +275,7 @@ impl HostApi for SandboxHost {
     fn fetch(&self, request: Value) -> BoxFuture<'static, Result<Value, String>> {
         let url = request.get("url").and_then(Value::as_str).unwrap_or_default().to_string();
         if let Some(examples) = &self.examples {
-            self.note("net", crate::tr!("fetch {list} — из примера", list = url.chars().take(200).collect::<String>()));
+            self.note("net", crate::tr!(plugins::fetch_list_from, list = url.chars().take(200).collect::<String>()));
             let answer = examples.answer(&self.manifest.hosts(), &request);
             return Box::pin(async move { answer });
         }
@@ -298,10 +291,10 @@ impl HostApi for SandboxHost {
     fn kv_set(&self, key: &str, value: Value) -> Result<(), String> {
         self.kv_allowed()?;
         if key.is_empty() || key.len() > 200 {
-            return Err(crate::tr!("ключ: от 1 до 200 байт"));
+            return Err(crate::tr!(plugins::key_from_1_to));
         }
         if value.to_string().len() > 64 * 1024 {
-            return Err(crate::tr!("значение больше 64 КБ"));
+            return Err(crate::tr!(plugins::value_is_larger_than));
         }
         self.kv.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(key.to_string(), value);
         Ok(())
@@ -351,7 +344,7 @@ impl HostApi for SandboxHost {
             let handle = field("handle");
             let example =
                 self.bus.iter().find(|example| example.to == DEVICE && example.handle == handle).map(|example| {
-                    self.note("bus", crate::tr!("{to}: {handle} — из примера", to = DEVICE, handle = handle));
+                    self.note("bus", crate::tr!(plugins::to_handle_from, to = DEVICE, handle = handle));
                     example.result.clone()
                 });
             let allowed = self.reaches(DEVICE);
@@ -376,15 +369,12 @@ impl HostApi for SandboxHost {
                     }
                     ("system/notify", "send") => {
                         let text = letter.get("text").and_then(Value::as_str).unwrap_or_default();
-                        self.note("notify", crate::tr!("прислала бы владельцу: «{text}»", text = text));
+                        self.note("notify", crate::tr!(plugins::would_send_to, text = text));
                         Ok(Value::Bool(true))
                     }
                     ("system/schedule", "set") => {
                         schedule::try_task(&letter, &self.manifest.permissions).inspect(|set| {
-                            self.note(
-                                "schedule",
-                                crate::tr!("поставлено бы: {set} — {letter}", set = set, letter = letter),
-                            )
+                            self.note("schedule", crate::tr!(plugins::would_be_set, set = set, letter = letter))
                         })
                     }
                     ("system/schedule", "list") => Ok(Value::Array(Vec::new())),
@@ -397,16 +387,11 @@ impl HostApi for SandboxHost {
                         .iter()
                         .find(|example| example.to == to && example.handle == handle)
                         .map(|example| {
-                            self.note("bus", crate::tr!("{to}: {handle} — из примера", to = to, handle = handle));
+                            self.note("bus", crate::tr!(plugins::to_handle_from, to = to, handle = handle));
                             example.result.clone()
                         })
                         .ok_or_else(|| {
-                            crate::tr!(
-                                "в песочнице шины нет: ответ «{to}» на {handle} — допишите пример в {EXAMPLES}, «bus»",
-                                to = to,
-                                handle = handle,
-                                EXAMPLES = EXAMPLES
-                            )
+                            crate::tr!(plugins::sandbox_has_no, to = to, handle = handle, EXAMPLES = EXAMPLES)
                         }),
                 })
             }
@@ -417,22 +402,16 @@ impl HostApi for SandboxHost {
                         .iter()
                         .find(|example| example.to == to && example.handle == "ask")
                         .map(|example| example.result.clone())
-                        .ok_or_else(|| {
-                            crate::tr!(
-                                "в песочнице шины нет: ответ «{to}» словами — пример в {EXAMPLES}, «bus», handle «ask»",
-                                to = to,
-                                EXAMPLES = EXAMPLES
-                            )
-                        })
+                        .ok_or_else(|| crate::tr!(plugins::sandbox_has_no_bus, to = to, EXAMPLES = EXAMPLES))
                 })
             }
             "bus.tell" => {
                 let event = field("event");
                 if self.manifest.contributes.bus.emits.contains(&event) {
-                    self.note("bus", crate::tr!("рассказала бы новость «{event}»", event = event));
+                    self.note("bus", crate::tr!(plugins::would_tell_news, event = event));
                     Ok(Value::Bool(true))
                 } else {
-                    Err(crate::tr!("новость «{event}» не объявлена в contributes.bus.emits", event = event))
+                    Err(crate::tr!(plugins::news_event_is, event = event))
                 }
             }
             "bus.list" => Ok(Value::Array(
@@ -452,17 +431,14 @@ impl HostApi for SandboxHost {
                 let host =
                     url::Url::parse(&url).ok().and_then(|url| url.host_str().map(str::to_string)).unwrap_or_default();
                 if !crate::plugins::manifest::host_allowed(&self.manifest.hosts(), &host) {
-                    Err(crate::tr!("хоста {host} нет в правах net:", host = host))
+                    Err(crate::tr!(plugins::host_host_is_not, host = host))
                 } else {
-                    self.note("files", crate::tr!("скачала бы картинку {url}", url = url));
+                    self.note("files", crate::tr!(plugins::would_download_picture, url = url));
                     Ok(json!({ "name": input.get("name").cloned().unwrap_or(Value::Null), "size": 0, "type": "?" }))
                 }
             }
             folder if folder.starts_with("folders.") => self.folder(folder, &input),
-            other => Err(crate::tr!(
-                "нет функции {other}: с Host API 2 всё вне приложения — письма шины, host.bus.call",
-                other = other
-            )),
+            other => Err(crate::tr!(plugins::no_function_other_with, other = other)),
         };
         Box::pin(async move { answer })
     }
@@ -585,15 +561,12 @@ pub fn language_warnings(manifest: &Manifest, source: Option<&str>, household: O
     let speaks = |code: &str| manifest.languages.iter().any(|language| language == code);
     for code in ["ru", "en"].into_iter().chain(household) {
         if !speaks(code) {
-            warnings.push(crate::tr!("Языки: приложение не говорит на «{code}» — добавьте его в languages и переводы в locales.{code} (docs: authoring → «Языки»).", code = code));
+            warnings.push(crate::tr!(plugins::languages_app_does, code = code));
         }
     }
     for code in manifest.languages.iter().skip(1) {
         let Some(texts) = manifest.locales.get(code) else {
-            warnings.push(crate::tr!(
-                "Языки: «{code}» в languages, а locales.{code} нет — название и настройки останутся непереведёнными.",
-                code = code
-            ));
+            warnings.push(crate::tr!(plugins::languages_code_is, code = code));
             continue;
         };
         let mut missing: Vec<String> = Vec::new();
@@ -620,11 +593,7 @@ pub fn language_warnings(manifest: &Manifest, source: Option<&str>, household: O
             }
         }
         if !missing.is_empty() {
-            warnings.push(crate::tr!(
-                "Языки: в locales.{code} нет перевода: {missing}.",
-                code = code,
-                missing = missing.join(", ")
-            ));
+            warnings.push(crate::tr!(plugins::languages_locales_code, code = code, missing = missing.join(", ")));
         }
     }
     // People's words straight in the code: a string literal with letters of another alphabet than the ASCII one, and
@@ -637,9 +606,7 @@ pub fn language_warnings(manifest: &Manifest, source: Option<&str>, household: O
                 && code.chars().any(|c| c.is_alphabetic() && !c.is_ascii())
         });
         if worded && !source.contains("host.i18n") {
-            warnings.push(
-                crate::tr!("Языки: в backend.js текст для людей прямо в коде — вынесите его в словарь { ru: {…}, en: {…} } и берите host.i18n.t(T, key, params)."),
-            );
+            warnings.push(crate::tr!(plugins::languages_backend_js));
         }
     }
     warnings
@@ -653,12 +620,12 @@ pub fn key_warnings(manifest: &Manifest, source: Option<&str>) -> Vec<String> {
         return warnings;
     }
     for setting in manifest.settings.iter().filter(|setting| setting.secret && setting.needs.is_none()) {
-        warnings.push(crate::tr!("Ключ «{title}»: нет needs. Впишите права ключа словами сервиса из его документации (например «Read & Write»), без перевода. Тогда отказ сервиса назовёт, каких прав не хватает.", title = setting.title));
+        warnings.push(crate::tr!(plugins::key_title_no, title = setting.title));
     }
     let has_secret = manifest.settings.iter().any(|setting| setting.secret);
     if let Some(source) = source.filter(|_| has_secret) {
         if (source.contains("401") || source.contains("403")) && !source.contains("refused") {
-            warnings.push(crate::tr!("Отказ ключа: код сам разбирает 401 и 403. Когда сервис отказал ключу, в ответе fetch есть refused.text: шлюз уже назвал ключ, нужные права и слова сервиса. Говорите его."));
+            warnings.push(crate::tr!(plugins::key_refusal_code));
         }
     }
     warnings
@@ -667,21 +634,17 @@ pub fn key_warnings(manifest: &Manifest, source: Option<&str>) -> Vec<String> {
 pub fn code_warnings(source: &str) -> Vec<String> {
     let mut warnings = Vec::new();
     if source.contains("\"http://") || source.contains("'http://") || source.contains("`http://") {
-        warnings.push(
-            crate::tr!("Ссылка по http: поток из интернета по http колонка не играет и молчит — нужен https (проверено 07.11.2026)."),
-        );
+        warnings.push(crate::tr!(plugins::http_link_speaker));
     }
     let lower = source.to_ascii_lowercase();
     if lower.contains(".aac") || lower.contains("aacp") {
-        warnings.push(
-            crate::tr!("AAC колонка не играет: DuoWave перекодирует его в MP3 на компьютере, на колонке — только с флагом MEDIA_TRANSCODE_ON_STATION. Лучше MP3 или HLS."),
-        );
+        warnings.push(crate::tr!(plugins::speaker_does_not));
     }
     if source.contains("setTimeout") || source.contains("setInterval") {
-        warnings.push(crate::tr!("setTimeout и setInterval нет: код работает, только когда его позвали."));
+        warnings.push(crate::tr!(plugins::there_is_no_settimeout));
     }
     if source.lines().any(|line| line.trim_start().starts_with("import ")) {
-        warnings.push(crate::tr!("import не поддерживается: backend.js — один модуль (собирайте esbuild)."));
+        warnings.push(crate::tr!(plugins::import_is_not));
     }
     let mut unawaited: Vec<(String, Vec<usize>)> = Vec::new();
     for (name, line) in unawaited_calls(source) {
@@ -695,10 +658,10 @@ pub fn code_warnings(source: &str) -> Vec<String> {
             .iter()
             .map(|(name, lines)| {
                 let lines: Vec<String> = lines.iter().map(usize::to_string).collect();
-                crate::tr!("{name} (строка {lines})", name = name, lines = lines.join(", "))
+                crate::tr!(plugins::name_line_lines, name = name, lines = lines.join(", "))
             })
             .collect();
-        warnings.push(crate::tr!("Вызов шлюза без await: {calls}. Он отвечает обещанием — без await функция ответит раньше, чем он кончится: картинка не скачается, файл не запишется, отказ пропадёт молча. Пишите await, а функцию — async.", calls = calls.join("; ")));
+        warnings.push(crate::tr!(plugins::gateway_call_without, calls = calls.join("; ")));
     }
     warnings
 }
@@ -728,7 +691,7 @@ fn slow_network_warning(manifest: &Manifest, source: &str) -> Option<String> {
     if lines.is_empty() {
         return None;
     }
-    Some(crate::tr!("Сеть ждёт дольше 2 с (timeoutMs, строка {lines}), а у фразы, инструмента и карточки всего 2 с вместе с сетью: вызов оборвётся, и kv не запишется — ошибка будет каждый раз. Медленный сервис — в фоне: ритм contributes.schedules (every, handler; связь call:system/schedule, 30 с) кладёт данные в host.kv, а фраза и карточка только читают kv. Дело по просьбе на минуты — задача: host.tasks.start({ title, step }), шлюз зовёт шаг сам.", lines = lines.join(", ")))
+    Some(crate::tr!(plugins::network_waits_longer, lines = lines.join(", ")))
 }
 
 /// Host calls that answer with a promise (`host.http.fetch`, `host.bus.*`, `host.files.*`) left as a statement or a
@@ -784,7 +747,7 @@ pub fn station_warnings(folder: &Path) -> Vec<String> {
     if !pictures || manifest.prefer_home {
         return Vec::new();
     }
-    vec![crate::tr!("Хаб на колонке, а памяти там мало: картинка — до 1 МБ, все картинки плагинов — до 5 МБ. Лучше \"prefer\": \"home\" — тогда картинки живут на компьютере.")]
+    vec![crate::tr!(plugins::hub_is_on)]
 }
 
 /// What a link of an item says about the station.
@@ -792,15 +755,11 @@ fn link_warnings(play: &[PlayView]) -> Vec<String> {
     let mut warnings = Vec::new();
     for item in play {
         if item.url.starts_with("http://") && !item.url.starts_with(SANDBOX_MEDIA) {
-            warnings
-                .push(crate::tr!("«{item}»: ссылка по http — колонка её не сыграет, нужен https.", item = item.title));
+            warnings.push(crate::tr!(plugins::item_http_link, item = item.title));
         }
         let path = item.url.split(['?', '#']).next().unwrap_or_default().to_ascii_lowercase();
         if path.ends_with(".aac") || path.ends_with(".aacp") {
-            warnings.push(crate::tr!(
-                "«{item}»: AAC — колонка не играет, DuoWave перекодирует только на компьютере.",
-                item = item.title
-            ));
+            warnings.push(crate::tr!(plugins::item_aac_speaker, item = item.title));
         }
     }
     warnings
@@ -808,17 +767,17 @@ fn link_warnings(play: &[PlayView]) -> Vec<String> {
 
 /// The draft's manifest and code, read.
 pub(super) fn read_draft(folder: &Path) -> Result<(Manifest, Option<String>), Vec<String>> {
-    let text =
-        std::fs::read_to_string(folder.join("manifest.json")).map_err(|_| vec![crate::tr!("нет manifest.json")])?;
+    let text = std::fs::read_to_string(folder.join("manifest.json"))
+        .map_err(|_| vec![crate::tr!(plugins::no_manifest_json)])?;
     let manifest = manifest::parse(&text).map_err(|error| error.problems)?;
     let code = folder.join("backend.js");
     let source = match std::fs::metadata(&code) {
         Ok(meta) if meta.len() > MAX_CODE => {
-            return Err(vec![crate::tr!("backend.js больше {max_code} КБ", max_code = MAX_CODE / 1024)])
+            return Err(vec![crate::tr!(plugins::backend_js_is_larger, max_code = MAX_CODE / 1024)])
         }
         Ok(_) => Some(
             std::fs::read_to_string(&code)
-                .map_err(|error| vec![crate::tr!("backend.js не читается: {error}", error = error)])?,
+                .map_err(|error| vec![crate::tr!(plugins::backend_js_cannot, error = error)])?,
         ),
         Err(_) => None,
     };
@@ -867,23 +826,22 @@ fn engine(
     };
     match manifest.runtime {
         Runtime::Js => {
-            code.source = source.ok_or_else(|| crate::tr!("нет backend.js"))?;
+            code.source = source.ok_or_else(|| crate::tr!(plugins::no_backend_js))?;
             Ok((Arc::new(QuickJs), code))
         }
         #[cfg(feature = "wasm")]
         Runtime::Wasm => {
-            code.bytes = std::fs::read(folder.join("backend.wasm")).map_err(|_| crate::tr!("нет backend.wasm"))?;
+            code.bytes =
+                std::fs::read(folder.join("backend.wasm")).map_err(|_| crate::tr!(plugins::no_backend_wasm))?;
             Ok((Arc::new(crate::plugins::wasm::Wasm), code))
         }
         #[cfg(not(feature = "wasm"))]
         Runtime::Wasm => {
             let _ = folder;
-            Err(crate::tr!("в этой сборке DuoWave нет WebAssembly"))
+            Err(crate::tr!(plugins::this_duowave_build_has))
         }
         Runtime::Mcp => Ok((Arc::new(crate::plugins::mcp_runtime::McpRuntime), code)),
-        Runtime::Process | Runtime::Node => {
-            Err(crate::tr!("приложение проверяется своим запуском, не в песочнице плагинов"))
-        }
+        Runtime::Process | Runtime::Node => Err(crate::tr!(plugins::app_is_checked)),
     }
 }
 
@@ -947,25 +905,23 @@ pub async fn check(folder: &Path, id: &str, handle: Option<tokio::runtime::Handl
     report.kind = Some(manifest.kind);
     report.version = Some(manifest.version.to_string());
     if manifest.id != id {
-        report.manifest.push(crate::tr!("id «{id}» в манифесте, а черновик — «{id}»", id = manifest.id));
+        report.manifest.push(crate::tr!(plugins::id_id_is_in, id = manifest.id));
     }
     if let Some(themes) = manifest.contributes.themes.as_ref().and_then(Value::as_array) {
         for theme in themes {
             if let Err(why) = theme_form(theme) {
-                report.manifest.push(crate::tr!("тема: {why}", why = why));
+                report.manifest.push(crate::tr!(plugins::theme_why, why = why));
             }
             // The template's colours left as they are: every new theme would be the same green (12.12).
             if super::templates::theme_untouched(theme) {
-                report.warnings.push(crate::tr!(
-                    "тема: цвета и фон — заготовки шаблона; выберите свои по просьбе и по миру темы (docs «home» — какие темы в доме уже есть)"
-                ));
+                report.warnings.push(crate::tr!(plugins::theme_colours_and));
             }
         }
     }
     if manifest.kind == PackageKind::Theme
         && manifest.contributes.themes.as_ref().and_then(Value::as_array).is_none_or(Vec::is_empty)
     {
-        report.manifest.push(crate::tr!("тема без contributes.themes"));
+        report.manifest.push(crate::tr!(plugins::theme_without_contributes));
     }
     let wanted = handlers(&manifest);
     let has_code = source.is_some() || manifest.runtime != Runtime::Js;
@@ -975,14 +931,10 @@ pub async fn check(folder: &Path, id: &str, handle: Option<tokio::runtime::Handl
     let keys = key_warnings(&manifest, source.as_deref());
     let card_handle = handle.clone();
     match (has_code, wanted.is_empty()) {
-        (false, false) => {
-            report.code = Some(crate::tr!("нужен backend.js: его функции обслуживают то, что плагин даёт"))
-        }
+        (false, false) => report.code = Some(crate::tr!(plugins::backend_js_is_needed)),
         (false, true) => {}
         // «Рецепты» are texts for the builders: nothing of them runs.
-        (true, _) if manifest.kind == PackageKind::Recipes => {
-            report.code = Some(crate::tr!("у рецептов нет кода: это тексты для строителей, backend.js им не нужен"))
-        }
+        (true, _) if manifest.kind == PackageKind::Recipes => report.code = Some(crate::tr!(plugins::recipes_have_no)),
         // An app is checked by its own start under the supervisor, not in the plugins' sandbox: here only that its
         // program is in the folder.
         (true, _) if manifest.kind == PackageKind::App => {
@@ -1014,14 +966,14 @@ pub async fn check(folder: &Path, id: &str, handle: Option<tokio::runtime::Handl
     if manifest.asks("device/midi") >= crate::bus::Level::Listen
         && manifest.runs.contains(&crate::core::availability::Placement::Station)
     {
-        report.warnings.push(crate::tr!(
-            "MIDI-клавиатура есть только у DuoWave на компьютере: на колонке приложение будет работать без неё."
-        ));
+        report.warnings.push(crate::tr!(plugins::midi_keyboard_works));
     }
     // Before the «да» the tile and «Примерка» show the example: a draft that reaches the network needs one.
     match Examples::read(folder) {
-        Err(why) => report.warnings.push(crate::tr!("Пример не читается: {why}.", why = why)),
-        Ok(None) if !manifest.hosts().is_empty() && manifest.kind != PackageKind::Theme => report.warnings.push(crate::tr!("Нужен пример: черновик ходит в сеть ({hosts}), а {EXAMPLES} нет. До «да» плитка и «Примерка» показывают пример — без него там будет пусто.", hosts = manifest.hosts().join(", "), EXAMPLES = EXAMPLES)),
+        Err(why) => report.warnings.push(crate::tr!(plugins::example_cannot_be, why = why)),
+        Ok(None) if !manifest.hosts().is_empty() && manifest.kind != PackageKind::Theme => report
+            .warnings
+            .push(crate::tr!(plugins::example_is_needed, hosts = manifest.hosts().join(", "), EXAMPLES = EXAMPLES)),
         _ => {}
     }
     let cards = manifest
@@ -1039,44 +991,33 @@ pub async fn check(folder: &Path, id: &str, handle: Option<tokio::runtime::Handl
         && !folder.join("panel.css").is_file()
         && !folder.join(crate::plugins::app_window::FILE).is_file()
     {
-        report.warnings.push(
-            crate::tr!("contributes.panel без карточек и без panel.js: в пульте приложению нечего показать (карточка — contributes.panel.cards)."),
-        );
+        report.warnings.push(crate::tr!(plugins::contributes_panel_has));
     }
     // Cards (docs/plugins/cards.md): each one's function among panel.calls, its answer a card of the panel's own parts,
     // its taps the app's own panel functions — run on the example, as the tile shows it.
     for (index, spec) in cards.iter().enumerate() {
         let name = spec.get("id").and_then(Value::as_str).unwrap_or_default();
         let label = if name.is_empty() {
-            crate::tr!("карточка {index}", index = index + 1)
+            crate::tr!(plugins::card_index, index = index + 1)
         } else {
-            crate::tr!("карточка «{name}»", name = name)
+            crate::tr!(plugins::card_name, name = name)
         };
         if !crate::plugins::manifest::identifier(name) {
-            report.manifest.push(crate::tr!("{label}: id — латиница, цифры и «_», не с цифры", label = label));
+            report.manifest.push(crate::tr!(plugins::label_id_latin, label = label));
         }
         if spec.get("size").and_then(Value::as_str).is_some_and(|size| !matches!(size, "small" | "large")) {
-            report.warnings.push(crate::tr!("{label}: size — small или large", label = label));
+            report.warnings.push(crate::tr!(plugins::label_size_small, label = label));
         }
         // «Просто, в теме» picked in «Примерка»: the panel draws the card without its `look`.
         if spec.get("plain").is_some_and(|plain| !plain.is_boolean()) {
-            report.warnings.push(crate::tr!(
-                "{label}: plain бывает true или false, с true карточка рисуется в теме, без её look",
-                label = label
-            ));
+            report.warnings.push(crate::tr!(plugins::label_plain_is, label = label));
         }
         let Some(function) = spec.get("function").and_then(Value::as_str) else {
-            report
-                .manifest
-                .push(crate::tr!("{label}: нет function — функции backend.js, что отдаёт её данные", label = label));
+            report.manifest.push(crate::tr!(plugins::label_no_function, label = label));
             continue;
         };
         if !calls.iter().any(|call| call == function) {
-            report.manifest.push(crate::tr!(
-                "{label}: функции {function} нет в contributes.panel.calls — пульт её не позовёт",
-                label = label,
-                function = function
-            ));
+            report.manifest.push(crate::tr!(plugins::label_function_function, label = label, function = function));
             continue;
         }
         if report.code.is_some() || !report.missing.is_empty() {
@@ -1096,26 +1037,22 @@ pub async fn check(folder: &Path, id: &str, handle: Option<tokio::runtime::Handl
                 let missing = crate::bus::cards::missing(&card);
                 if !missing.is_empty() {
                     let parts = missing.iter().map(|part| format!("«{part}»")).collect::<Vec<_>>().join(", ");
-                    report.warnings.push(crate::tr!("{label}: в наборе нет детали {parts}. Если ни одна деталь набора не подходит, сделайте окошко (window.html или panel.js) и одной фразой скажите человеку почему. Например: «В карточке нет детали для воронки, сделаю окошко».", label = label, parts = parts));
+                    report.warnings.push(crate::tr!(plugins::label_kit_has, label = label, parts = parts));
                     report
                         .kit_missing
                         .extend(missing.into_iter().map(|part| KitMissing { card: name.to_string(), part }));
                 }
                 for tapped in crate::bus::cards::functions(&card) {
                     if !calls.contains(&tapped) {
-                        report.warnings.push(crate::tr!(
-                            "{label}: нажатие зовёт {tapped}, а её нет в contributes.panel.calls — пульт её не позовёт",
-                            label = label,
-                            tapped = tapped
-                        ));
+                        report.warnings.push(crate::tr!(plugins::label_tap_calls, label = label, tapped = tapped));
                     }
                 }
             }
             Ok(ran) => report.warnings.push(crate::tr!(
-                "{label}: {function} не отработала на примере: {error}",
+                plugins::label_function_failed,
                 label = label,
                 function = function,
-                error = ran.error.unwrap_or_else(|| crate::tr!("без ответа"))
+                error = ran.error.unwrap_or_else(|| crate::tr!(plugins::no_answer))
             )),
             Err(error) => report.warnings.push(format!("{label}: {error}")),
         }
@@ -1131,9 +1068,7 @@ pub async fn check(folder: &Path, id: &str, handle: Option<tokio::runtime::Handl
         if manifest.asks("device/midi") < crate::bus::Level::Listen
             && ["useMidi", "requestMIDIAccess"].iter().any(|word| panel.contains(word))
         {
-            report.warnings.push(
-                crate::tr!("panel.js берёт MIDI-клавиатуру (useMidi или requestMIDIAccess), а связи нет: добавьте \"listen:device/midi\" в permissions."),
-            );
+            report.warnings.push(crate::tr!(plugins::panel_js_takes));
         }
         if let Err(error) = crate::plugins::quickjs::syntax_of("panel.js", &panel).await {
             report.code = Some(match report.code.take() {
@@ -1159,30 +1094,22 @@ fn window_checks(folder: &Path, manifest: &Manifest, calls: &[String], report: &
     let size = std::fs::symlink_metadata(&file).ok().filter(|meta| meta.is_file()).map(|meta| meta.len());
     let Some(size) = size else {
         if declared {
-            report
-                .manifest
-                .push(crate::tr!("contributes.panel.window объявлено, а файла window.html в черновике нет."));
+            report.manifest.push(crate::tr!(plugins::contributes_panel_window_is));
         }
         return;
     };
     if !declared {
-        report.manifest.push(crate::tr!(
-            "В черновике есть window.html, а в манифесте нет contributes.panel.window. Пульт его не покажет."
-        ));
+        report.manifest.push(crate::tr!(plugins::draft_has_window));
     }
     if size > crate::mcp::mcp_views::PAGE_MAX as u64 {
-        report
-            .manifest
-            .push(crate::tr!("window.html больше {most} КБ.", most = crate::mcp::mcp_views::PAGE_MAX / 1024));
+        report.manifest.push(crate::tr!(plugins::window_html_is, most = crate::mcp::mcp_views::PAGE_MAX / 1024));
         return;
     }
     if size > STATION_PAGE_MOST && manifest.runs.contains(&crate::core::availability::Placement::Station) {
-        report.manifest.push(crate::tr!(
-            "window.html больше 512 КБ: на колонке такое окошко не откроется. Уберите station из runs или сделайте страницу меньше."
-        ));
+        report.manifest.push(crate::tr!(plugins::window_html_is_larger));
     }
     let Ok(page) = std::fs::read_to_string(&file) else {
-        report.manifest.push(crate::tr!("window.html не читается как текст UTF-8."));
+        report.manifest.push(crate::tr!(plugins::window_html_does));
         return;
     };
     let lower = page.to_ascii_lowercase();
@@ -1210,15 +1137,10 @@ fn window_checks(folder: &Path, manifest: &Manifest, calls: &[String], report: &
         }
     }
     if !network.is_empty() {
-        report.warnings.push(crate::tr!(
-            "У окошка нет своей сети: {what} не сработает. Данные берите функцией приложения: duowave.call(…).",
-            what = network.join(", ")
-        ));
+        report.warnings.push(crate::tr!(plugins::window_has_no, what = network.join(", ")));
     }
     if page.contains("duowave.call") && calls.is_empty() {
-        report.warnings.push(crate::tr!(
-            "Окошко зовёт duowave.call, а contributes.panel.calls пуст. Впишите туда функции, которые оно зовёт."
-        ));
+        report.warnings.push(crate::tr!(plugins::window_calls_duowave));
     }
 }
 
@@ -1240,7 +1162,7 @@ fn bus_warnings(manifest: &Manifest, source: &str) -> Vec<String> {
     .filter(|word| source.contains(word))
     .collect();
     if !older.is_empty() {
-        warnings.push(crate::tr!("Код зовёт Host API 1 ({older}): в Host API 2 этого нет — всё вне приложения письма шины, например host.bus.call(\"system/smart-home\", \"act\", { device, action }), host.bus.call(\"system/voice\", \"say\", { text }).", older = older.join(", ")));
+        warnings.push(crate::tr!(plugins::code_calls_host, older = older.join(", ")));
     }
     let mut named = Vec::new();
     for call in ["host.bus.call(", "host.bus.ask("] {
@@ -1256,7 +1178,7 @@ fn bus_warnings(manifest: &Manifest, source: &str) -> Vec<String> {
     }
     for address in named {
         if crate::bus::Address::parse(&address).is_ok() && manifest.asks(&address) == crate::bus::Level::None {
-            warnings.push(crate::tr!("Код пишет «{address}», а манифест не просит связь с ним: добавьте \"call:{address}\" в permissions — иначе для приложения его нет.", address = address));
+            warnings.push(crate::tr!(plugins::code_writes_address, address = address));
         }
     }
     warnings
@@ -1290,9 +1212,7 @@ fn could_be_card(panel: &str) -> Option<String> {
     if !panel.contains("desk.widgets") || WINDOW_ONLY.iter().any(|word| panel.contains(word)) {
         return None;
     }
-    Some(
-        crate::tr!("panel.js только показывает строки и кнопки — это может быть карточкой (contributes.panel.cards): она легче, безопаснее и видна везде — на столе, в телефоне, в чате, голосом. Окошко нужно для своего рисования, игры, клавиатуры, звука, движения."),
-    )
+    Some(crate::tr!(plugins::panel_js_only))
 }
 
 pub async fn run(
@@ -1400,9 +1320,7 @@ pub async fn try_phrase(
                             })
                             .collect();
                         if report.play.is_empty() {
-                            report.warnings.push(crate::tr!(
-                                "play есть, но ни один элемент не годится: нужны id, title и url по http(s) или path"
-                            ));
+                            report.warnings.push(crate::tr!(plugins::play_exists_but));
                         }
                     }
                     report.listen = object.get("listen").and_then(Value::as_bool).unwrap_or(false);

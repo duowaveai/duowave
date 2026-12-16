@@ -265,16 +265,13 @@ pub fn checked_build(dir: &Path, manifest: &Manifest) -> Result<PathBuf, String>
     let key = platform();
     let target = manifest.targets.get(&key).ok_or_else(|| {
         let known: Vec<&str> = manifest.targets.keys().map(String::as_str).collect();
-        crate::tr!("нет сборки под эту платформу ({key}); есть {known}", key = key, known = known.join(", "))
+        crate::tr!(services::no_build_for, key = key, known = known.join(", "))
     })?;
     let file = dir.join(&target.file);
-    let bytes = std::fs::read(&file).map_err(|_| crate::tr!("нет файла {file}", file = target.file))?;
+    let bytes = std::fs::read(&file).map_err(|_| crate::tr!(services::no_file_file, file = target.file))?;
     let actual = hex::encode(Sha256::digest(&bytes));
     if !actual.eq_ignore_ascii_case(&target.sha256) {
-        return Err(crate::tr!(
-            "{file}: хеш не совпал с манифестом — сборка подменена или испорчена",
-            file = target.file
-        ));
+        return Err(crate::tr!(services::file_hash_does, file = target.file));
     }
     #[cfg(unix)]
     {
@@ -286,7 +283,7 @@ pub fn checked_build(dir: &Path, manifest: &Manifest) -> Result<PathBuf, String>
 
 fn free_port() -> Result<u16, String> {
     let listener = std::net::TcpListener::bind("127.0.0.1:0")
-        .map_err(|error| crate::tr!("нет свободного порта: {error}", error = error))?;
+        .map_err(|error| crate::tr!(services::no_free_port, error = error))?;
     listener.local_addr().map(|address| address.port()).map_err(|error| error.to_string())
 }
 
@@ -384,7 +381,7 @@ fn spawn(launch: &Launch, host: &Arc<dyn HostApi>) -> Result<tokio::process::Chi
             });
         }
     }
-    let mut child = command.spawn().map_err(|error| crate::tr!("не запустилось: {error}", error = error))?;
+    let mut child = command.spawn().map_err(|error| crate::tr!(services::did_not_start, error = error))?;
     // When the kernel must kill for memory, an app goes before Alice and the gateway (OOM_SCORE_ADJ).
     #[cfg(target_os = "linux")]
     if let Some(pid) = child.id() {
@@ -473,27 +470,18 @@ impl Shared {
             Follow::Lower(need) => {
                 uses.short = None;
                 self.cap_mb.store(need, Ordering::SeqCst);
-                self.note("info", &crate::tr!("бюджет ОЗУ приложения теперь {need} МБ", need = need));
+                self.note("info", &crate::tr!(plugins::app_s_memory, need = need));
             }
             Follow::Raise(need, what) => {
                 uses.short = None;
                 self.cap_mb.store(need, Ordering::SeqCst);
-                self.note(
-                    "info",
-                    &crate::tr!("{what}: бюджет ОЗУ приложения теперь {need} МБ", what = what, need = need),
-                );
+                self.note("info", &crate::tr!(plugins::what_app_s, what = what, need = need));
             }
             Follow::Short { what, need, free } => {
                 if uses.short.as_ref() != Some(&(what.clone(), need, free)) {
                     self.note(
                         "warn",
-                        &crate::tr!(
-                            "{what}: нужно {need} МБ ОЗУ, свободно {free} — приложение остаётся в своих {cap} МБ. На этой колонке выберите другое вместо {what} или освободите память.",
-                            what = what,
-                            need = need,
-                            free = free,
-                            cap = cap
-                        ),
+                        &crate::tr!(plugins::what_need_mb, what = what, need = need, free = free, cap = cap),
                     );
                     uses.short = Some((what, need, free));
                 }
@@ -550,7 +538,7 @@ impl Shared {
             Ok(())
         } else {
             self.kill().await;
-            Err(crate::tr!("не сказало, что здорово, за {seconds} с", seconds = START_LIMIT.as_secs()))
+            Err(crate::tr!(services::did_not_say, seconds = START_LIMIT.as_secs()))
         }
     }
 
@@ -570,10 +558,10 @@ impl Shared {
                 let mut child = self.child.lock().await;
                 match child.as_mut() {
                     Some(child) => child.try_wait().ok().flatten().map(|status| status.to_string()),
-                    None => Some(crate::tr!("не запущено")),
+                    None => Some(crate::tr!(services::not_running)),
                 }
             };
-            let mut fell = exited.map(|status| crate::tr!("упало ({status})", status = status));
+            let mut fell = exited.map(|status| crate::tr!(services::crashed_status, status = status));
             if fell.is_none() && last_health.elapsed() >= health_every {
                 last_health = Instant::now();
                 let url = format!("http://127.0.0.1:{}{}", self.launch.port, self.launch.health);
@@ -590,7 +578,7 @@ impl Shared {
                 };
                 sick = if ok { 0 } else { sick + 1 };
                 if sick >= 3 {
-                    fell = Some(crate::tr!("три раза подряд не ответило, здорово ли"));
+                    fell = Some(crate::tr!(services::did_not_answer));
                 }
                 let pid = *self.pid.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                 if let Some(rss) = pid.and_then(crate::operations::system_memory::program_rss_mb) {
@@ -598,11 +586,10 @@ impl Shared {
                     over_budget = if rss > cap { over_budget + 1 } else { 0 };
                     if over_budget >= OVER_BUDGET_LOOKS {
                         let short = self.uses.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).short.clone();
-                        let mut why =
-                            crate::tr!("держит {rss} МБ ОЗУ при бюджете {budget} МБ", rss = rss, budget = cap);
+                        let mut why = crate::tr!(services::holds_rss_mb, rss = rss, budget = cap);
                         if let Some((what, need, free)) = short {
                             why.push_str(&crate::tr!(
-                                " ({what}: нужно {need} МБ, свободно {free})",
+                                plugins::what_need_mb_needed,
                                 what = what,
                                 need = need,
                                 free = free
@@ -617,26 +604,19 @@ impl Shared {
                     return;
                 }
                 self.kill().await;
-                self.gone(&crate::tr!("Приложение {why}.", why = why));
+                self.gone(&crate::tr!(services::app_why, why = why));
                 if healthy_since.elapsed() > FORGIVEN_AFTER {
                     self.falls.store(0, Ordering::SeqCst);
                 }
                 let falls = self.falls.fetch_add(1, Ordering::SeqCst) + 1;
                 if falls >= MAX_FALLS {
-                    let reason = crate::tr!(
-                        "приложение падало {falls} раз подряд ({why}) — выключено",
-                        falls = falls,
-                        why = why
-                    );
+                    let reason = crate::tr!(services::app_crashed_falls, falls = falls, why = why);
                     self.note("error", &reason);
                     (self.give_up)(&self.launch.id, &reason);
                     return;
                 }
                 let pause = Duration::from_secs(1 << (falls - 1).min(5));
-                self.note(
-                    "warn",
-                    &crate::tr!("{why}; новый запуск через {seconds} с", why = why, seconds = pause.as_secs()),
-                );
+                self.note("warn", &crate::tr!(services::why_restarting_in, why = why, seconds = pause.as_secs()));
                 tokio::time::sleep(pause).await;
                 if self.stopping.load(Ordering::SeqCst) {
                     return;
@@ -646,7 +626,7 @@ impl Shared {
                         healthy_since = Instant::now();
                         over_budget = 0;
                         sick = 0;
-                        self.note("info", &crate::tr!("запущено снова"));
+                        self.note("info", &crate::tr!(services::started_again));
                     }
                     Err(error) => self.note("error", &error),
                 }
@@ -668,7 +648,7 @@ impl PluginInstance for Instance {
         let function = function.to_string();
         Box::pin(async move {
             if shared.stopping.load(Ordering::SeqCst) || shared.falls.load(Ordering::SeqCst) >= MAX_FALLS {
-                return Err(PluginError::Unavailable(crate::tr!("приложение остановлено")));
+                return Err(PluginError::Unavailable(crate::tr!(services::app_is_stopped)));
             }
             let limit = kind.limit();
             let url = format!("http://127.0.0.1:{}/call/{function}", shared.launch.port);
@@ -684,7 +664,7 @@ impl PluginInstance for Instance {
                     if error.is_timeout() {
                         PluginError::Timeout(limit.as_millis() as u64)
                     } else {
-                        PluginError::Script(crate::tr!("приложение не ответило: {error}", error = error.without_url()))
+                        PluginError::Script(crate::tr!(services::app_did_not, error = error.without_url()))
                     }
                 })?;
             match answer.status().as_u16() {
@@ -700,7 +680,7 @@ impl PluginInstance for Instance {
                     Err(PluginError::Script(match words {
                         Some(words) => words.chars().take(300).collect(),
                         None => crate::tr!(
-                            "приложение: HTTP {code} {text}",
+                            services::app_http_code,
                             code = code,
                             text = text.chars().take(300).collect::<String>()
                         ),
@@ -711,8 +691,7 @@ impl PluginInstance for Instance {
                     if bytes.is_empty() {
                         return Ok(Value::Null);
                     }
-                    serde_json::from_slice(&bytes)
-                        .map_err(|_| PluginError::Answer(crate::tr!("ответ приложения — не JSON")))
+                    serde_json::from_slice(&bytes).map_err(|_| PluginError::Answer(crate::tr!(services::app_s_answer)))
                 }
             }
         })
@@ -747,7 +726,7 @@ impl PluginInstance for Instance {
     fn stop(&self) {
         self.shared.stopping.store(true, Ordering::SeqCst);
         self.tokens.remove(&self.shared.launch.token);
-        self.shared.gone(&crate::tr!("Приложение остановлено."));
+        self.shared.gone(&crate::tr!(services::app_is_stopped_2));
         let shared = self.shared.clone();
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(async move { shared.kill().await });
@@ -774,8 +753,8 @@ impl PluginRuntime for ProcessRuntime {
         let room = self.room.get().cloned();
         Box::pin(async move {
             let manifest =
-                code.manifest.clone().ok_or_else(|| PluginError::Load(crate::tr!("нет манифеста приложения")))?;
-            let dir = code.dir.clone().ok_or_else(|| PluginError::Load(crate::tr!("нет папки приложения")))?;
+                code.manifest.clone().ok_or_else(|| PluginError::Load(crate::tr!(services::no_app_manifest)))?;
+            let dir = code.dir.clone().ok_or_else(|| PluginError::Load(crate::tr!(services::no_app_folder)))?;
             let (program, args, path) = if manifest.runtime == Runtime::Node {
                 let entry = manifest.node_entry.clone().unwrap_or_else(|| "index.js".into());
                 let script = dir.join(&entry);
@@ -859,7 +838,7 @@ impl PluginRuntime for ProcessRuntime {
                 tokens.remove(&launch.token);
                 return Err(PluginError::Load(error));
             }
-            host.log("info", &crate::tr!("приложение запущено на порту {port}", port = launch.port));
+            host.log("info", &crate::tr!(services::app_started_on, port = launch.port));
             tokio::spawn(shared.clone().watch());
             Ok(Arc::new(Instance { shared, tokens }) as Arc<dyn PluginInstance>)
         })

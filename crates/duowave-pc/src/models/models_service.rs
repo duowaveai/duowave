@@ -46,7 +46,7 @@ pub const OWN_PREFIX: &str = "own:";
 
 /// Why a voice file is not downloaded from here (Silero's are given out by hand).
 fn by_hand() -> String {
-    crate::tr!("Этот голос не скачивается отсюда: файл кладут вручную.")
+    crate::tr!(services::this_voice_cannot)
 }
 
 /// The speakers a Silero model keeps inside; a Piper model is one voice.
@@ -344,13 +344,7 @@ fn retakes(voice: &OwnVoiceCard, voices: &[OwnVoiceCard], engines: &[EngineState
         return (if voice.reimprint { others } else { Vec::new() }, None);
     }
     let names: Vec<&str> = others.iter().map(|other| other.title.as_str()).collect();
-    (
-        Vec::new(),
-        Some(crate::tr!(
-            "Для {models} этот голос не переснять: записи не сохранились. Запишите голос заново.",
-            models = names.join(", ")
-        )),
-    )
+    (Vec::new(), Some(crate::tr!(services::this_voice_cannot_be, models = names.join(", "))))
 }
 
 /// A voice card as the panel sees it: the catalog row with the world laid over it.
@@ -1214,15 +1208,15 @@ impl ModelsService {
                     }),
                     title: voice.name.clone(),
                     description: if character {
-                        crate::tr!("Голос персонажа · {engine}", engine = voice.engine_title)
+                        crate::tr!(services::character_voice_engine, engine = voice.engine_title)
                     } else {
                         crate::tr!(
-                            "Ваш голос · {engine} · отпечаток от {date}",
+                            services::your_voice_engine,
                             engine = voice.engine_title,
                             date = day_and_month(&voice.created_at)
                         )
                     },
-                    badge: Some(if character { crate::tr!("персонаж") } else { crate::tr!("свой") }),
+                    badge: Some(if character { crate::tr!(services::character) } else { crate::tr!(plugins::own) }),
                     license: Some(voice.engine_license.clone()),
                     locale: None,
                     quality: None,
@@ -1327,7 +1321,7 @@ impl ModelsService {
             let file = record.file.clone().filter(|file| safe_name(file) && safe_name(&record.id))?;
             Some((record, file))
         }) else {
-            return Err(ApiError::not_found(crate::tr!("нет скачиваемого голоса {id}", id = id)));
+            return Err(ApiError::not_found(crate::tr!(services::there_is_no_downloadable, id = id)));
         };
         if !self.files.allows(record.url.as_deref()) {
             return Err(ApiError::bad_request(by_hand()));
@@ -1343,7 +1337,7 @@ impl ModelsService {
             if record.engine == SILERO {
                 let mut silero = lock(&self.silero_install);
                 if silero.as_deref().is_some_and(|other| other != id) {
-                    return Err(ApiError::conflict(crate::tr!("Уже скачивается другая модель Silero — дождитесь её.")));
+                    return Err(ApiError::conflict(crate::tr!(services::another_silero_model)));
                 }
                 *silero = Some(id.to_string());
             }
@@ -1419,19 +1413,19 @@ impl ModelsService {
             let file = record.file.clone()?;
             Some((record, file))
         }) else {
-            return Err(ApiError::not_found(crate::tr!("нет скачиваемого голоса {id}", id = id)));
+            return Err(ApiError::not_found(crate::tr!(services::there_is_no_downloadable, id = id)));
         };
         if lock(&self.downloads)
             .iter()
             .any(|download| download.id == id && download.phase() == DownloadPhase::Downloading)
         {
-            return Err(ApiError::conflict(crate::tr!("Голос скачивается — сначала отмените скачивание.")));
+            return Err(ApiError::conflict(crate::tr!(services::voice_is_downloading)));
         }
         if !self.files.installed(&record.id, Some(&file)) {
-            return Err(ApiError::not_found(crate::tr!("Этот голос не скачан.")));
+            return Err(ApiError::not_found(crate::tr!(services::this_voice_is)));
         }
         if self.speaks(&record) {
-            return Err(ApiError::conflict(crate::tr!("Этот голос говорит сейчас — сначала выберите другой.")));
+            return Err(ApiError::conflict(crate::tr!(services::this_voice_is_speaking)));
         }
         if self.files.remove(&record.id, &file).map_err(ApiError::internal)? == Removed::Later {
             // Windows: still open in the voice server — it lets go once it reads the folder (below), then it goes.
@@ -1474,16 +1468,13 @@ impl ModelsService {
                 .filter(|entry| entry.engine == SILERO)
                 .map(|entry| entry.file.as_deref().unwrap_or(""))
                 .collect();
-            return Err(ApiError::bad_request(crate::tr!(
-                "Ожидается файл Silero из каталога: {files}.",
-                files = known.join(", ")
-            )));
+            return Err(ApiError::bad_request(crate::tr!(services::silero_file_from, files = known.join(", "))));
         };
         let placed = {
             {
                 let mut silero = lock(&self.silero_install);
                 if silero.is_some() {
-                    return Err(ApiError::conflict(crate::tr!("Модель Silero уже скачивается — дождитесь её.")));
+                    return Err(ApiError::conflict(crate::tr!(services::silero_model_is)));
                 }
                 *silero = Some(card_id.clone());
             }
@@ -1498,7 +1489,7 @@ impl ModelsService {
             .await
         };
         if let Err(error) = placed {
-            return Err(ApiError::bad_request(crate::tr!("Файл не принят: {error}", error = error)));
+            return Err(ApiError::bad_request(crate::tr!(services::file_was_not, error = error)));
         }
         self.events.emit(GatewayEvent::ModelInstalled { kind: "tts".into(), id: card_id, actor });
         let heard =
@@ -1526,9 +1517,8 @@ impl ModelsService {
     /// — then it is switched on by itself. Any choice that succeeds forgets a pending one.
     pub async fn choose(self: &Arc<Self>, request: VoiceRequest, actor: Option<Actor>) -> Result<Chosen, ApiError> {
         let body = &request.body;
-        let voice = self.links.voice.clone().ok_or_else(|| {
-            ApiError::unavailable(crate::tr!("Синтез речи здесь ещё не подключён — голос не переключить."))
-        })?;
+        let voice =
+            self.links.voice.clone().ok_or_else(|| ApiError::unavailable(crate::tr!(services::speech_synthesis_is)))?;
         if body.get("modelId").and_then(Value::as_str) == Some("yandex") {
             // Alice speaks: the app's own voice server gives its memory back.
             if let Some(tts) = &self.links.managed_tts {
@@ -1541,7 +1531,7 @@ impl ModelsService {
             return Ok(Chosen::Active(Activated { needs_restart: false }));
         }
         if !voice.has_own_speech() {
-            return Err(ApiError::bad_request(crate::tr!("Свой голосовой сервер не настроен (TTS_OWN_URL).")));
+            return Err(ApiError::bad_request(crate::tr!(services::own_voice_server_is)));
         }
         if let Some(own) = own_id(body.get("modelId")) {
             if let Some(pending) = self.own_needs(&own, &request, actor.clone()).await? {
@@ -1549,8 +1539,11 @@ impl ModelsService {
             }
             // An own voice: its engine's server answering first (started under the memory rules: tight on memory,
             // only with the owner's «всё равно»), then the route.
-            let lab =
-                self.links.own_voices.clone().ok_or_else(|| ApiError::not_found(crate::tr!("нет такого голоса")))?;
+            let lab = self
+                .links
+                .own_voices
+                .clone()
+                .ok_or_else(|| ApiError::not_found(crate::tr!(services::no_such_voice)))?;
             let prepared = lab.prepare(own.clone(), request.anyway).await?;
             let model_id = format!("{OWN_PREFIX}{own}");
             let choice = Choice {
@@ -1588,12 +1581,12 @@ impl ModelsService {
             }
         };
         let Some(choice) = choice else {
-            return Err(ApiError::not_found(crate::tr!("нет такого голоса")));
+            return Err(ApiError::not_found(crate::tr!(services::no_such_voice)));
         };
         let record = self
             .voice_model(&choice.model_id)
             .await?
-            .ok_or_else(|| ApiError::not_found(crate::tr!("нет такого голоса")))?;
+            .ok_or_else(|| ApiError::not_found(crate::tr!(services::no_such_voice)))?;
         // The app's own voice server: its Python first — a voice's need like a voice lab engine. With `install`
         // it is installed in the background and the voice waits for it (then its file, then it speaks).
         if let Some(tts) = &self.links.managed_tts {
@@ -1667,7 +1660,7 @@ impl ModelsService {
         let exists = lab.voice_engine(own);
         let recipe = request.recipe.clone().filter(|recipe| recipe.voice == own);
         let Some(engine_id) = exists.clone().or_else(|| recipe.as_ref().map(|recipe| recipe.engine.clone())) else {
-            return Err(ApiError::not_found(crate::tr!("нет такого голоса")));
+            return Err(ApiError::not_found(crate::tr!(services::no_such_voice)));
         };
         let engines = lab.engines().await;
         let Some(engine) = engines.iter().find(|engine| engine.id == engine_id) else {
@@ -1684,10 +1677,8 @@ impl ModelsService {
         let model_id = format!("{OWN_PREFIX}{own}");
         match engine.status.as_str() {
             "unsupported" => {
-                let reason = engine
-                    .reason
-                    .clone()
-                    .unwrap_or_else(|| crate::tr!("{title} здесь не работает.", title = engine.title));
+                let reason =
+                    engine.reason.clone().unwrap_or_else(|| crate::tr!(services::title_does_not, title = engine.title));
                 Err(ApiError {
                     status: axum::http::StatusCode::CONFLICT,
                     message: reason.clone(),
@@ -1697,7 +1688,7 @@ impl ModelsService {
             "ready" if exists.is_some() => Ok(None),
             "ready" => {
                 // A character's voice its package has no snapshot for: imprinted from its reference first.
-                let recipe = recipe.ok_or_else(|| ApiError::not_found(crate::tr!("нет такого голоса")))?;
+                let recipe = recipe.ok_or_else(|| ApiError::not_found(crate::tr!(services::no_such_voice)))?;
                 lab.imprint(recipe.clone(), request.anyway, actor.clone()).await?;
                 let wait = PendingWait { kind: "imprint".into(), id: own.to_string() };
                 Ok(Some(self.set_pending(&model_id, None, wait, request.anyway, Some(recipe), actor)?))
@@ -1884,7 +1875,7 @@ impl ModelsService {
                 // The kit this voice needs: a light install that is here does not serve a Silero voice.
                 let engine = self.voice_model(&pending.model_id).await.ok().flatten().map(|record| record.engine);
                 if !tts.installed_for(engine.as_deref().map_or(Kit::Full, Kit::for_engine)) {
-                    let why = tts.status().error.unwrap_or_else(|| crate::tr!("установка голоса прервалась"));
+                    let why = tts.status().error.unwrap_or_else(|| crate::tr!(services::voice_installation_was));
                     self.pending_failed(pending, why);
                     return;
                 }
@@ -1915,7 +1906,7 @@ impl ModelsService {
                     Some("installing") => return,
                     _ => {
                         let why = failed_job("install", Some(&pending.wait_for.id))
-                            .unwrap_or_else(|| crate::tr!("установка модели прервалась"));
+                            .unwrap_or_else(|| crate::tr!(services::model_installation_was));
                         self.pending_failed(pending, why);
                         return;
                     }
@@ -1928,7 +1919,7 @@ impl ModelsService {
                     if running {
                         return;
                     }
-                    let why = failed_job("imprint", None).unwrap_or_else(|| crate::tr!("отпечаток не снялся"));
+                    let why = failed_job("imprint", None).unwrap_or_else(|| crate::tr!(services::imprint_was_not));
                     self.pending_failed(pending, why);
                     return;
                 }
@@ -1936,7 +1927,7 @@ impl ModelsService {
             "file" => {
                 let record = match self.voice_model(&pending.wait_for.id).await {
                     Ok(Some(record)) => record,
-                    _ => return self.pending_failed(pending, crate::tr!("нет такого голоса")),
+                    _ => return self.pending_failed(pending, crate::tr!(services::no_such_voice)),
                 };
                 if !self.files.installed(&record.id, record.file.as_deref()) {
                     let download =
@@ -1944,10 +1935,10 @@ impl ModelsService {
                     match download {
                         Some(download) if download.state == DownloadPhase::Downloading => return,
                         Some(download) => {
-                            let why = download.error.unwrap_or_else(|| crate::tr!("скачивание остановлено"));
+                            let why = download.error.unwrap_or_else(|| crate::tr!(services::download_was_stopped));
                             self.pending_failed(pending, why);
                         }
-                        None => self.pending_failed(pending, crate::tr!("скачивание прервалось")),
+                        None => self.pending_failed(pending, crate::tr!(services::download_was_interrupted)),
                     }
                     return;
                 }
@@ -2041,9 +2032,7 @@ impl ModelsService {
         // On this computer: the model is fetched if it is not here and takes over once it is in — no restart.
         if let Some(local) = &self.links.local_asr {
             if local_catalog::find(&card.model).is_none() {
-                return Err(ApiError::bad_request(crate::tr!(
-                    "Эта модель работает только на отдельном сервере распознавания — на этом компьютере её нет."
-                )));
+                return Err(ApiError::bad_request(crate::tr!(services::this_model_works)));
             }
             *lock(&self.asr_chosen) = Some(card.clone());
             self.settings.set(&ASR_MODEL, &card.id, actor)?;
@@ -2070,7 +2059,7 @@ impl ModelsService {
             let mut restarting = lock(&self.restarting);
             if let Some(running) = &*restarting {
                 if running.which != which {
-                    return Err(ApiError::conflict(crate::tr!("Перезапускается другой сервер — дождитесь его.")));
+                    return Err(ApiError::conflict(crate::tr!(services::another_server_is)));
                 }
                 running.done.clone()
             } else {
@@ -2446,18 +2435,18 @@ fn locale_compare(a: &str, b: &str) -> std::cmp::Ordering {
 /// `6 ноября`: a date as toLocaleDateString('ru-RU', {day: 'numeric', month: 'long'}) writes it, in local time.
 fn day_and_month(iso: &str) -> String {
     let months = [
-        crate::tr!("января"),
-        crate::tr!("февраля"),
-        crate::tr!("марта"),
-        crate::tr!("апреля"),
-        crate::tr!("мая"),
-        crate::tr!("июня"),
-        crate::tr!("июля"),
-        crate::tr!("августа"),
-        crate::tr!("сентября"),
-        crate::tr!("октября"),
-        crate::tr!("ноября"),
-        crate::tr!("декабря"),
+        crate::tr!(services::january),
+        crate::tr!(services::february),
+        crate::tr!(services::march),
+        crate::tr!(services::april),
+        crate::tr!(services::may),
+        crate::tr!(services::june),
+        crate::tr!(services::july),
+        crate::tr!(services::august),
+        crate::tr!(services::september),
+        crate::tr!(services::october),
+        crate::tr!(services::november),
+        crate::tr!(services::december),
     ];
     match chrono::DateTime::parse_from_rfc3339(iso) {
         Ok(at) => {
@@ -2529,24 +2518,24 @@ fn registry_record(
         title.push_str(letters.as_str());
     }
     let quality_title = match quality {
-        "high" => crate::tr!("Высокое"),
-        "medium" => crate::tr!("Среднее"),
-        _ => crate::tr!("Лёгкое"),
+        "high" => crate::tr!(services::high),
+        "medium" => crate::tr!(services::medium),
+        _ => crate::tr!(services::light),
     };
     Some(VoiceModelRecord {
         id,
         engine: PIPER.into(),
         title: format!("{title} · {lang}"),
-        description: crate::tr!("{quality} качество · {locale}", quality = quality_title, locale = locale),
+        description: crate::tr!(services::quality_quality_locale, quality = quality_title, locale = locale),
         badge: None,
         // The registry lists no licences: each voice has its own (CC0, CC BY, CC BY-NC-SA, unknown) in its MODEL_CARD.
-        license: Some(crate::tr!("лицензия — в MODEL_CARD голоса на Hugging Face")),
+        license: Some(crate::tr!(services::license_is_in)),
         locale: Some(locale.into()),
         quality: Some(quality.into()),
         size: file
             .size
             .filter(|size| *size != 0.0)
-            .map(|size| crate::tr!("{size} МБ", size = (size / 1_048_576.0).round().max(1.0))),
+            .map(|size| crate::tr!(services::size_mb, size = (size / 1_048_576.0).round().max(1.0))),
         url: Some(format!(
             "https://huggingface.co/rhasspy/piper-voices/resolve/main/{}",
             parts.iter().map(|part| encode_uri_component(part)).collect::<Vec<_>>().join("/")
@@ -2599,9 +2588,9 @@ fn yandex_card(active: bool) -> TtsCard {
         group: None,
         source: None,
         own: None,
-        title: crate::tr!("Яндекс — голос Алисы"),
-        description: crate::tr!("Отвечает голосом Алисы, как колонка из коробки. Озвучивает сам Яндекс."),
-        badge: Some(crate::tr!("как было")),
+        title: crate::tr!(models::speaker_s_own),
+        description: crate::tr!(models::answers_in_speaker),
+        badge: Some(crate::tr!(models::as_before)),
         license: None,
         locale: None,
         quality: None,
@@ -2644,9 +2633,9 @@ fn file_state(
 /// The 409 of a voice whose model or file is not here: what it needs in the error's `errors`.
 fn needed(needs: &VoiceNeeds, installing: bool) -> ApiError {
     let message = match (needs.kind, installing) {
-        (_, true) => crate::tr!("{title} ещё ставится — голос включится, когда встанет.", title = needs.title),
-        ("engine", _) => crate::tr!("Голосу нужна модель {title}.", title = needs.title),
-        _ => crate::tr!("Голос «{title}» ещё не скачан.", title = needs.title),
+        (_, true) => crate::tr!(services::title_is_still, title = needs.title),
+        ("engine", _) => crate::tr!(services::voice_needs_title, title = needs.title),
+        _ => crate::tr!(services::voice_title_is, title = needs.title),
     };
     ApiError {
         status: axum::http::StatusCode::CONFLICT,

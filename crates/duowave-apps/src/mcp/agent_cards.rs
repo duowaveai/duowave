@@ -167,7 +167,7 @@ impl Shaped {
     /// it, when nothing else shows (docs/plans/own-agent/result-cards.md, «Pictures and files»).
     pub fn file_stays(&mut self, name: &str) {
         if !self.parts.contains_key("cap") {
-            self.parts.insert("cap".into(), Value::String(crate::tr!("Файл «{name}» остался у агента.", name = name)));
+            self.parts.insert("cap".into(), Value::String(crate::tr!(own_agent::file_name_stayed, name = name)));
         }
     }
 
@@ -205,10 +205,10 @@ fn text_of(value: &Value, at: &str, max: usize) -> Result<Option<String>, String
         Value::String(text) => text.trim().to_string(),
         Value::Number(number) => number.to_string(),
         Value::Null => return Ok(None),
-        _ => return Err(crate::tr!("{at}: строка", at = at)),
+        _ => return Err(crate::tr!(own_agent::at_string, at = at)),
     };
     if text.chars().count() > max {
-        return Err(crate::tr!("{at}: до {max} знаков", at = at, max = max));
+        return Err(crate::tr!(own_agent::at_up_to, at = at, max = max));
     }
     Ok(Some(text).filter(|text| !text.is_empty()))
 }
@@ -231,7 +231,7 @@ pub fn of_view(title: &str, view: &str, text: &str, at: u64) -> WorkCard {
 
 /// A text that must be there.
 fn needed(value: Option<&Value>, at: &str, max: usize) -> Result<String, String> {
-    text_of(value.unwrap_or(&Value::Null), at, max)?.ok_or_else(|| crate::tr!("{at}: нужен текст", at = at))
+    text_of(value.unwrap_or(&Value::Null), at, max)?.ok_or_else(|| crate::tr!(own_agent::at_text_is, at = at))
 }
 
 /// A link: `https://` only, one line.
@@ -239,7 +239,7 @@ fn link_of(value: &Value, at: &str) -> Result<Option<String>, String> {
     let Some(link) = text_of(value, at, LINK_MAX)? else { return Ok(None) };
     let fine = url::Url::parse(&link).is_ok_and(|url| url.scheme() == "https" && url.host_str().is_some());
     if !fine || link.chars().any(char::is_whitespace) {
-        return Err(crate::tr!("{at}: только https://", at = at));
+        return Err(crate::tr!(own_agent::at_https_only, at = at));
     }
     Ok(Some(link))
 }
@@ -249,16 +249,16 @@ fn source_of(value: &str, at: &str, own: bool) -> Result<Source, String> {
     let value = value.trim();
     if value.starts_with('/') {
         if !own {
-            return Err(crate::tr!("{at}: дайте https-адрес", at = at));
+            return Err(crate::tr!(own_agent::at_give_https, at = at));
         }
         if !value.starts_with(SHARED_ROOT) || value.split('/').any(|piece| piece == "..") {
-            return Err(crate::tr!("{at}: путь в папке {root}", at = at, root = SHARED_ROOT));
+            return Err(crate::tr!(own_agent::at_path_in, at = at, root = SHARED_ROOT));
         }
         return Ok(Source::Path(value.to_string()));
     }
     link_of(&Value::String(value.to_string()), at)?
         .map(Source::Address)
-        .ok_or_else(|| crate::tr!("{at}: только https://", at = at))
+        .ok_or_else(|| crate::tr!(own_agent::at_https_only, at = at))
 }
 
 /// A button: its words, as a string or `{text}`.
@@ -273,7 +273,7 @@ fn button_of(value: &Value, at: &str) -> Result<Option<String>, String> {
 fn list_of<'a>(value: &'a Value, at: &str, max: usize) -> Result<&'a Vec<Value>, String> {
     match value.as_array() {
         Some(list) if !list.is_empty() && list.len() <= max => Ok(list),
-        _ => Err(crate::tr!("{at}: список от 1 до {max}", at = at, max = max)),
+        _ => Err(crate::tr!(own_agent::at_list_of, at = at, max = max)),
     }
 }
 
@@ -370,7 +370,7 @@ pub fn shape(args: &Map<String, Value>, own: bool) -> Result<Shaped, Vec<String>
                         for (index, button) in buttons.iter().enumerate() {
                             match button_of(button, &format!("buttons[{index}]")) {
                                 Ok(Some(text)) => parts.push(reply_button(&text, json!({ "button": index }))),
-                                Ok(None) => problems.push(crate::tr!("buttons[{index}]: нужен текст", index = index)),
+                                Ok(None) => problems.push(crate::tr!(own_agent::buttons_index_text, index = index)),
                                 Err(why) => problems.push(why),
                             }
                         }
@@ -379,13 +379,11 @@ pub fn shape(args: &Map<String, Value>, own: bool) -> Result<Shaped, Vec<String>
                     Err(why) => problems.push(why),
                 }
             }
-            other => {
-                problems.push(crate::tr!("нет поля «{other}». Поля карточки: {fields}", other = other, fields = FIELDS))
-            }
+            other => problems.push(crate::tr!(own_agent::no_field_other, other = other, fields = FIELDS)),
         }
     }
     if !shows {
-        problems.push(crate::tr!("нужно хотя бы одно из полей items, numbers, trend, file, buttons, parts"));
+        problems.push(crate::tr!(own_agent::at_least_one));
     }
     if problems.is_empty() {
         Ok(shaped)
@@ -415,18 +413,15 @@ fn pictures_of(items: Vec<(usize, Option<Source>, Option<String>)>) -> Vec<(usiz
 /// Format 2: the kit's parts as they are, checked by the kit's rules; the problems one line each.
 fn parts_of(value: &Value) -> Result<Map<String, Value>, Vec<String>> {
     let Some(parts) = value.as_object() else {
-        return Err(vec![crate::tr!("parts — объект деталей набора: {\"big\": \"92,40 ₽\", \"cap\": \"…\"}")]);
+        return Err(vec![crate::tr!(own_agent::parts_is_object)]);
     };
     let mut problems: Vec<String> = Vec::new();
     for part in PARTS_BY_FORMAT_1.iter().filter(|part| parts.contains_key(**part)) {
-        problems.push(crate::tr!("parts.{part}: картинки, файлы и вещи — полями формата 1 (items, file)", part = part));
+        problems.push(crate::tr!(own_agent::parts_part_pictures, part = part));
     }
     let functions = crate::bus::cards::functions(value);
     if !functions.is_empty() {
-        problems.push(crate::tr!(
-            "parts: tap здесь не работает ({functions}). Ответы — полем buttons",
-            functions = functions.join(", ")
-        ));
+        problems.push(crate::tr!(own_agent::parts_tap_does, functions = functions.join(", ")));
     }
     problems.extend(crate::bus::cards::check(value).into_iter().map(|problem| format!("parts: {problem}")));
     if problems.is_empty() {
@@ -467,10 +462,7 @@ fn reply_button(text: &str, with: Value) -> Value {
 fn item_of(item: &Value, index: usize, own: bool) -> Result<(Value, Option<Source>, String), Vec<String>> {
     let at = |field: &str| format!("items[{index}].{field}");
     let Some(fields) = item.as_object() else {
-        return Err(vec![crate::tr!(
-            "items[{index}]: объект {title, sub?, value?, picture?, link?, button?}",
-            index = index
-        )]);
+        return Err(vec![crate::tr!(own_agent::items_index_object, index = index)]);
     };
     let mut problems = Vec::new();
     let mut part = Map::new();
@@ -511,7 +503,7 @@ fn item_of(item: &Value, index: usize, own: bool) -> Result<(Value, Option<Sourc
                     Err(why) => problems.push(why),
                 },
                 None if value.is_null() => {}
-                None => problems.push(crate::tr!("{at}: https-адрес картинки", at = at("picture"))),
+                None => problems.push(crate::tr!(own_agent::at_picture_s, at = at("picture"))),
             },
             "button" => match button_of(value, &at("button")) {
                 Ok(Some(text)) => {
@@ -526,13 +518,9 @@ fn item_of(item: &Value, index: usize, own: bool) -> Result<(Value, Option<Sourc
                     part.insert("picked".into(), Value::Bool(true));
                 }
                 Value::Bool(false) | Value::Null => {}
-                _ => problems.push(crate::tr!("{at}: да или нет", at = at("picked"))),
+                _ => problems.push(crate::tr!(own_agent::at_true_or, at = at("picked"))),
             },
-            other => problems.push(crate::tr!(
-                "{at}: нет поля «{other}». Поля: title, sub, value, picture, link, button, picked",
-                at = format!("items[{index}]"),
-                other = other
-            )),
+            other => problems.push(crate::tr!(own_agent::at_no_field, at = format!("items[{index}]"), other = other)),
         }
     }
     if problems.is_empty() {
@@ -559,7 +547,7 @@ fn numbers_of(value: &Value) -> Result<(Map<String, Value>, String), Vec<String>
                 match (text, matches!(tone, "up" | "down" | "flat")) {
                     (Ok(text), true) => Ok(Some(json!({ "text": text, "tone": tone }))),
                     (Err(why), _) => Err(why),
-                    (_, false) => Err(crate::tr!("{at}: up, down или flat", at = at("change.tone"))),
+                    (_, false) => Err(crate::tr!(own_agent::at_up_down, at = at("change.tone"))),
                 }
             }
         };
@@ -593,7 +581,7 @@ fn trend_of(value: &Value) -> Result<(&'static str, Value), String> {
         Some(points) if !points.is_empty() && points.len() <= TREND_MAX && points.iter().all(Value::is_number) => {
             points.clone()
         }
-        _ => return Err(crate::tr!("trend.points: от 1 до {max} чисел", max = TREND_MAX)),
+        _ => return Err(crate::tr!(own_agent::trend_points_1, max = TREND_MAX)),
     };
     let labels = match value.get("labels") {
         None | Some(Value::Null) => None,
@@ -603,7 +591,7 @@ fn trend_of(value: &Value) -> Result<(&'static str, Value), String> {
             });
             match fine {
                 Some(labels) => Some(labels.iter().map(|label| Value::String(text_label(label))).collect::<Vec<_>>()),
-                None => return Err(crate::tr!("trend.labels: столько же строк, сколько точек, до 40 знаков каждая")),
+                None => return Err(crate::tr!(own_agent::trend_labels_as)),
             }
         }
     };
@@ -623,7 +611,7 @@ fn text_label(label: &Value) -> String {
 /// The file: `{path}` (the built-in agent) or `{url}`, with its title.
 fn file_of(value: &Value, own: bool) -> Result<(Source, Option<String>), String> {
     let Some(fields) = value.as_object() else {
-        return Err(crate::tr!("file: объект с path или url и title"));
+        return Err(crate::tr!(own_agent::file_object_with));
     };
     let title = text_of(fields.get("title").unwrap_or(&Value::Null), "file.title", TITLE_MAX)?;
     let path = fields.get("path").and_then(Value::as_str).map(str::trim).filter(|path| !path.is_empty());
@@ -635,7 +623,7 @@ fn file_of(value: &Value, own: bool) -> Result<(Source, Option<String>), String>
         }
         (Some(path), None) => source_of(path, "file.path", own)?,
         (None, Some(address)) => source_of(address, "file.url", own)?,
-        _ => return Err(crate::tr!("file: одно из двух, path или url")),
+        _ => return Err(crate::tr!(own_agent::file_one_of)),
     };
     Ok((source, title))
 }
@@ -648,12 +636,12 @@ pub fn reply_of(parts: &Value, with: Option<&Value>) -> Option<(String, String)>
         let item = parts.get("items")?.get(usize::try_from(index).ok()?)?;
         let button = item.get("button")?.get("text")?.as_str()?;
         let title = item.get("title")?.as_str()?;
-        let said = crate::tr!("Нажата кнопка «{button}» у «{item}».", button = button, item = title);
+        let said = crate::tr!(own_agent::person_tapped_button, button = button, item = title);
         return Some((said, format!("{button} · «{title}»")));
     }
     let index = with.get("button").and_then(Value::as_u64)?;
     let button = parts.get("buttons")?.get(usize::try_from(index).ok()?)?.get("text")?.as_str()?;
-    Some((crate::tr!("Нажата кнопка «{button}».", button = button), button.to_string()))
+    Some((crate::tr!(own_agent::person_tapped_button_2, button = button), button.to_string()))
 }
 
 #[cfg(test)]

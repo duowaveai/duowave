@@ -232,6 +232,7 @@ export function ChipButton({
     disabled,
     children,
     label,
+    hint,
 }: {
     selected?: boolean;
     onClick: () => void;
@@ -240,6 +241,8 @@ export function ChipButton({
     disabled?: boolean;
     children: ComponentChildren;
     label?: string;
+    /** What a press does, on hover. */
+    hint?: string;
 }) {
     return (
         <button
@@ -247,6 +250,7 @@ export function ChipButton({
             class={`k-chip-btn${icon ? ' has-icon' : ''}${filter ? ' is-filter' : ''}`}
             aria-pressed={selected ?? false}
             aria-label={label}
+            title={hint}
             disabled={disabled}
             onClick={onClick}
         >

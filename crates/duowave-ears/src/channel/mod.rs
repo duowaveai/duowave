@@ -552,8 +552,8 @@ impl VoiceChannel {
     /// The echo check (К7): the computer says a phrase and listens to itself.
     pub async fn check(&self) -> Result<Checked, String> {
         let (reply, answer) = oneshot::channel();
-        self.commands.send(Command::Check(reply)).map_err(|_| crate::tr!("Голосовой канал остановлен."))?;
-        answer.await.map_err(|_| crate::tr!("Голосовой канал остановлен."))?
+        self.commands.send(Command::Check(reply)).map_err(|_| crate::tr!(devices::voice_channel_has))?;
+        answer.await.map_err(|_| crate::tr!(devices::voice_channel_has))?
     }
 
     /// The person on this computer's panel: who speaks into its microphone from now on.
@@ -1135,18 +1135,10 @@ impl Actor {
     /// Why the microphone cannot open now, in words and as the pill's code; None — it can.
     fn cannot_listen(&self) -> Option<(String, Problem)> {
         if self.deps.port.access() == Access::Denied {
-            return Some((
-                crate::tr!(
-                    "Нет доступа к микрофону. Разрешите его DuoWave: «Системные настройки» → «Конфиденциальность и безопасность» → «Микрофон»."
-                ),
-                Problem::Mic,
-            ));
+            return Some((crate::tr!(devices::no_access_to), Problem::Mic));
         }
         if !self.deps.hear.ready() {
-            return Some((
-                crate::tr!("Слушать некому: «Слух» не настроен. Его выбирают в «Настройки» → «Микрофон»."),
-                Problem::Hearing,
-            ));
+            return Some((crate::tr!(devices::there_is_nobody), Problem::Hearing));
         }
         None
     }
@@ -1295,7 +1287,7 @@ impl Actor {
             self.trip_heard(ear.trip.as_ref(), &text);
             self.trip_ends(ear.trip.as_ref(), RequestStatus::Silent);
             self.parked = Some(Parked { text, until: Instant::now() + Duration::from_millis(PARK_MS) });
-            self.say_own(crate::tr!("Жду."));
+            self.say_own(crate::tr!(devices::waiting));
             return;
         }
         // Heard by itself, it begins with a station's word: the station's (К9).
@@ -2122,14 +2114,14 @@ impl Actor {
 
     fn start_check(&mut self, reply: oneshot::Sender<Result<Checked, String>>) {
         if self.state != State::Quiet || self.turn.is_some() {
-            let _ = reply.send(Err(crate::tr!("Компьютер сейчас занят разговором: проверьте чуть позже.")));
+            let _ = reply.send(Err(crate::tr!(devices::computer_is_in)));
             return;
         }
         if !self.deps.speak.ready() {
-            let _ = reply.send(Err(crate::tr!("У компьютера нет своего голоса: выберите его в «Голос».")));
+            let _ = reply.send(Err(crate::tr!(devices::computer_has_no)));
             return;
         }
-        let phrase = crate::tr!("Проверяю, слышу ли я себя. Раз, два, три.");
+        let phrase = crate::tr!(devices::checking_whether_i);
         let id = self.id();
         self.check = Some(Check { id, sound: Vec::new(), phrase: phrase.clone(), said_at: None, reply });
         self.mouth.ask(Say::Say { id, text: phrase });
@@ -2143,9 +2135,7 @@ impl Actor {
         let caught_ms = check.sound.len() as u64 * 1000 / u64::from(RATE);
         if caught_ms < CHECK_SOUND_LEAST_MS {
             tracing::warn!(target: "talk", "the echo check caught {caught_ms} ms of sound: no check");
-            let _ = check.reply.send(Err(crate::tr!(
-                "Микрофон не дал звука во время проверки: проверьте доступ к микрофону и повторите."
-            )));
+            let _ = check.reply.send(Err(crate::tr!(devices::microphone_gave_no)));
             return;
         }
         let (hear, settings) = (self.deps.hear.clone(), self.deps.settings.clone());
@@ -2153,7 +2143,7 @@ impl Actor {
             let heard = match hear.recognize(check.sound).await {
                 Ok(text) => text,
                 Err(error) => {
-                    let _ = check.reply.send(Err(crate::tr!("«Слух» не ответил: {error}", error = error)));
+                    let _ = check.reply.send(Err(crate::tr!(services::hearing_did_not_answer, error = error)));
                     return;
                 }
             };
@@ -2210,7 +2200,7 @@ impl Actor {
                 self.mouth.ask(Say::Stop);
                 self.stop_turn(StopWhy::Timeout);
                 self.problem = Some(Problem::Thinking);
-                self.say_own(crate::tr!("Не получилось ответить. Подробности в пульте."));
+                self.say_own(crate::tr!(devices::i_could_not));
             }
         }
         // A notice that waited too long: the next talk reminds of it.
@@ -2317,7 +2307,7 @@ fn speakable(text: &str, others: &[String]) -> String {
         let last = token
             .rfind(char::is_alphanumeric)
             .map_or(token.len(), |at| at + token[at..].chars().next().map_or(1, char::len_utf8));
-        said.push(format!("{}{}{}", &token[..first], crate::tr!("колонка"), &token[last..]));
+        said.push(format!("{}{}{}", &token[..first], crate::tr!(devices::speaker), &token[last..]));
     }
     said.join(" ")
 }

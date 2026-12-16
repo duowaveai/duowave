@@ -64,7 +64,7 @@ impl Ports for Absent {
 
 /// Why a build has no MIDI: said to people.
 pub fn not_in_build() -> String {
-    crate::tr!("В этой сборке DuoWave MIDI нет: клавиатуру слышит приложение DuoWave на компьютере (Mac, Windows, Linux) и программа duowave для Mac и Windows.")
+    crate::tr!(placement::this_duowave_build)
 }
 
 /// The ports this build has: midir's with the feature `midi`, none without it.
@@ -101,12 +101,12 @@ mod real {
     struct Output(MidiOutputConnection);
     impl OutputLink for Output {
         fn send(&mut self, bytes: &[u8]) -> Result<(), String> {
-            self.0.send(bytes).map_err(|error| crate::tr!("Клавиатура не приняла: {error}", error = error))
+            self.0.send(bytes).map_err(|error| crate::tr!(placement::keyboard_did_not, error = error))
         }
     }
 
     fn unopened(error: impl std::fmt::Display) -> String {
-        crate::tr!("MIDI не открылся: {error}", error = error)
+        crate::tr!(placement::midi_did_not, error = error)
     }
 
     impl Ports for Midir {
@@ -131,7 +131,7 @@ mod real {
             let mut input = MidiInput::new(CLIENT).map_err(unopened)?;
             // SysEx, the clock and active sensing never reach us (docs/plans/midi.md, «Фильтр»).
             input.ignore(Ignore::All);
-            let port = input.find_port_by_id(id).ok_or_else(|| crate::tr!("Клавиатуры нет: её отключили?"))?;
+            let port = input.find_port_by_id(id).ok_or_else(|| crate::tr!(placement::keyboard_is_not))?;
             let connection = input
                 .connect(&port, "duowave-in", move |stamp, bytes, _| sink(stamp, bytes), ())
                 .map_err(|error| busy_or(error.kind().to_string()))?;
@@ -140,7 +140,7 @@ mod real {
 
         fn open_output(&self, id: &str) -> Result<Box<dyn OutputLink>, String> {
             let output = MidiOutput::new(CLIENT).map_err(unopened)?;
-            let port = output.find_port_by_id(id).ok_or_else(|| crate::tr!("Клавиатуры нет: её отключили?"))?;
+            let port = output.find_port_by_id(id).ok_or_else(|| crate::tr!(placement::keyboard_is_not))?;
             let connection = output.connect(&port, "duowave-out").map_err(|error| busy_or(error.kind().to_string()))?;
             Ok(Box::new(Output(connection)))
         }
@@ -153,9 +153,9 @@ mod real {
     /// On Windows a port is one program's: another one holding it is the usual reason it does not open.
     fn busy_or(error: String) -> String {
         if cfg!(windows) {
-            crate::tr!("Клавиатура занята другой программой или отключена ({error}).", error = error)
+            crate::tr!(placement::keyboard_is_used, error = error)
         } else {
-            crate::tr!("Клавиатуру не открыть: {error}", error = error)
+            crate::tr!(placement::keyboard_can_t, error = error)
         }
     }
 
@@ -307,10 +307,10 @@ impl Ports for Fake {
     fn open_input(&self, id: &str, sink: Sink) -> Result<Box<dyn InputLink>, String> {
         let mut state = self.0.lock();
         if state.busy.iter().any(|busy| busy == id) {
-            return Err(crate::tr!("Клавиатура занята другой программой"));
+            return Err(crate::tr!(placement::keyboard_is_used_by));
         }
         if !state.ports.iter().any(|port| port.id == id && port.input) {
-            return Err(crate::tr!("Клавиатуры нет: её отключили?"));
+            return Err(crate::tr!(placement::keyboard_is_not));
         }
         state.opened.push(id.to_string());
         let slot = Arc::new(Mutex::new(Some(sink)));
@@ -321,7 +321,7 @@ impl Ports for Fake {
     fn open_output(&self, id: &str) -> Result<Box<dyn OutputLink>, String> {
         let mut state = self.0.lock();
         if !state.ports.iter().any(|port| port.id == id && !port.input) {
-            return Err(crate::tr!("Клавиатуры нет: её отключили?"));
+            return Err(crate::tr!(placement::keyboard_is_not));
         }
         state.opened.push(id.to_string());
         Ok(Box::new(FakeOutput { id: id.to_string(), ports: self.0.clone() }))

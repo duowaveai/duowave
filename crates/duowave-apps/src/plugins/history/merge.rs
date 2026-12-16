@@ -164,7 +164,7 @@ pub fn merge_json(
             Some(Value::Object(merged))
         }
         _ => {
-            conflicts.push(if path.is_empty() { crate::tr!("весь манифест") } else { path.to_string() });
+            conflicts.push(if path.is_empty() { crate::tr!(plugins::whole_manifest) } else { path.to_string() });
             ours.cloned()
         }
     }
@@ -248,9 +248,9 @@ impl History {
             };
             let Some((base, ours, theirs)) = texts else {
                 if oe.is_none() || te.is_none() {
-                    conflict(crate::tr!("удалён с одной стороны, изменён с другой"), Vec::new());
+                    conflict(crate::tr!(plugins::deleted_on_one), Vec::new());
                 } else {
-                    conflict(crate::tr!("двоичный файл изменён с обеих сторон"), Vec::new());
+                    conflict(crate::tr!(plugins::binary_file_changed), Vec::new());
                 }
                 take(oe, &mut entries);
                 continue;
@@ -267,16 +267,13 @@ impl History {
                                 .map_err(|error| error.to_string())?;
                             Ok(format!("{pretty}\n"))
                         } else {
-                            Err((
-                                crate::tr!("поля манифеста изменены с обеих сторон: {paths}", paths = paths.join(", ")),
-                                Vec::new(),
-                            ))
+                            Err((crate::tr!(plugins::manifest_fields_changed, paths = paths.join(", ")), Vec::new()))
                         }
                     }
-                    _ => Err((crate::tr!("манифест не читается как JSON"), Vec::new())),
+                    _ => Err((crate::tr!(plugins::manifest_cannot_be), Vec::new())),
                 }
             } else {
-                diff::merge3(&base, &ours, &theirs).map_err(|stretches| (crate::tr!("правки в одном месте"), stretches))
+                diff::merge3(&base, &ours, &theirs).map_err(|stretches| (crate::tr!(plugins::edits_in_one), stretches))
             };
             match merged {
                 Ok(text) => {
@@ -391,29 +388,26 @@ impl Workshop {
         by: Author,
         asked: Option<String>,
     ) -> Result<MergeReport, ApiError> {
-        let history = self.history().ok_or_else(|| ApiError::conflict(crate::tr!("Истории здесь нет.")))?.clone();
+        let history =
+            self.history().ok_or_else(|| ApiError::conflict(crate::tr!(plugins::there_is_no_history)))?.clone();
         self.draft(id)?;
         if state(&history, id).is_some() {
-            return Err(ApiError::conflict(crate::tr!("Объединение уже идёт: закончите его или отмените.")));
+            return Err(ApiError::conflict(crate::tr!(plugins::merge_is_already)));
         }
         if by.who != Who::Agent && self.activity().jobs().iter().any(|job| job.draft == id && job.busy) {
-            return Err(ApiError::conflict(crate::tr!(
-                "Агент сейчас работает над черновиком: дождитесь или остановите его."
-            )));
+            return Err(ApiError::conflict(crate::tr!(plugins::agent_is_working)));
         }
         history.before_work(id);
-        let ours = history
-            .store()
-            .ref_get(id, DRAFT)
-            .ok_or_else(|| ApiError::conflict(crate::tr!("У черновика ещё нет истории.")))?;
+        let ours =
+            history.store().ref_get(id, DRAFT).ok_or_else(|| ApiError::conflict(crate::tr!(plugins::draft_has_no)))?;
         let theirs_record =
-            history.record(record).ok_or_else(|| ApiError::not_found(crate::tr!("Такой записи нет.")))?;
+            history.record(record).ok_or_else(|| ApiError::not_found(crate::tr!(always_on::there_is_no)))?;
         if history.is_ancestor(record, &ours) {
             // The draft's own past: nothing merges by itself — the agent takes from it what was asked.
             if !agent && asked.is_none() && by.who != Who::Agent {
                 return Ok(MergeReport {
                     state: "nothing",
-                    message: crate::tr!("Эта версия — прошлое черновика: всё из неё уже было. Чтобы взять из неё что-то, скажите агенту, что именно."),
+                    message: crate::tr!(plugins::different_in_that),
                     record: None,
                     merge: None,
                 });
@@ -426,7 +420,7 @@ impl Workshop {
                 .filter(|path| now.get(*path).map(|e| &e.file) != then.get(*path).map(|e| &e.file))
                 .map(|path| FileConflict {
                     path: path.clone(),
-                    why: crate::tr!("в той версии иначе"),
+                    why: crate::tr!(plugins::this_version_is),
                     stretches: Vec::new(),
                 })
                 .collect();
@@ -436,10 +430,7 @@ impl Workshop {
                 ours,
                 theirs: record.to_string(),
                 conflicts,
-                reason: crate::tr!(
-                    "взять из версии от {at} то, что просили",
-                    at = super::restore::local_time(&theirs_record.at)
-                ),
+                reason: crate::tr!(plugins::take_from_version, at = super::restore::local_time(&theirs_record.at)),
                 question: None,
                 asked,
                 by,
@@ -449,7 +440,7 @@ impl Workshop {
             history.tell(id, "merge");
             return Ok(MergeReport {
                 state: "agent",
-                message: crate::tr!("Агент берёт из прошлой версии то, что просили: {reason}.", reason = merge.reason),
+                message: crate::tr!(plugins::agent_takes_from, reason = merge.reason),
                 record: None,
                 merge: Some(merge),
             });
@@ -468,27 +459,24 @@ impl Workshop {
             let mut meta = StepMeta::new(RecordKind::Merge, by);
             meta.other = Some(record.to_string());
             meta.asked = asked;
-            meta.note = Some(crate::tr!(
-                "объединено само с записью от {at}",
-                at = super::restore::local_time(&theirs_record.at)
-            ));
+            meta.note = Some(crate::tr!(plugins::merged_by_itself, at = super::restore::local_time(&theirs_record.at)));
             let step = history.step(id, meta);
             return Ok(MergeReport {
                 state: "merged",
-                message: crate::tr!("Объединено само, проверка прошла. Установить можно кнопкой «Установить»."),
+                message: crate::tr!(plugins::merged_by_itself_check),
                 record: step,
                 merge: None,
             });
         }
         let reason = if agent {
-            crate::tr!("вы попросили объединить через агента")
+            crate::tr!(plugins::you_asked_to)
         } else if !mechanical.conflicts.is_empty() {
             crate::tr!(
-                "правки в одних и тех же местах: {list}",
+                plugins::edits_in_same,
                 list = mechanical.conflicts.iter().map(|c| c.path.as_str()).collect::<Vec<_>>().join(", ")
             )
         } else {
-            crate::tr!("само объединилось, но проверка не прошла")
+            crate::tr!(plugins::merged_by_itself_but)
         };
         let merge = MergeState {
             app: id.to_string(),
@@ -506,10 +494,7 @@ impl Workshop {
         history.tell(id, "merge");
         Ok(MergeReport {
             state: "agent",
-            message: crate::tr!(
-                "Объединяет агент: {reason}. Если ему будет непонятно, что оставить, он спросит.",
-                reason = reason
-            ),
+            message: crate::tr!(plugins::agent_is_merging, reason = reason),
             record: None,
             merge: Some(merge),
         })
@@ -542,8 +527,8 @@ impl Workshop {
 
     /// The merge under way, for the agent: the three versions of its conflicting files (or of `path`).
     pub fn merge_files(&self, id: &str, path: Option<&str>) -> Result<Value, ApiError> {
-        let history = self.history().ok_or_else(|| ApiError::conflict(crate::tr!("Истории здесь нет.")))?;
-        let merge = state(history, id).ok_or_else(|| ApiError::conflict(crate::tr!("Объединения сейчас нет.")))?;
+        let history = self.history().ok_or_else(|| ApiError::conflict(crate::tr!(plugins::there_is_no_history)))?;
+        let merge = state(history, id).ok_or_else(|| ApiError::conflict(crate::tr!(plugins::there_is_no_merge)))?;
         let tree_of = |record: Option<&str>| record.and_then(|record| history.record(record)).map(|record| record.tree);
         let (base, ours, theirs) =
             (tree_of(merge.base.as_deref()), tree_of(Some(&merge.ours)), tree_of(Some(&merge.theirs)));
@@ -579,8 +564,9 @@ impl Workshop {
 
     /// The agent's end of a merge: the draft checked, a step with both parents, the merge gone.
     pub async fn finish_merge(&self, id: &str) -> Result<String, ApiError> {
-        let history = self.history().ok_or_else(|| ApiError::conflict(crate::tr!("Истории здесь нет.")))?.clone();
-        let merge = state(&history, id).ok_or_else(|| ApiError::conflict(crate::tr!("Объединения сейчас нет.")))?;
+        let history =
+            self.history().ok_or_else(|| ApiError::conflict(crate::tr!(plugins::there_is_no_history)))?.clone();
+        let merge = state(&history, id).ok_or_else(|| ApiError::conflict(crate::tr!(plugins::there_is_no_merge)))?;
         let report = self.check(id).await?;
         if !report.ok {
             return Err(ApiError::bad_request("Проверка не прошла: исправь, потом finish_merge."));
@@ -588,7 +574,7 @@ impl Workshop {
         let mut meta = StepMeta::new(RecordKind::Merge, Author { who: Who::Agent, name: None, via: None });
         meta.other = Some(merge.theirs.clone());
         meta.asked = merge.asked.clone();
-        meta.note = Some(crate::tr!("объединено агентом: {reason}", reason = merge.reason));
+        meta.note = Some(crate::tr!(plugins::merged_by_agent, reason = merge.reason));
         history.step(id, meta);
         forget(&history, id);
         history.tell(id, "merge");
@@ -597,7 +583,7 @@ impl Workshop {
 
     /// The agent's question: the merge waits for the owner's answer.
     pub fn ask_owner(&self, id: &str, text: &str, options: Vec<String>) -> Result<String, ApiError> {
-        let history = self.history().ok_or_else(|| ApiError::conflict(crate::tr!("Истории здесь нет.")))?;
+        let history = self.history().ok_or_else(|| ApiError::conflict(crate::tr!(plugins::there_is_no_history)))?;
         let Some(mut merge) = state(history, id) else {
             return Ok("Объединения нет: просто задай вопрос в ответе.".into());
         };
@@ -615,9 +601,10 @@ impl Workshop {
 
     /// The owner's answer: the message the agent goes on with.
     pub fn answer_merge(&self, id: &str, choice: &str) -> Result<String, ApiError> {
-        let history = self.history().ok_or_else(|| ApiError::conflict(crate::tr!("Истории здесь нет.")))?;
-        let mut merge = state(history, id).ok_or_else(|| ApiError::conflict(crate::tr!("Объединения сейчас нет.")))?;
-        let question = merge.question.take().ok_or_else(|| ApiError::conflict(crate::tr!("Вопроса нет.")))?;
+        let history = self.history().ok_or_else(|| ApiError::conflict(crate::tr!(plugins::there_is_no_history)))?;
+        let mut merge = state(history, id).ok_or_else(|| ApiError::conflict(crate::tr!(plugins::there_is_no_merge)))?;
+        let question =
+            merge.question.take().ok_or_else(|| ApiError::conflict(crate::tr!(plugins::there_is_no_question)))?;
         save(history, &merge).map_err(ApiError::internal)?;
         history.tell(id, "merge");
         Ok(format!(
@@ -629,17 +616,17 @@ impl Workshop {
 
     /// «Отменить»: the draft back to its step before the merge.
     pub fn cancel_merge(&self, id: &str) -> Result<(), ApiError> {
-        let history = self.history().ok_or_else(|| ApiError::conflict(crate::tr!("Истории здесь нет.")))?.clone();
-        let merge = state(&history, id).ok_or_else(|| ApiError::conflict(crate::tr!("Объединения сейчас нет.")))?;
+        let history =
+            self.history().ok_or_else(|| ApiError::conflict(crate::tr!(plugins::there_is_no_history)))?.clone();
+        let merge = state(&history, id).ok_or_else(|| ApiError::conflict(crate::tr!(plugins::there_is_no_merge)))?;
         self.activity().stop(id);
-        let ours = history
-            .record(&merge.ours)
-            .ok_or_else(|| ApiError::conflict(crate::tr!("Шага до объединения уже нет.")))?;
+        let ours =
+            history.record(&merge.ours).ok_or_else(|| ApiError::conflict(crate::tr!(plugins::step_before_merge)))?;
         history.materialize(&ours.tree, &history.dev_dir().join(id), true).map_err(ApiError::conflict)?;
         forget(&history, id);
         let mut meta = StepMeta::new(RecordKind::Restore, Author::new(Who::Hand));
         meta.from = Some(merge.ours.clone());
-        meta.note = Some(crate::tr!("объединение отменено"));
+        meta.note = Some(crate::tr!(plugins::merge_cancelled));
         history.step(id, meta);
         history.tell(id, "merge");
         Ok(())

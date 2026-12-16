@@ -127,10 +127,7 @@ impl HouseFiles {
         }
         let reads = SEEING.contains(&letter.handle.as_str()) || READING.contains(&letter.handle.as_str());
         if reads && letter.trail.through_cloud() && !rule.model {
-            return Err(BusError::Denied(crate::tr!(
-                "модель дома в облаке, а папка «{name}» ей закрыта: галочка «Модель может читать» в разделе «Папки»",
-                name = ATTACHED
-            )));
+            return Err(BusError::Denied(crate::tr!(plugins::home_s_model, name = ATTACHED)));
         }
         Ok(())
     }
@@ -248,7 +245,7 @@ impl HouseFiles {
         if let Some((_, place)) = self.turbo_drive(&letter.to) {
             self.drive_word(&letter)?;
             if CHANGING.contains(&letter.handle.as_str()) && letter.handle != "copy" {
-                return Err(BusError::Denied(crate::tr!("Флешка другого компьютера отсюда только для чтения.")));
+                return Err(BusError::Denied(crate::tr!(devices::another_computer_s)));
             }
             return self.there(&place, &letter).await;
         }
@@ -270,9 +267,7 @@ impl HouseFiles {
                 let to = letter.input.get("to").and_then(Value::as_str).unwrap_or_default();
                 // A move between two computers is not one letter: the person copies it in the panel.
                 if !to.starts_with(&format!("{}/home/", address::FILES)) {
-                    return Err(BusError::Failed(crate::tr!(
-                        "Перенести файл с одного компьютера на другой голосом нельзя: сделайте это в пульте."
-                    )));
+                    return Err(BusError::Failed(crate::tr!(devices::file_cannot_be)));
                 }
             }
             return match place.as_str() {

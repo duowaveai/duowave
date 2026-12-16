@@ -73,6 +73,23 @@
 /* A connection's mark: its brand, or the first letter of its name, in a round tile. */
 .k-set-agent-mark { font-size: 14px; line-height: 1; font-weight: 600; color: var(--k-text); }
 .k-set-agent-mark.is-lg { font-size: 18px; }
+/* A catalog card's own mark (screens/connectors.tsx, CardMark): the card's colour of this theme, else the text's. The
+   theme selectors are those of brand-icons.css. */
+.k-set-agent-card-mark { color: var(--k-card-dark, currentColor); }
+html[data-theme='light'] .k-set-agent-card-mark { color: var(--k-card-light, currentColor); }
+/* A step's main button with a quiet link under it: «Подключить», then «Свой ключ» (screens/mcp.tsx). */
+.k-set-agent-step-end { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.k-set-agent-step-end > .k-link-button { align-self: center; }
+/* «Найти ещё» (screens/mcp.tsx, RegistrySearch): the field and its button in one line; a find's address in full. */
+.k-set-agent-find { display: flex; gap: 8px; align-items: center; }
+.k-set-agent-find > .k-search,
+.k-set-agent-find > .k-input { flex: 1; min-width: 0; }
+.k-set-agent-address { overflow-wrap: anywhere; }
+/* «Наборы» (screens/set/agent-sets.tsx): a set's green line (§4 «Text only»), and one category of «Работает с». */
+.k-note.k-set-agent-green { background: color-mix(in srgb, var(--k-ok) 12%, var(--k-surface)); }
+.k-set-agent-works { display: flex; flex-direction: column; gap: 8px; }
+.k-set-agent-works + .k-set-agent-works { margin-top: 8px; }
+.k-set-agent-works > p { margin: 0; }
 
 /* ─── Windows: radio rows, key rows, copy blocks, contacts ─────── */
 .k-set-agent-radios { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }

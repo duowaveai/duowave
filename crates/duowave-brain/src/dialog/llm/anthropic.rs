@@ -403,12 +403,12 @@ const LONGEST_RETRY_WAIT: Duration = Duration::from_secs(60);
 
 /// Anthropic could not be reached: said to the person (the brain's check, «Спросить мозг»).
 fn unreachable() -> String {
-    crate::tr!("Claude сейчас недоступен: нет связи с Anthropic.")
+    crate::tr!(services::claude_is_unavailable)
 }
 
 /// Anthropic took the request and did not answer in time.
 fn timed_out() -> String {
-    crate::tr!("Claude сейчас недоступен: Anthropic не ответил вовремя.")
+    crate::tr!(services::claude_is_unavailable_now)
 }
 
 fn should_retry(response: &reqwest::Response) -> bool {

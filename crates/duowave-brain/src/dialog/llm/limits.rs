@@ -404,7 +404,7 @@ impl ProviderCell {
             return None;
         }
         state.near_said = Some(key);
-        Some(crate::tr!("Дневной лимит {title} почти закончился.", title = self.title()))
+        Some(crate::tr!(services::title_daily_limit, title = self.title()))
     }
 }
 
@@ -587,18 +587,18 @@ pub fn system_zone() -> Option<String> {
 /// The genitive month, translated.
 fn month_name(month0: u32) -> String {
     match month0 {
-        0 => crate::tr!("января"),
-        1 => crate::tr!("февраля"),
-        2 => crate::tr!("марта"),
-        3 => crate::tr!("апреля"),
-        4 => crate::tr!("мая"),
-        5 => crate::tr!("июня"),
-        6 => crate::tr!("июля"),
-        7 => crate::tr!("августа"),
-        8 => crate::tr!("сентября"),
-        9 => crate::tr!("октября"),
-        10 => crate::tr!("ноября"),
-        _ => crate::tr!("декабря"),
+        0 => crate::tr!(services::january),
+        1 => crate::tr!(services::february),
+        2 => crate::tr!(services::march),
+        3 => crate::tr!(services::april),
+        4 => crate::tr!(services::may),
+        5 => crate::tr!(services::june),
+        6 => crate::tr!(services::july),
+        7 => crate::tr!(services::august),
+        8 => crate::tr!(services::september),
+        9 => crate::tr!(services::october),
+        10 => crate::tr!(services::november),
+        _ => crate::tr!(services::december),
     }
 }
 
@@ -612,9 +612,9 @@ fn when_words(until: DateTime<Utc>, now: DateTime<Utc>, timezone: Option<&str>) 
     let time = format!("{}:{:02}", at.hour(), at.minute());
     let days = (at.date() - today.date()).num_days();
     Some(match days {
-        ..=0 => crate::tr!("в {time}", time = time),
-        1 => crate::tr!("завтра в {time}", time = time),
-        _ => crate::tr!("{day} {month} в {time}", day = at.day(), month = month_name(at.month0()), time = time),
+        ..=0 => crate::tr!(services::at_time, time = time),
+        1 => crate::tr!(services::tomorrow_at_time, time = time),
+        _ => crate::tr!(services::on_day_month, day = at.day(), month = month_name(at.month0()), time = time),
     })
 }
 
@@ -623,9 +623,9 @@ fn after_words(until: DateTime<Utc>, now: DateTime<Utc>, timezone: Option<&str>)
     let (at, today) = (local(until, timezone)?, local(now, timezone)?);
     let time = format!("{}:{:02}", at.hour(), at.minute());
     Some(match (at.date() - today.date()).num_days() {
-        ..=0 => crate::tr!("после {time}", time = time),
-        1 => crate::tr!("завтра после {time}", time = time),
-        _ => crate::tr!("{day} {month} после {time}", day = at.day(), month = month_name(at.month0()), time = time),
+        ..=0 => crate::tr!(services::after_time, time = time),
+        1 => crate::tr!(services::after_time_tomorrow, time = time),
+        _ => crate::tr!(services::after_time_on, day = at.day(), month = month_name(at.month0()), time = time),
     })
 }
 
@@ -633,32 +633,32 @@ fn after_words(until: DateTime<Utc>, now: DateTime<Utc>, timezone: Option<&str>)
 fn date_words(until: DateTime<Utc>, now: DateTime<Utc>, timezone: Option<&str>) -> Option<String> {
     let (at, today) = (local(until, timezone)?, local(now, timezone)?);
     Some(match (at.date() - today.date()).num_days() {
-        ..=0 => crate::tr!("сегодня"),
-        1 => crate::tr!("завтра"),
-        _ => crate::tr!("{day} {month}", day = at.day(), month = month_name(at.month0())),
+        ..=0 => crate::tr!(services::today),
+        1 => crate::tr!(services::tomorrow),
+        _ => crate::tr!(services::day_month, day = at.day(), month = month_name(at.month0())),
     })
 }
 
 /// «Через минуту», «через N мин», «позже».
 fn wait_words(seconds: Option<u64>) -> String {
     match seconds.map(|seconds| seconds.div_ceil(60)) {
-        None | Some(0) => crate::tr!("позже"),
-        Some(1) => crate::tr!("через минуту"),
-        Some(minutes) => crate::tr!("через {minutes} мин", minutes = minutes),
+        None | Some(0) => crate::tr!(services::later),
+        Some(1) => crate::tr!(services::in_minute),
+        Some(minutes) => crate::tr!(services::in_minutes_min, minutes = minutes),
     }
 }
 
 /// What happened, in one sentence: «Дневной лимит DuoWave закончился.»
 pub fn headline(limit: &Limit, title: &str) -> String {
     match limit.reason {
-        LimitReason::Busy | LimitReason::Later => crate::tr!("Слишком много запросов к {title}.", title = title),
-        LimitReason::Day => crate::tr!("Дневной лимит {title} закончился.", title = title),
-        LimitReason::Week => crate::tr!("Лимит {title} на эту неделю закончился.", title = title),
-        LimitReason::Plan => crate::tr!("Лимит подписки {title} закончился.", title = title),
-        LimitReason::Service => crate::tr!("{title} сейчас перегружен.", title = title),
-        LimitReason::Credits => crate::tr!("Деньги на счёте {title} закончились.", title = title),
-        LimitReason::Ended => crate::tr!("Доступ к {title} закончился.", title = title),
-        LimitReason::Revoked => crate::tr!("Подключение {title} отключено.", title = title),
+        LimitReason::Busy | LimitReason::Later => crate::tr!(services::too_many_requests, title = title),
+        LimitReason::Day => crate::tr!(services::title_daily_limit_is, title = title),
+        LimitReason::Week => crate::tr!(services::title_limit_for, title = title),
+        LimitReason::Plan => crate::tr!(services::title_subscription_limit, title = title),
+        LimitReason::Service => crate::tr!(services::title_is_overloaded, title = title),
+        LimitReason::Credits => crate::tr!(services::title_account_is, title = title),
+        LimitReason::Ended => crate::tr!(services::access_to_title, title = title),
+        LimitReason::Revoked => crate::tr!(services::title_connection_is, title = title),
     }
 }
 
@@ -667,28 +667,28 @@ pub fn phrase(limit: &Limit, title: &str, now: DateTime<Utc>, timezone: Option<&
     let head = headline(limit, title);
     let when = limit.until.and_then(|until| when_words(until, now, timezone));
     let tail = match limit.reason {
-        LimitReason::Busy => crate::tr!("Попробуйте {when}.", when = wait_words(limit.wait_seconds)),
+        LimitReason::Busy => crate::tr!(services::try_again_when, when = wait_words(limit.wait_seconds)),
         LimitReason::Later | LimitReason::Service => {
             match limit.until.and_then(|until| after_words(until, now, timezone)) {
-                Some(after) => crate::tr!("Попробуйте {after}.", after = after),
-                None => crate::tr!("Попробуйте позже."),
+                Some(after) => crate::tr!(services::try_again_after, after = after),
+                None => crate::tr!(services::try_again_later),
             }
         }
         LimitReason::Day => match when {
-            Some(when) => crate::tr!("Он обновится {when}.", when = when),
-            None => crate::tr!("Он обновится завтра."),
+            Some(when) => crate::tr!(services::it_renews_when, when = when),
+            None => crate::tr!(services::it_renews_tomorrow),
         },
         LimitReason::Week => match limit.until.and_then(|until| date_words(until, now, timezone)) {
-            Some(date) => crate::tr!("Он обновится {date}.", date = date),
-            None => crate::tr!("Загляните в кабинет {title}.", title = title),
+            Some(date) => crate::tr!(services::it_renews_date, date = date),
+            None => crate::tr!(services::check_your_title, title = title),
         },
         LimitReason::Plan => match when {
-            Some(when) => crate::tr!("Он обновится {when}.", when = when),
-            None => crate::tr!("Выберите в пульте другую модель или подождите."),
+            Some(when) => crate::tr!(services::it_renews_when, when = when),
+            None => crate::tr!(services::choose_another_model),
         },
-        LimitReason::Credits => crate::tr!("Пополните счёт или выберите в пульте другую модель."),
-        LimitReason::Ended => crate::tr!("Загляните в кабинет {title}.", title = title),
-        LimitReason::Revoked => crate::tr!("Подключите {title} заново.", title = title),
+        LimitReason::Credits => crate::tr!(services::top_up_account),
+        LimitReason::Ended => crate::tr!(services::check_your_title, title = title),
+        LimitReason::Revoked => crate::tr!(services::connect_title_again, title = title),
     };
     format!("{head} {tail}")
 }
@@ -702,20 +702,16 @@ pub fn notice(limit: &Limit, title: &str, backup: &str, now: DateTime<Utc>, time
     };
     let tail = match until {
         Some((at, today)) if at.date() == today.date() => {
-            crate::tr!(
-                "До {time} отвечает {backup}.",
-                time = format!("{}:{:02}", at.hour(), at.minute()),
-                backup = backup
-            )
+            crate::tr!(services::until_time_backup, time = format!("{}:{:02}", at.hour(), at.minute()), backup = backup)
         }
-        _ => crate::tr!("Пока отвечает {backup}.", backup = backup),
+        _ => crate::tr!(services::for_now_backup, backup = backup),
     };
     format!("{head} {tail}")
 }
 
 /// The question in «Вместе», asked once a pause: the words, then «Пока передавать вопросы Алисе?».
 pub fn ask_words(limit: &Limit, title: &str, now: DateTime<Utc>, timezone: Option<&str>) -> String {
-    format!("{} {}", phrase(limit, title, now, timezone), crate::tr!("Пока передавать вопросы Алисе?"))
+    format!("{} {}", phrase(limit, title, now, timezone), crate::tr!(services::hand_questions_to))
 }
 
 /// The same with the station's last time zone and the clock now.

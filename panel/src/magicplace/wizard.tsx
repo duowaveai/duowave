@@ -14,7 +14,8 @@ import { KCheck } from '../kit/icons';
 import { Button } from '../kit/parts';
 import { usePanel } from '../shell/context';
 import { Sheet, WinRow, WinSection } from '../ui/sheet';
-import { PackageThumb, busRights, isInstalled, placeOf, rightsLines } from '../screens/catalog';
+import { PackageThumb, busRights, canManage, isBlocked, isInstalled, placeOf, rightsLines } from '../screens/catalog';
+import { GreenLine } from '../screens/set/agent-sets';
 import { EnginePicker, defaultEngine, engineStatus, fitsDisk, noRoom, planGb as gb, usableEngines as usable } from '../ui/voice-plan';
 import { openTarget } from './section';
 import {
@@ -91,8 +92,49 @@ function sizeOf(entry: CatalogEntry): string {
     return entry.sizeMb ? `${place} · ${tr.wizard.sizeMb(entry.sizeMb)}` : place;
 }
 
+/**
+ * A set's app as the wizard sees it (docs/plans/connections.md, §4, decision 9): it installs, the home has it
+ * («Уже стоит»), it does not fit this home (with its reason), none of this home's catalogs has it, or only the admin
+ * installs apps.
+ */
+interface SetApp {
+    id: string;
+    title: string;
+    entry?: CatalogEntry;
+    state: 'install' | 'there' | 'noFit' | 'missing' | 'admin';
+}
+
+/** The apps a set names, each once: the set's own list, not `companions`. `only`: just these (an added set's new ones). */
+function setAppsOf(entry: CatalogEntry, all: CatalogEntry[], only?: string[]): SetApp[] {
+    if (entry.kind !== 'set') return [];
+    const ids = [...new Set(entry.set?.apps ?? [])].filter((id) => !only || only.includes(id));
+    return ids.map((id): SetApp => {
+        const item = all.find((one) => one.id === id);
+        if (!item) return { id, title: id, state: 'missing' };
+        if (isInstalled(item)) return { id, title: item.title, entry: item, state: 'there' };
+        if (isBlocked(item) || item.state !== 'available') return { id, title: item.title, entry: item, state: 'noFit' };
+        return { id, title: item.title, entry: item, state: canManage(item.kind) ? 'install' : 'admin' };
+    });
+}
+
+/** Why a set's app is not installed by the wizard, in the set's words. */
+function setAppNote(app: SetApp): string {
+    const t = tr.sets;
+    if (app.state === 'there') return t.appThere;
+    if (app.state === 'missing') return t.appMissing;
+    if (app.state === 'admin') return t.appAdmin;
+    return [t.appNoFit, app.entry?.reason].filter(Boolean).join(': ');
+}
+
 /** Все пакеты установки по порядку: сам пакет и его пары, которых ещё нет и которые можно поставить. */
-function partsOf(entry: CatalogEntry, all: CatalogEntry[]): CatalogEntry[] {
+function partsOf(entry: CatalogEntry, all: CatalogEntry[], only?: string[]): CatalogEntry[] {
+    if (entry.kind === 'set')
+        return [
+            entry,
+            ...setAppsOf(entry, all, only)
+                .filter((app) => app.state === 'install')
+                .map((app) => app.entry as CatalogEntry),
+        ];
     const pairs = (entry.companions ?? [])
         .map((pair) => all.find((item) => item.id === pair.id))
         .filter((item): item is CatalogEntry => !!item && (isInstalled(item) || item.state === 'available'));
@@ -144,20 +186,33 @@ function plan(
     parts: CatalogEntry[],
     onChanged?: () => void,
     voice?: { plan: HomeVoicePlan; engine: string | null },
+    skipped: SetApp[] = [],
 ): StepPlan[] {
     const t = tr.wizard;
-    const steps: StepPlan[] = parts.map((part) => ({
-        key: `pkg:${part.id}`,
-        title: t.stepPackage(t.quote(part.title)),
-        run: async () => {
-            const fresh = (await api.packagesCatalog()).packages.find((item) => item.id === part.id);
-            if (!fresh || !isInstalled(fresh)) {
-                await api.installPackage(part.id, part.version, true, busRights(part).length > 0);
-                onChanged?.();
-            }
-            return { state: 'done', note: t.donePackage };
-        },
-    }));
+    const set = entry.kind === 'set';
+    const steps: StepPlan[] = parts.map((part) => {
+        // A set's app the wizard installed is noted as the set's (`members`); a retry notes it if the note failed.
+        let put = false;
+        const own = part.id === entry.id;
+        return {
+            key: `pkg:${part.id}`,
+            title: set && own ? tr.sets.stepSet(t.quote(part.title)) : t.stepPackage(t.quote(part.title)),
+            run: async () => {
+                const fresh = (await api.packagesCatalog()).packages.find((item) => item.id === part.id);
+                if (!fresh || !isInstalled(fresh)) {
+                    await api.installPackage(part.id, part.version, true, busRights(part).length > 0);
+                    put = true;
+                    onChanged?.();
+                }
+                if (set && own) return { state: 'done', note: put ? tr.sets.doneSet : tr.sets.setThere };
+                if (set && put) await api.noteSetMember(entry.id, 'app', part.id);
+                return { state: 'done', note: t.donePackage };
+            },
+        };
+    });
+    // A set's apps the wizard does not install: each says why, none stops the rest.
+    for (const app of skipped)
+        steps.push({ key: `set:${app.id}`, title: t.quote(app.title), run: async () => ({ state: 'skip', note: setAppNote(app) }) });
     // Выбор модели — центру до всех шагов, и дождаться (21.11): без этого персонаж вставал и центр говорил его Турбо
     // раньше, чем выбор сохранился, — Турбо ставил другую модель. Центр помнит выбор по пакету и передаст его Турбо,
     // когда персонаж встанет. Не сохранился — первый шаг падает со словами центра, «Повторить» сохраняет снова.
@@ -336,6 +391,8 @@ function Wizard({ opening, onClose }: { opening: WizardOpening; onClose: () => v
     /** Свой шлюз или центр дома через проход помощника (первые шаги на компьютере, п. 42). */
     const api = installApi(opening.station);
     const [parts, setParts] = useState<CatalogEntry[]>([entry]);
+    /** A set's apps the wizard does not install («Уже стоит», «не пойдёт здесь», «нет в каталоге этого дома»). */
+    const [skipped, setSkipped] = useState<SetApp[]>([]);
     /** Пары прочитаны из каталога (или не прочитались): продолжать начатое можно только после этого. */
     const [read, setRead] = useState(false);
     const [phase, setPhase] = useState<'ask' | 'run' | 'end'>(opening.resume ? 'run' : 'ask');
@@ -370,7 +427,9 @@ function Wizard({ opening, onClose }: { opening: WizardOpening; onClose: () => v
             .packagesCatalog()
             .then((view) => {
                 if (!alive.current) return;
-                setParts(partsOf(view.packages.find((item) => item.id === entry.id) ?? entry, view.packages));
+                const fresh = view.packages.find((item) => item.id === entry.id) ?? entry;
+                setParts(partsOf(fresh, view.packages, opening.only));
+                setSkipped(setAppsOf(fresh, view.packages, opening.only).filter((app) => app.state !== 'install'));
                 // Слова, что уже стоят: персонаж без своего слова зовётся ими (п. 49) — слово работает для любого.
                 setWords(view.packages.filter(isInstalled).map(wordOf).filter((word): word is string => !!word));
             })
@@ -438,7 +497,7 @@ function Wizard({ opening, onClose }: { opening: WizardOpening; onClose: () => v
 
     const start = (): void => {
         // Выбор модели центру уходит первым шагом и дожидается ответа (plan, 21.11) — не вдогонку шагам.
-        plans.current = plan(api, entry, parts, opening.onChanged, voicePlan ? { plan: voicePlan, engine } : undefined);
+        plans.current = plan(api, entry, parts, opening.onChanged, voicePlan ? { plan: voicePlan, engine } : undefined, skipped);
         // Голос персонажа ставится на Турбо (модель — гигабайты): пилюля «донастраивается» живёт, пока он не включится, —
         // и когда мастер кончился, и после перезагрузки окна (уход в окно колонки после первых шагов, п. 69).
         if (entry.kind === 'character' && voicePlan?.turbo && voicePlan.plan && !voicePlan.plan.voiceOn && !noRoom(voicePlan))
@@ -508,13 +567,17 @@ function Wizard({ opening, onClose }: { opening: WizardOpening; onClose: () => v
     const picked = choices.find((choice) => choice.id === engine);
     const computer = voicePlan?.plan?.computer ?? voicePlan?.turbo?.name ?? '';
     const rights = [...new Set(parts.flatMap(rightsLines))];
+    // A set is added, not installed (decision 11): its skills come in, its apps install as usual.
+    const set = entry.kind === 'set';
+    const setSub = (part: CatalogEntry): string =>
+        isInstalled(part) ? tr.sets.setThere : tr.sets.meta(Array.isArray(part.set?.skills) ? part.set.skills.length : 0);
 
     if (phase === 'ask' && !asking) return null;
     if (phase === 'ask')
         return (
             <Sheet
-                title={t.title(t.quote(entry.title))}
-                about={t.lead}
+                title={set ? tr.sets.wizardTitle(t.quote(entry.title)) : t.title(t.quote(entry.title))}
+                about={set ? tr.sets.wizardLead : t.lead}
                 onClose={close}
                 footer={
                     <>
@@ -523,7 +586,7 @@ function Wizard({ opening, onClose }: { opening: WizardOpening; onClose: () => v
                             {t.cancel}
                         </Button>
                         <Button kind="dark" disabled={!read || voicePlan === undefined} onClick={start}>
-                            {t.start}
+                            {set ? tr.sets.wizardStart : t.start}
                         </Button>
                     </>
                 }
@@ -534,7 +597,21 @@ function Wizard({ opening, onClose }: { opening: WizardOpening; onClose: () => v
                             key={part.id}
                             icon={<PackageThumb url={part.preview?.image ? api.mediaPath(part.preview.image) : null} />}
                             title={part.title}
-                            sub={at > 0 ? (entry.companions?.find((pair) => pair.id === part.id)?.why ?? sizeOf(part)) : sizeOf(part)}
+                            sub={
+                                set && at === 0
+                                    ? setSub(part)
+                                    : at > 0
+                                      ? (entry.companions?.find((pair) => pair.id === part.id)?.why ?? sizeOf(part))
+                                      : sizeOf(part)
+                            }
+                        />
+                    ))}
+                    {skipped.map((app) => (
+                        <WinRow
+                            key={app.id}
+                            icon={<PackageThumb url={app.entry?.preview?.image ? api.mediaPath(app.entry.preview.image) : null} />}
+                            title={app.title}
+                            sub={setAppNote(app)}
                         />
                     ))}
                     {character && picked && computer ? (
@@ -552,6 +629,7 @@ function Wizard({ opening, onClose }: { opening: WizardOpening; onClose: () => v
                 {character && <EnginePicker plan={voicePlan} engine={engine} onSelect={setEngine} />}
                 {/* Своего слова у персонажа нет — честно, как его звать: прежним словом или «Алиса» (п. 49). */}
                 {character && !own && <p class="k-small">{t.callAsBefore([...words, tr.wizard.alice])}</p>}
+                {set && <GreenLine />}
                 {rights.length > 0 && (
                     <WinSection title={t.rights}>
                         <ul class="k-apps-rights">
@@ -573,7 +651,7 @@ function Wizard({ opening, onClose }: { opening: WizardOpening; onClose: () => v
     const open = !character && phase === 'end' ? openTarget({ ...entry, installed: entry.version }, panel.go) : null;
     return (
         <Sheet
-            title={phase === 'end' ? t.doneTitle : t.busyTitle(t.quote(entry.title))}
+            title={phase === 'end' ? t.doneTitle : set ? tr.sets.wizardBusy(t.quote(entry.title)) : t.busyTitle(t.quote(entry.title))}
             about={phase === 'end' ? undefined : t.later}
             onClose={close}
             footer={
@@ -607,15 +685,17 @@ function Wizard({ opening, onClose }: { opening: WizardOpening; onClose: () => v
             </div>
             {phase === 'end' && (
                 <p class="k-apps-say" role="status">
-                    {later
-                        ? t.readyLater
-                        : talks
-                          ? word
-                              ? t.sayWord(word)
-                              : character
-                                ? t.sayAlice(name)
-                                : t.readyApp(t.quote(entry.title))
-                          : (appHint ?? t.readyApp(t.quote(entry.title)))}
+                    {set
+                        ? tr.sets.wizardDone(t.quote(entry.title))
+                        : later
+                          ? t.readyLater
+                          : talks
+                            ? word
+                                ? t.sayWord(word)
+                                : character
+                                  ? t.sayAlice(name)
+                                  : t.readyApp(t.quote(entry.title))
+                            : (appHint ?? t.readyApp(t.quote(entry.title)))}
                 </p>
             )}
         </Sheet>

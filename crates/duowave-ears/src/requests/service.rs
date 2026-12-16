@@ -356,8 +356,7 @@ impl RequestsService {
         let days = days
             .and_then(Value::as_f64)
             .filter(|days| days.fract() == 0.0 && (0.0..=3650.0).contains(days))
-            .ok_or_else(|| ApiError::bad_request(crate::tr!("days: целое число от 0 до 3650.")))?
-            as u32;
+            .ok_or_else(|| ApiError::bad_request(crate::tr!(placement::days_whole_number)))? as u32;
         self.settings.set(&KEEP_REQUESTS, &days, actor)?;
         self.keep_days.store(days, Ordering::Relaxed);
         self.prune(now_ms());
@@ -753,7 +752,7 @@ async fn one(
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> ApiResult<RequestView> {
     let principal = caller.signed_in()?.clone();
-    let found = requests.one(&id)?.ok_or_else(|| ApiError::not_found(crate::tr!("Такого запроса нет в журнале.")))?;
+    let found = requests.one(&id)?.ok_or_else(|| ApiError::not_found(crate::tr!(works::there_is_no_such_request)))?;
     let journal = crate::core::identity::can(Some(&principal), JOURNAL_VIEW);
     let said = found
         .origin
@@ -761,7 +760,7 @@ async fn one(
         .and_then(|origin| origin.who.as_deref())
         .is_some_and(|who| who == principal.name || who == principal.id);
     if !journal && !said {
-        return Err(ApiError::forbidden(crate::tr!("Этот запрос виден только тому, кто его сказал.")));
+        return Err(ApiError::forbidden(crate::tr!(works::only_person_who)));
     }
     Ok(ok(found))
 }

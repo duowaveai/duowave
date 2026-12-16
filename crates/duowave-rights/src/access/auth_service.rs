@@ -558,10 +558,7 @@ impl AuthService {
             self.tell_admins(
                 "outside",
                 &format!("locked:{user_id}:{}", now / CODES_LOCK_MS),
-                &crate::tr!(
-                    "Вход снаружи для «{name}» закрыт на час: десять неверных кодов подряд. Если это не {name}, смените пароль этого человека.",
-                    name = name
-                ),
+                &crate::tr!(services::sign_in_from, name = name),
             );
             return Ok(CodeResult::Locked { wait_ms });
         };
@@ -574,18 +571,15 @@ impl AuthService {
         let name = who.name.clone();
         let signed_in = self.signed_in(who, source, Scope::Outside, now)?;
         let device: String = device.chars().filter(|c| !c.is_control()).take(80).collect();
-        let device = if device.trim().is_empty() {
-            crate::tr!("неизвестный браузер")
-        } else {
-            device.trim().to_string()
-        };
+        let device =
+            if device.trim().is_empty() { crate::tr!(services::unknown_browser) } else { device.trim().to_string() };
         let mark = if remember { Some(self.factors.remember(&user_id, version, &device, now)?) } else { None };
         let outcome = if proof == Proof::Recovery { "recovery" } else { "ok" };
         self.outside_event(Some(&user_id), waiting.way, outcome, true, source);
         self.tell_admins(
             "outside",
             &format!("device:{user_id}:{now}"),
-            &crate::tr!("Вход снаружи: {name}, новое устройство, {device}.", name = name, device = device),
+            &crate::tr!(services::sign_in_from_outside, name = name, device = device),
         );
         Ok(CodeResult::Ok { signed_in: Box::new(signed_in), mark })
     }

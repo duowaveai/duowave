@@ -9,7 +9,7 @@
 import type { JSX } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 
-import { AgentLinkView, OwnAgentStatus, api, can, problemOf } from '../../api';
+import { AgentLinkView, OwnAgentStatus, SetView, api, can, problemOf } from '../../api';
 import { tr } from '../../i18n';
 import { KAgent, KFolder, KGlobe, KModel, KPlug } from '../../kit/icons';
 import { Button, Progress, Row, Section, SkeletonRows, StatusDot, Tile, type Tone } from '../../kit/parts';
@@ -21,6 +21,7 @@ import { AgentLinkWindow, ConnectionTile, Problem } from '../connectors';
 import { connectedApart, ownAgentMoving, ownAgentPercent, ownAgentShown } from '../own-agent-model';
 import { useWorkSystems } from '../work-folders';
 import { BoxesSection, MachineRows, RightsSection, useAgentMachine, useAgentRights } from './agent-machine';
+import { SetsSection } from './agent-sets';
 import { SkillsSection } from './agent-skills';
 import { TakersSection } from './agent-takers';
 import '../../kit/areas/set-agent.css';
@@ -73,6 +74,8 @@ export function AgentPage() {
     const [error, setError] = useState<string | null>(null);
     const [connecting, setConnecting] = useState(false);
     const [opened, setOpened] = useState<string | null>(null);
+    // The home's sets as «Наборы» read them: «Скиллы» names the set of a skill and rereads when one switches.
+    const [sets, setSets] = useState<SetView[]>([]);
     const status = read.status;
     // The machine's RAM, disk and logs, and the rights as a choice (stage 10, items 2 and 3): only where the gateway has them.
     const machineOn = mayManage && read.known && !!status && ownAgentShown(status);
@@ -288,7 +291,8 @@ export function AgentPage() {
                 </Section>
             )}
 
-            {can('settings.edit') && <SkillsSection />}
+            {can('settings.edit') && <SetsSection onRead={setSets} />}
+            {can('settings.edit') && <SkillsSection sets={sets} />}
 
             {removable && mayLink && (
                 <button type="button" class="k-set-agent-remove" disabled={waiting} onClick={() => void remove()}>

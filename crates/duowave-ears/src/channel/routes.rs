@@ -100,7 +100,7 @@ pub struct VoiceView {
 }
 
 fn no_ear() -> ApiError {
-    ApiError::conflict(crate::tr!("У этого шлюза нет уха: компьютер слышит и говорит сам в приложении DuoWave на Mac."))
+    ApiError::conflict(crate::tr!(devices::this_gateway_has))
 }
 
 fn channel_of(handle: &VoiceHandle) -> Result<&Arc<VoiceChannel>, ApiError> {
@@ -225,7 +225,7 @@ async fn set(
     }
     if let Some(activation) = body.get("activation") {
         voice.activation = serde_json::from_value(activation.clone())
-            .map_err(|_| ApiError::bad_request(crate::tr!("Нет такого способа держать клавишу.")))?;
+            .map_err(|_| ApiError::bad_request(crate::tr!(devices::there_is_no_such)))?;
     }
     // The microphone: a name from the port's list, or null / "" for the system's.
     let input_given = body.get("input").is_some();
@@ -238,9 +238,7 @@ async fn set(
     }
     if let Some(key) = body.get("key").and_then(Value::as_str).map(str::trim) {
         if !valid_key(key) {
-            return Err(ApiError::bad_request(crate::tr!(
-                "Такую клавишу не выбрать: нужно сочетание, например ⌥Пробел (Alt+Space)."
-            )));
+            return Err(ApiError::bad_request(crate::tr!(devices::this_key_cannot)));
         }
         settings.set(&TALK_KEY, &key.to_string(), caller.actor())?;
         if let Some(channel) = &handle.0 {

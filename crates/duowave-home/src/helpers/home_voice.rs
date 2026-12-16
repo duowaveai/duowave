@@ -247,7 +247,7 @@ async fn view(Uses(home): Uses<HomeVoice>, caller: Caller) -> ApiResult<HomeVoic
 async fn choose(Uses(home): Uses<HomeVoice>, caller: Caller, Body(body): Body<Value>) -> ApiResult<HomeVoiceView> {
     caller.permitted(MODELS_MANAGE)?;
     if !home.voice.has_home() {
-        return Err(ApiError::conflict(crate::tr!("Голос здесь выбирают в каталоге голосов.")));
+        return Err(ApiError::conflict(crate::tr!(services::here_voice_is)));
     }
     let actor = caller.actor();
     // The owner's own choice: the centre does not switch it for the character any more (item 70).
@@ -256,9 +256,8 @@ async fn choose(Uses(home): Uses<HomeVoice>, caller: Caller, Body(body): Body<Va
     }
     match body.get("voice").and_then(Value::as_str) {
         Some("cloud") => {
-            let provider = home.voice.use_cloud().map_err(|_| {
-                ApiError::conflict(crate::tr!("Облачный голос не настроен: выберите сервис и ключ ниже."))
-            })?;
+            let provider =
+                home.voice.use_cloud().map_err(|_| ApiError::conflict(crate::tr!(services::no_cloud_voice)))?;
             home.settings.set(&VOICE_PROVIDER, &provider.as_str().to_string(), actor)?;
             tracing::info!(target: "voice", "the station speaks its cloud voice ({}, its «Голос»)", provider.as_str());
         }
@@ -269,19 +268,13 @@ async fn choose(Uses(home): Uses<HomeVoice>, caller: Caller, Body(body): Body<Va
         }
         Some("computer") => {
             if !offered(&home) {
-                return Err(ApiError::conflict(crate::tr!(
-                    "Компьютер не даёт колонке голос: в его пульте включите «Помогать» у этой колонки («Настройки» → «Этот компьютер» → «Помогаю»)."
-                )));
+                return Err(ApiError::conflict(crate::tr!(services::computer_is_not)));
             }
             let provider = home.voice.use_home().map_err(ApiError::internal)?;
             home.settings.set(&VOICE_PROVIDER, &provider.as_str().to_string(), actor)?;
             tracing::info!(target: "voice", "the station speaks the computer's voice ({}, its «Голос»)", provider.as_str());
         }
-        _ => {
-            return Err(ApiError::bad_request(crate::tr!(
-                "body: {\"voice\": \"computer\"}, {\"voice\": \"cloud\"} или {\"voice\": \"alice\"}"
-            )))
-        }
+        _ => return Err(ApiError::bad_request(crate::tr!(services::body_voice_computer))),
     }
     Ok(created(current(&home)))
 }

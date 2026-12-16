@@ -507,8 +507,8 @@ impl Connector for HomeToolsConnector {
             id: "home-tools".into(),
             // Not listed: nothing to set up; the kind is only a label.
             kind: ConnectorKind::Lookup,
-            title: crate::tr!("Проекты и работы для агентов"),
-            description: crate::tr!("Чаты, проекты и работы дома на линии агентов"),
+            title: crate::tr!(services::projects_and_works),
+            description: crate::tr!(services::home_s_chats),
             cloud: false,
             env: Vec::new(),
             capabilities: Some(vec![CapabilityName::Chat]),

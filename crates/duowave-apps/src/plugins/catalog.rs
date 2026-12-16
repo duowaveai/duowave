@@ -130,12 +130,12 @@ impl FeedSource {
 
 /// A feed's address the gateway may read: HTTPS, or HTTP on this computer (a catalog being tried).
 pub fn feed_url(text: &str) -> Result<url::Url, String> {
-    let url = url::Url::parse(text).map_err(|_| crate::tr!("адрес каталога «{text}» — не адрес", text = text))?;
+    let url = url::Url::parse(text).map_err(|_| crate::tr!(plugins::catalog_address_text, text = text))?;
     let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1"));
     match url.scheme() {
         "https" => Ok(url),
         "http" if local => Ok(url),
-        _ => Err(crate::tr!("каталог — только по HTTPS (HTTP — только с localhost и 127.0.0.1)")),
+        _ => Err(crate::tr!(plugins::catalog_only_over)),
     }
 }
 
@@ -210,6 +210,12 @@ pub struct Entry {
     pub companions: Vec<crate::plugins::manifest::Companion>,
     /// What its files take unpacked, bytes (`unpacked`): the room it needs, said before the install.
     pub unpacked: Option<u64>,
+    /// A connection card's body (`connection`, kind `connection` only), as the feed gives it: mcp_cards.rs reads and
+    /// checks it for the feed it comes from (docs/plans/connections.md, §1).
+    pub connection: Option<Value>,
+    /// A set's list (`set`, kind `set` only): its skills, the apps it installs and the services it works with
+    /// (docs/plans/connections.md, §4), shown before «Добавить».
+    pub set: Option<Value>,
 }
 
 /// Something a package downloads by itself besides its archive: Remotion and a browser for drawing, a model.
@@ -470,11 +476,11 @@ impl Feed {
 /// An extra feed as the main one declares it: HTTPS as the main, its publisher an id, a title for people.
 fn extra_feed(value: &Value) -> Result<ExtraFeed, String> {
     let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty());
-    let url = feed_url(text("url").ok_or_else(|| crate::tr!("feeds: нет url"))?)
+    let url = feed_url(text("url").ok_or_else(|| crate::tr!(plugins::feeds_no_url))?)
         .map_err(|problem| format!("feeds: {problem}"))?;
     let publisher = text("publisher")
         .filter(|publisher| valid_id(publisher))
-        .ok_or_else(|| crate::tr!("feeds: {url}: publisher — строчные латинские буквы, цифры и «-»", url = url))?
+        .ok_or_else(|| crate::tr!(plugins::feeds_url_publisher, url = url))?
         .to_string();
     let title = text("title").map(|title| title.chars().take(MAX_FEED_TITLE).collect());
     let verified = value.get("verified").and_then(Value::as_bool).unwrap_or(false);
@@ -524,15 +530,12 @@ fn feed_folder(url: &url::Url) -> String {
 
 fn entry(value: &Value, base: &url::Url) -> Result<Entry, String> {
     let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty());
-    let id = text("id")
-        .filter(|id| valid_id(id))
-        .ok_or_else(|| crate::tr!("id: строчные латинские буквы, цифры и «-»"))?
-        .to_string();
+    let id = text("id").filter(|id| valid_id(id)).ok_or_else(|| crate::tr!(plugins::id_lower_case))?.to_string();
     let at = |problem: &str| format!("{id}: {problem}");
     let kind =
-        PackageKind::parse(text("kind").unwrap_or("plugin")).ok_or_else(|| at(&crate::tr!("kind: нет такого вида")))?;
+        PackageKind::parse(text("kind").unwrap_or("plugin")).ok_or_else(|| at(&crate::tr!(plugins::kind_no_such)))?;
     let version = text("version").and_then(|v| semver::Version::parse(v).ok()).ok_or_else(|| at("version"))?;
-    let title: String = text("title").ok_or_else(|| at(&crate::tr!("нет title")))?.chars().take(80).collect();
+    let title: String = text("title").ok_or_else(|| at(&crate::tr!(plugins::no_title)))?.chars().take(80).collect();
     let description = text("description").map(|text| text.chars().take(500).collect());
     let languages: Vec<String> = value
         .get("languages")
@@ -571,33 +574,30 @@ fn entry(value: &Value, base: &url::Url) -> Result<Entry, String> {
         Some(min) => Some(semver::Version::parse(min.trim_start_matches('v')).map_err(|_| at("minGateway"))?),
         None => None,
     };
-    let url = text("url")
-        .and_then(|url| same_origin(base, url))
-        .ok_or_else(|| at(&crate::tr!("url: архив с того же адреса")))?;
+    let url =
+        text("url").and_then(|url| same_origin(base, url)).ok_or_else(|| at(&crate::tr!(plugins::url_archive_from)))?;
     let sha256 = text("sha256")
         .filter(|sha| sha.len() == 64 && sha.chars().all(|c| c.is_ascii_hexdigit()))
-        .ok_or_else(|| at(&crate::tr!("sha256: 64 шестнадцатеричных знака")))?
+        .ok_or_else(|| at(&crate::tr!(plugins::sha256_64_hexadecimal)))?
         .to_ascii_lowercase();
     let size = value.get("size").and_then(Value::as_u64).filter(|size| (1..=MAX_ARCHIVE).contains(size));
-    let size = size.ok_or_else(|| at(&crate::tr!("size: размер архива, до 16 МБ")))?;
+    let size = size.ok_or_else(|| at(&crate::tr!(plugins::size_archive_size)))?;
     let preview = value.get("preview");
     let image = preview.and_then(|preview| preview.get("image")).and_then(Value::as_str);
     let image = match image {
-        Some(image) => {
-            Some(same_origin(base, image).ok_or_else(|| at(&crate::tr!("preview.image: с того же адреса")))?)
-        }
+        Some(image) => Some(same_origin(base, image).ok_or_else(|| at(&crate::tr!(plugins::preview_image_from)))?),
         None => None,
     };
     let mut samples = Vec::new();
     for sample in preview.and_then(|preview| preview.get("samples")).and_then(Value::as_array).into_iter().flatten() {
         let sample = sample.as_str().and_then(|sample| same_origin(base, sample));
-        samples.push(sample.ok_or_else(|| at(&crate::tr!("preview.samples: с того же адреса")))?);
+        samples.push(sample.ok_or_else(|| at(&crate::tr!(plugins::preview_samples_from)))?);
     }
     samples.truncate(MAX_SAMPLES);
     let needs = match value.get("needs") {
         None => Value::Array(Vec::new()),
         Some(Value::Array(needs)) if needs.iter().all(Value::is_object) => Value::Array(needs.clone()),
-        Some(_) => return Err(at(&crate::tr!("needs: список"))),
+        Some(_) => return Err(at(&crate::tr!(plugins::needs_list))),
     };
     let license = text("license").map(|license| license.chars().take(MAX_LICENSE).collect());
     // A wrong author leaves the entry as it is, without the line: the catalog's own build checks it (tools/check.mjs).
@@ -625,7 +625,7 @@ fn entry(value: &Value, base: &url::Url) -> Result<Entry, String> {
             (Some(url), Some(sha256), Some(size)) => {
                 platforms.insert(key.clone(), Archive { url, sha256: sha256.to_ascii_lowercase(), size });
             }
-            _ => return Err(at(&crate::tr!("platforms.{key}: url с того же адреса, sha256 и size", key = key))),
+            _ => return Err(at(&crate::tr!(plugins::platforms_key_url, key = key))),
         }
     }
     // MagicPlace's fields (docs/plans/magicplace.md): optional, and one that does not read is left out, never the
@@ -674,6 +674,17 @@ fn entry(value: &Value, base: &url::Url) -> Result<Entry, String> {
         }
         _ => None,
     };
+    // A connection card's body or a set's list: one without it is not listed.
+    let connection = match kind {
+        PackageKind::Connection => {
+            Some(value.get("connection").filter(|body| body.is_object()).ok_or_else(|| at("connection"))?.clone())
+        }
+        _ => None,
+    };
+    let set = match kind {
+        PackageKind::Set => Some(value.get("set").filter(|list| list.is_object()).ok_or_else(|| at("set"))?.clone()),
+        _ => None,
+    };
     Ok(Entry {
         id,
         kind,
@@ -710,6 +721,8 @@ fn entry(value: &Value, base: &url::Url) -> Result<Entry, String> {
         agent,
         companions,
         unpacked,
+        connection,
+        set,
     })
 }
 
@@ -755,19 +768,14 @@ fn downloads_of(value: &Value) -> Vec<Download> {
 /// Reads a feed by its schema: the whole of it must be one (format 1, a list of packages); a package in it that is
 /// not one is left out with its reason, and so is an extra feed it names (`feeds`) that is not one, or past the 4th.
 pub fn parse_feed(text: &str, base: &url::Url) -> Result<Feed, String> {
-    let value: Value = serde_json::from_str(text).map_err(|error| crate::tr!("не JSON: {error}", error = error))?;
+    let value: Value =
+        serde_json::from_str(text).map_err(|error| crate::tr!(plugins::not_json_error, error = error))?;
     match value.get("format").and_then(Value::as_u64) {
         Some(FEED_FORMAT) => {}
-        Some(other) => {
-            return Err(crate::tr!(
-                "format {other}: эта версия DuoWave читает каталог версии {FEED_FORMAT}",
-                other = other,
-                FEED_FORMAT = FEED_FORMAT
-            ))
-        }
-        None => return Err(crate::tr!("нет format")),
+        Some(other) => return Err(crate::tr!(plugins::format_other_this, other = other, FEED_FORMAT = FEED_FORMAT)),
+        None => return Err(crate::tr!(plugins::no_format)),
     }
-    let list = value.get("packages").and_then(Value::as_array).ok_or_else(|| crate::tr!("нет списка packages"))?;
+    let list = value.get("packages").and_then(Value::as_array).ok_or_else(|| crate::tr!(plugins::no_packages_list))?;
     let mut feed =
         Feed { updated_at: value.get("updatedAt").and_then(Value::as_str).map(str::to_string), ..Feed::empty() };
     for item in list {
@@ -777,13 +785,13 @@ pub fn parse_feed(text: &str, base: &url::Url) -> Result<Feed, String> {
                 Some(id) => {
                     feed.hidden.insert(id.to_string());
                 }
-                None => feed.skipped.push(crate::tr!("hidden: нет id")),
+                None => feed.skipped.push(crate::tr!(plugins::hidden_no_id)),
             }
             continue;
         }
         match entry(item, base) {
             Ok(entry) if feed.packages.iter().any(|known| known.id == entry.id && known.version == entry.version) => {
-                feed.skipped.push(crate::tr!("{id} {version}: дважды", id = entry.id, version = entry.version));
+                feed.skipped.push(crate::tr!(plugins::id_version_twice, id = entry.id, version = entry.version));
             }
             Ok(entry) => feed.packages.push(entry),
             Err(problem) => feed.skipped.push(problem),
@@ -795,28 +803,24 @@ pub fn parse_feed(text: &str, base: &url::Url) -> Result<Feed, String> {
             for item in feeds {
                 match extra_feed(item) {
                     Ok(extra) if extra.url == *base || feed.feeds.iter().any(|known| known.url == extra.url) => {
-                        feed.skipped.push(crate::tr!("feeds: {url}: эта лента уже читается", url = extra.url));
+                        feed.skipped.push(crate::tr!(plugins::feeds_url_this, url = extra.url));
                     }
                     Ok(extra) if feed.feeds.len() == MAX_FEEDS => {
-                        feed.skipped.push(crate::tr!(
-                            "feeds: {url}: больше {MAX_FEEDS} лент",
-                            url = extra.url,
-                            MAX_FEEDS = MAX_FEEDS
-                        ));
+                        feed.skipped.push(crate::tr!(plugins::feeds_url_more, url = extra.url, MAX_FEEDS = MAX_FEEDS));
                     }
                     Ok(extra) => feed.feeds.push(extra),
                     Err(problem) => feed.skipped.push(problem),
                 }
             }
         }
-        Some(_) => feed.skipped.push(crate::tr!("feeds: список лент")),
+        Some(_) => feed.skipped.push(crate::tr!(plugins::feeds_list_of)),
     }
     // Packages of other feeds the catalog looked at and recommends: read at any feed, taken from the main one alone
     // (`take` reads the merged main's).
     for item in value.get("recommends").and_then(Value::as_array).into_iter().flatten().take(MAX_RECOMMENDS) {
         match pin(item) {
             Some(pin) => feed.recommends.push(pin),
-            None => feed.skipped.push(crate::tr!("recommends: id пакета, sha256 архива и адрес ленты (если есть)")),
+            None => feed.skipped.push(crate::tr!(plugins::recommends_package_id)),
         }
     }
     // Its characters' catchphrases: said by the packages installed from this very feed.
@@ -958,7 +962,7 @@ pub enum EntryState {
 pub const NEEDS_SIGNATURE: &str = "Плагины и приложения ставятся из каталога только с его подписью: у этой сборки нет ключа каталога (PACKAGES_PUBKEY) или подпись ленты не сошлась.";
 
 pub fn needs_signature() -> String {
-    crate::tr!("Плагины и приложения ставятся из каталога только с его подписью: у этой сборки нет ключа каталога (PACKAGES_PUBKEY) или подпись ленты не сошлась.")
+    crate::tr!(plugins::plugins_and_apps)
 }
 
 /// Whether code — a plugin, an app — of this entry may be installed: from the signed main feed; from an extra feed or
@@ -1007,10 +1011,7 @@ pub fn entry_state_at(
         // What is installed stays installed; a new version of code waits for a signed feed or our look at it.
         let why = match &entry.extra {
             Some(extra) if signed => {
-                crate::tr!(
-                    "Приложения из ленты «{extra}» ставятся, только когда каталог DuoWave проверил именно этот архив — этот пока не проверен.",
-                    extra = extra.title
-                )
+                crate::tr!(plugins::apps_from_feed, extra = extra.title)
             }
             _ => needs_signature(),
         };
@@ -1027,9 +1028,9 @@ pub fn entry_state_at(
         // A word of its own is heard by the speaker itself: on a computer the honest reason is the speaker's, not the
         // platform's (owner's hand check 01.12, the hub on a Mac: «нет сборки под эту платформу (darwin-arm64)»).
         let why = if entry.permissions.iter().any(|right| right == "call:system/activator") {
-            crate::tr!("Слово слышит сама колонка. Для этого на ней нужен DuoWave.")
+            crate::tr!(plugins::word_is_heard)
         } else {
-            crate::tr!("нет сборки под эту платформу ({platform})", platform = super::manifest::platform())
+            crate::tr!(plugins::no_build_for, platform = super::manifest::platform())
         };
         return (EntryState::Incompatible, Some(why));
     }
@@ -1038,11 +1039,7 @@ pub fn entry_state_at(
             if need > free && installed.is_none() {
                 return (
                     EntryState::Incompatible,
-                    Some(crate::tr!(
-                        "на колонке не хватит ОЗУ: нужно {need} МБ, свободно {free}",
-                        need = need,
-                        free = free
-                    )),
+                    Some(crate::tr!(plugins::speaker_will_not, need = need, free = free)),
                 );
             }
         }
@@ -1050,16 +1047,18 @@ pub fn entry_state_at(
     let gateway = semver::Version::parse(crate::VERSION).unwrap_or_else(|_| semver::Version::new(0, 0, 0));
     // The Host API is code's: a character or a theme is data, any version of it reads.
     let coded = matches!(entry.kind, PackageKind::Plugin | PackageKind::App);
-    let why =
-        if coded && !semver::VersionReq::parse(&entry.api).is_ok_and(|requirement| requirement.matches(&HOST_API)) {
-            Some(crate::tr!("нужен Host API {api}, а у DuoWave {HOST_API}", api = entry.api, HOST_API = HOST_API))
-        } else if !super::manifest::fits(&entry.runs, placement) && !face {
-            Some(crate::tr!("не работает здесь: размещение «{placement}»", placement = placement.title_text()))
-        } else {
-            entry.min_gateway.as_ref().filter(|min| **min > gateway).map(|min| {
-                crate::tr!("нужен DuoWave {min} или новее, а здесь — {gateway}", min = min, gateway = gateway)
-            })
-        };
+    let why = if coded && !semver::VersionReq::parse(&entry.api).is_ok_and(|requirement| requirement.matches(&HOST_API))
+    {
+        Some(crate::tr!(plugins::host_api_api, api = entry.api, HOST_API = HOST_API))
+    } else if !super::manifest::fits(&entry.runs, placement) && !face {
+        Some(crate::tr!(plugins::does_not_work, placement = placement.title_text()))
+    } else {
+        entry
+            .min_gateway
+            .as_ref()
+            .filter(|min| **min > gateway)
+            .map(|min| crate::tr!(plugins::duowave_min_or, min = min, gateway = gateway))
+    };
     if let Some(why) = why {
         return (EntryState::Incompatible, Some(why));
     }
@@ -1174,6 +1173,9 @@ pub struct CatalogEntryView {
     pub size_mb: Option<u64>,
     /// Installed here, on, and asleep for want of RAM (it wakes by itself): «спит» on its pair's card.
     pub asleep: bool,
+    /// A set's list as its feed entry gives it (docs/plans/connections.md, §4): its skills, apps, «Работает с».
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub set: Option<Value>,
 }
 
 /// A package's title and description in one language.
@@ -1558,6 +1560,59 @@ impl PackageCatalog {
         parse_feed(&text, &feed).ok()?.phrases.remove(package)?.remove(character)
     }
 
+    /// The catalog's connection cards as its copies have them (docs/plans/connections.md, §1): read in place, nothing
+    /// downloaded. A card of the signed main feed is DuoWave's; one of an extra feed or an own source is checked for
+    /// what such a source may not bring, and one that brings it is left out. A card for a newer DuoWave, a hidden one,
+    /// and an unlisted one unless «Показывать скрытые пакеты» is on, are left out too.
+    pub fn connection_cards(&self) -> Vec<crate::mcp::mcp_cards::Card> {
+        use crate::mcp::mcp_cards::{Card, Source};
+        let Some(Ok(url)) = self.url() else { return Vec::new() };
+        if !self.enabled() {
+            return Vec::new();
+        }
+        let Some((feed, _)) = self.merged(&url) else { return Vec::new() };
+        let gateway = semver::Version::parse(crate::VERSION).unwrap_or_else(|_| semver::Version::new(0, 0, 0));
+        let show_hidden = self.settings.get(&PACKAGES_SHOW_HIDDEN, None).unwrap_or(false);
+        feed.newest()
+            .into_iter()
+            .filter(|entry| entry.kind == PackageKind::Connection && (show_hidden || !entry.unlisted))
+            .filter(|entry| entry.min_gateway.as_ref().is_none_or(|min| *min <= gateway))
+            .filter_map(|entry| {
+                let source = match &entry.extra {
+                    None => Source::Main { signed: feed.signed },
+                    Some(extra) => Source::Other {
+                        feed: extra.url.to_string(),
+                        publisher: extra.publisher.clone(),
+                        own: extra.own,
+                    },
+                };
+                let locales: serde_json::Map<String, Value> = entry
+                    .locales
+                    .iter()
+                    .map(|(code, (title, description))| {
+                        (code.clone(), serde_json::json!({ "title": title, "description": description }))
+                    })
+                    .collect();
+                let value = serde_json::json!({
+                    "id": entry.id,
+                    "version": entry.version.to_string(),
+                    "title": entry.title,
+                    "description": entry.description,
+                    "languages": entry.languages,
+                    "locales": locales,
+                    "connection": entry.connection,
+                });
+                match Card::read(&value, source) {
+                    Ok(card) => Some(card),
+                    Err(why) => {
+                        tracing::info!(target: "catalog", "{}: the connection card is left out: {why}", entry.id);
+                        None
+                    }
+                }
+            })
+            .collect()
+    }
+
     /// Whether the main feed's copy names an extra feed without a copy here that was not read since the gateway
     /// started: one updated over a copy an older gateway wrote reads the catalog now, not in six hours.
     fn untried(&self, url: &url::Url) -> bool {
@@ -1673,7 +1728,7 @@ impl PackageCatalog {
             tracing::warn!(target: "plugins", "packages catalog: {url}: {error}; the copy before stays");
             let mut status = lock(&self.status);
             status.offline = true;
-            status.problem = Some(crate::tr!("Каталог недоступен: {error}", error = error));
+            status.problem = Some(crate::tr!(plugins::catalog_is_unavailable, error = error));
             Read::Kept
         };
         let (text, new_etag) = match ask(url, etag.as_deref(), None).await {
@@ -1696,14 +1751,14 @@ impl PackageCatalog {
                 if code.is_server_error() && self.through_home(url, refresh).await {
                     return Read::Home;
                 }
-                return failed(crate::tr!("Каталог ответил HTTP {code}", code = code));
+                return failed(crate::tr!(plugins::catalog_answered_http, code = code));
             }
-            Answer::TooBig => return failed(crate::tr!("Каталог больше {max_feed} КБ", max_feed = MAX_FEED / 1024)),
+            Answer::TooBig => return failed(crate::tr!(plugins::catalog_is_larger, max_feed = MAX_FEED / 1024)),
         };
         let now = now_iso();
         let feed = match parse_feed(&text, url) {
             Ok(feed) => feed,
-            Err(problem) => return failed(crate::tr!("Каталог не разобрался: {problem}", problem = problem)),
+            Err(problem) => return failed(crate::tr!(plugins::catalog_could_not, problem = problem)),
         };
         for skipped in &feed.skipped {
             tracing::warn!(target: "plugins", "packages catalog: left out — {skipped}");
@@ -1729,12 +1784,11 @@ impl PackageCatalog {
                 write_whole(&self.dir.join("state.json"), &serde_json::to_vec(&fetched).unwrap_or_default())
             });
         if let Err(error) = written {
-            return failed(crate::tr!("Копия каталога не записалась: {error}", error = error));
+            return failed(crate::tr!(plugins::catalog_copy_was, error = error));
         }
         if !self.keys.is_empty() && !self.signed(text.as_bytes()) {
             tracing::warn!(target: "plugins", "packages catalog: its signature is missing or does not match: no code from it");
-            lock(&self.status).problem =
-                Some(crate::tr!("Подпись каталога не сошлась: приложения из него не ставятся."));
+            lock(&self.status).problem = Some(crate::tr!(plugins::catalog_signature_did));
             return Read::New;
         }
         {
@@ -1849,11 +1903,7 @@ impl PackageCatalog {
                     answer = Answer::Text(text, None);
                 }
                 Err(Some(why)) => {
-                    answer = Answer::Unreachable(crate::tr!(
-                        "{error}. Через компьютер тоже нет: {why}",
-                        error = error,
-                        why = why
-                    ));
+                    answer = Answer::Unreachable(crate::tr!(plugins::error_not_through, error = error, why = why));
                 }
                 Err(None) => {}
             }
@@ -1867,7 +1917,7 @@ impl PackageCatalog {
                 Ok(false)
             }
             Answer::Unreachable(error) | Answer::Broken(error) => {
-                Err((true, crate::tr!("Лента «{title}» недоступна: {error}", title = title, error = error)))
+                Err((true, crate::tr!(plugins::feed_title_is, title = title, error = error)))
             }
             // An own source taken down: closed — its copy goes, and what came from it is hidden.
             Answer::Status(code)
@@ -1885,27 +1935,17 @@ impl PackageCatalog {
                     url.to_string(),
                     FeedStatus {
                         offline: false,
-                        problem: Some(crate::tr!(
-                            "Источник «{title}» закрыт (HTTP {code}).",
-                            title = title,
-                            code = code
-                        )),
+                        problem: Some(crate::tr!(plugins::source_title_is, title = title, code = code)),
                     },
                 );
                 return !was;
             }
-            Answer::Status(code) => {
-                Err((false, crate::tr!("Лента «{title}» ответила HTTP {code}", title = title, code = code)))
+            Answer::Status(code) => Err((false, crate::tr!(plugins::feed_title_answered, title = title, code = code))),
+            Answer::TooBig => {
+                Err((false, crate::tr!(plugins::feed_title_is_larger, title = title, max_feed = MAX_FEED / 1024)))
             }
-            Answer::TooBig => Err((
-                false,
-                crate::tr!("Лента «{title}» больше {max_feed} КБ", title = title, max_feed = MAX_FEED / 1024),
-            )),
             Answer::Text(text, new_etag) => match parse_feed(&text, url) {
-                Err(problem) => Err((
-                    false,
-                    crate::tr!("Лента «{title}» не разобралась: {problem}", title = title, problem = problem),
-                )),
+                Err(problem) => Err((false, crate::tr!(plugins::feed_title_could, title = title, problem = problem))),
                 Ok(feed) => {
                     for skipped in &feed.skipped {
                         tracing::warn!(target: "plugins", "packages catalog: {url}: left out — {skipped}");
@@ -1926,10 +1966,7 @@ impl PackageCatalog {
                             tracing::info!(target: "plugins", "packages catalog: {} package(s) from {url}{way} ({})", feed.packages.len(), extra.publisher);
                             Ok(true)
                         }
-                        Err(error) => Err((
-                            false,
-                            crate::tr!("Копия ленты «{title}» не записалась: {error}", title = title, error = error),
-                        )),
+                        Err(error) => Err((false, crate::tr!(plugins::copy_of_feed, title = title, error = error))),
                     }
                 }
             },
@@ -1982,7 +2019,7 @@ impl PackageCatalog {
             .map_err(|error| Some(crate::utils::http::why_failed(&error)))?;
         let status = answer.status();
         if status == reqwest::StatusCode::NOT_FOUND {
-            return Err(Some(crate::tr!("у компьютера её нет")));
+            return Err(Some(crate::tr!(plugins::computer_does_not)));
         }
         if !status.is_success() {
             return Err(Some(format!("HTTP {status}")));
@@ -1993,7 +2030,7 @@ impl PackageCatalog {
             .get("feed")
             .and_then(Value::as_str)
             .filter(|_| body.get("url").and_then(Value::as_str) == Some(url.as_str()))
-            .ok_or_else(|| Some(crate::tr!("у компьютера её нет")))?;
+            .ok_or_else(|| Some(crate::tr!(plugins::computer_does_not)))?;
         let fetched_at = body
             .get("fetchedAt")
             .and_then(Value::as_str)
@@ -2096,11 +2133,7 @@ impl PackageCatalog {
                 let status = answer.status();
                 if !status.is_success() {
                     return Err(install::Failed {
-                        message: crate::tr!(
-                            "{error}; через компьютер — HTTP {status}",
-                            error = failed.message,
-                            status = status
-                        ),
+                        message: crate::tr!(plugins::error_through_computer, error = failed.message, status = status),
                         missing: failed.missing || matches!(status.as_u16(), 404 | 410),
                         too_big: failed.too_big,
                     });
@@ -2108,7 +2141,7 @@ impl PackageCatalog {
                 let bytes = answer.bytes().await.map_err(|_| failed.clone())?;
                 if bytes.len() as u64 > max {
                     return Err(install::Failed {
-                        message: crate::tr!("файл больше {max} КБ", max = max / 1024),
+                        message: crate::tr!(plugins::file_is_larger_than_max, max = max / 1024),
                         missing: false,
                         too_big: true,
                     });
@@ -2227,13 +2260,11 @@ impl PackageCatalog {
     /// A file for the station: only from the origin of a feed this computer reads — the main one, an extra one it
     /// names, or an own source added here (the demo characters' archives, 22.11).
     pub async fn fetch_for_station(&self, wanted: &str) -> Result<Vec<u8>, ApiError> {
-        let base = self
-            .url()
-            .and_then(Result::ok)
-            .ok_or_else(|| ApiError::conflict(crate::tr!("Каталог здесь не настроен.")))?;
+        let base =
+            self.url().and_then(Result::ok).ok_or_else(|| ApiError::conflict(crate::tr!(plugins::catalog_is_not)))?;
         let extras = self.extras(&base).into_iter().map(|extra| extra.url);
         let url = std::iter::once(base).chain(extras).find_map(|base| same_origin(&base, wanted));
-        let url = url.ok_or_else(|| ApiError::forbidden(crate::tr!("Только файлы каталога.")))?;
+        let url = url.ok_or_else(|| ApiError::forbidden(crate::tr!(plugins::catalog_files_only)))?;
         self.fetch_through(&url, MAX_ARCHIVE, ARCHIVE_TIMEOUT)
             .await
             .map_err(|failed| ApiError::bad_gateway(failed.message))
@@ -2438,6 +2469,9 @@ impl PackageCatalog {
                 feed.newest()
                     .into_iter()
                     .filter(|entry| !system.contains(&entry.id))
+                    // A connection's card is listed by «Подключения» (`/api/v1/mcp`), with the built-in ones: it is
+                    // connected there, never installed (docs/plans/connections.md, §1).
+                    .filter(|entry| entry.kind != PackageKind::Connection)
                     // An unlisted package shows while the hidden developer option is on, or once it is installed
                     // here: its updates and its card are the household's.
                     .filter(|entry| !entry.unlisted || show_hidden || installed.contains_key(&entry.id))
@@ -2522,6 +2556,7 @@ impl PackageCatalog {
                             memory_mb: entry.memory_mb,
                             size_mb: Some(entry.unpacked.unwrap_or_else(|| entry.archive().size).div_ceil(1024 * 1024)),
                             asleep: mine.is_some() && sleeping.iter().any(|(id, _)| *id == entry.id),
+                            set: entry.set.clone(),
                         }
                     })
                     .collect()
@@ -2558,10 +2593,8 @@ impl PackageCatalog {
             })
             .collect();
         let problem = match &self.source {
-            FeedSource::Off => Some(crate::tr!("Каталог выключен в .env (PACKAGES_FEED_URL=off).")),
-            FeedSource::Missing => {
-                Some(crate::tr!("Каталог не настроен: в этой сборке нет его адреса (PACKAGES_FEED_URL)."))
-            }
+            FeedSource::Off => Some(crate::tr!(plugins::catalog_is_turned)),
+            FeedSource::Missing => Some(crate::tr!(plugins::catalog_is_not_configured)),
             FeedSource::Url(_) => status.problem.clone(),
         };
         CatalogView {
@@ -2585,7 +2618,7 @@ impl PackageCatalog {
 
     /// A preview of a package in the feed: `image` or the n-th phrase (from 1). Only from the copy here.
     pub async fn preview(&self, id: &str, which: &str) -> Result<(PathBuf, &'static str), ApiError> {
-        let missing = || ApiError::not_found(crate::tr!("Нет такого превью."));
+        let missing = || ApiError::not_found(crate::tr!(plugins::no_such_preview));
         let url = self.url().and_then(Result::ok).ok_or_else(missing)?;
         let feed = self.copy(&url).ok_or_else(missing)?;
         let entry = feed.find(id, None).ok_or_else(missing)?;
@@ -2679,17 +2712,20 @@ impl PackageCatalog {
         actor: Option<Actor>,
     ) -> Result<PackageView, ApiError> {
         if !matches!(self.source, FeedSource::Url(_)) {
-            return Err(ApiError::conflict(crate::tr!("Каталог не настроен — ставить неоткуда.")));
+            return Err(ApiError::conflict(crate::tr!(plugins::catalog_is_not_configured_there)));
         }
         if !self.enabled() {
-            return Err(ApiError::conflict(crate::tr!(
-                "Каталог выключен в настройках: включите его, чтобы ставить приложения."
-            )));
+            return Err(ApiError::conflict(crate::tr!(plugins::catalog_is_turned_off)));
+        }
+        if self.feed(false).await.and_then(|feed| feed.find(id, None).map(|entry| entry.kind))
+            == Some(PackageKind::Connection)
+        {
+            return Err(ApiError::bad_request(crate::tr!(plugins::connection_is_not)));
         }
         self.host.rescan();
         let installed = self.host.installed(id).map(|package| package.manifest.version.clone());
         if update && installed.is_none() {
-            return Err(ApiError::not_found(crate::tr!("«{id}» не установлено — обновлять нечего.", id = id)));
+            return Err(ApiError::not_found(crate::tr!(plugins::id_is_not, id = id)));
         }
         let _turn = self.installing.lock().await;
         // By the copy of the feed; read again, once, when the file it names is not on the site — or when the version
@@ -2700,14 +2736,12 @@ impl PackageCatalog {
         let (feed, entry, bytes) = loop {
             let feed = self.feed(again || reread).await.ok_or_else(|| {
                 ApiError::unavailable(
-                    lock(&self.status).problem.clone().unwrap_or_else(|| crate::tr!("Каталог недоступен.")),
+                    lock(&self.status).problem.clone().unwrap_or_else(|| crate::tr!(plugins::catalog_is_unavailable_2)),
                 )
             })?;
             let not_found = || match version {
-                Some(version) => {
-                    ApiError::not_found(crate::tr!("В каталоге нет {id} {version}.", id = id, version = version))
-                }
-                None => ApiError::not_found(crate::tr!("В каталоге нет «{id}».", id = id)),
+                Some(version) => ApiError::not_found(crate::tr!(plugins::catalog_has_no, id = id, version = version)),
+                None => ApiError::not_found(crate::tr!(plugins::catalog_has_no_id, id = id)),
             };
             // Read again: the version asked for may have left the site with its file — the newest one then.
             let entry = match feed.find(id, version) {
@@ -2733,14 +2767,14 @@ impl PackageCatalog {
                 }
                 EntryState::Installed if installed.as_ref() == Some(&entry.version) => {
                     return Err(ApiError::conflict(crate::tr!(
-                        "{entry} {version} уже установлен.",
+                        plugins::entry_version_is,
                         entry = entry.title,
                         version = entry.version
                     )));
                 }
                 EntryState::Installed if update => {
                     return Err(ApiError::conflict(crate::tr!(
-                        "Новее {version} в каталоге нет.",
+                        plugins::there_is_nothing,
                         version = installed.unwrap_or(entry.version)
                     )));
                 }
@@ -2751,7 +2785,7 @@ impl PackageCatalog {
             // the same as the version installed. What it needs in truth is counted once the archive is here.
             let least = if installed.is_some() { 0 } else { entry.archive().size / 1_048_576 };
             if let Err(why) = self.host.room_for(least) {
-                return Err(ApiError::conflict(crate::tr!("Не установить: {why}.", why = why)));
+                return Err(ApiError::conflict(crate::tr!(plugins::cannot_install_why, why = why)));
             }
             match self.download(&entry.archive().url, MAX_ARCHIVE, ARCHIVE_TIMEOUT).await {
                 Ok(bytes) => break (feed, entry, bytes),
@@ -2763,13 +2797,16 @@ impl PackageCatalog {
                 }
                 Err(failed) if failed.missing => {
                     return Err(ApiError::bad_gateway(crate::tr!(
-                        "Не скачалось: файла «{entry}» нет на сайте каталога, хотя каталог только что перечитан ({error}). Попробуйте позже.",
+                        plugins::download_failed_catalog,
                         entry = entry.title,
                         error = failed.message
                     )));
                 }
                 Err(failed) => {
-                    return Err(ApiError::bad_gateway(crate::tr!("Не скачалось: {error}", error = failed.message)));
+                    return Err(ApiError::bad_gateway(crate::tr!(
+                        plugins::download_failed_error,
+                        error = failed.message
+                    )));
                 }
             }
         };
@@ -2805,10 +2842,10 @@ impl PackageCatalog {
             })
             .await
             .map_err(ApiError::internal)?
-            .map_err(|error| ApiError::bad_request(crate::tr!("Не установлено: {error}.", error = error)))?
+            .map_err(|error| ApiError::bad_request(crate::tr!(plugins::not_installed_error, error = error)))?
         };
         if let Err(why) = self.host.room_for(beside.changed_mb()) {
-            return Err(ApiError::conflict(crate::tr!("Не установить: {why}.", why = why)));
+            return Err(ApiError::conflict(crate::tr!(plugins::cannot_install_why, why = why)));
         }
         let placed = {
             let (root, id, version, sha256) = (root.clone(), entry.id.clone(), version.clone(), archive.sha256.clone());
@@ -2821,19 +2858,19 @@ impl PackageCatalog {
             .map_err(ApiError::internal)?
         };
         let placed =
-            placed.map_err(|error| ApiError::bad_request(crate::tr!("Не установлено: {error}.", error = error)))?;
+            placed.map_err(|error| ApiError::bad_request(crate::tr!(plugins::not_installed_error, error = error)))?;
         // A voice of no known origin comes only from an own source the admin added, never from the catalog.
         let own = entry.extra.as_ref().is_some_and(|extra| extra.own);
         if !own && unknown_voice(&placed.dir) {
             let _ = std::fs::remove_dir_all(&placed.dir);
             self.host.rescan();
-            return Err(ApiError::bad_request(crate::tr!("Не установлено: у «{entry}» голос неизвестного происхождения (voiceOrigin unknown) — из каталога такое не ставится.", entry = entry.title)));
+            return Err(ApiError::bad_request(crate::tr!(plugins::not_installed_voice, entry = entry.title)));
         }
         if placed.kind != entry.kind {
             let _ = std::fs::remove_dir_all(&placed.dir);
             self.host.rescan();
             return Err(ApiError::bad_request(crate::tr!(
-                "Не установлено: в каталоге это {kind}, а в архиве — {kind2}.",
+                plugins::not_installed_catalog,
                 kind = entry.kind.as_str(),
                 kind2 = placed.kind.as_str()
             )));
@@ -2844,10 +2881,16 @@ impl PackageCatalog {
                 tracing::warn!(target: "plugins", "{id} {version} from the catalog: the recipes do not pass: {why}");
                 let _ = std::fs::remove_dir_all(&placed.dir);
                 self.host.rescan();
-                return Err(ApiError::bad_request(crate::tr!(
-                    "Не установлено: «Рецепты» не прошли проверку: {why}.",
-                    why = why
-                )));
+                return Err(ApiError::bad_request(crate::tr!(plugins::not_installed_recipes, why = why)));
+            }
+        }
+        // A set: its skills whole, nothing but text (docs/plans/connections.md, §4).
+        if placed.kind == PackageKind::Set {
+            if let Err(why) = crate::sets::check(&placed.dir) {
+                tracing::warn!(target: "plugins", "{id} {version} from the catalog: the set does not pass: {why}");
+                let _ = std::fs::remove_dir_all(&placed.dir);
+                self.host.rescan();
+                return Err(ApiError::bad_request(crate::tr!(plugins::not_installed_set, why = why)));
             }
         }
         // A skill is read by every agent of the home as its instructions: one that is not whole is not kept.
@@ -2856,10 +2899,7 @@ impl PackageCatalog {
                 tracing::warn!(target: "plugins", "{id} {version} from the catalog: the skill does not pass: {why}");
                 let _ = std::fs::remove_dir_all(&placed.dir);
                 self.host.rescan();
-                return Err(ApiError::bad_request(crate::tr!(
-                    "Не установлено: скилл не прошёл проверку: {why}.",
-                    why = why
-                )));
+                return Err(ApiError::bad_request(crate::tr!(plugins::not_installed_skill, why = why)));
             }
         }
         // Vouched for: the feed says so (an extra one's only when the main allows), and code only from a signed main.
@@ -2943,6 +2983,12 @@ impl PackageCatalog {
         tracing::info!(target: "plugins", "{id} {version}: {change} from the catalog");
         let from = installed.as_ref().map(ToString::to_string);
         self.host.note_update(id, from, &version, "catalog", actor.as_ref(), None, None);
+        // A set's history (rule 4): its install or update, with its skills; what it brings comes as the panel adds it.
+        if entry.kind == PackageKind::Set {
+            let skills = entry.set.as_ref().and_then(|set| set.get("skills")).and_then(Value::as_array).map(Vec::len);
+            let more = serde_json::json!({ "skills": skills, "source": "catalog" });
+            crate::sets::note_change(&self.db, id, &version, change, actor.as_ref(), more);
+        }
         self.host.announce(id, change, Some(version), actor);
         self.host.view_one(id).await
     }
@@ -2962,29 +3008,22 @@ impl PackageCatalog {
         actor: Option<Actor>,
     ) -> Result<PackageView, ApiError> {
         if !matches!(self.source, FeedSource::Url(_)) {
-            return Err(ApiError::conflict(crate::tr!("Каталог не настроен — ставить неоткуда.")));
+            return Err(ApiError::conflict(crate::tr!(plugins::catalog_is_not_configured_there)));
         }
         if !self.enabled() {
-            return Err(ApiError::conflict(crate::tr!(
-                "Каталог выключен в настройках: включите его, чтобы ставить приложения."
-            )));
+            return Err(ApiError::conflict(crate::tr!(plugins::catalog_is_turned_off)));
         }
         let url = feed_url(feed.trim()).map_err(ApiError::bad_request)?;
         let main_feed = |refresh: bool| async move {
             self.feed(refresh).await.ok_or_else(|| {
                 ApiError::unavailable(
-                    lock(&self.status).problem.clone().unwrap_or_else(|| crate::tr!("Каталог недоступен.")),
+                    lock(&self.status).problem.clone().unwrap_or_else(|| crate::tr!(plugins::catalog_is_unavailable_2)),
                 )
             })
         };
         let mut main = main_feed(false).await?;
         let mut reread = false;
-        let not_pinned = || {
-            ApiError::forbidden(crate::tr!(
-                "Не установлено: каталог этого компьютера не проверял «{id}» из ленты хаба — код из неё здесь не ставится.",
-                id = id
-            ))
-        };
+        let not_pinned = || ApiError::forbidden(crate::tr!(plugins::not_installed_this, id = id));
         let pins_in = |main: &Feed| -> Vec<Pin> {
             main.recommends
                 .iter()
@@ -3007,17 +3046,13 @@ impl PackageCatalog {
         let _turn = self.installing.lock().await;
         let text = install::download(url.as_str(), MAX_FEED, FEED_TIMEOUT)
             .await
-            .map_err(|error| ApiError::bad_gateway(crate::tr!("Лента хаба не прочиталась: {error}", error = error)))?;
-        let text = String::from_utf8(text)
-            .map_err(|_| ApiError::bad_gateway(crate::tr!("Лента хаба не прочиталась: не текст")))?;
-        let other = parse_feed(&text, &url).map_err(|problem| {
-            ApiError::bad_gateway(crate::tr!("Лента хаба не прочиталась: {problem}", problem = problem))
-        })?;
+            .map_err(|error| ApiError::bad_gateway(crate::tr!(plugins::hub_s_feed, error = error)))?;
+        let text = String::from_utf8(text).map_err(|_| ApiError::bad_gateway(crate::tr!(plugins::hub_s_feed_did)))?;
+        let other = parse_feed(&text, &url)
+            .map_err(|problem| ApiError::bad_gateway(crate::tr!(plugins::hub_s_feed_did_not, problem = problem)))?;
         let mut entry = other.find(id, version).cloned().ok_or_else(|| match version {
-            Some(version) => {
-                ApiError::not_found(crate::tr!("В ленте хаба нет {id} {version}.", id = id, version = version))
-            }
-            None => ApiError::not_found(crate::tr!("В ленте хаба нет «{id}».", id = id)),
+            Some(version) => ApiError::not_found(crate::tr!(plugins::hub_s_feed_has, id = id, version = version)),
+            None => ApiError::not_found(crate::tr!(plugins::hub_s_feed_has_no, id = id)),
         })?;
         // As an extra feed's package the main one pinned (`Feed::take`): that very archive — this machine's — or none.
         let archive = entry.archive();
@@ -3050,12 +3085,11 @@ impl PackageCatalog {
         }
         let least = if installed.is_some() { 0 } else { archive.size / 1_048_576 };
         if let Err(why) = self.host.room_for(least) {
-            return Err(ApiError::conflict(crate::tr!("Не установить: {why}.", why = why)));
+            return Err(ApiError::conflict(crate::tr!(plugins::cannot_install_why, why = why)));
         }
-        let bytes = self
-            .download(&archive.url, MAX_ARCHIVE, ARCHIVE_TIMEOUT)
-            .await
-            .map_err(|failed| ApiError::bad_gateway(crate::tr!("Не скачалось: {error}", error = failed.message)))?;
+        let bytes = self.download(&archive.url, MAX_ARCHIVE, ARCHIVE_TIMEOUT).await.map_err(|failed| {
+            ApiError::bad_gateway(crate::tr!(plugins::download_failed_error, error = failed.message))
+        })?;
         tracing::info!(target: "plugins", "{id} {}: from the centre's feed, pinned by this catalog", entry.version);
         self.place(main.signed, entry, bytes, installed, actor).await
     }
@@ -3079,21 +3113,18 @@ impl PackageCatalog {
         let address = url::Url::parse(url)
             .ok()
             .filter(|address| matches!(address.scheme(), "http" | "https"))
-            .ok_or_else(|| ApiError::bad_request(crate::tr!("archive.url: адрес http(s) архива пакета")))?;
+            .ok_or_else(|| ApiError::bad_request(crate::tr!(plugins::archive_url_http)))?;
         if semver::Version::parse(version).is_err() || !valid_id(id) {
             return Err(ApiError::bad_request(format!("package: {id} {version}")));
         }
         self.host.rescan();
         let installed = self.host.installed(id).map(|package| package.manifest.version.clone());
         let _turn = self.installing.lock().await;
-        let bytes = install::fetch(address.as_str(), MAX_ARCHIVE, ARCHIVE_TIMEOUT)
-            .await
-            .map_err(|failed| ApiError::bad_gateway(crate::tr!("Не скачалось: {error}", error = failed.message)))?;
+        let bytes = install::fetch(address.as_str(), MAX_ARCHIVE, ARCHIVE_TIMEOUT).await.map_err(|failed| {
+            ApiError::bad_gateway(crate::tr!(plugins::download_failed_error, error = failed.message))
+        })?;
         if !hex::encode(sha2::Sha256::digest(&bytes)).eq_ignore_ascii_case(sha256.trim()) {
-            return Err(ApiError::bad_request(crate::tr!(
-                "Не установлено: архив «{id}» от хаба не совпал по sha256 — он подменён или испорчен.",
-                id = id
-            )));
+            return Err(ApiError::bad_request(crate::tr!(plugins::not_installed_archive, id = id)));
         }
         let root = self.host.packages_dir().to_path_buf();
         let previous = installed.as_ref().map(|installed| root.join(id).join(installed.to_string()));
@@ -3107,15 +3138,12 @@ impl PackageCatalog {
             })
             .await
             .map_err(ApiError::internal)?
-            .map_err(|error| ApiError::bad_request(crate::tr!("Не установлено: {error}.", error = error)))?
+            .map_err(|error| ApiError::bad_request(crate::tr!(plugins::not_installed_error, error = error)))?
         };
         let refused = if placed.kind != PackageKind::Character {
-            Some(crate::tr!("Не установлено: от хаба так ставятся только персонажи."))
+            Some(crate::tr!(plugins::not_installed_only))
         } else if !vouched && unknown_voice(&placed.dir) {
-            Some(crate::tr!(
-                "Не установлено: у «{id}» голос неизвестного происхождения (voiceOrigin unknown).",
-                id = id
-            ))
+            Some(crate::tr!(plugins::not_installed_voice_of, id = id))
         } else {
             None
         };
@@ -3166,7 +3194,7 @@ impl PackageCatalog {
         }
         self.host.enable(id, actor).await.map_err(|error| {
             tracing::warn!(target: "plugins", "{id}: installed, not switched on: {}", error.message);
-            ApiError::conflict(crate::tr!("Установлено. {why}", why = error.message))
+            ApiError::conflict(crate::tr!(plugins::installed_why, why = error.message))
         })
     }
 
@@ -3175,51 +3203,38 @@ impl PackageCatalog {
     pub async fn add_source(&self, link: &str, actor: Option<Actor>) -> Result<CatalogView, ApiError> {
         let main = match self.url() {
             Some(Ok(url)) => url,
-            _ => {
-                return Err(ApiError::conflict(crate::tr!(
-                    "Каталог не настроен: свои источники читаются вместе с ним."
-                )))
-            }
+            _ => return Err(ApiError::conflict(crate::tr!(plugins::catalog_is_not_configured_own))),
         };
         if !self.enabled() {
-            return Err(ApiError::conflict(crate::tr!(
-                "Каталог выключен в настройках: включите его, чтобы добавить источник."
-            )));
+            return Err(ApiError::conflict(crate::tr!(plugins::catalog_is_turned_off_in)));
         }
         let url = feed_url(link.trim()).map_err(ApiError::bad_request)?;
         if url == main || self.declared(&main).iter().any(|extra| extra.url == url) {
-            return Err(ApiError::conflict(crate::tr!("Эта лента уже читается: её пакеты и так в каталоге.")));
+            return Err(ApiError::conflict(crate::tr!(plugins::this_feed_is)));
         }
         {
             let sources = self.sources();
             if sources.iter().any(|source| source.url == url.as_str()) {
-                return Err(ApiError::conflict(crate::tr!("Этот источник уже добавлен.")));
+                return Err(ApiError::conflict(crate::tr!(plugins::this_source_is)));
             }
             if sources.len() >= MAX_SOURCES {
-                return Err(ApiError::conflict(crate::tr!(
-                    "Своих источников — не больше {MAX_SOURCES}: сначала уберите ненужный.",
-                    MAX_SOURCES = MAX_SOURCES
-                )));
+                return Err(ApiError::conflict(crate::tr!(plugins::no_more_than, MAX_SOURCES = MAX_SOURCES)));
             }
         }
         // It must answer as a feed: a link with a typo is not kept.
         let problem = match ask(&url, None, None).await {
-            Answer::Text(text, _) => parse_feed(&text, &url)
-                .err()
-                .map(|problem| crate::tr!("это не лента пакетов: {problem}", problem = problem)),
+            Answer::Text(text, _) => {
+                parse_feed(&text, &url).err().map(|problem| crate::tr!(plugins::this_is_not_package, problem = problem))
+            }
             Answer::Same => None,
             Answer::Unreachable(error) | Answer::Broken(error) => {
-                Some(crate::tr!("не отвечает: {error}", error = error))
+                Some(crate::tr!(plugins::does_not_answer, error = error))
             }
-            Answer::Status(code) => Some(crate::tr!("ответил HTTP {code}", code = code)),
-            Answer::TooBig => Some(crate::tr!("лента больше {max_feed} КБ", max_feed = MAX_FEED / 1024)),
+            Answer::Status(code) => Some(crate::tr!(plugins::answered_http_code, code = code)),
+            Answer::TooBig => Some(crate::tr!(plugins::feed_is_larger, max_feed = MAX_FEED / 1024)),
         };
         if let Some(problem) = problem {
-            return Err(ApiError::bad_gateway(crate::tr!(
-                "Источник не добавлен: {url} {problem}.",
-                url = url,
-                problem = problem
-            )));
+            return Err(ApiError::bad_gateway(crate::tr!(plugins::source_was_not, url = url, problem = problem)));
         }
         {
             let _turn = self.reading.lock().await;
@@ -3228,7 +3243,7 @@ impl PackageCatalog {
             // home's queue and the panel's own, test 19.11): it is there and read — not wiped and read again, which on
             // a station kept the catalog locked another minute.
             if sources.iter().any(|source| source.url == url.as_str()) {
-                return Err(ApiError::conflict(crate::tr!("Этот источник уже добавлен.")));
+                return Err(ApiError::conflict(crate::tr!(plugins::this_source_is)));
             }
             sources.push(OwnSource { url: url.to_string(), added_at: now_iso() });
             self.write_sources(&sources)?;
@@ -3259,7 +3274,7 @@ impl PackageCatalog {
             let before = sources.len();
             sources.retain(|source| feed_url(&source.url).ok().as_ref() != Some(&url));
             if sources.len() == before {
-                return Err(ApiError::not_found(crate::tr!("Такого источника здесь нет.")));
+                return Err(ApiError::not_found(crate::tr!(plugins::there_is_no_such_source)));
             }
             self.write_sources(&sources)?;
             let _ = std::fs::remove_dir_all(self.extra_dir(&url));
@@ -3346,21 +3361,13 @@ impl PackageCatalog {
         if !origin.removable() {
             return Err(ApiError::conflict(format!(
                 "{}{}",
-                crate::tr!(
-                    "«{id}» — {word} приложение: оно обновляется вместе с DuoWave и не удаляется.",
-                    id = id,
-                    word = origin.word()
-                ),
-                if origin.can_disable() {
-                    crate::tr!(" Его можно выключить или сделать свою копию.")
-                } else {
-                    String::new()
-                }
+                crate::tr!(plugins::id_is_word, id = id, word = origin.word()),
+                if origin.can_disable() { crate::tr!(plugins::it_can_be) } else { String::new() }
             )));
         }
         let root = self.host.packages_dir().to_path_buf();
         if !valid_id(id) || !root.join(id).is_dir() {
-            return Err(ApiError::not_found(crate::tr!("Нет приложения {id}.", id = id)));
+            return Err(ApiError::not_found(crate::tr!(plugins::no_app_id, id = id)));
         }
         self.host.forget(id).await?;
         install::remove_package(&root, id).map_err(ApiError::internal)?;
@@ -5160,6 +5167,74 @@ pub mod tests {
         assert_eq!(entry(&value, &base).unwrap().publisher.as_deref(), Some("duowave"));
         value["publisher"] = json!("Duo Wave");
         assert_eq!(entry(&value, &base).unwrap().publisher, None);
+    }
+
+    /// A connection card (docs/plans/connections.md, §1), kind `connection`, its body as given.
+    fn connection_card(id: &str, title: &str, connection: Value) -> (Value, Vec<u8>) {
+        let entry = json!({
+            "id": id, "kind": "connection", "version": "1.0.0", "title": title, "description": "Задачи и проекты",
+            "api": "^2", "languages": ["ru", "en"], "locales": { "en": { "title": title, "description": "Tasks" } },
+            "connection": connection
+        });
+        (entry, b"card".to_vec())
+    }
+
+    #[test]
+    fn a_connection_comes_with_its_card_and_a_set_with_its_list_or_not_at_all() {
+        let base = url::Url::parse("https://duowave.app/catalog.json").unwrap();
+        let (mut value, _) = connection_card("p-0123456789ab", "Linear", json!({ "transport": "http" }));
+        value["url"] = json!("a.vgp");
+        value["sha256"] = json!("a".repeat(64));
+        value["size"] = json!(10);
+        let card = entry(&value, &base).unwrap();
+        assert_eq!((card.kind, card.connection), (PackageKind::Connection, Some(json!({ "transport": "http" }))));
+        assert!(card.kind.is_data() && card.kind.not_a_plugin().is_some());
+        value["connection"] = json!("https://mcp.linear.app/mcp");
+        assert!(entry(&value, &base).is_err(), "a card is an object");
+        value["kind"] = json!("set");
+        value["set"] = json!({ "skills": ["call-prep"] });
+        assert_eq!(entry(&value, &base).unwrap().set, Some(json!({ "skills": ["call-prep"] })));
+        value["set"] = Value::Null;
+        assert!(entry(&value, &base).is_err(), "no list");
+        assert_eq!(PackageKind::parse("connection"), Some(PackageKind::Connection));
+        assert_eq!(PackageKind::parse("set"), Some(PackageKind::Set));
+    }
+
+    #[tokio::test]
+    async fn reads_the_connection_cards_in_place_leaves_out_what_a_store_may_not_bring_and_installs_none() {
+        let (main, store) = (site().await, site().await);
+        let linear =
+            json!({ "transport": "http", "url": "https://mcp.linear.app/mcp", "auth": "oauth", "category": "tasks" });
+        let mut hidden = connection_card("p-222222222222", "Hidden", linear.clone());
+        hidden.0["unlisted"] = json!(true);
+        let mut newer = connection_card("p-333333333333", "Later", linear.clone());
+        newer.0["minGateway"] = json!("99.0.0");
+        main.publish(&[connection_card("p-0123456789ab", "Linear", linear), hidden, newer]);
+        // A store's card naming DuoWave's own app at a service is left out; its plain one is read.
+        let crm = json!({ "transport": "http", "url": "https://crm.firm.example/mcp", "auth": "oauth" });
+        let mut posing = crm.clone();
+        posing["client"] = json!({ "id": "duowave-crm" });
+        store.publish(&[
+            connection_card("p-ba9876543210", "Posing", posing),
+            connection_card("p-111111111111", "CRM", crm),
+        ]);
+        main.name_feeds(json!([{ "url": store.url, "publisher": "firm", "title": "Firm" }]));
+        let fixture = fixture(FeedSource::Url(main.url.clone()), Placement::Pc);
+        let catalog = &fixture.catalog;
+        catalog.view(false).await;
+
+        let cards = catalog.connection_cards();
+        let read: Vec<(&str, &str)> = cards.iter().map(|card| (card.id.as_str(), card.source.name())).collect();
+        assert_eq!(read, [("p-0123456789ab", "catalog"), ("p-111111111111", "extra")]);
+        assert_eq!(cards[0].body.url.as_deref(), Some("https://mcp.linear.app/mcp"));
+        assert!(!cards[0].source.by_duowave(), "an unsigned main feed is not DuoWave's word");
+        assert_eq!(cards[0].locales.get("en").and_then(|texts| texts.description.as_deref()), Some("Tasks"));
+        fixture.settings.set(&PACKAGES_SHOW_HIDDEN, &true, None).unwrap();
+        assert!(catalog.connection_cards().iter().any(|card| card.id == "p-222222222222"), "shown when asked");
+
+        let refused = catalog.install("p-0123456789ab", None, false, None).await.unwrap_err();
+        assert!(refused.message.contains("«Подключить»"), "{}", refused.message);
+        assert_eq!(lock(&main.asked).get("packages/p-0123456789ab-1.0.0.vgp"), None, "nothing downloaded");
     }
 
     #[tokio::test]

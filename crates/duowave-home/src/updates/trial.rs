@@ -73,24 +73,18 @@ impl TrialFailed {
     /// For people.
     pub fn text(&self) -> String {
         if self.why == "rebooted" {
-            crate::tr!(
-                "Проба версии {version} прервалась: колонку перезагрузили, работает прежняя.",
-                version = self.version
-            )
+            crate::tr!(services::trial_of_version, version = self.version)
         } else {
-            crate::tr!(
-                "Версия {version} не прошла пробу: упала или зависла, вернулась прежняя.",
-                version = self.version
-            )
+            crate::tr!(services::version_version_failed, version = self.version)
         }
     }
 
     /// Why, after «Версия X не поставилась:».
     pub fn reason(&self) -> String {
         if self.why == "rebooted" {
-            crate::tr!("колонку перезагрузили во время пробы — работает прежняя")
+            crate::tr!(services::speaker_restarted_during)
         } else {
-            crate::tr!("упала или зависла на пробе — вернулась прежняя")
+            crate::tr!(services::it_fell_or)
         }
     }
 
@@ -201,7 +195,7 @@ impl Room {
     pub fn no_room(&self) -> String {
         let (need, free) = (self.disk_for_trial(), self.free_kb.unwrap_or(0));
         crate::tr!(
-            "На колонке свободно {free} МБ, а обновлению нужно {need} МБ. Освободите {short} МБ — например, удалите приложение.",
+            services::speaker_has_free,
             free = free / 1024,
             need = need.div_ceil(1024),
             short = need.saturating_sub(free).div_ceil(1024).max(1)
@@ -213,7 +207,7 @@ impl Room {
     pub fn no_room_beside(&self) -> String {
         let (need, free) = (self.disk_beside(), self.free_kb.unwrap_or(0));
         crate::tr!(
-            "На колонке свободно {free} МБ, а новой версии рядом со старой нужно {need} МБ. Освободите {short} МБ.",
+            services::speaker_has_free_mb,
             free = free / 1024,
             need = need.div_ceil(1024),
             short = need.saturating_sub(free).div_ceil(1024).max(1)
@@ -224,7 +218,7 @@ impl Room {
     pub fn no_memory(&self) -> String {
         let free = self.free_kb.unwrap_or(0);
         crate::tr!(
-            "Колонке не хватает ОЗУ на пробу новой версии: нужно {need} МБ, свободно {available} МБ даже без приложений. Освободите на диске {short} МБ — тогда версия встанет рядом со старой без пробы.",
+            services::speaker_lacks_memory,
             need = self.memory_for_trial().div_ceil(1024),
             available = self.available_kb.unwrap_or(0) / 1024,
             short = self.disk_beside().saturating_sub(free).div_ceil(1024).max(1)

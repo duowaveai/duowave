@@ -175,7 +175,7 @@ async fn agent_first_check(
     caller.permitted(SETTINGS_EDIT)?;
     crate::first::check_and_write(&parts.dialog, &settings, talk.works().db())
         .await
-        .ok_or_else(|| ApiError::not_found(crate::tr!("Малая модель «Чутья» не выбрана.")))?;
+        .ok_or_else(|| ApiError::not_found(crate::tr!(always_on::no_small_model)))?;
     Ok(ok(agent_first_view(&settings)))
 }
 
@@ -225,7 +225,8 @@ struct WorkSaid {
 
 async fn work_said(Uses(parts): Uses<Parts>, caller: Caller, Path(id): Path<String>) -> ApiResult<WorkItem> {
     caller.permitted(&use_of(CapabilityName::Plugins))?;
-    let work = parts.talk.said_on(&id, COMPUTER).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))?;
+    let work =
+        parts.talk.said_on(&id, COMPUTER).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)))?;
     Ok(ok(Shelf::new(&parts, &caller).item(work)))
 }
 
@@ -247,7 +248,7 @@ async fn work_notes(
     Body(body): Body<Value>,
 ) -> ApiResult<WorkSaid> {
     caller.permitted(&use_of(CapabilityName::Plugins))?;
-    talk.works().get(&id).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))?;
+    talk.works().get(&id).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)))?;
     let text = body.get("text").and_then(Value::as_str).unwrap_or_default();
     let pack = super::pack::of(talk.lang(COMPUTER));
     let said =
@@ -262,7 +263,7 @@ async fn work_do(
     Body(body): Body<Value>,
 ) -> ApiResult<WorkSaid> {
     let principal = caller.permitted(&use_of(CapabilityName::Plugins))?;
-    let work = talk.works().get(&id).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))?;
+    let work = talk.works().get(&id).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)))?;
     let action = body.get("action").and_then(Value::as_str).unwrap_or_default();
     let pack = super::pack::of(talk.lang(COMPUTER));
     if matches!(action, "answer" | "keep-file") && body.get("answer").and_then(Value::as_str) != Some("details") {
@@ -278,8 +279,8 @@ async fn work_do(
     // «Сохранить в Документы» on a sheet of a file the work made (docs/plans/landing-chat-tasks.md §8).
     if action == "keep-file" {
         let file = body.get("file").and_then(Value::as_str).map(str::trim).filter(|file| !file.is_empty());
-        let file = file.ok_or_else(|| ApiError::field("file", crate::tr!("file — адрес файла работы")))?;
-        let chat = talk.chat().ok_or_else(|| ApiError::conflict(crate::tr!("Чат ещё не готов.")))?;
+        let file = file.ok_or_else(|| ApiError::field("file", crate::tr!(works::file_is_address)))?;
+        let chat = talk.chat().ok_or_else(|| ApiError::conflict(crate::tr!(works::chat_is_not)))?;
         let remote = caller.zone == crate::platform::http::Zone::Remote;
         let saved = chat.keep_file(principal, &id, file, remote)?;
         let name = saved.rsplit('/').next().unwrap_or(&saved).to_string();
@@ -290,9 +291,8 @@ async fn work_do(
         // «Не сейчас» to a gate (docs/plans/projects-board.md, §4): the question stays, the work pauses where it can.
         let who = crate::course::person(&super::chat::owner_of(principal));
         if body.get("answer").and_then(Value::as_str) == Some("later") {
-            let said = talk
-                .put_off(&id, &who)
-                .ok_or_else(|| ApiError::conflict(crate::tr!("Этот вопрос нельзя отложить.")))?;
+            let said =
+                talk.put_off(&id, &who).ok_or_else(|| ApiError::conflict(crate::tr!(works::this_question_can)))?;
             return Ok(ok(WorkSaid { said, saved: None, name: None }));
         }
         // A system's question that expects a choice or words (docs/plans/onboarding-computer.md, part I).
@@ -301,13 +301,13 @@ async fn work_do(
                 let index = body
                     .get("choice")
                     .and_then(Value::as_u64)
-                    .ok_or_else(|| ApiError::field("choice", crate::tr!("choice — номер варианта, с нуля")))?;
+                    .ok_or_else(|| ApiError::field("choice", crate::tr!(works::choice_is_option)))?;
                 Some(super::system::Reply::Choice(index as usize))
             }
             "free" => {
                 let text = body.get("text").and_then(Value::as_str).map(str::trim).unwrap_or_default();
                 if text.is_empty() {
-                    return Err(ApiError::field("text", crate::tr!("text — слова ответа")));
+                    return Err(ApiError::field("text", crate::tr!(works::text_is_answer)));
                 }
                 Some(super::system::Reply::Free(text.chars().take(2000).collect()))
             }
@@ -317,23 +317,20 @@ async fn work_do(
             let said = talk
                 .reply_work(typed(&caller), &id, reply)
                 .await
-                .ok_or_else(|| ApiError::conflict(crate::tr!("Работа ничего не спрашивает.")))?;
+                .ok_or_else(|| ApiError::conflict(crate::tr!(services::work_asks_nothing)))?;
             return Ok(ok(WorkSaid { said, saved: None, name: None }));
         }
         // A limit's question (stage 5 of docs/plans/work-systems.md) also takes a cheaper set and another system (`to`).
         let word = body.get("answer").and_then(Value::as_str).unwrap_or_default();
         let Some(answer) = Answer::of_word(word, body.get("to").and_then(Value::as_str)) else {
-            return Err(ApiError::field(
-                "answer",
-                crate::tr!("ответ — yes, fit, no, park, details, switch, hand, later, choice или free"),
-            ));
+            return Err(ApiError::field("answer", crate::tr!(works::answer_is_yes)));
         };
         let yes = matches!(answer, Answer::Yes);
         let said = match talk.answer_work(typed(&caller), &id, answer).await {
             Some(said) => said,
             // «Открыть» on a sheet of a thing the work made: the chat's own yes, not a question of the work.
-            None if yes && talk.chat().is_some_and(|chat| chat.opened(&id)) => crate::tr!("Открыто."),
-            None => return Err(ApiError::conflict(crate::tr!("Работа ничего не спрашивает."))),
+            None if yes && talk.chat().is_some_and(|chat| chat.opened(&id)) => crate::tr!(works::opened),
+            None => return Err(ApiError::conflict(crate::tr!(services::work_asks_nothing))),
         };
         return Ok(ok(WorkSaid { said, saved: None, name: None }));
     }
@@ -359,7 +356,7 @@ fn thread_asked(
         return Ok(None);
     };
     let principal = caller.signed_in()?;
-    let chat = talk.chat().ok_or_else(|| ApiError::not_found(crate::tr!("Такого чата нет.")))?;
+    let chat = talk.chat().ok_or_else(|| ApiError::not_found(crate::tr!(works::there_is_no_such_chat)))?;
     Ok(Some(chat.thread_for(principal, Some(wanted))?.id))
 }
 
@@ -380,7 +377,7 @@ async fn work_takers(
     Path(id): Path<String>,
 ) -> ApiResult<WorkTakers> {
     caller.permitted(&use_of(CapabilityName::Plugins))?;
-    let work = talk.works().get(&id).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))?;
+    let work = talk.works().get(&id).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)))?;
     Ok(ok(WorkTakers { takers: talk.takers_of(&work) }))
 }
 
@@ -399,9 +396,9 @@ async fn work_hand(
     Body(body): Body<Value>,
 ) -> ApiResult<WorkHanded> {
     caller.permitted(&use_of(CapabilityName::Plugins))?;
-    talk.works().get(&id).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))?;
+    talk.works().get(&id).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)))?;
     let to = body.get("to").and_then(Value::as_str).map(str::trim).filter(|to| !to.is_empty());
-    let to = to.ok_or_else(|| ApiError::field("to", crate::tr!("Скажите, кому передать работу.")))?;
+    let to = to.ok_or_else(|| ApiError::field("to", crate::tr!(works::say_who_to)))?;
     let cloud = body.get("cloud").and_then(Value::as_bool).unwrap_or(false);
     // A new choice answers the cloud question asked before about this work: only the one this call asks is reported.
     let cloud_asked =
@@ -428,7 +425,7 @@ async fn work_deals(
     Path(id): Path<String>,
 ) -> ApiResult<WorkDealList> {
     caller.permitted(SETTINGS_EDIT)?;
-    let work = talk.works().get(&id).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))?;
+    let work = talk.works().get(&id).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)))?;
     let asked = DealsQuery {
         work: Some(work.id.clone()),
         from: Some(work.started_at.saturating_sub(SINCE_SLACK_MS)),
@@ -475,10 +472,9 @@ async fn works(
     }
     let device = query.get("device").map(String::as_str).filter(|device| !device.is_empty());
     let state = match query.get("state").map(String::as_str).filter(|state| !state.is_empty()) {
-        Some(state) => Some(
-            WorkState::parse(state)
-                .ok_or_else(|| ApiError::field("state", crate::tr!("нет такого состояния работы")))?,
-        ),
+        Some(state) => {
+            Some(WorkState::parse(state).ok_or_else(|| ApiError::field("state", crate::tr!(services::no_such_state)))?)
+        }
         None => None,
     };
     let mut groups = Vec::new();
@@ -486,9 +482,7 @@ async fn works(
         if name.is_empty() {
             continue;
         }
-        let group = Group::parse(name).ok_or_else(|| {
-            ApiError::field("group", crate::tr!("группы работ — going, queued, asking, paused, recent"))
-        })?;
+        let group = Group::parse(name).ok_or_else(|| ApiError::field("group", crate::tr!(works::work_groups_are)))?;
         groups.push(group);
     }
     // The groups are picked before the rest is looked up: the deals are read only for the works shown.
@@ -511,7 +505,8 @@ async fn works(
 async fn work(Uses(parts): Uses<Parts>, caller: Caller, Path(id): Path<String>) -> ApiResult<WorkItem> {
     caller.permitted(&use_of(CapabilityName::Plugins))?;
     parts.talk.settle();
-    let work = parts.talk.works().get(&id).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))?;
+    let work =
+        parts.talk.works().get(&id).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)))?;
     Ok(ok(Shelf::new(&parts, &caller).item(work)))
 }
 
@@ -719,7 +714,7 @@ pub const VOICE_STARTING: &str = "Голос запускается: попро�
 /// The voice a phrase is asked in (`voice` of `POST /api/v1/talk/speech`, «Послушать»): none — the household's own;
 /// `{modelId, voiceId?}` — a card of the computer's catalog, as the panel lists it; `{cloud}` — a voice of the cloud.
 fn asked_voice(value: Option<&Value>) -> Result<Option<AskedVoice>, ApiError> {
-    let wrong = || ApiError::field("voice", crate::tr!("voice — объект с modelId и voiceId или с cloud"));
+    let wrong = || ApiError::field("voice", crate::tr!(services::voice_object_with));
     let text = |value: &Value, field: &str| {
         value.get(field).and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty()).map(str::to_string)
     };
@@ -738,16 +733,12 @@ fn asked_voice(value: Option<&Value>) -> Result<Option<AskedVoice>, ApiError> {
 /// Why the asked voice says nothing here, in words.
 fn not_here(why: NotHere) -> ApiError {
     match why {
-        NotHere::Alice => ApiError::conflict(crate::tr!("Голос Алисы звучит только на колонке.")),
-        NotHere::Unknown => ApiError::not_found(crate::tr!("Такого голоса нет.")),
-        NotHere::OwnNotChosen => {
-            ApiError::conflict(crate::tr!("Свой голос звучит здесь, когда он выбран. Послушайте его образец."))
-        }
-        NotHere::NoServer => ApiError::conflict(crate::tr!("На этом компьютере нет сервера голосов.")),
-        NotHere::NoCloud => ApiError::conflict(crate::tr!("Голос в облаке не настроен.")),
-        NotHere::Shut => ApiError::conflict(crate::tr!(
-            "Облака закрыты регулятором «Что может уходить из дома»: этот голос сейчас не звучит."
-        )),
+        NotHere::Alice => ApiError::conflict(crate::tr!(services::speaker_s_own)),
+        NotHere::Unknown => ApiError::not_found(crate::tr!(services::there_is_no_such_voice)),
+        NotHere::OwnNotChosen => ApiError::conflict(crate::tr!(services::own_voice_speaks)),
+        NotHere::NoServer => ApiError::conflict(crate::tr!(services::this_computer_has)),
+        NotHere::NoCloud => ApiError::conflict(crate::tr!(services::no_voice_in)),
+        NotHere::Shut => ApiError::conflict(crate::tr!(services::clouds_are_closed_by)),
     }
 }
 
@@ -757,10 +748,10 @@ async fn speech(Uses(parts): Uses<Parts>, caller: Caller, Body(body): Body<Value
     caller.permitted(&use_of(CapabilityName::Chat))?;
     let text = body.get("text").and_then(Value::as_str).map(str::trim).unwrap_or_default();
     if text.is_empty() {
-        return Err(ApiError::bad_request(crate::tr!("Нет текста.")));
+        return Err(ApiError::bad_request(crate::tr!(services::no_text)));
     }
     if text.chars().count() > MAX_PHRASE {
-        return Err(ApiError::bad_request(crate::tr!("Фраза длиннее {max} знаков.", max = MAX_PHRASE)));
+        return Err(ApiError::bad_request(crate::tr!(services::phrase_is_longer_than, max = MAX_PHRASE)));
     }
     let voice = match asked_voice(body.get("voice"))? {
         Some(asked) => parts.voice.sampler(&asked).map_err(not_here)?,
@@ -774,7 +765,7 @@ async fn speech(Uses(parts): Uses<Parts>, caller: Caller, Body(body): Body<Value
             return ApiError::conflict(VOICE_STARTING);
         }
         let why: String = parts.secrets.redact(&format!("{error:#}")).chars().take(200).collect();
-        ApiError::bad_gateway(crate::tr!("Голос не ответил: {why}", why = why))
+        ApiError::bad_gateway(crate::tr!(services::voice_did_not_answer, why = why))
     })?;
     let mut response = (StatusCode::OK, wav).into_response();
     let headers = response.headers_mut();
@@ -828,10 +819,7 @@ fn files_of(body: &Value) -> Result<(Vec<String>, Vec<String>), ApiError> {
     };
     let files = ids("files");
     if files.len() > super::attach::MOST_FILES {
-        return Err(ApiError::field(
-            "files",
-            crate::tr!("Не больше {most} файлов за раз.", most = super::attach::MOST_FILES),
-        ));
+        return Err(ApiError::field("files", crate::tr!(plugins::no_more_than_most, most = super::attach::MOST_FILES)));
     }
     Ok((files, ids("given")))
 }
@@ -846,7 +834,7 @@ fn turn_of(body: &Value) -> Result<Turn, ApiError> {
         .unwrap_or_default();
     let with_files = body.get("files").and_then(Value::as_array).is_some_and(|files| !files.is_empty());
     if text.is_empty() && !with_files {
-        return Err(ApiError::bad_request(crate::tr!("Скажите или напишите что-нибудь.")));
+        return Err(ApiError::bad_request(crate::tr!(services::say_or_write)));
     }
     let place = |value: &str| match value {
         "home" => Some(Place::Own),
@@ -902,10 +890,9 @@ async fn talk(
     let (ids, given) = files_of(&body)?;
     if !ids.is_empty() {
         if principal.role == Some(crate::core::identity::Role::Guest) {
-            return Err(ApiError::forbidden(crate::tr!("Гость не может добавлять файлы в чат.")));
+            return Err(ApiError::forbidden(crate::tr!(plugins::guest_cannot_add)));
         }
-        let files =
-            chat.files().ok_or_else(|| ApiError::conflict(crate::tr!("На колонке файлы в чат не добавить.")))?;
+        let files = chat.files().ok_or_else(|| ApiError::conflict(crate::tr!(plugins::files_cannot_be)))?;
         turn.files = files.take(&principal, &thread, &ids, &given)?;
     }
     turn.origin.thread = Some(thread.id);
@@ -954,7 +941,7 @@ async fn talk(
                 _ => {}
             }
         }
-        return Err(ApiError::bad_gateway(crate::tr!("Ответ оборвался.")));
+        return Err(ApiError::bad_gateway(crate::tr!(services::answer_was_cut)));
     }
     let guard = talk.cancel.drop_guard();
     let body = UnboundedReceiverStream::new(talk.events).map(move |event| {

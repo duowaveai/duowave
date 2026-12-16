@@ -54,13 +54,13 @@ pub async fn read_body_within(body: RawBody, limit: usize, idle: Duration) -> Re
     let mut bytes = Vec::new();
     loop {
         let Ok(next) = tokio::time::timeout(idle, stream.next()).await else {
-            return Err(ApiError::new(StatusCode::REQUEST_TIMEOUT, crate::tr!("Запись не дошла: связь прервалась.")));
+            return Err(ApiError::new(StatusCode::REQUEST_TIMEOUT, crate::tr!(services::recording_did_not)));
         };
         let Some(chunk) = next else { break };
         let chunk = chunk.map_err(|error| ApiError::bad_request(error.to_string()))?;
         if bytes.len() + chunk.len() > limit {
             return Err(ApiError::bad_request(crate::tr!(
-                "Запись больше {size} МБ.",
+                services::recording_is_over,
                 size = js::round_i64(limit as f64 / 1_048_576.0)
             )));
         }
@@ -130,7 +130,7 @@ pub async fn take(
     Path(n): Path<String>,
 ) -> Result<Response, ApiError> {
     caller.permitted(MODELS_MANAGE)?;
-    wav(voice_lab.take_path(js::integer(&n))?, crate::tr!("нет такого дубля")).await
+    wav(voice_lab.take_path(js::integer(&n))?, crate::tr!(services::no_such_take)).await
 }
 
 async fn remove_take(
@@ -158,7 +158,7 @@ pub async fn imprint(
 ) -> ApiResult<JobState> {
     caller.permitted(MODELS_MANAGE)?;
     let Some(engine) = body.get("engine").and_then(Value::as_str) else {
-        return Err(ApiError::bad_request(crate::tr!("body: {\"engine\": \"omnivoice\", \"name\": \"Мой голос\"}")));
+        return Err(ApiError::bad_request(crate::tr!(services::body_engine_omnivoice)));
     };
     let anyway = body.get("anyway") == Some(&Value::Bool(true));
     Ok(created(voice_lab.imprint(engine, body.get("name"), caller.actor(), anyway).await?))
@@ -191,7 +191,7 @@ pub async fn sample(
     Path((id, n)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     caller.permitted(MODELS_MANAGE)?;
-    wav(voice_lab.sample_path(&id, js::integer(&n))?, crate::tr!("нет такой пробы")).await
+    wav(voice_lab.sample_path(&id, js::integer(&n))?, crate::tr!(services::no_such_sample)).await
 }
 
 pub async fn rename(

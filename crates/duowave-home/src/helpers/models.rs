@@ -77,7 +77,7 @@ impl Helpers {
             .into_iter()
             .map(|model| ModelHelper {
                 id: SELF.to_string(),
-                name: crate::tr!("Этот компьютер"),
+                name: crate::tr!(services::this_computer),
                 kind: HelperKind::Home,
                 key: self.secrets.get(&format!("llm:{}:key", model.provider)),
                 reach: Reach::Home,

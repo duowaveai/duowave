@@ -21,7 +21,7 @@ pub use crate::core::build::{growth_kb, update_reserve_kb, STATION_FLOOR_KB};
 /// The size of the program named `name` inside a `.tar.gz`, as its header says: known before a byte of it is written.
 pub fn program_size(archive: &[u8], name: &str) -> Result<u64, String> {
     let size = with_file(archive, name, |entry| Ok(entry.size()))?
-        .ok_or_else(|| crate::tr!("В архиве нет {name}.", name = name))?;
+        .ok_or_else(|| crate::tr!(placement::archive_has_no, name = name))?;
     if size < 1024 {
         return Err("archive: the program in it is empty".into());
     }
@@ -76,10 +76,11 @@ pub async fn download_seen(url: &str, progress: Option<&super::InstallProgress>)
     let client = super::feed::client_builder()
         .timeout(Duration::from_secs(600))
         .build()
-        .map_err(|error| crate::tr!("Загрузка: {error}", error = error))?;
-    let response = client.get(url).send().await.map_err(|error| crate::tr!("Загрузка: {error}", error = error))?;
+        .map_err(|error| crate::tr!(placement::download_error, error = error))?;
+    let response =
+        client.get(url).send().await.map_err(|error| crate::tr!(placement::download_error, error = error))?;
     if !response.status().is_success() {
-        return Err(crate::tr!("Загрузка: HTTP {status}", status = response.status()));
+        return Err(crate::tr!(placement::download_http_status, status = response.status()));
     }
     if response.content_length().is_some_and(|length| length as usize > MAX_DOWNLOAD) {
         return Err("download: the file is too large for an update".into());
@@ -87,7 +88,8 @@ pub async fn download_seen(url: &str, progress: Option<&super::InstallProgress>)
     let length = response.content_length();
     let mut bytes = Vec::new();
     let mut response = response;
-    while let Some(chunk) = response.chunk().await.map_err(|error| crate::tr!("Загрузка: {error}", error = error))?
+    while let Some(chunk) =
+        response.chunk().await.map_err(|error| crate::tr!(placement::download_error, error = error))?
     {
         bytes.extend_from_slice(&chunk);
         if let Some(progress) = progress {
@@ -116,7 +118,7 @@ pub fn unpack(archive: &[u8]) -> Result<Vec<u8>, String> {
 
 /// The program named `name` inside a `.tar.gz`: the station's build is `duowave` whatever the computer's system.
 pub fn unpack_named(archive: &[u8], name: &str) -> Result<Vec<u8>, String> {
-    let program = find(archive, name, u64::MAX)?.ok_or_else(|| crate::tr!("В архиве нет {name}.", name = name))?;
+    let program = find(archive, name, u64::MAX)?.ok_or_else(|| crate::tr!(placement::archive_has_no, name = name))?;
     if program.len() < 1024 {
         return Err("archive: the program in it is empty".into());
     }
@@ -128,10 +130,10 @@ pub fn unpack_named(archive: &[u8], name: &str) -> Result<Vec<u8>, String> {
 fn find(archive: &[u8], name: &str, limit: u64) -> Result<Option<Vec<u8>>, String> {
     with_file(archive, name, |entry| {
         if entry.size() > limit {
-            return Err(crate::tr!("Архив: {name} слишком велик.", name = name));
+            return Err(crate::tr!(placement::archive_name_is, name = name));
         }
         let mut bytes = Vec::new();
-        entry.read_to_end(&mut bytes).map_err(|error| crate::tr!("Архив: {error}", error = error))?;
+        entry.read_to_end(&mut bytes).map_err(|error| crate::tr!(placement::archive_error, error = error))?;
         Ok(bytes)
     })
 }
@@ -144,10 +146,10 @@ fn with_file<T>(
     take: impl FnOnce(&mut tar::Entry<'_, flate2::read::GzDecoder<&[u8]>>) -> Result<T, String>,
 ) -> Result<Option<T>, String> {
     let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(archive));
-    let entries = tar.entries().map_err(|error| crate::tr!("Архив: {error}", error = error))?;
+    let entries = tar.entries().map_err(|error| crate::tr!(placement::archive_error, error = error))?;
     for entry in entries {
-        let mut entry = entry.map_err(|error| crate::tr!("Архив: {error}", error = error))?;
-        let path = entry.path().map_err(|error| crate::tr!("Архив: {error}", error = error))?.into_owned();
+        let mut entry = entry.map_err(|error| crate::tr!(placement::archive_error, error = error))?;
+        let path = entry.path().map_err(|error| crate::tr!(placement::archive_error, error = error))?.into_owned();
         let file = path.file_name().and_then(|file| file.to_str()).unwrap_or("");
         if file == name && path.components().count() <= 2 && entry.header().entry_type().is_file() {
             return take(&mut entry).map(Some);
@@ -174,38 +176,21 @@ pub const RELEASE_FILE: &str = "release.json";
 /// checks ever installs one of them again.
 pub fn check_release(archive: &[u8], platform: &str, offered: &str, current: &str) -> Result<Release, String> {
     use super::feed::{is_newer, parse_version};
-    let text = find(archive, RELEASE_FILE, 64 * 1024)?.ok_or_else(|| {
-        crate::tr!("В архиве нет {file}: это выпуск до 0.2.1 или собранный не конвейером выпуска.", file = RELEASE_FILE)
-    })?;
+    let text = find(archive, RELEASE_FILE, 64 * 1024)?
+        .ok_or_else(|| crate::tr!(placement::archive_has_no_file, file = RELEASE_FILE))?;
     let release: Release = serde_json::from_slice(&text)
-        .map_err(|error| crate::tr!("{file} не читается: {error}", file = RELEASE_FILE, error = error))?;
+        .map_err(|error| crate::tr!(placement::file_can_t, file = RELEASE_FILE, error = error))?;
     if release.platform != platform {
-        return Err(crate::tr!(
-            "Архив собран для {built}, а здесь {platform}.",
-            built = release.platform,
-            platform = platform
-        ));
+        return Err(crate::tr!(placement::archive_is_built, built = release.platform, platform = platform));
     }
     let (Some(signed), Some(wanted)) = (parse_version(&release.version), parse_version(offered)) else {
-        return Err(crate::tr!(
-            "Версия не читается: в архиве «{inside}», предложена «{offered}».",
-            inside = release.version,
-            offered = offered
-        ));
+        return Err(crate::tr!(placement::version_can_t, inside = release.version, offered = offered));
     };
     if signed != wanted {
-        return Err(crate::tr!(
-            "Архив подписан как версия {signed}, а предложен как {wanted}.",
-            signed = signed,
-            wanted = wanted
-        ));
+        return Err(crate::tr!(placement::archive_is_signed, signed = signed, wanted = wanted));
     }
     if !is_newer(&release.version, current) {
-        return Err(crate::tr!(
-            "Версия {signed} не новее стоящей {current}: откат на прежнюю версию не ставится.",
-            signed = signed,
-            current = current
-        ));
+        return Err(crate::tr!(placement::version_signed_is, signed = signed, current = current));
     }
     Ok(release)
 }
@@ -241,7 +226,8 @@ pub fn replace_from_archive(current: &Path, archive: &[u8], name: &str) -> Resul
     let on_disk = |error: std::io::Error| format!("{}: {error}", incoming.display());
     let written = with_file(archive, name, |entry| {
         let mut file = std::fs::File::create(&incoming).map_err(on_disk)?;
-        let written = std::io::copy(entry, &mut file).map_err(|error| crate::tr!("Архив: {error}", error = error))?;
+        let written =
+            std::io::copy(entry, &mut file).map_err(|error| crate::tr!(placement::archive_error, error = error))?;
         file.sync_all().map_err(on_disk)?;
         Ok(written)
     });
@@ -250,7 +236,7 @@ pub fn replace_from_archive(current: &Path, archive: &[u8], name: &str) -> Resul
             swap_in(current, &incoming).map_err(|error| format!("{}: {error}", current.display()))
         }
         Ok(Some(_)) => Err("archive: the program in it is empty".to_string()),
-        Ok(None) => Err(crate::tr!("В архиве нет {name}.", name = name)),
+        Ok(None) => Err(crate::tr!(placement::archive_has_no, name = name)),
         Err(error) => Err(error),
     };
     if outcome.is_err() {
@@ -288,14 +274,15 @@ pub fn unpack_to(archive: &[u8], name: &str, target: &Path) -> Result<(u64, Stri
     let on_disk = |error: std::io::Error| format!("{}: {error}", target.display());
     let written = with_file(archive, name, |entry| {
         let mut file = std::fs::File::create(target).map_err(on_disk)?;
-        let (size, sha) = copy_hashed(entry, &mut file).map_err(|error| crate::tr!("Архив: {error}", error = error))?;
+        let (size, sha) =
+            copy_hashed(entry, &mut file).map_err(|error| crate::tr!(placement::archive_error, error = error))?;
         file.sync_all().map_err(on_disk)?;
         Ok((size, sha))
     });
     let outcome = match written {
         Ok(Some((size, sha))) if size >= 1024 => make_executable(target).map(|_| (size, sha)).map_err(on_disk),
         Ok(Some(_)) => Err("archive: the program in it is empty".to_string()),
-        Ok(None) => Err(crate::tr!("В архиве нет {name}.", name = name)),
+        Ok(None) => Err(crate::tr!(placement::archive_has_no, name = name)),
         Err(error) => Err(error),
     };
     if outcome.is_err() {
@@ -330,7 +317,7 @@ pub fn answers_version(program: &Path, version: &str, wait: Duration) -> Result<
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .map_err(|error| NotAnswered::NotRun(crate::tr!("новая версия не запускается: {error}", error = error)))?;
+        .map_err(|error| NotAnswered::NotRun(crate::tr!(services::new_version_does, error = error)))?;
     let deadline = Instant::now() + wait;
     loop {
         match child.try_wait() {
@@ -339,10 +326,7 @@ pub fn answers_version(program: &Path, version: &str, wait: Duration) -> Result<
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(NotAnswered::Wrong(crate::tr!(
-                    "новая версия не назвала себя за {seconds} с",
-                    seconds = wait.as_secs().max(1)
-                )));
+                return Err(NotAnswered::Wrong(crate::tr!(services::new_version_did, seconds = wait.as_secs().max(1))));
             }
         }
     }
@@ -354,11 +338,7 @@ pub fn answers_version(program: &Path, version: &str, wait: Duration) -> Result<
     if said.split_whitespace().any(|word| word.trim_start_matches('v') == wanted) {
         Ok(())
     } else {
-        Err(NotAnswered::Wrong(crate::tr!(
-            "новая версия назвалась «{said}», а ждали {wanted}",
-            said = said.trim(),
-            wanted = wanted
-        )))
+        Err(NotAnswered::Wrong(crate::tr!(services::new_version_said, said = said.trim(), wanted = wanted)))
     }
 }
 
@@ -384,7 +364,7 @@ pub fn move_to_disk(source: &Path, program: &Path, sha256: &str, free_kb: Option
     let tight = free_kb < need_kb;
     if tight && free_kb.saturating_add(old_kb) < need_kb {
         return Err(crate::tr!(
-            "На колонке не хватает памяти для новой версии: нужно {need} МБ, свободно {free} МБ вместе со старой.",
+            services::speaker_lacks_room,
             need = need_kb / 1024,
             free = free_kb.saturating_add(old_kb) / 1024
         ));
@@ -407,7 +387,7 @@ pub fn move_to_disk(source: &Path, program: &Path, sha256: &str, free_kb: Option
         drop(to);
         let on_flash = sha256_of(&incoming).map_err(on_disk)?;
         if written != sha256 || on_flash != sha256 {
-            return Err(crate::tr!("Новая версия записалась на диск с ошибкой: её сумма не та."));
+            return Err(crate::tr!(services::new_version_was));
         }
         make_executable(&incoming).map_err(on_disk)?;
         std::fs::rename(&incoming, program).map_err(|error| format!("{}: {error}", program.display()))

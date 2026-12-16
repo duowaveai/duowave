@@ -23,6 +23,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { ask } from '../i18n/model.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
 const LOCALES = path.join(ROOT, 'gateway', 'locales');
@@ -108,101 +109,6 @@ The English pack, the shape to keep:
 ${english}
 The Russian pack, the same for another language: its own words and word order, not a word-for-word translation:
 ${russian}`;
-}
-
-/** The `data:` lines of a server-sent event stream, each parsed; the closing `[DONE]` ends it. */
-async function* events(body) {
-    const decoder = new TextDecoder();
-    let rest = '';
-    for await (const chunk of body) {
-        rest += decoder.decode(chunk, { stream: true });
-        const lines = rest.split('\n');
-        rest = lines.pop();
-        for (const line of lines) {
-            const data = line.startsWith('data:') ? line.slice('data:'.length).trim() : '';
-            if (!data) continue;
-            if (data === '[DONE]') return;
-            yield JSON.parse(data);
-        }
-    }
-}
-
-/** The model's reply to the messages; a dropped connection, a busy server or a limit of the moment is asked again,
- * up to three times, after a pause. */
-async function ask(messages) {
-    for (let attempt = 1; ; attempt++) {
-        try {
-            return await askOnce(messages);
-        } catch (error) {
-            const again = error.passing || error.name === 'TypeError' || /terminated|ECONNRESET|socket/i.test(error.message);
-            if (!again || attempt > 3) throw error;
-            console.log(`  the model's endpoint: ${error.message.slice(0, 120)}; again in ${attempt * 15} s`);
-            await new Promise((resolve) => setTimeout(resolve, attempt * 15_000));
-        }
-    }
-}
-
-/** An error worth asking again for. */
-function passing(message) {
-    return Object.assign(new Error(message), { passing: true });
-}
-
-/** The model's reply to the messages, as the endpoint streams it (DRAFT_API: `openai`, the default, or `anthropic`). */
-async function askOnce(messages) {
-    const anthropic = (process.env.DRAFT_API ?? 'openai') === 'anthropic';
-    const fallback = anthropic ? 'https://api.anthropic.com' : 'https://openrouter.ai/api/v1';
-    const base = (process.env.DRAFT_BASE_URL ?? fallback).replace(/\/$/, '');
-    const key = process.env.DRAFT_API_KEY;
-    const response = await fetch(anthropic ? `${base}/v1/messages` : `${base}/chat/completions`, {
-        method: 'POST',
-        headers: {
-            'content-type': 'application/json',
-            authorization: `Bearer ${key}`,
-            ...(anthropic ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' } : {}),
-        },
-        body: JSON.stringify({
-            model: process.env.DRAFT_MODEL,
-            messages,
-            temperature: 0,
-            max_tokens: Number(process.env.DRAFT_MAX_TOKENS ?? 32000),
-            stream: true,
-            // A model that thinks by default (GLM through Z.ai) spent a whole 64000-token reply thinking about a
-            // commands pack: two packs to follow need no thinking. DRAFT_THINKING lets it think.
-            ...(anthropic && !process.env.DRAFT_THINKING ? { thinking: { type: 'disabled' } } : {}),
-        }),
-    });
-    if (!response.ok) {
-        const said = `HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`;
-        throw response.status === 429 || response.status >= 500 ? passing(said) : new Error(said);
-    }
-    let text = '';
-    let thought = 0;
-    let end = null;
-    for await (const event of events(response.body)) {
-        if (event.error) throw passing(`the model: ${event.error.message ?? JSON.stringify(event.error)}`);
-        if (anthropic) {
-            // Thinking comes as blocks of its own: only the text is the pack.
-            if (event.type === 'content_block_delta' && event.delta?.type === 'text_delta') text += event.delta.text;
-            if (event.type === 'content_block_delta' && event.delta?.type === 'thinking_delta') {
-                thought += event.delta.thinking?.length ?? 0;
-            }
-            if (event.type === 'message_delta' && event.delta?.stop_reason) end = event.delta.stop_reason;
-        } else {
-            const choice = event.choices?.[0];
-            text += choice?.delta?.content ?? '';
-            thought += (choice?.delta?.reasoning_content ?? choice?.delta?.reasoning ?? '').length;
-            if (choice?.finish_reason) end = choice.finish_reason;
-        }
-    }
-    // A cut reply is no pack, and asking again gets the same cut: the limit, or the thinking, is the thing to change.
-    if (end === 'length' || end === 'max_tokens') {
-        const limit = process.env.DRAFT_MAX_TOKENS ?? 32000;
-        throw new Error(
-            `the reply was cut at DRAFT_MAX_TOKENS (${limit}) after ${text.length} characters of the pack and ` +
-                `${thought} of thinking, ending «${text.slice(-120)}»`,
-        );
-    }
-    return text;
 }
 
 /** The draft in the English pack's order: its keys as the English pack has them, then any other (the check refuses it). */

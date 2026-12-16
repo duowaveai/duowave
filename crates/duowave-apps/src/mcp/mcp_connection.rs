@@ -92,6 +92,8 @@ pub enum ConnectionAuth {
     None,
     Token(Arc<dyn Fn() -> Option<String> + Send + Sync>),
     OAuth(OAuthLink),
+    /// Microsoft 365, the server inside the hub, with its sealed Graph tokens (microsoft365.rs).
+    Microsoft(super::microsoft365::GraphLink),
 }
 
 pub struct ConnectionSpec {
@@ -559,6 +561,9 @@ pub async fn open_connection(
     spec: &ConnectionSpec,
     log: LogSink,
 ) -> Result<(McpConnection, mpsc::UnboundedReceiver<ConnectionEvent>), ConnectError> {
+    if let ConnectionAuth::Microsoft(link) = &spec.auth {
+        return super::microsoft365::open(spec, link.clone()).await;
+    }
     match spec.transport {
         TransportKind::Stdio => open_program(spec, log).await,
         TransportKind::Http => open_address(spec).await,
@@ -646,6 +651,7 @@ async fn streamable(
             let client = link.client(url).await.map_err(oauth_failure)?;
             handshake(StreamableHttpClientTransport::with_client(client, config), negotiated(), events, asking).await
         }
+        ConnectionAuth::Microsoft(_) => Err(Failure::Other(ConnectError::Other("a server inside the hub".into()))),
     }
 }
 
@@ -667,6 +673,9 @@ async fn legacy(
         ConnectionAuth::None => None,
         ConnectionAuth::Token(token) => token(),
         ConnectionAuth::OAuth(link) => Some(link.access_token(url).await.map_err(oauth_failure)?),
+        ConnectionAuth::Microsoft(_) => {
+            return Err(Failure::Other(ConnectError::Other("a server inside the hub".into())))
+        }
     };
     if let Some(value) =
         token.filter(|token| !token.is_empty()).and_then(|t| HeaderValue::from_str(&format!("Bearer {t}")).ok())

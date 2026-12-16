@@ -1,5 +1,6 @@
 //! The SQL migrations of gateway/migrations (adding a migration is adding a file), listed for the program in order: the
-//! database is this crate's (src/storage).
+//! database is this crate's (src/storage). And the gateway's words (src/locale/text.rs): a constant for every key of
+//! gateway/locales/ru, so `tr!(area::key)` with a key that does not exist does not build, and the built-in catalogs.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -11,7 +12,75 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dir = manifest.join("../../gateway/migrations");
     println!("cargo:rerun-if-changed={}", dir.display());
     std::fs::write(out.join("migrations.rs"), migrations(&dir)?)?;
+    let locales = manifest.join("../../gateway/locales");
+    for language in BUILT_IN {
+        println!("cargo:rerun-if-changed={}", locales.join(language).display());
+    }
+    std::fs::write(out.join("locale_keys.rs"), locale_keys(&locales)?)?;
     Ok(())
+}
+
+/// The languages whose catalogs are compiled in; every other comes as a language pack.
+const BUILT_IN: &[&str] = &["ru", "en"];
+
+/// A module per area of the Russian catalogs with a constant per key (its Russian in it), every key, and the other
+/// built-in catalogs' files.
+fn locale_keys(locales: &Path) -> Result<String, Box<dyn std::error::Error>> {
+    let mut code = String::from("// Written by build.rs from gateway/locales: do not edit.\n\n");
+    let mut areas: Vec<String> = Vec::new();
+    for entry in std::fs::read_dir(locales.join("ru"))? {
+        let path = entry?.path();
+        if path.extension().is_some_and(|ext| ext == "json") {
+            if let Some(area) = path.file_stem().and_then(|stem| stem.to_str()) {
+                areas.push(area.to_string());
+            }
+        }
+    }
+    areas.sort();
+    let mut all: Vec<String> = Vec::new();
+    for area in &areas {
+        let file = locales.join("ru").join(format!("{area}.json"));
+        let texts: std::collections::BTreeMap<String, String> = serde_json::from_str(&std::fs::read_to_string(&file)?)
+            .map_err(|error| format!("{}: {error}", file.display()))?;
+        writeln!(
+            code,
+            "/// The keys of gateway/locales/ru/{area}.json.\n#[allow(non_upper_case_globals)]\npub mod {area} {{"
+        )?;
+        for (key, source) in &texts {
+            let named = key.chars().next().is_some_and(|first| first.is_ascii_lowercase())
+                && key.chars().all(|char| char.is_ascii_lowercase() || char.is_ascii_digit() || char == '_');
+            if !named {
+                return Err(format!("{}: the key {key:?} is not a lower-case name", file.display()).into());
+            }
+            writeln!(
+                code,
+                "    pub const {key}: crate::locale::text::Key = crate::locale::text::Key {{ id: \"{area}.{key}\", source: {source:?} }};"
+            )?;
+            all.push(format!("{area}::{key}"));
+        }
+        code.push_str("}\n\n");
+    }
+    writeln!(
+        code,
+        "/// Every key, for the lookups by a Russian text.\npub const ALL: &[crate::locale::text::Key] = &[{}];\n",
+        all.join(", ")
+    )?;
+    code.push_str("/// The built-in catalogs but the Russian (it is in the keys): language, area, the file.\n");
+    code.push_str("pub const BUILT_IN: &[(&str, &str, &str)] = &[\n");
+    for language in BUILT_IN.iter().filter(|language| **language != "ru") {
+        let mut files: Vec<PathBuf> = std::fs::read_dir(locales.join(language))?
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+            .collect();
+        files.sort();
+        for path in files {
+            let area = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default().to_string();
+            writeln!(code, "    ({language:?}, {area:?}, include_str!({:?})),", path.display())?;
+        }
+    }
+    code.push_str("];\n");
+    Ok(code)
 }
 
 fn migrations(dir: &Path) -> Result<String, Box<dyn std::error::Error>> {

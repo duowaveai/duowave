@@ -331,9 +331,20 @@ impl TouchService {
         body: &serde_json::Value,
         actor: Option<crate::core::events::Actor>,
     ) -> Result<notes::TouchNotes, ApiError> {
-        let next = notes::changed(body)?;
+        let mut next = notes::changed(body)?;
+        next.seen = notes::read(&self.settings).seen;
         self.settings.set(&notes::TOUCH_NOTES, &next, actor)?;
         Ok(next)
+    }
+
+    /// A work is in `app`: the notes' sheet offers it (`TouchNotes::saw`).
+    pub fn saw(&self, app: &front::App) {
+        let mut notes = notes::read(&self.settings);
+        if notes.saw(&app.bundle, &app.name) {
+            if let Err(error) = self.settings.set(&notes::TOUCH_NOTES, &notes, None) {
+                tracing::warn!(target: "touch", "the app a work was in is not kept: {}", error.message);
+            }
+        }
     }
 
     /// `PUT /api/v1/touch/rights`.
@@ -354,32 +365,29 @@ impl TouchService {
         actor: Option<crate::core::events::Actor>,
     ) -> Result<(), ApiError> {
         let Some(given) = body.as_object() else {
-            return Err(ApiError::bad_request(crate::tr!("Нужен объект с настройками управления экраном.")));
+            return Err(ApiError::bad_request(crate::tr!(touch::screen_control_s)));
         };
         let mut next = self.settings();
         if let Some(on) = given.get("on") {
-            next.on = on.as_bool().ok_or_else(|| ApiError::bad_request(crate::tr!("on: true или false.")))?;
+            next.on = on.as_bool().ok_or_else(|| ApiError::bad_request(crate::tr!(touch::on_true_or)))?;
         }
         if let Some(tight) = given.get("tightOk") {
-            next.tight_ok =
-                tight.as_bool().ok_or_else(|| ApiError::bad_request(crate::tr!("tightOk: true или false.")))?;
+            next.tight_ok = tight.as_bool().ok_or_else(|| ApiError::bad_request(crate::tr!(touch::tightok_true_or)))?;
         }
         if let Some(stations) = given.get("stations") {
             next.stations =
-                stations.as_bool().ok_or_else(|| ApiError::bad_request(crate::tr!("stations: true или false.")))?;
+                stations.as_bool().ok_or_else(|| ApiError::bad_request(crate::tr!(touch::stations_true_or)))?;
         }
         if let Some(minutes) = given.get("sleepMinutes") {
             next.sleep_minutes = minutes
                 .as_u64()
                 .and_then(|minutes| u32::try_from(minutes).ok())
                 .filter(|minutes| *minutes <= SLEEP_MAX)
-                .ok_or_else(|| {
-                    ApiError::bad_request(crate::tr!("sleepMinutes: минуты от 0 до 1440, 0 — не засыпать."))
-                })?;
+                .ok_or_else(|| ApiError::bad_request(crate::tr!(touch::sleepminutes_minutes_from)))?;
         }
         if let Some(key) = given.get("key") {
             let key = key.as_str().map(str::trim).filter(|key| !key.is_empty() && key.len() <= 60);
-            next.key = key.ok_or_else(|| ApiError::bad_request(crate::tr!("key: название клавиши.")))?.to_string();
+            next.key = key.ok_or_else(|| ApiError::bad_request(crate::tr!(touch::key_name_of)))?.to_string();
         }
         self.settings.set(&TOUCH_SETTINGS, &next, actor)?;
         if !next.on {
@@ -501,7 +509,7 @@ impl TouchService {
                     };
                     install::install(&service.dir, &uv, &service.http, &step, &cancel).await
                 }
-                None => Err(crate::tr!("Нет uv: он ставится вместе с DuoWave. Переустановите приложение.")),
+                None => Err(crate::tr!(touch::uv_is_missing)),
             };
             let mut state = locked(&service.state);
             state.installing = None;
@@ -537,10 +545,10 @@ impl TouchService {
     /// «Удалить модель»: the server ends, and everything «Управление экраном» put on disk goes.
     pub async fn remove(&self) -> Result<(), String> {
         if self.executor.get().and_then(|executor| executor.acting()).is_some() {
-            return Err(crate::tr!("Управление экраном сейчас работает: сначала остановите его."));
+            return Err(crate::tr!(touch::screen_control_is));
         }
         if locked(&self.state).installing.is_some() {
-            return Err(crate::tr!("Модель скачивается: отмените скачивание сначала."));
+            return Err(crate::tr!(touch::model_is_downloading));
         }
         self.server.sleep().await;
         install::remove(&self.dir)?;

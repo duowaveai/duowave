@@ -62,11 +62,11 @@ pub fn author_of(value: Option<&Value>) -> Result<Option<Author>, String> {
                 Some(url) => Some(url.as_str().unwrap_or_default()),
             },
         ),
-        Some(_) => return Err(crate::tr!("author: имя строкой или объект с name и url")),
+        Some(_) => return Err(crate::tr!(plugins::author_name_as)),
     };
     let name = name.trim();
     if name.is_empty() || name.chars().count() > MAX_AUTHOR || name.contains(['\n', '\r']) {
-        return Err(crate::tr!("author.name: одна строка до {MAX_AUTHOR} знаков", MAX_AUTHOR = MAX_AUTHOR));
+        return Err(crate::tr!(plugins::author_name_one, MAX_AUTHOR = MAX_AUTHOR));
     }
     let url = match url {
         None => None,
@@ -74,7 +74,7 @@ pub fn author_of(value: Option<&Value>) -> Result<Option<Author>, String> {
             Ok(page) if page.scheme() == "https" && page.host_str().is_some() && url.len() <= 300 => {
                 Some(page.to_string())
             }
-            _ => return Err(crate::tr!("author.url: адрес https")),
+            _ => return Err(crate::tr!(plugins::author_url_https)),
         },
     };
     Ok(Some(Author { name: name.to_string(), url }))
@@ -115,10 +115,16 @@ pub enum PackageKind {
     /// A skill for the home's agents (docs/plans/agent-first.md, §8): an Agent Skills folder, `SKILL.md` and its
     /// files. Data: the agents read it, the host never runs anything of it.
     Skill,
+    /// A connection card (docs/plans/connections.md, §1): how to reach a service's MCP server and sign in to it. Data
+    /// in the feed's entry: «Подключить» adds a connection from it, nothing is downloaded or run as a package.
+    Connection,
+    /// A set (docs/plans/connections.md, §4): skills for the home's agents, the apps it installs and the services it
+    /// works with. Text only: the agents read its skills, its apps install as packages of their own.
+    Set,
 }
 
 impl PackageKind {
-    pub const ALL: [PackageKind; 7] = [
+    pub const ALL: [PackageKind; 9] = [
         PackageKind::Plugin,
         PackageKind::App,
         PackageKind::Character,
@@ -126,6 +132,8 @@ impl PackageKind {
         PackageKind::Agent,
         PackageKind::Recipes,
         PackageKind::Skill,
+        PackageKind::Connection,
+        PackageKind::Set,
     ];
 
     pub fn parse(text: &str) -> Option<PackageKind> {
@@ -141,10 +149,13 @@ impl PackageKind {
             PackageKind::Agent => "agent",
             PackageKind::Recipes => "recipes",
             PackageKind::Skill => "skill",
+            PackageKind::Connection => "connection",
+            PackageKind::Set => "set",
         }
     }
 
-    /// Data, nothing of it runs in the host: a character, a theme, an agent's card, the recipes, a skill.
+    /// Data, nothing of it runs in the host: a character, a theme, an agent's card, the recipes, a skill, a connection
+    /// card, a set.
     pub fn is_data(self) -> bool {
         matches!(
             self,
@@ -153,6 +164,8 @@ impl PackageKind {
                 | PackageKind::Agent
                 | PackageKind::Recipes
                 | PackageKind::Skill
+                | PackageKind::Connection
+                | PackageKind::Set
         )
     }
 
@@ -161,19 +174,13 @@ impl PackageKind {
     pub fn not_a_plugin(self) -> Option<String> {
         match self {
             PackageKind::Plugin | PackageKind::App => None,
-            PackageKind::Character => {
-                Some(crate::tr!("персонаж — не приложение: его выбирают среди персонажей, а не включают здесь"))
-            }
-            PackageKind::Theme => Some(crate::tr!("тема — не приложение: её выбирают в пульте, а не включают здесь")),
-            PackageKind::Agent => Some(crate::tr!(
-                "агент — не приложение: его выбирают в «Работы» → «Рабочие папки», а не включают здесь"
-            )),
-            PackageKind::Recipes => {
-                Some(crate::tr!("рецепты не приложение: их читают строители в «Мастерской», включать их не нужно"))
-            }
-            PackageKind::Skill => {
-                Some(crate::tr!("скилл не приложение: его читают агенты, а включают и выключают в «Скиллах»"))
-            }
+            PackageKind::Character => Some(crate::tr!(plugins::character_is_not)),
+            PackageKind::Theme => Some(crate::tr!(plugins::theme_is_not)),
+            PackageKind::Agent => Some(crate::tr!(works::agent_is_not)),
+            PackageKind::Recipes => Some(crate::tr!(plugins::recipes_are_not)),
+            PackageKind::Skill => Some(crate::tr!(plugins::skill_is_not)),
+            PackageKind::Connection => Some(crate::tr!(plugins::connection_is_not_app)),
+            PackageKind::Set => Some(crate::tr!(plugins::set_is_not)),
         }
     }
 }
@@ -228,17 +235,17 @@ pub enum Permission {
 /// What a right of Host API 1 became (docs/plans/bus.md, «Один способ»): for the message that refuses the old word.
 pub fn right_now(old: &str) -> Option<String> {
     Some(match old {
-        "voice.intents" | "llm.tools" | "media.source" | "events" => crate::tr!("не нужно — хватает contributes"),
-        "kv" | "files" => crate::tr!("не нужно — своё хранилище и своя папка без права"),
+        "voice.intents" | "llm.tools" | "media.source" | "events" => crate::tr!(plugins::not_needed_contributes),
+        "kv" | "files" => crate::tr!(plugins::not_needed_it),
         "voice.say" => "call:system/voice".to_string(),
         "llm.chat" => "call:system/brain".to_string(),
-        "tools.call" => crate::tr!("call:app/<id> или call:app/*"),
+        "tools.call" => crate::tr!(plugins::call_app_id),
         "smart_home" => "call:system/smart-home".to_string(),
         "content:music" | "content:tales" => "call:system/content".to_string(),
         "notify" => "call:system/notify".to_string(),
         "schedule" => "call:system/schedule".to_string(),
         "midi" => "listen:device/midi".to_string(),
-        "lan.mdns" => crate::tr!("не нужно — своя программа"),
+        "lan.mdns" => crate::tr!(plugins::not_needed_it_is),
         _ => return None,
     })
 }
@@ -543,18 +550,18 @@ fn companions(root: &Map<String, Value>, id: &str, problems: &mut Vec<String>) -
         None | Some(Value::Null) => return Vec::new(),
         Some(Value::Array(items)) => items,
         Some(_) => {
-            problems.push(crate::tr!("companions: список пакетов-пары [{id, why}]"));
+            problems.push(crate::tr!(services::companions_list_of));
             return Vec::new();
         }
     };
     if items.len() > MAX_COMPANIONS {
-        problems.push(crate::tr!("companions: до {max} пакетов", max = MAX_COMPANIONS));
+        problems.push(crate::tr!(services::companions_up_to, max = MAX_COMPANIONS));
     }
     let mut out: Vec<Companion> = Vec::new();
     for (index, item) in items.iter().enumerate().take(MAX_COMPANIONS) {
         let other = item.get("id").and_then(Value::as_str).unwrap_or_default().trim().to_string();
         if !valid_id(&other) || other == id || out.iter().any(|known| known.id == other) {
-            problems.push(crate::tr!("companions[{index}]: id другого пакета, один раз", index = index));
+            problems.push(crate::tr!(services::companions_index_id, index = index));
             continue;
         }
         let why = item
@@ -658,6 +665,10 @@ pub struct Manifest {
     /// `dataVersion`: the kind of the data it keeps, raised by its author when that changes (docs/plans/
     /// package-history.md): a step back of the code alone across a change of it is marked risky.
     pub data_version: Option<u32>,
+    /// `covers`: what it does, in the words of the connection cards' sections (`calendar`, `mail`, `files`…). An app
+    /// that still waits for its setting is switched off when a connection of the same kind comes up, and the hub's
+    /// hint names both ways (docs/plans/connections.md, «Apps and connections of one kind»).
+    pub covers: Vec<String>,
     /// `languages` (docs/plans/i18n.md): the languages it speaks, the first the one its own texts are in. Not given —
     /// `["ru"]`, the household's first language.
     pub languages: Vec<String>,
@@ -718,23 +729,23 @@ const SYSTEM_MAX: usize = 16 * 1024;
 pub fn system_block(value: &Value, problems: &mut Vec<String>) -> Option<Value> {
     let start = problems.len();
     let Some(block) = value.as_object() else {
-        problems.push(crate::tr!("system: блок системы — объект"));
+        problems.push(crate::tr!(works::system_system_s));
         return None;
     };
     if serde_json::to_string(value).map(|text| text.len()).unwrap_or(usize::MAX) > SYSTEM_MAX {
-        problems.push(crate::tr!("system: блок системы — до 16 КБ"));
+        problems.push(crate::tr!(works::system_system_s_block));
         return None;
     }
     let plug = block.get("plug").and_then(Value::as_str).unwrap_or_default();
     if !SYSTEM_PLUGS.contains(&plug) {
-        problems.push(crate::tr!("system.plug: command или mcp"));
+        problems.push(crate::tr!(works::system_plug_command));
     }
     let short = |value: &Value| value.as_str().is_some_and(|text| !text.trim().is_empty() && text.len() <= 100);
     if block.get("server").is_some_and(|server| !short(server)) {
-        problems.push(crate::tr!("system.server: имя или id MCP-сервера, до 100 знаков"));
+        problems.push(crate::tr!(works::system_server_mcp));
     }
     if block.get("contract").and_then(Value::as_u64).unwrap_or(1) != 1 {
-        problems.push(crate::tr!("system.contract: 1"));
+        problems.push(crate::tr!(works::system_contract_1));
     }
     let word = |value: &Value| value.as_str().is_some_and(|word| word.len() <= 100 && !word.contains('\n'));
     let paths = |value: &Value| match value {
@@ -745,22 +756,22 @@ pub fn system_block(value: &Value, problems: &mut Vec<String>) -> Option<Value> 
     for verb in SYSTEM_VERBS {
         let Some(found) = block.get(verb) else { continue };
         let Some(found) = found.as_object() else {
-            problems.push(crate::tr!("system.{verb}: объект с полем run", verb = verb));
+            problems.push(crate::tr!(works::system_verb_object, verb = verb));
             continue;
         };
         // A tool of an MCP server (stage 8): its name, its server, its arguments; a placeholder a whole value.
         if let Some(via) = found.get("via") {
             if via.as_str() != Some("mcp") {
-                problems.push(crate::tr!("system.{verb}.via: mcp", verb = verb));
+                problems.push(crate::tr!(works::system_verb_via, verb = verb));
                 continue;
             }
             let tool = found.get("tool").and_then(Value::as_str);
             if !tool.is_some_and(|tool| !tool.is_empty() && tool.len() <= 100 && !tool.contains(char::is_whitespace)) {
-                problems.push(crate::tr!("system.{verb}.tool: имя инструмента без пробелов", verb = verb));
+                problems.push(crate::tr!(works::system_verb_tool, verb = verb));
             }
             let named = found.get("server").or(block.get("server"));
             if !named.is_some_and(short) {
-                problems.push(crate::tr!("system.{verb}.server: какой MCP-сервер", verb = verb));
+                problems.push(crate::tr!(works::system_verb_server, verb = verb));
             }
             let args = found.get("args").map(|args| {
                 args.as_object().is_some_and(|args| {
@@ -779,15 +790,12 @@ pub fn system_block(value: &Value, problems: &mut Vec<String>) -> Option<Value> 
                 })
             });
             if args == Some(false) {
-                problems.push(crate::tr!(
-                    "system.{verb}.args: до 16 значений; значение в фигурных скобках — только целиком",
-                    verb = verb
-                ));
+                problems.push(crate::tr!(works::system_verb_args, verb = verb));
             }
             continue;
         }
         if plug == "mcp" {
-            problems.push(crate::tr!("system.{verb}: у системы через MCP каждый шаг — via mcp", verb = verb));
+            problems.push(crate::tr!(works::system_verb_in, verb = verb));
             continue;
         }
         let run = found.get("run").and_then(Value::as_array);
@@ -803,19 +811,16 @@ pub fn system_block(value: &Value, problems: &mut Vec<String>) -> Option<Value> 
                 })
         });
         if !whole {
-            problems.push(crate::tr!(
-                "system.{verb}.run: до 16 аргументов; значение — только целым аргументом: place, work или when в фигурных скобках",
-                verb = verb
-            ));
+            problems.push(crate::tr!(works::system_verb_run, verb = verb));
         }
         if let Some(stdin) = found.get("stdin") {
             if !matches!(stdin.as_str(), Some("task" | "text")) {
-                problems.push(crate::tr!("system.{verb}.stdin: task или text", verb = verb));
+                problems.push(crate::tr!(works::system_verb_stdin, verb = verb));
             }
         }
         for key in ["each", "id", "title", "state", "line", "path"] {
             if found.get(key).is_some_and(|value| !paths(value)) {
-                problems.push(crate::tr!("system.{verb}.{key}: путь словами или список путей", verb = verb, key = key));
+                problems.push(crate::tr!(works::system_verb_key, verb = verb, key = key));
             }
         }
         if let Some(when) = found.get("when") {
@@ -823,7 +828,7 @@ pub fn system_block(value: &Value, problems: &mut Vec<String>) -> Option<Value> 
                 when.iter().all(|(key, value)| matches!(key.as_str(), "now" | "after") && word(value))
             });
             if !fits {
-                problems.push(crate::tr!("system.{verb}.when: now и after — словами системы", verb = verb));
+                problems.push(crate::tr!(works::system_verb_when, verb = verb));
             }
         }
     }
@@ -835,7 +840,7 @@ pub fn system_block(value: &Value, problems: &mut Vec<String>) -> Option<Value> 
                 })
         });
         if !fits {
-            problems.push(crate::tr!("system.states: слова системы → состояния договора"));
+            problems.push(crate::tr!(works::system_states_system));
         }
     }
     if let Some(names) = block.get("names") {
@@ -848,7 +853,7 @@ pub fn system_block(value: &Value, problems: &mut Vec<String>) -> Option<Value> 
             })
         });
         if !fits {
-            problems.push(crate::tr!("system.names: имена по языкам, до 10 по 40 знаков"));
+            problems.push(crate::tr!(works::system_names_names));
         }
     }
     (problems.len() == start).then(|| value.clone())
@@ -962,7 +967,7 @@ pub fn agent_card(root: &Map<String, Value>, problems: &mut Vec<String>) -> Opti
     let link = |key: &str, problems: &mut Vec<String>| {
         let link = text_of(root.get(key), 300)?;
         if !link.starts_with("https://") {
-            problems.push(crate::tr!("{key}: ссылка https://", key = key));
+            problems.push(crate::tr!(works::key_https_link, key = key));
             return None;
         }
         Some(link)
@@ -980,7 +985,7 @@ pub fn agent_card(root: &Map<String, Value>, problems: &mut Vec<String>) -> Opti
                 items
             }
             _ => {
-                problems.push(crate::tr!("{field}: список аргументов — до 16 строк по 100 знаков", field = field));
+                problems.push(crate::tr!(works::field_list_of, field = field));
                 Vec::new()
             }
         }
@@ -993,12 +998,9 @@ pub fn agent_card(root: &Map<String, Value>, problems: &mut Vec<String>) -> Opti
         && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
         && !name.starts_with('.');
     if !plain {
-        problems.push(crate::tr!("program.name: имя программы агента — латиница, цифры, «-», «_», «.»"));
+        problems.push(crate::tr!(works::program_name_agent));
     } else if NOT_AGENTS.contains(&name.to_lowercase().as_str()) {
-        problems.push(crate::tr!(
-            "program.name: «{name}» — не агент: карточка называет только программу агента",
-            name = name
-        ));
+        problems.push(crate::tr!(works::program_name_name, name = name));
     }
     let program = AgentProgram {
         name,
@@ -1017,7 +1019,7 @@ pub fn agent_card(root: &Map<String, Value>, problems: &mut Vec<String>) -> Opti
     let model = object("model");
     let via = text_of(model.and_then(|model| model.get("via")), 16).unwrap_or_else(|| "agent".into());
     if via != "agent" && via != "duowave" {
-        problems.push(crate::tr!("model.via: agent или duowave"));
+        problems.push(crate::tr!(works::model_via_agent));
     }
     let model = AgentModel {
         choose: model.and_then(|model| model.get("choose")).and_then(Value::as_bool).unwrap_or(false),
@@ -1025,7 +1027,7 @@ pub fn agent_card(root: &Map<String, Value>, problems: &mut Vec<String>) -> Opti
     };
     let resume = text_of(root.get("resume"), 200);
     if resume.as_ref().is_some_and(|resume| !resume.contains("{session}")) {
-        problems.push(crate::tr!("resume: в команде нужно место для номера сессии — слово session в фигурных скобках"));
+        problems.push(crate::tr!(works::resume_command_needs));
     }
     let asks = root.get("asks").and_then(Value::as_bool);
     let system = root.get("system").and_then(|system| system_block(system, problems));
@@ -1277,7 +1279,7 @@ impl Manifest {
         (!self.runs_at(placement) && !self.face_at(placement)).then(|| {
             let runs: Vec<&str> = self.runs.iter().map(|runs| runs.as_str()).collect();
             crate::tr!(
-                "не работает здесь: размещение «{placement}» ({placement2}), а приложение — для {runs}",
+                plugins::does_not_work_here,
                 placement = placement.title_text(),
                 placement2 = placement.as_str(),
                 runs = runs.join(", ")
@@ -1444,9 +1446,8 @@ fn tool_name(name: &str) -> bool {
 
 /// Reads and checks a manifest's JSON.
 pub fn parse(text: &str) -> Result<Manifest, ManifestError> {
-    let value: Value = serde_json::from_str(text).map_err(|error| ManifestError {
-        problems: vec![crate::tr!("manifest.json не читается как JSON: {error}", error = error)],
-    })?;
+    let value: Value = serde_json::from_str(text)
+        .map_err(|error| ManifestError { problems: vec![crate::tr!(plugins::manifest_json_cannot, error = error)] })?;
     check(&value)
 }
 
@@ -1454,52 +1455,44 @@ pub fn parse(text: &str) -> Result<Manifest, ManifestError> {
 pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
     let mut problems = Vec::new();
     let Some(root) = value.as_object() else {
-        return Err(ManifestError {
-            problems: vec![crate::tr!("manifest.json должен быть объектом")]
-        });
+        return Err(ManifestError { problems: vec![crate::tr!(plugins::manifest_json_must)] });
     };
     let text = |key: &str| root.get(key).and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty());
 
     match root.get("schema").and_then(Value::as_u64) {
         Some(MANIFEST_SCHEMA) => {}
-        Some(other) => problems.push(crate::tr!(
-            "schema {other}: эта версия DuoWave понимает манифесты версии {MANIFEST_SCHEMA}",
-            other = other,
-            MANIFEST_SCHEMA = MANIFEST_SCHEMA
-        )),
-        None => problems.push(crate::tr!("нет schema (нужно {MANIFEST_SCHEMA})", MANIFEST_SCHEMA = MANIFEST_SCHEMA)),
+        Some(other) => {
+            problems.push(crate::tr!(plugins::schema_other_this, other = other, MANIFEST_SCHEMA = MANIFEST_SCHEMA))
+        }
+        None => problems.push(crate::tr!(plugins::no_schema_manifest, MANIFEST_SCHEMA = MANIFEST_SCHEMA)),
     }
     let kind = match text("kind") {
         None => PackageKind::Plugin,
         Some(name) => PackageKind::parse(name).unwrap_or_else(|| {
             let kinds = PackageKind::ALL.map(PackageKind::as_str).join(", ");
-            problems.push(crate::tr!(
-                "kind «{name}»: такого вида пакетов нет; есть {kinds}",
-                name = name,
-                kinds = kinds
-            ));
+            problems.push(crate::tr!(plugins::kind_name_there, name = name, kinds = kinds));
             PackageKind::Plugin
         }),
     };
     let id = text("id").unwrap_or_default().to_string();
     if !valid_id(&id) {
-        problems.push(crate::tr!("id: строчные латинские буквы, цифры и «-», с буквы, до 32 знаков"));
+        problems.push(crate::tr!(plugins::id_lower_case_latin));
     }
     let version = match text("version").map(semver::Version::parse) {
         Some(Ok(version)) => version,
         Some(Err(_)) | None => {
-            problems.push(crate::tr!("version: номер версии вида 1.2.0"));
+            problems.push(crate::tr!(plugins::version_version_number));
             semver::Version::new(0, 0, 0)
         }
     };
     let title: String = text("title").map(|title| title.chars().take(80).collect()).unwrap_or_default();
     if title.is_empty() {
-        problems.push(crate::tr!("нет title"));
+        problems.push(crate::tr!(plugins::no_title));
     }
     let description: Option<String> = text("description").map(|description| description.chars().take(500).collect());
     let license = text("license").map(str::to_string);
     if license.as_ref().is_some_and(|license| license.chars().count() > MAX_LICENSE) {
-        problems.push(crate::tr!("license: одна строка до {MAX_LICENSE} знаков", MAX_LICENSE = MAX_LICENSE));
+        problems.push(crate::tr!(plugins::license_one_string, MAX_LICENSE = MAX_LICENSE));
     }
     let author = author_of(root.get("author")).unwrap_or_else(|why| {
         problems.push(why);
@@ -1511,9 +1504,11 @@ pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
     let coded = matches!(kind, PackageKind::Plugin | PackageKind::App);
     match semver::VersionReq::parse(&api) {
         Ok(requirement) if requirement.matches(&HOST_API) || !coded => {}
-        Ok(_) if api.starts_with("^1") || api.starts_with("1") || api.starts_with(">=1") => problems.push(crate::tr!("приложение для Host API 1 ({api}), а у DuoWave {HOST_API}: переделайте его в мастерской («api»: «^2», права — связи шины) или удалите", api = api, HOST_API = HOST_API)),
-        Ok(_) => problems.push(crate::tr!("нужен Host API {api}, а у DuoWave {host_api}", api = api, host_api = HOST_API)),
-        Err(_) => problems.push(crate::tr!("api: требование к версии Host API, например «^2»")),
+        Ok(_) if api.starts_with("^1") || api.starts_with("1") || api.starts_with(">=1") => {
+            problems.push(crate::tr!(plugins::app_is_for, api = api, HOST_API = HOST_API))
+        }
+        Ok(_) => problems.push(crate::tr!(plugins::host_api_api_is, api = api, host_api = HOST_API)),
+        Err(_) => problems.push(crate::tr!(plugins::api_host_api)),
     }
     let runtime = match text("runtime") {
         None | Some("js") => Runtime::Js,
@@ -1523,10 +1518,7 @@ pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
         Some("process") if kind == PackageKind::App => Runtime::Process,
         Some("node") if kind == PackageKind::App => Runtime::Node,
         Some(other) => {
-            problems.push(crate::tr!(
-                "runtime «{other}» не подходит: у плагина js, wasm или mcp, у приложения — process или node",
-                other = other
-            ));
+            problems.push(crate::tr!(plugins::runtime_other_does, other = other));
             Runtime::Js
         }
     };
@@ -1536,22 +1528,19 @@ pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
             let file = target.get("file").and_then(Value::as_str).unwrap_or_default().trim().to_string();
             let sha256 = target.get("sha256").and_then(Value::as_str).unwrap_or_default().trim().to_ascii_lowercase();
             if !package_path(&file) {
-                problems.push(crate::tr!("targets.{key}.file: путь внутри пакета, например bin/app-{key}", key = key));
+                problems.push(crate::tr!(plugins::targets_key_file, key = key));
             } else if sha256.len() != 64 || !sha256.chars().all(|c| c.is_ascii_hexdigit()) {
-                problems.push(crate::tr!("targets.{key}.sha256: 64 шестнадцатеричных знака", key = key));
+                problems.push(crate::tr!(plugins::targets_key_sha256, key = key));
             } else {
                 targets.insert(key.clone(), Target { file, sha256 });
             }
         }
     }
     if kind == PackageKind::App && runtime == Runtime::Process && targets.is_empty() {
-        problems
-            .push(crate::tr!("targets: сборки приложения под платформы (linux-aarch64, darwin-arm64, linux-x86_64)"));
+        problems.push(crate::tr!(plugins::targets_app_s));
     }
     if kind == PackageKind::App && !matches!(runtime, Runtime::Process | Runtime::Node) {
-        problems.push(crate::tr!(
-            "приложение — это runtime «process» (своя сборка под каждую систему) или «node» (скрипт на Node внутри DuoWave)"
-        ));
+        problems.push(crate::tr!(plugins::app_is_runtime));
     }
     let node_entry = (runtime == Runtime::Node).then(|| {
         let entry = value.pointer("/node/entry").and_then(Value::as_str).map(str::trim).unwrap_or("index.js");
@@ -1573,7 +1562,7 @@ pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
     if runtime == Runtime::Mcp {
         match mcp_url.as_deref().map(url::Url::parse) {
             Some(Ok(url)) if url.scheme() == "https" || url.scheme() == "http" => {}
-            _ => problems.push(crate::tr!("mcp.url: адрес MCP-сервера (https://…)")),
+            _ => problems.push(crate::tr!(plugins::mcp_url_mcp)),
         }
     }
 
@@ -1585,14 +1574,14 @@ pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
                     Some(placement) if !runs.contains(&placement) => runs.push(placement),
                     Some(_) => {}
                     None => problems.push(crate::tr!(
-                        "runs: «{name}» — нет такого размещения; есть {placement}",
+                        plugins::runs_name_there,
                         name = crate::skills::js::string_of(name),
                         placement = Placement::ALL.map(|placement| placement.as_str()).join(", ")
                     )),
                 }
             }
         }
-        _ => problems.push(crate::tr!("runs: список размещений, где плагин работает (pc, station, stationServer)")),
+        _ => problems.push(crate::tr!(plugins::runs_list_of)),
     }
     if runtime == Runtime::Node && runs.iter().any(|placement| *placement != Placement::Pc) {
         problems.push("runs: Node есть только у DuoWave на компьютере — у приложения на Node только pc".into());
@@ -1603,7 +1592,7 @@ pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
         Some(value) => match value.as_u64().filter(|n| *n <= u32::MAX as u64) {
             Some(n) => Some(n as u32),
             None => {
-                problems.push(crate::tr!("dataVersion: целое число — вид данных, который хранит плагин"));
+                problems.push(crate::tr!(plugins::dataversion_integer_kind));
                 None
             }
         },
@@ -1612,7 +1601,7 @@ pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
         None | Some("here") => false,
         Some("home") => true,
         Some(other) => {
-            problems.push(crate::tr!("prefer «{other}»: home (тяжёлое — на компьютере) или here", other = other));
+            problems.push(crate::tr!(plugins::prefer_other_home, other = other));
             false
         }
     };
@@ -1620,22 +1609,39 @@ pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
         None | Some(Value::Null) | Some(Value::Bool(false)) => false,
         Some(Value::Bool(true)) if kind == PackageKind::App => true,
         Some(Value::Bool(true)) => {
-            problems.push(crate::tr!("resident: держать запущенным можно только приложение (kind: app)"));
+            problems.push(crate::tr!(plugins::resident_only_app));
             false
         }
         Some(_) => {
-            problems.push(crate::tr!("resident: true или false — держать ли программу запущенной всё время"));
+            problems.push(crate::tr!(plugins::resident_true_or));
             false
         }
     };
     let companions = companions(root, &id, &mut problems);
+    let covers = match root.get("covers") {
+        None => Vec::new(),
+        Some(Value::Array(list))
+            if list.len() <= 4
+                && list.iter().all(|kind| {
+                    kind.as_str()
+                        .is_some_and(|kind| crate::mcp::mcp_cards::CATEGORIES.contains(&kind) && kind != "other")
+                }) =>
+        {
+            list.iter().filter_map(Value::as_str).map(str::to_string).collect()
+        }
+        Some(_) => {
+            problems
+                .push(crate::tr!(plugins::covers_up_to, kinds = crate::mcp::mcp_cards::CATEGORIES[..13].join(", ")));
+            Vec::new()
+        }
+    };
     let budget = root.get("budget").and_then(Value::as_object);
     let limit = |key: &str, default: u64, max: u64, problems: &mut Vec<String>| match budget.and_then(|b| b.get(key)) {
         None => default,
         Some(value) => match value.as_u64().filter(|n| (1..=max).contains(n)) {
             Some(n) => n,
             None => {
-                problems.push(crate::tr!("budget.{key}: целое от 1 до {max}", key = key, max = max));
+                problems.push(crate::tr!(plugins::budget_key_integer, key = key, max = max));
                 default
             }
         },
@@ -1650,16 +1656,11 @@ pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
                     Some(n) if !name.trim().is_empty() => {
                         memory_for.insert(name.trim().to_string(), n);
                     }
-                    _ => problems.push(crate::tr!(
-                        "budget.memoryMbFor.{name}: целое от 1 до {max}",
-                        name = name,
-                        max = most_memory
-                    )),
+                    _ => problems.push(crate::tr!(plugins::budget_memorymbfor_name, name = name, max = most_memory)),
                 }
             }
         }
-        Some(_) => problems
-            .push(crate::tr!("budget.memoryMbFor: объект «что использует → МБ», например {{\"WireGuard\": 24}}")),
+        Some(_) => problems.push(crate::tr!(plugins::budget_memorymbfor_object)),
     }
     let budget = Budget {
         memory_mb: limit("memoryMb", DEFAULT_MEMORY_MB, most_memory, &mut problems),
@@ -1686,14 +1687,14 @@ pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
                     None => {
                         let text = crate::skills::js::string_of(name);
                         problems.push(match right_now(&text) {
-                            Some(now) => crate::tr!("permissions: «{text}» — право Host API 1; теперь: {now}", text = text, now = now),
-                            None => crate::tr!("permissions: «{text}» — нет такого права: есть net:<хост> и связи see:/listen:/call:/edit:<адрес>", text = text),
+                            Some(now) => crate::tr!(plugins::permissions_text_is, text = text, now = now),
+                            None => crate::tr!(plugins::permissions_text_there, text = text),
                         })
                     }
                 }
             }
         }
-        Some(_) => problems.push(crate::tr!("permissions: список прав")),
+        Some(_) => problems.push(crate::tr!(plugins::permissions_list_of)),
     }
     let permissions: Vec<Permission> = permissions.into_iter().collect();
 
@@ -1705,12 +1706,7 @@ pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
         let super::schedule::When::At { at, .. } = &spec.when else { continue };
         let Some(key) = at.strip_prefix('{').and_then(|rest| rest.strip_suffix('}')) else { continue };
         if !settings.iter().any(|setting| setting.key == key && setting.r#type == SettingType::String) {
-            problems.push(crate::tr!(
-                "contributes.schedules «{id}»: at «{at}» — нет строковой настройки «{key}»",
-                id = spec.id,
-                at = at,
-                key = key
-            ));
+            problems.push(crate::tr!(plugins::contributes_schedules_id, id = spec.id, at = at, key = key));
         }
     }
     // A keyboard is plugged into a computer (docs/plans/midi.md): an app that hears one must run there.
@@ -1719,7 +1715,7 @@ pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
             if *level >= crate::bus::Level::Listen && crate::bus::Address::parse("device/midi").is_ok_and(|midi| pattern.matches(&midi)))
     });
     if hears_midi && !runs.contains(&Placement::Pc) {
-        problems.push(crate::tr!("midi: MIDI-клавиатура подключается к компьютеру — добавьте pc в runs"));
+        problems.push(crate::tr!(plugins::midi_midi_keyboard));
     }
     // A character, a theme and an agent's card are data: what needs code is a plugin's to give.
     if kind.is_data() {
@@ -1731,24 +1727,20 @@ pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
             ("schedules", contributes.schedules.len()),
         ];
         for (what, _) in coded.into_iter().filter(|(_, count)| *count > 0) {
-            problems.push(crate::tr!(
-                "contributes.{what}: у пакета вида {kind} нет кода, это дело плагина",
-                what = what,
-                kind = kind.as_str()
-            ));
+            problems.push(crate::tr!(plugins::contributes_what_package, what = what, kind = kind.as_str()));
         }
     }
 
     // «Рецепты» are texts every builder reads: no rights, no settings, nothing on the desk or for the voice.
     if kind == PackageKind::Recipes {
         if !permissions.is_empty() {
-            problems.push(crate::tr!("permissions: у рецептов нет прав, это тексты для строителей"));
+            problems.push(crate::tr!(plugins::permissions_recipes_have));
         }
         if !settings.is_empty() {
-            problems.push(crate::tr!("settings: у рецептов нет настроек"));
+            problems.push(crate::tr!(plugins::settings_recipes_have));
         }
         if root.get("contributes").is_some_and(|given| given.as_object().is_none_or(|given| !given.is_empty())) {
-            problems.push(crate::tr!("contributes: рецепты ничего не дают столу и голосу, это тексты для строителей"));
+            problems.push(crate::tr!(plugins::contributes_recipes_give));
         }
     }
     // A skill is a text for the agents: no rights, no settings, nothing on the desk or for the voice.
@@ -1757,7 +1749,16 @@ pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
             || !settings.is_empty()
             || root.get("contributes").is_some_and(|given| given.as_object().is_none_or(|given| !given.is_empty())))
     {
-        problems.push(crate::tr!("у скилла нет прав, настроек и вкладов: это текст для агентов"));
+        problems.push(crate::tr!(plugins::skill_has_no));
+    }
+    // A set is texts for the agents and a list, a connection card is data: neither runs, so neither has rights,
+    // settings or anything on the desk or for the voice (docs/plans/connections.md, §1 and §4).
+    if matches!(kind, PackageKind::Set | PackageKind::Connection)
+        && (!permissions.is_empty()
+            || !settings.is_empty()
+            || root.get("contributes").is_some_and(|given| given.as_object().is_none_or(|given| !given.is_empty())))
+    {
+        problems.push(crate::tr!(plugins::set_and_connection));
     }
     let agent = (kind == PackageKind::Agent).then(|| agent_card(root, &mut problems)).flatten();
     if !problems.is_empty() {
@@ -1787,6 +1788,7 @@ pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
         settings,
         contributes,
         data_version,
+        covers,
         languages,
         locales,
     })
@@ -1811,27 +1813,24 @@ fn languages(
                 match item.as_str().and_then(crate::locale::normalize) {
                     Some(code) if item.as_str() == Some(code.as_str()) => {
                         if codes.contains(&code) {
-                            problems.push(crate::tr!("languages: «{code}» дважды", code = code));
+                            problems.push(crate::tr!(plugins::languages_code_twice, code = code));
                         } else {
                             codes.push(code);
                         }
                     }
-                    _ => problems
-                        .push(crate::tr!("languages: {item} — код языка строчными буквами: ru, en, de", item = item)),
+                    _ => problems.push(crate::tr!(plugins::languages_item_language, item = item)),
                 }
             }
             if items.len() > MAX_LANGUAGES {
-                problems.push(crate::tr!("languages: не больше {MAX_LANGUAGES}", MAX_LANGUAGES = MAX_LANGUAGES));
+                problems.push(crate::tr!(plugins::languages_no_more, MAX_LANGUAGES = MAX_LANGUAGES));
             }
         }
-        Some(_) => {
-            problems.push(crate::tr!("languages: непустой список кодов языков, первый — язык текстов манифеста"))
-        }
+        Some(_) => problems.push(crate::tr!(plugins::languages_non_empty)),
     }
     let mut locales = std::collections::BTreeMap::new();
     let Some(given) = root.get("locales") else { return (codes, locales) };
     let Some(given) = given.as_object() else {
-        problems.push(crate::tr!("locales: объект — переводы по коду языка"));
+        problems.push(crate::tr!(plugins::locales_object_translations));
         return (codes, locales);
     };
     let short = |value: Option<&Value>, limit: usize| {
@@ -1845,7 +1844,7 @@ fn languages(
     for (code, texts) in given {
         let at = format!("locales.{code}");
         if !codes.contains(code) {
-            problems.push(crate::tr!("{at}: языка «{code}» нет в languages", at = at, code = code));
+            problems.push(crate::tr!(plugins::at_language_code, at = at, code = code));
             continue;
         }
         // The manifest's own language: its texts are the manifest's fields — nothing to look up.
@@ -1853,7 +1852,7 @@ fn languages(
             continue;
         }
         let Some(texts) = texts.as_object() else {
-            problems.push(crate::tr!("{at}: объект с title, description, settings, schedules, intents", at = at));
+            problems.push(crate::tr!(plugins::at_object_with, at = at));
             continue;
         };
         let mut out = LocaleTexts {
@@ -1866,11 +1865,7 @@ fn languages(
                 Some(given) => {
                     for (key, text) in given {
                         if !settings.iter().any(|setting| &setting.key == key) {
-                            problems.push(crate::tr!(
-                                "{at}.settings: настройки «{key}» нет в settings",
-                                at = at,
-                                key = key
-                            ));
+                            problems.push(crate::tr!(plugins::at_settings_setting, at = at, key = key));
                             continue;
                         }
                         out.settings.insert(
@@ -1885,12 +1880,7 @@ fn languages(
                         let list = settings.iter().find(|setting| &setting.key == key);
                         for (field, text) in text.get("fields").and_then(Value::as_object).into_iter().flatten() {
                             if !list.is_some_and(|list| list.fields.iter().any(|known| &known.key == field)) {
-                                problems.push(crate::tr!(
-                                    "{at}.settings.{key}.fields: поля «{field}» нет у элемента",
-                                    at = at,
-                                    key = key,
-                                    field = field
-                                ));
+                                problems.push(crate::tr!(plugins::at_settings_key, at = at, key = key, field = field));
                                 continue;
                             }
                             out.settings.insert(
@@ -1904,8 +1894,7 @@ fn languages(
                         }
                     }
                 }
-                None => problems
-                    .push(crate::tr!("{at}.settings: объект по ключу настройки — {title, description}", at = at)),
+                None => problems.push(crate::tr!(plugins::at_settings_object, at = at)),
             }
         }
         if let Some(given) = texts.get("schedules") {
@@ -1913,11 +1902,7 @@ fn languages(
                 Some(given) => {
                     for (id, text) in given {
                         if !contributes.schedules.iter().any(|schedule| &schedule.id == id) {
-                            problems.push(crate::tr!(
-                                "{at}.schedules: расписания «{id}» нет в contributes.schedules",
-                                at = at,
-                                id = id
-                            ));
+                            problems.push(crate::tr!(plugins::at_schedules_schedule, at = at, id = id));
                             continue;
                         }
                         let title = short(text.get("title"), 80).or_else(|| short(Some(text), 80));
@@ -1926,7 +1911,7 @@ fn languages(
                         }
                     }
                 }
-                None => problems.push(crate::tr!("{at}.schedules: объект по id расписания — {title}", at = at)),
+                None => problems.push(crate::tr!(plugins::at_schedules_object, at = at)),
             }
         }
         if let Some(given) = texts.get("cards") {
@@ -1941,11 +1926,7 @@ fn languages(
                 Some(given) => {
                     for (id, text) in given {
                         if !ids.contains(&id.as_str()) {
-                            problems.push(crate::tr!(
-                                "{at}.cards: карточки «{id}» нет в contributes.panel.cards",
-                                at = at,
-                                id = id
-                            ));
+                            problems.push(crate::tr!(plugins::at_cards_card, at = at, id = id));
                             continue;
                         }
                         if let Some(title) = short(text.get("title"), 80).or_else(|| short(Some(text), 80)) {
@@ -1953,7 +1934,7 @@ fn languages(
                         }
                     }
                 }
-                None => problems.push(crate::tr!("{at}.cards: объект по id карточки — {title}", at = at)),
+                None => problems.push(crate::tr!(plugins::at_cards_object, at = at)),
             }
         }
         if let Some(given) = texts.get("characters") {
@@ -1967,25 +1948,17 @@ fn languages(
                 Some(given) => {
                     for (id, text) in given {
                         if !ids.contains(&id.as_str()) {
-                            problems.push(crate::tr!(
-                                "{at}.characters: персонажа «{id}» нет в contributes.characters",
-                                at = at,
-                                id = id
-                            ));
+                            problems.push(crate::tr!(plugins::at_characters_character, at = at, id = id));
                             continue;
                         }
                         if !text.is_object() {
-                            problems.push(crate::tr!(
-                                "{at}.characters.{id}: объект — {title, description, tones}",
-                                at = at,
-                                id = id
-                            ));
+                            problems.push(crate::tr!(plugins::at_characters_id, at = at, id = id));
                             continue;
                         }
                         out.characters.insert(id.clone(), text.clone());
                     }
                 }
-                None => problems.push(crate::tr!("{at}.characters: объект по id персонажа", at = at)),
+                None => problems.push(crate::tr!(plugins::at_characters_object, at = at)),
             }
         }
         if let Some(given) = texts.get("tools") {
@@ -1993,23 +1966,14 @@ fn languages(
                 Some(given) => {
                     for (name, text) in given {
                         let Some(spec) = contributes.tools.iter().find(|tool| &tool.name == name) else {
-                            problems.push(crate::tr!(
-                                "{at}.tools: инструмента «{name}» нет в contributes.tools",
-                                at = at,
-                                name = name
-                            ));
+                            problems.push(crate::tr!(plugins::at_tools_tool, at = at, name = name));
                             continue;
                         };
                         let mut tool = ToolTexts { title: short(text.get("title"), 80), ..ToolTexts::default() };
                         let fields = spec.input.get("properties").and_then(Value::as_object);
                         for (key, label) in text.get("input").and_then(Value::as_object).into_iter().flatten() {
                             if !fields.is_some_and(|fields| fields.contains_key(key)) {
-                                problems.push(crate::tr!(
-                                    "{at}.tools.{name}.input: поля «{key}» нет во входе инструмента",
-                                    at = at,
-                                    name = name,
-                                    key = key
-                                ));
+                                problems.push(crate::tr!(plugins::at_tools_name, at = at, name = name, key = key));
                                 continue;
                             }
                             if let Some(label) = short(label.get("title"), 60).or_else(|| short(Some(label), 60)) {
@@ -2019,7 +1983,7 @@ fn languages(
                         out.tools.insert(name.clone(), tool);
                     }
                 }
-                None => problems.push(crate::tr!("{at}.tools: объект по имени инструмента — {title, input}", at = at)),
+                None => problems.push(crate::tr!(plugins::at_tools_object, at = at)),
             }
         }
         if let Some(given) = texts.get("intents") {
@@ -2028,19 +1992,11 @@ fn languages(
                     for (handler, templates) in given {
                         let Some(intent) = contributes.intents.iter_mut().find(|intent| &intent.handler == handler)
                         else {
-                            problems.push(crate::tr!(
-                                "{at}.intents: обработчика «{handler}» нет в contributes.intents",
-                                at = at,
-                                handler = handler
-                            ));
+                            problems.push(crate::tr!(plugins::at_intents_handler, at = at, handler = handler));
                             continue;
                         };
                         let Some(templates) = templates.as_array() else {
-                            problems.push(crate::tr!(
-                                "{at}.intents.{handler}: список фраз",
-                                at = at,
-                                handler = handler
-                            ));
+                            problems.push(crate::tr!(plugins::at_intents_handler_list, at = at, handler = handler));
                             continue;
                         };
                         for template in templates {
@@ -2052,7 +2008,7 @@ fn languages(
                                 }
                                 Some(Err(problem)) => problems.push(format!("{at}.intents.{handler}: {problem}")),
                                 None => problems.push(crate::tr!(
-                                    "{at}.intents.{handler}: фраза — строка",
+                                    plugins::at_intents_handler_phrase,
                                     at = at,
                                     handler = handler
                                 )),
@@ -2060,14 +2016,13 @@ fn languages(
                         }
                     }
                 }
-                None => problems
-                    .push(crate::tr!("{at}.intents: объект по обработчику — список фраз на этом языке", at = at)),
+                None => problems.push(crate::tr!(plugins::at_intents_object, at = at)),
             }
         }
         locales.insert(code.clone(), out);
     }
     if phrases_seen > MAX_PHRASES * codes.len().max(1) {
-        problems.push(crate::tr!("intents: не больше {MAX_PHRASES} фраз на язык", MAX_PHRASES = MAX_PHRASES));
+        problems.push(crate::tr!(plugins::intents_no_more, MAX_PHRASES = MAX_PHRASES));
     }
     (codes, locales)
 }
@@ -2080,22 +2035,22 @@ fn settings_of_test(value: &Value, problems: &mut Vec<String>) -> Vec<SettingSpe
 fn settings(value: Option<&Value>, problems: &mut Vec<String>) -> Vec<SettingSpec> {
     let Some(value) = value else { return Vec::new() };
     let Some(items) = value.as_array() else {
-        problems.push(crate::tr!("settings: список настроек"));
+        problems.push(crate::tr!(plugins::settings_list_of));
         return Vec::new();
     };
     if items.len() > MAX_SETTINGS {
-        problems.push(crate::tr!("settings: не больше {MAX_SETTINGS}", MAX_SETTINGS = MAX_SETTINGS));
+        problems.push(crate::tr!(plugins::settings_no_more, MAX_SETTINGS = MAX_SETTINGS));
     }
     let mut specs: Vec<SettingSpec> = Vec::new();
     for item in items.iter().take(MAX_SETTINGS) {
         let field = |key: &str| item.get(key).and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty());
         let key = field("key").unwrap_or_default();
         if !identifier(key) || key.contains('$') {
-            problems.push(crate::tr!("settings: ключ «{key}» — латинские буквы, цифры и _", key = key));
+            problems.push(crate::tr!(plugins::settings_key_key, key = key));
             continue;
         }
         if specs.iter().any(|spec| spec.key == key) {
-            problems.push(crate::tr!("settings: ключ «{key}» дважды", key = key));
+            problems.push(crate::tr!(plugins::settings_key_key_twice, key = key));
             continue;
         }
         let r#type = match field("type") {
@@ -2104,7 +2059,7 @@ fn settings(value: Option<&Value>, problems: &mut Vec<String>) -> Vec<SettingSpe
             Some("boolean") => SettingType::Boolean,
             Some("list") => SettingType::List,
             _ => {
-                problems.push(crate::tr!("settings.{key}: type — string, number, boolean или list", key = key));
+                problems.push(crate::tr!(plugins::settings_key_type, key = key));
                 continue;
             }
         };
@@ -2118,25 +2073,18 @@ fn settings(value: Option<&Value>, problems: &mut Vec<String>) -> Vec<SettingSpe
                     fields
                 }
                 _ => {
-                    problems.push(crate::tr!(
-                        "settings.{key}: у list нужны fields — 1–{MAX_ITEM_FIELDS} полей элемента",
-                        key = key,
-                        MAX_ITEM_FIELDS = MAX_ITEM_FIELDS
-                    ));
+                    problems.push(crate::tr!(plugins::settings_key_list, key = key, MAX_ITEM_FIELDS = MAX_ITEM_FIELDS));
                     continue;
                 }
             };
             if fields.iter().any(|field| field.r#type == SettingType::List || field.key == "id") {
-                problems.push(crate::tr!(
-                    "settings.{key}.fields: список в списке и поле id не годятся — id у элемента свой",
-                    key = key
-                ));
+                problems.push(crate::tr!(plugins::settings_key_fields, key = key));
                 continue;
             }
             fields
         } else {
             if item.get("fields").is_some() {
-                problems.push(crate::tr!("settings.{key}: fields — только у type list", key = key));
+                problems.push(crate::tr!(plugins::settings_key_fields_only, key = key));
                 continue;
             }
             Vec::new()
@@ -2147,7 +2095,7 @@ fn settings(value: Option<&Value>, problems: &mut Vec<String>) -> Vec<SettingSpe
                 Some(options.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>())
             }
             Some(_) => {
-                problems.push(crate::tr!("settings.{key}: options — список строк, только у type string", key = key));
+                problems.push(crate::tr!(plugins::settings_key_options, key = key));
                 None
             }
         };
@@ -2155,11 +2103,11 @@ fn settings(value: Option<&Value>, problems: &mut Vec<String>) -> Vec<SettingSpe
             None | Some(Value::Bool(false)) => false,
             Some(Value::Bool(true)) if r#type == SettingType::String => true,
             Some(Value::Bool(true)) => {
-                problems.push(crate::tr!("settings.{key}: secret — только у type string", key = key));
+                problems.push(crate::tr!(plugins::settings_key_secret, key = key));
                 continue;
             }
             Some(_) => {
-                problems.push(crate::tr!("settings.{key}: secret — true или false", key = key));
+                problems.push(crate::tr!(plugins::settings_key_secret_true, key = key));
                 continue;
             }
         };
@@ -2167,23 +2115,23 @@ fn settings(value: Option<&Value>, problems: &mut Vec<String>) -> Vec<SettingSpe
             None | Some(Value::Bool(false)) => false,
             Some(Value::Bool(true)) => true,
             Some(_) => {
-                problems.push(crate::tr!("settings.{key}: optional — true или false", key = key));
+                problems.push(crate::tr!(plugins::settings_key_optional, key = key));
                 continue;
             }
         };
         let required = match item.get("required") {
             None | Some(Value::Bool(false)) => false,
             Some(Value::Bool(true)) if secret => {
-                problems.push(crate::tr!("settings.{key}: required — у secret не нужен: ключ и так ждут", key = key));
+                problems.push(crate::tr!(plugins::settings_key_required, key = key));
                 continue;
             }
             Some(Value::Bool(true)) if optional => {
-                problems.push(crate::tr!("settings.{key}: required и optional вместе", key = key));
+                problems.push(crate::tr!(plugins::settings_key_required_and, key = key));
                 continue;
             }
             Some(Value::Bool(true)) => true,
             Some(_) => {
-                problems.push(crate::tr!("settings.{key}: required — true или false", key = key));
+                problems.push(crate::tr!(plugins::settings_key_required_true, key = key));
                 continue;
             }
         };
@@ -2191,7 +2139,7 @@ fn settings(value: Option<&Value>, problems: &mut Vec<String>) -> Vec<SettingSpe
         let needs = field("needs").map(|text| text.chars().take(MAX_NEEDS).collect::<String>());
         let r#where = field("where").map(|text| text.chars().take(MAX_WHERE).collect::<String>());
         if (needs.is_some() || r#where.is_some()) && !secret {
-            problems.push(crate::tr!("settings.{key}: needs и where — только у secret", key = key));
+            problems.push(crate::tr!(plugins::settings_key_needs, key = key));
             continue;
         }
         let spec = SettingSpec {
@@ -2210,7 +2158,7 @@ fn settings(value: Option<&Value>, problems: &mut Vec<String>) -> Vec<SettingSpe
         };
         if let Some(default) = &spec.default {
             if !spec.accepts(default) {
-                problems.push(crate::tr!("settings.{key}: default не подходит к type", key = key));
+                problems.push(crate::tr!(plugins::settings_key_default, key = key));
                 continue;
             }
         }
@@ -2222,11 +2170,7 @@ fn settings(value: Option<&Value>, problems: &mut Vec<String>) -> Vec<SettingSpe
 fn handler_of(item: &Value, fallback: &str, at: &str, problems: &mut Vec<String>) -> String {
     let handler = item.get("handler").and_then(Value::as_str).unwrap_or(fallback).trim().to_string();
     if !identifier(&handler) {
-        problems.push(crate::tr!(
-            "{at}: handler «{handler}» — имя функции, которую экспортирует backend.js",
-            at = at,
-            handler = handler
-        ));
+        problems.push(crate::tr!(plugins::at_handler_handler, at = at, handler = handler));
     }
     handler
 }
@@ -2236,16 +2180,12 @@ fn capability_of(item: &Value, at: &str, problems: &mut Vec<String>) -> Capabili
         None => CapabilityName::Plugins,
         Some(name) => match is_capability(name) {
             Some(capability) if STATION_CONTROLS.contains(&capability) => {
-                problems.push(crate::tr!(
-                    "{at}: «{name}» — управление колонкой, его ведут встроенные навыки",
-                    at = at,
-                    name = name
-                ));
+                problems.push(crate::tr!(plugins::at_name_speaker, at = at, name = name));
                 CapabilityName::Plugins
             }
             Some(capability) => capability,
             None => {
-                problems.push(crate::tr!("{at}: нет возможности «{name}»", at = at, name = name));
+                problems.push(crate::tr!(plugins::at_there_is, at = at, name = name));
                 CapabilityName::Plugins
             }
         },
@@ -2294,7 +2234,7 @@ fn window_of(panel: &Value, problems: &mut Vec<String>) -> Option<WindowSpec> {
         Value::Bool(true) => Map::new(),
         Value::Object(fields) => fields.clone(),
         _ => {
-            problems.push(crate::tr!("contributes.panel.window: true или объект {icon, screen, tile, prefersBorder}"));
+            problems.push(crate::tr!(plugins::contributes_panel_window));
             return None;
         }
     };
@@ -2303,20 +2243,15 @@ fn window_of(panel: &Value, problems: &mut Vec<String>) -> Option<WindowSpec> {
         match key.as_str() {
             "icon" | "screen" | "tile" | "prefersBorder" => {}
             "csp" | "connectDomains" | "resourceDomains" | "frameDomains" | "baseUriDomains" | "permissions"
-            | "domain" => problems.push(crate::tr!(
-                "contributes.panel.window: у окошка нет своей сети. Данные идут через функции приложения (contributes.panel.calls)."
-            )),
-            other => problems.push(crate::tr!(
-                "contributes.panel.window: поля «{other}» нет. Есть icon, screen, tile, prefersBorder.",
-                other = other
-            )),
+            | "domain" => problems.push(crate::tr!(plugins::contributes_panel_window_window)),
+            other => problems.push(crate::tr!(plugins::contributes_panel_window_there, other = other)),
         }
     }
     let flag = |key: &str, problems: &mut Vec<String>, at: &str| -> Option<bool> {
         let value = fields.get(key)?;
         let flag = value.as_bool();
         if flag.is_none() {
-            problems.push(crate::tr!("{at}.{key}: true или false", at = at, key = key));
+            problems.push(crate::tr!(plugins::at_key_true, at = at, key = key));
         }
         flag
     };
@@ -2330,7 +2265,7 @@ fn window_of(panel: &Value, problems: &mut Vec<String>) -> Option<WindowSpec> {
             Some(icon.clone())
         }
         Some(_) => {
-            problems.push(crate::tr!("contributes.panel.window.icon: имя значка латиницей, например list"));
+            problems.push(crate::tr!(plugins::contributes_panel_window_icon));
             None
         }
     };
@@ -2340,39 +2275,36 @@ fn window_of(panel: &Value, problems: &mut Vec<String>) -> Option<WindowSpec> {
         None => None,
         Some(Value::Object(tile)) => {
             if tile.keys().any(|key| !matches!(key.as_str(), "size" | "initial")) {
-                problems.push(crate::tr!("contributes.panel.window.tile: только size и initial"));
+                problems.push(crate::tr!(plugins::contributes_panel_window_tile));
             }
             let size = match tile.get("size").map(|size| size.as_str()) {
                 None | Some(Some("large")) => TileSize::Large,
                 Some(Some("small")) => TileSize::Small,
                 Some(_) => {
-                    problems.push(crate::tr!("contributes.panel.window.tile.size: small или large"));
+                    problems.push(crate::tr!(plugins::contributes_panel_window_tile_size));
                     TileSize::Large
                 }
             };
             let initial = match tile.get("initial") {
                 None => false,
                 Some(value) => value.as_bool().unwrap_or_else(|| {
-                    problems.push(crate::tr!("contributes.panel.window.tile.initial: true или false"));
+                    problems.push(crate::tr!(plugins::contributes_panel_window_tile_initial));
                     false
                 }),
             };
             Some(WindowTile { size, initial })
         }
         Some(_) => {
-            problems.push(crate::tr!("contributes.panel.window.tile: объект {size, initial}"));
+            problems.push(crate::tr!(plugins::contributes_panel_window_tile_object));
             None
         }
     };
     if !screen && tile.is_none() {
-        problems.push(crate::tr!("contributes.panel.window: окошку нужно место. Оставьте screen или добавьте tile."));
+        problems.push(crate::tr!(plugins::contributes_panel_window_window_needs));
     }
     let calls = panel.get("calls").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
     for call in calls.filter(|call| call.starts_with("duowave_")) {
-        problems.push(crate::tr!(
-            "contributes.panel.calls: имена на duowave_ заняты пультом для окошка ({call})",
-            call = call
-        ));
+        problems.push(crate::tr!(plugins::contributes_panel_calls, call = call));
     }
     (problems.len() == before).then_some(WindowSpec { icon, screen, tile, prefers_border })
 }
@@ -2382,7 +2314,7 @@ fn list<'a>(contributes: &'a Map<String, Value>, key: &str, problems: &mut Vec<S
         None => &[],
         Some(Value::Array(items)) => items,
         Some(_) => {
-            problems.push(crate::tr!("contributes.{key}: список", key = key));
+            problems.push(crate::tr!(plugins::contributes_key_list, key = key));
             &[]
         }
     }
@@ -2391,7 +2323,7 @@ fn list<'a>(contributes: &'a Map<String, Value>, key: &str, problems: &mut Vec<S
 fn contributes(value: Option<&Value>, permissions: &[Permission], problems: &mut Vec<String>) -> Contributes {
     let Some(value) = value else { return Contributes::default() };
     let Some(contributes) = value.as_object() else {
-        problems.push(crate::tr!("contributes: объект"));
+        problems.push(crate::tr!(plugins::contributes_object));
         return Contributes::default();
     };
     let mut out = Contributes {
@@ -2418,32 +2350,31 @@ fn contributes(value: Option<&Value>, permissions: &[Permission], problems: &mut
                     match template.as_str().map(Phrase::parse) {
                         Some(Ok(phrase)) => phrases.push(phrase),
                         Some(Err(problem)) => problems.push(format!("{at}: {problem}")),
-                        None => problems.push(crate::tr!("{at}: фраза — строка", at = at)),
+                        None => problems.push(crate::tr!(plugins::at_phrase_is, at = at)),
                     }
                 }
             }
-            _ => problems.push(crate::tr!("{at}: phrases — непустой список фраз", at = at)),
+            _ => problems.push(crate::tr!(plugins::at_phrases_non, at = at)),
         }
         out.intents.push(IntentSpec { phrases, handler, capability });
     }
     if phrases_seen > MAX_PHRASES {
-        problems.push(crate::tr!("contributes.intents: не больше {MAX_PHRASES} фраз", MAX_PHRASES = MAX_PHRASES));
+        problems.push(crate::tr!(plugins::contributes_intents_no, MAX_PHRASES = MAX_PHRASES));
     }
 
     let tools = list(contributes, "tools", problems);
     if tools.len() > MAX_TOOLS {
-        problems.push(crate::tr!("contributes.tools: не больше {MAX_TOOLS}", MAX_TOOLS = MAX_TOOLS));
+        problems.push(crate::tr!(plugins::contributes_tools_no, MAX_TOOLS = MAX_TOOLS));
     }
     for (index, item) in tools.iter().enumerate().take(MAX_TOOLS) {
         let name = item.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
         let at = format!("contributes.tools[{index}]");
         if !tool_name(&name) {
-            problems
-                .push(crate::tr!("{at}: name — строчные латинские буквы, цифры и _, с буквы, до 48 знаков", at = at));
+            problems.push(crate::tr!(plugins::at_name_lower, at = at));
         } else if tool_spec(&name).is_some() || name.starts_with("mcp_") {
-            problems.push(crate::tr!("{at}: имя «{name}» занято встроенными инструментами", at = at, name = name));
+            problems.push(crate::tr!(plugins::at_name_name, at = at, name = name));
         } else if out.tools.iter().any(|tool| tool.name == name) {
-            problems.push(crate::tr!("{at}: имя «{name}» дважды", at = at, name = name));
+            problems.push(crate::tr!(plugins::at_name_name_twice, at = at, name = name));
         }
         let description: String = item
             .get("description")
@@ -2454,13 +2385,13 @@ fn contributes(value: Option<&Value>, permissions: &[Permission], problems: &mut
             .take(1024)
             .collect();
         if description.is_empty() {
-            problems.push(crate::tr!("{at}: нужно description — по нему модель выбирает инструмент", at = at));
+            problems.push(crate::tr!(plugins::at_description_is, at = at));
         }
         let input = match item.get("input").or_else(|| item.get("inputSchema")) {
             None => json!({ "type": "object", "properties": {} }),
             Some(schema) if schema.get("type") == Some(&json!("object")) => normalize_schema(schema),
             Some(_) => {
-                problems.push(crate::tr!("{at}: input — JSON Schema объекта (\"type\": \"object\")", at = at));
+                problems.push(crate::tr!(plugins::at_input_json, at = at));
                 json!({ "type": "object", "properties": {} })
             }
         };
@@ -2490,12 +2421,12 @@ fn contributes(value: Option<&Value>, permissions: &[Permission], problems: &mut
         let at = format!("contributes.media[{index}]");
         let id = item.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
         if !valid_id(&id.replace('_', "-")) {
-            problems.push(crate::tr!("{at}: id — строчные латинские буквы, цифры, «-» и «_»", at = at));
+            problems.push(crate::tr!(plugins::at_id_lower, at = at));
         } else if out.media.iter().any(|spec| spec.id == id) {
-            problems.push(crate::tr!("{at}: id «{id}» дважды", at = at, id = id));
+            problems.push(crate::tr!(plugins::at_id_id, at = at, id = id));
         }
         let Some(kind) = item.get("kind").and_then(Value::as_str).and_then(MediaKind::parse) else {
-            problems.push(crate::tr!("{at}: kind — radio, music или tales", at = at));
+            problems.push(crate::tr!(plugins::at_kind_radio, at = at));
             continue;
         };
         let handler = handler_of(item, &id, &at, problems);
@@ -2508,7 +2439,7 @@ fn contributes(value: Option<&Value>, permissions: &[Permission], problems: &mut
         let name = item.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
         if !PLUGIN_EVENTS.contains(&name.as_str()) {
             problems.push(crate::tr!(
-                "{at}: событие «{name}» плагинам не отдаётся; есть {plugin_events}",
+                plugins::at_event_name,
                 at = at,
                 name = name,
                 plugin_events = PLUGIN_EVENTS.join(", ")
@@ -2520,19 +2451,16 @@ fn contributes(value: Option<&Value>, permissions: &[Permission], problems: &mut
     }
     let schedules = list(contributes, "schedules", problems);
     if !schedules.is_empty() && !asks(permissions, "system/schedule", crate::bus::Level::Call) {
-        problems.push(crate::tr!("contributes.schedules: нужна связь call:system/schedule"));
+        problems.push(crate::tr!(plugins::contributes_schedules_link));
     }
     if schedules.len() > super::schedule::MAX_RHYTHMS {
-        problems.push(crate::tr!(
-            "contributes.schedules: до {max_rhythms} ритмов",
-            max_rhythms = super::schedule::MAX_RHYTHMS
-        ));
+        problems.push(crate::tr!(plugins::contributes_schedules_up, max_rhythms = super::schedule::MAX_RHYTHMS));
     }
     for (index, item) in schedules.iter().enumerate().take(super::schedule::MAX_RHYTHMS) {
         let at = format!("contributes.schedules[{index}]");
         let Some(spec) = super::schedule::rhythm(item, &at, permissions, problems) else { continue };
         if out.schedules.iter().any(|known| known.id == spec.id) {
-            problems.push(crate::tr!("{at}: id «{id}» уже есть", at = at, id = spec.id));
+            problems.push(crate::tr!(plugins::at_id_id_already, at = at, id = spec.id));
             continue;
         }
         out.schedules.push(spec);
@@ -2550,26 +2478,26 @@ fn activators(
 ) -> Vec<ActivatorSpec> {
     let items = list(contributes, "activators", problems);
     if !items.is_empty() && !asks(permissions, crate::bus::providers::system::ACTIVATOR, crate::bus::Level::Call) {
-        problems.push(crate::tr!("contributes.activators: нужна связь call:system/activator"));
+        problems.push(crate::tr!(services::contributes_activators_needs));
     }
     if items.len() > MAX_ACTIVATORS {
-        problems.push(crate::tr!("contributes.activators: до {max} слов", max = MAX_ACTIVATORS));
+        problems.push(crate::tr!(services::contributes_activators_up, max = MAX_ACTIVATORS));
     }
     let mut out: Vec<ActivatorSpec> = Vec::new();
     for (index, item) in items.iter().enumerate().take(MAX_ACTIVATORS) {
         let at = format!("contributes.activators[{index}]");
         let id = item.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
         if !valid_id(&id) {
-            problems.push(crate::tr!("{at}: id — строчные латинские буквы, цифры и «-»", at = at));
+            problems.push(crate::tr!(services::at_id_lowercase, at = at));
             continue;
         }
         if out.iter().any(|known| known.id == id) {
-            problems.push(crate::tr!("{at}: id «{id}» дважды", at = at, id = id));
+            problems.push(crate::tr!(plugins::at_id_id, at = at, id = id));
             continue;
         }
         let title = item.get("title").and_then(Value::as_str).unwrap_or_default().trim().to_string();
         if title.is_empty() || title.chars().count() > 40 {
-            problems.push(crate::tr!("{at}: title — слово, как его говорят, до 40 знаков", at = at));
+            problems.push(crate::tr!(services::at_title_word, at = at));
             continue;
         }
         let heard = match item.get("heard") {
@@ -2582,7 +2510,7 @@ fn activators(
                 .take(MAX_HEARD)
                 .collect(),
             Some(_) => {
-                problems.push(crate::tr!("{at}: heard — список слов, как их пишет распознавание", at = at));
+                problems.push(crate::tr!(services::at_heard_list, at = at));
                 Vec::new()
             }
         };
@@ -2601,7 +2529,7 @@ fn activators(
 fn bus_spec(value: Option<&Value>, permissions: &[Permission], problems: &mut Vec<String>) -> BusSpec {
     let Some(value) = value else { return BusSpec::default() };
     let Some(bus) = value.as_object() else {
-        problems.push(crate::tr!("contributes.bus: объект"));
+        problems.push(crate::tr!(plugins::contributes_bus_object));
         return BusSpec::default();
     };
     let mut spec = BusSpec::default();
@@ -2614,7 +2542,7 @@ fn bus_spec(value: Option<&Value>, permissions: &[Permission], problems: &mut Ve
                     Some(name) if identifier(name) || news_name(name) => Some(name.to_string()),
                     _ => {
                         problems.push(crate::tr!(
-                            "contributes.bus.{key}: «{item}» — не имя",
+                            plugins::contributes_bus_key,
                             key = key,
                             item = crate::skills::js::string_of(item)
                         ));
@@ -2623,7 +2551,7 @@ fn bus_spec(value: Option<&Value>, permissions: &[Permission], problems: &mut Ve
                 })
                 .collect(),
             Some(_) => {
-                problems.push(crate::tr!("contributes.bus.{key}: список имён", key = key));
+                problems.push(crate::tr!(plugins::contributes_bus_key_list, key = key));
                 Vec::new()
             }
         }
@@ -2638,20 +2566,17 @@ fn bus_spec(value: Option<&Value>, permissions: &[Permission], problems: &mut Ve
                         Some(danger) => {
                             spec.danger.insert(handle.clone(), danger);
                         }
-                        None => problems.push(crate::tr!(
-                            "contributes.bus.danger.{handle}: money, delete, outside, locks, camera или access",
-                            handle = handle
-                        )),
+                        None => problems.push(crate::tr!(plugins::contributes_bus_danger, handle = handle)),
                     }
                 }
             }
-            None => problems.push(crate::tr!("contributes.bus.danger: объект «умение → опасность»")),
+            None => problems.push(crate::tr!(plugins::contributes_bus_danger_object)),
         }
     }
     if let Some(ask) = bus.get("ask") {
         match ask.as_str().filter(|name| identifier(name)) {
             Some(name) => spec.ask = Some(name.to_string()),
-            None => problems.push(crate::tr!("contributes.bus.ask: имя функции, что отвечает словами")),
+            None => problems.push(crate::tr!(plugins::contributes_bus_ask)),
         }
     }
     let heard: Vec<&crate::bus::Pattern> = permissions
@@ -2665,16 +2590,16 @@ fn bus_spec(value: Option<&Value>, permissions: &[Permission], problems: &mut Ve
         let at = format!("contributes.bus.on[{index}]");
         let from = item.get("from").and_then(Value::as_str).map(crate::bus::Pattern::parse);
         let Some(Ok(from)) = from else {
-            problems.push(crate::tr!("{at}: from — чей адрес (app/shopping, files/home/Photos/*)", at = at));
+            problems.push(crate::tr!(plugins::at_from_whose, at = at));
             continue;
         };
         let event = item.get("event").and_then(Value::as_str).unwrap_or_default().to_string();
         if !news_name(&event) {
-            problems.push(crate::tr!("{at}: event — имя новости", at = at));
+            problems.push(crate::tr!(plugins::at_event_name_of, at = at));
             continue;
         }
         if !heard.iter().any(|pattern| pattern.covers(&from)) {
-            problems.push(crate::tr!("{at}: слушать «{from}» — нужно право listen:{from}", at = at, from = from));
+            problems.push(crate::tr!(plugins::at_to_listen, at = at, from = from));
         }
         let handler = handler_of(item, "", &at, problems);
         spec.on.push(OnSpec { from, event, handler });
@@ -3169,7 +3094,7 @@ mod tests {
         let unknown = with(character.clone(), "/kind", json!("skin"));
         assert_eq!(
             problems(unknown),
-            ["kind «skin»: такого вида пакетов нет; есть plugin, app, character, theme, agent, recipes, skill"]
+            ["kind «skin»: такого вида пакетов нет; есть plugin, app, character, theme, agent, recipes, skill, connection, set"]
         );
         let mut talking = character.clone();
         talking["permissions"] = json!([]);
@@ -3390,6 +3315,27 @@ mod tests {
         assert!(check(&rights).is_err());
     }
 
+    /// A set and a connection card are data: no rights, no settings, nothing on the desk or for the voice.
+    #[test]
+    fn a_set_and_a_card_are_data_with_no_rights_settings_or_parts() {
+        for kind in ["set", "connection"] {
+            let data = json!({ "schema": 1, "kind": kind, "id": "p-0a1b2c3d4e5f", "version": "1.0.0",
+                "title": "Продажи", "api": "^1", "runs": ["pc", "station", "stationServer"] });
+            let manifest = check(&data).unwrap();
+            assert!(manifest.kind.is_data() && manifest.kind.not_a_plugin().is_some(), "{kind}");
+            for (field, value) in [
+                ("permissions", json!(["net:example.com"])),
+                ("settings", json!([{ "key": "city", "type": "string", "title": "Город" }])),
+                ("contributes", json!({ "voice": [{ "id": "hello", "phrases": ["привет"] }] })),
+            ] {
+                let mut given = data.clone();
+                given[field] = value;
+                let problems = check(&given).unwrap_err().problems;
+                assert!(problems.iter().any(|problem| problem.contains("это данные")), "{kind} {field}: {problems:?}");
+            }
+        }
+    }
+
     /// «Рецепты» as the build carries them is data: no plugin, no rights, no settings, nothing on the desk.
     #[test]
     fn the_recipes_are_texts_with_no_rights_settings_or_parts() {
@@ -3446,6 +3392,25 @@ mod tests {
         ] {
             let (specs, problems) = parse(wrong.clone());
             assert!(specs.is_empty() && !problems.is_empty(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn an_app_says_what_it_covers_in_the_cards_words() {
+        assert!(check(&radio()).unwrap().covers.is_empty());
+        let covering = |covers: Value| {
+            let mut app = radio();
+            app["covers"] = covers;
+            check(&app)
+        };
+        assert_eq!(covering(json!(["calendar", "tasks"])).unwrap().covers, ["calendar", "tasks"]);
+        for odd in [
+            json!(["weather"]),
+            json!(["other"]),
+            json!("calendar"),
+            json!(["mail", "notes", "files", "home", "music"]),
+        ] {
+            assert!(covering(odd.clone()).is_err(), "{odd}");
         }
     }
 }

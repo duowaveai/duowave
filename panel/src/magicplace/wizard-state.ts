@@ -19,6 +19,8 @@ export interface WizardOpening {
      * просит) — сразу шаги, свёрнуто, ход на пилюле; есть вопрос — мастер спрашивает, как обычно.
      */
     auto?: boolean;
+    /** A set already added: only these of its apps («В наборе появилось», docs/plans/connections.md, §4). */
+    only?: string[];
 }
 
 const listeners = new Set<(opening: WizardOpening) => void>();
@@ -30,13 +32,14 @@ export function openInstallWizard(
     resume = false,
     station?: string,
     auto = false,
+    only?: string[],
 ): Promise<boolean | null> {
     return new Promise((done) => {
         if (listeners.size === 0) {
             done(null);
             return;
         }
-        for (const listener of [...listeners]) listener({ entry, resume, onChanged, done, station, auto });
+        for (const listener of [...listeners]) listener({ entry, resume, onChanged, done, station, auto, only });
     });
 }
 

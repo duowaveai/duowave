@@ -541,7 +541,23 @@ pub struct Cloud {
     pub issued: Arc<Mutex<Vec<String>>>,
     /// The client ids it was asked for: at the authorization page, then at the exchange.
     pub clients: Arc<Mutex<Vec<String>>>,
+    /// Its token endpoint's requests: the grant, the client id, and how a secret came (`basic`, `body`, `none`).
+    pub grants: Arc<Mutex<Vec<String>>>,
 }
+
+/// How a cloud lets clients in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Clients {
+    /// A dynamic registration.
+    Register,
+    /// A client document's address (CIMD).
+    Documents,
+    /// Only apps made at the service, each with its secret: «Свой ключ» or DuoWave's app behind the exchange.
+    Apps,
+}
+
+/// The apps made at an `Apps` cloud, with their secrets.
+pub const APPS: [(&str, &str); 2] = [("own-client", "own-secret"), ("duowave-asana", "exchange-secret")];
 
 /// The cloud's base address and the tokens it gave out, for its handlers.
 type CloudState = Arc<(String, Arc<Mutex<Vec<String>>>)>;
@@ -552,21 +568,29 @@ pub async fn cloud() -> Cloud {
 
 /// The same service, slow to exchange a code for tokens: a sign-in's return takes long enough to be left half-way.
 pub async fn cloud_exchanging_after(pause: Duration) -> Cloud {
-    serve_cloud(pause, false).await
+    serve_cloud(pause, Clients::Register, 3600).await
 }
 
 /// The same service with no registration: it takes a client document's address for the client id (CIMD), as
 /// ElevenLabs does.
 pub async fn cloud_reading_client_documents() -> Cloud {
-    serve_cloud(Duration::ZERO, true).await
+    serve_cloud(Duration::ZERO, Clients::Documents, 3600).await
 }
 
-async fn serve_cloud(pause: Duration, documents: bool) -> Cloud {
+/// The same service letting in only the apps made there (`APPS`), each with its secret, as HubSpot, Asana, Slack and
+/// Canva do; its tokens last `expires_in` seconds.
+pub async fn cloud_of_apps(expires_in: u64) -> Cloud {
+    serve_cloud(Duration::ZERO, Clients::Apps, expires_in).await
+}
+
+async fn serve_cloud(pause: Duration, mode: Clients, expires_in: u64) -> Cloud {
+    let documents = mode == Clients::Documents;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a free port");
     let base = format!("http://{}", listener.local_addr().expect("an address"));
     let issued = Arc::new(Mutex::new(Vec::new()));
     let clients = Arc::new(Mutex::new(Vec::<String>::new()));
-    let (asked, exchanged) = (clients.clone(), clients.clone());
+    let grants = Arc::new(Mutex::new(Vec::<String>::new()));
+    let (asked, exchanged, granted) = (clients.clone(), clients.clone(), grants.clone());
     let state: CloudState = Arc::new((base.clone(), issued.clone()));
     let protected = |State(state): State<CloudState>| async move {
         Json(json!({ "resource": format!("{}/mcp", state.0), "authorization_servers": [state.0] }))
@@ -586,6 +610,10 @@ async fn serve_cloud(pause: Duration, documents: bool) -> Cloud {
         if documents {
             metadata.as_object_mut().unwrap().remove("registration_endpoint");
             metadata["client_id_metadata_document_supported"] = json!(true);
+        }
+        if mode == Clients::Apps {
+            metadata.as_object_mut().unwrap().remove("registration_endpoint");
+            metadata["token_endpoint_auth_methods_supported"] = json!(["client_secret_basic", "client_secret_post"]);
         }
         Json(metadata)
     };
@@ -620,16 +648,38 @@ async fn serve_cloud(pause: Duration, documents: bool) -> Cloud {
         )
         .route(
             "/token",
-            post(move |State(state): State<CloudState>, body: Bytes| {
+            post(move |State(state): State<CloudState>, headers: HeaderMap, body: Bytes| {
                 let form: HashMap<String, String> = url::form_urlencoded::parse(&body).into_owned().collect();
-                exchanged.lock().unwrap().push(form.get("client_id").cloned().unwrap_or_default());
+                // The client: by Basic (its id and secret), else in the body.
+                let basic = headers
+                    .get(header::AUTHORIZATION)
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|value| value.strip_prefix("Basic "))
+                    .and_then(|value| base64::Engine::decode(&base64::engine::general_purpose::STANDARD, value).ok())
+                    .and_then(|value| String::from_utf8(value).ok())
+                    .and_then(|pair| pair.split_once(':').map(|(id, secret)| (id.to_string(), secret.to_string())));
+                let (client, secret, how) = match &basic {
+                    Some((id, secret)) => (id.clone(), Some(secret.clone()), "basic"),
+                    None => match form.get("client_secret") {
+                        Some(secret) => (form.get("client_id").cloned().unwrap_or_default(), Some(secret.clone()), "body"),
+                        None => (form.get("client_id").cloned().unwrap_or_default(), None, "none"),
+                    },
+                };
+                let grant = form.get("grant_type").cloned().unwrap_or_default();
+                exchanged.lock().unwrap().push(client.clone());
+                granted.lock().unwrap().push(format!("{grant} {client} {how}"));
                 async move {
                 tokio::time::sleep(pause).await;
-                if form.get("code").map(String::as_str) != Some("code-1") || !form.contains_key("code_verifier") {
+                if mode == Clients::Apps && !APPS.iter().any(|(id, kept)| *id == client && secret.as_deref() == Some(*kept)) {
+                    return (StatusCode::UNAUTHORIZED, Json(json!({ "error": "invalid_client" }))).into_response();
+                }
+                let refresh = grant == "refresh_token" && form.get("refresh_token").map(String::as_str) == Some("refresh-1");
+                let code = form.get("code").map(String::as_str) == Some("code-1") && form.contains_key("code_verifier");
+                if !(refresh || code) {
                     return (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid_grant" }))).into_response();
                 }
                 state.1.lock().unwrap().push("token-1".into());
-                Json(json!({ "access_token": "token-1", "token_type": "Bearer", "expires_in": 3600, "refresh_token": "refresh-1" }))
+                Json(json!({ "access_token": "token-1", "token_type": "Bearer", "expires_in": expires_in, "refresh_token": "refresh-1" }))
                     .into_response()
                 }
             }),
@@ -667,5 +717,108 @@ async fn serve_cloud(pause: Duration, documents: bool) -> Cloud {
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
-    Cloud { base, issued, clients }
+    Cloud { base, issued, clients, grants }
+}
+
+/// DuoWave's sign-in exchange in miniature (docs/plans/connections/sign-in-exchange.md, Part 0) for one provider,
+/// `asana`, in front of `cloud`: it sends the browser on to the hub's port, and adds our app's secret to the hub's
+/// token requests. What it was asked: its requests in short.
+pub struct Exchange {
+    pub base: String,
+    pub seen: Arc<Mutex<Vec<String>>>,
+}
+
+pub async fn exchange(cloud: &str) -> Exchange {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a free port");
+    let base = format!("http://{}", listener.local_addr().expect("an address"));
+    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let upstream = format!("{cloud}/token");
+    let (returns, tokens, revokes) = (seen.clone(), seen.clone(), seen.clone());
+    let router = Router::new()
+        .route(
+            "/asana/return",
+            get(move |Query(query): Query<Vec<(String, String)>>| {
+                returns.lock().unwrap().push("return".into());
+                async move {
+                    let carried = ["code", "state", "error", "error_description", "error_uri", "iss"];
+                    let state = query.iter().find(|(key, _)| key == "state").map(|(_, value)| value.clone());
+                    let Some(port) = state.as_deref().and_then(|state| {
+                        let (port, nonce) = state.split_once('.')?;
+                        let fine = !port.starts_with('0')
+                            && port.parse::<u16>().is_ok_and(|port| port > 0)
+                            && (22..=128).contains(&nonce.len())
+                            && nonce.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+                        fine.then(|| port.to_string())
+                    }) else {
+                        return StatusCode::BAD_REQUEST.into_response();
+                    };
+                    let mut back =
+                        url::Url::parse(&format!("http://localhost:{port}/api/v1/mcp/oauth/callback")).unwrap();
+                    for (key, value) in query.iter().filter(|(key, _)| carried.contains(&key.as_str())) {
+                        back.query_pairs_mut().append_pair(key, value);
+                    }
+                    (StatusCode::FOUND, [(header::LOCATION, back.to_string())]).into_response()
+                }
+            }),
+        )
+        .route(
+            "/asana/token",
+            post(move |headers: HeaderMap, body: Bytes| {
+                let form: Vec<(String, String)> = url::form_urlencoded::parse(&body).into_owned().collect();
+                let get = |key: &str| form.iter().find(|(name, _)| name == key).map(|(_, value)| value.clone());
+                let grant = get("grant_type").unwrap_or_default();
+                let client = get("client_id").unwrap_or_default();
+                let secret = get("client_secret").is_some() || headers.contains_key(header::AUTHORIZATION);
+                tokens.lock().unwrap().push(format!(
+                    "token {grant} client={client} secret={} authorization={}",
+                    get("client_secret").is_some(),
+                    headers.contains_key(header::AUTHORIZATION)
+                ));
+                let upstream = upstream.clone();
+                async move {
+                    if secret {
+                        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid_request" }))).into_response();
+                    }
+                    if client != "duowave-asana" {
+                        return (StatusCode::UNAUTHORIZED, Json(json!({ "error": "invalid_client" }))).into_response();
+                    }
+                    if !matches!(grant.as_str(), "authorization_code" | "refresh_token") {
+                        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "unsupported_grant_type" })))
+                            .into_response();
+                    }
+                    let mut upward = form.clone();
+                    upward.push(("client_secret".into(), "exchange-secret".into()));
+                    let answer = crate::utils::http::client_builder()
+                        .build()
+                        .unwrap()
+                        .post(&upstream)
+                        .form(&upward)
+                        .send()
+                        .await;
+                    let Ok(answer) = answer else {
+                        return (StatusCode::BAD_GATEWAY, Json(json!({ "error": "temporarily_unavailable" })))
+                            .into_response();
+                    };
+                    let status = StatusCode::from_u16(answer.status().as_u16()).unwrap();
+                    let body = answer.bytes().await.unwrap_or_default();
+                    (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
+                }
+            }),
+        )
+        .route(
+            "/asana/revoke",
+            post(move |body: Bytes| {
+                let form: HashMap<String, String> = url::form_urlencoded::parse(&body).into_owned().collect();
+                revokes.lock().unwrap().push(format!(
+                    "revoke {} client={}",
+                    form.get("token_type_hint").cloned().unwrap_or_default(),
+                    form.get("client_id").cloned().unwrap_or_default()
+                ));
+                async move { Json(json!({ "revoked": false })) }
+            }),
+        );
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+    Exchange { base, seen }
 }

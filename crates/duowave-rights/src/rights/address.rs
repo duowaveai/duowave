@@ -28,7 +28,7 @@ pub struct Address(String);
 
 /// Why an address or a pattern is not one.
 fn bad(text: &str, why: String) -> String {
-    crate::tr!("адрес «{text}»: {why}", text = text.chars().take(80).collect::<String>(), why = why)
+    crate::tr!(plugins::address_text_why, text = text.chars().take(80).collect::<String>(), why = why)
 }
 
 /// A kind: lower case Latin letters, digits and `-`, a letter first.
@@ -53,19 +53,19 @@ impl Address {
     pub fn parse(text: &str) -> Result<Address, String> {
         let text = text.trim();
         if text.is_empty() {
-            return Err(bad(text, crate::tr!("пустой")));
+            return Err(bad(text, crate::tr!(plugins::empty_2)));
         }
         if text.len() > MAX_LEN {
-            return Err(bad(text, crate::tr!("слишком длинный")));
+            return Err(bad(text, crate::tr!(plugins::too_long)));
         }
         let mut parts = text.split('/');
         let kind = parts.next().unwrap_or_default();
         if !kind_ok(kind) {
-            return Err(bad(text, crate::tr!("вид — латинские буквы, цифры и «-»")));
+            return Err(bad(text, crate::tr!(plugins::kind_is_latin)));
         }
         for segment in parts {
             if !segment_ok(segment) {
-                return Err(bad(text, crate::tr!("часть пути пустая или с недопустимыми знаками")));
+                return Err(bad(text, crate::tr!(plugins::part_of_path)));
             }
         }
         Ok(Address(text.to_string()))

@@ -118,7 +118,7 @@ impl PlacementService {
             return Ok(key.to_string());
         }
         if !self.profile.station {
-            return Err(ApiError::conflict(crate::tr!("Ключ пары отдаёт колонка, а это компьютер.")));
+            return Err(ApiError::conflict(crate::tr!(placement::pair_key_is_given_by)));
         }
         let key = super::peer::new_key();
         self.secrets.set(MADE_PEER_SECRET, Some(&key))?;

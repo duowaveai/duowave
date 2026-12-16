@@ -118,8 +118,7 @@ pub fn rows(parts: &Parts) -> Vec<NowRow> {
             match ability {
                 Ability::Hearing => {
                     if ours(Ability::Hearing) {
-                        let problem =
-                            silent(Ability::Hearing).then(|| crate::tr!("слух на этом компьютере не отвечает"));
+                        let problem = silent(Ability::Hearing).then(|| crate::tr!(placement::hearing_on_this));
                         roads.insert(0, built_in(problem));
                     }
                     let asr = &parts.config.speech.asr;
@@ -136,8 +135,7 @@ pub fn rows(parts: &Parts) -> Vec<NowRow> {
                         roads = vec![yandex()];
                     } else {
                         if ours(Ability::Voice) {
-                            let problem =
-                                silent(Ability::Voice).then(|| crate::tr!("голос на этом компьютере не отвечает"));
+                            let problem = silent(Ability::Voice).then(|| crate::tr!(placement::voice_on_this));
                             roads.insert(0, built_in(problem));
                         }
                         if let Some(own) = parts.voice.own_speech() {
@@ -176,7 +174,7 @@ pub fn rows(parts: &Parts) -> Vec<NowRow> {
 
 /// A cloud's road: the regulator keeps it out unless it lets foreign roads out.
 fn cloud(helpers: &Helpers, url: &str) -> Road {
-    let problem = (!helpers.lets(Reach::Foreign)).then(|| crate::tr!("Регулятор не пускает облако"));
+    let problem = (!helpers.lets(Reach::Foreign)).then(|| crate::tr!(placement::regulator_keeps_cloud));
     Road::of(By::Cloud, cloud_name(url), Some(Reach::Foreign), problem)
 }
 
@@ -185,7 +183,7 @@ fn built_in(problem: Option<String>) -> Road {
     Road {
         by: By::Helper,
         helper: Some(super::SELF.to_string()),
-        name: Some(crate::tr!("Этот компьютер")),
+        name: Some(crate::tr!(services::this_computer)),
         reach: Some(Reach::Home),
         problem,
     }
@@ -201,31 +199,31 @@ pub fn why_not(helpers: &Helpers, ability: Ability) -> Option<String> {
     let (mut first, mut refuses) = (None, None);
     for entry in snap.list.iter().filter(|entry| !helpers.is_self(entry) && helpers.twin_of(entry, &snap).is_none()) {
         let problem = if !entry.enabled {
-            crate::tr!("{name} выключен в «Доме»", name = entry.name)
+            crate::tr!(services::name_is_switched, name = entry.name)
         } else {
             let Some(remote) = helpers.remote(entry) else {
-                first.get_or_insert_with(|| crate::tr!("у {name} нет ключа", name = entry.name));
+                first.get_or_insert_with(|| crate::tr!(services::name_has_no, name = entry.name));
                 continue;
             };
             if !remote.declares(ability) {
-                refuses.get_or_insert_with(|| crate::tr!("{name} не даёт этого вашему дому", name = entry.name));
+                refuses.get_or_insert_with(|| crate::tr!(services::name_does_not, name = entry.name));
                 continue;
             }
             if entry.without.contains(&ability) {
-                crate::tr!("у {name} это не берётся («Не брать у него…»)", name = entry.name)
+                crate::tr!(services::this_is_not_taken, name = entry.name)
             } else if !snap.away.lets(reach_of(entry)) {
-                crate::tr!("Регулятор не пускает: {name}", name = entry.name)
+                crate::tr!(placement::kept_out_by, name = entry.name)
             } else if !remote.up() {
-                crate::tr!("{name} не на связи — спит, выключен или без сети", name = entry.name)
+                crate::tr!(services::name_is_not, name = entry.name)
             } else if !remote.gives(ability) {
-                crate::tr!("{name} пока не готов", name = entry.name)
+                crate::tr!(placement::name_is_not, name = entry.name)
             } else {
                 return None;
             }
         };
         first.get_or_insert(problem);
     }
-    Some(first.or(refuses).unwrap_or_else(|| crate::tr!("в доме нет Турбо, который это даёт")))
+    Some(first.or(refuses).unwrap_or_else(|| crate::tr!(services::home_has_no)))
 }
 
 /// The name of the helper that gives the ability now, as people see it in the list («Mac»).
@@ -256,14 +254,14 @@ pub fn helper_roads(helpers: &Helpers, ability: Ability) -> Vec<Road> {
         .map(|(entry, remote)| {
             let reach = reach_of(entry);
             let problem = if !snap.away.lets(reach) {
-                Some(crate::tr!("Регулятор не пускает: {name}", name = entry.name))
+                Some(crate::tr!(placement::kept_out_by, name = entry.name))
             } else if !remote.up() {
-                Some(crate::tr!("{name} не на связи", name = entry.name))
+                Some(crate::tr!(placement::name_is_offline, name = entry.name))
             } else if !remote.gives(ability) {
                 // No bot by the registry's rule (`no_bot`): its contacts answer so, or its contract says so.
                 match ability == Ability::Messages && remote.no_bot() {
-                    true => Some(crate::tr!("{name}: не настроен бот Telegram", name = entry.name)),
-                    false => Some(crate::tr!("{name} пока не готов", name = entry.name)),
+                    true => Some(crate::tr!(placement::name_no_telegram, name = entry.name)),
+                    false => Some(crate::tr!(placement::name_is_not, name = entry.name)),
                 }
             } else {
                 None
@@ -291,7 +289,7 @@ fn model_row(
     let now = brain.now(ModelProfile::Fast);
     let (by, name) = match now.helper.as_deref() {
         // A model server of this computer (stage 6): the built-in helper's row.
-        Some(super::SELF) => (By::Helper, Some(crate::tr!("Этот компьютер"))),
+        Some(super::SELF) => (By::Helper, Some(crate::tr!(services::this_computer))),
         Some(id) => (By::Helper, helpers.entry(id).map(|entry| entry.name).or(now.title)),
         None if now.reach == Some(Reach::Foreign) => (By::Cloud, now.title),
         None => (By::Here, now.title),

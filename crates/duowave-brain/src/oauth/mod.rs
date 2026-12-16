@@ -355,15 +355,12 @@ impl KeyGrant {
 /// has several («Подключить DuoWave», «Получить подарок», «войти заново»).
 fn exchange_refused(with: &str, error: &CallError) -> ApiError {
     match error.code.as_deref() {
-        Some("INVALID_CODE") => ApiError::bad_request(crate::tr!("Ссылка устарела. Нажмите ещё раз.")),
+        Some("INVALID_CODE") => ApiError::bad_request(crate::tr!(services::link_has_expired)),
         Some("SERVICE_BUSY") => ApiError::new(
             axum::http::StatusCode::SERVICE_UNAVAILABLE,
-            crate::tr!("Сервис {with} сейчас занят. Нажмите ещё раз через минуту.", with = with),
+            crate::tr!(services::with_service_is, with = with),
         ),
-        Some("KEY_LIMIT") => ApiError::conflict(crate::tr!(
-            "У вас слишком много ключей. Удалите лишний в кабинете {with} и подключите снова.",
-            with = with
-        )),
+        Some("KEY_LIMIT") => ApiError::conflict(crate::tr!(services::you_have_too, with = with)),
         _ => refused(with),
     }
 }
@@ -372,34 +369,24 @@ fn exchange_refused(with: &str, error: &CallError) -> ApiError {
 /// A relay that did not answer (`HUBS_UNAVAILABLE`, the site keeps the code two minutes more) and no answer at all are
 /// one thing for the person: the site cannot connect the hub now.
 fn relay_refused(with: &str, error: &CallError) -> ApiError {
-    let unavailable = || {
-        ApiError::new(
-            axum::http::StatusCode::SERVICE_UNAVAILABLE,
-            crate::tr!("Сайт DuoWave сейчас не может подключить хаб. Попробуйте через пару минут."),
-        )
-    };
+    let unavailable =
+        || ApiError::new(axum::http::StatusCode::SERVICE_UNAVAILABLE, crate::tr!(services::duowave_site_cannot));
     match error.code.as_deref() {
-        Some("HUB_LIMIT") => ApiError::conflict(crate::tr!(
-            "У вашего аккаунта DuoWave уже есть хаб. Удалите его на сайте в разделе «Внешний пульт» и подключите снова."
-        )),
+        Some("HUB_LIMIT") => ApiError::conflict(crate::tr!(services::your_duowave_account)),
         Some("HUB_NAME_REFUSED") => ApiError::conflict(match error.reason.as_deref() {
             Some("taken") => {
-                crate::tr!("Это имя хаба только что заняли. Нажмите «Войти и вернуться» ещё раз и выберите другое.")
+                crate::tr!(services::that_hub_name)
             }
-            Some("too_soon") => crate::tr!(
-                "Имя хаба можно менять раз в 30 дней. Подключите хаб под прежним именем или попробуйте позже."
-            ),
-            _ => crate::tr!("Такое имя хаба взять нельзя. Нажмите «Войти и вернуться» ещё раз и выберите другое."),
+            Some("too_soon") => crate::tr!(services::hub_name_can),
+            _ => crate::tr!(services::that_hub_name_cannot),
         }),
-        Some("HUB_KEYS_RATE") => ApiError::new(
-            axum::http::StatusCode::TOO_MANY_REQUESTS,
-            crate::tr!("Ключей за час взято слишком много. Попробуйте через час."),
-        ),
+        Some("HUB_KEYS_RATE") => {
+            ApiError::new(axum::http::StatusCode::TOO_MANY_REQUESTS, crate::tr!(services::too_many_keys))
+        }
         Some("HUBS_UNAVAILABLE") | Some("SERVICE_BUSY") => unavailable(),
-        Some("HUBS_OFF") => ApiError::new(
-            axum::http::StatusCode::SERVICE_UNAVAILABLE,
-            crate::tr!("Внешний пульт на сайте DuoWave пока выключен. Попробуйте позже."),
-        ),
+        Some("HUBS_OFF") => {
+            ApiError::new(axum::http::StatusCode::SERVICE_UNAVAILABLE, crate::tr!(services::remote_panel_is_not))
+        }
         None if again(error) => unavailable(),
         _ => exchange_refused(with, error),
     }
@@ -526,15 +513,12 @@ pub fn plain_token(text: &str, max: usize) -> bool {
 }
 
 pub fn stale() -> ApiError {
-    ApiError::bad_request(crate::tr!("Этот вход устарел или начат не здесь: нажмите «Войти» ещё раз."))
+    ApiError::bad_request(crate::tr!(services::this_sign_in))
 }
 
 /// The return of a sign-in the service did not confirm (its own words are never shown).
 fn refused(with: &str) -> ApiError {
-    ApiError::bad_request(crate::tr!(
-        "Войти не получилось: сервис {with} не подтвердил вход. Нажмите «Войти» ещё раз.",
-        with = with
-    ))
+    ApiError::bad_request(crate::tr!(services::could_not_sign_in, with = with))
 }
 
 /// A request to a service's exchange that did not go through: the status and the OAuth error code when it answered.
@@ -780,8 +764,8 @@ impl OAuthService {
         let entry = entries.get_mut(id).filter(|entry| entry.at.elapsed() <= WAIT).ok_or_else(stale)?;
         match entry.status {
             SignInStatus::Waiting => {}
-            SignInStatus::Working => return Err(ApiError::conflict(crate::tr!("Вход уже завершается — подождите."))),
-            SignInStatus::Done { .. } => return Err(ApiError::bad_request(crate::tr!("Вход уже выполнен."))),
+            SignInStatus::Working => return Err(ApiError::conflict(crate::tr!(services::sign_in_is_already))),
+            SignInStatus::Done { .. } => return Err(ApiError::bad_request(crate::tr!(services::already_signed_in))),
             SignInStatus::Failed { .. } => return Err(stale()),
         }
         entry.status = SignInStatus::Working;
@@ -891,7 +875,7 @@ impl OAuthService {
                 })?;
                 TokenRecord::issued(&answer, &issued, &taken.nonce, flow, taken.with)
                     .map(Credential::Tokens)
-                    .map_err(|why| ApiError::bad_request(crate::tr!("{why} Нажмите «Войти» ещё раз.", why = why)))
+                    .map_err(|why| ApiError::bad_request(crate::tr!(services::why_press_sign, why = why)))
             }
         }
     }

@@ -28,19 +28,19 @@ pub fn actor_of(principal: Option<&Principal>) -> Option<Actor> {
 }
 
 fn admin_needs_password() -> String {
-    crate::tr!("Администратору нужен пароль: он входит в пульт.")
+    crate::tr!(services::administrator_needs_password)
 }
 
 fn name_taken() -> String {
-    crate::tr!("Такое имя уже есть.")
+    crate::tr!(services::this_name_is)
 }
 
 fn last_admin() -> String {
-    crate::tr!("Это последний администратор: сначала назначьте другого.")
+    crate::tr!(services::this_is_last)
 }
 
 fn no_such_person() -> String {
-    crate::tr!("Нет такого человека.")
+    crate::tr!(services::there_is_no_such_person)
 }
 
 /// The longest name a person may have, in UTF-16 units as the panel counts.
@@ -172,7 +172,7 @@ impl UsersService {
             wanted.status = Some(match value.as_str() {
                 Some("active") => UserStatus::Active,
                 Some("disabled") => UserStatus::Disabled,
-                _ => return Err(ApiError::bad_request(crate::tr!("status: active или disabled"))),
+                _ => return Err(ApiError::bad_request(crate::tr!(services::status_active_or))),
             });
         }
         if let Some(value) = input.get("password") {
@@ -228,7 +228,7 @@ impl UsersService {
         next: Option<&Value>,
     ) -> Result<(), ApiError> {
         if principal.kind != PrincipalKind::User {
-            return Err(ApiError::forbidden(crate::tr!("Пароль меняет человек, а не ключ.")));
+            return Err(ApiError::forbidden(crate::tr!(services::password_is_changed)));
         }
         let user = self.found(&principal.id)?;
         // The computer's owner signed in by the app window has no password yet: their first one needs no current
@@ -240,7 +240,7 @@ impl UsersService {
                 None => false,
             };
         if !right {
-            return Err(ApiError::bad_request(crate::tr!("Текущий пароль не тот.")));
+            return Err(ApiError::bad_request(crate::tr!(services::current_password_is)));
         }
         if let Some(problem) = password_problem(next) {
             return Err(ApiError::bad_request(problem));
@@ -327,16 +327,13 @@ impl Wanted {
 fn valid_name(value: Option<&Value>) -> Result<String, ApiError> {
     let name = value.and_then(Value::as_str).map(str::trim).unwrap_or("");
     if !(2..=MAX_NAME).contains(&js_len(name)) {
-        return Err(ApiError::bad_request(crate::tr!("Имя — от 2 до 40 символов.")));
+        return Err(ApiError::bad_request(crate::tr!(services::name_2_to)));
     }
     Ok(name.to_string())
 }
 
 fn valid_role(value: &Value) -> Result<Role, ApiError> {
-    value
-        .as_str()
-        .and_then(Role::parse)
-        .ok_or_else(|| ApiError::bad_request(crate::tr!("role: admin, member или guest")))
+    value.as_str().and_then(Role::parse).ok_or_else(|| ApiError::bad_request(crate::tr!(services::role_admin_member)))
 }
 
 #[cfg(test)]

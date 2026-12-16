@@ -35,7 +35,7 @@ impl TalkLayer {
     /// Pauses a work (§6). `who` is the course's name of the person who asked (`course::person`); `by_project` marks
     /// it as its project's pause.
     pub fn pause_work(&self, id: &str, who: &str, by_project: bool) -> Result<Work, String> {
-        let work = self.works.get(id).ok_or_else(|| crate::tr!("Такой работы нет."))?;
+        let work = self.works.get(id).ok_or_else(|| crate::tr!(services::there_is_no_such))?;
         if work.state.paused() {
             return Ok(work);
         }
@@ -44,11 +44,11 @@ impl TalkLayer {
         } else if work.going() {
             WORKING
         } else {
-            return Err(crate::tr!("Работа уже закончилась."));
+            return Err(crate::tr!(works::work_has_already));
         };
         let executor = self.executor(&work.executor);
         if from == WORKING && !executor.as_ref().is_some_and(|executor| executor.pausable(&work)) {
-            return Err(crate::tr!("Эту работу нельзя поставить на паузу, только остановить."));
+            return Err(crate::tr!(works::this_work_cannot));
         }
         let mark = format!("{from}{}", if by_project { BY_PROJECT } else { "" });
         let before = work.state;
@@ -58,14 +58,14 @@ impl TalkLayer {
                 work.state = WorkState::Paused;
                 work.paused_from = Some(mark.clone());
             })
-            .ok_or_else(|| crate::tr!("Такой работы нет."))?;
+            .ok_or_else(|| crate::tr!(services::there_is_no_such))?;
         if from == WORKING {
             if !executor.is_some_and(|executor| executor.pause(&work)) {
                 self.works.update(id, |work| {
                     work.state = before;
                     work.paused_from = None;
                 });
-                return Err(crate::tr!("Работа не встала на паузу."));
+                return Err(crate::tr!(works::work_did_not));
             }
             // Its place among the works is free.
             self.run_queue();
@@ -82,13 +82,13 @@ impl TalkLayer {
 
     /// The same; `text` — the words the agent goes on with (the answer to a question kept while it was paused).
     pub fn resume_work_saying(&self, id: &str, who: &str, text: Option<&str>) -> Result<Work, String> {
-        let work = self.works.get(id).ok_or_else(|| crate::tr!("Такой работы нет."))?;
+        let work = self.works.get(id).ok_or_else(|| crate::tr!(services::there_is_no_such))?;
         if !work.state.paused() {
             return Ok(work);
         }
         let from = work.paused_from.clone().unwrap_or_else(|| QUEUED.to_string());
         let resumed = if from.starts_with(WORKING) {
-            let executor = self.executor(&work.executor).ok_or_else(|| crate::tr!("Исполнителя этой работы нет."))?;
+            let executor = self.executor(&work.executor).ok_or_else(|| crate::tr!(works::this_work_has))?;
             // Going before its run goes on, as a pause is set before the run is cut: the run that begins again finds
             // its work going, not a paused one beside it.
             let going = self.works.update(id, |work| {
@@ -123,7 +123,7 @@ impl TalkLayer {
             }
             changed
         };
-        let resumed = resumed.ok_or_else(|| crate::tr!("Такой работы нет."))?;
+        let resumed = resumed.ok_or_else(|| crate::tr!(services::there_is_no_such))?;
         self.run_queue();
         self.state_said(&resumed, who, "resumed", &from);
         self.told(&resumed, "resumed");

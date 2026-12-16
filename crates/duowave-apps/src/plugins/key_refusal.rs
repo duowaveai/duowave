@@ -81,30 +81,19 @@ pub fn phrase(status: u16, setting: &SettingSpec, says: Option<&str>) -> String 
     let says = says.unwrap_or_default();
     match (status, setting.needs.as_deref(), says.is_empty()) {
         (401, _, true) => {
-            crate::tr!("Ключ «{title}» не подошёл. Впишите новый в настройках приложения.", title = title)
+            crate::tr!(plugins::key_title_did, title = title)
         }
-        (401, _, false) => crate::tr!(
-            "Ключ «{title}» не подошёл: {says}. Впишите новый в настройках приложения.",
-            title = title,
-            says = says
-        ),
+        (401, _, false) => crate::tr!(plugins::key_title_did_not, title = title, says = says),
         (_, Some(needs), true) => {
-            crate::tr!("Сервис отказал ключу «{title}». Нужны права: {needs}.", title = title, needs = needs)
+            crate::tr!(plugins::service_refused_key, title = title, needs = needs)
         }
-        (_, Some(needs), false) => crate::tr!(
-            "Сервис отказал ключу «{title}»: {says}. Нужны права: {needs}.",
-            title = title,
-            says = says,
-            needs = needs
-        ),
+        (_, Some(needs), false) => {
+            crate::tr!(plugins::service_refused_key_title, title = title, says = says, needs = needs)
+        }
         (_, None, true) => {
-            crate::tr!("Сервис отказал ключу «{title}». Возможно, у ключа не хватает прав.", title = title)
+            crate::tr!(plugins::service_refused_key_title_key, title = title)
         }
-        (_, None, false) => crate::tr!(
-            "Сервис отказал ключу «{title}»: {says}. Возможно, у ключа не хватает прав.",
-            title = title,
-            says = says
-        ),
+        (_, None, false) => crate::tr!(plugins::service_refused_key_title_says, title = title, says = says),
     }
 }
 

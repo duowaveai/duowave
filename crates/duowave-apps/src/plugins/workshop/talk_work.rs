@@ -260,7 +260,8 @@ impl Executor for WorkshopExecutor {
                 return Ok(Started { target: target.to_string(), title, note: None });
             }
             let host = workshop.host();
-            let package = host.installed(target).ok_or_else(|| Closed::Failed(crate::tr!("Такого приложения нет.")))?;
+            let package =
+                host.installed(target).ok_or_else(|| Closed::Failed(crate::tr!(services::there_is_no_such_app)))?;
             let title = package.manifest.title.clone();
             if host.origin_of(target).editable() {
                 let view = workshop.open(target).map_err(|error| Closed::Failed(error.message))?;
@@ -351,7 +352,7 @@ impl Executor for WorkshopExecutor {
 
     fn put<'a>(&'a self, work: &'a Work, end: End, by: ByVoice) -> BoxFuture<'a, Result<Put, String>> {
         Box::pin(async move {
-            let draft = work.target.as_deref().ok_or_else(|| crate::tr!("Черновика ещё нет."))?;
+            let draft = work.target.as_deref().ok_or_else(|| crate::tr!(services::there_is_no_draft))?;
             let open = self.panel_open();
             match end {
                 End::Fitting => {
@@ -367,7 +368,7 @@ impl Executor for WorkshopExecutor {
                     Ok(Put::Deleted)
                 }
                 // A thing gone, or a work given back: never put.
-                End::Removed | End::Handback => Err(crate::tr!("Этой вещи больше нет.")),
+                End::Removed | End::Handback => Err(crate::tr!(services::this_thing_is)),
                 End::Desk => {
                     // Only the panel puts it there: the owner keeps the desk by voice off, or a right is dangerous.
                     if !self.desk_by_voice() {
@@ -390,7 +391,7 @@ impl Executor for WorkshopExecutor {
                     let actor = crate::core::events::Actor {
                         kind: crate::core::identity::principal::PrincipalKind::Household,
                         id: format!("voice:{}", by.device),
-                        name: crate::tr!("голосом, {device}", device = by.device),
+                        name: crate::tr!(services::by_voice_device, device = by.device),
                     };
                     let report = self
                         .workshop

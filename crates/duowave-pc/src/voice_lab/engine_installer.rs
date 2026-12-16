@@ -129,16 +129,11 @@ pub fn download_line(done_bytes: u64, expected_mb: u64, bytes_per_second: f64) -
     let done = js::round_i64(done_bytes as f64 / 1_048_576.0);
     let speed = if bytes_per_second >= 1_048_576.0 {
         let tenths = js::round(bytes_per_second / 1_048_576.0 * 10.0) / 10.0;
-        crate::tr!("{speed} МБ/с", speed = format!("{tenths:.1}").replace('.', ","))
+        crate::tr!(services::speed_mb_s, speed = format!("{tenths:.1}").replace('.', ","))
     } else {
-        crate::tr!("{speed} КБ/с", speed = js::round_i64(bytes_per_second / 1024.0))
+        crate::tr!(services::speed_kb_s, speed = js::round_i64(bytes_per_second / 1024.0))
     };
-    crate::tr!(
-        "{done} из ~{total} МБ · {speed}",
-        done = thousands(done),
-        total = thousands(expected_mb as i64),
-        speed = speed
-    )
+    crate::tr!(services::done_of_total, done = thousands(done), total = thousands(expected_mb as i64), speed = speed)
 }
 
 /// A long download, seen by the size of its folder against the size it will have: the weights are gigabytes, and a
@@ -173,11 +168,7 @@ where
         let head = if attempt == 0 {
             label.to_string()
         } else {
-            crate::tr!(
-                "Скачивание стояло — повторяю ({attempt} из {retries})",
-                attempt = attempt,
-                retries = watch.retries
-            )
+            crate::tr!(services::download_stood_still, attempt = attempt, retries = watch.retries)
         };
         let show = |bytes: u64, speed: f64| {
             let done = (bytes as f64 / 1_048_576.0 / expected_mb.max(1) as f64).min(1.0);
@@ -227,13 +218,12 @@ where
             // 92%…») stays in the log, the panel shows it under them (п. 68).
             Err(error) if matches!(error.reason, None | Some(JobReason::Error)) => {
                 context.log(&error.message);
-                return Err(crate::tr!("модель не скачалась — проверьте сеть или VPN и попробуйте снова.").into());
+                return Err(crate::tr!(services::model_did_not_download_check).into());
             }
             other => return other,
         }
     }
-    Err(crate::tr!("Hugging Face не отвечает — проверьте сеть или VPN: скачивание модели стояло, повторы не помогли.")
-        .into())
+    Err(crate::tr!(services::hugging_face_is).into())
 }
 
 /// The environment's Python, where uv puts it on each system.
@@ -328,7 +318,7 @@ async fn download(url: &str, target: &Path, signal: &tokio_util::sync::Cancellat
     // does).
     for _attempt in 1..=5 {
         if signal.is_cancelled() {
-            return Err(crate::tr!("Остановлено.").into());
+            return Err(crate::tr!(services::stopped).into());
         }
         let fetch = async {
             let response = crate::utils::http::client()
@@ -358,7 +348,7 @@ async fn download(url: &str, target: &Path, signal: &tokio_util::sync::Cancellat
     }
     let tail: Vec<&str> = url.rsplit('/').take(3).collect();
     let tail: Vec<&str> = tail.into_iter().rev().collect();
-    Err(crate::tr!("не скачался {file}", file = tail.join("/")).into())
+    Err(crate::tr!(services::could_not_download, file = tail.join("/")).into())
 }
 
 pub struct InstallPlan {
@@ -387,10 +377,10 @@ fn strings(items: &[&str]) -> Vec<String> {
 pub async fn install_engine(context: &JobContext, plan: &InstallPlan) -> Result<ReadyInfo, JobError> {
     let engine = plan.engine;
     let platform = &plan.platform;
-    context.stage("check", &crate::tr!("Проверяю компьютер"), Some(2.0));
+    context.stage("check", &crate::tr!(services::checking_computer), Some(2.0));
     let fits = verdict(engine, platform);
     if !fits.supported {
-        return Err(fits.reason.unwrap_or_else(|| crate::tr!("не поддерживается")).into());
+        return Err(fits.reason.unwrap_or_else(|| crate::tr!(services::not_supported)).into());
     }
     let target = js::resolve(&plan.runtime_dir.join(engine.id.as_str()));
     let python = arg(&python_of(&target, platform.os));
@@ -401,14 +391,14 @@ pub async fn install_engine(context: &JobContext, plan: &InstallPlan) -> Result<
     let uv = platform.tools.uv.clone();
     if copy_from.is_none() && uv.is_none() {
         return Err(if platform.os == OsName::Win32 {
-            crate::tr!("Нужен uv — менеджер Python. Установите: powershell -c \"irm https://astral.sh/uv/install.ps1 | iex\" — и нажмите ещё раз.")
+            crate::tr!(services::uv_python_manager)
         } else {
-            crate::tr!("Нужен uv — менеджер Python. Установите: curl -LsSf https://astral.sh/uv/install.sh | sh (или brew install uv) — и нажмите ещё раз.")
+            crate::tr!(services::uv_python_manager_is)
         }
         .into());
     }
     if copy_from.is_none() && engine.id == EngineId::Cosyvoice3 && !platform.tools.git {
-        return Err(crate::tr!("Для CosyVoice нужен git.").into());
+        return Err(crate::tr!(services::cosyvoice_needs_git).into());
     }
     let need_mb = if copy_from.is_some() && platform.os == OsName::Darwin {
         0
@@ -417,7 +407,7 @@ pub async fn install_engine(context: &JobContext, plan: &InstallPlan) -> Result<
     };
     if platform.disk_free_mb < need_mb {
         return Err(crate::tr!(
-            "На диске свободно {free} ГБ, а нужно около {need} ГБ.",
+            services::free_gb_of,
             free = js::round_i64(platform.disk_free_mb as f64 / 1024.0),
             need = js::round_i64(need_mb as f64 / 1024.0)
         )
@@ -437,7 +427,7 @@ pub async fn install_engine(context: &JobContext, plan: &InstallPlan) -> Result<
     let with_env = || RunOptions { env: Some(env.clone()), ..RunOptions::default() };
 
     let source = if let Some((bench, parts)) = &copy_from {
-        context.stage("copy", &crate::tr!("Копирую готовую установку со стенда"), Some(10.0));
+        context.stage("copy", &crate::tr!(services::copying_ready_install), Some(10.0));
         let count = parts.len() as f64;
         for (index, part) in parts.iter().enumerate() {
             let mut args =
@@ -450,15 +440,15 @@ pub async fn install_engine(context: &JobContext, plan: &InstallPlan) -> Result<
         InstallSource::Bench
     } else {
         let uv = uv.unwrap_or_default();
-        context.stage("python", &crate::tr!("Ставлю Python {version}", version = engine.python), Some(5.0));
+        context.stage("python", &crate::tr!(services::installing_python_version, version = engine.python), Some(5.0));
         let venv = vec!["venv".into(), "--python".into(), engine.python.into(), arg(&target.join("env"))];
         context.run(&uv, &venv, with_env()).await?;
-        context.stage("torch", &crate::tr!("Ставлю PyTorch"), Some(10.0));
+        context.stage("torch", &crate::tr!(services::installing_pytorch), Some(10.0));
         let mut torch = strings(&["pip", "install", "-p", &python]);
         torch.extend(torch_packages(engine, platform));
         context.run(&uv, &torch, with_env()).await?;
         if engine.id == EngineId::Cosyvoice3 {
-            context.stage("repo", &crate::tr!("Скачиваю CosyVoice"), Some(30.0));
+            context.stage("repo", &crate::tr!(services::downloading_cosyvoice), Some(30.0));
             let repo = arg(&target.join("repo"));
             std::fs::create_dir_all(&repo).map_err(|error| error.to_string())?;
             for args in [
@@ -471,7 +461,7 @@ pub async fn install_engine(context: &JobContext, plan: &InstallPlan) -> Result<
                 context.run("git", &args, with_env()).await?;
             }
         }
-        context.stage("packages", &crate::tr!("Ставлю библиотеки"), Some(40.0));
+        context.stage("packages", &crate::tr!(services::installing_libraries), Some(40.0));
         if engine.id == EngineId::Cosyvoice3 {
             context.run(&uv, &strings(&["pip", "install", "-p", &python, "setuptools<81"]), with_env()).await?;
         }
@@ -485,7 +475,7 @@ pub async fn install_engine(context: &JobContext, plan: &InstallPlan) -> Result<
             let whisper =
                 strings(&["pip", "install", "-p", &python, "--no-build-isolation", "openai-whisper==20250625"]);
             context.run(&uv, &whisper, with_env()).await?;
-            context.stage("wetext", &crate::tr!("Скачиваю словари нормализации текста"), Some(55.0));
+            context.stage("wetext", &crate::tr!(services::downloading_text_normalization), Some(55.0));
             let mirror = target.join("wetext-mirror");
             for lang in ["en", "zh"] {
                 std::fs::create_dir_all(mirror.join(lang).join("tn")).map_err(|error| error.to_string())?;
@@ -514,7 +504,7 @@ pub async fn install_engine(context: &JobContext, plan: &InstallPlan) -> Result<
             context,
             &watched,
             engine.weights_mb,
-            &crate::tr!("Скачиваю веса модели"),
+            &crate::tr!(services::downloading_model_weights),
             (60.0, 88.0),
             plan.watch,
             |cancel, attempt| {
@@ -533,7 +523,7 @@ pub async fn install_engine(context: &JobContext, plan: &InstallPlan) -> Result<
         InstallSource::Download
     };
 
-    context.stage("verify", &crate::tr!("Проверяю установку"), Some(90.0));
+    context.stage("verify", &crate::tr!(services::checking_installation), Some(90.0));
     let mut offline = env.clone();
     offline.insert("HF_HUB_OFFLINE".into(), "1".into());
     let check = vec!["-c".to_string(), check_script(engine), arg(&target.join("repo"))];

@@ -38,7 +38,7 @@ async fn act(
     caller.zone_at_least(Zone::Local)?;
     let screen = &screen_service;
     if !screen.windows().iter().any(|window| window.id == id) {
-        return Err(ApiError::not_found(crate::tr!("окна уже нет")));
+        return Err(ApiError::not_found(crate::tr!(placement::window_is_already)));
     }
     let done = match body.action.as_str() {
         "keep" => screen.keep(&id, true).map(|_| ()),
@@ -50,7 +50,7 @@ async fn act(
             screen.ended(&id);
             Ok(())
         }
-        other => return Err(ApiError::bad_request(crate::tr!("Окно не умеет «{other}».", other = other))),
+        other => return Err(ApiError::bad_request(crate::tr!(placement::window_can_t, other = other))),
     };
     done.map_err(ApiError::bad_request)?;
     Ok(ok(json!({ "windows": screen.windows() })))

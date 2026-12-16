@@ -1,0 +1,53 @@
+// Turkish: a draft by scripts/i18n/draft-panel.mjs from en/auth.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/auth';
+
+const tr: PartialTranslation<typeof ru> = {
+    passwordShort: 'Parola en az 8 karakter olmalı.',
+    passwordsDiffer: 'Parolalar eşleşmiyor.',
+    codeNeeded: 'Kurulum kodunu girin: kurulumu yapan kişi veya DuoWave günlüğü gösterdi.',
+    nameNeeded: 'Adınızı girin.',
+    welcome: 'DuoWave\'e hoş geldiniz',
+    panel: 'Panel',
+    setupSteps: 'Önce yönetici parolasını belirleyin: ilk belirleyen Paneli yönetir. Sonra DuoWave\'in nerede çalışacağını ve ne yapacağını seçersiniz.',
+    loginNamed: 'Yöneticinin size verdiği adı ve parolayı girin.',
+    loginPassword: 'Yönetici parolasını girin.',
+    setupCode: 'Kurulum kodu',
+    setupCodeHint: 'DuoWave günlüğünde “ilk Panel kurulumu” satırını bulun. Mac\'te logs/duowave.log içindedir, Docker\'da docker compose logs gateway komutu gösterir.',
+    setupCodeHintStation: (address: string) =>
+        `Kurulumu yapan kişi, Hoparlöre kurulumun sonunda gösterdi. Kod kaybolduysa bilgisayarın Terminalinde şunu çalıştırın: ssh -p 2222 root@${address} "grep 'ilk Panel kurulumu' /data/opt/duowave/gateway/gateway.log | tail -n 1"`,
+    name: 'Ad',
+    adminPassword: 'Yönetici parolası',
+    password: 'Parola',
+    passwordPlaceholder: '8 karakter veya daha fazla',
+    passwordAgain: 'Parola tekrar',
+    wait: 'Bir dakika…',
+    saveAndEnter: 'Kaydet ve giriş yap',
+    enter: 'Giriş yap',
+    setupNoteCode: 'Kurulumu DuoWave\'in çalıştığı bilgisayardan başka bir bilgisayardan yapıyorsunuz, bu yüzden kod gerekiyor. Parola DuoWave veritabanında karma olarak saklanır.',
+    setupNote: 'Parola DuoWave veritabanında karma olarak saklanır. Kişileri ve yetkilerini sonra ekleyebilirsiniz: “Ayarlar” → “Kişiler ve erişim”.',
+    loginNote: 'Panel bu cihazı bir ay boyunca hatırlayacak.',
+    codeTitle: 'Uygulamadan kod',
+    codeLead: 'Evin dışından giriş yapıyorsunuz. Telefonunuzda kodlar uygulamasını açın ve DuoWave kodunu girin.',
+    code: 'Kod',
+    recoveryCode: 'Kurtarma kodu',
+    useRecovery: 'Kodunuz yok mu? Kurtarma koduyla giriş yapın',
+    useCode: 'Uygulamadaki kodu girin',
+    codeNeeded6: 'Uygulamadaki altı basamağı girin.',
+    recoveryNeeded: 'Bir kurtarma kodu girin.',
+    remember: 'Bu cihazı 30 gün hatırla',
+    rememberNote: 'O zaman burada yalnızca parola yeter. Başkasının cihazında işaretlemeyin.',
+    back: 'Geri',
+    codeNote: 'Evin dışında parola ve kod gerekir. Giriş, son kullanımdan itibaren bir ay geçerlidir.',
+    windowOnly: 'Tarayıcıdan giriş için henüz parola yok. DuoWave Uygulamasını kurulu olduğu bilgisayarda açın.',
+    windowOnlyHow: 'Parola Uygulamada belirlenir: Ayarlar → Cihazlar → Cihaz ekle. Onunla telefondan da giriş yapabilirsiniz.',
+    firstPasswordLead: 'Bir parola belirleyin. Onunla Panele telefondan ve diğer cihazlardan giriş yapabilirsiniz.',
+    firstPasswordNew: 'Yeni parola, en az 8 karakter',
+    firstPasswordRepeat: 'Bir kez daha',
+    firstPasswordSave: 'Parolayı belirle',
+    firstPasswordSaving: 'Belirleniyor…',
+    firstPasswordNote: 'Bundan sonra DuoWave ev ağını dinlemeye başlar. Uygulama penceresi kendi kendine yeniden bağlanır.',
+    firstPasswordSpeaker: 'Hoparlörden önce bir parola belirleyin. Onunla Hoparlör, bir telefon ve başka bir bilgisayar bu Evi bulur.',
+};
+
+export default tr;

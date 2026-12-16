@@ -96,12 +96,12 @@ pub fn start_conversation_frame() -> Vec<u8> {
 pub async fn start_conversation(aliced: SocketAddr) -> Result<(), String> {
     let mut stream = tokio::time::timeout(CONNECT_WAIT, TcpStream::connect(aliced))
         .await
-        .map_err(|_| crate::tr!("Алиса на колонке не ответила за 2 с"))?
-        .map_err(|error| crate::tr!("Алиса на колонке недоступна: {error}", error = error))?;
+        .map_err(|_| crate::tr!(services::speaker_did_not))?
+        .map_err(|error| crate::tr!(services::speaker_cannot_be, error = error))?;
     stream
         .write_all(&start_conversation_frame())
         .await
-        .map_err(|error| crate::tr!("Алисе на колонке не передать вызов: {error}", error = error))?;
+        .map_err(|error| crate::tr!(services::call_does_not, error = error))?;
     // Her state frame keeps the socket open until the call was read; none is no error.
     let mut buffer = [0u8; 256];
     let _ = tokio::time::timeout(ANSWER_WAIT, stream.read(&mut buffer)).await;

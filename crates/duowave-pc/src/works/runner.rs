@@ -61,14 +61,14 @@ impl Came {
 /// Words of a not-ready agent for the work's record, in the gateway's language.
 fn not_ready_words(not: &NotReady) -> (FolderWhy, String) {
     match not {
-        NotReady::Missing { .. } => (FolderWhy::NoAgent, crate::tr!("программа агента не найдена")),
+        NotReady::Missing { .. } => (FolderWhy::NoAgent, crate::tr!(works::agent_s_program)),
         NotReady::Old { version, need } => {
-            (FolderWhy::NoAgent, crate::tr!("версия {version} старше нужной {need}", version = version, need = need))
+            (FolderWhy::NoAgent, crate::tr!(works::version_version_is, version = version, need = need))
         }
-        NotReady::Unknown { .. } => (FolderWhy::NoAgent, crate::tr!("версия агента неизвестна")),
+        NotReady::Unknown { .. } => (FolderWhy::NoAgent, crate::tr!(works::agent_s_version)),
         NotReady::SignedOut { .. } => (FolderWhy::Auth, String::new()),
-        NotReady::NoKey => (FolderWhy::Auth, crate::tr!("нет ключа API")),
-        NotReady::Gone => (FolderWhy::NoAgent, crate::tr!("агента больше нет")),
+        NotReady::NoKey => (FolderWhy::Auth, crate::tr!(works::no_api_key)),
+        NotReady::Gone => (FolderWhy::NoAgent, crate::tr!(works::agent_is_gone)),
     }
 }
 
@@ -111,7 +111,7 @@ impl FolderWorks {
             return Came::why(State::Failed, FolderWhy::Folder, None);
         };
         let Some(harness) = self.harness(&record.agent) else {
-            return Came::why(State::Failed, FolderWhy::NoAgent, Some(crate::tr!("агента больше нет")));
+            return Came::why(State::Failed, FolderWhy::NoAgent, Some(crate::tr!(works::agent_is_gone)));
         };
         let ready = harness.ready().await;
         if let Some(not) = &ready.not {
@@ -200,7 +200,7 @@ impl FolderWorks {
                     return Came::why(
                         State::Failed,
                         FolderWhy::Failed,
-                        Some(crate::tr!("подготовка «{command}» не прошла", command = command)),
+                        Some(crate::tr!(works::preparation_command_failed, command = command)),
                     );
                 }
             }
@@ -216,7 +216,7 @@ impl FolderWorks {
                 if going.stop.is_cancelled() {
                     return Came::of(State::Stopped);
                 }
-                return Came::why(State::Failed, FolderWhy::Failed, Some(crate::tr!("план не пришёл")));
+                return Came::why(State::Failed, FolderWhy::Failed, Some(crate::tr!(works::plan_did_not)));
             };
             if let Some(mut fresh) = self.record(id) {
                 fresh.plan = Some(plan.clone());
@@ -958,9 +958,9 @@ fn switched(record: &Record, text: &str) -> String {
     let last = record.last.as_deref().unwrap_or("—");
     format!(
         "{}\n\n{}\n\n{}\n\n{last}\n\n---\n\n{text}",
-        crate::tr!("Это продолжение работы, начатой на другой модели, в той же рабочей копии. Задание было:"),
+        crate::tr!(works::this_goes_on_with),
         record.task,
-        crate::tr!("Последний итог:"),
+        crate::tr!(works::last_result),
     )
 }
 

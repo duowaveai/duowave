@@ -2465,7 +2465,7 @@ async fn attempt(
                 // — one slow first token failed a whole task of «Простой агент» (the hand check of 11.12, N36).
                 let error = if timed_out && !cancel.is_cancelled() {
                     super::llm::interrupted(crate::tr!(
-                        "Модель {model} не начала отвечать за {seconds} с. Время ожидания меняется в карточке провайдера.",
+                        services::model_model_did,
                         model = label,
                         seconds = seconds_of(timeout_ms)
                     ))

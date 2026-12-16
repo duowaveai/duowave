@@ -79,7 +79,7 @@ impl System {
 fn caller(letter: &Letter) -> Result<String, BusError> {
     match (letter.from.kind(), letter.from.name()) {
         (address::APP, Some(id)) => Ok(id.to_string()),
-        _ => Err(BusError::Denied(crate::tr!("службы DuoWave работают для приложений"))),
+        _ => Err(BusError::Denied(crate::tr!(plugins::duowave_services_work))),
     }
 }
 
@@ -90,23 +90,23 @@ impl Provider for System {
 
     fn participants(&self) -> Vec<Participant> {
         [
-            (VOICE, crate::tr!("Голос колонки")),
-            (VOICE_CLOUD, crate::tr!("Облачные голоса: текст реплик уходит поставщику, тратит его тариф")),
-            (PLAYER, crate::tr!("Плеер колонки")),
-            (NOTIFY, crate::tr!("Сообщения владельцу")),
-            (SCHEDULE, crate::tr!("Расписание приложений")),
-            (SMART_HOME, crate::tr!("Умный дом")),
-            (CONTENT, crate::tr!("Музыка и сказки семьи")),
-            (HOME, crate::tr!("Дом: место погоды, ленты новостей")),
-            (BRAIN, crate::tr!("Модель дома")),
-            (MEMORY, crate::tr!("Память: интересы дома")),
-            (CHAT, crate::tr!("Чат: ваши дела и карточки в чате")),
-            (HEARING, crate::tr!("Слух: распознать речь в своём файле")),
-            (PUBLISH, crate::tr!("Публикация: Telegram, страница «смотри и выбирай», страницы площадок")),
-            (NETWORK, crate::tr!("Сеть хаба: выход в интернет через ваши серверы")),
-            (MIC, crate::tr!("Микрофон колонки: слышит комнату всё время")),
-            (ACTIVATOR, crate::tr!("Слово-активатор: начать разговор с колонкой")),
-            (DEVICE, crate::tr!("Состояние устройств: температура, память, место, процессор")),
+            (VOICE, crate::tr!(plugins::speaker_voice)),
+            (VOICE_CLOUD, crate::tr!(plugins::cloud_voices_lines)),
+            (PLAYER, crate::tr!(plugins::speaker_s_player)),
+            (NOTIFY, crate::tr!(plugins::messages_to_owner)),
+            (SCHEDULE, crate::tr!(plugins::app_schedules)),
+            (SMART_HOME, crate::tr!(plugins::smart_home)),
+            (CONTENT, crate::tr!(plugins::family_s_music)),
+            (HOME, crate::tr!(plugins::home_weather_place)),
+            (BRAIN, crate::tr!(plugins::home_s_model_2)),
+            (MEMORY, crate::tr!(plugins::memory_household_s)),
+            (CHAT, crate::tr!(plugins::chat_your_things)),
+            (HEARING, crate::tr!(plugins::hearing_recognize_speech)),
+            (PUBLISH, crate::tr!(plugins::publishing_telegram_watch)),
+            (NETWORK, crate::tr!(plugins::hub_network_going)),
+            (MIC, crate::tr!(services::speaker_s_microphone)),
+            (ACTIVATOR, crate::tr!(services::activator_word_start)),
+            (DEVICE, crate::tr!(services::device_state_temperature)),
         ]
         .iter()
         .filter_map(|(text, title)| Some(Participant::new(Address::parse(text).ok()?, title)))
@@ -116,81 +116,75 @@ impl Provider for System {
     fn handles(&self, address: &Address) -> Vec<Handle> {
         match address.as_str() {
             VOICE => vec![
-                Handle::new("say", Level::Call).titled(&crate::tr!("сказать вслух без запроса")),
-                Handle::new("synth", Level::Call)
-                    .titled(&crate::tr!("озвучить строку в свою папку: голосом компьютера или облачным")),
-                Handle::new("voices", Level::Call).titled(&crate::tr!("голоса и их лицензии: компьютера и облачные")),
-                Handle::new("providers", Level::Call)
-                    .titled(&crate::tr!("кто озвучивает: готов ли, сколько осталось на тарифе")),
+                Handle::new("say", Level::Call).titled(&crate::tr!(plugins::say_aloud_with)),
+                Handle::new("synth", Level::Call).titled(&crate::tr!(plugins::voice_line_into)),
+                Handle::new("voices", Level::Call).titled(&crate::tr!(plugins::voices_and_their)),
+                Handle::new("providers", Level::Call).titled(&crate::tr!(plugins::who_voices_whether)),
             ],
             VOICE_CLOUD => {
-                vec![Handle::new("synth", Level::Call).titled(&crate::tr!("озвучить облачным или платным голосом"))]
+                vec![Handle::new("synth", Level::Call).titled(&crate::tr!(plugins::voice_with_cloud))]
             }
-            PLAYER => vec![Handle::new("playing", Level::Call)
-                .titled(&crate::tr!("сказать, что играет сам: Алиса встаёт на паузу, голос управляет приложением"))],
-            NOTIFY => vec![Handle::new("send", Level::Call).titled(&crate::tr!("написать владельцу"))],
+            PLAYER => vec![Handle::new("playing", Level::Call).titled(&crate::tr!(plugins::say_it_plays))],
+            NOTIFY => vec![Handle::new("send", Level::Call).titled(&crate::tr!(plugins::write_to_owner))],
             SCHEDULE => ["set", "list", "cancel", "parse"]
                 .iter()
-                .map(|name| Handle::new(name, Level::Call).titled(&crate::tr!("своё расписание")))
+                .map(|name| Handle::new(name, Level::Call).titled(&crate::tr!(plugins::its_own_schedule)))
                 .collect(),
             SMART_HOME => vec![
                 Handle::new("devices", Level::Call)
-                    .titled(&crate::tr!("устройства дома"))
+                    .titled(&crate::tr!(plugins::home_devices))
                     .needs(Some("use:smart_home".into())),
                 Handle::new("act", Level::Call)
-                    .titled(&crate::tr!("включить, выключить"))
+                    .titled(&crate::tr!(plugins::turn_on_turn))
                     .needs(Some("use:smart_home".into())),
             ],
             CONTENT => vec![
-                Handle::new("music", Level::Call).titled(&crate::tr!("своя музыка")).needs(Some("use:music".into())),
-                Handle::new("tales", Level::Call).titled(&crate::tr!("сказки семьи")).needs(Some("use:tales".into())),
+                Handle::new("music", Level::Call)
+                    .titled(&crate::tr!(plugins::own_music))
+                    .needs(Some("use:music".into())),
+                Handle::new("tales", Level::Call)
+                    .titled(&crate::tr!(plugins::family_s_tales))
+                    .needs(Some("use:tales".into())),
             ],
             HOME => vec![
-                Handle::new("weather-place", Level::Call).titled(&crate::tr!("город погоды")),
-                Handle::new("news-feeds", Level::Call).titled(&crate::tr!("ленты новостей")),
+                Handle::new("weather-place", Level::Call).titled(&crate::tr!(plugins::weather_city)),
+                Handle::new("news-feeds", Level::Call).titled(&crate::tr!(plugins::news_feeds)),
             ],
             MEMORY => {
-                vec![Handle::new("interests", Level::Call).titled(&crate::tr!("что дом любит смотреть и читать"))]
+                vec![Handle::new("interests", Level::Call).titled(&crate::tr!(plugins::what_household_likes))]
             }
             CHAT => vec![
                 Handle::new("context", Level::See)
-                    .titled(&crate::tr!("что вы делали: свои фразы, проекты, дела и их состояние"))
+                    .titled(&crate::tr!(plugins::what_you_did))
                     .private(true)
                     .needs(Some("use:chat".into())),
                 Handle::new("offer", Level::Call)
-                    .titled(&crate::tr!("предложить дела карточкой в вашем чате"))
+                    .titled(&crate::tr!(plugins::offer_things_to))
                     .private(true)
                     .needs(Some("use:chat".into())),
             ],
-            HEARING => vec![Handle::new("recognize", Level::Call)
-                .titled(&crate::tr!("распознать речь в своём файле: слова со временем"))],
-            NETWORK => vec![Handle::new("connections", Level::Call)
-                .titled(&crate::tr!("дать хабу свои подключения: через них он ходит в интернет по вашим правилам"))],
+            HEARING => vec![Handle::new("recognize", Level::Call).titled(&crate::tr!(plugins::recognize_speech_in))],
+            NETWORK => vec![Handle::new("connections", Level::Call).titled(&crate::tr!(plugins::give_hub_its))],
             MIC => vec![Handle::new("open", Level::Call)
-                .titled(&crate::tr!("слушать микрофон колонки: узнать, где его звук"))
+                .titled(&crate::tr!(services::listen_to_speaker))
                 .dangerous(Some(crate::bus::danger::Danger::Camera))
                 .standing()],
-            ACTIVATOR => vec![Handle::new("wake", Level::Call)
-                .titled(&crate::tr!("разбудить колонку своим словом: она слушает, как после кнопки"))],
+            ACTIVATOR => vec![Handle::new("wake", Level::Call).titled(&crate::tr!(services::wake_speaker_with))],
             DEVICE => vec![
-                Handle::new("state", Level::See).titled(&crate::tr!(
-                    "состояние устройства: температура, память, место, процессор, время работы, имя и роль"
-                )),
-                Handle::new("devices", Level::See).titled(&crate::tr!("все устройства дома, что видны отсюда")),
-                Handle::new("history", Level::See)
-                    .titled(&crate::tr!("история за несколько часов, точка в минуту — для графика")),
+                Handle::new("state", Level::See).titled(&crate::tr!(services::device_s_state)),
+                Handle::new("devices", Level::See).titled(&crate::tr!(services::all_home_s)),
+                Handle::new("history", Level::See).titled(&crate::tr!(services::few_hours_of)),
             ],
             PUBLISH => vec![
-                Handle::new("publishers", Level::Call)
-                    .titled(&crate::tr!("кто может отправить: что берёт, нужно ли подключение")),
-                Handle::new("telegram", Level::Call).titled(&crate::tr!("отправить ролик в Telegram своим ботом")),
-                Handle::new("watch", Level::Call).titled(&crate::tr!("страница «смотри и выбирай» в DuoWave")),
+                Handle::new("publishers", Level::Call).titled(&crate::tr!(plugins::who_can_send)),
+                Handle::new("telegram", Level::Call).titled(&crate::tr!(plugins::send_video_to)),
+                Handle::new("watch", Level::Call).titled(&crate::tr!(plugins::watch_and_choose)),
             ],
             BRAIN => vec![
-                Handle::new("speak", Level::Call).titled(&crate::tr!("ответить моделью словами приложения")),
-                Handle::new("write", Level::Call).titled(&crate::tr!("написать текст моделью дома")),
-                Handle::new("models", Level::Call).titled(&crate::tr!("какие модели есть, чтобы выбрать свою")),
-                Handle::new("agent", Level::Call).titled(&crate::tr!("агент приложения: модель с файлами его папки")),
+                Handle::new("speak", Level::Call).titled(&crate::tr!(plugins::answer_with_model)),
+                Handle::new("write", Level::Call).titled(&crate::tr!(plugins::write_text_with)),
+                Handle::new("models", Level::Call).titled(&crate::tr!(plugins::which_models_there)),
+                Handle::new("agent", Level::Call).titled(&crate::tr!(plugins::app_s_agent)),
             ],
             _ => Vec::new(),
         }
@@ -203,7 +197,7 @@ impl Provider for System {
     fn call(&self, letter: Letter) -> BoxFuture<'static, Result<Value, BusError>> {
         let services = self.services();
         Box::pin(async move {
-            let services = services.ok_or_else(|| BusError::Failed(crate::tr!("службы DuoWave ещё не готовы")))?;
+            let services = services.ok_or_else(|| BusError::Failed(crate::tr!(plugins::duowave_services_are)))?;
             let id = caller(&letter)?;
             let input = letter.input;
             let text = |key: &str| input.get(key).and_then(Value::as_str).map(str::to_string);
@@ -257,9 +251,7 @@ impl Provider for System {
                 (MIC, "open") => services.mic(&id).map_err(failed),
                 (DEVICE, action) => services.device(&id, action, input.clone()).await.map_err(failed),
                 (ACTIVATOR, "wake") => services.wake(&id, input.clone()).await.map_err(failed),
-                (BRAIN, _) => Err(BusError::Failed(crate::tr!(
-                    "модель отвечает словами приложения полем model в ответе на фразу, не письмом"
-                ))),
+                (BRAIN, _) => Err(BusError::Failed(crate::tr!(plugins::model_answers_in))),
                 (CONTENT, folder @ ("music" | "tales")) => {
                     let limit = input.get("limit").and_then(Value::as_u64).unwrap_or(50).clamp(1, 200) as usize;
                     let query = text("query").filter(|query| !query.is_empty());

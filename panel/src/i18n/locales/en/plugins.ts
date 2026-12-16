@@ -91,6 +91,7 @@ const en: Translation<typeof ru> = {
     phrasesMore: (n: number) => `${n} more`,
     stateOn: 'working',
     stateOff: 'off',
+    offFor: (title: string) => `Switched off by itself: “${title}” does this now. If you need the app, press Turn on.`,
     stateProblem: 'error',
     statusTitle: 'State',
     whereTitle: 'Where it runs',

@@ -158,7 +158,7 @@ pub fn call(clock: &Clock, asker: &Asker, tool: &str, input: &Value) -> Result<V
         EVERY => every(clock, asker, input, now_ms()),
         TIMERS => Ok(timers(clock, asker)),
         CANCEL_TIMER => cancel(clock, asker, input),
-        other => Err(crate::tr!("Такого инструмента нет: {tool}.", tool = other)),
+        other => Err(crate::tr!(works::there_is_no_such, tool = other)),
     }
 }
 
@@ -167,13 +167,13 @@ fn text<'a>(input: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 fn needed<'a>(input: &'a Value, key: &str) -> Result<&'a str, String> {
-    text(input, key).ok_or_else(|| crate::tr!("Нужно поле «{key}».", key = key))
+    text(input, key).ok_or_else(|| crate::tr!(always_on::field_key_is, key = key))
 }
 
 fn room(clock: &Clock, asker: &Asker) -> Result<(), String> {
     let kept = clock.of_owner(&asker.owner).iter().filter(|timer| timer.enabled).count();
     if asker.owner != "thinking" && kept >= AGENT_TIMERS {
-        return Err(crate::tr!("У агента уже {max} таймеров: сначала отмените ненужные.", max = AGENT_TIMERS));
+        return Err(crate::tr!(always_on::agent_already_has, max = AGENT_TIMERS));
     }
     Ok(())
 }
@@ -182,11 +182,10 @@ fn room(clock: &Clock, asker: &Asker) -> Result<(), String> {
 pub fn follow_up(clock: &Clock, asker: &Asker, input: &Value, now: u64) -> Result<Value, String> {
     let task = crate::inbox::cut(needed(input, "task")?, TASK_MAX);
     let when = needed(input, "when")?;
-    let at = moment_of(when, now, clock.zone()).ok_or_else(|| {
-        crate::tr!("Не понял, когда: «{when}». Нужно 30m, 2h, 1d, ЧЧ:ММ или ГГГГ-ММ-ДДTЧЧ:ММ.", when = when)
-    })?;
+    let at =
+        moment_of(when, now, clock.zone()).ok_or_else(|| crate::tr!(always_on::did_not_understand, when = when))?;
     if at <= now + 30_000 || at > now + AHEAD_MAX_MS {
-        return Err(crate::tr!("Срок может быть от минуты до года вперёд."));
+        return Err(crate::tr!(always_on::time_can_be));
     }
     room(clock, asker)?;
     let mut timer = NewTimer::once(&asker.owner, &asker.key, at, &task);
@@ -210,19 +209,20 @@ pub fn watch(clock: &Clock, asker: &Asker, input: &Value, now: u64) -> Result<Va
     } else {
         WATCH_MIN
     };
-    let minutes = minutes_of(every).filter(|minutes| (least..=1440).contains(minutes)).ok_or_else(|| {
-        crate::tr!("Как часто: от {least} минут до раза в день, например 15m, 1h, 1d.", least = least)
-    })?;
+    let minutes = minutes_of(every)
+        .filter(|minutes| (least..=1440).contains(minutes))
+        .ok_or_else(|| crate::tr!(always_on::how_often_from, least = least))?;
     let from = text(input, "from").unwrap_or(super::rhythm::WINDOW.0).to_string();
     let to = text(input, "to").unwrap_or(super::rhythm::WINDOW.1).to_string();
     let start = super::rhythm::clock(&from).map(|(hours, minutes)| hours * 60 + minutes);
     if !start.zip(super::rhythm::day_end(&to)).is_some_and(|(start, end)| start < end) {
-        return Err(crate::tr!("Окно дня задают from и to в виде ЧЧ:ММ, и from раньше to."));
+        return Err(crate::tr!(always_on::day_s_window));
     }
     let until = match text(input, "until") {
-        Some(until) => Some(until_of(until, now, clock.zone()).ok_or_else(|| {
-            crate::tr!("Не понял, до какого дня: «{until}». Нужно ГГГГ-ММ-ДД или 7d.", until = until)
-        })?),
+        Some(until) => Some(
+            until_of(until, now, clock.zone())
+                .ok_or_else(|| crate::tr!(always_on::did_not_understand_until, until = until))?,
+        ),
         None => None,
     };
     // The same watch is not set twice (the hand check of 05.12: «следи за ценой биткоина» a second time set a second
@@ -303,23 +303,23 @@ pub fn every(clock: &Clock, asker: &Asker, input: &Value, now: u64) -> Result<Va
     let rhythm = match (text(input, "at"), text(input, "every")) {
         (Some(at), _) => {
             if super::rhythm::clock(at).is_none() {
-                return Err(crate::tr!("Время at задают в виде ЧЧ:ММ, например 08:00."));
+                return Err(crate::tr!(always_on::give_at_as));
             }
             When::At { at: at.to_string(), days: days_of(text(input, "days"))? }
         }
         (None, Some(every)) => {
             let minutes = minutes_of(every)
                 .filter(|minutes| (EVERY_MIN..=1440).contains(minutes))
-                .ok_or_else(|| crate::tr!("Как часто: от часа до раза в день, например 3h. Чаще следит watch."))?;
+                .ok_or_else(|| crate::tr!(always_on::how_often_from_once))?;
             let from = text(input, "from").unwrap_or(super::rhythm::WINDOW.0).to_string();
             let to = text(input, "to").unwrap_or(super::rhythm::WINDOW.1).to_string();
             let start = super::rhythm::clock(&from).map(|(hours, minutes)| hours * 60 + minutes);
             if !start.zip(super::rhythm::day_end(&to)).is_some_and(|(start, end)| start < end) {
-                return Err(crate::tr!("Окно дня задают from и to в виде ЧЧ:ММ, и from раньше to."));
+                return Err(crate::tr!(always_on::day_s_window));
             }
             When::Every { minutes, from, to }
         }
-        (None, None) => return Err(crate::tr!("Нужно время at (ЧЧ:ММ) или ритм every (например 3h).")),
+        (None, None) => return Err(crate::tr!(always_on::give_time_at)),
     };
     room(clock, asker)?;
     let mut timer = NewTimer::every(&asker.owner, &asker.key, TimerKind::Every, rhythm, &task);
@@ -376,12 +376,12 @@ pub fn timers(clock: &Clock, asker: &Asker) -> Value {
 /// `cancel_timer(id)`: only its own, or one of its conversations.
 pub fn cancel(clock: &Clock, asker: &Asker, input: &Value) -> Result<Value, String> {
     let id = needed(input, "id")?;
-    let timer = clock.get(id).ok_or_else(|| crate::tr!("Такого таймера нет."))?;
+    let timer = clock.get(id).ok_or_else(|| crate::tr!(always_on::there_is_no_such))?;
     if timer.owner != asker.owner && timer.key != asker.key && !asker.keys.contains(&timer.key) {
-        return Err(crate::tr!("Этот таймер ставил не этот агент."));
+        return Err(crate::tr!(always_on::this_timer_was));
     }
     if timer.owner.starts_with("app-") {
-        return Err(crate::tr!("Ритм приложения выключают в «Расписании»."));
+        return Err(crate::tr!(always_on::app_s_rhythm));
     }
     clock.remove(id);
     Ok(json!("cancelled"))

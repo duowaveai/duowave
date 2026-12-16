@@ -1,0 +1,62 @@
+// Turkish: a draft by scripts/i18n/draft-panel.mjs from en/variants.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/variants';
+
+const tr: PartialTranslation<typeof ru> = {
+    title: 'Duyma, düşünme ve ses nerede çalışır',
+    variant: {
+        advised: 'Önerdiğimiz gibi',
+        local: 'Bu bilgisayarda',
+        cloud: 'İnternet üzerinden',
+        own: 'Özel',
+    },
+    variantSub: {
+        advised: 'Duyma ve ses bu bilgisayarda çalışır. Düşünen sizin yapay zekânızdır.',
+        local: 'Her şey bu bilgisayarda çalışır. İnternete hiçbir şey gitmez.',
+        cloud: 'Her şey internet üzerinden çalışır. İndirilecek bir şey yok.',
+        own: 'Her parçayı siz seçersiniz.',
+    },
+    parts: { hearing: 'Duyma', thinking: 'Düşünme', voice: 'Ses' },
+    side: { here: 'bu bilgisayarda', cloud: 'internet üzerinden', none: 'seçilmedi' },
+    preparing: 'hazırlanıyor',
+    preparingPercent: (percent: number) => `hazırlanıyor, %${percent}`,
+    failed: 'çalışmıyor',
+    fix: {
+        retry: 'Yeniden dene',
+        brain: 'Bir yapay zekâ seçin',
+        key: 'Bir anahtar yapıştırın',
+        voice: 'Bir ses seçin',
+        windows: 'Windows Güvenliği’ni açın',
+        cloud: 'Ses internet üzerinden',
+        language: '',
+    },
+    cannotYet: 'Henüz mümkün değil.',
+    ownLead: 'Kendi seçiminizde her parçayı siz seçersiniz. Sağdaki etiket, bilgisayarda mı kalır yoksa internete mi gider gösterir.',
+    hearingTitle: 'Neyle dinlesin',
+    first: 'diliniz için ilk olan',
+    better: 'diliniz için daha doğru',
+    serving: 'şu an dinliyor',
+    downloaded: (mb: number) => `${mb} MB, zaten indirildi.`,
+    toDownload: (mb: number) => `${mb} MB.`,
+    download: 'İndir',
+    choose: 'Seç',
+    cloudHearing: 'İnternette bir hizmet',
+    cloudHearingSub: 'OpenAI veya Groq. İndirilecek bir şey yok.',
+    cloudVoice: 'İnternetten bir ses',
+    cloudVoiceSub: 'OpenAI sesi. H hizmet her yanıt için ücret alır.',
+    hereVoice: 'Bu bilgisayarın sesi',
+    thinkingChange: 'Değiştir',
+    voiceChips: 'Yanıtın sesi',
+    voiceMore: 'Daha fazla ses ve karakter',
+    voiceInstalling: (title: string) => `«${title}» sesi kuruluyor.`,
+    bridge: 'İndirilirken internet üzerinden dinle',
+    bridgeOn: 'Model indirilirken internet dinler.',
+    bridgeOff: 'Modeli bekle',
+    details: 'Daha fazla',
+    firstNote: 'DuoWave önce diliniz için küçük bir duyma modeli indirir, böylece daha çabuk başlarsınız. Daha doğru bir model sonradan indirilebilir.',
+    keyNote: 'Bir OpenAI veya Groq anahtarı duyma, ses ve düşünme için aynı anda çalışır.',
+    changing: 'Değiştiriliyor…',
+    sameRows: 'Aynı üç satır Ayarlar’da, Ses bölümündedir.',
+};
+
+export default tr;

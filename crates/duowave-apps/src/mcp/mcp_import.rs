@@ -248,10 +248,10 @@ fn http_url(url: &str) -> bool {
 
 fn entry(name: &str, value: &Json) -> Result<ImportedServer, String> {
     if value.as_object().is_none() {
-        return Err(crate::tr!("«{name}»: это не описание сервера.", name = name));
+        return Err(crate::tr!(services::name_this_is, name = name));
     }
     if value.get("disabled").and_then(Json::as_bool) == Some(true) {
-        return Err(crate::tr!("«{name}» выключен в файле — пропущен.", name = name));
+        return Err(crate::tr!(services::name_is_turned, name = name));
     }
     let url = match value.get("url") {
         Some(Json::String(url)) => Some(url.as_str()),
@@ -259,18 +259,18 @@ fn entry(name: &str, value: &Json) -> Result<ImportedServer, String> {
     };
     if let Some(url) = url.filter(|url| !url.is_empty()) {
         if !http_url(url) {
-            return Err(crate::tr!("«{name}»: адрес {url} не http(s).", name = name, url = url));
+            return Err(crate::tr!(services::name_address_url, name = name, url = url));
         }
         return Ok(ImportedServer::address(name, url, value.get("headers").and_then(Json::record)));
     }
     if let Some(command) = value.get("command").and_then(Json::as_str).map(str::trim).filter(|c| !c.is_empty()) {
         let args = match value.get("args") {
             None => Vec::new(),
-            Some(args) => args.strings().ok_or_else(|| crate::tr!("«{name}»: args — не список строк.", name = name))?,
+            Some(args) => args.strings().ok_or_else(|| crate::tr!(services::name_args_is, name = name))?,
         };
         let env = match value.get("env") {
             None => None,
-            Some(env) => Some(env.record().ok_or_else(|| crate::tr!("«{name}»: env — не набор строк.", name = name))?),
+            Some(env) => Some(env.record().ok_or_else(|| crate::tr!(services::name_env_is, name = name))?),
         };
         return Ok(ImportedServer {
             name: name.to_string(),
@@ -283,16 +283,16 @@ fn entry(name: &str, value: &Json) -> Result<ImportedServer, String> {
             headers: None,
         });
     }
-    Err(crate::tr!("«{name}»: нет ни command, ни url.", name = name))
+    Err(crate::tr!(services::name_neither_command, name = name))
 }
 
 /// Servers from a pasted config; problems say what was skipped and why.
 pub fn parse_import(text: &str) -> ImportResult {
     let Ok(data) = serde_json::from_str::<Json>(text) else {
-        return ImportResult { servers: Vec::new(), problems: vec![crate::tr!("Это не JSON.")] };
+        return ImportResult { servers: Vec::new(), problems: vec![crate::tr!(services::this_is_not_json)] };
     };
     if data.as_object().is_none() {
-        return ImportResult { servers: Vec::new(), problems: vec![crate::tr!("Ожидался объект JSON.")] };
+        return ImportResult { servers: Vec::new(), problems: vec![crate::tr!(services::json_object_was)] };
     }
     let nested = data.get("mcp").and_then(|mcp| mcp.get("servers"));
     let map = Json::present(data.get("mcpServers")).or_else(|| Json::present(data.get("servers"))).or(nested);
@@ -305,12 +305,7 @@ pub fn parse_import(text: &str) -> ImportResult {
         None => Vec::new(),
     };
     if named.is_empty() {
-        return ImportResult {
-            servers: Vec::new(),
-            problems: vec![crate::tr!(
-                "Не нашли серверов: ждём mcpServers, servers или одно описание с command или url."
-            )],
-        };
+        return ImportResult { servers: Vec::new(), problems: vec![crate::tr!(services::no_servers_found)] };
     }
     let mut result = ImportResult::default();
     for (name, value) in &named {

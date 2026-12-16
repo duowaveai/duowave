@@ -640,10 +640,7 @@ pub async fn bind(
         }
         Err(error) => {
             tracing::warn!("link: port {port} is not free: {error}");
-            server.set_problem(crate::tr!(
-                "Порт связи {port} занят: другие дома пока не подключатся к этому компьютеру. Освободите порт или задайте LINK_PORT в .env.",
-                port = port
-            ));
+            server.set_problem(crate::tr!(placement::link_port_port, port = port));
             None
         }
     }
@@ -854,7 +851,7 @@ impl LinkServer {
                 Ok(identity) => Some(identity),
                 Err(error) => {
                     tracing::error!("link: the certificate is not made: {error:#}");
-                    problem = Some(crate::tr!("Сертификат связи не создан: {error}", error = format!("{error:#}")));
+                    problem = Some(crate::tr!(placement::link_certificate_was, error = format!("{error:#}")));
                     None
                 }
             }
@@ -865,7 +862,7 @@ impl LinkServer {
             Ok(tls) => Some(tls),
             Err(error) => {
                 tracing::error!("link: the certificate does not serve: {error:#}");
-                problem = Some(crate::tr!("Сертификат связи не создан: {error}", error = format!("{error:#}")));
+                problem = Some(crate::tr!(placement::link_certificate_was, error = format!("{error:#}")));
                 None
             }
         });

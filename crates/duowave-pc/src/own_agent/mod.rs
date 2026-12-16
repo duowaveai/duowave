@@ -341,7 +341,7 @@ const LOOK_EVERY: Duration = Duration::from_secs(30);
 const CLOCK_EVERY: Duration = Duration::from_secs(300);
 /// A work going when the person changed the machine ends with this line in «Работы».
 fn switched_line() -> String {
-    crate::tr!("Машину агента сменили во время задачи.")
+    crate::tr!(own_agent::agent_s_machine)
 }
 /// The line's ports (agent-box/README.md): vsock on a Mac; over TCP in a container but DuoWave's door, which is
 /// `machine_container::DOOR_TCP` there.
@@ -384,14 +384,10 @@ impl Backend {
 fn supported_of(backend: &Backend, managed: bool, local_boxes: bool, in_container: bool) -> Result<(), String> {
     match backend {
         Backend::Container { .. } => Ok(()),
-        Backend::Vm if !managed && !local_boxes => {
-            Err(crate::tr!("Встроенный агент работает в приложении DuoWave для Mac."))
-        }
+        Backend::Vm if !managed && !local_boxes => Err(crate::tr!(own_agent::built_in_agent)),
         Backend::Vm => Ok(()),
-        Backend::None if in_container => Err(crate::tr!(
-            "Встроенный агент на сервере работает в своём контейнере. Как его включить, сказано в deploy/server/agent.yaml. Или подключите своего."
-        )),
-        Backend::None => Err(crate::tr!("Встроенный агент пока есть только на Mac. Здесь подключите своего.")),
+        Backend::None if in_container => Err(crate::tr!(own_agent::on_server_built)),
+        Backend::None => Err(crate::tr!(own_agent::built_in_agent_is)),
     }
 }
 
@@ -725,8 +721,9 @@ impl OwnAgent {
         id: &str,
         actor: Option<crate::core::events::Actor>,
     ) -> Result<(), crate::platform::http::ApiError> {
-        let kind = boxes::by_id(id)
-            .ok_or_else(|| crate::platform::http::ApiError::bad_request(crate::tr!("Такой машины нет.")))?;
+        let kind = boxes::by_id(id).ok_or_else(|| {
+            crate::platform::http::ApiError::bad_request(crate::tr!(own_agent::there_is_no_such_machine))
+        })?;
         if kind.id == self.chosen().id {
             return Ok(());
         }
@@ -734,13 +731,13 @@ impl OwnAgent {
             // The container is chosen where it is started; the gateway takes the box it runs (`container_box`).
             return Err(crate::platform::http::ApiError::new(
                 axum::http::StatusCode::CONFLICT,
-                crate::tr!("На этом сервере машину агента выбирают при запуске его контейнера: AGENT_BOX в .env."),
+                crate::tr!(own_agent::on_this_server),
             ));
         }
         if self.local_for(kind).is_none() && kind.file_here().is_none() {
             return Err(crate::platform::http::ApiError::new(
                 axum::http::StatusCode::CONFLICT,
-                crate::tr!("Эта машина ещё не выпущена для этого Mac."),
+                crate::tr!(own_agent::this_machine_is),
             ));
         }
         self.settings.set(&boxes::OWN_AGENT_BOX, &kind.id.to_string(), actor)?;
@@ -897,11 +894,7 @@ impl OwnAgent {
         state.phase = Some(Phase::Failed);
         if state.failures.len() >= FAILURES {
             state.paused = true;
-            state.error = Some(crate::tr!(
-                "Агент не запустился {count} раза за 5 минут: {why}",
-                count = &FAILURES.to_string(),
-                why = &why
-            ));
+            state.error = Some(crate::tr!(own_agent::agent_did_not, count = &FAILURES.to_string(), why = &why));
         } else {
             state.error = Some(why);
             let wait = if state.failures.len() == 1 { 2 } else { 10 };
@@ -942,10 +935,7 @@ impl OwnAgent {
                         let run = running.take().expect("running");
                         run.end();
                         drop(running);
-                        self.failed(crate::tr!(
-                            "машина агента остановилась сама ({state}).",
-                            state = &format!("{other:?}")
-                        ));
+                        self.failed(crate::tr!(own_agent::agent_s_machine_stopped, state = &format!("{other:?}")));
                         return;
                     }
                 }
@@ -1026,7 +1016,7 @@ impl OwnAgent {
                     (Some(path), _) => install::Source::Local(path),
                     (None, Some(file)) => install::Source::Release(*file),
                     (None, None) => {
-                        return Err(crate::tr!("Машина для агента ещё не выпущена для этой версии DuoWave."));
+                        return Err(crate::tr!(own_agent::agent_s_machine_is));
                     }
                 };
                 let this = self.clone();
@@ -1070,8 +1060,7 @@ impl OwnAgent {
         cancel: &CancellationToken,
     ) -> Result<&'static boxes::BoxKind, String> {
         let said = machine_container::ask(spec, "box", machine_container::START_WAIT, cancel).await?;
-        let kind = boxes::by_id(&said)
-            .ok_or_else(|| crate::tr!("Контейнер агента не назвал свою машину ({said}).", said = &said))?;
+        let kind = boxes::by_id(&said).ok_or_else(|| crate::tr!(own_agent::agent_s_container_did_not, said = &said))?;
         if kind.id != chosen.id {
             self.settings.set(&boxes::OWN_AGENT_BOX, &kind.id.to_string(), None).map_err(|error| error.message)?;
             tracing::info!(target: "own_agent", "the agent's container runs the box {}: it is the chosen one now", kind.id);
@@ -1083,7 +1072,7 @@ impl OwnAgent {
     async fn bring_up(self: &Arc<Self>, kind: &'static boxes::BoxKind) -> Result<(), String> {
         let (kind, ready, cancel) = self.ready_box(kind).await?;
         if cancel.is_cancelled() {
-            return Err(crate::tr!("Остановлено."));
+            return Err(crate::tr!(services::stopped));
         }
         self.phase(Phase::Starting);
         let api_key = match self.secrets.get(API_KEY) {
@@ -1174,7 +1163,7 @@ impl OwnAgent {
         let until = Instant::now() + AGENT_READY;
         loop {
             if cancel.is_cancelled() {
-                return Err(crate::tr!("Остановлено."));
+                return Err(crate::tr!(services::stopped));
             }
             if let Ok(answer) = client.get(format!("{address}/v1/models")).bearer_auth(key).send().await {
                 if answer.status().is_success() {
@@ -1188,16 +1177,16 @@ impl OwnAgent {
             if !alive {
                 return Err(if self.backend.is_container() {
                     // The container's console is Docker's.
-                    crate::tr!("Агент в контейнере остановился при запуске. Его журнал: docker compose logs agent")
+                    crate::tr!(own_agent::agent_in_its)
                 } else {
                     crate::tr!(
-                        "Машина агента остановилась при запуске. Её журнал: {file}",
+                        own_agent::agent_s_machine_stopped_while,
                         file = &self.paths.logs().join("console.log").display().to_string()
                     )
                 });
             }
             if Instant::now() > until {
-                return Err(crate::tr!("Агент не ответил за 4 минуты."));
+                return Err(crate::tr!(own_agent::agent_did_not_answer));
             }
             tokio::time::sleep(Duration::from_secs(2)).await;
         }
@@ -1249,7 +1238,16 @@ impl OwnAgent {
             if !current {
                 tracing::info!(target: "own_agent", "its key lacks a newer grant: it connects anew");
             }
-            if let Some(home_key) = self.secrets.get(HOME_KEY).filter(|_| current) {
+            // Both keys of the kept connection must still fit: the agent's own (the one its settings were just written
+            // with) and the home line's (a live key of the hub). One that does not (the owner's check 16.12: «Ключ не
+            // подходит» both ways after a hub move, the agent «недоступен») is made anew, and Hermes restarts.
+            let agent_key = self.links.keeps_key(&link.id, api_key);
+            let home_key = self.secrets.get(HOME_KEY).filter(|key| self.access.keys.verify(key).is_some());
+            if current && (!agent_key || home_key.is_none()) {
+                tracing::warn!(target: "own_agent", "its kept keys do not fit (agent's {agent_key}, home line's {}): it connects anew",
+                    home_key.is_some());
+            }
+            if let Some(home_key) = home_key.filter(|_| current && agent_key) {
                 // The first built-in agents were connected as any agent («Hermes»): theirs is «Агент» now.
                 if !link.own {
                     if let Err(error) = self.links.make_own(&link.id) {
@@ -1269,7 +1267,7 @@ impl OwnAgent {
             .links
             .connect_own(&self.access.keys, address, api_key)
             .await
-            .map_err(|error| crate::tr!("Агент не подключился: {why}", why = &error.message))?;
+            .map_err(|error| crate::tr!(own_agent::agent_did_not_connect, why = &error.message))?;
         let token = connected
             .snippet
             .map(|snippet| snippet.token)

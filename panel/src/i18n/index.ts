@@ -12,20 +12,25 @@
 // перерисовывается заново. Поэтому текст читают при отрисовке или в функции — **не в константе модуля**: константа
 // запомнит язык, с которым модуль загрузился.
 //
-// Словари — `locales/<код>/`: русский — исходный и полный, остальные проверяются по его типу (`Translation`).
+// Словари — `locales/<код>/`: русский — исходный и полный, остальные проверяются по его типу (`Translation`). В сборке
+// только русский и английский; другой язык шлюз отдаёт модулем из языкового пакета (`/api/v1/language/panel/<код>.js`,
+// docs/plans/panel-languages.md), а помощники словаря (`plural` и другие) модуль берёт у пульта через `globalThis`.
 
 import { useEffect, useState } from 'preact/hooks';
 
 import ru, { Messages } from './locales/ru';
-import { FALLBACK_LANGUAGE, SOURCE_LANGUAGE, baseOf, isSupported, languageInfo } from './languages';
+import { FALLBACK_LANGUAGE, SOURCE_LANGUAGE, OfferedLanguage, baseOf, isBuiltIn, isSupported, languageInfo, offeredLanguage, setOffered } from './languages';
 import { language, setCurrentLanguage } from './state';
+import { fmt, formatDate, formatList, formatNumber, locale, pick, plural } from './format';
+import { merged } from './merge';
 
-export { LANGUAGES, languageInfo, baseOf, isSupported, SOURCE_LANGUAGE, FALLBACK_LANGUAGE } from './languages';
-export type { LanguageInfo } from './languages';
+export { LANGUAGES, languageInfo, baseOf, isSupported, isBuiltIn, panelLanguages, offeredLanguage, SOURCE_LANGUAGE, FALLBACK_LANGUAGE } from './languages';
+export type { LanguageInfo, OfferedLanguage } from './languages';
 export type { Messages } from './locales/ru';
 export { language } from './state';
 export { plural, fmt, locale, formatNumber, formatDate, formatList, pick } from './format';
 export type { PluralForms } from './format';
+export { merged } from './merge';
 
 export type { Translation, PartialTranslation } from './types';
 import type { PartialTranslation } from './types';
@@ -33,8 +38,11 @@ import type { PartialTranslation } from './types';
 /** Выбор человека в этом браузере. */
 const CHOICE_KEY = 'duowave-language';
 
-/** Словари языков: грузятся, когда язык выбран; исходный — уже в сборке. */
-const loaders = import.meta.glob<{ default: PartialTranslation<Messages> }>(['./locales/*/index.ts', '!./locales/ru/index.ts']);
+/** Словари в сборке: английский грузится, когда выбран; исходный — уже в сборке. Черновики других языков не входят. */
+const loaders = import.meta.glob<{ default: PartialTranslation<Messages> }>(['./locales/en/index.ts']);
+
+/** Помощники для словаря из пакета: он собран без них и зовёт их отсюда (scripts/i18n/bundle-panel.mjs). */
+(globalThis as Record<string, unknown>).__duowave_i18n = { plural, fmt, formatList, formatNumber, formatDate, locale, pick };
 
 const loaded = new Map<string, Messages>([[SOURCE_LANGUAGE, ru]]);
 
@@ -43,28 +51,44 @@ export let tr: Messages = ru;
 
 const listeners = new Set<(code: string) => void>();
 
-function isObject(value: unknown): value is Record<string, unknown> {
-    return !!value && typeof value === 'object' && !Array.isArray(value);
+/** Ответ шлюза о языках (`GET /api/v1/language`, без входа); языки пакетов пульта запоминаются. Шлюз молчит — null. */
+async function languageAnswer(): Promise<{ language?: string | null; panel?: OfferedLanguage[] } | null> {
+    try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 1500);
+        const response = await fetch('/api/v1/language', { headers: { Accept: 'application/json' }, signal: controller.signal });
+        clearTimeout(timer);
+        if (!response.ok) return null;
+        const body = (await response.json()) as { message?: { language?: string | null; panel?: OfferedLanguage[] } } | null;
+        const answer = body?.message ?? null;
+        if (answer?.panel) setOffered(answer.panel);
+        return answer;
+    } catch {
+        return null;
+    }
 }
 
-/** Словарь с запасными: чего нет в `over`, берётся из `base`. */
-export function merged<T>(base: T, over: unknown): T {
-    if (!isObject(over) || !isObject(base)) return (over ?? base) as T;
-    const out: Record<string, unknown> = { ...base };
-    for (const [key, value] of Object.entries(over)) {
-        out[key] = isObject(value) && isObject(out[key]) ? merged(out[key], value) : (value ?? out[key]);
+/** Словарь из пакета на шлюзе: модуль, собранный из `locales/<код>/`. Пакета нет или он не читается — null. */
+async function remoteDictionary(code: string): Promise<PartialTranslation<Messages> | null> {
+    const offered = offeredLanguage(code);
+    if (!offered?.here || typeof location === 'undefined') return null;
+    try {
+        const address = new URL(`/api/v1/language/panel/${code}.js?v=${offered.version ?? 0}`, location.href).href;
+        const module = (await import(/* @vite-ignore */ address)) as { default?: PartialTranslation<Messages> };
+        return module.default ?? null;
+    } catch {
+        return null;
     }
-    return out as T;
 }
 
 async function dictionary(code: string): Promise<Messages> {
     const ready = loaded.get(code);
     if (ready) return ready;
     const load = loaders[`./locales/${code}/index.ts`];
-    if (!load) return ru;
-    const own = (await load()).default;
+    const own = load ? (await load()).default : await remoteDictionary(code);
+    if (!own) return code === FALLBACK_LANGUAGE ? ru : dictionary(FALLBACK_LANGUAGE);
     // Неполный язык: пропуски — из английского, затем из русского.
-    const base = code !== FALLBACK_LANGUAGE && loaders[`./locales/${FALLBACK_LANGUAGE}/index.ts`] ? await dictionary(FALLBACK_LANGUAGE) : ru;
+    const base = code !== FALLBACK_LANGUAGE ? await dictionary(FALLBACK_LANGUAGE) : ru;
     const full = merged(base, own);
     loaded.set(code, full);
     return full;
@@ -115,39 +139,75 @@ function apply(code: string, messages: Messages): void {
     for (const listener of listeners) listener(code);
 }
 
+/** Язык, чей пакет шлюз сейчас берёт с нашего сервера: «Загружаю язык…». */
+let pending: string | null = null;
+const pendingListeners = new Set<(code: string | null) => void>();
+
+function setPending(code: string | null): void {
+    pending = code;
+    for (const listener of pendingListeners) listener(code);
+}
+
+/** Шлюз держит язык и берёт его пакеты; пульт спрашивает раз в две секунды, пока пакет не придёт (до двух минут). */
+async function waitForPack(code: string): Promise<boolean> {
+    setPending(code);
+    try {
+        await fetch('/api/v1/language/hold', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({ language: code }),
+        });
+    } catch {
+        // шлюз молчит: спросим ещё, вдруг пакет уже был
+    }
+    for (let tries = 0; tries < 60 && pending === code; tries++) {
+        await languageAnswer();
+        if (offeredLanguage(code)?.here) break;
+        await new Promise((done) => setTimeout(done, 2000));
+    }
+    const came = pending === code && !!offeredLanguage(code)?.here;
+    if (pending === code) setPending(null);
+    return came;
+}
+
 /**
  * Сменить язык пульта. `remember` — это выбор человека на этом устройстве (по умолчанию да); без него язык меняется
- * до перезагрузки — так пульт берёт язык дома.
+ * до перезагрузки — так пульт берёт язык дома. Язык, чьего пакета на шлюзе ещё нет: шлюз берёт его с нашего сервера,
+ * а пульт до тех пор говорит, как говорил, и показывает «Загружаю язык…».
  */
 export async function setLanguage(code: string, remember = true): Promise<void> {
-    const next = isSupported(code) ? code : SOURCE_LANGUAGE;
+    // A language of the list the gateway was not asked about yet (an app's window starts here): ask it first.
+    if (!isSupported(code) && languageInfo(code) && !languageInfo(code)?.hidden) await languageAnswer();
+    const next = isSupported(code) ? code : FALLBACK_LANGUAGE;
     if (remember) writeChoice(next);
+    if (pending !== null && pending !== next) setPending(null);
     if (next === language()) return;
+    if (!isBuiltIn(next) && !offeredLanguage(next)?.here && !(await waitForPack(next))) return;
     apply(next, await dictionary(next));
 }
 
-/** Язык дома со шлюза (`GET /api/v1/language`, без входа); шлюз постарше или молчит — null. */
-async function householdLanguage(): Promise<string | null> {
-    try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 1500);
-        const response = await fetch('/api/v1/language', { headers: { Accept: 'application/json' }, signal: controller.signal });
-        clearTimeout(timer);
-        if (!response.ok) return null;
-        const body = (await response.json()) as { message?: { language?: string | null } } | null;
-        const code = body?.message?.language;
-        return isSupported(code) ? code : null;
-    } catch {
-        return null;
-    }
+/** Язык, который сейчас загружается, как состояние компонента. */
+export function usePendingLanguage(): string | null {
+    const [code, setCode] = useState(pending);
+    useEffect(() => {
+        pendingListeners.add(setCode);
+        return () => void pendingListeners.delete(setCode);
+    }, []);
+    return code;
+}
+
+/** Языки пакетов со шлюза заново: для выбора языка. */
+export async function refreshLanguages(): Promise<void> {
+    await languageAnswer();
 }
 
 /**
  * Язык при запуске: выбор на этом устройстве, иначе язык дома со шлюза, иначе язык системы. Словарь загружается до
- * первой отрисовки.
+ * первой отрисовки; языки пакетов шлюз называет тем же ответом.
  */
 export async function initLanguage(): Promise<string> {
-    const code = readChoice() ?? (await householdLanguage()) ?? detectLanguage();
+    const household = (await languageAnswer())?.language;
+    const code = readChoice() ?? (isSupported(household) ? household : null) ?? detectLanguage();
     if (code !== language()) apply(code, await dictionary(code));
     else if (typeof document !== 'undefined') document.documentElement.lang = code;
     return code;

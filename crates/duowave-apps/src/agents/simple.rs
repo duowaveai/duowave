@@ -301,7 +301,7 @@ impl SimpleAgent {
             crate::mcp::agent_model::day_of_agent(&self.router, &format!("agent:{}", principal.id));
         if matches!(step, Some(Act::Ask | Act::Stop)) {
             crate::mcp::agent_model::spent_line(&self.outbox, &principal, spent, limit);
-            let words = crate::tr!("Дневной бюджет агента потрачен. Продолжу завтра или когда предел поднимут.");
+            let words = crate::tr!(always_on::agent_s_budget);
             let _ = send.send(line(json!({ "error": { "message": words, "code": "budget_spent" } }))).await;
             return;
         }

@@ -370,7 +370,7 @@ pub async fn answer(
     actor: Option<crate::core::events::Actor>,
 ) -> Result<(), ApiError> {
     let Some(pending) = models.pending() else {
-        return Err(ApiError::conflict(crate::tr!("Голос уже не ждёт.")));
+        return Err(ApiError::conflict(crate::tr!(services::voice_is_not)));
     };
     let mut body = serde_json::json!({ "modelId": pending.model_id });
     if let Some(voice) = &pending.voice_id {

@@ -1,18 +1,12 @@
 // The layer over the screen while «Управление экраном» acts (docs/plans/touch-ux.md, items 2 and 7): the app's window
 // `screen-layer` (desktop/src-tauri/src/layer.rs) shows this page. The app tells it what to show (`duowave-layer`): a
-// badge beside the pointer with the step, or the dangerous question in place — the work's question card, answered by
-// a tap, with a countdown that a pointer over it holds; when it runs out the answer is no.
+// dot of the work's state above and right of the pointer (16.12, the owner: no mark there, it was in the way), or
+// «Покажи»'s marks. The step's words and the questions stand in the pill (16.12, the owner: the words were cut off by the pointer,
+// and the question in place was the pill's twin).
 
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 
-import { type ClientCardView, api } from '../api';
-import { tr } from '../i18n';
-import { cardButtons } from '../voice/pill-model';
 import '../ui/screen-layer.css';
-
-const LAYER_CLIENT = 'layer/1.0; parts=cap,buttons';
-/** How often the question card is read while it waits. */
-const READ_EVERY_MS = 1000;
 
 interface Mark {
     kind: 'circle' | 'arrow' | 'frame' | 'label';
@@ -27,7 +21,6 @@ interface Mark {
 interface Told {
     tone: 'acting' | 'waiting' | 'done' | 'failed' | 'held';
     word: string;
-    ask: { work: string; seconds: number } | null;
     /** «Покажи»'s marks and a try's planned presses: the window covers the main screen then. */
     marks?: Mark[];
 }
@@ -46,21 +39,13 @@ export function ScreenLayerPage() {
         return () => window.removeEventListener('duowave-layer', heard);
     }, []);
     const marks = told?.marks ?? [];
-    if (told && !told.ask && marks.length) return <Marks marks={marks} tone={told.tone} word={told.word} />;
-    return (
-        <div class="layer-root">
-            {told?.ask ? (
-                <InPlace key={told.ask.work} work={told.ask.work} seconds={told.ask.seconds} />
-            ) : (
-                told && (
-                    <span class={`layer-badge is-${told.tone}`}>
-                        <span class="layer-dot" />
-                        {told.word}
-                    </span>
-                )
-            )}
-        </div>
-    );
+    if (told && marks.length) return <Marks marks={marks} tone={told.tone} word={told.word} />;
+    return <div class="layer-root">{told && <Badge tone={told.tone} word={told.word} />}</div>;
+}
+
+/** The work's dot: blue acts, amber waits or held, green done, red failed. */
+function Badge({ tone, word }: { tone: Told['tone']; word: string }) {
+    return <span class={`layer-face is-${tone}`} role="status" aria-label={word} title={word} />;
 }
 
 const percent = (fraction: number): string => `${(fraction * 100).toFixed(2)}%`;
@@ -119,95 +104,6 @@ function Marks({ marks, tone, word }: { marks: Mark[]; tone: Told['tone']; word:
                         {mark.label}
                     </span>
                 ))}
-            </div>
-        </div>
-    );
-}
-
-/** The work's question, beside what it would press. */
-function InPlace({ work, seconds }: { work: string; seconds: number }) {
-    const t = tr.touch;
-    const [card, setCard] = useState<ClientCardView | null>(null);
-    const [left, setLeft] = useState(seconds);
-    const [busy, setBusy] = useState(false);
-    const over = useRef(false);
-    const [hovered, setHovered] = useState(false);
-    const answered = useRef(false);
-
-    useEffect(() => {
-        let gone = false;
-        const read = () =>
-            api
-                .clientNowAs(LAYER_CLIENT)
-                .then((view) => {
-                    if (gone) return;
-                    const asking = view.sections.find((section) => section.id === 'asking')?.cards ?? [];
-                    setCard(asking.find((one) => one.from.kind === 'work' && one.from.id === work) ?? null);
-                })
-                .catch(() => undefined);
-        void read();
-        const every = setInterval(read, READ_EVERY_MS);
-        return () => {
-            gone = true;
-            clearInterval(every);
-        };
-    }, [work]);
-
-    const { buttons } = card ? cardButtons(card.card) : { buttons: [] };
-    const tap = (index: number) => {
-        const button = buttons[index];
-        if (!card || !button || answered.current) return;
-        answered.current = true;
-        setBusy(true);
-        api.clientTapAs(LAYER_CLIENT, card.id, button.tap, button.with)
-            .catch(() => {
-                answered.current = false;
-            })
-            .finally(() => setBusy(false));
-    };
-
-    // The countdown: a pointer over the question holds it; at the end, the answer that is not the main one (no).
-    useEffect(() => {
-        const every = setInterval(() => {
-            if (over.current || answered.current) return;
-            setLeft((was) => Math.max(0, was - 1));
-        }, 1000);
-        return () => clearInterval(every);
-    }, []);
-    useEffect(() => {
-        if (left > 0 || !card) return;
-        // The «no» of a yes-or-no card, nothing else: a card of another shape waits in the pill.
-        const no = buttons.findIndex((button) => button.tap === 'answer' && (button.with as { answer?: string } | undefined)?.answer === 'no');
-        if (no >= 0) tap(no);
-    }, [left, card]);
-
-    if (!card) return null;
-    const question = typeof card.card.cap === 'string' ? card.card.cap : card.title;
-    return (
-        <div
-            class="layer-ask"
-            role="alertdialog"
-            aria-label={question}
-            onMouseEnter={() => {
-                over.current = true;
-                setHovered(true);
-            }}
-            onMouseLeave={() => {
-                over.current = false;
-                setHovered(false);
-            }}
-        >
-            <div class="layer-ask-q">{question}</div>
-            <div class="layer-ask-row">
-                {buttons.map((button, index) => (
-                    <button key={button.tap + index} class={button.main ? 'is-main' : undefined} disabled={busy} onClick={() => tap(index)}>
-                        {button.label}
-                    </button>
-                ))}
-                <span class="layer-ask-left">{hovered ? t.layerHeld : t.layerLeft(left)}</span>
-            </div>
-            <div class="layer-ask-bar">
-                <span style={{ width: `${(left / seconds) * 100}%` }} />
             </div>
         </div>
     );

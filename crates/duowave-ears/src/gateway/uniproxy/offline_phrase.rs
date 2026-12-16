@@ -38,7 +38,7 @@ static KEEPER: OnceLock<Keeper> = OnceLock::new();
 
 /// The words, in the household's language.
 pub fn words() -> String {
-    crate::tr!("У меня пропал интернет — вернусь, как только он появится.")
+    crate::tr!(placement::i_ve_lost)
 }
 
 fn keeper() -> &'static Keeper {

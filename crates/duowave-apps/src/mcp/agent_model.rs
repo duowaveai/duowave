@@ -118,12 +118,12 @@ async fn completions(
     let (step, spent, budget) = day_of_agent(&router, &key);
     if matches!(step, Some(Act::Ask | Act::Stop)) {
         spent_line(&outbox, &principal, spent, budget);
-        let words = crate::tr!("Дневной бюджет агента потрачен. Продолжу завтра или когда предел поднимут.");
+        let words = crate::tr!(always_on::agent_s_budget);
         return Refusal::new(StatusCode::TOO_MANY_REQUESTS, "insufficient_quota", "budget_spent", words).response();
     }
     context.step = step;
     let Some(turn) = dialog.agent_turn(&key, &context, !asked.request.tools.is_empty()) else {
-        let words = crate::tr!("Модель не выбрана: добавьте её в «Настройки» → «Модель».");
+        let words = crate::tr!(plugins::no_model_chosen);
         let refusal = Refusal::new(StatusCode::SERVICE_UNAVAILABLE, "server_error", "model_not_chosen", words);
         return refusal.response();
     };
@@ -382,7 +382,7 @@ pub(crate) fn day_of_agent(router: &crate::router::Router, key: &str) -> (Option
 pub(crate) fn spent_line(outbox: &Arc<Outbox>, principal: &Principal, spent: f64, limit: f64) {
     let day = crate::talk::chat::day_of(now_ms(), crate::talk::chat::home_zone());
     let text = crate::tr!(
-        "{name} потратил за день ${spent} из ${limit}. Его ходы подождут до завтра. Предел меняется в карточке агента.",
+        always_on::name_spent_spent,
         name = &principal.name,
         spent = format!("{spent:.2}"),
         limit = format!("{limit:.2}")

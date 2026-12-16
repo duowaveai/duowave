@@ -50,16 +50,16 @@ impl Snapshot {
     pub fn summary(&self) -> String {
         let mut parts = Vec::new();
         if !self.kv.is_empty() {
-            parts.push(crate::tr!("записей: {kv}", kv = self.kv.len()));
+            parts.push(crate::tr!(plugins::records_kv, kv = self.kv.len()));
         }
         if !self.jobs.is_empty() {
-            parts.push(crate::tr!("задач: {jobs}", jobs = self.jobs.len()));
+            parts.push(crate::tr!(plugins::tasks_jobs, jobs = self.jobs.len()));
         }
         if !self.pictures.is_empty() {
-            parts.push(crate::tr!("картинок: {pictures}", pictures = self.pictures.len()));
+            parts.push(crate::tr!(plugins::pictures_pictures, pictures = self.pictures.len()));
         }
         if parts.is_empty() {
-            crate::tr!("пусто")
+            crate::tr!(plugins::empty)
         } else {
             parts.join(", ")
         }
@@ -77,7 +77,7 @@ impl DataParts {
     /// The plugin's data now.
     pub fn snapshot(&self, store: &Store, plugin: &str) -> Result<Snapshot, String> {
         let kv = crate::plugins::host_api::kv_rows(&self.db, plugin)
-            .map_err(|error| crate::tr!("хранилище не читается: {error}", error = error))?
+            .map_err(|error| crate::tr!(plugins::storage_cannot_be, error = error))?
             .into_iter()
             .map(|(key, value)| KvRow { key, value })
             .collect();
@@ -89,7 +89,7 @@ impl DataParts {
                 let Some((bytes, _)) = files.read(plugin, name) else { continue };
                 let file = store
                     .put(Kind::File, &bytes)
-                    .map_err(|error| crate::tr!("картинка {name}: {error}", name = name, error = error))?;
+                    .map_err(|error| crate::tr!(plugins::picture_name_error, name = name, error = error))?;
                 pictures.push(Picture { name: name.to_string(), file, size: bytes.len() as u64 });
             }
         }
@@ -113,9 +113,7 @@ impl DataParts {
     /// station; then the store; then the jobs, a once already past left out.
     pub fn apply(&self, store: &Store, plugin: &str, id: Option<&str>) -> Result<(), String> {
         let snapshot = match id {
-            Some(id) => {
-                DataParts::read(store, id).ok_or_else(|| crate::tr!("этого снимка данных в истории уже нет"))?
-            }
+            Some(id) => DataParts::read(store, id).ok_or_else(|| crate::tr!(plugins::this_data_snapshot))?,
             None => Snapshot::default(),
         };
         if let Some(files) = &self.files {
@@ -123,14 +121,14 @@ impl DataParts {
             for picture in &snapshot.pictures {
                 let bytes = store
                     .get_kind(&picture.file, Kind::File)
-                    .ok_or_else(|| crate::tr!("картинки {name} в истории уже нет", name = picture.name))?;
+                    .ok_or_else(|| crate::tr!(plugins::picture_name_is_gone, name = picture.name))?;
                 pictures.push((picture.name.clone(), bytes));
             }
             files.replace(plugin, &pictures)?;
         }
         let rows: Vec<(String, String)> = snapshot.kv.iter().map(|row| (row.key.clone(), row.value.clone())).collect();
         crate::plugins::host_api::kv_replace(&self.db, plugin, &rows)
-            .map_err(|error| crate::tr!("хранилище не записалось: {error}", error = error))?;
+            .map_err(|error| crate::tr!(plugins::storage_was_not, error = error))?;
         if let Some(schedules) = &self.schedules {
             schedules.import(plugin, &snapshot.jobs)?;
         }

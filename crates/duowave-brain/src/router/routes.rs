@@ -177,23 +177,20 @@ async fn set_seats(
         None => settings.forget(&ROUTER_SEATS)?,
         Some(body) => {
             let mut seats: Seats = serde_json::from_value(body.clone())
-                .map_err(|_| ApiError::bad_request(crate::tr!("Места — поле worker с agent и model.")))?;
+                .map_err(|_| ApiError::bad_request(crate::tr!(services::seats_are_field)))?;
             let worker = &mut seats.worker;
             worker.agent = worker.agent.as_deref().map(str::trim).filter(|agent| !agent.is_empty()).map(Into::into);
             worker.model = worker.model.as_deref().map(str::trim).filter(|model| !model.is_empty()).map(Into::into);
             if worker.agent.as_deref().is_some_and(|agent| agent.len() > 100)
                 || worker.model.as_deref().is_some_and(|model| model.len() > 200)
             {
-                return Err(ApiError::field("worker", crate::tr!("Слишком длинное имя агента или модели.")));
+                return Err(ApiError::field("worker", crate::tr!(services::agent_s_or)));
             }
             // The agents a computer's works know (its port); a gateway without works takes the name as it is.
             let port = talk.folders().and_then(|folders| folders.port());
             if let (Some(agent), Some(port)) = (worker.agent.as_deref(), port) {
                 if !port.agents().iter().any(|(id, _)| id == agent) {
-                    return Err(ApiError::field(
-                        "worker.agent",
-                        crate::tr!("Такого агента нет: установите его карточку."),
-                    ));
+                    return Err(ApiError::field("worker.agent", crate::tr!(services::there_is_no_such_agent)));
                 }
             }
             settings.set(&ROUTER_SEATS, &seats, caller.actor())?;
@@ -213,7 +210,7 @@ async fn set_table(
         None => settings.forget(&ROUTER_TABLE)?,
         Some(body) => {
             let table: Table = serde_json::from_value(body.clone()).map_err(|error| {
-                ApiError::bad_request(crate::tr!("Таблицу не прочитать: {error}", error = error.to_string()))
+                ApiError::bad_request(crate::tr!(services::table_cannot_be, error = error.to_string()))
             })?;
             table.check().map_err(ApiError::bad_request)?;
             settings.set(&ROUTER_TABLE, &table, caller.actor())?;
@@ -239,11 +236,8 @@ async fn set_budgets(
     match given(&body) {
         None => settings.forget(&BUDGETS)?,
         Some(body) => {
-            let budgets: Budgets = serde_json::from_value(body.clone()).map_err(|_| {
-                ApiError::bad_request(crate::tr!(
-                    "Бюджеты задают поля works, agent и watch, у каждого measure, limit и steps."
-                ))
-            })?;
+            let budgets: Budgets = serde_json::from_value(body.clone())
+                .map_err(|_| ApiError::bad_request(crate::tr!(services::budgets_are_fields)))?;
             budgets.check().map_err(|(field, why)| ApiError::field(field, why))?;
             settings.set(&BUDGETS, &budgets, caller.actor())?;
         }
@@ -301,12 +295,12 @@ async fn set_work_budget(
     Body(body): Body<Value>,
 ) -> ApiResult<WorkBudget> {
     caller.permitted(SETTINGS_EDIT)?;
-    let since = talk.began_at(&id).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))?;
+    let since = talk.began_at(&id).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)))?;
     let budget = match given(&body) {
         None => None,
         Some(body) => {
             let budget: Budget = serde_json::from_value(body.clone())
-                .map_err(|_| ApiError::bad_request(crate::tr!("Бюджет — объект с полями measure, limit и steps.")))?;
+                .map_err(|_| ApiError::bad_request(crate::tr!(services::budget_is_object)))?;
             budget.check().map_err(ApiError::bad_request)?;
             Some(budget)
         }
@@ -477,7 +471,7 @@ async fn places(
     let principal = caller.permitted(&use_of(CapabilityName::Chat))?;
     let thread = match query.get("thread").map(|thread| thread.trim()).filter(|thread| !thread.is_empty()) {
         Some(wanted) => {
-            let chat = talk.chat().ok_or_else(|| ApiError::not_found(crate::tr!("Такого чата нет.")))?;
+            let chat = talk.chat().ok_or_else(|| ApiError::not_found(crate::tr!(works::there_is_no_such_chat)))?;
             Some(chat.thread_for(principal, Some(wanted))?.id)
         }
         None => None,
@@ -507,7 +501,7 @@ async fn stats(
     for name in given("by").unwrap_or("").split(',').map(str::trim).filter(|name| !name.is_empty()) {
         let Some(one) = By::parse(name) else {
             let names: Vec<&str> = By::ALL.iter().map(|by| by.as_str()).collect();
-            return Err(ApiError::field("by", crate::tr!("Итоги считаются по: {names}.", names = names.join(", "))));
+            return Err(ApiError::field("by", crate::tr!(services::sums_go_by, names = names.join(", "))));
         };
         if !by.contains(&one) {
             by.push(one);
@@ -559,7 +553,7 @@ fn price_of(router: &super::Router, provider: String, model: String) -> PriceNow
 fn named(provider: String, model: String) -> Result<(String, String), ApiError> {
     let (provider, model) = (provider.trim().to_string(), model.trim().trim_start_matches('/').to_string());
     if provider.is_empty() || model.is_empty() || provider.len() > 200 || model.len() > 300 {
-        return Err(ApiError::bad_request(crate::tr!("Нужны провайдер и модель.")));
+        return Err(ApiError::bad_request(crate::tr!(services::provider_and_model)));
     }
     Ok((provider, model))
 }
@@ -594,34 +588,31 @@ fn written(body: &Map<String, Value>) -> Result<Option<Written>, ApiError> {
             None | Some(Value::Null) => Ok(None),
             Some(Value::Number(number)) => match number.as_f64() {
                 Some(value) if value.is_finite() && (0.0..=PRICE_MAX).contains(&value) => Ok(Some(value)),
-                _ => Err(ApiError::field(
-                    field,
-                    crate::tr!("Цена — число долларов за миллион токенов, от 0 до 100 000."),
-                )),
+                _ => Err(ApiError::field(field, crate::tr!(services::price_is_dollars))),
             },
-            Some(_) => {
-                Err(ApiError::field(field, crate::tr!("Цена — число долларов за миллион токенов, от 0 до 100 000.")))
-            }
+            Some(_) => Err(ApiError::field(field, crate::tr!(services::price_is_dollars))),
         }
     };
-    let price =
-        Written {
-            input: dollars("input")?,
-            output: dollars("output")?,
-            cache_read: dollars("cacheRead")?,
-            cache_write: dollars("cacheWrite")?,
-            context: match body.get("context") {
-                None | Some(Value::Null) => None,
-                Some(value) => Some(value.as_u64().filter(|context| *context > 0).ok_or_else(|| {
-                    ApiError::field("context", crate::tr!("Предел контекста — целое число токенов."))
-                })?),
-            },
-        };
+    let price = Written {
+        input: dollars("input")?,
+        output: dollars("output")?,
+        cache_read: dollars("cacheRead")?,
+        cache_write: dollars("cacheWrite")?,
+        context: match body.get("context") {
+            None | Some(Value::Null) => None,
+            Some(value) => Some(
+                value
+                    .as_u64()
+                    .filter(|context| *context > 0)
+                    .ok_or_else(|| ApiError::field("context", crate::tr!(services::context_s_limit)))?,
+            ),
+        },
+    };
     if price == Written::default() {
         return Ok(None);
     }
     if price.input.is_none() || price.output.is_none() {
-        return Err(ApiError::bad_request(crate::tr!("Нужны цена входа и цена выхода.")));
+        return Err(ApiError::bad_request(crate::tr!(services::both_input_s)));
     }
     Ok(Some(price))
 }
@@ -639,7 +630,7 @@ fn moment(text: &str, end: bool) -> Result<u64, ApiError> {
         let start = day.and_hms_opt(0, 0, 0).map(|at| at.and_utc().timestamp_millis().max(0) as u64).unwrap_or(0);
         return Ok(if end { start + DAY_MS } else { start });
     }
-    Err(ApiError::bad_request(crate::tr!("Время — число миллисекунд, момент RFC 3339 или день ГГГГ-ММ-ДД.")))
+    Err(ApiError::bad_request(crate::tr!(services::time_is_milliseconds)))
 }
 
 #[cfg(test)]

@@ -202,13 +202,13 @@ pub fn size_words(bytes: u64) -> String {
     const MB: u64 = 1024 * 1024;
     const GB: u64 = 1024 * MB;
     if bytes < GB {
-        return crate::tr!("{size} МБ", size = bytes.div_ceil(MB));
+        return crate::tr!(services::size_mb, size = bytes.div_ceil(MB));
     }
     let tenths = bytes.saturating_mul(10).div_ceil(GB);
     if tenths >= 100 || tenths.is_multiple_of(10) {
-        return crate::tr!("{size} ГБ", size = tenths.div_ceil(10));
+        return crate::tr!(hub::size_gb, size = tenths.div_ceil(10));
     }
-    crate::tr!("{whole},{tenth} ГБ", whole = tenths / 10, tenth = tenths % 10)
+    crate::tr!(hub::whole_tenth_gb, whole = tenths / 10, tenth = tenths % 10)
 }
 
 // ── What moves set aside ──
@@ -289,8 +289,8 @@ pub fn move_dir(state_dir: &Path, move_id: &str) -> PathBuf {
 /// The home packed for a move (the database read only, nothing in the home changes): its pieces in
 /// `<state>/hub-move/<move>`. The archive itself is removed once sealed.
 pub fn pack(config: &Config, db: &Db, secrets: &SecretsService, move_id: &str) -> Result<Packed, String> {
-    let state_dir = config.skills.state_dir.clone().ok_or_else(|| crate::tr!("У этого хаба нет папки данных."))?;
-    let database = db.file().ok_or_else(|| crate::tr!("У этого хаба нет папки данных."))?.to_path_buf();
+    let state_dir = config.skills.state_dir.clone().ok_or_else(|| crate::tr!(hub::this_hub_has))?;
+    let database = db.file().ok_or_else(|| crate::tr!(hub::this_hub_has))?.to_path_buf();
     let dir = move_dir(&state_dir, move_id);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
@@ -435,14 +435,14 @@ pub fn held(state_dir: &Path, move_id: &str) -> Vec<u32> {
 /// A piece taken: its bytes must have the sum it came with; written whole, then named.
 pub fn store_piece(state_dir: &Path, move_id: &str, index: u32, sum: &str, bytes: &[u8]) -> Result<(), String> {
     if bytes.len() > PIECE + TAG {
-        return Err(crate::tr!("Кусок больше 8 МБ."));
+        return Err(crate::tr!(hub::piece_is_larger));
     }
     if sha256_hex(bytes) != sum.to_ascii_lowercase() {
-        return Err(crate::tr!("Кусок пришёл с ошибкой: его сумма не сходится."));
+        return Err(crate::tr!(hub::piece_came_broken));
     }
     let dir = incoming_dir(state_dir, move_id);
     if !dir.join("move.json").is_file() {
-        return Err(crate::tr!("Такого переезда здесь нет: начните его заново."));
+        return Err(crate::tr!(hub::there_is_no));
     }
     let path = dir.join(format!("piece-{index}"));
     let part = dir.join(format!("piece-{index}.part"));
@@ -456,17 +456,16 @@ pub fn store_piece(state_dir: &Path, move_id: &str, index: u32, sum: &str, bytes
 /// Every piece of the list is here with its sum: kept with the move for the commit.
 pub fn ready(state_dir: &Path, move_id: &str, sums: &[String], bytes: u64) -> Result<(), String> {
     let dir = incoming_dir(state_dir, move_id);
-    let mut told = read_json::<Incoming>(&dir.join("move.json"))
-        .ok_or_else(|| crate::tr!("Такого переезда здесь нет: начните его заново."))?;
+    let mut told = read_json::<Incoming>(&dir.join("move.json")).ok_or_else(|| crate::tr!(hub::there_is_no))?;
     if sums.is_empty() {
-        return Err(crate::tr!("В снимке нет ни одного куска."));
+        return Err(crate::tr!(hub::snapshot_has_no));
     }
     for (index, sum) in sums.iter().enumerate() {
         let piece = std::fs::read(dir.join(format!("piece-{index}")))
-            .map_err(|_| crate::tr!("Нет куска {index}: его нужно прислать снова.", index = index))?;
+            .map_err(|_| crate::tr!(hub::piece_index_is, index = index))?;
         if sha256_hex(&piece) != sum.to_ascii_lowercase() {
             let _ = std::fs::remove_file(dir.join(format!("piece-{index}.sum")));
-            return Err(crate::tr!("Кусок {index} не сходится: его нужно прислать снова.", index = index));
+            return Err(crate::tr!(hub::piece_index_does, index = index));
         }
     }
     told.sums = sums.to_vec();
@@ -523,10 +522,9 @@ pub fn commit(
     ms: u64,
 ) -> Result<(), String> {
     let dir = incoming_dir(state_dir, move_id);
-    let told = read_json::<Incoming>(&dir.join("move.json"))
-        .ok_or_else(|| crate::tr!("Такого переезда здесь нет: начните его заново."))?;
+    let told = read_json::<Incoming>(&dir.join("move.json")).ok_or_else(|| crate::tr!(hub::there_is_no))?;
     if told.sums.is_empty() {
-        return Err(crate::tr!("Снимок ещё не собран целиком."));
+        return Err(crate::tr!(hub::snapshot_is_not));
     }
     let count = told.sums.len() as u32;
     let unpacked = dir.join("unpacked");
@@ -544,7 +542,7 @@ pub fn commit(
     unpacking.map_err(|error| error.to_string())?;
     let database = unpacked.join(DB_FILE);
     if !database.is_file() {
-        return Err(crate::tr!("В снимке нет базы дома."));
+        return Err(crate::tr!(hub::snapshot_has_no_home));
     }
     owner_only(&database);
     {
@@ -620,12 +618,10 @@ impl Read for Opened<'_> {
             let path = self.dir.join(format!("piece-{index}"));
             let sealed = std::fs::read(&path)?;
             if sha256_hex(&sealed) != self.sums[index as usize] {
-                return Err(
-                    self.refuse(crate::tr!("Кусок {index} не сходится: его нужно прислать снова.", index = index))
-                );
+                return Err(self.refuse(crate::tr!(hub::piece_index_does, index = index)));
             }
             let Some(plain) = open_piece(self.key, self.move_id, index, count, &sealed) else {
-                return Err(self.refuse(crate::tr!("Снимок не открылся этим ключом.")));
+                return Err(self.refuse(crate::tr!(hub::snapshot_did_not)));
             };
             let _ = std::fs::remove_file(&path);
             self.at = std::io::Cursor::new(plain);

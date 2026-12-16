@@ -16,7 +16,7 @@ pub mod station {
     use crate::platform::http::{ApiError, RouteState};
 
     pub fn not_in_this_build_text() -> String {
-        crate::tr!("Голосовой лаборатории нет в этой сборке: свои голоса делаются в DuoWave на компьютере.")
+        crate::tr!(services::voice_lab_is)
     }
 
     pub fn router<S: RouteState>() -> Router<S> {

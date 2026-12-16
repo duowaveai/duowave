@@ -741,8 +741,8 @@ impl Connector for TalkConnector {
             id: "talk".into(),
             // Not listed: the works are the talk's own; the kind is only a label.
             kind: ConnectorKind::Agent,
-            title: crate::tr!("Работы"),
-            description: crate::tr!("Что делается по просьбам из разговора: начать, узнать, как идёт, остановить"),
+            title: crate::tr!(services::works),
+            description: crate::tr!(services::what_is_being),
             cloud: false,
             env: Vec::new(),
             capabilities: Some(vec![CapabilityName::Plugins]),
@@ -755,7 +755,7 @@ impl Connector for TalkConnector {
     }
 
     fn status(&self) -> BoxFuture<'_, ConnectorStatus> {
-        Box::pin(async move { ConnectorStatus::ready(crate::tr!("включены")) })
+        Box::pin(async move { ConnectorStatus::ready(crate::tr!(services::on_3)) })
     }
 
     fn tools(&self) -> Vec<ToolContribution> {

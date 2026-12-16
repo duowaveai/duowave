@@ -12,8 +12,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { type DiviMark, type DiviState, mountDivi } from '@duowave/mascot/mark';
 
+import { useFaceAvatar } from '../face/state';
 import { language, tr } from '../i18n';
 import { KCloud, KHome } from '../kit/icons';
+import { useMediaUrl } from '../ui/media';
 import { type Notch, islandTop, lineBox, rowKeys, shoulderOf } from './pill-model';
 import { ISLAND_SPRINGS, POP, type Spring, SpringValue, springKeyframes } from './spring';
 import '../ui/pill.css';
@@ -88,8 +90,11 @@ export interface PillView {
     alert?: boolean;
     /** Галочка и слово: «готово · только что». */
     check?: string;
-    /** Мелкий текст справа: «ждёт ответа», «0:04». */
+    /** Мелкий текст справа: «ждёт ответа», «0:04», «шаг 3 из 30». */
     note?: string;
+    /** Кружок состояния работы справа (16.12, «Управление экраном»): синий идёт, янтарный ждёт, зелёный готово,
+     * красный сбой. */
+    status?: 'acting' | 'waiting' | 'held' | 'done' | 'failed';
     close?: () => void;
     rows: PillRow[];
     /** Нажатие на ДиВи или на текст без кнопок: окно DuoWave. */
@@ -156,9 +161,12 @@ function pop(node: Element | null) {
 
 /**
  * Живой знак DuoWave слева: состояние меняется, знак тот же (его анимация не начинается заново). Кольцо окна ответа
- * обнимает его снаружи. Нажатие — окно DuoWave, когда есть `open`.
+ * обнимает его снаружи. Нажатие — окно DuoWave, когда есть `open`. A character with its own picture stands here in
+ * DiVi's place (16.12, the owner: «лого персонажа можно и в pill поставить, если стоит не стандартный»). `quiet`: the
+ * capsule at rest hides it; the mouse over it, a talk or a work bring it back (16.12).
  */
-function Face({ face, ring, open }: { face: PillFace; ring?: number; open?: () => void }) {
+function Face({ face, ring, open, quiet }: { face: PillFace; ring?: number; open?: () => void; quiet?: boolean }) {
+    const avatar = useMediaUrl(useFaceAvatar());
     const host = useRef<HTMLSpanElement>(null);
     const mark = useRef<DiviMark | null>(null);
     const state = MARK_STATE[face];
@@ -180,7 +188,7 @@ function Face({ face, ring, open }: { face: PillFace; ring?: number; open?: () =
     }, [state]);
     return (
         <span
-            class={`vpill-face${ring ? ' has-ring' : ''}${open ? ' is-link' : ''}`}
+            class={`vpill-face${ring ? ' has-ring' : ''}${open ? ' is-link' : ''}${quiet ? ' is-quiet' : ''}`}
             role={open ? 'button' : undefined}
             tabIndex={open ? 0 : undefined}
             aria-label={open ? tr.voice.pillOpen : undefined}
@@ -193,7 +201,8 @@ function Face({ face, ring, open }: { face: PillFace; ring?: number; open?: () =
                     <circle cx="14" cy="14" r="12.5" class="vpill-ring-left" style={{ animationDuration: `${ring}s` }} />
                 </svg>
             ) : null}
-            <span ref={host} class="vpill-mark" aria-hidden="true" />
+            <span ref={host} class="vpill-mark" aria-hidden="true" hidden={!!avatar} />
+            {avatar && <img class="vpill-mark vpill-avatar" src={avatar} alt="" aria-hidden="true" />}
         </span>
     );
 }
@@ -570,7 +579,10 @@ export function Pill({
                     <div ref={inner} key={shownKind} class={`vpill-in vpill-line-in${enter}${(hovered && line?.hint) || counting ? ' has-key' : ''}`}
                         style={{ width: '100%', height: '100%', '--key-half': `${counting ? countHalf : keyHalf}px` }}
                     >
-                        <Face face={line?.face ?? (line?.live ? 'listen' : 'idle')} />
+                        <Face
+                            face={line?.face ?? (line?.live ? 'listen' : 'idle')}
+                            quiet={!hovered && !line?.live && !line?.face && !line?.waiting && !counting}
+                        />
                         {line?.hint && (
                             <span ref={keyRef} class={`vpill-line-hint${hovered ? ' is-shown' : ''}`} aria-hidden={!hovered}>
                                 {line.hint}
@@ -628,6 +640,7 @@ export function Pill({
                 </span>
             )}
             {shown.note && <span class="vpill-note">{shown.note}</span>}
+            {shown.status && <span class={`vpill-status is-${shown.status}`} aria-hidden="true" />}
             {shown.close && (
                 <button type="button" class="vpill-close" aria-label={tr.voice.hideStrip} onClick={shown.close}>
                     ×

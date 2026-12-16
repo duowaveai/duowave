@@ -356,14 +356,14 @@ pub fn settings_url(item: Item) -> Option<&'static str> {
 /// Opens the item's settings page on this computer's screen.
 pub fn open_settings(item: Item) -> Result<(), String> {
     let Some(url) = settings_url(item) else {
-        return Err(crate::tr!("Для этого разрешения на этом компьютере нет страницы настроек."));
+        return Err(crate::tr!(services::this_computer_has_no));
     };
     let opened = if cfg!(target_os = "macos") {
         std::process::Command::new("open").arg(url).spawn()
     } else {
         std::process::Command::new("explorer.exe").arg(url).spawn()
     };
-    opened.map(|_| ()).map_err(|error| crate::tr!("Настройки не открылись: {error}", error = error.to_string()))
+    opened.map(|_| ()).map_err(|error| crate::tr!(services::settings_did_not, error = error.to_string()))
 }
 
 #[cfg(test)]

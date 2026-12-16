@@ -1,0 +1,62 @@
+// Ukrainian: a draft by scripts/i18n/draft-panel.mjs from en/variants.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/variants';
+
+const uk: PartialTranslation<typeof ru> = {
+    title: 'Де працюють слух, мислення і голос',
+    variant: {
+        advised: 'Як радимо',
+        local: 'На цьому компʼютері',
+        cloud: 'Через інтернет',
+        own: 'Свій',
+    },
+    variantSub: {
+        advised: 'Слух і голос працюють на цьому компʼютері. Думає ваш ШІ.',
+        local: 'Усе працює на цьому компʼютері. В інтернет нічого не йде.',
+        cloud: 'Усе працює через інтернет. Нічого не треба завантажувати.',
+        own: 'Кожну частину ви обираєте самі.',
+    },
+    parts: { hearing: 'Слух', thinking: 'Мислення', voice: 'Голос' },
+    side: { here: 'на цьому компʼютері', cloud: 'через інтернет', none: 'не обрано' },
+    preparing: 'готується',
+    preparingPercent: (percent: number) => `готується, ${percent}%`,
+    failed: 'не працює',
+    fix: {
+        retry: 'Спробувати ще раз',
+        brain: 'Обрати ШІ',
+        key: 'Вставити ключ',
+        voice: 'Обрати голос',
+        windows: 'Відкрити безпеку Windows',
+        cloud: 'Голос через інтернет',
+        language: '',
+    },
+    cannotYet: 'Поки не можна.',
+    ownLead: 'У своєму варіанті кожну частину ви обираєте самі. Мітка праворуч показує, залишається вона на компʼютері чи йде в інтернет.',
+    hearingTitle: 'Чим слухати',
+    first: 'перша для вашої мови',
+    better: 'точніша для вашої мови',
+    serving: 'слухає зараз',
+    downloaded: (mb: number) => `${mb} МБ, уже завантажено.`,
+    toDownload: (mb: number) => `${mb} МБ.`,
+    download: 'Завантажити',
+    choose: 'Обрати',
+    cloudHearing: 'Сервіс в інтернеті',
+    cloudHearingSub: 'OpenAI або Groq. Нічого не треба завантажувати.',
+    cloudVoice: 'Голос з інтернету',
+    cloudVoiceSub: 'Голос OpenAI. Сервіс бере плату за кожну відповідь.',
+    hereVoice: 'Голос цього компʼютера',
+    thinkingChange: 'Змінити',
+    voiceChips: 'Голос відповіді',
+    voiceMore: 'Ще голоси й персонажі',
+    voiceInstalling: (title: string) => `Встановлюю голос «${title}».`,
+    bridge: 'Слухати через інтернет, поки завантажується',
+    bridgeOn: 'Поки завантажується модель, слухає інтернет.',
+    bridgeOff: 'Чекати на модель',
+    details: 'Детальніше',
+    firstNote: 'Спершу DuoWave завантажує невелику модель слуху для вашої мови, щоб ви швидше почали. Точнішу модель можна завантажити пізніше.',
+    keyNote: 'Ключ OpenAI або Groq підходить одразу для слуху, голосу й мислення.',
+    changing: 'Змінюю…',
+    sameRows: 'Ті самі три рядки є в «Налаштуваннях», у розділі «Голос».',
+};
+
+export default uk;

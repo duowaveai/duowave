@@ -87,6 +87,8 @@ import voiceRu from '../src/i18n/locales/ru/voice.ts';
 import voiceEn from '../src/i18n/locales/en/voice.ts';
 import setAgentRu from '../src/i18n/locales/ru/setAgent.ts';
 import type { ChatLineView } from '../src/api.ts';
+import { merged } from '../src/i18n/merge.ts';
+import { LANGUAGES } from '../src/i18n/languages.ts';
 
 const checks: Array<[string, () => void]> = [];
 const check = (name: string, run: () => void): void => void checks.push([name, run]);
@@ -2155,6 +2157,22 @@ check('the_meta_says_who_thought_and_where_and_the_said_mark_how_a_phrase_came',
     expect(person({ channel: 'phone', via: 'text' })?.t === 'phone' && person({ channel: 'telegram' })?.t === 'telegram', 'phone and Telegram');
     expect(person({ channel: 'computer', via: 'text' }) === null, 'typed here: no mark');
     expect(saidOf({ who: 'character', via: 'voice' }) === null, 'only a person\'s phrase has the mark');
+});
+
+// docs/plans/panel-languages.md, stage 1: a language pack made for another version of the panel shows English where its
+// line does not fit (another kind, a function of other parameters), never a wrong line; Urdu waits for the mirrored panel.
+check('a_pack_line_that_does_not_fit_shows_english', () => {
+    const english = { yes: 'Yes', count: (n: number) => `${n} items`, group: { title: 'Title' } };
+    const pack = { yes: 'Ja', count: (n: number, more: string) => `${n} ${more}`, group: 'Gruppe', extra: 'x' };
+    const out = merged(english, pack) as Record<string, unknown>;
+    expect(out.yes === 'Ja', 'a fitting line is taken');
+    expect((out.count as (n: number) => string)(2) === '2 items', 'a function of other parameters is not');
+    expect((out.group as { title: string }).title === 'Title', 'a string in place of a group is not');
+    const fitting = merged(english, { count: (n: number) => `${n} Stück` }) as typeof english;
+    expect(fitting.count(3) === '3 Stück', 'a function of the same parameters is taken');
+    const urdu = LANGUAGES.find((language) => language.code === 'ur');
+    expect(!!urdu?.hidden && !!urdu.rtl, 'Urdu is hidden until the panel is mirrored');
+    expect(LANGUAGES.filter((language) => language.builtIn).map((language) => language.code).join(' ') === 'ru en', 'only ru and en are built in');
 });
 
 check('the_meta_names_who_thought_only_where_it_changed', () => {

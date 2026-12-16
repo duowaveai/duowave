@@ -1,0 +1,62 @@
+// Portuguese: a draft by scripts/i18n/draft-panel.mjs from en/variants.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/variants';
+
+const words: PartialTranslation<typeof ru> = {
+    title: 'Onde a audição, o pensamento e a voz funcionam',
+    variant: {
+        advised: 'Como recomendamos',
+        local: 'Neste computador',
+        cloud: 'Pela internet',
+        own: 'Personalizado',
+    },
+    variantSub: {
+        advised: 'A audição e a voz funcionam neste computador. Quem pensa é o seu IA.',
+        local: 'Tudo funciona neste computador. Nada vai para a internet.',
+        cloud: 'Tudo funciona pela internet. Nada para baixar.',
+        own: 'Você escolhe cada parte.',
+    },
+    parts: { hearing: 'Audição', thinking: 'Pensamento', voice: 'Voz' },
+    side: { here: 'neste computador', cloud: 'pela internet', none: 'não escolhido' },
+    preparing: 'preparando',
+    preparingPercent: (percent: number) => `preparando, ${percent}%`,
+    failed: 'não funciona',
+    fix: {
+        retry: 'Tentar de novo',
+        brain: 'Escolher um IA',
+        key: 'Colar uma chave',
+        voice: 'Escolher uma voz',
+        windows: 'Abrir a Segurança do Windows',
+        cloud: 'Voz pela internet',
+        language: '',
+    },
+    cannotYet: 'Ainda não é possível.',
+    ownLead: 'No modo personalizado você escolhe cada parte. O rótulo à direita mostra se ela fica no computador ou vai para a internet.',
+    hearingTitle: 'Com que escutar',
+    first: 'a primeira para o seu idioma',
+    better: 'mais precisa para o seu idioma',
+    serving: 'escutando agora',
+    downloaded: (mb: number) => `${mb} MB, já baixado.`,
+    toDownload: (mb: number) => `${mb} MB.`,
+    download: 'Baixar',
+    choose: 'Escolher',
+    cloudHearing: 'Um serviço na internet',
+    cloudHearingSub: 'OpenAI ou Groq. Nada para baixar.',
+    cloudVoice: 'Uma voz da internet',
+    cloudVoiceSub: 'A voz da OpenAI. O serviço cobra por cada resposta.',
+    hereVoice: 'A voz deste computador',
+    thinkingChange: 'Trocar',
+    voiceChips: 'A voz da resposta',
+    voiceMore: 'Mais vozes e personagens',
+    voiceInstalling: (title: string) => `Instalando a voz “${title}”.`,
+    bridge: 'Escutar pela internet enquanto baixa',
+    bridgeOn: 'Enquanto o modelo baixa, quem escuta é a internet.',
+    bridgeOff: 'Esperar o modelo',
+    details: 'Mais',
+    firstNote: 'Primeiro o DuoWave baixa um modelo de audição pequeno para o seu idioma, para você começar mais rápido. Um modelo mais preciso pode ser baixado depois.',
+    keyNote: 'Uma chave da OpenAI ou do Groq serve para audição, voz e pensamento de uma vez.',
+    changing: 'Trocando…',
+    sameRows: 'As mesmas três linhas estão em Configurações, na seção Voz.',
+};
+
+export default words;

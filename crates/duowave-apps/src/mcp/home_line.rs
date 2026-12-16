@@ -311,9 +311,7 @@ impl HomeLine {
         };
         match self.app_words.get().and_then(Weak::upgrade).and_then(|words| words.tool_words(app, tool)) {
             Some(words) => Spoken { owner: words.app, app: true, action: words.title, labels: words.labels },
-            None => Spoken {
-                owner: crate::tr!("Приложение"), app: true, action: None, labels: Default::default()
-            },
+            None => Spoken { owner: crate::tr!(own_agent::app), app: true, action: None, labels: Default::default() },
         }
     }
 
@@ -382,7 +380,7 @@ impl HomeLine {
                 ))
             }
             "skill_remove" => store.remove(text("name"), Some(&by)).map(|()| format!("removed «{}»", text("name"))),
-            _ => Err(crate::tr!("Такого инструмента нет: {tool}.", tool = tool)),
+            _ => Err(crate::tr!(works::there_is_no_such, tool = tool)),
         }
     }
 
@@ -478,7 +476,7 @@ impl HomeLine {
     /// Claude Code» and the like, to keep to them in any task.
     fn wishes_of(&self, principal: &Principal) -> Result<String, String> {
         let memory = self.memory.get().and_then(Weak::upgrade).filter(|memory| memory.enabled());
-        let memory = memory.ok_or_else(|| crate::tr!("Память сейчас выключена или на паузе."))?;
+        let memory = memory.ok_or_else(|| crate::tr!(always_on::memory_is_off))?;
         let viewer = memory.viewer_for(principal);
         let wishes: Vec<String> =
             memory.wishes(&viewer).into_iter().map(|view| format!("- {}", view.fact.text.trim())).collect();
@@ -497,10 +495,10 @@ impl HomeLine {
     fn lessons_call(&self, principal: &Principal, tool: &str, args: &Map<String, Value>) -> Result<String, String> {
         use crate::memory::lessons::{self, Proposal, Proposed, Used};
         use crate::memory::model::{LessonKind, Source};
-        let memory = self.lessons_memory().ok_or_else(|| crate::tr!("Память сейчас выключена или на паузе."))?;
+        let memory = self.lessons_memory().ok_or_else(|| crate::tr!(always_on::memory_is_off))?;
         let path = args.get("path").and_then(Value::as_str).map(str::trim).unwrap_or_default();
         if path.is_empty() {
-            return Err(crate::tr!("Нужно поле {field}.", field = "path"));
+            return Err(crate::tr!(works::field_field_is, field = "path"));
         }
         let course = crate::course::current().unwrap_or_default();
         if tool == "folder_lessons" {
@@ -520,10 +518,11 @@ impl HomeLine {
             ));
         }
         let folders = memory.lesson_folders();
-        let folder = lessons::folder_of_path(&folders, path).ok_or_else(|| crate::tr!("Такой рабочей папки нет."))?;
+        let folder =
+            lessons::folder_of_path(&folders, path).ok_or_else(|| crate::tr!(services::there_is_no_such_work))?;
         let said = args.get("text").and_then(Value::as_str).unwrap_or_default().trim().to_string();
         let kind = match args.get("kind").and_then(Value::as_str).map(str::trim).filter(|kind| !kind.is_empty()) {
-            Some(kind) => LessonKind::parse(kind).ok_or_else(|| crate::tr!("Такого вида урока нет."))?,
+            Some(kind) => LessonKind::parse(kind).ok_or_else(|| crate::tr!(services::there_is_no_such_kind))?,
             None => lessons::kind_of_words(&said),
         };
         let proposal = Proposal {
@@ -870,16 +869,9 @@ this timer belongs to: its runs go on in that task's project. None: your only ta
                 // Its talk goes on in a follow-up of this agent's: the agent took the ended task's id from that talk,
                 // and the answer names the task it is in now (the re-check of 11.12, N41).
                 if let Some(next) = self.talk().and_then(|talk| follow_up_of(&talk, &line.id, &work.id)) {
-                    return Err(crate::tr!(
-                        "Задача {task} в DuoWave закончилась, а этот разговор продолжает задача {next}: вызывайте инструменты с task «{next}».",
-                        task = task,
-                        next = next
-                    ));
+                    return Err(crate::tr!(own_agent::task_task_has, task = task, next = next));
                 }
-                return Err(crate::tr!(
-                    "Задача {task} в DuoWave больше не идёт: её остановили, передали другому агенту или она закончилась. Не продолжайте её и не вызывайте для неё инструментов.",
-                    task = task
-                ));
+                return Err(crate::tr!(own_agent::task_task_no, task = task));
             }
         }
         if grant_of(tool).is_none() {
@@ -892,9 +884,9 @@ this timer belongs to: its runs go on in that task's project. None: your only ta
                 return self.call_passed(principal, passed, args).await;
             }
         }
-        let grant = grant_of(tool).ok_or_else(|| crate::tr!("Такого инструмента нет: {tool}.", tool = tool))?;
+        let grant = grant_of(tool).ok_or_else(|| crate::tr!(works::there_is_no_such, tool = tool))?;
         if !crate::core::identity::can(Some(principal), grant) {
-            return Err(crate::tr!("У этого ключа нет права «{right}».", right = title_of(grant)));
+            return Err(crate::tr!(works::this_key_has, right = title_of(grant)));
         }
         if matches!(tool, "folder_lessons" | "propose_lesson") {
             return self.lessons_call(principal, tool, args);
@@ -910,7 +902,7 @@ this timer belongs to: its runs go on in that task's project. None: your only ta
         }
         if grant == AGENT_MEMORY {
             let offered = self.memory_tools().into_iter().find(|contribution| contribution.tool.name == tool);
-            let contribution = offered.ok_or_else(|| crate::tr!("Память сейчас выключена или на паузе."))?;
+            let contribution = offered.ok_or_else(|| crate::tr!(always_on::memory_is_off))?;
             let context = crate::dialog::connectors::ToolContext {
                 principal: principal.clone(),
                 cancel: tokio_util::sync::CancellationToken::new(),
@@ -920,9 +912,7 @@ this timer belongs to: its runs go on in that task's project. None: your only ta
             return (contribution.run)(args.clone(), context).await.map_err(|error| error.to_string());
         }
         if timed(tool) {
-            let clock = self
-                .clock_for(principal)
-                .ok_or_else(|| crate::tr!("Таймеры есть только у агента, которого DuoWave может разбудить задачей."))?;
+            let clock = self.clock_for(principal).ok_or_else(|| crate::tr!(always_on::only_agent_duowave))?;
             let input = Value::Object(args.clone());
             let mut asker = Self::asker_of(principal);
             asker.data = self.timer_data(principal, args.get("work").and_then(Value::as_str));
@@ -935,7 +925,7 @@ this timer belongs to: its runs go on in that task's project. None: your only ta
                 .map(|text| text.trim().chars().take(TEXT_MAX).collect::<String>())
                 .filter(|text| !text.is_empty())
         };
-        let needed = |key: &str| text(key).ok_or_else(|| crate::tr!("Нужно поле {field}.", field = key));
+        let needed = |key: &str| text(key).ok_or_else(|| crate::tr!(works::field_field_is, field = key));
         let room = text("room").unwrap_or_else(|| "*".into());
         match tool {
             "say" => {
@@ -987,7 +977,7 @@ this timer belongs to: its runs go on in that task's project. None: your only ta
                 let task = needed("task")?;
                 let entries = crate::talk::plans::entries_of(args.get("entries").unwrap_or(&Value::Null));
                 if entries.iter().all(|entry| entry.text.trim().is_empty()) {
-                    return Err(crate::tr!("Нужно поле {field}.", field = "entries"));
+                    return Err(crate::tr!(works::field_field_is, field = "entries"));
                 }
                 let line = self.line_of(principal);
                 if !ours(&task) && !locked(&line.works).contains_key(&task) {
@@ -999,9 +989,9 @@ this timer belongs to: its runs go on in that task's project. None: your only ta
             "project_start" | "project_way" => {
                 let task = needed("task")?;
                 let work = crate::plugins::workshop::bench::BenchTasks::work_of(self, principal, Some(&task))
-                    .ok_or_else(|| crate::tr!("Такой задачи DuoWave нет."))?;
+                    .ok_or_else(|| crate::tr!(works::there_is_no_such_duowave))?;
                 let chat =
-                    self.talk().and_then(|talk| talk.chat()).ok_or_else(|| crate::tr!("Проекты сейчас недоступны."))?;
+                    self.talk().and_then(|talk| talk.chat()).ok_or_else(|| crate::tr!(works::projects_are_not))?;
                 if tool == "project_way" {
                     let way = needed("way")?;
                     let project = chat.set_way_for_agent(principal, &work, &way).map_err(|error| error.message)?;
@@ -1042,11 +1032,7 @@ this timer belongs to: its runs go on in that task's project. None: your only ta
                     tracing::info!(target: "mcp", "agent {}: {tool} asked again while open: not sent anew", principal.name);
                 } else if self.hushed() {
                     // Quiet: the question goes to the phone too, and waits for its answer in «Работы».
-                    let line = crate::tr!(
-                        "{name} спрашивает: {question} Ответьте в «Работах».",
-                        name = &principal.name,
-                        question = &asked
-                    );
+                    let line = crate::tr!(works::name_asks_question, name = &principal.name, question = &asked);
                     match self.outbox() {
                         Some(outbox) => {
                             let item = NewItem::new(&key, &source, Why::Question, Urgency::Now, &line)
@@ -1068,9 +1054,9 @@ this timer belongs to: its runs go on in that task's project. None: your only ta
                 let task = text("task");
                 // The sheet before the action (docs/plans/landing-chat-tasks.md §5): the agent's part, the hub's facts.
                 let sheet = args.get(super::sheet::ARGUMENT).filter(|sheet| sheet.is_object()).map(|given| {
-                    let mut facts = vec![(crate::tr!("Агент"), principal.name.clone())];
+                    let mut facts = vec![(crate::tr!(works::agent), principal.name.clone())];
                     if let Some(task) = &task {
-                        facts.push((crate::tr!("Задача"), task.clone()));
+                        facts.push((crate::tr!(own_agent::task), task.clone()));
                     }
                     let hub = super::sheet::Hub {
                         who: line.who(),
@@ -1091,7 +1077,7 @@ this timer belongs to: its runs go on in that task's project. None: your only ta
             }
             "show_card" => self.show_card(principal, args).await,
             "card_update" => self.card_update(principal, args),
-            _ => Err(crate::tr!("Такого инструмента нет: {tool}.", tool = tool)),
+            _ => Err(crate::tr!(works::there_is_no_such, tool = tool)),
         }
     }
 }
@@ -1173,7 +1159,7 @@ impl HomeLine {
         use crate::talk::sheet::Word;
         let name = contribution.tool.name.clone();
         let Some(using) = contribution.line else {
-            return Err(crate::tr!("Такого инструмента нет: {tool}.", tool = &name));
+            return Err(crate::tr!(works::there_is_no_such, tool = &name));
         };
         // «Всегда можно» of an app's tool is the app's: another app's tool of the same name asks again.
         let kept_as = match &contribution.app {
@@ -1184,7 +1170,7 @@ impl HomeLine {
         let task = named.filter(|task| line.knows(task)).or_else(|| line.only_going());
         let sheeted = sheet.is_some();
         if !crate::core::identity::can(Some(principal), using.grant) {
-            let why = crate::tr!("У этого ключа нет права «{right}».", right = title_of(using.grant));
+            let why = crate::tr!(works::this_key_has, right = title_of(using.grant));
             self.written(principal, task.as_deref(), &name, using.mark, Err(&why), sheeted);
             return Err(why);
         }
@@ -1205,16 +1191,12 @@ impl HomeLine {
             let named = spoken.named();
             let request = named.request(&arguments);
             if self.hushed() {
-                let note = crate::tr!(
-                    "{name} спрашивает: {question}. Разрешить? Ответьте в «Работах».",
-                    name = &principal.name,
-                    question = &request
-                );
+                let note = crate::tr!(own_agent::name_asks_question, name = &principal.name, question = &request);
                 let _ = (self.notify)(note).await;
             }
             let mut hub = self.tool_hub(&line, &named, &arguments, !in_project);
             if ruled.as_ref().is_some_and(|(rules, _)| rules.ask_send == Some(true)) || in_project {
-                hub.facts.push((crate::tr!("Правило"), crate::tr!("спрашивать в этом проекте")));
+                hub.facts.push((crate::tr!(works::rule), crate::tr!(works::ask_in_this)));
             }
             let built = super::sheet::build(sheet.as_ref(), hub);
             let (allowed, answer) =
@@ -1458,7 +1440,7 @@ impl HomeLine {
         args: &Map<String, Value>,
     ) -> Result<String, String> {
         let Some(servers) = self.servers.get().cloned() else {
-            return Err(crate::tr!("Такого инструмента нет: {tool}.", tool = &passed.name));
+            return Err(crate::tr!(works::there_is_no_such, tool = &passed.name));
         };
         let line = self.line_of(principal);
         let mut arguments = args.clone();
@@ -1474,11 +1456,7 @@ impl HomeLine {
             let named = super::sheet::Named { owner: &passed.server_title, app: false, action, labels: &labels };
             let request = named.request(&arguments);
             if self.hushed() {
-                let note = crate::tr!(
-                    "{name} спрашивает: {question}. Разрешить? Ответьте в «Работах».",
-                    name = &principal.name,
-                    question = &request
-                );
+                let note = crate::tr!(own_agent::name_asks_question, name = &principal.name, question = &request);
                 let _ = (self.notify)(note).await;
             }
             let hub = self.tool_hub(&line, &named, &arguments, false);
@@ -1546,19 +1524,16 @@ impl HomeLine {
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|task| !task.is_empty())
-            .ok_or_else(|| crate::tr!("Нужно поле {field}.", field = "task"))?;
+            .ok_or_else(|| crate::tr!(works::field_field_is, field = "task"))?;
         if !line.knows(task) {
-            return Err(crate::tr!(
-                "Такой задачи нет: {task}. Возьмите id из строки задачи (dw-…) или покажите свою задачу через desk_card.",
-                task = task
-            ));
+            return Err(crate::tr!(own_agent::there_is_no, task = task));
         }
         if line.refusals(task) >= REFUSALS_MAX {
-            return Err(crate::tr!("Карточек для этой задачи больше не будет: закончите её текстом."));
+            return Err(crate::tr!(own_agent::no_more_cards));
         }
         let size = serde_json::to_string(args).map_or(usize::MAX, |text| text.len());
         let shaped = if size > agent_cards::CALL_MAX {
-            Err(vec![crate::tr!("Карточка больше 32 КБ: сократите её.")])
+            Err(vec![crate::tr!(own_agent::card_is_over)])
         } else {
             agent_cards::shape(args, line.own())
         };
@@ -1578,17 +1553,15 @@ impl HomeLine {
                 let mut said = problems.join("\n");
                 if line.refuse(task) >= REFUSALS_MAX {
                     said.push('\n');
-                    said.push_str(&crate::tr!(
-                        "Это третья неверная карточка: карточек для этой задачи больше не будет, закончите её текстом."
-                    ));
+                    said.push_str(&crate::tr!(own_agent::this_is_third));
                 }
                 return Err(said);
             }
         };
-        let talk = self.talk().ok_or_else(|| crate::tr!("DuoWave ещё не готов показывать карточки."))?;
+        let talk = self.talk().ok_or_else(|| crate::tr!(own_agent::duowave_is_not))?;
         let work = talk
             .system_work(&format!("{}/{task}", line.id))
-            .ok_or_else(|| crate::tr!("Такой задачи нет: {task}.", task = task))?;
+            .ok_or_else(|| crate::tr!(own_agent::there_is_no_such, task = task))?;
         let count = shaped.parts.get("items").and_then(Value::as_array).map_or(0, Vec::len);
         self.take(&work.id, &mut shaped, line.own()).await;
         // A file the card carries is a thing the work made (docs/plans/landing-chat-tasks.md §8): at the work's end
@@ -1620,11 +1593,7 @@ impl HomeLine {
         // pages, then with pages the site would not give DuoWave, though the agent had read them and their posters):
         // said once a task, after the pages were looked at, the agent's to judge.
         if missing > 0 && line.remind(task) {
-            return Ok(crate::tr!(
-                "Показано. У {missing} из {count} вещей нет своей картинки: у одних нет ссылки на свою страницу, а страницы других не дали картинку DuoWave (сайт не пустил или не назвал её). Если у них есть свой облик и вы видели их картинки на прочитанных страницах, пришлите карточку ещё раз с адресом картинки каждой (picture) или со ссылкой на её страницу: она заменит эту. Иначе ничего делать не нужно.",
-                missing = missing,
-                count = count
-            ));
+            return Ok(crate::tr!(own_agent::shown_missing_of, missing = missing, count = count));
         }
         Ok("shown".into())
     }
@@ -1634,27 +1603,23 @@ impl HomeLine {
     /// panels showing it read it again (`desk.card`), and the log gets `card.updated`, never the card.
     fn card_update(&self, principal: &Principal, args: &Map<String, Value>) -> Result<String, String> {
         use crate::talk::pinned;
-        let (db, events) = self.desk.get().ok_or_else(|| crate::tr!("DuoWave ещё не готов показывать карточки."))?;
+        let (db, events) = self.desk.get().ok_or_else(|| crate::tr!(own_agent::duowave_is_not))?;
         let id = args.get("id").and_then(Value::as_str).map(str::trim).unwrap_or_default();
         if id.is_empty() {
-            return Err(crate::tr!("Нужно поле {field}.", field = "id"));
+            return Err(crate::tr!(works::field_field_is, field = "id"));
         }
         let agent = pinned::agent_id(&principal.id);
         let found = pinned::pinned(db, id).ok().flatten().filter(|card| card.agent == agent);
         let Some(card) = found else {
             let yours: Vec<String> = self.pinned_of(principal).iter().map(|card| card.id.clone()).collect();
-            let yours = if yours.is_empty() { crate::tr!("нет ни одной") } else { yours.join(", ") };
-            return Err(crate::tr!(
-                "Такой вашей карточки на столе нет: {id}. Обновлять можно только свою карточку, которую человек поставил на стол. Ваши: {yours}.",
-                id = id,
-                yours = yours
-            ));
+            let yours = if yours.is_empty() { crate::tr!(services::none) } else { yours.join(", ") };
+            return Err(crate::tr!(services::no_card_of, id = id, yours = yours));
         };
         let Some(given) = args.get("card").and_then(Value::as_object) else {
-            return Err(crate::tr!("Нужно поле {field}.", field = "card"));
+            return Err(crate::tr!(works::field_field_is, field = "card"));
         };
         if serde_json::to_string(given).map_or(usize::MAX, |text| text.len()) > agent_cards::CALL_MAX {
-            return Err(crate::tr!("Карточка больше 32 КБ: сократите её."));
+            return Err(crate::tr!(own_agent::card_is_over));
         }
         let mut shaped = agent_cards::shape(given, false).map_err(|problems| problems.join("\n"))?;
         // Left out: what the agent gave, not a page DuoWave would have looked at for an item's picture.
@@ -1676,9 +1641,9 @@ impl HomeLine {
         let at = pinned::update(db, &card.id, &parts, title.as_deref())
             .map_err(|error| {
                 tracing::warn!(target: "mcp", "a pinned card {} was not updated: {error}", card.id);
-                crate::tr!("Карточка не сохранилась.")
+                crate::tr!(services::card_was_not)
             })?
-            .ok_or_else(|| crate::tr!("Такой карточки на столе уже нет."))?;
+            .ok_or_else(|| crate::tr!(services::that_card_is))?;
         events.emit(crate::core::events::GatewayEvent::DeskCard { card: card.id.clone(), at });
         {
             use crate::course::{self, kinds, Event, How};
@@ -1742,10 +1707,10 @@ fn options_of(args: &Map<String, Value>) -> Result<Vec<String>, String> {
         .collect();
     let given = args.get("options").and_then(Value::as_array).map_or(0, Vec::len);
     if !OPTIONS.contains(&options.len()) || options.len() != given {
-        return Err(crate::tr!("options: от 2 до 6 коротких строк"));
+        return Err(crate::tr!(own_agent::options_2_to));
     }
     if options.iter().any(|option| option.chars().count() > OPTION_MAX) {
-        return Err(crate::tr!("options: каждый вариант до {max} знаков", max = OPTION_MAX));
+        return Err(crate::tr!(own_agent::options_each_option, max = OPTION_MAX));
     }
     Ok(options)
 }
@@ -2286,9 +2251,9 @@ impl AgentLine {
     ) -> (Allowed, Heard) {
         // In a project «Всегда можно» is not offered (docs/plans/projects-board.md, §4): «Да» or «Нет».
         let options = if always {
-            vec![crate::tr!("Да"), crate::tr!("Всегда можно"), crate::tr!("Нет")]
+            vec![crate::tr!(works::yes), crate::tr!(works::always_allow), crate::tr!(works::no)]
         } else {
-            vec![crate::tr!("Да"), crate::tr!("Нет")]
+            vec![crate::tr!(works::yes), crate::tr!(works::no)]
         };
         let expects = Expects::Choice { options };
         let heard = self
@@ -2592,7 +2557,7 @@ async fn home(
     Body(request): Body<Value>,
 ) -> Result<Response, ApiError> {
     let principal =
-        caller.principal().cloned().ok_or_else(|| ApiError::unauthorized(crate::tr!("Нужен ключ доступа.")))?;
+        caller.principal().cloned().ok_or_else(|| ApiError::unauthorized(crate::tr!(works::access_key_is)))?;
     let id = request.get("id").cloned().unwrap_or(Value::Null);
     if request.get("id").is_none() {
         return Ok(axum::http::StatusCode::ACCEPTED.into_response());

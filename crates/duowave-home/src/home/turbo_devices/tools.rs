@@ -221,9 +221,7 @@ fn run(house: &Weak<HouseDevices>, bus: &Weak<crate::bus::Bus>, what: &'static s
                     } else {
                         house.view().iter().find_map(|view| place_named(&house, &view.kind, &named))
                     }
-                    .ok_or_else(|| {
-                        anyhow::anyhow!(crate::tr!("Спящего компьютера, которого можно разбудить, в доме нет."))
-                    })?;
+                    .ok_or_else(|| anyhow::anyhow!(crate::tr!(devices::home_has_no_sleeping)))?;
                     let name = house.name_of(&helper).unwrap_or_else(|| helper.clone());
                     let woke = house.wake(&helper, VOICE_WAKE_WAIT).await.map_err(|why| anyhow::anyhow!(why))?;
                     Ok(json!({ "computer": name, "awake": woke }).to_string())
@@ -237,10 +235,12 @@ fn run(house: &Weak<HouseDevices>, bus: &Weak<crate::bus::Bus>, what: &'static s
                         .find(|handle| handle.name == action)
                         .map(|handle| handle.level);
                     match level {
-                        None => return Err(anyhow::anyhow!(crate::tr!("У «{kind}» нет такого: {action}", kind = kind, action = action))),
+                        None => {
+                            return Err(anyhow::anyhow!(crate::tr!(devices::kind_has_no, kind = kind, action = action)))
+                        }
                         // The owner's decision 7: what changes things waits for a «да» on the screen.
                         Some(Level::Edit) => {
-                            return Ok(json!({ "refused": crate::tr!("Это меняет файлы, а голосом я так не делаю. Сделайте это в пульте, там спросят «да».") }).to_string())
+                            return Ok(json!({ "refused": crate::tr!(devices::this_changes_files) }).to_string())
                         }
                         Some(_) => {}
                     }
@@ -249,7 +249,7 @@ fn run(house: &Weak<HouseDevices>, bus: &Weak<crate::bus::Bus>, what: &'static s
                     let named = text("computer");
                     if !named.is_empty() {
                         let place = place_named(&house, &kind, &named).ok_or_else(|| {
-                            anyhow::anyhow!(crate::tr!("Такого компьютера для «{kind}» нет.", kind = kind))
+                            anyhow::anyhow!(crate::tr!(devices::there_is_no_such_computer, kind = kind))
                         })?;
                         letter["place"] = Value::String(place);
                     }
@@ -273,10 +273,8 @@ impl Connector for DevicesConnector {
         ConnectorManifest {
             id: "home-devices".into(),
             kind: ConnectorKind::Lookup,
-            title: crate::tr!("Устройства дома"),
-            description: crate::tr!(
-                "Что подключено к компьютерам дома: клавиатура, экран, флешки. И как разбудить компьютер"
-            ),
+            title: crate::tr!(devices::home_devices),
+            description: crate::tr!(devices::what_is_plugged),
             cloud: false,
             env: Vec::new(),
             // The brain's own tools, not a station's skill.
@@ -292,8 +290,8 @@ impl Connector for DevicesConnector {
     fn status(&self) -> BoxFuture<'_, ConnectorStatus> {
         Box::pin(async move {
             match self.house.upgrade() {
-                Some(house) if house.anything() => ConnectorStatus::ready(crate::tr!("Устройства дома видны")),
-                _ => ConnectorStatus::off(crate::tr!("К компьютерам дома ничего не подключено")),
+                Some(house) if house.anything() => ConnectorStatus::ready(crate::tr!(devices::home_s_devices)),
+                _ => ConnectorStatus::off(crate::tr!(devices::nothing_is_plugged)),
             }
         })
     }

@@ -1,0 +1,53 @@
+// Urdu: a draft by scripts/i18n/draft-panel.mjs from en/auth.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/auth';
+
+const ur: PartialTranslation<typeof ru> = {
+    passwordShort: 'پاس ورڈ میں کم از کم 8 حروف چاہئیں۔',
+    passwordsDiffer: 'پاس ورڈ مطابقت نہیں رکھتے۔',
+    codeNeeded: 'سیٹ اپ کوڈ درج کریں: یہ انسٹالر یا DuoWave لاگ نے دکھایا تھا۔',
+    nameNeeded: 'اپنا نام درج کریں۔',
+    welcome: 'DuoWave میں خوش آمدید',
+    panel: 'پینل',
+    setupSteps: 'پہلے ایڈمنسٹریٹر پاس ورڈ سیٹ کریں: جو سب سے پہلے سیٹ کرے گا وہی پینل چلائے گا۔ پھر آپ چنیں گے کہ DuoWave کہاں چلے گا اور کیا کرے گا۔',
+    loginNamed: 'وہ نام اور پاس ورڈ درج کریں جو ایڈمنسٹریٹر نے آپ کو دیا۔',
+    loginPassword: 'ایڈمنسٹریٹر پاس ورڈ درج کریں۔',
+    setupCode: 'سیٹ اپ کوڈ',
+    setupCodeHint: 'DuoWave لاگ میں ”پہلی پینل سیٹ اپ“ والی سطر تلاش کریں۔ Mac پر یہ logs/duowave.log میں ہے، Docker میں docker compose logs gateway دکھاتا ہے۔',
+    setupCodeHintStation: (address: string) =>
+        `انسٹالر نے اسپیکر پر انسٹالیشن کے آخر میں دکھایا تھا۔ اگر کوڈ گم ہو تو کمپیوٹر کے ٹرمینل میں یہ چلائیں: ssh -p 2222 root@${address} "grep 'پہلی پینل سیٹ اپ' /data/opt/duowave/gateway/gateway.log | tail -n 1"`,
+    name: 'نام',
+    adminPassword: 'ایڈمنسٹریٹر پاس ورڈ',
+    password: 'پاس ورڈ',
+    passwordPlaceholder: '8 یا زیادہ حروف',
+    passwordAgain: 'پاس ورڈ دوبارہ',
+    wait: 'ایک لمحہ…',
+    saveAndEnter: 'محفوظ کریں اور سائن ان کریں',
+    enter: 'سائن ان کریں',
+    setupNoteCode: 'آپ ایسے کمپیوٹر سے سیٹ اپ کر رہے ہیں جہاں DuoWave نہیں چل رہا، اس لیے کوڈ چاہیے۔ پاس ورڈ DuoWave کی ڈیٹابیس میں ہیش کی صورت میں محفوظ ہوتا ہے۔',
+    setupNote: 'پاس ورڈ DuoWave کی ڈیٹابیس میں ہیش کی صورت میں محفوظ ہوتا ہے۔ لوگ اور ان کے حقوق بعد میں شامل کر سکتے ہیں: ”ترتیبات“ ← ”لوگ اور رسائی“۔',
+    loginNote: 'پینل یہ ڈیوائس ایک مہینے یاد رکھے گا۔',
+    codeTitle: 'ایپ سے کوڈ',
+    codeLead: 'آپ گھر کے باہر سے سائن ان کر رہے ہیں۔ اپنے فون پر کوڈز ایپ کھولیں اور DuoWave کوڈ درج کریں۔',
+    code: 'کوڈ',
+    recoveryCode: 'ریکوری کوڈ',
+    useRecovery: 'کوڈ نہیں؟ ریکوری کوڈ سے سائن ان کریں',
+    useCode: 'ایپ سے کوڈ درج کریں',
+    codeNeeded6: 'ایپ کے چھ ہندسے درج کریں۔',
+    recoveryNeeded: 'ریکوری کوڈ درج کریں۔',
+    remember: 'یہ ڈیوائس 30 دن یاد رکھیں',
+    rememberNote: 'پھر یہاں صرف پاس ورڈ کافی ہوگا۔ کسی اور کی ڈیوائس پر نشان نہ لگائیں۔',
+    back: 'واپس',
+    codeNote: 'گھر کے باہر پاس ورڈ اور کوڈ دونوں چاہئیں۔ سائن ان آخری استعمال سے ایک مہینے تک رہتا ہے۔',
+    windowOnly: 'براؤزر سے سائن ان کا پاس ورڈ ابھی نہیں ہے۔ جس کمپیوٹر پر DuoWave انسٹال ہے وہاں DuoWave ایپ کھولیں۔',
+    windowOnlyHow: 'پاس ورڈ ایپ میں سیٹ ہوتا ہے: ترتیبات ← ڈیوائسیں ← ڈیوائس شامل کریں۔ اس سے فون سے بھی سائن ان کر سکتے ہیں۔',
+    firstPasswordLead: 'پاس ورڈ سیٹ کریں۔ اس سے آپ فون اور دیگر ڈیوائسز سے پینل میں سائن ان کر سکتے ہیں۔',
+    firstPasswordNew: 'نیا پاس ورڈ، کم از کم 8 حروف',
+    firstPasswordRepeat: 'ایک بار پھر',
+    firstPasswordSave: 'پاس ورڈ سیٹ کریں',
+    firstPasswordSaving: 'سیٹ ہو رہا ہے…',
+    firstPasswordNote: 'اس کے بعد DuoWave ہوم نیٹ ورک سننا شروع کر دے گا۔ ایپ کی ونڈوز خود دوبارہ جڑ جائے گی۔',
+    firstPasswordSpeaker: 'اسپیکر سے پہلے پاس ورڈ سیٹ کریں۔ اس سے اسپیکر، فون اور دوسرا کمپیوٹر یہ گھر تلاش کر لیں گے۔',
+};
+
+export default ur;

@@ -10,11 +10,13 @@ pub mod animations;
 pub mod journal;
 #[cfg(feature = "yandex-station")]
 pub mod replay;
+pub mod set_from_plugin;
 
 use crate::config::{Config, Env};
 
 /// The commands, as `duowave <command>` takes them.
-pub const COMMANDS: &[&str] = &["replay", "journal", "animations", "call-sim", "livekit-token", "asr-check", "pretend"];
+pub const COMMANDS: &[&str] =
+    &["replay", "journal", "animations", "call-sim", "livekit-token", "asr-check", "pretend", "set-from-plugin"];
 
 /// A command line that is not one: printed as it is, exit code 2.
 #[derive(Debug, thiserror::Error)]
@@ -56,6 +58,7 @@ fn run(name: &str, args: &[String]) -> anyhow::Result<()> {
         "replay" | "pretend" => Err(Usage(format!("duowave {name}: a build with Yandex's Station only")).into()),
         "journal" => journal::main(args),
         "animations" => animations::main(args),
+        "set-from-plugin" => set_from_plugin::main(args),
         // The computer's own (src/computer/tools); the station's build answers that it has none.
         other => crate::computer::tools::run(other, args)
             .unwrap_or_else(|| Err(Usage(format!("duowave: unknown command {other:?}")).into())),

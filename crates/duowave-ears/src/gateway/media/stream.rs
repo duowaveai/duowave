@@ -128,7 +128,7 @@ impl StreamRelays {
     pub async fn serve(&self, token: &str) -> Result<Response, ApiError> {
         let url = self.url_of(token).ok_or_else(|| ApiError::not_found("Not Found"))?;
         if self.closed.is_cancelled() {
-            return Err(ApiError::new(StatusCode::SERVICE_UNAVAILABLE, crate::tr!("DuoWave останавливается")));
+            return Err(ApiError::new(StatusCode::SERVICE_UNAVAILABLE, crate::tr!(services::duowave_is_stopping)));
         }
         let upstream = open(&url, false).await?;
         let kind = content_type(&upstream);
@@ -143,10 +143,7 @@ impl StreamRelays {
     /// AAC into MP3 by ffmpeg, as it comes; the process goes when the station stops listening.
     fn transcoded(&self, url: &str) -> Result<Response, ApiError> {
         let Some(ffmpeg) = self.transcoder.as_ref().filter(|_| (self.transcode_here)()) else {
-            return Err(ApiError::new(
-                StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                crate::tr!("AAC здесь не перекодировать: на колонке это большая нагрузка (MEDIA_TRANSCODE_ON_STATION), или нет ffmpeg"),
-            ));
+            return Err(ApiError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, crate::tr!(placement::aac_can_t)));
         };
         let child = transcoder(ffmpeg, url).map_err(|error| ApiError::internal(format!("ffmpeg: {error}")))?;
         tracing::info!(target: "media", "transcoding an AAC stream into MP3 for the station");
@@ -172,15 +169,16 @@ pub async fn app_sound(url: &str, range: Option<HeaderValue>) -> Result<Response
     if let Some(range) = range {
         asked = asked.header(header::RANGE, range);
     }
-    let upstream = asked.send().await.map_err(|error| {
-        ApiError::bad_gateway(crate::tr!("Поток не открылся: {error}", error = error.without_url()))
-    })?;
+    let upstream = asked
+        .send()
+        .await
+        .map_err(|error| ApiError::bad_gateway(crate::tr!(placement::stream_did_not, error = error.without_url())))?;
     let status = upstream.status();
     if status == StatusCode::RANGE_NOT_SATISFIABLE {
         return Ok(StatusCode::RANGE_NOT_SATISFIABLE.into_response());
     }
     if !status.is_success() {
-        return Err(ApiError::bad_gateway(crate::tr!("Поток ответил HTTP {status}", status = status)));
+        return Err(ApiError::bad_gateway(crate::tr!(placement::stream_answered_http, status = status)));
     }
     // A file the app has whole: its length and a part of it from where the station resumes (an app's 206).
     let kept: Vec<(header::HeaderName, HeaderValue)> =
@@ -203,11 +201,12 @@ async fn open(url: &str, local: bool) -> Result<reqwest::Response, ApiError> {
         builder = builder.no_proxy();
     }
     let client = builder.build().map_err(|error| ApiError::internal(format!("stream relay: {error}")))?;
-    let upstream = client.get(url).send().await.map_err(|error| {
-        ApiError::bad_gateway(crate::tr!("Поток не открылся: {error}", error = error.without_url()))
-    })?;
+    let upstream =
+        client.get(url).send().await.map_err(|error| {
+            ApiError::bad_gateway(crate::tr!(placement::stream_did_not, error = error.without_url()))
+        })?;
     if !upstream.status().is_success() {
-        return Err(ApiError::bad_gateway(crate::tr!("Поток ответил HTTP {status}", status = upstream.status())));
+        return Err(ApiError::bad_gateway(crate::tr!(placement::stream_answered_http, status = upstream.status())));
     }
     Ok(upstream)
 }

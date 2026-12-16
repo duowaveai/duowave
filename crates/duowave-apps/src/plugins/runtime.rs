@@ -55,10 +55,10 @@ pub enum PluginError {
 impl std::fmt::Display for PluginError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            PluginError::Load(why) => f.write_str(&crate::tr!("код не загрузился: {why}", why = why)),
-            PluginError::Timeout(ms) => f.write_str(&crate::tr!("не уложился в {ms} мс", ms = ms)),
-            PluginError::Memory(mb) => f.write_str(&crate::tr!("превысил свой предел ОЗУ ({mb} МБ)", mb = mb)),
-            PluginError::Missing(name) => f.write_str(&crate::tr!("нет функции {name} в backend.js", name = name)),
+            PluginError::Load(why) => f.write_str(&crate::tr!(plugins::code_did_not, why = why)),
+            PluginError::Timeout(ms) => f.write_str(&crate::tr!(plugins::did_not_finish, ms = ms)),
+            PluginError::Memory(mb) => f.write_str(&crate::tr!(plugins::went_over_its, mb = mb)),
+            PluginError::Missing(name) => f.write_str(&crate::tr!(plugins::there_is_no_function, name = name)),
             PluginError::Script(text)
             | PluginError::Answer(text)
             | PluginError::Unavailable(text)
@@ -153,7 +153,7 @@ pub trait HostApi: Send + Sync {
     /// `content.search`, `tools.call`, `smartHome.devices`, `smartHome.act`, `weather.place`, `news.feeds`.
     fn call(&self, name: &str, _input: Value) -> BoxFuture<'static, Result<Value, String>> {
         let name = name.to_string();
-        Box::pin(async move { Err(crate::tr!("нет функции {name}", name = name)) })
+        Box::pin(async move { Err(crate::tr!(plugins::no_function_name_2, name = name)) })
     }
 }
 
@@ -187,7 +187,7 @@ pub fn engine_for(
             Ok((Arc::new(super::wasm::Wasm), code))
         }
         #[cfg(not(feature = "wasm"))]
-        Runtime::Wasm => Err(PluginError::Load(crate::tr!("в этой сборке DuoWave нет WebAssembly (фича wasm)"))),
+        Runtime::Wasm => Err(PluginError::Load(crate::tr!(plugins::this_duowave_build))),
         Runtime::Mcp => Ok((Arc::new(super::mcp_runtime::McpRuntime), code)),
         // An app: its program under the supervisor (src/apps).
         Runtime::Process | Runtime::Node => Ok((process.clone(), code)),

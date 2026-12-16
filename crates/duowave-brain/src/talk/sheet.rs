@@ -71,14 +71,14 @@ impl Word {
     /// The word as the person reads it.
     pub fn text(self) -> String {
         match self {
-            Word::Allowed => crate::tr!("Разрешено"),
-            Word::Done => crate::tr!("Сделано"),
-            Word::Failed => crate::tr!("Не вышло"),
-            Word::Declined => crate::tr!("Отклонено"),
-            Word::None => crate::tr!("Ответа не было"),
-            Word::Opened => crate::tr!("Открыто"),
-            Word::Saved => crate::tr!("Сохранено в «Документы»"),
-            Word::Later => crate::tr!("Отложено"),
+            Word::Allowed => crate::tr!(works::allowed),
+            Word::Done => crate::tr!(works::done_2),
+            Word::Failed => crate::tr!(works::did_not_work_2),
+            Word::Declined => crate::tr!(works::declined),
+            Word::None => crate::tr!(works::no_answer),
+            Word::Opened => crate::tr!(works::opened_2),
+            Word::Saved => crate::tr!(works::saved_to_documents),
+            Word::Later => crate::tr!(works::put_off),
         }
     }
 
@@ -96,7 +96,7 @@ impl Word {
 /// A file saved to «Документы» under its copy's name: the same words as a card's file says them (panel
 /// cards/file-part.tsx, `fileSaved`; the hand check of 11.12, finding 23).
 pub fn saved_as(name: &str) -> String {
-    crate::tr!("Сохранено в «Документы» как «{name}»", name = name)
+    crate::tr!(works::saved_to_documents_as, name = name)
 }
 
 /// The outcome as the line keeps it: `{word, text, error?}`; the tail comes later.
@@ -117,11 +117,11 @@ pub fn voice_of(sheet: &Value, dangerous: bool) -> String {
         _ => format!("{head}."),
     };
     let ask = if dangerous {
-        crate::tr!("Ответьте на экране.")
+        crate::tr!(works::answer_on_screen)
     } else if sheet.get("yes").and_then(Value::as_str) == Some("open") {
-        crate::tr!("Открыть?")
+        crate::tr!(works::open_it)
     } else {
-        crate::tr!("Разрешить?")
+        crate::tr!(works::allow_it)
     };
     format!("{said} {ask}")
 }
@@ -157,7 +157,7 @@ pub fn file_line(work: &Work, made: &super::works::Made, glance: &super::attach:
             "head": title,
             "icon": "file",
             "yes": "open",
-            "facts": [[crate::tr!("Сохранено на этом компьютере"), glance.folder]],
+            "facts": [[crate::tr!(works::saved_on_this), glance.folder]],
             "file": file,
         },
         "state": state::WAITING,

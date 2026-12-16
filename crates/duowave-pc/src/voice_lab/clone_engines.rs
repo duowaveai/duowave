@@ -217,20 +217,16 @@ fn yes(device: Device, imprint_device: Device, slow: bool) -> Verdict {
 /// Whether an engine runs on this computer, and on what (the table in clone-server/README.md).
 pub fn verdict(engine: &EngineSpec, platform: &PlatformInfo) -> Verdict {
     if platform.docker {
-        return no(crate::tr!(
-            "DuoWave запущен в Docker: модели голоса нужно ставить рядом с ним — пока не поддерживается."
-        ));
+        return no(crate::tr!(services::duowave_runs_in));
     }
     if platform.ram_mb < 8_000 {
-        return no(crate::tr!("Мало ОЗУ: нужно от 8 ГБ."));
+        return no(crate::tr!(services::not_enough_memory));
     }
     let nvidia = platform.gpu.kind == GpuKind::Nvidia;
     match platform.os {
         OsName::Darwin => {
             if platform.arch != "arm64" {
-                return no(crate::tr!(
-                    "Мак на Intel: PyTorch новее 2.2 для него не выходит, а модели нужен 2.4 и выше."
-                ));
+                return no(crate::tr!(services::intel_mac_pytorch));
             }
             if engine.id == EngineId::Cosyvoice3 {
                 yes(Device::Cpu, Device::Cpu, true)
@@ -249,16 +245,14 @@ pub fn verdict(engine: &EngineSpec, platform: &PlatformInfo) -> Verdict {
         }
         OsName::Win32 => {
             if !nvidia {
-                return no(crate::tr!("На Windows нужна видеокарта NVIDIA."));
+                return no(crate::tr!(services::windows_needs_nvidia));
             }
             if engine.id == EngineId::Cosyvoice3 {
-                return no(crate::tr!("CosyVoice на Windows ставится ненадёжно — возьмите OmniVoice."));
+                return no(crate::tr!(services::cosyvoice_installs_unreliably));
             }
             yes(Device::Cuda, Device::Cuda, false)
         }
-        OsName::Other => {
-            no(crate::tr!("Эта система не поддерживается: нужен Мак на Apple Silicon, Linux или Windows с NVIDIA."))
-        }
+        OsName::Other => no(crate::tr!(services::this_system_is)),
     }
 }
 

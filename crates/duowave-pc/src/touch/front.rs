@@ -76,7 +76,7 @@ pub async fn resolve(name: &str) -> Option<App> {
 /// Brings the app to the front, starting it when it does not run.
 pub async fn open(app: &App) -> Result<(), String> {
     if !cfg!(target_os = "macos") {
-        return Err(crate::tr!("Открывать приложения может только Mac."));
+        return Err(crate::tr!(touch::only_mac_can));
     }
     let opened = tokio::time::timeout(
         Duration::from_secs(15),
@@ -85,7 +85,7 @@ pub async fn open(app: &App) -> Result<(), String> {
     .await;
     match opened {
         Ok(Ok(status)) if status.success() => Ok(()),
-        _ => Err(crate::tr!("macOS не открыл «{app}».", app = app.name)),
+        _ => Err(crate::tr!(touch::macos_did_not, app = app.name)),
     }
 }
 

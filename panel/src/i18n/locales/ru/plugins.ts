@@ -89,6 +89,7 @@ export default {
     phrasesMore: (n: number) => `ещё ${n}`,
     stateOn: 'работает',
     stateOff: 'выключено',
+    offFor: (title: string) => `Выключено само: это теперь делает «${title}». Если приложение нужно, нажмите «Включить».`,
     stateProblem: 'ошибка',
     statusTitle: 'Состояние',
     whereTitle: 'Где работает',

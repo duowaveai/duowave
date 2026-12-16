@@ -50,7 +50,7 @@ pub fn as_link_turbo(parts: &Parts, client: &crate::helpers::clients::ClientView
     let home = client.home.clone()?;
     let id = format!("home:{}", home.id);
     let mut hub =
-        HomeDevice::new(id.clone(), DeviceKind::Computer, crate::tr!("Хаб дома «{name}»", name = home.name.clone()));
+        HomeDevice::new(id.clone(), DeviceKind::Computer, crate::tr!(placement::hub_of_home, name = home.name.clone()));
     hub.roles.push(DeviceRole::Centre);
     hub.state =
         if client.gateways.iter().any(|gateway| gateway.online) { DeviceState::Online } else { DeviceState::Offline };
@@ -101,8 +101,11 @@ pub fn as_turbo(
         .as_ref()
         .map(|device| format!("station:{device}"))
         .unwrap_or_else(|| format!("station:{}", centre.key()));
-    let mut hub =
-        HomeDevice::new(id.clone(), DeviceKind::Station, centre.name().unwrap_or_else(|| crate::tr!("Колонка")));
+    let mut hub = HomeDevice::new(
+        id.clone(),
+        DeviceKind::Station,
+        centre.name().unwrap_or_else(|| crate::tr!(services::speaker)),
+    );
     hub.roles.push(DeviceRole::Centre);
     hub.hears = true;
     hub.state = if live.reachable { DeviceState::Online } else { DeviceState::Offline };

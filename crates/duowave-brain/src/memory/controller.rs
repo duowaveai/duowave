@@ -95,7 +95,7 @@ pub async fn pause(
         Some("hour") => PauseSpan::Hour,
         Some("morning") | None => PauseSpan::Morning,
         Some("manual") => PauseSpan::UntilResumed,
-        Some(other) => return Err(ApiError::bad_request(crate::tr!("Нет такой паузы: {name}.", name = other))),
+        Some(other) => return Err(ApiError::bad_request(crate::tr!(services::there_is_no_such_pause, name = other))),
     };
     let (state, _) = memory.pause(span, body.timezone.as_deref(), caller.actor())?;
     Ok(ok(state))
@@ -127,7 +127,7 @@ async fn add_entity(
     let kind = match body.kind.as_deref() {
         None => EntityKind::Person,
         Some(kind) => EntityKind::parse(kind)
-            .ok_or_else(|| ApiError::bad_request(crate::tr!("Нет такого вида: {kind}.", kind = kind)))?,
+            .ok_or_else(|| ApiError::bad_request(crate::tr!(services::there_is_no_such_kind_kind, kind = kind)))?,
     };
     Ok(created(memory.add_entity(kind, &body.name, principal)?))
 }
@@ -277,7 +277,7 @@ struct LessonsQuery {
 }
 
 fn review_of(said: &str) -> Result<Review, ApiError> {
-    Review::parse(said.trim()).ok_or_else(|| ApiError::bad_request(crate::tr!("Такого решения об уроке нет.")))
+    Review::parse(said.trim()).ok_or_else(|| ApiError::bad_request(crate::tr!(services::there_is_no_such_decision)))
 }
 
 async fn lessons(
@@ -308,7 +308,7 @@ async fn add_lesson(
     let principal = caller.permitted(MEMORY_MANAGE)?;
     let kind = match body.kind.as_deref().map(str::trim).filter(|kind| !kind.is_empty()) {
         Some(kind) => {
-            LessonKind::parse(kind).ok_or_else(|| ApiError::bad_request(crate::tr!("Такого вида урока нет.")))?
+            LessonKind::parse(kind).ok_or_else(|| ApiError::bad_request(crate::tr!(services::there_is_no_such_kind)))?
         }
         None => lessons::kind_of_words(&body.text),
     };

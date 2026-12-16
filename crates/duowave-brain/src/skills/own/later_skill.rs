@@ -423,7 +423,7 @@ impl Rider for LaterSkill {
     }
 
     fn switch(&self, _timer: &Timer, _on: bool) -> Result<(), String> {
-        Err(crate::tr!("Отложенную команду можно только снять."))
+        Err(crate::tr!(always_on::delayed_command_can))
     }
 
     fn remove(&self, timer: &Timer) -> Result<bool, String> {
@@ -493,7 +493,7 @@ pub fn routes<S: crate::skills::RouteNeeds>() -> axum::Router<S> {
         caller.zone_at_least(Zone::Home)?;
         caller.permitted(STATION_VIEW)?;
         if !skills.later.remove(&id) {
-            return Err(ApiError::not_found(crate::tr!("Нет отложенной команды {id}.", id = id)));
+            return Err(ApiError::not_found(crate::tr!(services::there_is_no_delayed, id = id)));
         }
         Ok(ok(Value::Bool(true)))
     }

@@ -188,6 +188,33 @@ fn fold(app: &AppHandle) {
     }
 }
 
+/// What «Управление экраном» does now, for the island (16.12, the owner: «статус в pill … какой шаг из скольких»): the
+/// step's words, its state for the dot, the step and how many; None — no work on the screen. The page keeps it in
+/// `window.__duowaveTouch` and hears `duowave-touch`.
+pub fn touch_status(app: &AppHandle, layer: Option<&duowave::computer::touch::port::Layer>) {
+    let Some(window) = app.get_webview_window(LABEL) else {
+        return;
+    };
+    let told = layer.map_or(serde_json::Value::Null, |layer| {
+        serde_json::json!({
+            "tone": layer.tone,
+            "line": layer.word,
+            "step": layer.step.map(|step| step.0),
+            "of": layer.step.map(|step| step.1),
+        })
+    });
+    let _ = window.eval(format!(
+        "window.__duowaveTouch={told};window.dispatchEvent(new Event('duowave-touch'));"
+    ));
+}
+
+/// A work began to act: the island folds without stopping anything (`duowave-strip-fold`).
+fn fold_quietly(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(LABEL) {
+        let _ = window.eval("window.dispatchEvent(new Event('duowave-strip-fold'));");
+    }
+}
+
 fn hold_escape(app: &AppHandle, on: bool) {
     // Shared with dictation (hotkey.rs): registered while either holds it.
     crate::hotkey::hold_escape(app, crate::hotkey::STRIP, on);
@@ -541,6 +568,8 @@ struct Looking {
     told: Option<Told>,
     front: bool,
     escape_held: bool,
+    /// The island was folded for a work that acts: once per work, a talk the person opens during it stays.
+    folded_for_work: bool,
 }
 
 /// One look as the loop's timer asked for it: only where the mouse is, or all of it; the page's box, and whether the
@@ -578,11 +607,22 @@ fn look(app: &AppHandle, port: u16, state: &mut Looking, tick: Tick) {
         hold_escape(app, open);
         state.escape_held = open;
     }
-    // While «Управление экраном» acts, the island stays folded into its line and takes no mouse: every click goes to
-    // the program under it (touch.rs).
+    // While «Управление экраном» acts, the island takes no mouse: every click goes to the program under it (touch.rs).
+    // It folds once as the work begins, quietly: a talk goes on folded, and one the person opens with the key during
+    // the work stays open (16.12, check 26.4: the work's own clicks folded it and closed the microphone at once).
+    // Between works a click beside folds it as before.
     let acting = crate::touch::acts();
-    if (CLICKED.swap(false, Ordering::SeqCst) || acting) && open {
-        fold(app);
+    let clicked = CLICKED.swap(false, Ordering::SeqCst);
+    if acting {
+        if open && !state.folded_for_work {
+            fold_quietly(app);
+        }
+        state.folded_for_work = true;
+    } else {
+        state.folded_for_work = false;
+        if clicked && open {
+            fold(app);
+        }
     }
     let over = state.shown && !acting && state.rect.is_some_and(|rect| mouse_over(app, rect));
     // The window takes the mouse over the island only; everywhere else it goes through to the windows under it.

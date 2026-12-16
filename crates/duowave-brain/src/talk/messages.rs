@@ -184,8 +184,8 @@ pub fn merged(events: &[Event]) -> Vec<(String, IncomingMessage)> {
 /// The words of a message as the chat and «Журнал» show them, and as the station says them.
 pub fn words_of(message: &IncomingMessage) -> String {
     match (&message.file, &message.text) {
-        (Some(_), _) => crate::tr!("Голосовое сообщение: {from}.", from = message.from),
-        (None, Some(text)) => crate::tr!("{from} пишет: {text}", from = capitalized(&message.from), text = text),
+        (Some(_), _) => crate::tr!(always_on::voice_message_from, from = message.from),
+        (None, Some(text)) => crate::tr!(always_on::from_writes_text, from = capitalized(&message.from), text = text),
         (None, None) => String::new(),
     }
 }
@@ -238,7 +238,7 @@ impl Executor for MessageTurns {
 pub fn given_up(outbox: &Arc<Outbox>, events: &[Event]) {
     for event in events.iter().filter(|event| event.source == sources::TELEGRAM) {
         let words = message_of(event).map(|message| words_of(&message)).unwrap_or_else(|| event.text());
-        let text = format!("{}\n{words}", crate::tr!("Не получилось разобрать сообщение из Telegram. Вот оно."));
+        let text = format!("{}\n{words}", crate::tr!(always_on::could_not_handle));
         let _ = outbox.put(
             NewItem::new(&event.key, crate::outbox::sources::SYSTEM, Why::Asked, Urgency::Whenever, &text)
                 .idem(&format!("gave-up:{}", event.id)),
@@ -253,12 +253,9 @@ pub fn cut_by_restart(outbox: &Arc<Outbox>, events: &[Event]) {
     for event in events.iter().filter(|event| event.source != sources::TELEGRAM) {
         let what = crate::inbox::cut(event.text().trim(), 200);
         let text = if what.is_empty() {
-            crate::tr!("DuoWave перезапустился посреди дела и не стал его повторять: оно могло уже выполниться.")
+            crate::tr!(always_on::duowave_restarted_in)
         } else {
-            crate::tr!(
-                "DuoWave перезапустился посреди дела «{what}» и не стал его повторять: оно могло уже выполниться.",
-                what = what
-            )
+            crate::tr!(always_on::duowave_restarted_in_middle, what = what)
         };
         let person = crate::talk::background::person_of(&event.root).map(|id| id.to_string());
         let _ = outbox.put(

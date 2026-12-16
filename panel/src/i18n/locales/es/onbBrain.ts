@@ -1,0 +1,88 @@
+// Spanish: a draft by scripts/i18n/draft-panel.mjs from en/onbBrain.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/onbBrain';
+
+const es: PartialTranslation<typeof ru> = {
+    title1: 'Quién va a pensar',
+    title2: 'en las respuestas',
+    lead: 'Elige qué modelo de IA responderá. Pagas directamente a su servicio.',
+    groupLabel: 'Quién piensa en las respuestas',
+
+    dwTitle: 'DuoWave',
+    dwChip: 'Lo más fácil',
+    dwSub: 'Nuestros modelos. Inicia sesión con Google o correo, y el resto se configura solo. Con una invitación te espera un regalo.',
+    orTitle: 'OpenRouter',
+    orChipMany: 'Muchos modelos',
+    orSub: 'Un solo inicio de sesión, muchos modelos: ChatGPT, Claude, Gemini, DeepSeek. Pagas a OpenRouter solo por lo que usas.',
+    gptTitle: 'Suscripción de ChatGPT',
+    gptSub: '¿Tienes ChatGPT Plus o Pro? Inicia sesión con la misma cuenta y las respuestas salen de tu suscripción.',
+    keyTitle: 'Tu propia clave',
+    keySub: 'Una clave API de OpenAI, Anthropic, DeepSeek u otro servicio.',
+    localTitle: 'Un modelo en este ordenador',
+    localChip: 'sin internet',
+    localSub: 'Ollama o LM Studio: las preguntas nunca salen del hogar. Necesita un ordenador potente.',
+    localSubAway: 'Ollama o LM Studio: responde un modelo en este ordenador. Necesita un ordenador potente.',
+
+    dwSignIn: 'Conectar DuoWave',
+    dwGift: 'Recibe tu regalo',
+    dwSignInNote: 'Se abre el sitio de DuoWave: inicia sesión con Google o correo y pulsa «Conectar y volver». Los modelos se configuran solos.',
+    dwGiftNote: 'Tu código de invitación ya está puesto. Se abre el sitio de DuoWave: inicia sesión y pulsa «Conectar y volver». El regalo llega solo.',
+    dwInviteAsk: '¿Tienes un código de invitación?',
+    dwInviteLabel: 'Código de invitación',
+    dwInvitePlaceholder: 's_…',
+    dwInviteSave: 'Aplicar',
+    dwInviteWhy: 'Escríbelo antes de iniciar sesión: el regalo de invitación se da solo en tu primer inicio de sesión en el sitio.',
+    dwNoCode: 'Conectar sin código',
+    dwDone: 'DuoWave responde',
+    dwDoneNote: (access: string) => `${access}. El servicio eligió los modelos; puedes cambiarlos en «Ajustes» → «Modelo».`,
+    orSignIn: 'Iniciar sesión con OpenRouter',
+    orSignInNote: 'Se abre la página de OpenRouter: inicia sesión y pulsa «Autorizar». La clave llega sola, no hay que copiar nada.',
+    orDone: 'Sesión iniciada en OpenRouter',
+    gptSignIn: 'Iniciar sesión con ChatGPT',
+    gptSignInNote: 'Se abre el inicio de sesión de OpenAI. Funciona con Plus y Pro.',
+    gptDone: 'Sesión iniciada en ChatGPT',
+    chosenNote: 'Elegimos dos modelos: uno rápido para respuestas cortas y uno inteligente para widgets y juegos. Puedes cambiarlos en «Ajustes» → «Modelo».',
+    opening: 'Abriendo…',
+    checking: (title: string) => `Comprobando ${title}…`,
+    checkingNote: 'Le hago al modelo una pregunta corta, unos segundos.',
+
+    keyLabel: 'Clave de API',
+    keyPlaceholder: 'sk-…',
+    keyCheck: 'Comprobar',
+    keyChecking: 'Comprobando…',
+    keyNote: 'Puedo reconocer el servicio por la clave. La clave se queda en este ordenador.',
+    keyKnown: (title: string) => `Es una clave de ${title}. La clave se queda en este ordenador.`,
+    keyUnknown: 'No puedo reconocer el servicio de esta clave. Añádela en «Ajustes» → «Modelo», donde puedes elegir el servicio tú mismo.',
+    keyUnknownNote: 'No puedo reconocer el servicio de la clave. Escribe su dirección: vale cualquiera compatible con OpenAI.',
+    keyUrlLabel: 'Dirección del servicio',
+    keyUrlPlaceholder: 'https://api.example.com/v1',
+    keyModelLabel: 'Modelo',
+    keyModelPlaceholder: 'Modelo — si el servicio no indica el suyo',
+    keyNeedsUrl: 'Escribe la dirección del servicio: empieza por https://.',
+    keyDone: (title: string) => `La clave de ${title} funciona`,
+
+    localSearching: 'Buscando Ollama y LM Studio…',
+    localSearchingNote: 'Compruebo si uno de ellos está ejecutándose en este ordenador.',
+    localAgain: 'Comprobar de nuevo',
+    localNone: 'No se encontraron Ollama ni LM Studio',
+    localNoneNote: 'Instala uno de ellos y pulsa «Comprobar de nuevo». O empieza con la nube y añade un modelo en este ordenador más tarde.',
+    localFound: (title: string) => `Se encontró ${title}`,
+    localFoundNote: (model: string) => `Responde ${model}, y las preguntas nunca salen del hogar. Lo elegimos por ti; para cambiarlo, ve a «Ajustes» → «Modelo».`,
+    localFoundBackup: (model: string, title: string) =>
+        `Responde ${model}. Si el modelo en este ordenador no responde, la pregunta va al respaldo, «${title}», por internet. Para cambiarlo, ve a «Ajustes» → «Modelo».`,
+    localFoundSmart: (model: string, title: string) =>
+        `Responde ${model}; las preguntas difíciles van a «${title}» por internet. Para cambiarlo, ve a «Ajustes» → «Modelo».`,
+    noBackup: 'Sin respaldo',
+
+    earTitle: 'Configurando el reconocimiento de voz',
+    earDownloading: 'descargando una vez el modelo de voz; luego funciona sin internet',
+    earLoading: 'cargando el modelo de voz',
+    earFailed: 'El reconocimiento de voz no se inició',
+    earSize: (done: number, total: number) => `${done} de ${total} MB`,
+    earProgress: 'Descargado',
+
+    later: 'Decidir más tarde',
+    noModelNote: 'Sin un modelo DuoWave no puede responder. Un recordatorio se queda en el inicio.',
+};
+
+export default es;

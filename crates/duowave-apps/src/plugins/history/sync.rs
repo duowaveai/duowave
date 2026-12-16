@@ -348,7 +348,7 @@ impl History {
     /// The station's lines and marks: its marks apart, its records into each app's line by their time.
     pub fn receive_lines(&self, peer: &str, apps: &Map<String, Value>) -> Result<usize, String> {
         if !valid_name(peer) {
-            return Err(crate::tr!("имя колонки не то"));
+            return Err(crate::tr!(plugins::speaker_name_is));
         }
         let _writing = self.writing();
         let mut joined = 0;
@@ -407,16 +407,15 @@ async fn post(url: &str, key: &str, what: &str, body: Value) -> Result<Value, St
         .json(&body)
         .send()
         .await
-        .map_err(|error| crate::tr!("компьютер не ответил: {error}", error = error))?;
+        .map_err(|error| crate::tr!(plugins::computer_did_not_answer, error = error))?;
     let status = answer.status();
-    let body: Value =
-        answer.json().await.map_err(|_| crate::tr!("компьютер ответил не JSON (HTTP {status})", status = status))?;
+    let body: Value = answer.json().await.map_err(|_| crate::tr!(plugins::computer_answered_with, status = status))?;
     if !status.is_success() {
         return Err(body
             .get("message")
             .and_then(Value::as_str)
             .map(str::to_string)
-            .unwrap_or_else(|| crate::tr!("отказ")));
+            .unwrap_or_else(|| crate::tr!(plugins::refused)));
     }
     Ok(body.get("message").filter(|message| message.is_object()).cloned().unwrap_or(body))
 }

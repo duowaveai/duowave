@@ -1,0 +1,53 @@
+// Ukrainian: a draft by scripts/i18n/draft-panel.mjs from en/auth.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/auth';
+
+const uk: PartialTranslation<typeof ru> = {
+    passwordShort: 'Пароль має бути щонайменше з 8 символів.',
+    passwordsDiffer: 'Паролі не збігаються.',
+    codeNeeded: 'Введіть код налаштування: його показав установник або журнал DuoWave.',
+    nameNeeded: 'Введіть ім’я.',
+    welcome: 'Ласкаво просимо до DuoWave',
+    panel: 'Панель',
+    setupSteps: 'Спочатку задайте пароль адміністратора: хто задасть його першим, той і керує панеллю. Потім виберете, де працюватиме DuoWave і що він умітиме.',
+    loginNamed: 'Введіть ім’я та пароль, які вам дав адміністратор.',
+    loginPassword: 'Введіть пароль адміністратора.',
+    setupCode: 'Код налаштування',
+    setupCodeHint: 'Знайдіть рядок «перша настройка панелі» в журналі DuoWave. На Mac він лежить у logs/duowave.log, у Docker його показує docker compose logs gateway.',
+    setupCodeHintStation: (address: string) =>
+        `Його показав установник наприкінці встановлення на колонку. Якщо код втрачено, виконайте в Терміналі комп’ютера: ssh -p 2222 root@${address} "grep 'первая настройка' /data/opt/duowave/gateway/gateway.log | tail -n 1"`,
+    name: 'Ім’я',
+    adminPassword: 'Пароль адміністратора',
+    password: 'Пароль',
+    passwordPlaceholder: 'від 8 символів',
+    passwordAgain: 'Пароль ще раз',
+    wait: 'Зачекайте…',
+    saveAndEnter: 'Зберегти й увійти',
+    enter: 'Увійти',
+    setupNoteCode: 'Ви налаштовуєте не з того комп’ютера, де стоїть DuoWave, тому потрібен код. Пароль зберігається в базі DuoWave у вигляді хешу.',
+    setupNote: 'Пароль зберігається в базі DuoWave у вигляді хешу. Людей та їхні права додасте потім: «Налаштування» → «Люди й доступ».',
+    loginNote: 'Панель запам’ятає цей пристрій на місяць.',
+    codeTitle: 'Код із додатка',
+    codeLead: 'Ви входите ззовні дому. Відкрийте на телефоні додаток із кодами й введіть код DuoWave.',
+    code: 'Код',
+    recoveryCode: 'Код відновлення',
+    useRecovery: 'Немає коду? Увійти кодом відновлення',
+    useCode: 'Ввести код із додатка',
+    codeNeeded6: 'Введіть шість цифр із додатка.',
+    recoveryNeeded: 'Введіть код відновлення.',
+    remember: 'Запам’ятати цей пристрій на 30 днів',
+    rememberNote: 'Тоді тут вистачить пароля. На чужому пристрої не відмічайте.',
+    back: 'Назад',
+    codeNote: 'Ззовні дому потрібен пароль і код. Вхід діє місяць від останнього разу.',
+    windowOnly: 'Пароля для входу з браузера ще немає. Відкрийте додаток DuoWave на комп’ютері, де він установлений.',
+    windowOnlyHow: 'Пароль задається в додатку: «Налаштування» → «Пристрої» → «Додати пристрій». З ним можна увійти й із телефона.',
+    firstPasswordLead: 'Задайте пароль. З ним можна входити в панель із телефона та інших пристроїв.',
+    firstPasswordNew: 'Новий пароль, щонайменше 8 символів',
+    firstPasswordRepeat: 'Ще раз',
+    firstPasswordSave: 'Задати пароль',
+    firstPasswordSaving: 'Задаю…',
+    firstPasswordNote: 'Після цього DuoWave почне слухати домашню мережу. Вікно додатка перепідключиться само.',
+    firstPasswordSpeaker: 'Перед колонкою задайте пароль. З нею колонка, телефон та інший комп’ютер знайдуть цей дім.',
+};
+
+export default uk;

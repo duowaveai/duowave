@@ -249,12 +249,7 @@ pub fn connection_warnings(hosts: &[String], connections: &[BuilderConnection]) 
         .filter_map(|host| {
             let host = host.trim().to_ascii_lowercase();
             let connection = connections.iter().find(|connection| connection.host.as_deref() == Some(host.as_str()))?;
-            Some(crate::tr!(
-                "«net:{host}» ведёт к подключению дома «{title}». Зовите его через шину: host.bus.call(\"mcp/{id}\", \"<инструмент>\", { … }) с правом \"call:mcp/{id}\", а net:{host} уберите. Тогда ключи дома останутся у DuoWave, а человека спросят в первый раз. Инструменты и их аргументы есть в docs «connections».",
-                host = host,
-                title = connection.title,
-                id = connection.id
-            ))
+            Some(crate::tr!(plugins::net_host_leads, host = host, title = connection.title, id = connection.id))
         })
         .collect()
 }
@@ -728,19 +723,14 @@ pub async fn run_builder_tool(
     scope: Option<&str>,
 ) -> (String, bool) {
     if OWNER_ONLY.contains(&name) {
-        let refused = crate::tr!(
-            "Устанавливать и менять историю установленного может только хозяин: результат ждёт «да» в «Примерке»."
-        );
+        let refused = crate::tr!(plugins::only_owner_installs);
         return (format!("error: {refused}"), true);
     }
     if let Some(own) = scope {
         // `docs` takes no draft; the rest work on the build's own draft only.
         let elsewhere = matches!(name, "list_drafts" | "new_draft") || (name != "docs" && draft != own);
         if elsewhere {
-            return (
-                format!("error: {}", crate::tr!("Эта стройка только для черновика «{draft}».", draft = own)),
-                true,
-            );
+            return (format!("error: {}", crate::tr!(plugins::this_build_is, draft = own)), true);
         }
     }
     match name {

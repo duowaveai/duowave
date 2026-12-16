@@ -1,0 +1,53 @@
+// Hindi: a draft by scripts/i18n/draft-panel.mjs from en/auth.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/auth';
+
+const hi: PartialTranslation<typeof ru> = {
+    passwordShort: 'पासवर्ड में कम से कम 8 अक्षर होने चाहिए।',
+    passwordsDiffer: 'पासवर्ड मेल नहीं खा रहे।',
+    codeNeeded: 'सेटअप कोड डालें: इसे इंस्टॉलर या DuoWave के लॉग ने दिखाया था।',
+    nameNeeded: 'अपना नाम डालें।',
+    welcome: 'DuoWave में आपका स्वागत है',
+    panel: 'पैनल',
+    setupSteps: 'पहले एडमिन पासवर्ड सेट करें: जो इसे सबसे पहले सेट करता है, वही पैनल मैनेज करता है। फिर आप चुनेंगे कि DuoWave कहाँ चलेगा और क्या करेगा।',
+    loginNamed: 'वह नाम और पासवर्ड डालें जो एडमिन ने आपको दिया है।',
+    loginPassword: 'एडमिन पासवर्ड डालें।',
+    setupCode: 'सेटअप कोड',
+    setupCodeHint: 'DuoWave के लॉग में “पहला पैनल सेटअप” वाली लाइन ढूंढें। Mac पर यह logs/duowave.log में होती है, Docker में इसे docker compose logs gateway दिखाता है।',
+    setupCodeHintStation: (address: string) =>
+        `स्पीकर पर इंस्टॉल खत्म होने पर इंस्टॉलर ने इसे दिखाया था। अगर कोड खो गया है, तो कंप्यूटर के Terminal में यह चलाएं: ssh -p 2222 root@${address} "grep 'first panel setup' /data/opt/duowave/gateway/gateway.log | tail -n 1"`,
+    name: 'नाम',
+    adminPassword: 'एडमिन पासवर्ड',
+    password: 'पासवर्ड',
+    passwordPlaceholder: '8 या ज़्यादा अक्षर',
+    passwordAgain: 'पासवर्ड फिर से',
+    wait: 'एक पल…',
+    saveAndEnter: 'सेव करें और साइन इन करें',
+    enter: 'साइन इन करें',
+    setupNoteCode: 'आप उस कंप्यूटर के अलावा कहीं और से सेटअप कर रहे हैं जिस पर DuoWave चल रहा है, इसलिए कोड चाहिए। पासवर्ड DuoWave के डेटाबेस में हैश के रूप में स्टोर होता है।',
+    setupNote: 'पासवर्ड DuoWave के डेटाबेस में हैश के रूप में स्टोर होता है। लोगों और उनके अधिकार आप बाद में जोड़ सकते हैं: “सेटिंग्स” → “लोग और ऐक्सेस”।',
+    loginNote: 'पैनल यह डिवाइस एक महीने के लिए याद रखेगा।',
+    codeTitle: 'ऐप से कोड',
+    codeLead: 'आप घर के बाहर से साइन इन कर रहे हैं। अपने फ़ोन पर कोड वाला ऐप खोलें और DuoWave कोड डालें।',
+    code: 'कोड',
+    recoveryCode: 'रिकवरी कोड',
+    useRecovery: 'कोड नहीं है? रिकवरी कोड से साइन इन करें',
+    useCode: 'ऐप से कोड डालें',
+    codeNeeded6: 'ऐप के छह अंक डालें।',
+    recoveryNeeded: 'रिकवरी कोड डालें।',
+    remember: 'यह डिवाइस 30 दिनों के लिए याद रखें',
+    rememberNote: 'फिर यहाँ सिर्फ़ पासवर्ड चलेगा। किसी और के डिवाइस पर इसे टिक न करें।',
+    back: 'वापस',
+    codeNote: 'घर के बाहर पासवर्ड और कोड, दोनों चाहिए। साइन इन आख़िरी इस्तेमाल से एक महीने तक रहता है।',
+    windowOnly: 'ब्राउज़र से साइन इन करने का पासवर्ड अभी नहीं है। जिस कंप्यूटर पर DuoWave इंस्टॉल है, वहाँ DuoWave ऐप खोलें।',
+    windowOnlyHow: 'पासवर्ड ऐप में सेट होता है: सेटिंग्स → डिवाइस → डिवाइस जोड़ें। इससे आप फ़ोन से भी साइन इन कर सकते हैं।',
+    firstPasswordLead: 'पासवर्ड सेट करें। इससे आप फ़ोन और दूसरे डिवाइस से पैनल में साइन इन कर सकते हैं।',
+    firstPasswordNew: 'नया पासवर्ड, कम से कम 8 अक्षर',
+    firstPasswordRepeat: 'एक बार फिर',
+    firstPasswordSave: 'पासवर्ड सेट करें',
+    firstPasswordSaving: 'सेट हो रहा है…',
+    firstPasswordNote: 'इसके बाद DuoWave होम नेटवर्क पर सुनना शुरू करेगा। ऐप की विंडो अपने आप फिर से कनेक्ट हो जाएगी।',
+    firstPasswordSpeaker: 'स्पीकर से पहले पासवर्ड सेट करें। इससे स्पीकर, फ़ोन और दूसरा कंप्यूटर यह घर ढूंढ पाएंगे।',
+};
+
+export default hi;

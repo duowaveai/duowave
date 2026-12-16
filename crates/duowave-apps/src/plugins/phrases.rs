@@ -40,7 +40,7 @@ impl Phrase {
     /// The phrase, or why it cannot be one (said in the manifest's check).
     pub fn parse(template: &str) -> Result<Phrase, String> {
         if template.chars().count() > MAX_LENGTH {
-            return Err(crate::tr!("фраза «{template}» длиннее {max} знаков", template = template, max = MAX_LENGTH));
+            return Err(crate::tr!(plugins::phrase_template_is, template = template, max = MAX_LENGTH));
         }
         let mut parts = Vec::new();
         let mut rest = template;
@@ -50,35 +50,26 @@ impl Phrase {
                 parts.push(Part::Words(words));
             }
             let after = &rest[open + 1..];
-            let close = after
-                .find('}')
-                .ok_or_else(|| crate::tr!("фраза «{template}»: нет закрывающей «}»", template = template))?;
+            let close = after.find('}').ok_or_else(|| crate::tr!(plugins::phrase_template_no, template = template))?;
             let name = after[..close].trim();
             if !slot_name(name) {
                 return Err(crate::tr!(
-                    "фраза «{template}»: «{slot}» — имя из латинских букв, цифр и _",
+                    plugins::phrase_template_slot,
                     template = template,
                     slot = format!("{{{name}}}")
                 ));
             }
             if name == REQUEST {
-                return Err(crate::tr!(
-                    "фраза «{template}»: имя «{name}» занято: под ним функция получает сам запрос",
-                    template = template,
-                    name = REQUEST
-                ));
+                return Err(crate::tr!(plugins::phrase_template_name, template = template, name = REQUEST));
             }
             if matches!(parts.last(), Some(Part::Slot(_))) {
-                return Err(crate::tr!(
-                    "фраза «{template}»: два места подряд, между ними нужно слово",
-                    template = template
-                ));
+                return Err(crate::tr!(plugins::phrase_template_two, template = template));
             }
             parts.push(Part::Slot(name.to_string()));
             rest = &after[close + 1..];
         }
         if rest.contains('}') {
-            return Err(crate::tr!("фраза «{template}»: лишняя «}»", template = template));
+            return Err(crate::tr!(plugins::phrase_template_stray, template = template));
         }
         let words = normalize(rest);
         if !words.is_empty() {
@@ -87,7 +78,7 @@ impl Phrase {
         // A phrase needs words to be told apart: they lead in most languages («включи {station}»), while a language
         // that puts the verb last (tr, hi, bn, ur: «{game} oynayalım») leads with the slot and ends with words.
         if !parts.iter().any(|part| matches!(part, Part::Words(_))) {
-            return Err(crate::tr!("фраза «{template}» должна начинаться со слова", template = template));
+            return Err(crate::tr!(plugins::phrase_template_must, template = template));
         }
         let slots: Vec<String> = parts
             .iter()
@@ -97,10 +88,10 @@ impl Phrase {
             })
             .collect();
         if slots.len() > MAX_SLOTS {
-            return Err(crate::tr!("фраза «{template}»: больше {max} мест", template = template, max = MAX_SLOTS));
+            return Err(crate::tr!(plugins::phrase_template_more, template = template, max = MAX_SLOTS));
         }
         if (1..slots.len()).any(|i| slots[..i].contains(&slots[i])) {
-            return Err(crate::tr!("фраза «{template}»: одно имя места дважды", template = template));
+            return Err(crate::tr!(plugins::phrase_template_one, template = template));
         }
         let last = parts.len() - 1;
         let pattern: Vec<String> = parts
@@ -114,7 +105,7 @@ impl Phrase {
             })
             .collect();
         let pattern = Regex::new(&format!("^{}$", pattern.join(" ")))
-            .map_err(|error| crate::tr!("фраза «{template}»: {error}", template = template, error = error))?;
+            .map_err(|error| crate::tr!(plugins::phrase_template_error, template = template, error = error))?;
         Ok(Phrase { template: template.to_string(), language: None, pattern, slots })
     }
 

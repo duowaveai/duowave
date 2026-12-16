@@ -4,13 +4,14 @@
 
 import { useEffect, useState } from 'preact/hooks';
 
-import { SkillView, api, problemOf } from '../../api';
+import { SetView, SkillView, api, problemOf } from '../../api';
 import { tr } from '../../i18n';
 import { Button, Note, Row, Section, Toggle } from '../../kit/parts';
 import { ask } from '../../ui/confirm';
 import { Problem } from '../connectors';
 
-export function SkillsSection() {
+/** `sets` — the home's sets (agent-sets.tsx): a skill a set brought names it, and a set switched rereads the list. */
+export function SkillsSection({ sets = [] }: { sets?: SetView[] }) {
     const t = tr.setAgent;
     const [skills, setSkills] = useState<SkillView[] | null>(null);
     const [removed, setRemoved] = useState<SkillView[]>([]);
@@ -25,7 +26,7 @@ export function SkillsSection() {
             .catch(() => setSkills(null));
     useEffect(() => {
         void reread();
-    }, []);
+    }, [sets]);
     if (!skills) return null;
     const act = async (name: string, work: () => Promise<void>) => {
         setBusy(name);
@@ -39,8 +40,11 @@ export function SkillsSection() {
             setBusy(null);
         }
     };
-    const originOf = (skill: SkillView): string =>
-        ({ bundled: t.skillBundled, catalog: t.skillCatalog, person: t.skillPerson, agent: t.skillAgent })[skill.origin];
+    const originOf = (skill: SkillView): string => {
+        const set = skill.set && sets.find((entry) => entry.id === skill.set);
+        if (set) return t.skillOfSet(set.title);
+        return ({ bundled: t.skillBundled, catalog: t.skillCatalog, person: t.skillPerson, agent: t.skillAgent })[skill.origin];
+    };
     const remove = async (skill: SkillView) => {
         const yes = await ask({ title: t.skillRemoveTitle(skill.name), text: t.skillRemoveText, ok: t.skillRemove });
         if (yes) await act(skill.name, () => api.removeSkill(skill.name));

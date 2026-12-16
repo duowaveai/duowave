@@ -22,8 +22,8 @@ impl AppControl for AppPlayerLink {
         let host = self.0.upgrade();
         let (app, action) = (app.to_string(), action.to_string());
         Box::pin(async move {
-            let host = host.ok_or_else(|| crate::tr!("приложения остановлены"))?;
-            let package = host.package(&app).ok_or_else(|| crate::tr!("нет приложения {id}", id = app))?;
+            let host = host.ok_or_else(|| crate::tr!(plugins::apps_are_stopped))?;
+            let package = host.package(&app).ok_or_else(|| crate::tr!(plugins::no_app_id_2, id = app))?;
             let player = crate::bus::address::Address::parse(PLAYER).map_err(|error| error.to_string())?;
             let handler = package
                 .manifest
@@ -33,9 +33,7 @@ impl AppControl for AppPlayerLink {
                 .iter()
                 .find(|on| on.event == CONTROL && on.from.matches(&player))
                 .map(|on| on.handler.clone())
-                .ok_or_else(|| {
-                    crate::tr!("{id} не слушает команды плеера (contributes.bus.on: system/player, control)", id = app)
-                })?;
+                .ok_or_else(|| crate::tr!(plugins::id_does_not, id = app))?;
             let input = json!({ "from": PLAYER, "event": CONTROL, "payload": { "action": action } });
             host.call(&app, &handler, input, CallKind::Voice).await.map(|_| ()).map_err(|error| error.to_string())
         })

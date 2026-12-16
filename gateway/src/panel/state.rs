@@ -35,7 +35,7 @@ fn row_of(caller: &Caller) -> Result<String, ApiError> {
     match principal.kind {
         PrincipalKind::User | PrincipalKind::Household => Ok(principal.id.clone()),
         PrincipalKind::ApiKey | PrincipalKind::System => {
-            Err(ApiError::forbidden(crate::tr!("Пульт помнит людей дома, у ключа памяти пульта нет.")))
+            Err(ApiError::forbidden(crate::tr!(services::panel_remembers_people)))
         }
     }
 }
@@ -70,7 +70,7 @@ async fn read(State(app): State<Arc<App>>, caller: Caller) -> ApiResult<Value> {
 async fn change(State(app): State<Arc<App>>, caller: Caller, Body(patch): Body<Value>) -> ApiResult<Value> {
     let row = row_of(&caller)?;
     let Value::Object(patch) = patch else {
-        return Err(ApiError::bad_request(crate::tr!("Память пульта — объект JSON.")));
+        return Err(ApiError::bad_request(crate::tr!(services::panel_memory_is)));
     };
     let (mut state, _) = kept(&app.db, &row)?;
     for (key, value) in patch {
@@ -82,7 +82,7 @@ async fn change(State(app): State<Arc<App>>, caller: Caller, Body(patch): Body<V
     }
     let items = serde_json::to_string(&state)?;
     if items.len() > MAX_BYTES {
-        return Err(ApiError::bad_request(crate::tr!("Память пульта больше 16 КБ — так много пульт не помнит.")));
+        return Err(ApiError::bad_request(crate::tr!(services::panel_memory_is_over)));
     }
     let at = now_iso();
     app.db.with(|c| {

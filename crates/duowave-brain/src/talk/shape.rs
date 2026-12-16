@@ -196,7 +196,7 @@ impl TalkLayer {
 
 /// «5 виджетов», «2 widgets».
 pub fn widgets(count: usize) -> String {
-    let (one, few, many) = (crate::tr!("виджет"), crate::tr!("виджета"), crate::tr!("виджетов"));
+    let (one, few, many) = (crate::tr!(works::widget), crate::tr!(works::widgets), crate::tr!(works::widgets_2));
     let noun = duowave_base::locale::plural(count as i64, &one, &few, &many);
     format!("{count} {noun}")
 }
@@ -206,7 +206,7 @@ pub fn list_of(items: &[String]) -> String {
     match items {
         [] => String::new(),
         [one] => one.clone(),
-        [rest @ .., last] => crate::tr!("{list} и {last}", list = rest.join(", "), last = last),
+        [rest @ .., last] => crate::tr!(plugins::list_and_last, list = rest.join(", "), last = last),
     }
 }
 

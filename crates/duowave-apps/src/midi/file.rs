@@ -69,10 +69,10 @@ pub fn melody_of(notes: &[FileNote]) -> Vec<[f64; 3]> {
 /// The file's tracks with their melodies, or why it does not read — in people's words.
 pub fn read(bytes: &[u8]) -> Result<SongView, String> {
     if bytes.len() > FILE_MAX {
-        return Err(crate::tr!("Файл больше {size} КБ — это не простая мелодия.", size = FILE_MAX / 1024));
+        return Err(crate::tr!(placement::file_is_larger, size = FILE_MAX / 1024));
     }
     if !bytes.starts_with(b"MThd") {
-        return Err(crate::tr!("Это не MIDI-файл (.mid)."));
+        return Err(crate::tr!(placement::this_is_not));
     }
     parse(bytes)
 }
@@ -81,13 +81,13 @@ pub fn read(bytes: &[u8]) -> Result<SongView, String> {
 fn parse(bytes: &[u8]) -> Result<SongView, String> {
     use midly::{MetaMessage, MidiMessage, Smf, Timing, TrackEventKind};
 
-    let smf = Smf::parse(bytes).map_err(|error| crate::tr!("Файл повреждён: {error}", error = error))?;
+    let smf = Smf::parse(bytes).map_err(|error| crate::tr!(placement::file_is_damaged, error = error))?;
     if smf.tracks.len() > TRACKS_MAX {
-        return Err(crate::tr!("В файле больше {max} дорожек.", max = TRACKS_MAX));
+        return Err(crate::tr!(placement::file_has_more, max = TRACKS_MAX));
     }
     let events: usize = smf.tracks.iter().map(Vec::len).sum();
     if events > EVENTS_MAX {
-        return Err(crate::tr!("В файле больше {max} событий — это не простая мелодия.", max = EVENTS_MAX));
+        return Err(crate::tr!(placement::file_has_more_than, max = EVENTS_MAX));
     }
     let mut tempo_us: Option<u32> = None;
     let mut meter: Option<[u8; 2]> = None;
@@ -153,7 +153,7 @@ fn parse(bytes: &[u8]) -> Result<SongView, String> {
         tracks.push(TrackView { index, name, drums, notes: notes.len(), melody });
     }
     if tracks.is_empty() {
-        return Err(crate::tr!("В файле нет нот."));
+        return Err(crate::tr!(placement::file_has_no));
     }
     Ok(SongView { tempo: (tempo * 10.0).round() / 10.0, meter: meter.unwrap_or([4, 4]), tracks })
 }

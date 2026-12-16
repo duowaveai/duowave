@@ -591,16 +591,11 @@ impl CharactersService {
         self.sync();
         let wants_voice = body.voice != Some(false);
         if let Some(rejected) = self.known().into_iter().filter_map(Result::err).find(|rejected| rejected.id == id) {
-            return Err(ApiError::bad_request(crate::tr!(
-                "Персонаж не выбирается: {problem}.",
-                problem = rejected.problem
-            )));
+            return Err(ApiError::bad_request(crate::tr!(services::character_cannot_be, problem = rejected.problem)));
         }
         if let Some(character) = self.character(id) {
             if wants_voice && !voice_allowed && (character.speaks() || character.fallback_voice.is_some()) {
-                return Err(ApiError::forbidden(
-                    crate::tr!("Голос персонажа меняет тот, у кого право на голоса (models.manage); выберите без голоса: \"voice\": false."),
-                ));
+                return Err(ApiError::forbidden(crate::tr!(services::character_s_voice)));
             }
             self.personas.choose(persona_of(&character, body.tones.as_ref()), actor.clone())?;
             tracing::info!(target: "characters", "{} answers now", character.id);
@@ -613,7 +608,7 @@ impl CharactersService {
         }
         let card = persona_presets().into_iter().find(|preset| preset.id == id);
         let Some(card) = card else {
-            return Err(ApiError::not_found(crate::tr!("Нет персонажа {id}.", id = id)));
+            return Err(ApiError::not_found(crate::tr!(services::there_is_no_character, id = id)));
         };
         let persona = if card.id == ALICE {
             // Her voice is the one chosen: only the text and the positions change.
@@ -637,7 +632,7 @@ impl CharactersService {
         }
         let card = persona_presets().into_iter().find(|preset| preset.id == id);
         let Some(card) = card else {
-            return Err(ApiError::not_found(crate::tr!("Нет персонажа {id}.", id = id)));
+            return Err(ApiError::not_found(crate::tr!(services::there_is_no_character, id = id)));
         };
         if card.id == ALICE {
             let positions = alice_positions(None);
@@ -699,7 +694,7 @@ impl crate::ear::word::WordCharacter for CharactersService {
         let actor = Actor {
             kind: crate::core::identity::PrincipalKind::System,
             id: "activator".into(),
-            name: crate::tr!("слово «{word}»", word = word),
+            name: crate::tr!(services::word_word, word = word),
         };
         if let Err(error) = self.personas.choose(persona_of(&character, None), Some(actor.clone())) {
             tracing::warn!(target: "characters", "{}: not switched by its word: {}", character.id, error.message);
@@ -731,7 +726,7 @@ fn station_voice(character: &Character) -> VoiceView {
         fallback: card.map(|card| FallbackView { title: card.clone(), card_id: card, installed: false }),
         needs: None,
         progress: None,
-        reason: Some(crate::tr!("Голоса персонажей звучат с компьютера: их модели там.")),
+        reason: Some(crate::tr!(services::character_voices_sound)),
     }
 }
 

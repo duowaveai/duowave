@@ -57,7 +57,7 @@ impl Backups {
     }
 
     fn dir(&self) -> Result<&Path, String> {
-        self.dir.as_deref().ok_or_else(|| crate::tr!("копии настроек некуда сохранить: у DuoWave нет папки данных"))
+        self.dir.as_deref().ok_or_else(|| crate::tr!(placement::settings_copy_has))
     }
 
     /// Keeps a sealed package and lets the oldest beyond ten go.
@@ -115,11 +115,11 @@ impl Backups {
     /// A copy, sealed as it was kept.
     pub fn read(&self, id: &str) -> Result<Value, String> {
         if !id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-') {
-            return Err(crate::tr!("нет такой копии"));
+            return Err(crate::tr!(placement::no_such_copy));
         }
         let path = self.dir()?.join(format!("{id}.json"));
-        let text = std::fs::read(&path).map_err(|_| crate::tr!("нет такой копии"))?;
-        serde_json::from_slice(&text).map_err(|_| crate::tr!("копия повреждена"))
+        let text = std::fs::read(&path).map_err(|_| crate::tr!(placement::no_such_copy))?;
+        serde_json::from_slice(&text).map_err(|_| crate::tr!(placement::copy_is_damaged))
     }
 }
 

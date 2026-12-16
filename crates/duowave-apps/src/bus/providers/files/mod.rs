@@ -217,7 +217,7 @@ impl Files {
             return preview::document_preview(path, side, self.media.previews()).map_err(BusError::Failed);
         }
         let sniffed = media::engine::sniff_file(path)
-            .ok_or_else(|| BusError::Failed(crate::tr!("«{name}» — не фото, не видео и не звук", name = name)))?;
+            .ok_or_else(|| BusError::Failed(crate::tr!(plugins::name_is_not, name = name)))?;
         media::engine::picture_now(path, sniffed, side, self.media.previews()).map_err(BusError::Failed)
     }
 
@@ -328,7 +328,7 @@ impl Files {
             let used = Places::size_of(&self.places.files);
             if used + bytes > STATION_ALL_MAX {
                 return Err(BusError::Failed(crate::tr!(
-                    "на колонке нет памяти под файлы: занято {used} КБ из {max} КБ",
+                    plugins::no_room_for,
                     used = used / 1024,
                     max = STATION_ALL_MAX / 1024
                 )));
@@ -339,7 +339,7 @@ impl Files {
             let used = Places::size_of(&spot.root);
             if used + bytes > quota {
                 return Err(BusError::Failed(crate::tr!(
-                    "своя папка полна: занято {used} КБ из {max} КБ",
+                    plugins::its_own_folder,
                     used = used / 1024,
                     max = quota / 1024
                 )));
@@ -368,7 +368,7 @@ impl Files {
     fn refused(&self, spot: &Spot, letter: &Letter, why: path::Refused) -> BusError {
         match why {
             path::Refused::Missing if spot.kind == Kind::Attached => {
-                BusError::NotFound(crate::tr!("папки «{name}» сейчас нет", name = self.title(&spot.folder)))
+                BusError::NotFound(crate::tr!(plugins::folder_name_is, name = self.title(&spot.folder)))
             }
             _ => BusError::NotFound(letter.to.to_string()),
         }
@@ -380,9 +380,9 @@ impl Files {
             ["app", id] => self.bus().map(|bus| bus.title_of(&Address::app(id))).unwrap_or_else(|| id.to_string()),
             ["home", name] => places::label(name).unwrap_or_else(|| name.to_string()),
             ["home", _, item] => item.to_string(),
-            ["person", id] => crate::tr!("личное {id}", id = id),
-            ["project", id] => crate::tr!("проект {id}", id = id),
-            [WORKS, id] => crate::tr!("работа {id}", id = id),
+            ["person", id] => crate::tr!(plugins::personal_id, id = id),
+            ["project", id] => crate::tr!(plugins::project_id, id = id),
+            [WORKS, id] => crate::tr!(plugins::work_id, id = id),
             _ => folder.to_string(),
         }
     }
@@ -390,22 +390,16 @@ impl Files {
     /// An address no folder holds, with the shapes that do: an error says what to pass, not only what was wrong (the
     /// hand check of 11.12, finding 13).
     fn unknown(&self, to: &Address) -> BusError {
-        BusError::NotFound(crate::tr!(
-            "{to}; адреса папок: files/home/<папка>/…, files/project/<id>/…, files/person/<id>/…, files/app/<id>/…",
-            to = to
-        ))
+        BusError::NotFound(crate::tr!(plugins::to_folders_addresses, to = to))
     }
 
     /// The address a file takes where `to` names a folder: inside it; in the home folder, a name that is no folder
     /// there goes inside one of its folders (`files/home/notes.txt` is a folder of the home folder, not a file).
     fn file_shape(&self, spot: &Spot, to: &Address) -> String {
         if spot.kind == Kind::Home && spot.rest.is_empty() && !spot.root.is_dir() {
-            return crate::tr!(
-                "files/home/<папка>/<имя файла>, папки дома: {folders}",
-                folders = HOME_FOLDERS.join(", ")
-            );
+            return crate::tr!(plugins::files_home_folder, folders = HOME_FOLDERS.join(", "));
         }
-        crate::tr!("{folder}/<имя файла>", folder = to)
+        crate::tr!(plugins::folder_file_name, folder = to)
     }
 
     /// Puts a file or a folder in the spot's bin, or removes it at once where there is none.
@@ -445,9 +439,9 @@ impl Files {
         let person = letter.trail.authority() == Authority::Person
             && letter.trail.root.principal().is_some_and(|principal| principal.role != Some(Role::Guest));
         if !person {
-            return Err(BusError::Denied(crate::tr!("открыть флешку можно только по слову человека")));
+            return Err(BusError::Denied(crate::tr!(plugins::flash_drive_can)));
         }
-        let drives = self.drives().ok_or_else(|| BusError::Failed(crate::tr!("здесь флешки не подключают")))?;
+        let drives = self.drives().ok_or_else(|| BusError::Failed(crate::tr!(plugins::flash_drives_are)))?;
         let id = match letter.input.get("offer").and_then(Value::as_str) {
             Some(id) => id.to_string(),
             None => drives
@@ -456,11 +450,11 @@ impl Files {
                 .rev()
                 .find(|offer| offer.kind == drives::OfferKind::Drive)
                 .map(|offer| offer.id)
-                .ok_or_else(|| BusError::NotFound(crate::tr!("новой флешки нет")))?,
+                .ok_or_else(|| BusError::NotFound(crate::tr!(plugins::there_is_no)))?,
         };
-        let offer = drives.offer(&id).ok_or_else(|| BusError::NotFound(crate::tr!("этого предложения уже нет")))?;
+        let offer = drives.offer(&id).ok_or_else(|| BusError::NotFound(crate::tr!(plugins::this_offer_is)))?;
         if offer.kind != drives::OfferKind::Drive {
-            return Err(BusError::Denied(crate::tr!("папку с диска подключают нажатием в пульте")));
+            return Err(BusError::Denied(crate::tr!(plugins::folder_from_disk)));
         }
         let by = letter.trail.root.principal().map(|principal| principal.id.clone());
         if letter.handle == "skip" {
@@ -489,10 +483,7 @@ impl Files {
         let reads =
             matches!(letter.handle.as_str(), "list" | "stat" | "read" | "copy" | "find" | "text" | "preview" | "media");
         if reads && letter.trail.through_cloud() && !rule.model {
-            return Err(BusError::Denied(crate::tr!(
-                "модель дома в облаке, а папка «{name}» ей закрыта: галочка «Модель может читать» в разделе «Папки»",
-                name = self.title(&spot.folder)
-            )));
+            return Err(BusError::Denied(crate::tr!(plugins::home_s_model, name = self.title(&spot.folder))));
         }
         Ok(())
     }
@@ -515,7 +506,7 @@ impl Files {
         let writes = matches!(letter.handle.as_str(), "write" | "remove" | "move" | "mkdir");
         // A copy puts into its destination only: the source may be read only (a drive, the music).
         if writes && spot.read_only {
-            return Err(BusError::Denied(crate::tr!("«{name}» только для чтения", name = self.title(&spot.folder))));
+            return Err(BusError::Denied(crate::tr!(plugins::name_is_read, name = self.title(&spot.folder))));
         }
         if spot.kind == Kind::AttachedList {
             return match letter.handle.as_str() {
@@ -524,7 +515,7 @@ impl Files {
                 "offers" => Ok(json!({ "offers": self.drives().map(|drives| drives.offers()).unwrap_or_default() })),
                 "look" | "skip" => self.answer_offer(letter),
                 other => Err(BusError::NotFound(crate::tr!(
-                    "{to}: нет действия «{verb}»; есть {verbs}",
+                    plugins::to_no_action,
                     to = letter.to,
                     verbs = "list, stat, offers, look, skip",
                     verb = other
@@ -535,7 +526,7 @@ impl Files {
         // (it left an empty folder named as the file in the home folder: the hand check of 11.12, finding 13).
         if letter.handle == "write" && spot.rest.is_empty() {
             return Err(BusError::Failed(crate::tr!(
-                "write: «{to}» — папка, а не файл; передайте адрес файла: {shape}",
+                plugins::write_to_is,
                 to = letter.to,
                 shape = self.file_shape(&spot, &letter.to)
             )));
@@ -570,7 +561,7 @@ impl Files {
             "find" => {
                 let query = input.get("query").and_then(Value::as_str).unwrap_or_default().trim().to_string();
                 if query.is_empty() {
-                    return Err(BusError::Failed(crate::tr!("find: {query: что искать}")));
+                    return Err(BusError::Failed(crate::tr!(plugins::find_query_what)));
                 }
                 let dir = path::existing(&spot.root, &spot.rest).map_err(refused)?;
                 let limit = input.get("limit").and_then(Value::as_u64).unwrap_or(10) as usize;
@@ -604,7 +595,7 @@ impl Files {
                 let (_, found) = path::open(&spot.root, &spot.rest).map_err(refused)?;
                 let audio = media::engine::sniff_file(&found).is_some_and(|sniffed| sniffed.kind == MediaKind::Audio);
                 if !audio {
-                    return Err(BusError::Failed(crate::tr!("это не звук: колонка играет mp3, ogg, m4a, flac, wav")));
+                    return Err(BusError::Failed(crate::tr!(plugins::this_is_not)));
                 }
                 let app =
                     (letter.from.kind() == address::APP).then(|| letter.from.name().unwrap_or_default().to_string());
@@ -619,10 +610,7 @@ impl Files {
                 if let Some(names) = input.get("names").and_then(Value::as_array) {
                     let dir = path::existing(&spot.root, &spot.rest).map_err(refused)?;
                     if !dir.is_dir() {
-                        return Err(BusError::Failed(crate::tr!(
-                            "names: «{to}» — не папка; names передают с адресом папки, а файл — без names",
-                            to = letter.to
-                        )));
+                        return Err(BusError::Failed(crate::tr!(plugins::names_to_is, to = letter.to)));
                     }
                     let links: Vec<Value> = names
                         .iter()
@@ -636,7 +624,7 @@ impl Files {
                                 .then(|| path::open(&spot.root, &rest).ok())
                                 .flatten()
                                 .map(|(_, found)| found)
-                                .ok_or_else(|| crate::tr!("файла нет"));
+                                .ok_or_else(|| crate::tr!(plugins::there_is_no_such));
                             match found.and_then(|found| self.link(&spot, letter, &found, probe)) {
                                 Ok(mut link) => {
                                     link["name"] = json!(name);
@@ -665,11 +653,11 @@ impl Files {
                 let (mut file, _) = path::open(&spot.root, &spot.rest).map_err(refused)?;
                 let meta = file.metadata().map_err(failed)?;
                 if meta.is_dir() {
-                    return Err(BusError::Failed(crate::tr!("это папка: её список — list")));
+                    return Err(BusError::Failed(crate::tr!(plugins::this_is_folder)));
                 }
                 if meta.len() > self.max_file() {
                     return Err(BusError::Failed(crate::tr!(
-                        "файл больше {max} МБ: такой читают по частям или ссылкой",
+                        plugins::file_is_larger,
                         max = self.max_file() / 1024 / 1024
                     )));
                 }
@@ -678,7 +666,7 @@ impl Files {
                 let as_text = input.get("as").and_then(Value::as_str) == Some("text");
                 Ok(match (as_text, String::from_utf8(bytes.clone())) {
                     (true, Ok(text)) => json!({ "text": text, "size": bytes.len() }),
-                    (true, Err(_)) => return Err(BusError::Failed(crate::tr!("файл не текст: читайте без as: text"))),
+                    (true, Err(_)) => return Err(BusError::Failed(crate::tr!(plugins::file_is_not))),
                     (false, _) => json!({ "base64": B64.encode(&bytes), "size": bytes.len() }),
                 })
             }
@@ -688,12 +676,12 @@ impl Files {
                         (Some(text), _) => text.as_bytes().to_vec(),
                         (None, Some(data)) => B64
                             .decode(data.split_once(',').map(|(_, data)| data).unwrap_or(data))
-                            .map_err(|_| BusError::Failed(crate::tr!("base64 не читается")))?,
-                        (None, None) => return Err(BusError::Failed(crate::tr!("write: {text} или {base64}"))),
+                            .map_err(|_| BusError::Failed(crate::tr!(plugins::base64_cannot_be)))?,
+                        (None, None) => return Err(BusError::Failed(crate::tr!(plugins::write_text_or))),
                     };
                 if bytes.len() as u64 > self.max_file() {
                     return Err(BusError::Failed(crate::tr!(
-                        "файл больше {max} МБ",
+                        plugins::file_is_larger_than,
                         max = self.max_file() / 1024 / 1024
                     )));
                 }
@@ -738,7 +726,7 @@ impl Files {
             }
             "remove" => {
                 if spot.rest.is_empty() {
-                    return Err(BusError::Denied(crate::tr!("саму папку не удалить")));
+                    return Err(BusError::Denied(crate::tr!(plugins::folder_itself_cannot)));
                 }
                 // The entry itself — a link is taken away as a link, never followed to what it points at.
                 let entry = path::entry(&spot.root, &spot.rest).map_err(refused)?;
@@ -751,30 +739,30 @@ impl Files {
                     .get("to")
                     .and_then(Value::as_str)
                     .and_then(|to| Address::parse(to).ok())
-                    .ok_or_else(|| BusError::Failed(crate::tr!("move: {to: адрес, куда}")))?;
+                    .ok_or_else(|| BusError::Failed(crate::tr!(plugins::move_to_address)))?;
                 let target = self.places.spot(&to).ok_or_else(|| self.unknown(&to))?;
                 if target.read_only || target.kind == Kind::AttachedList {
                     return Err(BusError::Denied(crate::tr!(
-                        "в «{name}» не положить",
+                        plugins::nothing_can_be,
                         name = self.title(&target.folder)
                     )));
                 }
                 if target.rest.is_empty() {
                     return Err(BusError::Failed(crate::tr!(
-                        "to: «{to}» — это папка; передайте адрес внутри неё: {shape}",
+                        plugins::to_to_is,
                         to = to,
                         shape = self.file_shape(&target, &to)
                     )));
                 }
                 if spot.rest.is_empty() {
-                    return Err(BusError::Denied(crate::tr!("саму папку не перенести")));
+                    return Err(BusError::Denied(crate::tr!(plugins::folder_itself_cannot_be)));
                 }
                 let from = path::entry(&spot.root, &spot.rest).map_err(refused)?;
                 self.made(&target)?;
                 let destination =
                     path::writable(&target.root, &target.rest).map_err(|why| self.refused(&target, letter, why))?;
                 if destination.symlink_metadata().is_ok() {
-                    return Err(BusError::Failed(crate::tr!("в «{to}» уже есть такое", to = to)));
+                    return Err(BusError::Failed(crate::tr!(plugins::to_already_has, to = to)));
                 }
                 if target.root != spot.root {
                     let size = Places::size_of(&from).max(from.symlink_metadata().map(|meta| meta.len()).unwrap_or(0));
@@ -793,17 +781,17 @@ impl Files {
                     .get("to")
                     .and_then(Value::as_str)
                     .and_then(|to| Address::parse(to).ok())
-                    .ok_or_else(|| BusError::Failed(crate::tr!("copy: {to: адрес, куда}")))?;
+                    .ok_or_else(|| BusError::Failed(crate::tr!(plugins::copy_to_address)))?;
                 let target = self.places.spot(&to).ok_or_else(|| self.unknown(&to))?;
                 if target.read_only || target.kind == Kind::AttachedList {
                     return Err(BusError::Denied(crate::tr!(
-                        "в «{name}» не положить",
+                        plugins::nothing_can_be,
                         name = self.title(&target.folder)
                     )));
                 }
                 if target.rest.is_empty() {
                     return Err(BusError::Failed(crate::tr!(
-                        "to: «{to}» — это папка; передайте адрес внутри неё: {shape}",
+                        plugins::to_to_is,
                         to = to,
                         shape = self.file_shape(&target, &to)
                     )));
@@ -816,7 +804,7 @@ impl Files {
                 let size = Places::size_of(&from).max(std::fs::metadata(&from).map(|meta| meta.len()).unwrap_or(0));
                 if size > self.max_file() && !from.is_dir() {
                     return Err(BusError::Failed(crate::tr!(
-                        "файл больше {max} МБ",
+                        plugins::file_is_larger_than,
                         max = self.max_file() / 1024 / 1024
                     )));
                 }
@@ -834,7 +822,7 @@ impl Files {
                 Ok(json!({ "address": copied.to_string() }))
             }
             other => Err(BusError::NotFound(crate::tr!(
-                "{to}: нет действия «{verb}»; есть {verbs}",
+                plugins::to_no_action,
                 to = letter.to,
                 verbs = VERBS.join(", "),
                 verb = other
@@ -927,7 +915,7 @@ impl Provider for Files {
                     Ok(_) | Err(_) => {
                         let to = to.to_string();
                         return Box::pin(async move {
-                            Err(BusError::Denied(crate::tr!("положить в «{to}» нельзя без связи «правит»", to = to)))
+                            Err(BusError::Denied(crate::tr!(plugins::nothing_can_be_put, to = to)))
                         });
                     }
                 }
@@ -941,45 +929,41 @@ impl Provider for Files {
 /// What a folder can do, on the ladder (a Турбо's flash drive at the centre too: `home::turbo_devices::files`).
 pub fn handles_of(spot: &Spot) -> Vec<Handle> {
     let mut handles = vec![
-        Handle::new("list", Level::See).titled(&crate::tr!("список")),
-        Handle::new("stat", Level::See).titled(&crate::tr!("размер и время")),
+        Handle::new("list", Level::See).titled(&crate::tr!(plugins::list)),
+        Handle::new("stat", Level::See).titled(&crate::tr!(plugins::size_and_time)),
     ];
     if spot.kind == Kind::AttachedList {
-        handles.push(Handle::new("offers", Level::See).titled(&crate::tr!("что можно подключить")));
-        handles.push(Handle::new("look", Level::Call).titled(&crate::tr!("открыть флешку по слову человека")));
-        handles.push(Handle::new("skip", Level::Call).titled(&crate::tr!("не открывать флешку")));
+        handles.push(Handle::new("offers", Level::See).titled(&crate::tr!(plugins::what_can_be)));
+        handles.push(Handle::new("look", Level::Call).titled(&crate::tr!(plugins::open_flash_drive)));
+        handles.push(Handle::new("skip", Level::Call).titled(&crate::tr!(plugins::do_not_open)));
         return handles;
     }
     // A work's folder (an agent's card): read, shown in the chat, copied into a folder of the home. Only by the chat's
     // right of the person who started the chain.
     if spot.kind == Kind::Work {
         let chat = Some(use_of(CapabilityName::Chat));
-        handles.push(Handle::new("read", Level::Call).titled(&crate::tr!("читать")));
-        handles.push(Handle::new("text", Level::Call).titled(&crate::tr!("читать текст документа")));
-        handles.push(Handle::new("preview", Level::Call).titled(&crate::tr!("показать картинку")));
-        handles.push(
-            Handle::new("media", Level::Call).titled(&crate::tr!("показать и сыграть: пульт, окно, экран компьютера")),
-        );
-        handles.push(Handle::new("copy", Level::Call).titled(&crate::tr!("копировать в папку дома")));
+        handles.push(Handle::new("read", Level::Call).titled(&crate::tr!(plugins::read)));
+        handles.push(Handle::new("text", Level::Call).titled(&crate::tr!(plugins::read_document_s)));
+        handles.push(Handle::new("preview", Level::Call).titled(&crate::tr!(plugins::show_picture)));
+        handles.push(Handle::new("media", Level::Call).titled(&crate::tr!(plugins::show_and_play)));
+        handles.push(Handle::new("copy", Level::Call).titled(&crate::tr!(plugins::copy_to_home)));
         return handles.into_iter().map(|handle| handle.needs(chat.clone())).collect();
     }
-    handles.push(Handle::new("find", Level::See).titled(&crate::tr!("искать по именам")));
-    handles.push(Handle::new("read", Level::Call).titled(&crate::tr!("читать")));
-    handles.push(Handle::new("text", Level::Call).titled(&crate::tr!("читать текст документа")));
-    handles.push(Handle::new("preview", Level::Call).titled(&crate::tr!("показать картинку")));
-    handles.push(Handle::new("play", Level::Call).titled(&crate::tr!("сыграть на колонке")));
-    handles.push(
-        Handle::new("media", Level::Call).titled(&crate::tr!("показать и сыграть: пульт, окно, экран компьютера")),
-    );
-    handles.push(Handle::new("copy", Level::Call).titled(&crate::tr!("копировать в папку дома")));
+    handles.push(Handle::new("find", Level::See).titled(&crate::tr!(plugins::search_by_names)));
+    handles.push(Handle::new("read", Level::Call).titled(&crate::tr!(plugins::read)));
+    handles.push(Handle::new("text", Level::Call).titled(&crate::tr!(plugins::read_document_s)));
+    handles.push(Handle::new("preview", Level::Call).titled(&crate::tr!(plugins::show_picture)));
+    handles.push(Handle::new("play", Level::Call).titled(&crate::tr!(plugins::play_on_speaker)));
+    handles.push(Handle::new("media", Level::Call).titled(&crate::tr!(plugins::show_and_play)));
+    handles.push(Handle::new("copy", Level::Call).titled(&crate::tr!(plugins::copy_to_home)));
     if !spot.read_only {
-        handles.push(Handle::new("write", Level::Edit).titled(&crate::tr!("класть и менять")));
-        handles.push(Handle::new("mkdir", Level::Edit).titled(&crate::tr!("заводить папки")));
-        handles.push(Handle::new("move", Level::Edit).titled(&crate::tr!("переносить")));
-        handles.push(Handle::new("remove", Level::Edit).titled(&crate::tr!("удалять")));
+        handles.push(Handle::new("write", Level::Edit).titled(&crate::tr!(plugins::put_and_change)));
+        handles.push(Handle::new("mkdir", Level::Edit).titled(&crate::tr!(plugins::create_folders)));
+        handles.push(Handle::new("move", Level::Edit).titled(&crate::tr!(plugins::move_text)));
+        handles.push(Handle::new("remove", Level::Edit).titled(&crate::tr!(plugins::delete)));
     }
     for news in ["file.added", "file.changed", "file.removed"] {
-        handles.push(Handle::new(news, Level::Listen).titled(&crate::tr!("новость папки")));
+        handles.push(Handle::new(news, Level::Listen).titled(&crate::tr!(plugins::folder_news)));
     }
     handles
 }

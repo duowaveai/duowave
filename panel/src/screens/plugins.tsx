@@ -645,7 +645,7 @@ export function InstalledPackageSheet({
           : view.enabled
             ? bare(tr.plugins.panelCards)
             : bare(tr.plugins.panelWhenOn);
-    const status = runs && (view.lastCallAt || view.problem || view.lastError);
+    const status = runs && (view.lastCallAt || view.problem || view.lastError || view.offFor);
     const where = view.runs.length > 0 ? view.runs.map((place) => ({ pc: tr.plugins.runsPc, station: tr.plugins.runsStation, stationServer: tr.plugins.runsStationServer })[place] ?? place).join(', ') : null;
 
     return (
@@ -722,6 +722,11 @@ export function InstalledPackageSheet({
                     {runs && keepsSchedule(view) && <ScheduleBlock id={view.id} admin={admin} />}
                     {status && (
                         <WinSection title={tr.plugins.statusTitle} group>
+                            {view.offFor && !view.enabled && (
+                                <div class="k-row">
+                                    <span class="k-row-s">{tr.plugins.offFor(view.offFor)}</span>
+                                </div>
+                            )}
                             {view.problem && (
                                 <div class="k-row">
                                     <span class="k-row-s k-apps-bad" role="alert">

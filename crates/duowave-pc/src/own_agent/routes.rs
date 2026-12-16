@@ -85,7 +85,7 @@ fn lines_of(given: Option<&str>) -> Result<usize, ApiError> {
         Some(given) => given
             .parse::<usize>()
             .map(|lines| lines.clamp(1, LOG_LINES_MAX))
-            .map_err(|_| ApiError::bad_request(crate::tr!("lines: сколько строк, числом."))),
+            .map_err(|_| ApiError::bad_request(crate::tr!(own_agent::lines_how_many))),
     }
 }
 
@@ -95,7 +95,7 @@ async fn log(Uses(agent): Uses<Arc<OwnAgent>>, caller: Caller, Query(query): Que
         .kind
         .as_deref()
         .and_then(LogKind::parse)
-        .ok_or_else(|| ApiError::bad_request(crate::tr!("kind: net или console.")))?;
+        .ok_or_else(|| ApiError::bad_request(crate::tr!(own_agent::kind_net_or)))?;
     let lines = lines_of(query.lines.as_deref())?;
     let lines = tokio::task::spawn_blocking(move || agent.log_tail(kind, lines))
         .await
@@ -169,7 +169,8 @@ async fn remove(
     let failed = |why| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, why);
     match removal.one.as_deref().map(str::trim).filter(|id| !id.is_empty()) {
         Some(id) => {
-            let kind = super::boxes::by_id(id).ok_or_else(|| ApiError::bad_request(crate::tr!("Такой машины нет.")))?;
+            let kind = super::boxes::by_id(id)
+                .ok_or_else(|| ApiError::bad_request(crate::tr!(own_agent::there_is_no_such_machine)))?;
             agent.remove_box(kind, keep).await.map_err(failed)?;
         }
         None => agent.remove(keep).await.map_err(failed)?,

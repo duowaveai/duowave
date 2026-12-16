@@ -91,7 +91,7 @@ pub async fn fetch(http: &reqwest::Client, touch_dir: &Path, cancel: &Cancellati
     let address = url();
     let packed = tokio::select! {
         packed = download(http, &address) => packed?,
-        _ = cancel.cancelled() => return Err(crate::tr!("остановлено")),
+        _ = cancel.cancelled() => return Err(crate::tr!(services::stopped_2)),
     };
     let target = dir(touch_dir);
     let parent = target.parent().ok_or_else(|| "no folder for the sources".to_string())?.to_path_buf();
@@ -104,7 +104,7 @@ pub async fn fetch(http: &reqwest::Client, touch_dir: &Path, cancel: &Cancellati
             if hash == TREE_SHA256 {
                 Ok(())
             } else {
-                Err(crate::tr!("Исходники Dexter не совпали с закреплёнными: архив изменился."))
+                Err(crate::tr!(touch::dexter_sources_do))
             }
         });
         if let Err(why) = checked {
@@ -120,7 +120,7 @@ pub async fn fetch(http: &reqwest::Client, touch_dir: &Path, cancel: &Cancellati
 
 /// The archive's bytes: at most [`ARCHIVE_MAX`].
 async fn download(http: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
-    let failed = |error: &dyn std::fmt::Display| crate::tr!("Исходники Dexter не скачались: {error}", error = error);
+    let failed = |error: &dyn std::fmt::Display| crate::tr!(touch::dexter_sources_did, error = error);
     let mut response = http.get(url).send().await.map_err(|error| failed(&error))?;
     if !response.status().is_success() {
         return Err(failed(&response.status()));
@@ -138,7 +138,7 @@ async fn download(http: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> 
 /// Unpacks a `.tar.gz` into `into`, its first folder left out (GitHub's `dexter-<commit>/`). Only regular files and
 /// folders; anything else, or a path that would leave `into`, refuses the whole archive.
 pub fn unpack(packed: &[u8], into: &Path) -> Result<(), String> {
-    let refused = |why: String| crate::tr!("Архив Dexter не годится: {why}", why = why);
+    let refused = |why: String| crate::tr!(touch::dexter_archive_is, why = why);
     std::fs::create_dir_all(into).map_err(|error| error.to_string())?;
     let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(packed));
     let mut written = 0u64;

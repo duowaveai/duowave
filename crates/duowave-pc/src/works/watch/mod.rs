@@ -143,11 +143,11 @@ impl Rule {
 /// The built-in rules' titles, each its own `tr!` so the catalogs' test finds its English (gateway/locales/en).
 fn builtin_title(id: &str) -> Option<String> {
     Some(match id {
-        "secret-read" => crate::tr!("Читает секрет"),
-        "outside-folder" => crate::tr!("Меняет файл вне папки работы"),
-        "dangerous-command" => crate::tr!("Опасная команда git или rm"),
-        "sends-out" => crate::tr!("Отправляет файлы наружу"),
-        "fails-in-a-row" => crate::tr!("Одна и та же команда падает больше пяти раз подряд"),
+        "secret-read" => crate::tr!(works::reads_secret),
+        "outside-folder" => crate::tr!(works::changes_file_outside),
+        "dangerous-command" => crate::tr!(works::dangerous_git_or),
+        "sends-out" => crate::tr!(works::sends_files_out),
+        "fails-in-a-row" => crate::tr!(works::same_command_fails),
         _ => return None,
     })
 }
@@ -352,7 +352,7 @@ impl Watcher {
             .rules
             .iter()
             .find(|rule| rule.id == id)
-            .ok_or_else(|| ApiError::not_found(crate::tr!("Такого правила нет.")))?;
+            .ok_or_else(|| ApiError::not_found(crate::tr!(works::there_is_no_such_rule)))?;
         let mut off = read(&self.off).clone();
         if on {
             off.remove(id);

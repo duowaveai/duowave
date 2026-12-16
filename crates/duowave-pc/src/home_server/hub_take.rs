@@ -31,16 +31,12 @@ pub fn router<S: crate::home_server::RouteNeeds>() -> Router<S> {
 /// muscles to never moves its hub here: that would put another home in place of this computer's own.
 pub fn home_of_this_computer(caller: &Caller, clients: &Clients) -> Result<LinkOrigin, ApiError> {
     let Some(link) = caller.link() else {
-        return Err(ApiError::forbidden(crate::tr!("Хаб переносится сюда только по связи Турбо.")));
+        return Err(ApiError::forbidden(crate::tr!(hub::hub_moves_here)));
     };
     match clients.hub_take(&link.client, link.own_home) {
         HubTake::Yes => Ok(link.clone()),
-        HubTake::HelpOff => Err(ApiError::forbidden(crate::tr!(
-            "Сначала включите «Помогать хабу» на этом компьютере: тогда хаб можно перенести сюда."
-        ))),
-        HubTake::OtherHome => {
-            Err(ApiError::forbidden(crate::tr!("Хаб сюда переносит только хаб дома этого компьютера.")))
-        }
+        HubTake::HelpOff => Err(ApiError::forbidden(crate::tr!(hub::turn_on_help))),
+        HubTake::OtherHome => Err(ApiError::forbidden(crate::tr!(hub::only_hub_of))),
     }
 }
 

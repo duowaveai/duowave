@@ -91,15 +91,10 @@ fn turn_of(timeout: &Value) -> Result<Option<(u64, TimeUp)>, String> {
         return Ok(None);
     }
     let Some(seconds) = timeout.get("seconds").and_then(Value::as_f64) else {
-        return Err(crate::tr!("нет seconds"));
+        return Err(crate::tr!(plugins::no_seconds));
     };
     if !(TURN_MIN_S as f64..=TURN_MAX_S as f64).contains(&seconds) {
-        return Err(crate::tr!(
-            "seconds {seconds} — вне {min}–{max}",
-            seconds = seconds,
-            min = TURN_MIN_S,
-            max = TURN_MAX_S
-        ));
+        return Err(crate::tr!(plugins::seconds_seconds_is, seconds = seconds, min = TURN_MIN_S, max = TURN_MAX_S));
     }
     let seconds = seconds.round() as u64;
     if let Some(handler) = timeout.get("handler").and_then(Value::as_str).filter(|handler| !handler.trim().is_empty()) {
@@ -107,7 +102,7 @@ fn turn_of(timeout: &Value) -> Result<Option<(u64, TimeUp)>, String> {
     }
     match timeout.get("say").and_then(Value::as_str).map(str::trim).filter(|say| !say.is_empty()) {
         Some(say) => Ok(Some((seconds, TimeUp::Say(say.chars().take(1000).collect())))),
-        None => Err(crate::tr!("нужен handler или say")),
+        None => Err(crate::tr!(plugins::handler_or_say)),
     }
 }
 
@@ -119,15 +114,13 @@ const STATION_LISTENS_S: u64 = 5;
 /// listens without «Алиса».
 pub fn turn_warning(answer: &Value) -> Option<String> {
     if answer.get("timeout").is_some() {
-        return Some(crate::tr!("timeout — только внутри continue: {handler, timeout}; так таймер хода не встанет."));
+        return Some(crate::tr!(plugins::timeout_belongs_only));
     }
     match turn_of(answer.get("continue").and_then(|next| next.get("timeout"))?) {
-        Err(why) => Some(crate::tr!("Таймер хода не встанет: {why}.", why = why)),
-        Ok(Some((seconds, _))) if seconds > STATION_LISTENS_S => Some(crate::tr!(
-            "Таймер хода {seconds} с: без «Алиса» колонка слушает около {listens} с, под конец отвечать — с «Алиса».",
-            seconds = seconds,
-            listens = STATION_LISTENS_S
-        )),
+        Err(why) => Some(crate::tr!(plugins::turn_timer_will, why = why)),
+        Ok(Some((seconds, _))) if seconds > STATION_LISTENS_S => {
+            Some(crate::tr!(plugins::turn_timer_seconds, seconds = seconds, listens = STATION_LISTENS_S))
+        }
         Ok(_) => None,
     }
 }
@@ -393,11 +386,7 @@ impl PluginSkill {
         }
         outcome.listen = answer.get("listen").and_then(Value::as_bool).unwrap_or(false);
         if answer.contains_key("timeout") {
-            host.note_line(
-                plugin,
-                "warn",
-                &crate::tr!("таймер хода не встал: timeout — только внутри continue: {handler, timeout}"),
-            );
+            host.note_line(plugin, "warn", &crate::tr!(plugins::turn_timer_did));
         }
         // The conversation goes on with the plugin: the next words come back to it without the wake word.
         let next = match answer.get("continue") {
@@ -441,7 +430,7 @@ impl PluginSkill {
                     outcome.on_spoken = Some(Box::new(move |ended_ms| timers.arm(device, id, ended_ms)));
                 }
             }
-            Some(Err(why)) => host.note_line(plugin, "warn", &crate::tr!("таймер хода не встал: {why}", why = why)),
+            Some(Err(why)) => host.note_line(plugin, "warn", &crate::tr!(plugins::turn_timer_did_not, why = why)),
             Some(Ok(None)) | None => {}
         }
         self.going().insert(device.clone(), going);

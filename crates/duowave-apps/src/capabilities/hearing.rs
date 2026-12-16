@@ -21,9 +21,8 @@ pub async fn pcm_of(path: &Path) -> Result<(Vec<i16>, u32), String> {
     if let Ok(wav) = crate::speech::audio::pcm::decode_wav(&bytes) {
         return Ok((wav.pcm, wav.sample_rate));
     }
-    let ffmpeg = crate::gateway::media::stream::find_ffmpeg().ok_or_else(|| {
-        crate::tr!("{file}: не WAV, а ffmpeg на этом компьютере нет — слух берёт только WAV", file = file_name(path))
-    })?;
+    let ffmpeg = crate::gateway::media::stream::find_ffmpeg()
+        .ok_or_else(|| crate::tr!(services::file_not_wav, file = file_name(path)))?;
     let output = tokio::process::Command::new(ffmpeg)
         .args(["-v", "error", "-i"])
         .arg(path)
@@ -35,7 +34,7 @@ pub async fn pcm_of(path: &Path) -> Result<(Vec<i16>, u32), String> {
     if !output.status.success() {
         let why = String::from_utf8_lossy(&output.stderr);
         return Err(crate::tr!(
-            "{file}: звук не прочитался — {why}",
+            services::file_sound_did,
             file = file_name(path),
             why = why.trim().chars().take(200).collect::<String>()
         ));
@@ -61,20 +60,20 @@ pub async fn recognize_file(
     let seconds = pcm.len() / rate.max(1) as usize;
     if seconds > MAX_SECONDS {
         return Err(crate::tr!(
-            "{file}: длиннее {minutes} мин — слух берёт до {max} мин",
+            services::file_longer_than,
             file = file_name(path),
             minutes = seconds / 60,
             max = MAX_SECONDS / 60
         ));
     }
     if !recognizer.available() {
-        return Err(crate::tr!("слух сейчас недоступен: распознавание не настроено или далеко"));
+        return Err(crate::tr!(services::hearing_is_not));
     }
     let deadline = Duration::from_secs((seconds as u64 * 4).max(30));
     tokio::time::timeout(deadline, recognizer.recognize_heard(&pcm, rate, language, cancel))
         .await
-        .map_err(|_| crate::tr!("слух не ответил за {seconds} с", seconds = deadline.as_secs()))?
-        .map_err(|error| crate::tr!("слух не распознал: {error}", error = error))
+        .map_err(|_| crate::tr!(services::hearing_did_not, seconds = deadline.as_secs()))?
+        .map_err(|error| crate::tr!(services::hearing_did_not_recognize, error = error))
 }
 
 #[cfg(test)]

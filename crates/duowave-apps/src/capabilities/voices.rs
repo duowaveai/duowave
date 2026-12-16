@@ -96,7 +96,7 @@ pub trait VoiceProvider: Send + Sync {
     /// The owner's key for it, typed in the panel; none removes it.
     fn set_key(&self, key: Option<&str>) -> Result<(), String> {
         let _ = key;
-        Err(crate::tr!("этому поставщику ключ не нужен"))
+        Err(crate::tr!(services::this_provider_needs))
     }
     /// How far an app's text goes with it now: home (the computer's server at home), or out of it (a cloud).
     fn reach(&self) -> Reach {
@@ -115,7 +115,7 @@ pub struct Voices {
 
 /// What a provider says while the regulator keeps its road in.
 fn closed() -> String {
-    crate::tr!("Регулятор «Что может уходить из дома» не пускает облака по ключам.")
+    crate::tr!(services::what_may_leave)
 }
 
 /// A provider as the registry gives it out: under the regulator — one whose text would leave the house while the
@@ -239,7 +239,7 @@ impl Voices {
             if providers.iter().any(|provider| provider.kept_in()) {
                 return Err(closed());
             }
-            return Err(crate::tr!("голосов нет: сервер голоса не настроен, ключей облачных голосов нет"));
+            return Err(crate::tr!(services::no_voices_voice));
         }
         let mut voices = Vec::new();
         let mut failed = Vec::new();
@@ -314,8 +314,7 @@ pub fn computer_card(model: &str, voice: &str) -> Value {
         ("silero", _) => ("CC BY-NC 4.0", false),
         _ => ("", false),
     };
-    let license =
-        if license.is_empty() { crate::tr!("лицензия не выяснена") } else { license.to_string() };
+    let license = if license.is_empty() { crate::tr!(services::licence_not_found) } else { license.to_string() };
     json!({
         "id": format!("{model}/{voice}"),
         "title": voice,
@@ -331,7 +330,7 @@ pub fn computer_card(model: &str, voice: &str) -> Value {
 
 /// No voice server at all: an app goes on without a voice (the feed's silent draft knows these words).
 fn no_server() -> String {
-    crate::tr!("голосов компьютера нет: сервер голоса не настроен")
+    crate::tr!(services::no_computer_voices)
 }
 
 impl VoiceProvider for Computer {
@@ -343,14 +342,14 @@ impl VoiceProvider for Computer {
         let ready = self.speech().is_some();
         ProviderCard {
             id: COMPUTER,
-            title: crate::tr!("Голоса компьютера"),
+            title: crate::tr!(services::computer_voices),
             ready,
-            needs: (!ready).then(|| crate::tr!("сервер голоса не настроен")),
+            needs: (!ready).then(|| crate::tr!(services::voice_server_is)),
             cloud: false,
             paid: false,
             words: false,
             key: None,
-            about: crate::tr!("Piper, Silero и свои голоса — на этом компьютере; текст не уходит из дома"),
+            about: crate::tr!(services::piper_silero_and),
             problem: None,
         }
     }
@@ -359,8 +358,10 @@ impl VoiceProvider for Computer {
         let speech = self.speech();
         Box::pin(async move {
             let speech = speech.ok_or_else(no_server)?;
-            let voices =
-                speech.computer_voices().await.map_err(|error| crate::tr!("сервер голоса: {error}", error = error))?;
+            let voices = speech
+                .computer_voices()
+                .await
+                .map_err(|error| crate::tr!(services::voice_server_error, error = error))?;
             Ok(voices
                 .iter()
                 .flat_map(|(model, voices)| voices.iter().map(move |voice| computer_card(model, voice)))
@@ -372,14 +373,11 @@ impl VoiceProvider for Computer {
         let speech = self.speech();
         Box::pin(async move {
             let speech = speech.ok_or_else(no_server)?;
-            let (model, name) = line
-                .voice
-                .split_once('/')
-                .ok_or_else(|| crate::tr!("голос компьютера — «движок/голос», например piper/denis"))?;
+            let (model, name) = line.voice.split_once('/').ok_or_else(|| crate::tr!(services::computer_voice_is))?;
             let wav = speech
                 .synthesize_wav_as(model, name, &line.text, &cancel)
                 .await
-                .map_err(|error| crate::tr!("голос не озвучил: {error}", error = error))?;
+                .map_err(|error| crate::tr!(services::voice_did_not, error = error))?;
             Ok(Spoken { bytes: wav.to_vec(), ext: "wav", alignment: None, words: Vec::new() })
         })
     }

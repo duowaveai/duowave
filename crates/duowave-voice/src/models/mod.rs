@@ -14,7 +14,7 @@ pub mod station {
     use crate::platform::http::ApiError;
 
     pub fn not_in_this_build_text() -> String {
-        crate::tr!("Свои модели — только в DuoWave для компьютера: в этой сборке (для колонки) их нет.")
+        crate::tr!(services::own_models_exist)
     }
 
     /// `/api/v1/models` and everything under it: 501 in the envelope — but the computer's voice for the station's

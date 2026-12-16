@@ -117,6 +117,7 @@ impl Refresh {
         let Some(kept) = signed::read_kept(&self.index_path(), &self.keys) else { return Vec::new() };
         let Ok(index) = serde_json::from_slice::<Index>(&kept.data) else { return Vec::new() };
         self.packs.set_offered(offered(&index));
+        self.packs.set_indexed(indexed(&index));
         let mut taken = Vec::new();
         for (kind, code, entry) in entries(&index) {
             if !self.packs.registered(kind) {
@@ -168,6 +169,7 @@ impl Refresh {
             }
         };
         self.packs.set_offered(offered(&index));
+        self.packs.set_indexed(indexed(&index));
         let held = self.packs.held();
         for (kind, code, entry) in entries(&index) {
             if !self.packs.registered(kind) || !held.contains(&code) {
@@ -261,8 +263,8 @@ fn entries(index: &Index) -> Vec<(Kind, String, &Entry)> {
     out
 }
 
-/// The languages the index has packs of: a draft while any kind of it is; a language without the commands' pack does
-/// not speak, so it is left out.
+/// The languages the index has packs of: a draft while any speech kind of it is; a language without the commands'
+/// pack does not speak, so it is left out.
 fn offered(index: &Index) -> BTreeMap<String, Status> {
     let mut out: BTreeMap<String, Status> = BTreeMap::new();
     let entries = entries(index);
@@ -271,8 +273,8 @@ fn offered(index: &Index) -> BTreeMap<String, Status> {
             out.insert(code.clone(), Status::Checked);
         }
     }
-    for (_, code, entry) in &entries {
-        if entry.status == Status::Draft {
+    for (kind, code, entry) in &entries {
+        if Kind::SPEECH.contains(kind) && entry.status == Status::Draft {
             if let Some(status) = out.get_mut(code) {
                 *status = Status::Draft;
             }
@@ -283,6 +285,15 @@ fn offered(index: &Index) -> BTreeMap<String, Status> {
 
 fn said(packs: &[(Kind, String)]) -> String {
     packs.iter().map(|(kind, code)| format!("{kind}/{code}")).collect::<Vec<_>>().join(", ")
+}
+
+/// Every kind's languages in the index, with the status of each pack.
+fn indexed(index: &Index) -> BTreeMap<Kind, BTreeMap<String, Status>> {
+    let mut out: BTreeMap<Kind, BTreeMap<String, Status>> = BTreeMap::new();
+    for (kind, code, entry) in entries(index) {
+        out.entry(kind).or_default().insert(code, entry.status);
+    }
+    out
 }
 
 /// A pack's sha256 as the index writes it.

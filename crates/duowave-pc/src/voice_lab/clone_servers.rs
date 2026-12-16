@@ -255,7 +255,7 @@ impl CloneServers {
             return Ok(());
         }
         if !self.local(engine) {
-            return Err(crate::tr!("Сервер голоса {url} не отвечает.", url = self.url(engine)));
+            return Err(crate::tr!(services::voice_server_url, url = self.url(engine)));
         }
         let starting = {
             let mut starting = locked(&self.starting);
@@ -270,7 +270,7 @@ impl CloneServers {
                             .catch_unwind()
                             .await
                             .unwrap_or_else(|_| {
-                                let why = crate::tr!("сервер голоса не запустился: {why}", why = panicked());
+                                let why = crate::tr!(services::voice_server_did_not_start_why, why = panicked());
                                 locked(&servers.errors).insert(engine, why.clone());
                                 Err(why)
                             });
@@ -311,12 +311,12 @@ impl CloneServers {
     }
 
     async fn start(&self, engine: EngineId, start: StartOptions) -> Result<(), String> {
-        let platform = (self.options.platform)().ok_or_else(|| crate::tr!("Система ещё не проверена.").to_string())?;
+        let platform = (self.options.platform)().ok_or_else(|| crate::tr!(services::system_has_not).to_string())?;
         locked(&self.errors).remove(&engine);
         let runtime = self.options.runtime_dir.join(engine.as_str());
         let python = python_of(&runtime, platform.os);
         if !python.exists() {
-            return Err(crate::tr!("Модель не установлена."));
+            return Err(crate::tr!(services::model_is_not));
         }
         let port = url::Url::parse(&self.url(engine)).ok().and_then(|url| url.port()).unwrap_or(80);
         let instance = uuid();
@@ -406,12 +406,12 @@ impl CloneServers {
         let tail = read_tail(&log_path);
         let why = if exited.load(Ordering::SeqCst) {
             if tail.is_empty() {
-                crate::tr!("сервер голоса не запустился")
+                crate::tr!(services::voice_server_did_not_start_2)
             } else {
-                crate::tr!("сервер голоса не запустился: {why}", why = tail)
+                crate::tr!(services::voice_server_did_not_start_why, why = tail)
             }
         } else {
-            crate::tr!("сервер голоса не ответил за две минуты — модель грузится слишком долго").to_string()
+            crate::tr!(services::voice_server_did_not_answer_in).to_string()
         };
         locked(&self.errors).insert(engine, why.clone());
         Err(why)
@@ -742,7 +742,7 @@ mod tests {
         let clone = fixture.make_with(spawner.clone(), env);
         let start = StartOptions { device: Device::Mps, limit_mb: 6000, threads: 4 };
         let failed = clone.ensure(EngineId::Omnivoice, start).await.unwrap_err();
-        assert_eq!(failed, crate::tr!("сервер голоса не запустился: {why}", why = panicked()));
+        assert_eq!(failed, crate::tr!(services::voice_server_did_not_start_why, why = panicked()));
         let state = clone.state(EngineId::Omnivoice).await;
         assert_eq!((state.up, state.starting, state.error), (false, false, Some(failed)));
         assert!(spawner.calls().is_empty());

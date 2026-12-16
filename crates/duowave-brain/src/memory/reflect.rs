@@ -264,7 +264,7 @@ impl Reflection {
             if let MemoryModel::Pick { provider, model } = &model {
                 let none = matches!(self.model.pick(provider, model), Err(None));
                 if provider.trim().is_empty() || model.trim().is_empty() || none {
-                    return Err(ApiError::bad_request(crate::tr!("Такой модели нет среди моделей дома.")));
+                    return Err(ApiError::bad_request(crate::tr!(services::there_is_no_such_model)));
                 }
             }
             self.settings.set(&MEMORY_MODEL, &model, actor.clone())?;
@@ -284,17 +284,12 @@ impl Reflection {
     /// The memory's model now, or why there is none.
     fn pick(&self) -> Result<ModelSlot, String> {
         match self.model_choice() {
-            MemoryModel::Brain => {
-                self.model.brain().ok_or_else(|| crate::tr!("Ждёт модель: в «Модели» ничего не выбрано.").to_string())
-            }
+            MemoryModel::Brain => self.model.brain().ok_or_else(|| crate::tr!(services::waiting_for_model).to_string()),
             MemoryModel::Pick { provider, model } => self.model.pick(&provider, &model).map_err(|why| match why {
-                Some(why) => crate::tr!("Ждёт модель «{model}»: {why}.", model = model, why = why),
-                None => crate::tr!("Ждёт модель: «{model}» больше нет среди моделей дома. Выберите модель памяти в её настройках.", model = model),
+                Some(why) => crate::tr!(services::waiting_for_model_model, model = model, why = why),
+                None => crate::tr!(services::waiting_for_model_model_is, model = model),
             }),
-            MemoryModel::Home => self.model.home().ok_or_else(|| {
-                crate::tr!("Ждёт свою модель: дома её нет. Выберите модель памяти, домашнюю или облачную, в настройках памяти.")
-                    .to_string()
-            }),
+            MemoryModel::Home => self.model.home().ok_or_else(|| crate::tr!(services::waiting_for_its).to_string()),
         }
     }
 
@@ -343,7 +338,7 @@ impl Reflection {
                 Ok(Some(input)) => input,
                 Ok(None) => break,
                 Err(error) => {
-                    broke = Some(crate::tr!("Не прочитала память: {error}", error = error));
+                    broke = Some(crate::tr!(services::could_not_read, error = error));
                     break;
                 }
             };
@@ -353,7 +348,7 @@ impl Reflection {
                 Ok(answer) => answer,
                 Err(error) => {
                     broke = Some(crate::tr!(
-                        "{model} не ответила: {why}",
+                        services::model_did_not_answer_why,
                         model = slot.title,
                         why = short(&error.to_string(), 160)
                     ));
@@ -361,14 +356,14 @@ impl Reflection {
                 }
             };
             let Some(plan) = parse_plan(&answer) else {
-                broke = Some(crate::tr!("{model} ответила не списком действий; попробую ещё раз.", model = slot.title));
+                broke = Some(crate::tr!(services::model_did_not_answer_with, model = slot.title));
                 break;
             };
             let checked = check(&plan, &input, &mut budget);
             match self.apply(&night.run_id, &input, &checked) {
                 Ok(applied) => tally.add(&input, applied, checked.skipped),
                 Err(error) => {
-                    broke = Some(crate::tr!("Не записала: {error}", error = error));
+                    broke = Some(crate::tr!(services::could_not_write, error = error));
                     break;
                 }
             }
@@ -633,7 +628,7 @@ impl SleepPart for Reflection {
     }
 
     fn title(&self) -> String {
-        crate::tr!("Рефлексия")
+        crate::tr!(services::reflection)
     }
 
     fn enabled(&self) -> bool {
@@ -642,13 +637,13 @@ impl SleepPart for Reflection {
 
     fn work(&self) -> Result<(), String> {
         if !self.memory.enabled() {
-            return Err(crate::tr!("Память выключена."));
+            return Err(crate::tr!(services::memory_is_off));
         }
         if !self.order() && !self.day() {
-            return Err(crate::tr!("Обе её части выключены: «Порядок» и «Итог дня»."));
+            return Err(crate::tr!(services::both_of_its));
         }
         if self.pending() == 0 {
-            return Err(crate::tr!("Новых разговоров нет: обдумывать нечего."));
+            return Err(crate::tr!(services::there_are_no));
         }
         Ok(())
     }
@@ -774,31 +769,28 @@ impl Tally {
     fn summary(&self, slot: &ModelSlot) -> String {
         let a = &self.applied;
         if self.passes == 0 {
-            return crate::tr!("Обдумывать было нечего.");
+            return crate::tr!(services::there_was_nothing);
         }
         let mut parts = Vec::new();
         let changed = a.merged + a.closed + a.past + a.dated + a.aliases + a.importance;
         if changed > 0 {
             parts.push(crate::tr!(
-                "{changed} {word}",
+                services::changed_word,
                 changed = changed,
                 word = crate::locale::text::translate(plural(changed, "перемена", "перемены", "перемен"), &[])
             ));
         }
         if !a.days.is_empty() {
             parts.push(crate::tr!(
-                "итог дня за {days}",
+                services::day_summary_for,
                 days = a.days.iter().map(|day| short_day(day)).collect::<Vec<_>>().join(", ")
             ));
         }
-        let what = if parts.is_empty() {
-            crate::tr!("ничего менять не понадобилось").to_string()
-        } else {
-            parts.join(", ")
-        };
-        let cloud = if slot.cloud { crate::tr!(", в облаке") } else { String::new() };
+        let what =
+            if parts.is_empty() { crate::tr!(services::nothing_needed_changing).to_string() } else { parts.join(", ") };
+        let cloud = if slot.cloud { crate::tr!(services::in_cloud) } else { String::new() };
         crate::tr!(
-            "Обдумала {count} {word}: {what}. Модель — {model} ({detail}{cloud}).",
+            services::thought_over_count,
             count = a.thought,
             word = crate::locale::text::translate(plural(a.thought, "разговор", "разговора", "разговоров"), &[]),
             what = what,
@@ -814,29 +806,28 @@ impl Tally {
         if let (Some(first), Some(last)) = (&self.first, &self.last) {
             let span =
                 if first == last { short_day(first) } else { format!("{}–{}", short_day(first), short_day(last)) };
-            lines.push(crate::tr!("Разговоры за {span}: {count}.", span = span, count = a.thought));
+            lines.push(crate::tr!(services::conversations_for_span, span = span, count = a.thought));
         }
         for (count, what) in [
-            (a.merged, crate::tr!("Склеено повторов")),
-            (a.closed, crate::tr!("Закрыто устаревших")),
-            (a.past, crate::tr!("Убрано в историю")),
-            (a.dated, crate::tr!("Даты вместо «завтра»")),
-            (a.aliases, crate::tr!("Новые имена")),
-            (a.importance, crate::tr!("Важность пересчитана")),
+            (a.merged, crate::tr!(services::duplicates_merged)),
+            (a.closed, crate::tr!(services::outdated_closed)),
+            (a.past, crate::tr!(services::moved_to_history)),
+            (a.dated, crate::tr!(services::dates_instead_of)),
+            (a.aliases, crate::tr!(services::new_names)),
+            (a.importance, crate::tr!(services::importance_recalculated)),
         ] {
             if count > 0 {
-                lines.push(crate::tr!("{what}: {count}.", what = what, count = count));
+                lines.push(crate::tr!(services::what_count, what = what, count = count));
             }
         }
         if !a.diaries.is_empty() {
             lines.push(crate::tr!(
-                "Дневник: {titles}.",
+                services::diary_titles,
                 titles = a.diaries.iter().map(|id| title(id)).collect::<Vec<_>>().join(", ")
             ));
         }
         if self.skipped > 0 {
-            lines
-                .push(crate::tr!("Не прошли проверку: {count} (не те записи, повторы, лишнее).", count = self.skipped));
+            lines.push(crate::tr!(services::failed_check_count, count = self.skipped));
         }
         lines
     }

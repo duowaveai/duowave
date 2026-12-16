@@ -166,11 +166,11 @@ pub fn client_without_redirects() -> reqwest::Client {
 /// error's chain tells a refused connection, a reset, a timeout and a broken TLS handshake apart.
 pub fn why_failed(error: &reqwest::Error) -> String {
     let what = if error.is_timeout() {
-        crate::tr!("нет ответа вовремя")
+        crate::tr!(plugins::no_answer_in)
     } else if error.is_connect() {
-        crate::tr!("не удалось соединиться")
+        crate::tr!(plugins::could_not_connect)
     } else {
-        crate::tr!("связь оборвалась")
+        crate::tr!(plugins::connection_broke_off)
     };
     format!("{what} ({})", deepest_cause(error))
 }

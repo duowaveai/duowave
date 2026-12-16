@@ -1,0 +1,62 @@
+// Bengali: a draft by scripts/i18n/draft-panel.mjs from en/variants.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/variants';
+
+const bn: PartialTranslation<typeof ru> = {
+    title: 'যেখানে শোনা, চিন্তা ও ভয়েস চলে',
+    variant: {
+        advised: 'আমাদের পরামর্শ',
+        local: 'এই কম্পিউটারে',
+        cloud: 'ইন্টারনেটের মাধ্যমে',
+        own: 'নিজের মতো',
+    },
+    variantSub: {
+        advised: 'শোনা ও ভয়েস চলে এই কম্পিউটারে। চিন্তা করে আপনার AI।',
+        local: 'সবকিছু চলে এই কম্পিউটারে। ইন্টারনেটে কিছুই যায় না।',
+        cloud: 'সবকিছু চলে ইন্টারনেটের মাধ্যমে। কিছুই ডাউনলোড করতে হয় না।',
+        own: 'প্রতিটি অংশ আপনি নিজেই বেছে নেন।',
+    },
+    parts: { hearing: 'শোনা', thinking: 'চিন্তা', voice: 'ভয়েস' },
+    side: { here: 'এই কম্পিউটারে', cloud: 'ইন্টারনেটের মাধ্যমে', none: 'বেছে নেওয়া হয়নি' },
+    preparing: 'প্রস্তুত হচ্ছে',
+    preparingPercent: (percent: number) => `প্রস্তুত হচ্ছে, ${percent}%`,
+    failed: 'কাজ করছে না',
+    fix: {
+        retry: 'আবার চেষ্টা করুন',
+        brain: 'একটি AI বেছে নিন',
+        key: 'কী পেস্ট করুন',
+        voice: 'ভয়েস বেছে নিন',
+        windows: 'Windows Security খুলুন',
+        cloud: 'ইন্টারনেটের মাধ্যমে ভয়েস',
+        language: '',
+    },
+    cannotYet: 'এখনও সম্ভব নয়।',
+    ownLead: 'নিজের মতো ভ্যারিয়েন্টে প্রতিটি অংশ আপনি নিজেই বেছে নেন। ডান দিকের লেবেল দেখায় সেটি কম্পিউটারেই থাকে নাকি ইন্টারনেটে যায়।',
+    hearingTitle: 'কী দিয়ে শোনা হবে',
+    first: 'আপনার ভাষার জন্য প্রথমটি',
+    better: 'আপনার ভাষার জন্য আরও নির্ভুল',
+    serving: 'এখন শুনছে',
+    downloaded: (mb: number) => `${mb} মেগাবাইট, আগেই ডাউনলোড হয়েছে।`,
+    toDownload: (mb: number) => `${mb} মেগাবাইট।`,
+    download: 'ডাউনলোড',
+    choose: 'বেছে নিন',
+    cloudHearing: 'ইন্টারনেটের একটি সেবা',
+    cloudHearingSub: 'OpenAI বা Groq। কিছুই ডাউনলোড করতে হয় না।',
+    cloudVoice: 'ইন্টারনেট থেকে ভয়েস',
+    cloudVoiceSub: 'OpenAI-এর ভয়েস। প্রতিটি উত্তরের জন্য সেবাটি টাকা নেয়।',
+    hereVoice: 'এই কম্পিউটারের ভয়েস',
+    thinkingChange: 'বদলান',
+    voiceChips: 'উত্তরের ভয়েস',
+    voiceMore: 'আরও ভয়েস ও চরিত্র',
+    voiceInstalling: (title: string) => `ভয়েস “${title}” বসানো হচ্ছে।`,
+    bridge: 'ডাউনলোড হওয়া পর্যন্ত ইন্টারনেটের মাধ্যমে শুনুন',
+    bridgeOn: 'মডেল ডাউনলোড হওয়া পর্যন্ত ইন্টারনেট শোনে।',
+    bridgeOff: 'মডেলের জন্য অপেক্ষা করুন',
+    details: 'আরও',
+    firstNote: 'আপনি তাড়াতাড়ি শুরু করতে পারেন, তাই DuoWave আগে আপনার ভাষার একটি ছোট শোনার মডেল ডাউনলোড করে। আরও নির্ভুল মডেল পরে ডাউনলোড করা যায়।',
+    keyNote: 'একটি OpenAI বা Groq কী একসঙ্গে শোনা, ভয়েস ও চিন্তার জন্য কাজ করে।',
+    changing: 'বদলানো হচ্ছে…',
+    sameRows: 'একই তিনটি সারি সেটিংস-এর ভয়েস বিভাগে আছে।',
+};
+
+export default bn;

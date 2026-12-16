@@ -198,30 +198,25 @@ pub fn compose(prompt: &str, tones: &[Tone], positions: &BTreeMap<String, usize>
 /// bigger than `max`.
 fn asset(assets: &Path, value: Option<&Value>, what: &str, kinds: &[&str], max: u64) -> Result<String, String> {
     let path = value.and_then(Value::as_str).map(str::trim).filter(|path| !path.is_empty());
-    let path = path.ok_or_else(|| crate::tr!("{what}: путь к файлу в assets/", what = what))?;
+    let path = path.ok_or_else(|| crate::tr!(services::what_path_to, what = what))?;
     let parts: Vec<Component> = Path::new(path).components().collect();
     let inside =
         parts.iter().all(|part| matches!(part, Component::Normal(name) if !name.to_string_lossy().starts_with('.')));
     if !inside || path.contains('\\') {
-        return Err(crate::tr!("{what}: «{path}» — путь внутри assets/, без «..»", what = what, path = path));
+        return Err(crate::tr!(services::what_path_path, what = what, path = path));
     }
     let extension = Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     if !kinds.contains(&extension.as_str()) {
-        return Err(crate::tr!(
-            "{what}: «{path}» — нужен файл {kinds}",
-            what = what,
-            path = path,
-            kinds = kinds.join(", ")
-        ));
+        return Err(crate::tr!(services::what_path_kinds, what = what, path = path, kinds = kinds.join(", ")));
     }
     let file = assets.join(path);
-    let meta = std::fs::symlink_metadata(&file)
-        .map_err(|_| crate::tr!("{what}: нет файла «{path}» в assets/", what = what, path = path))?;
+    let meta =
+        std::fs::symlink_metadata(&file).map_err(|_| crate::tr!(services::what_there_is, what = what, path = path))?;
     if !meta.is_file() {
-        return Err(crate::tr!("{what}: «{path}» — не файл", what = what, path = path));
+        return Err(crate::tr!(services::what_path_is, what = what, path = path));
     }
     if meta.len() > max {
-        return Err(crate::tr!("{what}: «{path}» больше {size} КБ", what = what, path = path, size = max / 1024));
+        return Err(crate::tr!(services::what_path_is_over, what = what, path = path, size = max / 1024));
     }
     Ok(path.to_string())
 }
@@ -238,22 +233,22 @@ fn tone_id(id: &str) -> bool {
 fn tones(value: Option<&Value>, problems: &mut Vec<String>) -> Vec<Tone> {
     let Some(value) = value else { return Vec::new() };
     let Some(items) = value.as_array() else {
-        problems.push(crate::tr!("tones: список регуляторов"));
+        problems.push(crate::tr!(services::tones_list_of));
         return Vec::new();
     };
     if items.len() > MAX_TONES {
-        problems.push(crate::tr!("tones: не больше {max}", max = MAX_TONES));
+        problems.push(crate::tr!(services::tones_no_more, max = MAX_TONES));
     }
     let mut found: Vec<Tone> = Vec::new();
     for (index, item) in items.iter().enumerate().take(MAX_TONES) {
         let at = format!("tones[{index}]");
         let id = text(item, "id").unwrap_or_default();
         if !tone_id(&id) {
-            problems.push(crate::tr!("{at}: id — строчные латинские буквы, цифры и «-»", at = at));
+            problems.push(crate::tr!(services::at_id_lowercase, at = at));
             continue;
         }
         if found.iter().any(|tone| tone.id == id) {
-            problems.push(crate::tr!("{at}: id «{id}» дважды", at = at, id = id));
+            problems.push(crate::tr!(plugins::at_id_id, at = at, id = id));
             continue;
         }
         let title: String = text(item, "title").unwrap_or_else(|| id.clone()).chars().take(40).collect();
@@ -266,16 +261,16 @@ fn tones(value: Option<&Value>, problems: &mut Vec<String>) -> Vec<Tone> {
                 })
                 .collect(),
             _ => {
-                problems.push(crate::tr!("{at}: options — от 2 до {max} положений", at = at, max = MAX_OPTIONS));
+                problems.push(crate::tr!(services::at_options_from, at = at, max = MAX_OPTIONS));
                 continue;
             }
         };
         if options.iter().any(|option| option.label.is_empty()) {
-            problems.push(crate::tr!("{at}: у каждого положения нужна label", at = at));
+            problems.push(crate::tr!(services::at_every_position, at = at));
             continue;
         }
         if options.iter().any(|option| option.line.chars().count() > MAX_LINE) {
-            problems.push(crate::tr!("{at}: строка положения — до {max} знаков", at = at, max = MAX_LINE));
+            problems.push(crate::tr!(services::at_position_s, at = at, max = MAX_LINE));
             continue;
         }
         let default = match item.get("default") {
@@ -283,11 +278,7 @@ fn tones(value: Option<&Value>, problems: &mut Vec<String>) -> Vec<Tone> {
             Some(position) => match position.as_u64().map(|position| position as usize) {
                 Some(position) if position < options.len() => position,
                 _ => {
-                    problems.push(crate::tr!(
-                        "{at}: default — номер положения от 0 до {last}",
-                        at = at,
-                        last = options.len() - 1
-                    ));
+                    problems.push(crate::tr!(services::at_default_position, at = at, last = options.len() - 1));
                     continue;
                 }
             },
@@ -313,16 +304,16 @@ fn character(package: &CharacterPackage, value: &Value, index: usize) -> Result<
     };
     let mut problems = Vec::new();
     if local.is_none() {
-        problems.push(crate::tr!("id: строчные латинские буквы, цифры и «-», с буквы"));
+        problems.push(crate::tr!(services::id_lowercase_latin));
     }
     let description = text(value, "description")
         .or_else(|| manifest.description.clone())
         .map(|description| description.chars().take(500).collect());
     let prompt = text(value, "prompt").unwrap_or_default();
     if prompt.is_empty() {
-        problems.push(crate::tr!("нет prompt"));
+        problems.push(crate::tr!(services::no_prompt));
     } else if prompt.chars().count() > MAX_PROMPT {
-        problems.push(crate::tr!("prompt: до {max} знаков", max = MAX_PROMPT));
+        problems.push(crate::tr!(services::prompt_up_to, max = MAX_PROMPT));
     }
     let gender = match text(value, "gender").as_deref() {
         None => None,
@@ -330,7 +321,7 @@ fn character(package: &CharacterPackage, value: &Value, index: usize) -> Result<
         Some("female") => Some(Gender::Female),
         Some("any" | "neutral") => Some(Gender::Any),
         Some(other) => {
-            problems.push(crate::tr!("gender «{other}»: male, female или any", other = other));
+            problems.push(crate::tr!(services::gender_other_male, other = other));
             None
         }
     };
@@ -341,7 +332,7 @@ fn character(package: &CharacterPackage, value: &Value, index: usize) -> Result<
         })
     };
     if color.as_deref().is_some_and(|color| !hex(color)) {
-        problems.push(crate::tr!("color: цвет вида #7A8CA5"));
+        problems.push(crate::tr!(services::color_color_like));
     }
     let avatar = match value.get("avatar") {
         None => None,
@@ -370,13 +361,13 @@ fn character(package: &CharacterPackage, value: &Value, index: usize) -> Result<
                 }
             }
         }
-        Some(_) => problems.push(crate::tr!("samples: не больше {max} фраз", max = MAX_SAMPLES)),
+        Some(_) => problems.push(crate::tr!(services::samples_no_more, max = MAX_SAMPLES)),
     }
     let fallback_voice = text(value, "fallbackVoice");
     if fallback_voice.as_deref().is_some_and(|voice| {
         voice.len() > 100 || !voice.chars().all(|c| c.is_ascii_alphanumeric() || "-_./:".contains(c))
     }) {
-        problems.push(crate::tr!("fallbackVoice: id карточки голоса, например piper-denis"));
+        problems.push(crate::tr!(services::fallbackvoice_voice_card));
     }
     let mut voices = BTreeMap::new();
     let mut skipped = Vec::new();
@@ -396,7 +387,7 @@ fn character(package: &CharacterPackage, value: &Value, index: usize) -> Result<
                 }
             }
         }
-        Some(_) => problems.push(crate::tr!("voices: снимки по id модели")),
+        Some(_) => problems.push(crate::tr!(services::voices_snapshots_by)),
     }
     let reference = match value.get("ref") {
         None => None,
@@ -409,7 +400,7 @@ fn character(package: &CharacterPackage, value: &Value, index: usize) -> Result<
                     None
                 }
                 (Ok(_), None) => {
-                    problems.push(crate::tr!("ref: нужен text — слова образца"));
+                    problems.push(crate::tr!(services::ref_text_is));
                     None
                 }
             }
@@ -421,13 +412,9 @@ fn character(package: &CharacterPackage, value: &Value, index: usize) -> Result<
         // `unknown`: no one checked whose it is — only from an own source or by hand (docs/plans/custom-feeds.md); the
         // panel says so beside the character.
         Some("synthetic" | "consent" | "unknown") => {}
-        Some(other) => {
-            problems.push(crate::tr!("voiceOrigin «{other}»: synthetic, consent или unknown", other = other))
-        }
+        Some(other) => problems.push(crate::tr!(services::voiceorigin_other_synthetic, other = other)),
         // A voice of someone who never agreed is not taken: whose it is must be said.
-        None if speaks => {
-            problems.push(crate::tr!("voiceOrigin: synthetic (голос по описанию) или consent (диктор с согласием)"))
-        }
+        None if speaks => problems.push(crate::tr!(services::voiceorigin_synthetic_voice)),
         None => {}
     }
     if !problems.is_empty() {
@@ -511,10 +498,10 @@ pub fn read(package: &CharacterPackage) -> Vec<Result<Character, Rejected>> {
         })]
     };
     let Some(list) = manifest.characters.as_ref() else {
-        return whole(crate::tr!("нет contributes.characters"));
+        return whole(crate::tr!(services::no_contributes_characters));
     };
     let Some(items) = list.as_array().filter(|items| !items.is_empty()) else {
-        return whole(crate::tr!("contributes.characters: непустой список персонажей"));
+        return whole(crate::tr!(services::contributes_characters_non));
     };
     let mut found: Vec<Result<Character, Rejected>> = Vec::new();
     for (index, item) in items.iter().enumerate() {
@@ -525,7 +512,7 @@ pub fn read(package: &CharacterPackage) -> Vec<Result<Character, Rejected>> {
                 package: manifest.id.clone(),
                 version: manifest.version.to_string(),
                 title: manifest.title.clone(),
-                problem: crate::tr!("не больше {max} персонажей в пакете", max = MAX_CHARACTERS),
+                problem: crate::tr!(services::no_more_than_max_characters, max = MAX_CHARACTERS),
             })
         } else {
             character(package, item, index)
@@ -544,7 +531,7 @@ pub fn read(package: &CharacterPackage) -> Vec<Result<Character, Rejected>> {
                 package: manifest.id.clone(),
                 version: manifest.version.to_string(),
                 title: manifest.title.clone(),
-                problem: crate::tr!("персонаж «{id}» дважды", id = id),
+                problem: crate::tr!(services::character_id_twice, id = id),
             });
         }
         found.push(checked);

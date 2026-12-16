@@ -189,18 +189,20 @@ impl crate::dialog::connectors::ContributedTools for ConnectorsService {
 
 fn mcp_view(server: McpServerState) -> ConnectorView {
     let status = match server.state {
-        McpState::Ready => ConnectorStatus::ready(crate::tr!("инструментов включено: {count}", count = server.tools)),
-        McpState::Off => ConnectorStatus::off(crate::tr!("выключен")),
-        McpState::Connecting => ConnectorStatus::configured(Some(crate::tr!("подключается"))),
-        McpState::Login => ConnectorStatus::error(crate::tr!("нужно войти")),
-        McpState::Error => ConnectorStatus::error(server.detail.unwrap_or_else(|| crate::tr!("не отвечает"))),
+        McpState::Ready => ConnectorStatus::ready(crate::tr!(services::tools_enabled_count, count = server.tools)),
+        McpState::Off => ConnectorStatus::off(crate::tr!(services::off)),
+        McpState::Connecting => ConnectorStatus::configured(Some(crate::tr!(services::connecting))),
+        McpState::Login => ConnectorStatus::error(crate::tr!(services::sign_in_is)),
+        McpState::Error => {
+            ConnectorStatus::error(server.detail.unwrap_or_else(|| crate::tr!(services::not_responding)))
+        }
     };
     ConnectorView {
         manifest: ConnectorManifest {
             id: format!("mcp:{}", server.id),
             kind: ConnectorKind::Mcp,
             title: server.title,
-            description: crate::tr!("MCP-сервер: инструменты для модели"),
+            description: crate::tr!(services::mcp_server_tools),
             cloud: server.cloud,
             env: Vec::new(),
             capabilities: None,
@@ -327,12 +329,12 @@ pub mod builtin {
             let asr = asr.clone();
             async move {
                 if !asr.enabled {
-                    return ConnectorStatus::off(crate::tr!("своё распознавание не используется"));
+                    return ConnectorStatus::off(crate::tr!(services::own_recognition_is));
                 }
                 if probe_with(&asr.base_url, asr.api_key.as_deref()).await {
                     ConnectorStatus::ready(asr.base_url.clone())
                 } else {
-                    ConnectorStatus::error(crate::tr!("{url} не отвечает", url = asr.base_url))
+                    ConnectorStatus::error(crate::tr!(services::url_is_not, url = asr.base_url))
                 }
             }
             .boxed()
@@ -419,18 +421,18 @@ pub mod builtin {
         let status: StatusFn = Arc::new(move || {
             let mode = modes.current();
             let status = if mode == PanelMode::Own {
-                ConnectorStatus::off(crate::tr!("режим «Ваш ИИ»: без Яндекса"))
+                ConnectorStatus::off(crate::tr!(services::your_ai_mode))
             } else if mode == PanelMode::Relay {
                 let state = if sessions.open() > 0 {
                     crate::dialog::connectors::ConnectorState::Ready
                 } else {
                     crate::dialog::connectors::ConnectorState::Configured
                 };
-                ConnectorStatus::new(state, Some(crate::tr!("колонка говорит с Яндексом сама")))
+                ConnectorStatus::new(state, Some(crate::tr!(services::speaker_talks_to)))
             } else if sessions.yandex_connected() {
-                ConnectorStatus::ready(crate::tr!("сессия открыта"))
+                ConnectorStatus::ready(crate::tr!(services::session_is_open))
             } else {
-                ConnectorStatus::configured(Some(crate::tr!("сессия откроется с колонкой")))
+                ConnectorStatus::configured(Some(crate::tr!(services::session_will_open)))
             };
             futures::future::ready(status).boxed()
         });
@@ -467,7 +469,7 @@ pub mod builtin {
             let status = if checked.enabled() {
                 ConnectorStatus::configured(Some(checked.description()))
             } else {
-                ConnectorStatus::unset(crate::tr!("модель не выбрана"))
+                ConnectorStatus::unset(crate::tr!(services::no_model_is))
             };
             futures::future::ready(status).boxed()
         });
@@ -503,12 +505,12 @@ pub mod builtin {
             let (url, key, voice, modes) = (url.clone(), key.clone(), voice.clone(), modes.clone());
             async move {
                 let Some(url) = url else {
-                    return ConnectorStatus::unset(crate::tr!("свой голосовой сервер не задан"));
+                    return ConnectorStatus::unset(crate::tr!(services::own_voice_server));
                 };
                 if probe_with(&url, key.as_deref()).await {
                     ConnectorStatus::ready(voice.describe(modes.current() != PanelMode::Own))
                 } else {
-                    ConnectorStatus::error(crate::tr!("{url} не отвечает", url = url))
+                    ConnectorStatus::error(crate::tr!(services::url_is_not, url = url))
                 }
             }
             .boxed()

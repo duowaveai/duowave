@@ -289,17 +289,17 @@ fn took(field: &Field, reply: Reply) -> Took {
                 .zip(values)
                 .find(|(option, value)| option.to_lowercase() == wanted || shown(value).to_lowercase() == wanted)
                 .map(|(_, value)| Took::Value(one(value, *many)))
-                .unwrap_or_else(|| Took::Again(crate::tr!("Выберите один из вариантов.")))
+                .unwrap_or_else(|| Took::Again(crate::tr!(works::choose_one_of)))
         }
         (Ask::Text { min, max, email }, Reply::Free(text)) => {
             let text = text.trim().to_string();
             let length = text.chars().count() as u64;
             if min.is_some_and(|min| length < min) {
-                Took::Again(crate::tr!("Ответ слишком короткий."))
+                Took::Again(crate::tr!(works::answer_is_too))
             } else if max.is_some_and(|max| length > max) {
-                Took::Again(crate::tr!("Ответ слишком длинный."))
+                Took::Again(crate::tr!(works::answer_is_too_long))
             } else if *email && !looks_like_email(&text) {
-                Took::Again(crate::tr!("Нужен адрес почты."))
+                Took::Again(crate::tr!(works::email_address_is))
             } else {
                 Took::Value(Value::String(text))
             }
@@ -320,20 +320,20 @@ fn number_of(text: &str, integer: bool, min: Option<f64>, max: Option<f64>) -> T
         text.trim().chars().filter(|c| !c.is_whitespace()).map(|c| if c == ',' { '.' } else { c }).collect();
     let Some(number) = written.parse::<f64>().ok().filter(|number| number.is_finite()) else {
         return Took::Again(if integer {
-            crate::tr!("Нужно целое число.")
+            crate::tr!(works::whole_number_is)
         } else {
-            crate::tr!("Нужно число.")
+            crate::tr!(works::number_is_needed)
         });
     };
     if integer && number.fract() != 0.0 {
-        return Took::Again(crate::tr!("Нужно целое число."));
+        return Took::Again(crate::tr!(works::whole_number_is));
     }
     if min.is_some_and(|min| number < min) || max.is_some_and(|max| number > max) {
         return Took::Again(match (min, max) {
-            (Some(min), Some(max)) => crate::tr!("Нужно число от {min} до {max}.", min = min, max = max),
-            (Some(min), None) => crate::tr!("Нужно число не меньше {min}.", min = min),
-            (None, Some(max)) => crate::tr!("Нужно число не больше {max}.", max = max),
-            (None, None) => crate::tr!("Нужно число."),
+            (Some(min), Some(max)) => crate::tr!(works::number_from_min, min = min, max = max),
+            (Some(min), None) => crate::tr!(works::number_of_at, min = min),
+            (None, Some(max)) => crate::tr!(works::number_of_at_most, max = max),
+            (None, None) => crate::tr!(works::number_is_needed),
         });
     }
     let value = if integer {

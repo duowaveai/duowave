@@ -145,6 +145,8 @@ pub struct App {
     pub agent_links: Arc<crate::mcp::agent_link::AgentLinks>,
     /// The home's skills for agents (docs/plans/agent-first.md, §8).
     pub agent_skills: Arc<crate::agent_skills::SkillStore>,
+    /// The home's sets (docs/plans/connections.md, §4): their skills, what they brought, their removal.
+    pub sets: Arc<crate::sets::SetsService>,
     /// The simple agent (docs/plans/agent-first.md, §5): its door, its engine, its limits.
     pub simple_agent: Arc<crate::agents::simple::SimpleAgent>,
     /// Our Thinking behind the door (docs/plans/thinking.md): the doors of the audio side stand on its switch.
@@ -325,6 +327,41 @@ impl App {
                 }
             }
         });
+        // The catalog read or its sources changed: the connection cards are read again at once, and a row whose card is
+        // newer takes its changes (docs/plans/connections.md, §1 «Updates»). A change of the connections agents can
+        // use: the boxes write the sets' `~~` blocks again (§4).
+        {
+            let (mcp, skills) = (Arc::downgrade(&self.mcp), Arc::downgrade(&self.agent_skills));
+            let mut events = self.events.subscribe();
+            tokio::spawn(async move {
+                use crate::core::events::GatewayEvent;
+                use tokio::sync::broadcast::error::RecvError;
+                let mut seen: Option<Vec<crate::agent_skills::Connected>> = None;
+                loop {
+                    let catalog = match events.recv().await {
+                        Ok(event) => match &*event {
+                            GatewayEvent::PackagesCatalog { .. } => true,
+                            GatewayEvent::McpChanged { .. } => false,
+                            _ => continue,
+                        },
+                        Err(RecvError::Lagged(_)) => continue,
+                        Err(RecvError::Closed) => return,
+                    };
+                    let Some(mcp) = mcp.upgrade() else { return };
+                    if catalog {
+                        mcp.cards_changed();
+                        continue;
+                    }
+                    let now = mcp.connected();
+                    if seen.as_ref().is_some_and(|seen| *seen != now) {
+                        if let Some(skills) = skills.upgrade() {
+                            skills.connections_changed();
+                        }
+                    }
+                    seen = Some(now);
+                }
+            });
+        }
         // The keyboards: the system's news of them first (a Mac), then the list and the keeper of idle ports.
         self.midi.start();
         // The home's devices keep what they saw at the Турбо: at each change of the helpers and every half minute
@@ -633,7 +670,7 @@ impl App {
                 };
                 Me {
                     id: me.as_ref().map(|me| me.id.clone()).unwrap_or_default(),
-                    name: me.map(|me| me.name).unwrap_or_else(|| crate::tr!("Это устройство")),
+                    name: me.map(|me| me.name).unwrap_or_else(|| crate::tr!(services::this_device)),
                     kind: if station { "station" } else { "computer" },
                     roles,
                 }
@@ -785,6 +822,7 @@ impl App {
         }
         // A sign-in's return comes to the address a browser on this computer reaches the gateway at.
         let oauth = Arc::new(OAuthService::new(config.app.public_port.unwrap_or(config.app.port), secrets.clone()));
+        duowave_brain::oauth::page::set_in_app(config.placement.managed_by.as_deref() == Some("desktop"));
         let source: Arc<dyn BrainSource> = brain.clone();
         let dialog = Arc::new(DialogService::new(config.dialog.clone(), personas.clone(), Some(source)));
         dialog.attach_memory(memory.clone());
@@ -1284,12 +1322,55 @@ impl App {
                             crate::plugins::manifest::PackageKind::App | crate::plugins::manifest::PackageKind::Plugin
                         )
                     })
-                    .filter(|package| host.is_active(&package.manifest.id))
+                    .filter(|package| host.is_active(&package.manifest.id) && !host.waits_for_key(&package.manifest.id))
                     .map(|package| crate::talk::layer::DeskApp {
                         id: package.manifest.id.clone(),
                         title: package.manifest.title.clone(),
                         turbo: package.manifest.face_at(here),
                         tools: package.manifest.contributes.tools.iter().map(|tool| tool.name.clone()).collect(),
+                    })
+                    .collect()
+            }));
+            // A connection of a kind came up: an app of that kind still waiting for its setting is switched off, with
+            // a note (docs/plans/connections.md, «Apps and connections of one kind»).
+            let apps = Arc::downgrade(&plugins);
+            mcp.set_on_ready(Arc::new(move |kind: &str, title: &str| {
+                let Some(apps) = apps.upgrade() else { return };
+                let (kind, title) = (kind.to_string(), title.to_string());
+                if kind == "other" {
+                    return;
+                }
+                tokio::spawn(async move { apps.switch_off_for(&kind, &title).await });
+            }));
+            // What the home lacks: an app waiting for its setting, with the connections of its kind that would do it
+            // too; none when one of them is already connected (docs/plans/connections.md, «Apps and connections of
+            // one kind»). The app itself is offered to no model while it waits.
+            let (apps, servers) = (Arc::downgrade(&plugins), Arc::downgrade(&mcp));
+            talk.set_missing(Arc::new(move || {
+                let (Some(apps), Some(servers)) = (apps.upgrade(), servers.upgrade()) else { return Vec::new() };
+                let connected: Vec<String> = servers.connected().into_iter().map(|row| row.category).collect();
+                let cards = servers.cards();
+                apps.visible_all()
+                    .iter()
+                    .filter(|package| apps.is_active(&package.manifest.id))
+                    .filter_map(|package| {
+                        let (needs, covers) = apps.waited(&package.manifest.id)?;
+                        if covers.iter().any(|kind| connected.contains(kind)) {
+                            return None;
+                        }
+                        let ways: Vec<String> = cards
+                            .all()
+                            .iter()
+                            .filter(|card| covers.iter().any(|kind| kind == card.category()))
+                            .map(|card| format!("«{}»", card.title))
+                            .take(3)
+                            .collect();
+                        let (app, needs) = (&package.manifest.title, needs.join(", "));
+                        Some(if ways.is_empty() {
+                            crate::tr!(plugins::app_app_waits, app = app, needs = &needs)
+                        } else {
+                            crate::tr!(plugins::app_app_waits_for, app = app, needs = &needs, ways = &ways.join(", "))
+                        })
                     })
                     .collect()
             }));
@@ -1543,6 +1624,14 @@ impl App {
             let live = live.clone();
             let store: Arc<dyn crate::talk::store::StoreCatalog> = catalog.clone();
             talk.set_store(Arc::downgrade(&store), settings.clone(), Arc::new(move || live.size() > 0));
+        }
+        // The catalog's connection cards (docs/plans/connections.md, §1): read in place from its copies, beside the
+        // built-in cards.
+        {
+            let catalog = Arc::downgrade(&catalog);
+            mcp.set_catalog_cards(Arc::new(move || {
+                catalog.upgrade().map(|catalog| catalog.connection_cards()).unwrap_or_default()
+            }));
         }
         let characters = CharactersService::new(db.clone(), events.clone(), personas.clone(), plugins.clone());
         memory.attach_characters(characters.clone());
@@ -1981,9 +2070,9 @@ impl App {
                         .no_chat();
                     outbox
                         .said_by(item, Channel::Chat, "chat:card")
-                        .map_err(|reason| crate::tr!("не сейчас: {why}", why = reason.words()))
+                        .map_err(|reason| crate::tr!(always_on::not_now_why, why = reason.words()))
                 };
-                let title = crate::tr!("Приложения");
+                let title = crate::tr!(plugins::apps);
                 let mut lines = Vec::new();
                 for person in &people {
                     let thread = crate::talk::threads::main_of(chat.db(), &person.id, now)
@@ -2107,6 +2196,10 @@ impl App {
             let (log, store_of) = (db.clone(), Arc::downgrade(&store));
             store.on_change(move |name, change, who| {
                 use crate::course::{self, kinds, Event, How};
+                // The connections changed: the boxes write the sets' `~~` blocks again; no skill changed.
+                if name == "connections" {
+                    return;
+                }
                 let origin = store_of.upgrade().and_then(|store| store.info(name)).map(|skill| skill.origin.as_str());
                 let who = if who == "person" { course::HOUSEHOLD.to_string() } else { who.to_string() };
                 let event = Event::new(
@@ -2127,6 +2220,9 @@ impl App {
             });
             home_line.set_skills(&store);
             workshop.set_skills(&store);
+            // A set's skill is told what this home connected for each `~~` word (docs/plans/connections.md, §4).
+            let connected_of = Arc::downgrade(&mcp);
+            store.set_connected(move || connected_of.upgrade().map(|mcp| mcp.connected()).unwrap_or_default());
             // A skill an agent wrote for a person's task is switched on by their «да» at its end (stage 3 of
             // docs/plans/agent-first-decisions.md).
             let switch_of = Arc::downgrade(&store);
@@ -2135,6 +2231,9 @@ impl App {
             }));
             store
         };
+        // The home's sets (docs/plans/connections.md, §4).
+        let sets = crate::sets::SetsService::new(db.clone(), plugins.clone(), catalog.clone(), mcp.clone());
+        sets.set_skills(&agent_skills);
         // The home's passport (docs/plans/agent-first.md, §9): every floor gives its list, and `home_brief` reads it.
         {
             use crate::talk::passport::{brain_parts, FnPart, PassportConnector};
@@ -2359,6 +2458,7 @@ impl App {
             home_line,
             agent_links,
             agent_skills,
+            sets,
             simple_agent,
             thinking,
             own_parts,
@@ -2419,6 +2519,9 @@ impl App {
         crate::talk::pack::register();
         crate::thinking::words::register();
         duowave_brain::sense::words::register();
+        // The words' kinds: the gateway's own and the panel's, in a language not built in.
+        crate::locale::text::register();
+        crate::locale::panel::register();
         let Some(server) = language_packs_server(self.config.updates.language_packs_url.as_deref()) else { return };
         let Some(state) = self.config.skills.state_dir.as_deref() else { return };
         let keys: Vec<String> = self.config.plugins.catalog_key.iter().cloned().collect();
@@ -2536,6 +2639,7 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(crate::mcp::home_line::routes())
         .merge(crate::mcp::agent_link::routes())
         .merge(crate::agent_skills::routes())
+        .merge(crate::sets::routes())
         .merge(crate::agents::simple::routes())
         // The model door for agents (crates/duowave-apps/src/mcp/agent_model.rs): «Мозг» with DuoWave's own key.
         .merge(crate::mcp::agent_model::routes())

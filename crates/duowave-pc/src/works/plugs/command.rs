@@ -105,9 +105,9 @@ fn not_ready_why(verb: &Verb, title: &str, why: &str) -> Option<String> {
         return None;
     }
     if verb.not_running.iter().any(|words| why.contains(words.as_str())) {
-        return Some(crate::tr!("{title} не запущен. Откройте его, и тогда работы пойдут.", title = title));
+        return Some(crate::tr!(works::title_is_not, title = title));
     }
-    Some(crate::tr!("{title} пока не готов. Он ответил: {why}", title = title, why = why.trim()))
+    Some(crate::tr!(works::title_is_not_ready, title = title, why = why.trim()))
 }
 
 /// A log line of a program, not its words: a bracketed head with a level, as Chromium and Electron write them.
@@ -513,9 +513,8 @@ impl CommandSystem {
             return self.run_mcp(verb, values, words).await;
         }
         let stdin = words.filter(|_| verb.stdin.is_some());
-        let program = (self.program)().ok_or_else(|| {
-            Refusal::because(crate::tr!("{title} не найден на этом компьютере.", title = &self.title))
-        })?;
+        let program = (self.program)()
+            .ok_or_else(|| Refusal::because(crate::tr!(works::title_is_not_found, title = &self.title)))?;
         let args = self.args(verb, values)?;
         let mut command = tokio::process::Command::new(program);
         command
@@ -646,11 +645,11 @@ impl WorkSystem for CommandSystem {
 
     async fn ready(&self) -> SystemReady {
         if self.needs_program() && (self.program)().is_none() {
-            return SystemReady::no(crate::tr!("{title} не найден на этом компьютере.", title = &self.title));
+            return SystemReady::no(crate::tr!(works::title_is_not_found, title = &self.title));
         }
         if self.card.plug == "mcp" && !self.card.start.as_ref().is_some_and(|start| self.usable(start)) {
             let server = self.card.server.clone().unwrap_or_default();
-            return SystemReady::no(crate::tr!("MCP-сервер «{server}» не на связи.", server = server));
+            return SystemReady::no(crate::tr!(works::mcp_server_server, server = server));
         }
         let Some(verb) = &self.card.ready else { return SystemReady::yes() };
         match self.run(verb, &[], None).await {

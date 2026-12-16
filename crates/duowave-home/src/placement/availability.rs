@@ -309,7 +309,7 @@ impl ModeGate for AvailabilityService {
             Some(state) if !state.on() => Err(match mode {
                 PanelMode::Own if state.reason.starts_with(['«', '“']) => state.reason,
                 PanelMode::Own => {
-                    crate::tr!("«Ваш ИИ» сейчас не включить: {reason}.", reason = lowercase_first(&state.reason))
+                    crate::tr!(placement::own_can_t, reason = lowercase_first(&state.reason))
                 }
                 _ => state.reason,
             }),

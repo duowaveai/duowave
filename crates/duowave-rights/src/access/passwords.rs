@@ -88,9 +88,9 @@ pub async fn verify_password(password: &str, stored: Option<&str>) -> bool {
 pub fn password_problem(password: Option<&Value>) -> Option<String> {
     match password.and_then(Value::as_str) {
         Some(text) if js_len(text) >= MIN_PASSWORD => {
-            (js_len(text) > MAX_PASSWORD).then(|| crate::tr!("Пароль слишком длинный."))
+            (js_len(text) > MAX_PASSWORD).then(|| crate::tr!(services::password_is_too))
         }
-        _ => Some(crate::tr!("Пароль — хотя бы {min} символов.", min = MIN_PASSWORD)),
+        _ => Some(crate::tr!(services::password_at_least, min = MIN_PASSWORD)),
     }
 }
 

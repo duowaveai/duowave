@@ -78,7 +78,7 @@ fn words_of(event: &Event) -> String {
     let last = event.body.get("last").and_then(Value::as_str).map(str::trim).filter(|last| !last.is_empty());
     match last {
         Some(last) if watch_event(event) => {
-            format!("{text}\n{}\n{RUN_NOTE}", crate::tr!("В прошлый раз: {last}", last = last))
+            format!("{text}\n{}\n{RUN_NOTE}", crate::tr!(always_on::last_time_last, last = last))
         }
         _ if watch_event(event) => format!("{text}\n{RUN_NOTE}"),
         _ => text,

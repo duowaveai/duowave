@@ -1,6 +1,6 @@
 /* The layer over the screen while «Управление экраном» acts (screens/screen-layer.tsx, docs/plans/touch-ux.md, items 2
-   and 7): a see-through window of the app. A badge beside the pointer, or the dangerous question beside what it would
-   press. The page paints nothing else. */
+   and 7): a see-through window of the app. A dot of the work's state by the pointer, or
+   «Покажи»'s marks. The page paints nothing else. */
 html:has(.layer-root),
 body:has(.layer-root) {
     margin: 0;
@@ -41,32 +41,23 @@ body:has(.layer-root) {
 .layer-badge.is-held .layer-dot { background: rgb(255, 179, 41); }
 .layer-badge.is-done .layer-dot { background: rgb(80, 200, 120); }
 .layer-badge.is-failed .layer-dot { background: rgb(240, 82, 82); }
-.layer-ask {
-    margin: 6px;
-    padding: 12px 14px;
-    border-radius: 14px;
-    color: #fff;
-    background: rgba(24, 26, 32, 0.94);
-    box-shadow: 0 0 0 2px rgb(255, 179, 41), 0 6px 22px rgba(0, 0, 0, 0.35);
-    display: grid;
-    gap: 9px;
+/* The dot by the pointer's tip (16.12): the work's state alone, with a dark ring so it reads on any background. */
+.layer-face {
+    display: block;
+    width: 10px;
+    height: 10px;
+    margin: 4px;
+    border-radius: 50%;
+    background: rgb(92, 120, 255);
+    box-shadow: 0 0 0 2px rgba(24, 26, 32, 0.85), 0 1px 4px rgba(0, 0, 0, 0.35);
 }
-.layer-ask-q { font-weight: 600; overflow-wrap: anywhere; }
-.layer-ask-row { display: flex; gap: 8px; align-items: center; }
-.layer-ask-row button {
-    border: 0;
-    border-radius: 9px;
-    padding: 6px 14px;
-    font: inherit;
-    cursor: pointer;
-    color: #fff;
-    background: rgba(255, 255, 255, 0.14);
-}
-.layer-ask-row button.is-main { color: #111; background: rgb(255, 179, 41); }
-.layer-ask-row button:disabled { opacity: 0.5; cursor: default; }
-.layer-ask-left { margin-left: auto; color: rgba(255, 255, 255, 0.6); font-variant-numeric: tabular-nums; }
-.layer-ask-bar { height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.15); overflow: hidden; }
-.layer-ask-bar > span { display: block; height: 100%; background: rgb(255, 179, 41); transition: width 1s linear; }
+.layer-face.is-waiting,
+.layer-face.is-held { background: rgb(255, 179, 41); }
+.layer-face.is-done { background: rgb(80, 200, 120); }
+.layer-face.is-failed { background: rgb(240, 82, 82); }
+.layer-face.is-acting { animation: layer-beat 1.4s ease-in-out infinite; }
+@keyframes layer-beat { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .layer-face.is-acting { animation: none; } }
 .layer-marks { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .layer-mark {
     fill: none;

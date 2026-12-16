@@ -382,10 +382,10 @@ impl Clock {
             (None, None) => None,
         };
         let Some(next_at) = next_at else {
-            return Err(crate::tr!("Этот срок не наступит."));
+            return Err(crate::tr!(always_on::this_time_will));
         };
         if timer.until_at.is_some_and(|until| until <= now) {
-            return Err(crate::tr!("Срок окончания уже прошёл."));
+            return Err(crate::tr!(always_on::end_date_has));
         }
         let id = format!("tm-{}", random_hex(6));
         let rhythm = timer.rhythm.as_ref().and_then(|rhythm| serde_json::to_string(rhythm).ok());
@@ -452,7 +452,7 @@ impl Clock {
 
     /// Turns a timer on or off. Turned on again, its next time is counted from now and its failures are forgotten.
     pub fn switch(&self, id: &str, on: bool) -> Result<Timer, String> {
-        let timer = self.get(id).ok_or_else(|| crate::tr!("Такого таймера нет."))?;
+        let timer = self.get(id).ok_or_else(|| crate::tr!(always_on::there_is_no_such))?;
         let now = now_ms();
         let next = if on { self.next_of(&timer, now) } else { timer.next_at };
         self.db
@@ -464,20 +464,20 @@ impl Clock {
                 )
             })
             .map_err(|error| error.to_string())?;
-        let switched = self.get(id).ok_or_else(|| crate::tr!("Такого таймера нет."))?;
+        let switched = self.get(id).ok_or_else(|| crate::tr!(always_on::there_is_no_such))?;
         self.told(&switched);
         Ok(switched)
     }
 
     /// «Выключить», «Включить» in «Расписание»: a row of a source with rules of its own goes through it.
     pub fn switch_any(&self, id: &str, on: bool) -> Result<Timer, String> {
-        let timer = self.get(id).ok_or_else(|| crate::tr!("Такого таймера нет."))?;
+        let timer = self.get(id).ok_or_else(|| crate::tr!(always_on::there_is_no_such))?;
         if !self.is_own_rules(&timer) {
             return self.switch(id, on);
         }
-        let rider = self.rider_of(&timer).ok_or_else(|| crate::tr!("Это расписание сейчас не меняется."))?;
+        let rider = self.rider_of(&timer).ok_or_else(|| crate::tr!(always_on::this_schedule_cannot))?;
         rider.switch(&timer, on)?;
-        self.get(id).ok_or_else(|| crate::tr!("Такого таймера нет."))
+        self.get(id).ok_or_else(|| crate::tr!(always_on::there_is_no_such))
     }
 
     /// «Удалить» in «Расписание»: a row of a source with rules of its own goes through it.
@@ -486,7 +486,7 @@ impl Clock {
         if !self.is_own_rules(&timer) {
             return Ok(self.remove(id));
         }
-        let rider = self.rider_of(&timer).ok_or_else(|| crate::tr!("Это расписание сейчас не меняется."))?;
+        let rider = self.rider_of(&timer).ok_or_else(|| crate::tr!(always_on::this_schedule_cannot))?;
         rider.remove(&timer)
     }
 
@@ -581,22 +581,22 @@ impl Clock {
     /// inbox, the outbox and the judge; a rhythm's next run counts from now, a once is used up. An app's rhythm runs by
     /// its app, a delayed command by its device. Why not, in words.
     pub fn run_now(&self, id: &str, now: u64) -> Result<(), String> {
-        let timer = self.get(id).ok_or_else(|| crate::tr!("Такого таймера нет."))?;
+        let timer = self.get(id).ok_or_else(|| crate::tr!(always_on::there_is_no_such))?;
         if timer.owner.starts_with(rows::APP_PREFIX)
             || timer.owner.starts_with(rows::DEVICE_PREFIX)
             || self.is_own_rules(&timer)
         {
-            return Err(crate::tr!("Это расписание запускает своё приложение."));
+            return Err(crate::tr!(always_on::this_schedule_is));
         }
         if !timer.enabled {
-            return Err(crate::tr!("Сначала включите."));
+            return Err(crate::tr!(always_on::turn_it_on));
         }
         let at_once = Timer { next_at: Some(now), ..timer };
         if self.come(&at_once, now) {
             Ok(())
         } else {
             let last = self.get(id).and_then(|timer| timer.last).unwrap_or_default();
-            Err(if last.is_empty() { crate::tr!("Не запустилось.") } else { last })
+            Err(if last.is_empty() { crate::tr!(always_on::it_did_not) } else { last })
         }
     }
 
@@ -604,8 +604,8 @@ impl Clock {
     /// waits, its time kept at now, so «Продолжить» runs it at once and never as given up.
     fn held(&self, timer: &Timer, now: u64) {
         match self.next_of(timer, now) {
-            Some(next) => self.moved(timer, Some(next), true, Some(crate::tr!("Пропущено: проект на паузе.")), None),
-            None => self.moved(timer, Some(now), true, Some(crate::tr!("Ждёт: проект на паузе.")), None),
+            Some(next) => self.moved(timer, Some(next), true, Some(crate::tr!(always_on::missed_project_is)), None),
+            None => self.moved(timer, Some(now), true, Some(crate::tr!(always_on::waiting_project_is)), None),
         }
     }
 
@@ -617,13 +617,13 @@ impl Clock {
         let next = self.next_of(timer, now);
         // Its end came: it goes off and stays in the list.
         if timer.until_at.is_some_and(|until| until <= now) {
-            self.moved(timer, None, false, Some(crate::tr!("Срок слежки вышел.")), None);
+            self.moved(timer, None, false, Some(crate::tr!(always_on::watch_s_time)), None);
             return false;
         }
         let late = now.saturating_sub(due);
         if late > GIVE_UP_MS {
             tracing::info!(target: "clock", "the timer {} was due {} min ago: given up", timer.id, late / 60_000);
-            let last = crate::tr!("Пропущено: компьютер был выключен.");
+            let last = crate::tr!(always_on::missed_computer_was);
             self.moved(timer, next, next.is_some(), Some(last), None);
             return false;
         }
@@ -729,7 +729,7 @@ impl Clock {
             Ran::Failed(error) => {
                 let failures = timer.failures + 1;
                 let off = failures >= FAILURES;
-                let last = crate::tr!("Не получилось: {error}", error = crate::inbox::cut(&error, 200));
+                let last = crate::tr!(always_on::did_not_work, error = crate::inbox::cut(&error, 200));
                 let _ = self.db.with(|c| {
                     c.execute(
                         "UPDATE agent_timers SET last = ?2, last_at = ?3, failures = ?4,
@@ -738,10 +738,7 @@ impl Clock {
                     )
                 });
                 if off {
-                    let line = crate::tr!(
-                        "«{title}» не получилось пять раз подряд. Я выключил это. Включить снова можно в «Расписании».",
-                        title = timer.title
-                    );
+                    let line = crate::tr!(always_on::title_failed_five, title = timer.title);
                     self.tell(&timer, &line);
                 }
             }
@@ -864,7 +861,7 @@ pub fn day_start(now: u64, zone: Tz) -> u64 {
 
 /// The line a watch gets when its day's budget is spent.
 fn budget_line() -> String {
-    crate::tr!("Дневной бюджет слежки потрачен. Продолжу завтра.")
+    crate::tr!(always_on::watch_s_budget)
 }
 
 /// A timer as a move carries it.
@@ -1028,36 +1025,36 @@ pub fn rhythm_title(rhythm: Option<&When>) -> String {
 /// A rhythm in words.
 pub fn rhythm_words(rhythm: Option<&When>) -> String {
     match rhythm {
-        None | Some(When::Once { .. }) => crate::tr!("один раз"),
+        None | Some(When::Once { .. }) => crate::tr!(always_on::once),
         Some(When::At { at, days }) => {
             let days = match days {
-                rhythm::Days::Daily => crate::tr!("каждый день"),
-                rhythm::Days::Weekdays => crate::tr!("по будням"),
-                rhythm::Days::Weekends => crate::tr!("по выходным"),
+                rhythm::Days::Daily => crate::tr!(always_on::every_day),
+                rhythm::Days::Weekdays => crate::tr!(always_on::on_weekdays),
+                rhythm::Days::Weekends => crate::tr!(always_on::on_weekends),
                 rhythm::Days::On(days) => {
                     let names = [
-                        crate::tr!("пн"),
-                        crate::tr!("вт"),
-                        crate::tr!("ср"),
-                        crate::tr!("чт"),
-                        crate::tr!("пт"),
-                        crate::tr!("сб"),
-                        crate::tr!("вс"),
+                        crate::tr!(always_on::mon),
+                        crate::tr!(always_on::tue),
+                        crate::tr!(always_on::wed),
+                        crate::tr!(always_on::thu),
+                        crate::tr!(always_on::fri),
+                        crate::tr!(always_on::sat),
+                        crate::tr!(always_on::sun),
                     ];
                     days.iter().filter_map(|day| names.get(*day as usize).cloned()).collect::<Vec<_>>().join(", ")
                 }
             };
-            crate::tr!("{days} в {at}", days = days, at = at)
+            crate::tr!(always_on::days_at_at, days = days, at = at)
         }
         Some(When::Every { minutes, from, to }) => {
             let every = if minutes % 1440 == 0 {
-                crate::tr!("раз в день")
+                crate::tr!(always_on::once_day)
             } else if minutes % 60 == 0 {
-                crate::tr!("каждые {hours} ч", hours = minutes / 60)
+                crate::tr!(always_on::every_hours_h, hours = minutes / 60)
             } else {
-                crate::tr!("каждые {minutes} мин", minutes = minutes)
+                crate::tr!(always_on::every_minutes_min, minutes = minutes)
             };
-            crate::tr!("{every} с {from} до {to}", every = every, from = from, to = to)
+            crate::tr!(always_on::every_from_from, every = every, from = from, to = to)
         }
     }
 }

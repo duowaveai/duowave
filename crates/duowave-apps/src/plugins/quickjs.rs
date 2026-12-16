@@ -243,12 +243,12 @@ impl PluginRuntime for QuickJs {
                 .name(format!("plugin-{}", code.id))
                 .stack_size(THREAD_STACK)
                 .spawn(move || run(code, host, receiver, ready))
-                .map_err(|error| PluginError::Load(crate::tr!("поток не запустился: {error}", error = error)))?;
+                .map_err(|error| PluginError::Load(crate::tr!(plugins::thread_did_not, error = error)))?;
             // A load that hangs gives the thread up: its channel goes with this future, and the thread ends once
             // it gets past the load.
             let exports = match tokio::time::timeout(LOAD_LIMIT + GRACE, started).await {
                 Ok(Ok(loaded)) => loaded?,
-                Ok(Err(_)) => return Err(PluginError::Load(crate::tr!("поток приложения завершился"))),
+                Ok(Err(_)) => return Err(PluginError::Load(crate::tr!(plugins::app_s_thread))),
                 Err(_) => return Err(PluginError::Timeout(LOAD_LIMIT.as_millis() as u64)),
             };
             Ok(Arc::new(Instance { jobs: Mutex::new(Some(jobs)), exports }) as Arc<dyn PluginInstance>)
@@ -283,7 +283,7 @@ impl Instance {
 }
 
 fn stopped() -> PluginError {
-    PluginError::Unavailable(crate::tr!("приложение выгружено"))
+    PluginError::Unavailable(crate::tr!(plugins::app_is_unloaded))
 }
 
 impl PluginInstance for Instance {
@@ -355,7 +355,7 @@ fn run(
     let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(runtime) => runtime,
         Err(error) => {
-            let _ = ready.send(Err(PluginError::Load(crate::tr!("нет среды исполнения: {error}", error = error))));
+            let _ = ready.send(Err(PluginError::Load(crate::tr!(plugins::no_runtime_environment, error = error))));
             return;
         }
     };
@@ -558,13 +558,13 @@ async fn invoke(
                 .map_err(script)?
                 .map(|text| text.to_string())
                 .transpose()
-                .map_err(|error| PluginError::Answer(crate::tr!("ответ не читается: {error}", error = error)))?
+                .map_err(|error| PluginError::Answer(crate::tr!(plugins::answer_cannot_be, error = error)))?
                 .unwrap_or_else(|| "null".into());
             if text.len() > MAX_ANSWER {
-                return Err(PluginError::Answer(crate::tr!("ответ больше {max} КБ", max = MAX_ANSWER / 1024)));
+                return Err(PluginError::Answer(crate::tr!(plugins::answer_is_larger, max = MAX_ANSWER / 1024)));
             }
             serde_json::from_str(&text)
-                .map_err(|error| PluginError::Answer(crate::tr!("ответ не JSON: {error}", error = error)))
+                .map_err(|error| PluginError::Answer(crate::tr!(plugins::answer_is_not, error = error)))
         })
         .await
 }
@@ -600,7 +600,7 @@ fn install<'js>(ctx: &Ctx<'js>, host: Arc<dyn HostApi>, id: &str, version: &str)
                 async move {
                     let result = match serde_json::from_str::<Value>(&request) {
                         Ok(request) => host.fetch(request).await,
-                        Err(error) => Err(crate::tr!("запрос не читается: {error}", error = error)),
+                        Err(error) => Err(crate::tr!(plugins::request_cannot_be, error = error)),
                     };
                     rquickjs::Result::Ok(answer(result))
                 }
@@ -621,7 +621,7 @@ fn install<'js>(ctx: &Ctx<'js>, host: Arc<dyn HostApi>, id: &str, version: &str)
                             let device = request.get("device").and_then(Value::as_str).map(str::to_string);
                             host.say(text, device).await.map(Value::Bool)
                         }
-                        Err(error) => Err(crate::tr!("запрос не читается: {error}", error = error)),
+                        Err(error) => Err(crate::tr!(plugins::request_cannot_be, error = error)),
                     };
                     rquickjs::Result::Ok(answer(result))
                 }
@@ -638,7 +638,7 @@ fn install<'js>(ctx: &Ctx<'js>, host: Arc<dyn HostApi>, id: &str, version: &str)
                 async move {
                     let result = match serde_json::from_str::<Value>(&input) {
                         Ok(input) => host.call(&name, input).await,
-                        Err(error) => Err(crate::tr!("вход не читается: {error}", error = error)),
+                        Err(error) => Err(crate::tr!(plugins::input_cannot_be, error = error)),
                     };
                     rquickjs::Result::Ok(answer(result))
                 }
@@ -657,7 +657,7 @@ fn install<'js>(ctx: &Ctx<'js>, host: Arc<dyn HostApi>, id: &str, version: &str)
         "kvSet",
         Function::new(ctx.clone(), move |key: String, value: String| {
             let result = serde_json::from_str::<Value>(&value)
-                .map_err(|error| crate::tr!("значение не JSON: {error}", error = error))
+                .map_err(|error| crate::tr!(plugins::value_is_not, error = error))
                 .and_then(|value| store.kv_set(&key, value));
             answer(result.map(|()| Value::Null))
         })?,

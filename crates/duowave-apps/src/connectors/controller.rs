@@ -31,13 +31,13 @@ pub fn routes<S: super::RouteNeeds>() -> Router<S> {
 fn manager(caller: &Caller) -> Result<(), ApiError> {
     caller.zone_at_least(Zone::Home)?;
     if caller.permitted(CONNECTORS_MANAGE)?.kind != PrincipalKind::User {
-        return Err(ApiError::forbidden(crate::tr!("Это для людей, не для ключей.")));
+        return Err(ApiError::forbidden(crate::tr!(services::this_is_for)));
     }
     Ok(())
 }
 
 fn connector(id: &str) -> Result<ConnectorId, ApiError> {
-    ConnectorId::parse(id).ok_or_else(|| ApiError::not_found(crate::tr!("Нет такого подключения.")))
+    ConnectorId::parse(id).ok_or_else(|| ApiError::not_found(crate::tr!(placement::no_such_connection)))
 }
 
 /// What a connector's sheet works with: its settings, the configuration (the weather's checks), and on a computer the
@@ -97,7 +97,7 @@ pub async fn update(
     manager(&caller)?;
     let id = connector(&id)?;
     let Value::Object(mut input) = body else {
-        return Err(ApiError::bad_request(crate::tr!("Нужен объект с полями.")));
+        return Err(ApiError::bad_request(crate::tr!(services::object_with_fields)));
     };
     if id == ConnectorId::Telegram {
         strangers_to_chats(&parts, &mut input)?;
@@ -115,9 +115,7 @@ fn strangers_to_chats(parts: &Parts, input: &mut Map<String, Value>) -> Result<(
         let Some(stranger) = contact.remove("stranger") else { continue };
         let found = stranger.as_str().and_then(|handle| calls.stranger_chat(handle));
         let Some(chat) = found else {
-            return Err(ApiError::bad_request(crate::tr!(
-                "Этого чата уже нет среди написавших боту: откройте лист заново."
-            )));
+            return Err(ApiError::bad_request(crate::tr!(services::this_chat_is)));
         };
         contact.insert("to".into(), Value::String(chat));
     }

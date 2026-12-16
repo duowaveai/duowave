@@ -108,9 +108,9 @@ impl TalkLayer {
         Err(match &answerer {
             Answerer::Leader(id) => {
                 let name = self.chat().and_then(|chat| person_name(&chat, id)).unwrap_or_else(|| id.clone());
-                crate::tr!("Ответить может {name} или администратор.", name = name)
+                crate::tr!(works::name_or_admin, name = name)
             }
-            _ => crate::tr!("Ответить может тот, кто начал работу, или администратор."),
+            _ => crate::tr!(works::only_who_began),
         })
     }
 

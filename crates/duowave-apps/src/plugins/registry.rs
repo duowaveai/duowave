@@ -32,21 +32,21 @@ impl Package {
     /// Its code, read now: an edit on disk is the next load's.
     pub fn source(&self) -> Result<String, String> {
         let file = self.dir.join("backend.js");
-        let size = std::fs::metadata(&file).map_err(|_| crate::tr!("нет backend.js"))?.len();
+        let size = std::fs::metadata(&file).map_err(|_| crate::tr!(plugins::no_backend_js))?.len();
         if size > MAX_CODE {
-            return Err(crate::tr!("backend.js больше {max} КБ", max = MAX_CODE / 1024));
+            return Err(crate::tr!(plugins::backend_js_is, max = MAX_CODE / 1024));
         }
-        std::fs::read_to_string(&file).map_err(|error| crate::tr!("backend.js не читается: {error}", error = error))
+        std::fs::read_to_string(&file).map_err(|error| crate::tr!(plugins::backend_js_cannot, error = error))
     }
 
     /// Its WebAssembly (`runtime: wasm`), read now.
     pub fn wasm(&self) -> Result<Vec<u8>, String> {
         let file = self.dir.join("backend.wasm");
-        let size = std::fs::metadata(&file).map_err(|_| crate::tr!("нет backend.wasm"))?.len();
+        let size = std::fs::metadata(&file).map_err(|_| crate::tr!(plugins::no_backend_wasm))?.len();
         if size > MAX_WASM {
-            return Err(crate::tr!("backend.wasm больше {max} МБ", max = MAX_WASM / 1024 / 1024));
+            return Err(crate::tr!(plugins::backend_wasm_is, max = MAX_WASM / 1024 / 1024));
         }
-        std::fs::read(&file).map_err(|error| crate::tr!("backend.wasm не читается: {error}", error = error))
+        std::fs::read(&file).map_err(|error| crate::tr!(plugins::backend_wasm_cannot, error = error))
     }
 
     /// Its static files (`assets/`): what /media/packages/<id>/ serves.
@@ -81,14 +81,14 @@ pub fn read_package(dir: &Path, id: &str, version: &str) -> Candidate {
     let file = dir.join("manifest.json");
     match std::fs::metadata(&file) {
         Ok(meta) if meta.len() > MAX_MANIFEST => {
-            return broken(vec![crate::tr!("manifest.json больше {max} КБ", max = MAX_MANIFEST / 1024)])
+            return broken(vec![crate::tr!(plugins::manifest_json_is, max = MAX_MANIFEST / 1024)])
         }
         Ok(_) => {}
-        Err(_) => return broken(vec![crate::tr!("нет manifest.json")]),
+        Err(_) => return broken(vec![crate::tr!(plugins::no_manifest_json)]),
     }
     let text = match std::fs::read_to_string(&file) {
         Ok(text) => text,
-        Err(error) => return broken(vec![crate::tr!("manifest.json не читается: {error}", error = error)]),
+        Err(error) => return broken(vec![crate::tr!(plugins::manifest_json_cannot_be, error = error)]),
     };
     let manifest = match parsed(&file, text) {
         Ok(manifest) => manifest,
@@ -96,14 +96,10 @@ pub fn read_package(dir: &Path, id: &str, version: &str) -> Candidate {
     };
     let mut problems = Vec::new();
     if manifest.id != id {
-        problems.push(crate::tr!("id «{manifest}» не совпадает с папкой «{id}»", manifest = manifest.id, id = id));
+        problems.push(crate::tr!(plugins::id_manifest_does, manifest = manifest.id, id = id));
     }
     if manifest.version.to_string() != version {
-        problems.push(crate::tr!(
-            "version {manifest} не совпадает с папкой «{version}»",
-            manifest = manifest.version,
-            version = version
-        ));
+        problems.push(crate::tr!(plugins::version_manifest_does, manifest = manifest.version, version = version));
     }
     let contributes = &manifest.contributes;
     let needs_code = !(contributes.intents.is_empty()
@@ -112,7 +108,7 @@ pub fn read_package(dir: &Path, id: &str, version: &str) -> Candidate {
         && contributes.events.is_empty());
     if needs_code {
         if let Some(file) = manifest.runtime.code_file().filter(|file| !dir.join(file).is_file()) {
-            problems.push(crate::tr!("нужен {file}: его функции обслуживают то, что плагин даёт", file = file));
+            problems.push(crate::tr!(plugins::file_is_needed, file = file));
         }
     }
     if !problems.is_empty() {
@@ -250,20 +246,20 @@ impl Origin {
 
     pub fn title(self) -> String {
         match self {
-            Origin::System => crate::tr!("системный"),
-            Origin::Bundled => crate::tr!("встроенный"),
-            Origin::User => crate::tr!("свой"),
-            Origin::Catalog => crate::tr!("из каталога"),
+            Origin::System => crate::tr!(plugins::system),
+            Origin::Bundled => crate::tr!(plugins::built_in),
+            Origin::User => crate::tr!(plugins::own),
+            Origin::Catalog => crate::tr!(plugins::from_catalog),
         }
     }
 
     /// The same for people, of an «приложение» (docs/ARCHITECTURE.md, «Как называем и где работает»).
     pub fn word(self) -> String {
         match self {
-            Origin::System => crate::tr!("системное"),
-            Origin::Bundled => crate::tr!("встроенное"),
-            Origin::User => crate::tr!("своё"),
-            Origin::Catalog => crate::tr!("из каталога"),
+            Origin::System => crate::tr!(plugins::system_2),
+            Origin::Bundled => crate::tr!(plugins::built_in_2),
+            Origin::User => crate::tr!(plugins::own_2),
+            Origin::Catalog => crate::tr!(plugins::from_catalog),
         }
     }
 }

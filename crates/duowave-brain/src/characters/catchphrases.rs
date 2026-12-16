@@ -46,29 +46,29 @@ pub fn parse(value: Option<&Value>) -> (FeedPhrases, Vec<String>) {
     let mut skipped = Vec::new();
     let Some(value) = value else { return (phrases, skipped) };
     let Some(packages) = value.as_object() else {
-        skipped.push(crate::tr!("phrases: нужен объект «пакет → персонаж → фразы»"));
+        skipped.push(crate::tr!(plugins::phrases_object_of));
         return (phrases, skipped);
     };
     for (package, characters) in packages {
         if !valid_id(package) {
-            skipped.push(crate::tr!("phrases: «{package}» — не id пакета", package = package));
+            skipped.push(crate::tr!(plugins::phrases_package_is, package = package));
             continue;
         }
         let Some(characters) = characters.as_object() else {
-            skipped.push(crate::tr!("phrases.{package}: нужен объект «персонаж → фразы»", package = package));
+            skipped.push(crate::tr!(plugins::phrases_package_object, package = package));
             continue;
         };
         for (character, given) in characters {
             let at = format!("phrases.{package}.{character}");
             if !valid_id(character) {
-                skipped.push(crate::tr!("{at}: не id персонажа", at = at));
+                skipped.push(crate::tr!(plugins::at_not_character, at = at));
                 continue;
             }
             match one(given, &at, &mut skipped) {
                 Some(read) => {
                     phrases.entry(package.clone()).or_default().insert(character.clone(), read);
                 }
-                None => skipped.push(crate::tr!("{at}: ни одной фразы", at = at)),
+                None => skipped.push(crate::tr!(plugins::at_not_single, at = at)),
             }
         }
     }
@@ -82,7 +82,7 @@ fn one(value: &Value, at: &str, skipped: &mut Vec<String>) -> Option<Catchphrase
         Some(every) => match every.as_u64().filter(|every| (1..=u64::from(MAX_EVERY)).contains(every)) {
             Some(every) => every as u32,
             None => {
-                skipped.push(crate::tr!("{at}.every: от 1 до {max}", at = at, max = MAX_EVERY));
+                skipped.push(crate::tr!(plugins::at_every_from, at = at, max = MAX_EVERY));
                 DEFAULT_EVERY
             }
         },
@@ -107,15 +107,10 @@ fn one(value: &Value, at: &str, skipped: &mut Vec<String>) -> Option<Catchphrase
         match (text, place) {
             (Some(text), Some(place)) if lines.len() < MAX_LINES => lines.push((text.to_string(), place)),
             (Some(_), Some(_)) => {
-                skipped.push(crate::tr!("{at}.lines: не больше {max}", at = at, max = MAX_LINES));
+                skipped.push(crate::tr!(plugins::at_lines_max, at = at, max = MAX_LINES));
                 break;
             }
-            _ => skipped.push(crate::tr!(
-                "{at}.lines[{i}]: текст до {max} знаков в одну строку, at — start или end",
-                at = at,
-                i = i,
-                max = MAX_CHARS
-            )),
+            _ => skipped.push(crate::tr!(plugins::at_lines_i, at = at, i = i, max = MAX_CHARS)),
         }
     }
     (!lines.is_empty()).then_some(Catchphrases { every, lines })

@@ -1064,11 +1064,11 @@ impl Outbox {
         }
         if changed > 0 && reaction == reactions::SKIPPED && self.skipped(&item.source, None) == SKIPS {
             let text = if sources::agent_of(&item.source).is_some() {
-                crate::tr!("Агент пишет часто. Реже?")
+                crate::tr!(always_on::agent_writes_often)
             } else if item.source.starts_with("app-") {
-                crate::tr!("Приложение пишет часто. Реже?")
+                crate::tr!(always_on::app_writes_often)
             } else {
-                crate::tr!("Я пишу часто. Реже?")
+                crate::tr!(always_on::i_write_often)
             };
             let _ = self.put(
                 NewItem::new(&item.key, sources::SYSTEM, Why::News, Urgency::Whenever, &text)
@@ -1120,11 +1120,8 @@ impl Outbox {
         }
         let title = self.channels().and_then(|channels| channels.title_of(item));
         let topic = title.unwrap_or_else(|| crate::inbox::cut(item.text.lines().next().unwrap_or_default(), 60));
-        let wish = crate::tr!("Новости «{topic}» говорить сразу", topic = topic);
-        let text = crate::tr!(
-            "Вы трижды просили сказать то, о чём я промолчал. Новости «{topic}» говорить сразу?",
-            topic = topic
-        );
+        let wish = crate::tr!(always_on::say_news_of, topic = topic);
+        let text = crate::tr!(always_on::three_times_you, topic = topic);
         let suggestion = NewItem::new(&item.key, sources::SYSTEM, Why::Offer, Urgency::Whenever, &text)
             .person(item.person.as_deref())
             .idem(&format!("wish:{}", item.source))
@@ -1335,10 +1332,10 @@ impl Outbox {
     /// One item for several: written `new`, the others `merged` into it.
     fn summary(&self, reason: &str, source: &str, person: &str, items: &[Item], now: u64) -> Option<String> {
         let head = match reason {
-            "quiet_hours" => crate::tr!("Пока были тихие часы:"),
-            "dnd" => crate::tr!("Пока было «Не беспокоить»:"),
-            "day_limit" => crate::tr!("Отложенное:"),
-            _ => crate::tr!("Несколько новостей:"),
+            "quiet_hours" => crate::tr!(always_on::during_quiet_hours),
+            "dnd" => crate::tr!(always_on::while_do_not),
+            "day_limit" => crate::tr!(always_on::put_off),
+            _ => crate::tr!(always_on::some_news),
         };
         let lines: Vec<String> = items.iter().map(|item| format!("• {}", crate::inbox::cut(&item.text, 300))).collect();
         let loudest = items.iter().map(|item| item.urgency).max_by_key(|urgency| match urgency {
@@ -1449,15 +1446,17 @@ impl Outbox {
 /// An item's state in plain words, for «Журнал».
 pub fn state_words(item: &Item) -> String {
     match item.state.as_str() {
-        states::SENT if item.via.as_deref().is_some_and(|via| via.starts_with("speaker")) => crate::tr!("Сказал"),
-        states::SENT if item.via.as_deref() == Some("phone") => crate::tr!("Написал на телефон"),
-        states::SENT => crate::tr!("Написал в чат"),
-        states::NEXT_TALK => crate::tr!("Скажу при разговоре"),
-        states::HELD => crate::tr!("Отложил"),
-        states::MERGED => crate::tr!("Сказал вместе с другими"),
-        states::QUIET => crate::tr!("Промолчал"),
-        states::DROPPED => crate::tr!("Не сказал"),
-        _ => crate::tr!("Отправляю"),
+        states::SENT if item.via.as_deref().is_some_and(|via| via.starts_with("speaker")) => {
+            crate::tr!(always_on::said)
+        }
+        states::SENT if item.via.as_deref() == Some("phone") => crate::tr!(always_on::sent_to_phone),
+        states::SENT => crate::tr!(always_on::written_to_chat),
+        states::NEXT_TALK => crate::tr!(always_on::will_say_at),
+        states::HELD => crate::tr!(always_on::put_off_2),
+        states::MERGED => crate::tr!(always_on::said_with_others),
+        states::QUIET => crate::tr!(always_on::kept_quiet),
+        states::DROPPED => crate::tr!(always_on::not_said),
+        _ => crate::tr!(always_on::sending),
     }
 }
 

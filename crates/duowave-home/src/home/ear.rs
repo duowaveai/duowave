@@ -150,11 +150,7 @@ pub async fn guard(
     if changing && path.starts_with("/api/v1/") && !its_own(&path) {
         if let Some(ear) = settings.get(&HOME_EAR, None) {
             let name = ear.name.unwrap_or(ear.address);
-            return ApiError::conflict(crate::tr!(
-                "Это устройство слышит для хаба дома «{name}»: дом правят в его пульте, здесь правка потерялась бы.",
-                name = name
-            ))
-            .into_response();
+            return ApiError::conflict(crate::tr!(placement::this_device_hears, name = name)).into_response();
         }
     }
     next.run(request).await
@@ -170,7 +166,7 @@ async fn centre_for_pair(
     caller: Caller,
 ) -> ApiResult<Value> {
     if !from_peer(&caller, placement.peer_key()) {
-        return Err(ApiError::forbidden(crate::tr!("Это знает только устройство пары.")));
+        return Err(ApiError::forbidden(crate::tr!(placement::only_device_of_pair)));
     }
     let Some((ear, key)) = centre(&settings, &secrets) else { return Ok(ok(json!({ "centre": null }))) };
     Ok(ok(json!({ "centre": { "address": ear.address, "port": ear.port, "name": ear.name, "key": key } })))
@@ -243,10 +239,10 @@ async fn set(
         since: now_iso(),
     };
     if ear.address.is_empty() || wanted.key.trim().len() < 16 {
-        return Err(ApiError::bad_request(crate::tr!("Нужны адрес хаба и его ключ пары.")));
+        return Err(ApiError::bad_request(crate::tr!(placement::hub_s_address)));
     }
     let probe = client(&ear, wanted.key.trim());
-    probe.settings().await.map_err(|_| ApiError::conflict(crate::tr!("Хаб не принял ключ пары.")))?;
+    probe.settings().await.map_err(|_| ApiError::conflict(crate::tr!(placement::hub_did_not)))?;
     secrets.set(KEY_SECRET, Some(wanted.key.trim()))?;
     settings.set(&HOME_EAR, &ear, caller.actor())?;
     events.emit(GatewayEvent::HomeDevicesChanged { reason: "ear".into() });
@@ -296,19 +292,19 @@ async fn make_centre(
 ) -> ApiResult<Value> {
     caller.permitted(SETTINGS_EDIT)?;
     if centre(&settings, &secrets).is_some() {
-        return Err(ApiError::conflict(crate::tr!("Это устройство не хаб: сделать хабом может только хаб дома.")));
+        return Err(ApiError::conflict(crate::tr!(placement::this_device_is)));
     }
     let wanted: MakeCentre = serde_json::from_value(body).map_err(|_| ApiError::bad_request("{device}".to_string()))?;
     let held = super::copy::holder_of_device(&settings, &wanted.device)
-        .ok_or_else(|| ApiError::not_found(crate::tr!("У этой колонки нет копии дома — она не ухо этого хаба.")))?;
+        .ok_or_else(|| ApiError::not_found(crate::tr!(placement::this_speaker_has)))?;
     let key = secrets
         .get(&ear_key_secret(&wanted.device))
-        .ok_or_else(|| ApiError::conflict(crate::tr!("Колонка ещё не сказала свой ключ пары — подождите минуту.")))?;
+        .ok_or_else(|| ApiError::conflict(crate::tr!(placement::speaker_has_not)))?;
     let address = held
         .address
         .clone()
         .or_else(|| stations_service.find(&wanted.device).and_then(|station| station.last_address))
-        .ok_or_else(|| ApiError::not_found(crate::tr!("Адрес этой колонки неизвестен.")))?;
+        .ok_or_else(|| ApiError::not_found(crate::tr!(placement::this_speaker_s)))?;
     let port = held.port.unwrap_or(crate::config::DEFAULT_PORT);
     let them = PeerClient::new(&address, port, &key);
     // The last of the home goes first: its copy takes the newest revision before it becomes the centre.
@@ -340,7 +336,7 @@ async fn become_centre(
     caller: Caller,
 ) -> ApiResult<Value> {
     if !from_peer(&caller, placement.peer_key()) {
-        return Err(ApiError::forbidden(crate::tr!("Сделать хабом просит только хаб этого дома.")));
+        return Err(ApiError::forbidden(crate::tr!(placement::only_this_home)));
     }
     if centre(&settings, &secrets).is_some() {
         // The newest of the home first, then no more an ear.

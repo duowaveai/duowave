@@ -106,7 +106,10 @@ impl TouchPort for AppTouch {
 
     fn layer(&self, layer: Option<duowave::computer::touch::port::Layer>) {
         let app = self.0.clone();
-        let _ = self.0.run_on_main_thread(move || crate::layer::show(&app, layer));
+        let _ = self.0.run_on_main_thread(move || {
+            crate::strip::touch_status(&app, layer.as_ref());
+            crate::layer::show(&app, layer);
+        });
     }
 
     fn guard(&self, guard: Option<bool>) {

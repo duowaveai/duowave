@@ -203,10 +203,10 @@ pub fn panel_hosts(settings: &SettingsService) -> Vec<(String, String, String)> 
     let stored = Stored::read(settings);
     let mut hosts = Vec::new();
     if let Some(url) = stored.hearing.as_ref().and_then(base_of) {
-        hosts.push(("hearing:cloud".into(), crate::tr!("Слух: облачное распознавание"), url));
+        hosts.push(("hearing:cloud".into(), crate::tr!(services::hearing_cloud_recognition), url));
     }
     if let Some(url) = stored.voice.as_ref().and_then(base_of) {
-        hosts.push(("voice:cloud".into(), crate::tr!("Голос: облачный синтез"), url));
+        hosts.push(("voice:cloud".into(), crate::tr!(services::voice_cloud_synthesis), url));
     }
     hosts
 }
@@ -425,16 +425,13 @@ impl CloudSpeech {
     /// The panel's change of one part; a key given goes to the safe where that service keeps it.
     pub fn set(&self, change: &Change, actor: Option<crate::core::events::Actor>) -> Result<(), ApiError> {
         if change.part == Part::Voice && change.service == Service::Groq {
-            return Err(ApiError::bad_request(crate::tr!(
-                "У Groq нет подходящего голоса: выберите OpenAI или свой адрес."
-            )));
+            return Err(ApiError::bad_request(crate::tr!(services::groq_has_no)));
         }
         if change.service == Service::Custom {
-            let url = non_empty(&change.url).ok_or_else(|| {
-                ApiError::bad_request(crate::tr!("Нужен адрес сервиса, например https://example.com/v1"))
-            })?;
+            let url = non_empty(&change.url)
+                .ok_or_else(|| ApiError::bad_request(crate::tr!(services::service_needs_address)))?;
             if url::Url::parse(&url).is_err() {
-                return Err(ApiError::bad_request(crate::tr!("Адрес не читается: {url}", url = url)));
+                return Err(ApiError::bad_request(crate::tr!(services::address_cannot_be, url = url)));
             }
         }
         if let (Some(key), Some(id)) = (non_empty(&change.key), key_id(change.service, change.part)) {
@@ -472,11 +469,11 @@ impl CloudSpeech {
 
     fn why_not(&self, part: Part) -> String {
         match self.stored().part(part) {
-            None | Some(Choice { service: Service::Off, .. }) => crate::tr!("Не настроено."),
+            None | Some(Choice { service: Service::Off, .. }) => crate::tr!(services::not_set_up_2),
             Some(choice) if choice.service != Service::Custom => {
-                crate::tr!("Нет ключа {service}: вставьте его здесь или в «Модели».", service = choice.service.title())
+                crate::tr!(services::no_service_key, service = choice.service.title())
             }
-            Some(_) => crate::tr!("Нет адреса сервиса."),
+            Some(_) => crate::tr!(services::service_has_no),
         }
     }
 }
@@ -491,10 +488,10 @@ pub async fn check_models(base: &str, key: Option<&str>) -> Option<String> {
     match request.send().await {
         Ok(answer) if answer.status().is_success() => None,
         Ok(answer) if answer.status().as_u16() == 401 || answer.status().as_u16() == 403 => {
-            Some(crate::tr!("Сервис не принял ключ ({status}).", status = answer.status().as_u16()))
+            Some(crate::tr!(services::service_did_not_accept, status = answer.status().as_u16()))
         }
-        Ok(answer) => Some(crate::tr!("Сервис ответил {status}.", status = answer.status().as_u16())),
-        Err(error) => Some(crate::tr!("Сервис не отвечает: {error}", error = error)),
+        Ok(answer) => Some(crate::tr!(services::service_answered_status, status = answer.status().as_u16())),
+        Err(error) => Some(crate::tr!(services::service_does_not, error = error)),
     }
 }
 
@@ -599,9 +596,7 @@ async fn change(
 ) -> ApiResult<CloudSpeechView> {
     caller.permitted(MODELS_MANAGE)?;
     if !cloud_speech.active() {
-        return Err(ApiError::conflict(crate::tr!(
-            "Облачный слух и голос настраиваются на колонке: компьютер слышит и говорит своими моделями."
-        )));
+        return Err(ApiError::conflict(crate::tr!(services::cloud_hearing_and)));
     }
     let change: Change = serde_json::from_value(body).map_err(|error| ApiError::bad_request(error.to_string()))?;
     cloud_speech.set(&change, caller.actor())?;

@@ -8,6 +8,7 @@ mod appimage;
 #[cfg(target_os = "macos")]
 mod audio_port;
 mod awake;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod border;
 // Dictation's hands: the key, the microphone, the field and the paste (docs/plans/dictation.md).
 mod dictation;
@@ -16,8 +17,10 @@ mod envfile;
 // The guide window beside System Settings («Разрешения», docs/plans/permissions.md).
 #[cfg(target_os = "macos")]
 mod guide;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod hands;
 // The layer over the screen while «Управление экраном» acts: the badge and the question in place.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod layer;
 // The key «Сказать» from any program («К4»).
 mod hotkey;
@@ -264,6 +267,12 @@ fn main() {
             }));
             let listener = handle.clone();
             gateway.on_change(move |status| status_changed(&listener, status.clone()));
+            // A sign-in finished in the browser: the window comes back in front of it.
+            let front = handle.clone();
+            gateway.on_signed_in(move || {
+                let again = front.clone();
+                let _ = front.run_on_main_thread(move || show_window(&again));
+            });
             // «Не давать компьютеру спать» из пульта помощника (docs/plans/desk.md, этап 4): пульт пишет ту же
             // настройку (desktop.json), приложение перечитывает её и ставит своё меню так же.
             {

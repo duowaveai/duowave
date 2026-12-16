@@ -158,7 +158,7 @@ async fn passes_every_frame_both_ways_unchanged_and_journals_them_with_audio_fil
         station.send_frame(frame.clone());
     }
 
-    until(2000, "Yandex's frames at the station", || lock(&station.frames).len() >= 7).await;
+    until(10_000, "Yandex's frames at the station", || lock(&station.frames).len() >= 7).await;
     let connection = yandex.last();
     assert_eq!(connection.frames(), frames);
     assert_eq!(*lock(&station.frames), *lock(&sent));

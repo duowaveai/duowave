@@ -27,11 +27,11 @@ impl Device for StorageDevice {
     }
 
     fn title(&self) -> String {
-        crate::tr!("Флешки и диски")
+        crate::tr!(devices::flash_drives_and)
     }
 
     fn handles(&self) -> Vec<Handle> {
-        vec![Handle::new("drives", Level::See).titled(&crate::tr!("какие флешки и папки подключены"))]
+        vec![Handle::new("drives", Level::See).titled(&crate::tr!(devices::which_flash_drives))]
     }
 
     /// While something is attached: an empty «Подключено» is no device.

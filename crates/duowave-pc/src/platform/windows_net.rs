@@ -173,10 +173,7 @@ pub fn advice(network: &WindowsNetwork) -> Option<String> {
         .map(|entry| entry.alias.as_str())
         .collect();
     if !public.is_empty() {
-        return Some(crate::tr!(
-            "Сеть «{names}» в Windows — «Общедоступная»: в ней Windows не пускает к компьютеру никого. Сделайте её частной: «Параметры» → «Сеть и Интернет» → сеть → «Частная».",
-            names = public.join("», «")
-        ));
+        return Some(crate::tr!(services::network_names_is, names = public.join("», «")));
     }
     // A private or domain network that keeps others away; with no network read, a home one judged as private.
     let profile = match closed.first() {
@@ -185,13 +182,9 @@ pub fn advice(network: &WindowsNetwork) -> Option<String> {
         None => return None,
     };
     if network.rule_covers("block", profile) {
-        return Some(crate::tr!(
-            "Брандмауэр Windows запрещает DuoWave входящие подключения (так бывает, если в его окне нажали «Отмена»). Нажмите «Разрешить в брандмауэре»."
-        ));
+        return Some(crate::tr!(services::windows_firewall_blocks));
     }
-    Some(crate::tr!(
-        "В брандмауэре Windows нет разрешения для DuoWave в частной сети. Нажмите «Разрешить в брандмауэре»."
-    ))
+    Some(crate::tr!(services::windows_firewall_has))
 }
 
 /// The last look, for what is read without waiting (the warnings about the station): None off Windows or before it.
@@ -260,11 +253,11 @@ pub fn routes<S: RouteState>() -> Router<S> {
 async fn open_app_control(caller: Caller) -> ApiResult<serde_json::Value> {
     caller.permitted(SETTINGS_EDIT)?;
     if !cfg!(windows) {
-        return Err(crate::platform::http::ApiError::conflict(crate::tr!("Это нужно только на Windows.")));
+        return Err(crate::platform::http::ApiError::conflict(crate::tr!(services::this_is_needed)));
     }
     std::process::Command::new("explorer.exe").arg("windowsdefender://appbrowser").spawn().map_err(|error| {
         crate::platform::http::ApiError::conflict(crate::tr!(
-            "Не открылись настройки Windows: {error}",
+            placement::windows_settings_did,
             error = error.to_string()
         ))
     })?;
@@ -325,7 +318,7 @@ fn parse_look(text: &str) -> Result<WindowsNetwork, serde_json::Error> {
 /// when the person declined it or netsh failed.
 pub async fn allow_inbound() -> Result<(), String> {
     if !cfg!(windows) {
-        return Err(crate::tr!("Это нужно только на Windows."));
+        return Err(crate::tr!(services::this_is_needed));
     }
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
     // cmd runs both netsh commands under the one elevation; the program's path goes in quotes (it may have spaces).
@@ -347,11 +340,11 @@ try {
         }
         Err(error) if error.contains("1223") || error.contains("declined") => {
             tracing::warn!("windows network: the elevation was declined: {error}");
-            Err(crate::tr!("Windows не дал прав: разрешение отменено."))
+            Err(crate::tr!(services::windows_gave_no))
         }
         Err(error) => {
             tracing::warn!("windows network: the firewall rule was not added: {error}");
-            Err(crate::tr!("Не вышло добавить разрешение в брандмауэр: {error}", error = error))
+            Err(crate::tr!(services::allowance_was_not, error = error))
         }
     }
 }

@@ -47,9 +47,7 @@ pub fn say(pretend: &PretendConfig, text: &str) {
 
 /// «Это ненастоящая колонка»: what would change the station's own files or reboot it.
 pub fn refuse() -> crate::platform::http::ApiError {
-    crate::platform::http::ApiError::conflict(crate::tr!(
-        "Это ненастоящая колонка: файлов прошивки и перезагрузки у неё нет."
-    ))
+    crate::platform::http::ApiError::conflict(crate::tr!(placement::this_is_pretend))
 }
 
 /// Whether this gateway is a pretend station.

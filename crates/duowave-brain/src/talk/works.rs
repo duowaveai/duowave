@@ -509,9 +509,7 @@ impl Question {
     /// further on, where it is told apart.
     pub fn refuses_yes(&self, affirmative: bool, trusted: bool) -> Result<(), crate::platform::http::ApiError> {
         if self.dangerous && affirmative && !trusted {
-            return Err(crate::platform::http::ApiError::forbidden(crate::tr!(
-                "Опасное разрешают только из дома, кнопкой в пульте: на компьютере хаба или в сети дома."
-            )));
+            return Err(crate::platform::http::ApiError::forbidden(crate::tr!(works::something_dangerous_is)));
         }
         Ok(())
     }

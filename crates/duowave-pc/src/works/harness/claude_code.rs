@@ -181,8 +181,8 @@ impl Harness for ClaudeCode {
     }
 
     async fn open(&self, open: Open) -> Result<Box<dyn Session>, NotOpened> {
-        let program = self.program().ok_or_else(|| NotOpened::Failed(crate::tr!("программа агента не найдена")))?;
-        let env = self.env().map_err(|_| NotOpened::Auth(crate::tr!("нет ключа API")))?;
+        let program = self.program().ok_or_else(|| NotOpened::Failed(crate::tr!(works::agent_s_program)))?;
+        let env = self.env().map_err(|_| NotOpened::Auth(crate::tr!(works::no_api_key)))?;
         let (id, begun) = match open.session.clone() {
             Some(session) => (session, true),
             None => (uuid::Uuid::new_v4().to_string(), false),

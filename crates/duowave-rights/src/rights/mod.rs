@@ -190,19 +190,15 @@ impl Bus {
             Verdict::Allow => Ok(()),
             Verdict::Ask(kind) => {
                 let question = self.question(kind, trail, from, &decision);
-                let why = crate::tr!(
-                    "«{who}» хочет {what} — ждёт вашего «да»",
-                    who = question.from_title,
-                    what = question.what
-                );
+                let why = crate::tr!(plugins::who_wants_to, who = question.from_title, what = question.what);
                 let (id, new) = self.consent.ask(question);
                 if new {
                     self.events.emit(GatewayEvent::BusAsked { id, from: from.to_string(), to: to.to_string() });
                 }
                 Err(why)
             }
-            Verdict::Deny(Reason::NotFound) => Err(crate::tr!("нет такого: {what}", what = to)),
-            Verdict::Deny(_) => Err(crate::tr!("нет связи с «{who}»", who = decision.participant.title)),
+            Verdict::Deny(Reason::NotFound) => Err(crate::tr!(plugins::no_such_thing_what, what = to)),
+            Verdict::Deny(_) => Err(crate::tr!(plugins::no_link_with, who = decision.participant.title)),
         }
     }
 
@@ -309,8 +305,8 @@ impl Bus {
     pub fn title_of(&self, address: &Address) -> String {
         if let Some(principal_like) = PEOPLE.iter().find(|kind| **kind == address.kind()) {
             return match *principal_like {
-                address::HOME => crate::tr!("Дом"),
-                address::GATEWAY => crate::tr!("Хаб"),
+                address::HOME => crate::tr!(plugins::home),
+                address::GATEWAY => crate::tr!(plugins::hub),
                 _ => address.to_string(),
             };
         }
@@ -408,7 +404,7 @@ impl Bus {
         entry.1 += 1;
         if entry.1 > PAIR_BUDGET {
             return Err(BusError::Fuse(crate::tr!(
-                "«{from}» сегодня уже {times} раз звало «{to}» без человека: хватит до завтра",
+                plugins::from_has_already,
                 from = self.title_of(from),
                 times = PAIR_BUDGET,
                 to = self.title_of(to)
@@ -461,16 +457,12 @@ impl Bus {
         question.to_title = decision.participant.title.clone();
         let doing = decision.handle.title.clone().unwrap_or_else(|| decision.handle.name.clone());
         question.what = match (kind, decision.danger) {
-            (AskKind::Once, Some(danger)) => crate::tr!(
-                "«{doing}» у «{who}» — {danger}",
-                doing = doing,
-                who = question.to_title,
-                danger = danger.title()
-            ),
-            _ => decision
-                .provider
-                .asking(to, &decision.handle.name, level)
-                .unwrap_or_else(|| crate::tr!("{verb} «{who}»", verb = level.verb(to.kind()), who = question.to_title)),
+            (AskKind::Once, Some(danger)) => {
+                crate::tr!(plugins::doing_on_who, doing = doing, who = question.to_title, danger = danger.title())
+            }
+            _ => decision.provider.asking(to, &decision.handle.name, level).unwrap_or_else(|| {
+                crate::tr!(plugins::verb_who, verb = level.verb(to.kind()), who = question.to_title)
+            }),
         };
         question.root = trail.root.title();
         question
@@ -502,7 +494,7 @@ impl Bus {
             Verdict::Allow => {}
             Verdict::Ask(kind) => {
                 let question = self.question(kind, &trail, &from, &decision);
-                let why = crate::tr!("«{who}» хочет {what}", who = question.from_title, what = question.what);
+                let why = crate::tr!(plugins::who_wants_to_what, who = question.from_title, what = question.what);
                 let (id, new) = self.consent.ask(question);
                 if new {
                     self.events.emit(GatewayEvent::BusAsked {
@@ -528,13 +520,13 @@ impl Bus {
                 return Err(match reason {
                     Reason::NotFound => BusError::NotFound(to.to_string()),
                     Reason::NotAllowed => BusError::Denied(crate::tr!(
-                        "нет связи: «{from}» не может {verb} «{to}»",
+                        plugins::no_link_from,
                         from = self.title_of(&from),
                         verb = decision.handle.level.verb(to.kind()),
                         to = decision.participant.title
                     )),
                     Reason::RootCannot => {
-                        BusError::Denied(crate::tr!("тому, кто начал ({who}), это нельзя", who = trail.root.title()))
+                        BusError::Denied(crate::tr!(plugins::whoever_started_this, who = trail.root.title()))
                     }
                 });
             }
@@ -607,7 +599,7 @@ impl Bus {
                             Question::new(AskKind::Remember, listener.clone(), from.clone(), "news", Level::Listen);
                         question.from_title = self.title_of(&listener);
                         question.to_title = self.title_of(&from);
-                        question.what = crate::tr!("слышать новости «{who}»", who = question.to_title);
+                        question.what = crate::tr!(plugins::hear_news_of, who = question.to_title);
                         question.root = trail.root.title();
                         let (id, new) = self.consent.ask(question);
                         if new {

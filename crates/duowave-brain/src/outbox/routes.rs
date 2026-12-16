@@ -127,7 +127,7 @@ async fn set_settings(
     }
     if let Some(quiet) = change.quiet {
         if quiet.from >= 24 * 60 || quiet.to >= 24 * 60 {
-            return Err(ApiError::bad_request(crate::tr!("Тихие часы: время от 00:00 до 23:59.")));
+            return Err(ApiError::bad_request(crate::tr!(always_on::quiet_hours_time)));
         }
         outbox.settings().set(&QUIET_HOURS, &quiet, caller.actor())?;
     }
@@ -158,7 +158,7 @@ async fn react(
         return Ok(ok(Reacted { said }));
     }
     if !outbox.react(&id, &body.reaction) {
-        return Err(ApiError::not_found(crate::tr!("Такой записи нет.")));
+        return Err(ApiError::not_found(crate::tr!(always_on::there_is_no)));
     }
     Ok(ok(Reacted { said: false }))
 }

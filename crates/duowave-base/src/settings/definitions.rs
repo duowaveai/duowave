@@ -276,6 +276,17 @@ pub const OUTSIDE_PANEL: SettingDefinition<bool> = SettingDefinition {
 
 /// The hidden developer option «Показывать скрытые пакеты» (src/plugins/catalog.rs): the feeds' `unlisted` packages are
 /// listed in MagicPlace, the characters' catalog and by voice too. Off unless the admin turns it on.
+/// Apps the hub switched off for a connection of their kind (docs/plans/connections.md, «Apps and connections of one
+/// kind»), by package id: `{"by": "<the connection's title>"}`, or `{"kept": true}` once the person switched it on again
+/// (it is never switched off for that again).
+pub const PACKAGES_OFF_FOR: SettingDefinition<BTreeMap<String, Value>> = SettingDefinition {
+    key: "packages.off_for",
+    scope: SettingScope::Global,
+    description: "Приложения, выключенные ради подключения",
+    sensitive: false,
+    parse: |value| serde_json::from_value(value.clone()).ok(),
+};
+
 pub const PACKAGES_SHOW_HIDDEN: SettingDefinition<bool> = SettingDefinition {
     key: "packages.show_hidden",
     scope: SettingScope::Global,

@@ -582,9 +582,9 @@ impl Chat {
         };
         let thread = threads::thread(&self.db, wanted)
             .map_err(store_error)?
-            .ok_or_else(|| ApiError::not_found(crate::tr!("Такого чата нет.")))?;
+            .ok_or_else(|| ApiError::not_found(crate::tr!(works::there_is_no_such_chat)))?;
         if !self.sees(principal, &thread) {
-            return Err(ApiError::not_found(crate::tr!("Такого чата нет.")));
+            return Err(ApiError::not_found(crate::tr!(works::there_is_no_such_chat)));
         }
         Ok(thread)
     }
@@ -633,11 +633,11 @@ impl Chat {
     pub fn create_project(&self, principal: &Principal, title: &str) -> Result<Thread, ApiError> {
         let title = clean_title(title);
         if title.is_empty() {
-            return Err(ApiError::field("title", crate::tr!("Назовите проект.")));
+            return Err(ApiError::field("title", crate::tr!(works::name_project)));
         }
         let owner = owner_of(principal);
         if threads::project_named(&self.db, &owner, &title).map_err(store_error)?.is_some() {
-            return Err(ApiError::conflict(crate::tr!("Проект «{title}» уже есть.", title = title)));
+            return Err(ApiError::conflict(crate::tr!(works::there_is_project, title = title)));
         }
         let folder = match self.folders.get() {
             Some(folders) => match folders.make(&title) {
@@ -677,7 +677,7 @@ impl Chat {
         let before = self.own_project(principal, id)?;
         let after = threads::set_field(&self.db, &before.id, &field)
             .map_err(store_error)?
-            .ok_or_else(|| ApiError::not_found(crate::tr!("Такого проекта нет.")))?;
+            .ok_or_else(|| ApiError::not_found(crate::tr!(works::there_is_no_such_project)))?;
         self.field_event(principal, &before, &after, &field, how);
         self.changed(&after.id);
         Ok(after)
@@ -727,7 +727,8 @@ impl Chat {
 
     /// The same under a title of its own (the agent's `project_start`); none — the task's title.
     fn promote_titled(&self, principal: &Principal, work: &str, title: Option<&str>) -> Result<Thread, ApiError> {
-        let work = self.talk.works().get(work).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))?;
+        let work =
+            self.talk.works().get(work).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)))?;
         if work
             .origin
             .thread
@@ -735,12 +736,12 @@ impl Chat {
             .and_then(|id| threads::thread(&self.db, id).ok().flatten())
             .is_some_and(|thread| thread.kind == ThreadKind::Project)
         {
-            return Err(ApiError::conflict(crate::tr!("Эта задача уже в проекте.")));
+            return Err(ApiError::conflict(crate::tr!(works::this_task_is)));
         }
         let before = self.thread_of(&work.origin);
         let base = clean_title(title.unwrap_or(&work.title));
         let base = if base.is_empty() { clean_title(&work.title) } else { base };
-        let base = if base.is_empty() { crate::tr!("Задача") } else { base };
+        let base = if base.is_empty() { crate::tr!(own_agent::task) } else { base };
         let owner = owner_of(principal);
         let mut title = base.clone();
         for n in 2..100 {
@@ -755,7 +756,7 @@ impl Chat {
             self.talk.told(&moved, "promoted");
         }
         if let Some(thread) = before {
-            let text = crate::tr!("Задача стала проектом «{title}».", title = project.title);
+            let text = crate::tr!(works::task_became_project, title = project.title);
             if self.keep(NewMessage {
                 thread: thread.id.clone(),
                 at: now_ms(),
@@ -775,7 +776,8 @@ impl Chat {
     /// made under the agent's title, and the work is put in it (as «Сделать проектом»). The event `work.project` names
     /// the agent. A work already in a project keeps it: `false` says nothing was made.
     pub fn start_project_for_agent(&self, agent: &str, work: &str, title: &str) -> Result<(Thread, bool), ApiError> {
-        let found = self.talk.works().get(work).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))?;
+        let found =
+            self.talk.works().get(work).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)))?;
         if let Some(project) = self.talk.project_of(&found) {
             return Ok((project, false));
         }
@@ -810,15 +812,16 @@ impl Chat {
         if !WAYS.contains(&way) {
             return Err(ApiError::field("way", "way: desk or program"));
         }
-        let found = self.talk.works().get(work).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))?;
+        let found =
+            self.talk.works().get(work).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)))?;
         let before =
-            self.talk.project_of(&found).ok_or_else(|| ApiError::conflict(crate::tr!("Эта задача не в проекте.")))?;
+            self.talk.project_of(&found).ok_or_else(|| ApiError::conflict(crate::tr!(works::this_task_is_not)))?;
         let mut rules = before.rules.clone().filter(Value::is_object).unwrap_or_else(|| json!({}));
         rules[WAY_RULE] = json!(way);
         let field = threads::Field::Rules(Some(rules));
         let after = threads::set_field(&self.db, &before.id, &field)
             .map_err(store_error)?
-            .ok_or_else(|| ApiError::not_found(crate::tr!("Такого проекта нет.")))?;
+            .ok_or_else(|| ApiError::not_found(crate::tr!(works::there_is_no_such_project)))?;
         self.field_event(agent, &before, &after, &field, crate::course::How::Told);
         self.changed(&after.id);
         Ok(after)
@@ -836,14 +839,12 @@ impl Chat {
         } else {
             let me = owner_of(principal);
             if !admin && thread.made_by.as_deref() != Some(me.as_str()) {
-                return Err(ApiError::forbidden(crate::tr!(
-                    "Вернуть проект себе может тот, кто его завёл, или администратор."
-                )));
+                return Err(ApiError::forbidden(crate::tr!(works::only_one_who_made)));
             }
             thread.made_by.clone().unwrap_or(me)
         };
         if owner == HOUSEHOLD && principal.kind != PrincipalKind::User {
-            return Err(ApiError::forbidden(crate::tr!("Сделать проект общим может только человек.")));
+            return Err(ApiError::forbidden(crate::tr!(works::only_person_can)));
         }
         self.set_field(principal, id, threads::Field::Owner(owner), crate::course::How::Said)
     }
@@ -860,18 +861,18 @@ impl Chat {
         let title = title.map(clean_title);
         if let Some(title) = &title {
             if title.is_empty() {
-                return Err(ApiError::field("title", crate::tr!("Назовите проект.")));
+                return Err(ApiError::field("title", crate::tr!(works::name_project)));
             }
             if threads::project_named(&self.db, &thread.owner, title)
                 .map_err(store_error)?
                 .is_some_and(|other| other.id != thread.id)
             {
-                return Err(ApiError::conflict(crate::tr!("Проект «{title}» уже есть.", title = title)));
+                return Err(ApiError::conflict(crate::tr!(works::there_is_project, title = title)));
             }
         }
         let thread = threads::update_project(&self.db, &thread.id, title.as_deref(), None, archived)
             .map_err(store_error)?
-            .ok_or_else(|| ApiError::not_found(crate::tr!("Такого проекта нет.")))?;
+            .ok_or_else(|| ApiError::not_found(crate::tr!(works::there_is_no_such_project)))?;
         self.changed(&thread.id);
         Ok(thread)
     }
@@ -889,7 +890,7 @@ impl Chat {
         threads::thread(&self.db, id)
             .map_err(store_error)?
             .filter(|thread| thread.kind == ThreadKind::Project && self.sees(principal, thread))
-            .ok_or_else(|| ApiError::not_found(crate::tr!("Такого проекта нет.")))
+            .ok_or_else(|| ApiError::not_found(crate::tr!(works::there_is_no_such_project)))
     }
 
     /// A project by its name as people say it, in any of its forms («переезда» is «Переезд»): an owner's, or (none)
@@ -1426,7 +1427,7 @@ impl Chat {
             .filter(|answer| !answer.is_empty() && kept)
             .unwrap_or_default();
         let answer = if cut_off(view) && !answer.is_empty() {
-            cut(&crate::tr!("{answer} … (прервано)", answer = answer))
+            cut(&crate::tr!(works::answer_cut_off, answer = answer))
         } else {
             answer
         };
@@ -1719,8 +1720,8 @@ impl Chat {
                 .then(|| card.get("ask")?.as_str().map(str::to_string))
                 .flatten()
         });
-        let ask = ask.ok_or_else(|| ApiError::not_found(crate::tr!("Такого файла у работы нет.")))?;
-        let files = self.files().ok_or_else(|| ApiError::conflict(crate::tr!("Домашняя папка ещё не готова.")))?;
+        let ask = ask.ok_or_else(|| ApiError::not_found(crate::tr!(works::work_has_no)))?;
+        let files = self.files().ok_or_else(|| ApiError::conflict(crate::tr!(plugins::home_folder_is)))?;
         let saved = files.keep(principal, file, remote)?;
         self.talk.sheet_ended(work, &ask, super::sheet::Word::Saved, None);
         // The sheet says what a card's file says: «Сохранено в «Документы» как «…»», by the copy's own name.
@@ -1930,7 +1931,7 @@ fn works_of_day(lines: &[Message], talk: &TalkLayer) -> String {
         }
     }
     if titles.is_empty() {
-        return crate::tr!("Разговор без дел.");
+        return crate::tr!(works::talk_with_no);
     }
     titles.into_iter().map(|title| format!("{title}.")).collect::<Vec<_>>().join(" ")
 }
@@ -2027,12 +2028,12 @@ fn line_of(work: &Work, change: &str) -> String {
         _ if work.state == WorkState::Done && summary.is_some_and(|summary| !summary.is_empty()) => {
             cut(summary.unwrap_or_default())
         }
-        _ if work.state == WorkState::Done => crate::tr!("Готово: {title}.", title = work.title),
+        _ if work.state == WorkState::Done => crate::tr!(works::done_title, title = work.title),
         Some(result) if !result.line.trim().is_empty() => cut(&result.line),
         _ => match work.state {
-            WorkState::Failed | WorkState::Interrupted => crate::tr!("Не получилось: {title}.", title = work.title),
-            WorkState::Stopped => crate::tr!("Остановлено: {title}.", title = work.title),
-            _ => crate::tr!("Готово: {title}.", title = work.title),
+            WorkState::Failed | WorkState::Interrupted => crate::tr!(works::did_not_work, title = work.title),
+            WorkState::Stopped => crate::tr!(works::stopped_title, title = work.title),
+            _ => crate::tr!(works::done_title, title = work.title),
         },
     }
 }
@@ -2047,7 +2048,7 @@ pub fn owner_of(principal: &Principal) -> String {
 
 fn store_error(error: rusqlite::Error) -> ApiError {
     tracing::warn!(target: "chat", "the chat's store: {error}");
-    ApiError::internal(crate::tr!("Чат не прочитался."))
+    ApiError::internal(crate::tr!(works::chat_did_not))
 }
 
 #[cfg(test)]

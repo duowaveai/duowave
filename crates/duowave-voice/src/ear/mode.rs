@@ -21,9 +21,9 @@ use crate::speech::VoiceService;
 
 fn note(mode: PanelMode) -> String {
     match mode {
-        PanelMode::Relay => crate::tr!("Всё отвечает Яндекс, как до DuoWave. Звонки по ссылке и Турбо не работают."),
-        PanelMode::Gateway => crate::tr!("Сначала свой, Яндекс подхватывает то, чего мы не умеем."),
-        PanelMode::Own => crate::tr!("Без Яндекса. Радио, сказки, напоминания и навыки пока не умеем."),
+        PanelMode::Relay => crate::tr!(placement::speaker_answers_everything),
+        PanelMode::Gateway => crate::tr!(placement::ours_first_speaker),
+        PanelMode::Own => crate::tr!(placement::without_speaker_s),
     }
 }
 
@@ -218,7 +218,7 @@ impl ModeService {
     /// the gateway's own switch: no going back by itself after it.
     pub fn switch(&self, to: Option<&Value>, actor: Option<Actor>) -> Result<ModeView, ApiError> {
         let Some(to) = to.and_then(Value::as_str).and_then(PanelMode::parse) else {
-            return Err(ApiError::bad_request(crate::tr!("mode: relay, gateway или own")));
+            return Err(ApiError::bad_request(crate::tr!(placement::mode_relay_gateway)));
         };
         if to != PanelMode::Own && self.locked() {
             return Err(ApiError::conflict(super::input::ONLY_OWN));

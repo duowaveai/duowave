@@ -202,9 +202,7 @@ impl PersonaService {
                 }
                 // The one card replaced: the butler, by «Артур» of the catalog (its id says nothing to people).
                 Some(Legacy::Replaced(_)) => {
-                    return Err(ApiError::bad_request(crate::tr!(
-                        "Мажордома заменил персонаж каталога «Артур»: он в «Персонаже»."
-                    )));
+                    return Err(ApiError::bad_request(crate::tr!(services::butler_was_replaced)));
                 }
                 _ => {}
             }
@@ -213,10 +211,11 @@ impl PersonaService {
                 let before = self.stored(None).filter(|stored| stored.preset_id.as_deref() == Some(ALICE));
                 return self.save(alice(before.as_ref().and_then(|before| before.tones.as_ref())), actor);
             }
-            let preset =
-                self.characters()?.into_iter().find(|character| character.id == preset_id).ok_or_else(|| {
-                    ApiError::bad_request(crate::tr!("нет такой карточки характера: {id}", id = preset_id))
-                })?;
+            let preset = self
+                .characters()?
+                .into_iter()
+                .find(|character| character.id == preset_id)
+                .ok_or_else(|| ApiError::bad_request(crate::tr!(services::no_such_character, id = preset_id)))?;
             let edited = body.get("text").and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty());
             // The built-in character's text as the panel shows it while the microphone is chosen is no edit of it.
             let stored_tones = self.stored(None).filter(|stored| stored.preset_id.as_deref() == Some(ALICE));
@@ -229,7 +228,7 @@ impl PersonaService {
                 return self.save(Persona { preset_id: Some(preset.id), text: preset.text, base, tones: None }, actor);
             };
             if edited.encode_utf16().count() > MAX_EDITED {
-                return Err(ApiError::bad_request(crate::tr!("Слишком длинно — до {max} символов.", max = MAX_EDITED)));
+                return Err(ApiError::bad_request(crate::tr!(services::too_long_up, max = MAX_EDITED)));
             }
             // The same card as before keeps the text it gave then and its tones: what an edit is measured against.
             let before =
@@ -243,10 +242,10 @@ impl PersonaService {
         let text = body.get("text").and_then(Value::as_str).map(str::trim).unwrap_or("");
         let length = text.encode_utf16().count();
         if length > 2000 {
-            return Err(ApiError::bad_request(crate::tr!("Слишком длинно — до 2000 символов.")));
+            return Err(ApiError::bad_request(crate::tr!(services::too_long_up_to)));
         }
         if !text.is_empty() && length < 10 {
-            return Err(ApiError::bad_request(crate::tr!("Опишите характер хотя бы в паре слов.")));
+            return Err(ApiError::bad_request(crate::tr!(services::describe_character_in)));
         }
         self.save(Persona::plain(None, text.to_string()), actor)
     }

@@ -191,11 +191,11 @@ async fn adopt(
 ) -> crate::platform::http::ApiResult<serde_json::Value> {
     use crate::platform::http::{ok, ApiError};
     if !crate::placement::peer::from_peer(&caller, parts.placement.peer_key()) {
-        return Err(ApiError::forbidden(crate::tr!("Бот дома передаёт только устройство этого дома с ключом пары.")));
+        return Err(ApiError::forbidden(crate::tr!(placement::only_device_of_this)));
     }
     let (_, home_token) = parts.connector_settings.telegram_for_turbo();
     if home_token.is_some_and(|token| !token.trim().is_empty()) {
-        return Err(ApiError::conflict(crate::tr!("У дома уже есть свой бот Telegram: он и остаётся.")));
+        return Err(ApiError::conflict(crate::tr!(placement::home_has_telegram)));
     }
     let token = body.get("token").and_then(serde_json::Value::as_str).unwrap_or_default().trim().to_string();
     if token.is_empty() {

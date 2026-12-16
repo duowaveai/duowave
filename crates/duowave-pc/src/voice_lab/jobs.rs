@@ -44,8 +44,8 @@ impl JobKind {
     /// «установка», «отпечаток».
     pub fn title(self) -> String {
         match self {
-            JobKind::Install => crate::tr!("установка"),
-            JobKind::Imprint => crate::tr!("отпечаток"),
+            JobKind::Install => crate::tr!(services::installation),
+            JobKind::Imprint => crate::tr!(services::imprint),
         }
     }
 }
@@ -193,7 +193,7 @@ impl std::fmt::Display for JobError {
 /// What the panel is told of work that panicked: the panic itself (its text may carry a value of the environment) is
 /// in the gateway's log, where the panic hook printed it.
 pub(crate) fn panicked() -> String {
-    crate::tr!("Сбой в DuoWave — подробности в его журнале.")
+    crate::tr!(services::duowave_failure_details)
 }
 
 /// What a job's work returns: its result for the panel, or nothing.
@@ -274,7 +274,7 @@ impl Job {
     fn stopped(&self) -> JobError {
         let state = self.state();
         JobError::because(
-            state.error.clone().unwrap_or_else(|| crate::tr!("Остановлено.")),
+            state.error.clone().unwrap_or_else(|| crate::tr!(services::stopped)),
             state.reason.unwrap_or(JobReason::Stopped),
         )
     }
@@ -354,7 +354,7 @@ impl JobRunner {
                     engine: engine.to_string(),
                     state: JobRunState::Running,
                     stage: "start".into(),
-                    label: crate::tr!("Начинаю"),
+                    label: crate::tr!(services::starting),
                     percent: 0,
                     log: Vec::new(),
                     memory_mb: None,
@@ -430,7 +430,7 @@ impl JobRunner {
         {
             let mut state = job.state();
             state.reason.get_or_insert(JobReason::Stopped);
-            state.error.get_or_insert_with(|| crate::tr!("Остановлено."));
+            state.error.get_or_insert_with(|| crate::tr!(services::stopped));
         }
         job.abort.cancel();
         true
@@ -498,7 +498,7 @@ impl JobContext {
             Ok(child) => child,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return Err(JobError::because(
-                    crate::tr!("не найдена программа {command}", command = command),
+                    crate::tr!(services::program_not_found, command = command),
                     JobReason::Error,
                 ));
             }
@@ -637,7 +637,7 @@ impl JobContext {
         }
         // Taken down from outside, not by the owner or the guard: its caller decides (starts it again).
         if stop_reason == Some(JobReason::Stalled) && !job.abort.is_cancelled() {
-            return Err(JobError::because(crate::tr!("скачивание стоит"), JobReason::Stalled));
+            return Err(JobError::because(crate::tr!(services::download_stands_still), JobReason::Stalled));
         }
         let reason = stop_reason.or(child_error.as_ref().map(|(_, reason)| *reason)).unwrap_or(JobReason::Error);
         let state = job.state().clone();
@@ -648,7 +648,7 @@ impl JobContext {
             .or(state.log.last().cloned())
             .unwrap_or_else(|| {
                 crate::tr!(
-                    "программа завершилась с кодом {code}",
+                    services::program_ended_with,
                     code = code.map(|c| c.to_string()).unwrap_or_else(|| "null".into())
                 )
             });

@@ -149,17 +149,17 @@ impl AppsNight {
                 Some(NightOffer {
                     app: id.clone(),
                     what: "fix".into(),
-                    title: crate::tr!("Починить «{title}»", title = title.clone()),
-                    phrase: crate::tr!("почини «{title}»: в журнале ошибки", title = title.clone()),
-                    why: crate::tr!("ошибок в журнале: {count}", count = errors),
+                    title: crate::tr!(plugins::fix_title, title = title.clone()),
+                    phrase: crate::tr!(plugins::fix_title_its, title = title.clone()),
+                    why: crate::tr!(plugins::errors_in_journal, count = errors),
                 })
             } else if app.still >= STILL_NIGHTS && now.saturating_sub(app.first) >= STILL_AGE_MS {
                 Some(NightOffer {
                     app: id.clone(),
                     what: "remove".into(),
-                    title: crate::tr!("Убрать «{title}» со стола", title = title.clone()),
-                    phrase: crate::tr!("убери «{title}» в черновики", title = title.clone()),
-                    why: crate::tr!("не открывали {nights} ночей", nights = app.still),
+                    title: crate::tr!(plugins::take_title_off, title = title.clone()),
+                    phrase: crate::tr!(plugins::put_title_back, title = title.clone()),
+                    why: crate::tr!(plugins::not_opened_for, nights = app.still),
                 })
             } else {
                 None
@@ -174,7 +174,7 @@ impl AppsNight {
         seen.apps.retain(|id, _| apps.iter().any(|(known, _)| known == id));
         seen.last = Some(now_iso());
         let mut report = if offers.is_empty() {
-            PartReport::new(self, PartState::Done, crate::tr!("Предлагать нечего."))
+            PartReport::new(self, PartState::Done, crate::tr!(plugins::nothing_to_offer))
         } else {
             for offer in &offers {
                 let event = crate::course::Event::new(
@@ -200,7 +200,7 @@ impl AppsNight {
                 seen.nights.remove(&oldest);
             }
             let mut report =
-                PartReport::new(self, PartState::Done, crate::tr!("Предложено: {count}.", count = offers.len()));
+                PartReport::new(self, PartState::Done, crate::tr!(plugins::offered_count, count = offers.len()));
             report.lines = offers.iter().map(|offer| offer.title.clone()).collect();
             report
         };
@@ -217,7 +217,7 @@ impl SleepPart for AppsNight {
     }
 
     fn title(&self) -> String {
-        crate::tr!("Приложения")
+        crate::tr!(plugins::apps)
     }
 
     fn enabled(&self) -> bool {
@@ -226,7 +226,7 @@ impl SleepPart for AppsNight {
 
     fn work(&self) -> Result<(), String> {
         if self.made_at_home().is_empty() {
-            return Err(crate::tr!("Приложений, сделанных дома, нет."));
+            return Err(crate::tr!(plugins::there_are_no_apps_made));
         }
         Ok(())
     }

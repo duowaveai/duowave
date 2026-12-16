@@ -103,29 +103,19 @@ pub fn draft_path(path: &str) -> Result<PathBuf, String> {
             && part.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
     };
     if parts.is_empty() || parts.len() > 4 || !parts.iter().all(plain) {
-        return Err(crate::tr!(
-            "«{path}»: путь из латинских букв, цифр, «.», «_», «-», до четырёх частей",
-            path = path
-        ));
+        return Err(crate::tr!(plugins::path_path_of, path = path));
     }
     match parts.as_slice() {
         [file] if ROOT_FILES.contains(file) => Ok(PathBuf::from(file)),
-        [file] => Err(crate::tr!(
-            "«{file}»: в корне черновика только {root_files}; остальное — в assets/",
-            file = file,
-            root_files = ROOT_FILES.join(", ")
-        )),
+        [file] => Err(crate::tr!(plugins::file_only_root, file = file, root_files = ROOT_FILES.join(", "))),
         ["assets", rest @ ..] => {
             let extension = rest.last().and_then(|name| name.rsplit_once('.')).map(|(_, e)| e.to_ascii_lowercase());
             if extension.as_deref().is_some_and(|extension| REFUSED.contains(&extension)) {
-                return Err(crate::tr!(
-                    "«{path}»: в assets/ нельзя то, что браузер запустит (SVG, HTML, скрипты)",
-                    path = path
-                ));
+                return Err(crate::tr!(plugins::path_assets_must, path = path));
             }
             Ok(parts.iter().collect())
         }
-        _ => Err(crate::tr!("«{path}»: вне assets/ папок нет", path = path)),
+        _ => Err(crate::tr!(plugins::path_no_folders, path = path)),
     }
 }
 
@@ -435,13 +425,12 @@ impl Workshop {
     /// The draft back to a step of its history: a new step with its files.
     pub fn restore_step(&self, id: &str, record: &str, by: Author) -> Result<DraftView, ApiError> {
         let folder = self.folder(id)?;
-        let history = self.history().ok_or_else(|| ApiError::conflict(crate::tr!("Истории здесь нет.")))?;
-        let record = history.resolve(id, record).ok_or_else(|| ApiError::not_found(crate::tr!("Такого шага нет.")))?;
+        let history = self.history().ok_or_else(|| ApiError::conflict(crate::tr!(plugins::there_is_no_history)))?;
+        let record =
+            history.resolve(id, record).ok_or_else(|| ApiError::not_found(crate::tr!(plugins::no_such_step)))?;
         // The agent steps back within its own work; anyone else waits for it.
         if by.who != Who::Agent && self.activity.jobs().iter().any(|job| job.draft == id && job.busy) {
-            return Err(ApiError::conflict(crate::tr!(
-                "Агент сейчас работает над черновиком: дождитесь или остановите его."
-            )));
+            return Err(ApiError::conflict(crate::tr!(plugins::agent_is_working)));
         }
         history.restore_draft(id, &record, by).map_err(ApiError::conflict)?;
         Ok(self.view_of(id, &folder))
@@ -697,9 +686,7 @@ impl Workshop {
         let window_file = crate::plugins::app_window::FILE;
         let (module, window) = (folder.join("panel.js").is_file(), folder.join(window_file).is_file());
         if !module && !window {
-            return Err(ApiError::conflict(crate::tr!(
-                "В черновике нет ни panel.js, ни window.html. Показывать нечего."
-            )));
+            return Err(ApiError::conflict(crate::tr!(plugins::draft_has_neither)));
         }
         let token = hex::encode(crate::utils::ids::random_bytes(16));
         let mut previews = self.previews.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -773,10 +760,7 @@ impl Workshop {
 
     fn folder(&self, id: &str) -> Result<PathBuf, ApiError> {
         if !manifest::valid_id(id) {
-            return Err(ApiError::field(
-                "id",
-                crate::tr!("строчные латинские буквы, цифры и «-», с буквы, до 32 знаков"),
-            ));
+            return Err(ApiError::field("id", crate::tr!(plugins::lower_case_latin)));
         }
         Ok(self.dir.join(id))
     }
@@ -784,7 +768,7 @@ impl Workshop {
     fn existing(&self, id: &str) -> Result<PathBuf, ApiError> {
         let folder = self.folder(id)?;
         if !folder.is_dir() {
-            return Err(ApiError::not_found(crate::tr!("Черновика {id} нет.", id = id)));
+            return Err(ApiError::not_found(crate::tr!(plugins::there_is_no_draft, id = id)));
         }
         Ok(folder)
     }
@@ -829,7 +813,7 @@ impl Workshop {
                     error.problems,
                 )
             }
-            None => (None, None, None, vec![crate::tr!("нет manifest.json")]),
+            None => (None, None, None, vec![crate::tr!(plugins::no_manifest_json)]),
         };
         let installed = self.host.installed(id);
         let project = card.work.as_deref().and_then(|work| crate::talk::threads::project_of_work(self.host.db(), work));
@@ -875,13 +859,7 @@ impl Workshop {
         match given.map(str::trim).filter(|id| !id.is_empty()) {
             None => Ok(self.new_id()),
             Some(id) if manifest::random_id(id) => Ok(id.to_string()),
-            Some(id) => Err(ApiError::field(
-                "id",
-                crate::tr!(
-                    "«{id}»: id нового черновика случайный — «p-» и 12 знаков 0–9 a–f, его выдаёт мастерская. Не называйте id, имя — в названии.",
-                    id = id
-                ),
-            )),
+            Some(id) => Err(ApiError::field("id", crate::tr!(plugins::id_new_draft, id = id))),
         }
     }
 
@@ -897,18 +875,14 @@ impl Workshop {
     ) -> Result<DraftView, ApiError> {
         let folder = self.folder(id)?;
         if folder.exists() {
-            return Err(ApiError::conflict(crate::tr!("Черновик {id} уже есть.", id = id)));
+            return Err(ApiError::conflict(crate::tr!(plugins::draft_id_already, id = id)));
         }
         // A new plugin or theme under an id a package already has would become that package's next version.
         if let Some(taken) = self.host.installed(id).filter(|_| kind.is_some() || openapi.is_some()) {
             let origin = self.host.origin_of(id);
-            let way = if origin.editable() {
-                crate::tr!(" Или откройте его самого: «Открыть в мастерской» в «Приложения».")
-            } else {
-                String::new()
-            };
+            let way = if origin.editable() { crate::tr!(plugins::or_open_app) } else { String::new() };
             return Err(ApiError::conflict(crate::tr!(
-                "id «{id}» уже занят: так зовётся {origin} пакет «{manifest}». Выберите другой id.{way}",
+                plugins::id_id_is,
                 id = id,
                 origin = origin.title(),
                 manifest = taken.manifest.title,
@@ -920,18 +894,10 @@ impl Workshop {
         } else if let Some(installed) = self.host.installed(id).filter(|_| kind.is_none()) {
             let origin = self.host.origin_of(id);
             if !origin.editable() {
-                return Err(ApiError::conflict(crate::tr!(
-                    "«{id}» — {origin} пакет: его не правят, а делают свою копию («Сделать свою копию»).",
-                    id = id,
-                    origin = origin.title()
-                )));
+                return Err(ApiError::conflict(crate::tr!(plugins::id_is_origin, id = id, origin = origin.title())));
             }
             copy_dir(&installed.dir, &folder).map_err(ApiError::internal)?;
-            self.first_step(
-                id,
-                crate::tr!("черновик из установленной версии {version}", version = installed.version()),
-                true,
-            );
+            self.first_step(id, crate::tr!(plugins::draft_from_installed, version = installed.version()), true);
             return Ok(self.view_of(id, &folder));
         } else {
             match kind.unwrap_or("plugin") {
@@ -942,15 +908,7 @@ impl Workshop {
                 "game" => templates::game(id, title.unwrap_or(id)),
                 "midi" => templates::midi(id, title.unwrap_or(templates::MIDI_TITLE)),
                 "folders" => templates::folders(id, title.unwrap_or("Фотоальбом")),
-                other => {
-                    return Err(ApiError::field(
-                        "kind",
-                        crate::tr!(
-                            "«{other}»: черновик — plugin, widget, game, quiz, midi, folders или theme",
-                            other = other
-                        ),
-                    ))
-                }
+                other => return Err(ApiError::field("kind", crate::tr!(plugins::other_draft_is, other = other))),
             }
         };
         std::fs::create_dir_all(&folder).map_err(ApiError::internal)?;
@@ -963,8 +921,8 @@ impl Workshop {
         }
         tracing::info!(target: "plugins", "workshop: draft {id} made");
         let from = match (openapi, kind) {
-            (Some(_), _) => crate::tr!("черновик из описания API"),
-            (None, kind) => crate::tr!("черновик из заготовки «{plugin}»", plugin = kind.unwrap_or("plugin")),
+            (Some(_), _) => crate::tr!(plugins::draft_from_api),
+            (None, kind) => crate::tr!(plugins::draft_from_template, plugin = kind.unwrap_or("plugin")),
         };
         self.first_step(id, from, false);
         Ok(self.view_of(id, &folder))
@@ -983,26 +941,26 @@ impl Workshop {
         let path = draft_path(path).map_err(ApiError::bad_request)?;
         let file = folder.join(&path);
         let size = std::fs::metadata(&file)
-            .map_err(|_| ApiError::not_found(crate::tr!("Нет файла {path}.", path = path.display())))?
+            .map_err(|_| ApiError::not_found(crate::tr!(plugins::no_file_path, path = path.display())))?
             .len();
         if size > MAX_FILE {
-            return Err(ApiError::bad_request(crate::tr!("Файл больше 1 МБ.")));
+            return Err(ApiError::bad_request(crate::tr!(plugins::file_is_larger_than_1)));
         }
         let bytes = std::fs::read(&file).map_err(ApiError::internal)?;
-        String::from_utf8(bytes).map_err(|_| ApiError::bad_request(crate::tr!("Файл не текстовый.")))
+        String::from_utf8(bytes).map_err(|_| ApiError::bad_request(crate::tr!(plugins::file_is_not_text)))
     }
 
     pub fn write(&self, id: &str, path: &str, content: &str) -> Result<DraftView, ApiError> {
         let folder = self.existing(id)?;
         let path = draft_path(path).map_err(ApiError::bad_request)?;
         if content.len() as u64 > MAX_FILE {
-            return Err(ApiError::bad_request(crate::tr!("Файл больше 1 МБ.")));
+            return Err(ApiError::bad_request(crate::tr!(plugins::file_is_larger_than_1)));
         }
         let mut files = Vec::new();
         walk(&folder, &folder, &mut files);
         let others: u64 = files.iter().filter(|file| Path::new(&file.path) != path).map(|file| file.size).sum();
         if others + content.len() as u64 > MAX_DRAFT {
-            return Err(ApiError::bad_request(crate::tr!("Черновик больше 8 МБ.")));
+            return Err(ApiError::bad_request(crate::tr!(plugins::draft_is_larger)));
         }
         let file = folder.join(&path);
         if let Some(parent) = file.parent() {
@@ -1016,7 +974,7 @@ impl Workshop {
         let folder = self.existing(id)?;
         let path = draft_path(path).map_err(ApiError::bad_request)?;
         std::fs::remove_file(folder.join(&path))
-            .map_err(|_| ApiError::not_found(crate::tr!("Нет файла {path}.", path = path.display())))?;
+            .map_err(|_| ApiError::not_found(crate::tr!(plugins::no_file_path, path = path.display())))?;
         Ok(self.view_of(id, &folder))
     }
 
@@ -1044,7 +1002,7 @@ impl Workshop {
         let household = crate::locale::household(self.host.settings()).filter(|code| code != "ru" && code != "en");
         if let (Some(code), Ok((manifest, _))) = (household, sandbox::read_draft(&folder)) {
             if !manifest.languages.contains(&code) {
-                report.languages.push(crate::tr!("Языки: язык дома — «{code}», а приложение на нём не говорит: добавьте его в languages и locales.{code}.", code = code));
+                report.languages.push(crate::tr!(plugins::languages_home_language, code = code));
             }
         }
         if self.host.on_station() {
@@ -1082,7 +1040,7 @@ impl Workshop {
                 .filter(|tool| theirs.contributes.tools.iter().any(|their| their.name == tool.name))
             {
                 let said = crate::tr!(
-                    "инструмент {name} уже есть у приложения «{title}» ({other}): рядом с ним новое не включится. Новому — свои имена инструментов; если это доработка того приложения — правьте его ({other}), а не делайте второе",
+                    plugins::tool_name_is_already,
                     name = tool.name,
                     title = theirs.title,
                     other = theirs.id
@@ -1094,11 +1052,7 @@ impl Workshop {
                 }
             }
             if !title.is_empty() && theirs.title.trim().to_lowercase() == title {
-                named.push(crate::tr!(
-                    "название «{title}» уже у приложения {other}: людям их не различить — дайте своё",
-                    title = draft.title,
-                    other = theirs.id
-                ));
+                named.push(crate::tr!(plugins::title_title_is, title = draft.title, other = theirs.id));
             }
         }
         (taken, named)
@@ -1181,19 +1135,17 @@ impl Workshop {
     pub fn pick_look(&self, id: &str, plain: bool, by: Option<&Actor>) -> Result<DraftView, ApiError> {
         let folder = self.existing(id)?;
         if self.working(id) {
-            return Err(ApiError::conflict(crate::tr!(
-                "Агент сейчас работает над черновиком: дождитесь или остановите его."
-            )));
+            return Err(ApiError::conflict(crate::tr!(plugins::agent_is_working)));
         }
         let text = std::fs::read_to_string(folder.join("manifest.json"))
-            .map_err(|_| ApiError::bad_request(crate::tr!("В черновике нет manifest.json.")))?;
-        let mut root: Value = serde_json::from_str(&text)
-            .map_err(|_| ApiError::conflict(crate::tr!("manifest.json черновика не читается: вид не выбрать.")))?;
+            .map_err(|_| ApiError::bad_request(crate::tr!(plugins::draft_has_no_manifest)))?;
+        let mut root: Value =
+            serde_json::from_str(&text).map_err(|_| ApiError::conflict(crate::tr!(plugins::draft_s_manifest)))?;
         let cards = root
             .pointer_mut("/contributes/panel/cards")
             .and_then(Value::as_array_mut)
             .filter(|cards| cards.iter().any(Value::is_object))
-            .ok_or_else(|| ApiError::conflict(crate::tr!("У черновика нет карточки: вид выбирают у карточки.")))?;
+            .ok_or_else(|| ApiError::conflict(crate::tr!(plugins::draft_has_no_card)))?;
         for card in cards.iter_mut().filter_map(Value::as_object_mut) {
             if plain {
                 card.insert("plain".into(), Value::Bool(true));
@@ -1258,7 +1210,7 @@ impl Workshop {
         }
         let folder = self.existing(id)?;
         let text = std::fs::read_to_string(folder.join("manifest.json"))
-            .map_err(|_| ApiError::bad_request(crate::tr!("В черновике нет manifest.json.")))?;
+            .map_err(|_| ApiError::bad_request(crate::tr!(plugins::draft_has_no_manifest)))?;
         let draft = manifest::parse(&text).map_err(|error| ApiError::bad_request(error.to_string()))?;
         let mut plain = Map::new();
         for (key, value) in given {
@@ -1266,7 +1218,7 @@ impl Workshop {
                 .settings
                 .iter()
                 .find(|spec| &spec.key == key)
-                .ok_or_else(|| ApiError::field(key, crate::tr!("нет такой настройки")))?;
+                .ok_or_else(|| ApiError::field(key, crate::tr!(plugins::no_such_setting)))?;
             // A list's item keys are private too: only its plain fields come this way.
             let item_keys = spec.r#type == manifest::SettingType::List
                 && value.as_array().into_iter().flatten().any(|item| {
@@ -1276,13 +1228,13 @@ impl Workshop {
                         .any(|field| item.get(&field.key).is_some_and(|value| !value.is_null()))
                 });
             if spec.secret || item_keys {
-                return Err(ApiError::field(key, crate::tr!("личное сюда не передают: его вписывают при установке")));
+                return Err(ApiError::field(key, crate::tr!(plugins::personal_data_are)));
             }
             if value.is_null() {
                 continue;
             }
             if !spec.accepts(value) {
-                return Err(ApiError::field(key, crate::tr!("значение не подходит к настройке")));
+                return Err(ApiError::field(key, crate::tr!(plugins::value_does_not)));
             }
             plain.insert(key.clone(), value.clone());
         }
@@ -1321,7 +1273,7 @@ impl Workshop {
         let report = sandbox::check(&folder, id, self.handle.clone()).await;
         if !report.ok {
             return Err(ApiError::bad_request(crate::tr!(
-                "Черновик не ставится: {report}.",
+                plugins::draft_is_not,
                 report = problems_of(&report).join("; ")
             )));
         }
@@ -1391,12 +1343,12 @@ impl Workshop {
         actor: Option<Actor>,
     ) -> Result<InstallReport, ApiError> {
         if self.trial(id).is_some() {
-            return Err(ApiError::conflict(crate::tr!("Проба уже идёт: закончите её или оставьте версию.")));
+            return Err(ApiError::conflict(crate::tr!(plugins::trial_is_already)));
         }
         let folder = self.existing(id)?;
         let text = std::fs::read_to_string(folder.join("manifest.json")).map_err(ApiError::internal)?;
         if manifest::parse(&text).map(|draft| draft.kind).ok() != Some(PackageKind::Plugin) {
-            return Err(ApiError::bad_request(crate::tr!("На колонке пробуют плагин; тему примеряют в пульте.")));
+            return Err(ApiError::bad_request(crate::tr!(plugins::plugin_is_tried)));
         }
         let previous = self.host.installed(id).map(|package| package.version());
         let was_enabled = match previous {
@@ -1407,11 +1359,8 @@ impl Workshop {
         let Some(version) = report.version.clone().filter(|_| report.installed) else { return Ok(report) };
         if previous.is_some() && !was_enabled {
             if let Err(error) = self.host.enable(id, actor.clone()).await {
-                report.message = crate::tr!(
-                    "{message} Но не включилась: {message2}",
-                    message = report.message,
-                    message2 = error.message
-                );
+                report.message =
+                    crate::tr!(plugins::message_but_it, message = report.message, message2 = error.message);
             }
         }
         let minutes = minutes.clamp(1, MAX_TRIAL_MINUTES);
@@ -1424,12 +1373,17 @@ impl Workshop {
         self.host.note_line(
             id,
             "load",
-            &crate::tr!("проба: версия {version} на {minutes} мин", version = version, minutes = minutes),
+            &crate::tr!(plugins::trial_version_version, version = version, minutes = minutes),
         );
         self.watch_trial(id, trial);
         report.message = match previous {
-            Some(previous) => crate::tr!("Проба: версия {version} работает {minutes} мин, потом вернётся {previous}. Говорите колонке как обычно.", version = version, minutes = minutes, previous = previous),
-            None => crate::tr!("Проба: плагин работает {minutes} мин, потом уйдёт. Говорите колонке как обычно.", minutes = minutes),
+            Some(previous) => crate::tr!(
+                plugins::trial_version_version_runs,
+                version = version,
+                minutes = minutes,
+                previous = previous
+            ),
+            None => crate::tr!(plugins::trial_plugin_runs, minutes = minutes),
         };
         Ok(report)
     }
@@ -1474,17 +1428,17 @@ impl Workshop {
     pub async fn end_trial(&self, id: &str, keep: bool, actor: Option<Actor>) -> Result<String, ApiError> {
         let _turn = self.installing.lock().await;
         let Some(trial) = self.trial(id) else {
-            return Err(ApiError::conflict(crate::tr!("Пробы сейчас нет.")));
+            return Err(ApiError::conflict(crate::tr!(plugins::there_is_no_trial)));
         };
         self.forget_trial(id);
         if keep {
-            self.host.note_line(id, "load", &crate::tr!("проба: версия {version} оставлена", version = trial.version));
-            return Ok(crate::tr!("Версия {version} остаётся.", version = trial.version));
+            self.host.note_line(id, "load", &crate::tr!(plugins::trial_version_version_kept, version = trial.version));
+            return Ok(crate::tr!(plugins::version_version_stays, version = trial.version));
         }
         let now = self.host.installed(id).map(|package| package.version());
         if now.as_deref() != Some(trial.version.as_str()) {
             // Something else was installed or removed since: nothing of the trial's to take back.
-            return Ok(crate::tr!("Проба закончилась; с тех пор пакет меняли — оставляю как есть."));
+            return Ok(crate::tr!(plugins::trial_is_over));
         }
         let message = match &trial.previous {
             Some(previous) => {
@@ -1492,7 +1446,7 @@ impl Workshop {
                 if !trial.was_enabled {
                     self.host.disable(id, actor.clone()).await?;
                 }
-                crate::tr!("Проба закончилась: вернулась версия {previous}.", previous = previous)
+                crate::tr!(plugins::trial_is_over_version, previous = previous)
             }
             None => {
                 let root = self.host.packages_dir().to_path_buf();
@@ -1500,10 +1454,10 @@ impl Workshop {
                 super::install::remove_package(&root, id).map_err(ApiError::internal)?;
                 self.host.rescan();
                 self.host.announce(id, "removed", None, actor.clone());
-                crate::tr!("Проба закончилась: плагин убран.")
+                crate::tr!(plugins::trial_is_over_plugin)
             }
         };
-        self.host.note_line(id, "load", &crate::tr!("проба версии {version} закончилась", version = trial.version));
+        self.host.note_line(id, "load", &crate::tr!(plugins::trial_of_version, version = trial.version));
         tracing::info!(target: "plugins", "workshop: trial of {id} {} taken back", trial.version);
         Ok(message)
     }
@@ -1523,7 +1477,7 @@ impl Workshop {
         let report = sandbox::check(&folder, id, self.handle.clone()).await;
         if !report.ok {
             return Err(ApiError::bad_request(crate::tr!(
-                "Черновик не ставится: {report}.",
+                plugins::draft_is_not,
                 report = problems_of(&report).join("; ")
             )));
         }
@@ -1537,7 +1491,7 @@ impl Workshop {
             let origin = self.host.origin_of(id);
             if !origin.editable() {
                 return Err(ApiError::conflict(crate::tr!(
-                    "«{id}» — {origin} пакет: его не меняют, а делают свою копию.",
+                    plugins::id_is_origin_package,
                     id = id,
                     origin = origin.title()
                 )));
@@ -1559,9 +1513,9 @@ impl Workshop {
                 budget: draft.budget,
             };
             let message = if approval.first {
-                crate::tr!("Первую установку одобряет администратор в пульте: права, хосты и бюджет на экране.")
+                crate::tr!(plugins::first_installation_is)
             } else {
-                crate::tr!("Новые права ({added}) одобряет администратор в пульте.", added = added.join(", "))
+                crate::tr!(plugins::new_rights_added, added = added.join(", "))
             };
             return Ok(InstallReport {
                 installed: false,
@@ -1577,7 +1531,7 @@ impl Workshop {
         if draft.kind == PackageKind::Plugin {
             self.host
                 .room_for(crate::operations::system_memory::folder_mb(&folder))
-                .map_err(|why| ApiError::conflict(crate::tr!("Не установить: {why}.", why = why)))?;
+                .map_err(|why| ApiError::conflict(crate::tr!(plugins::cannot_install_why, why = why)))?;
         }
         // The version: the draft's, or the next patch when it is taken.
         let root = self.host.packages_dir().to_path_buf();
@@ -1613,7 +1567,7 @@ impl Workshop {
         }
         prune(&root, id, KEPT_VERSIONS, self.history().map(Arc::as_ref));
         let version = version.to_string();
-        self.host.note_line(id, "load", &crate::tr!("мастерская установила версию {version}", version = version));
+        self.host.note_line(id, "load", &crate::tr!(plugins::workshop_installed_version, version = version));
         self.host.announce(
             id,
             if installed.is_some() { "updated" } else { "installed" },
@@ -1637,21 +1591,21 @@ impl Workshop {
             system.as_deref(),
             work.as_deref(),
         );
-        let mut message = crate::tr!("Версия {version} установлена.", version = version);
+        let mut message = crate::tr!(plugins::version_version_is_installed, version = version);
         let mut off = None;
         if draft.kind == PackageKind::Plugin {
             // A new version is put in to work: an app that is off is switched on with it (the hand check of 13.12:
             // «Применить» put in a version of an app that stayed off, and the desk lost it).
             let enabled = self.host.view_one(id).await.map(|view| view.enabled).unwrap_or(false);
             let started = if enabled {
-                self.host.reload(id, actor.clone()).await.map(|_| crate::tr!("работает она"))
+                self.host.reload(id, actor.clone()).await.map(|_| crate::tr!(plugins::it_is_running))
             } else {
-                self.host.enable(id, actor.clone()).await.map(|_| crate::tr!("плагин включён"))
+                self.host.enable(id, actor.clone()).await.map(|_| crate::tr!(plugins::plugin_is_turned))
             };
             match started {
                 Ok(how) => message = format!("{message} {}.", capitalized(&how)),
                 Err(error) => {
-                    message = crate::tr!("{message} Но не поднялась: {why}", message = message, why = error.message);
+                    message = crate::tr!(plugins::message_but_it_did, message = message, why = error.message);
                     off = Some(self.host.tool_taken_by_other(id).unwrap_or(error.message));
                 }
             }
@@ -1692,9 +1646,7 @@ impl activity::RunListener for RunSteps {
 fn problems_of(report: &CheckReport) -> Vec<String> {
     let mut problems = report.manifest.clone();
     problems.extend(report.code.iter().cloned());
-    problems.extend(
-        report.missing.iter().map(|handler| crate::tr!("нет функции {handler} в backend.js", handler = handler)),
-    );
+    problems.extend(report.missing.iter().map(|handler| crate::tr!(plugins::no_function_handler, handler = handler)));
     problems
 }
 

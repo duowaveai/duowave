@@ -201,22 +201,18 @@ fn service_title(service: Service) -> String {
 /// What leaves this computer: the sound, the question's text, the answer's text — in plain sentences.
 fn privacy(hearing: Option<Service>, thinking_cloud: bool, voice: Option<Service>) -> String {
     if hearing.is_none() && !thinking_cloud && voice.is_none() {
-        return crate::tr!("Всё работает на этом компьютере. Звук и текст никуда не уходят.");
+        return crate::tr!(services::everything_runs_on);
     }
     let mut lines = Vec::new();
     match hearing {
-        None => lines.push(crate::tr!("Звук вашего голоса остаётся на этом компьютере.")),
-        Some(service) => lines.push(crate::tr!(
-            "Звук вашего голоса уходит в {service}, чтобы его распознать.",
-            service = service_title(service)
-        )),
+        None => lines.push(crate::tr!(services::sound_of_your)),
+        Some(service) => lines.push(crate::tr!(services::sound_of_your_voice, service = service_title(service))),
     }
     if thinking_cloud {
-        lines.push(crate::tr!("Текст вопроса уходит модели в интернете."));
+        lines.push(crate::tr!(services::text_of_your));
     }
     if let Some(service) = voice {
-        lines
-            .push(crate::tr!("Текст ответа уходит в {service}, чтобы его озвучить.", service = service_title(service)));
+        lines.push(crate::tr!(services::text_of_answer, service = service_title(service)));
     }
     lines.join(" ")
 }
@@ -239,8 +235,8 @@ fn thinking_now(brain: &BrainView) -> PartNow {
         let side = if brain.env.cloud { "cloud" } else { "here" };
         return PartNow::new(side, brain.env.title.clone(), "ready");
     }
-    PartNow::new("none", crate::tr!("Никто не думает"), "missing")
-        .problem(crate::tr!("Выберите, кто думает: войдите в OpenRouter или ChatGPT, или вставьте свой ключ."), "brain")
+    PartNow::new("none", crate::tr!(services::nobody_thinks_yet), "missing")
+        .problem(crate::tr!(services::choose_who_thinks), "brain")
 }
 
 /// The cloud's part as a part that works now (or does not, without its key).
@@ -250,16 +246,16 @@ fn cloud_part(part: &crate::speech::cloud_speech::PartView, missing: String) -> 
         now.service = Some(part.service);
         now
     } else {
-        PartNow::new("cloud", crate::tr!("Через интернет"), "failed").problem(missing, "key")
+        PartNow::new("cloud", crate::tr!(services::through_internet), "failed").problem(missing, "key")
     }
 }
 
 fn hearing_missing() -> String {
-    crate::tr!("Для слуха через интернет нужен ключ OpenAI или Groq.")
+    crate::tr!(services::hearing_through_internet)
 }
 
 fn voice_missing() -> String {
-    crate::tr!("Для голоса через интернет нужен ключ OpenAI.")
+    crate::tr!(services::voice_through_internet)
 }
 
 /// The hearing as it works now: the cloud as chosen, or the model here with its download.
@@ -268,7 +264,7 @@ fn hearing_now(shop: &ModelsView, sides: &ComputerSpeech, cloud: &CloudSpeechVie
         return cloud_part(&cloud.hearing, hearing_missing());
     }
     let Some(local) = &shop.local_asr else {
-        return PartNow::new("here", crate::tr!("Сервер распознавания"), "ready");
+        return PartNow::new("here", crate::tr!(services::recognition_server), "ready");
     };
     let model = local.serving.clone().or_else(|| local.model.clone());
     let title = model
@@ -276,7 +272,7 @@ fn hearing_now(shop: &ModelsView, sides: &ComputerSpeech, cloud: &CloudSpeechVie
         .and_then(|model| shop.asr.iter().find(|card| card.record.model == model))
         .map(|card| card.record.title.clone())
         .or(model.clone())
-        .unwrap_or_else(|| crate::tr!("Слух на этом компьютере"));
+        .unwrap_or_else(|| crate::tr!(services::hearing_on_this));
     let mut now = match local.phase {
         Phase::Ready => PartNow::new("here", title.clone(), "ready"),
         Phase::Downloading => {
@@ -285,23 +281,17 @@ fn hearing_now(shop: &ModelsView, sides: &ComputerSpeech, cloud: &CloudSpeechVie
             now
         }
         Phase::Loading => PartNow::new("here", title.clone(), "preparing"),
-        Phase::Failed => PartNow::new("here", title.clone(), "failed").problem(
-            local.error.clone().unwrap_or_else(|| crate::tr!("Распознавание на этом компьютере не запустилось.")),
-            "retry",
-        ),
+        Phase::Failed => PartNow::new("here", title.clone(), "failed")
+            .problem(local.error.clone().unwrap_or_else(|| crate::tr!(services::recognition_on_this)), "retry"),
         Phase::Idle if local.model.is_none() => PartNow::new("here", title.clone(), "missing")
-            .problem(crate::tr!("Модель слуха скачается, когда будет известен язык."), "language"),
+            .problem(crate::tr!(services::hearing_model_downloads), "language"),
         Phase::Idle => PartNow::new("here", title.clone(), "preparing"),
     };
     // The bridge: the cloud hears while the model is not ready yet.
     if sides.bridge && now.state != "ready" && cloud.hearing.ready {
         let mut bridged = PartNow::new(
             "cloud",
-            crate::tr!(
-                "{service}, пока готовится {model}",
-                service = service_title(cloud.hearing.service),
-                model = title
-            ),
+            crate::tr!(services::service_while_model, service = service_title(cloud.hearing.service), model = title),
             "ready",
         );
         bridged.service = Some(cloud.hearing.service);
@@ -320,12 +310,7 @@ fn blocked(reason: Option<&str>) -> bool {
 /// docs/plans/onboarding-computer.md, part E), anything else as it came.
 fn voice_failure(title: String, reason: String) -> PartNow {
     if blocked(Some(&reason)) {
-        return PartNow::new("here", title, "failed").problem(
-            crate::tr!(
-                "Голос этого компьютера не запускается: защита Windows (Smart App Control) не пускает его файлы. Выберите голос через интернет или откройте защиту Windows."
-            ),
-            "windows",
-        );
+        return PartNow::new("here", title, "failed").problem(crate::tr!(services::this_computer_s), "windows");
     }
     PartNow::new("here", title, "failed").problem(reason, "retry")
 }
@@ -343,7 +328,10 @@ fn voice_now(shop: &ModelsView, sides: &ComputerSpeech, cloud: &CloudSpeechView)
             .map(|card| card.title.clone())
             .unwrap_or_else(|| pending.model_id.clone());
         if pending.state == "failed" {
-            return voice_failure(title, pending.reason.clone().unwrap_or_else(|| crate::tr!("Голос не установился.")));
+            return voice_failure(
+                title,
+                pending.reason.clone().unwrap_or_else(|| crate::tr!(services::voice_did_not_install)),
+            );
         }
         let mut now = PartNow::new("here", title, "preparing");
         now.progress = pending.progress;
@@ -351,11 +339,11 @@ fn voice_now(shop: &ModelsView, sides: &ComputerSpeech, cloud: &CloudSpeechView)
     }
     let active = shop.tts.iter().find(|card| card.active && card.id != "yandex");
     let Some(card) = active else {
-        let now = PartNow::new("none", crate::tr!("Голоса нет"), "missing");
+        let now = PartNow::new("none", crate::tr!(services::no_voice), "missing");
         return if local_voice_impossible() {
-            now.problem(crate::tr!("Свой голос не ставится на этот Mac. Выберите голос через интернет."), "cloud")
+            now.problem(crate::tr!(services::voice_of_its), "cloud")
         } else {
-            now.problem(crate::tr!("Голос ещё не выбран, ответы приходят текстом."), "voice")
+            now.problem(crate::tr!(services::no_voice_is), "voice")
         };
     };
     let managed = shop.tts_managed.as_ref();
@@ -367,7 +355,7 @@ fn voice_now(shop: &ModelsView, sides: &ComputerSpeech, cloud: &CloudSpeechView)
             now
         }
         Some(crate::speech::tts::managed::TtsPhase::Failed) => {
-            voice_failure(card.title.clone(), error.unwrap_or_else(|| crate::tr!("Сервер голоса не запустился.")))
+            voice_failure(card.title.clone(), error.unwrap_or_else(|| crate::tr!(services::voice_server_did_not)))
         }
         _ => PartNow::new("here", card.title.clone(), "ready"),
     }
@@ -470,14 +458,14 @@ pub async fn read(
     let mut variants = Vec::new();
     let mut lacks = Vec::new();
     if !local_hearing {
-        lacks.push(crate::tr!("Этот компьютер не распознаёт речь сам."));
+        lacks.push(crate::tr!(services::this_computer_does_not));
     }
     variants.push(VariantView { id: ADVISED, available: lacks.is_empty(), lacks: lacks.clone() });
     if !local_voice {
-        lacks.push(crate::tr!("Свой голос не ставится на этот компьютер."));
+        lacks.push(crate::tr!(services::voice_of_its_own));
     }
     if sides.thinking != Side::Here && local_brains.is_empty() {
-        lacks.push(crate::tr!("Нужна Ollama или LM Studio на этом компьютере."));
+        lacks.push(crate::tr!(services::ollama_or_lm));
     }
     variants.push(VariantView { id: LOCAL, available: lacks.is_empty(), lacks });
     let mut lacks = Vec::new();
@@ -488,7 +476,7 @@ pub async fn read(
         lacks.push(voice_missing());
     }
     if !thinking_cloud_possible {
-        lacks.push(crate::tr!("Сначала подключите ИИ через интернет на шаге «Ваш ИИ»."));
+        lacks.push(crate::tr!(services::first_connect_ai));
     }
     variants.push(VariantView { id: CLOUD, available: lacks.is_empty(), lacks });
     variants.push(VariantView { id: OWN, available: true, lacks: Vec::new() });
@@ -552,7 +540,7 @@ fn think_here(brain: &BrainService, found: &[LocalBrain], actor: &Option<Actor>)
         return Ok(());
     }
     let Some(local) = found.first() else {
-        return Err(conflict(vec![crate::tr!("Нужна Ollama или LM Studio на этом компьютере.")]));
+        return Err(conflict(vec![crate::tr!(services::ollama_or_lm)]));
     };
     let provider = match view.providers.iter().find(|row| row.preset == local.preset) {
         Some(row) => row.id.clone(),
@@ -574,7 +562,7 @@ fn think_in_cloud(brain: &BrainService, actor: &Option<Actor>) -> Result<(), Api
         return Ok(());
     }
     let Some((provider, model)) = cloud_backup(&view) else {
-        return Err(conflict(vec![crate::tr!("Сначала подключите ИИ через интернет на шаге «Ваш ИИ».")]));
+        return Err(conflict(vec![crate::tr!(services::first_connect_ai)]));
     };
     let mut choice = Map::new();
     choice.insert("fast".into(), json!({ "provider": provider, "model": model }));
@@ -605,7 +593,7 @@ pub async fn apply(
         }
         Some(LOCAL) => {
             if !local_voice {
-                return Err(conflict(vec![crate::tr!("Свой голос не ставится на этот компьютер.")]));
+                return Err(conflict(vec![crate::tr!(services::voice_of_its_own)]));
             }
             think_here(brain, &probe().await, &actor)?;
             next.hearing = Side::Here;
@@ -654,12 +642,7 @@ pub async fn apply(
                 next.variant = None;
             }
         }
-        Some(other) => {
-            return Err(ApiError::bad_request(crate::tr!(
-                "Нет такого варианта: «{variant}». Варианты: advised, local, cloud, own.",
-                variant = other
-            )))
-        }
+        Some(other) => return Err(ApiError::bad_request(crate::tr!(services::no_such_variant, variant = other))),
     }
     if let Err(error) = next.write(settings, actor.clone()) {
         // Where it hears and speaks did not change: the brain goes back as it was.

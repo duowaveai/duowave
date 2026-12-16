@@ -598,7 +598,7 @@ impl BrainService {
                     .fast
                     .as_ref()
                     .map(|profile| profile.title.clone())
-                    .unwrap_or_else(|| crate::tr!("нет")),
+                    .unwrap_or_else(|| crate::tr!(services::no)),
                 models: BrainModels { fast: self.config.models.fast.clone(), smart: self.config.models.smart.clone() },
                 usable: self.env.slot(ModelProfile::Fast).is_some(),
                 cloud: env_status.cloud,
@@ -611,9 +611,9 @@ impl BrainService {
             .get("preset")
             .and_then(Value::as_str)
             .and_then(preset_of)
-            .ok_or_else(|| ApiError::bad_request(crate::tr!("Неизвестный провайдер.")))?;
+            .ok_or_else(|| ApiError::bad_request(crate::tr!(services::unknown_provider)))?;
         if preset.id == HELPER_PRESET {
-            return Err(ApiError::bad_request(crate::tr!("Модель Турбо появляется здесь сама.")));
+            return Err(ApiError::bad_request(crate::tr!(services::turbo_s_model)));
         }
         let base_url = address(preset, input.get("baseUrl"))?;
         let title = Some(text(input.get("title"), 60)).filter(|title| !title.is_empty()).unwrap_or(preset.title.into());
@@ -733,9 +733,7 @@ impl BrainService {
             let answering = |pick: &Option<BrainPick>| pick.as_ref().is_some_and(|pick| pick.provider == id);
             // A model the gateway keeps by itself («Выбирать самому») holds nothing back: it is taken anew after.
             if (answering(&choice.fast) && !choice.auto_fast) || (answering(&choice.smart) && !choice.auto_smart) {
-                return Err(ApiError::conflict(crate::tr!(
-                    "Этот провайдер сейчас отвечает. Сначала выберите другую модель."
-                )));
+                return Err(ApiError::conflict(crate::tr!(services::this_provider_is)));
             }
             let auto_pick =
                 (answering(&choice.fast) && choice.auto_fast) || (answering(&choice.smart) && choice.auto_smart);
@@ -743,9 +741,7 @@ impl BrainService {
             // news the gateway looks again among the clouds left (keep_backup). A person's backup stays theirs to change.
             let gateways_pick = answering(&choice.backup) && choice.backup_by == Some(BackupBy::Gateway);
             if answering(&choice.backup) && !gateways_pick {
-                return Err(ApiError::conflict(crate::tr!(
-                    "Этот провайдер — запасная модель. Сначала выберите в «Запасной» другую модель, «пусть выберет хаб» или «не нужна»."
-                )));
+                return Err(ApiError::conflict(crate::tr!(services::this_provider_is_backup)));
             }
             let flow = self.stored_row(id)?.and_then(|row| token_flow(&row.preset));
             if self.db.with(|c| c.execute("DELETE FROM llm_providers WHERE id = ?1", params![id]))? == 0 {
@@ -800,7 +796,7 @@ impl BrainService {
         };
         let sign_in = preset_of(&row.preset)
             .and_then(|preset| preset.sign_in.as_ref())
-            .ok_or_else(|| ApiError::bad_request(crate::tr!("Этот провайдер подключается только ключом.")))?;
+            .ok_or_else(|| ApiError::bad_request(crate::tr!(services::this_provider_connects)))?;
         let extra = match sign_in.flow {
             Flow::KeyExchange { extras: true, .. } => {
                 if let Some(code) = &extra.invite {
@@ -881,10 +877,7 @@ impl BrainService {
         }
         let open = grant.access.as_ref().is_none_or(|access| access.active || !grant.models.is_empty());
         if !open {
-            let note = crate::tr!(
-                "{with} подключён, но доступа к моделям пока нет. Загляните в кабинет {with}.",
-                with = title
-            );
+            let note = crate::tr!(services::with_is_connected, with = title);
             return Ok(Delivered { title, note: Some(note.to_string()) });
         }
         self.choose_granted(id, &grant, first, actor)?;
@@ -1006,11 +999,11 @@ impl BrainService {
                 let known =
                     |provider: &&str| rows.iter().any(|row| row.id == *provider) || (env && *provider == ENV_PROVIDER);
                 let Some(provider) = provider.filter(known) else {
-                    return Err(ApiError::bad_request(crate::tr!("Такого провайдера нет.")));
+                    return Err(ApiError::bad_request(crate::tr!(services::there_is_no_such_provider)));
                 };
                 let model = text(value.get("model"), 200);
                 if model.is_empty() {
-                    return Err(ApiError::bad_request(crate::tr!("Выберите модель.")));
+                    return Err(ApiError::bad_request(crate::tr!(services::choose_model)));
                 }
                 Some(BrainPick { provider: provider.to_string(), model })
             };
@@ -1028,17 +1021,13 @@ impl BrainService {
         if let Some(on_limit) = input.get("onLimit") {
             match on_limit.as_str().and_then(OnLimit::parse) {
                 Some(on_limit) => next.on_limit = Some(on_limit),
-                None => return Err(ApiError::bad_request(crate::tr!("Когда кончился лимит: ask, alice или say."))),
+                None => return Err(ApiError::bad_request(crate::tr!(services::when_limit_runs))),
             }
         }
         if let Some(effort) = input.get("effort") {
             match effort.as_str().filter(|effort| LLM_EFFORTS.contains(effort)) {
                 Some(effort) => next.effort = Some(effort.to_string()),
-                None => {
-                    return Err(ApiError::bad_request(crate::tr!(
-                        "Глубина мышления: low, medium, high, xhigh или max."
-                    )))
-                }
+                None => return Err(ApiError::bad_request(crate::tr!(services::thinking_depth_low))),
             }
         }
         if next.auto_fast || next.auto_smart {
@@ -1111,8 +1100,7 @@ impl BrainService {
             })
             .or_else(|| models.first().cloned().filter(|model| !model.is_empty()));
         let Some(target) = target else {
-            let problem =
-                list_problem.unwrap_or_else(|| crate::tr!("Сервис не назвал ни одной модели: впишите её вручную."));
+            let problem = list_problem.unwrap_or_else(|| crate::tr!(services::service_did_not_name));
             return self.save_check(
                 &row,
                 &models,
@@ -1275,12 +1263,10 @@ impl BrainService {
         if let Some(helper) = row.helper().filter(|_| seen.known) {
             match seen.helper(helper) {
                 None => {
-                    return Err(ApiError::conflict(crate::tr!("{name} не на связи", name = row.helper_name())));
+                    return Err(ApiError::conflict(crate::tr!(placement::name_is_offline, name = row.helper_name())));
                 }
                 Some(helper) if !seen.lets(helper.reach) => {
-                    return Err(ApiError::conflict(crate::tr!(
-                        "Регулятор «Что может уходить из дома» не пускает этого Турбо."
-                    )));
+                    return Err(ApiError::conflict(crate::tr!(placement::what_may_leave)));
                 }
                 Some(_) => {}
             }
@@ -1667,34 +1653,34 @@ impl BrainService {
         }
         let message = self.secrets.redact(&error.to_string());
         if NO_KEY.is_match(&message) {
-            return crate::tr!("Нет ключа.");
+            return crate::tr!(services::no_key);
         }
         if KEY_REFUSED.is_match(&message) {
-            return crate::tr!("Ключ не принят.");
+            return crate::tr!(services::key_was_not);
         }
         if NOT_FOUND.is_match(&message) {
-            return crate::tr!("Модель или адрес не найдены.");
+            return crate::tr!(services::model_or_address);
         }
         if REFUSED.is_match(&message) {
-            return crate::tr!("Сервис отказал: лимит или пустой счёт.");
+            return crate::tr!(services::service_refused_limit);
         }
         if UNREACHABLE.is_match(&message) {
-            return crate::tr!("Адрес не отвечает.");
+            return crate::tr!(services::address_does_not_respond);
         }
         if TIMED_OUT.is_match(&message) {
-            return crate::tr!("Не ответил за {seconds} секунд.", seconds = CHECK_TIMEOUT.as_secs());
+            return crate::tr!(services::no_answer_in_seconds_seconds, seconds = CHECK_TIMEOUT.as_secs());
         }
-        crate::tr!("Ошибка: {message}", message = head(&message, 200))
+        crate::tr!(services::error_message, message = head(&message, 200))
     }
 }
 
 fn missing() -> ApiError {
-    ApiError::not_found(crate::tr!("Такого провайдера нет."))
+    ApiError::not_found(crate::tr!(services::there_is_no_such_provider))
 }
 
 /// A helper's row is the gateway's own: it changes with the helper.
 fn helpers_own() -> ApiError {
-    ApiError::conflict(crate::tr!("Модель Турбо меняется вместе с Турбо: «Настройки» → «Дом»."))
+    ApiError::conflict(crate::tr!(services::turbo_s_model_changes))
 }
 
 /// A provider as the one a sign-in's key is for.
@@ -1750,7 +1736,7 @@ fn title_of(row: &ProviderRow, seen: &Seen) -> String {
     match row.helper() {
         Some(id) => {
             let name = seen.helper(id).map(|helper| helper.name.as_str()).unwrap_or(row.helper_name());
-            crate::tr!("Модель: {name}", name = name)
+            crate::tr!(services::model_name, name = name)
         }
         None => row.title.clone(),
     }
@@ -1764,11 +1750,11 @@ fn address(preset: &ProviderPreset, value: Option<&Value>) -> Result<Option<Stri
     let given = text(value, 300);
     let url = if given.is_empty() { preset.base_url.unwrap_or("").to_string() } else { given };
     if url.is_empty() {
-        return Err(ApiError::bad_request(crate::tr!("Укажите адрес сервиса.")));
+        return Err(ApiError::bad_request(crate::tr!(services::enter_service_address)));
     }
     match url::Url::parse(&url) {
         Ok(parsed) if matches!(parsed.scheme(), "http" | "https") => Ok(Some(url.trim_end_matches('/').to_string())),
-        _ => Err(ApiError::bad_request(crate::tr!("Адрес должен начинаться с http:// или https://."))),
+        _ => Err(ApiError::bad_request(crate::tr!(services::address_must_start))),
     }
 }
 
@@ -1788,10 +1774,7 @@ fn first_word(options: Option<&Value>) -> Result<Option<Option<String>>, ApiErro
     }
     match given.parse::<u64>() {
         Ok(seconds) if (1..=FIRST_WORD_MAX_S).contains(&seconds) => Ok(Some(Some(seconds.to_string()))),
-        _ => Err(ApiError::bad_request(crate::tr!(
-            "Время ожидания первого слова задаётся целым числом секунд, от 1 до {max}.",
-            max = FIRST_WORD_MAX_S
-        ))),
+        _ => Err(ApiError::bad_request(crate::tr!(services::wait_for_first, max = FIRST_WORD_MAX_S))),
     }
 }
 
@@ -1881,8 +1864,8 @@ impl Why {
     fn text(&self) -> String {
         match self {
             Why::Away(whose) if whose.builtin => crate::core::tx(BUILTIN_AWAY),
-            Why::Away(whose) if whose.silent => crate::tr!("{name}: модель сейчас не отвечает", name = whose.name),
-            Why::Away(whose) => crate::tr!("{name} не на связи", name = whose.name),
+            Why::Away(whose) if whose.silent => crate::tr!(services::name_model_is, name = whose.name),
+            Why::Away(whose) => crate::tr!(placement::name_is_offline, name = whose.name),
             Why::Shut => crate::core::tx(CLOUDS_SHUT),
             Why::Limited(cell) => cell.phrase().unwrap_or_default(),
         }
@@ -2034,7 +2017,7 @@ fn words_slot(phrase: String) -> ModelSlot {
         model: String::new(),
         provider: WORDS_PROVIDER.into(),
         kind: DialogProvider::None,
-        title: crate::tr!("нет модели на связи"),
+        title: crate::tr!(services::no_model_online),
         cloud: false,
         backup: None,
         first_word_ms: None,
@@ -2045,63 +2028,55 @@ fn words_slot(phrase: String) -> ModelSlot {
 /// W1 — the chosen helper's model is away and there is no backup.
 fn away_without_backup(whose: &Whose) -> String {
     if whose.builtin {
-        return crate::tr!("Модель на этом компьютере не отвечает, а запасной модели нет.");
+        return crate::tr!(services::model_on_this);
     }
     if whose.silent {
-        return crate::tr!("{name}: модель сейчас не отвечает, а запасной модели нет.", name = whose.name);
+        return crate::tr!(services::name_model_is_not, name = whose.name);
     }
-    crate::tr!("{name} не на связи, а запасной модели нет.", name = whose.name)
+    crate::tr!(services::name_is_offline, name = whose.name)
 }
 
 /// W2 — the chosen helper's model is away and the regulator keeps the backup in.
 fn away_with_backup_shut(whose: &Whose) -> String {
     if whose.builtin {
-        return crate::tr!(
-            "Модель на этом компьютере не отвечает, а облака сейчас закрыты — запасная модель не ответит."
-        );
+        return crate::tr!(services::model_on_this_computer);
     }
     if whose.silent {
-        return crate::tr!(
-            "{name}: модель сейчас не отвечает, а облака сейчас закрыты — запасная модель не ответит.",
-            name = whose.name
-        );
+        return crate::tr!(services::name_model_is_not_answering, name = whose.name);
     }
-    crate::tr!("{name} не на связи, а облака сейчас закрыты — запасная модель не ответит.", name = whose.name)
+    crate::tr!(services::name_is_offline_and, name = whose.name)
 }
 
 /// W2 of «Выход в интернет» — the chosen helper's model is away, and the backup goes through a VPN that does not
 /// answer now (src/egress), or waits for one: it would only say so.
 fn away_with_backup_refused(whose: &Whose) -> String {
     if whose.builtin {
-        return crate::tr!("Модель на этом компьютере не отвечает, а запасная модель недоступна: VPN не отвечает.");
+        return crate::tr!(services::model_on_this_computer_is);
     }
     if whose.silent {
-        return crate::tr!(
-            "{name}: модель сейчас не отвечает, а запасная модель недоступна: VPN не отвечает.",
-            name = whose.name
-        );
+        return crate::tr!(services::name_model_is_not_answering_now, name = whose.name);
     }
-    crate::tr!("{name} не на связи, а запасная модель недоступна: VPN не отвечает.", name = whose.name)
+    crate::tr!(services::name_is_offline_and_backup, name = whose.name)
 }
 
 /// W3 — the chosen helper's model and the backup's helper are both away. Two model servers of this computer (stage 6)
 /// are said together; a helper on the line whose model is silent is no helper away.
 fn both_away(whose: &Whose, backup: Option<&Whose>) -> String {
     if whose.builtin && backup.is_some_and(|backup| backup.builtin) {
-        return crate::tr!("Ни основная, ни запасная модель на этом компьютере сейчас не отвечают.");
+        return crate::tr!(services::neither_main_nor);
     }
     if whose.silent || backup.is_some_and(|backup| backup.silent) {
-        return crate::tr!("Ни основная, ни запасная модель сейчас не отвечают.");
+        return crate::tr!(services::neither_main_nor_backup);
     }
     let named = |whose: &Whose| {
         if whose.builtin {
-            crate::tr!("модель на этом компьютере")
+            crate::tr!(services::model_on_this_computer_2)
         } else {
             whose.name.clone()
         }
     };
     let backup = backup.map(named).unwrap_or_default();
-    crate::tr!("Ни {name}, ни {backup} сейчас не на связи.", name = named(whose), backup = backup)
+    crate::tr!(services::neither_name_nor, name = named(whose), backup = backup)
 }
 
 /// A pick on the same helper as another: a backup there is away whenever that one is. Two model servers of this
@@ -2307,23 +2282,21 @@ impl BrainService {
                 None if helpers_model => match next_helper(rows, seen, &chosen, &refused) {
                     Some(next) => Behind::Model(next),
                     None => Behind::Words(crate::tr!(
-                        "{name}: модель не ответила, а запасной нет.",
+                        services::name_model_did,
                         name = chosen.whose.as_ref().map(|whose| whose.name.as_str()).unwrap_or_default()
                     )),
                 },
                 // A cloud's own failure says itself (the plan's limit), or the error phrase does: no words behind it.
                 _ if chosen.reach == Reach::Foreign => Behind::Nothing,
                 None => Behind::Nothing,
-                Some(backup) if backup.judged == Judged::Shut => Behind::Words(crate::tr!(
-                    "Модель не ответила, а облака сейчас закрыты — запасная модель не ответит."
-                )),
+                Some(backup) if backup.judged == Judged::Shut => Behind::Words(crate::tr!(services::model_did_not)),
                 Some(backup) => Behind::Words(match &backup.whose {
                     // A backup on a closed server of this computer, or at a helper on the line whose model is silent.
                     Some(whose) if whose.builtin || whose.silent => {
-                        crate::tr!("Модель не ответила, а запасная модель сейчас не отвечает.")
+                        crate::tr!(services::model_did_not_answer)
                     }
                     whose => crate::tr!(
-                        "Модель не ответила, а {backup} с запасной моделью не на связи.",
+                        services::model_did_not_answer_and,
                         backup = whose.as_ref().map(|whose| whose.name.as_str()).unwrap_or_default()
                     ),
                 }),
@@ -2352,7 +2325,7 @@ impl BrainService {
         let words = match (&why, &backup) {
             // Out of its limit, and nothing stands in for it: when it renews, or what to do.
             (Why::Limited(cell), _) => cell.phrase().unwrap_or_default(),
-            (Why::Shut, _) => crate::tr!("Модель в облаке, а облака сейчас закрыты."),
+            (Why::Shut, _) => crate::tr!(services::model_is_in),
             (Why::Away(whose), None) => away_without_backup(whose),
             (Why::Away(whose), Some(backup)) if backup.judged == Judged::Shut => away_with_backup_shut(whose),
             // Let out and on the line, and passed by all the same: its VPN does not answer.
@@ -2826,9 +2799,7 @@ impl BrainService {
         let beside_main = backup.as_ref().is_some_and(|backup| mains.iter().any(|main| beside(backup, main)));
         let usable = backup.as_ref().is_some_and(|backup| backup.judged != Judged::Shut) && !beside_main;
         if main && !usable && !declined && !seen.lets(Reach::Foreign) {
-            let text = crate::tr!(
-                "Облака закрыты регулятором «Что может уходить из дома»: когда основная модель не на связи, ИИ скажет об этом словами."
-            );
+            let text = crate::tr!(services::clouds_are_closed);
             return Some(BrainNote { kind: "backupClosed", text });
         }
         if let (Some(pick), Some(BackupBy::Gateway)) = (&choice.backup, choice.backup_by) {
@@ -2837,11 +2808,7 @@ impl BrainService {
                 .find(|row| row.id == pick.provider)
                 .map(|row| title_of(row, seen))
                 .unwrap_or_else(|| pick.provider.clone());
-            let text = crate::tr!(
-                "Запасную модель хаб выбрал сам: {model} ({provider}). Она отвечает, когда основная не на связи. Это облако по вашему ключу: ответы могут стоить денег, а папки без галочки «Модель может читать имена и файлы» модель теперь не читает.",
-                model = pick.model,
-                provider = provider
-            );
+            let text = crate::tr!(services::hub_chose_backup, model = pick.model, provider = provider);
             return Some(BrainNote { kind: "backupAuto", text });
         }
         if main
@@ -2850,15 +2817,8 @@ impl BrainService {
             && seen.lets(Reach::Foreign)
             && (beside_main || candidate(rows, &self.secrets, &|provider| self.refused(provider)).0.is_none())
         {
-            let text = if beside_main {
-                crate::tr!(
-                    "«Запасная» стоит у того же Турбо, что и основная модель: пропадёт Турбо — пропадут обе. Выберите другую «Запасную» — иначе в это время ИИ только скажет, что модели нет."
-                )
-            } else {
-                crate::tr!(
-                    "Основная модель бывает не на связи, а запасной нет, и хабу не из чего выбрать её самому: нужен ключ облака, чью быструю модель он знает по имени (Claude, OpenAI, Gemini…). Выберите «Запасную» сами — иначе в это время ИИ только скажет, что модели нет."
-                )
-            };
+            let text =
+                if beside_main { crate::tr!(services::backup_is_on) } else { crate::tr!(services::main_model_can) };
             return Some(BrainNote { kind: "backupNeeded", text });
         }
         None

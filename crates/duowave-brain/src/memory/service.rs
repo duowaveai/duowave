@@ -55,15 +55,15 @@ pub enum MemoryError {
 impl std::fmt::Display for MemoryError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            MemoryError::Off => f.write_str(&crate::tr!("Память выключена.")),
-            MemoryError::Paused => f.write_str(&crate::tr!("Память на паузе: ничего нового не запоминаю.")),
-            MemoryError::Empty => f.write_str(&crate::tr!("Нечего запоминать.")),
-            MemoryError::TooLong => f.write_str(&crate::tr!("Слишком длинно: факт — одно короткое предложение.")),
-            MemoryError::Full => f.write_str(&crate::tr!("Память заполнена: сотрите лишнее в пульте.")),
-            MemoryError::NotFound => f.write_str(&crate::tr!("Такой записи нет.")),
-            MemoryError::NotUndoable => f.write_str(&crate::tr!("Эту перемену отменить нельзя.")),
+            MemoryError::Off => f.write_str(&crate::tr!(services::memory_is_off)),
+            MemoryError::Paused => f.write_str(&crate::tr!(services::memory_is_paused)),
+            MemoryError::Empty => f.write_str(&crate::tr!(services::nothing_to_remember)),
+            MemoryError::TooLong => f.write_str(&crate::tr!(services::too_long_fact)),
+            MemoryError::Full => f.write_str(&crate::tr!(services::memory_is_full)),
+            MemoryError::NotFound => f.write_str(&crate::tr!(always_on::there_is_no)),
+            MemoryError::NotUndoable => f.write_str(&crate::tr!(services::this_change_cannot)),
             MemoryError::Bad(text) => f.write_str(text),
-            MemoryError::Db(text) => f.write_str(&crate::tr!("память: {text}", text = text)),
+            MemoryError::Db(text) => f.write_str(&crate::tr!(services::memory_text, text = text)),
         }
     }
 }
@@ -878,10 +878,10 @@ impl MemoryService {
     pub fn add_entity(&self, kind: EntityKind, name: &str, actor: &Principal) -> Result<Entity, MemoryError> {
         let name = name.trim();
         if name.is_empty() {
-            return Err(MemoryError::Bad(crate::tr!("Нужно имя.")));
+            return Err(MemoryError::Bad(crate::tr!(services::name_is_needed)));
         }
         if kind == EntityKind::Household {
-            return Err(MemoryError::Bad(crate::tr!("Дом в памяти один.")));
+            return Err(MemoryError::Bad(crate::tr!(services::there_is_only)));
         }
         let entity = self.db.transaction(|c| {
             let entity = store::insert_entity(c, kind, name)?;
@@ -943,7 +943,7 @@ impl MemoryService {
     /// Two entries for one: everything moves to `into`, the other's name becomes another name.
     pub fn merge_entities(&self, from: &str, into: &str, actor: &Principal) -> Result<Entity, MemoryError> {
         if from == into {
-            return Err(MemoryError::Bad(crate::tr!("Это одна и та же запись.")));
+            return Err(MemoryError::Bad(crate::tr!(services::this_is_same)));
         }
         let entity = self.db.transaction(|c| {
             let (Some(old), Some(_)) = (store::entity(c, from)?, store::entity(c, into)?) else { return Ok(None) };

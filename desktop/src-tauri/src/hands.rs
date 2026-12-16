@@ -78,6 +78,7 @@ mod mac {
     #[link(name = "ApplicationServices", kind = "framework")]
     extern "C" {
         fn AXUIElementCreateSystemWide() -> CFTypeRef;
+        fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
         fn AXUIElementCopyElementAtPosition(element: CFTypeRef, x: f32, y: f32, out: *mut CFTypeRef) -> i32;
         fn AXUIElementCopyAttributeValue(element: CFTypeRef, attribute: CFStringRef, out: *mut CFTypeRef) -> i32;
         fn AXUIElementSetMessagingTimeout(element: CFTypeRef, seconds: f32) -> i32;
@@ -343,17 +344,62 @@ mod mac {
         }
     }
 
-    /// The element under a press, and the button, link or menu item it is part of.
-    fn element_at(x: f32, y: f32) -> Option<Element> {
-        let wide = system()?;
+    /// The element at a point, asked of `of` (the whole screen, or one app).
+    fn hit(of: &Owned, x: f32, y: f32) -> Option<Owned> {
         let mut found: CFTypeRef = std::ptr::null();
         // SAFETY: a copied element, released by `Owned`.
-        let error = unsafe { AXUIElementCopyElementAtPosition(wide.0, x, y, &mut found) };
+        let error = unsafe { AXUIElementCopyElementAtPosition(of.0, x, y, &mut found) };
         if error != 0 || found.is_null() {
             return None;
         }
-        let under = Owned(found);
-        unsafe { AXUIElementSetMessagingTimeout(under.0, AX_WAIT) };
+        unsafe { AXUIElementSetMessagingTimeout(found, AX_WAIT) };
+        Some(Owned(found))
+    }
+
+    fn pid_of(element: &Owned) -> i32 {
+        let mut pid = 0;
+        // SAFETY: a plain out parameter.
+        if unsafe { AXUIElementGetPid(element.0, &mut pid) } != 0 {
+            return 0;
+        }
+        pid
+    }
+
+    /// The app in front, unless it is DuoWave itself.
+    fn front_pid() -> Option<i32> {
+        use objc2::msg_send;
+        use objc2::rc::Retained;
+        use objc2::runtime::{AnyClass, AnyObject};
+        let class = AnyClass::get(c"NSWorkspace")?;
+        // SAFETY: NSWorkspace's shared workspace, its front app and its pid, as documented.
+        let pid: i32 = unsafe {
+            let workspace: Retained<AnyObject> = msg_send![class, sharedWorkspace];
+            let app: Option<Retained<AnyObject>> = msg_send![&*workspace, frontmostApplication];
+            msg_send![&*app?, processIdentifier]
+        };
+        (pid > 0 && pid != std::process::id() as i32).then_some(pid)
+    }
+
+    /// The element under a press, and the button, link or menu item it is part of. DuoWave's own see-through windows
+    /// (the pill, the badge, the border) may lie over the point and answer the screen's question: then the app in
+    /// front is asked about the same point, as the press goes through them to it (16.12: «Отправить» was held three
+    /// times as DuoWave's, under the badge). DuoWave's own window in front stays DuoWave's.
+    fn element_at(x: f32, y: f32) -> Option<Element> {
+        let wide = system()?;
+        let mut under = hit(&wide, x, y)?;
+        if pid_of(&under) == std::process::id() as i32 {
+            if let Some(front) = front_pid() {
+                // SAFETY: a new reference, released by `Owned`.
+                let app = unsafe { AXUIElementCreateApplication(front) };
+                if !app.is_null() {
+                    let app = Owned(app);
+                    unsafe { AXUIElementSetMessagingTimeout(app.0, AX_WAIT) };
+                    if let Some(found) = hit(&app, x, y) {
+                        under = found;
+                    }
+                }
+            }
+        }
         let bundle = bundle_of(&under);
         let own = || Element {
             role: text(&under, "AXRole").unwrap_or_default(),

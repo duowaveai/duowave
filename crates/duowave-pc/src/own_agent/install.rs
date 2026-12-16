@@ -214,11 +214,7 @@ async fn settle(
             let free = crate::voice_lab::platform::free_disk_bytes(dir);
             let need = file.size.saturating_mul(4).saturating_add(SPARE);
             if free > 0 && free < need {
-                return Err(crate::tr!(
-                    "На диске свободно {free} ГБ, а машине нужно около {need} ГБ.",
-                    free = &gigabytes(free),
-                    need = &gigabytes(need)
-                ));
+                return Err(crate::tr!(own_agent::disk_has_free, free = &gigabytes(free), need = &gigabytes(need)));
             }
             let kind = super::boxes::by_id(id).ok_or("no such box")?;
             let target = dir.join(release::file_name(kind, file.arch));
@@ -233,7 +229,7 @@ async fn settle(
             )
             .await
             .map_err(|error| match error {
-                DownloadError::Cancelled => crate::tr!("Остановлено."),
+                DownloadError::Cancelled => crate::tr!(services::stopped),
                 other => crate::speech::asr::local::words::download_error(&other),
             })?;
             (target, true)
@@ -267,7 +263,7 @@ async fn settle(
     if downloaded {
         let _ = std::fs::remove_file(&archive);
     }
-    ready(dir, id, number).ok_or_else(|| crate::tr!("Машина распаковалась не целиком."))
+    ready(dir, id, number).ok_or_else(|| crate::tr!(own_agent::machine_did_not))
 }
 
 fn gigabytes(bytes: u64) -> String {
@@ -408,7 +404,7 @@ pub fn unpack(
                         if cancel.is_cancelled() {
                             drop(out);
                             let _ = std::fs::remove_file(&part);
-                            return Err(crate::tr!("Остановлено."));
+                            return Err(crate::tr!(services::stopped));
                         }
                         let read = read_full(&mut decoder, &mut buf).map_err(|error| error.to_string())?;
                         if read == 0 {

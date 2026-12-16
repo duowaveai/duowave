@@ -19,16 +19,15 @@ impl Publisher for Telegram {
         let ready = self.bot.enabled();
         PublisherCard {
             id: "telegram".into(),
-            title: crate::tr!("В Telegram своим ботом"),
+            title: crate::tr!(services::to_telegram_by),
             kind: Kind::Direct,
             accepts: vec!["video"],
             ready,
-            needs: (!ready)
-                .then(|| crate::tr!("бота Telegram нет: подключите его в пульте («Приложения» → «Подключения»)")),
+            needs: (!ready).then(|| crate::tr!(services::no_telegram_bot)),
             runs: "pc",
             from: "any",
             url: None,
-            about: crate::tr!("ролик до 50 МБ — в канал (@имя, бот — его админ), контакту бота или в «Оповещения»"),
+            about: crate::tr!(services::clip_up_to),
         }
     }
 
@@ -39,14 +38,13 @@ impl Publisher for Telegram {
                 |key: &str| request.input.get(key).and_then(Value::as_str).map(str::trim).unwrap_or("").to_string();
             let to = field("to");
             let chat = if to.is_empty() {
-                bot.alert_chat()
-                    .ok_or_else(|| crate::tr!("куда: укажите канал (@имя) или выберите чат «Оповещения» у бота"))?
+                bot.alert_chat().ok_or_else(|| crate::tr!(services::where_to_give))?
             } else if to.starts_with('@') || to.trim_start_matches('-').chars().all(|c| c.is_ascii_digit()) {
                 to.clone()
             } else {
                 bot.contact(&to)
                     .map(|contact| contact.chat_id)
-                    .ok_or_else(|| crate::tr!("у бота нет контакта «{to}»", to = to))?
+                    .ok_or_else(|| crate::tr!(services::bot_has_no, to = to))?
             };
             let bytes = std::fs::read(&request.file).map_err(|error| error.to_string())?;
             let name = request
@@ -61,9 +59,9 @@ impl Publisher for Telegram {
             Ok(Published {
                 answer: json!({ "sent": true, "to": if to.is_empty() { "alerts".to_string() } else { to.clone() } }),
                 line: crate::tr!(
-                    "опубликовано: {path} → Telegram {to}",
+                    services::published_path_telegram,
                     path = request.path,
-                    to = if to.is_empty() { crate::tr!("«Оповещения»") } else { to.clone() }
+                    to = if to.is_empty() { crate::tr!(services::alerts) } else { to.clone() }
                 ),
             })
         })

@@ -54,8 +54,8 @@ impl Connector for PageConnector {
         ConnectorManifest {
             id: "page".into(),
             kind: ConnectorKind::Lookup,
-            title: crate::tr!("Страницы сайтов"),
-            description: crate::tr!("Читает страницу сайта по адресу"),
+            title: crate::tr!(services::web_pages),
+            description: crate::tr!(services::reads_web_page),
             cloud: true,
             env: Vec::new(),
             capabilities: Some(vec![CapabilityName::Chat]),
@@ -68,7 +68,7 @@ impl Connector for PageConnector {
     }
 
     fn status(&self) -> BoxFuture<'_, ConnectorStatus> {
-        Box::pin(async move { ConnectorStatus::ready(crate::tr!("включён")) })
+        Box::pin(async move { ConnectorStatus::ready(crate::tr!(services::on)) })
     }
 
     fn tools(&self) -> Vec<ToolContribution> {
