@@ -4621,6 +4621,7 @@ pub mod tests {
     #[test]
     fn an_old_row_keeps_its_card_and_a_newer_card_changes_what_the_person_left() {
         let s = setup();
+        s.mcp.set_catalog_cards(Arc::new(mcp_cards::feed_for_tests));
         old_row(&s.mcp, "notion", "notion", "https://mcp.notion.com/mcp");
         let view = s.mcp.view();
         let old = view.servers.iter().find(|server| server.id == "notion").unwrap();
@@ -4632,7 +4633,9 @@ pub mod tests {
 
         // A newer card of the main feed moves the address; the person's «Данные из интернета» stays theirs.
         s.mcp.update("notion", &input(json!({ "outside": false })), None).unwrap();
-        let mut newer = serde_json::from_str::<Value>(include_str!("built-in-cards.json")).unwrap()["cards"][7].clone();
+        let feed = serde_json::from_str::<Value>(include_str!("feed-cards.test.json")).unwrap();
+        let mut newer =
+            feed["cards"].as_array().unwrap().iter().find(|card| card["id"] == "p-1619444c0c30").unwrap().clone();
         newer["version"] = json!("1.1.0");
         newer["connection"]["url"] = json!("https://mcp.notion.com/v2/mcp");
         let card = Card::read(&newer, mcp_cards::Source::Main { signed: true }).unwrap();
@@ -4700,6 +4703,7 @@ pub mod tests {
     #[test]
     fn a_registry_find_is_added_as_an_own_server_not_checked_by_duowave() {
         let s = setup();
+        s.mcp.set_catalog_cards(Arc::new(mcp_cards::feed_for_tests));
         let given = json!({ "transport": "http", "title": "Weather", "url": "https://weather.example/mcp", "auth": "none",
             "registry": "io.github.someone/weather@0.3.1", "enabled": false });
         let added = s.mcp.add(&input(given), None).unwrap();
@@ -4709,7 +4713,7 @@ pub mod tests {
             .mcp
             .add(&input(json!({ "preset": "notion", "registry": "io.github.x/y@1", "enabled": false })), None)
             .unwrap();
-        assert_eq!(card.source, Some("built-in"));
+        assert_eq!(card.source, Some("catalog"));
         let odd = json!({ "transport": "http", "url": "https://x.example/mcp", "registry": "a b;c", "enabled": false });
         assert_eq!(s.mcp.add(&input(odd), None).unwrap().source, None);
     }
@@ -4757,6 +4761,7 @@ pub mod tests {
         use base64::Engine;
         use sha2::Digest;
         let s = setup();
+        s.mcp.set_catalog_cards(Arc::new(mcp_cards::feed_for_tests));
         let forms: Arc<Mutex<Vec<HashMap<String, String>>>> = Arc::default();
         let bearers: Arc<Mutex<Vec<String>>> = Arc::default();
         let (posted, asked) = (forms.clone(), bearers.clone());

@@ -1,0 +1,315 @@
+{
+  "_": "For the tests only: the 8 cards the build carried until 0.37.0 and the main feed carries since (duowave-packages, packages/<id>/manifest.json), Russian only. Read as the signed main feed's.",
+  "cards": [
+    {
+      "id": "p-133043845712",
+      "kind": "connection",
+      "version": "1.0.0",
+      "title": "Поиск Tavily",
+      "description": "Поиск в интернете для свежих ответов: новости, цены, факты. Нужен ключ Tavily.",
+      "languages": [
+        "ru"
+      ],
+      "connection": {
+        "replaces": "tavily",
+        "order": 2,
+        "brand": "tavily",
+        "category": "search",
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "tavily-mcp@0.2.22"
+        ],
+        "install": {
+          "runner": "npx",
+          "package": "tavily-mcp@0.2.22"
+        },
+        "auth": "none",
+        "fields": [
+          {
+            "name": "TAVILY_API_KEY",
+            "title": "Ключ Tavily",
+            "secret": true,
+            "placeholder": "tvly-…",
+            "url": "https://app.tavily.com"
+          }
+        ],
+        "enable": {
+          "names": [
+            "tavily-search",
+            "tavily-extract"
+          ]
+        },
+        "outside": true,
+        "webSearch": true,
+        "note": "Ищи, когда нужен свежий факт или новость. Называй источник словами, без ссылок."
+      }
+    },
+    {
+      "id": "p-94524e9dd018",
+      "kind": "connection",
+      "version": "1.0.0",
+      "title": "Поиск Brave",
+      "description": "Поиск в интернете Brave Search: страницы, новости, места рядом. Нужен ключ Brave Search API.",
+      "languages": [
+        "ru"
+      ],
+      "connection": {
+        "replaces": "brave",
+        "order": 3,
+        "brand": "brave",
+        "category": "search",
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "@brave/brave-search-mcp-server@2.1.4",
+          "--transport",
+          "stdio"
+        ],
+        "install": {
+          "runner": "npx",
+          "package": "@brave/brave-search-mcp-server@2.1.4"
+        },
+        "auth": "none",
+        "fields": [
+          {
+            "name": "BRAVE_API_KEY",
+            "title": "Ключ Brave Search API",
+            "secret": true,
+            "placeholder": "BSA…",
+            "url": "https://brave.com/search/api/"
+          }
+        ],
+        "enable": {
+          "names": [
+            "brave_web_search",
+            "brave_news_search",
+            "brave_local_search"
+          ]
+        },
+        "outside": true,
+        "webSearch": true,
+        "note": "Ищи, когда нужен свежий факт или новость. Называй источник словами, без ссылок."
+      }
+    },
+    {
+      "id": "p-df37156bb179",
+      "kind": "connection",
+      "version": "1.0.0",
+      "title": "Поиск Exa",
+      "description": "Поиск в интернете по смыслу: сразу отдаёт текст найденных страниц и читает страницу по адресу. Нужен ключ Exa.",
+      "languages": [
+        "ru"
+      ],
+      "connection": {
+        "replaces": "exa",
+        "order": 4,
+        "brand": "exa",
+        "category": "search",
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "exa-mcp-server@3.4.2"
+        ],
+        "install": {
+          "runner": "npx",
+          "package": "exa-mcp-server@3.4.2"
+        },
+        "auth": "none",
+        "fields": [
+          {
+            "name": "EXA_API_KEY",
+            "title": "Ключ Exa",
+            "secret": true,
+            "url": "https://dashboard.exa.ai/api-keys"
+          }
+        ],
+        "enable": {
+          "names": [
+            "web_search_exa",
+            "web_fetch_exa"
+          ]
+        },
+        "outside": true,
+        "webSearch": true,
+        "note": "Ищи, когда нужен свежий факт или новость. Называй источник словами, без ссылок."
+      }
+    },
+    {
+      "id": "p-98c838ee82c2",
+      "kind": "connection",
+      "version": "1.0.0",
+      "title": "Apify",
+      "description": "Поиск и чтение страниц через Apify, а по желанию — роботы из магазина Apify: собрать отзывы, цены, посты с сайтов. Нужен токен Apify; запуск робота платный.",
+      "languages": [
+        "ru"
+      ],
+      "connection": {
+        "replaces": "apify",
+        "order": 5,
+        "category": "search",
+        "transport": "http",
+        "url": "https://mcp.apify.com/?tools=actors,apify/web-search,apify/web-fetch",
+        "auth": "token",
+        "fields": [
+          {
+            "name": "token",
+            "title": "Токен Apify API",
+            "secret": true,
+            "placeholder": "apify_api_…",
+            "url": "https://console.apify.com/settings/integrations"
+          }
+        ],
+        "enable": {
+          "names": [
+            "apify--web-search",
+            "apify--web-fetch"
+          ]
+        },
+        "long": [
+          "call-actor",
+          "call-actor-mcp-tool",
+          "send-server-actor-request",
+          "apify--*",
+          "!apify--web-search",
+          "!apify--web-fetch",
+          "!apify--rag-web-browser"
+        ],
+        "paid": [
+          "call-actor",
+          "call-actor-mcp-tool",
+          "send-server-actor-request",
+          "apify--*",
+          "!apify--web-search",
+          "!apify--web-fetch",
+          "!apify--rag-web-browser"
+        ],
+        "outside": true,
+        "webSearch": true,
+        "note": "Ищи, когда нужен свежий факт или новость. Называй источник словами, без ссылок. Робота из магазина Apify запускай, только когда человек просит собрать данные с сайта, и сначала скажи, что запуск платный."
+      }
+    },
+    {
+      "id": "p-addd4d062f58",
+      "kind": "connection",
+      "version": "1.0.0",
+      "title": "Чтение страниц",
+      "description": "Открывает страницу по адресу и отдаёт её текст: к поиску, чтобы прочитать найденное.",
+      "languages": [
+        "ru"
+      ],
+      "connection": {
+        "replaces": "fetch",
+        "order": 6,
+        "category": "search",
+        "transport": "stdio",
+        "command": "uvx",
+        "args": [
+          "--from",
+          "mcp-server-fetch==2026.11.4",
+          "mcp-server-fetch"
+        ],
+        "install": {
+          "runner": "uvx",
+          "package": "mcp-server-fetch==2026.11.4"
+        },
+        "auth": "none",
+        "enable": {
+          "names": [
+            "fetch"
+          ]
+        },
+        "outside": true
+      }
+    },
+    {
+      "id": "p-979a0882c6ce",
+      "kind": "connection",
+      "version": "1.0.0",
+      "title": "Todoist",
+      "description": "Задачи и списки: что на сегодня, добавить покупку, отметить сделанное. Вход через ваш аккаунт Todoist.",
+      "languages": [
+        "ru"
+      ],
+      "connection": {
+        "replaces": "todoist",
+        "order": 7,
+        "brand": "todoist",
+        "category": "tasks",
+        "transport": "http",
+        "url": "https://ai.todoist.net/mcp",
+        "auth": "oauth",
+        "enable": {
+          "readOnly": true
+        },
+        "outside": false,
+        "note": "Это наш общий список дел."
+      }
+    },
+    {
+      "id": "p-1619444c0c30",
+      "kind": "connection",
+      "version": "1.0.0",
+      "title": "Notion",
+      "description": "Заметки и страницы Notion: найти, прочитать, дописать. Вход через ваш аккаунт Notion.",
+      "languages": [
+        "ru"
+      ],
+      "connection": {
+        "replaces": "notion",
+        "order": 8,
+        "brand": "notion",
+        "category": "notes",
+        "transport": "http",
+        "url": "https://mcp.notion.com/mcp",
+        "auth": "oauth",
+        "enable": {
+          "readOnly": true
+        },
+        "outside": true
+      }
+    },
+    {
+      "id": "p-c81017585685",
+      "kind": "connection",
+      "version": "1.0.0",
+      "title": "Microsoft 365",
+      "description": "Почта Outlook, календарь, контакты, To Do, OneDrive, OneNote и чаты Teams. Вход через своё приложение в Microsoft Entra.",
+      "languages": [
+        "ru"
+      ],
+      "connection": {
+        "builtIn": "microsoft365",
+        "order": 9,
+        "brand": "microsoft365",
+        "category": "mail",
+        "transport": "http",
+        "url": "https://graph.microsoft.com/v1.0",
+        "auth": "oauth",
+        "register": false,
+        "enable": {
+          "readOnly": true
+        },
+        "outside": true,
+        "note": "Это моя почта, календарь, задачи и файлы в Microsoft 365.",
+        "ownKey": {
+          "url": "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
+          "steps": [
+            "Откройте центр Microsoft Entra по ссылке, войдите учётной записью организации и нажмите «Новая регистрация» (New registration).",
+            "Имя любое, например DuoWave. Тип учётных записей оставьте «Только этот каталог организации». Для личной почты outlook.com выберите «Только личные учётные записи Майкрософт».",
+            "В «URI перенаправления» выберите «Общедоступный клиент» (Public client/native) и вставьте адрес возврата, который показан рядом с полями. Нажмите «Зарегистрировать».",
+            "Откройте «Разрешения API», нажмите «Добавить разрешение», выберите Microsoft Graph и «Делегированные разрешения». Отметьте User.Read, Mail.Read, Mail.Send, Calendars.Read, Contacts.Read, Tasks.Read, Files.Read, Notes.Read и Chat.Read.",
+            "Если в организации люди не могут сами разрешать доступ приложениям, администратор нажимает там же «Предоставить согласие администратора».",
+            "На странице «Обзор» скопируйте «Идентификатор приложения (клиента)» в поле Client ID и «Идентификатор каталога (клиента)» в поле каталога. Для личной почты в поле каталога напишите consumers. Секрет не нужен.",
+            "Сохраните ключ и нажмите «Войти». Microsoft спросит, можно ли DuoWave читать почту, календарь и файлы."
+          ],
+          "secret": false,
+          "tenant": true
+        }
+      }
+    }
+  ]
+}
