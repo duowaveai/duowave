@@ -22,7 +22,7 @@ use crate::dialog::brain::BrainService;
 use crate::dialog::DialogService;
 use crate::platform::http::{created, ok, ApiError, ApiResult, Body, Caller, Uses, Zone};
 use crate::plugins::history::{Author, Who};
-use crate::plugins::routes::admin;
+use crate::plugins::routes::{admin, admin_anywhere};
 use crate::plugins::workshop::Workshop;
 use crate::secrets::SecretsService;
 use crate::settings::definitions::{BrainPick, WORKSHOP_AGENT};
@@ -68,7 +68,7 @@ pub struct WorkshopView {
 }
 
 pub async fn list(Uses(workshop): Uses<Arc<Workshop>>, caller: Caller) -> ApiResult<WorkshopView> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     Ok(ok(WorkshopView { dir: workshop.dir().display().to_string(), drafts: workshop.drafts() }))
 }
 
@@ -91,7 +91,7 @@ pub async fn create(
     caller: Caller,
     Body(body): Body<CreateBody>,
 ) -> ApiResult<DraftView> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     let kind = body.kind.as_deref().or(Some("plugin")).filter(|_| body.openapi.is_none());
     let id = workshop.new_draft_id(body.id.as_deref())?;
     Ok(created(workshop.create(&id, kind, body.title.as_deref(), body.openapi.as_deref())?))
@@ -99,17 +99,17 @@ pub async fn create(
 
 /// «Открыть в мастерской»: the draft, or one from the installed package of one's own.
 async fn open(Uses(workshop): Uses<Arc<Workshop>>, caller: Caller, Path(id): Path<String>) -> ApiResult<DraftView> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     Ok(ok(workshop.open(&id)?))
 }
 
 pub async fn one(Uses(workshop): Uses<Arc<Workshop>>, caller: Caller, Path(id): Path<String>) -> ApiResult<DraftView> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     Ok(ok(workshop.draft(&id)?))
 }
 
 async fn remove(Uses(workshop): Uses<Arc<Workshop>>, caller: Caller, Path(id): Path<String>) -> ApiResult<Value> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     workshop.delete(&id)?;
     Ok(ok(json!({ "deleted": true })))
 }
@@ -128,7 +128,7 @@ pub async fn look(
     Path(id): Path<String>,
     Body(body): Body<LookBody>,
 ) -> ApiResult<DraftView> {
-    let actor = admin(&caller)?;
+    let actor = admin_anywhere(&caller)?;
     let plain = match body.pick.as_str() {
         "plain" => true,
         "dressy" => false,
@@ -139,7 +139,7 @@ pub async fn look(
 
 /// The draft's panel part to look at before installing (docs/plans/desk.md, stage 5): an address with a token.
 async fn preview(Uses(workshop): Uses<Arc<Workshop>>, caller: Caller, Path(id): Path<String>) -> ApiResult<Value> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     let preview = workshop.preview(&id)?;
     Ok(ok(json!({ "module": preview.module, "styles": preview.styles, "window": preview.window })))
 }
@@ -189,7 +189,7 @@ async fn read(
     caller: Caller,
     Path((id, path)): Path<(String, String)>,
 ) -> ApiResult<Value> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     let content = workshop.read(&id, &path)?;
     Ok(ok(json!({ "path": path, "content": content })))
 }
@@ -205,7 +205,7 @@ async fn write(
     Path((id, path)): Path<(String, String)>,
     Body(body): Body<FileBody>,
 ) -> ApiResult<DraftView> {
-    let actor = admin(&caller)?;
+    let actor = admin_anywhere(&caller)?;
     let view = workshop.write(&id, &path, &body.content)?;
     workshop.hand_edited(&id, Author::of(actor.as_ref(), Who::Hand));
     Ok(ok(view))
@@ -216,7 +216,7 @@ async fn delete_file(
     caller: Caller,
     Path((id, path)): Path<(String, String)>,
 ) -> ApiResult<DraftView> {
-    let actor = admin(&caller)?;
+    let actor = admin_anywhere(&caller)?;
     let view = workshop.delete_file(&id, &path)?;
     workshop.hand_edited(&id, Author::of(actor.as_ref(), Who::Hand));
     Ok(ok(view))
@@ -227,7 +227,7 @@ pub async fn check(
     caller: Caller,
     Path(id): Path<String>,
 ) -> ApiResult<CheckReport> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     Ok(ok(workshop.check(&id).await?))
 }
 
@@ -250,7 +250,7 @@ pub async fn run(
     Path(id): Path<String>,
     Body(body): Body<RunBody>,
 ) -> ApiResult<RunReport> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     let trying = Trying { example: body.example, settings: workshop.plain_settings(&id, &body.settings)? };
     Ok(ok(workshop.run(&id, &body.function, body.input.unwrap_or_else(|| json!({})), &trying).await?))
 }
@@ -270,13 +270,13 @@ pub async fn phrase(
     Path(id): Path<String>,
     Body(body): Body<PhraseBody>,
 ) -> ApiResult<PhraseReport> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     let trying = Trying { example: body.example, settings: workshop.plain_settings(&id, &body.settings)? };
     Ok(ok(workshop.try_phrase(&id, &body.text, &trying).await?))
 }
 
 async fn journal(Uses(workshop): Uses<Arc<Workshop>>, caller: Caller, Path(id): Path<String>) -> ApiResult<Value> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     Ok(ok(json!({ "lines": workshop.journal(&id) })))
 }
 
@@ -305,7 +305,7 @@ pub async fn activity(
     Uses(secrets): Uses<Arc<SecretsService>>,
     caller: Caller,
 ) -> ApiResult<Value> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     let jobs: Vec<Value> =
         workshop.activity().jobs().into_iter().map(|job| job_view(&secrets, &workshop, job)).collect();
     Ok(ok(json!({ "jobs": jobs, "now": now_ms() })))
@@ -327,7 +327,7 @@ pub async fn activity_log(
     Path(id): Path<String>,
     axum::extract::Query(query): axum::extract::Query<AfterQuery>,
 ) -> ApiResult<Value> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     let Some((job, steps)) = workshop.activity().log(&id, query.after) else {
         return Ok(ok(json!({ "job": null, "steps": [], "now": now_ms() })));
     };
@@ -342,7 +342,7 @@ pub async fn stop(
     caller: Caller,
     Path(id): Path<String>,
 ) -> ApiResult<Value> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     let mut stopped = workshop.stop(&id);
     // The agent's work on the draft (the one hand-over, or the work its card names) stops too.
     let named = workshop.kept_card(&id).and_then(|card| card.work).filter(|work| {
@@ -391,7 +391,7 @@ pub async fn make(
     caller: Caller,
     Body(body): Body<MakeBody>,
 ) -> ApiResult<super::Made> {
-    let actor = admin(&caller)?;
+    let actor = admin_anywhere(&caller)?;
     let words = words_of(&body.words)
         .ok_or_else(|| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, crate::tr!(plugins::write_what_to)))?;
     let draft = body.draft.as_deref().map(str::trim).filter(|draft| !draft.is_empty());
@@ -468,7 +468,7 @@ const NOTES_MARK: &str = "Note:";
 
 /// «В черновики»: the draft waits in the workshop, off the desk (docs/plans/voice-creation.md).
 pub async fn park(Uses(workshop): Uses<Arc<Workshop>>, caller: Caller, Path(id): Path<String>) -> ApiResult<DraftView> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     Ok(ok(workshop.park(&id)?))
 }
 
@@ -489,19 +489,25 @@ pub async fn install(
     Path(id): Path<String>,
     Body(body): Body<InstallBody>,
 ) -> ApiResult<InstallReport> {
-    let actor = admin(&caller)?;
-    // New rights and sites are given at home only (docs/plans/self-host.md, stage 1), as the agent's rights are.
-    if body.approve && caller.zone == Zone::Remote {
-        let plan = workshop.plan(&id).await?;
-        if !plan.added.is_empty() || !plan.hosts_added.is_empty() {
-            return Err(ApiError::forbidden(crate::tr!(plugins::new_rights_and)));
-        }
-    }
+    let actor = admin_anywhere(&caller)?;
+    rights_at_home(&workshop, &caller, &id, body.approve).await?;
     let report = workshop.install(&id, body.approve, &body.settings, actor).await?;
     if report.installed {
         characters.sync();
     }
     Ok(ok(report))
+}
+
+/// The admin's «да» from outside the home (`approve`, by «Поставить» or «Проба»): new sites of a draft are given
+/// (owner 17.12), new rights only at home (docs/plans/self-host.md, stage 1), as the agent's rights are.
+async fn rights_at_home(workshop: &Workshop, caller: &Caller, id: &str, approve: bool) -> Result<(), ApiError> {
+    if !approve || caller.zone != Zone::Remote {
+        return Ok(());
+    }
+    if !workshop.plan(id).await?.added.is_empty() {
+        return Err(ApiError::forbidden(crate::tr!(plugins::new_rights_are)));
+    }
+    Ok(())
 }
 
 /// What «Поставить» would do: shown before the admin says «да», whether or not it asks for new rights.
@@ -510,7 +516,7 @@ pub async fn plan(
     caller: Caller,
     Path(id): Path<String>,
 ) -> ApiResult<InstallPlan> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     Ok(ok(workshop.plan(&id).await?))
 }
 
@@ -530,7 +536,8 @@ pub async fn trial(
     Path(id): Path<String>,
     Body(body): Body<TrialBody>,
 ) -> ApiResult<InstallReport> {
-    let actor = admin(&caller)?;
+    let actor = admin_anywhere(&caller)?;
+    rights_at_home(&workshop, &caller, &id, body.approve).await?;
     Ok(ok(workshop.start_trial(&id, body.minutes.unwrap_or(10), body.approve, actor).await?))
 }
 
@@ -547,7 +554,7 @@ pub async fn end_trial(
     Path(id): Path<String>,
     axum::extract::Query(query): axum::extract::Query<EndTrialQuery>,
 ) -> ApiResult<Value> {
-    let actor = admin(&caller)?;
+    let actor = admin_anywhere(&caller)?;
     let message = workshop.end_trial(&id, query.keep, actor).await?;
     Ok(ok(json!({ "message": message, "draft": workshop.draft(&id).ok() })))
 }
@@ -565,7 +572,7 @@ async fn agent_model(
     Uses(dialog): Uses<Arc<DialogService>>,
     caller: Caller,
 ) -> ApiResult<Value> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     Ok(ok(agent_view(&settings, &workshop, &dialog)))
 }
 
@@ -585,7 +592,7 @@ pub async fn set_agent_model(
     caller: Caller,
     Body(body): Body<AgentBody>,
 ) -> ApiResult<Value> {
-    let actor = admin(&caller)?;
+    let actor = admin_anywhere(&caller)?;
     match body.choice {
         None => settings.forget(&WORKSHOP_AGENT)?,
         Some(pick) => {
@@ -628,7 +635,7 @@ async fn chat(
     Path(id): Path<String>,
     Body(body): Body<ChatBody>,
 ) -> Result<Response, ApiError> {
-    let actor = admin(&caller)?;
+    let actor = admin_anywhere(&caller)?;
     let message = words_of(&body.message).ok_or_else(|| ApiError::bad_request(crate::tr!(plugins::write_what_to)))?;
     workshop.draft(&id)?;
     let said = match to_agent(&workshop, &talk, &caller, &message, Some(&id)).await? {
@@ -798,7 +805,8 @@ mod tests {
     use crate::skills::media::sources::MediaSources;
     use crate::storage::Db;
 
-    /// The gateway around the handler: the caller is given, never read from a key.
+    /// The gateway around the handler: the caller is given, never read from a key. PANEL_REMOTE is on: a person outside
+    /// comes in with their own sign-in, one of the ways in for the admin away from home.
     struct Gateless;
 
     impl crate::platform::http::Gate for Gateless {
@@ -806,7 +814,7 @@ mod tests {
             Default::default()
         }
         fn panel_remote(&self) -> bool {
-            false
+            true
         }
         fn peer_key(&self) -> Option<&str> {
             None
@@ -1009,6 +1017,49 @@ mod tests {
         let apps = super::super::home::apps_line(&workshop, "p-000000000000").unwrap();
         assert!(apps.contains(&format!("«Серверы» ({old}, on; tools servers_list)")), "{apps}");
         assert!(apps.contains("ask") && apps.contains("Never turn an app off"), "{apps}");
+    }
+
+    /// Owner 17.12 (docs/plans/security-later.md): outside the home the admin installs and tries a draft with new
+    /// sites; a new bus right is agreed to at home only; anyone else is refused outside, as before.
+    #[tokio::test]
+    async fn the_admin_outside_gives_a_draft_new_sites_and_not_new_rights() {
+        let dir = tempfile::tempdir().unwrap();
+        let workshop = workshop(dir.path());
+        let away = |who: &Principal| {
+            let mut caller = Caller::local(Arc::new(Gateless), Some(who.clone()));
+            caller.zone = Zone::Remote;
+            caller
+        };
+        let draft = |title: &str, permissions: Value| {
+            let id = workshop.new_draft_id(None).unwrap();
+            workshop.create(&id, Some("plugin"), Some(title), None).unwrap();
+            let manifest = json!({
+                "schema": 1, "id": id, "version": "0.1.0", "title": title, "api": "^2", "runs": ["pc", "station"],
+                "permissions": permissions,
+                "contributes": { "panel": { "calls": ["card"],
+                    "cards": [{ "id": "card", "title": title, "function": "card" }] } }
+            });
+            workshop.write(&id, "manifest.json", &manifest.to_string()).unwrap();
+            workshop.write(&id, "backend.js", "export function card() { return { big: \"+3°\" }; }").unwrap();
+            id
+        };
+        let sites = draft("Курс", json!(["net:api.example.com"]));
+        let rights = draft("Температура", json!(["see:system/device"]));
+
+        let owner = user_principal("u1", "Администратор", Role::Admin, None);
+        let outside = away(&owner);
+        assert!(admin_anywhere(&outside).is_ok());
+        assert_eq!(admin(&outside).unwrap_err().status.as_u16(), 403, "the bench for keys stays at home");
+        assert!(rights_at_home(&workshop, &outside, &sites, true).await.is_ok(), "new sites from outside");
+        let refused = rights_at_home(&workshop, &outside, &rights, true).await.unwrap_err();
+        assert_eq!(refused.status.as_u16(), 403);
+        assert_eq!(refused.message, "Новые права приложению даются только из дома.");
+        assert!(rights_at_home(&workshop, &outside, &rights, false).await.is_ok(), "no «да», nothing given");
+        let home = Caller::local(Arc::new(Gateless), Some(owner.clone()));
+        assert!(rights_at_home(&workshop, &home, &rights, true).await.is_ok(), "at home both");
+
+        let member = user_principal("u2", "Повар", Role::Member, None);
+        assert_eq!(admin_anywhere(&away(&member)).unwrap_err().status.as_u16(), 403);
     }
 
     fn names(listed: &Value) -> Vec<String> {

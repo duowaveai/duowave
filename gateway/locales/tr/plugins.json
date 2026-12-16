@@ -923,7 +923,7 @@
   "document_has_no_operations": "belgede işlem (paths) yok",
   "plain_or_dressy": "plain veya dressy",
   "write_what_to": "Ne yapılacağını yazın.",
-  "new_rights_and": "Uygulamaya yeni yetkiler ve siteler yalnızca Ev'den verilir.",
+  "new_rights_are": "Bir uygulamaya yeni yetkiler yalnızca Ev'den verilir.",
   "choose_model": "bir model seçin",
   "there_is_no_such_provider": "bu sağlayıcı yapay zekâ hesapları arasında yok",
   "examples_is_larger": "{EXAMPLES}, {max_examples} KB'tan büyük",

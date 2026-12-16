@@ -13,6 +13,7 @@ export default {
     chipHub: 'хаб',
     chipTurbo: 'Турбо',
     chipRelay: 'Пересылка',
+    chipPhone: 'телефон',
     chipHears: 'слышит',
     roleHub: 'Хаб',
     roleTurbo: 'Турбо',

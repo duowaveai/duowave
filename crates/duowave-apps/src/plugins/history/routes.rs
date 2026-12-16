@@ -1,4 +1,5 @@
-//! The history's API (docs/plans/package-history.md, «API»): the admin's, as the workshop is.
+//! The history's API (docs/plans/package-history.md, «API»): the admin's, as the workshop is — outside the home too
+//! (`admin_anywhere`), but its settings and the clean-up at home (`admin`).
 //!
 //! - `GET /api/v1/history` — the room it takes, where it is kept; `PUT …/settings`, `POST …/clean`.
 //! - `GET /api/v1/packages/{id}/history` — the feed; `…/history/compare`, `…/history/{record}` and its files.
@@ -22,7 +23,7 @@ use super::{Author, Comparison, Feed, History, What, Who};
 use crate::characters::CharactersService;
 use crate::dialog::DialogService;
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses};
-use crate::plugins::routes::admin;
+use crate::plugins::routes::{admin, admin_anywhere};
 use crate::plugins::workshop::agent::{self, ChatStep};
 use crate::plugins::workshop::{DraftView, Workshop};
 use crate::settings::definitions::PACKAGE_HISTORY;
@@ -55,7 +56,7 @@ pub async fn room(
     Uses(history): Uses<Option<Arc<crate::plugins::history::History>>>,
     caller: Caller,
 ) -> ApiResult<super::gc::Room> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     Ok(ok(history_of(&history)?.room()))
 }
 
@@ -118,7 +119,7 @@ pub async fn feed(
     Path(id): Path<String>,
     Query(query): Query<FeedQuery>,
 ) -> ApiResult<Feed> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     let history = history_of(&history_service)?;
     // On the station that sent its history to the computer: the records it cleaned come back for the feed.
     if history.on_station() {
@@ -143,7 +144,7 @@ async fn compare(
     Path(id): Path<String>,
     Query(query): Query<CompareQuery>,
 ) -> ApiResult<Comparison> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     let history = history_of(&history_service)?;
     let resolve = |record: Option<String>| -> Result<Option<String>, ApiError> {
         match record.filter(|record| !record.is_empty()) {
@@ -167,7 +168,7 @@ async fn record(
     caller: Caller,
     Path((id, record)): Path<(String, String)>,
 ) -> ApiResult<Value> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     let history = history_of(&history_service)?;
     let record =
         history.resolve(&id, &record).ok_or_else(|| ApiError::not_found(crate::tr!(always_on::there_is_no)))?;
@@ -188,7 +189,7 @@ async fn file(
     caller: Caller,
     Path((id, record, path)): Path<(String, String, String)>,
 ) -> ApiResult<Value> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     let history = history_of(&history_service)?;
     let record =
         history.resolve(&id, &record).ok_or_else(|| ApiError::not_found(crate::tr!(always_on::there_is_no)))?;
@@ -223,7 +224,7 @@ async fn restore_plan(
     Path(id): Path<String>,
     Query(query): Query<RestoreQuery>,
 ) -> ApiResult<RestorePlan> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     let history = history_of(&history_service)?;
     let record =
         history.resolve(&id, &query.record).ok_or_else(|| ApiError::not_found(crate::tr!(always_on::there_is_no)))?;
@@ -246,7 +247,7 @@ pub async fn restore(
     Path(id): Path<String>,
     Body(body): Body<RestoreBody>,
 ) -> ApiResult<RestoreReport> {
-    let actor = admin(&caller)?;
+    let actor = admin_anywhere(&caller)?;
     let history = history_of(&history_service)?;
     let record =
         history.resolve(&id, &body.record).ok_or_else(|| ApiError::not_found(crate::tr!(always_on::there_is_no)))?;
@@ -272,7 +273,7 @@ pub async fn restore_draft(
     Path(id): Path<String>,
     Body(body): Body<DraftRestoreBody>,
 ) -> ApiResult<DraftView> {
-    let actor = admin(&caller)?;
+    let actor = admin_anywhere(&caller)?;
     if let Some(history) = &history_service {
         if let Some(record) = history.resolve(&id, &body.record) {
             history.ensure_local(&record).await;
@@ -318,7 +319,7 @@ async fn merge(
     Path(id): Path<String>,
     Body(body): Body<MergeBody>,
 ) -> ApiResult<MergeReport> {
-    let actor = admin(&caller)?;
+    let actor = admin_anywhere(&caller)?;
     let history = history_of(&history_service)?;
     let record = if body.record == "upstream" {
         history.upstream_record(&id).ok_or_else(|| ApiError::conflict(crate::tr!(plugins::there_is_no_new_version)))?
@@ -347,7 +348,7 @@ async fn merge_state(
     caller: Caller,
     Path(id): Path<String>,
 ) -> ApiResult<Value> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     let history = history_of(&history_service)?;
     Ok(ok(json!({ "merge": super::merge::state(&history, &id) })))
 }
@@ -364,7 +365,7 @@ async fn answer(
     Path(id): Path<String>,
     Body(body): Body<AnswerBody>,
 ) -> ApiResult<Value> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     if body.choice.trim().is_empty() {
         return Err(ApiError::field("choice", crate::tr!(plugins::answer_to_question)));
     }
@@ -378,7 +379,7 @@ async fn cancel_merge(
     caller: Caller,
     Path(id): Path<String>,
 ) -> ApiResult<DraftView> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     workshop.cancel_merge(&id)?;
     Ok(ok(workshop.draft(&id)?))
 }

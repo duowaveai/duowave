@@ -91,7 +91,12 @@ async fn list(Uses(parts): Uses<Parts>, caller: Caller) -> ApiResult<Value> {
     }
     let views = parts.helpers.views();
     for setting in parts.helpers.list() {
-        let Some(device) = devices.devices.iter().find(|device| device.id == format!("turbo:{}", setting.id)) else {
+        // A phone runs no apps of the home: it is no place of theirs.
+        let Some(device) = devices
+            .devices
+            .iter()
+            .find(|device| device.id == format!("turbo:{}", setting.id) && device.kind != DeviceKind::Phone)
+        else {
             continue;
         };
         let view = views.iter().find(|view| view.id == setting.id);

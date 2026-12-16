@@ -28,6 +28,7 @@ const words: PartialTranslation<typeof ru> = {
     stepApp: (name: string) => `${name} startet`,
 
     donePackage: 'installiert',
+    donePackageRightsLater: 'installiert. Die App fragt beim ersten Start nach ihren Rechten, antworten können Sie zu Hause',
     doneCharacter: 'antwortet jetzt',
     doneVoice: (voice: string | null) => (voice ? `bereit: ${voice}` : 'bereit'),
     doneApp: 'läuft',

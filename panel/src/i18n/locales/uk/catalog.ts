@@ -34,6 +34,7 @@ const uk: PartialTranslation<typeof ru> = {
         `Знадобиться ${what}${size ? ` — ~${size} на диску` : ''}${optional ? '; без неї говорить запасний голос' : ''}.`,
     installedNote: 'Установлено.',
     installedOnNote: 'Установлено й увімкнено.',
+    installedRightsLaterNote: 'Установлено. Додаток запитає свої права під час першого запуску, а відповісти можна вдома.',
     switchedOnNote: 'Увімкнено.',
     updatedNote: 'Оновлено.',
     removedNote: 'Видалено.',

@@ -34,6 +34,7 @@ const de: PartialTranslation<typeof ru> = {
         `Braucht ${what}${size ? ` — ~${size} auf dem Speicher` : ''}${optional ? '; ohne sie spricht eine Ersatzstimme' : ''}.`,
     installedNote: 'Installiert.',
     installedOnNote: 'Installiert und eingeschaltet.',
+    installedRightsLaterNote: 'Installiert. Die App fragt ihre Rechte beim ersten Start ab, und Sie antworten im Zuhause.',
     switchedOnNote: 'Eingeschaltet.',
     updatedNote: 'Aktualisiert.',
     removedNote: 'Entfernt.',

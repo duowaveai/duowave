@@ -34,6 +34,7 @@ const bn: PartialTranslation<typeof ru> = {
         `দরকার হবে ${what}${size ? ` — ডিস্কে ~${size}` : ''}${optional ? '; এটি ছাড়া বিকল্প ভয়েস বলবে' : ''}।`,
     installedNote: 'ইনস্টল করা হয়েছে।',
     installedOnNote: 'ইনস্টল করা ও চালু করা হয়েছে।',
+    installedRightsLaterNote: 'ইনস্টল করা হয়েছে। অ্যাপ প্রথমবার চলার সময় তার অনুমতিগুলো চাইবে, বাড়িতে বসে উত্তর দিতে পারবেন।',
     switchedOnNote: 'চালু করা হয়েছে।',
     updatedNote: 'আপডেট করা হয়েছে।',
     removedNote: 'সরানো হয়েছে।',

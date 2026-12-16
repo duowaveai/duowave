@@ -193,6 +193,8 @@ function plan(
     const steps: StepPlan[] = parts.map((part) => {
         // A set's app the wizard installed is noted as the set's (`members`); a retry notes it if the note failed.
         let put = false;
+        // Outside the home the hub does not give its rights with it: they are asked at first use, answered at home.
+        let later = false;
         const own = part.id === entry.id;
         return {
             key: `pkg:${part.id}`,
@@ -200,13 +202,14 @@ function plan(
             run: async () => {
                 const fresh = (await api.packagesCatalog()).packages.find((item) => item.id === part.id);
                 if (!fresh || !isInstalled(fresh)) {
-                    await api.installPackage(part.id, part.version, true, busRights(part).length > 0);
+                    const view = await api.installPackage(part.id, part.version, true, busRights(part).length > 0);
+                    later = view?.rightsLater === true;
                     put = true;
                     onChanged?.();
                 }
                 if (set && own) return { state: 'done', note: put ? tr.sets.doneSet : tr.sets.setThere };
                 if (set && put) await api.noteSetMember(entry.id, 'app', part.id);
-                return { state: 'done', note: t.donePackage };
+                return { state: 'done', note: later ? t.donePackageRightsLater : t.donePackage };
             },
         };
     });

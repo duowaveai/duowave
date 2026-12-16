@@ -26,6 +26,7 @@
   "hub_has_already": "Der Hub ist von hier schon umgezogen.",
   "there_is_no_such": "Dieses Turbo gibt es nicht.",
   "relay_cannot_become": "Eine Weiterleitung kann kein Hub werden. Der Hub zieht nur auf ein Turbo um.",
+  "phone_cannot_become": "Ein Telefon kann vorerst kein Hub werden. Der Hub lässt sich nur auf einen Turbo verschieben.",
   "name_is_not": "„{name}“ ist gerade nicht erreichbar.",
   "hub_moves_only": "Der Hub zieht nur auf ein Turbo um, das mit seinem Verbindungsschlüssel verbunden ist.",
   "name_runs_older": "Auf „{name}“ läuft ein älteres DuoWave: aktualisieren Sie es, um den Hub dorthin umzuziehen.",

@@ -923,7 +923,7 @@
   "document_has_no_operations": "tài liệu không có thao tác (paths)",
   "plain_or_dressy": "plain hoặc dressy",
   "write_what_to": "Hãy viết điều bạn muốn làm.",
-  "new_rights_and": "Quyền và trang web mới chỉ được cấp cho Ứng dụng từ Ngôi nhà.",
+  "new_rights_are": "Quyền mới cho Ứng dụng chỉ được cấp từ Ngôi nhà.",
   "choose_model": "chọn một mô hình",
   "there_is_no_such_provider": "không có nhà cung cấp như vậy trong các tài khoản AI",
   "examples_is_larger": "{EXAMPLES} lớn hơn {max_examples} KB",

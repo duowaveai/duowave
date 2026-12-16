@@ -28,6 +28,7 @@ const id: PartialTranslation<typeof ru> = {
     stepApp: (name: string) => `${name} sedang dimulai`,
 
     donePackage: 'terpasang',
+    donePackageRightsLater: 'terpasang. Aplikasi meminta izinnya saat pertama dijalankan, Anda menjawabnya di rumah',
     doneCharacter: 'kini menjawab',
     doneVoice: (voice: string | null) => (voice ? `siap: ${voice}` : 'siap'),
     doneApp: 'berjalan',

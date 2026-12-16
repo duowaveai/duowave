@@ -26,6 +26,7 @@
   "hub_has_already": "Hub đã di chuyển khỏi đây rồi.",
   "there_is_no_such": "Không có Turbo nào như vậy.",
   "relay_cannot_become": "Máy chuyển tiếp không thể thành Hub. Hub chỉ di chuyển sang Turbo.",
+  "phone_cannot_become": "Điện thoại hiện chưa thể trở thành Hub. Hub chỉ chuyển được sang Turbo.",
   "name_is_not": "“{name}” hiện không trực tuyến.",
   "hub_moves_only": "Hub chỉ di chuyển sang Turbo được kết nối bằng Khóa API kết nối.",
   "name_runs_older": "“{name}” đang chạy DuoWave cũ hơn: hãy cập nhật để di chuyển Hub sang đó.",

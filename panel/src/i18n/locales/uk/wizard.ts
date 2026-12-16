@@ -28,6 +28,7 @@ const uk: PartialTranslation<typeof ru> = {
     stepApp: (name: string) => `${name} запускається`,
 
     donePackage: 'установлено',
+    donePackageRightsLater: 'установлено. Додаток попросить дозволи за першого запуску — відповісти можна вдома',
     doneCharacter: 'тепер відповідає',
     doneVoice: (voice: string | null) => (voice ? `готовий: ${voice}` : 'готовий'),
     doneApp: 'працює',

@@ -14,6 +14,8 @@ pub mod actions;
 pub mod address;
 /// Events for an agent of its own: its timers become tasks of its system (docs/plans/always-on.md).
 pub mod agent_events;
+/// `agents.changed`: «Кто берёт задачи» looked at again, told when it differs (the phones' note of 17.12).
+pub mod agents_watch;
 pub mod asked;
 /// Files attached at the chat's line: the model's question, the line's card (docs/plans/chat-attach.md).
 pub mod attach;

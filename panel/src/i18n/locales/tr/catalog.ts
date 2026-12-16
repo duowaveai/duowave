@@ -34,6 +34,7 @@ const tr: PartialTranslation<typeof ru> = {
         `${what} gerekecek${size ? ` — diskte ~${size}` : ''}${optional ? '; olmadan yedek ses konuşur' : ''}.`,
     installedNote: 'Kuruldu.',
     installedOnNote: 'Kuruldu ve açıldı.',
+    installedRightsLaterNote: 'Kuruldu. Uygulama haklarını ilk çalıştığında sorar, siz evde yanıtlarsınız.',
     switchedOnNote: 'Açıldı.',
     updatedNote: 'Güncellendi.',
     removedNote: 'Kaldırıldı.',

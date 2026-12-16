@@ -26,6 +26,7 @@
   "hub_has_already": "Le hub a déjà quitté cet endroit.",
   "there_is_no_such": "Ce Turbo n'existe pas.",
   "relay_cannot_become": "Un relais ne peut pas devenir le hub. Le hub se déplace uniquement vers un Turbo.",
+  "phone_cannot_become": "Un téléphone ne peut pas devenir le hub pour le moment. Le hub ne se déplace que vers un Turbo.",
   "name_is_not": "« {name} » n'est pas en ligne pour le moment.",
   "hub_moves_only": "Le hub se déplace uniquement vers un Turbo connecté avec sa clé de connexion.",
   "name_runs_older": "« {name} » utilise une ancienne version de DuoWave : mettez-la à jour pour y déplacer le hub.",

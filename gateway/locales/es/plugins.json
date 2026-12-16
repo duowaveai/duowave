@@ -923,7 +923,7 @@
   "document_has_no_operations": "el documento no tiene operaciones (paths)",
   "plain_or_dressy": "plain o dressy",
   "write_what_to": "Escribe qué hacer.",
-  "new_rights_and": "Los nuevos permisos y sitios se le dan a una app solo desde el hogar.",
+  "new_rights_are": "Los nuevos permisos se conceden a una app solo desde el hogar.",
   "choose_model": "elige un modelo",
   "there_is_no_such_provider": "no hay tal proveedor entre las cuentas de IA",
   "examples_is_larger": "{EXAMPLES} pesa más de {max_examples} KB",

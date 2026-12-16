@@ -34,6 +34,7 @@ const tl: PartialTranslation<typeof ru> = {
         `Kakailanganin nito ang ${what}${size ? ` — ~${size} sa disk` : ''}${optional ? '; kung wala ito, ang fallback voice ang magsasalita' : ''}.`,
     installedNote: 'Na-install.',
     installedOnNote: 'Na-install at naka-on.',
+    installedRightsLaterNote: 'Na-install. Hihingin muna ng App ang mga karapatan nito sa unang takbo nito, at sasagutin mo ito sa bahay.',
     switchedOnNote: 'Naka-on.',
     updatedNote: 'Na-update.',
     removedNote: 'Na-remove.',

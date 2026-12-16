@@ -15,6 +15,7 @@ const ur: PartialTranslation<typeof ru> = {
     chipHub: 'ہب',
     chipTurbo: 'Turbo',
     chipRelay: 'ریلے',
+    chipPhone: 'فون',
     chipHears: 'سنتا ہے',
     roleHub: 'ہب',
     roleTurbo: 'Turbo',

@@ -656,7 +656,7 @@ impl UpDoor for Door {
         let role = crate::core::identity::roles::Role::parse(person.get("role")?.as_str()?)?;
         let name = person.get("name").and_then(Value::as_str).unwrap_or("");
         let principal = crate::core::identity::principal::user_principal("u-1", name, role, None);
-        Some(UpOrigin { entry: "own-1".into(), principal, near: true })
+        Some(UpOrigin { entry: "own-1".into(), principal, near: true, phone: false })
     }
 }
 

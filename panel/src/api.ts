@@ -1925,7 +1925,8 @@ export interface HelperBrief {
  * Устройство дома (docs/plans/home-and-devices.md, этап 1; gateway/src/home/devices.rs): центр, колонки, что слышат
  * для него, и Турбо. Роли — «Центр» и «Турбо»; без роли — только слышит. Слово «ухо» людям не показывается.
  */
-export type HomeDeviceKind = 'station' | 'computer' | 'server' | 'cloud';
+/** `phone`: телефон, что подключился к хабу. Это пульт, не Турбо, пока сам не скажет, что даёт дому что-то своё. */
+export type HomeDeviceKind = 'station' | 'computer' | 'server' | 'cloud' | 'phone';
 export type HomeDeviceRole = 'centre' | 'turbo';
 export type HomeDeviceState = 'online' | 'reconnecting' | 'asleep' | 'offline' | 'off' | 'unknown';
 
@@ -1941,6 +1942,8 @@ export interface HomeDevice {
     copy: boolean;
     /** Центр, который ответил на этот запрос. */
     itself?: boolean;
+    /** Устройство, чей это собственный запрос (телефон, Турбо по своей связи): по этой метке оно находит себя. */
+    asking?: boolean;
     since?: string;
     lastSeen?: string;
     device?: string;
@@ -4222,6 +4225,9 @@ export interface SystemBlock {
     result?: { run: string[] };
     open?: { run: string[] };
 }
+
+/** A package just installed from the catalog: `rightsLater` — its rights were not given with it (outside the home). */
+export type InstalledPackage = PackageView & { rightsLater?: boolean };
 
 /** Пакет, который стоит на шлюзе (GET /api/v1/packages), любого вида. */
 export interface PackageView {
@@ -7307,7 +7313,7 @@ export const api = {
     setTakersOrder: (order: string[]) => put<{ agents: ListedAgent[] }>('/api/v1/agents/order', { order }),
     setAgentTakes: (id: string, on: boolean) => put<AgentLinkView>(`/api/v1/agent-links/${encodeURIComponent(id)}/takes`, { on }),
     setSimpleAgent: (on: boolean) => put<{ links: AgentLinkView[] }>('/api/v1/agent-links/simple', { on }),
-    agentTask: (id: string, task: string) => post<{ said: string }>(`/api/v1/agent-links/${encodeURIComponent(id)}/task`, { task }),
+    agentTask: (id: string, task: string) => post<{ said: string; work?: string }>(`/api/v1/agent-links/${encodeURIComponent(id)}/task`, { task }),
     // The outbox (docs/plans/always-on.md, section 13): «Журнал» and how freely an agent speaks. An older gateway
     // answers 404: the agent's sheet shows neither.
     /** What the outbox did with the items of a source, the newest first. */
@@ -7907,10 +7913,11 @@ export const api = {
     removePackageSource: (url: string) => call<CatalogView>('DELETE', '/api/v1/packages/sources', { url }),
     /**
      * Из каталога; `on` — из магазина: приложение или плагин сразу и включается; `rights` — права одобрены вместе с
-     * установкой (пульт спросил один раз): шлюз даёт их до первого запуска. Шлюз постарше поля пропустит.
+     * установкой (пульт спросил один раз): шлюз даёт их до первого запуска. Шлюз постарше поля пропустит. Вне дома
+     * шлюз права не даёт и отвечает `rightsLater: true`: их спросят при первом запуске, ответить можно дома.
      */
     installPackage: (id: string, version?: string, on = false, rights = false) =>
-        post<PackageView>(`/api/v1/packages/${encodeURIComponent(id)}/install`, {
+        post<InstalledPackage>(`/api/v1/packages/${encodeURIComponent(id)}/install`, {
             ...(version ? { version } : {}),
             ...(on ? { on } : {}),
             ...(rights ? { rights } : {}),
@@ -8026,7 +8033,7 @@ export function installApi(station?: string | null) {
             return ((await response.json()) as { message: CatalogView }).message;
         },
         installPackage: (id: string, version?: string, on = false, rights = false) =>
-            at<PackageView>('POST', `/api/v1/packages/${encodeURIComponent(id)}/install`, {
+            at<InstalledPackage>('POST', `/api/v1/packages/${encodeURIComponent(id)}/install`, {
                 ...(version ? { version } : {}),
                 ...(on ? { on } : {}),
                 ...(rights ? { rights } : {}),

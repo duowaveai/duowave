@@ -15,6 +15,7 @@ const en: Translation<typeof ru> = {
     chipHub: 'hub',
     chipTurbo: 'Turbo',
     chipRelay: 'Relay',
+    chipPhone: 'phone',
     chipHears: 'hears',
     roleHub: 'Hub',
     roleTurbo: 'Turbo',

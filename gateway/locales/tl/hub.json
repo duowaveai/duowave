@@ -26,6 +26,7 @@
   "hub_has_already": "Nalipat na ang Hub mula rito.",
   "there_is_no_such": "Walang ganitong Turbo.",
   "relay_cannot_become": "Hindi pwedeng maging Hub ang relay. Sa Turbo lang nalilipat ang Hub.",
+  "phone_cannot_become": "Hindi pa maaaring maging Hub ang phone. Sa Turbo lang naililipat ang Hub.",
   "name_is_not": "Hindi online ngayon si \" {name}\".",
   "hub_moves_only": "Sa Turbo lang na nakakonekta gamit ang Koneksyon Key nalilipat ang Hub.",
   "name_runs_older": "Mas lumang DuoWave ang kay \" {name}\": i-update ito para mailipat doon ang Hub.",

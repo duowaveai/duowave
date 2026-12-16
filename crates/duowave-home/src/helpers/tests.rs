@@ -559,6 +559,25 @@ async fn a_device_that_dials_in_is_one_entry_that_sends_its_own_requests_while_t
     assert!(station.helpers.entry(&id).is_none());
 }
 
+/// The phones' note of 17.12, point 3: a phone that forgets the hub says «bye» and its entry goes; a computer's «bye»
+/// removes nothing, it is removed in the panel.
+#[tokio::test]
+async fn a_phone_leaves_the_home_by_its_own_bye_a_computer_does_not() {
+    let station = station(&[]);
+    let pin = |byte: &str| HelperPin { sha256: Some(byte.repeat(32)), public: None, since: String::new() };
+    let mark = |device: &str| DialMark { own_home: false, device: device.into(), since: String::new(), person: None };
+    let key = |digit: &str, letter: &str| format!("dwl1_{}_{}", digit.repeat(12), letter.repeat(64));
+    let phone = HelperIdentity { id: "ph-0a1b2c".into(), name: "Телефон".into() };
+    let laptop = HelperIdentity { id: "pc-0a1b2c".into(), name: "Ноутбук".into() };
+    let phone = station.helpers.add_dialing(&phone, "Телефон", &key("1", "a"), pin("ab"), mark("phone"), None).unwrap();
+    let laptop = station.helpers.add_dialing(&laptop, "Ноутбук", &key("2", "b"), pin("cd"), mark("mac"), None).unwrap();
+    assert!(!station.helpers.leave(&laptop), "a computer stays");
+    assert!(station.helpers.entry(&laptop).is_some());
+    assert!(station.helpers.leave(&phone), "the phone goes");
+    assert!(station.helpers.entry(&phone).is_none());
+    assert!(!station.helpers.leave(&phone), "gone already");
+}
+
 #[tokio::test]
 async fn an_outside_helper_the_regulator_keeps_out_is_not_looked_at() {
     let (own, home) = (stand(contract("o", ALL)).await, stand(contract("h", ALL)).await);

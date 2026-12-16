@@ -28,6 +28,7 @@ const tr: PartialTranslation<typeof ru> = {
     stepApp: (name: string) => `${name} başlatılıyor`,
 
     donePackage: 'kuruldu',
+    donePackageRightsLater: 'kuruldu. Uygulama izinlerini ilk açılışta sorar, evden yanıt verirsiniz',
     doneCharacter: 'artık o cevap veriyor',
     doneVoice: (voice: string | null) => (voice ? `hazır: ${voice}` : 'hazır'),
     doneApp: 'çalışıyor',

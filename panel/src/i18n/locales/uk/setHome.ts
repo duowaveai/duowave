@@ -15,6 +15,7 @@ const uk: PartialTranslation<typeof ru> = {
     chipHub: 'хаб',
     chipTurbo: 'Turbo',
     chipRelay: 'Пересилка',
+    chipPhone: 'телефон',
     chipHears: 'чує',
     roleHub: 'Хаб',
     roleTurbo: 'Turbo',

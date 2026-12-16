@@ -923,7 +923,7 @@
   "document_has_no_operations": "le document n'a pas d'opérations (paths)",
   "plain_or_dressy": "plain ou dressy",
   "write_what_to": "Écrivez quoi faire.",
-  "new_rights_and": "Les nouveaux droits et sites sont donnés à une application uniquement depuis la maison.",
+  "new_rights_are": "De nouveaux droits ne sont accordés à une application que depuis la maison.",
   "choose_model": "choisissez un modèle",
   "there_is_no_such_provider": "ce fournisseur ne figure pas parmi les comptes IA",
   "examples_is_larger": "{EXAMPLES} dépasse {max_examples} Ko",

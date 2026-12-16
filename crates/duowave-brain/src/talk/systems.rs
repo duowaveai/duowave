@@ -1811,6 +1811,17 @@ impl super::TalkLayer {
         system: &str,
         task: &str,
     ) -> Result<String, super::work_tools::Refusal> {
+        self.start_anywhere_work(origin, system, task).map(|(said, _)| said)
+    }
+
+    /// The same, with the work begun: the words said and its id — a screen opens the work's card at once (the
+    /// phones' note of 17.12, point 4), as a folder's start gives it.
+    pub fn start_anywhere_work(
+        &self,
+        origin: Origin,
+        system: &str,
+        task: &str,
+    ) -> Result<(String, String), super::work_tools::Refusal> {
         use super::work_tools::Refusal;
         let executor = self.systems().ok_or_else(|| Refusal::Failed("no work systems".into()))?;
         let pack = pack::of(self.lang(&origin.device));
@@ -1831,7 +1842,7 @@ impl super::TalkLayer {
             }
         };
         let who = executor.to_in(&work, pack).unwrap_or_else(|| system.to_string());
-        Ok(fill(pack.work.system.given, &[("system", &who), ("title", &work.title)]))
+        Ok((fill(pack.work.system.given, &[("system", &who), ("title", &work.title)]), work.id.clone()))
     }
 
     /// A task an agent of its own gives itself (docs/plans/always-on.md, section 4): a timer it set came. A work of

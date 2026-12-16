@@ -15,6 +15,7 @@ const vi: PartialTranslation<typeof ru> = {
     chipHub: 'hub',
     chipTurbo: 'Turbo',
     chipRelay: 'Chuyển tiếp',
+    chipPhone: 'điện thoại',
     chipHears: 'nghe',
     roleHub: 'Hub',
     roleTurbo: 'Turbo',

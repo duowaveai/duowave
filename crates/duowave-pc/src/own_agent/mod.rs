@@ -33,7 +33,7 @@ pub mod rights;
 pub mod routes;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -41,6 +41,7 @@ use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 use crate::access::AccessService;
+use crate::core::events::{EventBus, GatewayEvent};
 use crate::core::settings::{SettingDefinition, SettingScope};
 use crate::mcp::agent_link::AgentLinks;
 use crate::secrets::SecretsService;
@@ -289,6 +290,8 @@ struct State {
     paused: bool,
     failures: Vec<Instant>,
     next_try: Option<Instant>,
+    /// When the download's or the unpacking's progress was last told (`own-agent.changed`).
+    progress_told: Option<Instant>,
 }
 
 /// Where its folders are.
@@ -333,6 +336,8 @@ const HOME_KEY: &str = "own-agent:home-key";
 /// Failures this close together pause it.
 const FAILURES: usize = 3;
 const FAILURE_WINDOW: Duration = Duration::from_secs(300);
+/// How often a download's or an unpacking's progress is told at most (`own-agent.changed`).
+const PROGRESS_TOLD: Duration = Duration::from_secs(2);
 /// How long the agent may take to answer after the machine started (Hermes's first start seeds its home).
 const AGENT_READY: Duration = Duration::from_secs(240);
 /// The supervisor looks this often.
@@ -422,6 +427,8 @@ pub struct OwnAgent {
     packages_dir: Mutex<Option<PathBuf>>,
     /// The home's skills (docs/plans/agent-first.md, §8): every skill switched on goes into the box's skills folder.
     skills: Mutex<Option<std::sync::Weak<crate::agent_skills::SkillStore>>>,
+    /// Where `own-agent.changed` goes: screens that show the agent (the phones' «Дом») follow it instead of asking.
+    events: OnceLock<EventBus>,
 }
 
 /// The box ready to start: on a Mac its files unpacked, beside a gateway in Docker the container that runs it.
@@ -498,6 +505,7 @@ impl OwnAgent {
             servers: Mutex::new(ServersSeen::default()),
             packages_dir: Mutex::new(None),
             skills: Mutex::new(None),
+            events: OnceLock::new(),
         })
     }
 
@@ -657,10 +665,49 @@ impl OwnAgent {
 
     fn phase(&self, phase: Phase) {
         let mut state = locked(&self.state);
+        let changed = state.phase != Some(phase);
         state.phase = Some(phase);
         if !matches!(phase, Phase::Downloading | Phase::Unpacking) {
             state.bytes = 0;
             state.total = 0;
+        }
+        if changed {
+            self.tell(&state);
+        }
+    }
+
+    /// Its changes go to `events` from now on (`own-agent.changed`).
+    pub fn tell_to(&self, events: &EventBus) {
+        let _ = self.events.set(events.clone());
+    }
+
+    /// `own-agent.changed` with where it is now: a new phase, «Включить» and «Выключить», a failure, the progress.
+    fn tell(&self, state: &State) {
+        let Some(events) = self.events.get() else { return };
+        let phase = match (&self.supported, state.phase) {
+            (Err(_), _) => Phase::Unsupported,
+            (Ok(()), Some(phase)) => phase,
+            (Ok(()), None) => Phase::Off,
+        };
+        let phase = serde_json::to_value(phase).ok().and_then(|phase| phase.as_str().map(str::to_string));
+        events.emit(GatewayEvent::OwnAgentChanged {
+            phase: phase.unwrap_or_default(),
+            bytes: state.bytes,
+            total: state.total,
+        });
+    }
+
+    /// The download's or the unpacking's progress, told at most each `PROGRESS_TOLD`; a new phase at once.
+    fn progress(&self, phase: Phase, bytes: u64, total: u64) {
+        let mut state = locked(&self.state);
+        let changed = state.phase != Some(phase);
+        state.phase = Some(phase);
+        (state.bytes, state.total) = (bytes, total);
+        let now = Instant::now();
+        let due = state.progress_told.is_none_or(|told| now.duration_since(told) >= PROGRESS_TOLD);
+        if changed || due || bytes == total {
+            state.progress_told = Some(now);
+            self.tell(&state);
         }
     }
 
@@ -676,6 +723,7 @@ impl OwnAgent {
             state.failures.clear();
             state.error = None;
             state.next_try = None;
+            self.tell(&state);
         }
         self.wake.notify_one();
         Ok(())
@@ -691,6 +739,7 @@ impl OwnAgent {
             self.links.seen_away(link);
         }
         self.cut_short();
+        self.tell(&locked(&self.state));
         self.wake.notify_one();
     }
 
@@ -900,6 +949,7 @@ impl OwnAgent {
             let wait = if state.failures.len() == 1 { 2 } else { 10 };
             state.next_try = Some(now + Duration::from_secs(wait));
         }
+        self.tell(&state);
     }
 
     /// The supervisor's look: on and not running — up; off and running — down; a machine that stopped by itself is
@@ -1020,18 +1070,9 @@ impl OwnAgent {
                     }
                 };
                 let this = self.clone();
-                let step = move |step: install::Step| {
-                    let mut state = locked(&this.state);
-                    match step {
-                        install::Step::Download { bytes, total } => {
-                            state.phase = Some(Phase::Downloading);
-                            (state.bytes, state.total) = (bytes, total);
-                        }
-                        install::Step::Unpack { bytes, total } => {
-                            state.phase = Some(Phase::Unpacking);
-                            (state.bytes, state.total) = (bytes, total);
-                        }
-                    }
+                let step = move |step: install::Step| match step {
+                    install::Step::Download { bytes, total } => this.progress(Phase::Downloading, bytes, total),
+                    install::Step::Unpack { bytes, total } => this.progress(Phase::Unpacking, bytes, total),
                 };
                 let cancel = self.stop.child_token();
                 *locked(&self.bringing) = Some(cancel.clone());

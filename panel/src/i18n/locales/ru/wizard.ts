@@ -28,6 +28,7 @@ export default {
     stepApp: (name: string) => `${name} запускается`,
 
     donePackage: 'установлено',
+    donePackageRightsLater: 'установлено. Права приложение спросит при первом запуске, ответить можно дома',
     doneCharacter: 'теперь отвечает он',
     doneVoice: (voice: string | null) => (voice ? `готов: ${voice}` : 'готов'),
     doneApp: 'работает',

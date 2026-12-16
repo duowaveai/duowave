@@ -755,7 +755,7 @@ async fn remove_route(
 ) -> ApiResult<Removal> {
     let apps = query.get("apps").is_some_and(|value| value == "true" || value == "1");
     let actor = if apps {
-        crate::plugins::routes::admin(&caller)?
+        crate::plugins::routes::admin_anywhere(&caller)?
     } else {
         caller.permitted(SETTINGS_EDIT)?;
         caller.actor()

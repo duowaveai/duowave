@@ -34,6 +34,7 @@ const id: PartialTranslation<typeof ru> = {
         `Akan membutuhkan ${what}${size ? ` — ~${size} di penyimpanan` : ''}${optional ? '; tanpa itu, suara cadangan yang bicara' : ''}.`,
     installedNote: 'Terpasang.',
     installedOnNote: 'Terpasang dan diaktifkan.',
+    installedRightsLaterNote: 'Terpasang. Aplikasinya meminta hak aksesnya saat pertama kali dijalankan, dan Anda menjawabnya di rumah.',
     switchedOnNote: 'Diaktifkan.',
     updatedNote: 'Diperbarui.',
     removedNote: 'Dihapus.',

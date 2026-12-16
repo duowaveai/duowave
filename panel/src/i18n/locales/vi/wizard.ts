@@ -28,6 +28,7 @@ const words: PartialTranslation<typeof ru> = {
     stepApp: (name: string) => `${name} đang khởi động`,
 
     donePackage: 'đã cài',
+    donePackageRightsLater: 'đã cài. Ứng dụng sẽ xin quyền ở lần chạy đầu tiên, bạn có thể trả lời tại nhà',
     doneCharacter: 'giờ đã trả lời',
     doneVoice: (voice: string | null) => (voice ? `sẵn sàng: ${voice}` : 'sẵn sàng'),
     doneApp: 'đang chạy',

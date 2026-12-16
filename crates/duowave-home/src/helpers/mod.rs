@@ -111,6 +111,12 @@ crate::route_needs!(
     Arc<crate::oauth::OAuthService>,
 );
 
+/// A phone's entry: the device said so at its pairing (its dial mark, docs/plans/self-host-phone-spec.md). Its kind
+/// in the home's list is `phone`, not a computer (home/devices.rs).
+pub fn phone_entry(entry: &HelperSetting) -> bool {
+    entry.dial.as_ref().is_some_and(|mark| mark.device == "phone")
+}
+
 /// How far an entry's road goes: the larger of its kind's reach and its address's (a home address — home, any other —
 /// mine). An outside address is never «дома», whatever kind was given, and neither is a device that dials in through
 /// the home's relay (docs/plans/self-host-stage3.md, 2.7): it has no address, and its road leaves the home.
@@ -722,6 +728,18 @@ impl Helpers {
                     .is_some_and(|status| status.contract.declares(Ability::Panel))
             })
             .map(|entry| entry.id.clone())
+    }
+
+    /// Whether an entry is a phone that dialed in (`phone_entry`). The hub never moves to it for now
+    /// (home/hub_move.rs; a hub on a phone is for later, docs/plans/self-host-later.md).
+    pub fn is_phone(&self, id: &str) -> bool {
+        self.entry(id).is_some_and(|entry| phone_entry(&entry))
+    }
+
+    /// A phone that gives the home nothing (`RemoteHelper::declares_none`): a remote control, not a Турбо. The helpers
+    /// together never count it (`state`, `shut`); once it says it gives an ability of its own, it is a Турбо.
+    fn only_a_phone(&self, entry: &HelperSetting) -> bool {
+        phone_entry(entry) && self.remote(entry).is_none_or(|remote| remote.declares_none())
     }
 
     /// Whether an entry is the home's relay (2.1): its status serves `panel`, on or off. The hub never moves to it
@@ -1554,7 +1572,8 @@ impl Helpers {
     /// The helpers together, for the registry: none to lean on, one of them on the line, or all away.
     pub fn state(&self) -> HomeServer {
         let snap = self.snap();
-        let mut eligible = snap.list.iter().filter(|entry| self.eligible(entry, &snap, None)).peekable();
+        let mut eligible =
+            snap.list.iter().filter(|entry| self.eligible(entry, &snap, None) && !self.only_a_phone(entry)).peekable();
         if eligible.peek().is_none() {
             return HomeServer::None;
         }
@@ -1573,15 +1592,18 @@ impl Helpers {
         let snap = self.snap();
         snap.list
             .iter()
-            .filter(|entry| self.eligible(entry, &snap, None))
+            .filter(|entry| self.eligible(entry, &snap, None) && !self.only_a_phone(entry))
             .all(|entry| self.remote(entry).is_some_and(|remote| remote.state() != HelperState::Unknown))
     }
 
     /// Helpers switched on and keyed exist, and the regulator keeps them all out.
     fn shut(&self) -> bool {
         let snap = self.snap();
-        let mut keyed =
-            snap.list.iter().filter(|entry| entry.enabled && self.secrets.has(&key_secret(&entry.id))).peekable();
+        let mut keyed = snap
+            .list
+            .iter()
+            .filter(|entry| entry.enabled && self.secrets.has(&key_secret(&entry.id)) && !self.only_a_phone(entry))
+            .peekable();
         keyed.peek().is_some() && keyed.all(|entry| !snap.away.lets(reach_of(entry)))
     }
 
@@ -2152,6 +2174,35 @@ impl Helpers {
     /// The entry and its key; for the pair's door also the old setting and its key (the mirror). A linked helper
     /// hears `bye` first (it forgets this home), and its pin goes — nothing goes unless the list and the pins read.
     pub fn remove(&self, id: &str, actor: Option<Actor>) -> Result<(), ApiError> {
+        self.remove_as(id, actor, "removed")
+    }
+
+    /// A phone that dialed in asks to be removed (`bye` on its link, the phones' note of 17.12, point 3): its entry goes
+    /// as «Удалить» takes it, by its own person, whatever their role. Any other entry stays: a Турбо is removed in the
+    /// panel. Whether it went.
+    pub fn leave(&self, id: &str) -> bool {
+        if !self.is_phone(id) {
+            return false;
+        }
+        let actor = match self.up_person(id) {
+            UpPerson::Bound { person, device } => {
+                let origin = crate::platform::http::caller::bound_origin(id, person, &device, false);
+                Some(Actor::from(&origin.principal))
+            }
+            UpPerson::Named | UpPerson::Nobody => None,
+        };
+        match self.remove_as(id, actor, "left") {
+            Ok(()) => true,
+            Err(error) => {
+                tracing::warn!("helpers: the phone «{id}» asked to leave, not removed: {}", error.message);
+                false
+            }
+        }
+    }
+
+    /// An entry removed; `why` goes into the journal's `device.removed` of a device that dialed in: `removed` by a
+    /// person in the panel, `left` by the phone itself.
+    fn remove_as(&self, id: &str, actor: Option<Actor>, why: &str) -> Result<(), ApiError> {
         Helpers::writable(&self.settings)?;
         let relay = locked(&self.remotes)
             .get(id)
@@ -2175,8 +2226,7 @@ impl Helpers {
             use crate::course::{kinds, person, Event, How, DUOWAVE, NONE};
             let who = actor.as_ref().map(|actor| person(&actor.id)).unwrap_or_else(|| DUOWAVE.to_string());
             let how = if actor.is_some() { How::Said } else { How::Seen };
-            let event =
-                Event::new(NONE, kinds::DEVICE_REMOVED, &who, how).data(json!({ "device": id, "why": "removed" }));
+            let event = Event::new(NONE, kinds::DEVICE_REMOVED, &who, how).data(json!({ "device": id, "why": why }));
             self.settings.course().write(event);
         }
         self.changed(Some(id), "removed", actor);
@@ -2479,6 +2529,10 @@ impl link::UpDoor for EntryDoor {
             UpPerson::Bound { person, device } => Some(bound_origin(&self.entry, person, &device, self.near)),
             UpPerson::Nobody => None,
         }
+    }
+
+    fn leave(&self) -> bool {
+        self.helpers.upgrade().is_some_and(|helpers| helpers.leave(&self.entry))
     }
 }
 

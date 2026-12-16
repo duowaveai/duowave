@@ -147,11 +147,14 @@ pub trait Gate: Send + Sync + 'static {
 /// `up` inserts it, as an extension — never a header —; a caller with it is that person alone, whatever the request
 /// carries, and never this computer. `near`: its link came from the home (the hub dialed it there); a device that
 /// dialed in through the relay (docs/plans/self-host-stage3.md, 2.7) is outside, for every «only from home» rule.
+/// `phone`: the device is a phone the hub bound to its person — at home too, never a screen of the home's for a
+/// dangerous «да» (docs/plans/self-host.md, stage 1: «a phone and the strip never»).
 #[derive(Clone, Debug)]
 pub struct UpOrigin {
     pub entry: String,
     pub principal: Principal,
     pub near: bool,
+    pub phone: bool,
 }
 
 /// The origin of a helper's own request (`up`) of the entry `entry`: the person its frame names, as a pass names them
@@ -162,7 +165,7 @@ pub fn up_origin(gate: &dyn Gate, entry: &str, person: &serde_json::Value, near:
     let field = |name: &str| person.get(name).and_then(serde_json::Value::as_str);
     let role = field("role").map(str::trim).filter(|role| !role.is_empty())?;
     let principal = person_principal(gate, field("name"), Some(role), field("id"));
-    Some(UpOrigin { entry: entry.to_string(), principal, near })
+    Some(UpOrigin { entry: entry.to_string(), principal, near, phone: false })
 }
 
 /// The origin of the own request of a device the hub bound to a person (a phone, docs/plans/self-host-phone-spec.md,
@@ -172,7 +175,7 @@ pub fn bound_origin(entry: &str, person: Principal, device: &str, near: bool) ->
     let name: String = person.name.chars().filter(|c| !c.is_control()).take(40).collect();
     let word = if device == "phone" { "Телефон" } else { "Турбо" };
     let principal = Principal { name: format!("{word} ({})", name.trim()), ..person };
-    UpOrigin { entry: entry.to_string(), principal, near }
+    UpOrigin { entry: entry.to_string(), principal, near, phone: device == "phone" }
 }
 
 pub struct Caller {
@@ -308,6 +311,22 @@ impl Caller {
         self.relay.as_ref()
     }
 
+    /// The request is a phone's own, the phone the hub bound to its person (`bound_origin`): at home or outside it.
+    pub fn phone(&self) -> bool {
+        self.up.as_ref().is_some_and(|up| up.phone)
+    }
+
+    /// The hub's entry of the device whose own request this is (`up`): a Турбо's, a phone's. None for anyone else.
+    pub fn own_entry(&self) -> Option<&str> {
+        self.up.as_ref().map(|up| up.entry.as_str())
+    }
+
+    /// A dangerous «да» counts from here (docs/plans/self-host.md, stage 1): from home, and never a phone's — a phone
+    /// shows «Подтвердить на компьютере», whatever its request says it is.
+    pub fn trusted_for_danger(&self) -> bool {
+        self.zone != Zone::Remote && !self.phone()
+    }
+
     /// The panel answers this caller's sign-in: at home always; from outside through the relay while «Внешний пульт»
     /// is on, otherwise while PANEL_REMOTE is. The refusal says which.
     pub fn outside_door(&self) -> Result<(), ApiError> {
@@ -406,5 +425,61 @@ impl Caller {
     /// The gate this caller was checked against.
     pub fn gate(&self) -> &Arc<dyn Gate> {
         &self.gate
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::identity::principal::user_principal;
+    use crate::core::identity::roles::Role;
+
+    /// The gateway around the caller: nobody is read from a key.
+    struct Gateless;
+
+    impl Gate for Gateless {
+        fn home_networks(&self) -> Arc<Vec<String>> {
+            Default::default()
+        }
+        fn panel_remote(&self) -> bool {
+            false
+        }
+        fn peer_key(&self) -> Option<&str> {
+            None
+        }
+        fn knows_person(&self, _id: &str) -> bool {
+            false
+        }
+        fn authenticate(&self, _authorization: Option<&str>) -> Result<Option<Principal>, ApiError> {
+            Ok(None)
+        }
+        fn as_any(&self) -> &dyn Any {
+            self
+        }
+    }
+
+    /// A device's own request (`up`) as the link gives it: at home when its link came from the home.
+    fn device(origin: UpOrigin) -> Caller {
+        let mut caller = Caller::local(Arc::new(Gateless), Some(origin.principal.clone()));
+        caller.zone = if origin.near { Zone::Home } else { Zone::Remote };
+        caller.up = Some(origin);
+        caller
+    }
+
+    /// The phones' note of 17.12, point 7: a phone at home is no screen of the home's for a dangerous «да», whatever
+    /// its request says it is; a Турбо's window at home is, as this computer is; nobody outside.
+    #[test]
+    fn a_phone_never_says_a_dangerous_yes_a_turbo_s_window_at_home_does() {
+        let person = user_principal("u1", "Администратор", Role::Admin, None);
+        let phone = device(bound_origin("dial-1", person.clone(), "phone", true));
+        assert!(phone.phone() && !phone.trusted_for_danger());
+        assert_eq!(phone.own_entry(), Some("dial-1"));
+        assert_eq!(phone.principal().map(|principal| principal.name.as_str()), Some("Телефон (Администратор)"));
+        let turbo = device(bound_origin("dial-2", person.clone(), "turbo", true));
+        assert!(!turbo.phone() && turbo.trusted_for_danger());
+        let outside = device(bound_origin("dial-2", person.clone(), "turbo", false));
+        assert!(!outside.trusted_for_danger());
+        let here = Caller::local(Arc::new(Gateless), Some(person));
+        assert!(here.trusted_for_danger() && here.own_entry().is_none() && !here.phone());
     }
 }

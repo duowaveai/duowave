@@ -34,6 +34,7 @@ const vi: PartialTranslation<typeof ru> = {
         `Sẽ cần ${what}${size ? ` — ~${size} trên đĩa` : ''}${optional ? '; nếu không có, Giọng nói dự phòng sẽ đọc' : ''}.`,
     installedNote: 'Đã cài.',
     installedOnNote: 'Đã cài và đã bật.',
+    installedRightsLaterNote: 'Đã cài. Ứng dụng sẽ hỏi quyền lần đầu chạy, bạn trả lời tại Ngôi nhà.',
     switchedOnNote: 'Đã bật.',
     updatedNote: 'Đã cập nhật.',
     removedNote: 'Đã gỡ.',

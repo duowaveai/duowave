@@ -983,6 +983,11 @@ pub trait UpDoor: Send + Sync {
     fn open(&self) -> bool;
     fn router(&self) -> Option<Router>;
     fn origin(&self, person: &Value) -> Option<UpOrigin>;
+    /// The device asks to be removed (`bye` on its link, the phones' note of 17.12, point 3): true when its entry
+    /// went. Only a phone leaves so (`Helpers::leave`); any other entry's `bye` is passed by.
+    fn leave(&self) -> bool {
+        false
+    }
 }
 
 /// A path that stays where it says, before a whitelist reads it (`rest`: without its leading slash): no empty segment,
@@ -2137,6 +2142,12 @@ impl Session {
                 }
             }
             ("up-cancel", Some(id)) => up.drop_stream(id),
+            // A phone that forgets this hub asks to be removed: its entry goes, and the link ends with it.
+            ("bye", _) => {
+                if up.leave() {
+                    tracing::info!("helpers: a phone left the home by its own «bye»");
+                }
+            }
             ("event", _) if value.get("name").and_then(Value::as_str) == Some("status") => {
                 let status = value.get("data").cloned().unwrap_or(Value::Null);
                 if !link.same_helper(&status) {
@@ -2628,6 +2639,11 @@ impl Drop for Up {
 }
 
 impl Up {
+    /// The device on this link asks to be removed: its door says whether its entry went.
+    fn leave(&self) -> bool {
+        self.door.as_ref().is_some_and(|door| door.leave())
+    }
+
     fn new(out: Out, door: Option<Arc<dyn UpDoor>>, done: mpsc::UnboundedSender<u32>, near: bool) -> Up {
         Up { out, door, router: None, running: HashMap::new(), held: 0, done, near }
     }

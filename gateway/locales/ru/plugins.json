@@ -923,7 +923,7 @@
   "document_has_no_operations": "в описании нет операций (paths)",
   "plain_or_dressy": "plain или dressy",
   "write_what_to": "Напишите, что сделать.",
-  "new_rights_and": "Новые права и сайты приложению даются только из дома.",
+  "new_rights_are": "Новые права приложению даются только из дома.",
   "choose_model": "выберите модель",
   "there_is_no_such_provider": "такого провайдера нет среди аккаунтов ИИ",
   "examples_is_larger": "{EXAMPLES} больше {max_examples} КБ",

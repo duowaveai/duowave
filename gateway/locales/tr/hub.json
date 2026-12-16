@@ -26,6 +26,7 @@
   "hub_has_already": "Hub buradan çoktan taşındı.",
   "there_is_no_such": "Böyle bir Turbo yok.",
   "relay_cannot_become": "Bir aktarıcı Hub olamaz. Hub yalnızca bir Turbo'ya taşınır.",
+  "phone_cannot_become": "Telefon şimdilik Hub olamaz. Hub yalnızca bir Turbo'ya taşınabilir.",
   "name_is_not": "«{name}» şu anda bağlı değil.",
   "hub_moves_only": "Hub yalnızca bağlantı anahtarıyla bağlanmış bir Turbo'ya taşınır.",
   "name_runs_older": "«{name}» üzerinde DuoWave'in eski sürümü var: Hub'ı oraya taşımak için güncelleyin.",
