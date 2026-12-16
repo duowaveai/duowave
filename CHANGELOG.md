@@ -3,6 +3,12 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.37.1 — 17.12.2026
+
+- **Ready connections come from the catalog.** Tavily, Brave, Exa, Apify, page reading, Todoist, Notion and
+  Microsoft 365 now come with DuoWave's catalog, so a fix to them needs no new version of the app. Home Assistant
+  stays in the app and works with no internet. Connections you added keep working as before.
+
 ## 0.37.0 — 17.12.2026
 
 - **Connections come as cards.** «Подключения» show services by kind, and DuoWave's catalog brings new cards and

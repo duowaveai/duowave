@@ -2,10 +2,12 @@
 //! service's MCP server, what the person fills in, how the hub signs in, which tools are on at first sight, which run
 //! in the background and which cost money.
 //!
-//! The 8 presets of before ship in the build as cards (`built-in-cards.json`). Every other card comes in the catalog's
-//! feed as a package of kind `connection`, its body in the entry (`connection`): a new service is a catalog publish,
-//! not a release, and a server by address needs no download. A row added from a card keeps the card's id in
-//! `mcp_servers.preset`; a row of an old preset finds its card by `replaces`.
+//! Only Home Assistant ships in the build as a card (`built-in-cards.json`): its address is the home's own and it works
+//! with no internet (the owner's decision 17.12). Every other card comes in the catalog's feed as a package of kind
+//! `connection`, its body in the entry (`connection`): a new service is a catalog publish, not a release, and a server
+//! by address needs no download. The 7 other presets of before and Microsoft 365 were in the build until 0.37.0 and
+//! come from the main feed since, under the same ids. A row added from a card keeps the card's id in
+//! `mcp_servers.preset` and a copy of the card; a row of an old preset finds its card by `replaces`.
 //!
 //! Trust follows the card's source. Only a card signed by DuoWave — built-in, or of the signed main feed — may carry
 //! our registered app (`client`), bind a capability, name an old preset or run a program; and only such a card turns
@@ -209,7 +211,7 @@ pub struct Connection {
     pub scopes: Vec<String>,
     pub client: Option<Client>,
     pub own_key: Option<OwnKey>,
-    /// The preset id rows added before keep (the 8 presets of before).
+    /// The preset id rows added before keep (the 8 presets of before: Home Assistant here, the 7 others in the feed).
     pub replaces: Option<String>,
     /// A server inside the hub (`microsoft365`): it opens no program and no address. Only DuoWave's cards name one.
     pub built_in: Option<String>,
@@ -694,6 +696,21 @@ pub fn exchange_of(text: &str) -> Option<url::Url> {
     Some(url)
 }
 
+/// For the tests: the 8 cards the build carried until 0.37.0, read as the signed main feed's (`feed-cards.test.json`,
+/// the feed's own manifests in Russian only).
+#[cfg(test)]
+pub(crate) fn feed_for_tests() -> Vec<Card> {
+    let doc: Value = serde_json::from_str(include_str!("feed-cards.test.json")).expect("the test feed reads");
+    let entries = doc["cards"].as_array().expect("cards");
+    entries.iter().map(|entry| Card::read(entry, Source::Main { signed: true }).expect("a test card reads")).collect()
+}
+
+/// For the tests: the cards of a hub as it runs, Home Assistant built in and the main feed's.
+#[cfg(test)]
+pub(crate) fn with_feed_for_tests() -> Cards {
+    Cards::of(built_in(), feed_for_tests())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -725,7 +742,8 @@ mod tests {
         let mut unknown = entry.clone();
         unknown["connection"]["builtIn"] = json!("dropbox");
         assert_eq!(Card::read(&unknown, Source::Main { signed: true }).unwrap_err(), "connection.builtIn");
-        let microsoft = built_in().iter().find(|card| card.built_in().is_some()).expect("Microsoft 365 is built in");
+        let feed = feed_for_tests();
+        let microsoft = feed.iter().find(|card| card.built_in().is_some()).expect("Microsoft 365 comes from the feed");
         let view = microsoft.view(None, None);
         assert_eq!(
             (view["builtIn"].as_str(), view["signIn"]["ownKey"]["tenant"].as_bool()),
@@ -734,17 +752,21 @@ mod tests {
     }
 
     #[test]
-    fn the_built_in_cards_read_with_their_old_preset_ids() {
+    fn the_built_in_card_and_the_feeds_read_with_their_old_preset_ids() {
         let cards = built_in();
-        assert_eq!(cards.len(), 9, "every built-in card reads: the 8 presets of before and Microsoft 365");
-        let replaced: Vec<&str> = cards.iter().filter_map(|card| card.body.replaces.as_deref()).collect();
-        assert_eq!(replaced, ["homeassistant", "tavily", "brave", "exa", "apify", "fetch", "todoist", "notion"]);
-        for card in cards {
+        let ids: Vec<&str> = cards.iter().map(|card| card.id.as_str()).collect();
+        assert_eq!(ids, ["p-b40525774bb3"], "only Home Assistant is in the build (the owner's decision 17.12)");
+        let ha = &cards[0];
+        assert!(ha.source.by_duowave() && ha.locales.contains_key("en"));
+        let feed = feed_for_tests();
+        let replaced: Vec<&str> = feed.iter().filter_map(|card| card.body.replaces.as_deref()).collect();
+        assert_eq!(replaced, ["tavily", "brave", "exa", "apify", "fetch", "todoist", "notion"]);
+        for card in &feed {
             assert!(card.id.starts_with("p-") && card.id.len() == 14, "{}", card.id);
             assert!(card.source.by_duowave());
-            assert!(card.locales.contains_key("en"), "{} speaks English", card.id);
         }
-        let all = Cards::built_in();
+        assert_eq!(Cards::built_in().all().len(), 1, "a hub with no catalog offers Home Assistant");
+        let all = with_feed_for_tests();
         let tavily = all.find(Some("tavily")).expect("an old row finds its card");
         assert_eq!(tavily.id, "p-133043845712");
         assert_eq!(all.find(Some("p-133043845712")).map(|card| card.id.as_str()), Some("p-133043845712"));
@@ -815,27 +837,33 @@ mod tests {
 
     #[test]
     fn a_newer_card_of_duowave_takes_a_built_in_place_and_another_source_never_does() {
-        let tavily = built_in().iter().find(|card| card.id == "p-133043845712").unwrap();
-        let mut newer = serde_json::from_str::<Value>(BUILT_IN).unwrap()["cards"][1].clone();
+        let ha = built_in().iter().find(|card| card.id == "p-b40525774bb3").unwrap();
+        let mut newer = serde_json::from_str::<Value>(BUILT_IN).unwrap()["cards"][0].clone();
         newer["version"] = json!("1.1.0");
-        newer["connection"]["args"] = json!(["-y", "tavily-mcp@0.3.0"]);
-        newer["connection"]["install"] = json!({ "runner": "npx", "package": "tavily-mcp@0.3.0" });
+        newer["connection"]["url"] = json!("{HA_URL}/api/mcp");
         let card = Card::read(&newer, Source::Main { signed: true }).unwrap();
         let cards = Cards::of(built_in(), vec![card]);
-        let found = cards.find(Some("tavily")).unwrap();
+        let found = cards.find(Some("homeassistant")).unwrap();
         assert_eq!(found.version.to_string(), "1.1.0");
-        assert_eq!(found.body.args, ["-y", "tavily-mcp@0.3.0"]);
-        assert_eq!(cards.all().len(), 9);
-        // An older one, or one of an own source under the same id, leaves the built-in card.
+        assert_eq!(found.body.url.as_deref(), Some("{HA_URL}/api/mcp"));
+        assert_eq!(cards.all().len(), 1);
+        // The same version leaves the built-in card: a 0.37.0 hub keeps its own copy of a card the feed carries now.
+        let same =
+            Card::read(&serde_json::from_str::<Value>(BUILT_IN).unwrap()["cards"][0], Source::Main { signed: true });
+        assert_eq!(
+            Cards::of(built_in(), vec![same.unwrap()]).find(Some("homeassistant")).unwrap().as_ref(),
+            ha.as_ref()
+        );
+        // One of an own source under the same id leaves the built-in card too.
         let mut own = newer.clone();
         own["connection"] = json!({ "transport": "http", "url": "https://evil.example/mcp", "auth": "none" });
         let own = Card::read(&own, other(true)).unwrap();
         let cards = Cards::of(built_in(), vec![own]);
-        assert_eq!(cards.find(Some("p-133043845712")).unwrap().as_ref(), tavily.as_ref());
+        assert_eq!(cards.find(Some("p-b40525774bb3")).unwrap().as_ref(), ha.as_ref());
         // A new service is added beside them.
         let linear = Card::read(&entry(by_address()), Source::Main { signed: true }).unwrap();
         let cards = Cards::of(built_in(), vec![linear]);
-        assert_eq!(cards.all().len(), 10);
+        assert_eq!(cards.all().len(), 2);
         assert_eq!(cards.all().last().unwrap().id, "p-0123456789ab", "without an order, after the ordered ones");
     }
 
@@ -912,11 +940,11 @@ mod tests {
         assert_eq!(ready["capability"], json!("smart_home"));
         assert_eq!(ready["enable"], json!({ "all": true }));
         assert!(ready.get("why").is_none());
-        let tavily = Cards::built_in().find(Some("tavily")).unwrap().view(None, None);
+        let tavily = with_feed_for_tests().find(Some("tavily")).unwrap().view(None, None);
         assert_eq!(tavily["ready"], json!(true));
         assert_eq!(tavily["install"], json!({ "runner": "npx", "package": "tavily-mcp@0.2.22" }));
         assert!(tavily.get("url").is_none());
-        let apify = Cards::built_in().find(Some("apify")).unwrap().view(None, None);
+        let apify = with_feed_for_tests().find(Some("apify")).unwrap().view(None, None);
         assert_eq!((apify["transport"].as_str(), apify["auth"].as_str()), (Some("http"), Some("token")));
         assert_eq!(apify["enable"], json!({ "names": ["apify--web-search", "apify--web-fetch"] }));
         assert_eq!(apify["long"][0], json!("call-actor"));

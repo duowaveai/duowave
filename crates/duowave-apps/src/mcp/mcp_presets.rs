@@ -1,6 +1,6 @@
 //! What every MCP server shares, whatever it was added from: how the gateway reaches it, how it signs in, and the
 //! helpers the cards' marks are read with. The ready connections themselves are data now: connection cards
-//! (mcp_cards.rs, docs/plans/connections.md), the 8 presets of before among them as built-in cards.
+//! (mcp_cards.rs, docs/plans/connections.md): Home Assistant built in, the 7 other presets of before in the main feed.
 
 use serde::{Deserialize, Serialize};
 
@@ -91,14 +91,13 @@ pub fn filled(text: &str, ha_url: Option<&str>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mcp::mcp_cards::Cards;
 
     /// Apify's runs of its Actors: paid and long; its own web search and page reading are neither.
     const APIFY_RUNS: &[&str] = &["call-actor", "apify--*", "!apify--web-search", "!apify--web-fetch"];
 
     #[test]
     fn a_tool_reaches_the_web_by_its_card_or_its_name() {
-        let cards = Cards::built_in();
+        let cards = crate::mcp::mcp_cards::with_feed_for_tests();
         let card = |old: &str| cards.find(Some(old)).map(|card| card.as_ref());
         assert!(
             searches_the_web(card("tavily"), "tavily-search") && searches_the_web(card("tavily"), "tavily-extract")

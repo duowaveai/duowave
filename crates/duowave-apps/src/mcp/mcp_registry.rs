@@ -343,7 +343,7 @@ mod tests {
     use crate::mcp::mcp_cards;
 
     fn cards() -> Cards {
-        Cards::of(mcp_cards::built_in(), Vec::new())
+        mcp_cards::with_feed_for_tests()
     }
 
     #[test]
@@ -373,7 +373,7 @@ mod tests {
         let names: Vec<&str> = found.finds.iter().map(|find| find.name.as_str()).collect();
         assert_eq!(names, ["com.notion/mcp", "io.github.someone/weather"], "nothing to add, nothing shown");
         let notion = &found.finds[0];
-        assert_eq!(notion.card.as_deref(), Some("p-1619444c0c30"), "the built-in card of the same address");
+        assert_eq!(notion.card.as_deref(), Some("p-1619444c0c30"), "DuoWave's card of the same address");
         assert_eq!(notion.description, "Pages and databases");
         let weather = &found.finds[1];
         assert_eq!((weather.title.as_str(), weather.website.as_deref()), ("weather", None));

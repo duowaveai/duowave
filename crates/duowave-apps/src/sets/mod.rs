@@ -1050,6 +1050,8 @@ Notion |\n| Chat | `~~chat` | Slack |\n",
         store.set_catalog(move || host.upgrade().map(|host| host.skill_folders()).unwrap_or_default());
         let sets = SetsService::new(db, fx.host.clone(), fx.catalog.clone(), s.mcp.clone());
         sets.set_skills(&store);
+        // The hub as it runs: Home Assistant built in, the other cards of the main feed.
+        s.mcp.set_catalog_cards(Arc::new(crate::mcp::mcp_cards::feed_for_tests));
         Home { host: fx.host.clone(), _fx: fx, s, store, sets, _dir: dir }
     }
 
@@ -1061,7 +1063,7 @@ Notion |\n| Chat | `~~chat` | Slack |\n",
         let unlicensed: Vec<_> = sales_plugin().into_iter().filter(|(path, _)| *path != "LICENSE").collect();
         write_all(plugin.path(), &unlicensed);
         let out = tempfile::tempdir().unwrap();
-        let cards = crate::mcp::mcp_cards::Cards::built_in();
+        let cards = crate::mcp::mcp_cards::with_feed_for_tests();
         let source = json!({ "from": "github", "repo": "anthropics/knowledge-work-plugins", "path": "sales",
             "commit": "f25a35d97b8f776bae5361a19172c4d23b7694d6" });
         let id = "p-0123456789ab";
