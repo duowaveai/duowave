@@ -1408,6 +1408,13 @@ async fn a_work_begun_on_the_hub_runs_in_the_macs_folder_and_keeps_its_face_at_h
     let deals = hub.router.deals.list(&crate::router::deals::DealsQuery::default()).unwrap();
     assert_eq!(deals.len(), 1);
     assert_eq!(deals[0].key.as_deref(), Some(format!("work:folder:{target}").as_str()));
+    // The Mac writes the deal's number on its run a moment after the end: a slow machine (Linux on CI) later.
+    for _ in 0..50 {
+        if runs::list(&bench.db, mac_id).unwrap()[0].deal.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
     assert_eq!(runs::list(&bench.db, mac_id).unwrap()[0].deal, Some(deals[0].id));
     // The steps are the hub's course, of its work; the Mac's course has none.
     let course = crate::course::read(&hub.db, &crate::course::Filter { limit: 1000, ..Default::default() }).unwrap();

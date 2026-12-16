@@ -3,6 +3,11 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.37.2 — 17.12.2026
+
+- **The checks pass on Linux and Windows.** Tests that waited too little or expected the agent's container where there
+  is none are put right.
+
 ## 0.37.1 — 17.12.2026
 
 - **Ready connections come from the catalog.** Tavily, Brave, Exa, Apify, page reading, Todoist, Notion and
