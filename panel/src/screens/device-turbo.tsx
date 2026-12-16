@@ -92,6 +92,8 @@ export function TurboWindow({ device, devices, sub, onClose }: { device: HomeDev
         );
     // The home's relay has a window of its own: none of a Турбо's rows, and the hub never moves to it.
     if (helper.relay) return <RelayWindow device={device} helper={helper} view={view} sub={sub} onClose={close} />;
+    // A phone is the home's remote: a window of its own, till it gives the home something of its own (then a Турбо).
+    if (device.kind === 'phone' && !device.roles.includes('turbo')) return <PhoneWindow device={device} helper={helper} view={view} sub={sub} onClose={close} />;
     const stored = view.helpers.filter((entry) => !entry.builtin);
     const at = stored.indexOf(helper);
     const settable = manage && !helper.builtin;
@@ -341,6 +343,80 @@ function RelayWindow({
                         <Row title={t.whereIs} value={placeTitle(helper.kind)} />
                     </Section>
                     {change.error && <Note tone="danger">{change.error}</Note>}
+                </DevSub>
+            )}
+            {open === 'name' && (
+                <NameWindow
+                    title={tr.helpers.nameTitle}
+                    name={helper.name}
+                    onSave={async (value) => applyHelpers(await api.updateHelper(helper.id, { name: value }))}
+                    onClose={() => setOpen(null)}
+                />
+            )}
+        </>
+    );
+}
+
+/**
+ * A phone that dialed in (docs/plans/self-host-phone-spec.md): the home's remote in a pocket. It takes no work, so none
+ * of a Турбо's rows: what it takes, its models, «Если уснёт», what is plugged into it, «Сделать хабом». Its window has
+ * what it is for, its version and connection, and «Отключить телефон».
+ */
+function PhoneWindow({
+    device,
+    helper,
+    view,
+    sub,
+    onClose,
+}: {
+    device: HomeDevice;
+    helper: HelperView;
+    view: HelpersView;
+    sub?: string;
+    onClose: () => void;
+}) {
+    const t = tr.device;
+    const change = useHelpersChange();
+    const [open, setOpen] = useSub<'link' | 'name'>(sub === 'link' || sub === 'name' ? sub : null);
+    const manage = can('connectors.manage');
+    const lines = connectionLines(helper, view);
+    const remove = async (): Promise<void> => {
+        if (!(await ask({ title: t.phoneRemoveTitle(helper.name), text: t.phoneRemoveText, ok: t.phoneRemoveOk, danger: true }))) return;
+        if (await change.run(() => api.removeHelper(helper.id))) onClose();
+    };
+    const troubled = device.state === 'asleep' || device.state === 'offline';
+    const state = troubled ? <DevState title={troubleTitle(device)} text={t.phoneDown} /> : null;
+    const linkState = <State tone={stateTone(helper)}>{stateWords(helper)}</State>;
+    return (
+        <>
+            <DevWindow
+                device={device}
+                name={helper.name}
+                mine={false}
+                chip={roleChip(device)}
+                menu={manage ? [{ label: t.rename, act: () => setOpen('name') }] : undefined}
+                state={state}
+                onClose={onClose}
+            >
+                <DevSection title={t.phoneSection}>
+                    <Row title={t.phoneWhat} sub={t.phoneWhatSub} />
+                    {helper.version && <Row title={t.relayVersion} value={`DuoWave ${helper.version}`} />}
+                    <Row title={t.link} value={helper.state === 'up' ? t.linkPass : linkState} onClick={() => setOpen('link')} />
+                </DevSection>
+                {change.error && <Note tone="danger">{change.error}</Note>}
+                {manage && (
+                    <DevDanger>
+                        <DangerRow disabled={change.busy} onClick={() => void remove()}>
+                            {t.phoneRemove}
+                        </DangerRow>
+                    </DevDanger>
+                )}
+            </DevWindow>
+            {open === 'link' && (
+                <DevSub title={t.link} onClose={() => setOpen(null)}>
+                    <Section group>
+                        <Row title={t.connectionState} sub={lines.length ? <Lines lines={lines} /> : undefined} value={linkState} />
+                    </Section>
                 </DevSub>
             )}
             {open === 'name' && (

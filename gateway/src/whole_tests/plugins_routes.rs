@@ -98,7 +98,7 @@ async fn installs_and_removes_by_the_packages_kind_and_never_code_from_an_unsign
         install(Uses::of(&app), Uses::of(&app), Uses::of(&app), Uses::of(&app), admin(), Path("arthur".into()), body())
             .await
             .unwrap();
-    assert_eq!((installed.0, installed.1.source.as_str()), (StatusCode::CREATED, "catalog"));
+    assert_eq!((installed.0, installed.1["source"].as_str()), (StatusCode::CREATED, Some("catalog")));
     assert!(app.characters.character("arthur:arthur").is_some(), "its characters at once");
     assert_eq!(
         status(
@@ -428,7 +428,8 @@ async fn an_app_window_has_no_network_and_reaches_only_its_own_functions() {
             let mut request = axum::http::Request::builder().uri(uri).body(axum::body::Body::empty()).unwrap();
             request.extensions_mut().insert(ConnectInfo(std::net::SocketAddr::from(([0, 0, 0, 0], 0))));
             let principal = user_principal("u-1", "Маша", Role::Member, None);
-            let origin = crate::platform::http::UpOrigin { entry: "phone-1".into(), principal, near: false };
+            let origin =
+                crate::platform::http::UpOrigin { entry: "phone-1".into(), principal, near: false, phone: true };
             request.extensions_mut().insert(origin);
             router.oneshot(request).await.unwrap().status()
         }

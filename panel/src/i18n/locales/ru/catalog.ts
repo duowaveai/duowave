@@ -32,6 +32,7 @@ export default {
         `Понадобится ${what}${size ? ` — ~${size} на диске` : ''}${optional ? '; без неё говорит запасной голос' : ''}.`,
     installedNote: 'Установлен.',
     installedOnNote: 'Установлен и включён.',
+    installedRightsLaterNote: 'Установлен. Права приложение спросит при первом запуске, ответить можно дома.',
     switchedOnNote: 'Включён.',
     updatedNote: 'Обновлён.',
     removedNote: 'Удалён.',

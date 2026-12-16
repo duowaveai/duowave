@@ -923,7 +923,7 @@
   "document_has_no_operations": "ডকুমেন্টে কোনো অপারেশন (paths) নেই",
   "plain_or_dressy": "plain বা dressy",
   "write_what_to": "কী বানাতে হবে লিখুন।",
-  "new_rights_and": "নতুন অধিকার ও সাইট অ্যাপকে শুধু বাড়ি থেকে দেওয়া হয়।",
+  "new_rights_are": "অ্যাপকে নতুন অনুমতি শুধু বাড়ি থেকেই দেওয়া যায়।",
   "choose_model": "একটি মডেল বাছুন",
   "there_is_no_such_provider": "AI অ্যাকাউন্টগুলোর মধ্যে এমন কোনো প্রোভাইডার নেই",
   "examples_is_larger": "{EXAMPLES} আকারে {max_examples} KB-এর বেশি",

@@ -1891,6 +1891,8 @@ impl App {
         // gateway was off is checked now.
         talk.follow_removals();
         talk.reconcile();
+        // «Кто берёт задачи» told when it changes: screens that show the agents follow it instead of asking.
+        crate::talk::agents_watch::watch(&talk);
         // A drive plugged in: the station asks about it when it is free, by the app «Папки» (its function
         // `driveFound`); the tile on the desk asks in any case (docs/plans/shared-folders.md, the owner's decision 3).
         #[cfg(feature = "yandex-station")]

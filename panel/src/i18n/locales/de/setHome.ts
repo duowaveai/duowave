@@ -15,6 +15,7 @@ const de: PartialTranslation<typeof ru> = {
     chipHub: 'Hub',
     chipTurbo: 'Turbo',
     chipRelay: 'Weiterleitung',
+    chipPhone: 'Telefon',
     chipHears: 'hört',
     roleHub: 'Hub',
     roleTurbo: 'Turbo',

@@ -759,7 +759,7 @@ pub async fn tap_card(
             };
             // A sheet (a sum, a contract) is read whole only in the panel: its yes stays there.
             let screen = if question.sheet.is_some() { client.panel() } else { client.at_home_screen() };
-            question.refuses_yes(affirmative, screen && caller.zone != crate::platform::http::Zone::Remote)?;
+            question.refuses_yes(affirmative, screen && caller.trusted_for_danger())?;
         }
     }
     let origin = origin_of(caller);

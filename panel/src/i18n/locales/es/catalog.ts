@@ -34,6 +34,7 @@ const es: PartialTranslation<typeof ru> = {
         `Necesitará ${what}${size ? ` — ~${size} en disco` : ''}${optional ? '; sin él, habla una voz de respaldo' : ''}.`,
     installedNote: 'Instalado.',
     installedOnNote: 'Instalado y activado.',
+    installedRightsLaterNote: 'Instalado. La app pide sus permisos la primera vez que se ejecuta, y respondes desde el hogar.',
     switchedOnNote: 'Activado.',
     updatedNote: 'Actualizado.',
     removedNote: 'Eliminado.',

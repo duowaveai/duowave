@@ -28,6 +28,7 @@ const bn: PartialTranslation<typeof ru> = {
     stepApp: (name: string) => `${name} চালু হচ্ছে`,
 
     donePackage: 'ইনস্টল হয়েছে',
+    donePackageRightsLater: 'ইনস্টল হয়েছে। অ্যাপ প্রথম চালু হলে নিজের অনুমতি চাইবে — বাড়িতে উত্তর দিতে পারবেন',
     doneCharacter: 'এখন উত্তর দেয়',
     doneVoice: (voice: string | null) => (voice ? `প্রস্তুত: ${voice}` : 'প্রস্তুত'),
     doneApp: 'চলছে',

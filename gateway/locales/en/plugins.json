@@ -923,7 +923,7 @@
   "document_has_no_operations": "the document has no operations (paths)",
   "plain_or_dressy": "plain or dressy",
   "write_what_to": "Write what to make.",
-  "new_rights_and": "New rights and sites are given to an app from home only.",
+  "new_rights_are": "New rights are given to an app from home only.",
   "choose_model": "choose a model",
   "there_is_no_such_provider": "there is no such provider among the AI accounts",
   "examples_is_larger": "{EXAMPLES} is larger than {max_examples} KB",

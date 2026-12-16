@@ -298,8 +298,9 @@ impl HubMove {
     }
 
     /// The Турбо of this home the hub could go to — on the line over the link, new enough, somewhere the regulator lets
-    /// the hub be, and not the home's relay, which keeps no home — each with its own word on taking it (`hubTake` of its
-    /// status: None from one that has not said yet, which the move asks).
+    /// the hub be, and not the home's relay, which keeps no home, nor a phone (a hub on a phone is for later,
+    /// docs/plans/self-host-later.md) — each with its own word on taking it (`hubTake` of its status: None from one
+    /// that has not said yet, which the move asks).
     fn turbos(&self) -> Vec<(String, Option<HubTake>)> {
         if self.seat.get().is_none() {
             return Vec::new();
@@ -310,6 +311,7 @@ impl HubMove {
             .into_iter()
             .filter(|view| view.id != HOME_COMPUTER && view.enabled && view.state == HelperState::Up)
             .filter(|view| view.contract.unwrap_or(0) >= CONTRACT && !self.helpers.is_relay(&view.id))
+            .filter(|view| !self.helpers.is_phone(&view.id))
             .filter_map(|view| {
                 let entry = self.helpers.entry(&view.id)?;
                 let remote = self.helpers.remote(&entry).filter(|remote| remote.linked())?;
@@ -354,6 +356,10 @@ impl HubMove {
         // The relay carries the panel from outside and keeps no home: it answers no move (owner's hand check 15.12).
         if self.helpers.is_relay(&entry.id) {
             return Err(ApiError::conflict(crate::tr!(hub::relay_cannot_become)));
+        }
+        // A phone is a remote control of the home: a hub on a phone is for later (docs/plans/self-host-later.md).
+        if self.helpers.is_phone(&entry.id) {
+            return Err(ApiError::conflict(crate::tr!(hub::phone_cannot_become)));
         }
         let view = self
             .helpers

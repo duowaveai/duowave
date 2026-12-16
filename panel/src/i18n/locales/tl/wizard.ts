@@ -28,6 +28,7 @@ const tl: PartialTranslation<typeof ru> = {
     stepApp: (name: string) => `Sinisimulan ang ${name}`,
 
     donePackage: 'na-install',
+    donePackageRightsLater: 'na-install. Hihingin ng App ang mga karapatan nito sa unang takbo nito, at masasagot mo ito sa bahay',
     doneCharacter: 'sumasagot na',
     doneVoice: (voice: string | null) => (voice ? `handa na: ${voice}` : 'handa na'),
     doneApp: 'tumatakbo',

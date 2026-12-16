@@ -26,6 +26,7 @@
   "hub_has_already": "Hub sudah dipindahkan dari sini.",
   "there_is_no_such": "Turbo itu tidak ada.",
   "relay_cannot_become": "Relai tidak bisa menjadi hub. Hub hanya dipindahkan ke Turbo.",
+  "phone_cannot_become": "Untuk saat ini, ponsel belum bisa menjadi hub. Hub hanya dapat dipindahkan ke Turbo.",
   "name_is_not": "\"{name}\" sekarang tidak terhubung.",
   "hub_moves_only": "Hub hanya dipindahkan ke Turbo yang terhubung dengan kunci koneksinya.",
   "name_runs_older": "\"{name}\" memakai DuoWave versi lama: perbarui agar hub bisa dipindahkan ke sana.",

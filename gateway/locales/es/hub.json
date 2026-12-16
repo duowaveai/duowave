@@ -26,6 +26,7 @@
   "hub_has_already": "El hub ya se trasladó de aquí.",
   "there_is_no_such": "Ese Turbo no existe.",
   "relay_cannot_become": "Un relé no puede convertirse en hub. El hub solo se traslada a un Turbo.",
+  "phone_cannot_become": "Un teléfono no puede convertirse en el hub por ahora. El hub solo se transfiere a un Turbo.",
   "name_is_not": "«{name}» no está conectado ahora.",
   "hub_moves_only": "El hub solo se traslada a un Turbo conectado con su clave de conexión.",
   "name_runs_older": "«{name}» usa una versión más antigua de DuoWave: actualízalo para trasladar allí el hub.",

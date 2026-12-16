@@ -105,6 +105,10 @@ pub const RELAYED: &[&str] = &[
     "helpers.down",
     // The devices of the home (src/home): the line at the top of the panel reads them again.
     "home.devices.changed",
+    // «Кто берёт задачи» and the agent of this computer (src/talk/agents_watch.rs, src/own_agent): the phones' «Дом»
+    // reads them again.
+    "agents.changed",
+    "own-agent.changed",
     "home.room.changed",
     // A request into the home by a code (src/home/join.rs): the admins' panels show its card.
     "home.join",

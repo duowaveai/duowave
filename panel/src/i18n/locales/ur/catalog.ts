@@ -34,6 +34,7 @@ const ur: PartialTranslation<typeof ru> = {
         `اسے چاہیے ہوگا: ${what}${size ? ` — ڈسک پر تقریباً ${size}` : ''}${optional ? '؛ اس کے بغیر متبادل آواز بولتی ہے' : ''}۔`,
     installedNote: 'انسٹال ہوگیا۔',
     installedOnNote: 'انسٹال اور آن ہوگیا۔',
+    installedRightsLaterNote: 'انسٹال ہوگیا۔ ایپ پہلی بار چلنے پر اپنے حقوق مانگتی ہے، اور آپ کا جواب گھر میں دینا ہوگا۔',
     switchedOnNote: 'آن ہوگیا۔',
     updatedNote: 'اپڈیٹ ہوگیا۔',
     removedNote: 'ہٹا دیا گیا۔',

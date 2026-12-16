@@ -3,6 +3,16 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.37.3 — 17.12.2026
+
+- **The admin installs and builds apps away from home.** From the phone or «Внешний пульт» an admin installs from the
+  catalog and builds own apps. New rights for an app are still given only at home: the app asks for them on its first
+  start. Connections, own sources and settings stay at home.
+- **The hub knows a phone.** A phone has its own icon and mark in «Дом» and a window with «Отключить телефон»; when the
+  phone says goodbye, its entry goes away. A dangerous «yes» is never taken from a phone, at home too. A phone becomes a
+  Turbo only when it says it can, and the hub does not move to a phone.
+- **The new words in all 14 languages.**
+
 ## 0.37.2 — 17.12.2026
 
 - **The checks pass on Linux and Windows.** Tests that waited too little or expected the agent's container where there

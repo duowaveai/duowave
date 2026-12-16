@@ -34,6 +34,7 @@ const en: Translation<typeof ru> = {
         `It will need ${what}${size ? ` — ~${size} on disk` : ''}${optional ? '; without it, a fallback voice speaks' : ''}.`,
     installedNote: 'Installed.',
     installedOnNote: 'Installed and turned on.',
+    installedRightsLaterNote: 'Installed. The app asks for its rights the first time it runs, and you answer at home.',
     switchedOnNote: 'Turned on.',
     updatedNote: 'Updated.',
     removedNote: 'Removed.',

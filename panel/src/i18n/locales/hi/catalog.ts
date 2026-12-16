@@ -34,6 +34,7 @@ const hi: PartialTranslation<typeof ru> = {
         `इसके लिए ${what} चाहिए${size ? ` — डिस्क पर ~${size}` : ''}${optional ? '; इसके बिना बैकअप आवाज़ बोलती है' : ''}.`,
     installedNote: 'इंस्टॉल हो गया.',
     installedOnNote: 'इंस्टॉल और चालू है.',
+    installedRightsLaterNote: 'इंस्टॉल हो गया. ऐप पहली बार चलने पर अपने अधिकार माँगेगा, आप घर पर जवाब दे सकते हैं.',
     switchedOnNote: 'चालू है.',
     updatedNote: 'अपडेट हो गया.',
     removedNote: 'हटा दिया गया.',

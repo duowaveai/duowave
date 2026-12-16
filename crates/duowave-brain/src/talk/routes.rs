@@ -269,11 +269,12 @@ async fn work_do(
     if matches!(action, "answer" | "keep-file") && body.get("answer").and_then(Value::as_str) != Some("details") {
         may_answer(&talk, principal, &work)?;
     }
-    // A dangerous yes only from home (docs/plans/self-host.md, stage 1): a choice counts as a yes, as the systems take it.
+    // A dangerous yes only from home and never from a phone (docs/plans/self-host.md, stage 1): a choice counts as a
+    // yes, as the systems take it.
     if action == "answer" {
         if let Some(question) = &work.question {
             let affirmative = matches!(body.get("answer").and_then(Value::as_str), Some("yes" | "fit" | "choice"));
-            question.refuses_yes(affirmative, caller.zone != crate::platform::http::Zone::Remote)?;
+            question.refuses_yes(affirmative, caller.trusted_for_danger())?;
         }
     }
     // «Сохранить в Документы» on a sheet of a file the work made (docs/plans/landing-chat-tasks.md §8).

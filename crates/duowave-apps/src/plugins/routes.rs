@@ -1,12 +1,14 @@
 //! `/api/v1/packages`: the packages for the panel, of every kind. Whoever sees the connectors sees them: their
 //! state, budget, rights, whether a plugin's code is loaded, its calls and last error. Switching one on or off,
-//! reloading it, changing its settings and trying a plugin's tools is the admin's alone, a person at home: a plugin
-//! is code that runs in the gateway with the rights its manifest asks for.
+//! reloading it, rolling it back and its schedules are the admin's alone, at home or outside it (`admin_anywhere`);
+//! changing its settings and trying a plugin's tools — the admin at home (`admin`): a plugin is code that runs in the
+//! gateway with the rights its manifest asks for, and its settings can hold keys.
 //!
 //! The catalog (`/api/v1/packages/catalog`) is seen by whoever sees the station; installing, updating and removing a
 //! package is by its kind: a character — who may change the character (`persona.edit`), a theme — who changes the
-//! gateway's settings (`settings.edit`), a plugin or an app — the admin at home (`plugins.manage`). Own sources of
-//! packages (`/api/v1/packages/sources`, docs/plans/custom-feeds.md) are added and removed by the admin at home alone.
+//! gateway's settings (`settings.edit`), a plugin or an app — the admin, outside the home too (`plugins.manage`), a
+//! connection — the admin at home. Own sources of packages (`/api/v1/packages/sources`, docs/plans/custom-feeds.md)
+//! are added and removed by the admin at home alone.
 use std::sync::Arc;
 
 use axum::extract::{DefaultBodyLimit, Path, RawQuery};
@@ -90,6 +92,14 @@ const RECORDING_MAX: usize = 16 * 1024 * 1024;
 /// The admin, a person, at home — and not one whose right to plugins was taken away.
 pub fn admin(caller: &Caller) -> Result<Option<Actor>, ApiError> {
     caller.zone_at_least(Zone::Home)?;
+    admin_anywhere(caller)
+}
+
+/// The admin, a person, at home or outside it — through the relay, the phone's line, `PANEL_REMOTE` (owner 17.12,
+/// docs/plans/security-later.md): the catalog's packages, the workshop, the schedules. What can hold keys or let in
+/// code nobody checked — own sources, a package's settings, `fork`, a tool's try, the bus's «Связи» — stays `admin`.
+/// A package's rights are never given silently from outside (`approve_rights`): they are asked at first use.
+pub fn admin_anywhere(caller: &Caller) -> Result<Option<Actor>, ApiError> {
     let principal = caller.permitted(PLUGINS_MANAGE)?;
     if principal.kind != PrincipalKind::User || principal.role != Some(Role::Admin) {
         return Err(ApiError::forbidden(crate::tr!(plugins::only_administrator_manages)));
@@ -97,16 +107,18 @@ pub fn admin(caller: &Caller) -> Result<Option<Actor>, ApiError> {
     Ok(caller.actor())
 }
 
-/// Who may install, update or remove a package of this kind; an unknown one is the admin's.
+/// Who may install, update or remove a package of this kind; an unknown one is the admin's at home. Code — a plugin,
+/// an app — comes only from the signed main feed or pinned there by its hash, the recipes from the signed main feed
+/// alone (`catalog::signed_kind_allowed`), so the admin may handle them from outside too; a connection may come from
+/// an own source nobody checked: at home.
 fn may_handle(caller: &Caller, kind: Option<PackageKind>) -> Result<Option<Actor>, ApiError> {
     match kind {
         Some(PackageKind::Character) => caller.permitted(PERSONA_EDIT)?,
         Some(PackageKind::Theme | PackageKind::Agent | PackageKind::Skill | PackageKind::Set) => {
             caller.permitted(SETTINGS_EDIT)?
         }
-        Some(PackageKind::Plugin | PackageKind::App | PackageKind::Recipes | PackageKind::Connection) | None => {
-            return admin(caller)
-        }
+        Some(PackageKind::Plugin | PackageKind::App | PackageKind::Recipes) => return admin_anywhere(caller),
+        Some(PackageKind::Connection) | None => return admin(caller),
     };
     Ok(caller.actor())
 }
@@ -214,7 +226,8 @@ pub struct InstallBody {
 }
 
 /// From the catalog: `{version?, on?, rights?}` — the newest without a version; `on` — switched on as well; `rights` —
-/// its rights approved with it.
+/// its rights approved with it. The package as the panel shows it, with `rightsLater: true` when its rights were not
+/// given with it (outside the home): the panel says they are asked at first use, answered at home.
 pub async fn install(
     Uses(catalog): Uses<Arc<PackageCatalog>>,
     Uses(plugins): Uses<Arc<PluginHost>>,
@@ -223,28 +236,33 @@ pub async fn install(
     caller: Caller,
     Path(id): Path<String>,
     Body(body): Body<InstallBody>,
-) -> ApiResult<PackageView> {
+) -> ApiResult<Value> {
     let actor = may_handle(&caller, catalog.kind_of(&id).await)?;
     let view = catalog.install(&id, body.version.as_deref(), false, actor.clone()).await?;
-    if body.rights {
-        approve_rights(&plugins, &bus, &caller, &id, actor.clone());
-    }
+    let rights_later = body.rights && approve_rights(&plugins, &bus, &caller, &id, actor.clone());
     let view = if body.on { catalog.switch_on(&id, view, actor).await? } else { view };
     characters.sync();
-    Ok(created(view))
+    let mut answer = serde_json::to_value(&view).map_err(ApiError::internal)?;
+    if rights_later {
+        answer["rightsLater"] = json!(true);
+    }
+    Ok(created(answer))
 }
 
 /// The package's rights on the bus approved with its install, before it first runs (`Bus::approve_install`). Rights
-/// are the house admin's at home to give, as in «Связи»: anyone else's install leaves them to the questions at first
-/// use.
-pub fn approve_rights(plugins: &PluginHost, bus: &crate::bus::Bus, caller: &Caller, id: &str, actor: Option<Actor>) {
-    if caller.zone_at_least(Zone::Home).is_err() || caller.permitted(PLUGINS_MANAGE).is_err() {
-        return;
-    }
+/// are the house admin's at home to give, as in «Связи»: anyone else's install — the admin's outside the home too —
+/// leaves them to the questions at first use. Whether it did: the package asks for rights and they were not given.
+pub fn approve_rights(
+    plugins: &PluginHost,
+    bus: &crate::bus::Bus,
+    caller: &Caller,
+    id: &str,
+    actor: Option<Actor>,
+) -> bool {
     // The version in place, switched on or not: the install approves before it switches on (`install` above), and the
     // version in force (`package`) is none until then — the «да» was dropped without a word (clean-path check 18.11,
     // items 8, 13, 23: the wake word asked for each right again after «Поставить всё»).
-    let Some(package) = plugins.installed(id) else { return };
+    let Some(package) = plugins.installed(id) else { return false };
     let rights: Vec<_> = package
         .manifest
         .permissions
@@ -255,13 +273,20 @@ pub fn approve_rights(plugins: &PluginHost, bus: &crate::bus::Bus, caller: &Call
         })
         .collect();
     if rights.is_empty() {
-        return;
+        return false;
+    }
+    if caller.zone_at_least(Zone::Home).is_err() || caller.permitted(PLUGINS_MANAGE).is_err() {
+        return true;
     }
     let me = Address::app(id);
     match bus.approve_install(&me, &rights, actor.clone()) {
-        Ok(_) => bus.changed("links", Some(&me), actor),
+        Ok(_) => {
+            bus.changed("links", Some(&me), actor);
+            false
+        }
         Err(error) => {
-            tracing::warn!(target: "plugins", "{id}: rights not approved with the install: {}", error.message)
+            tracing::warn!(target: "plugins", "{id}: rights not approved with the install: {}", error.message);
+            true
         }
     }
 }
@@ -557,7 +582,7 @@ async fn enable(
     caller: Caller,
     Path(id): Path<String>,
 ) -> ApiResult<PackageView> {
-    let actor = admin(&caller)?;
+    let actor = admin_anywhere(&caller)?;
     Ok(ok(plugins.enable(&id, actor).await?))
 }
 
@@ -566,7 +591,7 @@ async fn disable(
     caller: Caller,
     Path(id): Path<String>,
 ) -> ApiResult<PackageView> {
-    let actor = admin(&caller)?;
+    let actor = admin_anywhere(&caller)?;
     Ok(ok(plugins.disable(&id, actor).await?))
 }
 
@@ -575,7 +600,7 @@ async fn reload(
     caller: Caller,
     Path(id): Path<String>,
 ) -> ApiResult<PackageView> {
-    let actor = admin(&caller)?;
+    let actor = admin_anywhere(&caller)?;
     Ok(ok(plugins.reload(&id, actor).await?))
 }
 
@@ -585,7 +610,7 @@ async fn rollback(
     caller: Caller,
     Path(id): Path<String>,
 ) -> ApiResult<PackageView> {
-    let actor = admin(&caller)?;
+    let actor = admin_anywhere(&caller)?;
     Ok(ok(plugins.rollback(&id, actor).await?))
 }
 
@@ -815,7 +840,7 @@ pub async fn schedules_set(
     caller: Caller,
     Body(body): Body<SwitchBody>,
 ) -> ApiResult<Value> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     schedules.set_on(body.on);
     Ok(ok(schedules.switch_view()))
 }
@@ -841,7 +866,7 @@ pub async fn schedule_pause(
     Path((id, job)): Path<(String, String)>,
     Body(body): Body<PauseBody>,
 ) -> ApiResult<Value> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     schedules.pause(&id, &job, body.paused).map_err(ApiError::bad_request)?;
     Ok(ok(schedules.view(&id)))
 }
@@ -852,7 +877,7 @@ async fn schedule_remove(
     caller: Caller,
     Path((id, job)): Path<(String, String)>,
 ) -> ApiResult<Value> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     schedules.remove(&id, &job).map_err(ApiError::bad_request)?;
     Ok(ok(schedules.view(&id)))
 }
@@ -863,7 +888,67 @@ pub async fn schedule_run(
     caller: Caller,
     Path((id, job)): Path<(String, String)>,
 ) -> ApiResult<Value> {
-    admin(&caller)?;
+    admin_anywhere(&caller)?;
     let outcome = schedules.run_now(&id, &job).await.map_err(ApiError::bad_request)?;
     Ok(ok(json!({ "outcome": outcome })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::identity::principal::{user_principal, Principal};
+
+    /// The gateway around the check: the caller is given, never read from a key. PANEL_REMOTE is on: a person outside
+    /// comes in with their own sign-in, one of the ways in for the admin away from home.
+    struct Gateless;
+
+    impl crate::platform::http::Gate for Gateless {
+        fn home_networks(&self) -> std::sync::Arc<Vec<String>> {
+            Default::default()
+        }
+        fn panel_remote(&self) -> bool {
+            true
+        }
+        fn peer_key(&self) -> Option<&str> {
+            None
+        }
+        fn knows_person(&self, _id: &str) -> bool {
+            false
+        }
+        fn authenticate(&self, _authorization: Option<&str>) -> Result<Option<Principal>, ApiError> {
+            Ok(None)
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+    }
+
+    fn caller(who: &Principal, zone: Zone) -> Caller {
+        let mut caller = Caller::local(Arc::new(Gateless), Some(who.clone()));
+        caller.zone = zone;
+        caller
+    }
+
+    /// Owner 17.12 (docs/plans/security-later.md): outside the home the admin installs, updates and removes code from
+    /// the catalog; a connection and a package of no known kind stay at home, own sources and settings too; anyone
+    /// else outside is refused, as before.
+    #[test]
+    fn outside_the_home_the_admin_handles_the_catalog_s_code() {
+        let owner = user_principal("u1", "Администратор", Role::Admin, None);
+        let outside = caller(&owner, Zone::Remote);
+        for kind in [PackageKind::Plugin, PackageKind::App, PackageKind::Recipes] {
+            assert!(may_handle(&outside, Some(kind)).is_ok(), "{kind:?}");
+        }
+        for kind in [Some(PackageKind::Connection), None] {
+            assert_eq!(may_handle(&outside, kind).unwrap_err().status.as_u16(), 403, "{kind:?}");
+        }
+        assert_eq!(admin(&outside).unwrap_err().status.as_u16(), 403, "own sources, settings, fork: at home");
+        let home = caller(&owner, Zone::Home);
+        assert!(may_handle(&home, Some(PackageKind::Connection)).is_ok() && admin(&home).is_ok());
+
+        let member = user_principal("u2", "Повар", Role::Member, None);
+        let away = caller(&member, Zone::Remote);
+        assert_eq!(may_handle(&away, Some(PackageKind::App)).unwrap_err().status.as_u16(), 403);
+        assert_eq!(admin_anywhere(&away).unwrap_err().status.as_u16(), 403);
+    }
 }

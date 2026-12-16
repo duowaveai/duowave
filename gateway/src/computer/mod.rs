@@ -634,7 +634,7 @@ impl Building {
             .as_ref()
             .map(|paths| std::env::split_paths(paths.as_os_str()).filter(|path| path.is_file()).collect())
             .unwrap_or_default();
-        self.own_agent = Some(own_agent::OwnAgent::new(
+        let agent = own_agent::OwnAgent::new(
             paths,
             config.app.port,
             config.placement.managed_by.as_deref() == Some("desktop"),
@@ -646,7 +646,9 @@ impl Building {
             base.secrets.clone(),
             access.clone(),
             links.clone(),
-        ));
+        );
+        agent.tell_to(base.events);
+        self.own_agent = Some(agent);
     }
 
     /// The calls' Telegram bot among the publishers: where a file can go.

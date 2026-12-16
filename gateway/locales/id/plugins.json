@@ -923,7 +923,7 @@
   "document_has_no_operations": "dokumen tidak punya operasi (paths)",
   "plain_or_dressy": "plain atau dressy",
   "write_what_to": "Tulis apa yang harus dibuat.",
-  "new_rights_and": "Hak dan situs baru untuk aplikasi hanya diberikan dari rumah.",
+  "new_rights_are": "Hak baru untuk aplikasi hanya diberikan dari rumah.",
   "choose_model": "pilih model",
   "there_is_no_such_provider": "provider itu tidak ada di antara akun AI",
   "examples_is_larger": "{EXAMPLES} lebih dari {max_examples} KB",

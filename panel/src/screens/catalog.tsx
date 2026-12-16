@@ -327,7 +327,7 @@ export function usePackageActions(onChanged: () => void, station?: string): Pack
         if (rights && !approved && !(await ask({ title: tr.catalog.installTitle(entry.title), text: installText(entry), ok: tr.catalog.pairOk })))
             return false;
         const done = await run(entry.id, 'install', () => api.installPackage(entry.id, entry.version, true, rights), (view) =>
-            view.enabled ? tr.catalog.installedOnNote : tr.catalog.installedNote,
+            view.rightsLater ? tr.catalog.installedRightsLaterNote : view.enabled ? tr.catalog.installedOnNote : tr.catalog.installedNote,
         );
         if (done) {
             soonAsked();

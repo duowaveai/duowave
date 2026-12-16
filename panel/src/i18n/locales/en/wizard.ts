@@ -28,6 +28,7 @@ const en: Translation<typeof ru> = {
     stepApp: (name: string) => `${name} is starting`,
 
     donePackage: 'installed',
+    donePackageRightsLater: 'installed. The app asks for its rights the first time it runs, and you answer at home',
     doneCharacter: 'answers now',
     doneVoice: (voice: string | null) => (voice ? `ready: ${voice}` : 'ready'),
     doneApp: 'running',

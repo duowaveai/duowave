@@ -26,6 +26,7 @@
   "hub_has_already": "The hub has already moved from here.",
   "there_is_no_such": "There is no such Turbo.",
   "relay_cannot_become": "A relay cannot become the hub. The hub moves only to a Turbo.",
+  "phone_cannot_become": "A phone cannot become the hub for now. The hub moves only to a Turbo.",
   "name_is_not": "«{name}» is not on the line now.",
   "hub_moves_only": "The hub moves only to a Turbo connected with its connection key.",
   "name_runs_older": "«{name}» runs an older DuoWave: update it to move the hub there.",

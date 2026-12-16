@@ -923,7 +923,7 @@
   "document_has_no_operations": "walang operations (paths) sa document",
   "plain_or_dressy": "plain o dressy",
   "write_what_to": "Isulat kung ano ang gagawin.",
-  "new_rights_and": "Ang bagong rights at sites ay binibigay sa App mula sa Home lamang.",
+  "new_rights_are": "Ang bagong mga karapatan ay ibinibigay sa App mula sa Home lamang.",
   "choose_model": "pumili ng Model",
   "there_is_no_such_provider": "walang ganyang provider sa mga AI account",
   "examples_is_larger": "mas malaki sa {max_examples} KB ang {EXAMPLES}",

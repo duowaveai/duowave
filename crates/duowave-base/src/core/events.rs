@@ -492,6 +492,19 @@ events! {
     HomeDevicesChanged = "home.devices.changed" {
         reason: String,
     }
+    /// The agent of this computer moved (crates/duowave-pc/src/own_agent): a new phase, «Включить», «Выключить», a
+    /// failure, or its download's or unpacking's progress, at most each 2 s. `phase` as `GET /api/v1/own-agent` says
+    /// it. Screens that show the agent (the phones' «Дом») follow it instead of asking.
+    OwnAgentChanged = "own-agent.changed" {
+        phase: String,
+        bytes: u64,
+        total: u64,
+    }
+    /// «Кто берёт задачи» changed (crates/duowave-brain/src/talk/agents_watch.rs): an agent came or went, became ready or
+    /// not, or the order moved. Screens read `GET /api/v1/agents` again. `reason`: what moved it first.
+    AgentsChanged = "agents.changed" {
+        reason: String,
+    }
     /// A request into the home by a code moved (src/home/join.rs): `asked`, `wrong`, `joined`, `denied`, `closed`. The
     /// admins' panels read the requests again — the code only through that, never in the event.
     HomeJoin = "home.join" {

@@ -524,6 +524,12 @@ impl RemoteHelper {
     }
 
     /// It declares the ability, or is not read yet (it may).
+    /// It declares no ability, as last read; nothing read yet counts as none. A phone that dialed in declares none
+    /// (docs/plans/self-host-phone-spec.md, 6.5): it gives the home nothing and is no Турбо.
+    pub fn declares_none(&self) -> bool {
+        locked(&self.status).as_ref().is_none_or(|status| status.contract.abilities.is_empty())
+    }
+
     pub fn declares(&self, ability: Ability) -> bool {
         locked(&self.status).as_ref().is_none_or(|status| status.contract.declares(ability))
     }

@@ -923,7 +923,7 @@
   "document_has_no_operations": "डॉक्यूमेंट में कोई operations (paths) नहीं हैं",
   "plain_or_dressy": "plain या dressy",
   "write_what_to": "लिखें कि क्या बनाना है।",
-  "new_rights_and": "ऐप को नए अधिकार और साइटें सिर्फ़ घर से दी जाती हैं।",
+  "new_rights_are": "ऐप को नए अधिकार सिर्फ़ घर से दिए जाते हैं।",
   "choose_model": "मॉडल चुनें",
   "there_is_no_such_provider": "AI खातों में ऐसा कोई प्रोवाइडर नहीं है",
   "examples_is_larger": "{EXAMPLES} {max_examples} KB से बड़ा है",

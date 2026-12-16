@@ -3,11 +3,17 @@
 //! own identity and placement, the stations and their presence, the helpers' list — nothing new is stored.
 //!
 //! `GET /api/v1/home/devices` → `{home: {id, name}, centre, devices: [...]}`; the centre first, then the ears, then the
-//! Turbo by their order. Each device: `id`, `kind` (`station`, `computer`, `server`, `cloud`), `name`, `roles`
-//! (`centre`, `turbo`; none — an ear only), `hears` (has a microphone the home listens through), `state`
-//! (`online`, `reconnecting`, `asleep` — a computer that sleeps, `offline`, `off` — switched off, `unknown`), `copy`
-//! (keeps a copy of the home and can answer by itself; stage 3), and what is its own: a station's `device` and
-//! `model`, a gateway's `gatewayId` (a computer finds itself in the list by it), a Turbo's `order`.
+//! Turbo by their order, the phones among them. Each device: `id`, `kind` (`station`, `computer`, `server`, `cloud`,
+//! `phone`), `name`, `roles` (`centre`, `turbo`; none — an ear only, or a phone), `hears` (has a microphone the home
+//! listens through), `state` (`online`, `reconnecting`, `asleep` — a computer or a phone that sleeps or is away,
+//! `offline`, `off` — switched off, `unknown`), `copy` (keeps a copy of the home and can answer by itself; stage 3),
+//! `asking` (the device whose own request this is: a phone finds its record by it), and what is its own: a station's
+//! `device` and `model`, a gateway's `gatewayId` (a computer finds itself in the list by it), a Turbo's `order`.
+//!
+//! A phone that dialed in (docs/plans/self-host-phone-spec.md) is a remote control, not a Турбо: kind `phone`, no
+//! role, it does not hear the home. Its id is its entry's, `turbo:<entry>`, as every entry of the helpers' list. Once
+//! it says it gives the home an ability of its own (a model, a voice: docs/plans/self-host-later.md), it is a Турбо
+//! in the order, still of kind `phone`.
 //!
 //! `home.devices.changed` follows any change of these sources, once per short burst: the panel reads the list again.
 use std::collections::HashSet;
@@ -34,6 +40,8 @@ pub enum DeviceKind {
     Computer,
     Server,
     Cloud,
+    /// A phone that dialed in: the home's remote control in a pocket.
+    Phone,
 }
 
 /// A role in the home. Hearing is not a role here: it is `hears`.
@@ -72,6 +80,9 @@ pub struct HomeDevice {
     /// The centre that answers this request.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub itself: bool,
+    /// The device whose own request this is (its link's `up`): a phone or a Турбо finds its own record by it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub asking: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub since: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -116,6 +127,7 @@ impl HomeDevice {
             state: DeviceState::Unknown,
             copy: false,
             itself: false,
+            asking: false,
             since: None,
             last_seen: None,
             device: None,
@@ -144,6 +156,16 @@ pub struct HomeDevices {
     /// The centre's id in `devices`.
     pub centre: String,
     pub devices: Vec<HomeDevice>,
+}
+
+impl HomeDevices {
+    /// The record of the entry `entry` of the helpers' list is the asker's (`asking`).
+    pub fn asked_by(&mut self, entry: &str) {
+        let id = format!("turbo:{entry}");
+        for device in &mut self.devices {
+            device.asking = device.id == id;
+        }
+    }
 }
 
 /// The centre as it knows itself.
@@ -274,8 +296,11 @@ pub fn gather(
         if helper.builtin || helper.state == HelperState::Twin || stands_by_another(helper) {
             continue;
         }
-        order += 1;
+        // A phone is a Турбо only once it gives the home an ability of its own; till then, a remote control.
+        let phone = helper.dial.as_ref().is_some_and(|mark| mark.device == "phone");
+        let turbo_role = !phone || !helper.abilities.is_empty();
         let kind = match helper.kind {
+            _ if phone => DeviceKind::Phone,
             HelperKind::Home => DeviceKind::Computer,
             HelperKind::Own => DeviceKind::Server,
             HelperKind::Cloud => DeviceKind::Cloud,
@@ -287,7 +312,11 @@ pub fn gather(
             .filter(|name| !name.trim().is_empty())
             .unwrap_or_else(|| helper.name.clone());
         let mut turbo = HomeDevice::new(format!("turbo:{}", helper.id), kind, name);
-        turbo.roles.push(DeviceRole::Turbo);
+        if turbo_role {
+            order += 1;
+            turbo.roles.push(DeviceRole::Turbo);
+            turbo.order = Some(order);
+        }
         // A computer at home hears through its microphone and talks to the centre (stage 1); a server or the cloud
         // has no microphone.
         turbo.hears = kind == DeviceKind::Computer;
@@ -296,16 +325,20 @@ pub fn gather(
         } else {
             match helper.state {
                 HelperState::Up | HelperState::Itself => DeviceState::Online,
-                HelperState::Down if kind == DeviceKind::Computer => DeviceState::Asleep,
+                HelperState::Down if matches!(kind, DeviceKind::Computer | DeviceKind::Phone) => DeviceState::Asleep,
                 HelperState::Down => DeviceState::Offline,
                 HelperState::Off => DeviceState::Off,
                 HelperState::Unknown | HelperState::Twin => DeviceState::Unknown,
             }
         };
         turbo.since = helper.since.clone();
-        turbo.gateway_id = helper.helper.as_ref().map(|identity| identity.id.clone()).filter(|id| !id.is_empty());
+        // A phone is no gateway: its identity names the phone, and it keeps no copy of the home.
+        turbo.gateway_id = helper
+            .helper
+            .as_ref()
+            .map(|identity| identity.id.clone())
+            .filter(|id| !id.is_empty() && kind != DeviceKind::Phone);
         turbo.copy = turbo.gateway_id.as_deref().is_some_and(|id| copies.contains(id));
-        turbo.order = Some(order);
         turbo.enabled = Some(helper.enabled);
         turbo.kept = (!helper.allowed).then_some(true);
         turbo.older = helper.contract.is_some_and(|version| version < crate::helpers::contract::VERSION);
@@ -342,7 +375,12 @@ async fn list(Uses(parts): Uses<Parts>, caller: Caller) -> ApiResult<serde_json:
             return Ok(ok(view));
         }
     }
-    Ok(ok(serde_json::to_value(of_app(&parts)).unwrap_or_default()))
+    let mut view = of_app(&parts);
+    // A device's own request (a phone, a Турбо over its link): its record is marked, it finds itself by it.
+    if let Some(entry) = caller.own_entry() {
+        view.asked_by(entry);
+    }
+    Ok(ok(serde_json::to_value(view).unwrap_or_default()))
 }
 
 /// What an ear knows of its home while the centre is away: the centre by its address, itself with its copy.
@@ -614,6 +652,38 @@ mod tests {
         let away = HelperView { state: HelperState::Down, ..dialing };
         let list = gather(home(), station_centre(), &[], &[at_home, away], &HashSet::new());
         assert_eq!(list.devices.len(), 3);
+    }
+
+    /// The phones' note of 17.12, point 2: a phone is a remote control — kind `phone`, no role, no place in the
+    /// Турбо's order, not hearing the home —, a Турбо only once it gives an ability of its own; the asker finds itself.
+    #[test]
+    fn a_phone_is_a_phone_and_a_turbo_only_by_what_it_gives() {
+        use crate::helpers::contract::{Ability, AbilityState};
+        use crate::helpers::DialMark;
+        let mark = DialMark { own_home: false, device: "phone".into(), since: String::new(), person: None };
+        let mut phone = helper("dial-ph", HelperKind::Home, HelperState::Down, true, false);
+        phone.dial = Some(mark);
+        let mac = helper("mac", HelperKind::Home, HelperState::Up, true, false);
+        let mut list = gather(home(), station_centre(), &[], &[phone.clone(), mac.clone()], &HashSet::new());
+        let row = list.devices.iter().find(|device| device.id == "turbo:dial-ph").unwrap();
+        assert_eq!((row.kind, row.hears, row.state), (DeviceKind::Phone, false, DeviceState::Asleep));
+        assert!(row.roles.is_empty() && row.order.is_none() && row.gateway_id.is_none(), "{row:?}");
+        let mac_row = list.devices.iter().find(|device| device.id == "turbo:mac").unwrap();
+        assert_eq!((mac_row.kind, mac_row.order), (DeviceKind::Computer, Some(1)), "the phone takes no place");
+        list.asked_by("dial-ph");
+        let asking: Vec<&str> =
+            list.devices.iter().filter(|device| device.asking).map(|device| device.id.as_str()).collect();
+        assert_eq!(asking, ["turbo:dial-ph"]);
+        let json = serde_json::to_value(&list).unwrap();
+        assert_eq!(json["devices"][1]["kind"], "phone");
+        assert_eq!(json["devices"][1]["asking"], true);
+        assert!(json["devices"][2].get("asking").is_none());
+        // A phone with a model of its own gives it: a Турбо in the order, still a phone.
+        phone.abilities = vec![AbilityState::new(Ability::Model, true)];
+        let list = gather(home(), station_centre(), &[], &[phone, mac], &HashSet::new());
+        let row = list.devices.iter().find(|device| device.id == "turbo:dial-ph").unwrap();
+        assert_eq!((row.kind, row.roles.as_slice(), row.order), (DeviceKind::Phone, &[DeviceRole::Turbo][..], Some(1)));
+        assert!(!row.hears);
     }
 
     #[test]

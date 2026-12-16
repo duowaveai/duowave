@@ -2341,7 +2341,8 @@ async fn takes(
     Ok(ok(links.set_takes(&access.keys, caller.actor(), &id, on)?))
 }
 
-/// A task from «Работы»: the same road as «попроси Гермеса …» by voice.
+/// A task from «Работы»: the same road as «попроси Гермеса …» by voice. `{said, work}`: the words and the work begun,
+/// as `work-folders/{id}/start` answers.
 async fn task(
     Uses(links): Uses<Arc<AgentLinks>>,
     Uses(talk): Uses<Arc<TalkLayer>>,
@@ -2358,10 +2359,10 @@ async fn task(
     }
     let origin = crate::talk::origin::Origin::computer(crate::talk::origin::Activator::Text).of(principal);
     let pack = crate::talk::pack::of(talk.lang(&origin.device));
-    let said = talk
-        .start_anywhere(origin, &link.system(), task)
+    let (said, work) = talk
+        .start_anywhere_work(origin, &link.system(), task)
         .map_err(|refusal| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, refusal.for_person(pack)))?;
-    Ok(ok(json!({ "said": said })))
+    Ok(ok(json!({ "said": said, "work": work })))
 }
 
 #[cfg(test)]

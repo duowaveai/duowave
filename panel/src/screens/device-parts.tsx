@@ -13,7 +13,7 @@ import { deviceStateWords, deviceTitle } from '../home-devices';
 import { dotOf } from '../home-model';
 import { tr } from '../i18n';
 import { KServer, KSpeakerPill } from '../kit/areas/set-home';
-import { KComputer, KDevices, KGlobe } from '../kit/icons';
+import { KComputer, KDevices, KGlobe, KPhone } from '../kit/icons';
 import { Button, Chip, Section, State, StatusDot, Tile, type Tone } from '../kit/parts';
 import { since } from '../time';
 import { Sheet, type SheetMenuItem } from '../ui/sheet';
@@ -22,9 +22,10 @@ import '../kit/areas/devices.css';
 
 // ─── The words of a device ───────────────────────────────────────
 
-/** The device's icon: a speaker, a server, a cloud, this computer or another one. */
+/** The device's icon: a speaker, a server, a cloud, a phone, this computer or another one. */
 export function DeviceIcon({ device, mine, size }: { device: HomeDevice; mine: boolean; size: number }) {
     if (device.kind === 'station') return <KSpeakerPill size={size} />;
+    if (device.kind === 'phone') return <KPhone size={size} />;
     if (device.kind === 'server') return <KServer size={size} />;
     if (device.kind === 'cloud') return <KGlobe size={size} />;
     return mine ? <KDevices size={size} /> : <KComputer size={size} />;
@@ -35,12 +36,13 @@ export function deviceName(device: HomeDevice, mine: boolean): string {
     return mine && device.kind === 'computer' ? tr.setHome.thisComputer : deviceTitle(device);
 }
 
-/** «хаб», «Турбо», or «слышит» of a speaker; the list shows them only with a second device in the home. */
+/** «хаб», «Турбо», «телефон», or «слышит» of a speaker; the list shows them only with a second device in the home. */
 export function roleChip(device: HomeDevice): string | null {
     const t = tr.setHome;
     if (device.relay) return t.chipRelay;
     if (device.roles.includes('centre')) return t.chipHub;
     if (device.roles.includes('turbo')) return t.chipTurbo;
+    if (device.kind === 'phone') return t.chipPhone;
     return device.kind === 'station' ? t.chipHears : null;
 }
 

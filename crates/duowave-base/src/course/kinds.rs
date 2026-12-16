@@ -253,7 +253,8 @@ kinds! {
         person (person-…, whose device it is: the person the key was shown for, else for a phone the admin who \
         showed it; none for a computer that names its people itself).";
     DEVICE_REMOVED = "device.removed", Hidden => "A device that dials the hub was removed and its link key taken back \
-        (2.7). how=said with who=person-… (the admin), else seen with who=duowave, data: device (its entry), why.";
+        (2.7). how=said with who=person-… (the admin, or the phone's own person), else seen with who=duowave, data: \
+        device (its entry), why (removed: in the panel; left: the phone said «bye» itself).";
     TOUCH_STEP = "touch.step", Shown => "«Управление экраном» (touch) acted on this Mac's screen \
         (docs/plans/touch.md): one step of a command — Dexter-1's actions, the typing, an app opened. how=seen, \
         who=duowave, work, text: the step's words for the person, data: app (the bundle id in front), effect (none, \

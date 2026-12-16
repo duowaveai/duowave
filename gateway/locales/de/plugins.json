@@ -923,7 +923,7 @@
   "document_has_no_operations": "im Dokument fehlen die Operationen (paths)",
   "plain_or_dressy": "plain oder dressy",
   "write_what_to": "Schreiben Sie, was zu tun ist.",
-  "new_rights_and": "Neue Rechte und Seiten werden einer App nur aus dem Zuhause gegeben.",
+  "new_rights_are": "Neue Rechte werden einer App nur aus dem Zuhause heraus gegeben.",
   "choose_model": "wählen Sie ein Modell",
   "there_is_no_such_provider": "einen solchen Anbieter gibt es nicht unter den KI-Konten",
   "examples_is_larger": "{EXAMPLES} ist größer als {max_examples} KB",
