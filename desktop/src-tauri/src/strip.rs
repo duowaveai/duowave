@@ -191,6 +191,7 @@ fn fold(app: &AppHandle) {
 /// What «Управление экраном» does now, for the island (16.12, the owner: «статус в pill … какой шаг из скольких»): the
 /// step's words, its state for the dot, the step and how many; None — no work on the screen. The page keeps it in
 /// `window.__duowaveTouch` and hears `duowave-touch`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn touch_status(app: &AppHandle, layer: Option<&duowave::computer::touch::port::Layer>) {
     let Some(window) = app.get_webview_window(LABEL) else {
         return;

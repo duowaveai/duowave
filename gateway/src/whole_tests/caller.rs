@@ -124,7 +124,8 @@ async fn the_helper_has_the_rights_of_the_role_the_pass_names_and_a_members_with
 
 /// The built-in agent's container (AGENT_MACHINE=container, docs/plans/self-host.md, stage 1) is in a private network,
 /// yet never at home: what it asks of the gateway's own port is asked from outside. A device beside it stays home.
-#[cfg(feature = "pc")]
+/// The container is Unix's only (own_agent's `Backend::of`): on Windows there is none to be.
+#[cfg(all(feature = "pc", unix))]
 #[tokio::test]
 async fn the_agents_container_is_never_at_home() {
     let env = Env::from_pairs([("STATE_DIR", ""), ("AGENT_MACHINE", "container"), ("AGENT_ADDRESS", "192.168.1.30")]);
@@ -136,16 +137,6 @@ async fn the_agents_container_is_never_at_home() {
         let app = app.clone();
         async move { Caller::from_request_parts(&mut parts, &app).await.unwrap().zone }
     };
-    // The container's address is looked up in the background as the app starts: a slow machine (Windows on CI) knows
-    // it a moment later.
-    let mut zone = zone_from("192.168.1.30").await;
-    for _ in 0..50 {
-        if zone == Zone::Remote {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        zone = zone_from("192.168.1.30").await;
-    }
-    assert_eq!(zone, Zone::Remote);
+    assert_eq!(zone_from("192.168.1.30").await, Zone::Remote);
     assert_eq!(zone_from("192.168.1.20").await, Zone::Home);
 }
