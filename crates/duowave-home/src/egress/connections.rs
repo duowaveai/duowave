@@ -86,7 +86,7 @@ fn country_of(value: Option<&Value>) -> Option<String> {
 
 /// An entry on this machine only: `http://` or `socks5://` on a loopback address with a port.
 fn entry_of(text: &str) -> Result<url::Url, String> {
-    let url = url::Url::parse(text).map_err(|_| crate::tr!("адрес входа «{text}» не читается", text = text))?;
+    let url = url::Url::parse(text).map_err(|_| crate::tr!(services::entry_address_text, text = text))?;
     let local = match url.host() {
         Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
         Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
@@ -94,7 +94,7 @@ fn entry_of(text: &str) -> Result<url::Url, String> {
         None => false,
     };
     if !matches!(url.scheme(), "http" | "socks5" | "socks5h") || !local || url.port().is_none() {
-        return Err(crate::tr!("вход подключения — только http:// на 127.0.0.1 с портом"));
+        return Err(crate::tr!(services::connection_s_entry));
     }
     Ok(url)
 }
@@ -121,9 +121,9 @@ impl Connections {
     /// An app's letter: its connections now, all of them — the ones it no longer names are gone. Returns whether
     /// anything a decision reads changed (a connection came or went, its country, its answering).
     pub fn report(&self, app: &str, input: &Value) -> Result<bool, String> {
-        let items = input.get("items").and_then(Value::as_array).ok_or_else(|| crate::tr!("нет списка items"))?;
+        let items = input.get("items").and_then(Value::as_array).ok_or_else(|| crate::tr!(services::no_items_list))?;
         if items.len() > MAX_ITEMS {
-            return Err(crate::tr!("подключений больше {max}", max = MAX_ITEMS));
+            return Err(crate::tr!(services::more_than_max_connections, max = MAX_ITEMS));
         }
         let now = Instant::now();
         let mut fresh = Vec::new();
@@ -131,10 +131,10 @@ impl Connections {
             let id = item.get("id").and_then(Value::as_str).unwrap_or_default();
             if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
             {
-                return Err(crate::tr!("у подключения нет id из латинских букв и цифр"));
+                return Err(crate::tr!(services::connection_has_no));
             }
             if fresh.iter().any(|one: &Connection| one.id == id) {
-                return Err(crate::tr!("подключение {id} названо дважды", id = id));
+                return Err(crate::tr!(services::connection_id_is, id = id));
             }
             let url = entry_of(item.get("url").and_then(Value::as_str).unwrap_or_default())?;
             let text = |key: &str| {

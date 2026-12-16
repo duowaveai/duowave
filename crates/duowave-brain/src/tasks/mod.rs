@@ -53,10 +53,10 @@ const SAVED_EVERY_MS: u64 = 5_000;
 const WATCH_EVERY: Duration = Duration::from_secs(5);
 
 fn restarted() -> String {
-    crate::tr!("DuoWave перезапустился, пока задача шла.")
+    crate::tr!(placement::duowave_restarted_while)
 }
 fn forgotten() -> String {
-    crate::tr!("Приложение удалено.")
+    crate::tr!(placement::app_was_removed)
 }
 
 /// The limits in time and number; the tests set their own.
@@ -115,11 +115,11 @@ impl TaskState {
     /// In words, for a refusal.
     fn words(self) -> String {
         match self {
-            TaskState::Running => crate::tr!("идёт"),
-            TaskState::Done => crate::tr!("готова"),
-            TaskState::Failed => crate::tr!("не получилась"),
-            TaskState::Cancelled => crate::tr!("отменена"),
-            TaskState::Interrupted => crate::tr!("прервалась"),
+            TaskState::Running => crate::tr!(placement::running),
+            TaskState::Done => crate::tr!(placement::done),
+            TaskState::Failed => crate::tr!(placement::failed),
+            TaskState::Cancelled => crate::tr!(placement::cancelled),
+            TaskState::Interrupted => crate::tr!(placement::interrupted),
         }
     }
 }
@@ -196,15 +196,11 @@ pub enum TaskError {
 impl std::fmt::Display for TaskError {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            TaskError::TooMany { title, limit } => out.write_str(&crate::tr!(
-                "У приложения уже идёт задача «{title}»: сразу — не больше {limit}.",
-                title = title,
-                limit = limit
-            )),
-            TaskError::NotFound => out.write_str(&crate::tr!("Нет такой задачи.")),
-            TaskError::Ended(state) => {
-                out.write_str(&crate::tr!("Задача уже закончена: {state}.", state = state.words()))
+            TaskError::TooMany { title, limit } => {
+                out.write_str(&crate::tr!(placement::app_already_has, title = title, limit = limit))
             }
+            TaskError::NotFound => out.write_str(&crate::tr!(placement::no_such_task)),
+            TaskError::Ended(state) => out.write_str(&crate::tr!(placement::task_is_already, state = state.words())),
             TaskError::Invalid(text) => out.write_str(text),
         }
     }
@@ -252,8 +248,8 @@ impl Entry {
     /// Ends the task: its state, what it gave or why not, the last line of its journal.
     fn close(&mut self, state: TaskState, result: Option<Value>, error: Option<String>, now: u64) {
         let line = match state {
-            TaskState::Done => crate::tr!("Готово"),
-            TaskState::Cancelled => crate::tr!("Отменена"),
+            TaskState::Done => crate::tr!(placement::done_2),
+            TaskState::Cancelled => crate::tr!(placement::cancelled_2),
             _ => error.clone().unwrap_or_else(|| state.words()),
         };
         if state == TaskState::Done {
@@ -398,9 +394,7 @@ impl Tasks {
     ) -> Result<Task, TaskError> {
         let title = cut(title, TITLE);
         if title.is_empty() {
-            return Err(TaskError::Invalid(crate::tr!(
-                "У задачи нет названия (title): что она делает, словами для человека."
-            )));
+            return Err(TaskError::Invalid(crate::tr!(placement::task_has_no)));
         }
         let limit = at_once.clamp(1, MAX_AT_ONCE);
         let now = now_ms();
@@ -535,7 +529,7 @@ impl Tasks {
                 let result = result.filter(|value| !value.is_null());
                 if result.as_ref().is_some_and(|value| value.to_string().len() > RESULT_BYTES) {
                     return Err(TaskError::Invalid(crate::tr!(
-                        "Результат больше {size} КБ: положите его в файл своей папки и верните имя файла.",
+                        placement::result_is_larger,
                         size = RESULT_BYTES / 1024
                     )));
                 }
@@ -543,7 +537,11 @@ impl Tasks {
             }
             Outcome::Failed(error) => {
                 let error = cut(&error, ERROR);
-                (TaskState::Failed, None, Some(if error.is_empty() { crate::tr!("не получилось") } else { error }))
+                (
+                    TaskState::Failed,
+                    None,
+                    Some(if error.is_empty() { crate::tr!(placement::did_not_work) } else { error }),
+                )
             }
             Outcome::Cancelled => (TaskState::Cancelled, None, None),
         };
@@ -712,7 +710,7 @@ impl Tasks {
                     entry.close(
                         TaskState::Interrupted,
                         None,
-                        Some(crate::tr!("Приложение молчало {minutes} мин: задача закрыта.", minutes = minutes)),
+                        Some(crate::tr!(placement::app_was_silent, minutes = minutes)),
                         now,
                     );
                     true

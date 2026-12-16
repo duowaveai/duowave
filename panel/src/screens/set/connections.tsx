@@ -12,6 +12,7 @@ import {
     ConnectorView,
     HarnessView,
     ListedAgent,
+    McpCardIcon,
     McpServer,
     McpView,
     OwnAgentStatus,
@@ -40,7 +41,7 @@ import {
     connectorState,
     harnessLine,
 } from '../connectors';
-import { AddMcpWindows, McpServerWindow, McpWindowsRow, mcpState, serverLine } from '../mcp';
+import { AddMcpWindows, McpServerWindow, McpWindowsRow, RegistrySearch, cardFrom, mcpState, serverFrom, serverLine, withFrom } from '../mcp';
 import { connectedApart, offWeb } from '../own-agent-model';
 import { useHarnesses, useWorkSystems } from '../work-folders';
 import { SetPage } from './page';
@@ -54,6 +55,10 @@ interface Item {
     brand?: string;
     /** The colour icon of what it is when it has no brand (scripts/app-icons.mjs): `weather`, `agent`. */
     icon?: string;
+    /** The mark a connection card brings when the panel has no mark of its brand. */
+    cardIcon?: McpCardIcon;
+    /** Where its card comes from when it is not built in: «Подписано DuoWave», the publisher, «свой источник». */
+    from?: string;
     connected: boolean;
     /** Where it stands among the available. */
     group: 'services' | 'tools';
@@ -144,17 +149,35 @@ function join({ connectors, mcp, harnesses, links, own, systems }: Sources): Ite
             opens: true,
         });
     }
-    for (const server of mcp?.servers ?? [])
-        items.push({ key: `mcp:${server.id}`, title: server.title, sub: serverLine(server), brand: server.brand, connected: true, group: 'services', state: mcpState(server.state), opens: true });
+    // A server keeps its card's id (docs/plans/connections.md, §1): `server.preset === card.id`, the rows of the old
+    // presets too. The card gives a server its mark and where it comes from, and a card already added is not offered.
+    const cards = mcp?.presets ?? [];
+    for (const server of mcp?.servers ?? []) {
+        const card = server.card ?? (server.preset ? cards.find((entry) => entry.id === server.preset) : undefined);
+        items.push({
+            key: `mcp:${server.id}`,
+            title: server.title,
+            sub: serverLine(server),
+            brand: server.brand ?? undefined,
+            cardIcon: card?.icon,
+            from: serverFrom(server, card),
+            connected: true,
+            group: 'services',
+            state: mcpState(server.state),
+            opens: true,
+        });
+    }
     const added = new Set((mcp?.servers ?? []).map((server) => server.preset));
-    for (const preset of [...(mcp?.presets ?? [])].sort((a, b) => a.order - b.order)) {
-        if (added.has(preset.id)) continue;
+    for (const card of [...cards].sort((a, b) => a.order - b.order)) {
+        if (added.has(card.id)) continue;
         // Its description tells it from a service of the same name (Home Assistant); why it is not ready, its window says.
         items.push({
-            key: `preset:${preset.id}`,
-            title: preset.title,
-            sub: preset.description,
-            brand: preset.brand,
+            key: `preset:${card.id}`,
+            title: card.title,
+            sub: card.description,
+            brand: card.brand,
+            cardIcon: card.icon,
+            from: cardFrom(card),
             connected: false,
             group: 'services',
             opens: mayManage,
@@ -166,9 +189,6 @@ function join({ connectors, mcp, harnesses, links, own, systems }: Sources): Ite
     for (const item of items) if ((item.key.startsWith('mcp:') || item.key.startsWith('preset:')) && services.has(item.title)) item.title = tr.connectors.viaMcp(item.title);
     return items;
 }
-
-/** The web search presets «Подключения» suggests when none is connected, in this order (agent-first, stage 6). */
-const WEB_SEARCH = ['tavily', 'exa'];
 
 /** Words for the search: lower case, «ё» as «е». */
 const plain = (text: string): string => text.toLocaleLowerCase().replace(/ё/g, 'е');
@@ -278,13 +298,14 @@ export function ConnectionsList() {
     // The first «Подключить» on the page is the dark one (board `SetConnections`).
     let firstConnect = true;
     const row = (item: Item) => {
+        const tile = <ConnectionTile brand={item.brand} icon={item.icon} cardIcon={item.cardIcon} title={item.title} />;
         if (item.connected)
             return (
                 <Row
                     key={item.key}
-                    icon={<ConnectionTile brand={item.brand} icon={item.icon} title={item.title} />}
+                    icon={tile}
                     title={item.title}
-                    sub={item.sub}
+                    sub={withFrom(item.sub, item.from)}
                     value={item.state && <State tone={item.state.tone}>{item.state.word}</State>}
                     onClick={item.opens ? () => setOpen(item.key) : undefined}
                 />
@@ -294,9 +315,9 @@ export function ConnectionsList() {
         return (
             <Row
                 key={item.key}
-                icon={<ConnectionTile brand={item.brand} icon={item.icon} title={item.title} />}
+                icon={tile}
                 title={item.title}
-                sub={item.sub}
+                sub={withFrom(item.sub, item.from)}
                 value={item.soon ? tr.connectors.stateSoon : undefined}
                 end={
                     item.opens && !item.soon ? (
@@ -315,11 +336,9 @@ export function ConnectionsList() {
     // No web search connected: the agents with no way to the web answer from memory (finding 21 of the hand check of
     // 09.12). They are named by what each can reach: one on its own computer reads the web itself and is not named,
     // and with every agent able to, there is no hint (the hand check of 11.12, finding 22). A small hint with the
-    // search presets the gateway offers; a tap opens one.
+    // cards the gateway offers that search the web (their `webSearch`), in the cards' order; a tap opens one.
     const memoryOnly = mcp !== null && takers !== null ? offWeb(takers, mcp.servers.some((server) => server.search)) : [];
-    const searches = mayManage && mcp !== null && !words && memoryOnly.length > 0
-        ? WEB_SEARCH.flatMap((id) => mcp.presets.filter((preset) => preset.id === id))
-        : [];
+    const searches = mayManage && mcp !== null && !words && memoryOnly.length > 0 ? mcp.presets.filter((card) => card.webSearch) : [];
 
     return (
         <>
@@ -410,6 +429,10 @@ export function ConnectionsList() {
                                 onClick={() => setOpen('add-mcp')}
                             />
                         </Section>
+                    )}
+                    {/* «Найти ещё» (docs/plans/connections.md, §3): under the cards, the open registry, only when asked. */}
+                    {mayManage && mcp !== null && (
+                        <RegistrySearch cards={mcp.presets} servers={mcp.servers} onCard={(id) => setOpen(`preset:${id}`)} onAdded={onAdded} />
                     )}
                 </>
             )}
@@ -505,14 +528,23 @@ function Windows({
     }, [gone]);
     if (!open || gone) return null;
     if (open === 'connect-agent') return <AgentConnectSheet onClose={close} onConnected={onChanged} />;
-    if (open === 'add-mcp') return mcp ? <AddMcpWindows presets={mcp.presets} onClose={close} onAdded={onAdded} /> : null;
+    if (open === 'add-mcp') return mcp ? <AddMcpWindows presets={mcp.presets} callback={mcp.callback} onClose={close} onAdded={onAdded} /> : null;
     if (kind === 'connector') {
         const item = items.find((entry) => entry.key === id);
         const view = connectors?.find((entry) => entry.manifest.id === id);
         return <ConnectorWindow id={id} title={item?.title} brand={item?.brand} cloud={view?.manifest.cloud} onClose={close} onChanged={onChanged} />;
     }
-    if (server) return <McpServerWindow server={server} onClose={close} onChanged={onServer} />;
-    if (preset) return <AddMcpWindows presets={mcp?.presets ?? []} start={preset} onClose={close} onAdded={onAdded} />;
+    if (server)
+        return (
+            <McpServerWindow
+                server={server}
+                card={server.card ?? (server.preset ? mcp?.presets.find((entry) => entry.id === server.preset) : undefined)}
+                callback={mcp?.callback ?? ''}
+                onClose={close}
+                onChanged={onServer}
+            />
+        );
+    if (preset) return <AddMcpWindows presets={mcp?.presets ?? []} callback={mcp?.callback ?? ''} start={preset} onClose={close} onAdded={onAdded} />;
     if (harness)
         return (
             <HarnessWindow

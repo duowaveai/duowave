@@ -112,7 +112,7 @@ impl PlacementComputer for Computer {
             let pick = super::routes::Pick { station: station.map(str::to_string) };
             let client = super::routes::chosen(&self.station_gateway, &pick)?
                 .client()
-                .ok_or_else(|| ApiError::conflict(crate::tr!("Хаб не на колонке.")))?;
+                .ok_or_else(|| ApiError::conflict(crate::tr!(placement::hub_is_not)))?;
             client.post("/api/v1/placement/safety", json!({ "on": on })).await.map_err(ApiError::unavailable)?;
             Ok(())
         })

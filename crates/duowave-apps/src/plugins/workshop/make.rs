@@ -125,21 +125,10 @@ pub fn reach_of(
     match template {
         "midi" if !midi_here => match midi {
             Some(Whereabouts::Here | Whereabouts::Turbo(_)) => Ok(None),
-            Some(Whereabouts::Asleep(name)) => Ok(Some(crate::tr!(
-                "Клавиатура у {name}, а он сейчас спит: учитель заработает, когда {name} проснётся.",
-                name = name
-            ))),
-            Some(Whereabouts::Away(name)) => Ok(Some(crate::tr!(
-                "Клавиатура у {name}, а он сейчас не дома: учитель заработает, когда {name} вернётся.",
-                name = name
-            ))),
-            Some(Whereabouts::Unplugged(name)) => Ok(Some(crate::tr!(
-                "Клавиатуру сейчас не вижу: подключите её к {name}, и учитель её услышит.",
-                name = name
-            ))),
-            Some(Whereabouts::Never) => Ok(Some(crate::tr!(
-                "Клавиатуры пока не вижу: подключите её к компьютеру с DuoWave, и учитель её услышит."
-            ))),
+            Some(Whereabouts::Asleep(name)) => Ok(Some(crate::tr!(devices::keyboard_is_at, name = name))),
+            Some(Whereabouts::Away(name)) => Ok(Some(crate::tr!(devices::keyboard_is_at_name, name = name))),
+            Some(Whereabouts::Unplugged(name)) => Ok(Some(crate::tr!(devices::i_do_not, name = name))),
+            Some(Whereabouts::Never) => Ok(Some(crate::tr!(devices::i_do_not_see))),
             Some(Whereabouts::NoTurbo) | None => Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, MIDI_ELSEWHERE)),
         },
         "folders" if !folders_here => match folders_at_turbo {
@@ -301,9 +290,12 @@ impl Workshop {
         work: Option<&str>,
     ) -> Result<Made, ApiError> {
         let mut words: String = words.trim().chars().take(4000).collect();
-        let dialog = self.dialog.get().cloned().filter(|dialog| dialog.enabled()).ok_or_else(|| {
-            ApiError::conflict(crate::tr!("Модель не выбрана: добавьте её в «Настройки» → «Модель»."))
-        })?;
+        let dialog = self
+            .dialog
+            .get()
+            .cloned()
+            .filter(|dialog| dialog.enabled())
+            .ok_or_else(|| ApiError::conflict(crate::tr!(plugins::no_model_chosen)))?;
         if words.is_empty() {
             return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "Скажите, что сделать."));
         }
@@ -386,9 +378,12 @@ impl Workshop {
         shape: DraftShape,
     ) -> Result<Made, ApiError> {
         let brief: String = brief.trim().chars().take(4000).collect();
-        let dialog = self.dialog.get().cloned().filter(|dialog| dialog.enabled()).ok_or_else(|| {
-            ApiError::conflict(crate::tr!("Модель не выбрана: добавьте её в «Настройки» → «Модель»."))
-        })?;
+        let dialog = self
+            .dialog
+            .get()
+            .cloned()
+            .filter(|dialog| dialog.enabled())
+            .ok_or_else(|| ApiError::conflict(crate::tr!(plugins::no_model_chosen)))?;
         if brief.is_empty() {
             return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "Скажите, что сделать."));
         }

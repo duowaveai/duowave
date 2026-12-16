@@ -174,7 +174,7 @@ pub const ARCHIVE_SINCE_PEER_API: u64 = 2;
 
 /// Said of a station's gateway too old to take an update from the computer that way.
 pub fn old_station() -> String {
-    crate::tr!("DuoWave на колонке старше 0.5.1: такое обновление с компьютера он не примет. Установите новую версию на колонку вручную — дальше она будет обновляться отсюда.")
+    crate::tr!(placement::duowave_on_speaker)
 }
 
 /// A station's answer, unwrapped from the API's envelope ({message, code}); a failure as the station said it.
@@ -185,7 +185,7 @@ async fn answer(response: reqwest::Response) -> Result<Value, String> {
     if !status.is_success() {
         let message = value.get("message").and_then(Value::as_str).unwrap_or(text.as_str());
         return Err(crate::tr!(
-            "Колонка: {status} {message}",
+            placement::speaker_status_message,
             status = status.as_u16(),
             message = message.chars().take(200).collect::<String>()
         ));
@@ -212,14 +212,14 @@ pub fn why(error: &reqwest::Error) -> String {
 
 pub fn describe(error: &reqwest::Error) -> String {
     if error.is_timeout() {
-        crate::tr!("колонка не ответила вовремя")
+        crate::tr!(placement::speaker_did_not)
     } else if error.is_connect() {
-        crate::tr!("колонка не отвечает")
+        crate::tr!(placement::speaker_is_not_responding)
     } else if error.is_request() || error.is_body() {
         // Cut off midway: the station's gateway went away under the request (restarted, or killed for memory).
-        crate::tr!("связь с колонкой оборвалась на полпути")
+        crate::tr!(placement::connection_to_speaker)
     } else {
-        crate::tr!("Колонка: {error}", error = error)
+        crate::tr!(placement::speaker_error, error = error)
     }
 }
 

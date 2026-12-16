@@ -278,7 +278,7 @@ impl BackgroundThinking {
         if let (Some(timer), Some(outbox)) = (&timer, self.outbox.upgrade()) {
             if timer.failures + 1 == FAILED_TOLD {
                 let line = crate::tr!(
-                    "«{title}»: не получается проверить уже {count} раза подряд. {why}",
+                    always_on::title_check_has,
                     title = timer.title,
                     count = FAILED_TOLD,
                     why = crate::inbox::cut(why, 200)

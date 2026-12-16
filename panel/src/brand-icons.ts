@@ -2,7 +2,7 @@
 //
 // Источники, версии закреплены:
 //   Simple Icons 16.36.0 — npm simple-icons@16.36.0, CC0-1.0, https://simpleicons.org: контуры и цвета брендов.
-//   LobeHub Icons — npm @lobehub/icons-static-svg@1.102.0, MIT, https://github.com/lobehub/lobe-icons: OpenAI, Groq, Tavily, Exa, Junie, Codex, opencode.
+//   LobeHub Icons — npm @lobehub/icons-static-svg@1.102.0, MIT, https://github.com/lobehub/lobe-icons: OpenAI, Groq, Tavily, Exa, Microsoft, Junie, Codex, opencode.
 // Лицензии и уведомления — panel/THIRD_PARTY.md. Логотипы — знаки их владельцев; пульт показывает их только чтобы
 // узнать сервис. Цвет знака не означает исполнителя (DESIGN.md, The Brand-Mark Rule).
 //
@@ -35,6 +35,7 @@ export type BrandId =
     | 'asterisk'
     | 'huggingface'
     | 'rss'
+    | 'microsoft365'
     | 'junie'
     | 'codex'
     | 'opencode';
@@ -211,6 +212,14 @@ export const BRANDS: Record<BrandId, Brand> = {
         dark: '#FFA500',
         light: null,
         path: 'M19.199 24C19.199 13.467 10.533 4.8 0 4.8V0c13.165 0 24 10.835 24 24h-4.801zM3.291 17.415c1.814 0 3.293 1.479 3.293 3.295 0 1.813-1.485 3.29-3.301 3.29C1.47 24 0 22.526 0 20.71s1.475-3.294 3.291-3.295zM15.909 24h-4.665c0-6.169-5.075-11.245-11.244-11.245V8.09c8.727 0 15.909 7.184 15.909 15.91z',
+    },
+    // бренд #00A4EF: «ночь» 4.68:1, «туман» 2.74:1 → цвет текста
+    microsoft365: {
+        title: 'Microsoft',
+        dark: '#00A4EF',
+        light: null,
+        fillRule: 'evenodd',
+        path: 'M11.49 2H2v9.492h9.492V2h-.002z M22 2h-9.492v9.492H22V2z M11.49 12.508H2V22h9.492v-9.492h-.002z M22 12.508h-9.492V22H22v-9.492z',
     },
     // бренд #47E054: «ночь» 7.48:1, «туман» 1.72:1 → цвет текста
     junie: {

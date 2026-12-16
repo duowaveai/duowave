@@ -1,0 +1,88 @@
+// Ukrainian: a draft by scripts/i18n/draft-panel.mjs from en/onbBrain.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/onbBrain';
+
+const uk: PartialTranslation<typeof ru> = {
+    title1: 'Хто буде думати',
+    title2: 'над відповідями?',
+    lead: 'Оберіть, яка модель ШІ відповідатиме. Ви платите її сервісу напряму.',
+    groupLabel: 'Хто думає над відповідями',
+
+    dwTitle: 'DuoWave',
+    dwChip: 'Найпростіше',
+    dwSub: 'Наші моделі. Увійдіть через Google або пошту, решта налаштується сама. За запрошенням вас чекає подарунок.',
+    orTitle: 'OpenRouter',
+    orChipMany: 'Багато моделей',
+    orSub: 'Один вхід — і доступні ChatGPT, Claude, Gemini, DeepSeek. Платите OpenRouter лише за те, що використали.',
+    gptTitle: 'Підписка ChatGPT',
+    gptSub: 'Маєте ChatGPT Plus чи Pro? Увійдіть тим самим акаунтом — відповіді підуть із підписки.',
+    keyTitle: 'Власний ключ',
+    keySub: 'Ключ API від OpenAI, Anthropic, DeepSeek чи іншого сервісу.',
+    localTitle: 'Модель на цьому комп’ютері',
+    localChip: 'офлайн',
+    localSub: 'Ollama або LM Studio: запитання не залишають дому. Потрібен потужний комп’ютер.',
+    localSubAway: 'Ollama або LM Studio: відповідає модель на цьому комп’ютері. Потрібен потужний комп’ютер.',
+
+    dwSignIn: 'Під’єднати DuoWave',
+    dwGift: 'Отримати подарунок',
+    dwSignInNote: 'Відкриється сайт DuoWave: увійдіть через Google або пошту і натисніть «Під’єднати й повернутися». Моделі налаштуються самі.',
+    dwGiftNote: 'Код запрошення вже введено. Відкриється сайт DuoWave: увійдіть і натисніть «Під’єднати й повернутися». Подарунок прийде сам.',
+    dwInviteAsk: 'Маєте код запрошення?',
+    dwInviteLabel: 'Код запрошення',
+    dwInvitePlaceholder: 's_…',
+    dwInviteSave: 'Застосувати',
+    dwInviteWhy: 'Введіть його до входу: подарунок за запрошенням дають лише при самому першому вході на сайті.',
+    dwNoCode: 'Під’єднати без коду',
+    dwDone: 'DuoWave відповідає',
+    dwDoneNote: (access: string) => `${access}. Моделі обрав сервіс; змінити їх можна в «Налаштування» → «Модель».`,
+    orSignIn: 'Увійти через OpenRouter',
+    orSignInNote: 'Відкриється сторінка OpenRouter: увійдіть і натисніть «Дозволити». Ключ прийде сам, нічого не треба копіювати.',
+    orDone: 'Ви увійшли в OpenRouter',
+    gptSignIn: 'Увійти через ChatGPT',
+    gptSignInNote: 'Відкриється вхід OpenAI. Працює з підписками Plus і Pro.',
+    gptDone: 'Ви увійшли в ChatGPT',
+    chosenNote: 'Ми обрали дві моделі: швидку для коротких відповідей і розумну для віджетів та ігор. Змінити їх можна в «Налаштування» → «Модель».',
+    opening: 'Відкриваю…',
+    checking: (title: string) => `Перевіряю ${title}…`,
+    checkingNote: 'Задаю моделі коротке запитання, це кілька секунд.',
+
+    keyLabel: 'Ключ API',
+    keyPlaceholder: 'sk-…',
+    keyCheck: 'Перевірити',
+    keyChecking: 'Перевіряю…',
+    keyNote: 'Сервіс впізнаю за ключем. Ключ зберігається на цьому комп’ютері.',
+    keyKnown: (title: string) => `Це ключ ${title}. Ключ зберігається на цьому комп’ютері.`,
+    keyUnknown: 'Не впізнав сервіс за цим ключем. Додайте його в «Налаштування» → «Модель»: там сервіс можна обрати самостійно.',
+    keyUnknownNote: 'Не впізнав сервіс за ключем. Введіть його адресу — підійде будь-який, сумісний з OpenAI.',
+    keyUrlLabel: 'Адреса сервісу',
+    keyUrlPlaceholder: 'https://api.порада.com/v1',
+    keyModelLabel: 'Модель',
+    keyModelPlaceholder: 'Модель — якщо сервіс не називає свою',
+    keyNeedsUrl: 'Введіть адресу сервісу: вона починається з https://.',
+    keyDone: (title: string) => `Ключ ${title} працює`,
+
+    localSearching: 'Шукаю Ollama і LM Studio…',
+    localSearchingNote: 'Перевіряю, чи запущено одну з них на цьому комп’ютері.',
+    localAgain: 'Перевірити знову',
+    localNone: 'Ollama і LM Studio не знайдено',
+    localNoneNote: 'Установіть одну з них і натисніть «Перевірити знову». Або почніть із хмарної моделі, а свою додасте потім.',
+    localFound: (title: string) => `Знайдено ${title}`,
+    localFoundNote: (model: string) => `Відповідає ${model}, запитання не залишають дому. Ми обрали її для вас; змінити можна в «Налаштування» → «Модель».`,
+    localFoundBackup: (model: string, title: string) =>
+        `Відповідає ${model}. Коли модель на цьому комп’ютері мовчить, запитання йде до запасної, «${title}», через інтернет. Змінити можна в «Налаштування» → «Модель».`,
+    localFoundSmart: (model: string, title: string) =>
+        `Відповідає ${model}; складні запитання йдуть до «${title}» через інтернет. Змінити можна в «Налаштування» → «Модель».`,
+    noBackup: 'Без запасної',
+
+    earTitle: 'Готую розпізнавання мовлення',
+    earDownloading: 'викачую модель розпізнавання мовлення один раз, далі вона працює офлайн',
+    earLoading: 'завантажую модель розпізнавання',
+    earFailed: 'Розпізнавання мовлення не запустилося',
+    earSize: (done: number, total: number) => `${done} з ${total} МБ`,
+    earProgress: 'Викачано',
+
+    later: 'Вирішу пізніше',
+    noModelNote: 'Без моделі DuoWave не зможе відповідати. Нагадування залишиться на головному екрані.',
+};
+
+export default uk;

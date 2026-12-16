@@ -126,8 +126,8 @@ impl Connector for PlacesConnector {
             id: "places".into(),
             // Not listed: nothing to set up; the kind is only a label.
             kind: ConnectorKind::Lookup,
-            title: crate::tr!("Места на экране"),
-            description: crate::tr!("Открыть место пульта или проект"),
+            title: crate::tr!(services::places_on_screen),
+            description: crate::tr!(services::open_place_of),
             cloud: false,
             env: Vec::new(),
             capabilities: Some(vec![CapabilityName::Chat]),

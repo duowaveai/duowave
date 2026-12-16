@@ -43,7 +43,7 @@ impl Days {
                 "daily" => Ok(Days::Daily),
                 "weekdays" => Ok(Days::Weekdays),
                 "weekends" => Ok(Days::Weekends),
-                other => Err(crate::tr!("days «{other}» — daily, weekdays, weekends или список дней", other = other)),
+                other => Err(crate::tr!(plugins::days_other_daily, other = other)),
             },
             Some(Value::Array(days)) => {
                 let mut on = Vec::new();
@@ -52,18 +52,18 @@ impl Days {
                     let index = WEEK
                         .iter()
                         .position(|known| *known == name)
-                        .ok_or_else(|| crate::tr!("день «{name}» — mon … sun", name = name))?;
+                        .ok_or_else(|| crate::tr!(plugins::day_name_mon, name = name))?;
                     if !on.contains(&(index as u8)) {
                         on.push(index as u8);
                     }
                 }
                 if on.is_empty() {
-                    return Err(crate::tr!("days — пустой список"));
+                    return Err(crate::tr!(plugins::days_empty_list));
                 }
                 on.sort_unstable();
                 Ok(Days::On(on))
             }
-            Some(_) => Err(crate::tr!("days — строка или список дней")),
+            Some(_) => Err(crate::tr!(plugins::days_string_or)),
         }
     }
 }
@@ -117,11 +117,7 @@ pub fn when_of(item: &Value, at: &str, problems: &mut Vec<String>) -> Option<Whe
             let time = time.as_str().unwrap_or_default().trim().to_string();
             let setting = time.strip_prefix('{').and_then(|rest| rest.strip_suffix('}'));
             if setting.is_none_or(|key| key.is_empty()) && clock(&time).is_none() {
-                problems.push(crate::tr!(
-                    "{at}: at «{time}» — ЧЧ:ММ или {key} строковой настройки",
-                    at = at,
-                    time = time
-                ));
+                problems.push(crate::tr!(plugins::at_at_time, at = at, time = time));
             }
             match Days::parse(item.get("days")) {
                 Ok(days) => Some(When::At { at: time, days }),
@@ -135,21 +131,21 @@ pub fn when_of(item: &Value, at: &str, problems: &mut Vec<String>) -> Option<Whe
             let minutes =
                 every.as_str().and_then(minutes_of).filter(|minutes| (EVERY_MIN..=EVERY_MAX).contains(minutes));
             if minutes.is_none() {
-                problems.push(crate::tr!("{at}: every — от 5m до 1d: не чаще раза в 5 минут", at = at));
+                problems.push(crate::tr!(plugins::at_every_from_5m, at = at));
             }
             let from = item.get("from").and_then(Value::as_str).unwrap_or(WINDOW.0).trim().to_string();
             let to = item.get("to").and_then(Value::as_str).unwrap_or(WINDOW.1).trim().to_string();
             let start = clock(&from).map(|(hours, minutes)| hours * 60 + minutes);
             if !start.zip(day_end(&to)).is_some_and(|(start, end)| start < end) {
-                problems.push(crate::tr!("{at}: from и to — ЧЧ:ММ, from раньше to (24:00 — конец дня)", at = at));
+                problems.push(crate::tr!(plugins::at_from_and, at = at));
             }
             if item.get("days").is_some() {
-                problems.push(crate::tr!("{at}: days — только у at", at = at));
+                problems.push(crate::tr!(plugins::at_days_only, at = at));
             }
             minutes.map(|minutes| When::Every { minutes, from, to })
         }
         _ => {
-            problems.push(crate::tr!("{at}: ровно одно из at и every", at = at));
+            problems.push(crate::tr!(plugins::at_exactly_one_of, at = at));
             None
         }
     }

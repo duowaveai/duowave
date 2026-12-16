@@ -56,17 +56,15 @@ impl Words for BrainWords {
     ) -> BoxFuture<'static, Result<Value, BusError>> {
         let (dialog, plugins, bus) = (self.dialog.upgrade(), self.plugins.upgrade(), self.bus.upgrade());
         Box::pin(async move {
-            let gone = || BusError::Failed(crate::tr!("DuoWave останавливается"));
+            let gone = || BusError::Failed(crate::tr!(services::duowave_is_stopping));
             let (dialog, plugins, bus) = (dialog.ok_or_else(gone)?, plugins.ok_or_else(gone)?, bus.ok_or_else(gone)?);
             if !dialog.enabled() {
-                return Err(BusError::Failed(crate::tr!("отвечать словами некому: модель не выбрана")));
+                return Err(BusError::Failed(crate::tr!(services::nobody_to_answer)));
             }
             // Where the model that answers now is: the chosen one, or a cloud backup answering while its helper is away.
             let cloud = dialog.in_cloud();
             if cloud && !bus.links.options().cloud_asks {
-                return Err(BusError::Denied(
-                    crate::tr!("вопросы словами через облако выключены, а модель дома облачная («Настройки» → «Люди и доступ» → «Связи приложений»)"),
-                ));
+                return Err(BusError::Denied(crate::tr!(services::questions_in_words)));
             }
             // What the app's tools give back goes to this model: a folder without its tick gives it nothing.
             let trail = trail.through_model(cloud);

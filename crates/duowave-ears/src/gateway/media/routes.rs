@@ -67,7 +67,7 @@ fn sender(caller: &Caller, app: Option<&str>, right: &str) -> Result<(Trail, Add
         Some(id) => {
             let from = Address::app(id);
             if from.name() != Some(id) {
-                return Err(ApiError::bad_request(crate::tr!("app: id приложения")));
+                return Err(ApiError::bad_request(crate::tr!(plugins::app_app_s)));
             }
             let trail = trail.entering(id).map_err(|error| api_error(BusError::from(error)))?;
             Ok((trail, from))
@@ -99,7 +99,7 @@ pub async fn links(
     let input = json!({ "probe": body.probe });
     if let Some(folder) = body.folder.as_deref() {
         if body.names.len() > PAGE_MOST {
-            return Err(ApiError::bad_request(crate::tr!("names: до {most} имён", most = PAGE_MOST)));
+            return Err(ApiError::bad_request(crate::tr!(plugins::names_up_to, most = PAGE_MOST)));
         }
         let to = Address::parse(folder).map_err(ApiError::bad_request)?;
         let (trail, from) = sender(&caller, app_id, &right)?;
@@ -121,7 +121,7 @@ pub async fn links(
         return Ok(ok(json!({ "links": links })));
     }
     if body.addresses.len() > ADDRESSES_MOST {
-        return Err(ApiError::bad_request(crate::tr!("addresses: до {most} адресов", most = ADDRESSES_MOST)));
+        return Err(ApiError::bad_request(crate::tr!(plugins::addresses_up_to, most = ADDRESSES_MOST)));
     }
     // A letter each, each its own chain: a chain may send 32 letters in all.
     let asked = body.addresses.iter().map(|address| {

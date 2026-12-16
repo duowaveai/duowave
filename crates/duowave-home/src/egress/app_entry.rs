@@ -279,8 +279,8 @@ async fn connect_entry(entry: &url::Url) -> Result<TcpStream, String> {
     let port = entry.port_or_known_default().ok_or("the entry has no port")?;
     tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect((host, port)))
         .await
-        .map_err(|_| crate::tr!("VPN не отвечает: вход подключения молчит"))?
-        .map_err(|_| crate::tr!("VPN не отвечает: вход подключения закрыт"))
+        .map_err(|_| crate::tr!(services::vpn_does_not_answer))?
+        .map_err(|_| crate::tr!(services::vpn_does_not_answer_connection))
 }
 
 /// A TCP stream to `host:port` through a connection's entry: `CONNECT`, its answer, then the stream as it is.
@@ -302,17 +302,19 @@ pub async fn tunnel(entry: &url::Url, host: &str, port: u16) -> Result<TcpStream
                 return Err("the entry's answer is too long".to_string());
             }
             if stream.read(&mut byte).await.map_err(|error| error.to_string())? == 0 {
-                return Err(crate::tr!("VPN не отвечает: подключение закрылось"));
+                return Err(crate::tr!(services::vpn_does_not_answer_connection_closed));
             }
             head.push(byte[0]);
         }
         Ok(())
     };
-    tokio::time::timeout(CONNECT_TIMEOUT, read).await.map_err(|_| crate::tr!("VPN не отвечает: сервер молчит"))??;
+    tokio::time::timeout(CONNECT_TIMEOUT, read)
+        .await
+        .map_err(|_| crate::tr!(services::vpn_does_not_answer_server))??;
     let status = String::from_utf8_lossy(&head);
     let code = status.split_whitespace().nth(1).unwrap_or_default();
     if code != "200" {
-        return Err(crate::tr!("VPN не открыл {authority}: {code}", authority = authority, code = code));
+        return Err(crate::tr!(services::vpn_did_not, authority = authority, code = code));
     }
     Ok(stream)
 }

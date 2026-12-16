@@ -56,7 +56,7 @@ pub struct Piece {
 /// The samples of a WAV: PCM, 16-bit, mono, 16 kHz — what the panel's recorder writes (panel/src/voice/mic.ts).
 pub fn wav_pcm(bytes: &[u8]) -> Result<Vec<i16>, String> {
     if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
-        return Err(crate::tr!("нужен WAV"));
+        return Err(crate::tr!(services::wav_is_needed));
     }
     let mut at = 12;
     let mut format: Option<(u16, u16, u32, u16)> = None;
@@ -73,17 +73,13 @@ pub fn wav_pcm(bytes: &[u8]) -> Result<Vec<i16>, String> {
             }
             b"data" => {
                 let Some((kind, channels, rate, bits)) = format else {
-                    return Err(crate::tr!("в WAV нет описания звука"));
+                    return Err(crate::tr!(services::wav_has_no));
                 };
                 if kind != 1 || bits != 16 {
-                    return Err(crate::tr!("нужен WAV PCM 16 бит"));
+                    return Err(crate::tr!(services::n_16_bit_pcm));
                 }
                 if channels != 1 || rate != RATE {
-                    return Err(crate::tr!(
-                        "нужен WAV 16 кГц моно, а пришёл {rate} Гц, каналов: {channels}",
-                        rate = rate,
-                        channels = channels
-                    ));
+                    return Err(crate::tr!(services::n_16_khz_mono, rate = rate, channels = channels));
                 }
                 return Ok(bytes[body..end].as_chunks::<2>().0.iter().map(|pair| i16::from_le_bytes(*pair)).collect());
             }
@@ -91,7 +87,7 @@ pub fn wav_pcm(bytes: &[u8]) -> Result<Vec<i16>, String> {
         }
         at = body + size + (size & 1);
     }
-    Err(crate::tr!("в WAV нет звука"))
+    Err(crate::tr!(services::wav_has_no_audio))
 }
 
 /// The phrase recognized by «Слух», as the station's would be.
@@ -104,28 +100,25 @@ pub async fn listen(
 ) -> ApiResult<Heard> {
     caller.permitted(STATION_SAY)?;
     if body.len() > MAX_BYTES {
-        return Err(ApiError::bad_request(crate::tr!("Фраза больше 1 МБ.")));
+        return Err(ApiError::bad_request(crate::tr!(services::phrase_is_over)));
     }
     let pcm = wav_pcm(&body).map_err(ApiError::bad_request)?;
     let seconds = pcm.len() as f64 / RATE as f64;
     if seconds > MAX_SECONDS + 0.5 {
-        return Err(ApiError::bad_request(crate::tr!("Фраза длиннее 15 с.")));
+        return Err(ApiError::bad_request(crate::tr!(services::phrase_is_longer)));
     }
     if !speech.recognizes() {
         // The page of «Слух» goes by the way the household talks (src/talk/input.rs).
         let page = if crate::ear::input::on_computer(&settings) {
-            crate::tr!("Микрофон")
+            crate::tr!(services::microphone)
         } else {
-            crate::tr!("Колонка")
+            crate::tr!(services::speaker)
         };
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            crate::tr!("«Слух» выключен: распознавание не настроено (Настройки → {page} → «Слух»).", page = page),
-        ));
+        return Err(ApiError::new(StatusCode::CONFLICT, crate::tr!(services::hearing_is_off, page = page)));
     }
     let audio = UtteranceAudio { pcm, from_ms: 0.0, to_ms: seconds * 1000.0, gain_db: 0.0 };
     let recognition = speech.recognize(&audio, &[], &CancellationToken::new()).await.map_err(|error| {
-        ApiError::bad_gateway(crate::tr!("«Слух» не ответил: {error}", error = format!("{error:#}")))
+        ApiError::bad_gateway(crate::tr!(services::hearing_did_not_answer, error = format!("{error:#}")))
     })?;
     let first = piece.piece.unwrap_or(1) <= 1;
     let thought = crate::sense::home().finished(&recognition.text, None, first);

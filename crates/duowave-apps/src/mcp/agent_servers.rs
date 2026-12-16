@@ -134,12 +134,7 @@ impl Passed {
     /// Разрешить?».
     pub fn request(&self, arguments: &Map<String, Value>) -> String {
         let given = shown(arguments);
-        crate::tr!(
-            "вызвать «{tool}» у сервера «{server}» с данными {request}",
-            tool = &self.tool.name,
-            server = &self.server_title,
-            request = &given
-        )
+        crate::tr!(own_agent::call_tool_of, tool = &self.tool.name, server = &self.server_title, request = &given)
     }
 
     /// The call as a step of the work.

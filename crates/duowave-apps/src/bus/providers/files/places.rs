@@ -52,17 +52,17 @@ pub const BIN_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 /// folder a person made keeps its own name.
 pub fn label(name: &str) -> Option<String> {
     Some(match name {
-        "Photos" => crate::tr!("Фото"),
-        "Documents" => crate::tr!("Документы"),
-        "Videos" => crate::tr!("Видео"),
-        "Downloads" => crate::tr!("Загрузки"),
-        "Pictures" => crate::tr!("Картинки"),
+        "Photos" => crate::tr!(plugins::photos),
+        "Documents" => crate::tr!(plugins::documents),
+        "Videos" => crate::tr!(plugins::videos),
+        "Downloads" => crate::tr!(plugins::downloads),
+        "Pictures" => crate::tr!(plugins::pictures),
         // The general chat's files (docs/plans/chat-attach.md): what was attached at its line.
-        "Chat" => crate::tr!("Чат"),
-        "Music" => crate::tr!("Музыка"),
-        "Stories" => crate::tr!("Сказки"),
-        "Connected" => crate::tr!("Подключено"),
-        "Projects" => crate::tr!("Проекты"),
+        "Chat" => crate::tr!(plugins::chat),
+        "Music" => crate::tr!(services::music),
+        "Stories" => crate::tr!(plugins::stories),
+        "Connected" => crate::tr!(plugins::connected),
+        "Projects" => crate::tr!(plugins::projects),
         _ => return None,
     })
 }
@@ -351,7 +351,7 @@ impl Places {
         for name in HOME_FOLDERS.iter().copied().chain([ATTACHED, PROJECTS]) {
             if let Err(error) = std::fs::create_dir_all(self.home.join(name)) {
                 self.note(crate::tr!(
-                    "не создать папку «{name}» в {home}: {error}",
+                    plugins::cannot_create_folder,
                     name = name,
                     home = self.home.display(),
                     error = error
@@ -400,7 +400,7 @@ impl Places {
             let target = to.join(&name);
             if target.symlink_metadata().is_ok() {
                 self.note(crate::tr!(
-                    "«{name}» осталось в {from}: в {to} уже есть такое",
+                    plugins::name_stayed_in,
                     name = name.to_string_lossy(),
                     from = from.display(),
                     to = to.display()
@@ -412,7 +412,7 @@ impl Places {
                     tracing::info!(target: "bus", "files: {} moved into {}", entry.path().display(), to.display())
                 }
                 Err(error) => self.note(crate::tr!(
-                    "«{name}» не перенеслось из {from} в {to}: {error}",
+                    plugins::name_was_not,
                     name = name.to_string_lossy(),
                     from = from.display(),
                     to = to.display(),

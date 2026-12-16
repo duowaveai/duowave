@@ -391,7 +391,7 @@ fn run(command: &mut Command) -> Result<Vec<u8>, String> {
         if began.elapsed() > COVER_WAIT {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(crate::tr!("кадр видео не успел сделаться"));
+            return Err(crate::tr!(plugins::video_frame_took));
         }
         std::thread::sleep(Duration::from_millis(25));
     };
@@ -399,7 +399,7 @@ fn run(command: &mut Command) -> Result<Vec<u8>, String> {
     if status.success() {
         Ok(out)
     } else {
-        Err(crate::tr!("кадр видео не сделался"))
+        Err(crate::tr!(plugins::video_frame_could))
     }
 }
 
@@ -412,14 +412,14 @@ fn by_ffmpeg(ffmpeg: &Path, source: &Path, at: f64, side: u32) -> Result<Vec<u8>
     if out.starts_with(&[0xFF, 0xD8, 0xFF]) {
         Ok(out)
     } else {
-        Err(crate::tr!("кадр видео не сделался"))
+        Err(crate::tr!(plugins::video_frame_could))
     }
 }
 
 /// A Mac's Quick Look thumbnail (PNG), made a JPEG.
 fn by_quick_look(source: &Path, side: u32, kept: &Path) -> Result<Vec<u8>, String> {
     if !cfg!(target_os = "macos") {
-        return Err(crate::tr!("кадр видео здесь не сделать: нужен ffmpeg"));
+        return Err(crate::tr!(plugins::no_video_frame));
     }
     let out = kept.join(format!(".cover-{}", crate::utils::ids::random_hex(6)));
     std::fs::create_dir_all(&out).map_err(|error| error.to_string())?;
@@ -430,8 +430,8 @@ fn by_quick_look(source: &Path, side: u32, kept: &Path) -> Result<Vec<u8>, Strin
         .and_then(|path| std::fs::read(path).ok());
     let _ = std::fs::remove_dir_all(&out);
     made?;
-    let picture = image::load_from_memory(&png.ok_or_else(|| crate::tr!("кадр видео не сделался"))?)
-        .map_err(|_| crate::tr!("кадр видео не сделался"))?;
+    let picture = image::load_from_memory(&png.ok_or_else(|| crate::tr!(plugins::video_frame_could))?)
+        .map_err(|_| crate::tr!(plugins::video_frame_could))?;
     let small = picture.thumbnail(side, side).to_rgb8();
     let mut bytes = std::io::Cursor::new(Vec::new());
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 82)

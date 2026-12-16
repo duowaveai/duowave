@@ -98,15 +98,15 @@ async fn list(Uses(parts): Uses<Parts>, caller: Caller) -> ApiResult<Value> {
         let up = view.is_some_and(|view| view.enabled && view.allowed && view.state == HelperState::Up);
         if !up {
             let why = match view {
-                Some(view) if !view.enabled => crate::tr!("выключен"),
-                Some(view) if !view.allowed => crate::tr!("не пускает «Что уходит из дома»"),
-                _ => crate::tr!("не на связи"),
+                Some(view) if !view.enabled => crate::tr!(services::off),
+                Some(view) if !view.allowed => crate::tr!(placement::kept_out_by_what),
+                _ => crate::tr!(placement::offline),
             };
             places.push(AppPlace::of(device, false, Some(why)));
             continue;
         }
         let Some(remote) = parts.helpers.remote(&setting) else {
-            places.push(AppPlace::of(device, false, Some(crate::tr!("нет ключа"))));
+            places.push(AppPlace::of(device, false, Some(crate::tr!(placement::no_key))));
             continue;
         };
         let read = crate::utils::http::client()
@@ -127,7 +127,7 @@ async fn list(Uses(parts): Uses<Parts>, caller: Caller) -> ApiResult<Value> {
                 }
                 places.push(place);
             }
-            None => places.push(AppPlace::of(device, false, Some(crate::tr!("не ответил")))),
+            None => places.push(AppPlace::of(device, false, Some(crate::tr!(placement::did_not_answer)))),
         }
     }
     Ok(ok(json!({ "apps": apps, "places": places })))
@@ -236,7 +236,7 @@ fn refusal(status: u16, text: &str) -> String {
         .ok()
         .and_then(|body| body.get("message").and_then(Value::as_str).map(str::to_string))
         .filter(|message| !message.trim().is_empty())
-        .unwrap_or_else(|| crate::tr!("Турбо не установил его код (HTTP {status})", status = status))
+        .unwrap_or_else(|| crate::tr!(plugins::turbo_did_not_install, status = status))
 }
 
 pub fn newer_or_same(theirs: &str, ours: &str) -> bool {

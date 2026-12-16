@@ -445,7 +445,7 @@ pub async fn dial_socket(State(dial): State<Arc<DialIn>>, request: Request, next
                 .and_then(|value| value.to_str().ok())
                 .and_then(crate::locale::from_accept);
             let error = crate::locale::with_language(language, async {
-                ApiError::forbidden(crate::tr!("Внешний пульт выключен."))
+                ApiError::forbidden(crate::tr!(services::remote_panel_is))
             })
             .await;
             return crate::platform::http::api::error_response(error, &path);
@@ -926,15 +926,13 @@ pub async fn arm(
     caller.zone_at_least(crate::platform::http::Zone::Home)?;
     let person = body.person.map(|id| id.trim().to_string()).filter(|id| !id.is_empty());
     if person.as_deref().is_some_and(|id| caller.gate().person(id).is_none()) {
-        return Err(ApiError::field("person", crate::tr!("Такого человека в доме нет.")));
+        return Err(ApiError::field("person", crate::tr!(devices::there_is_no_such_person)));
     }
     if dial.outside_name().is_none() && dial.paths().is_empty() {
-        return Err(ApiError::conflict(crate::tr!(
-            "Устройству пока некуда звонить. Хаб не слушает в сети дома, и у дома нет пересылки. Подключите пересылку: «Настройки» → «Устройства» → «Добавить устройство» → «Второй компьютер» → «Подключить по адресу и ключу»."
-        )));
+        return Err(ApiError::conflict(crate::tr!(devices::device_has_nowhere)));
     }
     if dial.pin().is_none() {
-        return Err(ApiError::unavailable(crate::tr!("Ключ хаба снаружи не читается. Перезапустите DuoWave.")));
+        return Err(ApiError::unavailable(crate::tr!(devices::hub_s_outside)));
     }
     dial.arm(caller.actor(), person);
     tracing::info!("dial: a key of «Подключить снаружи» is shown");

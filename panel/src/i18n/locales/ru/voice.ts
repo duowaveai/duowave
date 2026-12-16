@@ -128,6 +128,7 @@ export default {
     // «Управление экраном» голосом (docs/plans/touch-voice.md): кнопка острова и сессия, где каждая фраза — команда.
     pillScreen: 'Экран',
     pillScreenNote: 'управление экраном',
+    pillScreenStep: (step: number, of: number) => `шаг ${step} из ${of}`,
     pillScreenSay: 'Говорите команду для экрана.',
     pillScreenEnough: 'Хватит',
     pillLine: 'Поговорить с DuoWave',

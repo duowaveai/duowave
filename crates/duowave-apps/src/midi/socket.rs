@@ -214,7 +214,7 @@ async fn run(
 /// What the page asked: done, and an answer when it needs one.
 pub fn answer(service: &Arc<MidiService>, owner: u64, text: &str) -> Option<Value> {
     let Ok(frame) = serde_json::from_str::<Value>(text) else {
-        return Some(json!({ "t": "why", "text": crate::tr!("не JSON") }));
+        return Some(json!({ "t": "why", "text": crate::tr!(placement::not_json) }));
     };
     let field = |key: &str| frame.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
     let failed = |why: String| Some(json!({ "t": "why", "text": why, "of": frame.get("t") }));
@@ -248,10 +248,10 @@ pub fn answer(service: &Arc<MidiService>, owner: u64, text: &str) -> Option<Valu
         }
         "resume" => match service.resume(owner, &field("token")) {
             true => Some(json!({ "t": "resumed" })),
-            false => failed(crate::tr!("Прежний канал уже закрыт.")),
+            false => failed(crate::tr!(placement::previous_channel_is)),
         },
         "ping" => Some(json!({ "t": "pong", "at": frame.get("at"), "now": service.now_ms() })),
-        other => failed(crate::tr!("Кадр «{other}» не знаю.", other = other)),
+        other => failed(crate::tr!(placement::unknown_frame_other, other = other)),
     }
 }
 

@@ -205,8 +205,8 @@ impl Connector for ThinkingCardConnector {
         ConnectorManifest {
             id: "thinking-card".into(),
             kind: ConnectorKind::Lookup,
-            title: crate::tr!("Карточка в чате"),
-            description: crate::tr!("Мышление показывает найденное карточкой под ответом"),
+            title: crate::tr!(own_agent::card_in_chat),
+            description: crate::tr!(own_agent::thinking_shows_what),
             cloud: false,
             env: Vec::new(),
             // Its tool is the brain's own, not a station's skill.
@@ -220,9 +220,7 @@ impl Connector for ThinkingCardConnector {
     }
 
     fn status(&self) -> BoxFuture<'_, ConnectorStatus> {
-        Box::pin(async move {
-            ConnectorStatus::ready(crate::tr!("Мышление показывает найденное карточкой под ответом"))
-        })
+        Box::pin(async move { ConnectorStatus::ready(crate::tr!(own_agent::thinking_shows_what)) })
     }
 
     fn tools(&self) -> Vec<ToolContribution> {

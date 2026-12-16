@@ -44,9 +44,7 @@ pub fn routes<S: crate::plugins::RouteNeeds>() -> Router<S> {
 }
 
 fn history_of(history: &Option<Arc<crate::plugins::history::History>>) -> Result<Arc<History>, ApiError> {
-    history
-        .clone()
-        .ok_or_else(|| ApiError::conflict(crate::tr!("Истории приложений здесь нет: её папка не создаётся.")))
+    history.clone().ok_or_else(|| ApiError::conflict(crate::tr!(plugins::there_is_no_app)))
 }
 
 fn by_of(actor: Option<&crate::core::events::Actor>) -> Author {
@@ -80,16 +78,16 @@ async fn set_settings(
     let history = history_of(&history_service)?;
     let mut stored = settings.get(&PACKAGE_HISTORY, None).unwrap_or_else(|| json!({}));
     if let Some(place) = body.place {
-        let place = Place::parse(&place).ok_or_else(|| ApiError::field("place", crate::tr!("here, home или both")))?;
+        let place = Place::parse(&place).ok_or_else(|| ApiError::field("place", crate::tr!(plugins::here_home_or)))?;
         if place != Place::Here && !history.on_station() {
-            return Err(ApiError::field("place", crate::tr!("компьютер хранит историю у себя")));
+            return Err(ApiError::field("place", crate::tr!(plugins::computer_keeps_history)));
         }
         stored["place"] = json!(place);
     }
     for (key, value) in [("budgetMb", body.budget_mb), ("days", body.days), ("steps", body.steps)] {
         if let Some(value) = value {
             if value == 0 {
-                return Err(ApiError::field(key, crate::tr!("больше нуля")));
+                return Err(ApiError::field(key, crate::tr!(plugins::more_than_zero)));
             }
             stored[key] = json!(value);
         }
@@ -152,7 +150,7 @@ async fn compare(
             Some(record) => history
                 .resolve(&id, &record)
                 .map(Some)
-                .ok_or_else(|| ApiError::not_found(crate::tr!("Такой записи нет."))),
+                .ok_or_else(|| ApiError::not_found(crate::tr!(always_on::there_is_no))),
             None => Ok(None),
         }
     };
@@ -171,9 +169,11 @@ async fn record(
 ) -> ApiResult<Value> {
     admin(&caller)?;
     let history = history_of(&history_service)?;
-    let record = history.resolve(&id, &record).ok_or_else(|| ApiError::not_found(crate::tr!("Такой записи нет.")))?;
+    let record =
+        history.resolve(&id, &record).ok_or_else(|| ApiError::not_found(crate::tr!(always_on::there_is_no)))?;
     history.ensure_local(&record).await;
-    let view = history.record_view(&id, &record).ok_or_else(|| ApiError::not_found(crate::tr!("Такой записи нет.")))?;
+    let view =
+        history.record_view(&id, &record).ok_or_else(|| ApiError::not_found(crate::tr!(always_on::there_is_no)))?;
     let data = view
         .record
         .data
@@ -190,16 +190,17 @@ async fn file(
 ) -> ApiResult<Value> {
     admin(&caller)?;
     let history = history_of(&history_service)?;
-    let record = history.resolve(&id, &record).ok_or_else(|| ApiError::not_found(crate::tr!("Такой записи нет.")))?;
+    let record =
+        history.resolve(&id, &record).ok_or_else(|| ApiError::not_found(crate::tr!(always_on::there_is_no)))?;
     history.ensure_local(&record).await;
     let tree = history
         .record(&record)
         .map(|record| record.tree)
-        .ok_or_else(|| ApiError::not_found(crate::tr!("Записи нет.")))?;
+        .ok_or_else(|| ApiError::not_found(crate::tr!(plugins::no_record)))?;
     let bytes = history
         .file_at(&tree, &path)
-        .ok_or_else(|| ApiError::not_found(crate::tr!("Нет файла {path}.", path = path)))?;
-    let content = String::from_utf8(bytes).map_err(|_| ApiError::bad_request(crate::tr!("Файл не текстовый.")))?;
+        .ok_or_else(|| ApiError::not_found(crate::tr!(plugins::no_file_path, path = path)))?;
+    let content = String::from_utf8(bytes).map_err(|_| ApiError::bad_request(crate::tr!(plugins::file_is_not_text)))?;
     Ok(ok(json!({ "path": path, "content": content })))
 }
 
@@ -212,7 +213,7 @@ pub struct RestoreQuery {
 fn what_of(text: Option<&str>) -> Result<What, ApiError> {
     match text {
         None => Ok(What::Code),
-        Some(text) => What::parse(text).ok_or_else(|| ApiError::field("what", crate::tr!("code, data или code+data"))),
+        Some(text) => What::parse(text).ok_or_else(|| ApiError::field("what", crate::tr!(plugins::code_data_or))),
     }
 }
 
@@ -225,7 +226,7 @@ async fn restore_plan(
     admin(&caller)?;
     let history = history_of(&history_service)?;
     let record =
-        history.resolve(&id, &query.record).ok_or_else(|| ApiError::not_found(crate::tr!("Такой записи нет.")))?;
+        history.resolve(&id, &query.record).ok_or_else(|| ApiError::not_found(crate::tr!(always_on::there_is_no)))?;
     history.ensure_local(&record).await;
     Ok(ok(history.restore_plan(&id, &record, what_of(query.what.as_deref())?)?))
 }
@@ -248,7 +249,7 @@ pub async fn restore(
     let actor = admin(&caller)?;
     let history = history_of(&history_service)?;
     let record =
-        history.resolve(&id, &body.record).ok_or_else(|| ApiError::not_found(crate::tr!("Такой записи нет.")))?;
+        history.resolve(&id, &body.record).ok_or_else(|| ApiError::not_found(crate::tr!(always_on::there_is_no)))?;
     history.ensure_local(&record).await;
     let what = what_of(body.what.as_deref())?;
     let report =
@@ -289,7 +290,7 @@ pub fn start_agent(
     message: String,
 ) -> Result<(), ApiError> {
     if !dialog.enabled() {
-        return Err(ApiError::conflict(crate::tr!("Модель не выбрана: добавьте её в «Настройки» → «Модель».")));
+        return Err(ApiError::conflict(crate::tr!(plugins::no_model_chosen)));
     }
     let principal = caller.principal().map(|principal| principal.id.clone()).unwrap_or_default();
     let key = format!("workshop:{principal}:{id}");
@@ -320,9 +321,7 @@ async fn merge(
     let actor = admin(&caller)?;
     let history = history_of(&history_service)?;
     let record = if body.record == "upstream" {
-        history
-            .upstream_record(&id)
-            .ok_or_else(|| ApiError::conflict(crate::tr!("Новой версии исходного приложения нет.")))?
+        history.upstream_record(&id).ok_or_else(|| ApiError::conflict(crate::tr!(plugins::there_is_no_new_version)))?
     } else {
         history
             .resolve(&id, &body.record)
@@ -332,7 +331,7 @@ async fn merge(
                     .then(|| body.record.clone())
                     .filter(|r| history.record(r).is_some())
             })
-            .ok_or_else(|| ApiError::not_found(crate::tr!("Такой записи нет.")))?
+            .ok_or_else(|| ApiError::not_found(crate::tr!(always_on::there_is_no)))?
     };
     history.ensure_local(&record).await;
     let asked = body.asked.map(|asked| asked.trim().chars().take(600).collect::<String>()).filter(|a| !a.is_empty());
@@ -367,7 +366,7 @@ async fn answer(
 ) -> ApiResult<Value> {
     admin(&caller)?;
     if body.choice.trim().is_empty() {
-        return Err(ApiError::field("choice", crate::tr!("ответ на вопрос")));
+        return Err(ApiError::field("choice", crate::tr!(plugins::answer_to_question)));
     }
     let message = workshop.answer_merge(&id, &body.choice)?;
     start_agent(&dialog, &workshop, &caller, &id, message)?;

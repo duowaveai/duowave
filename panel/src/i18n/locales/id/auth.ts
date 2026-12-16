@@ -1,0 +1,53 @@
+// Indonesian: a draft by scripts/i18n/draft-panel.mjs from en/auth.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/auth';
+
+const id: PartialTranslation<typeof ru> = {
+    passwordShort: 'Kata sandi perlu minimal 8 karakter.',
+    passwordsDiffer: 'Kata sandi tidak cocok.',
+    codeNeeded: 'Masukkan kode penyiapan: kode itu ditampilkan penginstal atau log DuoWave.',
+    nameNeeded: 'Masukkan nama Anda.',
+    welcome: 'Selamat datang di DuoWave',
+    panel: 'Panel',
+    setupSteps: 'Pertama atur kata sandi administrator: siapa yang mengaturnya lebih dulu mengelola panel. Lalu Anda memilih di mana DuoWave akan berjalan dan apa yang akan dilakukannya.',
+    loginNamed: 'Masukkan nama dan kata sandi yang diberikan administrator kepada Anda.',
+    loginPassword: 'Masukkan kata sandi administrator.',
+    setupCode: 'Kode penyiapan',
+    setupCodeHint: 'Cari baris “penyiapan panel pertama” di log DuoWave. Di Mac ada di logs/duowave.log, di Docker ditampilkan oleh docker compose logs gateway.',
+    setupCodeHintStation: (address: string) =>
+        `Penginstal menampilkannya di akhir pemasangan di speaker. Jika kode hilang, jalankan ini di Terminal komputer: ssh -p 2222 root@${address} "grep 'penyiapan panel pertama' /data/opt/duowave/gateway/gateway.log | tail -n 1"`,
+    name: 'Nama',
+    adminPassword: 'Kata sandi administrator',
+    password: 'Kata sandi',
+    passwordPlaceholder: '8 karakter atau lebih',
+    passwordAgain: 'Ulangi kata sandi',
+    wait: 'Sebentar…',
+    saveAndEnter: 'Simpan dan masuk',
+    enter: 'Masuk',
+    setupNoteCode: 'Anda menyiapkan dari komputer lain, bukan komputer tempat DuoWave berjalan, jadi kode diperlukan. Kata sandi disimpan di basis data DuoWave sebagai hash.',
+    setupNote: 'Kata sandi disimpan di basis data DuoWave sebagai hash. Orang dan haknya bisa Anda tambahkan nanti: “Pengaturan” → “Orang dan akses”.',
+    loginNote: 'Panel akan mengingat perangkat ini selama sebulan.',
+    codeTitle: 'Kode dari aplikasi',
+    codeLead: 'Anda masuk dari luar rumah. Buka aplikasi kode di ponsel Anda dan masukkan kode DuoWave.',
+    code: 'Kode',
+    recoveryCode: 'Kode pemulihan',
+    useRecovery: 'Tidak ada kode? Masuk dengan kode pemulihan',
+    useCode: 'Masukkan kode dari aplikasi',
+    codeNeeded6: 'Masukkan enam digit dari aplikasi.',
+    recoveryNeeded: 'Masukkan kode pemulihan.',
+    remember: 'Ingat perangkat ini selama 30 hari',
+    rememberNote: 'Setelah itu kata sandi saja cukup di sini. Jangan centang di perangkat orang lain.',
+    back: 'Kembali',
+    codeNote: 'Dari luar rumah Anda perlu kata sandi dan kode. Masuk berlaku sebulan sejak pemakaian terakhir.',
+    windowOnly: 'Belum ada kata sandi untuk masuk dari browser. Buka aplikasi DuoWave di komputer tempat aplikasi itu terpasang.',
+    windowOnlyHow: 'Kata sandi diatur di aplikasi: Pengaturan → Perangkat → Tambah perangkat. Dengan itu Anda juga bisa masuk dari ponsel.',
+    firstPasswordLead: 'Atur kata sandi. Dengan itu Anda bisa masuk ke panel dari ponsel dan perangkat lain.',
+    firstPasswordNew: 'Kata sandi baru, minimal 8 karakter',
+    firstPasswordRepeat: 'Sekali lagi',
+    firstPasswordSave: 'Atur kata sandi',
+    firstPasswordSaving: 'Mengatur…',
+    firstPasswordNote: 'Setelah itu DuoWave mulai mendengarkan di jaringan rumah. Jendela aplikasi tersambung ulang dengan sendirinya.',
+    firstPasswordSpeaker: 'Atur kata sandi sebelum speaker. Dengan itu speaker, ponsel, dan komputer lain menemukan rumah ini.',
+};
+
+export default id;

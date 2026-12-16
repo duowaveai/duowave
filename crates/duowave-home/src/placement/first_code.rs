@@ -41,23 +41,17 @@ pub fn tail(log: &str, count: usize) -> Vec<String> {
 /// this one's; a log moved aside since is read whole), waited for up to `wait`. No code by then — the log's last lines.
 pub fn station_lines(log: &Path, since: u64, configured: Option<bool>, wait: Duration) -> Vec<String> {
     if configured == Some(true) {
-        return vec![crate::tr!("У пульта уже есть пароль: входите с ним.")];
+        return vec![crate::tr!(placement::panel_has_its)];
     }
     let deadline = Instant::now() + wait;
     loop {
         let bytes = std::fs::read(log).unwrap_or_default();
         let from = if (bytes.len() as u64) < since { 0 } else { since as usize };
         if let Some(code) = last_code(&String::from_utf8_lossy(&bytes[from..])) {
-            return vec![crate::tr!(
-                "Код первой настройки пульта: {code} — пульт спросит его вместе с паролем.",
-                code = code
-            )];
+            return vec![crate::tr!(placement::panel_s_first, code = code)];
         }
         if Instant::now() >= deadline {
-            let mut lines = vec![crate::tr!(
-                "Кода первой настройки в журнале пока нет. Последние строки журнала {log}:",
-                log = log.display()
-            )];
+            let mut lines = vec![crate::tr!(placement::no_first_setup, log = log.display())];
             lines
                 .extend(tail(&String::from_utf8_lossy(&bytes), TAIL_LINES).into_iter().map(|line| format!("  {line}")));
             return lines;

@@ -129,9 +129,9 @@ async fn size(Uses(bus): Uses<Arc<Bus>>, caller: Caller, Query(query): Query<Siz
     caller.permitted(PLUGINS_MANAGE)?;
     let files = files(&bus)?;
     let address = Address::parse(&query.address).map_err(ApiError::bad_request)?;
-    let spot = files.places().spot(&address).ok_or_else(|| ApiError::not_found(crate::tr!("нет такой папки")))?;
+    let spot = files.places().spot(&address).ok_or_else(|| ApiError::not_found(crate::tr!(plugins::no_such_folder)))?;
     let root =
-        path::existing(&spot.root, &spot.rest).map_err(|_| ApiError::not_found(crate::tr!("этой папки сейчас нет")))?;
+        path::existing(&spot.root, &spot.rest).map_err(|_| ApiError::not_found(crate::tr!(plugins::this_folder_is)))?;
     let counted = tokio::task::spawn_blocking(move || count(&root)).await.map_err(ApiError::internal)?;
     Ok(ok(json!({ "files": counted.0, "bytes": counted.1, "partial": counted.2 })))
 }
@@ -164,11 +164,11 @@ fn count(root: &std::path::Path) -> (u64, u64, bool) {
 }
 
 fn files(bus: &Bus) -> Result<Arc<Files>, ApiError> {
-    bus.files().ok_or_else(|| ApiError::unavailable(crate::tr!("папок здесь нет")))
+    bus.files().ok_or_else(|| ApiError::unavailable(crate::tr!(plugins::there_are_no)))
 }
 
 fn folders(files: &Files) -> Result<Arc<Folders>, ApiError> {
-    files.folders().ok_or_else(|| ApiError::unavailable(crate::tr!("папок здесь нет")))
+    files.folders().ok_or_else(|| ApiError::unavailable(crate::tr!(plugins::there_are_no)))
 }
 
 /// The role a person sees folders with: a key and the gateway see what the admin sees.
@@ -346,9 +346,7 @@ struct AttachBody {
 async fn attach(Uses(bus): Uses<Arc<Bus>>, caller: Caller, Body(body): Body<AttachBody>) -> ApiResult<Rule> {
     let principal = admin_here(&caller)?;
     let files = files(&bus)?;
-    files
-        .drives()
-        .ok_or_else(|| ApiError::forbidden(crate::tr!("здесь ничего не подключают (FOLDERS=0 или колонка)")))?;
+    files.drives().ok_or_else(|| ApiError::forbidden(crate::tr!(plugins::nothing_can_be_connected)))?;
     let folders = folders(&files)?;
     let path = PathBuf::from(body.path.trim());
     folders
@@ -360,14 +358,9 @@ async fn attach(Uses(bus): Uses<Arc<Bus>>, caller: Caller, Body(body): Body<Atta
 async fn pick(Uses(bus): Uses<Arc<Bus>>, caller: Caller) -> ApiResult<Value> {
     let principal = admin_here(&caller)?;
     let files = files(&bus)?;
-    files
-        .drives()
-        .ok_or_else(|| ApiError::forbidden(crate::tr!("здесь ничего не подключают (FOLDERS=0 или колонка)")))?;
-    let picker = PICKER
-        .get()
-        .cloned()
-        .ok_or_else(|| ApiError::conflict(crate::tr!("окна выбора здесь нет: впишите путь к папке")))?;
-    let Some(path) = picker(crate::tr!("Подключить папку к DuoWave")).await else {
+    files.drives().ok_or_else(|| ApiError::forbidden(crate::tr!(plugins::nothing_can_be_connected)))?;
+    let picker = PICKER.get().cloned().ok_or_else(|| ApiError::conflict(crate::tr!(plugins::there_is_no_picker)))?;
+    let Some(path) = picker(crate::tr!(plugins::connect_folder_to)).await else {
         return Ok(ok(json!({ "cancelled": true })));
     };
     let rule =
@@ -382,7 +375,7 @@ fn may_answer(caller: &Caller, offer: &Offer) -> Result<Principal, ApiError> {
             let principal = caller.permitted(&use_of(CapabilityName::Plugins))?.clone();
             caller.zone_at_least(Zone::Home)?;
             if principal.role == Some(Role::Guest) {
-                return Err(ApiError::forbidden(crate::tr!("гостю флешку не открыть")));
+                return Err(ApiError::forbidden(crate::tr!(plugins::guest_cannot_open)));
             }
             Ok(principal)
         }
@@ -391,15 +384,15 @@ fn may_answer(caller: &Caller, offer: &Offer) -> Result<Principal, ApiError> {
 }
 
 async fn look(Uses(bus): Uses<Arc<Bus>>, caller: Caller, UrlPath(id): UrlPath<String>) -> ApiResult<Rule> {
-    let drives = files(&bus)?.drives().ok_or_else(|| ApiError::not_found(crate::tr!("предложений здесь нет")))?;
-    let offer = drives.offer(&id).ok_or_else(|| ApiError::not_found(crate::tr!("этого предложения уже нет")))?;
+    let drives = files(&bus)?.drives().ok_or_else(|| ApiError::not_found(crate::tr!(plugins::there_are_no_offers)))?;
+    let offer = drives.offer(&id).ok_or_else(|| ApiError::not_found(crate::tr!(plugins::this_offer_is)))?;
     let principal = may_answer(&caller, &offer)?;
     drives.look(&id, Some(&principal.id)).map(ok).map_err(ApiError::bad_request)
 }
 
 async fn skip(Uses(bus): Uses<Arc<Bus>>, caller: Caller, UrlPath(id): UrlPath<String>) -> ApiResult<Value> {
-    let drives = files(&bus)?.drives().ok_or_else(|| ApiError::not_found(crate::tr!("предложений здесь нет")))?;
-    let offer = drives.offer(&id).ok_or_else(|| ApiError::not_found(crate::tr!("этого предложения уже нет")))?;
+    let drives = files(&bus)?.drives().ok_or_else(|| ApiError::not_found(crate::tr!(plugins::there_are_no_offers)))?;
+    let offer = drives.offer(&id).ok_or_else(|| ApiError::not_found(crate::tr!(plugins::this_offer_is)))?;
     may_answer(&caller, &offer)?;
     drives.skip(&id).map_err(ApiError::bad_request)?;
     Ok(ok(json!({ "skipped": id })))
@@ -440,18 +433,18 @@ async fn reveal(Uses(bus): Uses<Arc<Bus>>, caller: Caller, Body(body): Body<Reve
     caller.zone_at_least(Zone::Local)?;
     let files = files(&bus)?;
     let address = Address::parse(&body.address).map_err(ApiError::bad_request)?;
-    let spot = files.places().spot(&address).ok_or_else(|| ApiError::not_found(crate::tr!("нет такой папки")))?;
+    let spot = files.places().spot(&address).ok_or_else(|| ApiError::not_found(crate::tr!(plugins::no_such_folder)))?;
     if matches!(spot.kind, Kind::App | Kind::Person | Kind::Work) {
-        return Err(ApiError::forbidden(crate::tr!("эту папку не показать")));
+        return Err(ApiError::forbidden(crate::tr!(plugins::this_folder_cannot)));
     }
     if let Some(folders) = files.folders() {
         if !folders.rule(&spot.folder).sees(role_of(&principal)) {
-            return Err(ApiError::not_found(crate::tr!("нет такой папки")));
+            return Err(ApiError::not_found(crate::tr!(plugins::no_such_folder)));
         }
     }
     let shown =
-        path::existing(&spot.root, &spot.rest).map_err(|_| ApiError::not_found(crate::tr!("этой папки сейчас нет")))?;
-    open_in_files(&shown).map_err(|error| ApiError::internal(crate::tr!("не открылась: {error}", error = error)))?;
+        path::existing(&spot.root, &spot.rest).map_err(|_| ApiError::not_found(crate::tr!(plugins::this_folder_is)))?;
+    open_in_files(&shown).map_err(|error| ApiError::internal(crate::tr!(plugins::did_not_open, error = error)))?;
     Ok(ok(json!({ "shown": address })))
 }
 

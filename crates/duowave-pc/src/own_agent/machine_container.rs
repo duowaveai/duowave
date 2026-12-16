@@ -157,11 +157,11 @@ pub async fn ask(spec: &Spec, word: &str, wait: Duration, cancel: &CancellationT
             return Ok(answer);
         }
         if cancel.is_cancelled() {
-            return Err(crate::tr!("Остановлено."));
+            return Err(crate::tr!(services::stopped));
         }
         if Instant::now() >= until {
             return Err(crate::tr!(
-                "Контейнер агента не отвечает ({address}). Он запущен? Смотрите deploy/server/agent.yaml.",
+                own_agent::agent_s_container,
                 address = &format!("{}:{}", spec.address, spec.control)
             ));
         }
@@ -263,7 +263,7 @@ impl Machine {
         machine.spec.peers.look_up().await;
         let said = ask(&machine.spec, "start", START_WAIT, &CancellationToken::new()).await?;
         if !matches!(said.as_str(), "starting" | "running") {
-            return Err(crate::tr!("Контейнер агента не запустил агента ({said}).", said = &said));
+            return Err(crate::tr!(own_agent::agent_s_container_did, said = &said));
         }
         Ok(machine)
     }

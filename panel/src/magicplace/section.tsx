@@ -13,12 +13,12 @@
 
 import { useEffect, useState } from 'preact/hooks';
 
-import type { AgentCard, CatalogEntry, SystemBlock, VoiceLabEngine } from '../api';
+import type { AgentCard, CatalogEntry, CatalogFace, SystemBlock, VoiceLabEngine } from '../api';
 import { useHomeDevices } from '../home-devices';
 import { placeDevice } from '../home-model';
 import { tr } from '../i18n';
 import { KCheck, KSearch, KSettings } from '../kit/icons';
-import { Button, Chip, IconButton, Note, SkeletonRows } from '../kit/parts';
+import { Button, Chip, ChipButton, IconButton, Note, SkeletonRows } from '../kit/parts';
 import { useLinkedItem, usePanel } from '../shell/context';
 import type { PanelState } from '../shell/context';
 import { registeredPlugins } from '../shell/registry';
@@ -52,6 +52,7 @@ import {
     kindOf,
     kindTitle,
     passes,
+    placeFilters,
     placeOfEntry,
     placeTitle,
     recommendedHere,
@@ -62,6 +63,20 @@ import {
 } from './filters';
 import { matchesQuery } from './search';
 import { StoreSettings } from './settings';
+import {
+    ConnectionsShelf,
+    LanguagesShelf,
+    OVERVIEW_ROW,
+    SetAction,
+    SetPage,
+    SetsShelf,
+    Shelf,
+    ShelfHead,
+    ShelfTabs,
+    shelfFrom,
+    shelfSearch,
+    useMcpView,
+} from './shelves';
 import { noteStoreChange } from './state';
 import '../kit/areas/apps.css';
 
@@ -83,6 +98,8 @@ export function openTarget(entry: CatalogEntry, go: PanelState['go']): (() => vo
     if (entry.kind === 'theme') return () => go('settings', 'look');
     // An AI tool from the catalog is one of «Подключения»: its window says whether its program is found and signed in.
     if (entry.kind === 'agent') return () => go('settings', 'connections', `tool:${entry.id}`);
+    // A set's page is in «Настройки → Агент», beside «Скиллы» (docs/plans/connections.md, §4).
+    if (entry.kind === 'set') return () => go('settings', 'agent', `set:${entry.id}`);
     const plugin = registeredPlugins().find((plugin) => plugin.id === entry.id || plugin.id === `package.${entry.id}`);
     const section = plugin?.sections?.find((section) => section.nav !== 'link') ?? plugin?.sections?.[0];
     if (section) return () => go(section.id);
@@ -147,6 +164,7 @@ function kindWord(entry: CatalogEntry): string {
     if (kind === 'theme') return t.wordTheme;
     if (kind === 'agent') return t.wordAgent;
     if (kind === 'word') return t.wordWord;
+    if (kind === 'set') return tr.catalog.kindSet;
     const faces = entry.faces ?? [];
     if (faces.includes('widget')) return t.wordWidget;
     if (faces.includes('skill') && !faces.includes('window')) return t.wordSkill;
@@ -165,6 +183,45 @@ const partOf = (entry: CatalogEntry): Part => {
 
 const partTitle = (part: Part): string => (part === 'widgets' ? tr.apps.partWidgets : kindTitle(part));
 
+/** The parts each shelf shows (docs/plans/connections.md, §6): «Обзор» all of them, a few of each. */
+const SHELF_PARTS: Record<Shelf, Part[]> = {
+    overview: PARTS,
+    apps: ['widgets', 'app', 'agent'],
+    characters: ['character', 'word'],
+    themes: ['theme'],
+    connections: [],
+    sets: [],
+    languages: [],
+};
+
+/** Where «Все N» of a part leads: its shelf, and the filter that shows the part alone there. */
+function partShelf(part: Part): [Shelf, Filters] {
+    if (part === 'widgets') return ['apps', { ...NO_FILTERS, face: 'widget' }];
+    if (part === 'agent') return ['apps', { ...NO_FILTERS, kind: 'agent' }];
+    if (part === 'character' || part === 'word') return ['characters', NO_FILTERS];
+    if (part === 'theme') return ['themes', NO_FILTERS];
+    return ['apps', NO_FILTERS];
+}
+
+/** A link's filter on its shelf: a kind that is a shelf of its own is that shelf, not a filter; words and agents stay one. */
+function shelfFilters(asked: Filters): Filters {
+    const own = asked.kind === 'character' || asked.kind === 'theme' || asked.kind === 'set' || asked.kind === 'app';
+    return own ? { ...asked, kind: null } : asked;
+}
+
+/** The apps shelf's «Вид»: the faces of an app, by their plural names. */
+const FACE_CHIPS: CatalogFace[] = ['widget', 'skill', 'window', 'schedule'];
+const facesTitle = (face: CatalogFace): string =>
+    face === 'widget' ? tr.magicplace.faceWidgets : face === 'skill' ? tr.magicplace.faceSkills : face === 'window' ? tr.magicplace.faceWindows : tr.magicplace.faceSchedules;
+
+/** Where an app runs, as a small word on its row: «в DuoWave», «на колонке». */
+function placeWord(entry: CatalogEntry): string {
+    const place = placeOfEntry(entry);
+    if (!place) return '';
+    const title = placeTitle(place);
+    return title.charAt(0).toLocaleLowerCase() + title.slice(1);
+}
+
 /** What a link's filter shows, in words: «Слова», «Виджет · На компьютере». */
 function filterLine(filters: Filters): string {
     return [
@@ -182,6 +239,8 @@ function filterLine(filters: Filters): string {
  * says so with a check (board `PcCatalog`), its window has «Открыть».
  */
 function Action({ entry, actions, kind = 'plain', open }: { entry: CatalogEntry; actions: PackageActions; kind?: 'plain' | 'dark' | 'outline'; open?: (() => void) | null }) {
+    // A set is added, not installed (decision 11): «Добавить», then «Добавлено ✓».
+    if (entry.kind === 'set') return <SetAction entry={entry} actions={actions} kind={kind} />;
     const busy = actions.busy[entry.id];
     const manage = canManage(entry.kind);
     const t = tr.apps;
@@ -249,6 +308,10 @@ function Cell({ entry, actions, onOpen, word }: { entry: CatalogEntry; actions: 
                     <span class="k-row-t">{entry.title}</span>
                     {/* No line of its own: where it runs, by the gateway's word (the place the home gives it). */}
                     <span class="k-row-s k-apps-clamp">{entry.description || placeOf(entry.kind, entry.runtime, entry.runs, entry.place)}</span>
+                    {/* An app's kind and place in small words (the scheme's screen 5): «виджет · на колонке». */}
+                    {entry.description && (kindOf(entry) === 'app' || kindOf(entry) === 'agent') && (
+                        <span class="k-row-s">{[kindWord(entry), placeWord(entry)].filter(Boolean).join(' · ')}</span>
+                    )}
                     {word && <span class="k-row-s">{tr.apps.wordWith(word)}</span>}
                     {entry.reason && !isInstalled(entry) && <span class="k-row-s">{entry.reason}</span>}
                     <NoteLine note={actions.notes[entry.id]} />
@@ -305,17 +368,27 @@ export function MagicPlaceSection() {
     const linked = useLinkedItem('magicplace', STORE_TAB);
     const actions = usePackageActions(() => void catalog.reload());
     const [query, setQuery] = useState('');
-    const [filters, setFilters] = useState<Filters>(() => filtersFrom(linked.query));
+    const [filters, setFilters] = useState<Filters>(() => shelfFilters(filtersFrom(linked.query)));
     const [settings, setSettings] = useState(false);
     const [showBlocked, setShowBlocked] = useState(false);
     const [otherShown, setOtherShown] = useState(false);
+    // The seven shelves (docs/plans/connections.md, §6): a link may name one (`?shelf=sets`) or a filter that is one.
+    const [shelf, setShelfNow] = useState<Shelf>(() => shelfFrom(linked.query) ?? 'overview');
+    const mcp = useMcpView();
+    const toShelf = (next: Shelf, nextFilters: Filters = NO_FILTERS) => {
+        setShelfNow(next);
+        setFilters(nextFilters);
+        setShowBlocked(false);
+    };
 
     // Ссылка с фильтром («Персонажи» → «Каталог», «Новый виджет» → «Каталог», «Найти слово»): фильтр — её, и когда
     // каталог уже открыт.
     const asked = filtersFrom(linked.query);
-    const askedKey = `${asked.kind}|${asked.face}|${asked.place}|${asked.state}`;
+    const askedShelf = shelfFrom(linked.query);
+    const askedKey = `${asked.kind}|${asked.face}|${asked.place}|${asked.state}|${linked.query.shelf ?? ''}`;
     useEffect(() => {
-        if (filtering(asked)) setFilters(asked);
+        if (askedShelf) setShelfNow(askedShelf);
+        if (filtering(asked)) setFilters(shelfFilters(asked));
     }, [askedKey]);
     // Окно прочитало каталог — точке в доке и виджету тот же снимок.
     useEffect(() => {
@@ -342,24 +415,31 @@ export function MagicPlaceSection() {
     const fresh = all
         .filter((entry) => isNew(entry) && goesHere(entry) && !recommendedHere(entry))
         .sort((a, b) => (b.addedAt ?? '').localeCompare(a.addedAt ?? ''));
-    const picked = browsing ? [...recommended, ...fresh].slice(0, PICKED) : [];
+    const picked = browsing && shelf === 'overview' ? [...recommended, ...fresh].slice(0, PICKED) : [];
     const pickedIds = new Set(picked.map((entry) => entry.id));
     const listed = here.filter((entry) => !pickedIds.has(entry.id));
     const linkedEntry = linked.item ? view?.packages.find((entry) => entry.id === linked.item) : undefined;
     const status = catalogStatus(catalog);
     const loading = !view && !catalog.error && !catalog.absent;
-    const parts = PARTS.map((part) => ({ part, entries: listed.filter((entry) => partOf(entry) === part) })).filter((group) => group.entries.length > 0);
+    // A shelf's parts; «Обзор» shows a few of each with «Все N», a search shows all it finds.
+    const shelfParts = SHELF_PARTS[shelf];
+    const withParts = shelfParts.length > 0;
+    const few = shelf === 'overview' && browsing;
+    const parts = shelfParts.map((part) => ({ part, entries: listed.filter((entry) => partOf(entry) === part) })).filter((group) => group.entries.length > 0);
+    const blockedHere = blocked.filter((entry) => shelfParts.includes(partOf(entry)));
+    const setEntries = searched.filter((entry) => kindOf(entry) === 'set' && goesHere(entry));
 
     return (
         <>
             <div class="k-apps-catalog-top">
                 <label class="k-apps-search">
                     <KSearch size={18} />
-                    <span class="k-hide">{t.searchCatalog}</span>
-                    <input type="search" autocomplete="off" placeholder={t.searchCatalog} value={query} onInput={(event) => setQuery((event.target as HTMLInputElement).value)} />
+                    <span class="k-hide">{shelfSearch(shelf)}</span>
+                    <input type="search" autocomplete="off" placeholder={shelfSearch(shelf)} value={query} onInput={(event) => setQuery((event.target as HTMLInputElement).value)} />
                 </label>
                 <IconButton icon={KSettings} label={t.catalogSettings} onClick={() => setSettings(true)} />
             </div>
+            <ShelfTabs shelf={shelf} onShelf={(next) => toShelf(next)} />
 
             {status && <Note tone={status.tone === 'warning' ? 'warn' : undefined}>{status.text}</Note>}
             {feedLines(view).map((line) => (
@@ -367,7 +447,43 @@ export function MagicPlaceSection() {
                     {line}
                 </Note>
             ))}
-            {filtering(filters) && (
+            {/* «Приложения»: where it runs and its kind as chips (the scheme's screen 5); agents are a view of the apps. */}
+            {shelf === 'apps' && (
+                <>
+                    <div class="k-apps-filter-row" role="group" aria-label={tr.magicplace.whereRuns}>
+                        <span class="k-apps-filter-label">{tr.magicplace.whereRuns}</span>
+                        <ChipButton filter selected={!filters.place} onClick={() => setFilters({ ...filters, place: null })}>
+                            {tr.magicplace.all}
+                        </ChipButton>
+                        {placeFilters().map((place) => (
+                            <ChipButton key={place} filter selected={filters.place === place} onClick={() => setFilters({ ...filters, place: filters.place === place ? null : place })}>
+                                {placeTitle(place)}
+                            </ChipButton>
+                        ))}
+                    </div>
+                    <div class="k-apps-filter-row" role="group" aria-label={tr.magicplace.kindLabel}>
+                        <span class="k-apps-filter-label">{tr.magicplace.kindLabel}</span>
+                        {FACE_CHIPS.map((face) => (
+                            <ChipButton
+                                key={face}
+                                filter
+                                selected={filters.face === face}
+                                onClick={() => setFilters({ ...filters, kind: null, face: filters.face === face ? null : face })}
+                            >
+                                {facesTitle(face)}
+                            </ChipButton>
+                        ))}
+                        <ChipButton
+                            filter
+                            selected={filters.kind === 'agent'}
+                            onClick={() => setFilters({ ...filters, face: null, kind: filters.kind === 'agent' ? null : 'agent' })}
+                        >
+                            {tr.magicplace.kindAgents}
+                        </ChipButton>
+                    </div>
+                </>
+            )}
+            {filtering(filters) && shelf !== 'apps' && (
                 <div class="k-apps-filtered" role="status">
                     <span>{t.filtered(filterLine(filters))}</span>
                     <Button size="sm" onClick={() => setFilters(NO_FILTERS)}>
@@ -376,9 +492,9 @@ export function MagicPlaceSection() {
                 </div>
             )}
 
-            {loading && <Loading />}
+            {loading && (withParts || shelf === 'sets') && <Loading />}
 
-            {picked.length > 0 && (
+            {shelf === 'overview' && picked.length > 0 && (
                 <section class="k-section k-apps-picked" aria-labelledby="k-apps-picked">
                     <h2 id="k-apps-picked" class="k-apps-h2">
                         {t.picked}
@@ -391,25 +507,36 @@ export function MagicPlaceSection() {
                 </section>
             )}
 
+            {(shelf === 'overview' || shelf === 'sets') && !loading && (
+                <SetsShelf entries={setEntries} mcp={mcp} actions={actions} preview={shelf === 'overview'} onAll={() => toShelf('sets')} onOpen={linked.open} />
+            )}
+            {(shelf === 'overview' || shelf === 'connections') && (
+                <ConnectionsShelf mcp={mcp} query={query} preview={shelf === 'overview'} onAll={() => toShelf('connections')} />
+            )}
+
             {parts.map(({ part, entries }) => (
                 <section key={part} class="k-section" aria-labelledby={`k-apps-part-${part}`}>
-                    <h2 id={`k-apps-part-${part}`} class="k-apps-part">
-                        {partTitle(part)}
-                    </h2>
+                    <ShelfHead
+                        id={`k-apps-part-${part}`}
+                        title={partTitle(part)}
+                        all={few && entries.length > OVERVIEW_ROW ? tr.magicplace.allCount(entries.length) : undefined}
+                        onAll={() => toShelf(...partShelf(part))}
+                    />
                     <div class="k-apps-cells">
-                        {entries.map((entry) => (
+                        {(few ? entries.slice(0, OVERVIEW_ROW) : entries).map((entry) => (
                             <Cell key={entry.id} entry={entry} actions={actions} onOpen={linked.open} word={wordOf(entry)} />
                         ))}
                     </div>
                 </section>
             ))}
 
-            {blocked.length > 0 &&
+            {blockedHere.length > 0 &&
+                !few &&
                 (showBlocked ? (
                     <section class="k-section" aria-label={t.blockedTitle}>
                         <h2 class="k-apps-part">{t.blockedTitle}</h2>
                         <div class="k-apps-cells">
-                            {blocked.map((entry) => (
+                            {blockedHere.map((entry) => (
                                 <Cell key={entry.id} entry={entry} actions={actions} onOpen={linked.open} word={wordOf(entry)} />
                             ))}
                         </div>
@@ -422,22 +549,30 @@ export function MagicPlaceSection() {
                 ) : (
                     <div>
                         <Button kind="ghost" onClick={() => setShowBlocked(true)}>
-                            {t.blockedMore(blocked.length)}
+                            {t.blockedMore(blockedHere.length)}
                         </Button>
                     </div>
                 ))}
-            {otherCount > 0 && !query.trim() && (
+            {otherCount > 0 && !query.trim() && (shelf === 'characters' || (shelf === 'overview' && !few)) && (
                 <div>
                     <Button kind="ghost" onClick={() => setOtherShown(!otherShown)}>
                         {otherShown ? tr.characters.otherLanguagesHide : tr.characters.otherLanguages(otherCount)}
                     </Button>
                 </div>
             )}
-            {view && here.length === 0 && blocked.length === 0 && !status && <p class="k-sub k-apps-pad">{browsing ? t.emptyCatalog : tr.magicplace.nothingFound}</p>}
+            {view && withParts && shelf !== 'overview' && parts.length === 0 && blockedHere.length === 0 && !status && (
+                <p class="k-sub k-apps-pad">{browsing ? t.emptyCatalog : tr.magicplace.nothingFound}</p>
+            )}
+            {view && shelf === 'overview' && here.length === 0 && blocked.length === 0 && setEntries.length === 0 && !status && !browsing && (
+                <p class="k-sub k-apps-pad">{tr.magicplace.nothingFound}</p>
+            )}
+            {shelf === 'overview' && browsing && <LanguagesShelf preview onAll={() => toShelf('languages')} />}
+            {shelf === 'languages' && <LanguagesShelf />}
 
             {settings && <StoreSettings catalog={catalog} onClose={() => setSettings(false)} />}
 
-            {linkedEntry && (
+            {linkedEntry?.kind === 'set' && <SetPage entry={linkedEntry} all={view?.packages ?? []} mcp={mcp} actions={actions} onClose={linked.close} />}
+            {linkedEntry && linkedEntry.kind !== 'set' && (
                 <CatalogEntrySheet
                     entry={linkedEntry}
                     actions={actions}

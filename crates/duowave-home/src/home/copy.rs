@@ -217,7 +217,7 @@ fn holder(placement: &Arc<crate::placement::PlacementService>, caller: &Caller) 
     if from_peer(caller, placement.peer_key()) {
         return Ok(());
     }
-    Err(ApiError::forbidden(crate::tr!("Копию дома берёт только устройство этого дома с ключом пары.")))
+    Err(ApiError::forbidden(crate::tr!(placement::only_device_of)))
 }
 
 #[derive(Deserialize)]

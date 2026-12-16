@@ -44,9 +44,7 @@ mod eleven {
         }
 
         fn key(&self) -> Result<String, String> {
-            self.secrets
-                .get(KEY)
-                .ok_or_else(|| crate::tr!("ключа ElevenLabs нет: он вводится в пульте, «Голос» → «Облачные голоса»"))
+            self.secrets.get(KEY).ok_or_else(|| crate::tr!(services::no_elevenlabs_key))
         }
     }
 
@@ -58,24 +56,20 @@ mod eleven {
         if !status.is_success() {
             let why: String = text.chars().take(300).collect();
             return Err(match status.as_u16() {
-                401 => crate::tr!("ElevenLabs не принял ключ (401): {why}", why = why),
-                402 | 429 => crate::tr!(
-                    "ElevenLabs: знаки тарифа кончились или их не хватает ({status}): {why}",
-                    status = status,
-                    why = why
-                ),
+                401 => crate::tr!(services::elevenlabs_did_not, why = why),
+                402 | 429 => crate::tr!(services::elevenlabs_plan_s, status = status, why = why),
                 _ => format!("ElevenLabs {status}: {why}"),
             });
         }
-        serde_json::from_str(&text).map_err(|error| crate::tr!("ElevenLabs ответил не JSON: {error}", error = error))
+        serde_json::from_str(&text).map_err(|error| crate::tr!(services::elevenlabs_did_not_answer, error = error))
     }
 
     /// The licence of the plan: the free one asks to name ElevenLabs and is not for commerce.
     fn licence(tier: Option<&str>) -> (String, bool) {
         match tier {
-            Some("free") => (crate::tr!("ElevenLabs Free: только с подписью ElevenLabs, не для заработка"), false),
-            Some(_) => (crate::tr!("ElevenLabs: коммерческая лицензия вашего тарифа"), true),
-            None => (crate::tr!("ElevenLabs: по условиям вашего тарифа"), false),
+            Some("free") => (crate::tr!(services::elevenlabs_free_only), false),
+            Some(_) => (crate::tr!(services::elevenlabs_your_plan), true),
+            None => (crate::tr!(services::elevenlabs_by_your), false),
         }
     }
 
@@ -91,14 +85,12 @@ mod eleven {
                 id: ELEVENLABS,
                 title: "ElevenLabs".into(),
                 ready,
-                needs: (!ready).then(|| crate::tr!("ключ ElevenLabs — в пульте, «Голос» → «Облачные голоса»")),
+                needs: (!ready).then(|| crate::tr!(services::elevenlabs_key_in)),
                 cloud: true,
                 paid: true,
                 words: true,
                 key: Some(mask),
-                about: crate::tr!(
-                    "голоса ElevenLabs по вашему ключу: текст реплик уходит в ElevenLabs, тратятся знаки тарифа"
-                ),
+                about: crate::tr!(services::elevenlabs_voices_by),
                 problem: None,
             }
         }
@@ -150,7 +142,7 @@ mod eleven {
                 let key = key?;
                 let voice = line.voice;
                 if voice.is_empty() || !voice.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
-                    return Err(crate::tr!("нет такого голоса ElevenLabs: {voice}", voice = voice));
+                    return Err(crate::tr!(services::there_is_no_such_elevenlabs, voice = voice));
                 }
                 let mut body = json!({ "text": line.text, "model_id": MODEL });
                 let given = |value: Option<String>| value.filter(|value| !value.trim().is_empty());
@@ -170,15 +162,15 @@ mod eleven {
                     .json(&body);
                 let answer = tokio::select! {
                     answer = ask(request, &key) => answer?,
-                    _ = cancel.cancelled() => return Err(crate::tr!("озвучка остановлена")),
+                    _ = cancel.cancelled() => return Err(crate::tr!(services::voicing_stopped)),
                 };
                 let audio = answer
                     .get("audio_base64")
                     .and_then(Value::as_str)
-                    .ok_or_else(|| crate::tr!("ElevenLabs не прислал звук"))?;
+                    .ok_or_else(|| crate::tr!(services::elevenlabs_sent_no))?;
                 let bytes = base64::engine::general_purpose::STANDARD
                     .decode(audio)
-                    .map_err(|error| crate::tr!("ElevenLabs прислал испорченный звук: {error}", error = error))?;
+                    .map_err(|error| crate::tr!(services::elevenlabs_sent_broken, error = error))?;
                 let alignment = answer.get("alignment").filter(|value| value.is_object()).cloned();
                 let words = alignment.as_ref().map(words_of_alignment).unwrap_or_default();
                 Ok(Spoken { bytes, ext: "mp3", alignment, words })
@@ -198,7 +190,7 @@ mod eleven {
                     "used": plan.get("character_count"),
                     "limit": plan.get("character_limit"),
                     "tier": plan.get("tier"),
-                    "unit": crate::tr!("знаков"),
+                    "unit": crate::tr!(services::characters),
                 })))
             })
         }
@@ -206,7 +198,7 @@ mod eleven {
         fn set_key(&self, key: Option<&str>) -> Result<(), String> {
             let key = key.map(str::trim).filter(|key| !key.is_empty());
             if key.is_some_and(|key| key.chars().any(char::is_whitespace) || key.len() > 200) {
-                return Err(crate::tr!("это не похоже на ключ ElevenLabs"));
+                return Err(crate::tr!(services::this_does_not_look));
             }
             self.secrets.set(KEY, key).map_err(|error| error.to_string())
         }

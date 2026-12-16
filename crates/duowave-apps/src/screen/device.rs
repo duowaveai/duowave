@@ -28,17 +28,17 @@ impl Device for ScreenDevice {
     }
 
     fn title(&self) -> String {
-        crate::tr!("Экран компьютера")
+        crate::tr!(placement::computer_screen)
     }
 
     fn handles(&self) -> Vec<Handle> {
         vec![
-            Handle::new("windows", Level::See).titled(&crate::tr!("какие окна открыты")),
-            Handle::new("open", Level::Call).titled(&crate::tr!("показать в окне")),
-            Handle::new("keep", Level::Call).titled(&crate::tr!("оставить окно")),
-            Handle::new("close", Level::Call).titled(&crate::tr!("закрыть окно")),
-            Handle::new("pause", Level::Call).titled(&crate::tr!("пауза")),
-            Handle::new("resume", Level::Call).titled(&crate::tr!("продолжить")),
+            Handle::new("windows", Level::See).titled(&crate::tr!(placement::which_windows_are)),
+            Handle::new("open", Level::Call).titled(&crate::tr!(placement::show_in_window)),
+            Handle::new("keep", Level::Call).titled(&crate::tr!(placement::keep_window)),
+            Handle::new("close", Level::Call).titled(&crate::tr!(placement::close_window)),
+            Handle::new("pause", Level::Call).titled(&crate::tr!(placement::pause)),
+            Handle::new("resume", Level::Call).titled(&crate::tr!(placement::resume)),
         ]
     }
 
@@ -50,7 +50,7 @@ impl Device for ScreenDevice {
     /// The one screen the app opens its windows on.
     fn instances(&self) -> Vec<Instance> {
         if self.screen.available() {
-            vec![Instance { id: "screen".into(), title: crate::tr!("Экран компьютера") }]
+            vec![Instance { id: "screen".into(), title: crate::tr!(placement::computer_screen) }]
         } else {
             Vec::new()
         }

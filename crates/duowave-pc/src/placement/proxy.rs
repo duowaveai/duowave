@@ -271,16 +271,16 @@ pub fn keep_newest(dir: &FsPath, kept: usize) {
 
 /// A change kept for the centre while it is away.
 fn queued(name: &str) -> String {
-    crate::tr!("«{name}» сейчас не на связи: правка сохранена здесь и дойдёт до хаба, когда он вернётся.", name = name)
+    crate::tr!(placement::name_is_offline_now, name = name)
 }
 
 pub fn away(name: &str) -> String {
-    crate::tr!("Колонка «{name}» не на связи: изменения можно сделать, когда она вернётся.", name = name)
+    crate::tr!(placement::speaker_name_is, name = name)
 }
 
 /// A phrase said to the hub, or a line of the chat, while it is away: nothing is kept to be sent later.
 pub fn talk_away(name: &str) -> String {
-    crate::tr!("Хаб «{name}» не на связи. Сообщение не отправлено, отправьте его, когда хаб вернётся.", name = name)
+    crate::tr!(placement::hub_name_is, name = name)
 }
 
 /// The station's panel through this computer: the pass takes its parts — its stations, configuration (the copies'
@@ -317,18 +317,18 @@ async fn pass(
     let principal = if reading && keyless { None } else { Some(caller.permitted(STATION_VIEW)?.clone()) };
     let changing = changes_settings(&method, &rest);
     if changing && principal.as_ref().and_then(|principal| principal.role) != Some(Role::Admin) {
-        return Err(ApiError::forbidden(crate::tr!("Править настройки колонки отсюда может администратор.")));
+        return Err(ApiError::forbidden(crate::tr!(placement::only_administrator_can)));
     }
     if !plain_path(&rest) || !passable(&rest) {
         return Err(ApiError::not_found("Not Found"));
     }
     // Only a station with a placement here: an unknown key makes no watch.
     let Some(gateway) = station_gateway.find(&key) else {
-        return Err(ApiError::not_found(crate::tr!("Такой колонки у этого компьютера нет.")));
+        return Err(ApiError::not_found(crate::tr!(placement::this_computer_has)));
     };
     let record = gateway.record();
     let Some(peer) = gateway.client() else {
-        return Err(ApiError::conflict(crate::tr!("Колонка не связана с этим компьютером: нет ключа пары.")));
+        return Err(ApiError::conflict(crate::tr!(placement::speaker_is_not)));
     };
     // The station as people know it: its name in this computer's list, else its address; the key last of all.
     let name = gateway
@@ -398,10 +398,7 @@ async fn pass(
                 return Ok(copy_response(found, gateway.away_since()));
             }
             if slow {
-                return Err(ApiError::unavailable(crate::tr!(
-                    "Колонка «{name}» не ответила вовремя — попробуйте ещё раз.",
-                    name = name
-                )));
+                return Err(ApiError::unavailable(crate::tr!(placement::speaker_name_did, name = name)));
             }
             // A change while the home's centre is away waits for it here (docs/plans/home-and-devices.md, stage 3): it
             // goes in order when the centre is back, under the person who made it.
@@ -459,7 +456,7 @@ async fn pass(
             .and_then(|value| HeaderValue::from_str(value).ok());
         if policy.is_none() && (status.is_success() || content_type.starts_with("text/html")) {
             tracing::warn!(target: "placement", "pass to the station {key}: a window's page came without its policy");
-            return Err(ApiError::bad_gateway(crate::tr!("Колонка прислала окошко без его ограничений.")));
+            return Err(ApiError::bad_gateway(crate::tr!(placement::speaker_sent_window)));
         }
         policy
     } else {
@@ -491,7 +488,7 @@ async fn pass(
     let bytes = response
         .bytes()
         .await
-        .map_err(|error| ApiError::bad_gateway(crate::tr!("Колонка оборвала ответ: {error}", error = error)))?;
+        .map_err(|error| ApiError::bad_gateway(crate::tr!(placement::speaker_cut_answer, error = error)))?;
     let worth = status.is_success() && content_type.starts_with("application/json") && bytes.len() < COPY_LIMIT;
     if let (Some(path), true) = (copy.as_ref(), worth) {
         write_copy(
@@ -557,32 +554,26 @@ async fn link_pass(
     let principal = caller.permitted(STATION_VIEW)?;
     let role = match (principal.kind, principal.role) {
         (PrincipalKind::User, Some(role)) => role,
-        _ => return Err(ApiError::forbidden(crate::tr!("Пульт дома отсюда открывает человек, а не ключ."))),
+        _ => return Err(ApiError::forbidden(crate::tr!(placement::only_person_opens))),
     };
     let changing = changes_settings(&method, rest);
     if changing && role != Role::Admin {
-        return Err(ApiError::forbidden(crate::tr!("Править настройки дома отсюда может администратор.")));
+        return Err(ApiError::forbidden(crate::tr!(placement::only_admin_can)));
     }
     if !plain_path(rest) || !(rest.starts_with("api/v1/") || (reading && rest == "health")) {
         return Err(ApiError::not_found("Not Found"));
     }
     let Some(record) = clients.record_of(client).filter(|record| record.confirmed) else {
-        return Err(ApiError::not_found(crate::tr!("Такого дома у этого компьютера нет.")));
+        return Err(ApiError::not_found(crate::tr!(placement::this_computer_has_no_such)));
     };
     let name = if record.home.name.trim().is_empty() { client.to_string() } else { record.home.name };
     if body.len() > BODY_MAX {
-        return Err(ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, crate::tr!("Запрос слишком большой для хаба дома.")));
+        return Err(ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, crate::tr!(placement::request_is_too)));
     }
     let Some(calls) = link.up_of(client) else {
         return Err(match link.takes_up(client) {
-            Some(false) => ApiError::conflict(crate::tr!(
-                "Хаб дома «{name}» не открывает свой пульт через этот компьютер: на нём DuoWave постарше, или этот компьютер для него не Турбо дома.",
-                name = name
-            )),
-            _ => ApiError::unavailable(crate::tr!(
-                "Хаб дома «{name}» не на связи: его пульт откроется, когда он вернётся.",
-                name = name
-            )),
+            Some(false) => ApiError::conflict(crate::tr!(placement::hub_of_name, name = name)),
+            _ => ApiError::unavailable(crate::tr!(placement::hub_of_name_is, name = name)),
         });
     };
     let path = format!("/{rest}{}", query.map(|query| format!("?{query}")).unwrap_or_default());
@@ -604,29 +595,18 @@ async fn link_pass(
     let wait = wait_for(request.method(), rest);
     let mut response = match calls.call_within(request, wait).await {
         Ok(response) => response,
-        Err(LinkError::Away) => {
-            return Err(ApiError::unavailable(crate::tr!(
-                "Хаб дома «{name}» не на связи: его пульт откроется, когда он вернётся.",
-                name = name
-            )))
-        }
+        Err(LinkError::Away) => return Err(ApiError::unavailable(crate::tr!(placement::hub_of_name_is, name = name))),
         Err(LinkError::Busy) => {
-            return Err(ApiError::unavailable(crate::tr!("Хаб дома «{name}» занят — попробуйте ещё раз.", name = name)))
+            return Err(ApiError::unavailable(crate::tr!(placement::hub_of_name_is_busy, name = name)))
         }
         Err(LinkError::Broken(why)) => {
             tracing::info!(target: "placement", "pass to the home's centre over the link: {why}");
-            return Err(ApiError::bad_gateway(crate::tr!(
-                "Хаб дома «{name}» не ответил — попробуйте ещё раз.",
-                name = name
-            )));
+            return Err(ApiError::bad_gateway(crate::tr!(placement::hub_of_name_did, name = name)));
         }
     };
     // A bare refusal is the centre's own door: this computer is not its Turbo at home (any more).
     if response.status() == StatusCode::FORBIDDEN && axum::body::HttpBody::is_end_stream(response.body()) {
-        return Err(ApiError::forbidden(crate::tr!(
-            "Хаб дома «{name}» не пускает этот компьютер к своему пульту: в его списке Турбо он не «дома».",
-            name = name
-        )));
+        return Err(ApiError::forbidden(crate::tr!(placement::hub_of_name_does, name = name)));
     }
     // The API is not opened across origins through the pass, and the browser keeps no answer.
     let headers = response.headers_mut();

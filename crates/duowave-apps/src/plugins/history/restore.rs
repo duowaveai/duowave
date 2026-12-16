@@ -93,10 +93,10 @@ impl History {
 
     /// What a step back of the installed app to `record` would do.
     pub fn restore_plan(&self, app: &str, record: &str, what: What) -> Result<RestorePlan, ApiError> {
-        let host = self.host().ok_or_else(|| ApiError::conflict(crate::tr!("Приложений здесь нет.")))?;
+        let host = self.host().ok_or_else(|| ApiError::conflict(crate::tr!(plugins::there_are_no_apps)))?;
         let view = self
             .record_view(app, record)
-            .ok_or_else(|| ApiError::not_found(crate::tr!("Такой записи у приложения нет.")))?;
+            .ok_or_else(|| ApiError::not_found(crate::tr!(plugins::app_has_no_such_record)))?;
         let target = view.record.clone();
         let installed = host.installed(app);
         let origin = host.origin_of(app);
@@ -105,13 +105,9 @@ impl History {
         let can_code = origin.removable() && parsed.as_ref().is_some_and(|parsed| parsed.id == app);
         if what.code() && !can_code {
             return Err(ApiError::conflict(if origin.removable() {
-                crate::tr!("У этой записи нет целой версии приложения: вернуть можно только данные.")
+                crate::tr!(plugins::this_record_has)
             } else {
-                crate::tr!(
-                    "«{app}» — {origin} приложение: его версия — версия DuoWave; вернуть можно только данные.",
-                    app = app,
-                    origin = origin.title()
-                )
+                crate::tr!(plugins::app_is_origin, app = app, origin = origin.title())
             }));
         }
         let mut lines = Vec::new();
@@ -129,12 +125,10 @@ impl History {
             data_version_changed =
                 installed.as_ref().is_some_and(|package| package.manifest.data_version != parsed.data_version);
             lines.push(match &installed {
-                Some(package) => crate::tr!(
-                    "Код: версия {version} вместо {version2}.",
-                    version = parsed.version,
-                    version2 = package.version()
-                ),
-                None => crate::tr!("Код: версия {version} снова установлена.", version = parsed.version),
+                Some(package) => {
+                    crate::tr!(plugins::code_version_version, version = parsed.version, version2 = package.version())
+                }
+                None => crate::tr!(plugins::code_version_version_is, version = parsed.version),
             });
         }
         let data = if what.data() { self.data_for(app, record) } else { None };
@@ -146,27 +140,21 @@ impl History {
         if what.data() {
             match (&data_from, &data_summary) {
                 (Some(from), Some(summary)) => {
-                    lines.push(crate::tr!(
-                        "Данные: как были {at} ({summary}).",
-                        at = local_time(&from.record.at),
-                        summary = summary
-                    ));
-                    lines.push(crate::tr!("Что есть сейчас, сохранится в истории: возврат можно отменить."));
+                    lines.push(crate::tr!(plugins::data_as_they, at = local_time(&from.record.at), summary = summary));
+                    lines.push(crate::tr!(plugins::what_exists_now));
                 }
                 _ if what == What::Data => {
-                    return Err(ApiError::conflict(crate::tr!(
-                        "Снимка данных той поры в истории нет: возвращать нечего."
-                    )));
+                    return Err(ApiError::conflict(crate::tr!(plugins::there_is_no_data)));
                 }
-                _ => lines.push(crate::tr!("Данные: снимка той поры нет — данные останутся как есть.")),
+                _ => lines.push(crate::tr!(plugins::data_there_is)),
             }
         } else if data_version_changed {
-            lines.push(crate::tr!("Вид данных менялся: старая версия может не понять сегодняшние данные."));
+            lines.push(crate::tr!(plugins::data_format_changed_old));
         }
         if !rights_added.is_empty() || !hosts_added.is_empty() {
             let mut asks = rights_added.clone();
-            asks.extend(hosts_added.iter().map(|host| crate::tr!("адрес {host}", host = host)));
-            lines.push(crate::tr!("Старой версии нужно то, чего нет у работающей: {asks}.", asks = asks.join(", ")));
+            asks.extend(hosts_added.iter().map(|host| crate::tr!(plugins::address_host, host = host)));
+            lines.push(crate::tr!(plugins::old_version_needs, asks = asks.join(", ")));
         }
         Ok(RestorePlan {
             app: app.to_string(),
@@ -200,15 +188,13 @@ impl History {
         if plan.needs_approval && !approve {
             return Ok(RestoreReport {
                 restored: false,
-                message: crate::tr!(
-                    "Старой версии нужны права, которых нет у работающей: их одобряет администратор в пульте."
-                ),
+                message: crate::tr!(plugins::old_version_needs_rights),
                 needs_approval: Some(plan),
                 record: None,
                 package: None,
             });
         }
-        let host = self.host().ok_or_else(|| ApiError::conflict(crate::tr!("Приложений здесь нет.")))?;
+        let host = self.host().ok_or_else(|| ApiError::conflict(crate::tr!(plugins::there_are_no_apps)))?;
         let target = plan.record.record.clone();
         // What there is now, kept before anything changes: the step back can be undone.
         let data_before = self.capture(app);
@@ -230,20 +216,19 @@ impl History {
         }
         let mut message = Vec::new();
         if what.code() {
-            message.push(crate::tr!("Вернулась версия {version}.", version = version.clone().unwrap_or_default()));
+            message.push(crate::tr!(plugins::version_version_is, version = version.clone().unwrap_or_default()));
         }
         let data = if what.data() { self.data_for(app, record).map(|(_, data)| data) } else { None };
         if what.data() && data.is_none() {
-            message.push(crate::tr!("Снимка данных той поры нет: данные остались как были."));
+            message.push(crate::tr!(plugins::there_is_no_data_snapshot));
         }
         if let Some(data) = data {
             host.unload_now(app).await;
-            let parts =
-                self.data_parts().ok_or_else(|| ApiError::conflict(crate::tr!("Данных приложений здесь нет.")))?;
+            let parts = self.data_parts().ok_or_else(|| ApiError::conflict(crate::tr!(plugins::there_are_no_app)))?;
             match parts.apply(self.store(), app, Some(&data)) {
-                Ok(()) => message.push(crate::tr!("Данные вернулись.")),
-                Err(why) if what.code() => message.push(crate::tr!("Данные не вернулись: {why}.", why = why)),
-                Err(why) => return Err(ApiError::conflict(crate::tr!("Данные не вернулись: {why}.", why = why))),
+                Ok(()) => message.push(crate::tr!(plugins::data_are_back)),
+                Err(why) if what.code() => message.push(crate::tr!(plugins::data_did_not, why = why)),
+                Err(why) => return Err(ApiError::conflict(crate::tr!(plugins::data_did_not, why = why))),
             }
             if let Some(events) = self.events.get() {
                 events.emit(crate::core::events::GatewayEvent::PackageDataChanged { package: app.to_string() });
@@ -261,7 +246,7 @@ impl History {
         Ok(RestoreReport {
             restored: true,
             needs_approval: None,
-            message: crate::tr!("{message} Вернуть обратно — в истории.", message = message.join(" ")),
+            message: crate::tr!(plugins::message_to_undo, message = message.join(" ")),
             record: id,
             package: host.view_one(app).await.ok(),
         })
@@ -329,13 +314,12 @@ impl History {
     ) -> Result<(String, String), ApiError> {
         // Everything on disk is in the history before a folder goes.
         self.adopt_installed(host, app);
-        let manifest =
-            self.manifest_of(tree).ok_or_else(|| ApiError::conflict(crate::tr!("У версии нет manifest.json.")))?;
+        let manifest = self.manifest_of(tree).ok_or_else(|| ApiError::conflict(crate::tr!(plugins::version_has_no)))?;
         let mut version = manifest
             .get("version")
             .and_then(Value::as_str)
             .and_then(|version| semver::Version::parse(version).ok())
-            .ok_or_else(|| ApiError::conflict(crate::tr!("У версии нет номера.")))?;
+            .ok_or_else(|| ApiError::conflict(crate::tr!(plugins::version_has_no_number)))?;
         let root = host.packages_dir().join(app);
         let _writing = self.writing();
         let lock = self.lock(app);

@@ -111,7 +111,7 @@ async fn set_yandex_ear(
     caller.permitted(STATION_MODE)?;
     gate(&config, &caller, &uri)?;
     let Some(on) = body.get("on").and_then(Value::as_bool) else {
-        return Err(ApiError::bad_request(crate::tr!("on: true или false")));
+        return Err(ApiError::bad_request(crate::tr!(placement::on_true_or)));
     };
     Ok(created(modes.set_yandex_ear(on, caller.actor())?))
 }
@@ -314,20 +314,17 @@ async fn player_command(
     gate(&config, &caller, &uri)?;
     caller.permitted(STATION_SAY)?;
     if !matches!(action.as_str(), "pause" | "resume" | "next" | "previous" | "stop" | "like" | "dislike") {
-        return Err(ApiError::bad_request(crate::tr!("action: pause, resume, next, previous, stop, like или dislike")));
+        return Err(ApiError::bad_request(crate::tr!(placement::action_pause_resume)));
     }
     let device = skills.device_or_latest(query.get("device").map(String::as_str)).unwrap_or_else(|| "*".into());
     let Some(session) = sessions.speaking_on(&device) else {
-        return Err(ApiError::conflict(crate::tr!("Колонка не на связи.")));
+        return Err(ApiError::conflict(crate::tr!(placement::speaker_is_offline)));
     };
     let yandex = modes.yandex_allowed() && session.yandex_connected();
     if let Some(words) = skills.yandex_words(&session.device_tag, &action, yandex) {
         let done = tokio::time::timeout(SAID_WAIT, session.run_words(words.to_string())).await.unwrap_or(false);
         if !done {
-            return Err(ApiError::conflict(crate::tr!(
-                "Колонка не ответила — скажите ей «Алиса, {words}».",
-                words = words
-            )));
+            return Err(ApiError::conflict(crate::tr!(services::speaker_did_not_answer, words = words)));
         }
         return Ok(ok(Pushed { pushed: 0, said: Some(words) }));
     }
@@ -392,7 +389,7 @@ fn speaking(
     let text = body.get("text").and_then(Value::as_str).filter(|text| !crate::skills::js::trim(text).is_empty());
     let Some(text) = text else { return Err(ApiError::bad_request("body: {\"text\": \"...\"}")) };
     if text.encode_utf16().count() > 1000 {
-        return Err(ApiError::bad_request(crate::tr!("text: до 1000 символов")));
+        return Err(ApiError::bad_request(crate::tr!(placement::text_up_to)));
     }
     let session = if id == "latest" { sessions.latest_speaking().map(AnySession::Station) } else { sessions.find(id) };
     let Some(session) = session else {

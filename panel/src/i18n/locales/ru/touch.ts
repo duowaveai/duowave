@@ -153,6 +153,4 @@ export default {
     notesAdd: 'Добавить приложение',
     notesPick: 'Выберите приложение',
     // Слой над экраном: вопрос на месте
-    layerLeft: (seconds: number) => `ещё ${seconds} с`,
-    layerHeld: 'ждёт',
 };

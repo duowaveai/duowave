@@ -200,18 +200,18 @@ impl Reason {
     /// In plain words, for «Журнал».
     pub fn words(self) -> String {
         match self {
-            Reason::Same => crate::tr!("Уже говорил"),
-            Reason::At => crate::tr!("Ждёт своего времени"),
-            Reason::Late => crate::tr!("Вопрос устарел"),
+            Reason::Same => crate::tr!(always_on::said_already),
+            Reason::At => crate::tr!(always_on::waits_for_its),
+            Reason::Late => crate::tr!(always_on::question_is_out),
             // The setting's own words: the person finds what to change by them (the hand check of 05.12).
-            Reason::Freedom => crate::tr!("Только когда прошу"),
-            Reason::Offers => crate::tr!("Когда важно"),
-            Reason::DayLimit => crate::tr!("На сегодня уже хватит"),
-            Reason::QuietHours => crate::tr!("Тихие часы"),
-            Reason::Dnd => crate::tr!("Не беспокоить"),
-            Reason::Fuse => crate::tr!("Слишком часто"),
-            Reason::Skipped => crate::tr!("Вы пропускали такие сообщения"),
-            Reason::Judge => crate::tr!("Решило «Чутьё»"),
+            Reason::Freedom => crate::tr!(always_on::only_when_i),
+            Reason::Offers => crate::tr!(always_on::when_it_matters),
+            Reason::DayLimit => crate::tr!(always_on::enough_for_today),
+            Reason::QuietHours => crate::tr!(always_on::quiet_hours),
+            Reason::Dnd => crate::tr!(always_on::do_not_disturb),
+            Reason::Fuse => crate::tr!(always_on::too_often),
+            Reason::Skipped => crate::tr!(always_on::you_skipped_such),
+            Reason::Judge => crate::tr!(always_on::sense_decided),
         }
     }
 }

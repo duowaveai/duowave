@@ -30,6 +30,8 @@ const en: Translation<typeof ru> = {
     languageLabel: 'Panel language',
     languageWhere: 'panel and home speech',
     panelLanguageAbout: 'This panel only, in this browser.',
+    languageLoading: 'Loading the language…',
+    languageReport: 'Report a translation error',
     speechLabel: 'Home speech language',
     speechAbout:
         'DuoWave answers in it when a phrase’s language is unclear. Apps, schedules and notifications speak it too. A phrase in another language from the list is understood and answered in its own language.',

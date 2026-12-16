@@ -240,8 +240,8 @@ impl Connector for PassportConnector {
             id: "home-passport".into(),
             // Not listed: nothing to set up; the kind is only a label.
             kind: ConnectorKind::Lookup,
-            title: crate::tr!("Паспорт дома"),
-            description: crate::tr!("Короткая картина дома для агентов"),
+            title: crate::tr!(services::home_s_passport),
+            description: crate::tr!(services::short_picture_of),
             cloud: false,
             env: Vec::new(),
             capabilities: Some(vec![CapabilityName::Memory]),

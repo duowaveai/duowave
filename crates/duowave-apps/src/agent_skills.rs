@@ -27,8 +27,8 @@ pub const SKILL_MD: &str = "SKILL.md";
 /// Hermes's model sees this many characters of a description; the list is read by it.
 pub const DESCRIPTION_MAX: usize = 60;
 /// A skill's files at most, and its bytes in all.
-const FILES_MAX: usize = 40;
-const BYTES_MAX: usize = 512 * 1024;
+pub const FILES_MAX: usize = 40;
+pub const BYTES_MAX: usize = 512 * 1024;
 /// «Рецепты» as a skill.
 pub const RECIPES: &str = "duowave-recipes";
 /// Where the switched-off names and the removed skills are kept under the store's folder.
@@ -82,6 +82,21 @@ pub struct SkillInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub made: Option<String>,
     pub on: bool,
+    /// The set that brought it (docs/plans/connections.md, §4): it goes with the set.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub set: Option<String>,
+}
+
+/// A connection of the home, by its category (docs/plans/connections.md, §4 «~~»): a skill of a set that says
+/// `~~project tracker` is told which one this home has, when agents may use it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Connected {
+    pub category: String,
+    pub title: String,
+    /// The connection's id: its tools reach agents as `<server>_<tool>`.
+    pub server: String,
+    /// «Агенту можно» is on: only then does the `~~` block name it.
+    pub agents: bool,
 }
 
 /// A built-in skill: its files as the build has them, `SKILL.md` first.
@@ -183,7 +198,7 @@ pub fn plain_name(name: &str) -> bool {
 }
 
 /// A file's path inside a skill: plain parts, no way out.
-fn plain_path(path: &str) -> bool {
+pub fn plain_path(path: &str) -> bool {
     !path.is_empty()
         && path.len() <= 200
         && !path.starts_with('/')
@@ -222,14 +237,17 @@ type Listener = Box<dyn Fn(&str, Change, &str) + Send + Sync>;
 
 /// The home's skills.
 type CatalogFn = Box<dyn Fn() -> Vec<PathBuf> + Send + Sync>;
+type ConnectedFn = Box<dyn Fn() -> Vec<Connected> + Send + Sync>;
 
 pub struct SkillStore {
     /// `skills/` in the state folder; none: the build's skills only (a hub with no state folder, the tests).
     root: Option<PathBuf>,
     /// This home's «Рецепты» now.
     recipes: Box<dyn Fn() -> Option<Recipes> + Send + Sync>,
-    /// The folders of the skill packages installed from the catalog (kind `skill`).
+    /// The folders of the skill packages installed from the catalog (kind `skill`), and of the sets' skills.
     catalog: Mutex<Option<CatalogFn>>,
+    /// The home's connections agents can use, by category: the `~~` block of a set's skill.
+    connected: Mutex<Option<ConnectedFn>>,
     listeners: Mutex<Vec<Listener>>,
     lock: Mutex<()>,
 }
@@ -243,6 +261,7 @@ impl SkillStore {
             root,
             recipes: Box::new(recipes),
             catalog: Mutex::new(None),
+            connected: Mutex::new(None),
             listeners: Mutex::new(Vec::new()),
             lock: Mutex::new(()),
         })
@@ -268,6 +287,16 @@ impl SkillStore {
     /// Where the skill packages of the catalog are: the plugin host's folders of the packages of kind `skill`.
     pub fn set_catalog(&self, folders: impl Fn() -> Vec<PathBuf> + Send + Sync + 'static) {
         *self.catalog.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Box::new(folders));
+    }
+
+    /// Where the home's connections are read for the `~~` block (mcp_service.rs, `connected`).
+    pub fn set_connected(&self, connected: impl Fn() -> Vec<Connected> + Send + Sync + 'static) {
+        *self.connected.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Box::new(connected));
+    }
+
+    /// A connection was added, removed or changed: the boxes write the sets' skills again, with the new block.
+    pub fn connections_changed(&self) {
+        self.changed("connections", Change::Saved, "catalog");
     }
 
     /// The catalog's skills by name, each a package's folder that passes `check_package`; a name the build has is
@@ -377,6 +406,7 @@ impl SkillStore {
                 by: None,
                 made: None,
                 on: !off.iter().any(|name| name == builtin.name),
+                set: None,
             });
         }
         if let Some(files) = self.recipes_files() {
@@ -388,6 +418,7 @@ impl SkillStore {
                 by: None,
                 made: None,
                 on: !off.iter().any(|name| name == RECIPES),
+                set: None,
             });
         }
         let catalog = self.catalog_skills();
@@ -400,6 +431,7 @@ impl SkillStore {
                 by: None,
                 made: None,
                 on: !off.contains(name),
+                set: set_of(folder),
             });
         }
         for (name, folder) in self.on_disk() {
@@ -419,6 +451,7 @@ impl SkillStore {
                 by: fields.get("metadata.by").cloned(),
                 made: fields.get("metadata.made").cloned(),
                 on: !off.contains(&name),
+                set: None,
                 name,
             });
         }
@@ -451,6 +484,7 @@ impl SkillStore {
                     by: fields.get("metadata.by").cloned(),
                     made: fields.get("metadata.made").cloned(),
                     on: false,
+                    set: None,
                     name,
                 })
             })
@@ -480,7 +514,49 @@ impl SkillStore {
             files.retain(|(path, _)| path != "manifest.json");
         }
         files.sort_by(|a: &(String, String), b| (a.0 != SKILL_MD, &a.0).cmp(&(b.0 != SKILL_MD, &b.0)));
+        // A set's skill that names kinds of services by `~~`: what this home connected for each, after its text.
+        if let Some(block) = set_dir(&folder).and_then(|set| self.block(&set, &files)) {
+            if let Some((_, text)) = files.iter_mut().find(|(path, _)| path == SKILL_MD) {
+                text.push_str(&block);
+            }
+        }
         Some(files)
+    }
+
+    /// The `~~` block of a set's skill (docs/plans/connections.md, §4): each word of the set's `connectors` the skill
+    /// uses, with the connections agents can use in its category, or a line that there is none yet. The skill's own
+    /// text stays as it is; the block is added where an agent reads it.
+    fn block(&self, set: &Path, files: &[(String, String)]) -> Option<String> {
+        let list = crate::sets::list_of(set)?;
+        let used: Vec<&crate::sets::Connector> = list
+            .connectors
+            .iter()
+            .filter(|connector| files.iter().any(|(_, text)| text.contains(&connector.placeholder)))
+            .collect();
+        if used.is_empty() {
+            return None;
+        }
+        let connected = match self.connected.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref() {
+            Some(connected) => connected(),
+            None => Vec::new(),
+        };
+        let mut block = String::from(
+            "\n\n---\n\n## Connected in this home\n\nThis skill names kinds of services with `~~`. In this home:\n\n",
+        );
+        for connector in used {
+            let here: Vec<String> = connected
+                .iter()
+                .filter(|one| one.agents && one.category == connector.category)
+                .map(|one| format!("{} (tools `{}_*`)", one.title, one.server))
+                .collect();
+            let line = if here.is_empty() {
+                "nothing connected yet. Ask the person to connect one in DuoWave, «Подключения».".to_string()
+            } else {
+                here.join(", ")
+            };
+            block.push_str(&format!("- `{}`: {line}\n", connector.placeholder));
+        }
+        Some(block)
     }
 
     /// One file of a skill.
@@ -734,7 +810,7 @@ async fn read_route(
     UrlPath(name): UrlPath<String>,
 ) -> ApiResult<Value> {
     caller.permitted(SETTINGS_EDIT)?;
-    let skill = store.info(&name).ok_or_else(|| ApiError::not_found(crate::tr!("Такого скилла нет.")))?;
+    let skill = store.info(&name).ok_or_else(|| ApiError::not_found(crate::tr!(plugins::no_such_skill)))?;
     let files: Vec<Value> = store
         .files(&name)
         .unwrap_or_default()
@@ -751,8 +827,10 @@ async fn switch_route(
     Body(body): Body<Value>,
 ) -> Result<StatusCode, ApiError> {
     caller.permitted(SETTINGS_EDIT)?;
-    let on =
-        body.get("on").and_then(Value::as_bool).ok_or_else(|| ApiError::field("on", crate::tr!("on — да или нет")))?;
+    let on = body
+        .get("on")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| ApiError::field("on", crate::tr!(plugins::on_true_or)))?;
     store.switch(&name, on).map_err(ApiError::bad_request)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -790,6 +868,24 @@ fn collect(root: &Path, folder: &Path, files: &mut Vec<(String, String)>) {
             files.push((relative.to_string_lossy().replace('\\', "/"), text));
         }
     }
+}
+
+/// The folder of the set a skill's folder is in (`<set>/skills/<name>`): none for a skill package's.
+fn set_dir(folder: &Path) -> Option<PathBuf> {
+    let skills = folder.parent()?;
+    if skills.file_name()? != crate::sets::SKILLS {
+        return None;
+    }
+    let set = skills.parent()?;
+    crate::sets::list_of(set).map(|_| set.to_path_buf())
+}
+
+/// The id of the set a skill's folder is in.
+fn set_of(folder: &Path) -> Option<String> {
+    let set = set_dir(folder)?;
+    let text = std::fs::read_to_string(set.join("manifest.json")).ok()?;
+    let manifest: Value = serde_json::from_str(&text).ok()?;
+    manifest.get("id").and_then(Value::as_str).map(str::to_string)
 }
 
 /// Whether a package folder of kind `skill` is a whole skill: a `SKILL.md` with a plain name and a description of at

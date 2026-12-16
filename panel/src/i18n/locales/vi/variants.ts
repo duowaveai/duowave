@@ -1,0 +1,62 @@
+// Vietnamese: a draft by scripts/i18n/draft-panel.mjs from en/variants.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/variants';
+
+const words: PartialTranslation<typeof ru> = {
+    title: 'Nơi chạy nhận âm, suy nghĩ và giọng nói',
+    variant: {
+        advised: 'Như chúng tôi khuyên',
+        local: 'Trên máy tính này',
+        cloud: 'Qua internet',
+        own: 'Tự chọn',
+    },
+    variantSub: {
+        advised: 'Nhận âm và giọng nói chạy trên máy tính này. AI của bạn suy nghĩ.',
+        local: 'Mọi thứ chạy trên máy tính này. Không gì đi ra internet.',
+        cloud: 'Mọi thứ chạy qua internet. Không cần tải gì.',
+        own: 'Bạn tự chọn từng phần.',
+    },
+    parts: { hearing: 'Nhận âm', thinking: 'Suy nghĩ', voice: 'Giọng nói' },
+    side: { here: 'trên máy tính này', cloud: 'qua internet', none: 'chưa chọn' },
+    preparing: 'đang chuẩn bị',
+    preparingPercent: (percent: number) => `đang chuẩn bị, ${percent}%`,
+    failed: 'không hoạt động',
+    fix: {
+        retry: 'Thử lại',
+        brain: 'Chọn AI',
+        key: 'Dán khóa API',
+        voice: 'Chọn giọng nói',
+        windows: 'Mở Windows Security',
+        cloud: 'Giọng nói qua internet',
+        language: '',
+    },
+    cannotYet: 'Hiện chưa thể.',
+    ownLead: 'Trong phương án tự chọn, bạn tự chọn từng phần. Nhãn bên phải cho biết nó nằm trên máy tính hay đi ra internet.',
+    hearingTitle: 'Nghe bằng gì',
+    first: 'cái đầu tiên cho ngôn ngữ của bạn',
+    better: 'chính xác hơn cho ngôn ngữ của bạn',
+    serving: 'đang nghe',
+    downloaded: (mb: number) => `${mb} MB, đã tải xong.`,
+    toDownload: (mb: number) => `${mb} MB.`,
+    download: 'Tải xuống',
+    choose: 'Chọn',
+    cloudHearing: 'Dịch vụ trên internet',
+    cloudHearingSub: 'OpenAI hoặc Groq. Không cần tải gì.',
+    cloudVoice: 'Giọng nói từ internet',
+    cloudVoiceSub: 'Giọng nói của OpenAI. Dịch vụ tính phí mỗi câu trả lời.',
+    hereVoice: 'Giọng nói của máy tính này',
+    thinkingChange: 'Đổi',
+    voiceChips: 'Giọng nói của câu trả lời',
+    voiceMore: 'Thêm giọng nói và nhân vật',
+    voiceInstalling: (title: string) => `Đang cài giọng nói “${title}”.`,
+    bridge: 'Nghe qua internet trong lúc tải',
+    bridgeOn: 'Trong lúc tải mô hình, internet sẽ nghe.',
+    bridgeOff: 'Chờ mô hình',
+    details: 'Xem thêm',
+    firstNote: 'Trước tiên DuoWave tải một mô hình nhận âm nhỏ cho ngôn ngữ của bạn, để bạn bắt đầu sớm hơn. Mô hình chính xác hơn có thể tải sau.',
+    keyNote: 'Một khóa API của OpenAI hoặc Groq dùng được cho cả nhận âm, giọng nói và suy nghĩ.',
+    changing: 'Đang đổi…',
+    sameRows: 'Ba dòng giống hệt nằm trong Cài đặt, mục Giọng nói.',
+};
+
+export default words;

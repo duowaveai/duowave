@@ -170,7 +170,7 @@ pub trait TalkFiles: Send + Sync {
     /// «Сохранить в Документы»: a copy of the file at `address` in the home's «Документы»; the place it got there.
     /// `remote`: asked from outside the home, where a folder kept at home stays closed.
     fn keep(&self, _principal: &Principal, _address: &str, _remote: bool) -> Result<String, ApiError> {
-        Err(ApiError::conflict(crate::tr!("Домашняя папка ещё не готова.")))
+        Err(ApiError::conflict(crate::tr!(plugins::home_folder_is)))
     }
 }
 

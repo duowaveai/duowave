@@ -1057,28 +1057,16 @@ impl PairError {
     pub fn into_api(self, url: &str) -> ApiError {
         tracing::warn!("helpers: pairing with {url} failed: {self:?}");
         match self {
-            PairError::BadAddress => {
-                ApiError::bad_request(crate::tr!("Адрес Турбо: http://адрес:порт или https://…"))
-            }
-            PairError::Unreachable => {
-                ApiError::bad_gateway(crate::tr!("Турбо не отвечает по адресу {url}.", url = url))
-            }
-            PairError::NoLink => ApiError::bad_gateway(crate::tr!(
-                "По этому адресу нет связи DuoWave: возьмите адрес из «Подключить дом» на Турбо или обновите на нём DuoWave."
-            )),
-            PairError::Refused => ApiError::conflict(crate::tr!(
-                "Турбо не приняло ключ подключения: ключ неверный, уже использован или устарел — откройте «Подключить дом» на Турбо и возьмите ключ оттуда."
-            )),
-            PairError::Mismatch => {
-                ApiError::bad_gateway(crate::tr!("Ответ Турбо не сходится — подключение отменено."))
-            }
+            PairError::BadAddress => ApiError::bad_request(crate::tr!(placement::turbo_s_address)),
+            PairError::Unreachable => ApiError::bad_gateway(crate::tr!(placement::turbo_does_not, url = url)),
+            PairError::NoLink => ApiError::bad_gateway(crate::tr!(placement::no_duowave_link)),
+            PairError::Refused => ApiError::conflict(crate::tr!(placement::turbo_did_not)),
+            PairError::Mismatch => ApiError::bad_gateway(crate::tr!(placement::turbo_s_answer)),
             PairError::Timeout => {
-                ApiError::new(StatusCode::GATEWAY_TIMEOUT, crate::tr!("Турбо не ответило вовремя."))
+                ApiError::new(StatusCode::GATEWAY_TIMEOUT, crate::tr!(placement::turbo_did_not_answer))
             }
-            PairError::Busy => {
-                ApiError::unavailable(crate::tr!("Турбо занято подключениями — попробуйте через минуту."))
-            }
-            PairError::Version => ApiError::conflict(crate::tr!("Турбо другой версии DuoWave — обновите оба.")),
+            PairError::Busy => ApiError::unavailable(crate::tr!(placement::turbo_is_busy)),
+            PairError::Version => ApiError::conflict(crate::tr!(placement::turbo_runs_another)),
             PairError::Checked(error) => error,
         }
     }

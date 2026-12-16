@@ -15,7 +15,7 @@ pub fn public_key(text: &str) -> Result<PublicKey, String> {
         return Ok(key);
     }
     let decoded = B64.decode(text).ok().and_then(|bytes| String::from_utf8(bytes).ok()).unwrap_or_else(|| text.into());
-    PublicKey::decode(&decoded).map_err(|error| crate::tr!("Ключ обновлений не читается ({error})", error = error))
+    PublicKey::decode(&decoded).map_err(|error| crate::tr!(placement::update_key_can, error = error))
 }
 
 /// All the keys from `text`: one per non-empty line (`updates.pub`, `UPDATE_PUBKEY`), so a rotation adds its key
@@ -29,13 +29,13 @@ pub fn public_keys(text: &str) -> Result<Vec<PublicKey>, String> {
         .filter(|line| !line.is_empty() && !line.starts_with("untrusted comment:"))
         .collect();
     if lines.is_empty() {
-        return Err(crate::tr!("ключи обновлений не читаются: нет ни одной строки"));
+        return Err(crate::tr!(placement::update_keys_can));
     }
     lines.into_iter().map(public_key).collect()
 }
 
 fn mismatch() -> String {
-    crate::tr!("Подпись не сходится: выпуск подписан не нашим ключом или повреждён.")
+    crate::tr!(placement::signature_does_not)
 }
 
 /// Whether `signature` (Tauri's base64 of the .sig text, or the text itself) signs `data` with `key`.
@@ -44,7 +44,7 @@ pub fn verify(key: &PublicKey, data: &[u8], signature: &str) -> Result<(), Strin
     let text =
         B64.decode(signature).ok().and_then(|bytes| String::from_utf8(bytes).ok()).unwrap_or_else(|| signature.into());
     let signature =
-        Signature::decode(&text).map_err(|error| crate::tr!("Подпись выпуска не читается ({error})", error = error))?;
+        Signature::decode(&text).map_err(|error| crate::tr!(placement::release_signature_can, error = error))?;
     key.verify(data, &signature, false).map_err(|_| mismatch())
 }
 

@@ -34,7 +34,7 @@ mod tests {
     fn every_pack_file_of_every_kind_passes_its_check() {
         let locales = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gateway/locales");
         let mut checked = Vec::new();
-        for kind in Kind::ALL {
+        for kind in Kind::SPEECH {
             let folder = locales.join(kind.as_str());
             let mut files: Vec<_> = std::fs::read_dir(&folder)
                 .unwrap_or_else(|error| panic!("{}: {error}", folder.display()))

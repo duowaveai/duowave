@@ -59,17 +59,11 @@ async fn change(State(app): State<Arc<App>>, caller: Caller, Body(change): Body<
         change.added.iter().map(|network| network.trim().to_string()).filter(|network| !network.is_empty()).collect();
     let typos = invalid_networks(&added);
     if !typos.is_empty() {
-        return Err(ApiError::bad_request(crate::tr!(
-            "Это не сеть: {networks}. Пишите так: 100.64.0.0/10.",
-            networks = typos.join(", ")
-        )));
+        return Err(ApiError::bad_request(crate::tr!(placement::not_network_networks, networks = typos.join(", "))));
     }
     let wide: Vec<String> = added.iter().filter(|network| too_wide(network)).cloned().collect();
     if !wide.is_empty() {
-        return Err(ApiError::bad_request(crate::tr!(
-            "Слишком широкая сеть: {networks}. Это часть интернета, а не своя сеть.",
-            networks = wide.join(", ")
-        )));
+        return Err(ApiError::bad_request(crate::tr!(placement::too_wide_network, networks = wide.join(", "))));
     }
     let mut kept: Vec<String> = Vec::new();
     for network in added {

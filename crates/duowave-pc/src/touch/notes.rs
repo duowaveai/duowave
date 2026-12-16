@@ -22,6 +22,8 @@ pub const TOUCH_NOTES: SettingDefinition<TouchNotes> = SettingDefinition {
 pub const APPS_MAX: usize = 10;
 pub const NOTES_MAX: usize = 5;
 pub const CHARS_MAX: usize = 200;
+/// How many apps a work was in are remembered for «Добавить приложение».
+pub const SEEN_MAX: usize = 30;
 
 /// One app's notes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,9 +39,36 @@ pub struct AppNotes {
 pub struct TouchNotes {
     #[serde(default)]
     pub apps: Vec<AppNotes>,
+    /// The apps a work was in, the newest first (16.12, check 37: Mail, where a work had just written, was not in
+    /// «Добавить приложение»: the sheet knew only the apps answered «Всегда»). Kept here, never sent by the panel.
+    #[serde(default)]
+    pub seen: Vec<SeenApp>,
+}
+
+/// An app a work was in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeenApp {
+    pub bundle: String,
+    pub name: String,
 }
 
 impl TouchNotes {
+    /// A work was in `bundle`: it goes first among the seen apps. False — it was first already, nothing changed.
+    /// DuoWave and the password apps are never offered notes, so never kept.
+    pub fn saw(&mut self, bundle: &str, name: &str) -> bool {
+        if bundle.is_empty()
+            || NEVER_APPS.contains(&bundle)
+            || self.seen.first().is_some_and(|app| app.bundle == bundle)
+        {
+            return false;
+        }
+        self.seen.retain(|app| app.bundle != bundle);
+        self.seen.insert(0, SeenApp { bundle: bundle.to_string(), name: name.trim().chars().take(80).collect() });
+        self.seen.truncate(SEEN_MAX);
+        true
+    }
+
     /// The notes of the app in front, if it has any.
     pub fn of(&self, bundle: &str) -> Option<&AppNotes> {
         self.apps.iter().find(|app| app.bundle == bundle && !app.notes.is_empty())
@@ -70,8 +99,8 @@ pub fn read(settings: &SettingsService) -> TouchNotes {
 /// The notes from the panel (`PUT /api/v1/touch/notes`), whole: `{apps: [{bundle, name, notes}]}`. Empty notes and
 /// apps without notes go; DuoWave and the password apps take none.
 pub fn changed(body: &Value) -> Result<TouchNotes, ApiError> {
-    let given: TouchNotes = serde_json::from_value(body.clone())
-        .map_err(|_| ApiError::bad_request(crate::tr!("Нужен список приложений с заметками.")))?;
+    let given: TouchNotes =
+        serde_json::from_value(body.clone()).map_err(|_| ApiError::bad_request(crate::tr!(touch::list_of_apps)))?;
     let mut kept: Vec<AppNotes> = Vec::new();
     for app in given.apps {
         let bundle = app.bundle.trim().to_string();
@@ -79,7 +108,7 @@ pub fn changed(body: &Value) -> Result<TouchNotes, ApiError> {
             && bundle.len() <= 255
             && bundle.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b));
         if !fits || NEVER_APPS.contains(&bundle.as_str()) {
-            return Err(ApiError::bad_request(crate::tr!("Не похоже на приложение: {bundle}", bundle = bundle)));
+            return Err(ApiError::bad_request(crate::tr!(touch::this_does_not, bundle = bundle)));
         }
         let notes: Vec<String> = app
             .notes
@@ -88,10 +117,10 @@ pub fn changed(body: &Value) -> Result<TouchNotes, ApiError> {
             .filter(|note| !note.is_empty())
             .collect();
         if notes.len() > NOTES_MAX {
-            return Err(ApiError::bad_request(crate::tr!("Не больше {max} заметок для приложения.", max = NOTES_MAX)));
+            return Err(ApiError::bad_request(crate::tr!(touch::no_more_than, max = NOTES_MAX)));
         }
         if notes.iter().any(|note| note.chars().count() > CHARS_MAX) {
-            return Err(ApiError::bad_request(crate::tr!("Заметка — не длиннее {max} знаков.", max = CHARS_MAX)));
+            return Err(ApiError::bad_request(crate::tr!(touch::note_is_at, max = CHARS_MAX)));
         }
         if notes.is_empty() {
             continue;
@@ -102,9 +131,9 @@ pub fn changed(body: &Value) -> Result<TouchNotes, ApiError> {
         }
     }
     if kept.len() > APPS_MAX {
-        return Err(ApiError::bad_request(crate::tr!("Не больше {max} приложений.", max = APPS_MAX)));
+        return Err(ApiError::bad_request(crate::tr!(touch::no_more_than_max, max = APPS_MAX)));
     }
-    Ok(TouchNotes { apps: kept })
+    Ok(TouchNotes { apps: kept, seen: Vec::new() })
 }
 
 #[cfg(test)]
@@ -124,6 +153,22 @@ mod tests {
         assert!(notes.of("com.apple.Notes").is_none());
         let text = notes.of("com.apple.mail").unwrap().for_planner();
         assert!(text.contains("Почта (com.apple.mail)") && text.contains("\n- Подписывай «С уважением»"));
+    }
+
+    #[test]
+    fn the_apps_a_work_was_in_are_kept_newest_first() {
+        let mut notes = TouchNotes::default();
+        assert!(notes.saw("com.apple.mail", "Почта"));
+        assert!(!notes.saw("com.apple.mail", "Почта"), "first already: nothing to write");
+        assert!(notes.saw("ru.keepcoder.Telegram", "Telegram"));
+        assert!(notes.saw("com.apple.mail", "Почта"));
+        let bundles: Vec<&str> = notes.seen.iter().map(|app| app.bundle.as_str()).collect();
+        assert_eq!(bundles, ["com.apple.mail", "ru.keepcoder.Telegram"]);
+        assert!(!notes.saw(NEVER_APPS[0], "DuoWave"), "never offered notes, never kept");
+        for n in 0..SEEN_MAX + 5 {
+            notes.saw(&format!("app.n{n}"), "x");
+        }
+        assert_eq!(notes.seen.len(), SEEN_MAX);
     }
 
     #[test]

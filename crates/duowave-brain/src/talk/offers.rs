@@ -239,35 +239,34 @@ pub fn offer_through(
     zone: Tz,
     gate: Gate,
 ) -> Result<Value, String> {
-    let wanted =
-        text_of(input, "thread").ok_or_else(|| crate::tr!("offer: нужен thread, общий чат человека из context"))?;
+    let wanted = text_of(input, "thread").ok_or_else(|| crate::tr!(works::offer_thread_is))?;
     let (own, all) = people
         .iter()
         .filter_map(|person| seen(chat, person))
         .find(|(own, _)| own.id == wanted)
-        .ok_or_else(|| crate::tr!("offer: такого общего чата нет среди людей из context"))?;
+        .ok_or_else(|| crate::tr!(works::offer_no_such))?;
     let db = chat.db();
     let today = day_start(now, zone);
     let sent_today =
         threads::app_cards(db, &own.id, KIND, app, today, CARDS_A_DAY + 1).map_err(|error| error.to_string())?;
     if sent_today.len() >= CARDS_A_DAY {
-        return Err(crate::tr!("не больше {count} карточек в день в одном чате", count = CARDS_A_DAY));
+        return Err(crate::tr!(works::at_most_count, count = CARDS_A_DAY));
     }
     let ask = match text_of(input, "ask") {
         None => None,
         Some(ask) if ask == RESUME => Some(ask),
-        Some(ask) => return Err(crate::tr!("offer: ask «{ask}» не бывает, есть только resume", ask = ask)),
+        Some(ask) => return Err(crate::tr!(works::offer_there_is, ask = ask)),
     };
     let mut dropped: Vec<String> = Vec::new();
     let mut items: Vec<Value> = Vec::new();
     let given = input.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
     for (at, item) in given.iter().enumerate() {
         if ask.is_some() {
-            dropped.push(crate::tr!("{n}: у карточки «Включить снова» дел нет", n = at + 1));
+            dropped.push(crate::tr!(works::n_card_turn, n = at + 1));
             continue;
         }
         if items.len() >= ITEMS_MAX {
-            dropped.push(crate::tr!("{n}: не больше {max} дел", n = at + 1, max = ITEMS_MAX));
+            dropped.push(crate::tr!(works::n_at_most, n = at + 1, max = ITEMS_MAX));
             continue;
         }
         match item_of(item, &all) {
@@ -277,11 +276,11 @@ pub fn offer_through(
     }
     let text = text_of(input, "text").map(|text| cut(&text, TEXT_MAX)).unwrap_or_default();
     if ask.is_none() && items.is_empty() {
-        let why = if dropped.is_empty() { crate::tr!("нет ни одного дела") } else { dropped.join(", ") };
-        return Err(crate::tr!("offer: карточка пустая ({why})", why = why));
+        let why = if dropped.is_empty() { crate::tr!(works::not_one_thing) } else { dropped.join(", ") };
+        return Err(crate::tr!(works::offer_card_is, why = why));
     }
     if ask.is_some() && text.is_empty() {
-        return Err(crate::tr!("offer: у карточки «Включить снова» нужен text"));
+        return Err(crate::tr!(works::offer_card_turn));
     }
     let words = if text.is_empty() {
         let titles: Vec<&str> = items.iter().filter_map(|item| item.get("title").and_then(Value::as_str)).collect();
@@ -324,25 +323,25 @@ pub fn offer_through(
         },
     )
     .map_err(|error| error.to_string())?
-    .ok_or_else(|| crate::tr!("карточка не записалась"))?;
+    .ok_or_else(|| crate::tr!(works::card_was_not))?;
     chat.changed(&own.id);
     Ok(json!({ "line": line.id, "dropped": dropped }))
 }
 
 /// One item checked: its title, phrase and chat; its why if any.
 fn item_of(item: &Value, seen: &[Thread]) -> Result<Value, String> {
-    let title = text_of(item, "title").ok_or_else(|| crate::tr!("нет title"))?;
-    let phrase = text_of(item, "phrase").ok_or_else(|| crate::tr!("нет phrase"))?;
+    let title = text_of(item, "title").ok_or_else(|| crate::tr!(plugins::no_title))?;
+    let phrase = text_of(item, "phrase").ok_or_else(|| crate::tr!(works::no_phrase))?;
     if phrase.chars().count() > PHRASE_MAX {
-        return Err(crate::tr!("phrase длиннее {max} знаков", max = PHRASE_MAX));
+        return Err(crate::tr!(works::phrase_is_longer, max = PHRASE_MAX));
     }
-    let wanted = text_of(item, "thread").ok_or_else(|| crate::tr!("нет thread"))?;
+    let wanted = text_of(item, "thread").ok_or_else(|| crate::tr!(works::no_thread))?;
     let thread = seen
         .iter()
         .find(|thread| thread.id == wanted)
-        .ok_or_else(|| crate::tr!("чата {thread} человек не видит", thread = wanted))?;
+        .ok_or_else(|| crate::tr!(works::person_does_not, thread = wanted))?;
     if thread.archived {
-        return Err(crate::tr!("проект «{title}» в архиве", title = thread.title));
+        return Err(crate::tr!(works::project_title_is, title = thread.title));
     }
     let mut out = json!({ "title": cut(&title, TITLE_MAX), "phrase": phrase, "thread": thread.id });
     if let Some(why) = text_of(item, "why") {
@@ -387,7 +386,7 @@ impl Answer {
 
 /// A person answers a card of their chat. An answered card is not answered again: the card comes back as it is.
 pub fn answer(chat: &Chat, principal: &Principal, id: i64, answer: Answer, now: u64) -> Result<Value, ApiError> {
-    let no_card = || ApiError::not_found(crate::tr!("Такой карточки нет."));
+    let no_card = || ApiError::not_found(crate::tr!(works::no_such_card));
     let line =
         threads::line(chat.db(), id).map_err(|error| ApiError::internal(error.to_string()))?.ok_or_else(no_card)?;
     let thread = threads::thread(chat.db(), &line.thread)
@@ -407,7 +406,7 @@ pub fn answer(chat: &Chat, principal: &Principal, id: i64, answer: Answer, now: 
         Answer::Start(at) if !resume && at < items => json!({ "started": at, "at": now }),
         Answer::Decline if !resume => json!({ "declined": true, "at": now }),
         Answer::Resume if resume => json!({ "resume": true, "at": now }),
-        _ => return Err(ApiError::bad_request(crate::tr!("Такого ответа у этой карточки нет."))),
+        _ => return Err(ApiError::bad_request(crate::tr!(works::this_card_has))),
     };
     card["answer"] = given;
     threads::set_card(chat.db(), id, &card).map_err(|error| ApiError::internal(error.to_string()))?;

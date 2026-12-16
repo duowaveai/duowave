@@ -24,6 +24,7 @@ const en: Translation<typeof ru> = {
     skillCatalog: 'From the catalog',
     skillPerson: 'Yours',
     skillAgent: 'Written by an agent',
+    skillOfSet: (title: string) => `From the set «${title}»`,
     skillRemove: 'Remove',
     skillRemoveTitle: (name: string) => `Remove the skill «${name}»?`,
     skillRemoveText: 'Agents will stop reading it. You can put it back below.',

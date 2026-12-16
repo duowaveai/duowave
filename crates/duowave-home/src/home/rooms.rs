@@ -68,10 +68,10 @@ async fn change(
 ) -> ApiResult<Value> {
     caller.permitted(SETTINGS_EDIT)?;
     let Value::Object(body) = body else {
-        return Err(ApiError::bad_request(crate::tr!("Комната — объект JSON: mode, volume, character.")));
+        return Err(ApiError::bad_request(crate::tr!(placement::room_is_json)));
     };
     if stations.find(&device).is_none() && device != "computer" {
-        return Err(ApiError::not_found(crate::tr!("Такого устройства в доме нет.")));
+        return Err(ApiError::not_found(crate::tr!(placement::there_is_no_such_device)));
     }
     let mode = field(&body, "mode", |value| value.as_str().and_then(PanelMode::parse), "mode: relay, gateway, own")?;
     let volume =

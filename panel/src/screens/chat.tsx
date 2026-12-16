@@ -484,7 +484,7 @@ function Meta({ line, at, named, onPress, more }: { line: ChatLineView; at: numb
     const Mark = view.dot ? PLACE_MARK[view.dot] : null;
     const inner = (
         <>
-            {Mark && <Mark size={13} class={`k-chat-place is-${view.dot}`} />}
+            {Mark && <Mark size={13} class={`k-chat-where is-${view.dot}`} />}
             <span>{words}</span>
         </>
     );

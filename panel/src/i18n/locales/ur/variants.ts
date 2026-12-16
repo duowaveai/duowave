@@ -1,0 +1,62 @@
+// Urdu: a draft by scripts/i18n/draft-panel.mjs from en/variants.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/variants';
+
+const ur: PartialTranslation<typeof ru> = {
+    title: 'سننا، سوچنا اور آواز کہاں چلتی ہے',
+    variant: {
+        advised: 'جیسے ہم مشورہ دیتے ہیں',
+        local: 'اس کمپیوٹر پر',
+        cloud: 'انٹرنیٹ کے ذریعے',
+        own: 'اپنی مرضی',
+    },
+    variantSub: {
+        advised: 'سننا اور آواز اس کمپیوٹر پر چلتی ہے۔ آپ کا AI سوچتا ہے۔',
+        local: 'سب کچھ اس کمپیوٹر پر چلتا ہے۔ انٹرنیٹ پر کچھ نہیں جاتا۔',
+        cloud: 'سب کچھ انٹرنیٹ کے ذریعے چلتا ہے۔ کچھ ڈاؤن لوڈ نہیں کرنا۔',
+        own: 'آپ ہر حصہ خود چنتے ہیں۔',
+    },
+    parts: { hearing: 'سننا', thinking: 'سوچنا', voice: 'آواز' },
+    side: { here: 'اس کمپیوٹر پر', cloud: 'انٹرنیٹ کے ذریعے', none: 'منتخب نہیں' },
+    preparing: 'تیار ہو رہا ہے',
+    preparingPercent: (percent: number) => `تیار ہو رہا ہے، ${percent}%`,
+    failed: 'کام نہیں کر رہا',
+    fix: {
+        retry: 'دوبارہ کوشش کریں',
+        brain: 'AI منتخب کریں',
+        key: 'کلید پیسٹ کریں',
+        voice: 'آواز منتخب کریں',
+        windows: 'Windows سیکیورٹی کھولیں',
+        cloud: 'انٹرنیٹ کے ذریعے آواز',
+        language: '',
+    },
+    cannotYet: 'ابھی ممکن نہیں۔',
+    ownLead: 'اپنی مرضی کے انداز میں آپ ہر حصہ خود چنتے ہیں۔ دائیں طرف کا لیبل بتاتا ہے کہ یہ کمپیوٹر پر رہتا ہے یا انٹرنیٹ پر جاتا ہے۔',
+    hearingTitle: 'کس سے سنیں',
+    first: 'آپ کی زبان کے لیے پہلا',
+    better: 'آپ کی زبان کے لیے زیادہ درست',
+    serving: 'ابھی سن رہا ہے',
+    downloaded: (mb: number) => `${mb} MB، پہلے ہی ڈاؤن لوڈ ہو چکا۔`,
+    toDownload: (mb: number) => `${mb} MB۔`,
+    download: 'ڈاؤن لوڈ کریں',
+    choose: 'منتخب کریں',
+    cloudHearing: 'انٹرنیٹ کی ایک سروس',
+    cloudHearingSub: 'OpenAI یا Groq۔ کچھ ڈاؤن لوڈ نہیں کرنا۔',
+    cloudVoice: 'انٹرنیٹ سے آواز',
+    cloudVoiceSub: 'OpenAI کی آواز۔ سروس ہر جواب کی پیسے لیتی ہے۔',
+    hereVoice: 'اس کمپیوٹر کی آواز',
+    thinkingChange: 'بدلیں',
+    voiceChips: 'جواب کی آواز',
+    voiceMore: 'مزید آوازیں اور کردار',
+    voiceInstalling: (title: string) => `آواز ”${title}“ لگا رہا ہے۔`,
+    bridge: 'ڈاؤن لوڈ ہونے تک انٹرنیٹ کے ذریعے سنیں',
+    bridgeOn: 'جب تک ماڈل ڈاؤن لوڈ ہوتا ہے، انٹرنیٹ سنتا ہے۔',
+    bridgeOff: 'ماڈل کا انتظار کریں',
+    details: 'مزید',
+    firstNote: 'پہلے DuoWave آپ کی زبان کا ایک چھوٹا سننے کا ماڈل ڈاؤن لوڈ کرتا ہے تاکہ آپ جلدی شروع کر سکیں۔ زیادہ درست ماڈل بعد میں ڈاؤن لوڈ کیا جا سکتا ہے۔',
+    keyNote: 'OpenAI یا Groq کی کلید ایک ساتھ سننے، آواز اور سوچنے کے لیے کام کرتی ہے۔',
+    changing: 'بدل رہا ہے…',
+    sameRows: 'وہی تین سطریں ترتیبات میں، آواز کے سیکشن میں ہیں۔',
+};
+
+export default ur;

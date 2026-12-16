@@ -27,12 +27,15 @@ pub fn routes<S: crate::mcp::RouteNeeds>() -> Router<S> {
         .route("/api/v1/mcp", get(view))
         .route("/api/v1/mcp/servers", post(add))
         .route("/api/v1/mcp/import", post(import))
+        .route("/api/v1/mcp/registry", get(registry_search))
+        .route("/api/v1/mcp/registry/probe", post(registry_probe))
         .route("/api/v1/mcp/servers/{id}", patch(update).delete(remove))
         .route("/api/v1/mcp/servers/{id}/tools/{name}", put(set_tool))
         .route("/api/v1/mcp/servers/{id}/instructions", post(approve))
         .route("/api/v1/mcp/servers/{id}/reconnect", post(reconnect))
         .route("/api/v1/mcp/servers/{id}/tools/{name}/try", post(try_tool))
         .route("/api/v1/mcp/servers/{id}/login", post(login))
+        .route("/api/v1/mcp/servers/{id}/own-key", put(set_own_key).delete(remove_own_key))
         .route("/api/v1/mcp/oauth/callback", get(callback))
         .route("/api/v1/mcp/oauth/complete", post(complete))
         .route("/api/v1/mcp/windows", get(windows).put(set_windows))
@@ -48,7 +51,7 @@ pub fn routes<S: crate::mcp::RouteNeeds>() -> Router<S> {
 /// Servers are added by people, never by a script's key: a program on this computer is someone's decision.
 fn person(principal: &Principal) -> Result<(), ApiError> {
     if principal.kind != PrincipalKind::User {
-        return Err(ApiError::forbidden(crate::tr!("Это для людей, не для ключей.")));
+        return Err(ApiError::forbidden(crate::tr!(services::this_is_for)));
     }
     Ok(())
 }
@@ -148,10 +151,63 @@ pub async fn try_tool(
     Ok(ok(mcp.try_tool(&id, &name, body.arguments.as_ref()).await?))
 }
 
-/// «Войти» on a server in the cloud: the page of the service for the owner's browser.
-async fn login(Uses(mcp): Uses<Arc<McpService>>, caller: Caller, Path(id): Path<String>) -> ApiResult<LoginStart> {
+/// «Найти ещё» (docs/plans/connections.md, §3): `?search=<words>&cursor=<next>` → `{finds, next?}`. Only the words go
+/// to the registry.
+async fn registry_search(
+    Uses(mcp): Uses<Arc<McpService>>,
+    caller: Caller,
+    Query(query): Query<std::collections::HashMap<String, String>>,
+) -> ApiResult<super::mcp_registry::Page> {
     manager(&caller)?;
-    Ok(ok(mcp.login(&id).await?))
+    let words = query.get("search").map(String::as_str).unwrap_or_default();
+    Ok(ok(mcp.registry_search(words, query.get("cursor").map(String::as_str)).await?))
+}
+
+/// How a find's server lets clients in: `{url}` → `{auth: none | token | oauth}`.
+async fn registry_probe(
+    Uses(mcp): Uses<Arc<McpService>>,
+    caller: Caller,
+    Body(body): Body<serde_json::Value>,
+) -> ApiResult<serde_json::Value> {
+    manager(&caller)?;
+    let url = body.get("url").and_then(serde_json::Value::as_str).unwrap_or_default();
+    let auth = mcp.registry_probe(url).await?;
+    Ok(ok(serde_json::json!({ "auth": auth })))
+}
+
+/// «Свой ключ» (docs/plans/connections.md, §1): the client id and secret of the person's own app at the service,
+/// `{clientId, clientSecret}`. The secret is sealed and never shown again.
+async fn set_own_key(
+    Uses(mcp): Uses<Arc<McpService>>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Body(body): Body<Json>,
+) -> ApiResult<McpServerView> {
+    manager(&caller)?;
+    Ok(ok(mcp.own_key(&id, Some(&body), caller.actor())?))
+}
+
+/// «Свой ключ» taken away: the server signs in again the way its card says.
+async fn remove_own_key(
+    Uses(mcp): Uses<Arc<McpService>>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> ApiResult<McpServerView> {
+    manager(&caller)?;
+    Ok(ok(mcp.own_key(&id, None, caller.actor())?))
+}
+
+/// «Войти» on a server in the cloud: the page of the service for the owner's browser.
+/// `?again=1`: «Войти заново», the service's page even where a sign-in is kept.
+async fn login(
+    Uses(mcp): Uses<Arc<McpService>>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Query(query): Query<Vec<(String, String)>>,
+) -> ApiResult<LoginStart> {
+    manager(&caller)?;
+    let again = query.iter().any(|(name, value)| name == "again" && value == "1");
+    Ok(ok(mcp.login_as(&id, again).await?))
 }
 
 /// The service sends the browser back here after the sign-in (to localhost: on this computer it lands by itself).
@@ -164,13 +220,7 @@ async fn callback(
 ) -> Result<Response, ApiError> {
     caller.zone_at_least(Zone::Home)?;
     let (status, text) = match mcp.complete_login(&query, None).await {
-        Ok(done) => (
-            StatusCode::OK,
-            crate::tr!(
-                "Вход в «{title}» выполнен. Это окно можно закрыть: сервер уже подключается.",
-                title = done.title
-            ),
-        ),
+        Ok(done) => (StatusCode::OK, crate::tr!(services::signed_in_to, title = done.title)),
         Err(error) => (StatusCode::BAD_REQUEST, error.message),
     };
     Ok(crate::oauth::page::page(status, &text))
@@ -190,8 +240,7 @@ async fn complete(
 ) -> ApiResult<LoginDone> {
     person(caller.permitted(CONNECTORS_MANAGE)?)?;
     let text = body.url.as_ref().and_then(Json::as_str).map(str::trim).unwrap_or_default();
-    let url =
-        url::Url::parse(text).map_err(|_| ApiError::bad_request(crate::tr!("Это не адрес страницы после входа.")))?;
+    let url = url::Url::parse(text).map_err(|_| ApiError::bad_request(crate::tr!(services::this_is_not)))?;
     let query: Vec<(String, String)> = url.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
     Ok(ok(mcp.complete_login(&query, caller.actor()).await?))
 }
@@ -235,7 +284,7 @@ fn viewer(caller: &Caller) -> Result<&Principal, ApiError> {
 pub async fn view_page(Uses(mcp): Uses<Arc<McpService>>, caller: Caller, Path(id): Path<String>) -> Response {
     let served = if caller.outside_door().is_err() { None } else { mcp.view_page(&id) };
     let Some((page, policy)) = served else {
-        let mut gone = (StatusCode::NOT_FOUND, crate::tr!("Окошко уже закрыто.")).into_response();
+        let mut gone = (StatusCode::NOT_FOUND, crate::tr!(services::window_is_already)).into_response();
         gone.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"));
         return gone;
     };

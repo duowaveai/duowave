@@ -1,0 +1,1551 @@
+{
+  "_": "Built-in connection cards (docs/plans/connections.md, §1): the 8 presets of before and Microsoft 365, the server inside the hub (`builtIn`), as data in the build. Each card has the shape of a `connection` entry of the catalog's feed; the main feed may publish a newer version under the same id, and it wins. `replaces` is the preset id that rows added before still keep.",
+  "cards": [
+    {
+      "id": "p-b40525774bb3",
+      "kind": "connection",
+      "version": "1.0.0",
+      "title": "Home Assistant",
+      "description": "Свет, розетки, климат и сценарии через встроенный MCP-сервер Home Assistant: только устройства, открытые голосовым помощникам.",
+      "languages": [
+        "ru",
+        "en",
+        "de",
+        "es",
+        "fr",
+        "pt",
+        "uk",
+        "tr",
+        "bn",
+        "hi",
+        "id",
+        "tl",
+        "ur",
+        "vi"
+      ],
+      "locales": {
+        "en": {
+          "title": "Home Assistant",
+          "description": "Lights, sockets, climate and scenes through Home Assistant's built-in MCP server: only the devices open to voice assistants."
+        },
+        "de": {
+          "title": "Home Assistant",
+          "description": "Licht, Steckdosen, Klima und Szenen über den eingebauten MCP-Server von Home Assistant: nur die Geräte, die für Sprachassistenten freigegeben sind."
+        },
+        "es": {
+          "title": "Home Assistant",
+          "description": "Luces, enchufes, clima y escenas a través del servidor MCP integrado de Home Assistant: solo los dispositivos expuestos a los asistentes de voz."
+        },
+        "fr": {
+          "title": "Home Assistant",
+          "description": "Lumières, prises, climat et scènes via le serveur MCP intégré de Home Assistant : uniquement les appareils exposés aux assistants vocaux."
+        },
+        "pt": {
+          "title": "Home Assistant",
+          "description": "Luzes, tomadas, clima e cenas pelo servidor MCP integrado do Home Assistant: só os dispositivos expostos aos assistentes de voz."
+        },
+        "uk": {
+          "title": "Home Assistant",
+          "description": "Світло, розетки, клімат і сцени через вбудований MCP-сервер Home Assistant: лише пристрої, відкриті для голосових помічників."
+        },
+        "tr": {
+          "title": "Home Assistant",
+          "description": "Home Assistant'ın yerleşik MCP sunucusu üzerinden ışıklar, prizler, iklim ve sahneler: yalnızca sesli asistanlara açık cihazlar."
+        },
+        "id": {
+          "title": "Home Assistant",
+          "description": "Lampu, stopkontak, iklim, dan adegan lewat server MCP bawaan Home Assistant: hanya perangkat yang dibuka untuk asisten suara."
+        },
+        "tl": {
+          "title": "Home Assistant",
+          "description": "Mga ilaw, saksakan, klima at scene sa pamamagitan ng built-in na MCP server ng Home Assistant: ang mga device lang na bukas sa mga voice assistant."
+        },
+        "vi": {
+          "title": "Home Assistant",
+          "description": "Đèn, ổ cắm, điều hòa và cảnh qua máy chủ MCP có sẵn của Home Assistant: chỉ những thiết bị được mở cho trợ lý giọng nói."
+        },
+        "hi": {
+          "title": "Home Assistant",
+          "description": "Home Assistant के बिल्ट-इन MCP सर्वर से लाइट, सॉकेट, क्लाइमेट और सीन: सिर्फ़ वे डिवाइस जो वॉइस असिस्टेंट के लिए खुले हैं।"
+        },
+        "bn": {
+          "title": "Home Assistant",
+          "description": "Home Assistant-এর বিল্ট-ইন MCP সার্ভার দিয়ে আলো, সকেট, ক্লাইমেট আর সিন: শুধু সেই ডিভাইসগুলো, যেগুলো ভয়েস অ্যাসিস্ট্যান্টের জন্য খোলা।"
+        },
+        "ur": {
+          "title": "Home Assistant",
+          "description": "Home Assistant کے بلٹ اِن MCP سرور کے ذریعے روشنیاں، ساکٹ، کلائمیٹ اور سین: صرف وہ ڈیوائسز جو وائس اسسٹنٹس کے لیے کھلی ہیں۔"
+        }
+      },
+      "connection": {
+        "replaces": "homeassistant",
+        "order": 1,
+        "brand": "homeassistant",
+        "category": "home",
+        "transport": "http",
+        "url": "{HA_URL}/api/mcp/assist",
+        "auth": "token",
+        "fields": [
+          {
+            "name": "token",
+            "title": "Долгоживущий токен Home Assistant",
+            "secret": true,
+            "placeholder": "eyJ…",
+            "url": "{HA_URL}/profile/security"
+          }
+        ],
+        "enable": {
+          "all": true
+        },
+        "outside": false,
+        "capability": "smart_home",
+        "note": "Это наш дом. Устройство и комнату называй так, как их назвал человек.",
+        "locales": {
+          "en": {
+            "note": "This is our home. Call a device and a room the way the person named them.",
+            "fields": {
+              "token": "Home Assistant long-lived token"
+            }
+          },
+          "de": {
+            "note": "Das ist unser Zuhause. Nenne ein Gerät und einen Raum so, wie die Person sie genannt hat.",
+            "fields": {
+              "token": "Langlebiges Token von Home Assistant"
+            }
+          },
+          "es": {
+            "note": "Esta es nuestra casa. Llama a un dispositivo y a una habitación como los nombró la persona.",
+            "fields": {
+              "token": "Token de larga duración de Home Assistant"
+            }
+          },
+          "fr": {
+            "note": "C'est notre maison. Appelle un appareil et une pièce comme la personne les a nommés.",
+            "fields": {
+              "token": "Jeton longue durée de Home Assistant"
+            }
+          },
+          "pt": {
+            "note": "Esta é a nossa casa. Chame um dispositivo e um cômodo do jeito que a pessoa os nomeou.",
+            "fields": {
+              "token": "Token de longa duração do Home Assistant"
+            }
+          },
+          "uk": {
+            "note": "Це наш дім. Називай пристрій і кімнату так, як їх назвала людина.",
+            "fields": {
+              "token": "Довготривалий токен Home Assistant"
+            }
+          },
+          "tr": {
+            "note": "Burası bizim evimiz. Bir cihazı ve odayı, kişinin onlara verdiği adla söyle.",
+            "fields": {
+              "token": "Home Assistant uzun ömürlü token'ı"
+            }
+          },
+          "id": {
+            "note": "Ini rumah kami. Sebut perangkat dan ruangan sesuai nama yang diberikan orang itu.",
+            "fields": {
+              "token": "Token jangka panjang Home Assistant"
+            }
+          },
+          "tl": {
+            "note": "Ito ang bahay namin. Tawagin ang device at kuwarto ayon sa pangalang ibinigay ng tao.",
+            "fields": {
+              "token": "Long-lived token ng Home Assistant"
+            }
+          },
+          "vi": {
+            "note": "Đây là nhà của chúng tôi. Hãy gọi thiết bị và phòng đúng theo tên mà người dùng đã đặt.",
+            "fields": {
+              "token": "Token dài hạn của Home Assistant"
+            }
+          },
+          "hi": {
+            "note": "यह हमारा घर है। डिवाइस और कमरे को उसी नाम से बुलाओ जो व्यक्ति ने उन्हें दिया है।",
+            "fields": {
+              "token": "Home Assistant का लंबी अवधि वाला टोकन"
+            }
+          },
+          "bn": {
+            "note": "এটা আমাদের বাড়ি। ডিভাইস আর ঘরকে সেই নামেই ডাকো, যে নাম মানুষটি দিয়েছে।",
+            "fields": {
+              "token": "Home Assistant-এর দীর্ঘমেয়াদি টোকেন"
+            }
+          },
+          "ur": {
+            "note": "یہ ہمارا گھر ہے۔ ڈیوائس اور کمرے کو اسی نام سے پکارو جو اس شخص نے رکھا ہے۔",
+            "fields": {
+              "token": "Home Assistant کا طویل مدتی ٹوکن"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "p-133043845712",
+      "kind": "connection",
+      "version": "1.0.0",
+      "title": "Поиск Tavily",
+      "description": "Поиск в интернете для свежих ответов: новости, цены, факты. Нужен ключ Tavily.",
+      "languages": [
+        "ru",
+        "en",
+        "de",
+        "es",
+        "fr",
+        "pt",
+        "uk",
+        "tr",
+        "bn",
+        "hi",
+        "id",
+        "tl",
+        "ur",
+        "vi"
+      ],
+      "locales": {
+        "en": {
+          "title": "Tavily search",
+          "description": "Web search for fresh answers: news, prices, facts. Needs a Tavily key."
+        },
+        "de": {
+          "title": "Tavily-Suche",
+          "description": "Websuche für aktuelle Antworten: Nachrichten, Preise, Fakten. Benötigt einen Tavily-Schlüssel."
+        },
+        "es": {
+          "title": "Búsqueda Tavily",
+          "description": "Búsqueda web para respuestas recientes: noticias, precios, datos. Necesita una clave de Tavily."
+        },
+        "fr": {
+          "title": "Recherche Tavily",
+          "description": "Recherche sur le web pour des réponses à jour : actualités, prix, faits. Nécessite une clé Tavily."
+        },
+        "pt": {
+          "title": "Busca Tavily",
+          "description": "Busca na web para respostas atualizadas: notícias, preços, fatos. Precisa de uma chave da Tavily."
+        },
+        "uk": {
+          "title": "Пошук Tavily",
+          "description": "Пошук в інтернеті для свіжих відповідей: новини, ціни, факти. Потрібен ключ Tavily."
+        },
+        "tr": {
+          "title": "Tavily araması",
+          "description": "Güncel yanıtlar için web araması: haberler, fiyatlar, bilgiler. Tavily anahtarı gerekir."
+        },
+        "id": {
+          "title": "Pencarian Tavily",
+          "description": "Pencarian web untuk jawaban terbaru: berita, harga, fakta. Perlu kunci Tavily."
+        },
+        "tl": {
+          "title": "Paghahanap sa Tavily",
+          "description": "Paghahanap sa web para sa mga bagong sagot: balita, presyo, impormasyon. Kailangan ng Tavily key."
+        },
+        "vi": {
+          "title": "Tìm kiếm Tavily",
+          "description": "Tìm kiếm trên web để có câu trả lời mới: tin tức, giá cả, thông tin. Cần khóa API của Tavily."
+        },
+        "hi": {
+          "title": "Tavily सर्च",
+          "description": "ताज़ा जवाबों के लिए वेब सर्च: ख़बरें, क़ीमतें, तथ्य। Tavily कुंजी चाहिए।"
+        },
+        "bn": {
+          "title": "Tavily সার্চ",
+          "description": "সাম্প্রতিক উত্তরের জন্য ওয়েব সার্চ: খবর, দাম, তথ্য। Tavily কী লাগবে।"
+        },
+        "ur": {
+          "title": "Tavily سرچ",
+          "description": "تازہ جوابات کے لیے ویب سرچ: خبریں، قیمتیں، حقائق۔ Tavily کلید چاہیے۔"
+        }
+      },
+      "connection": {
+        "replaces": "tavily",
+        "order": 2,
+        "brand": "tavily",
+        "category": "search",
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "tavily-mcp@0.2.22"
+        ],
+        "install": {
+          "runner": "npx",
+          "package": "tavily-mcp@0.2.22"
+        },
+        "auth": "none",
+        "fields": [
+          {
+            "name": "TAVILY_API_KEY",
+            "title": "Ключ Tavily",
+            "secret": true,
+            "placeholder": "tvly-…",
+            "url": "https://app.tavily.com"
+          }
+        ],
+        "enable": {
+          "names": [
+            "tavily-search",
+            "tavily-extract"
+          ]
+        },
+        "outside": true,
+        "webSearch": true,
+        "note": "Ищи, когда нужен свежий факт или новость. Называй источник словами, без ссылок.",
+        "locales": {
+          "en": {
+            "note": "Search when you need a fresh fact or news. Name the source in words, without links.",
+            "fields": {
+              "TAVILY_API_KEY": "Tavily key"
+            }
+          },
+          "de": {
+            "note": "Suche, wenn du einen aktuellen Fakt oder Neuigkeiten brauchst. Nenne die Quelle in Worten, ohne Links.",
+            "fields": {
+              "TAVILY_API_KEY": "Tavily-Schlüssel"
+            }
+          },
+          "es": {
+            "note": "Busca cuando necesites un dato reciente o una noticia. Nombra la fuente con palabras, sin enlaces.",
+            "fields": {
+              "TAVILY_API_KEY": "Clave de Tavily"
+            }
+          },
+          "fr": {
+            "note": "Cherche quand tu as besoin d'un fait récent ou d'une actualité. Nomme la source avec des mots, sans liens.",
+            "fields": {
+              "TAVILY_API_KEY": "Clé Tavily"
+            }
+          },
+          "pt": {
+            "note": "Pesquise quando precisar de um fato recente ou de uma notícia. Diga a fonte com palavras, sem links.",
+            "fields": {
+              "TAVILY_API_KEY": "Chave da Tavily"
+            }
+          },
+          "uk": {
+            "note": "Шукай, коли потрібен свіжий факт або новина. Називай джерело словами, без посилань.",
+            "fields": {
+              "TAVILY_API_KEY": "API-ключ Tavily"
+            }
+          },
+          "tr": {
+            "note": "Güncel bir bilgiye ya da habere ihtiyacın olduğunda ara. Kaynağı bağlantı vermeden, kelimelerle söyle.",
+            "fields": {
+              "TAVILY_API_KEY": "Tavily anahtarı"
+            }
+          },
+          "id": {
+            "note": "Cari saat kamu butuh fakta atau berita terbaru. Sebut sumbernya dengan kata-kata, tanpa tautan.",
+            "fields": {
+              "TAVILY_API_KEY": "Kunci Tavily"
+            }
+          },
+          "tl": {
+            "note": "Maghanap kapag kailangan mo ng bagong impormasyon o balita. Banggitin ang pinagmulan sa salita, walang link.",
+            "fields": {
+              "TAVILY_API_KEY": "Tavily key"
+            }
+          },
+          "vi": {
+            "note": "Hãy tìm khi bạn cần một thông tin hay tin tức mới. Nêu nguồn bằng lời, không kèm liên kết.",
+            "fields": {
+              "TAVILY_API_KEY": "Khóa API Tavily"
+            }
+          },
+          "hi": {
+            "note": "जब कोई ताज़ा तथ्य या ख़बर चाहिए हो, तब सर्च करो। स्रोत का नाम शब्दों में बताओ, लिंक के बिना।",
+            "fields": {
+              "TAVILY_API_KEY": "Tavily कुंजी"
+            }
+          },
+          "bn": {
+            "note": "সাম্প্রতিক কোনো তথ্য বা খবর দরকার হলে সার্চ করো। উৎসের নাম কথায় বলো, লিংক ছাড়া।",
+            "fields": {
+              "TAVILY_API_KEY": "Tavily কী"
+            }
+          },
+          "ur": {
+            "note": "جب کوئی تازہ حقیقت یا خبر چاہیے ہو تو سرچ کرو۔ ذریعے کا نام الفاظ میں بتاؤ، لنک کے بغیر۔",
+            "fields": {
+              "TAVILY_API_KEY": "Tavily کلید"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "p-94524e9dd018",
+      "kind": "connection",
+      "version": "1.0.0",
+      "title": "Поиск Brave",
+      "description": "Поиск в интернете Brave Search: страницы, новости, места рядом. Нужен ключ Brave Search API.",
+      "languages": [
+        "ru",
+        "en",
+        "de",
+        "es",
+        "fr",
+        "pt",
+        "uk",
+        "tr",
+        "bn",
+        "hi",
+        "id",
+        "tl",
+        "ur",
+        "vi"
+      ],
+      "locales": {
+        "en": {
+          "title": "Brave search",
+          "description": "Brave Search web search: pages, news, places nearby. Needs a Brave Search API key."
+        },
+        "de": {
+          "title": "Brave-Suche",
+          "description": "Websuche mit Brave Search: Seiten, Nachrichten, Orte in der Nähe. Benötigt einen Brave Search API-Schlüssel."
+        },
+        "es": {
+          "title": "Búsqueda Brave",
+          "description": "Búsqueda web con Brave Search: páginas, noticias, lugares cercanos. Necesita una clave de Brave Search API."
+        },
+        "fr": {
+          "title": "Recherche Brave",
+          "description": "Recherche sur le web avec Brave Search : pages, actualités, lieux à proximité. Nécessite une clé Brave Search API."
+        },
+        "pt": {
+          "title": "Busca Brave",
+          "description": "Busca na web com o Brave Search: páginas, notícias, lugares por perto. Precisa de uma chave da Brave Search API."
+        },
+        "uk": {
+          "title": "Пошук Brave",
+          "description": "Пошук в інтернеті через Brave Search: сторінки, новини, місця поблизу. Потрібен ключ Brave Search API."
+        },
+        "tr": {
+          "title": "Brave araması",
+          "description": "Brave Search ile web araması: sayfalar, haberler, yakındaki yerler. Brave Search API anahtarı gerekir."
+        },
+        "id": {
+          "title": "Pencarian Brave",
+          "description": "Pencarian web dengan Brave Search: halaman, berita, tempat terdekat. Perlu kunci Brave Search API."
+        },
+        "tl": {
+          "title": "Paghahanap sa Brave",
+          "description": "Paghahanap sa web gamit ang Brave Search: mga page, balita, mga lugar sa malapit. Kailangan ng Brave Search API key."
+        },
+        "vi": {
+          "title": "Tìm kiếm Brave",
+          "description": "Tìm kiếm trên web bằng Brave Search: trang web, tin tức, địa điểm gần đây. Cần khóa Brave Search API."
+        },
+        "hi": {
+          "title": "Brave सर्च",
+          "description": "Brave Search से वेब सर्च: पेज, ख़बरें, आस-पास की जगहें। Brave Search API कुंजी चाहिए।"
+        },
+        "bn": {
+          "title": "Brave সার্চ",
+          "description": "Brave Search দিয়ে ওয়েব সার্চ: পেজ, খবর, কাছাকাছি জায়গা। Brave Search API কী লাগবে।"
+        },
+        "ur": {
+          "title": "Brave سرچ",
+          "description": "Brave Search سے ویب سرچ: صفحات، خبریں، قریبی جگہیں۔ Brave Search API کلید چاہیے۔"
+        }
+      },
+      "connection": {
+        "replaces": "brave",
+        "order": 3,
+        "brand": "brave",
+        "category": "search",
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "@brave/brave-search-mcp-server@2.1.4",
+          "--transport",
+          "stdio"
+        ],
+        "install": {
+          "runner": "npx",
+          "package": "@brave/brave-search-mcp-server@2.1.4"
+        },
+        "auth": "none",
+        "fields": [
+          {
+            "name": "BRAVE_API_KEY",
+            "title": "Ключ Brave Search API",
+            "secret": true,
+            "placeholder": "BSA…",
+            "url": "https://brave.com/search/api/"
+          }
+        ],
+        "enable": {
+          "names": [
+            "brave_web_search",
+            "brave_news_search",
+            "brave_local_search"
+          ]
+        },
+        "outside": true,
+        "webSearch": true,
+        "note": "Ищи, когда нужен свежий факт или новость. Называй источник словами, без ссылок.",
+        "locales": {
+          "en": {
+            "note": "Search when you need a fresh fact or news. Name the source in words, without links.",
+            "fields": {
+              "BRAVE_API_KEY": "Brave Search API key"
+            }
+          },
+          "de": {
+            "note": "Suche, wenn du einen aktuellen Fakt oder Neuigkeiten brauchst. Nenne die Quelle in Worten, ohne Links.",
+            "fields": {
+              "BRAVE_API_KEY": "Brave Search API-Schlüssel"
+            }
+          },
+          "es": {
+            "note": "Busca cuando necesites un dato reciente o una noticia. Nombra la fuente con palabras, sin enlaces.",
+            "fields": {
+              "BRAVE_API_KEY": "Clave de Brave Search API"
+            }
+          },
+          "fr": {
+            "note": "Cherche quand tu as besoin d'un fait récent ou d'une actualité. Nomme la source avec des mots, sans liens.",
+            "fields": {
+              "BRAVE_API_KEY": "Clé Brave Search API"
+            }
+          },
+          "pt": {
+            "note": "Pesquise quando precisar de um fato recente ou de uma notícia. Diga a fonte com palavras, sem links.",
+            "fields": {
+              "BRAVE_API_KEY": "Chave da Brave Search API"
+            }
+          },
+          "uk": {
+            "note": "Шукай, коли потрібен свіжий факт або новина. Називай джерело словами, без посилань.",
+            "fields": {
+              "BRAVE_API_KEY": "API-ключ Brave Search"
+            }
+          },
+          "tr": {
+            "note": "Güncel bir bilgiye ya da habere ihtiyacın olduğunda ara. Kaynağı bağlantı vermeden, kelimelerle söyle.",
+            "fields": {
+              "BRAVE_API_KEY": "Brave Search API anahtarı"
+            }
+          },
+          "id": {
+            "note": "Cari saat kamu butuh fakta atau berita terbaru. Sebut sumbernya dengan kata-kata, tanpa tautan.",
+            "fields": {
+              "BRAVE_API_KEY": "Kunci Brave Search API"
+            }
+          },
+          "tl": {
+            "note": "Maghanap kapag kailangan mo ng bagong impormasyon o balita. Banggitin ang pinagmulan sa salita, walang link.",
+            "fields": {
+              "BRAVE_API_KEY": "Brave Search API key"
+            }
+          },
+          "vi": {
+            "note": "Hãy tìm khi bạn cần một thông tin hay tin tức mới. Nêu nguồn bằng lời, không kèm liên kết.",
+            "fields": {
+              "BRAVE_API_KEY": "Khóa Brave Search API"
+            }
+          },
+          "hi": {
+            "note": "जब कोई ताज़ा तथ्य या ख़बर चाहिए हो, तब सर्च करो। स्रोत का नाम शब्दों में बताओ, लिंक के बिना।",
+            "fields": {
+              "BRAVE_API_KEY": "Brave Search API कुंजी"
+            }
+          },
+          "bn": {
+            "note": "সাম্প্রতিক কোনো তথ্য বা খবর দরকার হলে সার্চ করো। উৎসের নাম কথায় বলো, লিংক ছাড়া।",
+            "fields": {
+              "BRAVE_API_KEY": "Brave Search API কী"
+            }
+          },
+          "ur": {
+            "note": "جب کوئی تازہ حقیقت یا خبر چاہیے ہو تو سرچ کرو۔ ذریعے کا نام الفاظ میں بتاؤ، لنک کے بغیر۔",
+            "fields": {
+              "BRAVE_API_KEY": "Brave Search API کلید"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "p-df37156bb179",
+      "kind": "connection",
+      "version": "1.0.0",
+      "title": "Поиск Exa",
+      "description": "Поиск в интернете по смыслу: сразу отдаёт текст найденных страниц и читает страницу по адресу. Нужен ключ Exa.",
+      "languages": [
+        "ru",
+        "en",
+        "de",
+        "es",
+        "fr",
+        "pt",
+        "uk",
+        "tr",
+        "bn",
+        "hi",
+        "id",
+        "tl",
+        "ur",
+        "vi"
+      ],
+      "locales": {
+        "en": {
+          "title": "Exa search",
+          "description": "Web search by meaning: returns the text of the pages it finds and reads a page by its address. Needs an Exa key."
+        },
+        "de": {
+          "title": "Exa-Suche",
+          "description": "Websuche nach Bedeutung: liefert den Text der gefundenen Seiten und liest eine Seite über ihre Adresse. Benötigt einen Exa-Schlüssel."
+        },
+        "es": {
+          "title": "Búsqueda Exa",
+          "description": "Búsqueda web por significado: devuelve el texto de las páginas que encuentra y lee una página por su dirección. Necesita una clave de Exa."
+        },
+        "fr": {
+          "title": "Recherche Exa",
+          "description": "Recherche sur le web par le sens : renvoie le texte des pages trouvées et lit une page à partir de son adresse. Nécessite une clé Exa."
+        },
+        "pt": {
+          "title": "Busca Exa",
+          "description": "Busca na web pelo sentido: devolve o texto das páginas que encontra e lê uma página pelo endereço. Precisa de uma chave da Exa."
+        },
+        "uk": {
+          "title": "Пошук Exa",
+          "description": "Пошук в інтернеті за змістом: повертає текст знайдених сторінок і читає сторінку за адресою. Потрібен ключ Exa."
+        },
+        "tr": {
+          "title": "Exa araması",
+          "description": "Anlama göre web araması: bulduğu sayfaların metnini verir ve bir sayfayı adresinden okur. Exa anahtarı gerekir."
+        },
+        "id": {
+          "title": "Pencarian Exa",
+          "description": "Pencarian web berdasarkan makna: memberikan teks halaman yang ditemukan dan membaca halaman dari alamatnya. Perlu kunci Exa."
+        },
+        "tl": {
+          "title": "Paghahanap sa Exa",
+          "description": "Paghahanap sa web ayon sa kahulugan: ibinabalik ang text ng mga page na nahanap nito at binabasa ang isang page mula sa address nito. Kailangan ng Exa key."
+        },
+        "vi": {
+          "title": "Tìm kiếm Exa",
+          "description": "Tìm kiếm trên web theo ý nghĩa: trả về nội dung các trang tìm được và đọc một trang theo địa chỉ. Cần khóa API của Exa."
+        },
+        "hi": {
+          "title": "Exa सर्च",
+          "description": "मतलब के हिसाब से वेब सर्च: मिले हुए पेजों का टेक्स्ट देता है और पते से कोई पेज पढ़ता है। Exa कुंजी चाहिए।"
+        },
+        "bn": {
+          "title": "Exa সার্চ",
+          "description": "অর্থ ধরে ওয়েব সার্চ: খুঁজে পাওয়া পেজগুলোর লেখা ফেরত দেয় এবং ঠিকানা দিয়ে কোনো পেজ পড়ে। Exa কী লাগবে।"
+        },
+        "ur": {
+          "title": "Exa سرچ",
+          "description": "معنی کے لحاظ سے ویب سرچ: ملنے والے صفحات کا متن دیتا ہے اور پتے سے کوئی صفحہ پڑھتا ہے۔ Exa کلید چاہیے۔"
+        }
+      },
+      "connection": {
+        "replaces": "exa",
+        "order": 4,
+        "brand": "exa",
+        "category": "search",
+        "transport": "stdio",
+        "command": "npx",
+        "args": [
+          "-y",
+          "exa-mcp-server@3.4.2"
+        ],
+        "install": {
+          "runner": "npx",
+          "package": "exa-mcp-server@3.4.2"
+        },
+        "auth": "none",
+        "fields": [
+          {
+            "name": "EXA_API_KEY",
+            "title": "Ключ Exa",
+            "secret": true,
+            "url": "https://dashboard.exa.ai/api-keys"
+          }
+        ],
+        "enable": {
+          "names": [
+            "web_search_exa",
+            "web_fetch_exa"
+          ]
+        },
+        "outside": true,
+        "webSearch": true,
+        "note": "Ищи, когда нужен свежий факт или новость. Называй источник словами, без ссылок.",
+        "locales": {
+          "en": {
+            "note": "Search when you need a fresh fact or news. Name the source in words, without links.",
+            "fields": {
+              "EXA_API_KEY": "Exa key"
+            }
+          },
+          "de": {
+            "note": "Suche, wenn du einen aktuellen Fakt oder Neuigkeiten brauchst. Nenne die Quelle in Worten, ohne Links.",
+            "fields": {
+              "EXA_API_KEY": "Exa-Schlüssel"
+            }
+          },
+          "es": {
+            "note": "Busca cuando necesites un dato reciente o una noticia. Nombra la fuente con palabras, sin enlaces.",
+            "fields": {
+              "EXA_API_KEY": "Clave de Exa"
+            }
+          },
+          "fr": {
+            "note": "Cherche quand tu as besoin d'un fait récent ou d'une actualité. Nomme la source avec des mots, sans liens.",
+            "fields": {
+              "EXA_API_KEY": "Clé Exa"
+            }
+          },
+          "pt": {
+            "note": "Pesquise quando precisar de um fato recente ou de uma notícia. Diga a fonte com palavras, sem links.",
+            "fields": {
+              "EXA_API_KEY": "Chave da Exa"
+            }
+          },
+          "uk": {
+            "note": "Шукай, коли потрібен свіжий факт або новина. Називай джерело словами, без посилань.",
+            "fields": {
+              "EXA_API_KEY": "API-ключ Exa"
+            }
+          },
+          "tr": {
+            "note": "Güncel bir bilgiye ya da habere ihtiyacın olduğunda ara. Kaynağı bağlantı vermeden, kelimelerle söyle.",
+            "fields": {
+              "EXA_API_KEY": "Exa anahtarı"
+            }
+          },
+          "id": {
+            "note": "Cari saat kamu butuh fakta atau berita terbaru. Sebut sumbernya dengan kata-kata, tanpa tautan.",
+            "fields": {
+              "EXA_API_KEY": "Kunci Exa"
+            }
+          },
+          "tl": {
+            "note": "Maghanap kapag kailangan mo ng bagong impormasyon o balita. Banggitin ang pinagmulan sa salita, walang link.",
+            "fields": {
+              "EXA_API_KEY": "Exa key"
+            }
+          },
+          "vi": {
+            "note": "Hãy tìm khi bạn cần một thông tin hay tin tức mới. Nêu nguồn bằng lời, không kèm liên kết.",
+            "fields": {
+              "EXA_API_KEY": "Khóa API Exa"
+            }
+          },
+          "hi": {
+            "note": "जब कोई ताज़ा तथ्य या ख़बर चाहिए हो, तब सर्च करो। स्रोत का नाम शब्दों में बताओ, लिंक के बिना।",
+            "fields": {
+              "EXA_API_KEY": "Exa कुंजी"
+            }
+          },
+          "bn": {
+            "note": "সাম্প্রতিক কোনো তথ্য বা খবর দরকার হলে সার্চ করো। উৎসের নাম কথায় বলো, লিংক ছাড়া।",
+            "fields": {
+              "EXA_API_KEY": "Exa কী"
+            }
+          },
+          "ur": {
+            "note": "جب کوئی تازہ حقیقت یا خبر چاہیے ہو تو سرچ کرو۔ ذریعے کا نام الفاظ میں بتاؤ، لنک کے بغیر۔",
+            "fields": {
+              "EXA_API_KEY": "Exa کلید"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "p-98c838ee82c2",
+      "kind": "connection",
+      "version": "1.0.0",
+      "title": "Apify",
+      "description": "Поиск и чтение страниц через Apify, а по желанию — роботы из магазина Apify: собрать отзывы, цены, посты с сайтов. Нужен токен Apify; запуск робота платный.",
+      "languages": [
+        "ru",
+        "en",
+        "de",
+        "es",
+        "fr",
+        "pt",
+        "uk",
+        "tr",
+        "bn",
+        "hi",
+        "id",
+        "tl",
+        "ur",
+        "vi"
+      ],
+      "locales": {
+        "en": {
+          "title": "Apify",
+          "description": "Web search and page reading through Apify and, if you wish, robots from the Apify Store: collect reviews, prices, posts from sites. Needs an Apify token; a robot run is paid."
+        },
+        "de": {
+          "title": "Apify",
+          "description": "Websuche und Lesen von Seiten über Apify und auf Wunsch Roboter aus dem Apify Store: Bewertungen, Preise und Beiträge von Websites sammeln. Benötigt ein Apify-Token. Jeder Lauf eines Roboters kostet Geld."
+        },
+        "es": {
+          "title": "Apify",
+          "description": "Búsqueda web y lectura de páginas con Apify y, si quieres, robots de la Apify Store: recopilar reseñas, precios y publicaciones de sitios web. Necesita un token de Apify. Cada ejecución de un robot es de pago."
+        },
+        "fr": {
+          "title": "Apify",
+          "description": "Recherche sur le web et lecture de pages via Apify et, si vous le souhaitez, robots de l'Apify Store : collecter des avis, des prix, des publications sur des sites. Nécessite un jeton Apify. Chaque lancement de robot est payant."
+        },
+        "pt": {
+          "title": "Apify",
+          "description": "Busca na web e leitura de páginas pela Apify e, se você quiser, robôs da Apify Store: coletar avaliações, preços e posts de sites. Precisa de um token da Apify. Cada execução de robô é paga."
+        },
+        "uk": {
+          "title": "Apify",
+          "description": "Пошук і читання сторінок через Apify, а за бажанням роботи з Apify Store: зібрати відгуки, ціни, дописи з сайтів. Потрібен токен Apify. Запуск робота платний."
+        },
+        "tr": {
+          "title": "Apify",
+          "description": "Apify ile web araması ve sayfa okuma, isterseniz de Apify Store'dan robotlar: sitelerden yorum, fiyat ve gönderi toplama. Apify token'ı gerekir. Robot çalıştırmak ücretlidir."
+        },
+        "id": {
+          "title": "Apify",
+          "description": "Pencarian web dan membaca halaman lewat Apify dan, jika Anda mau, robot dari Apify Store: mengumpulkan ulasan, harga, postingan dari situs. Perlu token Apify. Menjalankan robot itu berbayar."
+        },
+        "tl": {
+          "title": "Apify",
+          "description": "Paghahanap sa web at pagbasa ng mga page sa pamamagitan ng Apify at, kung gusto mo, mga robot mula sa Apify Store: mangolekta ng mga review, presyo, post mula sa mga site. Kailangan ng Apify token. May bayad ang bawat pagpapatakbo ng robot."
+        },
+        "vi": {
+          "title": "Apify",
+          "description": "Tìm kiếm trên web và đọc trang qua Apify và, nếu bạn muốn, các robot từ Apify Store: thu thập đánh giá, giá cả, bài đăng từ các trang web. Cần token Apify. Mỗi lần chạy robot đều mất phí."
+        },
+        "hi": {
+          "title": "Apify",
+          "description": "Apify से वेब सर्च और पेज पढ़ना, और आप चाहें तो Apify Store के रोबोट: साइटों से रिव्यू, क़ीमतें, पोस्ट इकट्ठा करना। Apify टोकन चाहिए। रोबोट चलाने के पैसे लगते हैं।"
+        },
+        "bn": {
+          "title": "Apify",
+          "description": "Apify দিয়ে ওয়েব সার্চ ও পেজ পড়া, আর আপনি চাইলে Apify Store-এর রোবট: সাইট থেকে রিভিউ, দাম, পোস্ট সংগ্রহ করা। Apify টোকেন লাগবে। রোবট চালাতে টাকা লাগে।"
+        },
+        "ur": {
+          "title": "Apify",
+          "description": "Apify کے ذریعے ویب سرچ اور صفحات پڑھنا، اور آپ چاہیں تو Apify Store کے روبوٹ: سائٹس سے ریویو، قیمتیں، پوسٹس جمع کرنا۔ Apify ٹوکن چاہیے۔ روبوٹ چلانے کے پیسے لگتے ہیں۔"
+        }
+      },
+      "connection": {
+        "replaces": "apify",
+        "order": 5,
+        "category": "search",
+        "transport": "http",
+        "url": "https://mcp.apify.com/?tools=actors,apify/web-search,apify/web-fetch",
+        "auth": "token",
+        "fields": [
+          {
+            "name": "token",
+            "title": "Токен Apify API",
+            "secret": true,
+            "placeholder": "apify_api_…",
+            "url": "https://console.apify.com/settings/integrations"
+          }
+        ],
+        "enable": {
+          "names": [
+            "apify--web-search",
+            "apify--web-fetch"
+          ]
+        },
+        "long": [
+          "call-actor",
+          "call-actor-mcp-tool",
+          "send-server-actor-request",
+          "apify--*",
+          "!apify--web-search",
+          "!apify--web-fetch",
+          "!apify--rag-web-browser"
+        ],
+        "paid": [
+          "call-actor",
+          "call-actor-mcp-tool",
+          "send-server-actor-request",
+          "apify--*",
+          "!apify--web-search",
+          "!apify--web-fetch",
+          "!apify--rag-web-browser"
+        ],
+        "outside": true,
+        "webSearch": true,
+        "note": "Ищи, когда нужен свежий факт или новость. Называй источник словами, без ссылок. Робота из магазина Apify запускай, только когда человек просит собрать данные с сайта, и сначала скажи, что запуск платный.",
+        "locales": {
+          "en": {
+            "note": "Search when you need a fresh fact or news. Name the source in words, without links. Run a robot from the Apify Store only when the person asks to collect data from a site, and first say that a run is paid.",
+            "fields": {
+              "token": "Apify API token"
+            }
+          },
+          "de": {
+            "note": "Suche, wenn du einen aktuellen Fakt oder Neuigkeiten brauchst. Nenne die Quelle in Worten, ohne Links. Starte einen Roboter aus dem Apify Store nur, wenn die Person darum bittet, Daten von einer Website zu sammeln, und sag vorher, dass ein Lauf Geld kostet.",
+            "fields": {
+              "token": "Apify API-Token"
+            }
+          },
+          "es": {
+            "note": "Busca cuando necesites un dato reciente o una noticia. Nombra la fuente con palabras, sin enlaces. Ejecuta un robot de la Apify Store solo cuando la persona pida recopilar datos de un sitio, y antes di que la ejecución es de pago.",
+            "fields": {
+              "token": "Token de Apify API"
+            }
+          },
+          "fr": {
+            "note": "Cherche quand tu as besoin d'un fait récent ou d'une actualité. Nomme la source avec des mots, sans liens. Lance un robot de l'Apify Store seulement quand la personne demande de collecter des données sur un site, et dis d'abord qu'un lancement est payant.",
+            "fields": {
+              "token": "Jeton Apify API"
+            }
+          },
+          "pt": {
+            "note": "Pesquise quando precisar de um fato recente ou de uma notícia. Diga a fonte com palavras, sem links. Execute um robô da Apify Store só quando a pessoa pedir para coletar dados de um site, e antes diga que a execução é paga.",
+            "fields": {
+              "token": "Token da Apify API"
+            }
+          },
+          "uk": {
+            "note": "Шукай, коли потрібен свіжий факт або новина. Називай джерело словами, без посилань. Робота з Apify Store запускай лише тоді, коли людина просить зібрати дані з сайту, і спершу скажи, що запуск платний.",
+            "fields": {
+              "token": "API-токен Apify"
+            }
+          },
+          "tr": {
+            "note": "Güncel bir bilgiye ya da habere ihtiyacın olduğunda ara. Kaynağı bağlantı vermeden, kelimelerle söyle. Apify Store'dan bir robotu yalnızca kişi bir siteden veri toplamanı istediğinde çalıştır ve önce çalıştırmanın ücretli olduğunu söyle.",
+            "fields": {
+              "token": "Apify API token'ı"
+            }
+          },
+          "id": {
+            "note": "Cari saat kamu butuh fakta atau berita terbaru. Sebut sumbernya dengan kata-kata, tanpa tautan. Jalankan robot dari Apify Store hanya jika orang itu meminta mengumpulkan data dari sebuah situs, dan katakan dulu bahwa menjalankannya berbayar.",
+            "fields": {
+              "token": "Token Apify API"
+            }
+          },
+          "tl": {
+            "note": "Maghanap kapag kailangan mo ng bagong impormasyon o balita. Banggitin ang pinagmulan sa salita, walang link. Magpatakbo ng robot mula sa Apify Store kapag hiniling lang ng tao na mangolekta ng data mula sa isang site, at sabihin muna na may bayad ang pagpapatakbo.",
+            "fields": {
+              "token": "Apify API token"
+            }
+          },
+          "vi": {
+            "note": "Hãy tìm khi bạn cần một thông tin hay tin tức mới. Nêu nguồn bằng lời, không kèm liên kết. Chỉ chạy robot từ Apify Store khi người dùng yêu cầu thu thập dữ liệu từ một trang web, và trước hết hãy nói rằng mỗi lần chạy đều mất phí.",
+            "fields": {
+              "token": "Token Apify API"
+            }
+          },
+          "hi": {
+            "note": "जब कोई ताज़ा तथ्य या ख़बर चाहिए हो, तब सर्च करो। स्रोत का नाम शब्दों में बताओ, लिंक के बिना। Apify Store का रोबोट तभी चलाओ जब व्यक्ति किसी साइट से डेटा इकट्ठा करने को कहे, और पहले बताओ कि रोबोट चलाने के पैसे लगते हैं।",
+            "fields": {
+              "token": "Apify API टोकन"
+            }
+          },
+          "bn": {
+            "note": "সাম্প্রতিক কোনো তথ্য বা খবর দরকার হলে সার্চ করো। উৎসের নাম কথায় বলো, লিংক ছাড়া। Apify Store-এর রোবট তখনই চালাও, যখন মানুষটি কোনো সাইট থেকে ডেটা সংগ্রহ করতে বলে, আর আগে বলে দাও যে রোবট চালাতে টাকা লাগে।",
+            "fields": {
+              "token": "Apify API টোকেন"
+            }
+          },
+          "ur": {
+            "note": "جب کوئی تازہ حقیقت یا خبر چاہیے ہو تو سرچ کرو۔ ذریعے کا نام الفاظ میں بتاؤ، لنک کے بغیر۔ Apify Store کا روبوٹ صرف تب چلاؤ جب وہ شخص کسی سائٹ سے ڈیٹا جمع کرنے کو کہے، اور پہلے بتاؤ کہ روبوٹ چلانے کے پیسے لگتے ہیں۔",
+            "fields": {
+              "token": "Apify API ٹوکن"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "p-addd4d062f58",
+      "kind": "connection",
+      "version": "1.0.0",
+      "title": "Чтение страниц",
+      "description": "Открывает страницу по адресу и отдаёт её текст: к поиску, чтобы прочитать найденное.",
+      "languages": [
+        "ru",
+        "en",
+        "de",
+        "es",
+        "fr",
+        "pt",
+        "uk",
+        "tr",
+        "bn",
+        "hi",
+        "id",
+        "tl",
+        "ur",
+        "vi"
+      ],
+      "locales": {
+        "en": {
+          "title": "Page reading",
+          "description": "Opens a page by its address and returns its text: pairs with search to read what was found."
+        },
+        "de": {
+          "title": "Seiten lesen",
+          "description": "Öffnet eine Seite über ihre Adresse und gibt ihren Text zurück: passt zur Suche, um das Gefundene zu lesen."
+        },
+        "es": {
+          "title": "Lectura de páginas",
+          "description": "Abre una página por su dirección y devuelve su texto: va junto con la búsqueda para leer lo encontrado."
+        },
+        "fr": {
+          "title": "Lecture de pages",
+          "description": "Ouvre une page à partir de son adresse et renvoie son texte : va avec la recherche pour lire ce qui a été trouvé."
+        },
+        "pt": {
+          "title": "Leitura de páginas",
+          "description": "Abre uma página pelo endereço e devolve o texto dela: combina com a busca para ler o que foi encontrado."
+        },
+        "uk": {
+          "title": "Читання сторінок",
+          "description": "Відкриває сторінку за адресою і повертає її текст: у парі з пошуком, щоб прочитати знайдене."
+        },
+        "tr": {
+          "title": "Sayfa okuma",
+          "description": "Bir sayfayı adresinden açar ve metnini verir: bulunanı okumak için aramayla birlikte çalışır."
+        },
+        "id": {
+          "title": "Membaca halaman",
+          "description": "Membuka halaman dari alamatnya dan memberikan teksnya: dipakai bersama pencarian untuk membaca yang ditemukan."
+        },
+        "tl": {
+          "title": "Pagbasa ng page",
+          "description": "Binubuksan ang isang page mula sa address nito at ibinabalik ang text nito: kasama ng search para basahin ang nahanap."
+        },
+        "vi": {
+          "title": "Đọc trang web",
+          "description": "Mở một trang theo địa chỉ và trả về nội dung chữ: dùng cùng tìm kiếm để đọc những gì tìm được."
+        },
+        "hi": {
+          "title": "पेज पढ़ना",
+          "description": "पते से पेज खोलता है और उसका टेक्स्ट देता है: सर्च के साथ, ताकि जो मिला उसे पढ़ा जा सके।"
+        },
+        "bn": {
+          "title": "পেজ পড়া",
+          "description": "ঠিকানা দিয়ে পেজ খোলে আর তার লেখা ফেরত দেয়: সার্চের সঙ্গে মিলে, যা পাওয়া গেল তা পড়তে।"
+        },
+        "ur": {
+          "title": "صفحات پڑھنا",
+          "description": "پتے سے صفحہ کھولتا ہے اور اس کا متن دیتا ہے: سرچ کے ساتھ، تاکہ جو ملا اسے پڑھا جا سکے۔"
+        }
+      },
+      "connection": {
+        "replaces": "fetch",
+        "order": 6,
+        "category": "search",
+        "transport": "stdio",
+        "command": "uvx",
+        "args": [
+          "--from",
+          "mcp-server-fetch==2026.11.4",
+          "mcp-server-fetch"
+        ],
+        "install": {
+          "runner": "uvx",
+          "package": "mcp-server-fetch==2026.11.4"
+        },
+        "auth": "none",
+        "enable": {
+          "names": [
+            "fetch"
+          ]
+        },
+        "outside": true
+      }
+    },
+    {
+      "id": "p-979a0882c6ce",
+      "kind": "connection",
+      "version": "1.0.0",
+      "title": "Todoist",
+      "description": "Задачи и списки: что на сегодня, добавить покупку, отметить сделанное. Вход через ваш аккаунт Todoist.",
+      "languages": [
+        "ru",
+        "en",
+        "de",
+        "es",
+        "fr",
+        "pt",
+        "uk",
+        "tr",
+        "bn",
+        "hi",
+        "id",
+        "tl",
+        "ur",
+        "vi"
+      ],
+      "locales": {
+        "en": {
+          "title": "Todoist",
+          "description": "Tasks and lists: what's on today, add a purchase, tick off what's done. Sign in with your Todoist account."
+        },
+        "de": {
+          "title": "Todoist",
+          "description": "Aufgaben und Listen: was heute ansteht, einen Einkauf hinzufügen, Erledigtes abhaken. Anmeldung mit Ihrem Todoist-Konto."
+        },
+        "es": {
+          "title": "Todoist",
+          "description": "Tareas y listas: qué hay para hoy, añadir una compra, marcar lo hecho. Inicia sesión con tu cuenta de Todoist."
+        },
+        "fr": {
+          "title": "Todoist",
+          "description": "Tâches et listes : ce qui est prévu aujourd'hui, ajouter un achat, cocher ce qui est fait. Connexion avec votre compte Todoist."
+        },
+        "pt": {
+          "title": "Todoist",
+          "description": "Tarefas e listas: o que tem para hoje, adicionar uma compra, marcar o que já foi feito. Entre com sua conta do Todoist."
+        },
+        "uk": {
+          "title": "Todoist",
+          "description": "Завдання і списки: що на сьогодні, додати покупку, позначити зроблене. Вхід через ваш обліковий запис Todoist."
+        },
+        "tr": {
+          "title": "Todoist",
+          "description": "Görevler ve listeler: bugün neler var, alışverişe bir şey ekleme, yapılanları işaretleme. Todoist hesabınızla giriş yapın."
+        },
+        "id": {
+          "title": "Todoist",
+          "description": "Tugas dan daftar: apa saja hari ini, menambah barang belanjaan, mencentang yang sudah selesai. Masuk dengan akun Todoist Anda."
+        },
+        "tl": {
+          "title": "Todoist",
+          "description": "Mga gawain at listahan: ano ang meron ngayon, magdagdag ng bibilhin, i-tsek ang tapos na. Mag-sign in gamit ang iyong Todoist account."
+        },
+        "vi": {
+          "title": "Todoist",
+          "description": "Việc cần làm và danh sách: hôm nay có gì, thêm món cần mua, đánh dấu việc đã xong. Đăng nhập bằng tài khoản Todoist của bạn."
+        },
+        "hi": {
+          "title": "Todoist",
+          "description": "काम और सूचियाँ: आज क्या करना है, ख़रीदारी की चीज़ जोड़ना, जो हो गया उस पर निशान लगाना। अपने Todoist खाते से साइन इन करें।"
+        },
+        "bn": {
+          "title": "Todoist",
+          "description": "কাজ ও তালিকা: আজ কী আছে, কেনাকাটার জিনিস যোগ করা, শেষ হওয়া কাজে টিক দেওয়া। আপনার Todoist অ্যাকাউন্ট দিয়ে সাইন ইন করুন।"
+        },
+        "ur": {
+          "title": "Todoist",
+          "description": "کام اور فہرستیں: آج کیا کرنا ہے، خریداری کی چیز شامل کرنا، جو ہو گیا اس پر نشان لگانا۔ اپنے Todoist اکاؤنٹ سے سائن ان کریں۔"
+        }
+      },
+      "connection": {
+        "replaces": "todoist",
+        "order": 7,
+        "brand": "todoist",
+        "category": "tasks",
+        "transport": "http",
+        "url": "https://ai.todoist.net/mcp",
+        "auth": "oauth",
+        "enable": {
+          "readOnly": true
+        },
+        "outside": false,
+        "note": "Это наш общий список дел.",
+        "locales": {
+          "en": {
+            "note": "This is our shared to-do list."
+          },
+          "de": {
+            "note": "Das ist unsere gemeinsame Aufgabenliste."
+          },
+          "es": {
+            "note": "Esta es nuestra lista de tareas compartida."
+          },
+          "fr": {
+            "note": "C'est notre liste de tâches commune."
+          },
+          "pt": {
+            "note": "Esta é a nossa lista de tarefas compartilhada."
+          },
+          "uk": {
+            "note": "Це наш спільний список справ."
+          },
+          "tr": {
+            "note": "Bu bizim ortak yapılacaklar listemiz."
+          },
+          "id": {
+            "note": "Ini daftar tugas bersama kami."
+          },
+          "tl": {
+            "note": "Ito ang shared to-do list namin."
+          },
+          "vi": {
+            "note": "Đây là danh sách việc cần làm chung của chúng tôi."
+          },
+          "hi": {
+            "note": "यह हमारी साझा टू-डू सूची है।"
+          },
+          "bn": {
+            "note": "এটা আমাদের যৌথ কাজের তালিকা।"
+          },
+          "ur": {
+            "note": "یہ ہماری مشترکہ کاموں کی فہرست ہے۔"
+          }
+        }
+      }
+    },
+    {
+      "id": "p-1619444c0c30",
+      "kind": "connection",
+      "version": "1.0.0",
+      "title": "Notion",
+      "description": "Заметки и страницы Notion: найти, прочитать, дописать. Вход через ваш аккаунт Notion.",
+      "languages": [
+        "ru",
+        "en",
+        "de",
+        "es",
+        "fr",
+        "pt",
+        "uk",
+        "tr",
+        "bn",
+        "hi",
+        "id",
+        "tl",
+        "ur",
+        "vi"
+      ],
+      "locales": {
+        "en": {
+          "title": "Notion",
+          "description": "Notion notes and pages: find, read, add to them. Sign in with your Notion account."
+        },
+        "de": {
+          "title": "Notion",
+          "description": "Notizen und Seiten in Notion: finden, lesen, ergänzen. Anmeldung mit Ihrem Notion-Konto."
+        },
+        "es": {
+          "title": "Notion",
+          "description": "Notas y páginas de Notion: encontrar, leer, añadir contenido. Inicia sesión con tu cuenta de Notion."
+        },
+        "fr": {
+          "title": "Notion",
+          "description": "Notes et pages Notion : trouver, lire, compléter. Connexion avec votre compte Notion."
+        },
+        "pt": {
+          "title": "Notion",
+          "description": "Notas e páginas do Notion: encontrar, ler, complementar. Entre com sua conta do Notion."
+        },
+        "uk": {
+          "title": "Notion",
+          "description": "Нотатки й сторінки Notion: знайти, прочитати, дописати. Вхід через ваш обліковий запис Notion."
+        },
+        "tr": {
+          "title": "Notion",
+          "description": "Notion notları ve sayfaları: bulma, okuma, ekleme yapma. Notion hesabınızla giriş yapın."
+        },
+        "id": {
+          "title": "Notion",
+          "description": "Catatan dan halaman Notion: mencari, membaca, menambahkan isi. Masuk dengan akun Notion Anda."
+        },
+        "tl": {
+          "title": "Notion",
+          "description": "Mga note at page sa Notion: hanapin, basahin, dagdagan. Mag-sign in gamit ang iyong Notion account."
+        },
+        "vi": {
+          "title": "Notion",
+          "description": "Ghi chú và trang Notion: tìm, đọc, viết thêm. Đăng nhập bằng tài khoản Notion của bạn."
+        },
+        "hi": {
+          "title": "Notion",
+          "description": "Notion के नोट्स और पेज: ढूँढना, पढ़ना, उनमें जोड़ना। अपने Notion खाते से साइन इन करें।"
+        },
+        "bn": {
+          "title": "Notion",
+          "description": "Notion-এর নোট আর পেজ: খুঁজে বের করা, পড়া, যোগ করা। আপনার Notion অ্যাকাউন্ট দিয়ে সাইন ইন করুন।"
+        },
+        "ur": {
+          "title": "Notion",
+          "description": "Notion کے نوٹس اور صفحات: ڈھونڈنا، پڑھنا، ان میں اضافہ کرنا۔ اپنے Notion اکاؤنٹ سے سائن ان کریں۔"
+        }
+      },
+      "connection": {
+        "replaces": "notion",
+        "order": 8,
+        "brand": "notion",
+        "category": "notes",
+        "transport": "http",
+        "url": "https://mcp.notion.com/mcp",
+        "auth": "oauth",
+        "enable": {
+          "readOnly": true
+        },
+        "outside": true
+      }
+    },
+    {
+      "id": "p-c81017585685",
+      "kind": "connection",
+      "version": "1.0.0",
+      "title": "Microsoft 365",
+      "description": "Почта Outlook, календарь, контакты, To Do, OneDrive, OneNote и чаты Teams. Вход через своё приложение в Microsoft Entra.",
+      "languages": [
+        "ru",
+        "en",
+        "de",
+        "es",
+        "fr",
+        "pt",
+        "uk",
+        "tr",
+        "bn",
+        "hi",
+        "id",
+        "tl",
+        "ur",
+        "vi"
+      ],
+      "locales": {
+        "en": {
+          "title": "Microsoft 365",
+          "description": "Outlook mail, calendar and contacts, To Do, OneDrive, OneNote and Teams chats. Sign in through your own app in Microsoft Entra."
+        },
+        "de": {
+          "title": "Microsoft 365",
+          "description": "E-Mails aus Outlook, Kalender und Kontakte, To Do, OneDrive, OneNote und Teams-Chats. Anmeldung über Ihre eigene App in Microsoft Entra."
+        },
+        "es": {
+          "title": "Microsoft 365",
+          "description": "Correo de Outlook, calendario y contactos, To Do, OneDrive, OneNote y chats de Teams. Inicia sesión con tu propia app en Microsoft Entra."
+        },
+        "fr": {
+          "title": "Microsoft 365",
+          "description": "E-mails Outlook, calendrier et contacts, To Do, OneDrive, OneNote et conversations Teams. Connexion via votre propre application dans Microsoft Entra."
+        },
+        "pt": {
+          "title": "Microsoft 365",
+          "description": "E-mail do Outlook, calendário e contatos, To Do, OneDrive, OneNote e chats do Teams. Entre pelo seu próprio app no Microsoft Entra."
+        },
+        "uk": {
+          "title": "Microsoft 365",
+          "description": "Пошта Outlook, календар і контакти, To Do, OneDrive, OneNote і чати Teams. Вхід через ваш власний додаток у Microsoft Entra."
+        },
+        "tr": {
+          "title": "Microsoft 365",
+          "description": "Outlook e-postası, takvim ve kişiler, To Do, OneDrive, OneNote ve Teams sohbetleri. Microsoft Entra'daki kendi uygulamanızla giriş yapın."
+        },
+        "id": {
+          "title": "Microsoft 365",
+          "description": "Email Outlook, kalender dan kontak, To Do, OneDrive, OneNote, dan chat Teams. Masuk lewat aplikasi Anda sendiri di Microsoft Entra."
+        },
+        "tl": {
+          "title": "Microsoft 365",
+          "description": "Outlook mail, calendar at contacts, To Do, OneDrive, OneNote at mga chat sa Teams. Mag-sign in gamit ang sarili mong app sa Microsoft Entra."
+        },
+        "vi": {
+          "title": "Microsoft 365",
+          "description": "Thư Outlook, lịch và danh bạ, To Do, OneDrive, OneNote và trò chuyện Teams. Đăng nhập qua ứng dụng riêng của bạn trong Microsoft Entra."
+        },
+        "hi": {
+          "title": "Microsoft 365",
+          "description": "Outlook मेल, कैलेंडर और संपर्क, To Do, OneDrive, OneNote और Teams चैट। Microsoft Entra में अपने ख़ुद के ऐप से साइन इन करें।"
+        },
+        "bn": {
+          "title": "Microsoft 365",
+          "description": "Outlook মেল, ক্যালেন্ডার ও কন্টাক্ট, To Do, OneDrive, OneNote আর Teams চ্যাট। Microsoft Entra-তে আপনার নিজের অ্যাপ দিয়ে সাইন ইন করুন।"
+        },
+        "ur": {
+          "title": "Microsoft 365",
+          "description": "Outlook میل، کیلنڈر اور رابطے، To Do، OneDrive، OneNote اور Teams چیٹس۔ Microsoft Entra میں اپنی ایپ کے ذریعے سائن ان کریں۔"
+        }
+      },
+      "connection": {
+        "builtIn": "microsoft365",
+        "order": 9,
+        "brand": "microsoft365",
+        "category": "mail",
+        "transport": "http",
+        "url": "https://graph.microsoft.com/v1.0",
+        "auth": "oauth",
+        "register": false,
+        "enable": {
+          "readOnly": true
+        },
+        "outside": true,
+        "note": "Это моя почта, календарь, задачи и файлы в Microsoft 365.",
+        "ownKey": {
+          "url": "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
+          "steps": [
+            "Откройте центр Microsoft Entra по ссылке, войдите учётной записью организации и нажмите «Новая регистрация» (New registration).",
+            "Имя любое, например DuoWave. Тип учётных записей оставьте «Только этот каталог организации». Для личной почты outlook.com выберите «Только личные учётные записи Майкрософт».",
+            "В «URI перенаправления» выберите «Общедоступный клиент» (Public client/native) и вставьте адрес возврата, который показан рядом с полями. Нажмите «Зарегистрировать».",
+            "Откройте «Разрешения API», нажмите «Добавить разрешение», выберите Microsoft Graph и «Делегированные разрешения». Отметьте User.Read, Mail.Read, Mail.Send, Calendars.Read, Contacts.Read, Tasks.Read, Files.Read, Notes.Read и Chat.Read.",
+            "Если в организации люди не могут сами разрешать доступ приложениям, администратор нажимает там же «Предоставить согласие администратора».",
+            "На странице «Обзор» скопируйте «Идентификатор приложения (клиента)» в поле Client ID и «Идентификатор каталога (клиента)» в поле каталога. Для личной почты в поле каталога напишите consumers. Секрет не нужен.",
+            "Сохраните ключ и нажмите «Войти». Microsoft спросит, можно ли DuoWave читать почту, календарь и файлы."
+          ],
+          "secret": false,
+          "tenant": true
+        },
+        "locales": {
+          "en": {
+            "note": "This is my mail, calendar, tasks and files in Microsoft 365.",
+            "steps": [
+              "Open the Microsoft Entra admin center from the link, sign in with your organization account and click New registration.",
+              "Any name, for example DuoWave. Leave the account type as Accounts in this organizational directory only. For a personal outlook.com mailbox choose Personal Microsoft accounts only.",
+              "Under Redirect URI choose Public client/native (mobile & desktop) and paste the return address shown beside the fields. Click Register.",
+              "Open API permissions, click Add a permission, choose Microsoft Graph and Delegated permissions. Tick User.Read, Mail.Read, Mail.Send, Calendars.Read, Contacts.Read, Tasks.Read, Files.Read, Notes.Read and Chat.Read.",
+              "If people in the organization may not allow apps themselves, an administrator clicks Grant admin consent on the same page.",
+              "On the Overview page copy the Application (client) ID into Client ID and the Directory (tenant) ID into the directory field. For a personal mailbox write consumers in the directory field. No secret is needed.",
+              "Save the key and click Sign in. Microsoft asks whether DuoWave may read your mail, calendar and files."
+            ]
+          },
+          "de": {
+            "note": "Das sind meine E-Mails, mein Kalender, meine Aufgaben und Dateien in Microsoft 365.",
+            "steps": [
+              "Öffnen Sie das Microsoft Entra Admin Center über den Link, melden Sie sich mit dem Konto Ihrer Organisation an und klicken Sie auf New registration.",
+              "Ein beliebiger Name, zum Beispiel DuoWave. Lassen Sie den Kontotyp auf Accounts in this organizational directory only. Für ein privates outlook.com-Postfach wählen Sie Personal Microsoft accounts only.",
+              "Wählen Sie unter Redirect URI die Option Public client/native (mobile & desktop) und fügen Sie die Rückgabeadresse ein, die neben den Feldern steht. Klicken Sie auf Register.",
+              "Öffnen Sie API permissions, klicken Sie auf Add a permission, wählen Sie Microsoft Graph und Delegated permissions. Setzen Sie Häkchen bei User.Read, Mail.Read, Mail.Send, Calendars.Read, Contacts.Read, Tasks.Read, Files.Read, Notes.Read und Chat.Read.",
+              "Wenn Personen in der Organisation Apps nicht selbst erlauben dürfen, klickt ein Administrator auf derselben Seite auf Grant admin consent.",
+              "Kopieren Sie auf der Seite Overview die Application (client) ID in das Feld Client ID und die Directory (tenant) ID in das Verzeichnisfeld. Für ein privates Postfach tragen Sie consumers in das Verzeichnisfeld ein. Ein geheimer Schlüssel ist nicht nötig.",
+              "Speichern Sie den Schlüssel und klicken Sie auf Anmelden. Microsoft fragt, ob DuoWave Ihre E-Mails, Ihren Kalender und Ihre Dateien lesen darf."
+            ]
+          },
+          "es": {
+            "note": "Estos son mi correo, mi calendario, mis tareas y mis archivos en Microsoft 365.",
+            "steps": [
+              "Abre el centro de administración de Microsoft Entra desde el enlace, inicia sesión con la cuenta de tu organización y haz clic en New registration.",
+              "Cualquier nombre, por ejemplo DuoWave. Deja el tipo de cuenta en Accounts in this organizational directory only. Para un buzón personal de outlook.com elige Personal Microsoft accounts only.",
+              "En Redirect URI elige Public client/native (mobile & desktop) y pega la dirección de retorno que aparece junto a los campos. Haz clic en Register.",
+              "Abre API permissions, haz clic en Add a permission, elige Microsoft Graph y Delegated permissions. Marca User.Read, Mail.Read, Mail.Send, Calendars.Read, Contacts.Read, Tasks.Read, Files.Read, Notes.Read y Chat.Read.",
+              "Si las personas de la organización no pueden autorizar apps por sí mismas, un administrador hace clic en Grant admin consent en esa misma página.",
+              "En la página Overview copia el Application (client) ID en Client ID y el Directory (tenant) ID en el campo del directorio. Para un buzón personal escribe consumers en el campo del directorio. No hace falta ningún secreto.",
+              "Guarda la clave y haz clic en Iniciar sesión. Microsoft pregunta si DuoWave puede leer tu correo, tu calendario y tus archivos."
+            ]
+          },
+          "fr": {
+            "note": "Voici mes e-mails, mon calendrier, mes tâches et mes fichiers dans Microsoft 365.",
+            "steps": [
+              "Ouvrez le centre d'administration Microsoft Entra depuis le lien, connectez-vous avec le compte de votre organisation et cliquez sur New registration.",
+              "Un nom au choix, par exemple DuoWave. Laissez le type de compte sur Accounts in this organizational directory only. Pour une boîte personnelle outlook.com, choisissez Personal Microsoft accounts only.",
+              "Sous Redirect URI, choisissez Public client/native (mobile & desktop) et collez l'adresse de retour affichée à côté des champs. Cliquez sur Register.",
+              "Ouvrez API permissions, cliquez sur Add a permission, choisissez Microsoft Graph puis Delegated permissions. Cochez User.Read, Mail.Read, Mail.Send, Calendars.Read, Contacts.Read, Tasks.Read, Files.Read, Notes.Read et Chat.Read.",
+              "Si les membres de l'organisation ne peuvent pas autoriser eux-mêmes les applications, un administrateur clique sur Grant admin consent sur la même page.",
+              "Sur la page Overview, copiez l'Application (client) ID dans Client ID et le Directory (tenant) ID dans le champ de l'annuaire. Pour une boîte personnelle, écrivez consumers dans le champ de l'annuaire. Aucun secret n'est nécessaire.",
+              "Enregistrez la clé et cliquez sur Se connecter. Microsoft demande si DuoWave peut lire vos e-mails, votre calendrier et vos fichiers."
+            ]
+          },
+          "pt": {
+            "note": "Estes são meu e-mail, calendário, tarefas e arquivos no Microsoft 365.",
+            "steps": [
+              "Abra o centro de administração do Microsoft Entra pelo link, entre com a conta da sua organização e clique em New registration.",
+              "Qualquer nome, por exemplo DuoWave. Deixe o tipo de conta como Accounts in this organizational directory only. Para uma caixa de e-mail pessoal do outlook.com, escolha Personal Microsoft accounts only.",
+              "Em Redirect URI, escolha Public client/native (mobile & desktop) e cole o endereço de retorno mostrado ao lado dos campos. Clique em Register.",
+              "Abra API permissions, clique em Add a permission, escolha Microsoft Graph e Delegated permissions. Marque User.Read, Mail.Read, Mail.Send, Calendars.Read, Contacts.Read, Tasks.Read, Files.Read, Notes.Read e Chat.Read.",
+              "Se as pessoas da organização não puderem autorizar apps por conta própria, um administrador clica em Grant admin consent na mesma página.",
+              "Na página Overview, copie o Application (client) ID para Client ID e o Directory (tenant) ID para o campo do diretório. Para uma caixa de e-mail pessoal, escreva consumers no campo do diretório. Não é preciso nenhum segredo.",
+              "Salve a chave e clique em Entrar. A Microsoft pergunta se o DuoWave pode ler seu e-mail, seu calendário e seus arquivos."
+            ]
+          },
+          "uk": {
+            "note": "Це моя пошта, календар, завдання й файли в Microsoft 365.",
+            "steps": [
+              "Відкрийте центр адміністрування Microsoft Entra за посиланням, увійдіть обліковим записом організації та натисніть New registration.",
+              "Назва будь-яка, наприклад DuoWave. Тип облікових записів залиште Accounts in this organizational directory only. Для особистої пошти outlook.com виберіть Personal Microsoft accounts only.",
+              "У Redirect URI виберіть Public client/native (mobile & desktop) і вставте адресу повернення, показану поруч із полями. Натисніть Register.",
+              "Відкрийте API permissions, натисніть Add a permission, виберіть Microsoft Graph і Delegated permissions. Позначте User.Read, Mail.Read, Mail.Send, Calendars.Read, Contacts.Read, Tasks.Read, Files.Read, Notes.Read і Chat.Read.",
+              "Якщо люди в організації не можуть самі дозволяти доступ додаткам, адміністратор натискає Grant admin consent на тій самій сторінці.",
+              "На сторінці Overview скопіюйте Application (client) ID у поле Client ID, а Directory (tenant) ID у поле каталогу. Для особистої пошти напишіть у полі каталогу consumers. Секрет не потрібен.",
+              "Збережіть ключ і натисніть Увійти. Microsoft запитує, чи може DuoWave читати вашу пошту, календар і файли."
+            ]
+          },
+          "tr": {
+            "note": "Bunlar Microsoft 365'teki e-postam, takvimim, görevlerim ve dosyalarım.",
+            "steps": [
+              "Bağlantıdan Microsoft Entra yönetim merkezini açın, kuruluşunuzun hesabıyla giriş yapın ve New registration düğmesine tıklayın.",
+              "Ad herhangi bir şey olabilir, örneğin DuoWave. Hesap türünü Accounts in this organizational directory only olarak bırakın. Kişisel bir outlook.com posta kutusu için Personal Microsoft accounts only seçeneğini seçin.",
+              "Redirect URI altında Public client/native (mobile & desktop) seçeneğini seçin ve alanların yanında gösterilen dönüş adresini yapıştırın. Register düğmesine tıklayın.",
+              "API permissions bölümünü açın, Add a permission düğmesine tıklayın, Microsoft Graph ve Delegated permissions seçin. User.Read, Mail.Read, Mail.Send, Calendars.Read, Contacts.Read, Tasks.Read, Files.Read, Notes.Read ve Chat.Read izinlerini işaretleyin.",
+              "Kuruluştaki kişiler uygulamalara kendileri izin veremiyorsa, bir yönetici aynı sayfada Grant admin consent düğmesine tıklar.",
+              "Overview sayfasında Application (client) ID değerini Client ID alanına, Directory (tenant) ID değerini dizin alanına kopyalayın. Kişisel posta kutusu için dizin alanına consumers yazın. Gizli anahtar gerekmez.",
+              "Anahtarı kaydedin ve Giriş yap düğmesine tıklayın. Microsoft, DuoWave'in e-postanızı, takviminizi ve dosyalarınızı okuyup okuyamayacağını sorar."
+            ]
+          },
+          "id": {
+            "note": "Ini email, kalender, tugas, dan file saya di Microsoft 365.",
+            "steps": [
+              "Buka pusat admin Microsoft Entra dari tautan, masuk dengan akun organisasi Anda, lalu klik New registration.",
+              "Nama bebas, misalnya DuoWave. Biarkan jenis akun tetap Accounts in this organizational directory only. Untuk kotak surat pribadi outlook.com, pilih Personal Microsoft accounts only.",
+              "Di Redirect URI pilih Public client/native (mobile & desktop), lalu tempel alamat kembali yang ditampilkan di samping kolom. Klik Register.",
+              "Buka API permissions, klik Add a permission, pilih Microsoft Graph dan Delegated permissions. Centang User.Read, Mail.Read, Mail.Send, Calendars.Read, Contacts.Read, Tasks.Read, Files.Read, Notes.Read, dan Chat.Read.",
+              "Jika orang di organisasi tidak boleh mengizinkan aplikasi sendiri, administrator mengklik Grant admin consent di halaman yang sama.",
+              "Di halaman Overview salin Application (client) ID ke Client ID dan Directory (tenant) ID ke kolom direktori. Untuk kotak surat pribadi tulis consumers di kolom direktori. Rahasia klien tidak diperlukan.",
+              "Simpan kunci lalu klik Masuk. Microsoft menanyakan apakah DuoWave boleh membaca email, kalender, dan file Anda."
+            ]
+          },
+          "tl": {
+            "note": "Ito ang aking mail, calendar, mga gawain at mga file sa Microsoft 365.",
+            "steps": [
+              "Buksan ang Microsoft Entra admin center mula sa link, mag-sign in gamit ang account ng iyong organisasyon at i-click ang New registration.",
+              "Kahit anong pangalan, halimbawa DuoWave. Iwan ang account type sa Accounts in this organizational directory only. Para sa personal na outlook.com mailbox, piliin ang Personal Microsoft accounts only.",
+              "Sa ilalim ng Redirect URI, piliin ang Public client/native (mobile & desktop) at i-paste ang return address na nakikita sa tabi ng mga field. I-click ang Register.",
+              "Buksan ang API permissions, i-click ang Add a permission, piliin ang Microsoft Graph at Delegated permissions. I-tsek ang User.Read, Mail.Read, Mail.Send, Calendars.Read, Contacts.Read, Tasks.Read, Files.Read, Notes.Read at Chat.Read.",
+              "Kung hindi puwedeng payagan ng mga tao sa organisasyon ang mga app nang sila mismo, isang administrator ang magki-click ng Grant admin consent sa parehong page.",
+              "Sa Overview page, kopyahin ang Application (client) ID papunta sa Client ID at ang Directory (tenant) ID papunta sa directory field. Para sa personal na mailbox, isulat ang consumers sa directory field. Hindi kailangan ng secret.",
+              "I-save ang key at i-click ang Mag-sign in. Magtatanong ang Microsoft kung puwedeng basahin ng DuoWave ang iyong mail, calendar at mga file."
+            ]
+          },
+          "vi": {
+            "note": "Đây là thư, lịch, công việc và tệp của tôi trong Microsoft 365.",
+            "steps": [
+              "Mở trung tâm quản trị Microsoft Entra từ liên kết, đăng nhập bằng tài khoản tổ chức của bạn và nhấn New registration.",
+              "Tên tùy ý, ví dụ DuoWave. Giữ loại tài khoản là Accounts in this organizational directory only. Với hộp thư cá nhân outlook.com, chọn Personal Microsoft accounts only.",
+              "Trong Redirect URI, chọn Public client/native (mobile & desktop) và dán địa chỉ trả về hiển thị bên cạnh các ô. Nhấn Register.",
+              "Mở API permissions, nhấn Add a permission, chọn Microsoft Graph và Delegated permissions. Đánh dấu User.Read, Mail.Read, Mail.Send, Calendars.Read, Contacts.Read, Tasks.Read, Files.Read, Notes.Read và Chat.Read.",
+              "Nếu mọi người trong tổ chức không được tự cho phép ứng dụng, quản trị viên sẽ nhấn Grant admin consent ngay trên trang đó.",
+              "Trên trang Overview, sao chép Application (client) ID vào Client ID và Directory (tenant) ID vào ô thư mục. Với hộp thư cá nhân, hãy ghi consumers vào ô thư mục. Không cần mã bí mật.",
+              "Lưu khóa và nhấn Đăng nhập. Microsoft sẽ hỏi DuoWave có được đọc thư, lịch và tệp của bạn không."
+            ]
+          },
+          "hi": {
+            "note": "ये Microsoft 365 में मेरे मेल, कैलेंडर, काम और फ़ाइलें हैं।",
+            "steps": [
+              "लिंक से Microsoft Entra एडमिन सेंटर खोलें, अपने संगठन के खाते से साइन इन करें और New registration पर क्लिक करें।",
+              "कोई भी नाम, जैसे DuoWave। खाते का प्रकार Accounts in this organizational directory only ही रहने दें। निजी outlook.com मेलबॉक्स के लिए Personal Microsoft accounts only चुनें।",
+              "Redirect URI में Public client/native (mobile & desktop) चुनें और फ़ील्ड के पास दिखाया गया वापसी पता पेस्ट करें। Register पर क्लिक करें।",
+              "API permissions खोलें, Add a permission पर क्लिक करें, Microsoft Graph और Delegated permissions चुनें। User.Read, Mail.Read, Mail.Send, Calendars.Read, Contacts.Read, Tasks.Read, Files.Read, Notes.Read और Chat.Read पर टिक करें।",
+              "अगर संगठन के लोग ख़ुद ऐप को अनुमति नहीं दे सकते, तो कोई एडमिन उसी पेज पर Grant admin consent पर क्लिक करता है।",
+              "Overview पेज पर Application (client) ID को Client ID में और Directory (tenant) ID को डायरेक्टरी वाले फ़ील्ड में कॉपी करें। निजी मेलबॉक्स के लिए डायरेक्टरी वाले फ़ील्ड में consumers लिखें। कोई सीक्रेट नहीं चाहिए।",
+              "कुंजी सेव करें और साइन इन करें पर क्लिक करें। Microsoft पूछता है कि क्या DuoWave आपका मेल, कैलेंडर और फ़ाइलें पढ़ सकता है।"
+            ]
+          },
+          "bn": {
+            "note": "এগুলো Microsoft 365-এ আমার মেল, ক্যালেন্ডার, কাজ আর ফাইল।",
+            "steps": [
+              "লিংক থেকে Microsoft Entra অ্যাডমিন সেন্টার খুলুন, আপনার প্রতিষ্ঠানের অ্যাকাউন্ট দিয়ে সাইন ইন করুন এবং New registration বোতামে ক্লিক করুন।",
+              "যেকোনো নাম, যেমন DuoWave। অ্যাকাউন্টের ধরন Accounts in this organizational directory only রেখে দিন। ব্যক্তিগত outlook.com মেলবক্সের জন্য Personal Microsoft accounts only বেছে নিন।",
+              "Redirect URI অংশে Public client/native (mobile & desktop) বেছে নিন এবং ফিল্ডগুলোর পাশে দেখানো ফেরার ঠিকানা পেস্ট করুন। Register বোতামে ক্লিক করুন।",
+              "API permissions খুলুন, Add a permission বোতামে ক্লিক করুন, Microsoft Graph এবং Delegated permissions বেছে নিন। User.Read, Mail.Read, Mail.Send, Calendars.Read, Contacts.Read, Tasks.Read, Files.Read, Notes.Read এবং Chat.Read টিক দিন।",
+              "প্রতিষ্ঠানের লোকেরা নিজে থেকে অ্যাপকে অনুমতি দিতে না পারলে একজন অ্যাডমিন একই পেজে Grant admin consent বোতামে ক্লিক করেন।",
+              "Overview পেজে Application (client) ID কপি করে Client ID ফিল্ডে দিন, আর Directory (tenant) ID দিন ডিরেক্টরির ফিল্ডে। ব্যক্তিগত মেলবক্সের জন্য ডিরেক্টরির ফিল্ডে consumers লিখুন। কোনো সিক্রেট লাগবে না।",
+              "কী সেভ করুন এবং সাইন ইন করুন বোতামে ক্লিক করুন। Microsoft জিজ্ঞেস করে, DuoWave আপনার মেল, ক্যালেন্ডার আর ফাইল পড়তে পারবে কি না।"
+            ]
+          },
+          "ur": {
+            "note": "یہ Microsoft 365 میں میری میل، کیلنڈر، کام اور فائلیں ہیں۔",
+            "steps": [
+              "لنک سے Microsoft Entra ایڈمن سینٹر کھولیں، اپنے ادارے کے اکاؤنٹ سے سائن ان کریں اور New registration پر کلک کریں۔",
+              "کوئی بھی نام، مثلاً DuoWave۔ اکاؤنٹ کی قسم Accounts in this organizational directory only ہی رہنے دیں۔ ذاتی outlook.com میل باکس کے لیے Personal Microsoft accounts only چنیں۔",
+              "Redirect URI میں Public client/native (mobile & desktop) چنیں اور فیلڈز کے ساتھ دکھایا گیا واپسی کا پتہ پیسٹ کریں۔ Register پر کلک کریں۔",
+              "API permissions کھولیں، Add a permission پر کلک کریں، Microsoft Graph اور Delegated permissions چنیں۔ User.Read، Mail.Read، Mail.Send، Calendars.Read، Contacts.Read، Tasks.Read، Files.Read، Notes.Read اور Chat.Read پر ٹک لگائیں۔",
+              "اگر ادارے کے لوگ خود ایپس کو اجازت نہیں دے سکتے تو کوئی ایڈمن اسی صفحے پر Grant admin consent پر کلک کرتا ہے۔",
+              "Overview صفحے پر Application (client) ID کو Client ID میں اور Directory (tenant) ID کو ڈائریکٹری والی فیلڈ میں کاپی کریں۔ ذاتی میل باکس کے لیے ڈائریکٹری والی فیلڈ میں consumers لکھیں۔ کسی سیکرٹ کی ضرورت نہیں۔",
+              "کلید محفوظ کریں اور سائن ان کریں پر کلک کریں۔ Microsoft پوچھتا ہے کہ کیا DuoWave آپ کی میل، کیلنڈر اور فائلیں پڑھ سکتا ہے۔"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

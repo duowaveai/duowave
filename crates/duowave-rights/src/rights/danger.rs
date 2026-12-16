@@ -52,12 +52,12 @@ impl Danger {
     /// For people: «тратит деньги».
     pub fn title(self) -> String {
         match self {
-            Danger::Money => crate::tr!("тратит деньги"),
-            Danger::Delete => crate::tr!("удаляет без возврата"),
-            Danger::Outside => crate::tr!("пишет или отправляет наружу"),
-            Danger::Locks => crate::tr!("управляет замками и дверями"),
-            Danger::Camera => crate::tr!("смотрит или слушает"),
-            Danger::Access => crate::tr!("меняет права и ключи"),
+            Danger::Money => crate::tr!(plugins::spends_money),
+            Danger::Delete => crate::tr!(plugins::deletes_with_no),
+            Danger::Outside => crate::tr!(plugins::writes_or_sends),
+            Danger::Locks => crate::tr!(plugins::controls_locks_and),
+            Danger::Camera => crate::tr!(plugins::watches_or_listens),
+            Danger::Access => crate::tr!(plugins::changes_rights_and),
         }
     }
 

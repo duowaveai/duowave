@@ -92,7 +92,7 @@ pub fn admin(caller: &Caller) -> Result<Option<Actor>, ApiError> {
     caller.zone_at_least(Zone::Home)?;
     let principal = caller.permitted(PLUGINS_MANAGE)?;
     if principal.kind != PrincipalKind::User || principal.role != Some(Role::Admin) {
-        return Err(ApiError::forbidden(crate::tr!("Приложениями управляет только администратор.")));
+        return Err(ApiError::forbidden(crate::tr!(plugins::only_administrator_manages)));
     }
     Ok(caller.actor())
 }
@@ -101,8 +101,12 @@ pub fn admin(caller: &Caller) -> Result<Option<Actor>, ApiError> {
 fn may_handle(caller: &Caller, kind: Option<PackageKind>) -> Result<Option<Actor>, ApiError> {
     match kind {
         Some(PackageKind::Character) => caller.permitted(PERSONA_EDIT)?,
-        Some(PackageKind::Theme | PackageKind::Agent | PackageKind::Skill) => caller.permitted(SETTINGS_EDIT)?,
-        Some(PackageKind::Plugin | PackageKind::App | PackageKind::Recipes) | None => return admin(caller),
+        Some(PackageKind::Theme | PackageKind::Agent | PackageKind::Skill | PackageKind::Set) => {
+            caller.permitted(SETTINGS_EDIT)?
+        }
+        Some(PackageKind::Plugin | PackageKind::App | PackageKind::Recipes | PackageKind::Connection) | None => {
+            return admin(caller)
+        }
     };
     Ok(caller.actor())
 }
@@ -138,7 +142,7 @@ pub async fn catalog_switch(
 ) -> ApiResult<CatalogView> {
     caller.permitted(SETTINGS_EDIT)?;
     if body.enabled.is_none() && body.show_hidden.is_none() {
-        return Err(ApiError::bad_request(crate::tr!("Нечего менять: enabled или showHidden.")));
+        return Err(ApiError::bad_request(crate::tr!(plugins::nothing_to_change)));
     }
     if let Some(enabled) = body.enabled {
         catalog.set_enabled(enabled, caller.actor())?;
@@ -165,9 +169,7 @@ async fn add_source(
 ) -> ApiResult<CatalogView> {
     let actor = admin(&caller)?;
     if !body.understood {
-        return Err(ApiError::bad_request(crate::tr!(
-            "Свой источник добавляется после предупреждения: его пакеты никто не проверял (understood: true)."
-        )));
+        return Err(ApiError::bad_request(crate::tr!(plugins::custom_source_is)));
     }
     Ok(ok(catalog.add_source(&body.url, actor).await?))
 }
@@ -190,7 +192,7 @@ pub async fn preview(
 ) -> Result<Response, ApiError> {
     caller.permitted(STATION_VIEW)?;
     let (file, kind) = catalog.preview(&id, &which).await?;
-    let bytes = tokio::fs::read(&file).await.map_err(|_| ApiError::not_found(crate::tr!("Нет такого превью.")))?;
+    let bytes = tokio::fs::read(&file).await.map_err(|_| ApiError::not_found(crate::tr!(plugins::no_such_preview)))?;
     let mut response = bytes.into_response();
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
@@ -334,10 +336,7 @@ pub async fn remove(
     if kind == Some(PackageKind::Agent) {
         let folders = seats.forget_agent(&id);
         if !folders.is_empty() {
-            let said = crate::tr!(
-                "Агент убран из рабочих папок: {folders}. В них теперь работает агент по умолчанию.",
-                folders = folders.join(", ")
-            );
+            let said = crate::tr!(works::agent_left_work, folders = folders.join(", "));
             return Ok(ok(json!({ "deleted": true, "said": said, "folders": folders })));
         }
     }
@@ -348,7 +347,7 @@ pub async fn remove(
 /// to anyone outside.
 fn seen(plugins: &PluginHost, principal: &crate::core::identity::Principal, id: &str) -> Result<(), ApiError> {
     if !plugins.seen_by(id, principal) {
-        return Err(ApiError::forbidden(crate::tr!("Это приложение показывают не вам.")));
+        return Err(ApiError::forbidden(crate::tr!(plugins::this_app_is)));
     }
     Ok(())
 }
@@ -446,7 +445,7 @@ async fn app_window_page(
     let served = if caller.outside_door().is_err() { None } else { plugins.window_page(&id, &version) }
         .map(|html| super::app_window::served(&html, &id, &version));
     let Some((page, policy)) = served else {
-        let mut gone = (axum::http::StatusCode::NOT_FOUND, crate::tr!("Окошко уже закрыто.")).into_response();
+        let mut gone = (axum::http::StatusCode::NOT_FOUND, crate::tr!(services::window_is_already)).into_response();
         gone.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"));
         return gone;
     };
@@ -521,8 +520,8 @@ async fn mcp_plugins(
                     };
                     Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": failed }))
                 }
-                Some(_) => Err((-32001, crate::tr!("нет права на {name}", name = name))),
-                None => Err((-32602, crate::tr!("нет инструмента {name}", name = name))),
+                Some(_) => Err((-32001, crate::tr!(plugins::no_right_to, name = name))),
+                None => Err((-32602, crate::tr!(plugins::no_tool_name_2, name = name))),
             }
         }
         other => Err((-32601, format!("method {other} is not here"))),
@@ -547,7 +546,7 @@ pub async fn one(
 ) -> ApiResult<PackageView> {
     let principal = caller.permitted(CONNECTORS_VIEW)?;
     if principal.role != Some(Role::Admin) && !plugins.seen_by(&id, principal) {
-        return Err(ApiError::not_found(crate::tr!("Нет приложения «{id}».", id = id)));
+        return Err(ApiError::not_found(crate::tr!(services::there_is_no_app, id = id)));
     }
     plugins.rescan();
     Ok(ok(plugins.view_one(&id).await?))
@@ -653,7 +652,7 @@ async fn file(
     seen(&plugins, caller.permitted(&use_of(CapabilityName::Plugins))?, &id)?;
     let picture = files
         .picture(&id, &name)
-        .ok_or_else(|| ApiError::not_found(crate::tr!("Нет картинки {name}.", name = name)))?;
+        .ok_or_else(|| ApiError::not_found(crate::tr!(plugins::no_picture_name, name = name)))?;
     let engine = crate::gateway::media::Allow::Media;
     crate::gateway::media::engine::serve(picture, engine, request, "private, max-age=300").await
 }

@@ -72,7 +72,7 @@ impl HomeTalkFiles {
     }
 
     fn files(&self) -> Result<Arc<crate::bus::providers::files::Files>, ApiError> {
-        self.bus.files().ok_or_else(|| ApiError::conflict(crate::tr!("Домашняя папка ещё не готова.")))
+        self.bus.files().ok_or_else(|| ApiError::conflict(crate::tr!(plugins::home_folder_is)))
     }
 
     /// The holding place: DATA_DIR/talk/attach.
@@ -103,7 +103,7 @@ impl HomeTalkFiles {
     fn mine(places: &Places, principal: &Principal, id: &str) -> Result<(PathBuf, Meta), ApiError> {
         HomeTalkFiles::meta(places, id)
             .filter(|(_, meta)| meta.owner.as_deref().is_none_or(|owner| owner == principal.id))
-            .ok_or_else(|| ApiError::not_found(crate::tr!("Такого файла нет: добавьте его ещё раз.")))
+            .ok_or_else(|| ApiError::not_found(crate::tr!(plugins::there_is_no_such_file)))
     }
 
     /// The chip of a held file: its kind, whether the cloud gets it and whether the chip asks.
@@ -148,7 +148,7 @@ impl HomeTalkFiles {
                 move_file(&dir.join(BYTES), &target).map_err(|error| {
                     ApiError::new(
                         StatusCode::INTERNAL_SERVER_ERROR,
-                        crate::tr!("Файл «{name}» не положить в папку: {error}", name = meta.name, error = error),
+                        crate::tr!(plugins::file_name_could, name = meta.name, error = error),
                     )
                 })?;
                 target
@@ -172,7 +172,7 @@ impl HomeTalkFiles {
 impl TalkFiles for HomeTalkFiles {
     fn hold(&self, principal: &Principal, name: &str, bytes: &[u8]) -> Result<Held, ApiError> {
         if principal.role == Some(Role::Guest) {
-            return Err(ApiError::forbidden(crate::tr!("Гость не может добавлять файлы в чат.")));
+            return Err(ApiError::forbidden(crate::tr!(plugins::guest_cannot_add)));
         }
         let name = file_name(name);
         if bytes.len() as u64 > MOST_BYTES {
@@ -236,7 +236,7 @@ impl TalkFiles for HomeTalkFiles {
         let files = self.files()?;
         let (dir, meta) = HomeTalkFiles::mine(files.places(), principal, id)?;
         if kind_of(&meta.name) != Kind::Picture {
-            return Err(ApiError::not_found(crate::tr!("У этого файла нет картинки.")));
+            return Err(ApiError::not_found(crate::tr!(plugins::this_file_has)));
         }
         let source = meta.source.clone().unwrap_or_else(|| dir.join(BYTES));
         let kept = files.places().files.parent().map(Path::to_path_buf).unwrap_or_default().join("folder-previews");
@@ -308,7 +308,7 @@ impl TalkFiles for HomeTalkFiles {
     /// «Папки» told of the copy.
     fn keep(&self, principal: &Principal, address: &str, remote: bool) -> Result<String, ApiError> {
         if principal.role == Some(Role::Guest) {
-            return Err(ApiError::forbidden(crate::tr!("Гость не может сохранять файлы.")));
+            return Err(ApiError::forbidden(crate::tr!(works::guest_cannot_save)));
         }
         let zone = if remote { crate::platform::http::Zone::Remote } else { crate::platform::http::Zone::Local };
         let (saved, name) = super::files::keep_copy(&*self.files()?, principal, zone, address)?;
@@ -532,16 +532,14 @@ fn content_of(path: &Path, name: &str, kind: Kind) -> Content {
     }
     let lower = name.to_lowercase();
     if lower.ends_with(".xls") {
-        return Content::Unread(crate::tr!("старый формат Excel: сохраните его как .xlsx или CSV"));
+        return Content::Unread(crate::tr!(plugins::old_excel_format));
     }
     if !text::readable(name) {
         return Content::Other;
     }
     match text::text_of(path) {
         Ok(text) => Content::Text(text),
-        Err(why) if lower.ends_with(".pdf") && why == crate::tr!("в этом PDF нет текста — похоже, это скан") => {
-            Content::Scan
-        }
+        Err(why) if lower.ends_with(".pdf") && why == crate::tr!(plugins::this_pdf_has) => Content::Scan,
         Err(why) => Content::Unread(why),
     }
 }
@@ -561,10 +559,7 @@ fn sweep(holding: &Path, ttl: Duration) {
 }
 
 fn too_big() -> ApiError {
-    ApiError::new(
-        StatusCode::PAYLOAD_TOO_LARGE,
-        crate::tr!("Файл больше {max} МБ: так его не добавить.", max = MOST_BYTES / 1024 / 1024),
-    )
+    ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, crate::tr!(plugins::file_is_over, max = MOST_BYTES / 1024 / 1024))
 }
 
 crate::route_needs!(Arc<Chat>);
@@ -582,7 +577,7 @@ pub fn routes<S: RouteNeeds>() -> Router<S> {
 /// The files' floor of this gateway, and the person who may attach.
 fn floor(chat: &Chat, caller: &Caller) -> Result<(Arc<dyn TalkFiles>, Principal), ApiError> {
     let principal = caller.permitted(&use_of(CapabilityName::Chat))?.clone();
-    let files = chat.files().ok_or_else(|| ApiError::conflict(crate::tr!("На колонке файлы в чат не добавить.")))?;
+    let files = chat.files().ok_or_else(|| ApiError::conflict(crate::tr!(plugins::files_cannot_be)))?;
     Ok((files, principal))
 }
 

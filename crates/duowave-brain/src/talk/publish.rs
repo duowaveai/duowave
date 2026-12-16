@@ -56,18 +56,18 @@ impl TalkLayer {
         }
         let agent = self.systems().map(|systems| systems.title_of(&told.agent)).unwrap_or_else(|| told.agent.clone());
         let folder = port.folder_name(&told.folder).unwrap_or_else(|| told.folder.clone());
-        let entry = crate::tr!("Отправить ветку и открыть запрос на слияние");
-        let head = crate::tr!("{agent} хочет отправить ветку и открыть запрос на слияние", agent = &agent);
+        let entry = crate::tr!(works::push_branch_and);
+        let head = crate::tr!(works::agent_wants_to, agent = &agent);
         let sheet = json!({
             "ask": ask_of(&work.id),
             "head": head,
-            "wants": crate::tr!("отправить ветку и открыть запрос на слияние"),
+            "wants": crate::tr!(works::push_branch_and_open),
             "icon": "command",
             "code": format!("git push origin {}", told.branch),
             "facts": [
-                [crate::tr!("Папка"), folder],
-                [crate::tr!("Ветка"), told.branch.clone()],
-                [crate::tr!("Правило"), crate::tr!("спрашивать перед отправкой кода")],
+                [crate::tr!(works::folder), folder],
+                [crate::tr!(works::branch), told.branch.clone()],
+                [crate::tr!(works::rule), crate::tr!(works::ask_before_sending)],
             ],
             "yes": "allow",
         });
@@ -126,7 +126,7 @@ impl TalkLayer {
             if let Some(chat) = self.chat() {
                 chat.sheet_ended(id, &ask, super::sheet::Word::Declined, None);
             }
-            return Some(crate::tr!("Хорошо, ветка остаётся у вас в папке."));
+            return Some(crate::tr!(works::ok_branch_stays));
         }
         let target = work.target.clone()?;
         let port = self.folders()?.port()?;
@@ -134,7 +134,7 @@ impl TalkLayer {
             if let Some(chat) = self.chat() {
                 chat.sheet_ended(id, &ask, super::sheet::Word::Failed, Some(&why));
             }
-            return Some(crate::tr!("Не вышло отправить ветку: {why}", why = why));
+            return Some(crate::tr!(works::couldn_t_push, why = why));
         }
         let changed = self.works.update(id, |work| {
             work.question = None;
@@ -151,6 +151,6 @@ impl TalkLayer {
         if let Some(chat) = self.chat() {
             chat.sheet_ended(id, &ask, super::sheet::Word::Allowed, None);
         }
-        Some(crate::tr!("Отправляю ветку и открываю запрос на слияние."))
+        Some(crate::tr!(works::pushing_branch_and))
     }
 }

@@ -9,13 +9,21 @@
 //!   anyone signs in. `speech`: the languages a home may speak, `[{code, status}]`, `ru` and `en` first — the ones with
 //!   the commands' pack in use and the ones our server has packs of («Настройки» → «Язык речи дома»).
 //!   `PUT … {language}` — whoever may edit the settings; a new language wakes the packs' refresh, so its packs come now.
+//!   `panel`: the panel's languages besides ru and en, `[{code, status, here}]` (`panel.rs`: their modules and the hold).
 //!
 //! The order to look for a text in: the request's language (else the household's), English, the household's, then the
 //! package's own. No language or no translation — English.
 
 pub mod country;
 pub mod packs;
+pub mod panel;
 pub mod text;
+
+/// The keys of the gateway's words, a module per area, and the built-in catalogs (written by build.rs from
+/// gateway/locales).
+pub mod keys {
+    include!(concat!(env!("OUT_DIR"), "/locale_keys.rs"));
+}
 
 use std::sync::Arc;
 
@@ -159,14 +167,16 @@ pub struct LanguageView {
     language: Option<String>,
     /// The languages a home may speak, `ru` and `en` first.
     speech: Vec<packs::Spoken>,
+    /// The panel's languages besides its own ru and en: with their words here, or on our server (`panel.rs`).
+    panel: Vec<packs::Offered>,
 }
 
 fn language_view(language: Option<String>) -> LanguageView {
-    LanguageView { language, speech: packs::global().spoken() }
+    LanguageView { language, speech: packs::global().spoken(), panel: panel::languages() }
 }
 
 pub fn routes<S: RouteState + Provides<Arc<SettingsService>>>() -> Router<S> {
-    Router::new().route("/api/v1/language", get(view).put(set))
+    Router::new().route("/api/v1/language", get(view).put(set)).merge(panel::routes())
 }
 
 async fn view(Uses(settings): Uses<Arc<SettingsService>>) -> ApiResult<LanguageView> {
@@ -180,7 +190,7 @@ async fn set(
 ) -> ApiResult<LanguageView> {
     caller.permitted(SETTINGS_EDIT)?;
     let Some(code) = body.get("language").and_then(Value::as_str).and_then(normalize) else {
-        return Err(ApiError::bad_request(crate::tr!("language: код языка, например ru или en")));
+        return Err(ApiError::bad_request(crate::tr!(services::language_language_code)));
     };
     let changed = household(&settings).as_deref() != Some(code.as_str());
     if changed {

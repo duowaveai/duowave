@@ -366,7 +366,7 @@ impl RemoteHelper {
                 LinkState::Connecting => Err(AWAY.to_string()),
             };
         }
-        let not_a_helper = || crate::tr!("По этому адресу не Турбо DuoWave.");
+        let not_a_helper = || crate::tr!(placement::this_address_is);
         match self.get("/home/v1/status", LOOK_WAIT).await {
             Ok(response) if response.status().is_success() => match response.json::<Value>().await {
                 Ok(body) => HelperStatus::read(&body).ok_or_else(not_a_helper),
@@ -375,12 +375,12 @@ impl RemoteHelper {
             Ok(response) if matches!(response.status().as_u16(), 401 | 403) => {
                 // The station's key is not this computer's any more (it joined again, or another took its place):
                 // its own switch brings a new one — not a key made by hand (22.11: «Доступ» → «Ключи» meant nothing).
-                Err(crate::tr!("не узнал ключ колонки. На нём: «Этот компьютер» → «Кому помогаю» → «Помогать»"))
+                Err(crate::tr!(placement::did_not_recognize))
             }
-            Ok(response) => Err(crate::tr!("Турбо ответило {status}", status = response.status().as_u16())),
+            Ok(response) => Err(crate::tr!(placement::turbo_answered_status, status = response.status().as_u16())),
             Err(error) if error.is_timeout() => {
                 self.tell_cause(&format!("no answer in {} s", LOOK_WAIT.as_secs()));
-                Err(crate::tr!("Турбо не ответило вовремя"))
+                Err(crate::tr!(placement::turbo_did_not_answer_in))
             }
             Err(error) => {
                 // The real cause — refused, no route, reset — for the log only: the panel keeps its words (Windows

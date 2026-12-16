@@ -457,7 +457,7 @@ fn voice_actor(device: &str) -> Actor {
     Actor {
         kind: crate::core::identity::principal::PrincipalKind::Household,
         id: format!("voice:{device}"),
-        name: crate::tr!("голосом, {device}", device = device),
+        name: crate::tr!(services::by_voice_device, device = device),
     }
 }
 

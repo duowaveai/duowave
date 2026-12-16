@@ -108,14 +108,15 @@ mod connect {
         // Windows: the answers come in as UDP — its firewall or a «Общедоступная» network keeps them out (test 21.11).
         // macOS: the search could not even ask — DuoWave has no «Local Network» (step 11 check, finding 3).
         let why_none = if cfg!(target_os = "macos") && crate::stations::connect::discovery::OFF_NETWORK.now() {
-            Some(crate::tr!(
-                "macOS не пускает DuoWave в домашнюю сеть, поэтому колонок и других компьютеров не видно. Разрешите в «Системных настройках»: «Конфиденциальность и безопасность» → «Локальная сеть» → DuoWave."
-            ))
+            Some(crate::tr!(services::macos_keeps_duowave))
         } else if stations.is_empty() && cfg!(windows) {
             let network = crate::platform::windows_net::refresh().await;
-            Some(network.as_ref().and_then(crate::platform::windows_net::advice).unwrap_or_else(|| {
-                crate::tr!("На Windows поиск колонок может закрывать брандмауэр: введите адрес колонки сами.")
-            }))
+            Some(
+                network
+                    .as_ref()
+                    .and_then(crate::platform::windows_net::advice)
+                    .unwrap_or_else(|| crate::tr!(services::on_windows_firewall)),
+            )
         } else {
             None
         };
@@ -201,7 +202,7 @@ mod connect {
         let addon = body
             .get("id")
             .and_then(Value::as_str)
-            .ok_or_else(|| ApiError::bad_request(crate::tr!("Не сказано, какой мод выключить.")))?;
+            .ok_or_else(|| ApiError::bad_request(crate::tr!(placement::it_doesn_t)))?;
         station_connect.turn_off(&address, addon, caller.actor()).await?;
         Ok(ok(serde_json::json!({ "turnedOff": addon })))
     }
@@ -219,15 +220,14 @@ mod connect {
         body.get("address")
             .and_then(Value::as_str)
             .and_then(plain_address)
-            .ok_or_else(|| ApiError::bad_request(crate::tr!("Адрес колонки — IPv4, например 192.168.1.23.")))
+            .ok_or_else(|| ApiError::bad_request(crate::tr!(placement::speaker_s_address)))
     }
 
     /// The gateway's address as typed in the panel: without a port, the port a station dials for this gateway.
     fn gateway_host(body: &Value, key: &str, port: u16) -> Result<GatewayHost, ApiError> {
-        body.get(key).and_then(Value::as_str).and_then(|text| parse_gateway_host_or(text, port)).ok_or_else(|| {
-            ApiError::bad_request(crate::tr!(
-                "Адрес хаба — IP или имя в домашней сети, можно с портом: 192.168.1.50 или duowave.local:8080."
-            ))
-        })
+        body.get(key)
+            .and_then(Value::as_str)
+            .and_then(|text| parse_gateway_host_or(text, port))
+            .ok_or_else(|| ApiError::bad_request(crate::tr!(placement::hub_s_address_is)))
     }
 }

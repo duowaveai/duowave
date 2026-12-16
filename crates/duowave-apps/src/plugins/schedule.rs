@@ -202,16 +202,16 @@ pub fn rhythm(item: &Value, at: &str, permissions: &[Permission], problems: &mut
     let before = problems.len();
     let id = item.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
     if !valid_id(&id) {
-        problems.push(crate::tr!("{at}: id — строчные латинские, цифры и «-»", at = at));
+        problems.push(crate::tr!(plugins::at_id_lower_case, at = at));
     }
     let title = item.get("title").and_then(Value::as_str).map(str::trim).filter(|title| !title.is_empty());
     let title = title.unwrap_or(&id).to_string();
     if title.chars().count() > TITLE_MAX {
-        problems.push(crate::tr!("{at}: title — до {TITLE_MAX} знаков", at = at, TITLE_MAX = TITLE_MAX));
+        problems.push(crate::tr!(plugins::at_title_up, at = at, TITLE_MAX = TITLE_MAX));
     }
     let when = when_of(item, at, problems);
     if item.get("once").is_some() || item.get("after").is_some() {
-        problems.push(crate::tr!("{at}: once и after — у задач из кода, не у ритма манифеста", at = at));
+        problems.push(crate::tr!(plugins::at_once_and, at = at));
     }
     let then = then_of(item, at, permissions, problems);
     if problems.len() > before {
@@ -228,8 +228,7 @@ fn default_zone() -> Tz {
 pub fn try_task(input: &Value, permissions: &[Permission]) -> Result<Value, String> {
     let (now, zone) = (now_ms() as i64, default_zone());
     let job = task_of(input, now, zone, permissions)?;
-    let next = next_after(&job.when, now, zone, &|_| None)
-        .ok_or_else(|| crate::tr!("срок не наступит: нет такого времени"))?;
+    let next = next_after(&job.when, now, zone, &|_| None).ok_or_else(|| crate::tr!(plugins::time_will_not))?;
     Ok(json!({ "id": job.id, "next": iso(next, zone) }))
 }
 
@@ -250,18 +249,18 @@ fn task_of(input: &Value, now: i64, zone: Tz, permissions: &[Permission]) -> Res
     let text = |key: &str| input.get(key).and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty());
     let id = text("id").map(str::to_string).unwrap_or_else(|| format!("task-{}", now % 1_000_000_000));
     if !valid_id(&id) {
-        problems.push(crate::tr!("id — строчные латинские, цифры и «-»"));
+        problems.push(crate::tr!(plugins::id_lower_case_latin_letters));
     }
     let title = text("title").unwrap_or(&id).to_string();
     if title.chars().count() > TITLE_MAX {
-        problems.push(crate::tr!("title — до {TITLE_MAX} знаков", TITLE_MAX = TITLE_MAX));
+        problems.push(crate::tr!(plugins::title_up_to, TITLE_MAX = TITLE_MAX));
     }
     let once = |at_ms: i64| -> Result<When, String> {
         if at_ms < now + MINUTE_MS {
-            return Err(crate::tr!("раньше чем через минуту — это таймер хода, он только в разговоре"));
+            return Err(crate::tr!(plugins::sooner_than_in));
         }
         if at_ms > now + YEAR_MS {
-            return Err(crate::tr!("не дальше года"));
+            return Err(crate::tr!(plugins::no_further_than));
         }
         Ok(When::Once { at_ms })
     };
@@ -269,7 +268,7 @@ fn task_of(input: &Value, now: i64, zone: Tz, permissions: &[Permission]) -> Res
         (Some(after), None, None) => match after.as_f64() {
             Some(seconds) => once(now + (seconds * 1000.0) as i64).map_err(|why| problems.push(why)).ok(),
             None => {
-                problems.push(crate::tr!("after — секунды"));
+                problems.push(crate::tr!(plugins::after_seconds));
                 None
             }
         },
@@ -279,21 +278,21 @@ fn task_of(input: &Value, now: i64, zone: Tz, permissions: &[Permission]) -> Res
             match wall.and_then(|wall| moment(zone, wall)) {
                 Some(at_ms) => once(at_ms).map_err(|why| problems.push(why)).ok(),
                 None => {
-                    problems.push(crate::tr!("once — дата и время дома: ГГГГ-ММ-ДДTЧЧ:ММ"));
+                    problems.push(crate::tr!(plugins::once_home_s));
                     None
                 }
             }
         }
         (None, None, Some(_)) => when_of(input, "повтор", &mut problems),
         _ => {
-            problems.push(crate::tr!("ровно одно: after, once, at или every"));
+            problems.push(crate::tr!(plugins::exactly_one_after));
             None
         }
     };
     let then = then_of(input, "задача", permissions, &mut problems);
     let data = input.get("data").cloned().unwrap_or(Value::Null);
     if data.to_string().len() > DATA_MAX {
-        problems.push(crate::tr!("data — до 4 КБ"));
+        problems.push(crate::tr!(plugins::data_up_to));
     }
     match (when, then) {
         (Some(when), Some(then)) if problems.is_empty() => Ok(Job {
@@ -376,31 +375,26 @@ pub fn then_of(item: &Value, at: &str, permissions: &[Permission], problems: &mu
             Some(Then { handler: Some(handler.into()), say: None, notify: None })
         }
         (Some(handler), false) => {
-            problems.push(crate::tr!(
-                "{at}: handler «{handler}» — имя функции, которую экспортирует backend.js",
-                at = at,
-                handler = handler
-            ));
+            problems.push(crate::tr!(plugins::at_handler_handler, at = at, handler = handler));
             None
         }
         (None, true) => {
             if say.is_some() && !asks(permissions, "system/voice", Level::Call) {
-                problems.push(crate::tr!("{at}: say — речь без запроса, нужна связь call:system/voice", at = at));
+                problems.push(crate::tr!(plugins::at_say_speech, at = at));
                 return None;
             }
             if notify.is_some() && !asks(permissions, "system/notify", Level::Call) {
-                problems
-                    .push(crate::tr!("{at}: notify — сообщение владельцу, нужна связь call:system/notify", at = at));
+                problems.push(crate::tr!(plugins::at_notify_message, at = at));
                 return None;
             }
             Some(Then { handler: None, say: say.map(short), notify: notify.map(short) })
         }
         (Some(_), true) => {
-            problems.push(crate::tr!("{at}: ровно одно — handler или готовый ответ (say, notify)", at = at));
+            problems.push(crate::tr!(plugins::at_exactly_one, at = at));
             None
         }
         (None, false) => {
-            problems.push(crate::tr!("{at}: нужен handler или готовый ответ say (notify)", at = at));
+            problems.push(crate::tr!(plugins::at_handler_or, at = at));
             None
         }
     }
@@ -571,7 +565,7 @@ impl Scheduler {
         match self.host.upgrade() {
             Some(host) => host.may(plugin, to, handle),
             None if asks(permissions, to, Level::Call) => Ok(()),
-            None => Err(crate::tr!("нет связи call:{to} в манифесте", to = to)),
+            None => Err(crate::tr!(plugins::no_link_call, to = to)),
         }
     }
 
@@ -587,15 +581,14 @@ impl Scheduler {
     /// A plugin's message to the owner (`host.notify`, `{notify}`, a ready `notify`): the plugin's name first, never
     /// anyone else, 20 an hour at most per plugin.
     pub async fn notify(&self, plugin: &str, text: &str) -> Result<(), String> {
-        let notice =
-            self.notice.get().cloned().ok_or_else(|| crate::tr!("Сообщение владельцу отсюда не отправить."))?;
+        let notice = self.notice.get().cloned().ok_or_else(|| crate::tr!(plugins::message_to_owner))?;
         notice.ready()?;
         let text: String = text.trim().chars().take(1000).collect();
         if text.is_empty() {
-            return Err(crate::tr!("пустое сообщение"));
+            return Err(crate::tr!(plugins::empty_message));
         }
         if !within_an_hour(&self.notices, plugin, now_ms() as i64, NOTICES_AN_HOUR) {
-            return Err(crate::tr!("не больше {NOTICES_AN_HOUR} сообщений в час", NOTICES_AN_HOUR = NOTICES_AN_HOUR));
+            return Err(crate::tr!(plugins::no_more_than_notices, NOTICES_AN_HOUR = NOTICES_AN_HOUR));
         }
         let title = self.host.upgrade().and_then(|host| {
             host.package(plugin).map(|package| package.manifest.title_in(&crate::locale::preferences(host.settings())))
@@ -653,13 +646,13 @@ impl Scheduler {
 
     /// The panel's «Пауза»: a job pauses or goes on (a job paused for its failures starts them over).
     pub fn pause(&self, plugin: &str, id: &str, paused: bool) -> Result<(), String> {
-        let host = self.host.upgrade().ok_or_else(|| crate::tr!("приложений нет"))?;
+        let host = self.host.upgrade().ok_or_else(|| crate::tr!(plugins::there_are_no_apps_2))?;
         let (now, zone) = (now_ms() as i64, self.zone_now());
         {
             let _edit = locked(&self.edit);
             let mut jobs = self.jobs.get(plugin);
             let job =
-                jobs.iter_mut().find(|job| job.id == id).ok_or_else(|| crate::tr!("нет задачи «{id}»", id = id))?;
+                jobs.iter_mut().find(|job| job.id == id).ok_or_else(|| crate::tr!(plugins::no_task_id, id = id))?;
             job.paused = paused;
             if !paused {
                 (job.failures, job.problem) = (0, None);
@@ -684,15 +677,15 @@ impl Scheduler {
 
     /// The panel's «Запустить сейчас»: the job runs as if it came due now, by the same rules; what it did.
     pub async fn run_now(&self, plugin: &str, id: &str) -> Result<String, String> {
-        let host = self.host.upgrade().ok_or_else(|| crate::tr!("приложений нет"))?;
-        let package = host.package(plugin).ok_or_else(|| crate::tr!("приложение выключено"))?;
+        let host = self.host.upgrade().ok_or_else(|| crate::tr!(plugins::there_are_no_apps_2))?;
+        let package = host.package(plugin).ok_or_else(|| crate::tr!(plugins::app_is_off_2))?;
         let (now, zone) = (now_ms() as i64, self.zone_now());
         let mut job = self
             .jobs
             .get(plugin)
             .into_iter()
             .find(|job| job.id == id)
-            .ok_or_else(|| crate::tr!("нет задачи «{id}»", id = id))?;
+            .ok_or_else(|| crate::tr!(plugins::no_task_id, id = id))?;
         let next = job.next_ms;
         (job.next_ms, job.paused) = (Some(now), false);
         let mut late = 0;
@@ -742,7 +735,7 @@ impl Scheduler {
             .iter()
             .map(|job| serde_json::from_value(job.clone()))
             .collect::<Result<_, _>>()
-            .map_err(|error| crate::tr!("задачи не читаются: {error}", error = error))?;
+            .map_err(|error| crate::tr!(plugins::tasks_cannot_be, error = error))?;
         let host = self.host.upgrade();
         let (now, zone) = (now_ms() as i64, self.zone_now());
         let jobs: Vec<Job> = jobs
@@ -929,41 +922,34 @@ impl Scheduler {
     /// The code's own schedule (`host.schedule.*` through `host.call`, right `schedule`): `set`, `list`, `cancel`,
     /// `parse`.
     pub fn code(&self, plugin: &str, action: &str, input: Value) -> Result<Value, String> {
-        let host = self.host.upgrade().ok_or_else(|| crate::tr!("приложений нет"))?;
-        let package = host.package(plugin).ok_or_else(|| crate::tr!("приложение выключено"))?;
+        let host = self.host.upgrade().ok_or_else(|| crate::tr!(plugins::there_are_no_apps_2))?;
+        let package = host.package(plugin).ok_or_else(|| crate::tr!(plugins::app_is_off_2))?;
         let (now, zone) = (now_ms() as i64, self.zone_now());
         let text = |key: &str| input.get(key).and_then(Value::as_str).map(str::to_string);
         match action {
             "set" => {
                 if !within_an_hour(&self.sets, plugin, now, SETS_AN_HOUR) {
-                    return Err(crate::tr!("больше {SETS_AN_HOUR} в час", SETS_AN_HOUR = SETS_AN_HOUR));
+                    return Err(crate::tr!(plugins::more_than_sets, SETS_AN_HOUR = SETS_AN_HOUR));
                 }
                 let mut job = task_of(&input, now, zone, &package.manifest.permissions)?;
                 job.count(now, zone, &|key| Scheduler::setting(&host, plugin, key));
                 let Some(next) = job.next_ms else {
-                    return Err(crate::tr!("срок не наступит: нет такого времени"));
+                    return Err(crate::tr!(plugins::time_will_not));
                 };
                 let _edit = locked(&self.edit);
                 let mut jobs = self.jobs.get(plugin);
                 if jobs.iter().any(|known| known.manifest && known.id == job.id) {
-                    return Err(crate::tr!(
-                        "«{id}» — ритм манифеста: его ставит на паузу человек в пульте",
-                        id = job.id
-                    ));
+                    return Err(crate::tr!(plugins::id_is_manifest, id = job.id));
                 }
                 jobs.retain(|known| known.id != job.id);
                 if jobs.iter().filter(|known| !known.manifest).count() >= MAX_TASKS {
-                    return Err(crate::tr!("больше {MAX_TASKS} задач", MAX_TASKS = MAX_TASKS));
+                    return Err(crate::tr!(plugins::more_than_max_tasks, MAX_TASKS = MAX_TASKS));
                 }
                 let answer = json!({ "id": job.id, "next": iso(next, zone) });
                 host.note_line(
                     plugin,
                     "info",
-                    &crate::tr!(
-                        "{id}: поставлено, срок — {zone}",
-                        id = job.id,
-                        zone = iso(next, zone).unwrap_or_default()
-                    ),
+                    &crate::tr!(plugins::id_set_due, id = job.id, zone = iso(next, zone).unwrap_or_default()),
                 );
                 jobs.push(job);
                 self.jobs.set(plugin, jobs);
@@ -972,11 +958,11 @@ impl Scheduler {
             }
             "list" => Ok(Value::Array(self.jobs.get(plugin).iter().map(|job| job_view(job, zone)).collect())),
             "cancel" => {
-                let id = text("id").ok_or_else(|| crate::tr!("cancel(id): id задачи"))?;
+                let id = text("id").ok_or_else(|| crate::tr!(plugins::cancel_id_task))?;
                 let _edit = locked(&self.edit);
                 let mut jobs = self.jobs.get(plugin);
                 if jobs.iter().any(|known| known.manifest && known.id == id) {
-                    return Err(crate::tr!("«{id}» — ритм манифеста: его ставит на паузу человек в пульте", id = id));
+                    return Err(crate::tr!(plugins::id_is_manifest, id = id));
                 }
                 let before = jobs.len();
                 jobs.retain(|known| known.id != id);
@@ -987,7 +973,7 @@ impl Scheduler {
                 Ok(Value::Bool(gone))
             }
             "parse" => Ok(parse(&text("text").unwrap_or_default(), now, zone).unwrap_or(Value::Null)),
-            other => Err(crate::tr!("нет функции schedule.{other}", other = other)),
+            other => Err(crate::tr!(plugins::no_function_schedule, other = other)),
         }
     }
 
@@ -996,18 +982,18 @@ impl Scheduler {
         let device = job.device.clone().unwrap_or_else(|| "*".into());
         let Some(station) = self.station.get().cloned() else {
             job.pending = Some((text, until));
-            return crate::tr!("ждёт колонку");
+            return crate::tr!(plugins::waiting_for_speaker);
         };
         if station.busy(&device) {
             job.pending = Some((text, until));
-            return crate::tr!("ждёт: колонка занята");
+            return crate::tr!(plugins::waiting_speaker_is);
         }
         if station.say(&device, text.clone()).await {
             job.pending = None;
-            return crate::tr!("сказал «{text}»", text = text);
+            return crate::tr!(plugins::said_text, text = text);
         }
         job.pending = Some((text, until));
-        crate::tr!("ждёт колонку")
+        crate::tr!(plugins::waiting_for_speaker)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1026,18 +1012,14 @@ impl Scheduler {
         if let Some((text, until)) = job.pending.clone() {
             if now > until {
                 job.pending = None;
-                host.note_line(
-                    plugin,
-                    "warn",
-                    &crate::tr!("{id} (по расписанию): не сказано — колонки не было", id = job.id),
-                );
+                host.note_line(plugin, "warn", &crate::tr!(plugins::id_scheduled_not, id = job.id));
             } else {
                 let outcome = self.speak(job, text, until).await;
                 if job.pending.is_none() {
                     host.note_line(
                         plugin,
                         "info",
-                        &crate::tr!("{id} (по расписанию): {outcome}", id = job.id, outcome = outcome),
+                        &crate::tr!(plugins::id_scheduled_outcome, id = job.id, outcome = outcome),
                     );
                 }
             }
@@ -1056,19 +1038,15 @@ impl Scheduler {
             job.next_ms = None;
         }
         let done = |job: &mut Job, outcome: String, level: &str| {
-            host.note_line(
-                plugin,
-                level,
-                &crate::tr!("{id} (по расписанию): {outcome}", id = job.id, outcome = outcome),
-            );
+            host.note_line(plugin, level, &crate::tr!(plugins::id_scheduled_outcome, id = job.id, outcome = outcome));
             job.last = Some(LastRun { at_ms: now, outcome });
         };
         if !job.repeats() && late > GIVE_UP_MS {
-            return done(job, crate::tr!("пропущено: опоздала на {hours} ч", hours = late / 3_600_000), "warn");
+            return done(job, crate::tr!(plugins::skipped_hours_h, hours = late / 3_600_000), "warn");
         }
         if late > LATE_MS {
             if *late_said >= LATE_IN_A_ROW {
-                return done(job, crate::tr!("пропущено: после перерыва — не больше трёх подряд"), "warn");
+                return done(job, crate::tr!(plugins::skipped_after_break), "warn");
             }
             *late_said += 1;
         }
@@ -1091,13 +1069,10 @@ impl Scheduler {
                         job.failures += 1;
                         if job.failures >= FAILURES {
                             job.paused = true;
-                            job.problem = Some(crate::tr!(
-                                "{FAILURES} ошибок подряд: {error}",
-                                FAILURES = FAILURES,
-                                error = error
-                            ));
+                            job.problem =
+                                Some(crate::tr!(plugins::failures_errors_in, FAILURES = FAILURES, error = error));
                         }
-                        return done(job, crate::tr!("ошибка: {error}", error = error), "error");
+                        return done(job, crate::tr!(plugins::error_error, error = error), "error");
                     }
                 }
             }
@@ -1106,9 +1081,9 @@ impl Scheduler {
         let ms = began.elapsed().as_millis();
         // The first run only fills the app's data: what it would say at its time is not said at night on install.
         let (said, notice) = if warm { (None, None) } else { said };
-        let mut outcome = vec![crate::tr!("ответил за {ms} мс", ms = ms)];
+        let mut outcome = vec![crate::tr!(plugins::answered_in_ms, ms = ms)];
         if warm {
-            outcome.insert(0, crate::tr!("первый прогон после установки"));
+            outcome.insert(0, crate::tr!(plugins::first_run_after));
         }
         let mut warn = false;
         // A message to the owner first: it goes now whatever the station does.
@@ -1116,29 +1091,31 @@ impl Scheduler {
             outcome.push(match self.may(plugin, permissions, "system/notify", "send") {
                 Err(why) => {
                     warn = true;
-                    crate::tr!("не прислано: {why}", why = why)
+                    crate::tr!(plugins::not_sent_why, why = why)
                 }
                 Ok(()) => match self.notify(plugin, &notice).await {
-                    Ok(()) => crate::tr!("прислал «{notice}»", notice = notice),
+                    Ok(()) => crate::tr!(plugins::sent_notice, notice = notice),
                     Err(why) => {
                         warn = true;
-                        crate::tr!("не прислано: {why}", why = why)
+                        crate::tr!(plugins::not_sent_why, why = why)
                     }
                 },
             });
         }
         let speech = said.as_ref().map(|_| self.may(plugin, permissions, "system/voice", "say"));
         match said {
-            None if outcome.len() == 1 => outcome.push(crate::tr!("молча")),
+            None if outcome.len() == 1 => outcome.push(crate::tr!(plugins::silently)),
             None => {}
             Some(_) if matches!(speech, Some(Err(_))) => {
                 warn = true;
-                outcome
-                    .push(crate::tr!("не сказано: {result}", result = speech.and_then(Result::err).unwrap_or_default()))
+                outcome.push(crate::tr!(
+                    plugins::not_said_result,
+                    result = speech.and_then(Result::err).unwrap_or_default()
+                ))
             }
             Some(_) if !self.may_speak(plugin, now) => {
                 warn = true;
-                outcome.push(crate::tr!("не сказано: слишком часто"))
+                outcome.push(crate::tr!(plugins::not_said_too))
             }
             Some(text) => {
                 // Waits for the station: a once up to 6 hours, a repeat until its next time.
@@ -1189,7 +1166,7 @@ impl Rider for Scheduler {
     fn remove(&self, timer: &ClockTimer) -> Result<bool, String> {
         let (plugin, id) = job_of(timer)?;
         if self.jobs(plugin).iter().any(|job| job.id == id && job.manifest) {
-            return Err(crate::tr!("Ритм самого приложения не удаляется: его можно выключить."));
+            return Err(crate::tr!(always_on::app_s_own));
         }
         self.remove(plugin, id)
     }
@@ -1199,7 +1176,7 @@ impl Rider for Scheduler {
 fn job_of(timer: &ClockTimer) -> Result<(&str, &str), String> {
     let plugin = timer.key.strip_prefix(rows::APP_PREFIX);
     let id = timer.data.get("id").and_then(Value::as_str);
-    plugin.zip(id).ok_or_else(|| crate::tr!("Такого таймера нет."))
+    plugin.zip(id).ok_or_else(|| crate::tr!(always_on::there_is_no_such))
 }
 
 #[cfg(test)]

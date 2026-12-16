@@ -76,7 +76,7 @@ pub async fn add(
     if let Some(there) = folders.iter_mut().find(|folder| Path::new(&folder.path) == path) {
         // A card found by itself, or hidden: added by hand, it is the person's now.
         if !(there.found || there.hidden) {
-            return Err(ApiError::field("path", crate::tr!("Эта папка уже добавлена.")));
+            return Err(ApiError::field("path", crate::tr!(works::this_folder_is)));
         }
         there.found = false;
         there.hidden = false;
@@ -133,13 +133,13 @@ pub fn update(
     actor: Option<Actor>,
 ) -> Result<WorkFolder, ApiError> {
     if asked.path.is_some() {
-        return Err(ApiError::field("path", crate::tr!("Путь папки не меняется: добавьте её заново.")));
+        return Err(ApiError::field("path", crate::tr!(works::folder_s_path)));
     }
     let mut folders = list(settings);
     let folder = folders
         .iter_mut()
         .find(|folder| folder.id == id)
-        .ok_or_else(|| ApiError::not_found(crate::tr!("Такой рабочей папки нет.")))?;
+        .ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such_work)))?;
     apply(folder, asked)?;
     let changed = folder.clone();
     settings.set(&WORK_FOLDERS, &folders, actor)?;
@@ -151,7 +151,7 @@ pub fn remove(settings: &SettingsService, id: &str, actor: Option<Actor>) -> Res
     let before = folders.len();
     folders.retain(|folder| folder.id != id);
     if folders.len() == before {
-        return Err(ApiError::not_found(crate::tr!("Такой рабочей папки нет.")));
+        return Err(ApiError::not_found(crate::tr!(services::there_is_no_such_work)));
     }
     settings.set(&WORK_FOLDERS, &folders, actor)
 }
@@ -186,7 +186,7 @@ fn apply(folder: &mut WorkFolder, asked: Asked) -> Result<(), ApiError> {
     if let Some(name) = asked.name {
         let name = name.trim();
         if name.is_empty() {
-            return Err(ApiError::field("name", crate::tr!("У папки должно быть название.")));
+            return Err(ApiError::field("name", crate::tr!(works::folder_needs_name)));
         }
         folder.name = name.chars().take(NAME).collect();
     }
@@ -202,7 +202,7 @@ fn apply(folder: &mut WorkFolder, asked: Asked) -> Result<(), ApiError> {
     let budget_touched = asked.max_usd.is_some() || asked.budget.is_some();
     if let Some(usd) = asked.max_usd {
         if !usd.is_finite() || usd < 0.0 || usd > 1000.0 {
-            return Err(ApiError::field("maxUsd", crate::tr!("Бюджет папки — от 0 до 1000 долларов.")));
+            return Err(ApiError::field("maxUsd", crate::tr!(works::folder_s_budget)));
         }
         // The panel of stage 3 sends its dollars: the folder's budget in dollars, its steps as they were. Its empty
         // field (0) takes a budget in dollars away and leaves one in tokens, which it does not show.
@@ -218,9 +218,8 @@ fn apply(folder: &mut WorkFolder, asked: Asked) -> Result<(), ApiError> {
         folder.budget = match budget {
             serde_json::Value::Null => None,
             given => {
-                let budget: Budget = serde_json::from_value(given).map_err(|_| {
-                    ApiError::field("budget", crate::tr!("Бюджет — объект с полями measure, limit и steps."))
-                })?;
+                let budget: Budget = serde_json::from_value(given)
+                    .map_err(|_| ApiError::field("budget", crate::tr!(services::budget_is_object)))?;
                 budget.check().map_err(|why| ApiError::field("budget", why))?;
                 Some(budget)
             }
@@ -394,7 +393,7 @@ fn commands(field: &str, list: Vec<String>) -> Result<Vec<String>, ApiError> {
     let list: Vec<String> =
         list.into_iter().map(|line| line.trim().to_string()).filter(|line| !line.is_empty()).collect();
     if list.len() > COMMANDS || list.iter().any(|line| line.len() > COMMAND || line.contains('\n')) {
-        return Err(ApiError::field(field, crate::tr!("Не больше 20 строк, каждая — одна команда до 500 знаков.")));
+        return Err(ApiError::field(field, crate::tr!(works::at_most_20)));
     }
     Ok(list)
 }
@@ -403,46 +402,37 @@ fn commands(field: &str, list: Vec<String>) -> Result<Vec<String>, ApiError> {
 async fn checked_path(asked: &str, guarded: &Guarded) -> Result<PathBuf, ApiError> {
     let asked = asked.trim();
     if asked.is_empty() {
-        return Err(ApiError::field("path", crate::tr!("Укажите путь к папке.")));
+        return Err(ApiError::field("path", crate::tr!(works::give_folder_s)));
     }
     let expanded = match (asked.strip_prefix("~/"), &guarded.home) {
         (Some(rest), Some(home)) => home.join(rest),
         _ => PathBuf::from(asked),
     };
     if !expanded.is_absolute() {
-        return Err(ApiError::field("path", crate::tr!("Нужен полный путь к папке, от корня диска.")));
+        return Err(ApiError::field("path", crate::tr!(works::folder_s_full)));
     }
     let path = crate::utils::files::canonical(&expanded)
-        .map_err(|_| ApiError::field("path", crate::tr!("Такой папки нет на этом компьютере.")))?;
+        .map_err(|_| ApiError::field("path", crate::tr!(works::there_is_no_such_folder)))?;
     if !path.is_dir() {
-        return Err(ApiError::field("path", crate::tr!("Это файл, а нужна папка.")));
+        return Err(ApiError::field("path", crate::tr!(works::this_is_file)));
     }
     let home = guarded.home.as_ref().and_then(|home| crate::utils::files::canonical(home).ok());
     if path.parent().is_none() || home.as_deref() == Some(path.as_path()) {
-        return Err(ApiError::field(
-            "path",
-            crate::tr!("Домашнюю папку и корень диска добавить нельзя: выберите папку одного проекта."),
-        ));
+        return Err(ApiError::field("path", crate::tr!(works::home_folder_and)));
     }
     if guarded.data.iter().any(|data| inside(&path, data) || inside(data, &path)) {
-        return Err(ApiError::field("path", crate::tr!("Это папка самого DuoWave: в ней работать нельзя.")));
+        return Err(ApiError::field("path", crate::tr!(works::this_is_duowave)));
     }
     // Only with git (decision 9): the work's result is a branch.
     let Some(top) = git::toplevel(&path).await else {
-        return Err(ApiError::field(
-            "path",
-            crate::tr!("В этой папке нет git. Работа в папке — это своя ветка, поэтому нужна папка с git: выполните в ней «git init» и сделайте первый коммит."),
-        ));
+        return Err(ApiError::field("path", crate::tr!(works::this_folder_has)));
     };
     let top = crate::utils::files::canonical(&top).unwrap_or(top);
     if top != path {
-        return Err(ApiError::field(
-            "path",
-            crate::tr!("Эта папка — часть репозитория {top}: добавьте его корень.", top = top.display()),
-        ));
+        return Err(ApiError::field("path", crate::tr!(works::this_folder_is_part, top = top.display())));
     }
     if git::head_commit(&path).await.is_none() {
-        return Err(ApiError::field("path", crate::tr!("В репозитории ещё нет ни одного коммита: сделайте первый.")));
+        return Err(ApiError::field("path", crate::tr!(works::repository_has_no)));
     }
     Ok(path)
 }

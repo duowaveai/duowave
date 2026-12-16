@@ -234,7 +234,7 @@ impl StationPasswords {
     /// Keeps it; None or empty forgets it.
     pub fn set(&self, address: &str, password: Option<&str>) -> Result<(), ApiError> {
         let Some(secrets) = &self.0 else {
-            return Err(ApiError::conflict(crate::tr!("Пароль колонки здесь негде сохранить.")));
+            return Err(ApiError::conflict(crate::tr!(placement::there_is_nowhere)));
         };
         secrets.set(&format!("{STATION_SSH_SECRET}{address}"), password)
     }
@@ -626,10 +626,10 @@ impl StationConnectService {
     /// after it; the change goes to «Кто что менял».
     pub async fn turn_off(&self, address: &str, addon: &str, actor: Option<Actor>) -> Result<(), ApiError> {
         let Some(command) = neighbours::turn_off_command(addon) else {
-            return Err(ApiError::bad_request(crate::tr!("Этот мод DuoWave выключать не умеет.")));
+            return Err(ApiError::bad_request(crate::tr!(placement::duowave_can_t)));
         };
         let Some(link) = self.link(address)? else {
-            return Err(ApiError::conflict(crate::tr!("Сначала проверьте колонку: DuoWave её ещё не видел.")));
+            return Err(ApiError::conflict(crate::tr!(placement::check_speaker_first)));
         };
         let shell = self
             .opener
@@ -654,7 +654,7 @@ impl StationConnectService {
             None => Ok(()),
             Some(why) => {
                 let why: String = why.chars().take(300).collect();
-                Err(ApiError::bad_gateway(crate::tr!("Мод не выключился: {why}", why = why)))
+                Err(ApiError::bad_gateway(crate::tr!(placement::mod_didn_t, why = why)))
             }
         }
     }
@@ -700,7 +700,7 @@ impl StationConnectService {
     }
 
     pub fn job(&self, id: &str) -> Result<ConnectJob, ApiError> {
-        self.jobs().get(id).cloned().ok_or_else(|| ApiError::not_found(crate::tr!("Нет такого подключения.")))
+        self.jobs().get(id).cloned().ok_or_else(|| ApiError::not_found(crate::tr!(placement::no_such_connection)))
     }
 
     fn jobs(&self) -> std::sync::MutexGuard<'_, HashMap<String, ConnectJob>> {
@@ -710,7 +710,7 @@ impl StationConnectService {
     fn begin(&self, kind: JobKind, address: &str) -> Result<ConnectJob, ApiError> {
         let mut jobs = self.jobs();
         if jobs.values().any(|job| job.address == address && job.status == JobStatus::Running) {
-            return Err(ApiError::conflict(crate::tr!("С этой колонкой уже идёт подключение.")));
+            return Err(ApiError::conflict(crate::tr!(placement::connection_to_this)));
         }
         let ids: &[StepId] = match kind {
             JobKind::Connect => &[StepId::Copy, StepId::Write, StepId::Verify, StepId::Reboot, StepId::Arrive],

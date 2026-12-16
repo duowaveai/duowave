@@ -615,11 +615,69 @@ export interface ProviderView {
     firstWordDefaultS: number;
 }
 
-/** Готовый MCP-сервер из набора шлюза. */
+/** Where a connection card comes from (docs/plans/connections.md, §9): the build, the main feed, an extra feed, an own source. */
+export type McpCardSource = 'built-in' | 'catalog' | 'extra' | 'own';
+
+/** A card's category, in MagicPlace's order (mcp_cards.rs, `CATEGORIES`); an unknown one is `other`. */
+export type McpCardCategory =
+    | 'tasks'
+    | 'notes'
+    | 'mail'
+    | 'calendar'
+    | 'files'
+    | 'chat'
+    | 'design'
+    | 'code'
+    | 'sales'
+    | 'meetings'
+    | 'search'
+    | 'home'
+    | 'music'
+    | 'other';
+
+/**
+ * A catalog card's own mark (decision 8): one path of SVG's path grammar, checked by the hub, never markup. `dark` and
+ * `light` are `#rrggbb` where the brand's colour reads on that theme; none — the text's colour.
+ */
+export interface McpCardIcon {
+    path: string;
+    viewBox?: string;
+    fillRule?: 'evenodd' | 'nonzero';
+    dark?: string;
+    light?: string;
+    /** The library and its version: `simple-icons@16.36.0`. */
+    source?: string;
+}
+
+/** How a card signs in (docs/plans/connections.md, §1 «Sign-in»): the first way that works. */
+export interface McpCardSignIn {
+    /** The hub registers itself at the service: a dynamic registration or DuoWave's client document. */
+    self: boolean;
+    /** DuoWave's app at the service, which keeps no secret: the hub signs in with it by itself. */
+    ours: boolean;
+    /** DuoWave's app whose secret DuoWave's sign-in exchange keeps (decision 18): off while the release has no exchange. */
+    exchange: boolean;
+    /** The guide for «Свой ключ»: where the person makes an app at the service, what to do there, whether it wants the secret. */
+    ownKey: {
+        url: string;
+        steps: string[];
+        secret: boolean;
+        /** It asks for the app's directory too (Microsoft's tenant): optional, empty — any work or school account. */
+        tenant?: boolean;
+    } | null;
+}
+
+/**
+ * A connection card the hub can add (docs/plans/connections.md, §1): built in, or of the catalog. A server added from
+ * it keeps the card's id in `preset`; `replaces` is the old preset id of the 8 built-in ones.
+ */
 export interface McpPreset {
+    /** `p-<12 hex>`. */
     id: string;
+    version: string;
     title: string;
     description: string;
+    category: McpCardCategory;
     brand?: string;
     transport: 'stdio' | 'http';
     command?: string;
@@ -627,15 +685,40 @@ export interface McpPreset {
     url?: string;
     auth: 'none' | 'token' | 'oauth';
     fields: Array<{ name: string; title: string; secret: boolean; placeholder?: string; url?: string }>;
+    /** Tools on at first sight: all, the read-only ones, these names. */
+    enable: { all?: boolean; readOnly?: boolean; names?: string[] };
     install?: { runner: 'npx' | 'uvx'; package: string };
     outside: boolean;
     capability?: string;
     note?: string;
     order: number;
+    /** It searches or reads the web: with none connected «Подключения» suggests these. */
+    webSearch: boolean;
+    source: McpCardSource;
+    /** Signed by DuoWave: built in, or of the signed main feed. */
+    signed: boolean;
+    signIn: McpCardSignIn;
+    /** The old preset id: `homeassistant`, `tavily`, `brave`, `exa`, `apify`, `fetch`, `todoist`, `notion`. */
+    replaces?: string;
+    icon?: McpCardIcon;
+    /** The last hand check: its date and the gateway version. */
+    checked?: { date: string; gateway: string };
+    /** A server inside the hub (`microsoft365`): there is no program and no address to show. */
+    builtIn?: string;
+    /** Tools that run in the background as a work. */
+    long?: string[];
+    /** Tools whose run costs money. */
+    paid?: string[];
+    /** An extra feed's or an own source's: who publishes it, and the feed's address. */
+    publisher?: string;
+    feed?: string;
     /** Можно подключить сейчас; иначе — почему нет (нет адреса Home Assistant). */
     ready: boolean;
     why?: string;
 }
+
+/** How a server signs in: as it did, or as its next sign-in will; `needs_own_key` — only with «Свой ключ». */
+export type McpSignIn = 'self' | 'ours' | 'exchange' | 'own_key' | 'needs_own_key';
 
 export type McpState = 'off' | 'connecting' | 'ready' | 'error' | 'login';
 
@@ -674,9 +757,18 @@ export interface McpToolWindow {
 
 export interface McpServer {
     id: string;
+    /** Its card's id (`server.preset === card.id`); rows of the old presets carry it too. None — added by hand. */
     preset: string | null;
     title: string;
-    brand?: string;
+    brand?: string | null;
+    /** Where its card comes from; `registry` — a find of the open MCP Registry, not checked by DuoWave; none — added by hand. */
+    source?: McpCardSource | 'registry';
+    /** Only for a server that signs in by OAuth. */
+    signIn?: McpSignIn;
+    /** «Свой ключ» given: its client id, and whether a secret is kept. The secret itself never comes. */
+    ownKey?: { clientId: string; secret: boolean; tenant?: string };
+    /** Its card as `presets` shows it (its mark, its source, the «Свой ключ» guide), also when that list no longer has it. */
+    card?: McpPreset;
     transport: 'stdio' | 'http';
     command?: string;
     args?: string[];
@@ -707,6 +799,10 @@ export interface McpServer {
 
 export interface McpView {
     presets: McpPreset[];
+    /** This hub's OAuth return address: «Свой ключ» asks the person to paste it into their app at the service. */
+    callback: string;
+    /** DuoWave's sign-in exchange is on in this release (decision 18). */
+    exchange: boolean;
     servers: McpServer[];
     toolsOn: number;
     toolsLimit: number;
@@ -779,6 +875,52 @@ export interface McpServerInput {
     outside?: boolean;
     agents?: boolean;
     apps?: boolean;
+    /** «Свой ключ», only for a server that signs in by OAuth: an object sets it, null takes it away (a change only). */
+    ownKey?: McpOwnKey | null;
+    /** A find of the open MCP Registry (§3): its name there, with its version, `io.github.owner/server@1.0.0`. */
+    registry?: string;
+}
+
+/** «Свой ключ»: the client id of the person's own app at the service, and its secret where the service wants one. */
+export interface McpOwnKey {
+    clientId: string;
+    clientSecret?: string;
+    /** The app's directory where the card asks for one (Microsoft's tenant id or domain, `consumers`). */
+    tenant?: string;
+}
+
+/** A value a find asks for: a header of its address or a variable of its program. */
+export interface McpFindVariable {
+    name: string;
+    /** None when the registry gives none. */
+    description?: string;
+    required: boolean;
+    secret: boolean;
+}
+
+/**
+ * «Найти ещё» (docs/plans/connections.md, §3): a server of the open MCP Registry as this hub can add it. Not checked by
+ * DuoWave: it is added as «Свой сервер», with «Агенту можно» off. Programs come only on a computer.
+ */
+export interface McpFind {
+    /** The registry's name: `io.github.owner/server`. */
+    name: string;
+    title: string;
+    description: string;
+    version: string;
+    website?: string;
+    /** Its servers by address, shown with the address in full. */
+    remotes: Array<{ url: string; headers: McpFindVariable[] }>;
+    /** Its programs: `npx` or `uvx`, with the package and its version. */
+    programs: Array<{ command: string; args: string[]; package: string; env: McpFindVariable[] }>;
+    /** A card of this hub with the same address: the find shows as the card. */
+    card?: string;
+}
+
+export interface McpFindPage {
+    finds: McpFind[];
+    /** The registry's cursor of the next page: «Показать ещё». */
+    next?: string;
 }
 
 /** Событие проверочного чата «Спросить мозг». */
@@ -1402,6 +1544,8 @@ export interface TouchAppNotes {
 
 export interface TouchNotes {
     apps: TouchAppNotes[];
+    /** The apps a work was in, newest first: «Добавить приложение» offers them. The gateway keeps it; a `PUT` need not send it. */
+    seen?: { bundle: string; name: string }[];
 }
 
 /** «Что можно на экране» (`GET|PUT /api/v1/touch/rights`); `PUT` takes any part, `apps` whole. */
@@ -4044,7 +4188,7 @@ export interface PersonaInfo {
 
 /** Вид пакета: плагин (код в шлюзе), приложение (своя программа рядом), персонаж и тема (данные без кода). */
 /** `recipes`: «Рецепты», data only, a system package every builder reads (docs/plans/widgets-apps.md, §3). */
-export type PackageKind = 'plugin' | 'app' | 'character' | 'theme' | 'agent' | 'recipes' | 'skill';
+export type PackageKind = 'plugin' | 'app' | 'character' | 'theme' | 'agent' | 'recipes' | 'skill' | 'set';
 
 /**
  * Карточка агента (вид пакета `agent`, docs/plans/router-and-works.md, 7б): какую программу поставить и как, как её
@@ -4153,6 +4297,8 @@ export interface PackageView {
     storageUsed?: number;
     /** Обязательные личные настройки, которые ещё не вписаны (ключ): плитка — «ждёт ключ». */
     waits?: string[];
+    /** Выключено хабом ради подключения того же вида: его название. Только пока выключено. */
+    offFor?: string;
 }
 
 /** Вид пакета по тому, откуда он: системный, встроенный (в сборке шлюза), свой, из каталога. Ставит шлюз. */
@@ -5222,6 +5368,29 @@ export interface CatalogEntry {
     sizeMb?: number | null;
     /** Стоит, включён и спит: не хватило ОЗУ, проснётся сам. */
     asleep?: boolean;
+    /** A set's list as its feed entry gives it (docs/plans/connections.md, §4): its skills, apps, «Работает с». */
+    set?: CatalogSetList | null;
+}
+
+/** A set's list in the catalog's feed; the feed may add more fields. */
+/** A skill of a set as the feed tells of it before it is added. */
+export interface CatalogSkillText {
+    name: string;
+    description?: string;
+    about?: string;
+}
+
+export interface CatalogSetList {
+    /** Its skills by name; a feed may give a skill with its title and description. */
+    skills?: Array<string | { name: string; title?: string; description?: string }>;
+    /** What each skill is for, from its SKILL.md: a line, and the whole of it when the file gives it. */
+    skillTexts?: CatalogSkillText[];
+    /** The catalog ids of the apps it installs, each once. */
+    apps?: string[];
+    worksWith?: Array<{ category: McpCardCategory; cards: string[] }>;
+    connectors?: Array<{ placeholder: string; category: string }>;
+    servers?: SetServerOffer[];
+    [more: string]: unknown;
 }
 
 /** Лицо приложения в ленте каталога. */
@@ -5693,7 +5862,73 @@ export interface SkillView {
     by?: string;
     made?: string;
     on: boolean;
+    /** The set that brought it: it goes with the set. */
+    set?: string;
 }
+
+/** A «Свой сервер» a set offers (a Claude plugin's `.mcp.json`, §5): an address or a program, never both. */
+export interface SetServerOffer {
+    name: string;
+    url?: string;
+    command?: string;
+    args?: string[];
+}
+
+/**
+ * A set of this home (docs/plans/connections.md, §4): skills for the agents, the apps it installs, the services it works
+ * with. From the catalog, or a person's (a Claude plugin, §5).
+ */
+export interface SetView {
+    id: string;
+    version: string;
+    title: string;
+    description?: string;
+    source: 'catalog' | 'person';
+    /** Every skill of it on. */
+    on: boolean;
+    skills: Array<{ name: string; description: string; on: boolean }>;
+    /** The apps it names: installed here, and whether this set installed it. */
+    apps: Array<{ id: string; installed: boolean; brought: boolean }>;
+    /** «Работает с»: each category with its cards, and the connections of this home in it. */
+    /** `agents`: «Агенту можно» is on, so the set's skills are told of it. */
+    worksWith: Array<{ category: McpCardCategory; cards: string[]; connected: Array<{ id: string; title: string; agents: boolean }> }>;
+    /** «Свой сервер» offers; a program only on a computer. */
+    servers?: SetServerOffer[];
+    /** It brought an app or a connection: «Удалить набор и его приложения» is shown. */
+    brought: boolean;
+    /** Where a person's set came from. */
+    imported?: {
+        from: 'github' | 'zip' | 'folder';
+        repo?: string;
+        path?: string;
+        commit?: string;
+        plugin: string;
+        notTaken: string[];
+        key: string;
+    };
+}
+
+/** A thing a set brought or names, in the removal window. */
+export interface SetMemberLine {
+    kind: 'app' | 'connection';
+    id: string;
+    title: string;
+    /** Why it stays: there before the set, another set needs it (`by`), built in. */
+    why?: 'before' | 'needed' | 'built_in';
+    by?: string;
+}
+
+/** What «Удалить набор» and «Удалить набор и его приложения» take away and what stays; after the removal, what went. */
+export interface SetRemoval {
+    skills: string[];
+    goes: SetMemberLine[];
+    stays: SetMemberLine[];
+}
+
+/** A Claude plugin in: the set made of it, or a marketplace's list to pick one from. */
+export type SetImport =
+    | { status: 'imported'; set: SetView; notTaken: string[]; commit?: string }
+    | { status: 'choose'; plugins: Array<{ name: string; title: string; description?: string; link?: string }>; commit?: string };
 
 /** An item of the outbox as «Журнал» shows it (docs/plans/always-on.md, section 13): what an agent, Thinking or an app
  * wanted to tell, and what was done with it. */
@@ -7040,6 +7275,29 @@ export const api = {
     switchSkill: (name: string, on: boolean) => put<void>(`/api/v1/skills/${encodeURIComponent(name)}`, { on }),
     removeSkill: (name: string) => del<void>(`/api/v1/skills/${encodeURIComponent(name)}`),
     restoreSkill: (name: string) => post<void>(`/api/v1/skills/${encodeURIComponent(name)}/restore`, {}),
+    // «Наборы» (docs/plans/connections.md, §4 and §5): the home's sets, their removal, what they brought, Claude plugins in.
+    sets: () => get<{ sets: SetView[] }>('/api/v1/sets'),
+    /** Every skill of the set on or off. */
+    switchSet: (id: string, on: boolean) => put<SetView>(`/api/v1/sets/${encodeURIComponent(id)}`, { on }),
+    /** What each removal button takes away and what stays. */
+    setRemoval: (id: string) => get<SetRemoval>(`/api/v1/sets/${encodeURIComponent(id)}/removal`),
+    /** «Удалить набор»; with `apps` (the admin's) «Удалить набор и его приложения». The answer says what went. */
+    removeSet: (id: string, apps = false) => del<SetRemoval>(`/api/v1/sets/${encodeURIComponent(id)}${apps ? '?apps=true' : ''}`),
+    /** The panel installed an app or added a connection for this set: the set brought it. */
+    noteSetMember: (id: string, kind: 'app' | 'connection', member: string) =>
+        post<SetView>(`/api/v1/sets/${encodeURIComponent(id)}/members`, { kind, id: member }),
+    /** A Claude plugin in as a set: by a GitHub link (one plugin of a list by `plugin` and `commit`), or a folder of this computer (the admin's). */
+    importSet: (from: { github: string; plugin?: string; commit?: string } | { folder: string; plugin?: string }) => post<SetImport>('/api/v1/sets/import', from),
+    /** A Claude plugin in from a `.zip`. */
+    importSetZip: (file: Blob, plugin?: string) =>
+        fetch(gw(`/api/v1/sets/import/zip${plugin ? `?${new URLSearchParams({ plugin })}` : ''}`), {
+            method: 'POST',
+            headers: { Accept: 'application/json', ...authHeaders(), 'Content-Type': 'application/zip' },
+            body: file,
+        }).then(async (response) => {
+            if (!response.ok) throw new ApiError(response.status, await response.text().catch(() => ''));
+            return ((await response.json()) as { message: SetImport }).message;
+        }),
     /** «Всегда можно» убрано: инструмент снова спрашивает разрешения. */
     forgetAgentAlways: (id: string, tool: string) =>
         del<void>(`/api/v1/agent-links/${encodeURIComponent(id)}/always/${encodeURIComponent(tool)}`),
@@ -7291,7 +7549,16 @@ export const api = {
         put<McpServer>(`/api/v1/mcp/servers/${encodeURIComponent(id)}/tools/${encodeURIComponent(tool)}`, change),
     approveMcpInstructions: (id: string) => post<McpServer>(`/api/v1/mcp/servers/${encodeURIComponent(id)}/instructions`),
     reconnectMcp: (id: string) => post<McpServer>(`/api/v1/mcp/servers/${encodeURIComponent(id)}/reconnect`),
-    loginMcp: (id: string) => post<{ url?: string; done?: boolean }>(`/api/v1/mcp/servers/${encodeURIComponent(id)}/login`),
+    loginMcp: (id: string, again = false) =>
+        post<{ url?: string; done?: boolean }>(`/api/v1/mcp/servers/${encodeURIComponent(id)}/login${again ? '?again=1' : ''}`),
+    /** «Свой ключ» set or taken away at once: the server signs out and signs in again its new way. */
+    setMcpOwnKey: (id: string, key: McpOwnKey) => put<McpServer>(`/api/v1/mcp/servers/${encodeURIComponent(id)}/own-key`, key),
+    removeMcpOwnKey: (id: string) => del<McpServer>(`/api/v1/mcp/servers/${encodeURIComponent(id)}/own-key`),
+    /** «Найти ещё»: a page of the open MCP Registry for these words. Only the words go there. */
+    searchMcpRegistry: (search: string, cursor?: string) =>
+        get<McpFindPage>(`/api/v1/mcp/registry?${new URLSearchParams({ search, ...(cursor ? { cursor } : {}) })}`),
+    /** How a find's server by address lets clients in, asked before it is added. */
+    probeMcp: (url: string) => post<{ auth: 'none' | 'token' | 'oauth' }>('/api/v1/mcp/registry/probe', { url }),
     completeMcpLogin: (url: string) => post<{ id: string; title: string }>('/api/v1/mcp/oauth/complete', { url }),
     tryMcpTool: (id: string, tool: string, args: Record<string, unknown>) =>
         post<{ content: string; isError: boolean; ms: number }>(`/api/v1/mcp/servers/${encodeURIComponent(id)}/tools/${encodeURIComponent(tool)}/try`, { arguments: args }),
@@ -7770,6 +8037,8 @@ export function installApi(station?: string | null) {
             at<HomeVoicePlan>('GET', `/api/v1/home/voice?${new URLSearchParams(of.character ? { character: of.character } : { package: of.package ?? '' })}`),
         setHomeVoiceEngine: (of: { character?: string; package?: string }, engine: string) =>
             at<HomeVoicePlan>('PUT', '/api/v1/home/voice', { ...of, engine }),
+        noteSetMember: (id: string, kind: 'app' | 'connection', member: string) =>
+            at<SetView>('POST', `/api/v1/sets/${encodeURIComponent(id)}/members`, { kind, id: member }),
     };
 }
 

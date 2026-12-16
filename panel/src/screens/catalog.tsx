@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'preact/hooks';
 
-import { ApiError, CatalogEntry, CatalogPlace, CatalogSource, CatalogView, HomeVoicePlan, PackageKind, VoiceLabEngine, api, can, installApi, problemOf, sessionStore } from '../api';
+import { ApiError, CatalogEntry, CatalogPlace, CatalogSource, CatalogView, HomeVoicePlan, PackageAuthor, PackageKind, VoiceLabEngine, api, can, installApi, problemOf, sessionStore } from '../api';
 import { busChanged } from '../bus/state';
 import { openInstallWizard, unfinishedInstall } from '../magicplace/wizard-state';
 import { tr } from '../i18n';
@@ -50,6 +50,9 @@ export const KIND_TITLES: Record<PackageKind, string> = {
     get skill() {
         return tr.catalog.kindSkill;
     },
+    get set() {
+        return tr.catalog.kindSet;
+    },
 };
 
 /** Работает только на колонке: в `runs` нет компьютера (AirPlay). Без `runs` — не знаем, считаем как раньше. */
@@ -78,7 +81,7 @@ export function placeOf(
 /** Может ли этот вход ставить и удалять пакеты такого вида: персонажа — с правом на характер, тему — на настройки, код — администратор. */
 export function canManage(kind?: PackageKind | null): boolean {
     if (kind === 'character') return can('persona.edit');
-    if (kind === 'theme' || kind === 'agent') return can('settings.edit');
+    if (kind === 'theme' || kind === 'agent' || kind === 'set') return can('settings.edit');
     return can('plugins.manage') && sessionStore.get()?.role === 'admin';
 }
 
@@ -104,6 +107,29 @@ export interface CatalogState {
 
 /** Каталог пакетов с состоянием каждого; перечитывается, когда шлюз говорит о переменах (packages.changed). */
 /** `station` — каталог центра дома через проход помощника (первые шаги на компьютере-помощнике, п. 46). */
+/** DuoWave's own page: the author of what DuoWave's catalog brings without a name of its own. */
+const DUOWAVE_SITE = 'https://duowave.ai';
+
+/**
+ * «Автор» of a package in the store: the one its manifest names (`author`), with their page; DuoWave for a package of
+ * DuoWave's catalogs that names nobody; «Не указан» for one of an own source that names nobody, since who made it is
+ * not known there.
+ */
+export function AuthorSection({ author, own }: { author?: PackageAuthor | null; own?: boolean }) {
+    const who: PackageAuthor | null = author?.name ? author : own ? null : { name: 'DuoWave', url: DUOWAVE_SITE };
+    return (
+        <WinSection title={tr.catalog.authorTitle} group>
+            <WinRow title={who?.name ?? tr.catalog.authorUnknown}>
+                {who?.url?.startsWith('https://') && (
+                    <a class="k-link" href={who.url} target="_blank" rel="noopener noreferrer">
+                        {tr.catalog.authorPage}
+                    </a>
+                )}
+            </WinRow>
+        </WinSection>
+    );
+}
+
 export function useCatalog(station?: string): CatalogState {
     const panel = usePanel();
     const api = installApi(station);
@@ -600,17 +626,7 @@ export function CatalogEntrySheet({
                     ))}
                 </WinSection>
             )}
-            {entry.author?.name && (
-                <WinSection title={tr.catalog.authorTitle} group>
-                    <WinRow title={entry.author.name}>
-                        {entry.author.url?.startsWith('https://') && (
-                            <a class="k-link" href={entry.author.url} target="_blank" rel="noopener noreferrer">
-                                {tr.catalog.authorPage}
-                            </a>
-                        )}
-                    </WinRow>
-                </WinSection>
-            )}
+            <AuthorSection author={entry.author} own={entry.own} />
             {(entry.license || entry.runtime === 'node' || entry.runtime === 'process') && (
                 <WinSection title={tr.catalog.licenseTitle} group>
                     {entry.license && <WinRow title={entry.license} />}

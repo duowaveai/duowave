@@ -186,6 +186,8 @@ pub struct Gateway {
     /// Bumped by every start and stop: what an older run does after that is ignored.
     generation: AtomicU64,
     listener: Mutex<Option<Listener>>,
+    /// A sign-in finished in the browser (a server's or a provider's): the app's window comes forward.
+    signed_in: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// «Не давать компьютеру засыпать», and its hold while a run is up.
     keep_awake: AtomicBool,
     awake: Awake,
@@ -226,6 +228,7 @@ impl Gateway {
             ops: Mutex::new(()),
             generation: AtomicU64::new(0),
             listener: Mutex::new(None),
+            signed_in: Mutex::new(None),
             keep_awake: AtomicBool::new(keep_awake),
             awake: Awake::new(),
             installer: Mutex::new(None),
@@ -294,6 +297,38 @@ impl Gateway {
 
     pub fn on_change(&self, listener: impl Fn(&Status) + Send + Sync + 'static) {
         *self.listener.lock().unwrap() = Some(Box::new(listener));
+    }
+
+    pub fn on_signed_in(&self, hook: impl Fn() + Send + Sync + 'static) {
+        *self.signed_in.lock().unwrap() = Some(Arc::new(hook));
+    }
+
+    /// A sign-in begun from the app ends on the service's page in the browser: when the hub has it, the app comes
+    /// back in front, so the person is not left in the browser (whose «Вернуться в пульт» asks for the password).
+    fn watch_sign_ins(self: &Arc<Self>, generation: u64, engine: &Arc<duowave::app::App>) {
+        let gateway = Arc::clone(self);
+        let mut events = engine.events.subscribe();
+        tauri::async_runtime::spawn(async move {
+            loop {
+                let event = match events.recv().await {
+                    Ok(event) => event,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(_) => return,
+                };
+                if gateway.generation.load(Ordering::SeqCst) != generation {
+                    return;
+                }
+                let signed_in = matches!(&*event,
+                    duowave::core::events::GatewayEvent::McpChanged { change, actor: None, .. } if change == "login");
+                if !signed_in {
+                    continue;
+                }
+                let hook = gateway.signed_in.lock().unwrap().clone();
+                if let Some(hook) = hook {
+                    hook();
+                }
+            }
+        });
     }
 
     pub fn start(self: &Arc<Self>) {
@@ -615,6 +650,7 @@ impl Gateway {
         if !wide && !bind_set {
             self.watch_first_password(generation, &engine, state_dir);
         }
+        self.watch_sign_ins(generation, &engine);
         let listener = tokio::net::TcpListener::from_std(listener).map_err(|error| Problem {
             short: "порт не открывается".into(),
             advice: format!("{error}"),

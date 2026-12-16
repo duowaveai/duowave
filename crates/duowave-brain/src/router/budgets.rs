@@ -84,13 +84,13 @@ impl Budget {
     /// Whether it makes sense: a positive limit, steps at shares between 0 and 10, not too many. Why not, in words.
     pub fn check(&self) -> Result<(), String> {
         if !self.limit.is_finite() || self.limit <= 0.0 || self.limit > LIMIT_MAX {
-            return Err(crate::tr!("Предел бюджета — число больше нуля."));
+            return Err(crate::tr!(services::budget_s_limit));
         }
         if self.steps.len() > STEPS_MAX {
-            return Err(crate::tr!("Ступеней бюджета не больше {max}.", max = STEPS_MAX));
+            return Err(crate::tr!(services::budget_has_at, max = STEPS_MAX));
         }
         if self.steps.iter().any(|step| !step.at.is_finite() || step.at <= 0.0 || step.at > 10.0) {
-            return Err(crate::tr!("Ступень бюджета — доля предела от 0 до 10 (0,8 — это 80%)."));
+            return Err(crate::tr!(services::budget_s_step));
         }
         Ok(())
     }

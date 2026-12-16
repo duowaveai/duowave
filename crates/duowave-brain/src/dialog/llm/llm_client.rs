@@ -71,7 +71,7 @@ pub fn refusal(
     if cell.words() == ErrorWords::DuoWave && status == 403 && code.eq_ignore_ascii_case("model_not_in_plan") {
         cell.set_problem(Some(AccessProblem::Model));
         return Some(anyhow::Error::new(SpokenFailure {
-            phrase: crate::tr!("Этой модели нет в вашем тарифе DuoWave. Подключите DuoWave заново.").to_string(),
+            phrase: crate::tr!(services::this_model_is).to_string(),
             detail: format!("DuoWave: HTTP {status}: {code}"),
         }));
     }
@@ -154,8 +154,7 @@ pub fn egress_refusal(url: &str) -> Option<anyhow::Error> {
     let host = url::Url::parse(url).ok()?.host_str()?.to_string();
     crate::utils::http::refused_host(&host).then(|| {
         anyhow::Error::new(SpokenFailure {
-            phrase: crate::tr!("VPN не отвечает: модель сейчас недоступна. Проверьте подключение в приложении «VPN».")
-                .to_string(),
+            phrase: crate::tr!(services::vpn_does_not).to_string(),
             detail: format!("{host}: the VPN connection does not answer («Выход в интернет»)"),
         })
     })

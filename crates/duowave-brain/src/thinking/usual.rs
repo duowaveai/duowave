@@ -101,7 +101,7 @@ impl SleepPart for UsualPart {
     }
 
     fn title(&self) -> String {
-        crate::tr!("Привычные инструменты")
+        crate::tr!(services::usual_tools)
     }
 
     fn enabled(&self) -> bool {
@@ -110,7 +110,7 @@ impl SleepPart for UsualPart {
 
     fn work(&self) -> Result<(), String> {
         if self.rows().is_empty() {
-            return Err(crate::tr!("Ходов «Мышления» за эти дни нет."));
+            return Err(crate::tr!(services::no_turns_of));
         }
         Ok(())
     }
@@ -132,7 +132,7 @@ impl SleepPart for UsualPart {
                     ..PartReport::new(
                         self,
                         PartState::Done,
-                        crate::tr!("Привычные инструменты посчитаны: мест {count}.", count = devices.to_string()),
+                        crate::tr!(services::usual_tools_are, count = devices.to_string()),
                     )
                 },
                 Err(error) => PartReport::new(self, PartState::Failed, error.message.clone()),

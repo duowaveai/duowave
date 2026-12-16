@@ -319,7 +319,7 @@ impl StationFs {
     pub fn voice(&self) -> Result<VoiceAddresses, String> {
         let text = self
             .read(STATION_CONFIG)
-            .ok_or_else(|| crate::tr!("Нет {config}: это не колонка.", config = STATION_CONFIG))?;
+            .ok_or_else(|| crate::tr!(placement::there_is_no_config, config = STATION_CONFIG))?;
         read_config(&text).map(|facts| facts.addresses).map_err(|error| error.to_string())
     }
 
@@ -409,7 +409,7 @@ impl StationFs {
             return Err(if said.is_empty() { format!("voice.sh ended with {}", output.status) } else { said });
         }
         if self.voice()? != to {
-            return Err(crate::tr!("голос колонки не тот, что задумано: без перезагрузки"));
+            return Err(crate::tr!(placement::speaker_s_voice_is));
         }
         let copy = stdout.lines().find_map(|line| line.strip_prefix("copy: ")).map(str::to_string);
         // The station reads the same address as before: what changed is what the next boot mounts, no reboot needed.
@@ -443,14 +443,14 @@ impl StationFs {
         let port = if running_here && asked == self.port() {
             asked
         } else {
-            (asked..asked.saturating_add(10)).find(|port| system.port_free(*port)).ok_or_else(|| {
-                crate::tr!("Порты {asked}–{last} на колонке заняты.", asked = asked, last = asked.saturating_add(9))
-            })?
+            (asked..asked.saturating_add(10))
+                .find(|port| system.port_free(*port))
+                .ok_or_else(|| crate::tr!(placement::ports_asked_last, asked = asked, last = asked.saturating_add(9)))?
         };
         std::fs::create_dir_all(self.path(DATA)).map_err(|error| error.to_string())?;
         let source = match &options.program {
             Some(program) => program.clone(),
-            None => std::env::current_exe().map_err(|error| crate::tr!("Программа: {error}", error = error))?,
+            None => std::env::current_exe().map_err(|error| crate::tr!(placement::program_error, error = error))?,
         };
         let program = if options.in_place {
             source.to_string_lossy().into_owned()
@@ -489,10 +489,7 @@ impl StationFs {
         while !system.healthy(port) {
             if std::time::Instant::now() >= deadline {
                 let _ = system.service(&service, "stop");
-                return Err(crate::tr!(
-                    "DuoWave не ответил на /health за {seconds} с: остановлен, автозапуск не записан (duowave station log).",
-                    seconds = wait.as_secs().max(1)
-                ));
+                return Err(crate::tr!(placement::duowave_did_not, seconds = wait.as_secs().max(1)));
             }
             std::thread::sleep(std::time::Duration::from_millis(250));
         }
@@ -569,9 +566,7 @@ impl StationFs {
     /// script stays while our copy sends the voice elsewhere (a computer's gateway): it mounts that copy.
     pub fn remove(&self, keep_data: bool, system: &dyn System) -> Result<(), String> {
         if self.voice().is_ok_and(|voice| voice == self.local_addresses()) {
-            return Err(crate::tr!(
-                "Голос колонки идёт в этот хаб: сначала верните его — duowave station point previous --reboot."
-            ));
+            return Err(crate::tr!(placement::speaker_s_voice_goes_to));
         }
         if self.exists(SERVICE) {
             let _ = system.service(&self.path(SERVICE), "stop");
@@ -644,7 +639,8 @@ impl StationFs {
 
     /// The settings the computer sends: kept for the gateway's next start (or read by the running one).
     pub fn receive_settings(&self, bundle: &[u8]) -> Result<(), String> {
-        serde_json::from_slice::<super::transfer::Bundle>(bundle).map_err(|_| crate::tr!("это не набор настроек"))?;
+        serde_json::from_slice::<super::transfer::Bundle>(bundle)
+            .map_err(|_| crate::tr!(placement::this_is_not_settings))?;
         std::fs::create_dir_all(self.path(&format!("{DATA}/state"))).map_err(|error| error.to_string())?;
         write_atomic(&self.path(INCOMING_SETTINGS), bundle)?;
         restrict(&self.path(INCOMING_SETTINGS));

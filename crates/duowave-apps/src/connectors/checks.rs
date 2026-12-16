@@ -38,9 +38,9 @@ pub struct Checker {
 /// A request's failure in words, without its URL (a bot's token rides in it).
 fn failure(error: reqwest::Error) -> String {
     if error.is_timeout() {
-        crate::tr!("не ответил за {seconds} с", seconds = WAIT.as_secs())
+        crate::tr!(services::no_answer_in, seconds = WAIT.as_secs())
     } else if error.is_connect() {
-        crate::tr!("не отвечает")
+        crate::tr!(services::not_responding)
     } else {
         format!("{}", error.without_url())
     }
@@ -64,23 +64,23 @@ impl Checker {
         let result = match id {
             _ if !id.available() => {
                 if crate::core::build::computer() {
-                    CheckResult::new(false, crate::tr!("пока недоступно — будет с обновлением"))
+                    CheckResult::new(false, crate::tr!(services::not_available_yet))
                 } else {
-                    CheckResult::new(false, crate::tr!("в сборке для колонки звонков нет"))
+                    CheckResult::new(false, crate::tr!(services::speaker_build_has))
                 }
             }
             ConnectorId::HomeAssistant => match settings.home_assistant() {
                 Some(home) => self.home_assistant(&home.url, &home.token).await,
-                None => CheckResult::new(false, crate::tr!("не настроено или выключено")),
+                None => CheckResult::new(false, crate::tr!(services::not_set_up)),
             },
             ConnectorId::Telegram => match settings.telegram() {
                 Some(telegram) => self.telegram(&telegram.token).await,
-                None => CheckResult::new(false, crate::tr!("не настроено или выключено")),
+                None => CheckResult::new(false, crate::tr!(services::not_set_up)),
             },
             ConnectorId::LiveKit => self.livekit(settings).await,
             ConnectorId::Sip => match settings.sip() {
                 Some(sip) => self.sip(&sip.url, &sip.user, &sip.password).await,
-                None => CheckResult::new(false, crate::tr!("не настроено или выключено")),
+                None => CheckResult::new(false, crate::tr!(services::not_set_up)),
             },
             ConnectorId::Weather => self.weather(settings.weather_place().as_deref()).await,
             ConnectorId::News => self.news(settings).await,
@@ -108,9 +108,9 @@ impl Checker {
                     },
                 )
             }
-            401 | 403 => CheckResult::new(false, crate::tr!("токен не подходит")),
-            404 => CheckResult::new(false, crate::tr!("по этому адресу не Home Assistant")),
-            status => CheckResult::new(false, crate::tr!("ответил HTTP {status}", status = status)),
+            401 | 403 => CheckResult::new(false, crate::tr!(services::token_does_not)),
+            404 => CheckResult::new(false, crate::tr!(services::this_address_is)),
+            status => CheckResult::new(false, crate::tr!(services::responded_with_http, status = status)),
         }
     }
 
@@ -123,18 +123,18 @@ impl Checker {
         let status = response.status().as_u16();
         let body: Value = response.json().await.unwrap_or_default();
         match (status, body.pointer("/result/username").and_then(Value::as_str)) {
-            (200, Some(name)) => CheckResult::new(true, crate::tr!("бот @{name}", name = name)),
-            (401 | 404, _) => CheckResult::new(false, crate::tr!("токен не подходит")),
-            (status, _) => CheckResult::new(false, crate::tr!("Telegram ответил HTTP {status}", status = status)),
+            (200, Some(name)) => CheckResult::new(true, crate::tr!(services::bot_name, name = name)),
+            (401 | 404, _) => CheckResult::new(false, crate::tr!(services::token_does_not)),
+            (status, _) => CheckResult::new(false, crate::tr!(services::telegram_responded_with, status = status)),
         }
     }
 
     async fn livekit(&self, settings: &ConnectorSettings) -> CheckResult {
         if !crate::core::build::computer() {
-            return CheckResult::new(false, crate::tr!("в сборке для колонки звонков нет"));
+            return CheckResult::new(false, crate::tr!(services::speaker_build_has));
         }
         let Some(livekit) = settings.livekit() else {
-            return CheckResult::new(false, crate::tr!("не настроено или выключено"));
+            return CheckResult::new(false, crate::tr!(services::not_set_up));
         };
         // The server's API is HTTP on the same port as its socket.
         let base = match livekit.url.split_once("://") {
@@ -157,10 +157,10 @@ impl Checker {
             200 => {
                 let rooms: Value = response.json().await.unwrap_or_default();
                 let count = rooms.get("rooms").and_then(Value::as_array).map_or(0, Vec::len);
-                CheckResult::new(true, crate::tr!("сервер отвечает · комнат сейчас: {count}", count = count))
+                CheckResult::new(true, crate::tr!(services::server_responds_rooms, count = count))
             }
-            401 | 403 => CheckResult::new(false, crate::tr!("ключ или секрет не подходят")),
-            status => CheckResult::new(false, crate::tr!("ответил HTTP {status}", status = status)),
+            401 | 403 => CheckResult::new(false, crate::tr!(services::key_or_secret)),
+            status => CheckResult::new(false, crate::tr!(services::responded_with_http, status = status)),
         }
     }
 
@@ -179,12 +179,12 @@ impl Checker {
                 let info: Value = response.json().await.unwrap_or_default();
                 match info.pointer("/system/version").and_then(Value::as_str) {
                     Some(version) => CheckResult::new(true, format!("Asterisk {version}")),
-                    None => CheckResult::new(true, crate::tr!("Asterisk отвечает")),
+                    None => CheckResult::new(true, crate::tr!(services::asterisk_responds)),
                 }
             }
-            401 | 403 => CheckResult::new(false, crate::tr!("логин или пароль не подходят")),
-            404 => CheckResult::new(false, crate::tr!("по этому адресу нет ARI")),
-            status => CheckResult::new(false, crate::tr!("ответил HTTP {status}", status = status)),
+            401 | 403 => CheckResult::new(false, crate::tr!(services::login_or_password)),
+            404 => CheckResult::new(false, crate::tr!(services::there_is_no_ari)),
+            status => CheckResult::new(false, crate::tr!(services::responded_with_http, status = status)),
         }
     }
 
@@ -200,14 +200,11 @@ impl Checker {
         let found = match crate::skills::lookups::http::get_json(self.get.as_ref(), &url, &cancel, Vec::new()).await {
             Ok(found) => found,
             Err(error) => {
-                return CheckResult::new(
-                    false,
-                    crate::tr!("поиск города не ответил: {error}", error = format!("{error:#}")),
-                )
+                return CheckResult::new(false, crate::tr!(services::city_search_did, error = format!("{error:#}")))
             }
         };
         let Some(first) = found.get("results").and_then(Value::as_array).and_then(|results| results.first()) else {
-            return CheckResult::new(false, crate::tr!("не нашла город «{asked}»", asked = asked));
+            return CheckResult::new(false, crate::tr!(services::could_not_find, asked = asked));
         };
         let name = first.get("name").and_then(Value::as_str).unwrap_or(asked);
         let country = first.get("country").and_then(Value::as_str);
@@ -222,7 +219,7 @@ impl Checker {
         {
             Ok(forecast) => forecast,
             Err(error) => {
-                return CheckResult::new(false, crate::tr!("прогноз не ответил: {error}", error = format!("{error:#}")))
+                return CheckResult::new(false, crate::tr!(services::forecast_did_not, error = format!("{error:#}")))
             }
         };
         let now = forecast.pointer("/current/temperature_2m").and_then(Value::as_f64);
@@ -232,10 +229,10 @@ impl Checker {
         };
         match (place, now) {
             (Some(_), Some(now)) => {
-                CheckResult::new(true, crate::tr!("{named} · сейчас {temp}°", named = named, temp = signed(now)))
+                CheckResult::new(true, crate::tr!(services::named_now_temp, named = named, temp = signed(now)))
             }
             (Some(_), None) => CheckResult::new(true, named),
-            (None, _) => CheckResult::new(true, crate::tr!("прогноз отвечает; город — по часовому поясу колонки")),
+            (None, _) => CheckResult::new(true, crate::tr!(services::forecast_responds_city)),
         }
     }
 
@@ -243,7 +240,7 @@ impl Checker {
     async fn news(&self, settings: &ConnectorSettings) -> CheckResult {
         let feeds = settings.all_news_feeds();
         if feeds.is_empty() {
-            return CheckResult::new(false, crate::tr!("лент нет"));
+            return CheckResult::new(false, crate::tr!(services::no_feeds));
         }
         let looks = futures::future::join_all(feeds.iter().map(|feed| self.preview_of(&feed.url))).await;
         let items: Vec<CheckItem> = feeds
@@ -253,11 +250,9 @@ impl Checker {
                 Ok(preview) if preview.count > 0 => CheckItem {
                     key: feed.url.clone(),
                     ok: true,
-                    text: crate::tr!("заголовков: {count}", count = preview.count),
+                    text: crate::tr!(services::headlines_count, count = preview.count),
                 },
-                Ok(_) => {
-                    CheckItem { key: feed.url.clone(), ok: false, text: crate::tr!("не лента новостей") }
-                }
+                Ok(_) => CheckItem { key: feed.url.clone(), ok: false, text: crate::tr!(services::not_news_feed) },
                 Err(problem) => CheckItem { key: feed.url.clone(), ok: false, text: problem },
             })
             .collect();
@@ -265,18 +260,18 @@ impl Checker {
             items.iter().zip(&feeds).filter(|(_, feed)| feed.enabled).map(|(item, _)| item).collect();
         let working = on.iter().filter(|item| item.ok).count();
         let words = match (on.len() % 10, on.len() % 100) {
-            (_, 11..=14) => crate::tr!("лент"),
-            (1, _) => crate::tr!("лента"),
-            (2..=4, _) => crate::tr!("ленты"),
-            _ => crate::tr!("лент"),
+            (_, 11..=14) => crate::tr!(services::feeds),
+            (1, _) => crate::tr!(services::feed),
+            (2..=4, _) => crate::tr!(services::feeds_2),
+            _ => crate::tr!(services::feeds),
         };
         let mut result = CheckResult::new(
             working > 0,
             match (working, on.len()) {
-                (_, 0) => crate::tr!("все ленты выключены").to_string(),
-                (1, 1) => crate::tr!("лента отвечает").to_string(),
-                (working, all) if working == all => crate::tr!("отвечают все {all} {words}", all = all, words = words),
-                (working, all) => crate::tr!("отвечают {working} из {all}", working = working, all = all),
+                (_, 0) => crate::tr!(services::all_feeds_are).to_string(),
+                (1, 1) => crate::tr!(services::feed_responds).to_string(),
+                (working, all) if working == all => crate::tr!(services::all_all_words, all = all, words = words),
+                (working, all) => crate::tr!(services::working_of_all, working = working, all = all),
             },
         );
         result.items = items;
@@ -287,11 +282,11 @@ impl Checker {
     pub async fn preview(&self, url: &str) -> Result<FeedPreview, ApiError> {
         let parsed = url::Url::parse(url.trim()).ok().filter(|parsed| matches!(parsed.scheme(), "http" | "https"));
         if parsed.is_none() {
-            return Err(ApiError::bad_request(crate::tr!("Нужен адрес ленты вида https://…")));
+            return Err(ApiError::bad_request(crate::tr!(services::feed_address_like)));
         }
         let preview = self.preview_of(url.trim()).await.map_err(ApiError::bad_request)?;
         if preview.count == 0 {
-            return Err(ApiError::bad_request(crate::tr!("По этому адресу нет ленты новостей: ни одного заголовка.")));
+            return Err(ApiError::bad_request(crate::tr!(services::there_is_no_news)));
         }
         Ok(preview)
     }
@@ -300,10 +295,10 @@ impl Checker {
         let cancel = CancellationToken::new();
         let answer = tokio::time::timeout(WAIT, self.get.get(url.to_string(), Vec::new(), cancel)).await;
         let text = match answer {
-            Err(_) => return Err(crate::tr!("не ответила за {seconds} с", seconds = WAIT.as_secs())),
-            Ok(Err(_)) => return Err(crate::tr!("не отвечает")),
+            Err(_) => return Err(crate::tr!(services::no_answer_in_seconds, seconds = WAIT.as_secs())),
+            Ok(Err(_)) => return Err(crate::tr!(services::not_responding)),
             Ok(Ok(answer)) if !(200..300).contains(&answer.status) => {
-                return Err(crate::tr!("ответила HTTP {status}", status = answer.status))
+                return Err(crate::tr!(services::responded_with_http_status, status = answer.status))
             }
             Ok(Ok(answer)) => answer.text,
         };

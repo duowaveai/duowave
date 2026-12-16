@@ -313,13 +313,13 @@ impl Caller {
     pub fn outside_door(&self) -> Result<(), ApiError> {
         if self.relay.is_some() {
             if !self.gate.outside_panel() {
-                return Err(ApiError::forbidden(crate::tr!("Внешний пульт выключен.")));
+                return Err(ApiError::forbidden(crate::tr!(services::remote_panel_is)));
             }
             return Ok(());
         }
         // A paired device's own request (`up`) from outside is let in as that device, not through «Внешний пульт».
         if self.zone == Zone::Remote && !self.gate.panel_remote() && self.link.is_none() && self.up.is_none() {
-            return Err(ApiError::forbidden(crate::tr!("Пульт вне дома выключен (PANEL_REMOTE).")));
+            return Err(ApiError::forbidden(crate::tr!(placement::panel_away_from)));
         }
         Ok(())
     }
@@ -330,9 +330,9 @@ impl Caller {
             return Ok(());
         }
         Err(ApiError::forbidden(if required == Zone::Local {
-            crate::tr!("Только с этого компьютера.")
+            crate::tr!(placement::only_from_this)
         } else {
-            crate::tr!("Только из домашней сети.")
+            crate::tr!(placement::only_from_home)
         }))
     }
 
@@ -381,7 +381,7 @@ impl Caller {
         self.outside_door()?;
         match self.checked() {
             Ok(Some(principal)) => Ok(principal),
-            Ok(None) => Err(ApiError::unauthorized(crate::tr!("Нужно войти."))),
+            Ok(None) => Err(ApiError::unauthorized(crate::tr!(placement::sign_in_is))),
             Err(error) => Err(error.clone()),
         }
     }
@@ -391,7 +391,7 @@ impl Caller {
         let principal = self.signed_in()?;
         if !can(Some(principal), permission) {
             return Err(ApiError::forbidden(crate::tr!(
-                "Нет права: {right}.",
+                placement::no_right_right,
                 right = title_of(permission).to_lowercase()
             )));
         }

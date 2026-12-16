@@ -144,7 +144,7 @@ impl Activator {
     /// `system/mic` → `open`.
     pub fn mic(&self) -> Result<Value, String> {
         if !self.on_station {
-            return Err(crate::tr!("микрофон колонки слышит только хаб на самой колонке"));
+            return Err(crate::tr!(services::only_hub_on));
         }
         Ok(json!({ "port": self.ports.audio, "channel": aliced::MIC_CHANNEL, "rate": SAMPLE_RATE }))
     }
@@ -152,7 +152,7 @@ impl Activator {
     /// `system/activator` → `wake`, for the app `app` with these words of its manifest.
     pub async fn wake(&self, app: &str, words: &[ActivatorSpec], input: &Value) -> Result<Value, String> {
         let Some(aliced) = self.aliced else {
-            return Err(crate::tr!("будить колонку может только хаб на самой колонке"));
+            return Err(crate::tr!(services::only_hub_on_speaker));
         };
         let wake = read_wake(app, words, input, crate::utils::time::now_ms() as i64)?;
         let starter: Starter = Arc::new(move || Box::pin(aliced::start_conversation(aliced)));
@@ -168,17 +168,17 @@ impl Activator {
 pub fn read_wake(app: &str, words: &[ActivatorSpec], input: &Value, now: i64) -> Result<Wake, String> {
     let word = input.get("word").and_then(Value::as_str).unwrap_or_default().trim().to_string();
     if word.is_empty() {
-        return Err(crate::tr!("нужно слово: word — id из contributes.activators"));
+        return Err(crate::tr!(services::word_is_needed));
     }
     let Some(spec) = words.iter().find(|spec| spec.id == word) else {
-        return Err(crate::tr!("слово «{word}» не объявлено в contributes.activators", word = word));
+        return Err(crate::tr!(services::word_word_is, word = word));
     };
     let Some(at_ms) = input.get("atMs").and_then(Value::as_i64) else {
-        return Err(crate::tr!("atMs — когда слово кончилось, мс от 1970 года"));
+        return Err(crate::tr!(services::atms_when_word));
     };
     let age = now - at_ms;
     if !(-STALE_MS..=STALE_MS).contains(&age) {
-        return Err(crate::tr!("слово услышано {age} мс назад: поздно будить", age = age));
+        return Err(crate::tr!(services::word_was_heard, age = age));
     }
     let score = input.get("score").and_then(Value::as_f64).unwrap_or(1.0).clamp(0.0, 1.0);
     let (audio, audio_start_ms) = match input.get("audio").and_then(Value::as_str).filter(|audio| !audio.is_empty()) {
@@ -186,19 +186,19 @@ pub fn read_wake(app: &str, words: &[ActivatorSpec], input: &Value, now: i64) ->
         Some(encoded) => {
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(encoded)
-                .map_err(|_| crate::tr!("audio — base64 звука 16 кГц, моно, s16le"))?;
+                .map_err(|_| crate::tr!(services::audio_base64_of))?;
             if bytes.len() % 2 != 0 {
-                return Err(crate::tr!("audio — base64 звука 16 кГц, моно, s16le"));
+                return Err(crate::tr!(services::audio_base64_of));
             }
             if bytes.len() as i64 > AUDIO_MAX_MS * SAMPLES_PER_MS * 2 {
-                return Err(crate::tr!("звука больше {max} мс", max = AUDIO_MAX_MS));
+                return Err(crate::tr!(services::more_than_max, max = AUDIO_MAX_MS));
             }
             let Some(start) = input.get("audioStartMs").and_then(Value::as_i64) else {
-                return Err(crate::tr!("audioStartMs — когда начинается звук, мс от 1970 года"));
+                return Err(crate::tr!(services::audiostartms_when_sound));
             };
             let length_ms = bytes.len() as i64 / 2 / SAMPLES_PER_MS;
             if start > at_ms || at_ms > start + length_ms + 100 {
-                return Err(crate::tr!("конец слова (atMs) должен быть внутри звука"));
+                return Err(crate::tr!(services::word_s_end));
             }
             let (pairs, _) = bytes.as_chunks::<2>();
             (pairs.iter().map(|pair| i16::from_le_bytes(*pair)).collect(), start)

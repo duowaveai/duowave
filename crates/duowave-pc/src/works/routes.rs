@@ -110,7 +110,7 @@ fn bench_key(secrets: &SecretsService, keys: &ApiKeysService) -> Result<String, 
         }
     }
     let made = keys.create(
-        serde_json::json!({ "name": crate::tr!("Claude Code: Мастерская"), "grants": [AGENT_BUILD] })
+        serde_json::json!({ "name": crate::tr!(works::claude_code_workshop), "grants": [AGENT_BUILD] })
             .as_object()
             .expect("an object"),
         None,
@@ -202,7 +202,7 @@ async fn plugin_run(
     let works = helper(&works_service)?;
     let view = plugin_files(&works, &secrets, &access.keys, config.app.port, action != "remove")?;
     let Some(program) = works.claude.program() else {
-        return Err(ApiError::conflict(crate::tr!("Claude Code не найден на этом компьютере.")));
+        return Err(ApiError::conflict(crate::tr!(works::claude_code_is)));
     };
     let plugin = format!("{}@{}", super::plugs::plugin::PLUGIN, super::plugs::plugin::MARKETPLACE);
     let marketplace = super::plugs::plugin::MARKETPLACE.to_string();
@@ -221,7 +221,7 @@ async fn plugin_run(
             vec!["plugin".into(), "marketplace".into(), "update".into(), marketplace],
             vec!["plugin".into(), "update".into(), plugin],
         ],
-        _ => return Err(ApiError::bad_request(crate::tr!("Можно install, update или remove."))),
+        _ => return Err(ApiError::bad_request(crate::tr!(works::install_update_or))),
     };
     for args in commands {
         let mut command = tokio::process::Command::new(&program);
@@ -236,7 +236,7 @@ async fn plugin_run(
             Err(_) => {
                 return Ok(ok(serde_json::json!({
                     "done": false,
-                    "output": crate::tr!("Claude Code не ответил за {seconds} с.", seconds = PLUGIN_COMMAND_FOR.as_secs())
+                    "output": crate::tr!(works::claude_code_did, seconds = PLUGIN_COMMAND_FOR.as_secs())
                 })));
             }
         };
@@ -284,7 +284,7 @@ struct Folders {
 }
 
 fn helper(works: &Option<Arc<crate::works::FolderWorks>>) -> Result<Arc<FolderWorks>, ApiError> {
-    works.clone().ok_or_else(|| ApiError::unavailable(crate::tr!("Работа в папках здесь недоступна.")))
+    works.clone().ok_or_else(|| ApiError::unavailable(crate::tr!(works::works_in_folders)))
 }
 
 async fn list_folders(Uses(settings): Uses<Arc<SettingsService>>, caller: Caller) -> ApiResult<Folders> {
@@ -328,7 +328,7 @@ async fn update_folder(
 fn check_agent(works: &FolderWorks, agent: Option<&str>) -> Result<(), ApiError> {
     match agent.map(str::trim).filter(|agent| !agent.is_empty()) {
         Some(agent) if works.harness(agent).is_none() => {
-            Err(ApiError::field("agent", crate::tr!("Такого агента нет: установите его карточку из каталога.")))
+            Err(ApiError::field("agent", crate::tr!(works::there_is_no_such_agent)))
         }
         _ => Ok(()),
     }
@@ -381,9 +381,9 @@ async fn start(
 ) -> ApiResult<Begun> {
     caller.permitted(SETTINGS_EDIT)?;
     let works = helper(&works_service)?;
-    folders::get(&settings, &id).ok_or_else(|| ApiError::not_found(crate::tr!("Такой рабочей папки нет.")))?;
+    folders::get(&settings, &id).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such_work)))?;
     if asked.task.trim().is_empty() {
-        return Err(ApiError::field("task", crate::tr!("Напишите, что сделать.")));
+        return Err(ApiError::field("task", crate::tr!(plugins::write_what_to)));
     }
     check_agent(&works, asked.agent.as_deref())?;
     // Typed in the panel: no limit of the works by voice holds it.
@@ -393,7 +393,7 @@ async fn start(
     if let Some(set) = &set {
         let sets = settings.get(&crate::router::sets::WORK_SETS, None).unwrap_or_default();
         crate::router::sets::find(&sets, set)
-            .ok_or_else(|| ApiError::field("set", crate::tr!("Такого набора нет.")))?;
+            .ok_or_else(|| ApiError::field("set", crate::tr!(works::there_is_no_such_set)))?;
     }
     let way = super::ways::parse(asked.way.as_deref()).map(str::to_string);
     let ask = FolderAsk { folder: id, task: asked.task, agent: asked.agent, model: asked.model, set, way };
@@ -507,14 +507,16 @@ async fn set_agent_path(
 ) -> ApiResult<HarnessView> {
     caller.permitted(SETTINGS_EDIT)?;
     let works = helper(&works_service)?;
-    let card =
-        works.agents.cards().into_iter().find(|card| card.id == id).ok_or_else(|| {
-            ApiError::not_found(crate::tr!("Такого агента нет: установите его карточку из каталога."))
-        })?;
+    let card = works
+        .agents
+        .cards()
+        .into_iter()
+        .find(|card| card.id == id)
+        .ok_or_else(|| ApiError::not_found(crate::tr!(works::there_is_no_such_agent)))?;
     let mut paths = settings.get(&HARNESS_PATHS, None).unwrap_or_default();
     match asked.path.as_deref().map(str::trim).filter(|path| !path.is_empty()) {
         Some(path) if super::harness::find_program(path).is_none() => {
-            return Err(ApiError::field("path", crate::tr!("Здесь нет программы: укажите полный путь к ней.")));
+            return Err(ApiError::field("path", crate::tr!(works::there_is_no_program)));
         }
         Some(path) => {
             paths.insert(id.clone(), path.to_string());
@@ -557,19 +559,19 @@ async fn set_claude_code(
         if path.is_empty() {
             settings.forget(&HARNESS_CLAUDE_PATH)?;
         } else if super::harness::find_program(&path).is_none() {
-            return Err(ApiError::field("path", crate::tr!("Здесь нет программы: укажите полный путь к claude.")));
+            return Err(ApiError::field("path", crate::tr!(works::there_is_no_program_here)));
         } else {
             settings.set(&HARNESS_CLAUDE_PATH, &path, caller.actor())?;
         }
     }
     if let Some(auth) = asked.auth {
-        let auth = Auth::parse(&auth).ok_or_else(|| ApiError::field("auth", crate::tr!("вход — terminal или key")))?;
+        let auth = Auth::parse(&auth).ok_or_else(|| ApiError::field("auth", crate::tr!(works::sign_in_is)))?;
         settings.set(&HARNESS_CLAUDE_AUTH, &auth.as_str().to_string(), caller.actor())?;
     }
     if let Some(provider) = asked.key_from {
         let key = secrets
             .get(&format!("llm:{}:key", provider.trim()))
-            .ok_or_else(|| ApiError::field("keyFrom", crate::tr!("У этого провайдера нет ключа.")))?;
+            .ok_or_else(|| ApiError::field("keyFrom", crate::tr!(works::this_provider_has)))?;
         secrets.set(KEY_SECRET, Some(&key))?;
     }
     if let Some(key) = asked.key {
@@ -622,7 +624,7 @@ pub(crate) fn log_view(
     let trouble = query.get("trouble").is_some_and(|trouble| trouble == "1" || trouble == "true");
     let find = query.get("find").map(String::as_str);
     let run = runs::list(&works.db, &record.id)?.into_iter().find(|run| run.n == n);
-    let run = run.ok_or_else(|| ApiError::not_found(crate::tr!("Такого запуска нет.")))?;
+    let run = run.ok_or_else(|| ApiError::not_found(crate::tr!(works::there_is_no_such_run)))?;
     let read = runs::read(&works.dir, &record.id, n, after, limit, trouble, find);
     Ok(Log { read, going: run.ended_at.is_none() })
 }
@@ -630,7 +632,8 @@ pub(crate) fn log_view(
 /// A run's raw file, as the agent printed it.
 pub(crate) async fn raw_file(works: &FolderWorks, record: &Record, n: u32) -> Result<Response, ApiError> {
     let path = runs::raw_path(&works.dir, &record.id, n);
-    let bytes = tokio::fs::read(&path).await.map_err(|_| ApiError::not_found(crate::tr!("Такого запуска нет.")))?;
+    let bytes =
+        tokio::fs::read(&path).await.map_err(|_| ApiError::not_found(crate::tr!(works::there_is_no_such_run)))?;
     let name = format!("attachment; filename=\"duowave-{}-run-{n}.jsonl\"", record.id);
     Ok(([(header::CONTENT_TYPE, "application/x-ndjson".to_string()), (header::CONTENT_DISPOSITION, name)], bytes)
         .into_response())
@@ -638,12 +641,12 @@ pub(crate) async fn raw_file(works: &FolderWorks, record: &Record, n: u32) -> Re
 
 /// The helper's work of a talk's work, by the talk's id.
 fn record_of(talk: &Arc<TalkLayer>, works: &FolderWorks, id: &str) -> Result<Record, ApiError> {
-    let work = talk.works().get(id).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))?;
+    let work = talk.works().get(id).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)))?;
     let target = work
         .target
         .filter(|_| work.executor == FOLDER_EXECUTOR)
-        .ok_or_else(|| ApiError::not_found(crate::tr!("Это не работа в папке.")))?;
-    works.record(&target).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))
+        .ok_or_else(|| ApiError::not_found(crate::tr!(works::this_is_not_work)))?;
+    works.record(&target).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)))
 }
 
 /// A Турбо's work (docs/plans/self-host.md, stage 2, 2.2): its journal is there, a page of it read only when someone
@@ -657,7 +660,7 @@ async fn on_turbo(
     let target = work.target.clone().filter(|_| work.executor == FOLDER_EXECUTOR)?;
     let (inner, Some(entry)) = crate::talk::folder_route::split(&target) else { return None };
     let Some(remote) = talk.folders().and_then(|folders| folders.remote()) else {
-        return Some(Err(ApiError::not_found(crate::tr!("Такой работы нет."))));
+        return Some(Err(ApiError::not_found(crate::tr!(services::there_is_no_such))));
     };
     Some(match remote.journal(entry, path(inner)).await {
         Ok(page) => Ok(page_response(page)),
@@ -784,7 +787,7 @@ async fn watch_work(
     use crate::course::{self, Filter};
     caller.permitted(SETTINGS_EDIT)?;
     let works = helper(&works_service)?;
-    talk.works().get(&id).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))?;
+    talk.works().get(&id).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)))?;
     let mut events = Vec::new();
     let mut after = None;
     while events.len() < WATCH_EVENTS {

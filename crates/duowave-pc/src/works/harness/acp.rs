@@ -198,7 +198,7 @@ impl Harness for AcpAgent {
     }
 
     async fn open(&self, open: Open) -> Result<Box<dyn Session>, NotOpened> {
-        let program = self.program().ok_or_else(|| NotOpened::Failed(crate::tr!("программа агента не найдена")))?;
+        let program = self.program().ok_or_else(|| NotOpened::Failed(crate::tr!(works::agent_s_program)))?;
         let session = Connection::start(&program, &self.card, &open).await?;
         let begun = session.begin(&self.card, &open).await;
         if let Some(http) = session.http_mcp() {
@@ -483,20 +483,14 @@ impl Connection {
         let initialized = match self.call("initialize", params, Some(OPEN_WAIT)).await {
             Ok(initialized) => initialized,
             Err((NO_VERSION, _)) => {
-                return Err(NotOpened::Protocol(crate::tr!(
-                    "агент не говорит на версии ACP {asked}, а DuoWave знает версии 1 и 2",
-                    asked = asked
-                )))
+                return Err(NotOpened::Protocol(crate::tr!(works::agent_does_not_speak, asked = asked)))
             }
             Err((_, why)) => return Err(NotOpened::Failed(self.words(&why))),
         };
         let version = initialized.get("protocolVersion").and_then(Value::as_u64);
         let Some(dialect) = version.and_then(Dialect::of) else {
             let said = version.map(|version| version.to_string()).unwrap_or_else(|| "?".into());
-            return Err(NotOpened::Protocol(crate::tr!(
-                "агент говорит на протоколе ACP версии {said}, а DuoWave знает версии 1 и 2",
-                said = said
-            )));
+            return Err(NotOpened::Protocol(crate::tr!(works::agent_speaks_acp, said = said)));
         };
         *locked(&self.dialect) = dialect;
         let (capabilities, named) = match dialect {
@@ -515,11 +509,7 @@ impl Connection {
                 "url": bench.url,
                 "headers": [{ "name": "Authorization", "value": format!("Bearer {}", bench.bearer) }],
             }]),
-            Some(_) => {
-                return Err(NotOpened::Failed(crate::tr!(
-                    "агент не подключает MCP по HTTP: строить в Мастерской он не может"
-                )))
-            }
+            Some(_) => return Err(NotOpened::Failed(crate::tr!(works::agent_does_not_connect))),
             None => json!([]),
         };
         let opened = |result: Result<Value, (i64, String)>| -> Result<Value, NotOpened> {
@@ -1014,7 +1004,7 @@ impl Session for AcpSession {
         // A new session that could not go on in the earlier one is told what came of it.
         let text = match (self.open.session.as_deref(), self.open.recap.as_deref()) {
             (Some(earlier), Some(recap)) if earlier != self.id => {
-                format!("{}\n\n{}\n\n---\n\n{text}", crate::tr!("Это продолжение прошлой работы. Её итог:"), recap)
+                format!("{}\n\n{}\n\n---\n\n{text}", crate::tr!(works::this_goes_on), recap)
             }
             _ => text.to_string(),
         };

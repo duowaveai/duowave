@@ -146,12 +146,27 @@ kinds! {
     SKILL_CHANGE = "skill.change", Shown => "A skill of the home changed: written, removed, put back, switched on or off \
         (docs/plans/agent-first.md, §8). how=said, who=agent-… or person, data: skill, what (saved, removed, restored, \
         on, off), origin.";
+    CONNECTION_CHANGE = "connection.change", Shown => "A connection of the home changed: added, removed, signed in, its \
+        «Свой ключ» given or taken away, its agent access switched, or its card's newer version taken \
+        (docs/plans/connections.md, «Events»). how=said (a person) or seen (a card's update), who=person-… or duowave, \
+        data: connection, what (added, removed, signed_in, own_key, own_key_removed, agents, updated), card, version, \
+        source (built-in, catalog, extra, own, registry), registry (a find's name), way (self, ours, exchange, \
+        own_key), agents; never a key or a token. What a set brought is in set.change.";
+    SET_CHANGE = "set.change", Shown => "A set of skills changed: installed, updated, removed, switched off or on, \
+        or it brought an app or a connection (docs/plans/connections.md, §4). how=said (a person) or seen (a catalog \
+        update), who=person-… or duowave, data: set, version, what (installed, updated, removed, switched_on, \
+        switched_off, brought), skills, source (catalog, or person with from, repo, path, commit, notTaken), brought \
+        ({kind, id}), button (set, set_and_apps) and gone (what was removed with it).";
     APP_UPDATE = "app.update", Shown => "An app was installed or got a new version. how=seen, who=person-… or duowave, \
         system: the builder, work when a build installed it, data: app, from (null for a first install), to, by \
         (person, builder, catalog, bundled).";
     APP_FILLED = "app.filled", Shown => "A person filled in what an app or a draft waits for (keys, fields) from the chat's \
         form. how=said, who=person-…, work when it is a work's thing, data: app, keys (the settings filled in, never \
         their values), waits (how many still wait).";
+    APP_OFF_FOR = "app.off_for", Shown => "An app that waited for its setting was switched off because a connection \
+        of its kind came up (docs/plans/connections.md, «Apps and connections of one kind»), or the person switched such \
+        an app on again. how=seen (switched off) or said (on again), who=duowave or person-…, data: app, what (off, \
+        kept), kind, by (the connection's title).";
     APP_OFFER = "app.offer", Shown => "The night offered to fix, restyle or remove a home-made app. how=guessed, \
         who=duowave, data: app, what (fix, look, remove), why, night.";
     LINE_DROPPED = "line.dropped", Shown => "A work's line for a station, not said in time (busy, no callback, cut), was not \

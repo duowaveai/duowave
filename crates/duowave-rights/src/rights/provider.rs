@@ -159,8 +159,8 @@ pub enum BusError {
 impl std::fmt::Display for BusError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            BusError::NotFound(what) => f.write_str(&crate::tr!("нет такого: {what}", what = what)),
-            BusError::NeedsYes { why, .. } => f.write_str(&crate::tr!("ждёт вашего «да»: {why}", why = why)),
+            BusError::NotFound(what) => f.write_str(&crate::tr!(plugins::no_such_thing_what, what = what)),
+            BusError::NeedsYes { why, .. } => f.write_str(&crate::tr!(plugins::waiting_for_your, why = why)),
             BusError::Denied(text) | BusError::Fuse(text) | BusError::Failed(text) => f.write_str(text),
         }
     }

@@ -25,6 +25,7 @@ pub mod home_line;
 /// The picture an item's page names for itself, for an agent's card (docs/plans/own-agent/result-cards.md).
 pub mod link_pictures;
 pub mod mcp_background;
+pub mod mcp_cards;
 pub mod mcp_connection;
 pub mod mcp_controller;
 pub mod mcp_import;
@@ -32,10 +33,12 @@ mod mcp_legacy_sse;
 pub mod mcp_oauth;
 pub mod mcp_presets;
 pub mod mcp_prompt;
+pub mod mcp_registry;
 pub mod mcp_service;
 pub mod mcp_tools;
 /// The windows of the servers' tools (MCP Apps, docs/plans/mcp-apps.md): views, their pages, their content policy.
 pub mod mcp_views;
+pub mod microsoft365;
 pub mod sheet;
 /// The servers' background tools as works of the talk (was talk/tool_work.rs).
 pub mod talk_work;

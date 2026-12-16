@@ -28,6 +28,8 @@ export default {
     languageLabel: 'Язык пульта',
     languageWhere: 'пульт и речь дома',
     panelLanguageAbout: 'Только этот пульт, в этом браузере.',
+    languageLoading: 'Загружаю язык…',
+    languageReport: 'Сообщить об ошибке перевода',
     speechLabel: 'Язык речи дома',
     speechAbout:
         'На нём DuoWave отвечает, когда язык фразы не ясен. На нём же говорят приложения, расписания и уведомления. Фразу на другом языке из списка DuoWave поймёт и ответит на её языке.',

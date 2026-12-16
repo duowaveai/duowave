@@ -242,6 +242,25 @@ html[data-backdrop='on'] .k-apps-desk-scroll { background-color: transparent; ba
 .k-apps-done { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: 13px; line-height: 18px; color: var(--k-sub); white-space: nowrap; }
 .k-apps-done > svg { stroke-width: 2; }
 .k-apps-clamp { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.k-apps-line { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* A set's skill on its page: one line, on a press the whole of it in the line's place. */
+.k-apps-skill > summary { list-style: none; cursor: pointer; }
+.k-apps-skill > summary::-webkit-details-marker { display: none; }
+.k-apps-skill > summary:focus-visible { outline: 2px solid var(--k-ink); outline-offset: -2px; }
+.k-apps-skill > summary > svg { flex: none; color: var(--k-sub); transition: transform 0.15s ease; }
+.k-apps-skill[open] > summary > svg { transform: rotate(180deg); }
+.k-apps-skill[open] .k-apps-line { display: none; }
+.k-apps-skill-about { margin: 0; padding: 0 16px 14px; }
+@media (prefers-reduced-motion: reduce) { .k-apps-skill > summary > svg { transition: none; } }
+
+/* ─── The catalog's shelves (magicplace/shelves.tsx; docs/plans/connections.md, §6) ─── */
+/* A shelf's heading with «Все N» at its end; a row that opens nothing (a card the person may not add); a filter row. */
+.k-apps-part-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; }
+.k-apps-cell-main { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 12px; }
+.k-apps-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.k-apps-filter-label { margin-right: 4px; font-size: 13px; line-height: 18px; color: var(--k-sub); }
+/* A set's card: the marks of the services it works with, in one row. */
+.k-apps-marks { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 
 /* ─── «Примерка» of a draft (screens/fitting.tsx, `#/fitting/<draft>`) ─── */
 .k-apps-fitting { display: flex; flex-direction: column; gap: 16px; min-width: 0; }

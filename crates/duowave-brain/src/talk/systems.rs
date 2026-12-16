@@ -88,9 +88,9 @@ pub fn agent_titles(listed: &[ListedAgent]) -> Vec<String> {
 /// Where a home's own agent is, as the line under an answer says it.
 fn place_of_agent(kind: &str) -> String {
     match kind {
-        "turbo" => crate::tr!("Турбо"),
-        "simple" => crate::tr!("хаб"),
-        _ => crate::tr!("этот компьютер"),
+        "turbo" => crate::tr!(placement::turbo),
+        "simple" => crate::tr!(works::hub),
+        _ => crate::tr!(devices::this_computer),
     }
 }
 
@@ -688,7 +688,7 @@ impl SystemExecutor {
         )
         .work(work.id.clone())
         .system(taker.id.clone())
-        .text(crate::tr!("{taker}, потому что {away} не на связи", taker = taker.title, away = away))
+        .text(crate::tr!(own_agent::taker_because_away, taker = taker.title, away = away))
         .data(serde_json::json!({ "executor": taker.id, "why": "away", "skipped": skipped, "kind": "agent" }));
         db.course().write(event);
     }
@@ -2263,16 +2263,16 @@ async fn set_setup(
     let mut setup = crate::router::who::WorkSystemsSetup::default();
     if let Some(default) = asked.default.as_deref().map(str::trim).filter(|id| !id.is_empty()) {
         if !begins(default) {
-            return Err(ApiError::field("default", crate::tr!("Такой системы нет.")));
+            return Err(ApiError::field("default", crate::tr!(works::there_is_no_such_system)));
         }
         setup.default = Some(default.to_string()).filter(|id| id != DUOWAVE);
     }
     for (folder, system) in asked.folders {
         if !ours.contains(&folder) {
-            return Err(ApiError::field("folders", crate::tr!("Такой рабочей папки нет.")));
+            return Err(ApiError::field("folders", crate::tr!(services::there_is_no_such_work)));
         }
         if !begins(&system) {
-            return Err(ApiError::field("folders", crate::tr!("Такой системы нет.")));
+            return Err(ApiError::field("folders", crate::tr!(works::there_is_no_such_system)));
         }
         // Ours is the folder's own only when the home's default is another system.
         if system != DUOWAVE || setup.default.is_some() {
@@ -2294,7 +2294,7 @@ async fn assign(
 ) -> crate::platform::http::ApiResult<crate::router::who::WorkSystemsSetup> {
     use crate::platform::http::ApiError;
     caller.permitted(crate::core::identity::permissions::SETTINGS_EDIT)?;
-    let system = systems.get(&id).ok_or_else(|| ApiError::not_found(crate::tr!("Такой системы нет.")))?;
+    let system = systems.get(&id).ok_or_else(|| ApiError::not_found(crate::tr!(works::there_is_no_such_system)))?;
     let mode = body.get("mode").and_then(serde_json::Value::as_str).unwrap_or_default();
     let mut folders = Vec::new();
     if mode == "places" {
@@ -2311,7 +2311,7 @@ async fn assign(
         }
     }
     let asked = crate::router::who::Assign::parse(mode, folders)
-        .ok_or_else(|| ApiError::field("mode", crate::tr!("Что поручать: all, places или named.")))?;
+        .ok_or_else(|| ApiError::field("mode", crate::tr!(works::what_to_give)))?;
     let mut setup = settings.get(&crate::router::who::WORK_SYSTEMS, None).unwrap_or_default();
     crate::router::who::assign(&mut setup, &id, &asked);
     settings.set(&crate::router::who::WORK_SYSTEMS, &setup, caller.actor())?;

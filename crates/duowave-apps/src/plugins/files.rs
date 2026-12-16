@@ -59,11 +59,7 @@ pub fn picture_name(name: &str, extension: &str) -> Result<String, String> {
     let stem = if stem.is_empty() { "picture" } else { stem };
     let safe = stem.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_'));
     if !safe || stem.starts_with('-') || stem.len() + extension.len() + 1 > NAME_MAX {
-        return Err(crate::tr!(
-            "имя «{name}» — латиница, цифры, «-» и «_», до {max} знаков",
-            name = name,
-            max = NAME_MAX
-        ));
+        return Err(crate::tr!(plugins::name_name_latin, name = name, max = NAME_MAX));
     }
     Ok(format!("{stem}.{extension}"))
 }
@@ -155,30 +151,29 @@ impl PluginFiles {
 
     /// A downloaded picture kept for the plugin: checked, within the limits, written whole or not at all.
     pub fn put(&self, plugin: &str, name: &str, bytes: &[u8], storage_mb: u64) -> Result<Value, String> {
-        let (extension, kind) =
-            picture_kind(bytes).ok_or_else(|| crate::tr!("это не картинка: годятся PNG, JPEG, WebP и GIF"))?;
+        let (extension, kind) = picture_kind(bytes).ok_or_else(|| crate::tr!(plugins::this_is_not_picture))?;
         let name = picture_name(name, extension)?;
         let size = bytes.len() as u64;
         let replaced = self.files(plugin).iter().find(|(known, _, _)| *known == name).map_or(0, |(_, size, _)| *size);
         if (self.on_station)() {
             if size > STATION_FILE_MAX {
-                return Err(crate::tr!("на колонке нет памяти для картинки: до 1 МБ на картинку"));
+                return Err(crate::tr!(plugins::no_room_for_picture));
             }
             if self.usage(None) - replaced + size > STATION_ALL_MAX {
-                return Err(crate::tr!("на колонке нет памяти для картинок: все картинки приложений — до 5 МБ"));
+                return Err(crate::tr!(plugins::no_room_for_pictures));
             }
         } else if size > FILE_MAX {
-            return Err(crate::tr!("картинка больше 10 МБ"));
+            return Err(crate::tr!(plugins::picture_is_larger));
         }
         if self.usage(Some(plugin)) - replaced + size > storage_mb * MB {
-            return Err(crate::tr!("памяти приложения ({mb} МБ) не хватает: удалите старые картинки", mb = storage_mb));
+            return Err(crate::tr!(plugins::app_s_room, mb = storage_mb));
         }
         let folder = self.folder(plugin);
-        std::fs::create_dir_all(&folder).map_err(|error| crate::tr!("папка картинок: {error}", error = error))?;
+        std::fs::create_dir_all(&folder).map_err(|error| crate::tr!(plugins::pictures_folder_error, error = error))?;
         let part = folder.join(format!(".{name}.part"));
-        std::fs::write(&part, bytes).map_err(|error| crate::tr!("картинка не записалась: {error}", error = error))?;
+        std::fs::write(&part, bytes).map_err(|error| crate::tr!(plugins::picture_was_not, error = error))?;
         std::fs::rename(&part, folder.join(&name))
-            .map_err(|error| crate::tr!("картинка не записалась: {error}", error = error))?;
+            .map_err(|error| crate::tr!(plugins::picture_was_not, error = error))?;
         Ok(json!({ "name": name, "size": size, "type": kind }))
     }
 
@@ -213,33 +208,29 @@ impl PluginFiles {
             !name.is_empty() && !name.starts_with('.') && name.len() <= NAME_MAX + 5 && !name.contains(['/', '\\'])
         };
         if let Some((name, _)) = pictures.iter().find(|(name, _)| !plain(name)) {
-            return Err(crate::tr!("имя картинки «{name}» не годится", name = name));
+            return Err(crate::tr!(plugins::picture_name_name, name = name));
         }
         let total: u64 = pictures.iter().map(|(_, bytes)| bytes.len() as u64).sum();
         if (self.on_station)() {
             if let Some((name, _)) = pictures.iter().find(|(_, bytes)| bytes.len() as u64 > STATION_FILE_MAX) {
-                return Err(crate::tr!("картинка {name} больше 1 МБ — на колонке такие не хранятся", name = name));
+                return Err(crate::tr!(plugins::picture_name_is, name = name));
             }
             let others = self.usage(None).saturating_sub(self.usage(Some(plugin)));
             if others + total > STATION_ALL_MAX {
-                return Err(crate::tr!(
-                    "картинки не помещаются на колонке: у всех плагинов вместе до {mb} МБ",
-                    mb = STATION_ALL_MAX / MB
-                ));
+                return Err(crate::tr!(plugins::pictures_do_not, mb = STATION_ALL_MAX / MB));
             }
         }
         let folder = self.folder(plugin);
         if !folder.starts_with(&self.root) || folder == self.root {
-            return Err(crate::tr!("не та папка"));
+            return Err(crate::tr!(plugins::wrong_folder));
         }
         // The pictures only: the rest of the app's own folder — its `tmp/`, its other files — stays as it is.
-        std::fs::create_dir_all(&folder)
-            .map_err(|error| crate::tr!("картинки не записались: {error}", error = error))?;
+        std::fs::create_dir_all(&folder).map_err(|error| crate::tr!(plugins::pictures_were_not, error = error))?;
         for (name, bytes) in pictures {
             let part = folder.join(format!(".{name}.part"));
             std::fs::write(&part, bytes)
                 .and_then(|()| std::fs::rename(&part, folder.join(name)))
-                .map_err(|error| crate::tr!("картинка {name} не записалась: {error}", name = name, error = error))?;
+                .map_err(|error| crate::tr!(plugins::picture_name_was, name = name, error = error))?;
         }
         for (name, _, _) in self.files(plugin) {
             if !pictures.iter().any(|(kept, _)| *kept == name) {

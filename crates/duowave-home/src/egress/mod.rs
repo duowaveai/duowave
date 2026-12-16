@@ -166,10 +166,10 @@ impl Table {
             Decision::Direct | Decision::Need { wait: false, .. } => Hop::Direct,
             Decision::Via { connection } => match self.entry_of(connection) {
                 Some(entry) => Hop::Via(entry),
-                None => Hop::Refuse(crate::tr!("VPN не отвечает")),
+                None => Hop::Refuse(crate::tr!(services::vpn_does_not_answer_2)),
             },
-            Decision::Down { .. } => Hop::Refuse(crate::tr!("VPN не отвечает")),
-            Decision::Need { .. } => Hop::Refuse(crate::tr!("Нужно подключение VPN в стране, где сервис работает")),
+            Decision::Down { .. } => Hop::Refuse(crate::tr!(services::vpn_does_not_answer_2)),
+            Decision::Need { .. } => Hop::Refuse(crate::tr!(services::vpn_connection_in)),
         }
     }
 }
@@ -326,7 +326,7 @@ impl Egress {
         let me = Arc::downgrade(self);
         let decide: app_entry::Decide = Arc::new(move |user, password, host| match me.upgrade() {
             Some(egress) => egress.entry_hop(user, password, host),
-            None => Hop::Refuse(crate::tr!("DuoWave останавливается")),
+            None => Hop::Refuse(crate::tr!(services::duowave_is_stopping)),
         });
         let me = Arc::downgrade(self);
         let failed: app_entry::Failed = Arc::new(move |user, host, why| {
@@ -388,7 +388,7 @@ impl Egress {
             _ => None,
         };
         if let Some((preset, base_url)) = env {
-            sources.providers.push(("env".into(), crate::tr!("Модель из .env"), preset.into(), base_url));
+            sources.providers.push(("env".into(), crate::tr!(services::model_from_env), preset.into(), base_url));
         }
         // ElevenLabs by the owner's key (capabilities/voices.rs, `eleven::KEY`; the module is the computer's only).
         if self.secrets.get("voice:elevenlabs:key").is_some() {
@@ -397,12 +397,16 @@ impl Egress {
         if self.config.speech.asr.enabled {
             sources.voices.push((
                 "hearing:asr".into(),
-                crate::tr!("Слух: распознавание речи"),
+                crate::tr!(services::hearing_speech_recognition),
                 self.config.speech.asr.base_url.clone(),
             ));
         }
         if let Some(own) = &self.config.gateway.tts.own {
-            sources.voices.push(("voice:own".into(), crate::tr!("Голос: синтез речи"), own.base_url.clone()));
+            sources.voices.push((
+                "voice:own".into(),
+                crate::tr!(services::voice_speech_synthesis),
+                own.base_url.clone(),
+            ));
         }
         // The station's cloud hearing and voice as its panel sets them (src/speech/cloud_speech.rs).
         sources.voices.extend(crate::speech::cloud_speech::panel_hosts(&self.settings));
@@ -550,11 +554,11 @@ impl Egress {
     /// Where a call of the apps' entry goes: `down` — refused; an app by its token — by its row.
     fn entry_hop(&self, user: &str, password: &str, host: &str) -> Hop {
         if user == app_entry::DOWN {
-            return Hop::Refuse(crate::tr!("VPN не отвечает"));
+            return Hop::Refuse(crate::tr!(services::vpn_does_not_answer_2));
         }
         let known = self.plugins().and_then(|plugins| plugins.app_host(password)).is_some_and(|(id, _)| id == user);
         if !known {
-            return Hop::Refuse(crate::tr!("нет такого приложения: токен не тот"));
+            return Hop::Refuse(crate::tr!(services::no_such_app));
         }
         if registry::is_local(host) {
             return Hop::Direct;

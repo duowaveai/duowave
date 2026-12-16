@@ -48,7 +48,7 @@ crate::route_needs!(
 /// The pair's door's words (the station's old panel, a 0.11 computer): «Модель» off while «Мозг» on the station answers
 /// with the computer's model — its row cannot leave while a choice answers with it, so the switch is refused.
 pub fn model_answers() -> String {
-    crate::tr!("Модель компьютера сейчас отвечает колонке. Сначала выберите в «Модели» колонки другую.")
+    crate::tr!(placement::computer_s_model)
 }
 
 /// The connection and its state, for both panels.
@@ -232,10 +232,7 @@ pub fn check_model_kept(
 ) -> Result<(), ApiError> {
     if model_kept(helpers, brain, id, without) {
         let name = helpers.entry(id).map(|entry| entry.name).unwrap_or_default();
-        return Err(ApiError::conflict(crate::tr!(
-            "Модель Турбо «{name}» сейчас отвечает дому. Сначала выберите в «Модели» другую.",
-            name = name
-        )));
+        return Err(ApiError::conflict(crate::tr!(services::model_of_turbo, name = name)));
     }
     Ok(())
 }

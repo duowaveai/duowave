@@ -300,25 +300,25 @@ pub fn look_of(reported: Reported, chosen: Chosen) -> Option<StationLook> {
 pub fn look_problem(reported: Reported, next: Chosen) -> Option<String> {
     let Some(look) = look_of(reported, Chosen::default()) else {
         return (given(next.model).is_some() || given(next.color).is_some())
-            .then(|| crate::tr!("Вид этой модели колонки пока не выбрать."));
+            .then(|| crate::tr!(placement::look_of_this));
     };
     if let Some(model) = given(next.model) {
         if look.variants.len() == 1 && model != look.model {
-            return Some(crate::tr!("Модель колонка сообщила сама."));
+            return Some(crate::tr!(placement::speaker_reported_its));
         }
         if !look.variants.iter().any(|variant| variant.id == model) {
             let ids: Vec<&str> = look.variants.iter().map(|variant| variant.id).collect();
-            return Some(crate::tr!("Модель: {ids}.", ids = ids.join(&crate::tr!(" или "))));
+            return Some(crate::tr!(placement::model_ids, ids = ids.join(&crate::tr!(placement::or))));
         }
     }
     if let Some(color) = given(next.color) {
         let wanted = next.model.unwrap_or(look.model);
         let variant = look.variants.iter().find(|entry| entry.id == wanted).unwrap_or(&look.variants[0]);
         if look.color_from == LookSource::Station && color != look.color {
-            return Some(crate::tr!("Цвет колонка сообщила сама."));
+            return Some(crate::tr!(placement::speaker_reported_its_color));
         }
         if !variant.colors.contains(&color) {
-            return Some(crate::tr!("Цвет: {colors}.", colors = variant.colors.join(", ")));
+            return Some(crate::tr!(placement::color_colors, colors = variant.colors.join(", ")));
         }
     }
     None

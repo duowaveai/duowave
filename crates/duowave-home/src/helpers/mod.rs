@@ -126,7 +126,7 @@ pub const HOME_COMPUTER: &str = "home-computer";
 /// the source, its English is what a gateway without the household's language wrote (item 48).
 fn default_name(name: &str) -> bool {
     let name = name.trim();
-    name == "Компьютер дома" || name == "Home computer" || name == crate::tr!("Компьютер дома")
+    name == "Компьютер дома" || name == "Home computer" || name == crate::tr!(placement::home_computer)
 }
 /// The built-in helper's id (builtin.rs): its row in the list as the panel sees it, its model servers in «Мозг» and
 /// its roads in «Где сейчас».
@@ -738,9 +738,7 @@ impl Helpers {
     /// pairing.
     pub fn relay_wanted(&self) -> Result<(), ApiError> {
         if self.profile.station {
-            return Err(ApiError::conflict(crate::tr!(
-                "Хаб на колонке не держит внешний пульт. Подключите пересылку к хабу на компьютере или сервере."
-            )));
+            return Err(ApiError::conflict(crate::tr!(placement::hub_on_speaker)));
         }
         let snap = self.snap();
         let remotes = locked(&self.remotes).clone();
@@ -751,10 +749,7 @@ impl Helpers {
                 .is_some_and(|status| status.contract.declares(Ability::Panel))
         });
         match relay {
-            Some(entry) => Err(ApiError::conflict(crate::tr!(
-                "Внешний пульт уже идёт через «{name}». У дома одна пересылка: сначала удалите ту.",
-                name = entry.name
-            ))),
+            Some(entry) => Err(ApiError::conflict(crate::tr!(placement::remote_panel_already, name = entry.name))),
             None => Ok(()),
         }
     }
@@ -844,10 +839,7 @@ impl Helpers {
         tracing::warn!("helpers: a second link of this home at the relay «{id}» ({} links)", details.links);
         self.outside_event(id, details.name(), "second_link", None, details.links);
         if let Some(notices) = self.notices.get() {
-            let text = crate::tr!(
-                "К пересылке «{name}» подключился кто-то ещё от имени этого дома. Если это не вы, удалите её в «Устройствах» и подключите заново: у дома будут новый ключ и новое имя снаружи.",
-                name = name
-            );
+            let text = crate::tr!(placement::someone_else_connected, name = name);
             notices.tell_admins("outside", &format!("second-link:{id}"), &text);
         }
     }
@@ -936,12 +928,12 @@ impl Helpers {
     ) -> Result<String, ApiError> {
         Helpers::writable(&self.settings)?;
         if self.me().as_deref() == Some(helper.id.as_str()) {
-            return Err(ApiError::conflict(crate::tr!("Это сам хаб.")));
+            return Err(ApiError::conflict(crate::tr!(devices::this_is_hub)));
         }
         let name = {
             let told = clean_name(name).chars().take(NAME_MAX).collect::<String>();
             if told.trim().is_empty() {
-                crate::tr!("Устройство")
+                crate::tr!(devices::device)
             } else {
                 told
             }
@@ -1129,9 +1121,7 @@ impl Helpers {
         let snap = self.snap();
         let entry = snap.list.iter().find(|entry| entry.id == id).ok_or_else(no_such_helper)?;
         if !snap.away.lets(reach_of(entry)) {
-            return Err(ApiError::conflict(crate::tr!(
-                "Регулятор «Что может уходить из дома» не пускает этого Турбо."
-            )));
+            return Err(ApiError::conflict(crate::tr!(placement::what_may_leave)));
         }
         if self.is_self(entry) || self.twin_of(entry, &snap).is_some() {
             return Ok(());
@@ -1483,26 +1473,21 @@ impl Helpers {
     /// refuse it: it may be away now — the home takes it again once it gives the ability.
     pub fn choose_device(&self, ability: Ability, device: Option<&str>, actor: Option<Actor>) -> Result<(), ApiError> {
         if !CHOSEN_ABILITIES.contains(&ability) {
-            return Err(ApiError::bad_request(crate::tr!("ability: hearing, voice или model.")));
+            return Err(ApiError::bad_request(crate::tr!(placement::ability_hearing_voice)));
         }
         if let Some(id) = device {
             if id == SELF {
                 if self.own.get().is_none() {
-                    return Err(ApiError::bad_request(crate::tr!(
-                        "Это устройство само этого не делает: выберите Турбо."
-                    )));
+                    return Err(ApiError::bad_request(crate::tr!(placement::this_device_does)));
                 }
             } else {
                 let entry = self.entry(id).ok_or_else(no_such_helper)?;
                 if entry.without.contains(&ability) {
-                    return Err(ApiError::conflict(crate::tr!(
-                        "у {name} это не берётся («Не брать у него…»)",
-                        name = entry.name
-                    )));
+                    return Err(ApiError::conflict(crate::tr!(services::this_is_not_taken, name = entry.name)));
                 }
                 let read = self.remote(&entry).filter(|remote| remote.status().is_some());
                 if read.is_some_and(|remote| !remote.declares(ability)) {
-                    return Err(ApiError::conflict(crate::tr!("{name} не даёт этого вашему дому", name = entry.name)));
+                    return Err(ApiError::conflict(crate::tr!(services::name_does_not, name = entry.name)));
                 }
             }
         }
@@ -1721,7 +1706,7 @@ impl Helpers {
         if settings.peek(&HELPERS).is_ok() && settings.peek(&HELPER_PINS).is_ok() {
             return Ok(());
         }
-        Err(ApiError::unavailable(crate::tr!("Список Турбо сейчас не читается — попробуйте ещё раз через минуту.")))
+        Err(ApiError::unavailable(crate::tr!(placement::list_of_turbo)))
     }
 
     /// A linked entry's pin, or none: one read-modify-write of the pins as stored — pins that do not read are never
@@ -1768,17 +1753,15 @@ impl Helpers {
         let url = helper_url(&input.url)?;
         let home = is_local_url(Some(&url));
         if url.starts_with("http://") && !home {
-            return Err(ApiError::bad_request(crate::tr!(
-                "По http — только в домашней сети: снаружи Турбо подключается ключом подключения."
-            )));
+            return Err(ApiError::bad_request(crate::tr!(placement::plain_http_works)));
         }
         let key = input.key.trim().to_string();
         if key.is_empty() {
-            return Err(ApiError::bad_request(crate::tr!("Нужен ключ подключения Турбо.")));
+            return Err(ApiError::bad_request(crate::tr!(placement::turbo_s_connection)));
         }
         let kind = match input.kind {
             Some(HelperKind::Home) if !home => {
-                return Err(ApiError::bad_request(crate::tr!("Турбо по адресу вне дома не может быть «дома».")))
+                return Err(ApiError::bad_request(crate::tr!(placement::turbo_at_address)))
             }
             Some(kind) => kind,
             None if home => HelperKind::Home,
@@ -1800,14 +1783,14 @@ impl Helpers {
         let status = remote.look().await.map_err(ApiError::bad_gateway)?;
         let named = status.contract.helper.id.clone();
         if !named.is_empty() && self.me().as_deref() == Some(named.as_str()) {
-            return Err(ApiError::conflict(crate::tr!("Это сам этот хаб: себя в Турбо не добавляют.")));
+            return Err(ApiError::conflict(crate::tr!(placement::this_is_this)));
         }
         let mut draft = draft;
         draft.helper_id = (!named.is_empty()).then_some(named);
         if draft.name.is_empty() {
             // Read cleaned and short already (contract.rs).
             let told = status.contract.helper.name.clone();
-            draft.name = if told.is_empty() { crate::tr!("Турбо") } else { told };
+            draft.name = if told.is_empty() { crate::tr!(placement::turbo) } else { told };
         }
         self.listed_already(&draft, &self.snap().list, input.replace.as_deref())?;
         Ok((draft, key, status))
@@ -1831,7 +1814,7 @@ impl Helpers {
             .filter(|entry| Some(entry.id.as_str()) != replace)
             .find(|entry| entry.url == draft.url || (draft.helper_id.is_some() && entry.helper_id == draft.helper_id));
         match same {
-            Some(entry) => Err(ApiError::conflict(crate::tr!("Это Турбо уже в списке: «{name}».", name = entry.name))),
+            Some(entry) => Err(ApiError::conflict(crate::tr!(placement::this_turbo_is, name = entry.name))),
             None => Ok(()),
         }
     }
@@ -1886,10 +1869,10 @@ impl Helpers {
             .collect();
         move |helper: &HelperIdentity, pin: &HelperPin, status: &Value| {
             if helper.id.is_empty() {
-                return Err(ApiError::bad_gateway(crate::tr!("По этому адресу не Турбо DuoWave.")));
+                return Err(ApiError::bad_gateway(crate::tr!(placement::this_address_is)));
             }
             if me.as_deref() == Some(helper.id.as_str()) {
-                return Err(ApiError::conflict(crate::tr!("Это сам этот хаб: себя в Турбо не добавляют.")));
+                return Err(ApiError::conflict(crate::tr!(placement::this_is_this)));
             }
             if let Some(replace) = replace.as_deref() {
                 let entry = snap.list.iter().find(|entry| entry.id == replace).ok_or_else(no_such_helper)?;
@@ -1905,18 +1888,13 @@ impl Helpers {
             }
             if HelperStatus::read(status).is_some_and(|status| status.contract.declares(Ability::Panel)) {
                 if station {
-                    return Err(ApiError::conflict(crate::tr!(
-                        "Хаб на колонке не держит внешний пульт. Подключите пересылку к хабу на компьютере или сервере."
-                    )));
+                    return Err(ApiError::conflict(crate::tr!(placement::hub_on_speaker)));
                 }
                 let other = relays.iter().find(|(id, _, helper_id)| {
                     replace.as_deref() != Some(id.as_str()) && helper_id.as_deref() != Some(helper.id.as_str())
                 });
                 if let Some((_, name, _)) = other {
-                    return Err(ApiError::conflict(crate::tr!(
-                        "Внешний пульт уже идёт через «{name}». У дома одна пересылка: сначала удалите ту.",
-                        name = name
-                    )));
+                    return Err(ApiError::conflict(crate::tr!(placement::remote_panel_already, name = name)));
                 }
             }
             Helpers::writable(&settings)
@@ -1942,7 +1920,7 @@ impl Helpers {
         let relay = HelperStatus::read(&paired.status).and_then(|status| PanelDetails::of(&status.contract));
         let kind = match kind {
             Some(HelperKind::Home) if !home => {
-                return Err(ApiError::bad_request(crate::tr!("Турбо по адресу вне дома не может быть «дома».")))
+                return Err(ApiError::bad_request(crate::tr!(placement::turbo_at_address)))
             }
             Some(kind) => kind,
             None if home => HelperKind::Home,
@@ -1978,7 +1956,7 @@ impl Helpers {
                 let told = clean_name(&paired.helper.name).chars().take(NAME_MAX).collect::<String>();
                 let mut draft = HelperSetting {
                     id: String::new(),
-                    name: name.unwrap_or(if told.is_empty() { crate::tr!("Турбо") } else { told }),
+                    name: name.unwrap_or(if told.is_empty() { crate::tr!(placement::turbo) } else { told }),
                     url: url.to_string(),
                     kind,
                     enabled: true,
@@ -2148,7 +2126,7 @@ impl Helpers {
 
     /// The order of the list: every stored id once.
     pub fn order(&self, ids: &[String], actor: Option<Actor>) -> Result<(), ApiError> {
-        let wrong = || ApiError::bad_request(crate::tr!("ids: каждое Турбо списка по одному разу."));
+        let wrong = || ApiError::bad_request(crate::tr!(placement::ids_every_turbo));
         self.write(actor.clone(), |list| {
             let mut asked: Vec<&String> = ids.iter().collect();
             asked.sort();
@@ -2273,7 +2251,7 @@ impl Helpers {
         };
         let Some(remote) = remote else {
             if !entry.id.is_empty() {
-                view.error = Some(crate::tr!("нет ключа Турбо"));
+                view.error = Some(crate::tr!(placement::no_key_for));
             }
             return view;
         };
@@ -2285,7 +2263,7 @@ impl Helpers {
         }
         if let Some(earlier) = twin {
             view.state = HelperState::Twin;
-            view.error = Some(crate::tr!("то же Турбо, что «{name}»", name = earlier.name));
+            view.error = Some(crate::tr!(placement::same_turbo_as, name = earlier.name));
         } else if self.is_self(entry) {
             view.state = HelperState::Itself;
         } else if !entry.enabled {
@@ -2386,16 +2364,16 @@ fn declared_of(contract: &Contract) -> (String, Vec<(Ability, bool)>) {
 }
 
 fn no_such_helper() -> ApiError {
-    ApiError::not_found(crate::tr!("Нет такого Турбо."))
+    ApiError::not_found(crate::tr!(placement::no_such_turbo))
 }
 
 fn listed(name: &str) -> ApiError {
-    ApiError::conflict(crate::tr!("Это Турбо уже в списке: «{name}».", name = name))
+    ApiError::conflict(crate::tr!(placement::this_turbo_is, name = name))
 }
 
 /// A helper's address as stored: http or https, a host, no query or fragment, no trailing `/`.
 fn helper_url(text: &str) -> Result<String, ApiError> {
-    let bad = || ApiError::bad_request(crate::tr!("Адрес Турбо: http://адрес:порт или https://…"));
+    let bad = || ApiError::bad_request(crate::tr!(placement::turbo_s_address));
     let parsed = url::Url::parse(text.trim()).map_err(|_| bad())?;
     let host = parsed.host_str().filter(|host| !host.is_empty()).ok_or_else(bad)?;
     if !matches!(parsed.scheme(), "http" | "https")
@@ -2414,7 +2392,7 @@ fn helper_url(text: &str) -> Result<String, ApiError> {
 fn helper_name(text: &str) -> Result<String, ApiError> {
     let name = clean_name(text);
     if name.is_empty() || name.chars().count() > NAME_MAX {
-        return Err(ApiError::bad_request(crate::tr!("Имя Турбо: от 1 до 60 знаков.")));
+        return Err(ApiError::bad_request(crate::tr!(placement::turbo_s_name)));
     }
     Ok(name)
 }
@@ -2425,7 +2403,7 @@ fn own_view(own: &dyn OwnParts) -> HelperView {
     let contract = own.contract();
     HelperView {
         id: SELF.to_string(),
-        name: crate::tr!("Этот компьютер"),
+        name: crate::tr!(services::this_computer),
         kind: HelperKind::Home,
         builtin: true,
         url: None,

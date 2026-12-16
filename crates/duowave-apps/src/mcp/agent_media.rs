@@ -250,7 +250,7 @@ impl Guard {
                 .ok_or_else(|| answered(response.status()))?;
             redirects += 1;
             if redirects > REDIRECTS_MAX {
-                return Err(crate::tr!("Слишком много переадресаций: больше {most}.", most = REDIRECTS_MAX));
+                return Err(crate::tr!(works::too_many_redirects, most = REDIRECTS_MAX));
             }
             url = next;
         }
@@ -274,7 +274,7 @@ impl Guard {
                 }
                 let found = tokio::net::lookup_host((name, port))
                     .await
-                    .map_err(|error| crate::tr!("Не найти {host}: {error}", host = host, error = error))?;
+                    .map_err(|error| crate::tr!(works::host_is_not, host = host, error = error))?;
                 found.map(|address| address.ip()).collect()
             }
             None => return Err(not_https(url.as_str())),
@@ -297,7 +297,7 @@ impl Guard {
     /// computer's own. One refused refuses the host, since the connection may go to any of them.
     pub fn judge(&self, host: &str, ips: &[IpAddr]) -> Result<(), String> {
         if ips.is_empty() {
-            return Err(crate::tr!("Не найти {host}: {error}", host = host, error = "no address"));
+            return Err(crate::tr!(works::host_is_not, host = host, error = "no address"));
         }
         let own: Vec<IpAddr> = (self.own_addresses)().into_iter().map(|ip| ip.to_canonical()).collect();
         let refused = |ip: &IpAddr| {
@@ -464,7 +464,7 @@ impl AgentMedia {
     }
 
     fn folder(&self, work: &str) -> Result<PathBuf, String> {
-        self.places.work(work).ok_or_else(|| crate::tr!("Нет папки для работы {work}.", work = work))
+        self.places.work(work).ok_or_else(|| crate::tr!(works::there_is_no_folder, work = work))
     }
 
     /// The most a new copy may take: its kind's most, and on the station no more than its files have left.
@@ -484,7 +484,7 @@ impl AgentMedia {
         if limit < max {
             no_room(Places::size_of(&self.places.files))
         } else {
-            crate::tr!("файл больше {max} МБ", max = max / MB)
+            crate::tr!(plugins::file_is_larger_than, max = max / MB)
         }
     }
 
@@ -504,7 +504,7 @@ impl AgentMedia {
         };
         let taken = match tokio::time::timeout(time, self.fetch(&base, &folder, start, want)).await {
             Ok(taken) => taken?,
-            Err(_) => return Err(crate::tr!("Не скачалось за {seconds} с.", seconds = time.as_secs())),
+            Err(_) => return Err(crate::tr!(works::not_downloaded_in, seconds = time.as_secs())),
         };
         self.remember(work, given, &taken);
         Ok(taken)
@@ -950,59 +950,51 @@ fn short(address: &str) -> String {
 }
 
 fn not_https(address: &str) -> String {
-    crate::tr!("Берём только https-адреса: {address}", address = short(address))
+    crate::tr!(works::only_https_addresses, address = short(address))
 }
 
 fn at_home(host: &str) -> String {
-    crate::tr!("{host} в домашней сети или на этом компьютере: оттуда не скачиваем.", host = host)
+    crate::tr!(works::host_is_in, host = host)
 }
 
 fn not_downloaded(url: &Url, error: &reqwest::Error) -> String {
-    crate::tr!(
-        "Не скачать {address}: {why}",
-        address = short(url.as_str()),
-        why = crate::utils::http::why_failed(error)
-    )
+    crate::tr!(works::address_is_not, address = short(url.as_str()), why = crate::utils::http::why_failed(error))
 }
 
 fn answered(status: reqwest::StatusCode) -> String {
-    crate::tr!("Сайт ответил {status}.", status = status.as_u16())
+    crate::tr!(works::site_answered_status, status = status.as_u16())
 }
 
 fn not_own(path: &str) -> String {
-    crate::tr!("Путь {path} берём только у встроенного агента: дайте https-адрес.", path = short(path))
+    crate::tr!(works::path_such_as, path = short(path))
 }
 
 fn not_shared(path: &str) -> String {
-    crate::tr!("Путь {path} не в папках Agent и Projects: дайте https-адрес.", path = short(path))
+    crate::tr!(works::path_path_is, path = short(path))
 }
 
 fn not_in_folders(path: &str) -> String {
-    crate::tr!("Файла {path} нет в папках агента: дайте https-адрес.", path = short(path))
+    crate::tr!(works::there_is_no_file, path = short(path))
 }
 
 fn not_a_picture() -> String {
-    crate::tr!("Это не картинка JPEG, PNG, WebP или GIF.")
+    crate::tr!(works::this_is_not)
 }
 
 fn not_taken_kind() -> String {
-    crate::tr!("Такие файлы не берём: только PDF, картинки, CSV, XLSX, DOCX, TXT и MD.")
+    crate::tr!(works::such_files_are)
 }
 
 fn not_inside(name: &str, kind: Kind) -> String {
-    crate::tr!("Внутри «{name}» не {kind}.", name = name, kind = kind.extension().to_uppercase())
+    crate::tr!(works::name_is_not, name = name, kind = kind.extension().to_uppercase())
 }
 
 fn not_kept(error: std::io::Error) -> String {
-    crate::tr!("Не сохранить в папку работы: {error}", error = error)
+    crate::tr!(works::not_saved_into, error = error)
 }
 
 fn no_room(used: u64) -> String {
-    crate::tr!(
-        "на колонке нет памяти под файлы: занято {used} КБ из {max} КБ",
-        used = used / 1024,
-        max = STATION_ALL_MAX / 1024
-    )
+    crate::tr!(plugins::no_room_for, used = used / 1024, max = STATION_ALL_MAX / 1024)
 }
 
 #[cfg(test)]

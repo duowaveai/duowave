@@ -767,13 +767,13 @@ impl PendingWake {
 /// Why an activator's word does not wake the station now: it listens, it was woken just now, or a word is waiting.
 fn wake_refused(inner: &Inner, now: u64) -> Option<String> {
     if inner.voice_requests.iter().any(|voice| voice.state == super::voice_request::VoiceState::Listening) {
-        return Some(crate::tr!("колонка уже слушает"));
+        return Some(crate::tr!(services::speaker_is_already));
     }
     if now.saturating_sub(inner.last_voice_at_ms) < WAKE_YIELD_MS {
-        return Some(crate::tr!("колонку только что позвали"));
+        return Some(crate::tr!(services::speaker_was_called));
     }
     if inner.pending_wake.as_ref().is_some_and(|pending| now.saturating_sub(pending.asked_at_ms) < WAKE_PENDING_MS) {
-        return Some(crate::tr!("колонку уже будят"));
+        return Some(crate::tr!(services::speaker_is_already_being));
     }
     None
 }
@@ -1144,12 +1144,8 @@ impl StationSession {
     /// Whether a typed phrase can be said in that voice now; Err — why not, in plain words.
     pub fn can_say_in(&self, voice: SayVoice) -> Result<(), String> {
         match voice {
-            SayVoice::Own if self.deps.voice.speaker().is_none() => {
-                Err(crate::tr!("Своего голоса сейчас нет: включите его в «Голосе» — или скажите голосом Алисы."))
-            }
-            SayVoice::Alice if self.lock().yandex.is_none() => Err(crate::tr!(
-                "Голос Алисы пока недоступен: колонка ещё не передала ключи речи. Скажите ей «Алиса» и попробуйте снова."
-            )),
+            SayVoice::Own if self.deps.voice.speaker().is_none() => Err(crate::tr!(placement::there_is_no_voice)),
+            SayVoice::Alice if self.lock().yandex.is_none() => Err(crate::tr!(placement::speaker_s_own)),
             _ => Ok(()),
         }
     }
@@ -1312,13 +1308,13 @@ impl StationSession {
                 }
                 match tokio::time::timeout(confirm, &mut told).await {
                     Ok(Ok(outcome)) => return outcome,
-                    Ok(Err(_)) => return WakeOutcome::Failed(crate::tr!("колонка отключилась")),
+                    Ok(Err(_)) => return WakeOutcome::Failed(crate::tr!(services::speaker_disconnected)),
                     Err(_) if attempt == 1 => {
                         // Begun meanwhile (the word's or another): its word comes; else the station is asked again.
                         if !session.waits_for(asked_at_ms) {
                             return match tokio::time::timeout(confirm, &mut told).await {
                                 Ok(Ok(outcome)) => outcome,
-                                _ => WakeOutcome::Skipped(crate::tr!("колонка начала другой запрос")),
+                                _ => WakeOutcome::Skipped(crate::tr!(services::speaker_began_another)),
                             };
                         }
                         session.note(
@@ -1332,7 +1328,7 @@ impl StationSession {
             }
             session.drop_wake(asked_at_ms);
             session.note("activatorLost", "the station began no request for the word", None);
-            WakeOutcome::Failed(crate::tr!("колонка не начала слушать"))
+            WakeOutcome::Failed(crate::tr!(services::speaker_did_not_start))
         }
         .boxed()
     }
@@ -1933,7 +1929,7 @@ impl StationSession {
                 Some(pending)
             }
             Some(mut pending) => {
-                pending.tell(WakeOutcome::Skipped(crate::tr!("колонка начала другой запрос")));
+                pending.tell(WakeOutcome::Skipped(crate::tr!(services::speaker_began_another)));
                 None
             }
             None => None,
@@ -2453,7 +2449,7 @@ impl StationSession {
                         r#ref,
                         request,
                         text,
-                        crate::tr!("Хорошо. Но Алиса сейчас не на связи."),
+                        crate::tr!(services::all_right_but),
                         ListenMode::Never,
                     );
                 }
@@ -2471,7 +2467,7 @@ impl StationSession {
                         r#ref,
                         request,
                         text,
-                        crate::tr!("Хорошо, вопросы Алисе не передаю."),
+                        crate::tr!(services::all_right_i),
                         ListenMode::Never,
                     );
                 }
@@ -3989,7 +3985,7 @@ impl StationSession {
     fn unsupported_phrase(&self, reason: &str) -> String {
         if reason == RESTRICTED {
             // Not «I can't» but «not by voice», and where to allow it: «Просьбы голосом» in «Люди и доступ».
-            crate::tr!("Голосом это не разрешено. Разрешить можно в пульте, в разделе «Люди и доступ».")
+            crate::tr!(services::this_isn_t)
         } else {
             self.deps.skills.config.unsupported_phrase.clone()
         }

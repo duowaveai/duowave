@@ -989,13 +989,10 @@ pub fn import_keeping(
     keep: Keep<'_>,
 ) -> Result<Imported, String> {
     if bundle.format != FORMAT {
-        return Err(crate::tr!("это не набор настроек DuoWave"));
+        return Err(crate::tr!(placement::this_is_not_duowave_settings));
     }
     if bundle.schema > SCHEMA {
-        return Err(crate::tr!(
-            "Набор настроек новее этой версии DuoWave (схема {schema}): сначала обновите DuoWave.",
-            schema = bundle.schema
-        ));
+        return Err(crate::tr!(placement::settings_package_is, schema = bundle.schema));
     }
     let mut imported = Imported::default();
     // The station's model of this computer, never the computer's: by id, with its key.
@@ -1014,7 +1011,7 @@ pub fn import_keeping(
     };
     // This device's own rows, read before anything is cleared (`Keep::own`).
     let mine: Vec<(&'static str, Map<String, Value>)> = if keep.own {
-        own_rows(db).map_err(|error| crate::tr!("База DuoWave: {error}", error = error))?
+        own_rows(db).map_err(|error| crate::tr!(placement::duowave_database_error, error = error))?
     } else {
         Vec::new()
     };
@@ -1167,7 +1164,7 @@ pub fn import_keeping(
         }
         Ok(())
     })
-    .map_err(|error| crate::tr!("База DuoWave: {error}", error = error))?;
+    .map_err(|error| crate::tr!(placement::duowave_database_error, error = error))?;
     for id in secrets.ids("") {
         if travels(&id)
             && !unknown_secret(&id)
@@ -1228,7 +1225,7 @@ pub fn import_plugins(
         }
         Ok(carried)
     })
-    .map_err(|error| crate::tr!("База DuoWave: {error}", error = error))
+    .map_err(|error| crate::tr!(placement::duowave_database_error, error = error))
 }
 
 /// What the other gateway of the pair left for this one's start (a package of settings, the plugins' state of a move
@@ -1471,13 +1468,13 @@ pub fn seal(bundle: &Bundle, pair_key: &str) -> Value {
 pub fn open(sealed: &Value, pair_key: &str) -> Result<Bundle, String> {
     let field = |name: &str| sealed.get(name).and_then(Value::as_str).and_then(|text| B64.decode(text).ok());
     let (Some(nonce), Some(data)) = (field("nonce"), field("data")) else {
-        return Err(crate::tr!("это не запечатанный набор настроек"));
+        return Err(crate::tr!(placement::this_is_not_sealed));
     };
-    let nonce = Nonce::try_from(&nonce[..]).map_err(|_| crate::tr!("набор настроек повреждён"))?;
+    let nonce = Nonce::try_from(&nonce[..]).map_err(|_| crate::tr!(placement::settings_package_is_damaged))?;
     let plain = pair_cipher(pair_key)
         .decrypt(&nonce, data.as_slice())
-        .map_err(|_| crate::tr!("набор настроек не открывается: другой ключ пары или он повреждён"))?;
-    serde_json::from_slice(&plain).map_err(|error| crate::tr!("Набор настроек не читается: {error}", error = error))
+        .map_err(|_| crate::tr!(placement::settings_package_can))?;
+    serde_json::from_slice(&plain).map_err(|error| crate::tr!(placement::settings_package_can_t, error = error))
 }
 
 /// The import of every build before schema 2 (the apply loop in 708eec6 and earlier, the release 0.2.0's), its settings
@@ -1488,10 +1485,7 @@ pub fn open(sealed: &Value, pair_key: &str) -> Result<Bundle, String> {
 pub fn earlier_import(stored: &mut BTreeMap<String, Value>, bundle: &Bundle) -> Result<(), String> {
     let own = |key: &str| key != "voice_pending" && LOCAL_SETTINGS.contains(&key);
     if bundle.schema > 1 {
-        return Err(crate::tr!(
-            "Набор настроек новее этой версии DuoWave (схема {schema}): сначала обновите DuoWave.",
-            schema = bundle.schema
-        ));
+        return Err(crate::tr!(placement::settings_package_is, schema = bundle.schema));
     }
     stored.retain(|key, _| own(key) || bundle.settings.contains_key(key));
     for (key, value) in bundle.settings.iter().filter(|(key, _)| !own(key)) {

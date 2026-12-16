@@ -637,7 +637,8 @@ function TouchRightsSheet({ onClose }: { onClose: () => void }) {
 /**
  * «Заметки к приложениям» (docs/plans/touch-ux.md, item 10): a few lines per app the planner reads while it works there
  * («В Telegram отвечай только в личных чатах»). The sheet lists only the apps that have notes, one row each; another
- * comes in by «Добавить приложение», from the apps the rights already know, so many apps never make a long page. One app
+ * comes in by «Добавить приложение», from the apps a work was in and the ones the rights know (16.12: Mail, where a
+ * work had just written, was missing while only the rights counted), so many apps never make a long page. One app
  * is edited at a time, below the list.
  */
 function TouchNotesSheet({ onClose }: { onClose: () => void }) {
@@ -653,6 +654,7 @@ function TouchNotesSheet({ onClose }: { onClose: () => void }) {
                 setNotes(stored);
                 const names = new Map<string, string>();
                 for (const app of stored.apps) names.set(app.bundle, app.name);
+                for (const app of stored.seen ?? []) if (!names.has(app.bundle)) names.set(app.bundle, app.name);
                 for (const rule of rights.apps) if (!names.has(rule.bundle)) names.set(rule.bundle, rule.name);
                 setKnown([...names].map(([bundle, name]) => ({ bundle, name: name || bundle })).sort((a, b) => a.name.localeCompare(b.name)));
             },

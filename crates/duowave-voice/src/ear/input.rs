@@ -59,7 +59,7 @@ pub fn choose(
     actor: Option<Actor>,
 ) -> Result<VoiceInput, ApiError> {
     let Some(to) = to.and_then(Value::as_str).and_then(TalkInput::parse) else {
-        return Err(ApiError::bad_request(crate::tr!("input: station или computer")));
+        return Err(ApiError::bad_request(crate::tr!(services::input_station_or)));
     };
     let now = current(settings);
     match to {

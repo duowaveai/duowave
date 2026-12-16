@@ -365,8 +365,8 @@ impl Connector for SearchConnector {
             id: "search".into(),
             // Not listed: nothing to set up; the kind is only a label.
             kind: ConnectorKind::Lookup,
-            title: crate::tr!("Поиск"),
-            description: crate::tr!("Что было дома: работы, чат, журнал запросов"),
+            title: crate::tr!(services::search),
+            description: crate::tr!(services::what_was_at),
             cloud: false,
             env: Vec::new(),
             capabilities: Some(vec![CapabilityName::Memory]),
@@ -381,8 +381,8 @@ impl Connector for SearchConnector {
     fn status(&self) -> BoxFuture<'_, ConnectorStatus> {
         Box::pin(async move {
             match self.search.upgrade() {
-                Some(_) => ConnectorStatus::ready(crate::tr!("включён")),
-                None => ConnectorStatus::off(crate::tr!("не запущен")),
+                Some(_) => ConnectorStatus::ready(crate::tr!(services::on)),
+                None => ConnectorStatus::off(crate::tr!(services::not_running_3)),
             }
         })
     }

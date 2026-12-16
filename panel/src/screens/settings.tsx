@@ -9,7 +9,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { AccessCatalog, AgentByVoice, ApiKey, AuditEntry, BusMode, BusOverview, BusJournalLine, HomeNetworksView, Person, Role, SpeechLanguage, api, can, problemOf, sessionStore } from '../api';
 import { busChanged, useBusVersion } from '../bus/state';
 import { KIND_TITLES, MODE_HINTS, MODE_TITLES, OUTCOME_TITLES, rootWord } from '../bus/words';
-import { LANGUAGES, languageInfo, setLanguage, tr, useLanguage } from '../i18n';
+import { isBuiltIn, languageInfo, panelLanguages, refreshLanguages, setLanguage, tr, useLanguage, usePendingLanguage } from '../i18n';
 import { Done } from '../kit/areas/set-home';
 import { KKey, KPlus } from '../kit/icons';
 import { Button, ChipButton, Chips, Field, Input, Note, Row, Section, Segments, Select, SkeletonRows, Tile, Toggle } from '../kit/parts';
@@ -71,11 +71,18 @@ export function LookSections() {
 // ─── «Оформление» ────────────────────────────────────────────────
 
 /**
- * «Язык»: the panel's language on this device (ru, en), and the home's speech language — the speech packs' languages
+ * «Язык»: the panel's language on this device (ru, en and the languages of the gateway's packs,
+ * docs/plans/panel-languages.md), and the home's speech language — the speech packs' languages
  * (docs/plans/multilingual-speech.md): DuoWave answers in it when a phrase's language is unclear, and the apps,
  * schedules and notices speak it. Only whoever may change the settings changes the home's. A draft pack is listed like
  * a checked one (owner, 07.12): the status stays in the data.
  */
+/** Where a person reports a wrong line of a drafted language: an issue of the public repository, its language named. */
+function translationReport(code: string): string {
+    const title = `Translation (${languageInfo(code)?.english ?? code}): `;
+    return `https://github.com/duowaveai/duowave/issues/new?labels=translation&title=${encodeURIComponent(title)}`;
+}
+
 function Language() {
     const t = tr.settings;
     const current = useLanguage();
@@ -83,8 +90,13 @@ function Language() {
     const [household, setHousehold] = useState<string | null | undefined>(undefined);
     const [speech, setSpeech] = useState<SpeechLanguage[]>([]);
     const [problem, setProblem] = useState<string | null>(null);
+    const loading = usePendingLanguage();
+    // The panel's languages from the gateway's packs: the list is drawn again once they are known.
+    const [, setKnown] = useState(0);
+    const languages = panelLanguages();
     useEffect(() => {
         let alive = true;
+        void refreshLanguages().then(() => alive && setKnown((n) => n + 1));
         api.language().then(
             (answer) => {
                 if (!alive) return;
@@ -111,9 +123,9 @@ function Language() {
     const choices = household && !speech.some((language) => language.code === household) ? [...speech, { code: household, status: 'checked' as const }] : speech;
     return (
         <Section title={t.languageTitle} aside={t.languageWhere}>
-            {LANGUAGES.length > 4 ? (
-                <Select aria-label={t.languageLabel} value={current} onChange={(event) => void setLanguage((event.currentTarget as HTMLSelectElement).value)}>
-                    {LANGUAGES.map((language) => (
+            {languages.length > 4 ? (
+                <Select aria-label={t.languageLabel} value={loading ?? current} onChange={(event) => void setLanguage((event.currentTarget as HTMLSelectElement).value)}>
+                    {languages.map((language) => (
                         <option key={language.code} value={language.code} lang={language.code}>
                             {language.name}
                         </option>
@@ -124,11 +136,21 @@ function Language() {
                     role="group"
                     label={t.languageLabel}
                     value={current}
-                    items={LANGUAGES.map((language) => ({ id: language.code, label: <span lang={language.code}>{language.name}</span>, aria: language.name }))}
+                    items={languages.map((language) => ({ id: language.code, label: <span lang={language.code}>{language.name}</span>, aria: language.name }))}
                     onChange={(code) => void setLanguage(code)}
                 />
             )}
-            <p class="k-sub">{t.panelLanguageAbout}</p>
+            <p class="k-sub" aria-live="polite">
+                {loading ? t.languageLoading : t.panelLanguageAbout}
+                {!loading && !isBuiltIn(current) && (
+                    <>
+                        {' '}
+                        <a href={translationReport(current)} target="_blank" rel="noreferrer">
+                            {t.languageReport}
+                        </a>
+                    </>
+                )}
+            </p>
             {mayEdit ? (
                 <Field label={t.speechLabel}>
                     {(id) => (
@@ -152,7 +174,7 @@ function Language() {
 }
 
 /** A language by its own name: «Türkçe», «हिन्दी»; the panel's list first, then the browser's names. */
-function ownName(code: string): string {
+export function ownName(code: string): string {
     const known = languageInfo(code)?.name;
     if (known) return known;
     try {

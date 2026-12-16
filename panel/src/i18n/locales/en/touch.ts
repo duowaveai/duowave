@@ -155,8 +155,6 @@ const en: Translation<typeof ru> = {
     notesAdd: 'Add an app',
     notesPick: 'Choose an app',
     // The layer over the screen: the question in place
-    layerLeft: (seconds: number) => `${seconds} s left`,
-    layerHeld: 'waiting',
 };
 
 export default en;

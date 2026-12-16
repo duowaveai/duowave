@@ -72,9 +72,9 @@ impl HouseholdService {
             None => Some(current.role),
             Some(value) => value.as_str().and_then(Role::parse),
         };
-        let role = role.filter(|role| *role != Role::Admin).ok_or_else(|| {
-            ApiError::bad_request(crate::tr!("role: member или guest. Голосом не дают прав администратора"))
-        })?;
+        let role = role
+            .filter(|role| *role != Role::Admin)
+            .ok_or_else(|| ApiError::bad_request(crate::tr!(services::role_member_or)))?;
         let restrictions = match input.get("restrictions") {
             None => current.restrictions,
             Some(value) => clean_restrictions(Some(value)),
@@ -84,7 +84,7 @@ impl HouseholdService {
             Some(value) => value
                 .as_str()
                 .and_then(AgentByVoice::parse)
-                .ok_or_else(|| ApiError::bad_request(crate::tr!("agent: no, safe или all")))?,
+                .ok_or_else(|| ApiError::bad_request(crate::tr!(services::agent_no_safe)))?,
         };
         self.settings.set(&HOUSEHOLD, &Household { role, restrictions, agent }, actor)?;
         self.refresh();

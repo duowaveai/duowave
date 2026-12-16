@@ -1,0 +1,88 @@
+// Turkish: a draft by scripts/i18n/draft-panel.mjs from en/onbBrain.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/onbBrain';
+
+const tr: PartialTranslation<typeof ru> = {
+    title1: 'Cevaplara kim',
+    title2: 'düşünecek?',
+    lead: 'Hangi yapay zekâ modelinin cevap vereceğini seçin. Hizmetine doğrudan siz ödersiniz.',
+    groupLabel: 'Cevaplara kim düşünüyor',
+
+    dwTitle: 'DuoWave',
+    dwChip: 'En kolayı',
+    dwSub: 'Modellerimiz. Google veya e-postayla giriş yapın, geri kalanı kendiliğinden kurulur. Davetle sizi bir hediye bekliyor.',
+    orTitle: 'OpenRouter',
+    orChipMany: 'Birçok model',
+    orSub: 'Tek giriş, birçok model: ChatGPT, Claude, Gemini, DeepSeek. OpenRouter’a kullandığınız kadar ödersiniz.',
+    gptTitle: 'ChatGPT aboneliği',
+    gptSub: 'ChatGPT Plus ya da Pro’nuz mu var? Aynı hesapla giriş yapın, cevaplar aboneliğinizden gelir.',
+    keyTitle: 'Kendi anahtarınız',
+    keySub: 'OpenAI, Anthropic, DeepSeek veya başka bir hizmetten bir API anahtarı.',
+    localTitle: 'Bu bilgisayarda bir model',
+    localChip: 'çevrimdışı',
+    localSub: 'Ollama veya LM Studio: sorular evden hiç çıkmaz. Güçlü bir bilgisayar gerekir.',
+    localSubAway: 'Ollama veya LM Studio: bu bilgisayardaki bir model cevap verir. Güçlü bir bilgisayar gerekir.',
+
+    dwSignIn: 'DuoWave’i bağla',
+    dwGift: 'Hediyenizi alın',
+    dwSignInNote: 'DuoWave sitesi açılır: Google veya e-postayla giriş yapın ve “Bağla ve dön” düğmesine basın. Modeller sizin için kurulur.',
+    dwGiftNote: 'Davet kodunuz zaten girildi. DuoWave sitesi açılır: giriş yapın ve “Bağla ve dön” düğmesine basın. Hediye kendiliğinden gelir.',
+    dwInviteAsk: 'Davet kodunuz var mı?',
+    dwInviteLabel: 'Davet kodu',
+    dwInvitePlaceholder: 's_…',
+    dwInviteSave: 'Uygula',
+    dwInviteWhy: 'Giriş yapmadan önce girin: davet hediyesi yalnızca sitedeki ilk girişinizde verilir.',
+    dwNoCode: 'Kodsuz bağla',
+    dwDone: 'DuoWave cevap veriyor',
+    dwDoneNote: (access: string) => `${access}. Modelleri hizmet seçti; “Ayarlar” → “Model” bölümünden değiştirebilirsiniz.`,
+    orSignIn: 'OpenRouter ile giriş yap',
+    orSignInNote: 'OpenRouter sayfası açılır: giriş yapın ve “İzin ver” düğmesine basın. Anahtar kendiliğinden gelir, kopyalanacak bir şey yok.',
+    orDone: 'OpenRouter’a giriş yapıldı',
+    gptSignIn: 'ChatGPT ile giriş yap',
+    gptSignInNote: 'OpenAI giriş ekranı açılır. Plus ve Pro ile çalışır.',
+    gptDone: 'ChatGPT’ye giriş yapıldı',
+    chosenNote: 'İki model seçtik: kısa cevaplar için hızlı birini, Widget’lar ve oyunlar için akıllı birini. “Ayarlar” → “Model” bölümünden değiştirebilirsiniz.',
+    opening: 'Açılıyor…',
+    checking: (title: string) => `${title} kontrol ediliyor…`,
+    checkingNote: 'Modele kısa bir soru soruluyor, birkaç saniye sürer.',
+
+    keyLabel: 'API anahtarı',
+    keyPlaceholder: 'sk-…',
+    keyCheck: 'Kontrol et',
+    keyChecking: 'Kontrol ediliyor…',
+    keyNote: 'Hizmeti anahtardan tanıyabiliyorum. Anahtar bu bilgisayarda kalır.',
+    keyKnown: (title: string) => `Bu bir ${title} anahtarı. Anahtar bu bilgisayarda kalır.`,
+    keyUnknown: 'Bu anahtardan hizmeti tanıyamadım. “Ayarlar” → “Model” bölümüne ekleyin; orada hizmeti kendiniz seçebilirsiniz.',
+    keyUnknownNote: 'Bu anahtardan hizmeti tanıyamadım. Adresini girin — OpenAI uyumlu herhangi biri olur.',
+    keyUrlLabel: 'Hizmet adresi',
+    keyUrlPlaceholder: 'https://api.example.com/v1',
+    keyModelLabel: 'Model',
+    keyModelPlaceholder: 'Model — hizmet kendisi belirtmiyorsa',
+    keyNeedsUrl: 'Hizmet adresini girin: https:// ile başlar.',
+    keyDone: (title: string) => `${title} anahtarı çalışıyor`,
+
+    localSearching: 'Ollama ve LM Studio aranıyor…',
+    localSearchingNote: 'Biri bu bilgisayarda çalışıyor mu, bakılıyor.',
+    localAgain: 'Yeniden kontrol et',
+    localNone: 'Ollama ve LM Studio bulunamadı',
+    localNoneNote: 'Birini kurun ve “Yeniden kontrol et” düğmesine basın. Ya da bulutla başlayın, bu bilgisayara bir modeli sonra eklersiniz.',
+    localFound: (title: string) => `${title} bulundu`,
+    localFoundNote: (model: string) => `${model} cevap veriyor ve sorular evden hiç çıkmıyor. Sizin için seçtik; değiştirmek için “Ayarlar” → “Model” bölümüne gidin.`,
+    localFoundBackup: (model: string, title: string) =>
+        `${model} cevap veriyor. Bu bilgisayardaki model cevap vermezse soru, internet üzerinden “${title}” adlı yedeğe gider. Değiştirmek için “Ayarlar” → “Model” bölümüne gidin.`,
+    localFoundSmart: (model: string, title: string) =>
+        `${model} cevap veriyor; zor sorular internet üzerinden “${title}” modeline gider. Değiştirmek için “Ayarlar” → “Model” bölümüne gidin.`,
+    noBackup: 'Yedeksiz',
+
+    earTitle: 'Konuşma tanıma hazırlanıyor',
+    earDownloading: 'konuşma modeli bir kez indiriliyor, sonra çevrimdışı çalışır',
+    earLoading: 'konuşma modeli yükleniyor',
+    earFailed: 'Konuşma tanıma başlatılamadı',
+    earSize: (done: number, total: number) => `${total} MB içinden ${done} MB`,
+    earProgress: 'İndirildi',
+
+    later: 'Sonra karar veririm',
+    noModelNote: 'Model olmadan DuoWave cevap veremez. Ana ekranda bir hatırlatıcı kalır.',
+};
+
+export default tr;

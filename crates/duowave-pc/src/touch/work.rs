@@ -21,7 +21,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::front::{self, App};
 use super::guard;
-use super::port::{self, Acting, Border, InPlace, Layer, Mark};
+use super::port::{self, Acting, Border, Layer, Mark};
 use super::rights::{TouchRights, Verdict};
 use super::server::{Down, Phase};
 use super::session::{self, Effect, Frame, NoSession, Session};
@@ -42,8 +42,6 @@ use crate::utils::time::now_ms;
 
 /// The executor's name in the records.
 pub const TOUCH_EXECUTOR: &str = "touch";
-/// How long the dangerous question waits in place before it is a no; a pointer over it holds the count.
-const IN_PLACE_SECONDS: u32 = 60;
 /// How long «Покажи»'s marks and a try's stay up.
 const MARK_LAST: Duration = Duration::from_secs(6);
 /// How long the badge says how a work ended.
@@ -95,14 +93,12 @@ struct Run {
     /// The person's words added while it goes («нет, на последнее письмо»).
     added: Mutex<Vec<String>>,
     steps: AtomicU32,
+    /// How many steps it may take (the rights' `steps`).
+    most: AtomicU32,
     /// Its steps with their times, for the page and the work's card (docs/plans/touch-ux.md, item 1).
     trail: Mutex<Vec<String>>,
-    /// The work's id: the layer's question card is its.
-    work: String,
     /// The last frame's size in pixels: an act's point becomes a place on the screen.
     frame_size: Mutex<Option<(u32, u32)>>,
-    /// The point the dangerous act would press, in the last frame's pixels.
-    point: Mutex<Option<(f64, f64)>>,
     /// Acts, shows or tries (items 8 and 9).
     mode: Mode,
     /// The marks up on the layer, and when they went up.
@@ -149,11 +145,11 @@ fn sized(run: &Run, frame: &Frame) {
     }
 }
 
-/// The dangerous act's point as fractions of the screen, when the frame's size is known.
-fn in_place(run: &Run) -> Option<(f64, f64)> {
-    let (x, y) = (*locked(&run.point))?;
-    let (width, height) = (*locked(&run.frame_size))?;
-    (width > 0 && height > 0).then(|| ((x / f64::from(width)).clamp(0.0, 1.0), (y / f64::from(height)).clamp(0.0, 1.0)))
+/// The step it is on and how many it may take; None before its first step.
+fn step_of(run: &Run) -> Option<(u32, u32)> {
+    let most = run.most.load(Ordering::Relaxed);
+    let now = run.steps.load(Ordering::Relaxed) + 1;
+    (most > 0).then_some((now.min(most), most))
 }
 
 /// Seconds with one decimal: «2.4».
@@ -287,7 +283,7 @@ impl TouchExecutor {
                 Err(Ended::Failed(_)) => ("failed", screen.badge_failed),
             };
             let (marks, last) = marks_left(&run);
-            port.layer(Some(Layer { tone, word: word.into(), ask: None, marks }));
+            port.layer(Some(Layer { tone, word: word.into(), step: None, marks }));
             let me = self.me.clone();
             tokio::spawn(async move {
                 tokio::time::sleep(last.max(BADGE_LAST)).await;
@@ -400,6 +396,7 @@ impl TouchExecutor {
         push_frame(&mut messages, &first);
         let mut allowed = Allowed::default();
         let mut noted: HashSet<String> = HashSet::new();
+        run.most.store(rights.steps, Ordering::Relaxed);
         for round in 1..=rights.steps {
             if run.cancel.is_cancelled() {
                 return Err(Ended::Stopped(None));
@@ -412,6 +409,7 @@ impl TouchExecutor {
             }
             // The person's notes for the app in front, once per app in a work (docs/plans/touch-ux.md, item 10).
             if let Some(app) = front::front().await {
+                service.saw(&app);
                 if let Some(notes) = service.notes().of(&app.bundle).filter(|_| noted.insert(app.bundle.clone())) {
                     messages.push(LlmMessage::User(notes.for_planner()));
                 }
@@ -573,7 +571,6 @@ impl TouchExecutor {
                         } else {
                             asked
                         };
-                        *locked(&run.point) = session::point_in(input);
                         match self.ask(target, run, &question, Expects::YesNo, true).await {
                             Some(Reply::Yes) => confirmed = true,
                             None if run.cancel.is_cancelled() => return Err(Ended::Stopped(None)),
@@ -624,7 +621,8 @@ impl TouchExecutor {
             }
             self.line(run, fill(screen.held, &[("name", held[0].name())]), Doing::Trying);
             if let Some(port) = port::port() {
-                port.layer(Some(Layer { tone: "held", word: screen.badge_held.into(), ask: None, marks: Vec::new() }));
+                let step = step_of(run);
+                port.layer(Some(Layer { tone: "held", word: screen.badge_held.into(), step, marks: Vec::new() }));
             }
             self.fold(run);
             let refusals: Vec<String> = held.iter().map(guard::Held::for_planner).collect();
@@ -781,11 +779,8 @@ impl TouchExecutor {
         *locked(&run.doing) = Doing::Phrase;
         if let Some(port) = port::port() {
             port.border(Some(Border::Asking));
-            // The dangerous question stands in place, beside what it would press (docs/plans/touch-ux.md, item 2).
-            let ask =
-                dangerous.then(|| InPlace { work: run.work.clone(), at: in_place(run), seconds: IN_PLACE_SECONDS });
             let word = pack::of(run.lang).screen.badge_waiting.into();
-            port.layer(Some(Layer { tone: "waiting", word, ask, marks: marks_left(run).0 }));
+            port.layer(Some(Layer { tone: "waiting", word, step: step_of(run), marks: marks_left(run).0 }));
         }
         layer.ask_on(TOUCH_EXECUTOR, target, pack::of(run.lang).screen.title, text, Some(expects), dangerous);
         let wait = if dangerous { DANGEROUS_WAIT } else { ASK_WAIT };
@@ -797,7 +792,6 @@ impl TouchExecutor {
         self.trail(run, text.to_string());
         self.trail(run, fill(pack::of(run.lang).screen.waited, &[("seconds", &seconds(asked.elapsed()))]));
         locked(&self.waiting).remove(target);
-        *locked(&run.point) = None;
         if let Some(port) = port::port() {
             port.border(Some(Border::Acting));
         }
@@ -857,7 +851,7 @@ impl TouchExecutor {
     fn badge(&self, run: &Run) {
         let Some(port) = port::port() else { return };
         let word = locked(&run.line).clone().unwrap_or_else(|| pack::of(run.lang).screen.looking.into());
-        port.layer(Some(Layer { tone: "acting", word, ask: None, marks: marks_left(run).0 }));
+        port.layer(Some(Layer { tone: "acting", word, step: step_of(run), marks: marks_left(run).0 }));
     }
 
     /// A line of the trail: the request and where the screen goes stay first, the latest steps after them.
@@ -1089,10 +1083,9 @@ impl Executor for TouchExecutor {
             doing: Mutex::new(Doing::Thinking),
             added: Mutex::new(Vec::new()),
             steps: AtomicU32::new(0),
+            most: AtomicU32::new(0),
             trail: Mutex::new(Vec::new()),
-            work: work.id.clone(),
             frame_size: Mutex::new(None),
-            point: Mutex::new(None),
             mode,
             marks: Mutex::new((Vec::new(), None)),
         });

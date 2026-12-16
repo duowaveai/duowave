@@ -129,7 +129,7 @@ fn title_of(title: &str) -> String {
     let line = title.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut cut: String = line.chars().take(120).collect();
     if cut.is_empty() {
-        cut = crate::tr!("Окно");
+        cut = crate::tr!(placement::window);
     }
     cut
 }
@@ -195,13 +195,13 @@ impl Screen {
     /// dog in place of the cat, unless the cat was kept.
     pub fn open(&self, contents: Vec<Content>, add: bool) -> Result<Vec<Window>, String> {
         if !self.available() {
-            return Err(crate::tr!("здесь нет экрана: окна открывает приложение DuoWave на компьютере"));
+            return Err(crate::tr!(placement::there_is_no_screen));
         }
         if contents.is_empty() {
-            return Err(crate::tr!("показывать нечего"));
+            return Err(crate::tr!(placement::there_is_nothing));
         }
         if let Some(stranger) = contents.iter().find(|content| !self.knows(&content.file)) {
-            return Err(crate::tr!("«{title}»: такой ссылки DuoWave не давал.", title = stranger.title));
+            return Err(crate::tr!(placement::title_duowave_did, title = stranger.title));
         }
         let opened = {
             let mut windows = locked(&self.windows);
@@ -247,7 +247,7 @@ impl Screen {
             windows.iter().filter(|w| keep(w)).map(|w| w.id.clone()).collect()
         };
         let found: Vec<String> = match said.as_str() {
-            "" => return Err(crate::tr!("какое окно? Скажите его номер или название")),
+            "" => return Err(crate::tr!(placement::which_window_say)),
             "all" | "все" | "всё" | "все окна" => ids(&|_| true),
             "temporary" | "временные" => ids(&|window| !window.kept),
             _ if windows.iter().any(|window| window.id == said) => vec![said.clone()],
@@ -261,7 +261,7 @@ impl Screen {
             },
         };
         if found.is_empty() {
-            return Err(crate::tr!("Окна «{name}» нет.", name = target.trim()));
+            return Err(crate::tr!(placement::there_is_no_window, name = target.trim()));
         }
         Ok(found)
     }
@@ -315,7 +315,7 @@ impl Screen {
         let playing: Vec<String> =
             windows.iter().filter(|w| w.kind.plays() && ids.contains(&w.id)).map(|w| w.id.clone()).collect();
         if playing.is_empty() {
-            return Err(crate::tr!("на экране ничего не играет"));
+            return Err(crate::tr!(placement::nothing_is_playing));
         }
         Ok(playing)
     }
@@ -360,7 +360,7 @@ impl Screen {
                 let mut contents = Vec::new();
                 for item in items {
                     let kind = item.get("kind").and_then(Value::as_str).and_then(Kind::parse);
-                    let kind = kind.ok_or_else(|| crate::tr!("kind — image, video, audio или model"))?;
+                    let kind = kind.ok_or_else(|| crate::tr!(placement::kind_is_image))?;
                     let text = |key: &str| item.get(key).and_then(Value::as_str).map(str::to_string);
                     contents.push(Content {
                         kind,
@@ -379,7 +379,7 @@ impl Screen {
             "close" => Ok(json!({ "closed": self.close(window.as_deref().unwrap_or_default())? })),
             "pause" => Ok(json!({ "paused": self.pause(window.as_deref())? })),
             "resume" => Ok(json!({ "resumed": self.resume(window.as_deref())? })),
-            other => Err(crate::tr!("Экран не умеет «{other}».", other = other)),
+            other => Err(crate::tr!(placement::screen_can_t, other = other)),
         }
     }
 }

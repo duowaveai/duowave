@@ -63,14 +63,12 @@ fn call_of(remote: Arc<super::remote::RemoteHelper>) -> Call {
                 .json(&letter)
                 .send()
                 .await
-                .map_err(|_| crate::tr!("Турбо не ответило."))?;
+                .map_err(|_| crate::tr!(devices::turbo_did_not_answer))?;
             let status = response.status();
             let answer: Value = response.json().await.unwrap_or(Value::Null);
             if !status.is_success() {
                 let words = answer.get("message").and_then(Value::as_str).map(str::to_string);
-                return Err(
-                    words.unwrap_or_else(|| crate::tr!("Турбо отказало (HTTP {status}).", status = status.as_u16()))
-                );
+                return Err(words.unwrap_or_else(|| crate::tr!(devices::turbo_refused_http, status = status.as_u16())));
             }
             Ok(answer.get("message").cloned().unwrap_or(Value::Null))
         })
@@ -245,7 +243,7 @@ impl RemoteSystem {
             call,
             about: Mutex::new(About::default()),
             can: Mutex::new(Can::default()),
-            ready: Mutex::new(SystemReady::no(crate::tr!("Турбо ещё не ответило."))),
+            ready: Mutex::new(SystemReady::no(crate::tr!(works::turbo_has_not))),
             present: AtomicBool::new(false),
             refreshed: Mutex::new(None),
             listeners: Mutex::new(Vec::new()),

@@ -107,31 +107,31 @@ async fn set(
         let mode = mode
             .as_str()
             .and_then(Mode::parse)
-            .ok_or_else(|| ApiError::bad_request(crate::tr!("mode: off, blocked, all или only")))?;
+            .ok_or_else(|| ApiError::bad_request(crate::tr!(services::mode_off_blocked)))?;
         egress.set_mode(mode, caller.actor())?;
     }
     if let Some(pick) = body.get("pick") {
         let pick = pick
             .as_str()
             .and_then(Pick::parse)
-            .ok_or_else(|| ApiError::bad_request(crate::tr!("pick: all, except или only")))?;
+            .ok_or_else(|| ApiError::bad_request(crate::tr!(services::pick_all_except)))?;
         egress.set_pick(pick, caller.actor())?;
     }
     if let Some(home_direct) = body.get("homeDirect") {
         let on =
-            home_direct.as_bool().ok_or_else(|| ApiError::bad_request(crate::tr!("homeDirect: true или false")))?;
+            home_direct.as_bool().ok_or_else(|| ApiError::bad_request(crate::tr!(services::homedirect_true_or)))?;
         egress.set_home_direct(on, caller.actor())?;
     }
     if let Some(on_down) = body.get("onDownAll") {
         let on_down = on_down
             .as_str()
             .and_then(OnDownAll::parse)
-            .ok_or_else(|| ApiError::bad_request(crate::tr!("onDownAll: safe, wait или direct")))?;
+            .ok_or_else(|| ApiError::bad_request(crate::tr!(services::ondownall_safe_wait)))?;
         egress.set_on_down_all(on_down, caller.actor())?;
     }
     // The switch last: «Вкл» takes the pick and «напрямую …» sent with it.
     if let Some(on) = body.get("on") {
-        let on = on.as_bool().ok_or_else(|| ApiError::bad_request(crate::tr!("on: true или false")))?;
+        let on = on.as_bool().ok_or_else(|| ApiError::bad_request(crate::tr!(placement::on_true_or)))?;
         egress.set_on(on, caller.actor())?;
     }
     if let Some(preferred) = body.get("preferred") {
@@ -139,9 +139,9 @@ async fn set(
             Value::Null => None,
             Value::String(id) => match Route::parse(id) {
                 Some(Route::Via(id)) => Some(id),
-                _ => return Err(ApiError::bad_request(crate::tr!("preferred: id подключения или null"))),
+                _ => return Err(ApiError::bad_request(crate::tr!(services::preferred_connection_id))),
             },
-            _ => return Err(ApiError::bad_request(crate::tr!("preferred: id подключения или null"))),
+            _ => return Err(ApiError::bad_request(crate::tr!(services::preferred_connection_id))),
         };
         egress.set_preferred(id.as_deref(), caller.actor())?;
     }
@@ -156,27 +156,26 @@ async fn set_row(
 ) -> ApiResult<Value> {
     caller.permitted(SETTINGS_EDIT)?;
     if id.is_empty() || id.len() > 200 {
-        return Err(ApiError::bad_request(crate::tr!("нет такой строки")));
+        return Err(ApiError::bad_request(crate::tr!(services::no_such_row)));
     }
     let route = match body.get("route") {
         None => None,
         Some(Value::Null) => Some(None),
         Some(Value::String(text)) => Some(Some(
-            Route::parse(text)
-                .ok_or_else(|| ApiError::bad_request(crate::tr!("route: auto, direct или id подключения")))?,
+            Route::parse(text).ok_or_else(|| ApiError::bad_request(crate::tr!(services::route_auto_direct)))?,
         )),
-        Some(_) => return Err(ApiError::bad_request(crate::tr!("route: auto, direct или id подключения"))),
+        Some(_) => return Err(ApiError::bad_request(crate::tr!(services::route_auto_direct))),
     };
     let on_down = match body.get("onDown") {
         None => None,
         Some(Value::Null) => Some(None),
         Some(Value::String(text)) => Some(Some(
-            OnDown::parse(text).ok_or_else(|| ApiError::bad_request(crate::tr!("onDown: wait, direct или null")))?,
+            OnDown::parse(text).ok_or_else(|| ApiError::bad_request(crate::tr!(services::ondown_wait_direct)))?,
         )),
-        Some(_) => return Err(ApiError::bad_request(crate::tr!("onDown: wait, direct или null"))),
+        Some(_) => return Err(ApiError::bad_request(crate::tr!(services::ondown_wait_direct))),
     };
     if !egress.table().rows.iter().any(|row| row.goer.id == id) {
-        return Err(ApiError::not_found(crate::tr!("нет такой строки")));
+        return Err(ApiError::not_found(crate::tr!(services::no_such_row)));
     }
     egress.set_row(&id, route, on_down, caller.actor())?;
     Ok(ok(view_of(&egress)))
@@ -197,19 +196,15 @@ async fn set_custom(
     let list = body
         .get("hosts")
         .and_then(Value::as_array)
-        .ok_or_else(|| ApiError::bad_request(crate::tr!("hosts: список адресов")))?;
+        .ok_or_else(|| ApiError::bad_request(crate::tr!(services::hosts_list_of)))?;
     if list.len() > 100 {
-        return Err(ApiError::bad_request(crate::tr!("своих адресов — до 100")));
+        return Err(ApiError::bad_request(crate::tr!(services::up_to_100)));
     }
     let mut hosts = Vec::new();
     for item in list {
         let text = item.as_str().unwrap_or_default();
-        let host = custom_host(text).ok_or_else(|| {
-            ApiError::bad_request(crate::tr!(
-                "«{text}» — не адрес в интернете: имя вроде example.com или *.example.com",
-                text = text
-            ))
-        })?;
+        let host =
+            custom_host(text).ok_or_else(|| ApiError::bad_request(crate::tr!(services::text_is_not, text = text)))?;
         if !hosts.contains(&host) {
             hosts.push(host);
         }

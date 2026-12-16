@@ -51,7 +51,7 @@ pub struct SignInDone {
 }
 
 fn cancelled() -> ApiError {
-    ApiError::bad_request(crate::tr!("Вход отменён на странице сервиса. Нажмите «Войти» ещё раз."))
+    ApiError::bad_request(crate::tr!(services::sign_in_was))
 }
 
 /// The longest code a service hands over that we take.
@@ -78,7 +78,7 @@ async fn callback(
     };
     Ok(match outcome {
         Ok(done) => {
-            let said = crate::tr!("Вход в «{title}» выполнен. Это окно можно закрыть.", title = done.title);
+            let said = crate::tr!(services::signed_in_to_title, title = done.title);
             page(
                 StatusCode::OK,
                 &match done.note {
@@ -119,12 +119,11 @@ pub async fn complete(
 ) -> ApiResult<SignInDone> {
     let principal = caller.permitted(CONNECTORS_MANAGE)?;
     if principal.kind != PrincipalKind::User {
-        return Err(ApiError::forbidden(crate::tr!("Это для людей, не для ключей.")));
+        return Err(ApiError::forbidden(crate::tr!(services::this_is_for)));
     }
     let text = body.text.as_deref().map(str::trim).unwrap_or_default();
     let named = body.id.map(|id| id.trim().to_string()).filter(|id| !id.is_empty());
-    let missing =
-        || ApiError::bad_request(crate::tr!("Вставьте код со страницы сервиса или адрес страницы после входа."));
+    let missing = || ApiError::bad_request(crate::tr!(services::paste_code_from));
     let (id, given) = match url::Url::parse(text) {
         Ok(url) if url.query().is_some() => {
             let get = |key: &str| url.query_pairs().find(|(name, _)| name == key).map(|(_, value)| value.into_owned());
@@ -153,7 +152,7 @@ pub async fn status(
     Path(id): Path<String>,
 ) -> ApiResult<SignInStatus> {
     caller.permitted(CONNECTORS_MANAGE)?;
-    oauth.status(&id).map(ok).ok_or_else(|| ApiError::not_found(crate::tr!("Такого входа нет: он устарел.")))
+    oauth.status(&id).map(ok).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such_sign)))
 }
 
 /// Exchanges the code and gives what it brought to who began the sign-in; the panel that waits learns how it ended.

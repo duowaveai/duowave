@@ -359,7 +359,7 @@ async fn an_activators_word_wakes_the_station_and_its_request_starts_with_the_wo
         );
     }
     let again = session.wake_by_activator(wake, starter).await;
-    assert_eq!(again, WakeOutcome::Skipped(crate::tr!("колонка уже слушает")));
+    assert_eq!(again, WakeOutcome::Skipped(crate::tr!(services::speaker_is_already)));
     assert_eq!(asked.load(Ordering::SeqCst), 1, "a listening station is not asked again");
     assert!(session.recent_events(10).iter().any(|event| event.kind == "activatorWake"));
 }
@@ -445,7 +445,7 @@ async fn a_word_without_a_request_is_asked_once_more_then_given_up() {
         audio_start_ms: now_ms() as i64,
     };
     let outcome = session.wake_by_activator(wake.clone(), silent).await;
-    assert_eq!(outcome, WakeOutcome::Failed(crate::tr!("колонка не начала слушать")));
+    assert_eq!(outcome, WakeOutcome::Failed(crate::tr!(services::speaker_did_not_start)));
     assert_eq!(asked.load(Ordering::SeqCst), 2);
     assert!(session.lock().pending_wake.is_none());
 
@@ -465,7 +465,7 @@ async fn a_word_without_a_request_is_asked_once_more_then_given_up() {
         })
     };
     let outcome = session.wake_by_activator(wake, spotter).await;
-    assert_eq!(outcome, WakeOutcome::Skipped(crate::tr!("колонка начала другой запрос")));
+    assert_eq!(outcome, WakeOutcome::Skipped(crate::tr!(services::speaker_began_another)));
     assert!(session.lock().activation("alice-1").is_none());
 }
 

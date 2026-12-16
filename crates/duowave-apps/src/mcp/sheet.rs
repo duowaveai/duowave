@@ -89,7 +89,7 @@ pub fn build(agent: Option<&Value>, hub: Hub) -> Value {
         (!text.is_empty()).then(|| text.chars().take(max).collect())
     };
     let wants = text("wants", WANTS_MAX).unwrap_or_else(|| hub.wants.clone());
-    let head = crate::tr!("{who} хочет {wants}", who = &hub.who, wants = &wants);
+    let head = crate::tr!(own_agent::who_wants_to, who = &hub.who, wants = &wants);
     let mut sheet = Map::new();
     sheet.insert("head".into(), Value::String(head));
     sheet.insert("wants".into(), Value::String(wants));
@@ -196,17 +196,17 @@ impl Named<'_> {
     /// or «воспользоваться «Радио»» with no title for the action.
     pub fn wants(&self) -> String {
         match self.action() {
-            Some(action) => crate::tr!("воспользоваться «{owner}»: {action}", owner = self.owner, action = &action),
-            None => crate::tr!("воспользоваться «{owner}»", owner = self.owner),
+            Some(action) => crate::tr!(own_agent::use_owner_action, owner = self.owner, action = &action),
+            None => crate::tr!(own_agent::use_owner, owner = self.owner),
         }
     }
 
     /// The hub's first facts: whose the step is and, when it has a title, what it does.
     pub fn facts(&self) -> Vec<(String, String)> {
-        let whose = if self.app { crate::tr!("Приложение") } else { crate::tr!("Сервер") };
+        let whose = if self.app { crate::tr!(own_agent::app) } else { crate::tr!(own_agent::server) };
         let mut facts = vec![(whose, self.owner.to_string())];
         if let Some(action) = self.action() {
-            facts.push((crate::tr!("Действие"), action));
+            facts.push((crate::tr!(own_agent::action), action));
         }
         facts
     }
@@ -263,7 +263,7 @@ impl Named<'_> {
             }
         }
         if !bare.is_empty() {
-            facts.push((crate::tr!("Данные"), bare.join(" · ")));
+            facts.push((crate::tr!(own_agent::data), bare.join(" · ")));
         }
         facts
     }

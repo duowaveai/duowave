@@ -79,7 +79,7 @@ pub const STALL_LIMIT: Duration = Duration::from_secs(60);
 
 /// What a download that brought nothing for `STALL_LIMIT` says.
 pub fn stalled_error() -> String {
-    crate::tr!("скачивание стоит, за минуту не пришло ничего. Проверьте интернет и попробуйте ещё раз.")
+    crate::tr!(placement::download_stands_still)
 }
 
 /// How an install goes, for the panel's update window (owner 03.12: «Обновить» on a Windows computer showed nothing for
@@ -448,9 +448,7 @@ impl UpdatesService {
             error: state
                 .failed
                 .as_ref()
-                .map(|(version, error)| {
-                    crate::tr!("Версия {version} не установилась: {error}", version = version, error = error)
-                })
+                .map(|(version, error)| crate::tr!(placement::version_version_was, version = version, error = error))
                 .or_else(|| state.error.clone()),
             managed_by: self.managed(),
             can_install: can_install && state.available.is_some() && !state.installing && state.trial.is_none(),
@@ -481,7 +479,7 @@ impl UpdatesService {
             installs_itself: if installs {
                 Ok(())
             } else {
-                Err(hint.unwrap_or_else(|| crate::tr!("Здесь обновление не ставится.")))
+                Err(hint.unwrap_or_else(|| crate::tr!(placement::updates_can_t)))
             },
             feed: self.feed_url.is_some(),
             checked_at: state.checked_at.clone(),
@@ -496,24 +494,14 @@ impl UpdatesService {
             return (true, None);
         }
         match self.managed().as_deref() {
-            Some("pc") => (
-                false,
-                Some(
-                    crate::tr!("DuoWave на колонке обновляет компьютер, который его установил: в его пульте «Настройки» → «Обновления и копии» → «Обновить до …»."),
-                ),
-            ),
-            Some("yam") => (
-                false,
-                Some(
-                    crate::tr!("DuoWave установлен через YAM: обновите его на колонке — yam install duowave/gateway@<версия>."),
-                ),
-            ),
-            Some("yse") => (false, Some(crate::tr!("DuoWave установлен через yse: обновите его — yse upgrade duowave."))),
-            Some("docker") => (false, Some(crate::tr!("Обновите образ: docker compose pull && docker compose up -d"))),
-            Some("home-assistant") => (false, Some(crate::tr!("Обновите дополнение в Home Assistant."))),
-            Some("desktop") => (false, Some(crate::tr!("Обновите приложение из меню в трее."))),
-            Some(other) => (false, Some(crate::tr!("Этим DuoWave управляет {other}: обновите его там.", other = other))),
-            None if self.keys.is_err() => (false, Some(crate::tr!("Нет ключа подписи обновлений: установка выключена."))),
+            Some("pc") => (false, Some(crate::tr!(placement::duowave_on_speaker_is))),
+            Some("yam") => (false, Some(crate::tr!(placement::duowave_was_installed))),
+            Some("yse") => (false, Some(crate::tr!(placement::duowave_was_installed_through))),
+            Some("docker") => (false, Some(crate::tr!(placement::update_image_docker))),
+            Some("home-assistant") => (false, Some(crate::tr!(placement::update_add_on))),
+            Some("desktop") => (false, Some(crate::tr!(placement::update_app_from))),
+            Some(other) => (false, Some(crate::tr!(placement::this_duowave_is, other = other))),
+            None if self.keys.is_err() => (false, Some(crate::tr!(placement::there_is_no_update))),
             None => (true, None),
         }
     }
@@ -570,7 +558,7 @@ impl UpdatesService {
     pub fn install(self: &Arc<Self>) -> Result<UpdateStatus, ApiError> {
         let (can_install, hint) = self.how_to_install();
         if !can_install {
-            return Err(ApiError::conflict(hint.unwrap_or_else(|| crate::tr!("Здесь обновление не ставится."))));
+            return Err(ApiError::conflict(hint.unwrap_or_else(|| crate::tr!(placement::updates_can_t))));
         }
         self.start_install(self.installer.get().cloned())
     }
@@ -581,13 +569,11 @@ impl UpdatesService {
     /// station never installs alone by itself. Answers at once; the status says how it goes.
     pub fn install_alone(self: &Arc<Self>) -> Result<UpdateStatus, ApiError> {
         if !self.alone_allowed() {
-            return Err(ApiError::conflict(crate::tr!(
-                "Без компьютера ставит новую версию только DuoWave на колонке, который обычно обновляет компьютер."
-            )));
+            return Err(ApiError::conflict(crate::tr!(placement::only_duowave_on)));
         }
         if let Some(offer) = self.state.lock().unwrap().available.as_ref().filter(|offer| offer.asset.is_none()) {
             return Err(ApiError::conflict(crate::tr!(
-                "В выпуске {version} нет сборки для {platform}.",
+                placement::release_version_has_no,
                 version = offer.version,
                 platform = self.platform
             )));
@@ -600,10 +586,10 @@ impl UpdatesService {
         let offer = {
             let mut state = self.state.lock().unwrap();
             if state.installing {
-                return Err(ApiError::conflict(crate::tr!("Обновление уже ставится.")));
+                return Err(ApiError::conflict(crate::tr!(placement::update_is_already)));
             }
             let Some(offer) = state.available.clone() else {
-                return Err(ApiError::conflict(crate::tr!("Новой версии нет.")));
+                return Err(ApiError::conflict(crate::tr!(placement::there_is_no_new)));
             };
             state.installing = true;
             state.error = None;
@@ -631,11 +617,7 @@ impl UpdatesService {
     /// `install_on_station`: tried from memory first.
     async fn install_here(self: &Arc<Self>, offer: &Offer, restart: bool) -> Result<(), String> {
         let asset = offer.asset.as_ref().ok_or_else(|| {
-            crate::tr!(
-                "В выпуске {version} нет сборки для {platform}.",
-                version = offer.version,
-                platform = self.platform
-            )
+            crate::tr!(placement::release_version_has_no, version = offer.version, platform = self.platform)
         })?;
         let keys = self.keys.as_ref().map_err(Clone::clone)?;
         let archive = tokio::select! {
@@ -762,7 +744,7 @@ impl UpdatesService {
         let running = self.running().map_err(ApiError::internal)?;
         let program = fs.program_on_disk();
         if self.state.lock().unwrap().trial.is_some() || !install::same_file(&running, &program) {
-            let error = crate::tr!("Идёт проба новой версии: следующее обновление — после неё.");
+            let error = crate::tr!(services::new_version_is);
             return Err(if begin { ApiError::conflict(error) } else { self.install_failed(&version, error) });
         }
         if begin {
@@ -777,7 +759,7 @@ impl UpdatesService {
     fn begin_install(&self) -> Result<(), ApiError> {
         let mut state = self.state.lock().unwrap();
         if state.installing {
-            return Err(ApiError::conflict(crate::tr!("Обновление уже ставится.")));
+            return Err(ApiError::conflict(crate::tr!(placement::update_is_already)));
         }
         state.installing = true;
         state.failed = None;
@@ -862,7 +844,7 @@ impl UpdatesService {
     ) -> Result<(), String> {
         let target = fs.trial_dir().join(format!("duowave-{version}"));
         let (_, sha256) = install::unpack_to(archive, "duowave", &target)
-            .map_err(|error| crate::tr!("Новая версия не распаковалась в ОЗУ колонки: {error}", error = error))?;
+            .map_err(|error| crate::tr!(services::new_version_did_not, error = error))?;
         if let Err(problem) = install::answers_version(&target, version, trial::ANSWER_WAIT) {
             let _ = std::fs::remove_file(&target);
             return match problem {
@@ -871,7 +853,7 @@ impl UpdatesService {
                     tracing::warn!("update {version}: no trial from memory ({why}) — beside the one before");
                     self.beside(fs, version, archive, &self.running().map_err(|error| error.to_string())?)
                 }
-                problem => Err(crate::tr!("Новая версия не прошла проверку: {why}.", why = problem.message())),
+                problem => Err(crate::tr!(services::new_version_failed, why = problem.message())),
             };
         }
         // The running program is the way back now: the one kept before it, and the mark that named it, go.
@@ -1111,7 +1093,7 @@ async fn ask_feed(url: &str, current: &str) -> Result<Feed, String> {
             Err(why) => error = error.or(Some(why)),
         }
     }
-    answered.ok_or_else(|| error.unwrap_or_else(|| crate::tr!("лента обновлений не задана")))
+    answered.ok_or_else(|| error.unwrap_or_else(|| crate::tr!(placement::update_feed_is)))
 }
 
 async fn fetch_feed(url: &str) -> Result<Feed, String> {
@@ -1155,7 +1137,7 @@ async fn archive(
     body: axum::body::Bytes,
 ) -> ApiResult<UpdateStatus> {
     if !crate::placement::peer::from_peer(&caller, placement.peer_key()) {
-        return Err(ApiError::forbidden(crate::tr!("Обновление колонке присылает только компьютер пары.")));
+        return Err(ApiError::forbidden(crate::tr!(placement::only_pair_s_computer)));
     }
     let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok()).unwrap_or("").trim().to_string();
     let (version, signature) = (header(VERSION_HEADER), header(SIGNATURE_HEADER));

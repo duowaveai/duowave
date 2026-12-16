@@ -1,0 +1,53 @@
+// Bengali: a draft by scripts/i18n/draft-panel.mjs from en/auth.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/auth';
+
+const bn: PartialTranslation<typeof ru> = {
+    passwordShort: 'পাসওয়ার্ডে কমপক্ষে ৮টি অক্ষর লাগবে।',
+    passwordsDiffer: 'পাসওয়ার্ড দুটি মেলেনি।',
+    codeNeeded: 'সেটআপ কোড লিখুন: ইনস্টলার বা DuoWave লগে এটি দেখানো হয়েছিল।',
+    nameNeeded: 'আপনার নাম লিখুন।',
+    welcome: 'DuoWave-এ স্বাগতম',
+    panel: 'প্যানেল',
+    setupSteps: 'আগে অ্যাডমিন পাসওয়ার্ড সেট করুন: যিনি আগে সেট করবেন, তিনিই প্যানেল চালাবেন। তারপর বেছে নিন DuoWave কোথায় চলবে আর কী করবে।',
+    loginNamed: 'অ্যাডমিন আপনাকে যে নাম ও পাসওয়ার্ড দিয়েছেন, সেগুলি লিখুন।',
+    loginPassword: 'অ্যাডমিন পাসওয়ার্ড লিখুন।',
+    setupCode: 'সেটআপ কোড',
+    setupCodeHint: 'DuoWave লগে “প্রথম প্যানেল সেটআপ” লাইনটি খুঁজুন। Mac-এ এটি logs/duowave.log-এ থাকে, Docker-এ docker compose logs gateway এটি দেখায়।',
+    setupCodeHintStation: (address: string) =>
+        `স্পিকারে ইনস্টল শেষে ইনস্টলার এটি দেখিয়েছিল। কোড হারিয়ে গেলে কম্পিউটারের টার্মিনালে চালান: ssh -p 2222 root@${address} "grep 'প্রথম প্যানেল সেটআপ' /data/opt/duowave/gateway/gateway.log | tail -n 1"`,
+    name: 'নাম',
+    adminPassword: 'অ্যাডমিন পাসওয়ার্ড',
+    password: 'পাসওয়ার্ড',
+    passwordPlaceholder: '৮ বা তার বেশি অক্ষর',
+    passwordAgain: 'পাসওয়ার্ড আবার',
+    wait: 'এক মিনিট…',
+    saveAndEnter: 'সংরক্ষণ করে সাইন ইন করুন',
+    enter: 'সাইন ইন করুন',
+    setupNoteCode: 'আপনি DuoWave যে কম্পিউটারে চলছে তা ছাড়া অন্য কম্পিউটার থেকে সেটআপ করছেন, তাই কোড লাগবে। পাসওয়ার্ড DuoWave-এর ডেটাবেসে হ্যাশ হিসেবে থাকে।',
+    setupNote: 'পাসওয়ার্ড DuoWave-এর ডেটাবেসে হ্যাশ হিসেবে থাকে। মানুষ ও তাদের অনুমতি পরে যোগ করতে পারবেন: “সেটিংস” → “মানুষ ও অ্যাক্সেস”。',
+    loginNote: 'প্যানেল এই ডিভাইস এক মাস মনে রাখবে।',
+    codeTitle: 'অ্যাপ থেকে কোড',
+    codeLead: 'আপনি বাড়ির বাইরে থেকে সাইন ইন করছেন। ফোনে কোড অ্যাপ খুলে DuoWave কোড লিখুন।',
+    code: 'কোড',
+    recoveryCode: 'রিকভারি কোড',
+    useRecovery: 'কোড নেই? রিকভারি কোড দিয়ে সাইন ইন করুন',
+    useCode: 'অ্যাপ থেকে কোড লিখুন',
+    codeNeeded6: 'অ্যাপের ছয়টি অঙ্ক লিখুন।',
+    recoveryNeeded: 'একটি রিকভারি কোড লিখুন।',
+    remember: 'এই ডিভাইস ৩০ দিন মনে রাখুন',
+    rememberNote: 'তাহলে এখানে শুধু পাসওয়ার্ডই চলবে। অন্যের ডিভাইসে টিক দেবেন না।',
+    back: 'পিছনে',
+    codeNote: 'বাড়ির বাইরে পাসওয়ার্ড ও কোড লাগবে। সাইন ইন শেষ ব্যবহার থেকে এক মাস চলবে।',
+    windowOnly: 'ব্রাউজার থেকে সাইন ইন করার পাসওয়ার্ড এখনো নেই। যে কম্পিউটারে DuoWave ইনস্টল আছে, সেখানে DuoWave অ্যাপ খুলুন।',
+    windowOnlyHow: 'অ্যাপে পাসওয়ার্ড সেট হয়: সেটিংস → ডিভাইস → ডিভাইস যোগ করুন। এটি দিয়ে ফোন থেকেও সাইন ইন করতে পারবেন।',
+    firstPasswordLead: 'একটি পাসওয়ার্ড সেট করুন। এটি দিয়ে ফোন ও অন্য ডিভাইস থেকে প্যানেলে সাইন ইন করতে পারবেন।',
+    firstPasswordNew: 'নতুন পাসওয়ার্ড, কমপক্ষে ৮ অক্ষর',
+    firstPasswordRepeat: 'আবার একবার',
+    firstPasswordSave: 'পাসওয়ার্ড সেট করুন',
+    firstPasswordSaving: 'সেট হচ্ছে…',
+    firstPasswordNote: 'এরপর DuoWave হোম নেটওয়ার্কে শোনা শুরু করবে। অ্যাপের উইন্ডো নিজে থেকেই আবার সংযোগ নেবে।',
+    firstPasswordSpeaker: 'স্পিকারের আগে একটি পাসওয়ার্ড সেট করুন। এটি দিয়ে স্পিকার, ফোন ও অন্য কম্পিউটার এই বাড়ি খুঁজে পাবে।',
+};
+
+export default bn;

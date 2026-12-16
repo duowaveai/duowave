@@ -77,9 +77,7 @@ fn steps(id: &str, title: &str) -> Vec<Step> {
 
 /// The agent's last words: they go with «Готово».
 fn last_words() -> String {
-    crate::tr!(
-        "Сделал виджет: цена биткоина в долларах и рублях и как она изменилась за сутки. Обновляется раз в пять минут."
-    )
+    crate::tr!(plugins::made_widget_bitcoin)
 }
 
 impl Workshop {

@@ -90,7 +90,7 @@ fn may_change(caller: &Caller, timer: &Timer) -> Result<(), ApiError> {
         caller.permitted(STATION_VIEW)?;
         return Ok(());
     }
-    Err(ApiError::forbidden(crate::tr!("Это расписание меняет администратор.")))
+    Err(ApiError::forbidden(crate::tr!(always_on::admin_changes_this)))
 }
 
 /// The tasks offered to this person that they have not taken.
@@ -105,7 +105,7 @@ fn offers_for(clock: &Clock, principal: &Principal) -> Vec<Offer> {
     }
     vec![Offer {
         id: MORNING.into(),
-        title: crate::tr!("Утренняя сводка"),
+        title: crate::tr!(always_on::morning_summary),
         task: morning_task(),
         rhythm: super::rhythm_words(Some(&morning_rhythm())),
     }]
@@ -116,9 +116,7 @@ fn morning_rhythm() -> When {
 }
 
 fn morning_task() -> String {
-    crate::tr!(
-        "Собери короткую сводку на утро: погода на сегодня, дела и встречи на день, что важного пришло за ночь. Коротко и по делу."
-    )
+    crate::tr!(always_on::put_together_short)
 }
 
 async fn list(
@@ -163,16 +161,16 @@ async fn switch(
     Path(id): Path<String>,
     Body(body): Body<SwitchBody>,
 ) -> ApiResult<TimerView> {
-    let timer = clock.get(&id).ok_or_else(|| ApiError::not_found(crate::tr!("Такого таймера нет.")))?;
+    let timer = clock.get(&id).ok_or_else(|| ApiError::not_found(crate::tr!(always_on::there_is_no_such)))?;
     may_change(&caller, &timer)?;
     clock.switch_any(&id, body.on).map_err(ApiError::bad_request)?;
     let view = clock.views().into_iter().find(|view| view.id == id);
-    view.map(ok).ok_or_else(|| ApiError::not_found(crate::tr!("Такого таймера нет.")))
+    view.map(ok).ok_or_else(|| ApiError::not_found(crate::tr!(always_on::there_is_no_such)))
 }
 
 /// «Запустить сейчас»: the line runs at once, as at its time.
 async fn run(Uses(clock): Uses<Arc<Clock>>, caller: Caller, Path(id): Path<String>) -> ApiResult<bool> {
-    let timer = clock.get(&id).ok_or_else(|| ApiError::not_found(crate::tr!("Такого таймера нет.")))?;
+    let timer = clock.get(&id).ok_or_else(|| ApiError::not_found(crate::tr!(always_on::there_is_no_such)))?;
     may_change(&caller, &timer)?;
     clock.run_now(&id, crate::utils::time::now_ms()).map_err(ApiError::bad_request)?;
     Ok(ok(true))
@@ -192,14 +190,13 @@ async fn take(
     Path(id): Path<String>,
 ) -> ApiResult<TimerView> {
     let principal = caller.signed_in()?;
-    let person =
-        person_of(principal).ok_or_else(|| ApiError::forbidden(crate::tr!("Это предложение для человека.")))?;
+    let person = person_of(principal).ok_or_else(|| ApiError::forbidden(crate::tr!(always_on::this_offer_is)))?;
     if id != MORNING || offers_for(&clock, principal).is_empty() {
-        return Err(ApiError::not_found(crate::tr!("Такого предложения нет.")));
+        return Err(ApiError::not_found(crate::tr!(always_on::there_is_no_such_offer)));
     }
     let thread = chat.main_of(principal)?.id;
     let timer = NewTimer {
-        title: crate::tr!("Утренняя сводка"),
+        title: crate::tr!(always_on::morning_summary),
         data: json!({ "offer": MORNING, "thread": thread }),
         root: person.clone(),
         ..NewTimer::every(
@@ -212,7 +209,7 @@ async fn take(
     };
     let timer = clock.set(timer).map_err(ApiError::bad_request)?;
     let view = clock.views().into_iter().find(|view| view.id == timer.id);
-    view.map(created).ok_or_else(|| ApiError::not_found(crate::tr!("Такого таймера нет.")))
+    view.map(created).ok_or_else(|| ApiError::not_found(crate::tr!(always_on::there_is_no_such)))
 }
 
 #[cfg(test)]

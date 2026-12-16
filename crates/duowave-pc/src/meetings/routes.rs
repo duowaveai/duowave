@@ -174,30 +174,30 @@ fn owner(caller: &Caller) -> Option<String> {
 
 fn deaf(deaf: Deaf) -> ApiError {
     ApiError::conflict(match deaf {
-        Deaf::NoHome => crate::tr!("Этот компьютер не распознаёт речь сам. Выберите распознавание в облаке."),
-        Deaf::NotReady => crate::tr!("Модель распознавания ещё загружается. Попробуйте через минуту."),
-        Deaf::NoCloud => crate::tr!("Распознавание в облаке не настроено."),
+        Deaf::NoHome => crate::tr!(services::this_computer_does),
+        Deaf::NotReady => crate::tr!(services::recognition_model_is),
+        Deaf::NoCloud => crate::tr!(services::recognition_in_cloud),
     })
 }
 
 /// A problem as the page reads it.
 fn said(problem: Problem) -> ApiError {
     match problem {
-        Problem::NoApp => ApiError::conflict(crate::tr!("Встречи записываются в приложении DuoWave на компьютере.")),
-        Problem::NoFolder => ApiError::conflict(crate::tr!("Шлюзу некуда сохранять встречи.")),
+        Problem::NoApp => ApiError::conflict(crate::tr!(services::meetings_are_recorded)),
+        Problem::NoFolder => ApiError::conflict(crate::tr!(services::gateway_has_nowhere)),
         Problem::Deaf(why) => deaf(why),
-        Problem::Already => ApiError::conflict(crate::tr!("Встреча уже записывается.")),
-        Problem::NotRecording => ApiError::conflict(crate::tr!("Сейчас встреча не записывается.")),
-        Problem::Microphone(why) => ApiError::conflict(crate::tr!("Микрофон не открылся: {problem}", problem = why)),
-        Problem::NotFound => ApiError::not_found(crate::tr!("Такой встречи нет.")),
-        Problem::Recording => ApiError::conflict(crate::tr!("Эта встреча ещё записывается.")),
-        Problem::Empty => ApiError::conflict(crate::tr!("Во встрече не было слов.")),
-        Problem::NoTemplate => ApiError::bad_request(crate::tr!("Такого вида заметок нет.")),
-        Problem::NoWriter => ApiError::conflict(crate::tr!("Заметки пишет «Мышление», а оно не настроено.")),
-        Problem::Writing => ApiError::conflict(crate::tr!("Заметки к этой встрече уже пишутся.")),
-        Problem::Notes(why) => ApiError::conflict(crate::tr!("Заметки не получились: {problem}", problem = why)),
+        Problem::Already => ApiError::conflict(crate::tr!(services::meeting_is_being)),
+        Problem::NotRecording => ApiError::conflict(crate::tr!(services::no_meeting_is)),
+        Problem::Microphone(why) => ApiError::conflict(crate::tr!(services::microphone_did_not, problem = why)),
+        Problem::NotFound => ApiError::not_found(crate::tr!(services::there_is_no_such_meeting)),
+        Problem::Recording => ApiError::conflict(crate::tr!(services::this_meeting_is)),
+        Problem::Empty => ApiError::conflict(crate::tr!(services::there_were_no)),
+        Problem::NoTemplate => ApiError::bad_request(crate::tr!(services::there_is_no_such_kind_of)),
+        Problem::NoWriter => ApiError::conflict(crate::tr!(services::thinking_writes_notes)),
+        Problem::Writing => ApiError::conflict(crate::tr!(services::notes_of_this)),
+        Problem::Notes(why) => ApiError::conflict(crate::tr!(services::notes_did_not, problem = why)),
         problem @ (Problem::Meeting(_) | Problem::Library(_)) => {
-            ApiError::internal(crate::tr!("Встреча не сохранилась: {problem}", problem = problem.to_string()))
+            ApiError::internal(crate::tr!(services::meeting_was_not, problem = problem.to_string()))
         }
     }
 }
@@ -216,13 +216,13 @@ async fn write(
     settings.language = match settings.language.as_deref().map(str::trim).filter(|language| !language.is_empty()) {
         Some(language) => Some(
             duowave_hearing::language::normalize(language)
-                .ok_or_else(|| ApiError::bad_request(crate::tr!("Такого языка нет.")))?,
+                .ok_or_else(|| ApiError::bad_request(crate::tr!(services::there_is_no_such_language)))?,
         ),
         None => None,
     };
     settings.microphone = settings.microphone.filter(|microphone| !microphone.trim().is_empty());
     if duowave_meetings::summaries::template(&settings.template).is_none() {
-        return Err(ApiError::bad_request(crate::tr!("Такого вида заметок нет.")));
+        return Err(ApiError::bad_request(crate::tr!(services::there_is_no_such_kind_of)));
     }
     service.save(&settings, caller.actor())?;
     Ok(ok(view(&service)))
@@ -324,7 +324,7 @@ async fn reveal(
     tokio::task::spawn_blocking(move || port.reveal(&folder))
         .await
         .unwrap_or_else(|error| Err(error.to_string()))
-        .map_err(|problem| ApiError::conflict(crate::tr!("Папка не открылась: {problem}", problem = problem)))?;
+        .map_err(|problem| ApiError::conflict(crate::tr!(services::folder_did_not, problem = problem)))?;
     Ok(ok(serde_json::json!({ "shown": true })))
 }
 

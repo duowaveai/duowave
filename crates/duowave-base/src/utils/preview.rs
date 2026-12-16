@@ -28,7 +28,7 @@ pub fn preview(source: &Path, side: u32, kept: &Path) -> Result<Vec<u8>, String>
     let side = side.clamp(64, SIDE_MOST);
     let meta = std::fs::metadata(source).map_err(|error| error.to_string())?;
     if meta.len() > SOURCE_MOST {
-        return Err(crate::tr!("картинка больше {max} МБ", max = SOURCE_MOST / 1024 / 1024));
+        return Err(crate::tr!(plugins::picture_is_larger_than, max = SOURCE_MOST / 1024 / 1024));
     }
     let modified = meta.modified().ok().and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok());
     let key = format!("{}|{}|{:?}|{side}", source.display(), meta.len(), modified);
@@ -59,12 +59,12 @@ pub fn document(name: &str) -> bool {
 /// pictures are.
 pub fn document_preview(source: &Path, side: u32, kept: &Path) -> Result<Vec<u8>, String> {
     if !cfg!(target_os = "macos") {
-        return Err(crate::tr!("этот файл здесь не показать маленьким"));
+        return Err(crate::tr!(works::this_file_cannot));
     }
     let side = side.clamp(64, SIDE_MOST);
     let meta = std::fs::metadata(source).map_err(|error| error.to_string())?;
     if meta.len() > SOURCE_MOST {
-        return Err(crate::tr!("файл больше {max} МБ", max = SOURCE_MOST / 1024 / 1024));
+        return Err(crate::tr!(plugins::file_is_larger_than, max = SOURCE_MOST / 1024 / 1024));
     }
     let modified = meta.modified().ok().and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok());
     let key = format!("ql|{}|{}|{:?}|{side}", source.display(), meta.len(), modified);
@@ -87,7 +87,7 @@ pub fn document_preview(source: &Path, side: u32, kept: &Path) -> Result<Vec<u8>
     });
     let bytes = match (done, made) {
         (Ok(status), Some(png)) if status.success() => made_small(&png, side),
-        _ => Err(crate::tr!("этот файл не показать маленьким")),
+        _ => Err(crate::tr!(works::this_file_cannot_be)),
     };
     let _ = std::fs::remove_dir_all(&out);
     let bytes = bytes?;
@@ -105,7 +105,7 @@ pub const MODEL_SIDE: u32 = 1568;
 pub fn for_model(source: &Path) -> Result<Vec<u8>, String> {
     let meta = std::fs::metadata(source).map_err(|error| error.to_string())?;
     if meta.len() > SOURCE_MOST {
-        return Err(crate::tr!("картинка больше {max} МБ", max = SOURCE_MOST / 1024 / 1024));
+        return Err(crate::tr!(plugins::picture_is_larger_than, max = SOURCE_MOST / 1024 / 1024));
     }
     let name = source.file_name().map(|name| name.to_string_lossy().to_lowercase()).unwrap_or_default();
     if name.ends_with(".heic") || name.ends_with(".heif") {
@@ -121,9 +121,10 @@ fn made_small(source: &Path, side: u32) -> Result<Vec<u8>, String> {
         .map_err(|error| error.to_string())?
         .with_guessed_format()
         .map_err(|error| error.to_string())?;
-    let mut decoder = reader.into_decoder().map_err(|_| crate::tr!("эту картинку не открыть"))?;
+    let mut decoder = reader.into_decoder().map_err(|_| crate::tr!(plugins::this_picture_cannot))?;
     let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
-    let mut picture = image::DynamicImage::from_decoder(decoder).map_err(|_| crate::tr!("эту картинку не открыть"))?;
+    let mut picture =
+        image::DynamicImage::from_decoder(decoder).map_err(|_| crate::tr!(plugins::this_picture_cannot))?;
     picture.apply_orientation(orientation);
     let small = picture.thumbnail(side, side).to_rgb8();
     let mut out = Cursor::new(Vec::new());
@@ -136,7 +137,7 @@ fn made_small(source: &Path, side: u32) -> Result<Vec<u8>, String> {
 /// HEIC by the Mac's own `sips`; elsewhere it is not shown.
 fn heic(source: &Path, side: u32) -> Result<Vec<u8>, String> {
     if !cfg!(target_os = "macos") {
-        return Err(crate::tr!("фото в формате HEIC здесь пока не показать"));
+        return Err(crate::tr!(plugins::heic_photos_cannot));
     }
     let out = std::env::temp_dir().join(format!("duowave-heic-{}.jpg", crate::utils::ids::random_hex(6)));
     let done = std::process::Command::new("sips")
@@ -149,10 +150,10 @@ fn heic(source: &Path, side: u32) -> Result<Vec<u8>, String> {
         .stderr(std::process::Stdio::null())
         .status()
         .map_err(|error| error.to_string())?;
-    let bytes = std::fs::read(&out).map_err(|_| crate::tr!("фото HEIC не открылось"));
+    let bytes = std::fs::read(&out).map_err(|_| crate::tr!(plugins::heic_photo_did));
     let _ = std::fs::remove_file(&out);
     if !done.success() {
-        return Err(crate::tr!("фото HEIC не открылось"));
+        return Err(crate::tr!(plugins::heic_photo_did));
     }
     bytes
 }

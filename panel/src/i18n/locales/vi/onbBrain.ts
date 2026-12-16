@@ -1,0 +1,88 @@
+// Vietnamese: a draft by scripts/i18n/draft-panel.mjs from en/onbBrain.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/onbBrain';
+
+const vi: PartialTranslation<typeof ru> = {
+    title1: 'Ai sẽ là người suy nghĩ',
+    title2: 'cho các câu trả lời?',
+    lead: 'Chọn mô hình AI sẽ trả lời. Bạn trả phí trực tiếp cho dịch vụ của nó.',
+    groupLabel: 'Ai suy nghĩ cho các câu trả lời',
+
+    dwTitle: 'DuoWave',
+    dwChip: 'Dễ nhất',
+    dwSub: 'Các mô hình của chúng tôi. Đăng nhập bằng Google hoặc email, phần còn lại tự thiết lập. Có quà chờ bạn khi được mời.',
+    orTitle: 'OpenRouter',
+    orChipMany: 'Nhiều mô hình',
+    orSub: 'Một lần đăng nhập, nhiều mô hình: ChatGPT, Claude, Gemini, DeepSeek. Bạn trả OpenRouter cho phần bạn dùng.',
+    gptTitle: 'Gói đăng ký ChatGPT',
+    gptSub: 'Có ChatGPT Plus hoặc Pro? Đăng nhập bằng cùng tài khoản, câu trả lời sẽ lấy từ gói của bạn.',
+    keyTitle: 'Khóa của bạn',
+    keySub: 'Một khóa API từ OpenAI, Anthropic, DeepSeek hoặc dịch vụ khác.',
+    localTitle: 'Mô hình trên máy tính này',
+    localChip: 'ngoại tuyến',
+    localSub: 'Ollama hoặc LM Studio: câu hỏi không rời khỏi nhà. Cần máy tính mạnh.',
+    localSubAway: 'Ollama hoặc LM Studio: một mô hình trên máy tính này trả lời. Cần máy tính mạnh.',
+
+    dwSignIn: 'Kết nối DuoWave',
+    dwGift: 'Nhận quà của bạn',
+    dwSignInNote: 'Trang DuoWave sẽ mở: đăng nhập bằng Google hoặc email và nhấn “Kết nối và quay lại”. Các mô hình được thiết lập sẵn cho bạn.',
+    dwGiftNote: 'Mã mời của bạn đã được nhập. Trang DuoWave sẽ mở: đăng nhập và nhấn “Kết nối và quay lại”. Quà sẽ tự đến.',
+    dwInviteAsk: 'Có mã mời?',
+    dwInviteLabel: 'Mã mời',
+    dwInvitePlaceholder: 's_…',
+    dwInviteSave: 'Áp dụng',
+    dwInviteWhy: 'Nhập mã trước khi đăng nhập: quà mời chỉ được tặng ở lần đăng nhập đầu tiên trên trang.',
+    dwNoCode: 'Kết nối không cần mã',
+    dwDone: 'DuoWave trả lời',
+    dwDoneNote: (access: string) => `${access}. Dịch vụ đã chọn các mô hình; bạn có thể đổi trong “Cài đặt” → “Mô hình”.`,
+    orSignIn: 'Đăng nhập bằng OpenRouter',
+    orSignInNote: 'Trang OpenRouter sẽ mở: đăng nhập và nhấn “Ủy quyền”. Khóa sẽ tự đến, không cần chép gì.',
+    orDone: 'Đã đăng nhập OpenRouter',
+    gptSignIn: 'Đăng nhập bằng ChatGPT',
+    gptSignInNote: 'Trang đăng nhập OpenAI sẽ mở. Hoạt động với Plus và Pro.',
+    gptDone: 'Đã đăng nhập ChatGPT',
+    chosenNote: 'Chúng tôi đã chọn hai mô hình: một mô hình nhanh cho câu trả lời ngắn và một mô hình thông minh cho Tiện ích và trò chơi. Bạn có thể đổi trong “Cài đặt” → “Mô hình”.',
+    opening: 'Đang mở…',
+    checking: (title: string) => `Đang kiểm tra ${title}…`,
+    checkingNote: 'Đặt cho mô hình một câu hỏi ngắn, mất vài giây.',
+
+    keyLabel: 'Khóa API',
+    keyPlaceholder: 'sk-…',
+    keyCheck: 'Kiểm tra',
+    keyChecking: 'Đang kiểm tra…',
+    keyNote: 'Tôi nhận ra dịch vụ từ khóa. Khóa được giữ trên máy tính này.',
+    keyKnown: (title: string) => `Đây là khóa ${title}. Khóa được giữ trên máy tính này.`,
+    keyUnknown: 'Tôi không nhận ra dịch vụ từ khóa này. Thêm nó trong “Cài đặt” → “Mô hình”, nơi bạn có thể tự chọn dịch vụ.',
+    keyUnknownNote: 'Tôi không nhận ra dịch vụ từ khóa. Hãy nhập địa chỉ của nó — bất kỳ dịch vụ nào tương thích OpenAI đều được.',
+    keyUrlLabel: 'Địa chỉ dịch vụ',
+    keyUrlPlaceholder: 'https://api.example.com/v1',
+    keyModelLabel: 'Mô hình',
+    keyModelPlaceholder: 'Mô hình — nếu dịch vụ không tự nêu tên',
+    keyNeedsUrl: 'Nhập địa chỉ dịch vụ: nó bắt đầu bằng https://.',
+    keyDone: (title: string) => `Khóa ${title} hoạt động`,
+
+    localSearching: 'Đang tìm Ollama và LM Studio…',
+    localSearchingNote: 'Kiểm tra xem một trong hai có đang chạy trên máy tính này không.',
+    localAgain: 'Kiểm tra lại',
+    localNone: 'Không tìm thấy Ollama và LM Studio',
+    localNoneNote: 'Cài một trong hai và nhấn “Kiểm tra lại”. Hoặc bắt đầu với mô hình đám mây và thêm mô hình trên máy tính này sau.',
+    localFound: (title: string) => `Đã tìm thấy ${title}`,
+    localFoundNote: (model: string) => `${model} trả lời, và câu hỏi không rời khỏi nhà. Chúng tôi đã chọn nó cho bạn; để đổi, vào “Cài đặt” → “Mô hình”.`,
+    localFoundBackup: (model: string, title: string) =>
+        `${model} trả lời. Khi mô hình trên máy tính này im lặng, câu hỏi sẽ chuyển sang mô hình dự phòng “${title}” qua internet. Để đổi, vào “Cài đặt” → “Mô hình”.`,
+    localFoundSmart: (model: string, title: string) =>
+        `${model} trả lời; câu hỏi khó chuyển sang “${title}” qua internet. Để đổi, vào “Cài đặt” → “Mô hình”.`,
+    noBackup: 'Không dùng dự phòng',
+
+    earTitle: 'Đang thiết lập nhận dạng giọng nói',
+    earDownloading: 'tải mô hình nhận dạng giọng nói một lần, sau đó hoạt động ngoại tuyến',
+    earLoading: 'đang tải mô hình nhận dạng giọng nói',
+    earFailed: 'Nhận dạng giọng nói không khởi động được',
+    earSize: (done: number, total: number) => `${done} / ${total} MB`,
+    earProgress: 'Đã tải',
+
+    later: 'Quyết định sau',
+    noModelNote: 'Không có mô hình, DuoWave không thể trả lời. Lời nhắc vẫn ở trên Màn hình chính.',
+};
+
+export default vi;

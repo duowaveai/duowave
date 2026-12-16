@@ -226,7 +226,7 @@ pub fn words_of(said: &str) -> Result<String, MemoryError> {
         return Err(MemoryError::Empty);
     }
     if said.chars().count() > LESSON_CHARS {
-        return Err(MemoryError::Bad(crate::tr!("Урок слишком длинный: нужно одно-два коротких предложения.")));
+        return Err(MemoryError::Bad(crate::tr!(services::lesson_is_too)));
     }
     Ok(said)
 }
@@ -430,7 +430,7 @@ impl MemoryService {
         self.writing()?;
         let said = words_of(&proposal.text)?;
         if proposal.folder.trim().is_empty() {
-            return Err(MemoryError::Bad(crate::tr!("Такой рабочей папки нет.")));
+            return Err(MemoryError::Bad(crate::tr!(services::there_is_no_such_work)));
         }
         let folders = work_folders(self.settings());
         let origin = Origin::system();
@@ -487,7 +487,7 @@ impl MemoryService {
         let said = words_of(said)?;
         let folders = work_folders(self.settings());
         if !folders.iter().any(|known| known.id == folder) {
-            return Err(MemoryError::Bad(crate::tr!("Такой рабочей папки нет.")));
+            return Err(MemoryError::Bad(crate::tr!(services::there_is_no_such_work)));
         }
         let (actor_kind, actor_id, who) = actor_of(actor, &origin);
         let written = self.db().transaction(|c| {

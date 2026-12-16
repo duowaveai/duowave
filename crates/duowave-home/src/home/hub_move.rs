@@ -60,9 +60,9 @@ pub fn epoch(settings: &SettingsService) -> u64 {
 /// A people's word for a place.
 pub fn place_words(place: HubPlace) -> String {
     match place {
-        HubPlace::Home => crate::tr!("Дома"),
-        HubPlace::Own => crate::tr!("На своём сервере"),
-        HubPlace::Cloud => crate::tr!("В облаке DuoWave"),
+        HubPlace::Home => crate::tr!(hub::at_home),
+        HubPlace::Own => crate::tr!(hub::on_your_own),
+        HubPlace::Cloud => crate::tr!(hub::in_duowave_cloud),
     }
 }
 
@@ -73,9 +73,9 @@ pub fn regulator_fits(away: Away, place: HubPlace) -> Result<(), ApiError> {
         return Ok(());
     }
     Err(ApiError::conflict(match (place, away) {
-        (HubPlace::Own, _) => crate::tr!("Хаб сейчас на сервере: сначала верните его домой."),
-        (HubPlace::Cloud, Away::Home) => crate::tr!("Хаб сейчас в облаке DuoWave: сначала верните его домой."),
-        _ => crate::tr!("Хаб сейчас в облаке DuoWave: сначала перенесите его домой или на свой сервер."),
+        (HubPlace::Own, _) => crate::tr!(hub::hub_is_on),
+        (HubPlace::Cloud, Away::Home) => crate::tr!(hub::hub_is_in),
+        _ => crate::tr!(hub::hub_is_in_duowave),
     }))
 }
 
@@ -85,9 +85,9 @@ pub fn place_allowed(away: Away, place: HubPlace) -> Result<(), ApiError> {
         return Ok(());
     }
     Err(ApiError::conflict(match (away, place) {
-        (Away::Home, HubPlace::Own) => crate::tr!("Регулятор «Только дома» не пускает хаб на сервер."),
-        (Away::Home, _) => crate::tr!("Регулятор «Только дома» не пускает хаб в облако DuoWave."),
-        _ => crate::tr!("Регулятор «Дом и моё облако» не пускает хаб в облако DuoWave."),
+        (Away::Home, HubPlace::Own) => crate::tr!(hub::regulator_home_only),
+        (Away::Home, _) => crate::tr!(hub::regulator_home_only_keeps),
+        _ => crate::tr!(hub::regulator_home_and),
     }))
 }
 
@@ -96,7 +96,7 @@ pub fn admin_at_home(caller: &Caller) -> Result<(), ApiError> {
     use crate::core::identity::principal::PrincipalKind;
     let principal = caller.permitted(USERS_MANAGE)?;
     if principal.kind != PrincipalKind::User {
-        return Err(ApiError::forbidden(crate::tr!("Хаб переносит только администратор дома.")));
+        return Err(ApiError::forbidden(crate::tr!(hub::only_admin_of)));
     }
     caller.zone_at_least(Zone::Home)
 }
@@ -274,11 +274,7 @@ impl HubMove {
     }
 
     fn state_dir(&self) -> Result<std::path::PathBuf, ApiError> {
-        self.config
-            .skills
-            .state_dir
-            .clone()
-            .ok_or_else(|| ApiError::conflict(crate::tr!("У этого хаба нет папки данных.")))
+        self.config.skills.state_dir.clone().ok_or_else(|| ApiError::conflict(crate::tr!(hub::this_hub_has)))
     }
 
     fn own_home(&self) -> String {
@@ -341,59 +337,45 @@ impl HubMove {
     /// «Сделать хабом»: the checks, then the move runs on its own; its view at once.
     pub fn start(self: &Arc<Self>, helper: &str, actor: Option<Actor>) -> Result<MoveView, ApiError> {
         if self.seat.get().is_none() || self.placement.role() == crate::placement::service::Role::Station {
-            return Err(ApiError::conflict(crate::tr!(
-                "Хаб на колонке пока не переезжает: переносится только хаб на компьютере или сервере."
-            )));
+            return Err(ApiError::conflict(crate::tr!(hub::hub_on_speaker)));
         }
         // A Турбо of a hub on a station holds a copy of the home: moved from here, the home would have two hubs.
         if let Some(station) = self.seat.get().and_then(|seat| seat.hub_on_station()) {
-            return Err(ApiError::conflict(crate::tr!(
-                "Хаб этого дома на колонке «{station}». Сначала верните его на этот компьютер: «Вернуть хаб на компьютер» в окне колонки.",
-                station = station
-            )));
+            return Err(ApiError::conflict(crate::tr!(hub::this_home_s, station = station)));
         }
         if self.moved().is_some() {
-            return Err(ApiError::conflict(crate::tr!("Хаб уже переехал отсюда.")));
+            return Err(ApiError::conflict(crate::tr!(hub::hub_has_already)));
         }
         let entry = self
             .helpers
             .entry(helper)
             .filter(|entry| entry.id != HOME_COMPUTER)
-            .ok_or_else(|| ApiError::not_found(crate::tr!("Такого Турбо нет.")))?;
+            .ok_or_else(|| ApiError::not_found(crate::tr!(hub::there_is_no_such)))?;
         // The relay carries the panel from outside and keeps no home: it answers no move (owner's hand check 15.12).
         if self.helpers.is_relay(&entry.id) {
-            return Err(ApiError::conflict(crate::tr!(
-                "Пересылка не может стать хабом. Хаб переносится только на Турбо."
-            )));
+            return Err(ApiError::conflict(crate::tr!(hub::relay_cannot_become)));
         }
         let view = self
             .helpers
             .views()
             .into_iter()
             .find(|view| view.id == entry.id)
-            .ok_or_else(|| ApiError::not_found(crate::tr!("Такого Турбо нет.")))?;
+            .ok_or_else(|| ApiError::not_found(crate::tr!(hub::there_is_no_such)))?;
         if !view.enabled || view.state != HelperState::Up {
-            return Err(ApiError::conflict(crate::tr!("«{name}» сейчас не на связи.", name = entry.name.clone())));
+            return Err(ApiError::conflict(crate::tr!(hub::name_is_not, name = entry.name.clone())));
         }
-        let remote = self.helpers.remote(&entry).filter(|remote| remote.linked()).ok_or_else(|| {
-            ApiError::conflict(crate::tr!("Хаб переносится только на Турбо, подключённый ключом подключения."))
-        })?;
+        let remote = self
+            .helpers
+            .remote(&entry)
+            .filter(|remote| remote.linked())
+            .ok_or_else(|| ApiError::conflict(crate::tr!(hub::hub_moves_only)))?;
         if view.contract.unwrap_or(0) < CONTRACT {
-            return Err(ApiError::conflict(crate::tr!(
-                "На «{name}» DuoWave постарше: обновите его, чтобы перенести хаб.",
-                name = entry.name.clone()
-            )));
+            return Err(ApiError::conflict(crate::tr!(hub::name_runs_older, name = entry.name.clone())));
         }
         let name = entry.name.clone();
         let refused = match remote.status().and_then(|status| status.hub_take) {
-            Some(HubTake::HelpOff) => Some(crate::tr!(
-                "На «{name}» выключено «Помогать хабу»: включите его там, тогда хаб можно перенести туда.",
-                name = name
-            )),
-            Some(HubTake::OtherHome) => Some(crate::tr!(
-                "«{name}» только даёт силы этому дому: хаб переносится на Турбо, который подключён к хабу этого дома.",
-                name = name
-            )),
+            Some(HubTake::HelpOff) => Some(crate::tr!(hub::help_hub_is, name = name)),
+            Some(HubTake::OtherHome) => Some(crate::tr!(hub::name_only_lends, name = name)),
             Some(HubTake::Yes) | None => None,
         };
         if let Some(refused) = refused {
@@ -401,9 +383,7 @@ impl HubMove {
         }
         let state_dir = self.state_dir()?;
         if self.seat.get().is_some_and(|seat| seat.addresses().is_empty()) {
-            return Err(ApiError::conflict(crate::tr!(
-                "Новый хаб не сможет связаться с этим компьютером: задайте ему «Адрес снаружи»."
-            )));
+            return Err(ApiError::conflict(crate::tr!(hub::new_hub_cannot)));
         }
         place_allowed(self.helpers.away(), target_place(&entry, None))?;
         let to = entry.helper_id.clone().unwrap_or_default();
@@ -425,7 +405,7 @@ impl HubMove {
         {
             let mut run = locked(&self.run);
             if run.as_ref().is_some_and(|run| run.view.stage.running()) {
-                return Err(ApiError::conflict(crate::tr!("Хаб уже переезжает.")));
+                return Err(ApiError::conflict(crate::tr!(hub::hub_is_already)));
             }
             let mut urls = vec![entry.url.clone()];
             urls.extend(entry.also.iter().cloned());
@@ -456,12 +436,10 @@ impl HubMove {
     pub fn abort(&self, actor: Option<Actor>) -> Result<MoveView, ApiError> {
         let mut run = locked(&self.run);
         let Some(run) = run.as_mut().filter(|run| run.view.stage.running()) else {
-            return Err(ApiError::conflict(crate::tr!("Хаб сейчас не переезжает.")));
+            return Err(ApiError::conflict(crate::tr!(hub::hub_is_not)));
         };
         if !run.view.stage.abortable() {
-            return Err(ApiError::conflict(crate::tr!(
-                "Новый хаб уже взял дом: вернуть хаб сюда можно новым переездом оттуда."
-            )));
+            return Err(ApiError::conflict(crate::tr!(hub::new_hub_has)));
         }
         run.actor = actor.or(run.actor.take());
         run.cancel.cancel();
@@ -482,12 +460,10 @@ impl HubMove {
     pub fn stay(&self, actor: Option<Actor>) -> Result<MoveView, ApiError> {
         let mut run = locked(&self.run);
         let Some(run) = run.as_mut().filter(|run| run.view.stage == Stage::Committed) else {
-            return Err(ApiError::conflict(crate::tr!("Хаб сейчас не ждёт нового.")));
+            return Err(ApiError::conflict(crate::tr!(hub::hub_is_not_waiting)));
         };
         if !run.committed.is_some_and(|at| at.elapsed() >= STAY_AFTER) {
-            return Err(ApiError::conflict(crate::tr!(
-                "Новый хаб ещё ставит дом. Остаться хабом здесь можно через четверть часа после переноса."
-            )));
+            return Err(ApiError::conflict(crate::tr!(hub::new_hub_is)));
         }
         self.settings.set(&HUB_EPOCH, &(run.view.epoch + 1), actor.clone())?;
         run.staying = true;
@@ -514,13 +490,8 @@ impl HubMove {
         })
         .await
         .map_err(|error| Ended::Failed(error.to_string()))?;
-        hub_install::room(state_dir, hub_install::room_to_pack(size)).map_err(|(need, free)| {
-            Ended::Refused(crate::tr!(
-                "На этом хабе мало места для переезда: нужно около {need}, свободно {free}.",
-                need = need,
-                free = free
-            ))
-        })?;
+        hub_install::room(state_dir, hub_install::room_to_pack(size))
+            .map_err(|(need, free)| Ended::Refused(crate::tr!(hub::this_hub_is, need = need, free = free)))?;
         let asked = json!({
             "move": id, "home": self.own_home(), "epoch": epoch, "from": me.id, "fromName": me.name, "bytes": size,
         });
@@ -547,9 +518,7 @@ impl HubMove {
         let seat = self.seat.get().cloned().ok_or_else(|| Ended::Failed("no seat".into()))?;
         let urls = seat.addresses();
         if urls.is_empty() {
-            return Err(Ended::Failed(crate::tr!(
-                "Новый хаб не сможет связаться с этим компьютером: задайте ему «Адрес снаружи»."
-            )));
+            return Err(Ended::Failed(crate::tr!(hub::new_hub_cannot)));
         }
         let key = seat.arm();
         self.set_stage(id, Stage::Committing, None);
@@ -614,7 +583,7 @@ impl HubMove {
             match state["state"].as_str() {
                 Some("failed") => {
                     let why = state["why"].as_str().unwrap_or_default().to_string();
-                    return Err(Ended::Failed(crate::tr!("Новый хаб не смог поставить дом: {why}", why = why)));
+                    return Err(Ended::Failed(crate::tr!(hub::new_hub_could, why = why)));
                 }
                 Some("installed") => {
                     self.step_down(waiting);
@@ -716,7 +685,7 @@ impl HubMove {
             Ended::Aborted => (Stage::Aborted, "aborted", None),
             Ended::Refused(why) => (Stage::Failed, "refused", Some(why)),
             Ended::Failed(why) => (Stage::Failed, "failed", Some(why)),
-            Ended::Stayed => (Stage::Failed, "stayed", Some(crate::tr!("Хаб остался здесь: новый хаб не взял дом."))),
+            Ended::Stayed => (Stage::Failed, "stayed", Some(crate::tr!(hub::hub_stayed_here))),
         };
         self.set_stage(id, stage, why.clone());
         let (view, to, actor, ms) = match locked(&self.run).as_ref() {
@@ -877,18 +846,16 @@ impl HubMove {
 
     fn taking_checks(&self, link: &LinkOrigin, epoch: Option<u64>) -> Result<std::path::PathBuf, ApiError> {
         if self.seat.get().is_none() {
-            return Err(ApiError::conflict(crate::tr!("Хабом может стать только компьютер или сервер.")));
+            return Err(ApiError::conflict(crate::tr!(hub::only_computer_or)));
         }
         if locked(&self.run).as_ref().is_some_and(|run| run.view.stage.running()) {
-            return Err(ApiError::conflict(crate::tr!("Этот хаб сам сейчас переезжает.")));
+            return Err(ApiError::conflict(crate::tr!(hub::this_hub_is_moving)));
         }
         if let Some(epoch) = epoch {
             let known =
                 self.settings.get(&HUB_EPOCHS, None).unwrap_or_default().get(&link.home.id).copied().unwrap_or(0);
             if epoch <= known {
-                return Err(ApiError::conflict(crate::tr!(
-                    "Этот Турбо уже знает хаб этого дома новее: переезд с этого хаба не нужен."
-                )));
+                return Err(ApiError::conflict(crate::tr!(hub::this_turbo_already)));
             }
         }
         self.state_dir()
@@ -927,11 +894,7 @@ impl HubMove {
                     size.map(|size| hub_install::room(&state_dir, hub_install::room_to_take(size)))
                 {
                     hub_install::abort(&state_dir, &id);
-                    return Err(ApiError::conflict(crate::tr!(
-                        "На новом хабе мало места для дома: нужно около {need}, свободно {free}.",
-                        need = need,
-                        free = free
-                    )));
+                    return Err(ApiError::conflict(crate::tr!(hub::new_hub_is_short, need = need, free = free)));
                 }
                 tracing::info!(target: "home", "hub move {id}: «{}» offers this computer the hub", told.from_name);
             }
@@ -1069,7 +1032,7 @@ async fn ask(remote: &RemoteHelper, what: &str, body: &Value) -> Result<Value, S
         .timeout(ASK)
         .send()
         .await
-        .map_err(|error| crate::tr!("Турбо не ответил: {error}", error = error.to_string()))?;
+        .map_err(|error| crate::tr!(hub::turbo_did_not, error = error.to_string()))?;
     answer(response).await
 }
 
@@ -1092,7 +1055,7 @@ async fn send_piece(
         .timeout(PIECE_WAIT)
         .send()
         .await
-        .map_err(|error| crate::tr!("Турбо не ответил: {error}", error = error.to_string()))?;
+        .map_err(|error| crate::tr!(hub::turbo_did_not, error = error.to_string()))?;
     answer(response).await.map(drop)
 }
 
@@ -1100,14 +1063,14 @@ async fn answer(response: reqwest::Response) -> Result<Value, String> {
     let status = response.status();
     // A Турбо of a build before the move has no `/home/v1/hub/*`.
     if status == reqwest::StatusCode::NOT_FOUND {
-        return Err(crate::tr!("На Турбо DuoWave постарше: обновите его, чтобы перенести хаб."));
+        return Err(crate::tr!(hub::turbo_runs_older));
     }
     let body: Value = response.json().await.unwrap_or(Value::Null);
     if status.is_success() {
         return Ok(body);
     }
     let said = body.get("error").and_then(Value::as_str).or_else(|| body.get("message").and_then(Value::as_str));
-    Err(said.map(str::to_string).unwrap_or_else(|| crate::tr!("Турбо отказал ({status}).", status = status.as_u16())))
+    Err(said.map(str::to_string).unwrap_or_else(|| crate::tr!(hub::turbo_refused_status, status = status.as_u16())))
 }
 
 // ── The routes ──
@@ -1186,9 +1149,7 @@ impl HubMove {
     /// «Удалить старые копии»: what moves left here goes, never while the hub moves (docs/plans/self-host.md, 2.3).
     pub async fn remove_kept(&self, actor: Option<Actor>) -> Result<(), ApiError> {
         if self.paused() || locked(&self.run).as_ref().is_some_and(|run| run.view.stage.running()) {
-            return Err(ApiError::conflict(crate::tr!(
-                "Хаб переезжает: старые копии можно удалить, когда он закончит."
-            )));
+            return Err(ApiError::conflict(crate::tr!(hub::hub_is_moving)));
         }
         let (state_dir, config) = (self.state_dir()?, self.config.clone());
         let (count, bytes) = tokio::task::spawn_blocking(move || hub_install::remove_kept(&state_dir, &config))
@@ -1219,7 +1180,7 @@ async fn set_place(Uses(hub): Uses<Arc<HubMove>>, caller: Caller, Body(body): Bo
         .get("place")
         .and_then(Value::as_str)
         .and_then(HubPlace::parse)
-        .ok_or_else(|| ApiError::bad_request(crate::tr!("place: home, own или cloud.")))?;
+        .ok_or_else(|| ApiError::bad_request(crate::tr!(hub::place_home_own)))?;
     let away = hub.settings.get(&AWAY_SETTING, None).unwrap_or_default();
     place_allowed(away, place)?;
     hub.settings.set(&HUB_PLACE, &place, caller.actor())?;
@@ -1281,8 +1242,7 @@ pub async fn pause_guard(
         let passes =
             ["/api/v1/home/hub", "/api/v1/auth/", "/via/", "/home/v1/"].iter().any(|start| path.starts_with(start));
         if path.starts_with("/api/") && !passes {
-            return ApiError::unavailable(crate::tr!("Хаб переезжает: изменения подождут, пока он не закончит."))
-                .into_response();
+            return ApiError::unavailable(crate::tr!(hub::hub_is_moving_changes)).into_response();
         }
     }
     next.run(request).await

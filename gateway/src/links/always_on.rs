@@ -209,7 +209,7 @@ impl TurboSleeper {
     fn tell(&self, turn: &Turn) {
         let Some(outbox) = self.outbox.upgrade() else { return };
         let day = now_ms() / (24 * 60 * 60_000);
-        let text = crate::tr!("Компьютер спит. Сделаю, когда проснётся.");
+        let text = crate::tr!(always_on::computer_is_asleep);
         let item = NewItem::new(&turn.key, sources::SYSTEM, Why::Asked, Urgency::Whenever, &text)
             .person(crate::talk::background::person_of(&turn.root))
             .idem(&format!("asleep:{}:{day}", turn.key));

@@ -133,7 +133,7 @@ async fn one(
 ) -> ApiResult<CourseView> {
     let principal = caller.permitted(JOURNAL_VIEW)?;
     if !course::valid_course(&id) || id == course::NONE {
-        return Err(ApiError::bad_request(crate::tr!("Нет такого хода.")));
+        return Err(ApiError::bad_request(crate::tr!(works::no_such_course)));
     }
     let after = query.get("after").and_then(|after| after.parse().ok());
     let view = blocking(move || course(&db, &id, after)).await?;
@@ -153,19 +153,19 @@ async fn find(
         blocking(move || of_work(&db, &work)).await?
     } else if let Some(request) = given("request") {
         let found = blocking(move || of_request(&db, &request)).await?;
-        found.ok_or_else(|| ApiError::not_found(crate::tr!("У этого запроса нет хода.")))?
+        found.ok_or_else(|| ApiError::not_found(crate::tr!(works::this_request_has)))?
     } else if let Some(folder) = given("folder") {
         let limit = query.get("limit").and_then(|limit| limit.parse().ok()).unwrap_or(500);
         blocking(move || of_folder(&db, &folder, limit)).await?
     } else {
-        return Err(ApiError::bad_request(crate::tr!("Нужна работа, запрос или папка.")));
+        return Err(ApiError::bad_request(crate::tr!(works::work_request_or)));
     };
     checked(principal, named(view, &talk.system_names()))
 }
 
 fn checked(principal: &Principal, view: CourseView) -> ApiResult<CourseView> {
     if !may_read(principal, &view) {
-        return Err(ApiError::forbidden(crate::tr!("Этот ход виден только хозяину дома.")));
+        return Err(ApiError::forbidden(crate::tr!(works::only_home_s)));
     }
     Ok(ok(view))
 }

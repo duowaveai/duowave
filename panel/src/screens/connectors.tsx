@@ -19,6 +19,7 @@ import {
     ConnectorState,
     ContactView,
     HarnessView,
+    McpCardIcon,
     OutboxLine,
     QuietHours,
     ProviderView,
@@ -69,22 +70,48 @@ const CONNECTOR_BRANDS: Record<string, BrandId> = {
 export const brandOf = (id: string, brand?: string): string | undefined => brand ?? CONNECTOR_BRANDS[id.replace(/^package\./, '')];
 
 /**
- * A connection's mark: its brand, else the colour icon of what it is (`icon`: the weather, an agent; scripts/app-icons.mjs),
- * else the first letter of its name (as the boards draw it).
+ * A connection's mark: its brand, else the mark its card brings (`cardIcon`, a catalog card's), else the colour icon
+ * of what it is (`icon`: the weather, an agent; scripts/app-icons.mjs), else the first letter of its name (as the
+ * boards draw it).
  */
-export function ConnectionMark({ brand, title, large, icon }: { brand?: string; title: string; large?: boolean; icon?: string }) {
+export function ConnectionMark({ brand, title, large, icon, cardIcon }: { brand?: string | null; title: string; large?: boolean; icon?: string; cardIcon?: McpCardIcon }) {
     if (brand && brand in BRANDS) return <BrandMark id={brand as BrandId} size={large ? 22 : 16} />;
+    if (cardIcon?.path) return <CardMark icon={cardIcon} size={large ? 22 : 16} />;
     const emoji = icon && Object.hasOwn(APP_EMOJI, icon) ? APP_EMOJI[icon] : undefined;
     if (emoji) return <Emoji icon={emoji} size={large ? 24 : 18} />;
     return <span class={`k-set-agent-mark${large ? ' is-lg' : ''}`}>{(title.trim()[0] ?? '·').toUpperCase()}</span>;
 }
 
 /** The mark in a round 32-point tile: the icon of a row. */
-export function ConnectionTile({ brand, title, icon }: { brand?: string; title: string; icon?: string }) {
+export function ConnectionTile({ brand, title, icon, cardIcon }: { brand?: string | null; title: string; icon?: string; cardIcon?: McpCardIcon }) {
     return (
         <Tile round>
-            <ConnectionMark brand={brand} icon={icon} title={title} />
+            <ConnectionMark brand={brand} icon={icon} cardIcon={cardIcon} title={title} />
         </Tile>
+    );
+}
+
+/** A colour of a card's mark as the hub checked it, `#rrggbb`; anything else is the text's colour. */
+const markColour = (colour?: string): string => (colour && /^#[0-9a-f]{6}$/i.test(colour) ? colour : 'currentColor');
+
+/**
+ * A card's own mark (docs/plans/connections.md, decision 8): its path data alone, drawn as BrandMark draws a brand, never
+ * markup from the card. The colour of each theme is in set-agent.css (`.k-set-agent-card-mark`): a theme change needs
+ * no new drawing.
+ */
+function CardMark({ icon, size }: { icon: McpCardIcon; size: number }) {
+    return (
+        <svg
+            class="k-set-agent-card-mark"
+            aria-hidden="true"
+            width={size}
+            height={size}
+            viewBox={icon.viewBox ?? '0 0 24 24'}
+            fill="currentColor"
+            style={{ '--k-card-dark': markColour(icon.dark), '--k-card-light': markColour(icon.light) }}
+        >
+            <path d={icon.path} fill-rule={icon.fillRule} />
+        </svg>
     );
 }
 

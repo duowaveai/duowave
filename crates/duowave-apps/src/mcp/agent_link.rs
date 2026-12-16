@@ -196,8 +196,8 @@ impl AgentKind {
         match self {
             AgentKind::Hermes => "Hermes".into(),
             AgentKind::Openclaw => "OpenClaw".into(),
-            AgentKind::Other => crate::tr!("Другой агент"),
-            AgentKind::Simple => crate::tr!("Простой агент"),
+            AgentKind::Other => crate::tr!(works::another_agent),
+            AgentKind::Simple => crate::tr!(own_agent::simple_agent),
         }
     }
 
@@ -265,11 +265,11 @@ impl AgentLink {
     /// «agent» in either; another as it was connected.
     fn shown(mut self) -> AgentLink {
         if self.kind == AgentKind::Simple {
-            self.title = crate::tr!("Простой агент");
+            self.title = crate::tr!(own_agent::simple_agent);
             self.names = AgentKind::Simple.names();
         }
         if self.own {
-            self.title = crate::tr!("Агент");
+            self.title = crate::tr!(works::agent);
             self.names = ["агент", "agent"].iter().map(|name| name.to_string()).collect();
         }
         self
@@ -382,10 +382,10 @@ impl Found {
     pub fn line(&self) -> String {
         match self.kind {
             AgentKind::Other if !self.model.is_empty() => {
-                crate::tr!("Агент отвечает. Модель: {model}.", model = &self.model)
+                crate::tr!(works::agent_answers_model, model = &self.model)
             }
-            AgentKind::Other => crate::tr!("Агент отвечает."),
-            kind => crate::tr!("{agent} отвечает.", agent = kind.title()),
+            AgentKind::Other => crate::tr!(works::agent_answers),
+            kind => crate::tr!(works::agent_answers_2, agent = kind.title()),
         }
     }
 }
@@ -404,18 +404,16 @@ pub fn address_of(said: &str) -> Result<String, String> {
             address = rest.trim_end_matches('/').to_string();
         }
     }
-    let wrong = || crate::tr!("Адрес начинается с http:// или https://, например http://127.0.0.1:8642.");
+    let wrong = || crate::tr!(works::address_starts_with);
     let url = url::Url::parse(&address).map_err(|_| wrong())?;
     if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none_or(str::is_empty) {
         return Err(wrong());
     }
     if !url.username().is_empty() || url.password().is_some() {
-        return Err(crate::tr!("Ключ вписывают в поле «Ключ», а не в адрес."));
+        return Err(crate::tr!(works::key_goes_into));
     }
     if url.scheme() == "http" && !in_home(&address) {
-        return Err(crate::tr!(
-            "Агента вне дома подключают только по https://. Так ключ не уходит в сеть открытым текстом."
-        ));
+        return Err(crate::tr!(works::agent_outside_home));
     }
     Ok(address)
 }
@@ -475,8 +473,8 @@ pub fn found_of(models: &[(String, String)]) -> Found {
 
 /// Whether an agent answers at the address with the key, and who it is; why not, in words.
 pub async fn check(client: &reqwest::Client, address: &str, key: &str) -> Result<Found, String> {
-    let nobody = || crate::tr!("По этому адресу никто не отвечает.");
-    let wrong_key = || crate::tr!("Ключ не подходит.");
+    let nobody = || crate::tr!(works::nobody_answers_at);
+    let wrong_key = || crate::tr!(works::key_does_not);
     let listed = client.get(format!("{address}/v1/models")).bearer_auth(key).timeout(CHECK_TIME).send().await;
     let listed = listed.map_err(|error| {
         tracing::info!(target: "mcp", "agent check at {address}: {}", crate::utils::http::why_failed(&error));
@@ -503,10 +501,10 @@ pub async fn check(client: &reqwest::Client, address: &str, key: &str) -> Result
         .map_err(|_| nobody())?;
     match asked.status().as_u16() {
         401 | 403 => Err(wrong_key()),
-        404 | 405 => Err(crate::tr!("Вход для заданий выключен. В OpenClaw его включает настройка chatCompletions.")),
+        404 | 405 => Err(crate::tr!(works::door_for_tasks)),
         200..=299 | 400 | 422 => Ok(Found { kind: AgentKind::Other, model: String::new(), models: Vec::new() }),
-        429 | 503 => Err(crate::tr!("Агент сейчас занят или ещё запускается. Попробуйте через минуту.")),
-        code => Err(crate::tr!("Агент ответил непонятно: код {code}.", code = code)),
+        429 | 503 => Err(crate::tr!(works::agent_is_busy)),
+        code => Err(crate::tr!(works::agent_gave_answer, code = code)),
     }
 }
 
@@ -897,7 +895,7 @@ fn approval_of(event: Option<&str>, value: &Value) -> Option<(Approval, String)>
         .iter()
         .find_map(|key| value.get(*key).and_then(Value::as_str).map(str::trim).filter(|what| !what.is_empty()))
         .map(|what| cut(what, 200))
-        .unwrap_or_else(|| crate::tr!("выполнить команду"));
+        .unwrap_or_else(|| crate::tr!(works::run_command));
     let generation = value.get("execution_generation").and_then(Value::as_i64);
     Some((Approval { run, request, choices, generation }, what))
 }
@@ -1151,9 +1149,9 @@ impl LinkedAgent {
     /// wait for an answer that never comes, and the person would see nothing (the hand check of 05.12).
     async fn answer_by_rights(&self, work: &str, approval: &Approval, allowed: bool, what: &str) -> Result<(), String> {
         let line = if allowed {
-            crate::tr!("Разрешено без вопроса: {what}", what = what)
+            crate::tr!(works::allowed_without_asking, what = what)
         } else {
-            crate::tr!("Не разрешено настройкой «Что ему можно»: {what}", what = what)
+            crate::tr!(works::not_allowed_by, what = what)
         };
         if let Err(refusal) = self.send_approval(approval, allowed).await {
             tracing::warn!(
@@ -1252,11 +1250,11 @@ impl LinkedAgent {
         // The sheet before the command (docs/plans/landing-chat-tasks.md §5): no agent part, the command in mono.
         let hub = super::sheet::Hub {
             who: self.line.who(),
-            wants: crate::tr!("выполнить команду"),
+            wants: crate::tr!(works::run_command),
             peek: None,
             code: Some(what.to_string()),
             icon: Some("command"),
-            facts: vec![(crate::tr!("Агент"), self.link.title.clone())],
+            facts: vec![(crate::tr!(works::agent), self.link.title.clone())],
             yes: super::sheet::Yes::Allow,
             always: false,
         };
@@ -1276,13 +1274,13 @@ impl LinkedAgent {
                     state: SystemState::Stopped,
                     why: match locked(&self.turns).get(&work).and_then(|turn| turn.stopped.clone()) {
                         Some(why) => why,
-                        None if self.off.is_cancelled() => crate::tr!("Агента отключили."),
-                        None => crate::tr!("Остановлено."),
+                        None if self.off.is_cancelled() => crate::tr!(works::agent_was_disconnected),
+                        None => crate::tr!(services::stopped),
                     },
                     text: String::new(),
                 }),
                 answered = tokio::time::timeout(ALL_TIME, self.turn(&work, messages)) => answered.unwrap_or_else(|_| {
-                    Err(Unanswered::failed(crate::tr!("Агент отвечал дольше трёх часов."), String::new()))
+                    Err(Unanswered::failed(crate::tr!(works::agent_took_more), String::new()))
                 }),
             };
             let answer = match answered {
@@ -1351,20 +1349,20 @@ impl LinkedAgent {
             .map_err(|error| {
                 tracing::info!(target: "mcp", "agent {}: {}", self.link.title, crate::utils::http::why_failed(&error));
                 self.saw(false);
-                Unanswered::failed(crate::tr!("Агент не отвечает по своему адресу."), String::new())
+                Unanswered::failed(crate::tr!(works::agent_does_not), String::new())
             })?;
         let status = sent.status();
         if !status.is_success() {
             let why = match status.as_u16() {
-                401 | 403 => crate::tr!("Агент не принял ключ. Подключите его заново."),
-                404 => crate::tr!("Вход для заданий у агента выключен."),
+                401 | 403 => crate::tr!(works::agent_did_not),
+                404 => crate::tr!(works::agent_s_door),
                 code => {
                     let body = sent.text().await.unwrap_or_default();
                     let said = serde_json::from_str::<Value>(&body)
                         .ok()
                         .and_then(|value| error_of(&value))
                         .unwrap_or_else(|| cut(body.trim(), 200));
-                    crate::tr!("Агент ответил ошибкой {code}: {said}", code = code, said = said)
+                    crate::tr!(works::agent_answered_with, code = code, said = said)
                 }
             };
             return Err(Unanswered::failed(why, String::new()));
@@ -1375,9 +1373,10 @@ impl LinkedAgent {
             .and_then(|kind| kind.to_str().ok())
             .is_some_and(|kind| kind.contains("text/event-stream"));
         if !streamed {
-            let value: Value = sent.json().await.map_err(|_| {
-                Unanswered::failed(crate::tr!("Агент ответил не так, как отвечают на задания."), String::new())
-            })?;
+            let value: Value = sent
+                .json()
+                .await
+                .map_err(|_| Unanswered::failed(crate::tr!(works::agent_did_not_answer), String::new()))?;
             let text = value.pointer("/choices/0/message/content").and_then(Value::as_str).unwrap_or_default();
             return answer_of(cut(text, TEXT_MAX), 0);
         }
@@ -1391,13 +1390,12 @@ impl LinkedAgent {
             let next = match self.silence {
                 Some(silence) => match tokio::time::timeout(silence, stream.next()).await {
                     Ok(next) => next,
-                    Err(_) => return Err(Unanswered::failed(crate::tr!("Агент молчит 15 минут."), text)),
+                    Err(_) => return Err(Unanswered::failed(crate::tr!(works::agent_has_been), text)),
                 },
                 None => stream.next().await,
             };
             let Some(chunk) = next else { break };
-            let chunk =
-                chunk.map_err(|_| Unanswered::failed(crate::tr!("Связь с агентом оборвалась."), text.clone()))?;
+            let chunk = chunk.map_err(|_| Unanswered::failed(crate::tr!(works::connection_to_agent), text.clone()))?;
             for (event, data) in reader.feed(&chunk) {
                 if data.trim() == "[DONE]" {
                     return answer_of(text, answer_from);
@@ -1407,11 +1405,7 @@ impl LinkedAgent {
                     match self.approval_for(work) {
                         Some(allowed) => {
                             if let Err(why) = self.answer_by_rights(work, &approval, allowed, &what).await {
-                                let why = crate::tr!(
-                                    "Агент спросил разрешение «{what}» и не принял ответ: {why}",
-                                    what = what,
-                                    why = why
-                                );
+                                let why = crate::tr!(works::agent_asked_to, what = what, why = why);
                                 return Err(Unanswered::failed(why, text));
                             }
                         }
@@ -1427,7 +1421,7 @@ impl LinkedAgent {
                 }
             }
             if text.len() > TEXT_MAX || reader.buffer.len() > TEXT_MAX {
-                let why = crate::tr!("Ответ агента длиннее мегабайта, дальше его не читаю.");
+                let why = crate::tr!(works::agent_s_answer);
                 return Err(Unanswered { state: SystemState::Unfinished, why, text: cut(&text, TEXT_MAX / 4) });
             }
             if said_at.elapsed() >= STEP_EVERY {
@@ -1478,11 +1472,11 @@ impl LinkedAgent {
         let why = outcome.summary.clone().unwrap_or_default();
         self.line.end_ours(work, state, outcome);
         let words = match state {
-            SystemState::Ready => crate::tr!("{agent} закончил: {title}", agent = &self.link.title, title = &title),
+            SystemState::Ready => crate::tr!(works::agent_finished_title, agent = &self.link.title, title = &title),
             // A stop the person asked for is no news for the phone.
             SystemState::Stopped => return,
             _ => {
-                crate::tr!("{agent} не закончил «{title}»: {why}", agent = &self.link.title, title = &title, why = &why)
+                crate::tr!(works::agent_did_not_finish, agent = &self.link.title, title = &title, why = &why)
             }
         };
         let phone = self.phone.clone();
@@ -1536,7 +1530,7 @@ fn innermost(said: &str) -> String {
 /// One event of the stream: its piece of text added; an error in it ends the turn.
 fn read_piece(value: &Value, text: &mut String) -> Result<(), Unanswered> {
     if let Some(said) = error_of(value) {
-        return Err(Unanswered::failed(crate::tr!("Агент сообщил об ошибке: {said}", said = said), text.clone()));
+        return Err(Unanswered::failed(crate::tr!(works::agent_reported_error, said = said), text.clone()));
     }
     if let Some(piece) = value.pointer("/choices/0/delta/content").and_then(Value::as_str) {
         text.push_str(piece);
@@ -1549,7 +1543,7 @@ fn read_piece(value: &Value, text: &mut String) -> Result<(), Unanswered> {
 fn answer_of(text: String, from: usize) -> Result<Answered, Unanswered> {
     let whole = text.trim();
     if whole.is_empty() {
-        return Err(Unanswered::failed(crate::tr!("Агент ничего не ответил."), String::new()));
+        return Err(Unanswered::failed(crate::tr!(works::agent_answered_nothing), String::new()));
     }
     let summary = text.get(from..).and_then(summary_of).or_else(|| summary_of(whole));
     Ok(Answered { text: whole.to_string(), summary })
@@ -1566,7 +1560,7 @@ impl WorkSystem for LinkedAgent {
             id: self.link.system(),
             title: self.link.title.clone(),
             names: self.link.names.clone(),
-            to: (self.link.own || self.link.kind == AgentKind::Simple).then(|| crate::tr!("агенту")),
+            to: (self.link.own || self.link.kind == AgentKind::Simple).then(|| crate::tr!(works::agent_2)),
             plug: "agent-link".into(),
             protocol: Some("OpenAI chat".into()),
             version: None,
@@ -1618,7 +1612,7 @@ impl WorkSystem for LinkedAgent {
             self.saw(here.is_ok());
         }
         if !self.present() {
-            return Err(Refusal::away(crate::tr!("{title} сейчас не отвечает.", title = self.link.title)));
+            return Err(Refusal::away(crate::tr!(works::title_does_not, title = self.link.title)));
         }
         // The built-in agent sees the chat's files at its machine's places (its rules know them).
         let task = match self.rules() {
@@ -1887,7 +1881,7 @@ impl AgentLinks {
             Err(why) => return failed(why),
         };
         if key.trim().is_empty() {
-            return failed(crate::tr!("Нужен ключ агента."));
+            return failed(crate::tr!(works::agent_s_key));
         }
         match check(&self.client, &address, key.trim()).await {
             Ok(found) => Checked {
@@ -1937,6 +1931,11 @@ impl AgentLinks {
             .is_some_and(|key| grants_for(&link).iter().all(|grant| key.grants.iter().any(|given| given == grant)))
     }
 
+    /// Whether the key kept for a connection is this one: the built-in agent's own key, as its settings have it.
+    pub fn keeps_key(&self, id: &str, key: &str) -> bool {
+        self.secrets.get(&secret_id(id)).as_deref() == Some(key)
+    }
+
     /// A kept key brought to its grants of now in place: no new connection, no restart. Whether it has them.
     pub fn refresh_grants(&self, keys: &crate::access::ApiKeysService, id: &str) -> bool {
         let Some(link) = self.links().into_iter().find(|link| link.id == id) else { return false };
@@ -1961,10 +1960,10 @@ impl AgentLinks {
     ) -> Result<LinkView, ApiError> {
         let mut links = self.links();
         let Some(link) = links.iter_mut().find(|link| link.id == id) else {
-            return Err(ApiError::not_found(crate::tr!("Такого агента нет.")));
+            return Err(ApiError::not_found(crate::tr!(works::there_is_no)));
         };
         if link.own || link.kind == AgentKind::Simple {
-            return Err(ApiError::bad_request(crate::tr!("Этот агент берёт задачи всегда.")));
+            return Err(ApiError::bad_request(crate::tr!(own_agent::this_agent_always)));
         }
         let before = link.takes;
         link.takes = on;
@@ -2035,7 +2034,7 @@ impl AgentLinks {
             }
             return Ok(());
         }
-        let title = crate::tr!("Простой агент");
+        let title = crate::tr!(own_agent::simple_agent);
         let made =
             keys.create(json!({ "name": title, "grants": SIMPLE_GRANTS }).as_object().expect("an object"), None)?;
         let id = made.key.id.clone();
@@ -2065,7 +2064,7 @@ impl AgentLinks {
     pub fn make_own(&self, id: &str) -> Result<(), ApiError> {
         let mut links = self.links();
         let Some(link) = links.iter_mut().find(|link| link.id == id) else {
-            return Err(ApiError::not_found(crate::tr!("Такого агента нет.")));
+            return Err(ApiError::not_found(crate::tr!(works::there_is_no)));
         };
         if link.own {
             return Ok(());
@@ -2094,14 +2093,14 @@ impl AgentLinks {
         let address = address_of(address).map_err(ApiError::bad_request)?;
         let key = key.trim();
         if key.is_empty() {
-            return Err(ApiError::bad_request(crate::tr!("Нужен ключ агента.")));
+            return Err(ApiError::bad_request(crate::tr!(works::agent_s_key)));
         }
         let found = check(&self.client, &address, key)
             .await
             .map_err(|why| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, why))?;
         let model = model.map(str::trim).filter(|model| !model.is_empty()).map(str::to_string);
         let model = model.unwrap_or_else(|| found.model.clone());
-        let title = if own { crate::tr!("Агент") } else { found.kind.title() };
+        let title = if own { crate::tr!(works::agent) } else { found.kind.title() };
         let made = keys.create(
             json!({ "name": title, "grants": grants_of(own) }).as_object().expect("an object"),
             actor.clone(),
@@ -2151,11 +2150,9 @@ impl AgentLinks {
     ) -> Result<(), ApiError> {
         let mut links = self.links();
         let link = links.iter().find(|link| link.id == id).cloned();
-        let link = link.ok_or_else(|| ApiError::not_found(crate::tr!("Такого агента нет.")))?;
+        let link = link.ok_or_else(|| ApiError::not_found(crate::tr!(works::there_is_no)))?;
         if link.kind == AgentKind::Simple {
-            return Err(ApiError::bad_request(crate::tr!(
-                "Простой агент не отключается здесь. Его выключают в настройках «Агент»."
-            )));
+            return Err(ApiError::bad_request(crate::tr!(own_agent::simple_agent_is)));
         }
         links.retain(|kept| kept.id != id);
         self.settings.set(&AGENT_LINKS, &links, actor.clone())?;
@@ -2308,7 +2305,7 @@ async fn forget_always(
 ) -> Result<StatusCode, ApiError> {
     caller.permitted(CONNECTORS_MANAGE)?;
     if !links.home.forget_always(&id, &tool) {
-        return Err(ApiError::not_found(crate::tr!("Это уже спрашивает разрешения.")));
+        return Err(ApiError::not_found(crate::tr!(works::this_asks_for)));
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -2354,10 +2351,10 @@ async fn task(
 ) -> ApiResult<Value> {
     let principal = caller.permitted(CONNECTORS_MANAGE)?;
     let link = links.links().into_iter().find(|link| link.id == id);
-    let link = link.ok_or_else(|| ApiError::not_found(crate::tr!("Такого агента нет.")))?;
+    let link = link.ok_or_else(|| ApiError::not_found(crate::tr!(works::there_is_no)))?;
     let task = field(&body, "task").trim();
     if task.is_empty() {
-        return Err(ApiError::bad_request(crate::tr!("Напишите, что поручить.")));
+        return Err(ApiError::bad_request(crate::tr!(works::write_what_to)));
     }
     let origin = crate::talk::origin::Origin::computer(crate::talk::origin::Activator::Text).of(principal);
     let pack = crate::talk::pack::of(talk.lang(&origin.device));

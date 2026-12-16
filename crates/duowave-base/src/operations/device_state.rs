@@ -446,11 +446,11 @@ impl Probe for Machine {
             missing.insert(
                 "temperature",
                 if cfg!(target_os = "macos") {
-                    crate::tr!("macOS не открывает температуру датчиков другим программам")
+                    crate::tr!(services::macos_does_not)
                 } else if cfg!(target_os = "linux") {
-                    crate::tr!("у этого устройства нет датчиков температуры, открытых для чтения")
+                    crate::tr!(services::this_device_has)
                 } else {
-                    crate::tr!("температуру этой системы шлюз не читает")
+                    crate::tr!(services::gateway_does_not)
                 },
             );
         }
@@ -460,7 +460,7 @@ impl Probe for Machine {
             used_percent: used_percent(counters.total_mb, counters.pool_mb),
         });
         if memory.is_none() {
-            missing.insert("memory", crate::tr!("память этой системы шлюз не читает"));
+            missing.insert("memory", crate::tr!(services::gateway_does_not_read));
         }
         let storage = system_memory::disk_mb(&self.storage).map(|(total_mb, free_mb)| Storage {
             of: self.storage_label.clone(),
@@ -469,7 +469,7 @@ impl Probe for Machine {
             used_percent: used_percent(total_mb, free_mb),
         });
         if storage.is_none() {
-            missing.insert("storage", crate::tr!("место на диске этой системы шлюз не читает"));
+            missing.insert("storage", crate::tr!(services::gateway_does_not_read_this));
         }
         let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
         let mhz = if cfg!(target_os = "linux") { cpu_mhz(Path::new("/sys/devices/system/cpu")) } else { None };
@@ -483,9 +483,9 @@ impl Probe for Machine {
             missing.insert(
                 "wifi",
                 if cfg!(target_os = "linux") {
-                    crate::tr!("нет подключения по Wi-Fi или ядро не говорит его сигнал")
+                    crate::tr!(services::no_wi_fi)
                 } else {
-                    crate::tr!("сигнал Wi-Fi этой системы шлюз не читает")
+                    crate::tr!(services::gateway_does_not_read_this_system)
                 },
             );
         }
@@ -603,7 +603,7 @@ impl DeviceState {
             Some(who) => who(),
             None => Me {
                 id: String::new(),
-                name: crate::tr!("Это устройство"),
+                name: crate::tr!(services::this_device),
                 kind: if crate::core::build::Profile::this().station { "station" } else { "computer" },
                 roles: Vec::new(),
             },
@@ -729,7 +729,7 @@ impl DeviceState {
                     "samples": samples,
                 }))
             }
-            other => Err(crate::tr!("у system/device нет умения «{handle}»", handle = other)),
+            other => Err(crate::tr!(services::system_device_has, handle = other)),
         }
     }
 
@@ -802,11 +802,7 @@ fn not_found(wanted: Option<&str>, all: &[Value]) -> String {
             )
         })
         .collect();
-    crate::tr!(
-        "устройства «{device}» не видно; видны: {known}",
-        device = wanted.unwrap_or_default(),
-        known = known.join(", ")
-    )
+    crate::tr!(services::device_device_is, device = wanted.unwrap_or_default(), known = known.join(", "))
 }
 
 #[cfg(test)]

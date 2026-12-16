@@ -157,10 +157,12 @@
 .k-chat-dot.is-out { background: var(--k-out); }
 .k-chat-dot.is-agent { background: var(--k-agent); }
 /* Where an answer was thought, a mark in the same colours: a house at home, a cloud out of it, the agent. */
-.k-chat-place { flex: none; color: var(--k-off); }
-.k-chat-place.is-own { color: var(--k-own); }
-.k-chat-place.is-out { color: var(--k-out); }
-.k-chat-place.is-agent { color: var(--k-agent); }
+/* Not `.k-chat-place`: that is the chat's place itself, and `flex: none` on it let the talk grow past the window, with no
+   scroll and the line out of sight (the owner's check 17.12). */
+.k-chat-where { flex: none; color: var(--k-off); }
+.k-chat-where.is-own { color: var(--k-own); }
+.k-chat-where.is-out { color: var(--k-out); }
+.k-chat-where.is-agent { color: var(--k-agent); }
 
 /* While it thinks: three dots of 6, each moving for a second; the tool it called beside them. Still with reduced motion. */
 .k-chat-bub.is-typing { flex-direction: row; align-items: center; gap: 4px; padding: 14px 16px; }

@@ -270,7 +270,7 @@ impl Joins {
     fn tidy(requests: &mut Vec<JoinRequest>, now: u64) {
         for request in requests.iter_mut() {
             if request.open() && now >= request.expires_ms {
-                request.end(JoinStatus::Closed, Some(crate::tr!("Код больше не действует: прошло 5 минут.")), now);
+                request.end(JoinStatus::Closed, Some(crate::tr!(placement::code_no_longer)), now);
             }
         }
         requests.retain(|request| request.open() || now.saturating_sub(request.ended_ms) < KEPT_MS);
@@ -289,17 +289,12 @@ impl Joins {
         let wait = self.asks.attempt(source, now);
         if wait > 0 {
             let minutes = wait.div_ceil(60_000).max(1);
-            return Err(ApiError::too_many(crate::tr!(
-                "Слишком много запросов — подождите {minutes} мин.",
-                minutes = minutes
-            )));
+            return Err(ApiError::too_many(crate::tr!(placement::too_many_requests, minutes = minutes)));
         }
         let mut requests = self.lock();
         Self::tidy(&mut requests, now);
         if requests.iter().filter(|request| request.open()).count() >= OPEN_AT_MOST {
-            return Err(ApiError::too_many(crate::tr!(
-                "У дома уже несколько запросов на подключение: подождите, пока они закончатся."
-            )));
+            return Err(ApiError::too_many(crate::tr!(placement::home_already_has)));
         }
         let asked =
             Asked { id: uuid(), token: random_hex(16), code: new_code(), expires_ms: now.saturating_add(CODE_MS) };
@@ -329,14 +324,14 @@ impl Joins {
         requests
             .iter_mut()
             .find(|request| request.id == id)
-            .ok_or_else(|| ApiError::not_found(crate::tr!("Такого запроса нет: он закончился или хаб перезапустился.")))
+            .ok_or_else(|| ApiError::not_found(crate::tr!(placement::there_is_no_such_request)))
     }
 
     /// The asker's own request: its token proves it.
     fn mine<'a>(requests: &'a mut [JoinRequest], id: &str, token: &str) -> Result<&'a mut JoinRequest, ApiError> {
         let request = Self::find(requests, id)?;
         if !same(token, &request.token) {
-            return Err(ApiError::forbidden(crate::tr!("Это не ваш запрос.")));
+            return Err(ApiError::forbidden(crate::tr!(placement::this_is_not_your)));
         }
         Ok(request)
     }
@@ -346,9 +341,9 @@ impl Joins {
             return Ok(());
         }
         Err(ApiError::conflict(request.why.clone().unwrap_or_else(|| match request.status {
-            JoinStatus::Joined => crate::tr!("Уже подключено."),
-            JoinStatus::Denied => crate::tr!("В доме ответили «Это не я»."),
-            _ => crate::tr!("Запрос закрыт."),
+            JoinStatus::Joined => crate::tr!(placement::already_connected),
+            JoinStatus::Denied => crate::tr!(placement::home_answered_that),
+            _ => crate::tr!(placement::request_is_closed),
         })))
     }
 
@@ -366,11 +361,7 @@ impl Joins {
         }
         request.tries_left = request.tries_left.saturating_sub(1);
         if request.tries_left == 0 {
-            request.end(
-                JoinStatus::Closed,
-                Some(crate::tr!("Три неверных кода: запрос закрыт. Попросите новый код.")),
-                now,
-            );
+            request.end(JoinStatus::Closed, Some(crate::tr!(placement::three_wrong_codes)), now);
         }
         Ok(CodeOutcome::Wrong { tries_left: request.tries_left })
     }
@@ -391,7 +382,7 @@ impl Joins {
         Self::tidy(&mut requests, now);
         let request = Self::find(&mut requests, id)?;
         Self::still_open(request)?;
-        request.end(JoinStatus::Denied, Some(crate::tr!("В доме ответили «Это не я»: подключение отклонено.")), now);
+        request.end(JoinStatus::Denied, Some(crate::tr!(placement::home_answered_that_s)), now);
         Ok(())
     }
 
@@ -510,23 +501,17 @@ fn changed(parts: &Parts, id: &str, change: &str, actor: Option<Actor>) {
 /// joined to a hub elsewhere by its address.
 fn centre_here(parts: &Parts) -> Result<(), ApiError> {
     if let Some((ear, _)) = super::ear::centre(&parts.settings, &parts.secrets) {
-        return Err(ApiError::conflict(crate::tr!(
-            "Это не хаб дома: подключайтесь к хабу, {address}.",
-            address = ear.address
-        )));
+        return Err(ApiError::conflict(crate::tr!(placement::this_is_not_home, address = ear.address)));
     }
     if let Some(address) = parts.computer.as_ref().and_then(|computer| computer.centre_address()) {
-        return Err(ApiError::conflict(crate::tr!(
-            "Это не хаб дома: подключайтесь к хабу, {address}.",
-            address = address
-        )));
+        return Err(ApiError::conflict(crate::tr!(placement::this_is_not_home, address = address)));
     }
     // Joined to a hub on another computer or a server by its address (docs/plans/self-host.md, 2.1): that hub takes
     // the joins.
     // A hub that moved from here to another device (docs/plans/self-host.md, 2.3) is that hub's device now.
     let moved = parts.settings.get(&super::hub_install::HUB_MOVED, None).map(|moved| moved.to_name);
     if let Some(name) = moved.or_else(|| parts.computer.as_ref().and_then(|computer| computer.hub_elsewhere())) {
-        return Err(ApiError::conflict(crate::tr!("Это не хаб дома: подключайтесь к хабу «{name}».", name = name)));
+        return Err(ApiError::conflict(crate::tr!(placement::this_is_not_home_s, name = name)));
     }
     Ok(())
 }
@@ -536,7 +521,7 @@ fn admin(caller: &Caller) -> Result<(), ApiError> {
     use crate::core::identity::principal::PrincipalKind;
     let principal = caller.permitted(USERS_MANAGE)?;
     if principal.kind != PrincipalKind::User {
-        return Err(ApiError::forbidden(crate::tr!("Запросы на подключение видят только администраторы дома.")));
+        return Err(ApiError::forbidden(crate::tr!(placement::only_home_s)));
     }
     Ok(())
 }
@@ -553,8 +538,8 @@ fn asker_name(body: &Value, kind: JoinKind) -> String {
         return name;
     }
     match kind {
-        JoinKind::Turbo => crate::tr!("Компьютер"),
-        JoinKind::Ear => crate::tr!("Колонка"),
+        JoinKind::Turbo => crate::tr!(services::computer),
+        JoinKind::Ear => crate::tr!(services::speaker),
     }
 }
 
@@ -562,12 +547,12 @@ async fn ask(Uses(parts): Uses<Parts>, caller: Caller, Body(body): Body<Value>) 
     caller.zone_at_least(Zone::Home)?;
     centre_here(&parts)?;
     let kind: JoinKind = serde_json::from_value(body.get("kind").cloned().unwrap_or(Value::Null))
-        .map_err(|_| ApiError::bad_request(crate::tr!("kind: turbo или ear")))?;
+        .map_err(|_| ApiError::bad_request(crate::tr!(placement::kind_turbo_or)))?;
     let link = match body.get("link") {
         None | Some(Value::Null) => None,
         Some(link) => Some(
             serde_json::from_value::<LinkOffer>(link.clone())
-                .map_err(|_| ApiError::bad_request(crate::tr!("link: url и key — адрес связи и ключ подключения")))?,
+                .map_err(|_| ApiError::bad_request(crate::tr!(placement::link_url_and)))?,
         ),
     };
     let name = asker_name(&body, kind);
@@ -615,9 +600,9 @@ async fn code(
         CodeOutcome::Wrong { tries_left } => {
             changed(&parts, &id, if tries_left == 0 { "closed" } else { "wrong" }, None);
             Err(ApiError::forbidden(if tries_left == 0 {
-                crate::tr!("Три неверных кода: запрос закрыт. Попросите новый код.")
+                crate::tr!(placement::three_wrong_codes)
             } else {
-                crate::tr!("Код не подошёл. Осталось попыток: {tries}.", tries = tries_left)
+                crate::tr!(placement::wrong_code_tries, tries = tries_left)
             }))
         }
         CodeOutcome::Right => {
@@ -670,7 +655,7 @@ async fn deny(Uses(parts): Uses<Parts>, caller: Caller, Path(id): Path<String>) 
 /// centre opens to the asker's own connection key. A failure closes the request and says why.
 async fn join(parts: &Parts, id: &str, actor: Option<Actor>) -> Result<Value, ApiError> {
     let Some((kind, link, name)) = parts.joins.kind_and_link(id) else {
-        return Err(ApiError::not_found(crate::tr!("Такого запроса нет: он закончился или хаб перезапустился.")));
+        return Err(ApiError::not_found(crate::tr!(placement::there_is_no_such_request)));
     };
     let made = grant(parts, kind, link, &name, actor).await;
     match made {
@@ -712,12 +697,8 @@ async fn grant(
             .await?;
             Ok(json!({ "helper": id }))
         }
-        (JoinKind::Turbo, None) => Err(ApiError::bad_request(crate::tr!(
-            "Хаб дома — компьютер: Турбо подключается к нему своим ключом подключения. Обновите DuoWave на этом компьютере."
-        ))),
-        (JoinKind::Ear, _) => Err(ApiError::conflict(crate::tr!(
-            "Ухом колонка подключается к хабу на колонке, а хаб этого дома — компьютер."
-        ))),
+        (JoinKind::Turbo, None) => Err(ApiError::bad_request(crate::tr!(placement::home_s_hub))),
+        (JoinKind::Ear, _) => Err(ApiError::conflict(crate::tr!(placement::speaker_joins_as))),
     }
 }
 

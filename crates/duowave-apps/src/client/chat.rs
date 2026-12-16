@@ -818,9 +818,9 @@ async fn offer_answer(
     Body(body): Body<Value>,
 ) -> ApiResult<Value> {
     let principal = signed_in(&caller)?;
-    let line: i64 = line.parse().map_err(|_| ApiError::not_found(crate::tr!("Такой карточки нет.")))?;
+    let line: i64 = line.parse().map_err(|_| ApiError::not_found(crate::tr!(works::no_such_card)))?;
     let answer = crate::talk::offers::Answer::of(&body)
-        .ok_or_else(|| ApiError::bad_request(crate::tr!("Ответ карточки: start, decline или resume.")))?;
+        .ok_or_else(|| ApiError::bad_request(crate::tr!(works::card_s_answer)))?;
     Ok(ok(crate::talk::offers::answer(&chat, &principal, line, answer, now_ms())?))
 }
 
@@ -1053,7 +1053,7 @@ async fn save_fields(
             .needs
             .iter()
             .find(|need| need.key == key)
-            .ok_or_else(|| ApiError::field(&key, crate::tr!("Такого поля этой вещи не нужно.")))?;
+            .ok_or_else(|| ApiError::field(&key, crate::tr!(works::this_thing_needs)))?;
         let value = match value {
             Value::String(text) => Value::String(text.trim().to_string()),
             value => value,
@@ -1062,18 +1062,18 @@ async fn save_fields(
             value.as_array().is_some_and(Vec::is_empty) && need.r#type == crate::plugins::manifest::SettingType::List;
         if value.is_null() || value.as_str() == Some("") || no_items {
             let empty = if need.r#type == crate::plugins::manifest::SettingType::List {
-                crate::tr!("Добавьте хотя бы один.")
+                crate::tr!(works::add_at_least)
             } else if need.secret {
-                crate::tr!("Вставьте ключ.")
+                crate::tr!(works::paste_key)
             } else {
-                crate::tr!("Впишите значение.")
+                crate::tr!(works::fill_in_value)
             };
             return Err(ApiError::field(&key, empty));
         }
         values.insert(key, value);
     }
     if values.is_empty() {
-        return Err(ApiError::bad_request(crate::tr!("Нечего сохранять.")));
+        return Err(ApiError::bad_request(crate::tr!(works::nothing_to_save)));
     }
     if plugins.installed(&draft.id).is_some() {
         plugins.set_settings(&draft.id, &values, None).await?;
@@ -1092,8 +1092,8 @@ async fn save_fields(
         draft.needs.iter().filter(|need| values.contains_key(&need.key)).collect();
     let titles: Vec<String> = saved.iter().map(|need| need.title.clone()).collect();
     let text = match saved.as_slice() {
-        [one] if one.secret => crate::tr!("Ключ «{title}» сохранён.", title = one.title),
-        _ => crate::tr!("Сохранено: {titles}.", titles = titles.join(", ")),
+        [one] if one.secret => crate::tr!(works::key_title_saved, title = one.title),
+        _ => crate::tr!(works::saved_titles, titles = titles.join(", ")),
     };
     threads::append(
         chat.db(),

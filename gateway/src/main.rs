@@ -19,6 +19,7 @@
 //!   duowave call-sim [--url …] [--play voice.wav] [--record heard.wav] [--answer-after 1500] [--call "Мама"]
 //!                                                             a station for our calls (PC build)
 //!   duowave livekit-token --name "Мама" [--days 30]           a LiveKit room access for an app (PC build)
+//!   duowave set-from-plugin <plugin> <out> --id p-…          a Claude plugin's folder as a catalog set's folder
 
 /// The station's memory (Lite 2: ~120 MB free and no swap). musl's own allocator (mallocng) never gave back what a
 /// burst left broken up: the panel's lists, a dozen requests at once from the computer, took the gateway from 15 to

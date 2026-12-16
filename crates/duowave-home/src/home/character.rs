@@ -160,12 +160,7 @@ fn gb(mb: u64) -> String {
 pub fn no_room(model: &str, need_mb: u64, free_mb: u64) -> ApiError {
     ApiError::new(
         axum::http::StatusCode::INSUFFICIENT_STORAGE,
-        crate::tr!(
-            "Модель {model} не поместится: нужно {need} ГБ, свободно {free} ГБ.",
-            model = model,
-            need = gb(need_mb),
-            free = gb(free_mb)
-        ),
+        crate::tr!(placement::model_model_will, model = model, need = gb(need_mb), free = gb(free_mb)),
     )
 }
 
@@ -265,7 +260,7 @@ async fn answer_pending(Uses(parts): Uses<Parts>, caller: Caller, Body(answer): 
         }
     }
     let Some(remote) = voice_turbo(&parts).filter(|remote| remote.up()) else {
-        return Err(ApiError::conflict(crate::tr!("Компьютер с голосом не на связи — ответить ему пока нельзя.")));
+        return Err(ApiError::conflict(crate::tr!(services::computer_with_voice)));
     };
     let request = crate::utils::http::client()
         .post(format!("{}/home/v1/voice/pending", remote.base().trim_end_matches('/')))
@@ -308,7 +303,9 @@ async fn asked(
 ) -> Result<(Value, Option<String>), ApiError> {
     let character = match (&which.character, &which.package) {
         (Some(id), _) => Some(
-            characters.character(id).ok_or_else(|| ApiError::not_found(crate::tr!("Нет персонажа {id}.", id = id)))?,
+            characters
+                .character(id)
+                .ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_character, id = id)))?,
         ),
         (None, Some(package)) => characters.of_package(package),
         (None, None) => return Err(ApiError::bad_request("character или package".to_string())),
@@ -322,7 +319,7 @@ async fn asked(
     let entry = feed
         .as_ref()
         .and_then(|feed| feed.find(&package, None))
-        .ok_or_else(|| ApiError::not_found(crate::tr!("В каталоге нет «{id}».", id = package)))?;
+        .ok_or_else(|| ApiError::not_found(crate::tr!(plugins::catalog_has_no_id, id = package)))?;
     let voices: Vec<&str> = entry
         .needs
         .as_array()
@@ -390,10 +387,7 @@ async fn voice(Uses(parts): Uses<Parts>, caller: Caller, Query(which): Query<Whi
 async fn choose(Uses(parts): Uses<Parts>, caller: Caller, Body(choice): Body<Choice>) -> ApiResult<Value> {
     caller.permitted(MODELS_MANAGE)?;
     if !KNOWN_ENGINES.contains(&choice.engine.as_str()) {
-        return Err(ApiError::bad_request(crate::tr!(
-            "engine: одна из моделей голоса — {engines}.",
-            engines = KNOWN_ENGINES.join(", ")
-        )));
+        return Err(ApiError::bad_request(crate::tr!(placement::engine_one_of, engines = KNOWN_ENGINES.join(", "))));
     }
     let key = match (&choice.character, &choice.package) {
         (Some(id), _) => id.clone(),

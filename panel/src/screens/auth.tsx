@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { ApiError, PanelUser, api, deviceMark, problemOf, sessionStore } from '../api';
 import { Mascot } from '../ui/mascot';
-import { LANGUAGES, language, setLanguage, tr, useLanguage } from '../i18n';
+import { language, panelLanguages, setLanguage, tr, useLanguage, usePendingLanguage } from '../i18n';
 import { Button, Field, Input, Segments, Select } from '../kit/parts';
 import '../kit/areas/windows.css';
 
@@ -12,16 +12,25 @@ import '../kit/areas/windows.css';
  */
 function AuthLanguage() {
     const current = useLanguage();
+    const loading = usePendingLanguage();
     const choose = (code: string): void => void setLanguage(code);
-    if (LANGUAGES.length > 4)
+    const languages = panelLanguages();
+    if (languages.length > 4)
         return (
-            <Select aria-label={tr.settings.languageLabel} value={current} onChange={(event) => choose((event.target as HTMLSelectElement).value)}>
-                {LANGUAGES.map((entry) => (
-                    <option key={entry.code} value={entry.code} lang={entry.code}>
-                        {entry.name}
-                    </option>
-                ))}
-            </Select>
+            <>
+                <Select aria-label={tr.settings.languageLabel} value={loading ?? current} onChange={(event) => choose((event.target as HTMLSelectElement).value)}>
+                    {languages.map((entry) => (
+                        <option key={entry.code} value={entry.code} lang={entry.code}>
+                            {entry.name}
+                        </option>
+                    ))}
+                </Select>
+                {loading && (
+                    <p class="k-sub" aria-live="polite">
+                        {tr.settings.languageLoading}
+                    </p>
+                )}
+            </>
         );
     return (
         <Segments<string>
@@ -30,7 +39,7 @@ function AuthLanguage() {
             label={tr.settings.languageLabel}
             value={current}
             onChange={choose}
-            items={LANGUAGES.map((entry) => ({ id: entry.code, label: <span lang={entry.code}>{entry.name}</span>, aria: entry.name }))}
+            items={languages.map((entry) => ({ id: entry.code, label: <span lang={entry.code}>{entry.name}</span>, aria: entry.name }))}
         />
     );
 }

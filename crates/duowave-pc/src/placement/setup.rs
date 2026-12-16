@@ -84,7 +84,7 @@ async fn run(args: &[String]) -> Result<(), Stop> {
     let given = args.iter().find(|arg| !arg.starts_with('-')).cloned();
     let config = Config::from_process().map_err(|error| Stop(error.problems.join("; ")))?;
 
-    println!("{}", crate::tr!("DuoWave на колонку — шаг за шагом. До вашего «да» на колонке ничего не меняется."));
+    println!("{}", crate::tr!(placement::duowave_onto_speaker));
     let address = match given {
         Some(address) => address,
         None => find().await?,
@@ -97,25 +97,20 @@ async fn run(args: &[String]) -> Result<(), Stop> {
         // like a speaker without SSH, and the way out is not the wiki but a switch in the system settings.
         tracing::warn!("setup: {address}:{} gave no SSH banner: {missed}", ssh.port);
         let why = match missed {
-            NoBanner::Unreached(Unreached::NoRoute, _) if cfg!(target_os = "macos") => crate::tr!(
-                "Колонка не отвечает: она выключена, в другой сети — или macOS не дала этой программе доступ к домашней сети. Проверьте: «Системные настройки» → «Конфиденциальность и безопасность» → «Локальная сеть» — включите Терминал (или приложение, из которого запускали), либо запустите команду в приложении «Терминал»."
-            ),
-            NoBanner::Unreached(Unreached::NoRoute, _) => crate::tr!("До колонки нет пути из этой сети: она включена и в той же сети, что этот компьютер?"),
-            NoBanner::Unreached(Unreached::Timeout, _) => crate::tr!("Колонка не ответила за 3 секунды: она включена и в той же сети?"),
-            NoBanner::Unreached(Unreached::Refused, _) => crate::tr!("Колонка на связи, но SSH на ней не запущен."),
+            NoBanner::Unreached(Unreached::NoRoute, _) if cfg!(target_os = "macos") => {
+                crate::tr!(placement::speaker_does_not_answer)
+            }
+            NoBanner::Unreached(Unreached::NoRoute, _) => crate::tr!(placement::there_is_no_way),
+            NoBanner::Unreached(Unreached::Timeout, _) => crate::tr!(placement::speaker_did_not_answer),
+            NoBanner::Unreached(Unreached::Refused, _) => crate::tr!(placement::speaker_answers_but),
             NoBanner::Unreached(Unreached::Other, said) => said,
-            NoBanner::Silent => crate::tr!("Порт SSH на колонке открыт, но SSH не ответил за 5 секунд: колонка занята. Подождите минуту и попробуйте снова; не помогает — перезагрузите её."),
-            NoBanner::NotSsh(_) => crate::tr!("Порт SSH на колонке открыт, но связь сразу закрылась. Подождите пару минут и попробуйте снова; не помогает — перезагрузите колонку."),
+            NoBanner::Silent => crate::tr!(placement::speaker_s_ssh),
+            NoBanner::NotSsh(_) => crate::tr!(placement::speaker_s_ssh_port),
         };
-        let head = crate::tr!(
-            "На {address} не отвечает SSH (порт {port}). Нужна колонка с root и SSH — как их получить: {wiki}",
-            address = address,
-            port = ssh.port,
-            wiki = WIKI
-        );
+        let head = crate::tr!(placement::no_ssh_answers, address = address, port = ssh.port, wiki = WIKI);
         return Err(Stop(if why.is_empty() { head } else { format!("{why}\n{head}") }));
     }
-    println!("{}", crate::tr!("Вхожу на колонку {address} по SSH…", address = address));
+    println!("{}", crate::tr!(placement::signing_in_to, address = address));
     let mut options = ShellOptions {
         port: ssh.port,
         user: ssh.user.clone(),
@@ -146,17 +141,12 @@ async fn run(args: &[String]) -> Result<(), Stop> {
 
 /// The station in the home network: mDNS first; none — ask for its address; several — ask which.
 async fn find() -> Result<String, Stop> {
-    println!("{}", crate::tr!("Ищу колонку в домашней сети…"));
+    println!("{}", crate::tr!(placement::looking_for_speaker));
     let found = discover_stations(3000).await;
     match found.len() {
         0 => {
-            println!(
-                "{}",
-                crate::tr!(
-                    "Колонка не нашлась сама. Её адрес есть в приложении «Дом с Алисой» или в списке устройств роутера."
-                )
-            );
-            let address = ask(&crate::tr!("Адрес колонки (например, 192.168.1.20): "))?;
+            println!("{}", crate::tr!(placement::speaker_wasn_t));
+            let address = ask(&crate::tr!(placement::speaker_address_for))?;
             if address.is_empty() {
                 return Err(Stop(String::new()));
             }
@@ -164,21 +154,21 @@ async fn find() -> Result<String, Stop> {
         }
         1 => {
             let station = &found[0];
-            println!("{}", crate::tr!("Нашёл: {station}", station = label(station)));
+            println!("{}", crate::tr!(placement::found_station, station = label(station)));
             Ok(station.address.clone())
         }
         _ => {
             for (at, station) in found.iter().enumerate() {
                 println!("  {}. {}", at + 1, label(station));
             }
-            let choice = ask(&crate::tr!("Какую ставить? Номер: "))?;
+            let choice = ask(&crate::tr!(placement::which_one_number))?;
             choice
                 .trim()
                 .parse::<usize>()
                 .ok()
                 .and_then(|n| found.get(n.wrapping_sub(1)))
                 .map(|station| station.address.clone())
-                .ok_or_else(|| Stop(crate::tr!("Нет такого номера.")))
+                .ok_or_else(|| Stop(crate::tr!(placement::no_such_number)))
         }
     }
 }
@@ -196,9 +186,7 @@ fn label(station: &crate::stations::connect::discovery::FoundStation) -> String 
 /// person said no.
 async fn setup(config: &Config, address: &str, shell: &dyn StationShell, yes: bool) -> Result<Option<u16>, Stop> {
     // The look: reading only.
-    let text = run_ok(shell, &STEPS.read)
-        .await
-        .map_err(|_| Stop(crate::tr!("На колонке нет quasar.cfg: это точно Яндекс Станция?")))?;
+    let text = run_ok(shell, &STEPS.read).await.map_err(|_| Stop(crate::tr!(placement::there_is_no_quasar)))?;
     let facts = read_config(&text)?;
     let lines: Vec<String> = run_ok(shell, &STEPS.facts).await?.lines().map(str::to_string).collect();
     let free_kb = lines.first().and_then(|line| line.split_whitespace().nth(3)).and_then(|kb| kb.parse::<u64>().ok());
@@ -209,52 +197,42 @@ async fn setup(config: &Config, address: &str, shell: &dyn StationShell, yes: bo
     let installed = run_ok(shell, &format!("[ -x {BIN} ] && {BIN} version || true")).await.unwrap_or_default();
 
     println!();
-    let model = facts.device_type.clone().unwrap_or_else(|| crate::tr!("Яндекс Станция"));
+    let model = facts.device_type.clone().unwrap_or_else(|| crate::tr!(placement::smart_speaker));
     let firmware = facts.software_version.clone().unwrap_or_default();
-    println!("{}", crate::tr!("Колонка: {model}, прошивка {firmware}", model = model, firmware = firmware));
+    println!("{}", crate::tr!(placement::speaker_model_firmware, model = model, firmware = firmware));
     println!(
         "{}",
         match facts.points_to {
-            PointsTo::Yandex => crate::tr!("Голос сейчас идёт к Яндексу."),
-            PointsTo::Gateway => crate::tr!("Голос сейчас идёт на {url}", url = facts.addresses.url.clone()),
-            PointsTo::Other => crate::tr!("Голос сейчас идёт не к Яндексу: {url}", url = facts.addresses.url.clone()),
+            PointsTo::Yandex => crate::tr!(placement::its_voice_goes),
+            PointsTo::Gateway => crate::tr!(placement::its_voice_goes_to, url = facts.addresses.url.clone()),
+            PointsTo::Other => crate::tr!(placement::its_voice_goes_somewhere, url = facts.addresses.url.clone()),
         }
     );
     if !installed.trim().is_empty() {
-        println!(
-            "{}",
-            crate::tr!(
-                "DuoWave уже стоит ({version}): установлю поверх, данные останутся.",
-                version = installed.trim()
-            )
-        );
+        println!("{}", crate::tr!(placement::duowave_is_already, version = installed.trim()));
     }
 
     // What makes it impossible: not the station's processor, no room, no memory.
     if machine.trim() != "aarch64" {
-        return Err(Stop(crate::tr!("Колонка — {machine}, а сборка для колонки — aarch64.", machine = machine.trim())));
+        return Err(Stop(crate::tr!(placement::speaker_is_machine, machine = machine.trim())));
     }
     if let Some(free) = free_kb.filter(|free| *free < NEEDED_KB) {
-        return Err(Stop(crate::tr!(
-            "В /data свободно {free} МБ, а DuoWave нужно {needed} МБ.",
-            free = free / 1024,
-            needed = NEEDED_KB / 1024
-        )));
+        return Err(Stop(crate::tr!(placement::data_has_free, free = free / 1024, needed = NEEDED_KB / 1024)));
     }
     if let Some(free) = memory.filter(|free| *free < NEEDED_MEMORY_KB) {
         return Err(Stop(crate::tr!(
-            "У колонки свободно {free} МБ ОЗУ, а DuoWave нужно {needed} МБ.",
+            placement::speaker_has_free,
             free = free / 1024,
             needed = NEEDED_MEMORY_KB / 1024
         )));
     }
     if updates_on {
-        println!("{}", crate::tr!("Внимание: обновления от Яндекса не отключены. Обновление вернёт колонку к Яндексу и может закрыть root — отключите их по вики: {wiki}", wiki = WIKI));
+        println!("{}", crate::tr!(placement::note_firmware_updates, wiki = WIKI));
     }
 
     // What stands in the way: named; a mod with its own switch may be turned off, each after its own «да».
     if !found.is_empty() {
-        println!("\n{}", crate::tr!("Что на колонке может помешать:"));
+        println!("\n{}", crate::tr!(placement::what_on_speaker));
         let mut changed = false;
         for neighbour in &found {
             print_neighbour(neighbour);
@@ -262,16 +240,15 @@ async fn setup(config: &Config, address: &str, shell: &dyn StationShell, yes: bo
                 if yes {
                     continue;
                 }
-                println!("    {}", crate::tr!("Его же командой: {command}", command = switch));
-                if agree(&crate::tr!("    Выключить его? Файлы мода останутся. [да/нет] "))?
-                {
+                println!("    {}", crate::tr!(placement::by_its_own, command = switch));
+                if agree(&crate::tr!(placement::turn_it_off))? {
                     let command = neighbours::turn_off_command(&neighbour.id).unwrap_or_default();
                     match run_ok(shell, &command).await {
                         Ok(_) => {
-                            println!("    {}", crate::tr!("Выключен."));
+                            println!("    {}", crate::tr!(placement::turned_off));
                             changed = true;
                         }
-                        Err(error) => println!("    {}", crate::tr!("Не выключился: {why}", why = error)),
+                        Err(error) => println!("    {}", crate::tr!(placement::didn_t_turn, why = error)),
                     }
                 }
             }
@@ -282,70 +259,60 @@ async fn setup(config: &Config, address: &str, shell: &dyn StationShell, yes: bo
         }
         let blocking: Vec<&Neighbour> = found.iter().filter(|n| n.severity == Severity::Blocks).collect();
         if !blocking.is_empty() {
-            println!("\n{}", crate::tr!("С этим DuoWave, скорее всего, не заработает:"));
+            println!("\n{}", crate::tr!(placement::with_this_duowave));
             for neighbour in &blocking {
                 println!("  - {}", name_of(neighbour));
             }
-            if yes || !agree(&crate::tr!("Всё равно ставить? [да/нет] "))? {
-                return Err(Stop(crate::tr!("Ничего не менял. Выключите мешающее и запустите установку снова.")));
+            if yes || !agree(&crate::tr!(placement::install_anyway_yes))? {
+                return Err(Stop(crate::tr!(placement::nothing_was_changed)));
             }
         }
     }
 
     // The plan, then the «да».
-    println!("\n{}", crate::tr!("Что будет:"));
-    println!("  - {}", crate::tr!("программа DuoWave — в {dir} на колонке (около 20 МБ);", dir = DIR));
+    println!("\n{}", crate::tr!(placement::what_will_happen));
+    println!("  - {}", crate::tr!(placement::duowave_program_goes, dir = DIR));
+    println!("  - {}", crate::tr!(placement::speaker_s_voice_goes_to_it));
+    println!("  - {}", crate::tr!(placement::speaker_reboots_about));
     println!(
         "  - {}",
-        crate::tr!("голос колонки — на неё; файл прошивки quasar.cfg не меняется, поверх него ляжет наша копия;")
+        crate::tr!(placement::return_speaker_to, restore = RESTORE_SCRIPT, uninstall = UNINSTALL_SCRIPT)
     );
-    println!("  - {}", crate::tr!("колонка перезагрузится — около минуты;"));
-    println!(
-        "  - {}",
-        crate::tr!(
-            "обратно к Яндексу: sh {restore}; убрать DuoWave совсем: sh {uninstall}.",
-            restore = RESTORE_SCRIPT,
-            uninstall = UNINSTALL_SCRIPT
-        )
-    );
-    if !yes && !agree(&crate::tr!("Ставить DuoWave на колонку? [да/нет] "))? {
-        println!("{}", crate::tr!("Ничего не менял."));
+    if !yes && !agree(&crate::tr!(placement::install_duowave_on))? {
+        println!("{}", crate::tr!(placement::nothing_was_changed_2));
         return Ok(None);
     }
 
     // The station's build this program carries: its signature checked before it goes anywhere.
-    step(&crate::tr!("Беру сборку для колонки и проверяю подпись"));
+    step(&crate::tr!(placement::taking_speaker_s));
     let build = payload::load(config).await.map_err(Stop)?;
     let program = build.program().map_err(Stop)?;
     done();
 
-    step(&crate::tr!("Кладу на колонку путь назад (restore.sh, uninstall.sh)"));
+    step(&crate::tr!(placement::putting_way_back));
     for (command, input) in deliveries() {
         run_input(shell, &command, &input).await?;
     }
     done();
 
-    step(&crate::tr!("Копирую программу ({size} МБ)", size = program.len() / (1024 * 1024)));
+    step(&crate::tr!(placement::copying_program_size, size = program.len() / (1024 * 1024)));
     run_ok(shell, &format!("mkdir -p {DIR}/bin")).await?;
     shell.upload(BIN, &program).await?;
     run_ok(shell, &format!("chmod 755 {BIN}")).await?;
     done();
 
-    step(&crate::tr!("Ставлю DuoWave на колонку и запускаю"));
+    step(&crate::tr!(placement::installing_duowave_on));
     run_ok(shell, &format!("{BIN} station install --no-start")).await?;
     let status: Value =
         serde_json::from_str(&run_ok(shell, &format!("{BIN} station status --json")).await?).unwrap_or(Value::Null);
     let port = status.get("port").and_then(Value::as_u64).unwrap_or(DEFAULT_PORT as u64) as u16;
     run_ok(shell, &format!("{SERVICE_COMMAND} start")).await?;
     if !wait(60, || async { health(address, port).await.is_some() }).await {
-        return Err(Stop(crate::tr!(
-            "DuoWave на колонке не запустился. Что случилось — на колонке: {bin} station log",
-            bin = BIN
-        )));
+        return Err(Stop(crate::tr!(placement::duowave_on_speaker_didn, bin = BIN)));
     }
     done();
 
-    step(&crate::tr!("Направляю голос колонки на DuoWave и перезагружаю"));
+    step(&crate::tr!(placement::pointing_speaker_s));
     run_ok(shell, &format!("{BIN} station point local --reboot")).await?;
     done();
     Ok(Some(port))
@@ -354,7 +321,7 @@ async fn setup(config: &Config, address: &str, shell: &dyn StationShell, yes: bo
 /// After the reboot: the station back, its voice at its own gateway. Not back in 3 minutes — said, with the way back.
 /// True when it is back.
 async fn arrive(address: &str, port: u16) -> bool {
-    step(&crate::tr!("Жду, пока колонка вернётся (до 3 минут)"));
+    step(&crate::tr!(placement::waiting_for_speaker));
     tokio::time::sleep(Duration::from_secs(15)).await;
     let came = wait(180, || async {
         health(address, port).await.and_then(|health| health.pointer("/station/connected")?.as_bool()) == Some(true)
@@ -362,19 +329,11 @@ async fn arrive(address: &str, port: u16) -> bool {
     .await;
     if came {
         done();
-        println!("\n{}", crate::tr!("Готово: DuoWave на колонке."));
+        println!("\n{}", crate::tr!(placement::done_duowave_is));
         true
     } else {
         println!();
-        println!(
-            "{}",
-            crate::tr!(
-                "Колонка ещё не вернулась к своему хабу. Подождите минуту и откройте http://{address}:{port}/ . Не открывается — вернуть Яндекс: ssh -p 2222 root@{address} sh {restore}",
-                address = address,
-                port = port,
-                restore = RESTORE_SCRIPT
-            )
-        );
+        println!("{}", crate::tr!(placement::speaker_hasn_t, address = address, port = port, restore = RESTORE_SCRIPT));
         false
     }
 }
@@ -461,7 +420,7 @@ async fn configured(address: &str, port: u16) -> Option<bool> {
 /// first-run code from its log. `unset`: the panel said it has none, so the log's last code is this start's.
 async fn on_station(shell: &dyn StationShell, unset: bool, ask: &mut dyn FnMut(&str) -> Option<String>) -> Panel {
     if let Some(password) = choose_password(ask) {
-        step(&crate::tr!("Задаю пароль пульта"));
+        step(&crate::tr!(placement::setting_panel_s));
         let input = crate::access::cli::input("", &password);
         match shell.run(&panel_command(), Some(&input)).await {
             Ok(result) if result.code == crate::access::cli::ALREADY_SET_UP => {
@@ -475,7 +434,7 @@ async fn on_station(shell: &dyn StationShell, unset: bool, ask: &mut dyn FnMut(&
                 }
                 Err(why) => {
                     println!();
-                    println!("  {}", crate::tr!("Пароль пульта не задался: {why}", why = why));
+                    println!("  {}", crate::tr!(placement::panel_s_password, why = why));
                 }
             },
         }
@@ -504,24 +463,24 @@ async fn on_station(shell: &dyn StationShell, unset: bool, ask: &mut dyn FnMut(&
 /// The panel's password, made up at the terminal: typed twice, the same both times and long enough for the panel —
 /// three tries. None: no answer (an empty one, or nobody to ask) — the panel asks for one itself.
 fn choose_password(ask: &mut dyn FnMut(&str) -> Option<String>) -> Option<String> {
-    let mut question = crate::tr!("Придумайте пароль пульта (символы не видны; пусто — задать потом в пульте): ");
+    let mut question = crate::tr!(placement::make_up_password);
     for _ in 0..PANEL_TRIES {
         let typed = ask(&question)?.trim_end_matches(['\r', '\n']).to_string();
         if typed.is_empty() {
             return None;
         }
         if let Some(problem) = password_problem(Some(&Value::String(typed.clone()))) {
-            question = format!("{problem} {}", crate::tr!("Придумайте другой (пусто — задать потом в пульте): "));
+            question = format!("{problem} {}", crate::tr!(placement::make_up_another));
             continue;
         }
         let again =
-            ask(&crate::tr!("Повторите пароль: ")).map(|again| again.trim_end_matches(['\r', '\n']).to_string());
+            ask(&crate::tr!(placement::repeat_password)).map(|again| again.trim_end_matches(['\r', '\n']).to_string());
         if again.as_deref() == Some(typed.as_str()) {
             return Some(typed);
         }
-        question = crate::tr!("Пароли не совпали. Придумайте пароль ещё раз (пусто — задать потом в пульте): ");
+        question = crate::tr!(placement::passwords_do_not);
     }
-    println!("{}", crate::tr!("Пароль пульта не задан: задайте его в пульте."));
+    println!("{}", crate::tr!(placement::panel_s_password_is));
     None
 }
 
@@ -537,42 +496,35 @@ fn panel_command() -> String {
 fn ending(address: &str, port: u16, panel: &Panel) -> Vec<String> {
     let url = format!("http://{address}:{port}/");
     let mut lines = vec![match panel {
-        Panel::Set => crate::tr!("Пульт — {url} — вход с этим паролем. Там же выберите, кто отвечает.", url = url),
-        Panel::Had => crate::tr!("Пульт — {url} — у него уже есть пароль: входите с ним.", url = url),
+        Panel::Set => crate::tr!(placement::panel_is_url, url = url),
+        Panel::Had => crate::tr!(placement::panel_is_url_it, url = url),
         Panel::Code(_) | Panel::Tail(_) | Panel::Asks => {
-            crate::tr!("Пульт — {url} — задайте в нём пароль и выберите, кто отвечает.", url = url)
+            crate::tr!(placement::panel_is_url_set, url = url)
         }
     }];
     match panel {
-        Panel::Code(Some(code)) => lines.push(crate::tr!(
-            "Код первой настройки пульта: {code} — пульт спросит его вместе с паролем.",
-            code = code
-        )),
-        Panel::Code(None) => lines.push(crate::tr!(
-            "Пульт спросит код первой настройки — он в журнале колонки: ssh -p 2222 root@{address} \"grep 'первая настройка' {log} | tail -n 1\"",
-            address = address,
-            log = format!("{DATA}/gateway.log")
-        )),
+        Panel::Code(Some(code)) => lines.push(crate::tr!(placement::panel_s_first, code = code)),
+        Panel::Code(None) => {
+            lines.push(crate::tr!(placement::panel_will_ask, address = address, log = format!("{DATA}/gateway.log")))
+        }
         Panel::Tail(end) => {
-            lines.push(crate::tr!("Кода первой настройки в журнале колонки пока нет. Последние строки журнала:"));
+            lines.push(crate::tr!(placement::no_first_setup_code));
             lines.extend(end.iter().map(|line| format!("  {line}")));
         }
         _ => {}
     }
-    lines.push(crate::tr!("Компьютер больше не нужен."));
-    lines.push(crate::tr!(
-        "Чтобы компьютер помогал колонке, откройте приложение DuoWave: оно найдёт дом и попросит код подключения."
-    ));
+    lines.push(crate::tr!(placement::computer_is_no));
+    lines.push(crate::tr!(placement::for_computer_to));
     lines
 }
 
 fn print_neighbour(neighbour: &Neighbour) {
     let tag = if neighbour.off {
-        crate::tr!("выключен")
+        crate::tr!(services::off)
     } else if neighbour.severity == Severity::Blocks {
-        crate::tr!("мешает")
+        crate::tr!(placement::in_way)
     } else {
-        crate::tr!("может мешать")
+        crate::tr!(placement::may_get_in)
     };
     println!("  - [{tag}] {}", name_of(neighbour));
 }
@@ -580,22 +532,22 @@ fn print_neighbour(neighbour: &Neighbour) {
 /// A neighbour's name in the terminal: the mod's, or what the trace is, with its file.
 fn name_of(neighbour: &Neighbour) -> String {
     let name = match neighbour.id.as_str() {
-        "yajavis" => crate::tr!("Джарвис (YaJavis): свой помощник на том же микрофоне"),
-        "jarvis-server" => crate::tr!("старый «серверный» Джарвис: свой голосовой режим"),
-        "alisa-voice" => crate::tr!("Alisa ChatGPT Voice: свой голосовой режим поверх Алисы"),
-        "alisa-cli" => crate::tr!("Alisa CLI: ChatGPT Voice и свой VPN"),
-        "pulsar" => crate::tr!("Pulsar: вместо Алисы спутник Home Assistant"),
-        "quasar-bridge" => crate::tr!("Quasar Bridge: своя модель вместо Алисы"),
-        "alice-led" => crate::tr!("Alice LED: своё на кольце"),
-        "maind-off" => crate::tr!("Алиса не запущена"),
-        "config-mount" => crate::tr!("чужая копия quasar.cfg"),
-        "alice-mount" => crate::tr!("подменён файл Алисы"),
-        "alice-preload" => crate::tr!("чужая библиотека внутри Алисы"),
-        "low-memory" => crate::tr!("мало свободного ОЗУ"),
+        "yajavis" => crate::tr!(placement::jarvis_yajavis_its),
+        "jarvis-server" => crate::tr!(placement::old_server_jarvis),
+        "alisa-voice" => crate::tr!(placement::alisa_chatgpt_voice),
+        "alisa-cli" => crate::tr!(placement::alisa_cli_chatgpt),
+        "pulsar" => crate::tr!(placement::pulsar_home_assistant),
+        "quasar-bridge" => crate::tr!(placement::quasar_bridge_its),
+        "alice-led" => crate::tr!(placement::alice_led_its),
+        "maind-off" => crate::tr!(placement::speaker_s_assistant),
+        "config-mount" => crate::tr!(placement::someone_else_s),
+        "alice-mount" => crate::tr!(placement::file_of_speaker),
+        "alice-preload" => crate::tr!(placement::someone_else_s_library),
+        "low-memory" => crate::tr!(placement::little_free_memory),
         other => other.to_string(),
     };
     match (&neighbour.detail, neighbour.id.as_str()) {
-        (Some(mb), "low-memory") => format!("{name} ({})", crate::tr!("{mb} МБ", mb = mb)),
+        (Some(mb), "low-memory") => format!("{name} ({})", crate::tr!(placement::mb_mb, mb = mb)),
         (Some(detail), _) => format!("{name} ({detail})"),
         _ => name,
     }
@@ -626,11 +578,9 @@ async fn open_asking(
             return Err(Stop(said_of(&problem)));
         }
         let question = if tries == 0 {
-            crate::tr!(
-                "Колонка не пустила root без пароля. Пароль root колонки (его не видно при вводе; пусто — выйти): "
-            )
+            crate::tr!(placement::speaker_did_not_let)
         } else {
-            crate::tr!("Пароль не подошёл. Ещё раз (пусто — выйти): ")
+            crate::tr!(placement::wrong_password_once)
         };
         match ask(&question).map(|answer| answer.trim_end_matches(['\r', '\n']).to_string()) {
             Some(password) if !password.is_empty() => options.password = password,
@@ -642,12 +592,9 @@ async fn open_asking(
 
 fn said_of(problem: &str) -> String {
     match problem {
-        "auth-failed" => crate::tr!(
-            "Колонка не пустила по SSH: нужен вход root без пароля, как его делает вики ({wiki}). Свой пароль — в STATION_SSH_PASSWORD.",
-            wiki = WIKI
-        ),
-        "host-key-changed" => crate::tr!("Ключ колонки сменился — похоже, это другое устройство. Проверьте адрес."),
-        "unreachable" => crate::tr!("Колонка не отвечает по сети. Проверьте, что компьютер и колонка в одной сети Wi-Fi."),
+        "auth-failed" => crate::tr!(placement::speaker_refused_ssh, wiki = WIKI),
+        "host-key-changed" => crate::tr!(placement::speaker_s_key),
+        "unreachable" => crate::tr!(placement::speaker_doesn_t),
         other => other.to_string(),
     }
 }
@@ -706,7 +653,7 @@ fn ask(question: &str) -> Result<String, Stop> {
     std::io::stdout().flush()?;
     let mut line = String::new();
     if std::io::stdin().lock().read_line(&mut line)? == 0 {
-        return Err(Stop(crate::tr!("Нет ответа: запустите установку из терминала.")));
+        return Err(Stop(crate::tr!(placement::no_answer_run)));
     }
     Ok(line.trim().to_string())
 }

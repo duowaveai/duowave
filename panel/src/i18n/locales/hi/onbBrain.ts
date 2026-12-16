@@ -1,0 +1,88 @@
+// Hindi: a draft by scripts/i18n/draft-panel.mjs from en/onbBrain.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/onbBrain';
+
+const hi: PartialTranslation<typeof ru> = {
+    title1: 'जवाबों पर कौन',
+    title2: 'सोचेगा?',
+    lead: 'चुनें कि कौन-सा AI मॉडल जवाब देगा। आप उसकी सर्विस को सीधे पैसे देते हैं।',
+    groupLabel: 'जवाबों पर कौन सोचेगा',
+
+    dwTitle: 'DuoWave',
+    dwChip: 'सबसे आसान',
+    dwSub: 'हमारे मॉडल। Google या ईमेल से साइन इन करें, बाकी अपने-आप सेट हो जाएगा। इनविटेशन से आपके लिए तोहफ़ा तैयार है।',
+    orTitle: 'OpenRouter',
+    orChipMany: 'कई मॉडल',
+    orSub: 'एक साइन इन, कई मॉडल: ChatGPT, Claude, Gemini, DeepSeek। आप OpenRouter को उतना ही चुकाते हैं जितना इस्तेमाल करते हैं।',
+    gptTitle: 'ChatGPT सब्सक्रिप्शन',
+    gptSub: 'ChatGPT Plus या Pro है? उसी अकाउंट से साइन इन करें और जवाब आपकी सब्सक्रिप्शन से आएँगे।',
+    keyTitle: 'आपकी अपनी कुंजी',
+    keySub: 'OpenAI, Anthropic, DeepSeek या किसी और सर्विस की API कुंजी।',
+    localTitle: 'इसी कंप्यूटर पर मॉडल',
+    localChip: 'ऑफ़लाइन',
+    localSub: 'Ollama या LM Studio: सवाल घर से बाहर कभी नहीं जाते। तगड़ा कंप्यूटर चाहिए।',
+    localSubAway: 'Ollama या LM Studio: इसी कंप्यूटर का मॉडल जवाब देता है। तगड़ा कंप्यूटर चाहिए।',
+
+    dwSignIn: 'DuoWave कनेक्ट करें',
+    dwGift: 'अपना तोहफ़ा लें',
+    dwSignInNote: 'DuoWave की साइट खुलेगी: Google या ईमेल से साइन इन करें और “कनेक्ट करें और वापस जाएँ” दबाएँ। मॉडल अपने-आप सेट हो जाएँगे।',
+    dwGiftNote: 'आपका इनविटेशन कोड पहले से डाला हुआ है। DuoWave की साइट खुलेगी: साइन इन करें और “कनेक्ट करें और वापस जाएँ” दबाएँ। तोहफ़ा अपने-आप आ जाएगा।',
+    dwInviteAsk: 'इनविटेशन कोड है?',
+    dwInviteLabel: 'इनविटेशन कोड',
+    dwInvitePlaceholder: 's_…',
+    dwInviteSave: 'लगाएँ',
+    dwInviteWhy: 'इसे साइन इन से पहले डालें: इनविटेशन का तोहफ़ा सिर्फ़ साइट पर आपके सबसे पहले साइन इन पर मिलता है।',
+    dwNoCode: 'बिना कोड के कनेक्ट करें',
+    dwDone: 'DuoWave जवाब देता है',
+    dwDoneNote: (access: string) => `${access}. मॉडल सर्विस ने चुने हैं; बदलना हो तो “सेटिंग्स” → “मॉडल” में करें।`,
+    orSignIn: 'OpenRouter से साइन इन करें',
+    orSignInNote: 'OpenRouter का पेज खुलेगा: साइन इन करें और “Authorize” दबाएँ। कुंजी अपने-आप आ जाएगी, कुछ कॉपी करना नहीं पड़ेगा।',
+    orDone: 'OpenRouter में साइन इन हो गया',
+    gptSignIn: 'ChatGPT से साइन इन करें',
+    gptSignInNote: 'OpenAI का साइन इन खुलेगा। Plus और Pro के साथ चलता है।',
+    gptDone: 'ChatGPT में साइन इन हो गया',
+    chosenNote: 'हमने दो मॉडल चुन दिए हैं: छोटे जवाबों के लिए एक तेज़, और विजेट व गेम के लिए एक समझदार। बदलना हो तो “सेटिंग्स” → “मॉडल” में करें।',
+    opening: 'खोल रहा हूँ…',
+    checking: (title: string) => `${title} जाँच रहा हूँ…`,
+    checkingNote: 'मॉडल से एक छोटा सवाल पूछ रहा हूँ, कुछ सेकंड लगेंगे।',
+
+    keyLabel: 'API कुंजी',
+    keyPlaceholder: 'sk-…',
+    keyCheck: 'जाँचें',
+    keyChecking: 'जाँच रहा हूँ…',
+    keyNote: 'कुंजी से सर्विस पहचान लूँगा। कुंजी इसी कंप्यूटर पर रहती है।',
+    keyKnown: (title: string) => `यह ${title} की कुंजी है। कुंजी इसी कंप्यूटर पर रहती है।`,
+    keyUnknown: 'इस कुंजी से सर्विस पहचान नहीं पाया। इसे “सेटिंग्स” → “मॉडल” में जोड़ें, वहाँ सर्विस खुद चुन सकते हैं।',
+    keyUnknownNote: 'इस कुंजी से सर्विस पहचान नहीं पाया। इसका पता डालें — कोई भी OpenAI-कंपैटिबल चलेगा।',
+    keyUrlLabel: 'सर्विस का पता',
+    keyUrlPlaceholder: 'https://api.example.com/v1',
+    keyModelLabel: 'मॉडल',
+    keyModelPlaceholder: 'मॉडल — अगर सर्विस खुद न बताए',
+    keyNeedsUrl: 'सर्विस का पता डालें: यह https:// से शुरू होता है।',
+    keyDone: (title: string) => `${title} की कुंजी चल रही है`,
+
+    localSearching: 'Ollama और LM Studio ढूँढ रहा हूँ…',
+    localSearchingNote: 'देख रहा हूँ कि इनमें से कोई इस कंप्यूटर पर चल रहा है या नहीं।',
+    localAgain: 'फिर जाँचें',
+    localNone: 'Ollama और LM Studio नहीं मिले',
+    localNoneNote: 'इनमें से एक इंस्टॉल करें और “फिर जाँचें” दबाएँ। या पहले क्लाउड से शुरू करें और अपना मॉडल बाद में जोड़ें।',
+    localFound: (title: string) => `${title} मिल गया`,
+    localFoundNote: (model: string) => `${model} जवाब देता है, और सवाल घर से बाहर नहीं जाते। हमने आपके लिए चुना है; बदलना हो तो “सेटिंग्स” → “मॉडल” में जाएँ।`,
+    localFoundBackup: (model: string, title: string) =>
+        `${model} जवाब देता है। जब इस कंप्यूटर का मॉडल चुप रहता है, तो सवाल बैकअप “${title}” को इंटरनेट से जाता है। बदलना हो तो “सेटिंग्स” → “मॉडल” में जाएँ।`,
+    localFoundSmart: (model: string, title: string) =>
+        `${model} जवाब देता है; मुश्किल सवाल इंटरनेट से “${title}” को जाते हैं। बदलना हो तो “सेटिंग्स” → “मॉडल” में जाएँ।`,
+    noBackup: 'बैकअप नहीं',
+
+    earTitle: 'स्पीच रिकग्निशन सेट हो रहा है',
+    earDownloading: 'स्पीच मॉडल एक बार डाउनलोड हो रहा है, फिर ऑफ़लाइन चलेगा',
+    earLoading: 'स्पीच मॉडल लोड हो रहा है',
+    earFailed: 'स्पीच रिकग्निशन शुरू नहीं हुआ',
+    earSize: (done: number, total: number) => `${total} में से ${done} MB`,
+    earProgress: 'डाउनलोड हुआ',
+
+    later: 'बाद में तय करूँगा',
+    noModelNote: 'मॉडल के बिना DuoWave जवाब नहीं दे सकता। होम स्क्रीन पर रिमाइंडर रहेगा।',
+};
+
+export default hi;

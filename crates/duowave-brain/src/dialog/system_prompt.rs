@@ -114,7 +114,7 @@ pub fn computer_preset(lang: Lang) -> PersonaPreset {
         id: ALICE.to_string(),
         title: pack.name.to_string(),
         description: pack.description.to_string(),
-        badge: Some(crate::tr!("встроенная")),
+        badge: Some(crate::tr!(services::built_in)),
         text: computer_text(lang, None),
     }
 }

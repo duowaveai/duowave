@@ -163,23 +163,23 @@ impl Table {
     /// Whether it may be taken: our schema, not too many rules, each with an id of its own. Why not, in words.
     pub fn check(&self) -> Result<(), String> {
         if self.schema != SCHEMA {
-            return Err(crate::tr!("Схема таблицы — {schema}.", schema = SCHEMA));
+            return Err(crate::tr!(services::table_s_schema, schema = SCHEMA));
         }
         if self.rules.len() > RULES_MAX {
-            return Err(crate::tr!("Правил в таблице не больше {max}.", max = RULES_MAX));
+            return Err(crate::tr!(services::table_has_at, max = RULES_MAX));
         }
         let mut ids = std::collections::HashSet::new();
         for rule in &self.rules {
             let id = rule.id.trim();
             if id.is_empty() || id.len() > 60 || !ids.insert(id) {
-                return Err(crate::tr!("У каждого правила своё имя: «{id}».", id = rule.id));
+                return Err(crate::tr!(services::each_rule_has, id = rule.id));
             }
             match &rule.model {
                 ModelRef::Named(name) if name.trim().is_empty() => {
-                    return Err(crate::tr!("Правило «{id}» не называет модель.", id = rule.id))
+                    return Err(crate::tr!(services::rule_id_names, id = rule.id))
                 }
                 ModelRef::Pick { provider, model } if provider.trim().is_empty() || model.trim().is_empty() => {
-                    return Err(crate::tr!("Правило «{id}» не называет модель.", id = rule.id))
+                    return Err(crate::tr!(services::rule_id_names, id = rule.id))
                 }
                 _ => {}
             }

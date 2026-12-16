@@ -1,0 +1,88 @@
+// Tagalog (Filipino): a draft by scripts/i18n/draft-panel.mjs from en/onbBrain.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/onbBrain';
+
+const tl: PartialTranslation<typeof ru> = {
+    title1: 'Sino ang mag-iisip',
+    title2: 'sa mga sagot?',
+    lead: 'Piliin kung aling AI model ang sasagot. Ikaw mismo ang babayaran ng serbisyo nito.',
+    groupLabel: 'Sino ang nag-iisip sa mga sagot',
+
+    dwTitle: 'DuoWave',
+    dwChip: 'Pinakamadali',
+    dwSub: 'Mga model namin. Mag-sign in gamit ang Google o email, at awtomatikong mase-setup ang lahat. May regalo kang hinihintay sa pamamagitan ng imbitasyon.',
+    orTitle: 'OpenRouter',
+    orChipMany: 'Maraming model',
+    orSub: 'Isang sign-in, maraming model: ChatGPT, Claude, Gemini, DeepSeek. Binabayaran mo lang sa OpenRouter ang nagagamit mo.',
+    gptTitle: 'Subscription sa ChatGPT',
+    gptSub: 'May ChatGPT Plus o Pro ka ba? Mag-sign in gamit ang parehong account at gagaling ang mga sagot sa subscription mo.',
+    keyTitle: 'Sarili mong key',
+    keySub: 'API key mula sa OpenAI, Anthropic, DeepSeek o ibang serbisyo.',
+    localTitle: 'Model sa computer na ito',
+    localChip: 'offline',
+    localSub: 'Ollama o LM Studio: hindi lumalabas ng bahay ang mga tanong. Kailangan ng malakas na computer.',
+    localSubAway: 'Ollama o LM Studio: sasagot ang model sa computer na ito. Kailangan ng malakas na computer.',
+
+    dwSignIn: 'I-connect ang DuoWave',
+    dwGift: 'Kunin ang regalo mo',
+    dwSignInNote: 'Mabubuksan ang site ng DuoWave: mag-sign in gamit ang Google o email at pindutin ang “I-connect at bumalik”. Awtomatikong mase-setup ang mga model para sa iyo.',
+    dwGiftNote: 'Naka-enter na ang invitation code mo. Mabubuksan ang site ng DuoWave: mag-sign in at pindutin ang “I-connect at bumalik”. Awtomatikong darating ang regalo.',
+    dwInviteAsk: 'May invitation code ka ba?',
+    dwInviteLabel: 'Invitation code',
+    dwInvitePlaceholder: 's_…',
+    dwInviteSave: 'I-apply',
+    dwInviteWhy: 'I-enter ito bago mag-sign in: ang regalo sa imbitasyon ay ibinibigay lang sa pinakaunang sign-in mo sa site.',
+    dwNoCode: 'I-connect nang walang code',
+    dwDone: 'Sasagot ang DuoWave',
+    dwDoneNote: (access: string) => `${access}. Ang serbisyo ang pumili ng mga model; pwede mong palitan ang mga ito sa “Mga Setting” → “Model”.`,
+    orSignIn: 'Mag-sign in gamit ang OpenRouter',
+    orSignInNote: 'Mabubuksan ang page ng OpenRouter: mag-sign in at pindutin ang “I-authorize”. Awtomatikong darating ang key, walang kakopyahin.',
+    orDone: 'Naka-sign in sa OpenRouter',
+    gptSignIn: 'Mag-sign in gamit ang ChatGPT',
+    gptSignInNote: 'Mabubuksan ang sign-in ng OpenAI. Gumagana sa Plus at Pro.',
+    gptDone: 'Naka-sign in sa ChatGPT',
+    chosenNote: 'Pumili kami ng dalawang model: mabilis para sa maiikling sagot at matalino para sa mga Widget at laro. Pwede mong palitan ang mga ito sa “Mga Setting” → “Model”.',
+    opening: 'Binubuksan…',
+    checking: (title: string) => `Sinusuri ang ${title}…`,
+    checkingNote: 'Tinatanong ang model ng maiikling tanong, ilang segundo lang.',
+
+    keyLabel: 'API key',
+    keyPlaceholder: 'sk-…',
+    keyCheck: 'Suriin',
+    keyChecking: 'Sinusuri…',
+    keyNote: 'Makikilala ko ang serbisyo mula sa key. Nananatili sa computer na ito ang key.',
+    keyKnown: (title: string) => `Ito ay key ng ${title}. Nananatili sa computer na ito ang key.`,
+    keyUnknown: 'Hindi ko makilala ang serbisyo mula sa key na ito. Idagdag ito sa “Mga Setting” → “Model”, kung saan pwede kang pumili mismo ng serbisyo.',
+    keyUnknownNote: 'Hindi ko makilala ang serbisyo mula sa key. I-enter ang address nito — gumagana ang anumang OpenAI-compatible.',
+    keyUrlLabel: 'Address ng serbisyo',
+    keyUrlPlaceholder: 'https://api.example.com/v1',
+    keyModelLabel: 'Model',
+    keyModelPlaceholder: 'Model — kung hindi tinutukoy ng serbisyo',
+    keyNeedsUrl: 'I-enter ang address ng serbisyo: nagsisimula ito sa https://.',
+    keyDone: (title: string) => `Gumagana ang key ng ${title}`,
+
+    localSearching: 'Hinahanap ang Ollama at LM Studio…',
+    localSearchingNote: 'Tinitingnan kung may isa sa kanilang tumatakbo sa computer na ito.',
+    localAgain: 'Suriing muli',
+    localNone: 'Hindi nahanap ang Ollama at LM Studio',
+    localNoneNote: 'Mag-install ng isa sa kanila at pindutin ang “Suriing muli”. O magsimula muna sa model sa cloud at magdagdag ng model sa computer na ito mamaya.',
+    localFound: (title: string) => `Nahanap ang ${title}`,
+    localFoundNote: (model: string) => `Sasagot ang ${model}, at hindi lumalabas ng bahay ang mga tanong. Pumili kami nito para sa iyo; para palitan, pumunta sa “Mga Setting” → “Model”.`,
+    localFoundBackup: (model: string, title: string) =>
+        `Sasagot ang ${model}. Kapag hindi sumagot ang model sa computer na ito, pupunta ang tanong sa backup na “${title}” sa internet. Para palitan, pumunta sa “Mga Setting” → “Model”.`,
+    localFoundSmart: (model: string, title: string) =>
+        `Sasagot ang ${model}; ang mahihirap na tanong ay pupunta sa “${title}” sa internet. Para palitan, pumunta sa “Mga Setting” → “Model”.`,
+    noBackup: 'Walang backup',
+
+    earTitle: 'Inihahanda ang speech recognition',
+    earDownloading: 'ina-download nang isang beses ang speech model, tapos gumagana na ito nang offline',
+    earLoading: 'ino-load ang speech model',
+    earFailed: 'Hindi nagsimula ang speech recognition',
+    earSize: (done: number, total: number) => `${done} sa ${total} MB`,
+    earProgress: 'Na-download',
+
+    later: 'Ipagpaliban muna',
+    noModelNote: 'Walang model, hindi makasagot ang DuoWave. Mananatili sa Desktop ang paalala.',
+};
+
+export default tl;

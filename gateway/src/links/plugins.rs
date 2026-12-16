@@ -288,8 +288,7 @@ impl HostServices for PluginServices {
     fn smart_home_devices(&self) -> BoxFuture<'static, Result<Value, String>> {
         let provider = self.provider();
         Box::pin(async move {
-            let provider = provider
-                .ok_or_else(|| crate::tr!("умный дом не подключён («Приложения» → «Подключения»)").to_string())?;
+            let provider = provider.ok_or_else(|| crate::tr!(services::smart_home_is).to_string())?;
             let devices = provider.devices(&CancellationToken::new()).await.map_err(|error| error.to_string())?;
             Ok(Value::Array(
                 devices
@@ -311,17 +310,15 @@ impl HostServices for PluginServices {
     ) -> BoxFuture<'static, Result<String, String>> {
         let provider = self.provider();
         Box::pin(async move {
-            let provider = provider
-                .ok_or_else(|| crate::tr!("умный дом не подключён («Приложения» → «Подключения»)").to_string())?;
-            let action = HomeAction::parse(&action).ok_or_else(|| {
-                crate::tr!("действие «{action}»: on, off, set_brightness, set_temperature, scene", action = action)
-            })?;
+            let provider = provider.ok_or_else(|| crate::tr!(services::smart_home_is).to_string())?;
+            let action =
+                HomeAction::parse(&action).ok_or_else(|| crate::tr!(services::action_action_on, action = action))?;
             let cancel = CancellationToken::new();
             let devices = provider.devices(&cancel).await.map_err(|error| error.to_string())?;
             let found = devices
                 .iter()
                 .find(|known| known.id == device)
-                .ok_or_else(|| crate::tr!("нет устройства {device}", device = device))?;
+                .ok_or_else(|| crate::tr!(services::no_device_device, device = device))?;
             provider.act(found, action, value, &cancel).await.map_err(|error| error.to_string())?;
             Ok(format!("{}: {}", found.name, action.as_str()))
         })
@@ -333,7 +330,7 @@ impl HostServices for PluginServices {
 
     fn network_connections(&self, caller: &str, input: Value) -> Result<Value, String> {
         let egress =
-            self.egress.get().and_then(Weak::upgrade).ok_or_else(|| crate::tr!("выход в интернет ещё не готов"))?;
+            self.egress.get().and_then(Weak::upgrade).ok_or_else(|| crate::tr!(plugins::internet_access_is))?;
         egress.report(caller, &input)
     }
 
@@ -349,7 +346,7 @@ impl HostServices for PluginServices {
         bytes: Option<Vec<u8>>,
     ) -> BoxFuture<'static, Result<Value, String>> {
         let answer = match (self.files.get(), action) {
-            (None, _) => Err(crate::tr!("картинок здесь нет").to_string()),
+            (None, _) => Err(crate::tr!(plugins::there_are_no_pictures).to_string()),
             (Some(files), "put") => {
                 let room = self
                     .plugins
@@ -364,7 +361,7 @@ impl HostServices for PluginServices {
             (Some(files), "delete") => {
                 Ok(Value::Bool(files.delete(caller, input.get("name").and_then(Value::as_str).unwrap_or_default())))
             }
-            (Some(_), other) => Err(crate::tr!("нет функции files.{other}", other = other)),
+            (Some(_), other) => Err(crate::tr!(services::no_function_files, other = other)),
         };
         Box::pin(async move { answer })
     }
@@ -613,16 +610,16 @@ impl HostServices for PluginServices {
         let plugins = self.plugins.get().and_then(Weak::upgrade);
         let (caller, action) = (caller.to_string(), action.to_string());
         Box::pin(async move {
-            let publishers = publishers.ok_or_else(|| crate::tr!("отправителей здесь нет"))?;
+            let publishers = publishers.ok_or_else(|| crate::tr!(services::there_are_no_publishers))?;
             // `publishers`: who is there, what each takes, whether it needs connecting, where it works.
             if action == "publishers" {
                 return Ok(json!(publishers.cards()));
             }
-            let files = files.ok_or_else(|| crate::tr!("своей папки здесь нет"))?;
+            let files = files.ok_or_else(|| crate::tr!(services::there_is_no_folder))?;
             let path = input.get("file").and_then(Value::as_str).map(str::trim).unwrap_or("").to_string();
             let file = files.inside(&caller, &path)?;
             if !file.is_file() {
-                return Err(crate::tr!("нет файла {path} в своей папке", path = path));
+                return Err(crate::tr!(services::there_is_no_file_path, path = path));
             }
             let request = crate::capabilities::publish::Request { sender: caller.clone(), file, path, input };
             let published = publishers.send(&action, request)?.await?;
@@ -640,13 +637,12 @@ impl HostServices for PluginServices {
         let plugins = self.plugins.get().and_then(Weak::upgrade);
         let caller = caller.to_string();
         Box::pin(async move {
-            let recognizer =
-                recognizer.ok_or_else(|| crate::tr!("слуха нет: распознавание речи в пульте выключено"))?;
-            let files = files.ok_or_else(|| crate::tr!("своей папки здесь нет"))?;
+            let recognizer = recognizer.ok_or_else(|| crate::tr!(services::no_hearing_speech))?;
+            let files = files.ok_or_else(|| crate::tr!(services::there_is_no_folder))?;
             let path = input.get("file").and_then(Value::as_str).map(str::trim).unwrap_or("").to_string();
             let file = files.inside(&caller, &path)?;
             if !file.is_file() {
-                return Err(crate::tr!("нет файла {path} в своей папке", path = path));
+                return Err(crate::tr!(services::there_is_no_file_path, path = path));
             }
             let language = input.get("lang").and_then(Value::as_str).map(str::trim).filter(|lang| !lang.is_empty());
             let cancel = CancellationToken::new();
@@ -657,9 +653,9 @@ impl HostServices for PluginServices {
                     &caller,
                     "info",
                     &if heard.words.is_empty() {
-                        crate::tr!("слух: {path} — без времени слов", path = path)
+                        crate::tr!(services::hearing_path_no, path = path)
                     } else {
-                        crate::tr!("слух: {path} — слов: {count}", path = path, count = heard.words.len())
+                        crate::tr!(services::hearing_path_words, path = path, count = heard.words.len())
                     },
                 );
             }
@@ -672,19 +668,19 @@ impl HostServices for PluginServices {
         let plugins = self.plugins.get().and_then(Weak::upgrade);
         let caller = caller.to_string();
         Box::pin(async move {
-            let memory = memory.ok_or_else(|| crate::tr!("памяти здесь нет"))?;
+            let memory = memory.ok_or_else(|| crate::tr!(services::there_is_no_memory))?;
             if !memory.enabled() {
                 return Ok(json!({ "enabled": false, "interests": [] }));
             }
             let found = memory
                 .recall(INTEREST_WORDS, &memory.viewer(), 12)
-                .map_err(|error| crate::tr!("память: {error}", error = error))?;
+                .map_err(|error| crate::tr!(services::memory_error, error = error))?;
             let interests: Vec<String> = found.iter().map(|fact| fact.fact.text.clone()).collect();
             if let Some(plugins) = &plugins {
                 plugins.note_line(
                     &caller,
                     "info",
-                    &crate::tr!("память: прочитаны интересы ({count})", count = interests.len()),
+                    &crate::tr!(services::memory_interests_read, count = interests.len()),
                 );
             }
             Ok(json!({ "enabled": true, "interests": interests }))
@@ -697,7 +693,7 @@ impl HostServices for PluginServices {
         let (caller, action) = (caller.to_string(), action.to_string());
         Box::pin(async move {
             use crate::talk::offers;
-            let app = app.ok_or_else(|| crate::tr!("чата здесь нет"))?;
+            let app = app.ok_or_else(|| crate::tr!(plugins::there_is_no_chat))?;
             // The people the offers are for: the home's active admins (docs/plans/day-offers.md; the others later,
             // each with their own «да»).
             let people: Vec<offers::Person> = app
@@ -724,7 +720,7 @@ impl HostServices for PluginServices {
                         plugins.note_line(
                             &caller,
                             "info",
-                            &crate::tr!("чат: прочитано, людей: {count}", count = people.len()),
+                            &crate::tr!(plugins::chat_read_people, count = people.len()),
                         );
                     }
                     Ok(picture)
@@ -753,7 +749,7 @@ impl HostServices for PluginServices {
                         .no_chat();
                         app.outbox
                             .said_by(item, Channel::Chat, "chat:card")
-                            .map_err(|reason| crate::tr!("не сейчас: {why}", why = reason.words()))
+                            .map_err(|reason| crate::tr!(always_on::not_now_why, why = reason.words()))
                     };
                     let answer = offers::offer_through(&app.chat, &caller, &title, &people, &input, now, zone, &gate);
                     if let Some(plugins) = &plugins {
@@ -762,15 +758,13 @@ impl HostServices for PluginServices {
                                 &caller,
                                 "info",
                                 &crate::tr!(
-                                    "чат: карточка в чате, не вошло дел: {count}",
+                                    plugins::chat_card_in,
                                     count = answer["dropped"].as_array().map_or(0, Vec::len)
                                 ),
                             ),
-                            Err(error) => plugins.note_line(
-                                &caller,
-                                "warn",
-                                &crate::tr!("чат: карточка не принята: {error}", error = error),
-                            ),
+                            Err(error) => {
+                                plugins.note_line(&caller, "warn", &crate::tr!(plugins::chat_card_was, error = error))
+                            }
                         }
                     }
                     answer
@@ -787,7 +781,7 @@ impl HostServices for PluginServices {
         let recognizer = self.speech.get().and_then(Weak::upgrade).and_then(|speech| speech.recognizer());
         let (caller, action) = (caller.to_string(), action.to_string());
         Box::pin(async move {
-            let voices = voices.ok_or_else(|| crate::tr!("голосов здесь нет"))?;
+            let voices = voices.ok_or_else(|| crate::tr!(services::there_are_no_voices))?;
             if action == "voices" {
                 return voices.all().await.map(Value::Array);
             }
@@ -816,27 +810,25 @@ impl HostServices for PluginServices {
             let field = |key: &str| input.get(key).and_then(Value::as_str).map(str::trim).unwrap_or("").to_string();
             let text = field("text");
             if text.is_empty() || text.chars().count() > SYNTH_TEXT_MAX {
-                return Err(crate::tr!("synth: строка от 1 до {max} знаков — text", max = SYNTH_TEXT_MAX));
+                return Err(crate::tr!(services::synth_line_of, max = SYNTH_TEXT_MAX));
             }
             let to = field("to");
             if to.is_empty() {
-                return Err(crate::tr!(
-                    "synth: куда положить — to, путь в своей папке, например voice/01 (расширение — по голосу)"
-                ));
+                return Err(crate::tr!(services::synth_where_to));
             }
             let chosen = Some(field("voice")).filter(|voice| !voice.is_empty()).unwrap_or(DEFAULT_VOICE.into());
             let (provider, own) =
-                voices.route(&chosen).ok_or_else(|| crate::tr!("голоса {voice} здесь нет", voice = chosen))?;
+                voices.route(&chosen).ok_or_else(|| crate::tr!(services::there_is_no_voice_voice, voice = chosen))?;
             let card = provider.card();
             if !card.ready {
-                return Err(card.needs.unwrap_or_else(|| crate::tr!("{title} не готов", title = card.title)));
+                return Err(card.needs.unwrap_or_else(|| crate::tr!(services::title_is_not_ready, title = card.title)));
             }
             // Out of the house or for money: only by the owner's «да» for this app (the bus asks once).
             if card.cloud || card.paid {
-                let plugins = plugins.as_ref().ok_or_else(|| crate::tr!("приложений здесь нет"))?;
+                let plugins = plugins.as_ref().ok_or_else(|| crate::tr!(services::there_are_no_apps))?;
                 plugins.may(&caller, crate::capabilities::voices::CLOUD, "synth")?;
             }
-            let files = files.ok_or_else(|| crate::tr!("своей папки здесь нет"))?;
+            let files = files.ok_or_else(|| crate::tr!(services::there_is_no_folder))?;
             let lang = Some(field("lang")).filter(|lang| !lang.is_empty());
             let cancel = CancellationToken::new();
             let _stop = cancel.clone().drop_guard();
@@ -852,7 +844,7 @@ impl HostServices for PluginServices {
             };
             let spoken = tokio::time::timeout(SYNTH_LIMIT, provider.synth(line, cancel.clone()))
                 .await
-                .map_err(|_| crate::tr!("голос не ответил за {seconds} с", seconds = SYNTH_LIMIT.as_secs()))??;
+                .map_err(|_| crate::tr!(services::voice_did_not_answer_in, seconds = SYNTH_LIMIT.as_secs()))??;
             let path = sound_path(&to, spoken.ext);
             let file = files.place(&caller, &path)?;
             // Whole or not at all: the window may be playing the old one.
@@ -873,11 +865,11 @@ impl HostServices for PluginServices {
                                 words = heard.words;
                                 timing = Some("hearing");
                             }
-                            Ok(_) => timing_problem = Some(crate::tr!("слух не дал времени слов")),
+                            Ok(_) => timing_problem = Some(crate::tr!(services::hearing_gave_no)),
                             Err(error) => timing_problem = Some(error),
                         }
                     }
-                    None => timing_problem = Some(crate::tr!("слуха нет: распознавание речи в пульте выключено")),
+                    None => timing_problem = Some(crate::tr!(services::no_hearing_speech)),
                 }
             }
             let seconds = match spoken.ext {
@@ -911,19 +903,14 @@ impl HostServices for PluginServices {
             if let Some(plugins) = &plugins {
                 let line = if card.paid {
                     crate::tr!(
-                        "голос {voice} ({provider}) → {path}, платно: {count} знаков",
+                        services::voice_voice_provider,
                         voice = chosen,
                         provider = card.title,
                         path = path,
                         count = text.chars().count()
                     )
                 } else {
-                    crate::tr!(
-                        "голос {voice} ({provider}) → {path}",
-                        voice = chosen,
-                        provider = card.title,
-                        path = path
-                    )
+                    crate::tr!(services::voice_voice_provider_path, voice = chosen, provider = card.title, path = path)
                 };
                 plugins.note_line(&caller, "info", &line);
             }
@@ -935,7 +922,7 @@ impl HostServices for PluginServices {
         // On the computer: the ear's own sound, the station's protocol on a port of its own (К10).
         #[cfg(feature = "pc")]
         if let Some((_, share)) = self.computer_ear() {
-            let port = share.ok_or_else(|| crate::tr!("звук уха компьютера ещё не готов: попробуйте через секунду"))?;
+            let port = share.ok_or_else(|| crate::tr!(devices::computer_s_ear))?;
             tracing::info!(target: "plugins", "{caller}: opens the computer's microphone for its word");
             return Ok(serde_json::json!({
                 "port": port,
@@ -944,8 +931,7 @@ impl HostServices for PluginServices {
                 "computer": true,
             }));
         }
-        let activator =
-            self.activator.get().ok_or_else(|| crate::tr!("микрофон колонки слышит только хаб на самой колонке"))?;
+        let activator = self.activator.get().ok_or_else(|| crate::tr!(services::only_hub_on))?;
         tracing::info!(target: "plugins", "{caller}: opens the station's microphone");
         activator.mic()
     }
@@ -966,7 +952,7 @@ impl HostServices for PluginServices {
             return Box::pin(async move { wake_computer(&channel, &caller, &words, &input) });
         }
         Box::pin(async move {
-            let activator = activator.ok_or_else(|| crate::tr!("будить колонку может только хаб на самой колонке"))?;
+            let activator = activator.ok_or_else(|| crate::tr!(services::only_hub_on_speaker))?;
             activator.wake(&caller, &words, &input).await
         })
     }
@@ -995,7 +981,7 @@ impl HostServices for PluginServices {
         Box::pin(async move {
             let text: String = text.trim().chars().take(500).collect();
             if text.is_empty() {
-                return Err(crate::tr!("нечего сказать"));
+                return Err(crate::tr!(services::nothing_to_say));
             }
             // «Не беспокоить» set by voice: an app's own speech waits for another time (do_not_disturb_skill.rs).
             if crate::skills::own::do_not_disturb_skill::is_on() {
@@ -1023,7 +1009,7 @@ impl HostServices for PluginServices {
     ) -> BoxFuture<'static, Result<String, String>> {
         let answer = match self.skills.upgrade() {
             Some(skills) => skills.app_playing_track(caller, state.trim(), device.as_deref(), track),
-            None => Err(crate::tr!("плеера колонки здесь нет")),
+            None => Err(crate::tr!(plugins::there_is_no_speaker)),
         };
         Box::pin(async move { answer })
     }
@@ -1031,7 +1017,7 @@ impl HostServices for PluginServices {
     fn notify(&self, caller: &str, text: String) -> BoxFuture<'static, Result<Value, String>> {
         let (schedules, caller) = (self.schedules.get().and_then(Weak::upgrade), caller.to_string());
         Box::pin(async move {
-            let schedules = schedules.ok_or_else(|| crate::tr!("сообщений владельцу здесь нет").to_string())?;
+            let schedules = schedules.ok_or_else(|| crate::tr!(plugins::there_are_no_messages).to_string())?;
             schedules.notify(&caller, &text).await.map(|()| Value::Bool(true))
         })
     }
@@ -1042,7 +1028,7 @@ impl HostServices for PluginServices {
         let (app, action) = (caller.to_string(), action.to_string());
         Box::pin(async move {
             let (Some(tasks), Some(host)) = (tasks, host) else {
-                return Err(crate::tr!("долгих задач здесь нет"));
+                return Err(crate::tr!(plugins::there_are_no_long));
             };
             let text = |key: &str| input.get(key).and_then(Value::as_str).map(str::to_string);
             let id = text("id").unwrap_or_default();
@@ -1050,9 +1036,10 @@ impl HostServices for PluginServices {
             match action.as_str() {
                 "start" => {
                     let step = match text("step") {
-                        Some(step) => Some(crate::plugins::task_pump::step_name(&step).ok_or_else(|| {
-                            crate::tr!("host.tasks.start: step — имя экспортированной функции приложения")
-                        })?),
+                        Some(step) => Some(
+                            crate::plugins::task_pump::step_name(&step)
+                                .ok_or_else(|| crate::tr!(plugins::host_tasks_start))?,
+                        ),
                         None => None,
                     };
                     let title = text("title").unwrap_or_default();
@@ -1084,7 +1071,7 @@ impl HostServices for PluginServices {
                     Some(log) => Ok(serde_json::to_value(log.task).unwrap_or_default()),
                     None => Err(failed(crate::tasks::TaskError::NotFound)),
                 },
-                other => Err(crate::tr!("host.tasks: нет действия {action}", action = other)),
+                other => Err(crate::tr!(plugins::host_tasks_there, action = other)),
             }
         })
     }
@@ -1092,7 +1079,7 @@ impl HostServices for PluginServices {
     fn schedule(&self, caller: &str, action: &str, input: Value) -> BoxFuture<'static, Result<Value, String>> {
         let answer = match self.schedules.get().and_then(Weak::upgrade) {
             Some(schedules) => schedules.code(caller, action, input),
-            None => Err(crate::tr!("расписаний здесь нет")),
+            None => Err(crate::tr!(plugins::there_are_no_schedules)),
         };
         Box::pin(async move { answer })
     }
@@ -1117,9 +1104,7 @@ impl crate::plugins::schedule::OwnerNotice for OwnerAlerts {
         if self.0.can_tell() {
             Ok(())
         } else {
-            Err(crate::tr!(
-                "некуда прислать: выберите чат «Оповещения» в подключении Telegram или задайте ALERT_WEBHOOK_URL"
-            ))
+            Err(crate::tr!(services::nowhere_to_send))
         }
     }
 
@@ -1164,14 +1149,14 @@ async fn voice_clip(
     name: &str,
     path: &std::path::Path,
 ) -> Result<crate::skills::own::reminders_skill::AudioClip, String> {
-    let missing = || crate::tr!("нет файла {name}", name = name);
+    let missing = || crate::tr!(services::no_file_name, name = name);
     let size = tokio::fs::metadata(path).await.map_err(|_| missing())?.len();
     if size > CLIP_MAX {
-        return Err(crate::tr!("запись {name} больше 2 МБ", name = name));
+        return Err(crate::tr!(services::recording_name_is, name = name));
     }
     let audio = tokio::fs::read(path).await.map_err(|_| missing())?;
     if !is_ogg_opus(&audio) {
-        return Err(crate::tr!("запись {name} — не Ogg/Opus", name = name));
+        return Err(crate::tr!(services::recording_name_is_not, name = name));
     }
     Ok(crate::skills::own::reminders_skill::AudioClip { audio: audio.into(), label: format!("recording {name}") })
 }

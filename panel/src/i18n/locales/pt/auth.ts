@@ -1,0 +1,53 @@
+// Portuguese: a draft by scripts/i18n/draft-panel.mjs from en/auth.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/auth';
+
+const pt: PartialTranslation<typeof ru> = {
+    passwordShort: 'A senha precisa ter pelo menos 8 caracteres.',
+    passwordsDiffer: 'As senhas não coincidem.',
+    codeNeeded: 'Digite o código de configuração: o instalador ou o log do DuoWave o mostrou.',
+    nameNeeded: 'Digite seu nome.',
+    welcome: 'Bem-vindo ao DuoWave',
+    panel: 'Painel',
+    setupSteps: 'Primeiro defina a senha de administrador: quem a definir primeiro controla o painel. Depois você escolhe onde o DuoWave vai funcionar e o que ele vai fazer.',
+    loginNamed: 'Digite o nome e a senha que o administrador registrou para você.',
+    loginPassword: 'Digite a senha de administrador.',
+    setupCode: 'Código de configuração',
+    setupCodeHint: 'Encontre a linha “primeira configuração do painel” no log do DuoWave. No Mac ele fica em logs/duowave.log, no Docker o comando docker compose logs gateway o mostra.',
+    setupCodeHintStation: (address: string) =>
+        `O instalador o mostrou no final da instalação no alto-falante. Se o código foi perdido, execute isto no Terminal do computador: ssh -p 2222 root@${address} "grep 'primeira configuração' /data/opt/duowave/gateway/gateway.log | tail -n 1"`,
+    name: 'Nome',
+    adminPassword: 'Senha de administrador',
+    password: 'Senha',
+    passwordPlaceholder: '8 caracteres ou mais',
+    passwordAgain: 'Senha de novo',
+    wait: 'Um momento…',
+    saveAndEnter: 'Salvar e entrar',
+    enter: 'Entrar',
+    setupNoteCode: 'Você está configurando de um computador que não é aquele onde o DuoWave está instalado, por isso é preciso um código. A senha é guardada no banco de dados do DuoWave como hash.',
+    setupNote: 'A senha é guardada no banco de dados do DuoWave como hash. Você pode adicionar pessoas e suas permissões depois: “Configurações” → “Pessoas e acesso”.',
+    loginNote: 'O painel vai lembrar este dispositivo por um mês.',
+    codeTitle: 'Código do app',
+    codeLead: 'Você está entrando de fora da casa. Abra o app de códigos no seu telefone e digite o código do DuoWave.',
+    code: 'Código',
+    recoveryCode: 'Código de recuperação',
+    useRecovery: 'Sem código? Entre com um código de recuperação',
+    useCode: 'Digitar o código do app',
+    codeNeeded6: 'Digite os seis dígitos do app.',
+    recoveryNeeded: 'Digite um código de recuperação.',
+    remember: 'Lembrar este dispositivo por 30 dias',
+    rememberNote: 'Assim, aqui será suficiente a senha. Não marque em um dispositivo que não é seu.',
+    back: 'Voltar',
+    codeNote: 'Fora da casa você precisa da senha e de um código. O acesso dura um mês desde o último uso.',
+    windowOnly: 'Ainda não há senha para entrar de um navegador. Abra o app do DuoWave no computador onde ele está instalado.',
+    windowOnlyHow: 'A senha é definida no app: Configurações → Dispositivos → Adicionar dispositivo. Com ela você também pode entrar de um telefone.',
+    firstPasswordLead: 'Defina uma senha. Com ela você pode entrar no painel pelo telefone e por outros dispositivos.',
+    firstPasswordNew: 'Nova senha, pelo menos 8 caracteres',
+    firstPasswordRepeat: 'Mais uma vez',
+    firstPasswordSave: 'Definir a senha',
+    firstPasswordSaving: 'Definindo…',
+    firstPasswordNote: 'Depois disso o DuoWave começa a escutar a rede da casa. A janela do app reconecta sozinha.',
+    firstPasswordSpeaker: 'Defina uma senha antes do alto-falante. Com ela o alto-falante, um telefone e outro computador encontram esta casa.',
+};
+
+export default pt;

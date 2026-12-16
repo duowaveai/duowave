@@ -107,13 +107,13 @@ pub fn week_card(timer: &Timer, works: &[Work], now: u64, zone: Tz) -> Option<Va
         return None;
     }
     let names = [
-        crate::tr!("Пн"),
-        crate::tr!("Вт"),
-        crate::tr!("Ср"),
-        crate::tr!("Чт"),
-        crate::tr!("Пт"),
-        crate::tr!("Сб"),
-        crate::tr!("Вс"),
+        crate::tr!(works::mon),
+        crate::tr!(works::tue),
+        crate::tr!(works::wed),
+        crate::tr!(works::thu),
+        crate::tr!(works::fri),
+        crate::tr!(works::sat),
+        crate::tr!(works::sun),
     ];
     let mut lit = 0;
     let tiles: Vec<Value> = (0..WEEK_DAYS)
@@ -132,8 +132,8 @@ pub fn week_card(timer: &Timer, works: &[Work], now: u64, zone: Tz) -> Option<Va
             json!({ "label": label, "value": value })
         })
         .collect();
-    let big = crate::tr!("{lit} из {days}", lit = lit, days = WEEK_DAYS);
-    let say = crate::tr!("За неделю: {lit} из {days}.", lit = lit, days = WEEK_DAYS);
+    let big = crate::tr!(works::lit_of_days, lit = lit, days = WEEK_DAYS);
+    let say = crate::tr!(works::this_week_lit, lit = lit, days = WEEK_DAYS);
     Some(json!({ "big": big, "cap": timer.title, "tiles": tiles, "say": say }))
 }
 

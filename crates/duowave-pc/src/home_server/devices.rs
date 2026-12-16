@@ -64,31 +64,25 @@ async fn files_call(
     allowed(&door, &caller, Needs::Ability(Ability::Files))?;
     let shares = settings.get(&crate::settings::definitions::TURBO_SHARES, None).unwrap_or_default();
     if !shares.gives("folders", false) {
-        return Err(ApiError::forbidden(crate::tr!(
-            "Этот компьютер не даёт дому свои папки: это включают на нём, на странице «Этот компьютер»."
-        )));
+        return Err(ApiError::forbidden(crate::tr!(devices::this_computer_does)));
     }
     let to = crate::bus::Address::parse(&letter.to).map_err(ApiError::bad_request)?;
     let home = format!("{}/home/", crate::bus::address::FILES);
     if !to.as_str().starts_with(&home) {
-        return Err(ApiError::forbidden(crate::tr!("Дому отдаются только папки дома.")));
+        return Err(ApiError::forbidden(crate::tr!(devices::only_home_s)));
     }
     let attached = format!("{home}{}", crate::bus::providers::files::ATTACHED);
     if to.as_str().starts_with(&attached) {
         if !shares.gives("storage", false) {
-            return Err(ApiError::forbidden(crate::tr!(
-                "Этот компьютер не даёт дому флешки: это включают на нём, на странице «Этот компьютер»."
-            )));
+            return Err(ApiError::forbidden(crate::tr!(devices::this_computer_does_not)));
         }
         // A drive is a thing at hand: the home's only while this computer is at home — or its link comes from this
         // computer's «Сети дома» (docs/plans/self-host.md, 2.1).
         if caller.link().is_some_and(|link| !link.near) {
-            return Err(ApiError::conflict(crate::tr!(
-                "Флешки этого компьютера дому не видны: он сейчас не дома, на связи не из домашней сети."
-            )));
+            return Err(ApiError::conflict(crate::tr!(devices::this_computer_s)));
         }
     }
-    let files = bus.files().ok_or_else(|| ApiError::not_found(crate::tr!("папок здесь нет")))?;
+    let files = bus.files().ok_or_else(|| ApiError::not_found(crate::tr!(plugins::there_are_no)))?;
     let from = crate::bus::Address::new(crate::bus::address::GATEWAY, "centre").map_err(ApiError::internal)?;
     let letter = crate::bus::Letter {
         id: 0,
@@ -128,19 +122,13 @@ fn given(
     let device = house
         .local()
         .get(kind)
-        .ok_or_else(|| ApiError::not_found(crate::tr!("У этого компьютера нет «{kind}».", kind = kind)))?;
+        .ok_or_else(|| ApiError::not_found(crate::tr!(devices::this_computer_has, kind = kind)))?;
     let shares = settings.get(&crate::settings::definitions::TURBO_SHARES, None).unwrap_or_default();
     if !shares.gives(kind, device.sensitive()) {
-        return Err(ApiError::forbidden(crate::tr!(
-            "Этот компьютер не даёт дому «{title}»: это включают на нём, на странице «Этот компьютер».",
-            title = device.title()
-        )));
+        return Err(ApiError::forbidden(crate::tr!(devices::this_computer_does_not_give, title = device.title())));
     }
     if device.nature() == Nature::Physical && caller.link().is_some_and(|link| !link.near) {
-        return Err(ApiError::conflict(crate::tr!(
-            "«{title}» — у этого компьютера, а он сейчас не дома: на связи не из домашней сети.",
-            title = device.title()
-        )));
+        return Err(ApiError::conflict(crate::tr!(devices::title_is_at_this, title = device.title())));
     }
     Ok(device)
 }
@@ -158,7 +146,7 @@ async fn call(
     match device.call(&letter.handle, letter.input).await {
         Ok(answer) => Ok(ok(answer)),
         Err(crate::bus::BusError::NotFound(what)) => {
-            Err(ApiError::not_found(crate::tr!("Такого умения нет: {what}", what = what)))
+            Err(ApiError::not_found(crate::tr!(devices::no_such_ability, what = what)))
         }
         Err(error) => Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, error.to_string())),
     }
@@ -200,7 +188,7 @@ async fn events(
         let given = client.as_ref().is_none_or(|client| clients.gives(client, Ability::Devices));
         match given && shares.gives("midi", sensitive) {
             true => Ok(()),
-            false => Err(crate::tr!("Этот компьютер больше не даёт дому клавиатуру.")),
+            false => Err(crate::tr!(devices::this_computer_no)),
         }
     });
     let lines =
@@ -237,12 +225,12 @@ async fn send(
 async fn read(Uses(door): Uses<Door>, caller: Caller, bytes: Bytes) -> ApiResult<crate::midi::file::SongView> {
     allowed(&door, &caller, Needs::Ability(Ability::Devices))?;
     if bytes.len() > crate::midi::file::FILE_MAX {
-        return Err(ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, crate::tr!("Файл MIDI слишком большой.")));
+        return Err(ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, crate::tr!(devices::midi_file_is)));
     }
     let reading = tokio::task::spawn_blocking(move || crate::midi::file::read(&bytes));
     match tokio::time::timeout(std::time::Duration::from_secs(1), reading).await {
         Ok(Ok(Ok(song))) => Ok(ok(song)),
         Ok(Ok(Err(why))) => Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, why)),
-        _ => Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, crate::tr!("Файл не прочитался за секунду."))),
+        _ => Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, crate::tr!(placement::file_was_not))),
     }
 }

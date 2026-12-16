@@ -406,7 +406,7 @@ impl WorkSystem for ClaudeByHand {
 
     async fn ready(&self) -> SystemReady {
         if (self.program)().is_none() {
-            return SystemReady::no(crate::tr!("Claude Code не найден на этом компьютере."));
+            return SystemReady::no(crate::tr!(works::claude_code_is));
         }
         SystemReady::yes()
     }
@@ -479,7 +479,7 @@ impl WorkSystem for ClaudeByHand {
             return Err(Refusal::cannot("tell"));
         }
         if !locked(&self.sessions).contains_key(work) {
-            return Err(Refusal::because(crate::tr!("Этой сессии Claude Code DuoWave не слышит.")));
+            return Err(Refusal::because(crate::tr!(works::duowave_does_not)));
         }
         locked(&self.queued).entry(work.to_string()).or_default().push(text.trim().to_string());
         Ok(())
@@ -502,7 +502,7 @@ impl WorkSystem for ClaudeByHand {
         let waiting = locked(&self.asked).remove(question);
         // Who may answer, and how (a dangerous one only by a tap), the layer checks before (talk/systems.rs).
         let Some((_, _, answer)) = waiting else {
-            return Err(Refusal::because(crate::tr!("Этот вопрос уже не ждёт ответа.")));
+            return Err(Refusal::because(crate::tr!(works::that_question_is)));
         };
         let _ = answer.send(reply);
         Ok(())

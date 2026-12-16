@@ -91,7 +91,7 @@ async fn answer(
     admin(&caller)?;
     let question = bus
         .answer(&id, body.yes, caller.actor())?
-        .ok_or_else(|| ApiError::not_found(crate::tr!("Этого вопроса уже нет: на него ответили или он устарел.")))?;
+        .ok_or_else(|| ApiError::not_found(crate::tr!(plugins::this_question_is)))?;
     Ok(ok(json!({ "question": question, "yes": body.yes })))
 }
 
@@ -119,7 +119,7 @@ async fn put_link(
         .level
         .as_deref()
         .and_then(Level::parse)
-        .ok_or_else(|| ApiError::bad_request(crate::tr!("level: none, see, listen, call или edit")))?;
+        .ok_or_else(|| ApiError::bad_request(crate::tr!(plugins::level_none_see)))?;
     let mut link = Link::new(pattern(&body.from)?, pattern(&body.to)?, level, LinkSource::Owner);
     link.by = caller.principal().map(|principal| principal.name.clone());
     bus.links.grant(link, caller.actor())?;
@@ -160,7 +160,7 @@ async fn put_mode(
     let mode = match body.mode.as_deref() {
         None => None,
         Some(text) => {
-            Some(Mode::parse(text).ok_or_else(|| ApiError::bad_request(crate::tr!("mode: isolated, rules или free")))?)
+            Some(Mode::parse(text).ok_or_else(|| ApiError::bad_request(crate::tr!(plugins::mode_isolated_rules)))?)
         }
     };
     bus.links.set_mode(target.as_ref(), mode, caller.actor())?;
@@ -190,9 +190,7 @@ async fn put_danger(
     caller.zone_at_least(crate::platform::http::Zone::Home)?;
     if let Some(mark) = word.mark.as_deref() {
         if mark != "none" && super::danger::Danger::parse(mark).is_none() {
-            return Err(ApiError::bad_request(crate::tr!(
-                "mark: none, money, delete, outside, locks, camera или access"
-            )));
+            return Err(ApiError::bad_request(crate::tr!(plugins::mark_none_money)));
         }
     }
     bus.links.say_danger(word, caller.actor())?;
@@ -232,10 +230,8 @@ async fn app_view(
     admin(&caller)?;
     let me = Address::app(&id);
     let bus = &bus_service;
-    let provider = bus.provider("app").ok_or_else(|| ApiError::not_found(crate::tr!("Приложений здесь нет.")))?;
-    let participant = provider
-        .participant(&me)
-        .ok_or_else(|| ApiError::not_found(crate::tr!("Приложение выключено или его нет.")))?;
+    let provider = bus.provider("app").ok_or_else(|| ApiError::not_found(crate::tr!(plugins::there_are_no_apps)))?;
+    let participant = provider.participant(&me).ok_or_else(|| ApiError::not_found(crate::tr!(plugins::app_is_off)))?;
     let exact = Pattern::exact(&me);
     let mut links: Vec<Link> =
         bus.links.all().into_iter().filter(|link| link.from == exact || link.to == exact).collect();
@@ -329,9 +325,7 @@ async fn call(Uses(bus): Uses<Arc<crate::bus::Bus>>, caller: Caller, Body(body):
     let principal = caller.permitted(&use_of(CapabilityName::Plugins))?.clone();
     let from = address(&body.from)?;
     if from.kind() != super::address::APP || from.path() != from.name().unwrap_or_default() {
-        return Err(ApiError::bad_request(crate::tr!(
-            "from: адрес приложения, чьё это окошко или карточка (app/<id>)"
-        )));
+        return Err(ApiError::bad_request(crate::tr!(plugins::from_address_of)));
     }
     let files = body.files.iter().map(|file| address(file)).collect::<Result<Vec<_>, _>>()?;
     let id = from.name().unwrap_or_default().to_string();

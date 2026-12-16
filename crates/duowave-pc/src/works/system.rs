@@ -71,7 +71,7 @@ impl WorkSystem for DuowaveSystem {
 
     async fn ready(&self) -> SystemReady {
         if self.works.folders().is_empty() {
-            return SystemReady::no(crate::tr!("Рабочих папок пока нет."));
+            return SystemReady::no(crate::tr!(works::there_are_no));
         }
         SystemReady::yes()
     }
@@ -113,7 +113,7 @@ impl WorkSystem for DuowaveSystem {
     }
 
     async fn start(&self, start: Start) -> Result<Seen, Refusal> {
-        let folder = start.place.clone().ok_or_else(|| Refusal::because(crate::tr!("Назовите рабочую папку.")))?;
+        let folder = start.place.clone().ok_or_else(|| Refusal::because(crate::tr!(works::name_work_folder)))?;
         let title = start.title.clone().unwrap_or_else(|| start.task.clone());
         let resume = crate::talk::pack::of(Lang::Ru).work.folder.resume_prompt.to_string();
         let id = self
@@ -156,7 +156,7 @@ impl WorkSystem for DuowaveSystem {
     async fn tell(&self, work: &str, text: &str, when: When) -> Result<(), Refusal> {
         match when {
             When::Now if self.works.add(work, text) => Ok(()),
-            When::Now => Err(Refusal::because(crate::tr!("Эта работа сейчас не идёт."))),
+            When::Now => Err(Refusal::because(crate::tr!(works::this_work_is))),
             When::After => {
                 let resume = self.works.can_again(work).map_err(Refusal::because)?;
                 self.works.again(work, text, &resume).map_err(Refusal::because)
@@ -168,7 +168,7 @@ impl WorkSystem for DuowaveSystem {
         if self.works.stop(work) {
             Ok(())
         } else {
-            Err(Refusal::because(crate::tr!("Эта работа сейчас не идёт.")))
+            Err(Refusal::because(crate::tr!(works::this_work_is)))
         }
     }
 

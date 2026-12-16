@@ -41,7 +41,7 @@ use crate::dialog::llm::LlmTool;
 use crate::operations::system_memory::Pressure;
 use crate::platform::http::ApiError;
 use crate::secrets::SecretsService;
-use crate::settings::definitions::PACKAGE_SETTINGS;
+use crate::settings::definitions::{PACKAGES_OFF_FOR, PACKAGE_SETTINGS};
 use crate::settings::SettingsService;
 use crate::skills::capabilities::{CapabilityName, Intent};
 use crate::skills::media::playback::{PlaybackNews, PlaybackReport, PlaybackWatch};
@@ -129,18 +129,19 @@ async fn call_home(
         .await
         .map_err(|error| HomeFailed {
             status: None,
-            message: crate::tr!("компьютер не ответил: {error}", error = error.without_url()),
+            message: crate::tr!(plugins::computer_did_not_answer, error = error.without_url()),
         })?;
     let status = response.status();
     let failed = |message: String| HomeFailed { status: Some(status.as_u16()), message };
-    let body: Value = response
-        .json()
-        .await
-        .map_err(|_| failed(crate::tr!("компьютер ответил не JSON (HTTP {status})", status = status)))?;
+    let body: Value =
+        response.json().await.map_err(|_| failed(crate::tr!(plugins::computer_answered_with, status = status)))?;
     if !status.is_success() {
-        let message =
-            body.get("message").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| crate::tr!("отказ"));
-        return Err(failed(crate::tr!("компьютер: {message}", message = message)));
+        let message = body
+            .get("message")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .unwrap_or_else(|| crate::tr!(plugins::refused));
+        return Err(failed(crate::tr!(plugins::computer_message, message = message)));
     }
     Ok(body.pointer("/message/result").cloned().or_else(|| body.get("result").cloned()).unwrap_or(Value::Null))
 }
@@ -381,7 +382,7 @@ fn choose(found: &[Candidate], placement: Placement) -> (Option<Arc<Package>>, O
             }
         }
     }
-    (None, Some(problem.unwrap_or_else(|| crate::tr!("нет ни одной версии в папке"))))
+    (None, Some(problem.unwrap_or_else(|| crate::tr!(plugins::no_versions_in))))
 }
 
 pub struct PluginHost {
@@ -913,6 +914,26 @@ impl PluginHost {
         })
     }
 
+    /// The titles of the settings an app that is on still waits for (`waits_for_key`), and the kinds it covers.
+    /// None when it waits for nothing.
+    pub fn waited(&self, id: &str) -> Option<(Vec<String>, Vec<String>)> {
+        let package = self.package(id)?;
+        let stored = self.settings.get(&PACKAGE_SETTINGS, None).unwrap_or_default();
+        let values = package.manifest.stored_with_secrets(stored.get(id), &self.secrets);
+        let set = |key: &str| values.get(key).is_some_and(|value| value.as_str() != Some(""));
+        let titles: Vec<String> = package
+            .manifest
+            .settings
+            .iter()
+            .filter(|spec| match spec.r#type {
+                manifest::SettingType::List => spec.waited(self.setting_done(id, spec)),
+                _ => spec.waited(set(&spec.key)),
+            })
+            .map(|spec| spec.title.clone())
+            .collect();
+        (!titles.is_empty()).then(|| (titles, package.manifest.covers.clone()))
+    }
+
     /// Whether any plugin that is on takes phrases.
     pub fn has_phrases(&self) -> bool {
         !self.rules.read().unwrap_or_else(|poisoned| poisoned.into_inner()).is_empty()
@@ -1072,8 +1093,7 @@ impl PluginHost {
     /// in `contributes.panel.calls`, as a tool would be called.
     pub async fn panel_call(&self, id: &str, function: &str, input: Value) -> Result<Value, ApiError> {
         self.writable()?;
-        let package =
-            self.package(id).ok_or_else(|| ApiError::conflict(crate::tr!("Приложение {id} выключено.", id = id)))?;
+        let package = self.package(id).ok_or_else(|| ApiError::conflict(crate::tr!(plugins::app_id_is, id = id)))?;
         let allowed = package
             .manifest
             .contributes
@@ -1083,14 +1103,11 @@ impl PluginHost {
             .and_then(Value::as_array)
             .is_some_and(|calls| calls.iter().any(|call| call.as_str() == Some(function)));
         if !allowed {
-            return Err(ApiError::forbidden(crate::tr!(
-                "Пульт плагина зовёт только функции из contributes.panel.calls, а {function} там нет.",
-                function = function
-            )));
+            return Err(ApiError::forbidden(crate::tr!(plugins::plugin_panel_calls, function = function)));
         }
         self.call(id, function, input, CallKind::Tool)
             .await
-            .map_err(|error| ApiError::bad_request(crate::tr!("Приложение не ответило: {error}.", error = error)))
+            .map_err(|error| ApiError::bad_request(crate::tr!(placement::app_did_not, error = error)))
     }
 
     /// The agents' cards installed here from the catalog (docs/plans/router-and-works.md, 7б): a card names a program
@@ -1136,6 +1153,20 @@ impl PluginHost {
             let Some(package) = package else { continue };
             if package.manifest.kind == PackageKind::Skill && Origin::of(&source) == Origin::Catalog {
                 folders.push(package.dir.clone());
+            }
+            // A set's skills (docs/plans/connections.md, §4): of a set from the catalog, or one a person put in.
+            if package.manifest.kind == PackageKind::Set
+                && matches!(Origin::of(&source), Origin::Catalog | Origin::User)
+            {
+                let mut skills: Vec<std::path::PathBuf> = std::fs::read_dir(package.dir.join(crate::sets::SKILLS))
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .map(|entry| entry.path())
+                    .filter(|path| path.is_dir())
+                    .collect();
+                skills.sort();
+                folders.extend(skills);
             }
         }
         folders
@@ -1256,6 +1287,68 @@ impl PluginHost {
         self.secrets.delete_all(&crate::secrets::plugin_secrets(id))?;
         super::key_refusal::forget(id);
         Ok(())
+    }
+
+    /// The connection an app was switched off for, while the note stands.
+    fn off_for(&self, id: &str) -> Option<String> {
+        let notes = self.settings.get(&PACKAGES_OFF_FOR, None).unwrap_or_default();
+        notes.get(id)?.get("by")?.as_str().map(str::to_string)
+    }
+
+    /// A connection of `kind` came up (docs/plans/connections.md, «Apps and connections of one kind»): each app on that
+    /// covers it and still waits for its setting is switched off, with a note naming `by`. One the person switched on
+    /// again after that (`kept`) stays on.
+    pub async fn switch_off_for(&self, kind: &str, by: &str) {
+        let mut notes = self.settings.get(&PACKAGES_OFF_FOR, None).unwrap_or_default();
+        let ids: Vec<String> = self
+            .list()
+            .iter()
+            .filter_map(|plugin| {
+                let package = plugin.active()?;
+                let covers = package.manifest.covers.iter().any(|covered| covered == kind);
+                (covers && !notes.contains_key(&plugin.id) && self.waits_for_key(&plugin.id)).then(|| plugin.id.clone())
+            })
+            .collect();
+        for id in ids {
+            if let Err(error) = self.disable(&id, None).await {
+                tracing::warn!(target: "plugins", "{id}: not switched off for «{by}»: {}", error.message);
+                continue;
+            }
+            tracing::info!(target: "plugins", "{id}: switched off, «{by}» does its {kind}");
+            notes.insert(id.clone(), json!({ "by": by }));
+            self.note_off_for(&id, "off", Some(kind), by, None);
+        }
+        if let Err(error) = self.settings.set(&PACKAGES_OFF_FOR, &notes, None) {
+            tracing::warn!(target: "plugins", "the apps switched off for a connection are not kept: {}", error.message);
+        }
+    }
+
+    /// Switched on by the person after the hub switched it off for a connection: it stays on from now on.
+    fn keep_on(&self, id: &str, actor: Option<&Actor>) {
+        let mut notes = self.settings.get(&PACKAGES_OFF_FOR, None).unwrap_or_default();
+        let Some(by) = notes.get(id).and_then(|note| note.get("by")).and_then(Value::as_str).map(str::to_string) else {
+            return;
+        };
+        notes.insert(id.to_string(), json!({ "kept": true }));
+        if let Err(error) = self.settings.set(&PACKAGES_OFF_FOR, &notes, None) {
+            tracing::warn!(target: "plugins", "{id}: kept on, not written: {}", error.message);
+        }
+        self.note_off_for(id, "kept", None, &by, actor);
+    }
+
+    /// `app.off_for` into the event log (rule 4).
+    fn note_off_for(&self, app: &str, what: &str, kind: Option<&str>, by: &str, actor: Option<&Actor>) {
+        let (who, how) = match actor {
+            Some(actor) => (crate::course::person(&actor.id), crate::course::How::Said),
+            None => (crate::course::DUOWAVE.into(), crate::course::How::Seen),
+        };
+        let course = crate::course::current().unwrap_or_else(|| crate::course::NONE.to_string());
+        let title =
+            self.installed(app).map(|package| package.manifest.title.clone()).unwrap_or_else(|| app.to_string());
+        let event = crate::course::Event::new(course, crate::course::kinds::APP_OFF_FOR, who, how)
+            .text(format!("{title}: {by}"))
+            .data(json!({ "app": app, "what": what, "kind": kind, "by": by }));
+        self.db.course().write(event);
     }
 
     /// The installer's news on the bus: installed, updated, removed.
@@ -1426,13 +1519,11 @@ impl PluginHost {
     /// May the app `app`, on here, reach `to`'s `handle` now: the bus's word (its links, the owner's «да»); without a
     /// bus, what its manifest asked for.
     pub fn may(&self, app: &str, to: &str, handle: &str) -> Result<(), String> {
-        let package = self
-            .package(app)
-            .ok_or_else(|| crate::tr!("приложение «{app}» выключено или не стоит здесь", app = app))?;
+        let package = self.package(app).ok_or_else(|| crate::tr!(plugins::app_app_is, app = app))?;
         match self.gate.get() {
             Some(gate) => gate(app, to, handle),
             None if package.manifest.asks(to) > crate::bus::Level::None => Ok(()),
-            None => Err(crate::tr!("приложение не просило связь с {to}", to = to)),
+            None => Err(crate::tr!(plugins::app_did_not, to = to)),
         }
     }
 
@@ -1501,9 +1592,7 @@ impl PluginHost {
     /// memory) unloads it.
     pub async fn call(&self, id: &str, function: &str, input: Value, kind: CallKind) -> Result<Value, PluginError> {
         if self.config.disabled {
-            return Err(PluginError::Unavailable(crate::tr!(
-                "безопасный режим: приложения не работают (PLUGINS_DISABLED)"
-            )));
+            return Err(PluginError::Unavailable(crate::tr!(plugins::safe_mode_apps)));
         }
         // The trail (src/bus/trail.rs): the chain this call is part of, or the app's own when nobody started one; a
         // step further into this app — refused past the hops or back into an app that waits in the chain.
@@ -1515,7 +1604,7 @@ impl PluginHost {
     /// The call itself, inside its trail.
     async fn call_in(&self, id: &str, function: &str, input: Value, kind: CallKind) -> Result<Value, PluginError> {
         let plugin =
-            self.plugin(id).ok_or_else(|| PluginError::Unavailable(crate::tr!("нет приложения {id}", id = id)))?;
+            self.plugin(id).ok_or_else(|| PluginError::Unavailable(crate::tr!(plugins::no_app_id_2, id = id)))?;
         let _busy = Busy::new(&plugin);
         plugin.used.store(self.now_ms(), Ordering::Relaxed);
         let began = Instant::now();
@@ -1538,7 +1627,7 @@ impl PluginHost {
                             id,
                             "call",
                             &crate::tr!(
-                                "{function}: на компьютере, {elapsed} мс",
+                                plugins::function_on_computer,
                                 function = function,
                                 elapsed = began.elapsed().as_millis()
                             ),
@@ -1553,9 +1642,9 @@ impl PluginHost {
                     }
                     Err(why) => {
                         let line = match face {
-                            true => crate::tr!("{function}: {why}", function = function, why = why),
+                            true => crate::tr!(plugins::function_why, function = function, why = why),
                             false => {
-                                crate::tr!("{function}: {why} — работает на колонке", function = function, why = why)
+                                crate::tr!(plugins::function_why_runs, function = function, why = why)
                             }
                         };
                         self.note_line(id, "warn", &line);
@@ -1572,7 +1661,7 @@ impl PluginHost {
         let result = match self.instance(&plugin).await {
             Ok(instance) => instance.call(function, input, kind).await,
             Err(PluginError::NoRoom(why)) if away => {
-                Err(PluginError::NoRoom(crate::tr!("недоступно, пока компьютер не на связи: {why}", why = why)))
+                Err(PluginError::NoRoom(crate::tr!(plugins::unavailable_while_computer, why = why)))
             }
             Err(error) => Err(error),
         };
@@ -1586,17 +1675,17 @@ impl PluginHost {
             other => other,
         };
         let how = match kind {
-            CallKind::Voice => crate::tr!("фраза"),
-            CallKind::Tool => crate::tr!("инструмент"),
-            CallKind::Background => crate::tr!("в фоне"),
-            CallKind::Agent => crate::tr!("агентом"),
+            CallKind::Voice => crate::tr!(plugins::phrase),
+            CallKind::Tool => crate::tr!(plugins::tool),
+            CallKind::Background => crate::tr!(plugins::in_background),
+            CallKind::Agent => crate::tr!(plugins::by_agent),
         };
         match &result {
             Ok(_) => self.note_line(
                 id,
                 "call",
                 &crate::tr!(
-                    "{function} ({how}): ответил за {elapsed} мс",
+                    plugins::function_how_answered,
                     function = function,
                     how = how,
                     elapsed = began.elapsed().as_millis()
@@ -1634,16 +1723,10 @@ impl PluginHost {
         failed: Option<HomeFailed>,
     ) -> String {
         let Some(failed) = failed else {
-            let why = home
-                .and_then(|home| home.why_not())
-                .unwrap_or_else(|| crate::tr!("в доме нет Турбо, который это даёт"));
-            return crate::tr!(
-                "«{title}» работает на Турбо (компьютере дома), а его сейчас не позвать: {why}.",
-                title = title,
-                why = why
-            );
+            let why = home.and_then(|home| home.why_not()).unwrap_or_else(|| crate::tr!(services::home_has_no));
+            return crate::tr!(plugins::title_runs_on, title = title, why = why);
         };
-        let name = home.and_then(|home| home.name()).unwrap_or_else(|| crate::tr!("Турбо"));
+        let name = home.and_then(|home| home.name()).unwrap_or_else(|| crate::tr!(placement::turbo));
         // 409 — the Турбо has no such app switched on: its code is not there (home_server/serve.rs, `plugin_call`).
         if failed.status == Some(409) {
             let note = self.turbo_note(id);
@@ -1652,25 +1735,11 @@ impl PluginHost {
                 self.changed(id, "turbo", None, Some(failed.message.clone()), None);
             }
             return match note {
-                Some((why, _)) => crate::tr!(
-                    "«{title}» не стоит на Турбо «{name}» (он на связи): {why}",
-                    title = title,
-                    name = name,
-                    why = why
-                ),
-                None => crate::tr!(
-                    "«{title}» ещё не стоит на Турбо «{name}» (он на связи): ставлю его туда — попробуйте через минуту.",
-                    title = title,
-                    name = name
-                ),
+                Some((why, _)) => crate::tr!(plugins::title_is_not, title = title, name = name, why = why),
+                None => crate::tr!(plugins::title_is_not_installed, title = title, name = name),
             };
         }
-        crate::tr!(
-            "Турбо «{name}» на связи, но «{title}» там не ответило: {why}",
-            name = name,
-            title = title,
-            why = failed.message
-        )
+        crate::tr!(plugins::turbo_name_is, name = name, title = title, why = failed.message)
     }
 
     /// What the Турбо said when asked to install a face's code: why it did not (None — it did, the note goes).
@@ -1692,13 +1761,7 @@ impl PluginHost {
         // The card and the journal hear it at once (before 20.11 only a call that failed said it): «failed» moves
         // nothing — the home's watch does not sync the faces on it (home/apps.rs).
         if let Some(why) = news {
-            self.changed(
-                id,
-                "failed",
-                None,
-                Some(crate::tr!("Турбо не установил код этой версии: {why}", why = why)),
-                None,
-            );
+            self.changed(id, "failed", None, Some(crate::tr!(plugins::turbo_did_not, why = why)), None);
         }
     }
 
@@ -1742,13 +1805,13 @@ impl PluginHost {
             let state = plugin.state();
             (state.active.clone().filter(|_| state.enabled), state.good.clone())
         };
-        let package = package.ok_or_else(|| PluginError::Unavailable(crate::tr!("приложение выключено")))?;
+        let package = package.ok_or_else(|| PluginError::Unavailable(crate::tr!(plugins::app_is_off_2)))?;
         // A face: its code never starts here (docs/plans/home-and-devices.md, stage 5б).
         if package.manifest.face_at((self.placement)()) {
-            return Err(PluginError::Unavailable(crate::tr!("приложение работает на Турбо дома")));
+            return Err(PluginError::Unavailable(crate::tr!(placement::app_runs_on)));
         }
         if self.apps_held.load(Ordering::Relaxed) && is_program(&package.manifest) {
-            return Err(PluginError::Unavailable(crate::tr!("приложение на паузе, пока DuoWave пробует новую версию")));
+            return Err(PluginError::Unavailable(crate::tr!(plugins::app_is_paused)));
         }
         let version = package.version();
         if let Some(loaded) = slot.as_ref() {
@@ -1757,7 +1820,7 @@ impl PluginHost {
             }
         }
         if self.closing.load(Ordering::SeqCst) {
-            return Err(PluginError::Unavailable(crate::tr!("DuoWave останавливается")));
+            return Err(PluginError::Unavailable(crate::tr!(services::duowave_is_stopping)));
         }
         if let Some(loaded) = plugin.release(&mut slot) {
             loaded.instance.stop();
@@ -1783,7 +1846,7 @@ impl PluginHost {
                         _ => None,
                     })
                 });
-                let message = crate::tr!("версия {version} не поднялась: {error}", version = version, error = error);
+                let message = crate::tr!(plugins::version_version_did, version = version, error = error);
                 if let Some(previous) =
                     previous.filter(|previous| previous.manifest.incompatible_with((self.placement)()).is_none())
                 {
@@ -1792,7 +1855,7 @@ impl PluginHost {
                     let started = if loading.is_some() { self.start_package(&previous).await.ok() } else { None };
                     if let Some(instance) = started {
                         let message = crate::tr!(
-                            "{message}; работает прежняя {version}",
+                            plugins::message_previous_version,
                             message = message,
                             version = previous.version()
                         );
@@ -2103,7 +2166,7 @@ impl PluginHost {
             };
             self.make_room(plugin, need, memory).map_err(|error| match (error, what) {
                 (PluginError::NoRoom(why), Some(what)) => PluginError::NoRoom(crate::tr!(
-                    "{why} Столько нужно для {what} — выберите в приложении другое, и ему хватит {base} МБ.",
+                    plugins::why_that_much,
                     why = why,
                     what = what,
                     base = manifest.budget.memory_mb
@@ -2170,7 +2233,7 @@ impl PluginHost {
         drop(slot);
         loaded.instance.stop();
         tracing::info!(target: "plugins", "{}: unloaded to make room for {for_id}", plugin.id);
-        self.note_line(&plugin.id, "load", &crate::tr!("выгружен: ОЗУ понадобилось плагину {for_id}", for_id = for_id));
+        self.note_line(&plugin.id, "load", &crate::tr!(plugins::unloaded_memory_was, for_id = for_id));
         self.changed(&plugin.id, "unloaded", Some(loaded.version), None, None);
         Some(loaded.share_mb)
     }
@@ -2312,7 +2375,7 @@ impl PluginHost {
         let is_app = |id: &&String| self.package(id).is_some_and(|package| package.manifest.kind == PackageKind::App);
         let Some(id) = order.iter().find(is_app).or_else(|| order.first()).cloned() else { return };
         let why = crate::tr!(
-            "колонке не хватало ОЗУ: свободно {available_mb} МБ при запасе {reserve_mb} МБ, давление {pressure}",
+            plugins::speaker_ran_out,
             available_mb = memory.available_mb,
             reserve_mb = self.reserve_mb(Some(memory)),
             pressure = memory.pressure.as_str()
@@ -2335,7 +2398,7 @@ impl PluginHost {
                 }
                 let need = self.package(&id).map_or(0, |package| package.manifest.budget.memory_mb);
                 self.lock_asleep().push((id.clone(), need));
-                let asleep = crate::tr!("спит: {why} — проснётся само, когда ОЗУ освободится", why = why);
+                let asleep = crate::tr!(services::asleep_why_it, why = why);
                 plugin.state().problem = Some(asleep.clone());
                 self.note_error(&plugin, &asleep);
                 self.changed(&id, "asleep", None, Some(asleep), None);
@@ -2397,29 +2460,23 @@ impl PluginHost {
         let plugin = self.known(id)?;
         let origin = Origin::of(&plugin.state().source);
         if origin == Origin::System {
-            return Err(ApiError::conflict(crate::tr!("Системное приложение не копируют: оно часть DuoWave.")));
+            return Err(ApiError::conflict(crate::tr!(plugins::system_app_is)));
         }
         let package = registry::newest_ready(&plugin.state().found)
-            .ok_or_else(|| ApiError::bad_request(crate::tr!("У {id} нет версии, которая читается.", id = id)))?;
+            .ok_or_else(|| ApiError::bad_request(crate::tr!(plugins::id_has_no, id = id)))?;
         let copy_id = match new_id.map(str::trim).filter(|new_id| !new_id.is_empty()) {
             Some(new_id) => new_id.to_string(),
             None => format!("my-{id}").chars().take(32).collect::<String>().trim_end_matches('-').to_string(),
         };
         if !manifest::valid_id(&copy_id) {
-            return Err(ApiError::field(
-                "id",
-                crate::tr!("строчные латинские буквы, цифры и «-», с буквы, до 32 знаков"),
-            ));
+            return Err(ApiError::field("id", crate::tr!(plugins::lower_case_latin)));
         }
         if self.config.packages_dir.join(&copy_id).exists() || self.plugin(&copy_id).is_some() {
-            return Err(ApiError::conflict(crate::tr!(
-                "«{copy_id}» уже есть — назовите копию иначе.",
-                copy_id = copy_id
-            )));
+            return Err(ApiError::conflict(crate::tr!(plugins::copy_id_already, copy_id = copy_id)));
         }
         let version = package.version();
         let target = self.config.packages_dir.join(&copy_id).join(&version);
-        let title = crate::tr!("{manifest} (моя копия)", manifest = package.manifest.title)
+        let title = crate::tr!(plugins::manifest_my_copy, manifest = package.manifest.title)
             .chars()
             .take(80)
             .collect::<String>();
@@ -2427,7 +2484,7 @@ impl PluginHost {
         tokio::task::spawn_blocking(move || copy_package(&from, &to, &new, &title))
             .await
             .map_err(ApiError::internal)?
-            .map_err(|error| ApiError::internal(crate::tr!("копия не записалась: {error}", error = error)))?;
+            .map_err(|error| ApiError::internal(crate::tr!(plugins::copy_was_not, error = error)))?;
         registry::set_installed(
             &self.db,
             &copy_id,
@@ -2492,13 +2549,13 @@ impl PluginHost {
 
     fn writable(&self) -> Result<(), ApiError> {
         if self.config.disabled {
-            return Err(ApiError::conflict(crate::tr!("Безопасный режим: приложения выключены (PLUGINS_DISABLED).")));
+            return Err(ApiError::conflict(crate::tr!(plugins::safe_mode_apps_are)));
         }
         Ok(())
     }
 
     fn known(&self, id: &str) -> Result<Arc<Plugin>, ApiError> {
-        self.plugin(id).ok_or_else(|| ApiError::not_found(crate::tr!("Нет приложения {id}.", id = id)))
+        self.plugin(id).ok_or_else(|| ApiError::not_found(crate::tr!(plugins::no_app_id, id = id)))
     }
 
     /// What keeps an installed app off when another app that is on gives one of its tools: in words, None — nothing.
@@ -2517,7 +2574,7 @@ impl PluginHost {
                     Some(title) => format!("«{title}» ({})", offered.plugin),
                     None => offered.plugin.clone(),
                 };
-                crate::tr!("инструмент {name} уже даёт приложение {plugin}", name = spec.name, plugin = plugin)
+                crate::tr!(plugins::tool_name_is, name = spec.name, plugin = plugin)
             })
         })
     }
@@ -2531,12 +2588,12 @@ impl PluginHost {
         let (package, problem) = choose(&plugin.state().found, (self.placement)());
         let Some(package) = package else {
             return Err(ApiError::bad_request(crate::tr!(
-                "Приложение не включить: {problem}.",
+                plugins::app_cannot_be,
                 problem = problem.unwrap_or_default()
             )));
         };
         if let Some(taken) = self.tool_taken(id, &package) {
-            return Err(ApiError::conflict(crate::tr!("Приложение не включить: {taken}.", taken = taken)));
+            return Err(ApiError::conflict(crate::tr!(plugins::app_cannot_be_turned, taken = taken)));
         }
         // «Колонка + сервер»: a plugin that prefers home runs on the computer while it is up — nothing of it starts
         // on the station, and the station's memory is not asked.
@@ -2552,11 +2609,8 @@ impl PluginHost {
             match self.admit(&plugin, &package.manifest).await {
                 Ok(loading) => {
                     let instance = self.start_package(&package).await.map_err(|error| {
-                        self.note_error(&plugin, &crate::tr!("не запустился: {error}", error = error));
-                        ApiError::bad_request(crate::tr!(
-                            "Приложение не запустилось, оно остаётся выключенным: {error}.",
-                            error = error
-                        ))
+                        self.note_error(&plugin, &crate::tr!(plugins::did_not_start, error = error));
+                        ApiError::bad_request(crate::tr!(plugins::app_did_not_start, error = error))
                     })?;
                     let share_mb = share_of(&package.manifest);
                     plugin.hold(&mut slot, Loaded { version: version.clone(), instance, share_mb });
@@ -2565,14 +2619,7 @@ impl PluginHost {
                 }
                 Err(why) => {
                     tracing::info!(target: "plugins", "{id} {version}: on, not started — {why}");
-                    self.note_line(
-                        id,
-                        "load",
-                        &crate::tr!(
-                            "включён, но пока не загружен: {why}. Загрузится при первом вызове, когда хватит ОЗУ",
-                            why = why
-                        ),
-                    );
+                    self.note_line(id, "load", &crate::tr!(plugins::turned_on_but, why = why));
                 }
             }
         }
@@ -2589,6 +2636,7 @@ impl PluginHost {
             state.problem = problem;
         }
         self.rebuild();
+        self.keep_on(id, actor.as_ref());
         tracing::info!(target: "plugins", "{id} {version}: switched on");
         self.changed(id, "enabled", Some(version), None, actor);
         Ok(self.view_of(&plugin).await)
@@ -2598,10 +2646,7 @@ impl PluginHost {
         self.writable()?;
         let plugin = self.known(id)?;
         if !Origin::of(&plugin.state().source).can_disable() {
-            return Err(ApiError::conflict(crate::tr!(
-                "«{id}» — системное приложение: без него колонка не работает как надо, его не выключить.",
-                id = id
-            )));
+            return Err(ApiError::conflict(crate::tr!(plugins::id_is_system, id = id)));
         }
         registry::set_enabled(&self.db, id, false, None, actor.as_ref().map(|actor| actor.name.as_str()))?;
         {
@@ -2635,11 +2680,11 @@ impl PluginHost {
         }
         let (package, problem) = choose(&found, (self.placement)());
         let Some(package) = package else {
-            let message = crate::tr!("Новой версии нет: {problem}.", problem = problem.unwrap_or_default());
+            let message = crate::tr!(plugins::there_is_no_new, problem = problem.unwrap_or_default());
             return Err(ApiError::bad_request(message));
         };
         if let Some(taken) = self.tool_taken(id, &package) {
-            return Err(ApiError::conflict(crate::tr!("Новая версия не включена: {taken}.", taken = taken)));
+            return Err(ApiError::conflict(crate::tr!(plugins::new_version_is, taken = taken)));
         }
         let version = package.version();
         // A face (docs/plans/home-and-devices.md, stage 5б), or a plugin that prefers home while the computer is up: its
@@ -2665,7 +2710,7 @@ impl PluginHost {
         let running = running.unwrap_or_else(|| "—".into());
         let loading = self.admit(&plugin, &package.manifest).await.map_err(|why| {
             ApiError::conflict(crate::tr!(
-                "Новая версия {version} не загрузилась: {why}. Работает прежняя {running}.",
+                plugins::new_version_version,
                 version = version,
                 why = why,
                 running = running
@@ -2693,17 +2738,13 @@ impl PluginHost {
                 Ok(self.view_of(&plugin).await)
             }
             Err(error) => {
-                let message = crate::tr!(
-                    "версия {version} не поднялась: {error}; работает прежняя {running}",
-                    version = version,
-                    error = error,
-                    running = running
-                );
+                let message =
+                    crate::tr!(plugins::version_version_did_not, version = version, error = error, running = running);
                 tracing::warn!(target: "plugins", "{id}: {message}");
                 self.note_error(&plugin, &message);
                 self.changed(id, "failed", Some(version.clone()), Some(message.clone()), actor);
                 Err(ApiError::bad_request(crate::tr!(
-                    "Новая версия {version} не поднялась: {error}. Работает прежняя {running}.",
+                    plugins::new_version_version_did,
                     version = version,
                     error = error,
                     running = running
@@ -2720,11 +2761,7 @@ impl PluginHost {
         let plugin = self.known(id)?;
         let origin = Origin::of(&plugin.state().source);
         if !origin.removable() {
-            return Err(ApiError::conflict(crate::tr!(
-                "«{id}» — {word} приложение: его версия — версия DuoWave.",
-                id = id,
-                word = origin.word()
-            )));
+            return Err(ApiError::conflict(crate::tr!(plugins::id_is_word_app, id = id, word = origin.word())));
         }
         let ready: Vec<Arc<Package>> = plugin
             .state()
@@ -2737,9 +2774,9 @@ impl PluginHost {
             .collect();
         let [newest, before, ..] = ready.as_slice() else {
             return Err(ApiError::conflict(if (self.placement)().on_station() && origin == Origin::Catalog {
-                crate::tr!("На колонке хранится только текущая версия: прежнюю вернёт «История» — с компьютера или из каталога.")
+                crate::tr!(plugins::speaker_keeps_only)
             } else {
-                crate::tr!("Откатываться не на что: версия одна.")
+                crate::tr!(plugins::there_is_nothing_to)
             }));
         };
         let (gone, back) = (newest.version(), before.version());
@@ -2772,7 +2809,7 @@ impl PluginHost {
         if let Some(history) = &history {
             history.note_rollback(id, &back_dir, &back, actor.as_ref());
         }
-        self.note_line(id, "load", &crate::tr!("откат: {gone} → {back}", gone = gone, back = back));
+        self.note_line(id, "load", &crate::tr!(plugins::rollback_gone_back, gone = gone, back = back));
         self.changed(id, "rolledBack", Some(back), None, actor);
         self.view_one(id).await
     }
@@ -2829,8 +2866,7 @@ impl PluginHost {
             let state = plugin.state();
             state.active.clone().or_else(|| choose(&state.found, (self.placement)()).0)
         };
-        let package = package
-            .ok_or_else(|| ApiError::bad_request(crate::tr!("У приложения нет версии, которая работает здесь.")))?;
+        let package = package.ok_or_else(|| ApiError::bad_request(crate::tr!(plugins::app_has_no)))?;
         let checked = check_settings(&package.manifest.settings, values)?;
         self.keep_settings(id, &checked, actor.clone())?;
         self.changed(id, "settings", Some(package.version()), None, actor);
@@ -2931,19 +2967,18 @@ impl PluginHost {
     /// Runs a plugin's tool as «Мозг» would, for the panel's check: its answer as the model reads it.
     pub async fn try_tool(&self, id: &str, name: &str, input: Value) -> Result<String, ApiError> {
         self.writable()?;
-        let package =
-            self.package(id).ok_or_else(|| ApiError::conflict(crate::tr!("Приложение {id} выключено.", id = id)))?;
+        let package = self.package(id).ok_or_else(|| ApiError::conflict(crate::tr!(plugins::app_id_is, id = id)))?;
         let spec = package
             .manifest
             .contributes
             .tools
             .iter()
             .find(|spec| spec.name == name)
-            .ok_or_else(|| ApiError::not_found(crate::tr!("Нет инструмента {name}.", name = name)))?;
+            .ok_or_else(|| ApiError::not_found(crate::tr!(plugins::no_tool_name, name = name)))?;
         let answer = self
             .call(id, &spec.handler, input, CallKind::Tool)
             .await
-            .map_err(|error| ApiError::bad_request(crate::tr!("Инструмент не ответил: {error}.", error = error)))?;
+            .map_err(|error| ApiError::bad_request(crate::tr!(plugins::tool_did_not, error = error)))?;
         Ok(tool_text(answer))
     }
 
@@ -3030,6 +3065,9 @@ impl PluginHost {
             .iter()
             .filter_map(|plugin| {
                 let package = plugin.active()?;
+                if self.waits_for_key(&plugin.id) {
+                    return None;
+                }
                 let manifest = &package.manifest;
                 let cards: Vec<(String, String)> = manifest
                     .contributes
@@ -3059,9 +3097,11 @@ impl PluginHost {
     /// (`cards::for_model`). A face's go to its Турбо; a card that fails says why, and when all fail the first failure
     /// is the answer.
     pub async fn read_cards(&self, id: &str) -> Result<String, PluginError> {
-        let app = self.card_apps().into_iter().find(|app| app.id == id).ok_or_else(|| {
-            PluginError::Unavailable(crate::tr!("нет включённого приложения с карточкой «{id}»", id = id))
-        })?;
+        let app = self
+            .card_apps()
+            .into_iter()
+            .find(|app| app.id == id)
+            .ok_or_else(|| PluginError::Unavailable(crate::tr!(plugins::no_app_that, id = id)))?;
         let (mut read, mut answered, mut failed) = (Vec::new(), 0, None);
         for (title, function) in app.cards.iter().take(MAX_CARDS_READ) {
             match self.call(id, function, json!({}), CallKind::Tool).await {
@@ -3084,8 +3124,15 @@ impl PluginHost {
 
     /// The plugins' own tools as contributions.
     fn app_tool_contributions(&self, tools: &Arc<Vec<Offered>>) -> Vec<ToolContribution> {
+        // An app still waiting for its setting is offered to no model: it would only answer «нужна ссылка», and a
+        // connection of its kind may do it (the owner's check 17.12: «Календарь» without its iCal link answered for
+        // Google Calendar). The hub's hint names it instead (`missing_kinds`).
+        let mut waits: HashMap<String, bool> = HashMap::new();
         tools
             .iter()
+            .filter(|offered| {
+                !*waits.entry(offered.plugin.clone()).or_insert_with(|| self.waits_for_key(&offered.plugin))
+            })
             .map(|offered| {
                 let (me, plugin, handler) = (self.me.clone(), offered.plugin.clone(), offered.spec.handler.clone());
                 let (capability, plays) = (offered.spec.capability, offered.plays);
@@ -3515,6 +3562,7 @@ with `{ROOM}` set to its name.",
                         .collect()
                 })
                 .unwrap_or_default(),
+            off_for: (!enabled).then(|| self.off_for(&plugin.id)).flatten(),
             turbo: package
                 .as_ref()
                 .filter(|package| package.manifest.face_at((self.placement)()))
@@ -3586,12 +3634,12 @@ pub fn check_settings(
         let spec = specs
             .iter()
             .find(|spec| &spec.key == key)
-            .ok_or_else(|| ApiError::field(key, crate::tr!("нет такой настройки")))?;
+            .ok_or_else(|| ApiError::field(key, crate::tr!(plugins::no_such_setting)))?;
         if spec.secret && value.as_str() == Some(manifest::SECRET_SHOWN) {
             continue;
         }
         if !value.is_null() && !spec.accepts(value) {
-            return Err(ApiError::field(key, crate::tr!("значение не подходит к настройке")));
+            return Err(ApiError::field(key, crate::tr!(plugins::value_does_not)));
         }
         if spec.r#type == manifest::SettingType::List {
             check_list(spec, value, &mut checked);
@@ -3671,10 +3719,10 @@ fn copy_package(from: &std::path::Path, to: &std::path::Path, id: &str, title: &
 pub fn theme_form(theme: &Value) -> Result<(), String> {
     let id = theme.get("id").and_then(Value::as_str).unwrap_or_default();
     if id.is_empty() || id.len() > 40 || !id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
-        return Err(crate::tr!("id темы — строчные латинские буквы, цифры и «-»"));
+        return Err(crate::tr!(plugins::theme_id_lower));
     }
     if theme.get("title").and_then(Value::as_str).is_none_or(|title| title.trim().is_empty()) {
-        return Err(crate::tr!("{id}: нет title", id = id));
+        return Err(crate::tr!(plugins::id_no_title, id = id));
     }
     if let Some(colors) = theme.get("colors") {
         theme_colors(id, colors)?;
@@ -3685,19 +3733,14 @@ pub fn theme_form(theme: &Value) -> Result<(), String> {
             if theme.pointer(&format!("/colors/{mode}")).is_some() {
                 continue;
             }
-            return Err(crate::tr!("{id}: нет palette.{mode} и colors.{mode}", id = id, mode = mode));
+            return Err(crate::tr!(plugins::id_no_palette, id = id, mode = mode));
         };
         if let Some((token, _)) = palette.iter().find(|(token, value)| {
             !value.is_string()
                 || token.is_empty()
                 || !token.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
         }) {
-            return Err(crate::tr!(
-                "{id}: palette.{mode}.{token} — токен из строчных букв, цифр и «-» со строкой-значением",
-                id = id,
-                mode = mode,
-                token = token
-            ));
+            return Err(crate::tr!(plugins::id_palette_mode, id = id, mode = mode, token = token));
         }
     }
     if let Some(backdrop) = theme.get("backdrop") {
@@ -3706,11 +3749,7 @@ pub fn theme_form(theme: &Value) -> Result<(), String> {
     match theme.get("layout").and_then(Value::as_str) {
         // «desk» — стол и док (docs/plans/desk.md); «tabbar» прежних тем — тоже стол.
         None | Some("desk") | Some("tabbar") | Some("sidebar") => Ok(()),
-        Some(other) => Err(crate::tr!(
-            "{id}: раскладка «{other}» — это код оболочки, плагин пульта, а не тема",
-            id = id,
-            other = other
-        )),
+        Some(other) => Err(crate::tr!(plugins::id_layout_other, id = id, other = other)),
     }
 }
 
@@ -3752,31 +3791,22 @@ fn contrast(a: [f64; 3], b: [f64; 3]) -> f64 {
 /// accent, all `#rrggbb`; the text must read on the background and the accent must not melt into it.
 fn theme_colors(id: &str, colors: &Value) -> Result<(), String> {
     let Some(modes) = colors.as_object() else {
-        return Err(crate::tr!("{id}: colors — {dark: {bg, text, accent}, light: {…}}", id = id));
+        return Err(crate::tr!(plugins::id_colors_dark, id = id));
     };
     for (mode, anchors) in modes {
         if mode != "dark" && mode != "light" {
-            return Err(crate::tr!("{id}: colors.{mode} — режимы только dark и light", id = id, mode = mode));
+            return Err(crate::tr!(plugins::id_colors_mode, id = id, mode = mode));
         }
         let color = |name: &str| anchors.get(name).and_then(hex_rgb);
         let (Some(bg), Some(text), Some(accent)) = (color("bg"), color("text"), color("accent")) else {
-            return Err(crate::tr!(
-                "{id}: colors.{mode} — три цвета \"#rrggbb\": bg, text, accent",
-                id = id,
-                mode = mode
-            ));
+            return Err(crate::tr!(plugins::id_colors_mode_three, id = id, mode = mode));
         };
         let ratio = contrast(text, bg);
         if ratio < 4.5 {
-            return Err(crate::tr!(
-                "{id}: colors.{mode} — текст на фоне не читается (контраст {ratio}, нужно от 4,5): возьмите фон и текст дальше по яркости",
-                id = id,
-                mode = mode,
-                ratio = format!("{ratio:.1}")
-            ));
+            return Err(crate::tr!(plugins::id_colors_mode_text, id = id, mode = mode, ratio = format!("{ratio:.1}")));
         }
         if contrast(accent, bg) < 1.3 {
-            return Err(crate::tr!("{id}: colors.{mode} — акцент сливается с фоном", id = id, mode = mode));
+            return Err(crate::tr!(plugins::id_colors_mode_accent, id = id, mode = mode));
         }
     }
     Ok(())
@@ -3786,12 +3816,12 @@ fn theme_colors(id: &str, colors: &Value) -> Result<(), String> {
 /// `scene` or `layers` (1–3 of the panel's scenes, `opacity` 0.1–1), `colors` (1–3) and `dim` (0–0.8).
 fn theme_backdrop(id: &str, backdrop: &Value) -> Result<(), String> {
     let Some(fields) = backdrop.as_object() else {
-        return Err(crate::tr!("{id}: backdrop — объект {scene | layers, colors?, dim?}", id = id));
+        return Err(crate::tr!(plugins::id_backdrop_object, id = id));
     };
     if fields.contains_key("dark") || fields.contains_key("light") {
         for (mode, own) in fields {
             if mode != "dark" && mode != "light" {
-                return Err(crate::tr!("{id}: backdrop.{mode} — режимы только dark и light", id = id, mode = mode));
+                return Err(crate::tr!(plugins::id_backdrop_mode, id = id, mode = mode));
             }
             if !own.is_null() {
                 one_backdrop(id, own)?;
@@ -3810,7 +3840,7 @@ fn one_backdrop(id: &str, backdrop: &Value) -> Result<(), String> {
     let opacity_ok =
         |value: Option<&Value>| value.is_none_or(|value| value.as_f64().is_some_and(|v| (0.1..=1.0).contains(&v)));
     let Some(fields) = backdrop.as_object() else {
-        return Err(crate::tr!("{id}: backdrop — объект {scene | layers, colors?, dim?}", id = id));
+        return Err(crate::tr!(plugins::id_backdrop_object, id = id));
     };
     for (name, value) in fields {
         let fine = match name.as_str() {
@@ -3834,24 +3864,16 @@ fn one_backdrop(id: &str, backdrop: &Value) -> Result<(), String> {
         };
         if !fine {
             return Err(match name.as_str() {
-                "scene" | "layers" => crate::tr!(
-                    "{id}: backdrop.layers — 1–3 слоя {scene, opacity?: 0,1–1}; сцены — {scenes}",
-                    id = id,
-                    scenes = scenes()
-                ),
-                "opacity" => crate::tr!("{id}: backdrop.opacity — от 0,1 до 1", id = id),
-                "colors" => crate::tr!("{id}: backdrop.colors — 1–3 цвета \"#rrggbb\"", id = id),
-                "dim" => crate::tr!("{id}: backdrop.dim — от 0 до 0,8", id = id),
-                other => crate::tr!(
-                    "{id}: в backdrop нет поля «{other}» — scene, layers, opacity, colors, dim",
-                    id = id,
-                    other = other
-                ),
+                "scene" | "layers" => crate::tr!(plugins::id_backdrop_layers, id = id, scenes = scenes()),
+                "opacity" => crate::tr!(plugins::id_backdrop_opacity, id = id),
+                "colors" => crate::tr!(plugins::id_backdrop_colors, id = id),
+                "dim" => crate::tr!(plugins::id_backdrop_dim, id = id),
+                other => crate::tr!(plugins::id_backdrop_has, id = id, other = other),
             });
         }
     }
     if !fields.contains_key("scene") && !fields.contains_key("layers") && !fields.contains_key("colors") {
-        return Err(crate::tr!("{id}: backdrop — нужна сцена (scene или layers) или цвета (colors)", id = id));
+        return Err(crate::tr!(plugins::id_backdrop_needs, id = id));
     }
     Ok(())
 }
@@ -3952,7 +3974,7 @@ fn with_room(mut schema: Value) -> Value {
 station's own turn, and only when the home has several places to play. None: the one the request came from, or the \
 home's only one.";
     schema["properties"][ROOM] =
-        json!({ "type": "string", "title": crate::tr!("Колонка"), "description": description });
+        json!({ "type": "string", "title": crate::tr!(services::speaker), "description": description });
     schema
 }
 
@@ -4134,6 +4156,10 @@ pub struct PackageView {
     /// works without them only in part: the panel marks it «ждёт ключ» (docs/plans/audio-interface.md).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub waits: Vec<String>,
+    /// Switched off by the hub for a connection of its kind: that connection's title (`PACKAGES_OFF_FOR`). Only while
+    /// it is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub off_for: Option<String>,
     /// A face whose code the Турбо did not install, in the Турбо's words (home/apps.rs, `sync_faces`): the version
     /// here is in force, and the Турбо runs another or none — the card says so, not only a call that fails.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -5075,6 +5101,46 @@ mod tests {
         assert!(host.waits_for_key("echo"), "an empty key is no key");
         host.set_settings("echo", json!({ "clientId": "k-1" }).as_object().unwrap(), None).await.unwrap();
         assert!(!host.waits_for_key("echo"), "the optional one is not waited for");
+    }
+
+    /// The owner's decisions 17.12 (docs/plans/connections.md, «Apps and connections of one kind»): an app that waits
+    /// for its setting is offered to no model, a connection of its kind switches it off with a note, and once the
+    /// person switches it on again it stays on.
+    #[tokio::test]
+    async fn an_app_waiting_for_its_setting_gives_way_to_a_connection_of_its_kind() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut calendar = echo("1.0.0");
+        calendar["covers"] = json!(["calendar"]);
+        calendar["settings"] = json!([{ "key": "ics", "type": "string", "title": "Ссылка iCal", "secret": true }]);
+        write_package(dir.path(), &calendar, Some(CODE));
+        let host = host_on(dir.path(), Arc::new(Db::memory()), false, Placement::Pc).host;
+        host.enable("echo", None).await.unwrap();
+        let offered =
+            |host: &PluginHost| host.tool_contributions().iter().any(|tool| tool.app.as_deref() == Some("echo"));
+        assert!(!offered(&host), "no model is offered an app that waits for its link");
+        assert_eq!(host.waited("echo"), Some((vec!["Ссылка iCal".to_string()], vec!["calendar".to_string()])));
+        let view = |host: &Arc<PluginHost>| {
+            let host = host.clone();
+            async move { host.view().await.packages.into_iter().find(|package| package.id == "echo").unwrap() }
+        };
+
+        host.switch_off_for("mail", "Gmail").await;
+        assert!(host.is_switched_on("echo"), "another kind leaves it be");
+        host.switch_off_for("calendar", "Google Календарь").await;
+        assert!(!host.is_switched_on("echo"));
+        assert_eq!(view(&host).await.off_for.as_deref(), Some("Google Календарь"));
+
+        host.enable("echo", None).await.unwrap();
+        assert_eq!(view(&host).await.off_for, None);
+        host.switch_off_for("calendar", "Google Календарь").await;
+        assert!(host.is_switched_on("echo"), "switched on again by the person: kept");
+
+        // Set up, it is offered again.
+        host.set_settings("echo", json!({ "ics": "https://example.com/cal.ics" }).as_object().unwrap(), None)
+            .await
+            .unwrap();
+        assert!(offered(&host));
+        assert_eq!(host.waited("echo"), None);
     }
 
     /// Stage 1 of docs/plans/voice-creation.md: a key stored among the settings before the safe kept them moves into

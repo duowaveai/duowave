@@ -18,15 +18,16 @@ pub enum Border {
 }
 
 /// The layer over the screen while a work acts (docs/plans/touch-ux.md, «B», items 2 and 7): a badge beside the
-/// pointer that clicks go through, or the dangerous question in place, beside what it would press.
+/// pointer that clicks go through. A question stands in the pill only (16.12, the owner: the one in place was the
+/// pill's twin, and under a field low on the screen its buttons were out of sight).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layer {
     /// `acting`, `waiting`, `done`, `failed`, `held`: the badge's colour.
     pub tone: &'static str,
-    /// The badge's words: the step, or the packs' `badge_*`.
+    /// The badge's words: the step, or the packs' `badge_*`. The pill says them (16.12): the badge shows the mark.
     pub word: String,
-    /// The dangerous question in place: the work whose question it is, and where.
-    pub ask: Option<InPlace>,
+    /// The step now and how many the work may take («шаг 3 из 30» in the pill); None — not one step of a work.
+    pub step: Option<(u32, u32)>,
     /// «Покажи»'s marks and a try's planned presses (item 8, 9): the layer covers the screen while they are up.
     pub marks: Vec<Mark>,
 }
@@ -48,17 +49,6 @@ impl Mark {
     pub fn label(text: String) -> Mark {
         Mark { kind: "label".into(), at: None, span: None, label: text }
     }
-}
-
-/// Where the dangerous question stands.
-#[derive(Debug, Clone, PartialEq)]
-pub struct InPlace {
-    /// The work's id: the page shows its question card and answers it by a tap.
-    pub work: String,
-    /// The press's point as fractions of the main screen (0..1, from the top left); None — beside the pointer.
-    pub at: Option<(f64, f64)>,
-    /// The countdown: then it is a no. A pointer over it holds it.
-    pub seconds: u32,
 }
 
 /// A work acts on the screen now.
@@ -83,11 +73,11 @@ pub trait TouchPort: Send + Sync {
     /// An instant command's keys (`cmd+t`, `ctrl+shift+tab`, `return`), posted to the app in front by key codes,
     /// whatever the keyboard's layout (docs/plans/touch-ux.md, item 6). An app without hands refuses.
     fn press_keys(&self, _keys: &str) -> Result<(), String> {
-        Err(crate::tr!("Нажимать клавиши может только приложение DuoWave на Mac."))
+        Err(crate::tr!(touch::only_duowave_app))
     }
     /// An instant command's scroll at the pointer: wheel notches, positive down.
     fn scroll(&self, _notches: i32) -> Result<(), String> {
-        Err(crate::tr!("Прокручивать может только приложение DuoWave на Mac."))
+        Err(crate::tr!(touch::only_duowave_app_on))
     }
     /// The layer over the screen (None: gone). An app without one shows the pill alone.
     fn layer(&self, _layer: Option<Layer>) {}
@@ -172,18 +162,17 @@ pub fn ask(screen: bool) -> Result<(), String> {
 }
 
 fn no_app() -> String {
-    crate::tr!("Разрешения даёт только приложение DuoWave на Mac.")
+    crate::tr!(touch::only_duowave_app_on_mac)
 }
 
 /// Types the text where the focus is, as Dictation types it: never into a password field.
 pub async fn type_text(text: &str) -> Result<(), String> {
-    let port =
-        crate::dictation::port::port().ok_or_else(|| crate::tr!("Печатать может только приложение DuoWave на Mac."))?;
+    let port = crate::dictation::port::port().ok_or_else(|| crate::tr!(touch::only_duowave_app_on_mac_can))?;
     let text = text.to_string();
     tokio::task::spawn_blocking(move || {
         match port.field() {
-            Field::Password => return Err(crate::tr!("Это поле пароля: пароли вводите только вы.")),
-            Field::Nothing => return Err(crate::tr!("Ни одно поле не в фокусе: сначала нажмите в нужное поле.")),
+            Field::Password => return Err(crate::tr!(touch::this_is_password)),
+            Field::Nothing => return Err(crate::tr!(touch::no_field_has)),
             _ => {}
         }
         typed(port.insert(&text, true))
@@ -196,15 +185,11 @@ pub async fn type_text(text: &str) -> Result<(), String> {
 fn typed(outcome: Outcome) -> Result<(), String> {
     match outcome {
         Outcome::Inserted | Outcome::InsertedKept => Ok(()),
-        Outcome::PasswordField => Err(crate::tr!("Это поле пароля: пароли вводите только вы.")),
-        Outcome::FieldChanged => Err(crate::tr!("Фокус ушёл в другое поле во время печати.")),
-        Outcome::NoPermission => {
-            Err(crate::tr!("macOS не даёт печатать: включите «Универсальный доступ» для DuoWave."))
-        }
-        Outcome::Copied => Err(crate::tr!("Ни одно поле не в фокусе: сначала нажмите в нужное поле.")),
-        Outcome::Elevated | Outcome::PasteByHand | Outcome::Failed => {
-            Err(crate::tr!("Не получилось напечатать в этом поле."))
-        }
+        Outcome::PasswordField => Err(crate::tr!(touch::this_is_password)),
+        Outcome::FieldChanged => Err(crate::tr!(touch::focus_moved_to)),
+        Outcome::NoPermission => Err(crate::tr!(touch::macos_does_not)),
+        Outcome::Copied => Err(crate::tr!(touch::no_field_has)),
+        Outcome::Elevated | Outcome::PasteByHand | Outcome::Failed => Err(crate::tr!(touch::typing_into_this)),
     }
 }
 

@@ -128,6 +128,7 @@ const en: Translation<typeof ru> = {
     pillSpeakNow: 'Go ahead, I am listening.',
     pillScreen: 'Screen',
     pillScreenNote: 'screen control',
+    pillScreenStep: (step: number, of: number) => `step ${step} of ${of}`,
     pillScreenSay: 'Say a command for the screen.',
     pillScreenEnough: 'Enough',
     pillLine: 'Talk to DuoWave',

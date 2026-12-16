@@ -57,7 +57,7 @@ pub fn at_start(config: &Config, settings: &SettingsService, secrets: &SecretsSe
             0,
             HelperSetting {
                 id: HOME_COMPUTER.into(),
-                name: crate::tr!("Компьютер дома"),
+                name: crate::tr!(placement::home_computer),
                 url,
                 kind: HelperKind::Home,
                 enabled: true,
@@ -146,9 +146,8 @@ impl Helpers {
         if door_free {
             return Ok(HOME_COMPUTER.into());
         }
-        let own = turbo_id(&helper.id).ok_or_else(|| {
-            ApiError::bad_request(crate::tr!("Компьютер назвал себя непонятно: обновите DuoWave на нём."))
-        })?;
+        let own =
+            turbo_id(&helper.id).ok_or_else(|| ApiError::bad_request(crate::tr!(placement::computer_gave_unclear)))?;
         if key_given || list.iter().any(|entry| entry.id == own) {
             return Ok(own);
         }
@@ -176,13 +175,12 @@ impl Helpers {
         if url.is_some() || key.is_some() {
             let url = match url {
                 Some(url) => url.to_string(),
-                None => self.entry(target).map(|entry| entry.url).ok_or_else(|| {
-                    ApiError::bad_request(crate::tr!(
-                        "Адреса компьютера ещё нет: впишите его или включите помощь из пульта компьютера."
-                    ))
-                })?,
+                None => self
+                    .entry(target)
+                    .map(|entry| entry.url)
+                    .ok_or_else(|| ApiError::bad_request(crate::tr!(placement::there_is_no_computer)))?,
             };
-            let bad = || ApiError::bad_request(crate::tr!("Адрес компьютера: http://адрес:порт"));
+            let bad = || ApiError::bad_request(crate::tr!(placement::computer_address_http));
             let parsed = url::Url::parse(&url).map_err(|_| bad())?;
             if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
                 return Err(bad());
@@ -191,9 +189,7 @@ impl Helpers {
                 self.secrets.set(&secret, Some(key))?;
             }
             if !self.secrets.has(&secret) {
-                return Err(ApiError::bad_request(crate::tr!(
-                    "Нужен ключ с компьютера: «Доступ» → «Ключи», право «модели этого компьютера»."
-                )));
+                return Err(ApiError::bad_request(crate::tr!(placement::key_from_computer)));
             }
             let url = url.trim_end_matches('/').to_string();
             // The computer that named itself is known at once, not after the next look.
@@ -208,7 +204,7 @@ impl Helpers {
                             entry.name = helper
                                 .and_then(|helper| helper.name.clone())
                                 .filter(|name| !name.trim().is_empty())
-                                .unwrap_or_else(|| crate::tr!("Компьютер дома"));
+                                .unwrap_or_else(|| crate::tr!(placement::home_computer));
                         }
                         entry.url = url.clone();
                         entry.helper_id = named.clone();
@@ -218,7 +214,7 @@ impl Helpers {
                         let name = helper
                             .and_then(|helper| helper.name.clone())
                             .filter(|name| !name.trim().is_empty())
-                            .unwrap_or_else(|| crate::tr!("Компьютер дома"));
+                            .unwrap_or_else(|| crate::tr!(placement::home_computer));
                         let entry = HelperSetting {
                             id: target.into(),
                             name,
@@ -248,9 +244,7 @@ impl Helpers {
         }
         if let Some(on) = input.enabled {
             if self.entry(target).is_none() || !self.secrets.has(&secret) {
-                return Err(ApiError::bad_request(crate::tr!(
-                    "Колонка ещё не знает компьютер: в пульте компьютера нажмите «Помогать колонке» — он пришлёт адрес и ключ."
-                )));
+                return Err(ApiError::bad_request(crate::tr!(placement::speaker_does_not)));
             }
             let switched = self.write(actor.clone(), |list| {
                 let Some(entry) = list.iter_mut().find(|entry| entry.id == target) else { return Ok(None) };
@@ -273,9 +267,7 @@ impl Helpers {
             without.sort();
             without.dedup();
             if self.entry(target).is_none() {
-                return Err(ApiError::bad_request(crate::tr!(
-                    "Колонка ещё не знает компьютер: сначала нажмите «Помогать колонке» в пульте компьютера."
-                )));
+                return Err(ApiError::bad_request(crate::tr!(placement::speaker_does_not_know)));
             }
             let parted = self.write(actor.clone(), |list| {
                 let Some(entry) = list.iter_mut().find(|entry| entry.id == target) else { return Ok(None) };
@@ -322,9 +314,7 @@ pub fn turbo_id(helper: &str) -> Option<String> {
 /// The station has no entry of this computer, and the door is another's. The computer's watch does not ask then
 /// (placement/watch.rs, `own_entry`): this answers an older computer, or one that has not looked yet.
 fn not_this_computer() -> ApiError {
-    ApiError::conflict(crate::tr!(
-        "Колонка не знает этот компьютер как Турбо. На нём: «Этот компьютер» → «Кому помогаю» → «Помогать»."
-    ))
+    ApiError::conflict(crate::tr!(placement::station_does_not))
 }
 
 #[cfg(test)]
@@ -422,7 +412,7 @@ mod tests {
         assert_eq!(station.helpers.door(old, None).unwrap(), HOME_COMPUTER);
         let door = station.helpers.entry(HOME_COMPUTER).unwrap();
         assert_eq!(door.helper_id, None, "another address: who is there is learned anew");
-        assert_eq!(door.name, crate::tr!("Компьютер дома"), "and the Mac's name does not stay on it");
+        assert_eq!(door.name, crate::tr!(placement::home_computer), "and the Mac's name does not stay on it");
     }
 
     #[test]

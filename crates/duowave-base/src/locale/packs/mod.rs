@@ -39,10 +39,18 @@ pub enum Kind {
     Sense,
     /// Thinking's words: «not that», yes and no, what the hands say (the brain's thinking).
     Thinking,
+    /// The gateway's own words in a language not built in (locale/text.rs; docs/plans/panel-languages.md).
+    Texts,
+    /// The panel's words in a language not built in: a module the panel imports (locale/panel.rs).
+    Panel,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Commands, Kind::Talk, Kind::Sense, Kind::Thinking];
+    pub const ALL: [Kind; 6] = [Kind::Commands, Kind::Talk, Kind::Sense, Kind::Thinking, Kind::Texts, Kind::Panel];
+
+    /// The speech kinds: their pack files are `gateway/locales/<kind>/<code>.json`, `ru` and `en` built in. The words'
+    /// kinds (texts, panel) are bundled from the gateway's and the panel's own catalogs, and have no built-in pack.
+    pub const SPEECH: [Kind; 4] = [Kind::Commands, Kind::Talk, Kind::Sense, Kind::Thinking];
 
     /// The kind's name: its folder in `gateway/locales/` and on the server.
     pub fn as_str(self) -> &'static str {
@@ -51,6 +59,8 @@ impl Kind {
             Kind::Talk => "talk",
             Kind::Sense => "sense",
             Kind::Thinking => "thinking",
+            Kind::Texts => "texts",
+            Kind::Panel => "panel",
         }
     }
 
@@ -154,6 +164,8 @@ pub struct Packs {
     heard: RwLock<BTreeSet<String>>,
     /// The languages our server's signed index has packs of, with their status: a draft while any kind of it is.
     offered: RwLock<BTreeMap<String, Status>>,
+    /// Every kind's languages in the signed index, with the status of each pack.
+    indexed: RwLock<BTreeMap<Kind, BTreeMap<String, Status>>>,
     /// A language newly held: the refresh fetches it now, not tomorrow.
     pub(crate) wake: Notify,
 }
@@ -164,6 +176,17 @@ pub struct Spoken {
     pub code: String,
     /// A draft until a person who speaks it has gone through its packs.
     pub status: Status,
+}
+
+/// A language of one kind: its status and whether its pack is in use here or only on our server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Offered {
+    pub code: String,
+    pub status: Status,
+    pub here: bool,
+    /// The version of the pack in use here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<u64>,
 }
 
 impl Packs {
@@ -344,6 +367,36 @@ impl Packs {
     /// The languages the signed index has packs of, as the refresh read it.
     pub(crate) fn set_offered(&self, offered: BTreeMap<String, Status>) {
         *self.offered.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = offered;
+    }
+
+    /// Every kind's languages in the signed index, as the refresh read it.
+    pub(crate) fn set_indexed(&self, indexed: BTreeMap<Kind, BTreeMap<String, Status>>) {
+        *self.indexed.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = indexed;
+    }
+
+    /// A kind's languages, by code: the ones with a pack in use here (`here`) and the ones our server's index has.
+    /// Its status: checked only when its pack here and on the server are.
+    pub fn of_kind(&self, kind: Kind) -> Vec<Offered> {
+        let mut found: BTreeMap<String, Offered> = BTreeMap::new();
+        for code in self.languages(kind) {
+            let header = self.header(kind, &code);
+            let status = header.as_ref().map(|header| header.status).unwrap_or_default();
+            let version = header.map(|header| header.version);
+            found.insert(code.clone(), Offered { code, status, here: true, version });
+        }
+        let indexed = self.indexed.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        for (code, status) in indexed.get(&kind).into_iter().flatten() {
+            let entry = found.entry(code.clone()).or_insert(Offered {
+                code: code.clone(),
+                status: *status,
+                here: false,
+                version: None,
+            });
+            if *status == Status::Draft {
+                entry.status = Status::Draft;
+            }
+        }
+        found.into_values().collect()
     }
 
     /// The household's language changed: the refresh fetches its packs now.

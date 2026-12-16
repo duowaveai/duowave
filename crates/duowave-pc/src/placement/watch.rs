@@ -150,12 +150,7 @@ pub fn plan_update(
             // What this computer has is still newer than the station's: better that now than nothing.
             Err(_) if computer_newer && sends.is_ok() => StationUpdate::Send { version: computer.to_string() },
             Err(hint) => StationUpdate::Blocked {
-                why: crate::tr!(
-                    "На этом компьютере DuoWave {computer}, а колонке он ставит только свою версию. Сначала обновите DuoWave на компьютере до {version}: {hint}",
-                    computer = computer,
-                    version = offer,
-                    hint = hint
-                ),
+                why: crate::tr!(placement::this_computer_runs, computer = computer, version = offer, hint = hint),
                 version: offer,
             },
         });
@@ -303,8 +298,8 @@ impl StationGateway {
         key: Option<(String, String)>,
         actor: Option<Actor>,
     ) -> Result<(), String> {
-        let mut record = self.on_station().ok_or(crate::tr!("хаб не на колонке"))?;
-        let client = self.client().ok_or(crate::tr!("нет ключа пары"))?;
+        let mut record = self.on_station().ok_or(crate::tr!(placement::hub_is_not_on))?;
+        let client = self.client().ok_or(crate::tr!(placement::no_pair_key_2))?;
         let mut body = serde_json::json!({ "enabled": on });
         self.helper_body(&mut body, key, &mut record)?;
         self.name_me(&mut body);
@@ -320,7 +315,7 @@ impl StationGateway {
     /// (docs/plans/desk.md, stage 4). The switch itself stays as it is.
     pub async fn set_helper_parts(&self, without: Vec<String>, actor: Option<Actor>) -> Result<(), String> {
         let _ = actor;
-        let client = self.client().ok_or(crate::tr!("нет ключа пары"))?;
+        let client = self.client().ok_or(crate::tr!(placement::no_pair_key_2))?;
         let mut body = serde_json::json!({ "without": without });
         self.name_me(&mut body);
         client.post("/api/v1/home-server/link", body).await?;
@@ -336,8 +331,7 @@ impl StationGateway {
         record: &mut StationPlacement,
     ) -> Result<(), String> {
         if let Some((secret, id)) = key {
-            body["url"] =
-                Value::String(self.home_url().ok_or(crate::tr!("не вижу адрес этого компьютера в домашней сети"))?);
+            body["url"] = Value::String(self.home_url().ok_or(crate::tr!(placement::can_t_see))?);
             body["key"] = Value::String(secret);
             record.home_key_id = Some(id);
         }
@@ -533,27 +527,22 @@ impl StationGateway {
             && quiet(live.seen_at.as_deref())
             && quiet(record.moved_at.as_deref());
         if silent {
-            let since =
-                live.seen_at.as_deref().map(local_time).map(|at| crate::tr!(" с {at}", at = at)).unwrap_or_default();
-            warnings.push(Warning {
-                kind: "silent",
-                text: crate::tr!(
-                    "Хаб на колонке не отвечает{since}. Колонка выключена, перезагружается, её сбросили — или DuoWave не поднимается и страховка вернула её Яндексу. «Проверить» скажет.",
-                    since = since
-                ),
-            });
+            let since = live
+                .seen_at
+                .as_deref()
+                .map(local_time)
+                .map(|at| crate::tr!(placement::since_at, at = at))
+                .unwrap_or_default();
+            warnings.push(Warning { kind: "silent", text: crate::tr!(placement::hub_on_speaker_is, since = since) });
         }
         if live.reachable && live.key_refused {
-            warnings.push(Warning {
-                kind: "keyRefused",
-                text: crate::tr!("Колонка не принимает ключ пары этого компьютера: похоже, её переустановили или сбросили. Свяжите их заново по паролю пульта колонки."),
-            });
+            warnings.push(Warning { kind: "keyRefused", text: crate::tr!(placement::speaker_does_not_take_this) });
         }
         if let (true, Some(health)) = (live.reachable, live.health.as_ref()) {
             if health.pointer("/placement/voice/local").and_then(Value::as_bool) == Some(false) {
                 let text = match health.pointer("/placement/voice/pointsTo").and_then(Value::as_str) {
-                    Some("yandex") => crate::tr!("Голос колонки снова у Яндекса, мимо её хаба: её вернула прошивка, страховка или кнопка «Отдать голос Яндексу». «Вернуть голос DuoWave» — обратно."),
-                    _ => crate::tr!("Голос колонки идёт не в её хаб."),
+                    Some("yandex") => crate::tr!(placement::speaker_s_voice_goes_to_its),
+                    _ => crate::tr!(placement::speaker_s_voice_does),
                 };
                 warnings.push(Warning { kind: "voiceAway", text });
             }
@@ -568,12 +557,12 @@ impl StationGateway {
             if let Some(case) = health.pointer("/placement/safetyLast") {
                 let at = case.get("at").and_then(Value::as_str).map(local_time).unwrap_or_default();
                 let what = match case.get("what").and_then(Value::as_str) {
-                    Some("previous-version") => crate::tr!("новая версия не поднялась — вернулась прежняя"),
-                    _ => crate::tr!("DuoWave не поднимался — колонка возвращалась к прежнему адресу"),
+                    Some("previous-version") => crate::tr!(placement::new_version_did),
+                    _ => crate::tr!(placement::duowave_did_not_come_up),
                 };
                 warnings.push(Warning {
                     kind: "safety",
-                    text: crate::tr!("Страховка сработала {at}: {what}.", at = at, what = what),
+                    text: crate::tr!(placement::safeguard_fired_at, at = at, what = what),
                 });
             }
         }
@@ -688,10 +677,10 @@ impl StationGateway {
         let client = PeerClient::new(address, port, key);
         let health = client.health().await?;
         if health.pointer("/placement/role").and_then(Value::as_str) != Some("station") {
-            return Err(crate::tr!("по этому адресу отвечает не DuoWave на колонке"));
+            return Err(crate::tr!(placement::what_answers_at));
         }
         // The key is checked by what only the pair may read.
-        client.settings().await.map_err(|_| crate::tr!("колонка не приняла ключ пары"))?;
+        client.settings().await.map_err(|_| crate::tr!(placement::speaker_did_not_accept))?;
         let placement = match health.pointer("/placement/placement").and_then(Value::as_str) {
             Some("stationServer") => Placement::StationServer,
             _ => Placement::Station,
@@ -721,13 +710,13 @@ impl StationGateway {
     /// first link checks it; the record stays as it is (its device, its auto-update, its home key), and nothing else of
     /// the station changes here.
     pub async fn relink(&self, key: &str) -> Result<StationGatewayView, String> {
-        let record = self.on_station().ok_or_else(|| crate::tr!("Хаб не на колонке."))?;
+        let record = self.on_station().ok_or_else(|| crate::tr!(placement::hub_is_not))?;
         let client = PeerClient::new(&record.address, record.port, key);
         let health = client.health().await?;
         if health.pointer("/placement/role").and_then(Value::as_str) != Some("station") {
-            return Err(crate::tr!("по этому адресу отвечает не DuoWave на колонке"));
+            return Err(crate::tr!(placement::what_answers_at));
         }
-        client.settings().await.map_err(|_| crate::tr!("колонка не приняла ключ пары"))?;
+        client.settings().await.map_err(|_| crate::tr!(placement::speaker_did_not_accept))?;
         self.secrets.set(&station_secret(&self.key), Some(key)).map_err(|error| error.message)?;
         self.lock().sync_error = None;
         self.note_key(false);
@@ -1139,7 +1128,7 @@ impl StationGateway {
 
     pub fn set_auto_update(&self, on: bool, actor: Option<Actor>) -> Result<(), ApiError> {
         let Some(mut record) = self.on_station() else {
-            return Err(ApiError::conflict(crate::tr!("Хаб не на колонке.")));
+            return Err(ApiError::conflict(crate::tr!(placement::hub_is_not)));
         };
         record.auto_update = on;
         self.store(&record, actor)?;
@@ -1158,13 +1147,13 @@ impl StationGateway {
         actor: Option<Actor>,
     ) -> Result<UpdateStarted, ApiError> {
         if self.client().is_none() {
-            return Err(ApiError::conflict(crate::tr!("Хаб не на колонке.")));
+            return Err(ApiError::conflict(crate::tr!(placement::hub_is_not)));
         }
         if self.too_old_for_archive() {
             return Err(ApiError::conflict(peer::old_station()));
         }
         if self.lock().updating {
-            return Err(ApiError::conflict(crate::tr!("Колонка уже обновляется.")));
+            return Err(ApiError::conflict(crate::tr!(placement::speaker_is_already)));
         }
         self.refresh_own(wanted).await;
         match self.plan() {
@@ -1172,7 +1161,7 @@ impl StationGateway {
                 {
                     let mut live = self.lock();
                     if live.updating {
-                        return Err(ApiError::conflict(crate::tr!("Колонка уже обновляется.")));
+                        return Err(ApiError::conflict(crate::tr!(placement::speaker_is_already)));
                     }
                     live.updating = true;
                     live.update_error = None;
@@ -1186,7 +1175,7 @@ impl StationGateway {
             Some(StationUpdate::ComputerFirst { version }) => self.computer_first(&version, actor),
             Some(StationUpdate::Blocked { why, .. }) => Err(ApiError::conflict(why)),
             Some(StationUpdate::StationAhead { station, computer }) => Err(ApiError::conflict(crate::tr!(
-                "На колонке DuoWave {station} — новее, чем на этом компьютере ({computer}): обновите DuoWave на компьютере.",
+                placement::speaker_runs_duowave,
                 station = station,
                 computer = computer
             ))),
@@ -1215,27 +1204,15 @@ impl StationGateway {
         let station = self.station_version();
         let Some(wanted) = wanted.filter(|wanted| station.as_deref().is_some_and(|station| is_newer(wanted, station)))
         else {
-            return crate::tr!("У колонки последняя версия.");
+            return crate::tr!(placement::speaker_has_latest);
         };
         let computer = payload::info(&self.config).version;
         match self.updates.get().map(|updates| updates.own_release()) {
             Some(own) if own.feed => match own.error {
-                Some(error) => crate::tr!(
-                    "Колонка видит версию {wanted}, а этот компьютер её не видит: лента выпусков не ответила ({error}).",
-                    wanted = wanted,
-                    error = error
-                ),
-                None => crate::tr!(
-                    "Колонка видит версию {wanted}, а лента этого компьютера её пока не предлагает (на нём DuoWave {computer}): попробуйте через несколько минут.",
-                    wanted = wanted,
-                    computer = computer
-                ),
+                Some(error) => crate::tr!(placement::speaker_sees_version, wanted = wanted, error = error),
+                None => crate::tr!(placement::speaker_sees_version_wanted, wanted = wanted, computer = computer),
             },
-            _ => crate::tr!(
-                "Колонка видит версию {wanted}, а этот компьютер выпусков не проверяет: обновите DuoWave на нём вручную (сейчас {computer}).",
-                wanted = wanted,
-                computer = computer
-            ),
+            _ => crate::tr!(placement::speaker_sees_version_wanted_and, wanted = wanted, computer = computer),
         }
     }
 
@@ -1243,7 +1220,7 @@ impl StationGateway {
     /// keeps the station's turn through its restart (`STATION_UPDATES_AFTER`); the station follows (`follow_up`).
     fn computer_first(&self, version: &str, actor: Option<Actor>) -> Result<UpdateStarted, ApiError> {
         let Some(updates) = self.updates.get() else {
-            return Err(ApiError::conflict(crate::tr!("Здесь обновление не ставится.")));
+            return Err(ApiError::conflict(crate::tr!(placement::updates_can_t)));
         };
         self.set_after_computer(Some(version))?;
         // Its own update already under way (the tray's, an urgent one): the station follows it all the same.
@@ -1327,8 +1304,8 @@ impl StationGateway {
     /// The station's gateway updated from this computer (the home's copy is here already, src/home/copy.rs): the signed
     /// archive over the home network; the station checks the signature with its own key, puts it in place and starts again.
     pub async fn update_station(&self, actor: Option<Actor>) -> Result<String, String> {
-        let client = self.client().ok_or(crate::tr!("хаб не на колонке"))?;
-        let version = self.update_offer().ok_or(crate::tr!("у колонки последняя версия"))?;
+        let client = self.client().ok_or(crate::tr!(placement::hub_is_not_on))?;
+        let version = self.update_offer().ok_or(crate::tr!(placement::speaker_has_latest_version))?;
         if self.too_old_for_archive() {
             return Err(peer::old_station());
         }
@@ -1615,23 +1592,16 @@ pub fn pick_home(addresses: &[String], station: &str) -> Option<String> {
 /// «Колонка не достучалась до этого компьютера»: where it dialed, what it got, and what to do here — on Windows the
 /// firewall's or the network's own words when the last look of them says what closes the computer.
 fn unreached_words(url: &str, why: &str, windows: bool) -> String {
-    let mut text = crate::tr!(
-        "Колонка не достучалась до этого компьютера ({url}): голос, слух и модели с него ей не идут.",
-        url = url
-    );
+    let mut text = crate::tr!(services::speaker_could_not, url = url);
     if !why.is_empty() {
-        text.push_str(&crate::tr!(" Колонка говорит: {why}.", why = why.trim_end_matches('.')));
+        text.push_str(&crate::tr!(services::speaker_says_why, why = why.trim_end_matches('.')));
     }
     if windows {
         let advice = crate::platform::windows_net::last().as_ref().and_then(crate::platform::windows_net::advice);
         text.push(' ');
-        text.push_str(&advice.unwrap_or_else(|| {
-            crate::tr!(
-                "Разрешите DuoWave в брандмауэре Windows для частной сети и проверьте, что сеть в Windows — «Частная»."
-            )
-        }));
+        text.push_str(&advice.unwrap_or_else(|| crate::tr!(services::allow_duowave_in)));
     } else {
-        text.push_str(&crate::tr!(" Компьютер включён и в той же сети? Не закрывает ли его брандмауэр или VPN?"));
+        text.push_str(&crate::tr!(services::is_computer_on));
     }
     text
 }

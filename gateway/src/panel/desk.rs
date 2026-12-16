@@ -64,14 +64,14 @@ fn row_of(app: &App, caller: &Caller, key: &str) -> Result<Row, ApiError> {
     let project = key.strip_prefix(desks::PROJECT);
     let personal = key == "gateway" || key == "helper";
     if !personal && project.is_none_or(str::is_empty) {
-        return Err(ApiError::not_found(crate::tr!("Стол бывает у хаба (gateway) и у Турбо (helper).")));
+        return Err(ApiError::not_found(crate::tr!(services::desk_exists_for)));
     }
     let principal = caller.signed_in()?;
     let who = match principal.kind {
         PrincipalKind::User => course::person(&principal.id),
         PrincipalKind::Household => course::HOUSEHOLD.to_string(),
         PrincipalKind::ApiKey | PrincipalKind::System => {
-            return Err(ApiError::forbidden(crate::tr!("Стол бывает у людей дома, у ключа его нет.")));
+            return Err(ApiError::forbidden(crate::tr!(services::desk_exists_for_people)));
         }
     };
     match project {
@@ -176,12 +176,12 @@ async fn write(
 ) -> ApiResult<Value> {
     let row = row_of(&app, &caller, &key)?;
     if !layout.is_object() {
-        return Err(ApiError::bad_request(crate::tr!("Стол — объект JSON.")));
+        return Err(ApiError::bad_request(crate::tr!(services::desk_is_json)));
     }
     // A list of one, as the table keeps its items.
     let items = serde_json::to_string(std::slice::from_ref(&layout))?;
     if items.len() > MAX_BYTES {
-        return Err(ApiError::bad_request(crate::tr!("Стол больше 64 КБ — так много виджетов не бывает.")));
+        return Err(ApiError::bad_request(crate::tr!(services::desk_is_over)));
     }
     let old = desks::kept(&app.db, &row.row)?.map(|(layout, _)| layout).filter(Value::is_object);
     let at = now_iso();
@@ -231,7 +231,7 @@ const NAME_MAX: usize = 80;
 /// A pinned card's desk as this caller sees it: the desk's row, when it is the one the card stands on. Anyone else is
 /// told there is no such card.
 fn row_of_pinned(app: &App, caller: &Caller, pinned: &Pinned) -> Result<Row, ApiError> {
-    let gone = || ApiError::not_found(crate::tr!("Такой карточки на столе нет."));
+    let gone = || ApiError::not_found(crate::tr!(services::there_is_no_such_card));
     let key = match pinned.desk.split_once(':') {
         Some(("project", _)) => pinned.desk.clone(),
         Some((role, _)) => role.to_string(),
@@ -246,17 +246,17 @@ fn row_of_pinned(app: &App, caller: &Caller, pinned: &Pinned) -> Result<Row, Api
 }
 
 fn pinned_or_gone(app: &App, id: &str) -> Result<Pinned, ApiError> {
-    pinned::pinned(&app.db, id)?.ok_or_else(|| ApiError::not_found(crate::tr!("Такой карточки на столе нет.")))
+    pinned::pinned(&app.db, id)?.ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such_card)))
 }
 
 /// «Поставить на стол» under an agent's card: kept with its agent, its key added to the desk (a `desk.change`).
 async fn pin(State(app): State<Arc<App>>, caller: Caller, Body(body): Body<PinBody>) -> ApiResult<Value> {
     let row = row_of(&app, &caller, &body.desk)?;
     if !body.card.is_object() {
-        return Err(ApiError::bad_request(crate::tr!("Карточка должна быть объектом JSON.")));
+        return Err(ApiError::bad_request(crate::tr!(services::card_must_be)));
     }
     if body.card.to_string().len() > pinned::CARD_MAX {
-        return Err(ApiError::bad_request(crate::tr!("Карточка больше 64 КБ.")));
+        return Err(ApiError::bad_request(crate::tr!(services::card_is_over)));
     }
     let problems = crate::bus::cards::check(&body.card);
     if !problems.is_empty() {
@@ -265,11 +265,11 @@ async fn pin(State(app): State<Arc<App>>, caller: Caller, Body(body): Body<PinBo
     let agent = body.agent.trim();
     let fine = |text: &str| !text.is_empty() && text.chars().count() <= NAME_MAX && !text.chars().any(char::is_control);
     if !fine(agent) {
-        return Err(ApiError::bad_request(crate::tr!("Нужно поле {field}.", field = "agent")));
+        return Err(ApiError::bad_request(crate::tr!(works::field_field_is, field = "agent")));
     }
     let origin = body.from.as_deref().map(str::trim).filter(|from| !from.is_empty());
     if origin.is_some_and(|from| !fine(from)) {
-        return Err(ApiError::bad_request(crate::tr!("Поле {field} слишком длинное.", field = "from")));
+        return Err(ApiError::bad_request(crate::tr!(services::field_field_is, field = "from")));
     }
     let title = body
         .title
@@ -308,7 +308,7 @@ async fn unpin(State(app): State<Arc<App>>, caller: Caller, Path(id): Path<Strin
     let card = pinned_or_gone(&app, &id)?;
     let row = row_of_pinned(&app, &caller, &card)?;
     let at = pinned::unpin(&app.db, &card.id)?
-        .ok_or_else(|| ApiError::not_found(crate::tr!("Такой карточки на столе нет.")))?;
+        .ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such_card)))?;
     let data = json!({ "desk": row.desk, "what": "unpin", "widget": card.key(), "agent": card.agent });
     let event = Event::new(course::current().unwrap_or_default(), kinds::DESK_CHANGE, row.who.clone(), How::Said);
     app.db.course().write(event.data(data));

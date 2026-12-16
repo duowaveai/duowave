@@ -97,11 +97,7 @@ impl TalkLayer {
         // Only a question with a wait pauses its work: a plan's or a limit's waits for the person anyway.
         let paused =
             question_kind_pauses(&changed) && self.can_pause(&changed) && self.pause_work(id, who, false).is_ok();
-        Some(if paused {
-            crate::tr!("Отложено. Работа на паузе, вопрос ждёт вас.")
-        } else {
-            crate::tr!("Отложено. Вопрос ждёт вас.")
-        })
+        Some(if paused { crate::tr!(works::put_off_work) } else { crate::tr!(works::put_off_question) })
     }
 
     /// A gate whose wait ran out with no answer (§4): on a work that can pause, the question is kept, the sheet still

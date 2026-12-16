@@ -265,7 +265,7 @@ impl Activity {
                         old.cancel.cancel();
                         old.log.push_back(self.step(
                             StepKind::Stopped,
-                            &crate::tr!("Новая просьба — эта работа прервана."),
+                            &crate::tr!(plugins::new_request_this),
                             None,
                             false,
                         ));
@@ -412,7 +412,7 @@ impl Activity {
                     entry.cancel.cancel();
                     entry.log.push_back(self.step(
                         StepKind::Stopped,
-                        &crate::tr!("Остановлено в пульте."),
+                        &crate::tr!(plugins::stopped_in_panel),
                         None,
                         false,
                     ));
@@ -566,10 +566,7 @@ fn about(input: &Map<String, Value>) -> String {
 /// Why the agent's work failed, as the panel writes it: the model's own words, and what to do when they are known.
 fn failure_words(error: &str) -> String {
     if error.contains("ran out of tokens") {
-        return crate::tr!(
-            "{error}: ответ модели оборвался на длинном файле. Скажите «переделай» — агент поправит файл кусками (edit_file); не помогло — поднимите WORKSHOP_MAX_TOKENS.",
-            error = error
-        );
+        return crate::tr!(plugins::error_model_s, error = error);
     }
     error.to_string()
 }

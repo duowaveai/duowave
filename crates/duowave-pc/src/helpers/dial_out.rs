@@ -356,40 +356,33 @@ impl DialOut {
     /// the hub keeps one entry for each device.
     pub async fn pair(self: &Arc<Self>, line: &DialLine) -> Result<String, ApiError> {
         if !self.server.helps() {
-            return Err(ApiError::not_found(crate::tr!("Этот хаб не помогает другим домам: он не Турбо.")));
+            return Err(ApiError::not_found(crate::tr!(placement::this_hub_does)));
         }
-        let parts = self
-            .server
-            .parts()
-            .ok_or_else(|| ApiError::unavailable(crate::tr!("DuoWave ещё запускается. Попробуйте через минуту.")))?;
+        let parts = self.server.parts().ok_or_else(|| ApiError::unavailable(crate::tr!(devices::duowave_is_still)))?;
         let me = Me::of(&parts.identity);
         let home_key = self.secrets.get(HOME_KEY).unwrap_or_default();
         let hub = HubDoor { url: line.url(), pin: line.pin };
         let itself = me.gateway.id.clone();
         let check = move |helper: &HelperIdentity, _: &HelperPin, _: &Value| -> Result<(), ApiError> {
             if helper.id.is_empty() {
-                return Err(ApiError::bad_gateway(crate::tr!("Хаб не назвал себя. Обновите на нём DuoWave.")));
+                return Err(ApiError::bad_gateway(crate::tr!(devices::hub_did_not)));
             }
             if helper.id == itself {
-                return Err(ApiError::conflict(crate::tr!("Это сам хаб.")));
+                return Err(ApiError::conflict(crate::tr!(devices::this_is_hub)));
             }
             Ok(())
         };
         let timing = self.timing();
         let paired =
             pair_with_hub(&hub, &line.key, &me, &home_key, device_kind(), &timing, &check).await.map_err(pair_error)?;
-        let key = paired
-            .key
-            .ok_or_else(|| ApiError::bad_gateway(crate::tr!("Ответ хаба не сходится. Подключение отменено.")))?;
+        let key = paired.key.ok_or_else(|| ApiError::bad_gateway(crate::tr!(devices::hub_s_answer)))?;
         let home = HelperIdentity::read(paired.status.get("home"));
         if home.id.is_empty() {
-            return Err(ApiError::bad_gateway(crate::tr!("Ответ хаба не сходится. Подключение отменено.")));
+            return Err(ApiError::bad_gateway(crate::tr!(devices::hub_s_answer)));
         }
         let epoch = paired.status.get("epoch").and_then(Value::as_u64).unwrap_or(0);
         if !self.server.epoch_fits(&home.id, epoch) {
-            return Err(ApiError::conflict(crate::tr!(
-                "По этому имени отвечает старый хаб дома. Возьмите строку на новом."
-            )));
+            return Err(ApiError::conflict(crate::tr!(devices::home_s_old)));
         }
         let before: Vec<String> = self
             .records()
@@ -425,7 +418,7 @@ impl DialOut {
     /// A hub's door forgotten here: its caller stopped, its client removed, its link cut (the hub sees the key refused).
     pub fn forget(&self, id: &str, actor: Option<Actor>) -> Result<(), ApiError> {
         if !self.records().contains_key(id) {
-            return Err(ApiError::not_found(crate::tr!("Такого хаба нет.")));
+            return Err(ApiError::not_found(crate::tr!(devices::there_is_no_such_hub)));
         }
         if let Some(caller) = locked(&self.callers).remove(id) {
             caller.stop.cancel();
@@ -478,24 +471,16 @@ enum Called {
 fn pair_error(error: PairError) -> ApiError {
     tracing::warn!("dial: pairing with a hub failed: {error:?}");
     match error {
-        PairError::BadAddress => {
-            ApiError::bad_request(crate::tr!("Строка подключения не читается. Возьмите её на хабе заново."))
-        }
-        PairError::Unreachable => ApiError::bad_gateway(crate::tr!(
-            "Хаб не отвечает. Проверьте интернет на этом компьютере и что хаб включён."
-        )),
-        PairError::NoLink => {
-            ApiError::bad_gateway(crate::tr!("По этому имени отвечает не тот хаб. Возьмите строку на хабе заново."))
-        }
-        PairError::Refused => ApiError::conflict(crate::tr!(
-            "Хаб не принял ключ. Он неверный, уже использован или устарел. Покажите новый на хабе в «Устройствах»."
-        )),
-        PairError::Mismatch => ApiError::bad_gateway(crate::tr!("Ответ хаба не сходится. Подключение отменено.")),
+        PairError::BadAddress => ApiError::bad_request(crate::tr!(devices::connection_line_does)),
+        PairError::Unreachable => ApiError::bad_gateway(crate::tr!(devices::hub_does_not)),
+        PairError::NoLink => ApiError::bad_gateway(crate::tr!(devices::another_hub_answers)),
+        PairError::Refused => ApiError::conflict(crate::tr!(devices::hub_did_not_take)),
+        PairError::Mismatch => ApiError::bad_gateway(crate::tr!(devices::hub_s_answer)),
         PairError::Timeout => {
-            ApiError::new(axum::http::StatusCode::GATEWAY_TIMEOUT, crate::tr!("Хаб не ответил вовремя."))
+            ApiError::new(axum::http::StatusCode::GATEWAY_TIMEOUT, crate::tr!(devices::hub_did_not_answer))
         }
-        PairError::Busy => ApiError::unavailable(crate::tr!("Хаб занят подключениями. Попробуйте через минуту.")),
-        PairError::Version => ApiError::conflict(crate::tr!("На хабе другая версия DuoWave. Обновите оба.")),
+        PairError::Busy => ApiError::unavailable(crate::tr!(devices::hub_is_busy)),
+        PairError::Version => ApiError::conflict(crate::tr!(devices::hub_runs_another)),
         PairError::Checked(error) => error,
     }
 }
@@ -506,7 +491,7 @@ fn pair_error(error: PairError) -> ApiError {
 fn admin(caller: &Caller) -> Result<(), ApiError> {
     super::helping::password_admin(caller).map_err(|error| {
         if error.status == axum::http::StatusCode::FORBIDDEN {
-            ApiError::forbidden(crate::tr!("Хабы снаружи подключает только администратор, вошедший по паролю."))
+            ApiError::forbidden(crate::tr!(devices::only_admin_signed))
         } else {
             error
         }
@@ -536,11 +521,7 @@ pub struct DialAdded {
 pub async fn add(Uses(dial): Uses<Arc<DialOut>>, caller: Caller, Body(body): Body<AddDial>) -> ApiResult<DialAdded> {
     admin(&caller)?;
     caller.zone_at_least(Zone::Home)?;
-    let line = DialLine::parse(&body.line).ok_or_else(|| {
-        ApiError::bad_request(crate::tr!(
-            "Это не строка подключения DuoWave. Возьмите её на хабе в «Устройствах», кнопка «Подключить снаружи»."
-        ))
-    })?;
+    let line = DialLine::parse(&body.line).ok_or_else(|| ApiError::bad_request(crate::tr!(devices::this_is_not)))?;
     let id = dial.pair(&line).await?;
     let dials = dial.list();
     Ok(created(DialAdded { dial: dials.iter().find(|view| view.id == id).cloned(), dials }))

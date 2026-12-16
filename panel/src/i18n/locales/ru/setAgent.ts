@@ -24,6 +24,7 @@ export default {
     skillCatalog: 'Из каталога',
     skillPerson: 'Ваш',
     skillAgent: 'Написал агент',
+    skillOfSet: (title: string) => `Из набора «${title}»`,
     skillRemove: 'Убрать',
     skillRemoveTitle: (name: string) => `Убрать скилл «${name}»?`,
     skillRemoveText: 'Агенты перестанут его читать. Его можно будет вернуть ниже.',

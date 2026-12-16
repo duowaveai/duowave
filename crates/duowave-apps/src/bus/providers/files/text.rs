@@ -23,28 +23,28 @@ pub fn readable(name: &str) -> bool {
 pub fn text_of(path: &Path) -> Result<String, String> {
     let meta = std::fs::metadata(path).map_err(|error| error.to_string())?;
     if meta.len() > FILE_MOST {
-        return Err(crate::tr!("документ больше {max} МБ", max = FILE_MOST / 1024 / 1024));
+        return Err(crate::tr!(plugins::document_is_larger, max = FILE_MOST / 1024 / 1024));
     }
     let name = path.file_name().map(|name| name.to_string_lossy().to_lowercase()).unwrap_or_default();
     let extension = name.rsplit_once('.').map(|(_, extension)| extension.to_string()).unwrap_or_default();
     let text = match extension.as_str() {
         "docx" => docx(path)?,
         "xlsx" => xlsx(path)?,
-        "xls" => return Err(crate::tr!("старый формат Excel: сохраните его как .xlsx или CSV")),
+        "xls" => return Err(crate::tr!(plugins::old_excel_format)),
         "pdf" => pdf(path)?,
         "rtf" => rtf(&String::from_utf8_lossy(&std::fs::read(path).map_err(|error| error.to_string())?)),
         _ if readable(&name) => String::from_utf8_lossy(&std::fs::read(path).map_err(|error| error.to_string())?)
             .trim_start_matches('\u{feff}')
             .to_string(),
-        _ => return Err(crate::tr!("это не документ: текст читается у txt, md, rtf, docx, xlsx и pdf")),
+        _ => return Err(crate::tr!(plugins::this_is_not_document)),
     };
     // A sheet's cells keep their tabs; any other text is tidied.
     let text = if extension == "xlsx" { text.trim().to_string() } else { tidy(&text) };
     if text.trim().is_empty() {
         return Err(if extension == "pdf" {
-            crate::tr!("в этом PDF нет текста — похоже, это скан")
+            crate::tr!(plugins::this_pdf_has)
         } else {
-            crate::tr!("документ пустой")
+            crate::tr!(plugins::document_is_empty)
         });
     }
     Ok(text.chars().take(MOST).collect())
@@ -72,10 +72,10 @@ fn tidy(text: &str) -> String {
 /// A Word document: the text runs of `word/document.xml`, a paragraph a line.
 fn docx(path: &Path) -> Result<String, String> {
     let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|_| crate::tr!("файл Word не читается"))?;
-    let mut document = archive.by_name("word/document.xml").map_err(|_| crate::tr!("в файле Word нет текста"))?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|_| crate::tr!(plugins::word_file_cannot))?;
+    let mut document = archive.by_name("word/document.xml").map_err(|_| crate::tr!(plugins::word_file_has))?;
     let mut xml = String::new();
-    document.by_ref().take(FILE_MOST).read_to_string(&mut xml).map_err(|_| crate::tr!("файл Word не читается"))?;
+    document.by_ref().take(FILE_MOST).read_to_string(&mut xml).map_err(|_| crate::tr!(plugins::word_file_cannot))?;
     Ok(word_text(&xml))
 }
 
@@ -108,7 +108,7 @@ fn word_text(xml: &str) -> String {
 /// An Excel book: each sheet under its name, a row a line, its cells by tabs. A formula gives its saved value.
 fn xlsx(path: &Path) -> Result<String, String> {
     let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|_| crate::tr!("файл Excel не читается"))?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|_| crate::tr!(plugins::excel_file_cannot))?;
     let mut read = |name: &str| -> Option<String> {
         let mut entry = archive.by_name(name).ok()?;
         let mut xml = String::new();
@@ -116,7 +116,7 @@ fn xlsx(path: &Path) -> Result<String, String> {
         Some(xml)
     };
     let shared = read("xl/sharedStrings.xml").map(|xml| shared_strings(&xml)).unwrap_or_default();
-    let workbook = read("xl/workbook.xml").ok_or_else(|| crate::tr!("файл Excel не читается"))?;
+    let workbook = read("xl/workbook.xml").ok_or_else(|| crate::tr!(plugins::excel_file_cannot))?;
     let targets = read("xl/_rels/workbook.xml.rels").map(|xml| relations(&xml)).unwrap_or_default();
     let mut out = String::new();
     for (at, (name, relation)) in sheets(&workbook).into_iter().enumerate() {
@@ -295,9 +295,9 @@ fn unescape(text: &str) -> String {
 
 /// A PDF's text layer, page after page.
 fn pdf(path: &Path) -> Result<String, String> {
-    let document = lopdf::Document::load(path).map_err(|_| crate::tr!("PDF не читается"))?;
+    let document = lopdf::Document::load(path).map_err(|_| crate::tr!(plugins::pdf_cannot_be))?;
     if document.is_encrypted() {
-        return Err(crate::tr!("PDF под паролем"));
+        return Err(crate::tr!(plugins::pdf_is_password));
     }
     let pages: Vec<u32> = document.get_pages().keys().copied().collect();
     let mut out = String::new();

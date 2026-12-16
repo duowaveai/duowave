@@ -12,25 +12,17 @@ pub struct DuoWaveWords;
 impl Wording for DuoWaveWords {
     fn say(&self, what: &Say) -> String {
         match what {
-            Say::NoModelChosen => crate::tr!("модель распознавания не выбрана"),
-            Say::Loading => crate::tr!("модель распознавания загружается"),
-            Say::StillDownloading { done_mb, total_mb } => crate::tr!(
-                "модель распознавания ещё скачивается ({done} из {total} МБ)",
-                done = done_mb,
-                total = total_mb
-            ),
-            Say::NoSuchModel { model } => crate::tr!(
-                "Модели «{model}» нет для распознавания на этом компьютере — выберите другую.",
-                model = model
-            ),
-            Say::ProcessorLacks { features } => crate::tr!(
-                "Распознавание на этом компьютере не запустится: процессору не хватает команд {features}. Выберите другое распознавание в настройках голоса.",
-                features = features
-            ),
-            Say::DownloadFailed { error } => crate::tr!("Модель не скачалась: {error}", error = error),
+            Say::NoModelChosen => crate::tr!(services::no_recognition_model),
+            Say::Loading => crate::tr!(services::recognition_model_is_loading),
+            Say::StillDownloading { done_mb, total_mb } => {
+                crate::tr!(services::recognition_model_is_still, done = done_mb, total = total_mb)
+            }
+            Say::NoSuchModel { model } => crate::tr!(services::model_model_is, model = model),
+            Say::ProcessorLacks { features } => crate::tr!(services::recognition_on_this_computer, features = features),
+            Say::DownloadFailed { error } => crate::tr!(services::model_did_not_download, error = error),
             Say::Download(error) => download_error(error),
             Say::KeepsFailing { count, why } => {
-                crate::tr!("распознавание падало {count} раза за 5 минут: {why}", count = count, why = why)
+                crate::tr!(services::recognition_crashed_count, count = count, why = why)
             }
             Say::Stopped => "распознавание остановлено вместе со шлюзом".to_string(),
             Say::WorkerEnded => "исполнитель распознавания закончился сам".to_string(),

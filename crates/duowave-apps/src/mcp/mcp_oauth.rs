@@ -1,9 +1,15 @@
 //! Signing in to a server in the cloud (Todoist, Notion): the gateway is the OAuth client. The SDK (rmcp) does the
-//! protocol — discovery, the client (the one of an earlier sign-in at the same authorization server, a dynamic
-//! registration, or — at a server with no registration, ElevenLabs — DuoWave's client document on the site), PKCE, the code exchange, refreshing; this module keeps what it must remember sealed among the secrets
-//! (`mcp:<id>:oauth:tokens`: the tokens, the client id and the issuer that minted them) and sends the OAuth requests
-//! over the gateway's own TLS. The return comes to localhost: on this computer the browser lands on the gateway by
-//! itself; from a phone the owner pastes the address the browser could not open.
+//! protocol — discovery, the client, PKCE, the code exchange, refreshing; this module keeps what it must remember
+//! sealed among the secrets (`mcp:<id>:oauth:tokens`: the tokens, the client id and the issuer that minted them) and
+//! sends the OAuth requests over the gateway's own TLS. The return comes to localhost: on this computer the browser
+//! lands on the gateway by itself; from a phone the owner pastes the address the browser could not open.
+//!
+//! The client is the first way that works (docs/plans/connections.md, §1 «Sign-in»): the hub registers itself (the
+//! one of an earlier sign-in at the same authorization server, a dynamic registration, or — at a server with no
+//! registration, ElevenLabs — DuoWave's client document on the site); DuoWave's app registered at the service, by
+//! itself where it keeps no secret and through DuoWave's sign-in exchange where it does (decision 18, off until a
+//! release carries the exchange's address); or «Свой ключ», the person's own app at the service
+//! (`mcp:<id>:oauth:own_key`, sealed like the tokens).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,10 +17,11 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures::StreamExt;
 use rmcp::transport::auth::{
-    AuthClient, AuthError, AuthorizationManager, AuthorizationRequest, AuthorizationSession, CredentialStore,
-    OAuthHttpClient, OAuthHttpClientError, OAuthHttpClientFuture, OAuthHttpRedirectPolicy, OAuthHttpRequest,
-    StoredCredentials,
+    AuthClient, AuthError, AuthorizationManager, AuthorizationMetadata, AuthorizationRequest, AuthorizationSession,
+    CredentialStore, OAuthClientConfig, OAuthHttpClient, OAuthHttpClientError, OAuthHttpClientFuture,
+    OAuthHttpRedirectPolicy, OAuthHttpRequest, StoredCredentials,
 };
+use serde::{Deserialize, Serialize};
 
 use crate::secrets::SecretsService;
 use crate::utils::http::client_builder;
@@ -41,6 +48,148 @@ fn tokens_id(server_id: &str) -> String {
 /// Whether a server has tokens of a past sign-in.
 pub fn signed_in(secrets: &SecretsService, server_id: &str) -> bool {
     secrets.has(&tokens_id(server_id))
+}
+
+/// Forgets a server's tokens: its client changed («Свой ключ» given or taken away), so they are no longer its.
+pub fn sign_out(secrets: &SecretsService, server_id: &str) -> Result<(), crate::platform::http::ApiError> {
+    secrets.delete(&tokens_id(server_id))
+}
+
+fn own_key_id(server_id: &str) -> String {
+    format!("{}own_key", prefix(server_id))
+}
+
+/// «Свой ключ»: the client id of an app the person made in their own account at the service, and its secret where the
+/// service wants one. Sealed among the secrets; never in a view, an event or a log.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnKeyValue {
+    pub client_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_secret: Option<String>,
+    /// The directory the app is in, where the service has them (Microsoft's tenant: its id or domain, `organizations`,
+    /// `consumers`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant: Option<String>,
+}
+
+impl std::fmt::Debug for OwnKeyValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OwnKeyValue").field("client_id", &self.client_id).finish_non_exhaustive()
+    }
+}
+
+/// A server's «Свой ключ», if the person gave one.
+pub fn own_key(secrets: &SecretsService, server_id: &str) -> Option<OwnKeyValue> {
+    serde_json::from_str(&secrets.get(&own_key_id(server_id))?).ok()
+}
+
+/// Seals a server's «Свой ключ» (None takes it away). Its tokens were of another client: they are forgotten.
+pub fn set_own_key(
+    secrets: &SecretsService,
+    server_id: &str,
+    key: Option<&OwnKeyValue>,
+) -> Result<(), crate::platform::http::ApiError> {
+    match key {
+        Some(key) => {
+            let text = serde_json::to_string(key)
+                .map_err(|error| crate::platform::http::ApiError::internal(error.to_string()))?;
+            secrets.set(&own_key_id(server_id), Some(&text))?;
+        }
+        None => secrets.delete(&own_key_id(server_id))?,
+    }
+    sign_out(secrets, server_id)
+}
+
+/// How the hub signs in to a server (docs/plans/connections.md, §1 «Sign-in»).
+#[derive(Clone, Default, PartialEq, Eq)]
+pub enum Way {
+    /// The hub registers itself: the client of an earlier sign-in, a dynamic registration, or our client document.
+    #[default]
+    Itself,
+    /// DuoWave's app at the service, which keeps no secret (Google, Microsoft).
+    Ours { client_id: String },
+    /// DuoWave's app whose secret DuoWave's exchange keeps (decision 18): `provider` is the exchange's folder for this
+    /// service, `https://<exchange>/<provider>/`, with its `return`, `token` and `revoke`.
+    Exchange { client_id: String, provider: url::Url },
+    /// The person's own app at the service.
+    OwnKey(OwnKeyValue),
+    /// The way it signed in with is gone (a release without the exchange): it signs in again.
+    Gone,
+}
+
+impl std::fmt::Debug for Way {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+impl Way {
+    /// Its name in the row and the events: `self`, `ours`, `exchange`, `own_key`.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Way::Itself => "self",
+            Way::Ours { .. } => "ours",
+            Way::Exchange { .. } => "exchange",
+            Way::OwnKey(_) => "own_key",
+            Way::Gone => "gone",
+        }
+    }
+}
+
+/// The state a sign-in through the exchange carries, `<port>.<nonce>`: the exchange sends the browser on to this
+/// hub's port on localhost (sign-in-exchange.md, 0.3).
+pub fn exchange_state(port: u16, state: &str) -> String {
+    format!("{port}.{state}")
+}
+
+/// The hub's own state in a returned `<port>.<nonce>`; None when it has no port in front.
+pub fn without_port(state: &str) -> Option<&str> {
+    let (port, rest) = state.split_once('.')?;
+    let port_ok = !port.is_empty()
+        && !port.starts_with('0')
+        && port.len() <= 5
+        && port.parse::<u32>().is_ok_and(|port| (1..=65535).contains(&port));
+    (port_ok && !rest.is_empty()).then_some(rest)
+}
+
+/// The server's metadata with the exchange in place of the service's token and revocation endpoints: the hub posts
+/// its client id in the body and never a secret (sign-in-exchange.md, 0.5).
+fn through_exchange(
+    mut metadata: AuthorizationMetadata,
+    provider: &url::Url,
+) -> Result<AuthorizationMetadata, AuthError> {
+    let at = |path: &str| {
+        provider.join(path).map_err(|error| AuthError::OAuthError(format!("the exchange's address: {error}")))
+    };
+    metadata.token_endpoint = at("token")?.to_string();
+    metadata.registration_endpoint = None;
+    metadata.additional_fields.insert("revocation_endpoint".into(), serde_json::json!(at("revoke")?.to_string()));
+    metadata.additional_fields.insert("token_endpoint_auth_methods_supported".into(), serde_json::json!(["none"]));
+    Ok(metadata)
+}
+
+/// Asks the exchange to revoke a removed server's token (0.6): best effort, the hub forgets the tokens anyway.
+pub async fn revoke_through_exchange(secrets: &SecretsService, server_id: &str, client_id: &str, provider: &url::Url) {
+    let Some(stored) =
+        secrets.get(&tokens_id(server_id)).and_then(|text| serde_json::from_str::<StoredCredentials>(&text).ok())
+    else {
+        return;
+    };
+    let Some(tokens) = stored.token_response.and_then(|tokens| serde_json::to_value(tokens).ok()) else { return };
+    let token = |key: &str| tokens.get(key).and_then(serde_json::Value::as_str).map(str::to_string);
+    let Some((token, hint)) = token("refresh_token")
+        .map(|token| (token, "refresh_token"))
+        .or_else(|| token("access_token").map(|token| (token, "access_token")))
+    else {
+        return;
+    };
+    let Ok(url) = provider.join("revoke") else { return };
+    let form = [("token", token.as_str()), ("token_type_hint", hint), ("client_id", client_id)];
+    let sent = crate::utils::http::client().post(url).timeout(OAUTH_TIMEOUT).form(&form).send().await;
+    if let Err(error) = sent {
+        tracing::info!(target: "mcp", "{server_id}: the exchange did not revoke the token: {}", secrets.redact(&error.to_string()));
+    }
 }
 
 /// Where the authorization server sends the browser back: the gateway on this computer.
@@ -152,18 +301,38 @@ async fn manager(url: &str, server_id: &str, secrets: &Arc<SecretsService>) -> R
 pub struct OAuthLink {
     pub server_id: String,
     secrets: Arc<SecretsService>,
+    way: Way,
 }
 
 impl OAuthLink {
     pub fn new(server_id: &str, secrets: Arc<SecretsService>) -> OAuthLink {
-        OAuthLink { server_id: server_id.to_string(), secrets }
+        OAuthLink { server_id: server_id.to_string(), secrets, way: Way::Itself }
+    }
+
+    /// The way it signed in: refreshes go where its sign-in went, with its client.
+    pub fn with_way(mut self, way: Way) -> OAuthLink {
+        self.way = way;
+        self
     }
 
     /// The HTTP client of the MCP requests with the tokens; AuthorizationRequired without a past sign-in.
     pub async fn client(&self, url: &str) -> Result<AuthClient<reqwest::Client>, AuthError> {
         let mut manager = manager(url, &self.server_id, &self.secrets).await?;
+        match &self.way {
+            Way::Gone => return Err(AuthError::AuthorizationRequired),
+            Way::Exchange { provider, .. } => {
+                let resolution = manager.resolve_metadata().await?;
+                manager.set_metadata(through_exchange(resolution.metadata, provider)?);
+            }
+            Way::Itself | Way::Ours { .. } | Way::OwnKey(_) => {}
+        }
         if !manager.initialize_from_store().await? {
             return Err(AuthError::AuthorizationRequired);
+        }
+        // The store keeps the client id, never a secret: the person's app's secret goes with each refresh.
+        if let Way::OwnKey(OwnKeyValue { client_id, client_secret: Some(secret), .. }) = &self.way {
+            manager
+                .configure_client(OAuthClientConfig::new(client_id.clone(), url).with_client_secret(secret.clone()))?;
         }
         Ok(AuthClient::new(crate::utils::http::client(), manager))
     }
@@ -179,8 +348,10 @@ pub struct PendingLogin {
     session: AuthorizationSession,
     /// The page to send the owner to.
     pub url: String,
-    /// This sign-in's state: the return finds the sign-in by it.
+    /// This sign-in's state: the return finds the sign-in by it (through the exchange, after the hub's port).
     pub state: String,
+    /// How it signs in.
+    pub way: Way,
 }
 
 impl PendingLogin {
@@ -191,40 +362,95 @@ impl PendingLogin {
 }
 
 /// Starts signing in to a server by address: discovery (seeded by the server's 401 challenge when there is one),
-/// the client (the one of the last sign-in with the same authorization server, a new registration, or the client
-/// document where the server has no registration) and the page for the owner.
+/// the client of `way`, and the page for the owner. Through the exchange the return is the exchange's and the state
+/// carries this hub's `port` in front.
+/// What a sign-in asks the service for: the server's challenge, and the card's scopes when it names them.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Asked<'a> {
+    pub challenge: Option<&'a str>,
+    pub scopes: &'a [String],
+}
+
 pub async fn start_login(
     url: &str,
     server_id: &str,
     secrets: &Arc<SecretsService>,
     callback: &str,
-    challenge: Option<&str>,
+    asked: Asked<'_>,
+    way: Way,
+    port: u16,
 ) -> Result<PendingLogin, AuthError> {
+    let challenge = asked.challenge;
     let mut manager = manager(url, server_id, secrets).await?;
     let resolution = manager.resolve_metadata_from_challenge(challenge).await?;
     let issuer = resolution.metadata.issuer.clone();
     // The document only where there is no registration: a server with both keeps the registered client it had, and a
     // gateway on another port (whose return the document does not list) still signs in there.
     let registers = resolution.metadata.registration_endpoint.is_some();
-    manager.set_metadata(resolution.metadata);
-    let mut request = AuthorizationRequest::new(callback).with_client_name(CLIENT_NAME).with_application_type("native");
-    if !registers {
-        request = request.with_client_metadata_url(CLIENT_METADATA_URL);
-    }
+    let (metadata, callback) = match &way {
+        Way::Exchange { provider, .. } => {
+            let back = provider
+                .join("return")
+                .map_err(|error| AuthError::OAuthError(format!("the exchange's address: {error}")))?;
+            (through_exchange(resolution.metadata, provider)?, back.to_string())
+        }
+        Way::Gone => return Err(AuthError::AuthorizationFailed("the way it signed in with is gone".into())),
+        Way::Itself | Way::Ours { .. } | Way::OwnKey(_) => (resolution.metadata, callback.to_string()),
+    };
+    manager.set_metadata(metadata);
+    let mut request =
+        AuthorizationRequest::new(&callback).with_client_name(CLIENT_NAME).with_application_type("native");
     if let Some(challenge) = challenge {
         request = request.with_challenge(challenge);
     }
-    let earlier = SealedCredentials::new(secrets.clone(), server_id).read();
-    if let Some(earlier) = earlier.filter(|earlier| earlier.issuer.is_some() && earlier.issuer == issuer) {
-        request = request.with_preregistered_client(earlier.client_id);
+    if !asked.scopes.is_empty() {
+        request = request.with_scopes(asked.scopes.to_vec());
+    }
+    match &way {
+        Way::Itself => {
+            if !registers {
+                request = request.with_client_metadata_url(CLIENT_METADATA_URL);
+            }
+            let earlier = SealedCredentials::new(secrets.clone(), server_id).read();
+            if let Some(earlier) = earlier.filter(|earlier| earlier.issuer.is_some() && earlier.issuer == issuer) {
+                request = request.with_preregistered_client(earlier.client_id);
+            }
+        }
+        Way::Ours { client_id } | Way::Exchange { client_id, .. } => {
+            request = request.with_preregistered_client(client_id.clone());
+        }
+        Way::OwnKey(key) => {
+            request = request.with_preregistered_client(key.client_id.clone());
+            if let Some(secret) = &key.client_secret {
+                request = request.with_client_secret(secret.clone());
+            }
+        }
+        Way::Gone => {}
     }
     let session = AuthorizationSession::new(manager, request).await.map_err(|(_, error)| error)?;
     let page = session.get_authorization_url().to_string();
-    let state = url::Url::parse(&page)
-        .ok()
-        .and_then(|parsed| parsed.query_pairs().find(|(key, _)| key == "state").map(|(_, value)| value.into_owned()))
+    let mut parsed =
+        url::Url::parse(&page).map_err(|_| AuthError::AuthorizationFailed("the authorization page".into()))?;
+    let state = parsed
+        .query_pairs()
+        .find(|(key, _)| key == "state")
+        .map(|(_, value)| value.into_owned())
         .ok_or_else(|| AuthError::AuthorizationFailed("the authorization page has no state".into()))?;
-    Ok(PendingLogin { session, url: page, state })
+    let page = if matches!(way, Way::Exchange { .. }) {
+        let carried = exchange_state(port, &state);
+        let pairs: Vec<(String, String)> = parsed
+            .query_pairs()
+            .map(|(key, value)| {
+                let value = if key == "state" { carried.clone() } else { value.into_owned() };
+                (key.into_owned(), value)
+            })
+            .collect();
+        parsed.query_pairs_mut().clear().extend_pairs(pairs);
+        parsed.to_string()
+    } else {
+        page
+    };
+    Ok(PendingLogin { session, url: page, state, way })
 }
 
 #[cfg(test)]
@@ -296,6 +522,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn asks_only_the_scopes_a_card_names() {
+        let cloud = fixtures::cloud().await;
+        let s = setup();
+        let scopes = vec!["mail.read".to_string(), "mail.draft".to_string()];
+        let asked = Asked { challenge: None, scopes: &scopes };
+        let url = format!("{}/mcp", cloud.base);
+        let pending =
+            start_login(&url, "gmail", &s.secrets, &callback_url(9930), asked, Way::Itself, 9930).await.unwrap();
+        let page = url::Url::parse(&pending.url).unwrap();
+        let scope = page.query_pairs().find(|(key, _)| key == "scope").map(|(_, value)| value.into_owned());
+        assert_eq!(scope.as_deref(), Some("mail.read mail.draft"));
+        s.mcp.shutdown().await;
+    }
+
+    #[tokio::test]
     async fn signs_in_with_the_client_document_where_the_server_has_no_registration() {
         let cloud = fixtures::cloud_reading_client_documents().await;
         let s = setup();
@@ -316,6 +557,178 @@ mod tests {
         ready(&s.mcp, &server.id).await;
         assert_eq!(cloud.issued.lock().unwrap().as_slice(), ["token-1"]);
         assert_eq!(cloud.clients.lock().unwrap().as_slice(), [CLIENT_METADATA_URL, CLIENT_METADATA_URL]);
+        s.mcp.shutdown().await;
+    }
+
+    /// A card signed by DuoWave for a service that lets in only apps made there: `client` as given.
+    fn apps_card(cloud: &fixtures::Cloud, client: serde_json::Value) -> crate::mcp::mcp_cards::Card {
+        let mut connection = json!({
+            "transport": "http", "url": format!("{}/mcp", cloud.base), "auth": "oauth", "register": false,
+            "ownKey": { "url": "https://apps.example/new", "secret": true }, "category": "tasks"
+        });
+        if !client.is_null() {
+            connection["client"] = client;
+        }
+        let entry = json!({ "id": "p-0a1b2c3d4e5f", "version": "1.0.0", "title": "Apps", "description": "Задачи",
+            "languages": ["ru", "en"], "connection": connection });
+        crate::mcp::mcp_cards::Card::read(&entry, crate::mcp::mcp_cards::Source::Main { signed: true }).unwrap()
+    }
+
+    /// The browser at the service's page: signs in and follows where it is sent until the hub's own address; the
+    /// query of that return, and the addresses it passed.
+    async fn browse_back(url: &str) -> (Vec<(String, String)>, Vec<String>) {
+        let browser = client_builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+        let mut at = url.to_string();
+        let mut passed = Vec::new();
+        loop {
+            let back = browser.get(&at).send().await.unwrap();
+            let next = url::Url::parse(back.headers()[reqwest::header::LOCATION].to_str().unwrap()).unwrap();
+            passed.push(format!("{}{}", next.origin().ascii_serialization(), next.path()));
+            if next.host_str() == Some("localhost") {
+                let query = next.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
+                return (query, passed);
+            }
+            at = next.to_string();
+        }
+    }
+
+    #[tokio::test]
+    async fn signs_in_with_the_persons_own_key_and_gives_its_secret_only_to_the_service() {
+        let cloud = fixtures::cloud_of_apps(3600).await;
+        let s = setup();
+        let card = apps_card(&cloud, serde_json::Value::Null);
+        s.mcp.set_catalog_cards(Arc::new(move || vec![card.clone()]));
+        let given =
+            json!({ "preset": "p-0a1b2c3d4e5f", "ownKey": { "clientId": "own-client", "clientSecret": "own-secret" } });
+        let server = s.mcp.add(&input(given), None).unwrap();
+        assert_eq!(server.sign_in, Some("own_key"));
+        until("«Войти»", || state(&s.mcp, &server.id).state == ServerState::Login, Duration::from_secs(5)).await;
+        let url = s.mcp.login(&server.id).await.unwrap().url.expect("the service's page");
+        let page = url::Url::parse(&url).unwrap();
+        let param = |name: &str| page.query_pairs().find(|(key, _)| key == name).map(|(_, value)| value.into_owned());
+        assert_eq!(param("client_id").as_deref(), Some("own-client"));
+        assert_eq!(param("redirect_uri").as_deref(), Some("http://localhost:9930/api/v1/mcp/oauth/callback"));
+        assert!(!url.contains("own-secret"), "the secret never goes to the browser");
+        let (query, _) = browse_back(&url).await;
+        s.mcp.complete_login(&query, None).await.unwrap();
+        ready(&s.mcp, &server.id).await;
+        assert_eq!(cloud.grants.lock().unwrap().as_slice(), ["authorization_code own-client basic"]);
+        assert_eq!(state(&s.mcp, &server.id).sign_in, Some("own_key"));
+        // Another key: the tokens of the app before go, the server asks to sign in again.
+        let other =
+            serde_json::from_value(json!({ "clientId": "other-client", "clientSecret": "other-secret" })).unwrap();
+        s.mcp.own_key(&server.id, Some(&other), None).unwrap();
+        assert!(!signed_in(&s.secrets, &server.id));
+        s.mcp.shutdown().await;
+    }
+
+    /// The owner's check 17.12: Gmail by «Свой ключ» stopped an hour after the sign-in, Google answering the refresh
+    /// «client_secret is missing». A refresh sends the person's app's secret as the sign-in did.
+    #[tokio::test]
+    async fn refreshes_with_the_persons_own_key_and_its_secret() {
+        let cloud = fixtures::cloud_of_apps(1).await;
+        let s = setup();
+        let card = apps_card(&cloud, serde_json::Value::Null);
+        s.mcp.set_catalog_cards(Arc::new(move || vec![card.clone()]));
+        let given =
+            json!({ "preset": "p-0a1b2c3d4e5f", "ownKey": { "clientId": "own-client", "clientSecret": "own-secret" } });
+        let server = s.mcp.add(&input(given), None).unwrap();
+        until("«Войти»", || state(&s.mcp, &server.id).state == ServerState::Login, Duration::from_secs(5)).await;
+        let url = s.mcp.login(&server.id).await.unwrap().url.expect("the service's page");
+        let (query, _) = browse_back(&url).await;
+        s.mcp.complete_login(&query, None).await.unwrap();
+        // The token lives a second: the connection refreshes it at once.
+        until(
+            "a refresh",
+            || cloud.grants.lock().unwrap().iter().any(|grant| grant.starts_with("refresh_token")),
+            Duration::from_secs(10),
+        )
+        .await;
+        let grants = cloud.grants.lock().unwrap().clone();
+        assert!(
+            grants
+                .iter()
+                .filter(|grant| grant.starts_with("refresh_token"))
+                .all(|grant| grant == "refresh_token own-client basic"),
+            "{grants:?}"
+        );
+        s.mcp.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn signs_in_through_the_exchange_that_keeps_the_secret_refreshes_through_it_and_is_told_at_removal() {
+        let cloud = fixtures::cloud_of_apps(10).await;
+        let exchange = fixtures::exchange(&cloud.base).await;
+        let s = setup();
+        let card = apps_card(&cloud, json!({ "id": "duowave-asana", "exchange": true, "provider": "asana" }));
+        let kept = card.clone();
+        s.mcp.set_catalog_cards(Arc::new(move || vec![kept.clone()]));
+        // A release without the exchange: only «Свой ключ».
+        let server = s.mcp.add(&input(json!({ "preset": "p-0a1b2c3d4e5f" })), None).unwrap();
+        assert_eq!(server.sign_in, Some("needs_own_key"));
+        s.mcp.set_exchange(Some(url::Url::parse(&format!("{}/", exchange.base)).unwrap()));
+        assert_eq!(state(&s.mcp, &server.id).sign_in, Some("exchange"));
+        until("«Войти»", || state(&s.mcp, &server.id).state == ServerState::Login, Duration::from_secs(5)).await;
+
+        let url = s.mcp.login(&server.id).await.unwrap().url.expect("the service's page");
+        let page = url::Url::parse(&url).unwrap();
+        let param = |name: &str| page.query_pairs().find(|(key, _)| key == name).map(|(_, value)| value.into_owned());
+        assert_eq!(param("client_id").as_deref(), Some("duowave-asana"));
+        assert_eq!(param("redirect_uri"), Some(format!("{}/asana/return", exchange.base)));
+        let state_sent = param("state").unwrap();
+        assert!(state_sent.starts_with("9930."), "{state_sent}");
+        let (query, passed) = browse_back(&url).await;
+        assert_eq!(
+            passed,
+            [format!("{}/asana/return", exchange.base), "http://localhost:9930/api/v1/mcp/oauth/callback".into()]
+        );
+        s.mcp.complete_login(&query, None).await.unwrap();
+        ready(&s.mcp, &server.id).await;
+
+        let seen = exchange.seen.lock().unwrap().clone();
+        assert!(seen.contains(&"token authorization_code client=duowave-asana secret=false authorization=false".into()));
+        assert!(
+            seen.contains(&"token refresh_token client=duowave-asana secret=false authorization=false".into()),
+            "a short token is refreshed through the exchange: {seen:?}"
+        );
+        assert!(seen
+            .iter()
+            .filter(|line| line.starts_with("token"))
+            .all(|line| line.ends_with("secret=false authorization=false")));
+        let grants = cloud.grants.lock().unwrap().clone();
+        assert!(
+            grants.iter().all(|grant| grant.ends_with("duowave-asana body")),
+            "the exchange adds the secret: {grants:?}"
+        );
+        assert_eq!(state(&s.mcp, &server.id).sign_in, Some("exchange"));
+
+        s.mcp.remove(&server.id, None).await.unwrap();
+        let seen = exchange.seen.lock().unwrap().clone();
+        assert_eq!(seen.last().map(String::as_str), Some("revoke refresh_token client=duowave-asana"));
+        assert!(!signed_in(&s.secrets, &server.id));
+        s.mcp.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_hub_whose_release_lost_the_exchange_asks_to_sign_in_again_and_offers_the_own_key() {
+        let cloud = fixtures::cloud_of_apps(3600).await;
+        let exchange = fixtures::exchange(&cloud.base).await;
+        let s = setup();
+        let card = apps_card(&cloud, json!({ "id": "duowave-asana", "exchange": true, "provider": "asana" }));
+        s.mcp.set_catalog_cards(Arc::new(move || vec![card.clone()]));
+        s.mcp.set_exchange(Some(url::Url::parse(&format!("{}/", exchange.base)).unwrap()));
+        let server = s.mcp.add(&input(json!({ "preset": "p-0a1b2c3d4e5f" })), None).unwrap();
+        until("«Войти»", || state(&s.mcp, &server.id).state == ServerState::Login, Duration::from_secs(5)).await;
+        let url = s.mcp.login(&server.id).await.unwrap().url.unwrap();
+        let (query, _) = browse_back(&url).await;
+        s.mcp.complete_login(&query, None).await.unwrap();
+        ready(&s.mcp, &server.id).await;
+        s.mcp.set_exchange(None);
+        s.mcp.reconnect(&server.id).await.unwrap();
+        let view = state(&s.mcp, &server.id);
+        assert_eq!((view.state, view.sign_in), (ServerState::Login, Some("needs_own_key")));
+        let refused = s.mcp.login(&server.id).await.unwrap_err();
+        assert!(refused.message.contains("своим ключом"), "{}", refused.message);
         s.mcp.shutdown().await;
     }
 

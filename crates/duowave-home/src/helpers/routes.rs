@@ -78,7 +78,7 @@ fn text(body: &Value, field: &str) -> Result<Option<String>, ApiError> {
     match body.get(field) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(text)) => Ok(Some(text.clone())),
-        Some(_) => Err(ApiError::bad_request(crate::tr!("{name}: нужна строка.", name = field))),
+        Some(_) => Err(ApiError::bad_request(crate::tr!(services::name_string_is, name = field))),
     }
 }
 
@@ -97,9 +97,9 @@ async fn add(Uses(parts): Uses<Parts>, caller: Caller, Body(body): Body<Value>) 
     caller.permitted(CONNECTORS_MANAGE)?;
     let kind = match text(&body, "kind")? {
         None => None,
-        Some(kind) => Some(
-            HelperKind::parse(&kind).ok_or_else(|| ApiError::bad_request(crate::tr!("kind: home, own или cloud.")))?,
-        ),
+        Some(kind) => {
+            Some(HelperKind::parse(&kind).ok_or_else(|| ApiError::bad_request(crate::tr!(placement::kind_home_own)))?)
+        }
     };
     let input = AddInput {
         url: text(&body, "url")?.unwrap_or_default(),
@@ -115,7 +115,7 @@ async fn add(Uses(parts): Uses<Parts>, caller: Caller, Body(body): Body<Value>) 
         return pair(&parts, &caller, input, connection, dry).await;
     }
     if !key.is_empty() && !key.starts_with("vgw_") {
-        return Err(ApiError::bad_request(crate::tr!("Ключ подключения — 26 букв и цифр, как его показывает Турбо.")));
+        return Err(ApiError::bad_request(crate::tr!(placement::connection_key_is)));
     }
     if dry {
         let helper = parts.helpers.probe(&input).await?;
@@ -172,13 +172,11 @@ pub async fn pair_with_key(
     name: Option<&str>,
     actor: Option<crate::core::events::Actor>,
 ) -> Result<String, ApiError> {
-    let connection = super::link::ConnectionKey::parse(key.trim()).ok_or_else(|| {
-        ApiError::bad_request(crate::tr!("Ключ подключения — 26 букв и цифр, как его показывает Турбо."))
-    })?;
-    let url = link_url(url)
-        .ok_or_else(|| ApiError::bad_request(crate::tr!("Адрес Турбо: http://адрес:порт или https://…")))?;
+    let connection = super::link::ConnectionKey::parse(key.trim())
+        .ok_or_else(|| ApiError::bad_request(crate::tr!(placement::connection_key_is)))?;
+    let url = link_url(url).ok_or_else(|| ApiError::bad_request(crate::tr!(placement::turbo_s_address)))?;
     if !crate::operations::networks::is_local_url(Some(&url)) {
-        return Err(ApiError::bad_request(crate::tr!("Турбо по адресу вне дома не может быть «дома».")));
+        return Err(ApiError::bad_request(crate::tr!(placement::turbo_at_address)));
     }
     let name = name.map(super::helper_name).transpose()?;
     let me = super::remote::Me::of(identity);
@@ -233,11 +231,11 @@ async fn update(
     let enabled = match body.get("enabled") {
         None | Some(Value::Null) => None,
         Some(Value::Bool(on)) => Some(*on),
-        Some(_) => return Err(ApiError::bad_request(crate::tr!("enabled: true или false"))),
+        Some(_) => return Err(ApiError::bad_request(crate::tr!(placement::enabled_true_or))),
     };
     let change = Change { name: text(&body, "name")?, enabled, without: abilities(&body, "without") };
     if parts.helpers.entry(&id).is_none() {
-        return Err(ApiError::not_found(crate::tr!("Нет такого Турбо.")));
+        return Err(ApiError::not_found(crate::tr!(placement::no_such_turbo)));
     }
     if let Some(without) = &change.without {
         crate::home_server::check_model_kept(&parts.helpers, &parts.brain, &id, without)?;
@@ -253,7 +251,7 @@ async fn order(Uses(parts): Uses<Parts>, caller: Caller, Body(body): Body<Value>
         .get("ids")
         .and_then(Value::as_array)
         .map(|ids| ids.iter().filter_map(Value::as_str).map(str::to_string).collect())
-        .ok_or_else(|| ApiError::bad_request(crate::tr!("ids: каждое Турбо списка по одному разу.")))?;
+        .ok_or_else(|| ApiError::bad_request(crate::tr!(placement::ids_every_turbo)))?;
     parts.helpers.order(&ids, caller.actor())?;
     Ok(ok(view(&parts)))
 }
@@ -292,10 +290,9 @@ async fn paired(
     key: &super::link::ConnectionKey,
     dry: bool,
 ) -> Result<(String, super::link::Paired), ApiError> {
-    let url = link_url(&input.url)
-        .ok_or_else(|| ApiError::bad_request(crate::tr!("Адрес Турбо: http://адрес:порт или https://…")))?;
+    let url = link_url(&input.url).ok_or_else(|| ApiError::bad_request(crate::tr!(placement::turbo_s_address)))?;
     if input.kind == Some(HelperKind::Home) && !crate::operations::networks::is_local_url(Some(&url)) {
-        return Err(ApiError::bad_request(crate::tr!("Турбо по адресу вне дома не может быть «дома».")));
+        return Err(ApiError::bad_request(crate::tr!(placement::turbo_at_address)));
     }
     input.name = input.name.as_deref().map(super::helper_name).transpose()?;
     let me = super::remote::Me::of(&parts.identity);
@@ -327,9 +324,8 @@ pub async fn connect_relay(parts: &Parts, address: &str, key: &str, actor: Optio
 
 /// A relay key as the site shows it and a person pastes it: 26 letters and digits, dashes and spaces aside.
 pub(super) fn relay_key(text: &str) -> Result<super::link::ConnectionKey, ApiError> {
-    super::link::ConnectionKey::parse(text.trim()).ok_or_else(|| {
-        ApiError::bad_request(crate::tr!("Ключ с сайта: 26 букв и цифр. Скопируйте его на сайте DuoWave целиком."))
-    })
+    super::link::ConnectionKey::parse(text.trim())
+        .ok_or_else(|| ApiError::bad_request(crate::tr!(placement::key_from_site)))
 }
 
 /// The relay's key, from the sign-in on the DuoWave site, to the helpers: the oauth engine hands it over here
@@ -357,7 +353,7 @@ impl crate::oauth::OutsideRelay for RelayConnector {
             connect_relay(&parts, &grant.relay_url, &grant.key, actor).await?;
             Ok(crate::oauth::Delivered {
                 title: "DuoWave".to_string(),
-                note: Some(crate::tr!("Хаб подключён к пересылке. Вернитесь в пульт.").to_string()),
+                note: Some(crate::tr!(placement::hub_is_connected).to_string()),
             })
         })
     }
@@ -373,7 +369,7 @@ async fn outside_sign_in(
 ) -> ApiResult<crate::oauth::SignInStart> {
     let principal = caller.permitted(CONNECTORS_MANAGE)?;
     if principal.kind != crate::core::identity::PrincipalKind::User {
-        return Err(ApiError::forbidden(crate::tr!("Это для людей, не для ключей.")));
+        return Err(ApiError::forbidden(crate::tr!(services::this_is_for)));
     }
     caller.zone_at_least(crate::platform::http::Zone::Home)?;
     parts.helpers.relay_wanted()?;
@@ -401,7 +397,7 @@ async fn set_chosen(Uses(parts): Uses<Parts>, caller: Caller, Body(body): Body<V
         .get("ability")
         .and_then(Value::as_str)
         .and_then(Ability::parse)
-        .ok_or_else(|| ApiError::bad_request(crate::tr!("ability: hearing, voice или model.")))?;
+        .ok_or_else(|| ApiError::bad_request(crate::tr!(placement::ability_hearing_voice)))?;
     let device = text(&body, "device")?;
     parts.helpers.choose_device(ability, device.as_deref().map(str::trim), caller.actor())?;
     Ok(ok(view(&parts)))
@@ -414,7 +410,7 @@ async fn set_away(Uses(parts): Uses<Parts>, caller: Caller, Body(body): Body<Val
         .get("away")
         .and_then(Value::as_str)
         .and_then(Away::parse)
-        .ok_or_else(|| ApiError::bad_request(crate::tr!("away: home, mine или any.")))?;
+        .ok_or_else(|| ApiError::bad_request(crate::tr!(placement::away_home_mine)))?;
     parts.helpers.set_away(away, caller.actor())?;
     Ok(ok(view(&parts)))
 }

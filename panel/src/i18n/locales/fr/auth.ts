@@ -1,0 +1,53 @@
+// French: a draft by scripts/i18n/draft-panel.mjs from en/auth.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/auth';
+
+const fr: PartialTranslation<typeof ru> = {
+    passwordShort: 'Le mot de passe doit faire au moins 8 caractères.',
+    passwordsDiffer: 'Les mots de passe ne correspondent pas.',
+    codeNeeded: 'Saisissez le code de configuration : l’installateur ou le journal de DuoWave l’a affiché.',
+    nameNeeded: 'Saisissez votre nom.',
+    welcome: 'Bienvenue dans DuoWave',
+    panel: 'Tableau de bord',
+    setupSteps: 'D’abord définissez le mot de passe administrateur : la première personne qui le définit gère le tableau de bord. Ensuite vous choisissez où DuoWave fonctionnera et ce qu’il fera.',
+    loginNamed: 'Saisissez le nom et le mot de passe que l’administrateur vous a donnés.',
+    loginPassword: 'Saisissez le mot de passe administrateur.',
+    setupCode: 'Code de configuration',
+    setupCodeHint: 'Cherchez la ligne « première configuration du tableau de bord » dans le journal de DuoWave. Sur Mac, il se trouve dans logs/duowave.log, avec Docker docker compose logs gateway l’affiche.',
+    setupCodeHintStation: (address: string) =>
+        `L’installateur l’a affiché à la fin de l’installation sur l’enceinte. Si le code est perdu, exécutez ceci dans le Terminal de l’ordinateur : ssh -p 2222 root@${address} "grep 'première configuration' /data/opt/duowave/gateway/gateway.log | tail -n 1"`,
+    name: 'Nom',
+    adminPassword: 'Mot de passe administrateur',
+    password: 'Mot de passe',
+    passwordPlaceholder: '8 caractères ou plus',
+    passwordAgain: 'Mot de passe encore une fois',
+    wait: 'Un instant…',
+    saveAndEnter: 'Enregistrer et se connecter',
+    enter: 'Se connecter',
+    setupNoteCode: 'Vous faites la configuration depuis un autre ordinateur que celui qui exécute DuoWave, un code est donc nécessaire. Le mot de passe est stocké haché dans la base de données de DuoWave.',
+    setupNote: 'Le mot de passe est stocké haché dans la base de données de DuoWave. Vous pourrez ajouter des personnes et leurs droits plus tard : « Paramètres » → « Personnes et accès ».',
+    loginNote: 'Le tableau de bord mémorisera cet appareil pendant un mois.',
+    codeTitle: 'Code de l’application',
+    codeLead: 'Vous vous connectez depuis l’extérieur de la maison. Ouvrez l’application des codes sur votre téléphone et saisissez le code DuoWave.',
+    code: 'Code',
+    recoveryCode: 'Code de récupération',
+    useRecovery: 'Pas de code ? Se connecter avec un code de récupération',
+    useCode: 'Saisir le code de l’application',
+    codeNeeded6: 'Saisissez les six chiffres de l’application.',
+    recoveryNeeded: 'Saisissez un code de récupération.',
+    remember: 'Mémoriser cet appareil pendant 30 jours',
+    rememberNote: 'Le mot de passe suffira alors ici. Ne cochez pas cette case sur l’appareil de quelqu’un d’autre.',
+    back: 'Retour',
+    codeNote: 'Depuis l’extérieur de la maison, il faut le mot de passe et un code. La connexion dure un mois à partir de sa dernière utilisation.',
+    windowOnly: 'Il n’y a pas encore de mot de passe pour se connecter depuis un navigateur. Ouvrez l’application DuoWave sur l’ordinateur où elle est installée.',
+    windowOnlyHow: 'Le mot de passe se définit dans l’application : Paramètres → Appareils → Ajouter un appareil. Avec lui, vous pouvez aussi vous connecter depuis un téléphone.',
+    firstPasswordLead: 'Définissez un mot de passe. Avec lui, vous pourrez vous connecter au tableau de bord depuis un téléphone et d’autres appareils.',
+    firstPasswordNew: 'Nouveau mot de passe, au moins 8 caractères',
+    firstPasswordRepeat: 'Encore une fois',
+    firstPasswordSave: 'Définir le mot de passe',
+    firstPasswordSaving: 'Définition…',
+    firstPasswordNote: 'Ensuite DuoWave commence à écouter sur le réseau de la maison. La fenêtre de l’application se reconnecte toute seule.',
+    firstPasswordSpeaker: 'Définissez un mot de passe avant l’enceinte. Avec lui, l’enceinte, un téléphone et un autre ordinateur trouvent cette maison.',
+};
+
+export default fr;

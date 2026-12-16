@@ -1,0 +1,62 @@
+// Spanish: a draft by scripts/i18n/draft-panel.mjs from en/variants.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/variants';
+
+const es: PartialTranslation<typeof ru> = {
+    title: 'Dónde funcionan la escucha, el pensamiento y la voz',
+    variant: {
+        advised: 'Como recomendamos',
+        local: 'En este equipo',
+        cloud: 'Por internet',
+        own: 'Personalizado',
+    },
+    variantSub: {
+        advised: 'La escucha y la voz funcionan en este equipo. Piensa tu IA.',
+        local: 'Todo funciona en este equipo. Nada sale a internet.',
+        cloud: 'Todo funciona por internet. No hay que descargar nada.',
+        own: 'Tú eliges cada parte.',
+    },
+    parts: { hearing: 'Escucha', thinking: 'Pensamiento', voice: 'Voz' },
+    side: { here: 'en este equipo', cloud: 'por internet', none: 'sin elegir' },
+    preparing: 'preparándose',
+    preparingPercent: (percent: number) => `preparándose, ${percent}%`,
+    failed: 'no funciona',
+    fix: {
+        retry: 'Reintentar',
+        brain: 'Elegir una IA',
+        key: 'Pegar una clave',
+        voice: 'Elegir una voz',
+        windows: 'Abrir Seguridad de Windows',
+        cloud: 'Voz por internet',
+        language: '',
+    },
+    cannotYet: 'Todavía no se puede.',
+    ownLead: 'En tu variante personalizada eliges tú cada parte. La etiqueta de la derecha muestra si se queda en el equipo o va a internet.',
+    hearingTitle: 'Con qué escuchar',
+    first: 'el primero para tu idioma',
+    better: 'más preciso para tu idioma',
+    serving: 'escuchando ahora',
+    downloaded: (mb: number) => `${mb} MB, ya descargado.`,
+    toDownload: (mb: number) => `${mb} MB.`,
+    download: 'Descargar',
+    choose: 'Elegir',
+    cloudHearing: 'Un servicio en internet',
+    cloudHearingSub: 'OpenAI o Groq. No hay que descargar nada.',
+    cloudVoice: 'Una voz de internet',
+    cloudVoiceSub: 'La voz de OpenAI. El servicio cobra por cada respuesta.',
+    hereVoice: 'La voz de este equipo',
+    thinkingChange: 'Cambiar',
+    voiceChips: 'La voz de la respuesta',
+    voiceMore: 'Más voces y personajes',
+    voiceInstalling: (title: string) => `Instalando la voz «${title}».`,
+    bridge: 'Escuchar por internet mientras se descarga',
+    bridgeOn: 'Mientras se descarga el modelo, escucha internet.',
+    bridgeOff: 'Esperar al modelo',
+    details: 'Más',
+    firstNote: 'Primero DuoWave descarga un modelo de escucha pequeño para tu idioma, para que empieces antes. Un modelo más preciso se puede descargar después.',
+    keyNote: 'Una clave de OpenAI o Groq sirve a la vez para la escucha, la voz y el pensamiento.',
+    changing: 'Cambiando…',
+    sameRows: 'Las mismas tres filas están en Ajustes, en la sección Voz.',
+};
+
+export default es;

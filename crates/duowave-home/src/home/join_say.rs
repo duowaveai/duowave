@@ -48,7 +48,7 @@ pub fn set_shower(shower: Shower) {
 pub fn words(code: &str, name: &str) -> String {
     let digits: Vec<String> = code.chars().map(|digit| digit.to_string()).collect();
     let pairs: Vec<String> = digits.chunks(2).map(|pair| pair.join(" ")).collect();
-    crate::tr!("Код подключения для «{name}»: {code}. Ещё раз: {code}.", name = name, code = pairs.join(", "))
+    crate::tr!(placement::connection_code_for, name = name, code = pairs.join(", "))
 }
 
 /// The code in pairs for the eye: «47 19 82».
@@ -77,7 +77,7 @@ pub fn tell(parts: Parts, id: &str, name: &str, kind: JoinKind, code: &str, expi
         && parts.config.placement.managed_by.as_deref() != Some("desktop")
     {
         // A computer without the app's window: a server — its terminal shows it.
-        println!("{}", crate::tr!("Код подключения для «{name}»: {code}.", name = name, code = shown(code)));
+        println!("{}", crate::tr!(placement::connection_code_for_name, name = name, code = shown(code)));
         told.printed = true;
     }
     told

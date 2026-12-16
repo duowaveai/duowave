@@ -111,26 +111,23 @@ impl Publishers {
         let publisher = self.get(id).ok_or_else(|| {
             let ids: Vec<String> =
                 self.cards().into_iter().filter(|card| card.kind == Kind::Direct).map(|card| card.id).collect();
-            crate::tr!("отправителя «{id}» нет; есть: {ids}", id = id, ids = ids.join(", "))
+            crate::tr!(services::there_is_no, id = id, ids = ids.join(", "))
         })?;
         let card = publisher.card();
         if card.kind == Kind::Manual {
-            return Err(crate::tr!(
-                "«{title}» — страница загрузки: файл туда отправляет человек в «Поделиться»",
-                title = card.title
-            ));
+            return Err(crate::tr!(services::title_is_upload, title = card.title));
         }
         let kind = kind_of(&request.path);
         if !kind.is_some_and(|kind| card.accepts.contains(&kind)) {
             return Err(crate::tr!(
-                "«{title}» берёт {kinds}: {path} не подходит",
+                services::title_takes_kinds,
                 title = card.title,
                 kinds = card.accepts.join(", "),
                 path = request.path
             ));
         }
         if !card.ready {
-            return Err(card.needs.unwrap_or_else(|| crate::tr!("«{title}» не подключён", title = card.title)));
+            return Err(card.needs.unwrap_or_else(|| crate::tr!(services::title_is_not, title = card.title)));
         }
         Ok(publisher.publish(request))
     }
@@ -159,11 +156,11 @@ const UPLOAD_PAGES: [(&str, &str); 5] = [
 /// A platform's name for people.
 fn title_of(id: &str) -> String {
     match id {
-        "tiktok" => crate::tr!("ТикТок"),
+        "tiktok" => crate::tr!(services::tiktok),
         "reels" => "Reels".into(),
         "shorts" => "Shorts".into(),
         "telegram-web" => "Telegram".into(),
-        "vk" => crate::tr!("ВКонтакте"),
+        "vk" => crate::tr!(services::vk),
         other => other.into(),
     }
 }
@@ -186,13 +183,12 @@ impl Publisher for UploadPage {
             runs: "any",
             from: "any",
             url: Some(self.url.into()),
-            about: crate::tr!("страница загрузки {title}: файл загружаете вы", title = title_of(self.id)),
+            about: crate::tr!(services::title_upload_page, title = title_of(self.id)),
         }
     }
 
     fn publish(&self, _request: Request) -> BoxFuture<'static, Result<Published, String>> {
-        let refused =
-            crate::tr!("«{title}» — страница загрузки: файл туда отправляет человек", title = title_of(self.id));
+        let refused = crate::tr!(services::title_is_upload_page, title = title_of(self.id));
         Box::pin(async move { Err(refused) })
     }
 }
@@ -206,7 +202,7 @@ impl Publisher for Watch {
     fn card(&self) -> PublisherCard {
         PublisherCard {
             id: "watch".into(),
-            title: crate::tr!("Ссылка «смотри и выбирай»"),
+            title: crate::tr!(services::watch_and_choose),
             kind: Kind::Direct,
             accepts: vec!["video"],
             ready: true,
@@ -214,7 +210,7 @@ impl Publisher for Watch {
             runs: "any",
             from: "apps",
             url: None,
-            about: crate::tr!("своя страница: ролик и развилка, голоса ①/② приходят обратно, 30 дней"),
+            about: crate::tr!(services::your_own_page),
         }
     }
 
@@ -222,7 +218,7 @@ impl Publisher for Watch {
         let pages = self.pages.clone();
         Box::pin(async move {
             if request.sender == PANEL {
-                return Err(crate::tr!("страница «смотри и выбирай» — для роликов приложений, из их окна"));
+                return Err(crate::tr!(services::watch_and_choose_page));
             }
             let field = |key: &str| {
                 request
@@ -236,7 +232,7 @@ impl Publisher for Watch {
             let token = pages.create(crate::plugins::watch::WatchPage {
                 app: request.sender.clone(),
                 file: request.path.clone(),
-                title: field("title").unwrap_or_else(|| crate::tr!("Серия")).chars().take(120).collect(),
+                title: field("title").unwrap_or_else(|| crate::tr!(services::episode)).chars().take(120).collect(),
                 id: field("id"),
                 q: field("q"),
                 a: field("a"),
@@ -246,7 +242,7 @@ impl Publisher for Watch {
             })?;
             Ok(Published {
                 answer: json!({ "path": format!("/watch/{token}"), "days": 30 }),
-                line: crate::tr!("опубликовано: {path} → страница «смотри и выбирай»", path = request.path),
+                line: crate::tr!(services::published_path_watch, path = request.path),
             })
         })
     }

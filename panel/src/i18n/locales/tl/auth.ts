@@ -1,0 +1,53 @@
+// Tagalog (Filipino): a draft by scripts/i18n/draft-panel.mjs from en/auth.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/auth';
+
+const tl: PartialTranslation<typeof ru> = {
+    passwordShort: 'Kailangan ng password na hindi bababa sa 8 characters.',
+    passwordsDiffer: 'Hindi tugma ang mga password.',
+    codeNeeded: 'Ilagay ang setup code: ipinakita ito ng installer o ng DuoWave log.',
+    nameNeeded: 'Ilagay ang iyong pangalan.',
+    welcome: 'Maligayang pagdating sa DuoWave',
+    panel: 'Panel',
+    setupSteps: 'Itakda muna ang administrator password: ang unang magtatakda nito ang mamamahala sa Panel. Pagkatapos piliin mo kung saan tatakbo ang DuoWave at ano ang gagawin nito.',
+    loginNamed: 'Ilagay ang pangalan at password na ibinigay sa iyo ng administrator.',
+    loginPassword: 'Ilagay ang administrator password.',
+    setupCode: 'Setup code',
+    setupCodeHint: 'Hanapin ang linyang “first panel setup” sa DuoWave log. Sa Mac nasa logs/duowave.log ito, sa Docker ipinapakita ito ng docker compose logs gateway.',
+    setupCodeHintStation: (address: string) =>
+        `Ipinakita ito ng installer sa dulo ng pag-install sa Speaker. Kung nawala ang code, patakbuhin ito sa Terminal ng computer: ssh -p 2222 root@${address} "grep 'first panel setup' /data/opt/duowave/gateway/gateway.log | tail -n 1"`,
+    name: 'Pangalan',
+    adminPassword: 'Administrator password',
+    password: 'Password',
+    passwordPlaceholder: '8 characters o higit pa',
+    passwordAgain: 'Password muli',
+    wait: 'Sandali lang…',
+    saveAndEnter: 'I-save at mag-sign in',
+    enter: 'Mag-sign in',
+    setupNoteCode: 'Nagse-setup ka mula sa ibang computer, hindi sa tumatakbo ng DuoWave, kaya kailangan ng code. Nakaimbak ang password sa database ng DuoWave bilang hash.',
+    setupNote: 'Nakaimbak ang password sa database ng DuoWave bilang hash. Maaari kang magdagdag ng mga tao at ang kanilang mga karapatan mamaya: “Mga Setting” → “Mga Tao at Access”.',
+    loginNote: 'Tatandaan ng Panel ang device na ito nang isang buwan.',
+    codeTitle: 'Code mula sa App',
+    codeLead: 'Nag-sign in ka mula sa labas ng Home. Buksan ang codes app sa phone mo at ilagay ang DuoWave code.',
+    code: 'Code',
+    recoveryCode: 'Recovery code',
+    useRecovery: 'Walang code? Mag-sign in gamit ang recovery code',
+    useCode: 'Ilagay ang code mula sa App',
+    codeNeeded6: 'Ilagay ang anim na digit mula sa App.',
+    recoveryNeeded: 'Ilagay ang isang recovery code.',
+    remember: 'Tandaan ang device na ito nang 30 araw',
+    rememberNote: 'Pagkatapos ay sapat na ang password dito. Huwag i-check sa device ng iba.',
+    back: 'Bumalik',
+    codeNote: 'Sa labas ng Home kailangan ang password at isang code. Batid ang sign-in nang isang buwan mula sa huling paggamit.',
+    windowOnly: 'Wala pang password para sa pag-sign in mula sa browser. Buksan ang DuoWave App sa computer kung saan ito naka-install.',
+    windowOnlyHow: 'Itinatakda ang password sa App: Mga Setting → Mga Device → Magdagdag ng device. Sa gamit ito, maaari ka ring mag-sign in mula sa phone.',
+    firstPasswordLead: 'Magtakda ng password. Sa gamit ito, maaari kang mag-sign in sa Panel mula sa phone at iba pang mga device.',
+    firstPasswordNew: 'Bagong password, hindi bababa sa 8 characters',
+    firstPasswordRepeat: 'Isa pang beses',
+    firstPasswordSave: 'Itakda ang password',
+    firstPasswordSaving: 'Tinatakda…',
+    firstPasswordNote: 'Pagkatapos ay magsisimulang makinig ang DuoWave sa home network. Kokonekta muli ang App window nang mag-isa.',
+    firstPasswordSpeaker: 'Magtakda ng password bago ang Speaker. Sa gamit ito, matatagpuan ng Speaker, isang phone at isa pang computer ang Home na ito.',
+};
+
+export default tl;

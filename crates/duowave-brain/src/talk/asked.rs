@@ -223,73 +223,74 @@ impl Kind {
                 // The yes puts the thing where it lives: a widget or a game on the desk, an app switched on, a theme
                 // applied.
                 let yes = match thing {
-                    Some(Face::Widget | Face::Game) | None => crate::tr!("На стол"),
-                    Some(Face::Skill) => crate::tr!("Включить"),
-                    Some(Face::Theme) => crate::tr!("Применить"),
+                    Some(Face::Widget | Face::Game) | None => crate::tr!(works::to_desk),
+                    Some(Face::Skill) => crate::tr!(works::turn_on),
+                    Some(Face::Theme) => crate::tr!(works::apply),
                 };
                 taps(
                     vec![
                         own(Answer::Yes, yes),
-                        own(Answer::Fit, crate::tr!("Примерить")),
-                        own(Answer::Park, crate::tr!("В черновики")),
-                        own(Answer::No, crate::tr!("Не сейчас")),
+                        own(Answer::Fit, crate::tr!(works::try_it_on)),
+                        own(Answer::Park, crate::tr!(works::to_drafts)),
+                        own(Answer::No, crate::tr!(works::not_now)),
                     ],
                     Held::Awaiting,
                 )
             }
             Kind::Unfinished => taps(
                 vec![
-                    own(Answer::Yes, crate::tr!("Продолжить")),
-                    own(Answer::Details, crate::tr!("Подробнее")),
-                    own(Answer::Park, crate::tr!("В черновики")),
-                    own(Answer::No, crate::tr!("Не сейчас")),
+                    own(Answer::Yes, crate::tr!(works::continue_text)),
+                    own(Answer::Details, crate::tr!(works::details)),
+                    own(Answer::Park, crate::tr!(works::to_drafts)),
+                    own(Answer::No, crate::tr!(works::not_now)),
                 ],
                 Held::Awaiting,
             ),
             Kind::Apply => taps(
-                vec![own(Answer::Yes, crate::tr!("Применить")), own(Answer::No, crate::tr!("Не сейчас"))],
+                vec![own(Answer::Yes, crate::tr!(works::apply)), own(Answer::No, crate::tr!(works::not_now))],
                 Held::Awaiting,
             ),
             Kind::More => taps(
-                vec![own(Answer::Yes, crate::tr!("Подробнее")), own(Answer::No, crate::tr!("Не надо"))],
+                vec![own(Answer::Yes, crate::tr!(works::details)), own(Answer::No, crate::tr!(works::no_need))],
                 Held::Awaiting,
             ),
             Kind::Wait => taps(
                 vec![
-                    own(Answer::Yes, crate::tr!("Подождать")),
+                    own(Answer::Yes, crate::tr!(works::wait)),
                     ByTap::Offers,
-                    own(Answer::No, crate::tr!("Остановить")),
+                    own(Answer::No, crate::tr!(works::stop_2)),
                 ],
                 Held::Going,
             ),
             Kind::Budget => taps(
                 vec![
-                    own(Answer::Yes, crate::tr!("Добавить ещё")),
+                    own(Answer::Yes, crate::tr!(works::add_more)),
                     ByTap::Offers,
-                    own(Answer::No, crate::tr!("Остановить")),
+                    own(Answer::No, crate::tr!(works::stop_2)),
                 ],
                 Held::Going,
             ),
             // A system's question: its yes and no. One that expects a choice or words is answered by them, a
             // dangerous one names what it allows, and a sheet has its own words (the clients' cards).
-            Kind::Permission => {
-                taps(vec![own(Answer::Yes, crate::tr!("Да")), own(Answer::No, crate::tr!("Нет"))], Held::Going)
-            }
+            Kind::Permission => taps(
+                vec![own(Answer::Yes, crate::tr!(works::yes)), own(Answer::No, crate::tr!(works::no))],
+                Held::Going,
+            ),
             Kind::Plan => taps(
-                vec![own(Answer::Yes, crate::tr!("Делать по плану")), own(Answer::No, crate::tr!("Остановить"))],
+                vec![own(Answer::Yes, crate::tr!(works::follow_plan)), own(Answer::No, crate::tr!(works::stop_2))],
                 Held::Going,
             ),
             // A system's own question: «Да» and «Нет» of a plain one; one that expects a choice or words is answered by
             // them (the clients' cards). It holds the work while it waits, past the system's call.
             Kind::Question => {
-                taps(vec![own(Answer::Yes, crate::tr!("Да")), own(Answer::No, crate::tr!("Нет"))], Held::Open)
+                taps(vec![own(Answer::Yes, crate::tr!(works::yes)), own(Answer::No, crate::tr!(works::no))], Held::Open)
             }
             // «Передать bb?»: the systems offered are its yes; «Подробнее» reads the agent's last words.
             Kind::Hand => taps(
                 vec![
                     ByTap::Offers,
-                    own(Answer::Details, crate::tr!("Подробнее")),
-                    own(Answer::No, crate::tr!("Оставить")),
+                    own(Answer::Details, crate::tr!(works::details)),
+                    own(Answer::No, crate::tr!(works::keep)),
                 ],
                 Held::Idle,
             ),
@@ -319,8 +320,8 @@ impl Kind {
 pub fn offer_tap(offer: &super::works::Offer) -> Option<(super::ready::Answer, String)> {
     use super::ready::Answer;
     match offer.kind.as_str() {
-        "switch" => Some((Answer::Switch, crate::tr!("Перейти на «{title}»", title = offer.title))),
-        "hand" => Some((Answer::HandTo { to: offer.id.clone() }, crate::tr!("Передать {title}", title = offer.title))),
+        "switch" => Some((Answer::Switch, crate::tr!(works::switch_to_title, title = offer.title))),
+        "hand" => Some((Answer::HandTo { to: offer.id.clone() }, crate::tr!(works::hand_it_to, title = offer.title))),
         _ => None,
     }
 }

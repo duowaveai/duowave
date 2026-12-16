@@ -48,18 +48,16 @@ async fn read(caller: Caller) -> ApiResult<View> {
 }
 
 fn item_of(name: &str) -> Result<Item, ApiError> {
-    Item::parse(name).ok_or_else(|| ApiError::not_found(crate::tr!("Такого разрешения нет.")))
+    Item::parse(name).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such_permission)))
 }
 
 /// Only the person at this computer, in its desktop app.
 fn at_this_computer(caller: &Caller) -> Result<(), ApiError> {
     if !desktop() {
-        return Err(ApiError::conflict(crate::tr!("Разрешения нужны только приложению DuoWave на компьютере.")));
+        return Err(ApiError::conflict(crate::tr!(services::permissions_are_only)));
     }
     if !here(caller) {
-        return Err(ApiError::conflict(crate::tr!(
-            "Откройте DuoWave на этом компьютере: окна системы появятся на его экране."
-        )));
+        return Err(ApiError::conflict(crate::tr!(services::open_duowave_on)));
     }
     Ok(())
 }
@@ -75,12 +73,11 @@ async fn ask(caller: Caller, Path(name): Path<String>) -> ApiResult<View> {
             let _ = super::local_network().await;
         }
         Item::Microphone => {
-            let port = super::port()
-                .ok_or_else(|| ApiError::conflict(crate::tr!("Приложение не умеет спросить микрофон.")))?;
+            let port = super::port().ok_or_else(|| ApiError::conflict(crate::tr!(services::app_cannot_ask)))?;
             tokio::spawn(port.ask_microphone());
         }
         Item::Firewall | Item::NetworkProfile => {
-            return Err(ApiError::bad_request(crate::tr!("Это разрешение не спрашивается: откройте его настройки.")));
+            return Err(ApiError::bad_request(crate::tr!(services::this_permission_is)));
         }
     }
     Ok(ok(view(&caller).await))

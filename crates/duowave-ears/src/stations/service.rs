@@ -392,12 +392,12 @@ impl StationsService {
         let empty = serde_json::Map::new();
         let input = input.as_object().unwrap_or(&empty);
         let writing = self.writing();
-        let known = self.find(device).ok_or_else(|| ApiError::not_found(crate::tr!("Нет такой колонки.")))?;
+        let known = self.find(device).ok_or_else(|| ApiError::not_found(crate::tr!(placement::no_such_speaker)))?;
         let mut next = known.clone();
         if let Some(status) = input.get("status") {
             match status.as_str().and_then(StationStatus::parse) {
                 Some(status) => next.status = status,
-                None => return Err(ApiError::bad_request(crate::tr!("status: approved, pending или blocked"))),
+                None => return Err(ApiError::bad_request(crate::tr!(placement::status_approved_pending))),
             }
         }
         if let Some(name) = input.get("name") {
@@ -405,7 +405,7 @@ impl StationsService {
             // JavaScript's length, in UTF-16 units: an emoji counts two.
             let length = js_len(name);
             if !(1..=40).contains(&length) {
-                return Err(ApiError::bad_request(crate::tr!("Имя колонки — до 40 символов.")));
+                return Err(ApiError::bad_request(crate::tr!(placement::speaker_s_name)));
             }
             next.name = name.to_string();
         }
@@ -436,11 +436,11 @@ impl StationsService {
             let sticker = match sticker {
                 serde_json::Value::Null => None,
                 serde_json::Value::Bool(on) => Some(*on),
-                _ => return Err(ApiError::bad_request(crate::tr!("sticker: true, false или null"))),
+                _ => return Err(ApiError::bad_request(crate::tr!(placement::sticker_true_false))),
             };
             let offered = look_of(reported(&known), Chosen::default()).is_some_and(|look| look.sticker.is_some());
             if sticker.is_some() && !offered {
-                return Err(ApiError::bad_request(crate::tr!("Наклейки бывают только у Лайт 2.")));
+                return Err(ApiError::bad_request(crate::tr!(placement::only_lite_2)));
             }
             next.sticker = sticker;
         }
@@ -460,7 +460,7 @@ impl StationsService {
     pub fn remove(&self, device: &str, actor: Option<Actor>) -> Result<(), ApiError> {
         let writing = self.writing();
         if self.records().remove(device).is_none() {
-            return Err(ApiError::not_found(crate::tr!("Нет такой колонки.")));
+            return Err(ApiError::not_found(crate::tr!(placement::no_such_speaker)));
         }
         self.db.with(|c| c.execute("DELETE FROM stations WHERE device = ?1", params![device]))?;
         drop(writing);
@@ -572,7 +572,7 @@ fn choice_of(value: Option<&serde_json::Value>, field: &str, kept: Option<String
         {
             Ok(Some(text.clone()))
         }
-        Some(_) => Err(ApiError::bad_request(crate::tr!("{field}: id варианта или null", field = field))),
+        Some(_) => Err(ApiError::bad_request(crate::tr!(placement::field_variant_id, field = field))),
     }
 }
 

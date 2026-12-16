@@ -272,7 +272,7 @@ impl Export {
     pub fn set(&self, setting: WorksExport, actor: Option<crate::core::events::Actor>) -> Result<ExportView, ApiError> {
         let setting = WorksExport { url: setting.url.trim().to_string(), ..setting };
         if setting.on && !valid_address(&setting.url) {
-            return Err(ApiError::bad_request(crate::tr!("Нужен адрес, который начинается с http:// или https://.")));
+            return Err(ApiError::bad_request(crate::tr!(works::address_that_begins)));
         }
         let was = self.setting();
         if (setting.on && !was.on) || setting.url != was.url {

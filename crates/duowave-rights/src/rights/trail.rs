@@ -80,7 +80,7 @@ impl Root {
     pub fn title(&self) -> String {
         match self {
             Root::Principal(principal) => principal.name.clone(),
-            Root::App(id) => crate::tr!("приложение {id}", id = id),
+            Root::App(id) => crate::tr!(plugins::app_id, id = id),
         }
     }
 }
@@ -97,15 +97,10 @@ pub enum TrailError {
 impl std::fmt::Display for TrailError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            TrailError::Hops => f.write_str(&crate::tr!(
-                "цепочка слишком длинная: больше {max} шагов от приложения к приложению",
-                max = MAX_HOPS
-            )),
-            TrailError::Loop(id) => {
-                f.write_str(&crate::tr!("круг: приложение {id} уже в этой цепочке и ждёт ответа", id = id))
-            }
-            TrailError::Letters => f.write_str(&crate::tr!("цепочка исчерпала свои {max} писем", max = MAX_LETTERS)),
-            TrailError::Cancelled => f.write_str(&crate::tr!("цепочку отменили")),
+            TrailError::Hops => f.write_str(&crate::tr!(plugins::chain_is_too, max = MAX_HOPS)),
+            TrailError::Loop(id) => f.write_str(&crate::tr!(plugins::loop_app_id, id = id)),
+            TrailError::Letters => f.write_str(&crate::tr!(plugins::chain_has_used, max = MAX_LETTERS)),
+            TrailError::Cancelled => f.write_str(&crate::tr!(plugins::chain_was_cancelled)),
         }
     }
 }

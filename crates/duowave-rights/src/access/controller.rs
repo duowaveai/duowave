@@ -72,7 +72,7 @@ type Input = Body<Map<String, Value>>;
 /// «Too many tries»: in minutes, as the panel shows it.
 fn too_many_tries(wait_ms: u64) -> ApiError {
     let minutes = wait_ms.div_ceil(60_000).max(1);
-    ApiError::too_many(crate::tr!("Слишком много попыток — подождите {minutes} мин.", minutes = minutes))
+    ApiError::too_many(crate::tr!(services::too_many_attempts, minutes = minutes))
 }
 
 #[derive(Debug, Serialize)]
@@ -104,7 +104,7 @@ fn json_only(headers: &HeaderMap) -> Result<(), ApiError> {
     if json {
         Ok(())
     } else {
-        Err(ApiError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, crate::tr!("Нужно тело в JSON.")))
+        Err(ApiError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, crate::tr!(services::body_must_be)))
     }
 }
 
@@ -149,15 +149,15 @@ async fn window(
     headers: HeaderMap,
 ) -> ApiResult<WindowSignedIn> {
     if caller.zone != Zone::Local || !own_origin(&headers) {
-        return Err(ApiError::forbidden(crate::tr!("Это только для окна приложения на этом компьютере.")));
+        return Err(ApiError::forbidden(crate::tr!(services::this_is_only)));
     }
     let given = headers.get(WINDOW_HEADER).and_then(|value| value.to_str().ok()).unwrap_or_default();
     if given.is_empty() {
-        return Err(ApiError::forbidden(crate::tr!("Это только для окна приложения на этом компьютере.")));
+        return Err(ApiError::forbidden(crate::tr!(services::this_is_only)));
     }
     match access.auth.window_session(given, &caller.source).await? {
         Some(signed_in) => Ok(ok(signed_in)),
-        None => Err(ApiError::forbidden(crate::tr!("Это только для окна приложения на этом компьютере."))),
+        None => Err(ApiError::forbidden(crate::tr!(services::this_is_only))),
     }
 }
 
@@ -178,9 +178,9 @@ async fn setup(
             Err(SetupRefused::Throttled { wait_ms }) => return Err(too_many_tries(wait_ms)),
             Err(SetupRefused::WrongCode) => {
                 return Err(ApiError::forbidden(if cfg!(feature = "station") {
-                    crate::tr!("Нужен код настройки — его показал установщик в конце установки на колонку.")
+                    crate::tr!(services::setup_code_is)
                 } else {
-                    crate::tr!("Нужен код настройки — он в журнале DuoWave (logs/duowave.log).")
+                    crate::tr!(services::setup_code_is_needed)
                 }))
             }
         }
@@ -195,7 +195,7 @@ async fn setup(
     let password = body.get("password").and_then(Value::as_str).unwrap_or_default();
     match auth.setup(password, name, &caller.source).await? {
         Some(signed_in) => Ok(created(signed_in)),
-        None => Err(ApiError::forbidden(crate::tr!("Администратор уже задан — войдите с его паролем."))),
+        None => Err(ApiError::forbidden(crate::tr!(services::administrator_is_already))),
     }
 }
 
@@ -213,11 +213,9 @@ async fn login(
     match access.auth.login_from(name, password, &caller.source, outside).await? {
         LoginResult::Ok(signed_in) => Ok(ok(json!(*signed_in))),
         LoginResult::Code { ticket } => Ok(ok(json!({ "next": "code", "ticket": ticket }))),
-        LoginResult::NoCodes => Err(ApiError::forbidden(crate::tr!(
-            "Чтобы входить снаружи, включите коды дома: «Доступ» → «Вход с кодами»."
-        ))),
+        LoginResult::NoCodes => Err(ApiError::forbidden(crate::tr!(services::to_sign_in))),
         LoginResult::Throttled { wait_ms } => Err(too_many_tries(wait_ms)),
-        LoginResult::Wrong => Err(ApiError::unauthorized(crate::tr!("Неверное имя или пароль."))),
+        LoginResult::Wrong => Err(ApiError::unauthorized(crate::tr!(services::wrong_name_or))),
     }
 }
 
@@ -233,7 +231,7 @@ fn outside_of(
     if caller.relay().is_some() {
         caller.outside_door()?;
     } else if caller.zone == Zone::Remote && !config.gateway.panel_remote {
-        return Err(ApiError::forbidden(crate::tr!("Вход вне дома выключен (PANEL_REMOTE).")));
+        return Err(ApiError::forbidden(crate::tr!(services::signing_in_from)));
     }
     if caller.zone != Zone::Remote {
         return Ok(None);
@@ -284,9 +282,9 @@ async fn login_code(
             }
             Ok(ok(answer))
         }
-        CodeResult::Wrong => Err(ApiError::unauthorized(crate::tr!("Неверный код."))),
+        CodeResult::Wrong => Err(ApiError::unauthorized(crate::tr!(services::wrong_code))),
         // Another status than a wrong code's: the panel goes back to the password.
-        CodeResult::Expired => Err(ApiError::conflict(crate::tr!("Время на код вышло. Войдите с паролем ещё раз."))),
+        CodeResult::Expired => Err(ApiError::conflict(crate::tr!(services::time_for_code))),
         CodeResult::Locked { wait_ms } => Err(too_many_tries(wait_ms)),
     }
 }
@@ -298,10 +296,10 @@ fn person_of(
 ) -> Result<(crate::core::identity::Principal, super::users_repository::UserRecord), ApiError> {
     let principal = caller.signed_in()?.clone();
     if principal.kind != PrincipalKind::User {
-        return Err(ApiError::forbidden(crate::tr!("Это для людей, не для ключей.")));
+        return Err(ApiError::forbidden(crate::tr!(services::this_is_for)));
     }
     let Some(user) = access.auth.person(&principal.id)? else {
-        return Err(ApiError::forbidden(crate::tr!("Это для людей, не для ключей.")));
+        return Err(ApiError::forbidden(crate::tr!(services::this_is_for)));
     };
     Ok((principal, user))
 }
@@ -328,9 +326,7 @@ async fn factor_confirm(Uses(access): Uses<Arc<AccessService>>, caller: Caller, 
     let actor = format!("person-{}", principal.id);
     match access.factors.confirm(&principal.id, code, crate::utils::time::now_ms(), &actor)? {
         Some(recovery) => Ok(ok(json!({ "recovery": recovery }))),
-        None => Err(ApiError::bad_request(crate::tr!(
-            "Код не подошёл. Проверьте время на телефоне и введите код, который приложение показывает сейчас."
-        ))),
+        None => Err(ApiError::bad_request(crate::tr!(services::code_did_not))),
     }
 }
 
@@ -348,7 +344,7 @@ async fn factor_recovery(Uses(access): Uses<Arc<AccessService>>, caller: Caller)
     let (principal, _) = person_of(&access, &caller)?;
     match access.factors.new_recovery(&principal.id, &format!("person-{}", principal.id))? {
         Some(recovery) => Ok(ok(json!({ "recovery": recovery }))),
-        None => Err(ApiError::conflict(crate::tr!("Коды не включены."))),
+        None => Err(ApiError::conflict(crate::tr!(services::codes_are_not))),
     }
 }
 
@@ -366,7 +362,7 @@ async fn forget_device(
 ) -> Result<StatusCode, ApiError> {
     let (principal, _) = person_of(&access, &caller)?;
     if !access.factors.forget_device(&principal.id, &id)? {
-        return Err(ApiError::not_found(crate::tr!("Нет такого устройства.")));
+        return Err(ApiError::not_found(crate::tr!(services::no_such_device)));
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -380,7 +376,7 @@ async fn reset_factor(
     caller.zone_at_least(Zone::Home)?;
     let principal = caller.permitted(USERS_MANAGE)?.clone();
     if access.auth.person(&id)?.is_none() {
-        return Err(ApiError::not_found(crate::tr!("Нет такого человека.")));
+        return Err(ApiError::not_found(crate::tr!(services::there_is_no_such_person)));
     }
     access.factors.off(&id, "reset", &format!("person-{}", principal.id))?;
     Ok(StatusCode::NO_CONTENT)
@@ -432,9 +428,7 @@ async fn set_outside(Uses(access): Uses<Arc<AccessService>>, caller: Caller, Bod
         return Err(ApiError::bad_request("on: true or false"));
     };
     if on && (principal.kind != PrincipalKind::User || !access.factors.has(&principal.id)?) {
-        return Err(ApiError::conflict(crate::tr!(
-            "Сначала включите себе коды: «Настройки» → «Люди и доступ» → «Вход с кодами». Без них внешний пульт не открыть."
-        )));
+        return Err(ApiError::conflict(crate::tr!(services::first_turn_your)));
     }
     access.set_outside(on, caller.actor())?;
     Ok(ok(json!({ "on": on })))
@@ -496,7 +490,7 @@ async fn password(Uses(access): Uses<Arc<AccessService>>, caller: Caller, Body(b
 async fn logout_everywhere(Uses(access): Uses<Arc<AccessService>>, caller: Caller) -> Result<StatusCode, ApiError> {
     let principal = caller.signed_in()?;
     if principal.kind != PrincipalKind::User {
-        return Err(ApiError::forbidden(crate::tr!("Это для людей, не для ключей.")));
+        return Err(ApiError::forbidden(crate::tr!(services::this_is_for)));
     }
     access.users.sign_out_everywhere(&principal.id, caller.actor())?;
     Ok(StatusCode::NO_CONTENT)

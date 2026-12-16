@@ -20,29 +20,29 @@ const FILES_SHOWN: usize = 12;
 pub fn rows_of(told: &FolderTold, counts: &[(String, u32, u32)]) -> Vec<Value> {
     let mut rows = Vec::new();
     if !told.branch.is_empty() {
-        rows.push(json!({ "text": crate::tr!("Ветка"), "value": told.branch }));
+        rows.push(json!({ "text": crate::tr!(works::branch), "value": told.branch }));
     }
     for (file, added, taken) in counts.iter().take(FILES_SHOWN) {
         rows.push(json!({ "text": file, "value": format!("+{added} −{taken}") }));
     }
     if counts.len() > FILES_SHOWN {
-        rows.push(json!({ "text": crate::tr!("Ещё файлов: {count}", count = counts.len() - FILES_SHOWN) }));
+        rows.push(json!({ "text": crate::tr!(works::more_files_count, count = counts.len() - FILES_SHOWN) }));
     }
     if !told.checks.is_empty() {
         let passed = told.checks.iter().filter(|check| check.ok).count();
         let failed = told.checks.len() - passed;
         let value = if failed == 0 {
-            crate::tr!("{count} прошли", count = passed)
+            crate::tr!(works::count_passed, count = passed)
         } else {
-            crate::tr!("{passed} из {total} прошли", passed = passed, total = told.checks.len())
+            crate::tr!(works::passed_of_total, passed = passed, total = told.checks.len())
         };
-        let mut row = json!({ "text": crate::tr!("Проверки"), "value": value });
+        let mut row = json!({ "text": crate::tr!(works::checks), "value": value });
         if failed > 0 {
             row["mark"] = json!("warn");
         }
         rows.push(row);
     } else if told.checks_skipped {
-        rows.push(json!({ "text": crate::tr!("Проверки"), "value": crate::tr!("пропущены") }));
+        rows.push(json!({ "text": crate::tr!(works::checks), "value": crate::tr!(works::skipped) }));
     }
     rows
 }
@@ -51,8 +51,8 @@ pub fn rows_of(told: &FolderTold, counts: &[(String, u32, u32)]) -> Vec<Value> {
 fn spoken_of(told: &FolderTold, counts: &[(String, u32, u32)]) -> String {
     match (told.branch.is_empty(), counts.len()) {
         (true, _) => String::new(),
-        (false, 0) => crate::tr!("Ветка {branch}", branch = &told.branch),
-        (false, files) => crate::tr!("Ветка {branch}, изменено файлов: {files}", branch = &told.branch, files = files),
+        (false, 0) => crate::tr!(works::branch_branch, branch = &told.branch),
+        (false, files) => crate::tr!(works::branch_branch_files, branch = &told.branch, files = files),
     }
 }
 
@@ -84,7 +84,7 @@ impl TalkLayer {
             .collect::<Vec<_>>()
             .join("; ");
         let card = WorkCard {
-            title: Some(crate::tr!("Что уже сделано")),
+            title: Some(crate::tr!(works::done_so_far)),
             parts: json!({ "rows": rows, "say": spoken }),
             spoken,
             words,

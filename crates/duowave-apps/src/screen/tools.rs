@@ -113,8 +113,8 @@ impl Connector for ScreenConnector {
         ConnectorManifest {
             id: "screen".into(),
             kind: ConnectorKind::Lookup,
-            title: crate::tr!("Экран"),
-            description: crate::tr!("Окна на экране компьютера: какие открыты, оставить, закрыть, пауза"),
+            title: crate::tr!(placement::screen),
+            description: crate::tr!(placement::windows_on_computer),
             cloud: false,
             env: Vec::new(),
             // It serves no capability of the routes: its tools are the brain's own, not a station's skill.
@@ -130,10 +130,8 @@ impl Connector for ScreenConnector {
     fn status(&self) -> BoxFuture<'_, ConnectorStatus> {
         Box::pin(async move {
             match self.screen.upgrade() {
-                Some(screen) if screen.available() => {
-                    ConnectorStatus::ready(crate::tr!("Окна открывает приложение DuoWave"))
-                }
-                _ => ConnectorStatus::off(crate::tr!("Экрана нет")),
+                Some(screen) if screen.available() => ConnectorStatus::ready(crate::tr!(placement::windows_are_opened)),
+                _ => ConnectorStatus::off(crate::tr!(placement::no_screen)),
             }
         })
     }

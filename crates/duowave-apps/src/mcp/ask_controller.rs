@@ -152,7 +152,7 @@ impl AskToolbox {
     pub async fn run(&self, call: &ToolCall, cancel: &CancellationToken) -> Result<ToolOutcome, Cancelled> {
         let contributed = self.contributed.as_ref().filter(|contributed| contributed.owns(&call.name));
         let server = match contributed {
-            Some(_) => Some(crate::tr!("Приложения")),
+            Some(_) => Some(crate::tr!(plugins::apps)),
             None => self.offer.as_ref().and_then(|offer| offer.server_of(&call.name)).map(|server| server.title),
         };
         let _ = self.events.send(AskEvent::Tool { name: call.name.clone(), server, input: call.input.clone() });
@@ -205,12 +205,12 @@ pub async fn ask(
         .map(|q| q.trim().chars().take(1000).collect())
         .unwrap_or_default();
     if question.is_empty() {
-        return Err(ApiError::bad_request(crate::tr!("Напишите вопрос.")));
+        return Err(ApiError::bad_request(crate::tr!(services::write_question)));
     }
     let dialog = mcp
         .dialog()
         .filter(|dialog| dialog.enabled())
-        .ok_or_else(|| ApiError::conflict(crate::tr!("Модель не выбрана: добавьте её в «Настройки» → «Модель».")))?;
+        .ok_or_else(|| ApiError::conflict(crate::tr!(plugins::no_model_chosen)))?;
     let key = format!("panel:{}", principal.id);
     if body.fresh.as_ref().and_then(Json::as_bool) == Some(true) {
         dialog.forget(&key);

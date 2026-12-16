@@ -190,7 +190,7 @@ impl Drives {
     /// A folder dropped on the desk in the app's window: an offer the admin confirms with a press.
     pub fn offer_dropped(&self, path: &Path) -> Result<Offer, String> {
         if !path.is_dir() {
-            return Err(crate::tr!("{path} — не папка", path = path.display()));
+            return Err(crate::tr!(plugins::path_is_not, path = path.display()));
         }
         let name = path.file_name().map(|name| clean_name(&name.to_string_lossy())).unwrap_or_else(|| "Папка".into());
         let offer = Offer {
@@ -213,7 +213,7 @@ impl Drives {
 
     /// «Посмотреть»: the offer attached; a drive is remembered to come back by itself.
     pub fn look(&self, id: &str, by: Option<&str>) -> Result<Rule, String> {
-        let offer = self.offer(id).ok_or_else(|| crate::tr!("этого предложения уже нет"))?;
+        let offer = self.offer(id).ok_or_else(|| crate::tr!(plugins::this_offer_is))?;
         let how = match offer.kind {
             OfferKind::Drive => How::Drive,
             OfferKind::Dropped => How::Dropped,
@@ -226,7 +226,7 @@ impl Drives {
 
     /// «Не надо»: a drive is not offered again until it is pulled out.
     pub fn skip(&self, id: &str) -> Result<(), String> {
-        let offer = self.offer(id).ok_or_else(|| crate::tr!("этого предложения уже нет"))?;
+        let offer = self.offer(id).ok_or_else(|| crate::tr!(plugins::this_offer_is))?;
         if let Some(mark) = &offer.mark {
             self.declined.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(mark.clone());
         }

@@ -62,7 +62,7 @@ async fn voice_providers(Uses(voices): Uses<Arc<Voices>>, caller: Caller) -> Api
 }
 
 fn provider(voices: &Voices, id: &str) -> Result<Arc<dyn crate::capabilities::voices::VoiceProvider>, ApiError> {
-    voices.get(id).ok_or_else(|| ApiError::not_found(crate::tr!("нет поставщика голосов {id}", id = id)))
+    voices.get(id).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_voice, id = id)))
 }
 
 /// Keys are typed by people, never by a script's key.
@@ -73,11 +73,11 @@ async fn voice_key(
     Body(body): Body<Value>,
 ) -> ApiResult<Value> {
     if caller.permitted(CONNECTORS_MANAGE)?.kind != PrincipalKind::User {
-        return Err(ApiError::forbidden(crate::tr!("Ключ вставляет человек, не ключ доступа.")));
+        return Err(ApiError::forbidden(crate::tr!(services::person_pastes_key)));
     }
     let key = body.get("key").and_then(Value::as_str).map(str::trim).unwrap_or("");
     if key.is_empty() {
-        return Err(ApiError::field("key", crate::tr!("ключ пустой")));
+        return Err(ApiError::field("key", crate::tr!(services::key_is_empty)));
     }
     let provider = provider(&voices, &id)?;
     provider.set_key(Some(key)).map_err(|error| ApiError::field("key", &error))?;
@@ -91,7 +91,7 @@ async fn voice_key_removed(
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
     if caller.permitted(CONNECTORS_MANAGE)?.kind != PrincipalKind::User {
-        return Err(ApiError::forbidden(crate::tr!("Ключ убирает человек, не ключ доступа.")));
+        return Err(ApiError::forbidden(crate::tr!(services::person_removes_key)));
     }
     provider(&voices, &id)?.set_key(None).map_err(|error| ApiError::field("key", &error))?;
     Ok(StatusCode::NO_CONTENT.into_response())
@@ -127,12 +127,12 @@ pub enum Sender {
 pub fn sender_of(plugins: &PluginHost, caller: &Caller, of: Option<&str>) -> Result<(Sender, String), ApiError> {
     let principal = caller.permitted(&use_of(CapabilityName::Plugins))?.clone();
     if principal.kind != PrincipalKind::User {
-        return Err(ApiError::forbidden(crate::tr!("Отправляет человек своим нажатием, не ключ доступа.")));
+        return Err(ApiError::forbidden(crate::tr!(services::person_sends_with)));
     }
     match of.map(str::trim).filter(|id| !id.is_empty()) {
         Some(id) => {
             if plugins.installed(id).is_none() {
-                return Err(ApiError::not_found(crate::tr!("Нет приложения «{id}».", id = id)));
+                return Err(ApiError::not_found(crate::tr!(services::there_is_no_app, id = id)));
             }
             Ok((Sender::App(id.to_string()), principal.name.clone()))
         }
@@ -159,19 +159,19 @@ async fn file_of(plugin_files: &PluginFiles, bus: &Bus, sender: &Sender, file: &
         Sender::Person { trail, from } => {
             let to = Address::parse(file).map_err(ApiError::bad_request)?;
             if to.kind() != address::FILES {
-                return Err(ApiError::field("file", crate::tr!("файл — адрес в папках дома: files/…")));
+                return Err(ApiError::field("file", crate::tr!(services::file_is_address)));
             }
             bus.call(trail.clone(), from.clone(), to.clone(), "stat", json!({}), vec![]).await.map_err(bus_error)?;
             let spot = bus
                 .files()
                 .and_then(|files| files.places().spot(&to))
-                .ok_or_else(|| ApiError::not_found(crate::tr!("Нет файла {file}.", file = file)))?;
+                .ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_file, file = file)))?;
             crate::bus::providers::files::path::existing(&spot.root, &spot.rest)
-                .map_err(|_| ApiError::not_found(crate::tr!("Нет файла {file}.", file = file)))?
+                .map_err(|_| ApiError::not_found(crate::tr!(services::there_is_no_file, file = file)))?
         }
     };
     if !path.is_file() {
-        return Err(ApiError::not_found(crate::tr!("Нет файла {file}.", file = file)));
+        return Err(ApiError::not_found(crate::tr!(services::there_is_no_file, file = file)));
     }
     Ok(path)
 }
@@ -264,16 +264,13 @@ pub async fn noted(
     let (sender, who) = sender_of(plugins, caller, body.app.as_deref())?;
     let manual = publishers.cards().into_iter().find(|card| card.kind == Kind::Manual && card.id == body.to);
     let place = match body.to.as_str() {
-        "videos" if matches!(sender, Sender::App(_)) => crate::tr!("в «Видео»"),
-        "download" => crate::tr!("скачано"),
-        "system" => crate::tr!("меню «Поделиться» телефона"),
-        "copy" => crate::tr!("текст скопирован"),
-        _ => manual.map(|card| card.title).ok_or_else(|| {
-            ApiError::field(
-                "where",
-                crate::tr!("куда: videos, download, system, copy или страница площадки из /api/v1/publishers"),
-            )
-        })?,
+        "videos" if matches!(sender, Sender::App(_)) => crate::tr!(services::to_videos),
+        "download" => crate::tr!(services::downloaded),
+        "system" => crate::tr!(services::phone_s_share),
+        "copy" => crate::tr!(services::text_copied),
+        _ => manual
+            .map(|card| card.title)
+            .ok_or_else(|| ApiError::field("where", crate::tr!(services::where_videos_download)))?,
     };
     let mut saved = None;
     if let Some(file) = body.file.as_deref() {
@@ -282,15 +279,8 @@ pub async fn noted(
             saved = Some(save_to_videos(bus, &from)?);
         }
     }
-    let what = body.file.clone().unwrap_or_else(|| crate::tr!("текст"));
-    note(
-        plugins,
-        bus,
-        &sender,
-        &who,
-        &body.to,
-        &crate::tr!("отправлено: {what} → {place}", what = what, place = place),
-    );
+    let what = body.file.clone().unwrap_or_else(|| crate::tr!(services::text));
+    note(plugins, bus, &sender, &who, &body.to, &crate::tr!(services::sent_what_place, what = what, place = place));
     Ok(json!({ "where": body.to, "saved": saved }))
 }
 
@@ -304,7 +294,7 @@ fn save_to_videos(bus: &Bus, from: &std::path::Path) -> Result<String, ApiError>
         .files()
         .and_then(|files| files.places().spot(&address))
         .map(|spot| spot.path())
-        .ok_or_else(|| ApiError::internal(crate::tr!("нет папки «Видео»")))?;
+        .ok_or_else(|| ApiError::internal(crate::tr!(services::there_is_no_videos)))?;
     std::fs::create_dir_all(&folder).map_err(ApiError::internal)?;
     let name = from.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let (stem, extension) = name.rsplit_once('.').unwrap_or((name.as_str(), ""));
@@ -336,16 +326,16 @@ async fn recording(
     use base64::Engine as _;
     let (sender, _) = sender_of(&plugins, &caller, None)?;
     let Sender::Person { trail, from } = sender else {
-        return Err(ApiError::forbidden(crate::tr!("Запись — от человека.")));
+        return Err(ApiError::forbidden(crate::tr!(services::recording_comes_from)));
     };
     let wav = crate::speech::audio::pcm::decode_wav(&body)
-        .map_err(|_| ApiError::bad_request(crate::tr!("Запись — не WAV.")))?;
+        .map_err(|_| ApiError::bad_request(crate::tr!(services::recording_is_not)))?;
     let seconds = wav.pcm.len() as f64 / f64::from(wav.sample_rate.max(1));
     let folder = query.folder.trim().trim_end_matches('/');
     let name = format!("voice-{}.wav", chrono::Local::now().format("%Y%m%d-%H%M%S"));
     let to = Address::parse(&format!("{folder}/{name}")).map_err(ApiError::bad_request)?;
     if to.kind() != address::FILES {
-        return Err(ApiError::field("folder", crate::tr!("папка — адрес в папках дома: files/…")));
+        return Err(ApiError::field("folder", crate::tr!(services::folder_is_address)));
     }
     let input = json!({ "base64": base64::engine::general_purpose::STANDARD.encode(&body) });
     bus.call(trail, from, to.clone(), "write", input, vec![]).await.map_err(bus_error)?;

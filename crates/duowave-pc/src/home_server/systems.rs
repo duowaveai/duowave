@@ -74,10 +74,10 @@ fn refused(refusal: Refusal) -> Value {
 pub async fn answer(systems: &Systems, settings: &SettingsService, letter: Letter) -> Result<Value, ApiError> {
     let system = || -> Result<Arc<dyn WorkSystem>, ApiError> {
         let id = letter.system.as_deref().unwrap_or_default();
-        systems.get(id).ok_or_else(|| ApiError::not_found(crate::tr!("Такой системы нет.")))
+        systems.get(id).ok_or_else(|| ApiError::not_found(crate::tr!(works::there_is_no_such_system)))
     };
     let work = || {
-        letter.work.clone().ok_or_else(|| ApiError::field("work", crate::tr!("Нужно поле {field}.", field = "work")))
+        letter.work.clone().ok_or_else(|| ApiError::field("work", crate::tr!(works::field_field_is, field = "work")))
     };
     let done = |result: Result<(), Refusal>| match result {
         Ok(()) => json!({}),
@@ -113,7 +113,7 @@ pub async fn answer(systems: &Systems, settings: &SettingsService, letter: Lette
             let start = letter
                 .start
                 .clone()
-                .ok_or_else(|| ApiError::field("start", crate::tr!("Нужно поле {field}.", field = "start")))?;
+                .ok_or_else(|| ApiError::field("start", crate::tr!(works::field_field_is, field = "start")))?;
             match system()?.start(start).await {
                 Ok(seen) => json!(seen),
                 Err(refusal) => refused(refusal),
@@ -137,7 +137,7 @@ pub async fn answer(systems: &Systems, settings: &SettingsService, letter: Lette
             let (events, last) = systems.journal_since(letter.since.unwrap_or(0));
             json!({ "events": events, "last": last })
         }
-        other => return Err(ApiError::bad_request(crate::tr!("Нет такого глагола: {verb}.", verb = other))),
+        other => return Err(ApiError::bad_request(crate::tr!(works::there_is_no_such_verb, verb = other))),
     })
 }
 

@@ -179,7 +179,7 @@ enum Found {
 fn found(talk: &TalkLayer, chat: &Chat, principal: &Principal, row: &str) -> Result<Found, ApiError> {
     if let Some(id) = board::task_work(row) {
         let work = talk.works().get(id).filter(|work| board::sees_task(work, &reader_of(principal)));
-        return work.map(Found::Task).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")));
+        return work.map(Found::Task).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)));
     }
     Ok(Found::Project(chat.own_project(principal, row)?))
 }
@@ -444,9 +444,7 @@ async fn board_do(
         Found::Task(work) => (None, Some(work.clone())),
     };
     if !may_lead(&reader, thread.as_ref(), current.as_ref()) {
-        return Err(ApiError::forbidden(crate::tr!(
-            "Это может тот, кто начал работу, кто ведёт проект, или администратор."
-        )));
+        return Err(ApiError::forbidden(crate::tr!(works::only_one_who)));
     }
     let who = crate::course::person(&reader.id);
     let said = crate::course::How::Said;
@@ -471,7 +469,7 @@ async fn board_do(
         }
         ("rule", found) => rule(&talk, &chat, &principal, &reader, found, &body)?,
         ("promote", Found::Task(work)) => Found::Project(chat.promote(&principal, &work.id)?),
-        _ => return Err(ApiError::field("action", crate::tr!("Нет такого действия."))),
+        _ => return Err(ApiError::field("action", crate::tr!(works::no_such_action))),
     };
     Ok(ok(card(&parts, &chat, &caller, &principal, found)))
 }
@@ -491,10 +489,10 @@ async fn lead(
     let (kind, key) = to.split_once(':').unwrap_or_default();
     let known = matches!(kind, "agent" | "system" | "person") && !key.is_empty();
     if !to.is_empty() && !known {
-        return Err(ApiError::field("to", crate::tr!("Нет такого ведущего.")));
+        return Err(ApiError::field("to", crate::tr!(works::no_such_leader)));
     }
     if kind == "person" && !matches!(&found, Found::Project(thread) if thread.shared()) {
-        return Err(ApiError::field("to", crate::tr!("Человек ведёт только общий проект.")));
+        return Err(ApiError::field("to", crate::tr!(works::person_leads_only)));
     }
     let going = current.filter(|work| work.going() || work.state.queued() || work.state.paused());
     if let (Some(work), "agent" | "system") = (going, kind) {
@@ -530,8 +528,8 @@ fn own_timer(
     body: &Value,
 ) -> Result<Found, ApiError> {
     let on = body.get("on").and_then(Value::as_bool).ok_or_else(|| ApiError::field("on", "on: true or false"))?;
-    let work = current.ok_or_else(|| ApiError::conflict(crate::tr!("У этой строки нет работы с таймером.")))?;
-    let timer = talk.work_timer(&work.id).ok_or_else(|| ApiError::conflict(crate::tr!("Такого таймера нет.")))?;
+    let work = current.ok_or_else(|| ApiError::conflict(crate::tr!(works::this_row_has)))?;
+    let timer = talk.work_timer(&work.id).ok_or_else(|| ApiError::conflict(crate::tr!(always_on::there_is_no_such)))?;
     clock.switch_any(&timer.id, on).map_err(ApiError::conflict)?;
     let thread = match &found {
         Found::Project(thread) => Some(thread.id.as_str()),
@@ -552,11 +550,11 @@ fn rule(
 ) -> Result<Found, ApiError> {
     let name = body.get("rule").and_then(Value::as_str).map(str::trim).unwrap_or_default().to_string();
     if !super::rules_line::known(&name) {
-        return Err(ApiError::field("rule", crate::tr!("Нет такого правила.")));
+        return Err(ApiError::field("rule", crate::tr!(works::no_such_rule)));
     }
     let on = body.get("on").and_then(Value::as_bool).ok_or_else(|| ApiError::field("on", "on: true or false"))?;
     if super::rules_line::asks(&name) && !on && !reader.admin {
-        return Err(ApiError::forbidden(crate::tr!("Выключить вопрос может только администратор.")));
+        return Err(ApiError::forbidden(crate::tr!(works::only_admin_can)));
     }
     let set = |rules: Option<Value>| {
         let mut rules = rules.filter(Value::is_object).unwrap_or_else(|| json!({}));

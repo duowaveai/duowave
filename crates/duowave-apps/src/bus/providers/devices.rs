@@ -271,15 +271,15 @@ impl Device for MidiKeyboard {
     }
 
     fn title(&self) -> String {
-        crate::tr!("MIDI-клавиатура")
+        crate::tr!(plugins::midi_keyboard)
     }
 
     fn handles(&self) -> Vec<Handle> {
         vec![
-            Handle::new("keyboards", Level::See).titled(&crate::tr!("какие клавиатуры подключены")),
-            Handle::new("notes", Level::Listen).titled(&crate::tr!("слышать ноты на своей странице")),
-            Handle::new("play", Level::Call).titled(&crate::tr!("сыграть мелодию на клавиатуре")),
-            Handle::new("stop", Level::Call).titled(&crate::tr!("остановить мелодию на клавиатуре")),
+            Handle::new("keyboards", Level::See).titled(&crate::tr!(plugins::which_keyboards_are)),
+            Handle::new("notes", Level::Listen).titled(&crate::tr!(plugins::hear_notes_on)),
+            Handle::new("play", Level::Call).titled(&crate::tr!(devices::play_melody_on)),
+            Handle::new("stop", Level::Call).titled(&crate::tr!(devices::stop_melody_on)),
         ]
     }
 
@@ -312,9 +312,8 @@ impl Device for MidiKeyboard {
                     let steps = crate::midi::wire::melody(input.get("notes").unwrap_or(&Value::Null))
                         .map_err(BusError::Failed)?;
                     let asked = input.get("device").and_then(Value::as_str).unwrap_or_default();
-                    let port = midi.output_for(asked).ok_or_else(|| {
-                        BusError::Failed(crate::tr!("Клавиатуры, которая звучит, сейчас нет: её отключили?"))
-                    })?;
+                    let port =
+                        midi.output_for(asked).ok_or_else(|| BusError::Failed(crate::tr!(devices::there_is_no)))?;
                     midi.play_alone(&port, steps).map_err(BusError::Failed)?;
                     Ok(json!({ "playing": port }))
                 }

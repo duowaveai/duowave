@@ -111,7 +111,7 @@ fn answer(egress: &Egress, action: Action, actor: Option<Actor>) -> anyhow::Resu
     let on = table.mode != Mode::Off;
     match action {
         Action::Status => Ok(status(&table)),
-        Action::Off if !on => Ok(crate::tr!("VPN уже выключен: всё идёт напрямую.")),
+        Action::Off if !on => Ok(crate::tr!(services::vpn_is_already)),
         Action::Off => {
             egress.set_on(false, actor).map_err(|error| anyhow::anyhow!(error.message))?;
             if egress.table().mode != Mode::Off {
@@ -120,9 +120,7 @@ fn answer(egress: &Egress, action: Action, actor: Option<Actor>) -> anyhow::Resu
             Ok(off_line())
         }
         // The window's «Вкл» waits for a connection too: on without one, nothing would go through a server.
-        Action::On if table.connections.is_empty() => Ok(crate::tr!(
-            "VPN не включён: приложение VPN ещё не дало шлюзу ни одного подключения — откройте окно VPN."
-        )),
+        Action::On if table.connections.is_empty() => Ok(crate::tr!(services::vpn_is_not)),
         Action::On if on => Ok(on_line(&table, true)),
         Action::On => {
             egress.set_on(true, actor).map_err(|error| anyhow::anyhow!(error.message))?;
@@ -136,17 +134,17 @@ fn answer(egress: &Egress, action: Action, actor: Option<Actor>) -> anyhow::Resu
 }
 
 fn not_installed() -> String {
-    crate::tr!("VPN не установлен: приложение «VPN» ставят из каталога.")
+    crate::tr!(services::vpn_is_not_installed)
 }
 
 fn off_line() -> String {
-    crate::tr!("VPN выключен: всё идёт напрямую.")
+    crate::tr!(services::vpn_is_off)
 }
 
 /// The state as the window's title says it: not set up, off, on through a place, on with its server silent.
 fn status(table: &Table) -> String {
     if table.connections.is_empty() {
-        return crate::tr!("VPN не настроен: приложение VPN ещё не дало шлюзу ни одного подключения.");
+        return crate::tr!(services::vpn_is_not_set);
     }
     if table.mode == Mode::Off {
         return off_line();
@@ -158,10 +156,10 @@ fn on_line(table: &Table, already: bool) -> String {
     let Some(main) = main_connection(table) else { return status(table) };
     let place = place(main);
     match (already, main.up()) {
-        (false, true) => crate::tr!("VPN включён: {place}.", place = place),
-        (true, true) => crate::tr!("VPN уже включён: {place}.", place = place),
-        (false, false) => crate::tr!("VPN включён, но сервер сейчас не отвечает: {place}.", place = place),
-        (true, false) => crate::tr!("VPN уже включён, но сервер сейчас не отвечает: {place}.", place = place),
+        (false, true) => crate::tr!(services::vpn_is_on, place = place),
+        (true, true) => crate::tr!(services::vpn_is_already_on, place = place),
+        (false, false) => crate::tr!(services::vpn_is_on_but, place = place),
+        (true, false) => crate::tr!(services::vpn_is_already_on_but, place = place),
     }
 }
 
@@ -247,8 +245,8 @@ impl Connector for VpnConnector {
         ConnectorManifest {
             id: "vpn".into(),
             kind: ConnectorKind::Lookup,
-            title: crate::tr!("VPN"),
-            description: crate::tr!("Включить, выключить и проверить VPN голосом — как переключатель в окне VPN"),
+            title: crate::tr!(services::vpn),
+            description: crate::tr!(services::turn_vpn_on),
             cloud: false,
             env: Vec::new(),
             // It serves no capability of the routes: its tools are the brain's own, not a station's skill.

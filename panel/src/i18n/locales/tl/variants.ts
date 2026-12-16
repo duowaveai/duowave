@@ -1,0 +1,62 @@
+// Tagalog (Filipino): a draft by scripts/i18n/draft-panel.mjs from en/variants.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/variants';
+
+const tl: PartialTranslation<typeof ru> = {
+    title: 'Kung saan tumatakbo ang pandinig, pag-iisip at Boses',
+    variant: {
+        advised: 'Aming mungkahi',
+        local: 'Sa computer na ito',
+        cloud: 'Sa internet',
+        own: 'Sarili',
+    },
+    variantSub: {
+        advised: 'Sa computer na ito tumatakbo ang pandinig at Boses. Ang AI mo ang nag-iisip.',
+        local: 'Lahat tumatakbo sa computer na ito. Walang pumapasok sa internet.',
+        cloud: 'Lahat tumatakbo sa internet. Walang i-download.',
+        own: 'Ikaw ang pumipili ng bawat bahagi.',
+    },
+    parts: { hearing: 'Pandinig', thinking: 'Pag-iisip', voice: 'Boses' },
+    side: { here: 'sa computer na ito', cloud: 'sa internet', none: 'hindi napili' },
+    preparing: 'naghahanda',
+    preparingPercent: (percent: number) => `naghahanda, ${percent}%`,
+    failed: 'hindi gumagana',
+    fix: {
+        retry: 'Subukan ulit',
+        brain: 'Pumili ng AI',
+        key: 'I-paste ang Key',
+        voice: 'Pumili ng Boses',
+        windows: 'Buksan ang Windows Security',
+        cloud: 'Boses sa internet',
+        language: '',
+    },
+    cannotYet: 'Hindi pa pwede.',
+    ownLead: 'Sa sarili mong variant, ikaw ang pumipili ng bawat bahagi. Ipapakita ng label sa kanan kung nananatili ito sa computer o pupunta sa internet.',
+    hearingTitle: 'Anong gagamitin sa pandinig',
+    first: 'ang una para sa wika mo',
+    better: 'mas tumpak para sa wika mo',
+    serving: 'nakikinig ngayon',
+    downloaded: (mb: number) => `${mb} MB, na-download na.`,
+    toDownload: (mb: number) => `${mb} MB.`,
+    download: 'I-download',
+    choose: 'Pumili',
+    cloudHearing: 'Isang service sa internet',
+    cloudHearingSub: 'OpenAI o Groq. Walang i-download.',
+    cloudVoice: 'Boses mula sa internet',
+    cloudVoiceSub: 'Boses ng OpenAI. May bayad ang service sa bawat sagot.',
+    hereVoice: 'Boses ng computer na ito',
+    thinkingChange: 'Palitan',
+    voiceChips: 'Boses ng sagot',
+    voiceMore: 'Iba pang mga boses at character',
+    voiceInstalling: (title: string) => `Ini-install ang Bokes na “${title}”.`,
+    bridge: 'Makinig sa internet habang nagda-download',
+    bridgeOn: 'Habang nagda-download ang Model, ang internet ang nakikinig.',
+    bridgeOff: 'Hintayin ang Model',
+    details: 'Higit pa',
+    firstNote: 'Una magda-download ang DuoWave ng maliit na hearing Model para sa wika mo, para mas maaga kang makapagsimula. Pwede pang i-download ang mas tumpak na Model mamaya.',
+    keyNote: 'Gumagana ang OpenAI o Groq Key sa pandinig, Boses at pag-iisip nang sabay-sabay.',
+    changing: 'Pinapalitan…',
+    sameRows: 'Ang parehong tatlong row ay nasa Mga Setting, sa bahaging Boses.',
+};
+
+export default tl;

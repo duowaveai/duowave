@@ -15,11 +15,9 @@ pub fn centre_for_ear(
     station_gateway: &Arc<crate::placement::watch::StationGateways>,
 ) -> Result<(String, u16, String, Option<String>), ApiError> {
     let centre = crate::home::devices::centre_elsewhere(station_gateway)
-        .ok_or_else(|| ApiError::conflict(crate::tr!("Хаб дома не на колонке: подключать ухом не к чему.")))?;
-    let record = centre
-        .record()
-        .ok_or_else(|| ApiError::conflict(crate::tr!("Хаб дома не на колонке: подключать ухом не к чему.")))?;
-    let key = centre.pair_key().ok_or_else(|| ApiError::conflict(crate::tr!("Нет ключа пары хаба.")))?;
+        .ok_or_else(|| ApiError::conflict(crate::tr!(placement::home_s_hub_is)))?;
+    let record = centre.record().ok_or_else(|| ApiError::conflict(crate::tr!(placement::home_s_hub_is)))?;
+    let key = centre.pair_key().ok_or_else(|| ApiError::conflict(crate::tr!(placement::no_pair_key)))?;
     Ok((record.address, record.port, key, centre.name()))
 }
 
@@ -30,24 +28,20 @@ pub async fn join_station(
     station: &str,
 ) -> Result<(), ApiError> {
     let centre = crate::home::devices::centre_elsewhere(station_gateway)
-        .ok_or_else(|| ApiError::conflict(crate::tr!("Хаб дома не на колонке: подключать ухом не к чему.")))?;
+        .ok_or_else(|| ApiError::conflict(crate::tr!(placement::home_s_hub_is)))?;
     if centre.key() == station {
-        return Err(ApiError::conflict(crate::tr!("Это и есть хаб дома.")));
+        return Err(ApiError::conflict(crate::tr!(placement::this_is_home)));
     }
-    let record = centre
-        .record()
-        .ok_or_else(|| ApiError::conflict(crate::tr!("Хаб дома не на колонке: подключать ухом не к чему.")))?;
-    let key = centre.pair_key().ok_or_else(|| ApiError::conflict(crate::tr!("Нет ключа пары хаба.")))?;
-    let found = station_gateway
-        .find(station)
-        .ok_or_else(|| ApiError::not_found(crate::tr!("Такой колонки у этого компьютера нет.")))?;
+    let record = centre.record().ok_or_else(|| ApiError::conflict(crate::tr!(placement::home_s_hub_is)))?;
+    let key = centre.pair_key().ok_or_else(|| ApiError::conflict(crate::tr!(placement::no_pair_key)))?;
+    let found =
+        station_gateway.find(station).ok_or_else(|| ApiError::not_found(crate::tr!(placement::this_computer_has)))?;
     // The same station under a second record (by its device and «at:<address>»): still the centre itself — an ear of
     // itself would send its voice in a circle (Windows test 21.11 offered the centre among «not in the home»).
     if found.record().is_some_and(|other| other.address == record.address) {
-        return Err(ApiError::conflict(crate::tr!("Это и есть хаб дома.")));
+        return Err(ApiError::conflict(crate::tr!(placement::this_is_home)));
     }
-    let station =
-        found.client().ok_or_else(|| ApiError::not_found(crate::tr!("Такой колонки у этого компьютера нет.")))?;
+    let station = found.client().ok_or_else(|| ApiError::not_found(crate::tr!(placement::this_computer_has)))?;
     let body = json!({ "address": record.address, "port": record.port, "key": key, "name": centre.name() });
     station.put("/api/v1/home/ear", body).await.map_err(ApiError::unavailable)?;
     events.emit(GatewayEvent::HomeDevicesChanged { reason: "join".into() });

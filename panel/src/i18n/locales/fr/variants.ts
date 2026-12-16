@@ -1,0 +1,62 @@
+// French: a draft by scripts/i18n/draft-panel.mjs from en/variants.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/variants';
+
+const fr: PartialTranslation<typeof ru> = {
+    title: 'Où fonctionnent l’écoute, la réflexion et la voix',
+    variant: {
+        advised: 'Comme conseillé',
+        local: 'Sur cet ordinateur',
+        cloud: 'Via internet',
+        own: 'Personnalisé',
+    },
+    variantSub: {
+        advised: 'L’écoute et la voix fonctionnent sur cet ordinateur. Votre IA réfléchit.',
+        local: 'Tout fonctionne sur cet ordinateur. Rien ne part sur internet.',
+        cloud: 'Tout fonctionne via internet. Rien à télécharger.',
+        own: 'Vous choisissez chaque partie vous-même.',
+    },
+    parts: { hearing: 'Écoute', thinking: 'Réflexion', voice: 'Voix' },
+    side: { here: 'sur cet ordinateur', cloud: 'via internet', none: 'non choisi' },
+    preparing: 'préparation',
+    preparingPercent: (percent: number) => `préparation, ${percent} %`,
+    failed: 'ne fonctionne pas',
+    fix: {
+        retry: 'Réessayer',
+        brain: 'Choisir une IA',
+        key: 'Coller une clé',
+        voice: 'Choisir une voix',
+        windows: 'Ouvrir Sécurité Windows',
+        cloud: 'Voix via internet',
+        language: '',
+    },
+    cannotYet: 'Pas encore possible.',
+    ownLead: 'Dans votre variante personnalisée, vous choisissez chaque partie vous-même. L’étiquette à droite indique si elle reste sur l’ordinateur ou part sur internet.',
+    hearingTitle: 'Avec quoi écouter',
+    first: 'la première pour votre langue',
+    better: 'plus précise pour votre langue',
+    serving: 'écoute en ce moment',
+    downloaded: (mb: number) => `${mb} Mo, déjà téléchargé.`,
+    toDownload: (mb: number) => `${mb} Mo.`,
+    download: 'Télécharger',
+    choose: 'Choisir',
+    cloudHearing: 'Un service sur internet',
+    cloudHearingSub: 'OpenAI ou Groq. Rien à télécharger.',
+    cloudVoice: 'Une voix depuis internet',
+    cloudVoiceSub: 'La voix OpenAI. Le service facture chaque réponse.',
+    hereVoice: 'La voix de cet ordinateur',
+    thinkingChange: 'Changer',
+    voiceChips: 'La voix des réponses',
+    voiceMore: 'Plus de voix et de personnages',
+    voiceInstalling: (title: string) => `Installation de la voix « ${title} ».`,
+    bridge: 'Écouter via internet pendant le téléchargement',
+    bridgeOn: 'Pendant le téléchargement du modèle, internet écoute.',
+    bridgeOff: 'Attendre le modèle',
+    details: 'Plus',
+    firstNote: 'DuoWave télécharge d’abord un petit modèle d’écoute pour votre langue, pour que vous puissiez commencer plus vite. Un modèle plus précis pourra être téléchargé plus tard.',
+    keyNote: 'Une clé OpenAI ou Groq sert à la fois pour l’écoute, la voix et la réflexion.',
+    changing: 'Changement…',
+    sameRows: 'Les mêmes trois lignes se trouvent dans les paramètres, à la section Voix.',
+};
+
+export default fr;

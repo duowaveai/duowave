@@ -251,6 +251,7 @@ provides! {
     home_line: Arc<crate::mcp::home_line::HomeLine>,
     agent_links: Arc<crate::mcp::agent_link::AgentLinks>,
     agent_skills: Arc<crate::agent_skills::SkillStore>,
+    sets: Arc<crate::sets::SetsService>,
     simple_agent: Arc<crate::agents::simple::SimpleAgent>,
     thinking: Arc<crate::thinking::OurThinking>,
     own_parts: Arc<crate::thinking::OwnParts>,

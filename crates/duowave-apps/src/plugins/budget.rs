@@ -247,32 +247,28 @@ pub fn count(memory: Option<MemoryNow>, reserve_mb: u64, plugins: &[PluginShare]
 /// What the panel says under the bar: what is in use now and how much more can be loaded.
 pub fn note(count: &Count, measured: bool, pressure: Pressure) -> String {
     if !measured {
-        return crate::tr!("Сколько ОЗУ свободно, DuoWave здесь сказать не может.");
+        return crate::tr!(plugins::duowave_cannot_tell);
     }
     let used = match count.loaded {
-        0 => crate::tr!("Сейчас ни одно приложение не загружено."),
-        loaded => crate::tr!(
-            "Загружено приложений: {loaded}, под них занято {mb} МБ.",
-            loaded = loaded,
-            mb = count.committed_mb
-        ),
+        0 => crate::tr!(plugins::no_app_is),
+        loaded => crate::tr!(plugins::apps_loaded_loaded, loaded = loaded, mb = count.committed_mb),
     };
     let more = if count.free_mb > 0 {
-        crate::tr!("Можно загрузить ещё {mb} МБ.", mb = count.free_mb)
+        crate::tr!(plugins::mb_mb_more, mb = count.free_mb)
     } else if count.budget_mb == 0 {
-        crate::tr!("Приложениям ОЗУ не осталось: свободного меньше запаса для системы и Алисы.")
+        crate::tr!(plugins::no_memory_left)
     } else if count.room_mb > 0 {
-        crate::tr!("Свободного ОЗУ нет: следующее приложение сначала выгрузит простаивающие.")
+        crate::tr!(plugins::no_free_memory)
     } else {
-        crate::tr!("Больше не загрузить, пока работают загруженные.")
+        crate::tr!(plugins::no_more_can)
     };
     let room = format!("{used} {more}");
     match pressure {
         Pressure::Normal => room,
         Pressure::Warn => {
-            crate::tr!("{room} ОЗУ мало: простаивающие приложения выгружаются, фоновая работа ждёт.", room = room)
+            crate::tr!(plugins::room_memory_is, room = room)
         }
-        Pressure::Critical => crate::tr!("{room} ОЗУ очень мало: приложения выгружаются.", room = room),
+        Pressure::Critical => crate::tr!(plugins::room_memory_is_very, room = room),
     }
 }
 
@@ -291,7 +287,7 @@ pub fn does_not_fit(
     }
     if count.budget_mb < need_mb {
         return Some(crate::tr!(
-            "колонке не хватает ОЗУ, чтобы загрузить приложение: нужно {need_mb} МБ, а приложениям всего {budget_mb} МБ — остальное занято системой и Алисой (запас {reserve_mb} МБ). Помогут меньше приложений на колонке или перезагрузка колонки.",
+            plugins::speaker_lacks_memory,
             need_mb = need_mb,
             budget_mb = count.budget_mb,
             reserve_mb = reserve_mb
@@ -303,10 +299,10 @@ pub fn does_not_fit(
     let more = taking.len().saturating_sub(4);
     let mut list = named.join(", ");
     if more > 0 {
-        list.push_str(&crate::tr!(" и ещё {more}", more = more));
+        list.push_str(&crate::tr!(plugins::and_more_more, more = more));
     }
     Some(crate::tr!(
-        "колонке не хватает ОЗУ, чтобы загрузить приложение: нужно {need_mb} МБ, свободно {free_mb} из {budget_mb} МБ для приложений; сейчас заняли (МБ): {list}.",
+        plugins::speaker_lacks_memory_to,
         need_mb = need_mb,
         free_mb = free_mb,
         budget_mb = count.budget_mb,
@@ -352,14 +348,8 @@ pub fn to_unload(need_mb: u64, free_mb: u64, idle: &[Idle]) -> Result<Vec<String
 /// Why a package does not fit on the disk, or nothing when it does.
 pub fn no_room(need_mb: u64, free_mb: Option<u64>, reserve_mb: u64) -> Option<String> {
     let free = free_mb?;
-    (need_mb + reserve_mb > free).then(|| {
-        crate::tr!(
-            "не хватит памяти: нужно {need_mb} МБ и ещё {reserve_mb} МБ про запас на обновление DuoWave, свободно {free}",
-            need_mb = need_mb,
-            reserve_mb = reserve_mb,
-            free = free
-        )
-    })
+    (need_mb + reserve_mb > free)
+        .then(|| crate::tr!(plugins::not_enough_room, need_mb = need_mb, reserve_mb = reserve_mb, free = free))
 }
 
 #[cfg(test)]

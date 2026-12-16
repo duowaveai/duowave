@@ -145,7 +145,7 @@ pub trait SleepPart: Send + Sync {
     /// reflection, in the memory's settings) says so.
     fn switch(&self, on: bool, actor: Option<Actor>) -> Result<(), String> {
         let _ = (on, actor);
-        Err(crate::tr!("Эту часть сна включают в её настройках."))
+        Err(crate::tr!(services::this_part_of))
     }
 }
 
@@ -270,7 +270,7 @@ impl SleepService {
     pub fn set_time(&self, text: &str, actor: Option<Actor>) -> Result<(), ApiError> {
         let text = text.trim();
         if (SLEEP_TIME.parse)(&serde_json::Value::String(text.to_string())).is_none() {
-            return Err(ApiError::bad_request(crate::tr!("Время — ЧЧ:ММ, например 04:00.")));
+            return Err(ApiError::bad_request(crate::tr!(services::time_hh_mm)));
         }
         self.settings.set(&SLEEP_TIME, &text.to_string(), actor)
     }
@@ -281,7 +281,7 @@ impl SleepService {
             .parts()
             .into_iter()
             .find(|part| part.id() == id)
-            .ok_or_else(|| ApiError::not_found(crate::tr!("Такой части сна нет.")))?;
+            .ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such_part)))?;
         part.switch(on, actor).map_err(ApiError::bad_request)
     }
 
@@ -318,8 +318,10 @@ impl SleepService {
     }
 
     pub fn run(&self, id: &str) -> Result<RunDetail, ApiError> {
-        let run =
-            self.db.with(|c| find_run(c, id))?.ok_or_else(|| ApiError::not_found(crate::tr!("Такой ночи нет.")))?;
+        let run = self
+            .db
+            .with(|c| find_run(c, id))?
+            .ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such_night)))?;
         let details = self.parts().iter().map(|part| (part.id().to_string(), part.details(id))).collect();
         Ok(RunDetail { run, details })
     }
@@ -412,13 +414,15 @@ impl SleepService {
 
     /// «Откатить ночь»: every part undoes what it did that night.
     pub fn roll_back(&self, id: &str, actor: &Principal) -> Result<Run, ApiError> {
-        let run =
-            self.db.with(|c| find_run(c, id))?.ok_or_else(|| ApiError::not_found(crate::tr!("Такой ночи нет.")))?;
+        let run = self
+            .db
+            .with(|c| find_run(c, id))?
+            .ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such_night)))?;
         if self.running().as_deref() == Some(id) {
-            return Err(ApiError::conflict(crate::tr!("Ночь ещё идёт: откатить её можно, когда она закончится.")));
+            return Err(ApiError::conflict(crate::tr!(services::night_is_still)));
         }
         if run.rolled_back_at.is_some() {
-            return Err(ApiError::conflict(crate::tr!("Эта ночь уже откачена.")));
+            return Err(ApiError::conflict(crate::tr!(services::this_night_is)));
         }
         for part in self.parts() {
             part.roll_back(id, actor).map_err(ApiError::internal)?;
@@ -443,7 +447,7 @@ impl SleepService {
             let can = if part.enabled() {
                 part.work().and_then(|()| part.ready())
             } else {
-                Err(crate::tr!("Часть «{part}» выключена.", part = part.title()))
+                Err(crate::tr!(services::part_is_off, part = part.title()))
             };
             match can {
                 Ok(()) => return Ok(()),
@@ -452,7 +456,7 @@ impl SleepService {
                 }
             }
         }
-        Err(why.unwrap_or_else(|| crate::tr!("У сна нет частей.")))
+        Err(why.unwrap_or_else(|| crate::tr!(services::sleep_has_no)))
     }
 
     /// Takes away the nights that left nothing behind and that a later night has done the work of: a press of the
@@ -502,7 +506,7 @@ impl SleepService {
     fn begin(&self, trigger: &str, night: &str, actor: Option<Actor>) -> Result<String, ApiError> {
         let id = uuid();
         if !self.claim(&id) {
-            return Err(ApiError::conflict(crate::tr!("Сон уже идёт.")));
+            return Err(ApiError::conflict(crate::tr!(services::sleep_is_already)));
         }
         let written = self.db.with(|c| {
             c.execute(
@@ -552,7 +556,7 @@ impl SleepService {
     /// One part's go, within its time; a part that panics is a failed one.
     async fn one(&self, part: &dyn SleepPart, id: &str, zone: Tz) -> PartReport {
         if !part.enabled() {
-            return PartReport::new(part, PartState::Nothing, crate::tr!("Выключена."));
+            return PartReport::new(part, PartState::Nothing, crate::tr!(services::off_3));
         }
         if let Err(why) = part.work() {
             return PartReport::new(part, PartState::Nothing, why);
@@ -561,10 +565,10 @@ impl SleepService {
         let went = tokio::time::timeout(PART_BUDGET, AssertUnwindSafe(part.run(&night)).catch_unwind()).await;
         match went {
             Ok(Ok(report)) => report,
-            Ok(Err(_)) => PartReport::new(part, PartState::Failed, crate::tr!("Сломалась на ходу; попробую ещё раз.")),
+            Ok(Err(_)) => PartReport::new(part, PartState::Failed, crate::tr!(services::broke_down_midway)),
             Err(_) => {
                 night.cancel.cancel();
-                PartReport::new(part, PartState::Failed, crate::tr!("Не успела за 20 минут; попробую ещё раз."))
+                PartReport::new(part, PartState::Failed, crate::tr!(services::did_not_finish))
             }
         }
     }

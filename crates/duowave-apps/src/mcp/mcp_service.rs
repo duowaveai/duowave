@@ -17,19 +17,24 @@ use tokio::task::AbortHandle;
 use tokio_util::sync::CancellationToken;
 
 use super::ask_controller::AskDialog;
+use super::mcp_cards::{self, Card, Cards, Install, Ours};
 use super::mcp_connection::{
     open_connection, probe_login, program_dir, CallError, ClientHooks, ConnectError, ConnectionAuth, ConnectionEvent,
     ConnectionSpec, Form, LogSink, McpConnection, Probe, ServerVersion,
 };
 use super::mcp_import::{parse_import, present, Json};
-use super::mcp_oauth::{callback_url, signed_in, start_login, OAuthLink, PendingLogin};
-use super::mcp_presets::{filled, mcp_preset, preset_view, AuthKind, Install, McpPreset, TransportKind, MCP_PRESETS};
+use super::mcp_oauth::{
+    callback_url, own_key, set_own_key, signed_in, start_login, without_port, Asked, OAuthLink, OwnKeyValue,
+    PendingLogin, Way,
+};
+use super::mcp_presets::{filled, AuthKind, TransportKind};
 use super::mcp_prompt::{mcp_guide, GuideServer};
 use super::mcp_tools::{
     fingerprint, is_mcp_name, model_name, normalize_schema, reads_only, result_text, server_slug, ListedTool,
     ToolCallResult, RESULT_LIMIT,
 };
 use super::mcp_views::{self, Domains, Message, NewView, Page, View, Views};
+use super::microsoft365::{GraphLink, GraphLogin, Microsoft};
 use crate::config::Config;
 use crate::core::events::{Actor, EventBus, GatewayEvent};
 use crate::core::identity::permissions::{use_of, MCP_USE};
@@ -99,6 +104,34 @@ pub struct McpServerConfig {
     pub header_names: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth: Option<AuthKind>,
+    /// The card it was added from, as the card was then (docs/plans/connections.md, §1 «Updates»): a newer card
+    /// changes what the person left as the card had it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<CardMark>,
+    /// How it last signed in: `self`, `ours`, `exchange` or `own_key` (mcp_oauth.rs, `Way`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign_in: Option<String>,
+    /// Found in the open registry (§3): its name and version there, `io.github.owner/server@1.0.0`. Not checked by
+    /// DuoWave.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registry: Option<String>,
+}
+
+/// A card as a row was made or last updated from it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CardMark {
+    pub version: String,
+    /// Its address as the card wrote it (`{HA_URL}` unfilled).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    pub outside: bool,
+}
+
+impl CardMark {
+    fn of(card: &Card) -> CardMark {
+        CardMark { version: card.version.to_string(), url: card.body.url.clone(), outside: card.outside() }
+    }
 }
 
 /// A tool of a server as the owner set it: on or off, the fingerprint of what they approved, their hint.
@@ -149,6 +182,8 @@ pub struct ServerRow {
     pub apps: bool,
     pub created_at: String,
     pub updated_at: String,
+    /// Its card, by `preset` (the card's id, or the old preset a card replaces): not stored, found at each read.
+    pub card: Option<Arc<Card>>,
 }
 
 /// A server as it runs now.
@@ -168,8 +203,29 @@ pub struct Live {
 
 struct Login {
     server_id: String,
-    pending: PendingLogin,
+    pending: Pending,
     at: Instant,
+}
+
+/// A sign-in begun: MCP's, or Microsoft's own for Microsoft 365 (microsoft365.rs).
+enum Pending {
+    Mcp(Box<PendingLogin>),
+    Microsoft(Box<GraphLogin>),
+}
+
+impl Pending {
+    /// The way it signs in, as the row keeps it.
+    fn way_name(&self) -> &'static str {
+        match self {
+            Pending::Mcp(pending) => pending.way.name(),
+            // Through the person's own app: «Свой ключ».
+            Pending::Microsoft(_) => "own_key",
+        }
+    }
+
+    fn through_exchange(&self) -> bool {
+        matches!(self, Pending::Mcp(pending) if matches!(pending.way, Way::Exchange { .. }))
+    }
 }
 
 #[derive(Default)]
@@ -246,7 +302,21 @@ pub struct McpServerView {
     pub preset: Option<String>,
     pub title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub brand: Option<&'static str>,
+    pub brand: Option<String>,
+    /// Where its card comes from: `built-in`, `catalog`, `extra` or `own`; `registry`: a find of the open registry, not
+    /// checked by DuoWave; none: added by hand.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<&'static str>,
+    /// How it signs in: `self`, `ours`, `exchange`, `own_key`; `needs_own_key` — only with «Свой ключ».
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sign_in: Option<&'static str>,
+    /// «Свой ключ» given: its client id, and whether a secret is kept (never the secret itself).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub own_key: Option<OwnKeyView>,
+    /// Its card as the cards' list shows it (its mark, its source, the «Свой ключ» guide), also when the list no
+    /// longer has it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub card: Option<Value>,
     pub transport: TransportKind,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
@@ -284,10 +354,26 @@ pub struct McpServerView {
     pub log: Vec<String>,
 }
 
+/// «Свой ключ» as the panel sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnKeyView {
+    pub client_id: String,
+    pub secret: bool,
+    /// The app's directory, where the service has them: not a secret.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tenant: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct McpView {
+    /// The connection cards this hub can add (built-in and the catalog's), in the reader's language.
     pub presets: Vec<Value>,
+    /// This hub's return address: «Свой ключ» asks the person to put it into their app at the service.
+    pub callback: String,
+    /// DuoWave's sign-in exchange is on in this release (decision 18).
+    pub exchange: bool,
     pub servers: Vec<McpServerView>,
     /// Tools on in all servers: past the limit the model thinks longer.
     pub tools_on: usize,
@@ -352,6 +438,12 @@ pub struct McpServerInput {
     pub agents: Option<Json>,
     #[serde(default, deserialize_with = "present")]
     pub apps: Option<Json>,
+    /// «Свой ключ»: `{clientId, clientSecret}`; null takes it away.
+    #[serde(default, deserialize_with = "present")]
+    pub own_key: Option<Json>,
+    /// A find of the open registry (§3): its name and version there, `io.github.owner/server@1.0.0`.
+    #[serde(default, deserialize_with = "present")]
+    pub registry: Option<Json>,
 }
 
 /// A change of one tool: on or off, the owner's hint, in the background, paid; `domains: true` approves the addresses
@@ -628,8 +720,17 @@ impl ClientHooks for ClientSide {
 /// How long a window's page may take to read beside its call.
 const PAGE_WAIT: Duration = Duration::from_secs(10);
 
-/// Home Assistant's address now: the panel's («Дом» → «Коннекторы»), read whenever a preset needs it.
+/// Home Assistant's address now: the panel's («Дом» → «Коннекторы»), read whenever a card needs it.
 pub type HaUrlSource = Arc<dyn Fn() -> Option<String> + Send + Sync>;
+
+/// The catalog's connection cards as its copies have them now (plugins/catalog.rs): linked at the build.
+pub type CatalogCards = Arc<dyn Fn() -> Vec<Card> + Send + Sync>;
+
+/// How long the cards read are taken as they are: the catalog's copies change seldom, a change says so at once.
+const CARDS_FRESH: Duration = Duration::from_secs(60);
+
+/// A server with a card is ready: its card's kind, its title.
+pub type ReadyHook = Arc<dyn Fn(&str, &str) + Send + Sync>;
 
 pub struct McpService {
     db: Arc<Db>,
@@ -654,6 +755,21 @@ pub struct McpService {
     windows: Arc<AtomicBool>,
     /// The talk the windows write into: linked at the build.
     talk: RwLock<Option<TalkLinks>>,
+    /// The catalog's connection cards: linked at the build; none — the built-in cards only.
+    catalog_cards: RwLock<Option<CatalogCards>>,
+    /// The cards as last read, and when.
+    cards: Mutex<(Option<Instant>, Arc<Cards>)>,
+    /// DuoWave's sign-in exchange: this release's (`DUOWAVE_SIGNIN_EXCHANGE`), or a test's; none — off.
+    exchange: RwLock<Option<url::Url>>,
+    /// Told when a server with a card is ready: its card's kind and its title (an app of that kind that waits for its
+    /// setting is switched off, docs/plans/connections.md, «Apps and connections of one kind»).
+    on_ready: std::sync::OnceLock<ReadyHook>,
+    /// This hub's port: the exchange sends the browser back to it on localhost.
+    port: u16,
+    /// The open registry's list of servers (§3); a test's own.
+    registry: RwLock<String>,
+    /// Where Microsoft 365 signs in and reads: Microsoft's, or a test's.
+    microsoft: Microsoft,
 }
 
 /// Asks the person a server's question: its message, the schema of the answer and its fields in order → the answer,
@@ -710,6 +826,13 @@ impl McpService {
             views: Views::new(),
             windows: Arc::new(AtomicBool::new(windows)),
             talk: RwLock::new(None),
+            catalog_cards: RwLock::new(None),
+            cards: Mutex::new((None, Arc::new(Cards::default()))),
+            exchange: RwLock::new(mcp_cards::exchange_address()),
+            on_ready: std::sync::OnceLock::new(),
+            registry: RwLock::new(super::mcp_registry::REGISTRY.to_string()),
+            microsoft: Microsoft::default(),
+            port,
         });
         {
             let mut inner = service.lock();
@@ -736,6 +859,270 @@ impl McpService {
     /// Home Assistant's address as the panel has it now; none when it is not set up.
     fn home_url(&self) -> Option<String> {
         (self.ha_url)().filter(|url| !url.is_empty())
+    }
+
+    // The cards (docs/plans/connections.md, §1).
+
+    /// The catalog's cards come from here from now on (the build links the package catalog).
+    pub fn set_catalog_cards(&self, read: CatalogCards) {
+        *self.catalog_cards.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(read);
+        self.cards_changed();
+    }
+
+    /// The catalog was read again or its sources changed: the cards are read anew, each row finds its card, and a
+    /// newer card updates what the person left as the card had it.
+    pub fn cards_changed(&self) {
+        self.cards_lock().0 = None;
+        let cards = self.cards();
+        self.follow_cards(&cards);
+    }
+
+    /// Who hears that a server with a card is ready, linked at the build.
+    pub fn set_on_ready(&self, hook: ReadyHook) {
+        let _ = self.on_ready.set(hook);
+    }
+
+    /// Uses another sign-in exchange than the release's: a test's, or none.
+    pub fn set_exchange(&self, exchange: Option<url::Url>) {
+        *self.exchange.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = exchange;
+    }
+
+    /// The connections agents can use, by their card's category (docs/plans/connections.md, §4 «~~»): on, with
+    /// «Агенту можно», from a card.
+    pub fn connected(&self) -> Vec<crate::agent_skills::Connected> {
+        let inner = self.lock();
+        inner
+            .rows
+            .iter()
+            .filter(|row| row.enabled)
+            .filter_map(|row| {
+                let card = row.card.as_deref()?;
+                Some(crate::agent_skills::Connected {
+                    category: card.category().to_string(),
+                    title: row.title.clone(),
+                    server: row.id.clone(),
+                    agents: row.agents,
+                })
+            })
+            .collect()
+    }
+
+    /// Where a connection reaches its server: the address, or the program and its arguments.
+    pub fn place_of(&self, id: &str) -> Option<(Option<String>, Option<String>, Vec<String>)> {
+        let inner = self.lock();
+        let row = inner.row(id)?;
+        Some((row.config.url.clone(), row.config.command.clone(), row.config.args.clone().unwrap_or_default()))
+    }
+
+    /// The card id of a connection, if it was added from one.
+    pub fn card_of(&self, id: &str) -> Option<String> {
+        self.lock().row(id).and_then(|row| row.card.as_ref().map(|card| card.id.clone()))
+    }
+
+    /// The category of a connection's card.
+    pub fn category_of(&self, id: &str) -> Option<String> {
+        self.lock().row(id).and_then(|row| row.card.as_ref().map(|card| card.category().to_string()))
+    }
+
+    /// A connection's title, while it is here.
+    pub fn title_of(&self, id: &str) -> Option<String> {
+        self.lock().row(id).map(|row| row.title.clone())
+    }
+
+    /// Where Microsoft 365 signs in and reads: a test sets its own places.
+    pub fn microsoft(&self) -> &Microsoft {
+        &self.microsoft
+    }
+
+    /// Whether a server is Microsoft 365, the one inside the hub.
+    fn microsoft_row(row: &ServerRow) -> bool {
+        row.card.as_deref().and_then(Card::built_in) == Some(super::microsoft365::BUILT_IN)
+    }
+
+    fn graph_link(&self, id: &str) -> GraphLink {
+        GraphLink { server_id: id.to_string(), secrets: self.secrets.clone(), places: self.microsoft.places() }
+    }
+
+    /// Another registry: a test's.
+    pub fn set_registry(&self, registry: &str) {
+        *self.registry.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = registry.to_string();
+    }
+
+    /// «Найти ещё» (§3): a page of the open registry's finds for these words, as this hub can add them.
+    pub async fn registry_search(
+        &self,
+        words: &str,
+        cursor: Option<&str>,
+    ) -> Result<super::mcp_registry::Page, ApiError> {
+        let registry = self.registry.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        let cards = self.cards();
+        let programs = crate::mcp::mcp_connection::programs_here();
+        super::mcp_registry::search(&registry, words, cursor, programs, &cards).await.map_err(ApiError::bad_request)
+    }
+
+    /// How a find's server lets clients in, asked once before it is added.
+    pub async fn registry_probe(&self, url: &str) -> Result<AuthKind, ApiError> {
+        super::mcp_registry::probe(url).await.map_err(ApiError::bad_request)
+    }
+
+    fn exchange(&self) -> Option<url::Url> {
+        self.exchange.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    fn cards_lock(&self) -> MutexGuard<'_, (Option<Instant>, Arc<Cards>)> {
+        self.cards.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The cards this hub knows now: the built-in ones and the catalog's, read again after a while.
+    pub fn cards(&self) -> Arc<Cards> {
+        let mut cache = self.cards_lock();
+        if cache.0.is_some_and(|at| at.elapsed() < CARDS_FRESH) {
+            return cache.1.clone();
+        }
+        let read = self.catalog_cards.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        let catalog = read.map(|read| read()).unwrap_or_default();
+        let cards = Arc::new(Cards::of(mcp_cards::built_in(), catalog));
+        let mark = |cards: &Cards| -> Vec<(String, String, &'static str)> {
+            cards.all().iter().map(|card| (card.id.clone(), card.version.to_string(), card.source.name())).collect()
+        };
+        let moved = cache.0.is_some() && mark(&cache.1) != mark(&cards);
+        *cache = (Some(Instant::now()), cards.clone());
+        drop(cache);
+        // The catalog's copy changed meanwhile: the rows follow their cards, on a task of their own (the caller may
+        // hold the rows).
+        if moved {
+            if let (Some(me), Ok(runtime)) = (self.me.upgrade(), tokio::runtime::Handle::try_current()) {
+                let cards = cards.clone();
+                runtime.spawn(async move { me.follow_cards(&cards) });
+            }
+        }
+        cards
+    }
+
+    /// Each row with its card now; a row whose card is newer than the one it was made from takes the card's changes
+    /// (§1 «Updates»), said as `connection.change` (how=seen).
+    fn follow_cards(&self, cards: &Cards) {
+        let ha = self.home_url();
+        let mut updated: Vec<(ServerRow, Option<String>, bool)> = Vec::new();
+        {
+            let mut inner = self.lock();
+            for row in inner.rows.clone() {
+                let Some(card) = cards.find(row.preset.as_deref()) else { continue };
+                let Some(changed) = updated_by(&row, card, ha.as_deref()) else { continue };
+                if let Err(error) = self.write(&changed) {
+                    tracing::warn!(target: "mcp", "{}: the card's update was not kept: {}", row.title, error.message);
+                    continue;
+                }
+                let from = row.config.card.as_ref().map(|mark| mark.version.clone());
+                let reconnect = changed.config.url != row.config.url || changed.config.args != row.config.args;
+                // A row of before the cards only learns its card's version: nothing of it changed.
+                if from.is_some() {
+                    updated.push((changed, from, reconnect));
+                }
+            }
+            self.reload(&mut inner);
+        }
+        for (row, from, reconnect) in updated {
+            tracing::info!(target: "mcp", "{}: its card's version {} is taken", row.title, row.config.card.as_ref().map(|m| m.version.as_str()).unwrap_or("?"));
+            self.events.emit(GatewayEvent::McpChanged {
+                change: "updated".into(),
+                server_id: row.id.clone(),
+                tool: None,
+                actor: None,
+            });
+            let card = cards.find(row.preset.as_deref()).cloned();
+            let row = ServerRow { card, ..row };
+            self.note_change(&row, "updated", None, serde_json::json!({ "from": from }));
+            if reconnect && row.enabled {
+                self.spawn_start(&row.id);
+            }
+        }
+    }
+
+    /// A connection's change into the event log (`connection.change`, rule 4): what changed, its card or where it
+    /// came from, how it signs in — never a key or a token. `actor` none — the hub saw it (a card's update).
+    fn note_change(&self, row: &ServerRow, what: &str, actor: Option<&Actor>, more: Value) {
+        use crate::course::{self, kinds, Event, How};
+        let (who, how) = match actor {
+            Some(actor) => (course::person(&actor.id), How::Said),
+            None => (course::DUOWAVE.to_string(), How::Seen),
+        };
+        let card = row.card.as_deref();
+        let mut data = serde_json::json!({
+            "connection": row.id,
+            "what": what,
+            "card": card.map(|card| card.id.clone()),
+            "version": card.map(|card| card.version.to_string()),
+            "source": card
+                .map(|card| card.source.name())
+                .unwrap_or(if row.config.registry.is_some() { "registry" } else { "own" }),
+            "registry": row.config.registry,
+            "way": row.config.sign_in,
+            "agents": row.agents,
+        });
+        if let (Some(data), Value::Object(more)) = (data.as_object_mut(), more) {
+            data.extend(more);
+        }
+        let event = Event::new(course::course_or_new(course::current().as_deref()), kinds::CONNECTION_CHANGE, who, how)
+            .text(row.title.clone())
+            .data(data);
+        self.db.course().write(event);
+    }
+
+    /// The way a sign-in takes now (§1 «Sign-in»): the person's own key when they gave one, else the hub by itself,
+    /// else DuoWave's app; with none of them «Свой ключ» is asked for.
+    fn way_to_sign_in(&self, row: &ServerRow) -> Option<Way> {
+        if let Some(key) = own_key(&self.secrets, &row.id) {
+            return Some(Way::OwnKey(key));
+        }
+        let Some(card) = row.card.as_deref() else { return Some(Way::Itself) };
+        if card.registers() {
+            return Some(Way::Itself);
+        }
+        match card.ours(self.exchange().as_ref())? {
+            Ours::Direct { client_id } => Some(Way::Ours { client_id }),
+            Ours::Exchange { client_id, provider } => Some(Way::Exchange { client_id, provider }),
+        }
+    }
+
+    /// The way a server signed in with, for its refreshes: the one it took, while this hub still has it.
+    fn way_of(&self, row: &ServerRow) -> Way {
+        let ours = || row.card.as_deref().and_then(|card| card.ours(self.exchange().as_ref()));
+        match row.config.sign_in.as_deref() {
+            Some("own_key") => own_key(&self.secrets, &row.id).map(Way::OwnKey).unwrap_or(Way::Gone),
+            Some("ours") => match ours() {
+                Some(Ours::Direct { client_id }) => Way::Ours { client_id },
+                _ => Way::Gone,
+            },
+            Some("exchange") => match ours() {
+                Some(Ours::Exchange { client_id, provider }) => Way::Exchange { client_id, provider },
+                _ => Way::Gone,
+            },
+            _ => Way::Itself,
+        }
+    }
+
+    /// «Свой ключ» (§1): the client id, and the secret where the service wants one, of the person's own app at the
+    /// service; null takes it away. The tokens of the client before are forgotten and the server signs in again.
+    pub fn own_key(&self, id: &str, given: Option<&Json>, actor: Option<Actor>) -> Result<McpServerView, ApiError> {
+        let row = self.lock().row(id).cloned().ok_or_else(missing)?;
+        if row.config.auth != Some(AuthKind::Oauth) {
+            return Err(ApiError::bad_request(crate::tr!(services::own_key_is)));
+        }
+        let key = own_key_of(given, row.card.as_deref())?;
+        set_own_key(&self.secrets, id, key.as_ref())?;
+        self.events.emit(GatewayEvent::McpChanged {
+            change: "updated".into(),
+            server_id: id.into(),
+            tool: None,
+            actor: actor.clone(),
+        });
+        let what = if key.is_some() { "own_key" } else { "own_key_removed" };
+        self.note_change(&row, what, actor.as_ref(), serde_json::json!({}));
+        if row.enabled {
+            self.spawn_start(id);
+        }
+        self.view_of(id)
     }
 
     /// The dialog for the check chat: the gateway's at the build, another in its place for a test.
@@ -768,12 +1155,12 @@ impl McpService {
     ) -> Result<ToolOutcome, String> {
         let (connection, outside) = {
             let inner = self.lock();
-            let row = inner.row(server_id).ok_or_else(|| crate::tr!("Сервера MCP больше нет.").to_string())?;
+            let row = inner.row(server_id).ok_or_else(|| crate::tr!(services::mcp_server_is).to_string())?;
             let connection = inner
                 .live
                 .get(server_id)
                 .and_then(|live| live.connection.clone().filter(|_| row.enabled && live.state == ServerState::Ready))
-                .ok_or_else(|| crate::tr!("Сервер MCP сейчас не на связи.").to_string())?;
+                .ok_or_else(|| crate::tr!(services::mcp_server_is_not).to_string())?;
             (connection, row.outside)
         };
         match connection.call(tool, input, cancel, wait).await {
@@ -836,12 +1223,23 @@ impl McpService {
     // The panel.
 
     pub fn view(&self) -> McpView {
+        let cards = self.cards();
+        let exchange = self.exchange();
+        let ha = self.home_url();
+        // A card that runs a program shows only where programs run (§1 «Where it can run»).
+        let programs = crate::mcp::mcp_connection::programs_here();
+        let presets = cards
+            .all()
+            .iter()
+            .filter(|card| programs || card.transport() == TransportKind::Http)
+            .map(|card| card.view(ha.as_deref(), exchange.as_ref()))
+            .collect();
         let inner = self.lock();
         let servers: Vec<McpServerView> = inner.rows.iter().map(|row| self.server_view(&inner, row)).collect();
-        let mut presets: Vec<&McpPreset> = MCP_PRESETS.iter().collect();
-        presets.sort_by_key(|preset| preset.order);
         McpView {
-            presets: presets.into_iter().map(|preset| preset_view(preset, self.home_url().as_deref())).collect(),
+            presets,
+            callback: self.callback.clone(),
+            exchange: exchange.is_some(),
             tools_on: servers
                 .iter()
                 .map(|server| if server.enabled { server.tools.iter().filter(|tool| tool.on).count() } else { 0 })
@@ -853,67 +1251,85 @@ impl McpService {
     }
 
     pub fn add(&self, input: &McpServerInput, actor: Option<Actor>) -> Result<McpServerView, ApiError> {
-        let preset = match &input.preset {
-            Some(Json::String(id)) => mcp_preset(Some(id)),
+        let cards = self.cards();
+        let found = match &input.preset {
+            Some(Json::String(id)) => cards.find(Some(id)).cloned(),
             _ => None,
         };
-        if matches!(&input.preset, Some(value) if !matches!(value, Json::Null)) && preset.is_none() {
-            return Err(ApiError::bad_request(crate::tr!("Неизвестный сервер.")));
+        if matches!(&input.preset, Some(value) if !matches!(value, Json::Null)) && found.is_none() {
+            return Err(ApiError::bad_request(crate::tr!(services::unknown_server)));
         }
+        let preset = found.as_deref();
+        let key = match Json::present(input.own_key.as_ref()) {
+            Some(given) => own_key_of(Some(given), preset)?,
+            None => None,
+        };
         let transport = match preset {
-            Some(preset) => preset.transport,
-            None => one_of(
-                input.transport.as_ref(),
-                TransportKind::parse,
-                crate::tr!("Выберите: программа на Mac или адрес."),
-            )?,
+            Some(preset) => preset.transport(),
+            None => one_of(input.transport.as_ref(), TransportKind::parse, crate::tr!(services::choose_program_on))?,
         };
         if transport == TransportKind::Stdio && !crate::mcp::mcp_connection::programs_here() {
-            return Err(ApiError::bad_request(crate::tr!(
-                "Программы MCP работают только на компьютере: здесь — серверы по адресу."
-            )));
+            return Err(ApiError::bad_request(crate::tr!(services::mcp_programs_run)));
         }
         let config = self.config_of(transport, input, preset, None)?;
+        if key.is_some() && config.auth != Some(AuthKind::Oauth) {
+            return Err(ApiError::bad_request(crate::tr!(services::own_key_is)));
+        }
         let mut title = text(input.title.as_ref(), 60);
         if title.is_empty() {
             title = match (preset, &config.command) {
-                (Some(preset), _) => preset.title.to_string(),
+                (Some(preset), _) => preset.title_now().to_string(),
                 (None, Some(command)) => command.rsplit('/').next().unwrap_or(command).to_string(),
                 (None, None) => host_of(config.url.as_deref()),
             };
         }
         let now = now_iso();
         let mut inner = self.lock();
-        let id = new_id(&inner, &server_slug(preset.map(|p| p.id).unwrap_or(&title)));
+        let id = new_id(&inner, &server_slug(&preset.map(slug_source).unwrap_or_else(|| title.clone())));
         let note = text(input.note.as_ref(), 500);
         let row = ServerRow {
             id: id.clone(),
-            preset: preset.map(|p| p.id.to_string()),
+            preset: preset.map(|p| p.id.clone()),
             title,
             transport,
             config,
             enabled: input.enabled.as_ref().and_then(Json::as_bool) != Some(false),
-            note: if note.is_empty() { preset.and_then(|p| p.note).unwrap_or_default().to_string() } else { note },
+            note: if note.is_empty() { preset.and_then(Card::note_now).unwrap_or_default().to_string() } else { note },
             instructions: None,
             tools: BTreeMap::new(),
-            capability: capability_of(input.capability.as_ref(), preset.and_then(|p| p.capability))?,
+            capability: capability_of(input.capability.as_ref(), preset.and_then(Card::capability))?,
             voice: input.voice.as_ref().and_then(Json::as_bool) != Some(false),
             admin_only: input.admin_only.as_ref().and_then(Json::as_bool) == Some(true),
             outside: input
                 .outside
                 .as_ref()
                 .and_then(Json::as_bool)
-                .unwrap_or(preset.map(|p| p.outside).unwrap_or(true)),
-            agents: input.agents.as_ref().and_then(Json::as_bool) == Some(true),
+                .unwrap_or(preset.map(Card::outside).unwrap_or(true)),
+            // «Агенту можно» at once for a card signed by DuoWave (decision 4); calls that change things still ask.
+            agents: input
+                .agents
+                .as_ref()
+                .and_then(Json::as_bool)
+                .unwrap_or(preset.is_some_and(|card| card.source.by_duowave())),
             apps: input.apps.as_ref().and_then(Json::as_bool) == Some(true),
             created_at: now.clone(),
             updated_at: now,
+            card: found.clone(),
         };
         self.insert(&row)?;
         self.store_secrets(&id, input)?;
+        if let Some(key) = &key {
+            set_own_key(&self.secrets, &id, Some(key))?;
+        }
         self.reload(&mut inner);
         drop(inner);
-        self.events.emit(GatewayEvent::McpChanged { change: "added".into(), server_id: id.clone(), tool: None, actor });
+        self.events.emit(GatewayEvent::McpChanged {
+            change: "added".into(),
+            server_id: id.clone(),
+            tool: None,
+            actor: actor.clone(),
+        });
+        self.note_change(&row, "added", actor.as_ref(), serde_json::json!({ "ownKey": key.is_some() }));
         if row.enabled {
             self.spawn_start(&id);
         }
@@ -923,7 +1339,7 @@ impl McpService {
     /// Servers from a pasted config (Claude Desktop, Cursor, VS Code): each a custom server, all its tools off.
     pub fn import_json(&self, json: Option<&Json>, actor: Option<Actor>) -> Result<ImportDone, ApiError> {
         let Some(text) = json.and_then(Json::as_str).filter(|text| !text.trim().is_empty()) else {
-            return Err(ApiError::bad_request(crate::tr!("Вставьте JSON.")));
+            return Err(ApiError::bad_request(crate::tr!(services::paste_json)));
         };
         let parsed = parse_import(text);
         let mut problems = parsed.problems;
@@ -954,7 +1370,7 @@ impl McpService {
     pub fn update(&self, id: &str, input: &McpServerInput, actor: Option<Actor>) -> Result<McpServerView, ApiError> {
         let mut inner = self.lock();
         let row = inner.row(id).cloned().ok_or_else(missing)?;
-        let preset = mcp_preset(row.preset.as_deref());
+        let preset = row.card.clone();
         let mut changed = row.clone();
         let mut reconnect = false;
         if input.title.is_some() {
@@ -1021,17 +1437,36 @@ impl McpService {
         if config_changed || input.token.is_some() {
             reconnect = true;
         }
+        let key = match Json::present(input.own_key.as_ref()) {
+            Some(given) => Some(own_key_of(Some(given), preset.as_deref())?),
+            None if input.own_key.is_some() => Some(None),
+            None => None,
+        };
+        if key.is_some() && changed.config.auth != Some(AuthKind::Oauth) {
+            return Err(ApiError::bad_request(crate::tr!(services::own_key_is)));
+        }
         changed.updated_at = now_iso();
         self.write(&changed)?;
         self.store_secrets(id, input)?;
+        if let Some(key) = &key {
+            set_own_key(&self.secrets, id, key.as_ref())?;
+            reconnect = true;
+        }
         self.reload(&mut inner);
         drop(inner);
         self.events.emit(GatewayEvent::McpChanged {
             change: "updated".into(),
             server_id: id.into(),
             tool: None,
-            actor,
+            actor: actor.clone(),
         });
+        if changed.agents != row.agents {
+            self.note_change(&changed, "agents", actor.as_ref(), serde_json::json!({}));
+        }
+        if let Some(key) = &key {
+            let what = if key.is_some() { "own_key" } else { "own_key_removed" };
+            self.note_change(&changed, what, actor.as_ref(), serde_json::json!({}));
+        }
         if reconnect {
             self.spawn_start(id);
         }
@@ -1050,6 +1485,15 @@ impl McpService {
     async fn forget(&self, id: &str, actor: Option<Actor>) -> Result<(), ApiError> {
         self.stop(id).await;
         self.views.forget_server(id);
+        let row = self.lock().row(id).cloned();
+        // Signed in through the exchange: it is asked to revoke the token (sign-in-exchange.md, 0.6), at most a few
+        // seconds; the tokens are forgotten here whatever it answers.
+        if let Some(row) = &row {
+            if let Way::Exchange { client_id, provider } = self.way_of(row) {
+                let revoke = super::mcp_oauth::revoke_through_exchange(&self.secrets, id, &client_id, &provider);
+                let _ = tokio::time::timeout(Duration::from_secs(5), revoke).await;
+            }
+        }
         let mut inner = self.lock();
         inner.live.remove(id);
         self.db.with(|c| c.execute("DELETE FROM mcp_servers WHERE id = ?1", params![id]))?;
@@ -1060,8 +1504,11 @@ impl McpService {
             change: "removed".into(),
             server_id: id.into(),
             tool: None,
-            actor,
+            actor: actor.clone(),
         });
+        if let Some(row) = &row {
+            self.note_change(row, "removed", actor.as_ref(), serde_json::json!({}));
+        }
         Ok(())
     }
 
@@ -1085,7 +1532,7 @@ impl McpService {
             .map(|domains| domains.all());
         if let Some(on) = change.on.as_ref().and_then(Json::as_bool) {
             if on && listed.is_none() {
-                return Err(ApiError::bad_request(crate::tr!("Сервер сейчас не называет такой инструмент.")));
+                return Err(ApiError::bad_request(crate::tr!(services::server_does_not)));
             }
             next.on = on;
             next.fingerprint = if on { listed.as_ref().map(fingerprint) } else { None };
@@ -1095,7 +1542,7 @@ impl McpService {
         }
         if change.domains.as_ref().and_then(Json::as_bool) == Some(true) {
             if declared.is_none() {
-                return Err(ApiError::bad_request(crate::tr!("Окно этого инструмента ещё не прочитано.")));
+                return Err(ApiError::bad_request(crate::tr!(services::this_tool_s)));
             }
             next.domains = declared;
         }
@@ -1128,7 +1575,7 @@ impl McpService {
             return Err(missing());
         }
         let Some(current) = inner.live.get(id).and_then(|live| live.instructions.clone()) else {
-            return Err(ApiError::bad_request(crate::tr!("Сервер не дал инструкций.")));
+            return Err(ApiError::bad_request(crate::tr!(services::server_gave_no)));
         };
         self.db.with(|c| {
             c.execute(
@@ -1164,7 +1611,7 @@ impl McpService {
             inner.live.get(id).filter(|live| live.state == ServerState::Ready).and_then(|live| live.connection.clone())
         };
         let Some(connection) = connection else {
-            return Err(ApiError::bad_request(crate::tr!("Сервер не на связи.")));
+            return Err(ApiError::bad_request(crate::tr!(services::server_is_not)));
         };
         let input: Map<String, Value> = arguments.and_then(Value::as_object).cloned().unwrap_or_default();
         let started = Instant::now();
@@ -1232,12 +1679,12 @@ impl McpService {
         tool: &str,
         arguments: Map<String, Value>,
     ) -> Result<Value, String> {
-        let id = self.server_named(named).ok_or_else(|| crate::tr!("MCP-сервера «{name}» нет.", name = named))?;
+        let id = self.server_named(named).ok_or_else(|| crate::tr!(works::there_is_no_mcp, name = named))?;
         let connection = {
             let inner = self.lock();
             inner.live.get(&id).filter(|live| live.state == ServerState::Ready).and_then(|live| live.connection.clone())
         };
-        let connection = connection.ok_or_else(|| crate::tr!("Сервер не на связи."))?;
+        let connection = connection.ok_or_else(|| crate::tr!(services::server_is_not))?;
         let never = CancellationToken::new();
         let result = connection
             .call(tool, arguments, &never, CALL_TIMEOUT)
@@ -1256,36 +1703,82 @@ impl McpService {
     /// «Войти»: the page of the service to send the owner to. Already signed in — nothing to open, the server
     /// reconnects. The return (the callback, or the address pasted from a phone) finishes it.
     pub async fn login(&self, id: &str) -> Result<LoginStart, ApiError> {
+        self.login_as(id, false).await
+    }
+
+    /// `again`: «Войти заново». A server that answers anyone (Google's) connects with any tokens, so the probe proves
+    /// no sign-in there: the service's page opens whatever is kept.
+    pub async fn login_as(&self, id: &str, again: bool) -> Result<LoginStart, ApiError> {
         let row = self.lock().row(id).cloned().ok_or_else(missing)?;
+        if Self::microsoft_row(&row) {
+            return self.login_microsoft(&row).await;
+        }
         let url = match (&row.config.auth, &row.config.url) {
             (Some(AuthKind::Oauth), Some(url)) if !url.is_empty() => url.clone(),
-            _ => return Err(ApiError::bad_request(crate::tr!("Этот сервер входит без OAuth."))),
+            _ => return Err(ApiError::bad_request(crate::tr!(services::this_server_signs))),
         };
-        let link = OAuthLink::new(id, self.secrets.clone());
+        let link = OAuthLink::new(id, self.secrets.clone()).with_way(self.way_of(&row));
         let known = signed_in(&self.secrets, id).then_some(&link);
         let challenge = match probe_login(&url, known).await {
-            Ok(Probe::Connected) => {
+            Ok(Probe::Connected) if known.is_some() && !again => {
                 self.spawn_start(id);
                 return Ok(LoginStart { url: None, done: Some(true) });
             }
+            // A server that answers anyone (Google's MCP servers list their tools to anyone and ask for the person
+            // only in a call): no sign-in yet, so it still starts one, found from the server's own metadata (the
+            // owner's check 16.12: «Войти» on Gmail opened nothing and said «Вход уже есть»).
+            Ok(Probe::Connected) => None,
             Ok(Probe::Challenge(challenge)) => challenge,
             Err(error) => {
                 return Err(ApiError::conflict(crate::tr!(
-                    "Сервис не начал вход: {why}",
+                    services::service_did_not,
                     why = self.problem_of(&error, &row)
                 )));
             }
         };
+        let Some(way) = self.way_to_sign_in(&row) else {
+            return Err(ApiError::bad_request(crate::tr!(services::this_service_takes)));
+        };
+        // The card as the catalog has it now: a row keeps the card it was last read with, and a copy of the catalog
+        // read again with the same version does not read the rows again (the owner's check 17.12 asked every scope).
+        let cards = self.cards();
+        let card = cards.find(row.preset.as_deref()).or(row.card.as_ref());
+        let scopes = card.map(|card| card.body.scopes.clone()).unwrap_or_default();
+        let asked = Asked { challenge: challenge.as_deref(), scopes: &scopes };
         let pending =
-            start_login(&url, id, &self.secrets, &self.callback, challenge.as_deref()).await.map_err(|error| {
+            start_login(&url, id, &self.secrets, &self.callback, asked, way, self.port).await.map_err(|error| {
                 let problem = ConnectError::Other(error.to_string());
-                ApiError::conflict(crate::tr!("Сервис не начал вход: {why}", why = self.problem_of(&problem, &row)))
+                ApiError::conflict(crate::tr!(services::service_did_not, why = self.problem_of(&problem, &row)))
             })?;
-        let page = pending.url.clone();
+        let (page, state) = (pending.url.clone(), pending.state.clone());
+        self.wait_for_return(id, state, Pending::Mcp(Box::new(pending)));
+        Ok(LoginStart { url: Some(page), done: None })
+    }
+
+    /// Microsoft 365 signs in with Microsoft's own sign-in, through the person's app («Свой ключ»): tokens that still
+    /// work need none.
+    async fn login_microsoft(&self, row: &ServerRow) -> Result<LoginStart, ApiError> {
+        if signed_in(&self.secrets, &row.id) && self.graph_link(&row.id).token().await.is_ok() {
+            self.spawn_start(&row.id);
+            return Ok(LoginStart { url: None, done: Some(true) });
+        }
+        let Some(key) = own_key(&self.secrets, &row.id) else {
+            return Err(ApiError::bad_request(crate::tr!(services::this_service_takes)));
+        };
+        let pending = GraphLogin::start(&key, &self.callback, &self.microsoft.places()).map_err(|error| {
+            let problem = ConnectError::Other(error);
+            ApiError::conflict(crate::tr!(services::service_did_not, why = self.problem_of(&problem, row)))
+        })?;
+        let (page, state) = (pending.url.clone(), pending.state.clone());
+        self.wait_for_return(&row.id, state, Pending::Microsoft(Box::new(pending)));
+        Ok(LoginStart { url: Some(page), done: None })
+    }
+
+    /// A sign-in waits for its return by its state; the old ones are dropped.
+    fn wait_for_return(&self, id: &str, state: String, pending: Pending) {
         let mut inner = self.lock();
         inner.logins.retain(|_, login| login.at.elapsed() <= LOGIN_WAIT);
-        inner.logins.insert(pending.state.clone(), Login { server_id: id.to_string(), pending, at: Instant::now() });
-        Ok(LoginStart { url: Some(page), done: None })
+        inner.logins.insert(state, Login { server_id: id.to_string(), pending, at: Instant::now() });
     }
 
     /// The return from the service: its code exchanged for tokens (the SDK checks the issuer), the server connects.
@@ -1297,12 +1790,22 @@ impl McpService {
         actor: Option<Actor>,
     ) -> Result<LoginDone, ApiError> {
         let get = |key: &str| query.iter().find(|(name, _)| name == key).map(|(_, value)| value.as_str());
-        let state = get("state").unwrap_or_default();
-        let login = self.lock().logins.remove(state);
+        let given = get("state").unwrap_or_default();
+        // Through the exchange the state comes back with this hub's port in front (sign-in-exchange.md, 0.3).
+        let (login, state) = {
+            let mut inner = self.lock();
+            match inner.logins.remove(given) {
+                Some(login) => (Some(login), given),
+                None => match without_port(given) {
+                    Some(bare) if inner.logins.get(bare).is_some_and(|login| login.pending.through_exchange()) => {
+                        (inner.logins.remove(bare), bare)
+                    }
+                    _ => (None, given),
+                },
+            }
+        };
         let Some(login) = login.filter(|login| login.at.elapsed() <= LOGIN_WAIT) else {
-            return Err(ApiError::bad_request(crate::tr!(
-                "Этот вход устарел или начат не здесь: нажмите «Войти» ещё раз."
-            )));
+            return Err(ApiError::bad_request(crate::tr!(services::this_sign_in)));
         };
         let code = get("code").filter(|code| !code.is_empty());
         let (None, Some(code)) = (get("error").filter(|error| !error.is_empty()), code) else {
@@ -1324,16 +1827,30 @@ impl McpService {
         issuer: Option<&str>,
         actor: Option<Actor>,
     ) -> Result<LoginDone, ApiError> {
-        if let Err(error) = login.pending.finish(code, state, issuer).await {
-            tracing::warn!(target: "mcp", "{}: the sign-in did not finish: {}", login.server_id, self.secrets.redact(&error.to_string()));
+        let finished = match &login.pending {
+            Pending::Mcp(pending) => pending.finish(code, state, issuer).await.map_err(|error| error.to_string()),
+            Pending::Microsoft(pending) => pending.finish(code, &login.server_id, &self.secrets).await,
+        };
+        if let Err(error) = finished {
+            tracing::warn!(target: "mcp", "{}: the sign-in did not finish: {}", login.server_id, self.secrets.redact(&error));
             return Err(login_refused());
         }
+        // The way it signed in with: its refreshes go the same way.
+        let row = {
+            let mut inner = self.lock();
+            let mut row = inner.row(&login.server_id).cloned().ok_or_else(missing)?;
+            row.config.sign_in = Some(login.pending.way_name().to_string());
+            self.write(&row)?;
+            self.reload(&mut inner);
+            row
+        };
         self.events.emit(GatewayEvent::McpChanged {
             change: "login".into(),
             server_id: login.server_id.clone(),
             tool: None,
-            actor,
+            actor: actor.clone(),
         });
+        self.note_change(&row, "signed_in", actor.as_ref(), serde_json::json!({}));
         self.spawn_start(&login.server_id);
         let title = self.lock().row(&login.server_id).map(|row| row.title.clone()).ok_or_else(missing)?;
         Ok(LoginDone { id: login.server_id, title })
@@ -1647,20 +2164,18 @@ impl McpService {
         caller: &Principal,
     ) -> Result<(ServerRow, Arc<McpConnection>, Vec<ListedTool>), ApiError> {
         let inner = self.lock();
-        let row = inner
-            .row(&view.server)
-            .cloned()
-            .ok_or_else(|| ApiError::not_found(crate::tr!("Сервера MCP больше нет.")))?;
+        let row =
+            inner.row(&view.server).cloned().ok_or_else(|| ApiError::not_found(crate::tr!(services::mcp_server_is)))?;
         let live = inner.live.get(&view.server).filter(|live| row.enabled && live.state == ServerState::Ready);
         let (connection, tools) = live
             .and_then(|live| live.connection.clone().map(|connection| (connection, live.tools.clone())))
-            .ok_or_else(|| ApiError::conflict(crate::tr!("Сервер MCP сейчас не на связи.")))?;
+            .ok_or_else(|| ApiError::conflict(crate::tr!(services::mcp_server_is_not)))?;
         if row.admin_only && caller.role != Some(Role::Admin) {
-            return Err(ApiError::forbidden(crate::tr!("Этот сервер только для администратора.")));
+            return Err(ApiError::forbidden(crate::tr!(services::this_server_is)));
         }
         if let Some(capability) = row.capability {
             if !can(Some(caller), &use_of(capability)) {
-                return Err(ApiError::forbidden(crate::tr!("Вам этот сервер недоступен.")));
+                return Err(ApiError::forbidden(crate::tr!(services::this_server_is_not)));
             }
         }
         Ok((row, connection, tools))
@@ -1680,27 +2195,19 @@ impl McpService {
         let view = self.open_view(id, caller)?;
         let (row, connection, tools) = self.view_server(&view, caller)?;
         let Some(tool) = tools.iter().find(|tool| tool.name == name) else {
-            return Err(ApiError::forbidden(crate::tr!("Окошко вызывает только инструменты своего сервера.")));
+            return Err(ApiError::forbidden(crate::tr!(services::window_calls_only)));
         };
         if !tool.for_window() || (tool.for_model() && !is_on(&row, tool)) {
-            return Err(ApiError::forbidden(crate::tr!("Этот инструмент окошку не разрешён.")));
+            return Err(ApiError::forbidden(crate::tr!(services::this_tool_is)));
         }
         let destructive = tool.annotations.as_ref().and_then(|hints| hints.destructive_hint) == Some(true);
         let paid = paid_of(&row, tool);
         if (destructive || paid) && !confirmed {
             let (server, tool) = (row.title.clone(), tool_title(tool));
             let text = if paid {
-                crate::tr!(
-                    "Окошко «{server}» хочет запустить «{tool}». Запуск платный. Запустить?",
-                    server = server,
-                    tool = tool
-                )
+                crate::tr!(services::server_window_wants, server = server, tool = tool)
             } else {
-                crate::tr!(
-                    "Окошко «{server}» хочет запустить «{tool}». Это меняет данные. Запустить?",
-                    server = server,
-                    tool = tool
-                )
+                crate::tr!(services::server_window_wants_to, server = server, tool = tool)
             };
             return Ok(ViewCall { result: None, confirm: Some(Confirm { tool, text, destructive, paid }) });
         }
@@ -1727,14 +2234,14 @@ impl McpService {
             Ok(read) => {
                 let size = serde_json::to_string(&read).map(|text| text.len()).unwrap_or(usize::MAX);
                 if size > mcp_views::PAGE_MAX {
-                    return Err(ApiError::bad_request(crate::tr!("Ресурс слишком большой для окошка.")));
+                    return Err(ApiError::bad_request(crate::tr!(services::resource_is_too)));
                 }
                 Ok(read)
             }
             Err(error) => {
                 let why: String = self.secrets.redact(&error.to_string()).chars().take(200).collect();
                 tracing::warn!(target: "mcp", "{}: a window's read of {uri} failed: {why}", row.title);
-                Err(ApiError::bad_gateway(crate::tr!("Сервер не отдал ресурс: {why}", why = why)))
+                Err(ApiError::bad_gateway(crate::tr!(services::server_did_not, why = why)))
             }
         }
     }
@@ -1756,25 +2263,18 @@ impl McpService {
         let view = self.open_view(id, caller)?;
         let text: String = text.trim().chars().take(mcp_views::MESSAGE_MAX).collect();
         if text.is_empty() {
-            return Err(ApiError::bad_request(crate::tr!("Окошко ничего не написало.")));
+            return Err(ApiError::bad_request(crate::tr!(services::window_wrote_nothing)));
         }
         let server = view.server_title.clone();
         match self.views.message(id, touched, touch, asked, &text) {
             None => Err(gone()),
             Some(Message::Ask) => Ok(ViewMessage {
-                ask: Some(crate::tr!(
-                    "Окошко «{server}» само хочет сказать: «{text}». Отправить?",
-                    server = server,
-                    text = text
-                )),
+                ask: Some(crate::tr!(services::server_window_wants_to_say, server = server, text = text)),
                 ..ViewMessage::default()
             }),
             Some(Message::Stopped) => {
                 tracing::info!(target: "mcp", "{server}: a window wrote too often and is stopped");
-                Err(ApiError::too_many(crate::tr!(
-                    "Окошко «{server}» пишет слишком часто, оно остановлено.",
-                    server = server
-                )))
+                Err(ApiError::too_many(crate::tr!(services::server_window_writes, server = server)))
             }
             Some(Message::Goes) => {
                 if let Some(work) = view.work.as_deref() {
@@ -1784,7 +2284,7 @@ impl McpService {
                     dialog.from_outside(&talk_key(caller), id, None);
                 }
                 Ok(ViewMessage {
-                    phrase: Some(crate::tr!("Из окошка «{server}»: {text}", server = server, text = text)),
+                    phrase: Some(crate::tr!(services::from_server_window, server = server, text = text)),
                     ..ViewMessage::default()
                 })
             }
@@ -1852,10 +2352,10 @@ impl McpService {
         let layer = self
             .talk_links()
             .and_then(|links| links.layer.upgrade())
-            .ok_or_else(|| ApiError::conflict(crate::tr!("Агент сейчас не на связи.")))?;
-        let shown = crate::tr!("Из окошка «{server}»: {text}", server = &view.server_title, text = text);
+            .ok_or_else(|| ApiError::conflict(crate::tr!(services::agent_is_not)))?;
+        let shown = crate::tr!(services::from_server_window, server = &view.server_title, text = text);
         let said = match &view.context {
-            Some(context) => format!("{shown}\n\n{}", crate::tr!("Окошко сообщает: {context}", context = context)),
+            Some(context) => format!("{shown}\n\n{}", crate::tr!(services::window_says_context, context = context)),
             None => shown.clone(),
         };
         let origin = crate::talk::Origin::computer(crate::talk::Activator::Text).of(caller);
@@ -1873,10 +2373,7 @@ impl McpService {
         let view = self.views.get(id).ok_or_else(gone)?;
         seeing(&view, caller)?;
         if view.stopped {
-            return Err(ApiError::too_many(crate::tr!(
-                "Окошко «{server}» пишет слишком часто, оно остановлено.",
-                server = view.server_title
-            )));
+            return Err(ApiError::too_many(crate::tr!(services::server_window_writes, server = view.server_title)));
         }
         if !view.alive() {
             return Err(gone());
@@ -1919,12 +2416,12 @@ impl McpService {
         }
         // A build without programs (the station) says so on the card once, and does not try again.
         if row.transport == TransportKind::Stdio && !crate::mcp::mcp_connection::programs_here() {
-            let detail = crate::tr!("программы MCP работают только на компьютере").to_string();
+            let detail = crate::tr!(services::mcp_programs_run_only).to_string();
             self.set_state(id, generation, ServerState::Error, Some(detail));
             return;
         }
         let Some(auth) = self.auth_of(&row) else {
-            self.set_state(id, generation, ServerState::Login, Some(crate::tr!("нужно войти")));
+            self.set_state(id, generation, ServerState::Login, Some(crate::tr!(services::sign_in_is)));
             return;
         };
         let spec = self.spec_of(&row, auth);
@@ -1974,12 +2471,15 @@ impl McpService {
                 };
                 if let Some(line) = ready {
                     tracing::info!(target: "mcp", "{line}");
+                    if let (Some(hook), Some(kind)) = (self.on_ready.get(), self.category_of(id)) {
+                        hook(&kind, &row.title);
+                    }
                     // What the connection said meanwhile waits in its channel.
                     self.listen(id, generation, events);
                 }
             }
             Err(ConnectError::NeedsLogin) => {
-                self.set_state(id, generation, ServerState::Login, Some(crate::tr!("нужно войти")));
+                self.set_state(id, generation, ServerState::Login, Some(crate::tr!(services::sign_in_is)));
             }
             Err(error) => {
                 let detail = self.problem_of(&error, &row);
@@ -2034,7 +2534,7 @@ impl McpService {
                             match inner.live.get_mut(&id).filter(|live| live.generation == generation) {
                                 Some(live) => {
                                     live.state = ServerState::Error;
-                                    live.detail = Some(crate::tr!("соединение закрылось"));
+                                    live.detail = Some(crate::tr!(services::connection_closed));
                                     live.connection = None;
                                     true
                                 }
@@ -2113,7 +2613,7 @@ impl McpService {
         let Some(live) = inner.live.get_mut(id).filter(|live| live.generation == generation) else { return Ok(()) };
         live.tools = tools.clone();
         live.instructions = instructions;
-        let preset = mcp_preset(row.preset.as_deref());
+        let preset = row.card.clone();
         let first = row.tools.is_empty();
         let mut settings = row.tools.clone();
         let mut changed = false;
@@ -2121,7 +2621,7 @@ impl McpService {
             if settings.contains_key(&tool.name) {
                 continue;
             }
-            let on = preset.is_some_and(|preset| preset_enables(preset, tool, first));
+            let on = preset.as_deref().is_some_and(|preset| card_enables(preset, tool, first));
             let setting = if on {
                 McpToolSetting { on: true, fingerprint: Some(fingerprint(tool)), ..McpToolSetting::default() }
             } else {
@@ -2169,7 +2669,13 @@ impl McpService {
 
     fn reload(&self, inner: &mut Inner) {
         match self.read_rows() {
-            Ok(rows) => inner.rows = rows,
+            Ok(mut rows) => {
+                let cards = self.cards();
+                for row in &mut rows {
+                    row.card = cards.find(row.preset.as_deref()).cloned();
+                }
+                inner.rows = rows
+            }
             Err(error) => tracing::error!(target: "mcp", "the servers were not read: {error}"),
         }
     }
@@ -2206,6 +2712,7 @@ impl McpService {
                         apps: r.get(16)?,
                         created_at: r.get(13)?,
                         updated_at: r.get(14)?,
+                        card: None,
                     },
                 ))
             })?;
@@ -2332,8 +2839,12 @@ impl McpService {
                 Some(ConnectionAuth::Token(Arc::new(move || secrets.get(&id))))
             }
             // Without tokens of a past sign-in there is nothing to try: the server waits for «Войти».
-            AuthKind::Oauth => signed_in(&self.secrets, &row.id)
-                .then(|| ConnectionAuth::OAuth(OAuthLink::new(&row.id, self.secrets.clone()))),
+            AuthKind::Oauth if Self::microsoft_row(row) => {
+                signed_in(&self.secrets, &row.id).then(|| ConnectionAuth::Microsoft(self.graph_link(&row.id)))
+            }
+            AuthKind::Oauth => signed_in(&self.secrets, &row.id).then(|| {
+                ConnectionAuth::OAuth(OAuthLink::new(&row.id, self.secrets.clone()).with_way(self.way_of(row)))
+            }),
             AuthKind::None => Some(ConnectionAuth::None),
         }
     }
@@ -2381,7 +2892,7 @@ impl McpService {
 
     fn server_view(&self, inner: &Inner, row: &ServerRow) -> McpServerView {
         let live = inner.live.get(&row.id);
-        let preset = mcp_preset(row.preset.as_deref());
+        let preset = row.card.as_deref();
         let mut secrets: Vec<McpSecretView> = Vec::new();
         for (kind, list) in [("env", &row.config.env_names), ("header", &row.config.header_names)] {
             for name in list.iter().flatten() {
@@ -2436,11 +2947,28 @@ impl McpService {
             })
             .unwrap_or_default();
         let current = live.and_then(|live| live.instructions.clone());
+        let oauth = row.config.auth == Some(AuthKind::Oauth);
+        // The way it signed in with while this hub still has it, else the way its next sign-in takes.
+        let sign_in = oauth.then(|| {
+            let took = signed_in(&self.secrets, &row.id).then(|| self.way_of(row)).filter(|way| *way != Way::Gone);
+            match took {
+                Some(way) => way.name(),
+                None => self.way_to_sign_in(row).map(|way| way.name()).unwrap_or("needs_own_key"),
+            }
+        });
         McpServerView {
             id: row.id.clone(),
-            preset: row.preset.clone(),
+            preset: preset.map(|card| card.id.clone()).or_else(|| row.preset.clone()),
             title: row.title.clone(),
-            brand: preset.and_then(|p| p.brand),
+            brand: preset.and_then(|p| p.body.brand.clone()),
+            source: preset.map(|card| card.source.name()).or(row.config.registry.as_ref().map(|_| "registry")),
+            sign_in,
+            own_key: oauth.then(|| own_key(&self.secrets, &row.id)).flatten().map(|key| OwnKeyView {
+                client_id: key.client_id,
+                secret: key.client_secret.is_some(),
+                tenant: key.tenant,
+            }),
+            card: preset.map(|card| card.view(self.home_url().as_deref(), self.exchange().as_ref())),
             transport: row.transport,
             command: row.config.command.clone().filter(|c| !c.is_empty()),
             args: row
@@ -2460,11 +2988,9 @@ impl McpService {
             agents: row.agents,
             apps: row.apps,
             cloud: cloud_of(row),
-            search: row.preset.as_deref().is_some_and(|preset| super::mcp_presets::WEB_SEARCH.contains(&preset))
+            search: preset.is_some_and(|card| card.body.web_search)
                 || live.is_some_and(|live| {
-                    live.tools
-                        .iter()
-                        .any(|tool| super::mcp_presets::searches_the_web(row.preset.as_deref(), &tool.name))
+                    live.tools.iter().any(|tool| super::mcp_presets::searches_the_web(preset, &tool.name))
                 }),
             state: state_of(row, live),
             detail: live.and_then(|live| live.detail.clone()).filter(|d| !d.is_empty()),
@@ -2475,7 +3001,7 @@ impl McpService {
                 approved: current.is_some() && row.instructions == current,
                 text: current,
             },
-            install: preset.and_then(|p| p.install.clone()),
+            install: preset.and_then(|p| p.body.install.clone()),
             log: live.map(|live| live.log.iter().rev().take(5).rev().cloned().collect()).unwrap_or_default(),
         }
     }
@@ -2485,24 +3011,31 @@ impl McpService {
         &self,
         transport: TransportKind,
         input: &McpServerInput,
-        preset: Option<&McpPreset>,
+        preset: Option<&Card>,
         previous: Option<&McpServerConfig>,
     ) -> Result<McpServerConfig, ApiError> {
         let preset_names: Vec<String> = preset
-            .map(|p| p.fields.iter().filter(|f| f.name != "token").map(|f| f.name.to_string()).collect())
+            .map(|p| p.body.fields.iter().filter(|f| f.name != "token").map(|f| f.name.clone()).collect())
             .unwrap_or_default();
+        let card = preset.map(CardMark::of).or_else(|| previous.and_then(|p| p.card.clone()));
+        let sign_in = previous.and_then(|p| p.sign_in.clone());
+        // A find of the open registry keeps its name there; a card's row never has one.
+        let registry = match preset {
+            Some(_) => None,
+            None => previous.and_then(|p| p.registry.clone()).or_else(|| registry_of(input.registry.as_ref())),
+        };
         let env_names =
             names(input.env.as_ref(), previous.and_then(|p| p.env_names.as_deref()).unwrap_or_default(), &preset_names);
         if transport == TransportKind::Stdio {
-            let command = match preset.and_then(|p| p.command) {
+            let command = match preset.and_then(|p| p.body.command.as_deref()) {
                 Some(command) => command.to_string(),
                 None => text(input.command.as_ref(), 300),
             };
             if command.is_empty() {
-                return Err(ApiError::bad_request(crate::tr!("Укажите команду, например npx.")));
+                return Err(ApiError::bad_request(crate::tr!(services::enter_command_for)));
             }
-            let args = match preset.and_then(|p| p.args) {
-                Some(args) => args.iter().map(|a| a.to_string()).collect(),
+            let args = match preset {
+                Some(preset) => preset.body.args.clone(),
                 None => args_of(input.args.as_ref()),
             };
             return Ok(McpServerConfig {
@@ -2512,35 +3045,39 @@ impl McpService {
                 url: None,
                 header_names: None,
                 auth: Some(AuthKind::None),
+                card,
+                sign_in: None,
+                registry,
             });
         }
         let url = match preset {
             Some(preset) => {
                 let given = text(input.url.as_ref(), 300);
                 let ha = if given.is_empty() { self.home_url() } else { Some(given) };
-                preset.url.and_then(|url| filled(url, ha.as_deref())).unwrap_or_default()
+                preset.body.url.as_deref().and_then(|url| filled(url, ha.as_deref())).unwrap_or_default()
             }
             None => text(input.url.as_ref(), 300),
         };
         if url.is_empty() {
-            return Err(ApiError::bad_request(if preset.is_some() {
-                crate::tr!("Нужен адрес Home Assistant.")
+            let home = preset.and_then(|p| p.body.url.as_deref()).is_some_and(|url| url.contains("{HA_URL}"));
+            return Err(ApiError::bad_request(if home {
+                crate::tr!(services::home_assistant_address_is_needed)
             } else {
-                crate::tr!("Укажите адрес сервера.")
+                crate::tr!(services::enter_server_address)
             }));
         }
         if !url::Url::parse(&url).is_ok_and(|parsed| matches!(parsed.scheme(), "http" | "https")) {
-            return Err(ApiError::bad_request(crate::tr!("Адрес должен начинаться с http:// или https://.")));
+            return Err(ApiError::bad_request(crate::tr!(services::address_must_start)));
         }
         let auth = match preset {
-            Some(preset) => preset.auth,
+            Some(preset) => preset.body.auth,
             None => {
                 // `input.auth ?? previous?.auth ?? 'none'`: a null is as good as nothing given.
                 let given = Json::present(input.auth.as_ref())
                     .cloned()
                     .or_else(|| previous.and_then(|p| p.auth).map(|a| Json::String(auth_name(a).into())));
                 let given = given.unwrap_or(Json::String("none".into()));
-                one_of(Some(&given), AuthKind::parse, crate::tr!("Вход: none, token или oauth."))?
+                one_of(Some(&given), AuthKind::parse, crate::tr!(services::auth_none_token))?
             }
         };
         Ok(McpServerConfig {
@@ -2554,6 +3091,9 @@ impl McpService {
                 &[],
             )),
             auth: Some(auth),
+            card,
+            sign_in,
+            registry,
         })
     }
 
@@ -2578,24 +3118,20 @@ impl McpService {
         let program = row.transport == TransportKind::Stdio;
         let closed = || {
             crate::tr!(
-                "программа закрылась{more}",
-                more = if program {
-                    crate::tr!(" — посмотрите её слова ниже")
-                } else {
-                    String::new()
-                }
+                services::program_closed_more,
+                more = if program { crate::tr!(services::see_its_words) } else { String::new() }
             )
         };
         match error {
             ConnectError::NotFound(_) if program => {
                 return crate::tr!(
-                    "команда не найдена: {command}",
+                    services::command_not_found,
                     command = row.config.command.clone().unwrap_or_default()
                 );
             }
-            ConnectError::Refused | ConnectError::NeedsLogin => return crate::tr!("сервер не принял токен"),
-            ConnectError::Unreachable(_) => return crate::tr!("адрес не отвечает"),
-            ConnectError::Timeout => return crate::tr!("не ответил вовремя"),
+            ConnectError::Refused | ConnectError::NeedsLogin => return crate::tr!(services::server_did_not_accept),
+            ConnectError::Unreachable(_) => return crate::tr!(services::address_does_not),
+            ConnectError::Timeout => return crate::tr!(services::did_not_answer_in),
             ConnectError::Closed(_) => return closed(),
             _ => {}
         }
@@ -2603,19 +3139,16 @@ impl McpService {
         let lower = message.to_lowercase();
         let has = |words: &[&str]| words.iter().any(|word| lower.contains(word));
         if program && has(&["enoent", "not found", "command not found"]) {
-            return crate::tr!(
-                "команда не найдена: {command}",
-                command = row.config.command.clone().unwrap_or_default()
-            );
+            return crate::tr!(services::command_not_found, command = row.config.command.clone().unwrap_or_default());
         }
         if has(&["401", "refused the token", "unauthorized", "unauthorised"]) {
-            return crate::tr!("сервер не принял токен");
+            return crate::tr!(services::server_did_not_accept);
         }
         if has(&["econnrefused", "enotfound", "eai_again", "fetch failed", "connection refused", "dns error"]) {
-            return crate::tr!("адрес не отвечает");
+            return crate::tr!(services::address_does_not);
         }
         if has(&["timed out", "time out", "timedout", "timeout"]) {
-            return crate::tr!("не ответил вовремя");
+            return crate::tr!(services::did_not_answer_in);
         }
         if has(&["closed", "exited", "epipe", "broken pipe"]) {
             return closed();
@@ -2871,14 +3404,13 @@ impl McpService {
             let row = inner
                 .row(server)
                 .filter(|row| row.enabled && row.apps)
-                .ok_or_else(|| crate::tr!("Этому подключению не разрешено звать его из приложений."))?;
+                .ok_or_else(|| crate::tr!(services::apps_are_not))?;
             let live = inner.live.get(&row.id).filter(|live| live.state == ServerState::Ready);
-            let connection = live
-                .and_then(|live| live.connection.clone())
-                .ok_or_else(|| crate::tr!("Подключение сейчас не на связи."))?;
+            let connection =
+                live.and_then(|live| live.connection.clone()).ok_or_else(|| crate::tr!(services::connection_is_not))?;
             live.and_then(|live| live.tools.iter().find(|listed| listed.name == tool))
                 .filter(|listed| is_on(row, listed) && listed.for_model())
-                .ok_or_else(|| crate::tr!("Этот инструмент сейчас выключен."))?;
+                .ok_or_else(|| crate::tr!(services::this_tool_is_off))?;
             (row.title.clone(), connection)
         };
         match connection.call(tool, arguments, cancel, APP_CALL).await {
@@ -2889,7 +3421,7 @@ impl McpService {
             Err(error) => {
                 let why: String = self.secrets.redact(&error.to_string()).chars().take(200).collect();
                 tracing::warn!(target: "mcp", "{title}: an app's call of {tool} failed: {why}");
-                Err(crate::tr!("Подключение не ответило: {why}", why = why))
+                Err(crate::tr!(services::connection_did_not, why = why))
             }
         }
     }
@@ -2921,7 +3453,7 @@ impl super::agent_servers::Servers for McpService {
                     asks: !reads_only(tool) || paid_of(row, tool),
                     long: background_of(row, tool),
                     needs: row.capability.map(|capability| use_of(capability).to_string()),
-                    web: super::mcp_presets::searches_the_web(row.preset.as_deref(), &tool.name),
+                    web: super::mcp_presets::searches_the_web(row.card.as_deref(), &tool.name),
                 });
             }
         }
@@ -3006,13 +3538,13 @@ impl super::agent_servers::Servers for McpService {
 /// Whether this person may see a view: the person may use MCP servers, and the view is theirs (`View::seen_by`).
 fn seeing(view: &View, caller: &Principal) -> Result<(), ApiError> {
     if !can(Some(caller), MCP_USE) || !view.seen_by(caller) {
-        return Err(ApiError::forbidden(crate::tr!("Это окошко открыто не для вас.")));
+        return Err(ApiError::forbidden(crate::tr!(services::this_window_is)));
     }
     Ok(())
 }
 
 fn gone() -> ApiError {
-    ApiError::not_found(crate::tr!("Окошко уже закрыто."))
+    ApiError::not_found(crate::tr!(services::window_is_already))
 }
 
 /// The person's talk on the computer: the dialog's key their panel's phrases go by (thinking/turn.rs).
@@ -3030,12 +3562,12 @@ fn tool_title(tool: &ListedTool) -> String {
 }
 
 fn missing() -> ApiError {
-    ApiError::not_found(crate::tr!("Такого сервера нет."))
+    ApiError::not_found(crate::tr!(services::there_is_no_such_server))
 }
 
 /// The return of a sign-in the service did not confirm (its own words are never shown).
 fn login_refused() -> ApiError {
-    ApiError::bad_request(crate::tr!("Войти не получилось: сервис не подтвердил вход. Нажмите «Войти» ещё раз."))
+    ApiError::bad_request(crate::tr!(services::could_not_sign))
 }
 
 fn state_of(row: &ServerRow, live: Option<&Live>) -> ServerState {
@@ -3053,16 +3585,18 @@ const TITLE_HINT: &str = "Короткое название дела для че
 
 /// «В фоне»: the owner's word, else the preset's.
 fn background_of(row: &ServerRow, tool: &ListedTool) -> bool {
-    row.tools.get(&tool.name).and_then(|setting| setting.background).unwrap_or_else(|| {
-        mcp_preset(row.preset.as_deref()).is_some_and(|preset| super::mcp_presets::names(preset.long, &tool.name))
-    })
+    row.tools
+        .get(&tool.name)
+        .and_then(|setting| setting.background)
+        .unwrap_or_else(|| row.card.as_ref().is_some_and(|card| super::mcp_presets::names(&card.body.long, &tool.name)))
 }
 
 /// «Платный»: the owner's word, else the preset's.
 fn paid_of(row: &ServerRow, tool: &ListedTool) -> bool {
-    row.tools.get(&tool.name).and_then(|setting| setting.paid).unwrap_or_else(|| {
-        mcp_preset(row.preset.as_deref()).is_some_and(|preset| super::mcp_presets::names(preset.paid, &tool.name))
-    })
+    row.tools
+        .get(&tool.name)
+        .and_then(|setting| setting.paid)
+        .unwrap_or_else(|| row.card.as_ref().is_some_and(|card| super::mcp_presets::names(&card.body.paid, &tool.name)))
 }
 
 /// On, and approved exactly as the server describes it now.
@@ -3081,18 +3615,106 @@ fn cloud_of(row: &ServerRow) -> bool {
     }
 }
 
-/// Whether a preset turns a tool on at first sight. Later additions follow only the preset's named tools.
-fn preset_enables(preset: &McpPreset, tool: &ListedTool, first: bool) -> bool {
-    if preset.enable.names.contains(&tool.name.as_str()) {
+/// Whether a card turns a tool on at first sight. Later additions follow only the card's named tools.
+fn card_enables(card: &Card, tool: &ListedTool, first: bool) -> bool {
+    let enable = &card.body.enable;
+    if enable.names.contains(&tool.name) {
         return true;
     }
     if !first {
         return false;
     }
-    if preset.enable.all {
+    if enable.all {
         return true;
     }
-    preset.enable.read_only && reads_only(tool)
+    enable.read_only && reads_only(tool)
+}
+
+/// What a newer card changes in a row (§1 «Updates»): the address and «Данные из интернета» the person left as the
+/// card had them, the program's pinned package, and the mark of the card's version. A row of before the cards learns
+/// only its card's version. None — the row knows this card already.
+fn updated_by(row: &ServerRow, card: &Card, ha_url: Option<&str>) -> Option<ServerRow> {
+    let mark = CardMark::of(card);
+    let Some(known) = row.config.card.as_ref() else {
+        let mut changed = row.clone();
+        changed.config.card = Some(mark);
+        return Some(changed);
+    };
+    if semver::Version::parse(&known.version).is_ok_and(|version| version >= card.version) {
+        return None;
+    }
+    let mut changed = row.clone();
+    if row.transport == TransportKind::Http && card.transport() == TransportKind::Http && known.url != card.body.url {
+        let was = known.url.as_deref().and_then(|url| filled(url, ha_url));
+        let now = card.body.url.as_deref().and_then(|url| filled(url, ha_url));
+        if let (Some(now), true) = (now, was.is_some() && was == row.config.url) {
+            changed.config.url = Some(now);
+        }
+    }
+    if row.transport == TransportKind::Stdio && card.transport() == TransportKind::Stdio {
+        changed.config.command = card.body.command.clone().or(changed.config.command);
+        changed.config.args = Some(card.body.args.clone());
+        let fields: Vec<String> =
+            card.body.fields.iter().filter(|field| field.name != "token").map(|field| field.name.clone()).collect();
+        changed.config.env_names = Some(names(None, row.config.env_names.as_deref().unwrap_or_default(), &fields));
+    }
+    if row.outside == known.outside {
+        changed.outside = card.outside();
+    }
+    changed.config.card = Some(mark);
+    changed.updated_at = now_iso();
+    Some(changed)
+}
+
+/// A server's id is made from this: the old preset's id (`tavily`, as before the cards), its brand, its English
+/// title, its title.
+/// The registry's name and version of a find, as the panel sends it: `io.github.owner/server@1.0.0`, one plain line.
+fn registry_of(given: Option<&Json>) -> Option<String> {
+    let text = given.and_then(Json::as_str)?.trim();
+    let fits = !text.is_empty()
+        && text.len() <= 270
+        && text.contains('/')
+        && text.chars().all(|c| c.is_ascii_alphanumeric() || "./-_@+".contains(c));
+    fits.then(|| text.to_string())
+}
+
+fn slug_source(card: &Card) -> String {
+    let english = card.locales.get("en").and_then(|texts| texts.title.clone());
+    card.body.replaces.clone().or_else(|| card.body.brand.clone()).or(english).unwrap_or_else(|| card.title.clone())
+}
+
+/// «Свой ключ» as given: `{clientId, clientSecret}`, null — none. A secret goes where the card says the service wants
+/// one; an id and a secret are text of one line.
+fn own_key_of(given: Option<&Json>, card: Option<&Card>) -> Result<Option<OwnKeyValue>, ApiError> {
+    let Some(given) = Json::present(given) else { return Ok(None) };
+    let field = |key: &str, max: usize| -> Result<Option<String>, ApiError> {
+        let value = given.get(key).and_then(Json::as_str).map(str::trim).filter(|value| !value.is_empty());
+        match value {
+            Some(value) if value.chars().count() > max || value.chars().any(char::is_control) => {
+                Err(ApiError::bad_request(crate::tr!(services::this_does_not_look_like)))
+            }
+            value => Ok(value.map(str::to_string)),
+        }
+    };
+    let Some(client_id) = field("clientId", 256)? else {
+        return Err(ApiError::bad_request(crate::tr!(services::paste_app_s)));
+    };
+    let client_secret = field("clientSecret", 512)?;
+    let guide = card.and_then(|card| card.body.own_key.as_ref());
+    if guide.is_some_and(|guide| guide.secret) && client_secret.is_none() {
+        return Err(ApiError::bad_request(crate::tr!(services::this_service_also)));
+    }
+    // The directory, where the service has them; none — any work or school account's (`organizations`).
+    let tenant = match field("tenant", 100)? {
+        Some(tenant) if guide.is_some_and(|guide| guide.tenant) => {
+            if !super::microsoft365::tenant_ok(&tenant) {
+                return Err(ApiError::bad_request(crate::tr!(services::this_does_not_look_like_directory)));
+            }
+            Some(tenant)
+        }
+        _ => None,
+    };
+    Ok(Some(OwnKeyValue { client_id, client_secret, tenant }))
 }
 
 fn auth_name(auth: AuthKind) -> &'static str {
@@ -3147,9 +3769,9 @@ fn capability_of(value: Option<&Json>, fallback: Option<CapabilityName>) -> Resu
         Some(Json::Null) => Ok(None),
         Some(Json::String(name)) if name.is_empty() => Ok(None),
         Some(Json::String(name)) => {
-            is_capability(name).map(Some).ok_or_else(|| ApiError::bad_request(crate::tr!("Неизвестная возможность.")))
+            is_capability(name).map(Some).ok_or_else(|| ApiError::bad_request(crate::tr!(services::unknown_capability)))
         }
-        Some(_) => Err(ApiError::bad_request(crate::tr!("Неизвестная возможность."))),
+        Some(_) => Err(ApiError::bad_request(crate::tr!(services::unknown_capability))),
     }
 }
 
@@ -3949,7 +4571,13 @@ pub mod tests {
         assert_eq!(added.capability, Some(CapabilityName::SmartHome));
         assert!(added.note.starts_with("Это наш дом."));
         assert!(!added.outside && !added.cloud, "a home address, answers from home");
-        assert_eq!(added.brand, Some("homeassistant"));
+        assert_eq!(added.brand.as_deref(), Some("homeassistant"));
+        assert_eq!(
+            added.preset.as_deref(),
+            Some("p-b40525774bb3"),
+            "the card's id, its old preset found by `replaces`"
+        );
+        assert!(added.agents, "«Агенту можно» at once for a card signed by DuoWave");
         assert_eq!(
             serde_json::to_value(&added.secrets).unwrap(),
             json!([{ "kind": "token", "name": "token", "set": true, "hint": "…abcd" }])
@@ -3957,7 +4585,267 @@ pub mod tests {
         let view = serde_json::to_value(mcp.view()).unwrap();
         assert_eq!(view["toolsLimit"], json!(TOOLS_LIMIT));
         assert_eq!(view["presets"][0]["url"], json!("http://ha.local:8123/api/mcp/assist"));
-        assert_eq!(view["servers"][0]["preset"], json!("homeassistant"));
+        assert_eq!(view["servers"][0]["preset"], json!("p-b40525774bb3"));
+        assert_eq!(view["servers"][0]["source"], json!("built-in"));
         assert_eq!(view["servers"][0]["state"], json!("off"));
+        assert_eq!(view["callback"], json!("http://localhost:9930/api/v1/mcp/oauth/callback"));
+        assert_eq!(view["exchange"], json!(false), "releases carry no exchange yet");
+    }
+
+    /// A row of an old preset, written before the cards (its `preset` the preset's id, no card in its config).
+    fn old_row(mcp: &McpService, id: &str, preset: &str, url: &str) {
+        let config = json!({ "url": url, "headerNames": [], "auth": "oauth" }).to_string();
+        mcp.db
+            .with(|c| {
+                c.execute(
+                    "INSERT INTO mcp_servers (id, preset, title, transport, config, enabled, note, tools, voice, admin_only,
+                        outside, created_at, updated_at, agents, apps)
+                     VALUES (?1, ?2, 'Old', 'http', ?3, 0, '', '{}', 1, 0, 1, '2026-11-01', '2026-11-01', 0, 0)",
+                    params![id, preset, config],
+                )
+            })
+            .unwrap();
+        // As at a start: the rows are read, then the catalog is linked and its cards are followed.
+        {
+            let mut inner = mcp.lock();
+            mcp.reload(&mut inner);
+        }
+        mcp.cards_changed();
+    }
+
+    fn card_entry(id: &str, version: &str, connection: Value) -> Value {
+        json!({ "id": id, "version": version, "title": "Linear", "description": "Задачи",
+            "languages": ["ru", "en"], "connection": connection })
+    }
+
+    #[test]
+    fn an_old_row_keeps_its_card_and_a_newer_card_changes_what_the_person_left() {
+        let s = setup();
+        old_row(&s.mcp, "notion", "notion", "https://mcp.notion.com/mcp");
+        let view = s.mcp.view();
+        let old = view.servers.iter().find(|server| server.id == "notion").unwrap();
+        assert_eq!((old.preset.as_deref(), old.brand.as_deref()), (Some("p-1619444c0c30"), Some("notion")));
+        assert!(!old.agents, "a row of before keeps «Агенту можно» as it was");
+        let row = s.mcp.lock().row("notion").cloned().unwrap();
+        assert_eq!(row.config.card.as_ref().map(|mark| mark.version.as_str()), Some("1.0.0"), "it learns its card");
+        assert_eq!(row.config.url.as_deref(), Some("https://mcp.notion.com/mcp"));
+
+        // A newer card of the main feed moves the address; the person's «Данные из интернета» stays theirs.
+        s.mcp.update("notion", &input(json!({ "outside": false })), None).unwrap();
+        let mut newer = serde_json::from_str::<Value>(include_str!("built-in-cards.json")).unwrap()["cards"][7].clone();
+        newer["version"] = json!("1.1.0");
+        newer["connection"]["url"] = json!("https://mcp.notion.com/v2/mcp");
+        let card = Card::read(&newer, mcp_cards::Source::Main { signed: true }).unwrap();
+        s.mcp.set_catalog_cards(Arc::new(move || vec![card.clone()]));
+        let row = s.mcp.lock().row("notion").cloned().unwrap();
+        assert_eq!(row.config.url.as_deref(), Some("https://mcp.notion.com/v2/mcp"));
+        assert!(!row.outside, "the person's change is kept");
+        assert_eq!(row.config.card.as_ref().map(|mark| mark.version.as_str()), Some("1.1.0"));
+        // The same card again changes nothing.
+        s.mcp.cards_changed();
+        assert_eq!(s.mcp.lock().row("notion").cloned().unwrap(), row);
+    }
+
+    #[test]
+    fn a_catalog_card_shows_without_a_release_and_one_of_an_own_source_keeps_agents_off() {
+        let s = setup();
+        let linear = card_entry(
+            "p-0123456789ab",
+            "1.0.0",
+            json!({ "transport": "http", "url": "https://mcp.linear.app/mcp", "auth": "oauth", "category": "tasks" }),
+        );
+        let firm = card_entry(
+            "p-ba9876543210",
+            "1.0.0",
+            json!({ "transport": "http", "url": "https://crm.firm.example/mcp", "auth": "oauth" }),
+        );
+        let main = Card::read(&linear, mcp_cards::Source::Main { signed: true }).unwrap();
+        let own = Card::read(
+            &firm,
+            mcp_cards::Source::Other {
+                feed: "https://firm.example/catalog.json".into(),
+                publisher: "firm".into(),
+                own: true,
+            },
+        )
+        .unwrap();
+        s.mcp.set_catalog_cards(Arc::new(move || vec![main.clone(), own.clone()]));
+        let view = serde_json::to_value(s.mcp.view()).unwrap();
+        let ids: Vec<&str> =
+            view["presets"].as_array().unwrap().iter().filter_map(|card| card["id"].as_str()).collect();
+        assert!(ids.contains(&"p-0123456789ab") && ids.contains(&"p-ba9876543210"), "{ids:?}");
+        let added = s.mcp.add(&input(json!({ "preset": "p-0123456789ab", "enabled": false })), None).unwrap();
+        assert!(added.agents && added.source == Some("catalog"));
+        assert_eq!(added.id, "linear", "its id from its English title");
+        let firms = s.mcp.add(&input(json!({ "preset": "p-ba9876543210", "enabled": false })), None).unwrap();
+        assert!(!firms.agents && firms.source == Some("own"), "an own source's card keeps agents off");
+    }
+
+    /// The connection events written, as JSON.
+    #[derive(Default)]
+    struct Seen(Mutex<Vec<String>>);
+
+    impl crate::course::Watch for Seen {
+        fn seen(&self, event: &crate::course::Event) {
+            if event.kind == crate::course::kinds::CONNECTION_CHANGE {
+                self.0.lock().unwrap().push(serde_json::to_string(event).unwrap());
+            }
+        }
+    }
+
+    fn input_json(value: Value) -> Json {
+        serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn a_registry_find_is_added_as_an_own_server_not_checked_by_duowave() {
+        let s = setup();
+        let given = json!({ "transport": "http", "title": "Weather", "url": "https://weather.example/mcp", "auth": "none",
+            "registry": "io.github.someone/weather@0.3.1", "enabled": false });
+        let added = s.mcp.add(&input(given), None).unwrap();
+        assert_eq!((added.source, added.agents, added.preset.clone()), (Some("registry"), false, None));
+        // A row of a card never takes the mark, and a strange one is not kept.
+        let card = s
+            .mcp
+            .add(&input(json!({ "preset": "notion", "registry": "io.github.x/y@1", "enabled": false })), None)
+            .unwrap();
+        assert_eq!(card.source, Some("built-in"));
+        let odd = json!({ "transport": "http", "url": "https://x.example/mcp", "registry": "a b;c", "enabled": false });
+        assert_eq!(s.mcp.add(&input(odd), None).unwrap().source, None);
+    }
+
+    #[test]
+    fn own_key_is_sealed_never_shown_and_a_new_one_forgets_the_tokens() {
+        let s = setup();
+        let seen = Arc::new(Seen::default());
+        s.mcp.db.course().watch(seen.clone());
+        let card = card_entry(
+            "p-0123456789ab",
+            "1.0.0",
+            json!({ "transport": "http", "url": "https://mcp.asana.example/mcp", "auth": "oauth", "register": false,
+                "ownKey": { "url": "https://app.asana.example/apps", "secret": true } }),
+        );
+        let card = Card::read(&card, mcp_cards::Source::Main { signed: true }).unwrap();
+        s.mcp.set_catalog_cards(Arc::new(move || vec![card.clone()]));
+        let added = s.mcp.add(&input(json!({ "preset": "p-0123456789ab", "enabled": false })), None).unwrap();
+        assert_eq!(added.sign_in, Some("needs_own_key"), "the exchange is off: only «Свой ключ»");
+        let refused =
+            s.mcp.own_key(&added.id, Some(&input_json(json!({ "clientId": "1200000000" }))), None).unwrap_err();
+        assert!(refused.message.contains("Client Secret"), "{}", refused.message);
+        s.secrets.set(&format!("mcp:{}:oauth:tokens", added.id), Some("{\"old\":true}")).unwrap();
+        let given = input_json(json!({ "clientId": "1200000000", "clientSecret": "very-secret-value-42" }));
+        let view = s.mcp.own_key(&added.id, Some(&given), None).unwrap();
+        assert_eq!(view.sign_in, Some("own_key"));
+        assert_eq!(view.own_key, Some(OwnKeyView { client_id: "1200000000".into(), secret: true, tenant: None }));
+        assert!(!s.secrets.has(&format!("mcp:{}:oauth:tokens", added.id)), "the tokens of the client before go");
+        let all = serde_json::to_string(&s.mcp.view()).unwrap();
+        assert!(!all.contains("very-secret-value-42"), "the secret is never shown");
+        let events = seen.0.lock().unwrap().clone();
+        assert!(events.iter().all(|event| !event.contains("very-secret-value-42")), "nor written");
+        assert!(events.iter().any(|event| event.contains("\"what\":\"own_key\"")), "{events:?}");
+        let gone = s.mcp.own_key(&added.id, None, None).unwrap();
+        assert_eq!((gone.sign_in, gone.own_key), (Some("needs_own_key"), None));
+    }
+
+    /// Microsoft 365 (docs/plans/connections.md, §7): Microsoft's own sign-in with the person's app and directory, a
+    /// public client with PKCE; then the server inside the hub reads Graph with the sealed token, and a token at its
+    /// end is refreshed.
+    #[tokio::test]
+    async fn microsoft_365_signs_in_with_the_persons_app_and_reads_graph_inside_the_hub() {
+        use axum::extract::{Form as Posted, Path};
+        use axum::routing::{get, post};
+        use base64::Engine;
+        use sha2::Digest;
+        let s = setup();
+        let forms: Arc<Mutex<Vec<HashMap<String, String>>>> = Arc::default();
+        let bearers: Arc<Mutex<Vec<String>>> = Arc::default();
+        let (posted, asked) = (forms.clone(), bearers.clone());
+        let router = axum::Router::new()
+            .route(
+                "/{tenant}/oauth2/v2.0/token",
+                post(move |Path(tenant): Path<String>, Posted(form): Posted<HashMap<String, String>>| {
+                    let posted = posted.clone();
+                    async move {
+                        assert_eq!(tenant, "contoso.onmicrosoft.com");
+                        let refresh = form.get("grant_type").map(String::as_str) == Some("refresh_token");
+                        posted.lock().unwrap().push(form);
+                        let access = if refresh { "access-2" } else { "access-1" };
+                        axum::Json(json!({ "token_type": "Bearer", "access_token": access, "expires_in": 3600,
+                            "refresh_token": "refresh-1" }))
+                    }
+                }),
+            )
+            .route(
+                "/graph/me/mailFolders/{folder}/messages",
+                get(move |headers: axum::http::HeaderMap| {
+                    let asked = asked.clone();
+                    async move {
+                        let bearer = headers.get("authorization").and_then(|value| value.to_str().ok()).unwrap_or("");
+                        asked.lock().unwrap().push(bearer.to_string());
+                        axum::Json(json!({ "value": [{ "id": "m1", "subject": "Счёт за декабрь", "isRead": false,
+                            "from": { "emailAddress": { "name": "Бухгалтерия", "address": "billing@contoso.example" } },
+                            "receivedDateTime": "2026-12-16T08:00:00Z", "bodyPreview": "Добрый день" }] }))
+                    }
+                }),
+            );
+        let base = fixtures::spawn(router).await;
+        let graph = format!("{base}/graph");
+        s.mcp.microsoft().set_places(super::super::microsoft365::Places { graph, login: base.clone() });
+
+        let added = s.mcp.add(&input(json!({ "preset": "p-c81017585685", "enabled": true })), None).unwrap();
+        assert_eq!(added.sign_in, Some("needs_own_key"), "DuoWave's app is not verified yet: only «Свой ключ»");
+        let refused = s.mcp.login(&added.id).await.unwrap_err();
+        assert!(refused.message.contains("Свой ключ"), "{}", refused.message);
+        let odd = input_json(json!({ "clientId": "app-1", "tenant": "../evil" }));
+        assert!(s.mcp.own_key(&added.id, Some(&odd), None).is_err(), "a directory is an id or a domain");
+        let given = input_json(json!({ "clientId": "app-1", "tenant": "contoso.onmicrosoft.com" }));
+        let view = s.mcp.own_key(&added.id, Some(&given), None).unwrap();
+        let key =
+            OwnKeyView { client_id: "app-1".into(), secret: false, tenant: Some("contoso.onmicrosoft.com".into()) };
+        assert_eq!((view.sign_in, view.own_key), (Some("own_key"), Some(key)));
+
+        let start = s.mcp.login(&added.id).await.unwrap();
+        let page = url::Url::parse(start.url.as_deref().unwrap()).unwrap();
+        assert!(page.as_str().starts_with(&format!("{base}/contoso.onmicrosoft.com/oauth2/v2.0/authorize?")));
+        let query: HashMap<String, String> = page.query_pairs().into_owned().collect();
+        assert_eq!(query["client_id"], "app-1");
+        assert_eq!(query["redirect_uri"], "http://localhost:9930/api/v1/mcp/oauth/callback");
+        assert_eq!(query["code_challenge_method"], "S256");
+        let scopes: Vec<&str> = query["scope"].split(' ').collect();
+        for scope in ["offline_access", "Mail.Read", "Mail.Send", "Calendars.Read", "Chat.Read"] {
+            assert!(scopes.contains(&scope), "{scope} in {scopes:?}");
+        }
+        assert!(!query.contains_key("resource"), "Microsoft refuses MCP's resource");
+
+        let back = [("state".to_string(), query["state"].clone()), ("code".to_string(), "code-1".to_string())];
+        let done = s.mcp.complete_login(&back, None).await.unwrap();
+        assert_eq!(done.id, added.id);
+        let first = forms.lock().unwrap()[0].clone();
+        assert_eq!((first["grant_type"].as_str(), first["code"].as_str()), ("authorization_code", "code-1"));
+        let hashed =
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(&first["code_verifier"]));
+        assert_eq!(hashed, query["code_challenge"], "the verifier is the page's challenge");
+        assert!(!first.contains_key("client_secret"), "a public client keeps no secret");
+        let again = s.mcp.complete_login(&back, None).await;
+        assert!(again.is_err(), "a return is taken once");
+
+        ready(&s.mcp, &added.id).await;
+        let view = state(&s.mcp, &added.id);
+        assert_eq!(view.tools.len(), 13);
+        assert!(view.tools.iter().all(|tool| tool.on == (tool.name != "mail_send")), "reading on, sending off");
+        let found = s.mcp.try_tool(&added.id, "mail_search", Some(&json!({ "count": 5 }))).await.unwrap();
+        assert!(!found.is_error && found.content.contains("Счёт за декабрь"), "{}", found.content);
+        assert_eq!(bearers.lock().unwrap().last().map(String::as_str), Some("Bearer access-1"));
+
+        // A token at its end: the refresh brings a new one, sealed again; the next call goes with it.
+        let tokens_id = format!("mcp:{}:oauth:tokens", added.id);
+        let mut sealed: Value = serde_json::from_str(&s.secrets.get(&tokens_id).unwrap()).unwrap();
+        sealed["expires_at"] = json!(0);
+        s.secrets.set(&tokens_id, Some(&sealed.to_string())).unwrap();
+        s.mcp.try_tool(&added.id, "mail_search", None).await.unwrap();
+        assert_eq!(bearers.lock().unwrap().last().map(String::as_str), Some("Bearer access-2"));
+        let refresh = forms.lock().unwrap().last().cloned().unwrap();
+        assert_eq!((refresh["grant_type"].as_str(), refresh["refresh_token"].as_str()), ("refresh_token", "refresh-1"));
+        assert!(!serde_json::to_string(&s.mcp.view()).unwrap().contains("access-2"), "tokens are never shown");
     }
 }

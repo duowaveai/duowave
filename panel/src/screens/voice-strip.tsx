@@ -355,6 +355,7 @@ export function VoiceStripPage() {
     // «Экран» of the ready island: «Управление экраном» as the gateway says now, read again each time the island opens.
     // On a Mac where it is not set up yet, the button opens its settings page.
     useTouch();
+    const screenWork = useScreenWork();
     const touchOn = touchReady();
     const touchHas = touchShown();
     useEffect(() => {
@@ -563,6 +564,19 @@ export function VoiceStripPage() {
         };
     }
 
+    // «Управление экраном» acts (strip.rs, `duowave-touch`): what it does now, the step of how many and the work's dot,
+    // as the app's own works show them (16.12, the owner). Only a look: the island takes no mouse while it acts, Escape
+    // stops the work.
+    if (shown.kind === 'line' && screenWork) {
+        const step = screenWork.step && screenWork.of ? tr.voice.pillScreenStep(screenWork.step, screenWork.of) : tr.voice.pillScreenNote;
+        view = {
+            face: screenWork.tone === 'failed' ? 'sad' : screenWork.tone === 'done' ? 'success' : 'think',
+            note: step,
+            status: screenWork.tone,
+            rows: screenWork.line ? [{ t: 'sub', text: screenWork.line }] : [],
+        };
+    }
+
     // A speaker of the home hears (the setting «Показывать, что слышит колонка», off by default): while the computer's
     // own ear is quiet and nothing of its own is open, the island shows the speaker's words and answer. Only a look: no
     // buttons, the speaker is not stopped from here.
@@ -648,6 +662,18 @@ export function VoiceStripPage() {
     })();
     useFitPost(fit);
 
+    // A work of «Управление экраном» began to act (strip.rs, `duowave-strip-fold`): the island folds once and stops
+    // nothing. A talk goes on (folded while it thinks or speaks, open while it listens: the key was pressed for it).
+    const foldRef = useRef<() => void>(() => undefined);
+    foldRef.current = () => {
+        if (shown.kind === 'voice') {
+            if (voice.state !== 'listening') {
+                foldedSpeech.current = voice.state === 'speaking';
+                setFolded(true);
+            }
+        } else if (shown.kind !== 'parked' && shown.kind !== 'ringing') dismissRef.current();
+    };
+
     // Escape и щелчок мимо острова (28.11, владелец): приложение ловит их, пока остров раскрыт, и говорит странице
     // событием `duowave-strip-close`. Сворачивает так же, как крестик того, что видно: разговор останавливается, ответ
     // и сбой уходят, вопрос работы становится огоньком на капсуле, итог закрывается. While the computer thinks or
@@ -672,8 +698,13 @@ export function VoiceStripPage() {
     };
     useEffect(() => {
         const close = () => dismissRef.current();
+        const fold = () => foldRef.current();
         window.addEventListener('duowave-strip-close', close);
-        return () => window.removeEventListener('duowave-strip-close', close);
+        window.addEventListener('duowave-strip-fold', fold);
+        return () => {
+            window.removeEventListener('duowave-strip-close', close);
+            window.removeEventListener('duowave-strip-fold', fold);
+        };
     }, []);
 
     // A folded talk: DuoWave's mark in the left wing thinks or speaks on, so the answer is seen to be coming.
@@ -841,4 +872,28 @@ function problemView(problem: NonNullable<Voice['problem']>, dismiss: () => void
         ],
         close: dismiss,
     };
+}
+
+/** What «Управление экраном» does now, as the app tells the page (strip.rs, `touch_status`). */
+interface ScreenWork {
+    tone: 'acting' | 'waiting' | 'held' | 'done' | 'failed';
+    line: string;
+    step: number | null;
+    of: number | null;
+}
+
+declare global {
+    interface Window {
+        __duowaveTouch?: ScreenWork | null;
+    }
+}
+
+function useScreenWork(): ScreenWork | null {
+    const [work, setWork] = useState<ScreenWork | null>(window.__duowaveTouch ?? null);
+    useEffect(() => {
+        const heard = () => setWork(window.__duowaveTouch ?? null);
+        window.addEventListener('duowave-touch', heard);
+        return () => window.removeEventListener('duowave-touch', heard);
+    }, []);
+    return work;
 }

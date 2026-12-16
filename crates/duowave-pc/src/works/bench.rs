@@ -183,7 +183,7 @@ impl BenchBuilder {
             None => return,
         };
         let Some(harness) = self.works.upgrade().and_then(|works| works.harness(&self.id)) else {
-            self.end(&work, SystemState::Failed, Some(crate::tr!("агента больше нет")));
+            self.end(&work, SystemState::Failed, Some(crate::tr!(works::agent_is_gone)));
             return;
         };
         let open = Open {
@@ -220,12 +220,12 @@ impl BenchBuilder {
                         busy += 1;
                         wait
                     }
-                    None => break failed(crate::tr!("сервис агента занят, попытки кончились")),
+                    None => break failed(crate::tr!(works::agent_s_service)),
                 },
                 Ended::Limit { until } => {
                     limits += 1;
                     if limits > LIMIT_TIMES {
-                        break failed(crate::tr!("лимит плана агента не кончился"));
+                        break failed(crate::tr!(works::agent_s_plan));
                     }
                     let until = until.filter(|until| *until > now_ms());
                     self.emit(SystemEvent::Limit { work: work.clone(), until });
@@ -233,11 +233,11 @@ impl BenchBuilder {
                         .map(|until| Duration::from_millis(until.saturating_sub(now_ms()) + 5_000))
                         .unwrap_or(LIMIT_RETRY)
                 }
-                Ended::Billing => break failed(crate::tr!("у ключа агента кончились деньги")),
-                Ended::Auth => break failed(crate::tr!("агент не вошёл: войдите в него в терминале")),
-                Ended::Refused => break failed(crate::tr!("модель агента отказалась")),
-                Ended::Turns => break failed(crate::tr!("у агента кончились ходы")),
-                Ended::Failed | Ended::Budget => break failed(crate::tr!("агент не доделал")),
+                Ended::Billing => break failed(crate::tr!(works::agent_s_key_has)),
+                Ended::Auth => break failed(crate::tr!(works::agent_is_not_signed)),
+                Ended::Refused => break failed(crate::tr!(works::agent_s_model)),
+                Ended::Turns => break failed(crate::tr!(works::agent_ran_out)),
+                Ended::Failed | Ended::Budget => break failed(crate::tr!(works::agent_did_not_finish_2)),
             };
             self.set_state(&work, SystemState::WaitsLimit);
             tokio::select! {
@@ -276,14 +276,14 @@ impl Out for BenchOut {
 /// Words of an agent that is not ready.
 fn not_ready(not: &NotReady) -> String {
     match not {
-        NotReady::Missing { .. } => crate::tr!("программа агента не найдена"),
+        NotReady::Missing { .. } => crate::tr!(works::agent_s_program),
         NotReady::Old { version, need } => {
-            crate::tr!("версия {version} старше нужной {need}", version = version, need = need)
+            crate::tr!(works::version_version_is, version = version, need = need)
         }
-        NotReady::Unknown { .. } => crate::tr!("версия агента неизвестна"),
-        NotReady::SignedOut { .. } => crate::tr!("агент не вошёл: войдите в него в терминале"),
-        NotReady::NoKey => crate::tr!("нет ключа API"),
-        NotReady::Gone => crate::tr!("агента больше нет"),
+        NotReady::Unknown { .. } => crate::tr!(works::agent_s_version),
+        NotReady::SignedOut { .. } => crate::tr!(works::agent_is_not_signed),
+        NotReady::NoKey => crate::tr!(works::no_api_key),
+        NotReady::Gone => crate::tr!(works::agent_is_gone),
     }
 }
 
@@ -306,16 +306,16 @@ impl WorkSystem for BenchBuilder {
     }
 
     async fn ready(&self) -> SystemReady {
-        let Some(agent) = self.agent() else { return SystemReady::no(crate::tr!("агента больше нет")) };
+        let Some(agent) = self.agent() else { return SystemReady::no(crate::tr!(works::agent_is_gone)) };
         if agent.http_mcp() == Some(false) {
-            return SystemReady::no(crate::tr!("агент не подключает MCP по HTTP: строить в Мастерской он не может"));
+            return SystemReady::no(crate::tr!(works::agent_does_not_connect));
         }
         let ready = agent.ready().await;
         if let Some(not) = &ready.not {
             return SystemReady::no(not_ready(not));
         }
         if !self.may_leave(agent.as_ref()) {
-            return SystemReady::no(crate::tr!("«Что может уходить из дома» не пускает черновик к этому агенту"));
+            return SystemReady::no(crate::tr!(works::what_may_leave));
         }
         SystemReady::yes()
     }
@@ -333,11 +333,11 @@ impl WorkSystem for BenchBuilder {
     async fn start(&self, start: Start) -> Result<Seen, Refusal> {
         let (Some(bench), Some(place)) = (start.bench.clone(), start.place.clone().filter(|place| !place.is_empty()))
         else {
-            return Err(Refusal::because(crate::tr!("Стройке нужны черновик и путь к Мастерской.")));
+            return Err(Refusal::because(crate::tr!(works::build_needs_draft)));
         };
-        let agent = self.agent().ok_or_else(|| Refusal::because(crate::tr!("агента больше нет")))?;
+        let agent = self.agent().ok_or_else(|| Refusal::because(crate::tr!(works::agent_is_gone)))?;
         if !self.may_leave(agent.as_ref()) {
-            return Err(Refusal::because(crate::tr!("«Что может уходить из дома» не пускает черновик к этому агенту")));
+            return Err(Refusal::because(crate::tr!(works::what_may_leave)));
         }
         let me = self.me.upgrade().ok_or_else(|| Refusal::because("closing"))?;
         let work = format!("bench-{}", crate::utils::ids::random_hex(4));
@@ -405,7 +405,7 @@ impl WorkSystem for BenchBuilder {
 
     async fn stop(&self, work: &str) -> Result<(), Refusal> {
         let runs = locked(&self.runs);
-        let run = runs.get(work).ok_or_else(|| Refusal::because(crate::tr!("Такой стройки нет.")))?;
+        let run = runs.get(work).ok_or_else(|| Refusal::because(crate::tr!(works::there_is_no_such_build)))?;
         run.stop.cancel();
         Ok(())
     }

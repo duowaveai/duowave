@@ -16,6 +16,8 @@ use crate::utils::time::now_ms;
 /// The apps that are on, for the block: their ids and titles — «Погода [weather]», so a thing is named by its id —,
 /// and whether each runs on the home's Турбо.
 pub type Desk = Arc<dyn Fn() -> Vec<DeskApp> + Send + Sync>;
+/// What the home lacks and how to get it, each a sentence for the model.
+pub type Missing = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
 
 /// An app that is on, as the block names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +68,9 @@ pub struct TalkLayer {
     pub(crate) events: EventBus,
     executors: RwLock<Vec<Arc<dyn Executor>>>,
     pub(super) desk: OnceLock<Desk>,
+    /// What the home lacks and how to get it, in sentences: an app waiting for its setting and no connection of its
+    /// kind (docs/plans/connections.md, «Apps and connections of one kind»).
+    missing: OnceLock<Missing>,
     /// Where a station says «Готово» (ready.rs), once the session registry stands.
     pub(super) turns: RwLock<Option<Arc<dyn crate::ear::TurnStation>>>,
     /// The last new version a device's voice put on the desk at once, for «верни как было»: the thing and when.
@@ -183,6 +188,7 @@ impl TalkLayer {
             events,
             executors: RwLock::new(Vec::new()),
             desk: OnceLock::new(),
+            missing: OnceLock::new(),
             turns: RwLock::new(None),
             edits: std::sync::Mutex::new(std::collections::HashMap::new()),
             warm: OnceLock::new(),
@@ -330,6 +336,11 @@ impl TalkLayer {
     /// The apps on the desk, once the plugins stand.
     pub fn set_desk(&self, desk: Desk) {
         let _ = self.desk.set(desk);
+    }
+
+    /// What the home lacks, once the plugins and the connections stand.
+    pub fn set_missing(&self, missing: Missing) {
+        let _ = self.missing.set(missing);
     }
 
     /// MagicPlace by voice, once the catalog stands: what it installs from, the switch, whether a panel listens.
@@ -558,7 +569,7 @@ impl TalkLayer {
     /// «Разбудить Mac?» — the device's question when a sleeping Турбо can be woken (owner 20.11, 5): its words, to say
     /// after why the thing is not there. Its answer is read by sense (reader.rs), then `wake_answer`.
     pub fn offer_wake(&self, device: &str, helper: &str, name: &str) -> String {
-        let question = crate::tr!("Разбудить {name}?", name = name);
+        let question = crate::tr!(devices::wake_name, name = name);
         let pending = super::asked::Pending {
             thing: Some(helper.to_string()),
             question: Some(question.clone()),
@@ -572,19 +583,16 @@ impl TalkLayer {
     /// station's answer cannot wait longer —, else the person wakes it.
     pub(super) async fn wake_answer(&self, helper: &str, yes: bool) -> String {
         let Some(house) = self.house.get().and_then(Weak::upgrade) else {
-            return crate::tr!("Будить некого: Турбо в доме нет.");
+            return crate::tr!(devices::nothing_to_wake);
         };
-        let name = house.name_of(helper).unwrap_or_else(|| crate::tr!("компьютер"));
+        let name = house.name_of(helper).unwrap_or_else(|| crate::tr!(devices::computer));
         if !yes {
-            return crate::tr!("Хорошо. Тогда разбудите {name} сами и скажите ещё раз.", name = name);
+            return crate::tr!(devices::all_right_then, name = name);
         }
         match house.wake_for_voice(helper).await {
-            Ok(true) => crate::tr!("{name} проснулся. Скажите ещё раз, что хотели.", name = name),
-            Ok(false) => crate::tr!(
-                "Сигнал пробуждения отправлен, но {name} ещё не на связи. Если он не проснётся через минуту, разбудите его сами.",
-                name = name
-            ),
-            Err(why) => crate::tr!("Не разбудить: {why} Разбудите {name} сами.", why = why, name = name),
+            Ok(true) => crate::tr!(devices::name_is_awake, name = name),
+            Ok(false) => crate::tr!(devices::wake_signal_was, name = name),
+            Err(why) => crate::tr!(devices::cannot_wake_it, why = why, name = name),
         }
     }
 
@@ -1590,11 +1598,10 @@ impl TalkLayer {
         let block = now::block(pack::of(lang), &sources);
         // The chat's last files: their names stay known after the history starts over (docs/plans/chat-attach.md).
         let files = self.chat_files(device);
-        match super::attach::recent_line(&files, pack::of(lang)) {
-            Some(line) if block.is_empty() => line,
-            Some(line) => format!("{block}\n{line}"),
-            None => block,
-        }
+        let mut lines: Vec<String> = Vec::from_iter((!block.is_empty()).then_some(block));
+        lines.extend(super::attach::recent_line(&files, pack::of(lang)));
+        lines.extend(self.missing.get().map(|missing| missing()).unwrap_or_default());
+        lines.join("\n")
     }
 
     /// The picture of a device for a model's decision (talk/recent.rs): «Чутьё»'s, or the face's and the window

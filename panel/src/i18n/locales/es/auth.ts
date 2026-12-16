@@ -1,0 +1,53 @@
+// Spanish: a draft by scripts/i18n/draft-panel.mjs from en/auth.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/auth';
+
+const es: PartialTranslation<typeof ru> = {
+    passwordShort: 'La clave necesita al menos 8 caracteres.',
+    passwordsDiffer: 'Las claves no coinciden.',
+    codeNeeded: 'Escribe el código de configuración: lo mostró el instalador o el registro de DuoWave.',
+    nameNeeded: 'Escribe tu nombre.',
+    welcome: 'Bienvenido a DuoWave',
+    panel: 'Panel',
+    setupSteps: 'Primero define la clave de administrador: quien la defina primero controla el panel. Luego eliges dónde funcionará DuoWave y qué hará.',
+    loginNamed: 'Escribe el nombre y la clave que te dio el administrador.',
+    loginPassword: 'Escribe la clave de administrador.',
+    setupCode: 'Código de configuración',
+    setupCodeHint: 'Busca la línea «primera configuración del panel» en el registro de DuoWave. En una Mac está en logs/duowave.log, en Docker lo muestra docker compose logs gateway.',
+    setupCodeHintStation: (address: string) =>
+        `Lo mostró el instalador al terminar la instalación en el altavoz. Si se perdió el código, ejecuta esto en la Terminal de la computadora: ssh -p 2222 root@${address} "grep 'primera configuración' /data/opt/duowave/gateway/gateway.log | tail -n 1"`,
+    name: 'Nombre',
+    adminPassword: 'Clave de administrador',
+    password: 'Clave',
+    passwordPlaceholder: '8 caracteres o más',
+    passwordAgain: 'Repite la clave',
+    wait: 'Un momento…',
+    saveAndEnter: 'Guardar e iniciar sesión',
+    enter: 'Iniciar sesión',
+    setupNoteCode: 'Estás configurando desde una computadora distinta a la que ejecuta DuoWave, por eso hace falta un código. La clave se guarda en la base de datos de DuoWave como hash.',
+    setupNote: 'La clave se guarda en la base de datos de DuoWave como hash. Podrás agregar personas y sus permisos después: «Ajustes» → «Personas y acceso».',
+    loginNote: 'El panel recordará este dispositivo por un mes.',
+    codeTitle: 'Código desde la app',
+    codeLead: 'Estás iniciando sesión desde fuera del hogar. Abre la app de códigos en tu teléfono y escribe el código de DuoWave.',
+    code: 'Código',
+    recoveryCode: 'Código de recuperación',
+    useRecovery: '¿No tienes código? Inicia sesión con un código de recuperación',
+    useCode: 'Escribe el código de la app',
+    codeNeeded6: 'Escribe los seis dígitos de la app.',
+    recoveryNeeded: 'Escribe un código de recuperación.',
+    remember: 'Recordar este dispositivo por 30 días',
+    rememberNote: 'Así aquí bastará con la clave. No lo marques en un dispositivo ajeno.',
+    back: 'Atrás',
+    codeNote: 'Desde fuera del hogar necesitas la clave y un código. La sesión dura un mes desde su último uso.',
+    windowOnly: 'Todavía no hay clave para iniciar sesión desde un navegador. Abre la app de DuoWave en la computadora donde está instalada.',
+    windowOnlyHow: 'La clave se define en la app: Ajustes → Dispositivos → Agregar un dispositivo. Con ella también puedes iniciar sesión desde un teléfono.',
+    firstPasswordLead: 'Define una clave. Con ella podrás iniciar sesión en el panel desde un teléfono y otros dispositivos.',
+    firstPasswordNew: 'Clave nueva, al menos 8 caracteres',
+    firstPasswordRepeat: 'Otra vez',
+    firstPasswordSave: 'Definir la clave',
+    firstPasswordSaving: 'Definiendo…',
+    firstPasswordNote: 'Después DuoWave empezará a escuchar en la red del hogar. La ventana de la app se reconectará sola.',
+    firstPasswordSpeaker: 'Define una clave antes del altavoz. Con ella el altavoz, un teléfono y otra computadora encuentran este hogar.',
+};
+
+export default es;

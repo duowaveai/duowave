@@ -135,15 +135,12 @@ impl TokenRecord {
         let text = |name: &str| answer.get(name).and_then(Value::as_str).map(str::trim).unwrap_or_default();
         let access = text("access_token");
         if !plain_token(access, 16 * 1024) {
-            return Err(crate::tr!("Сервис {with} не выдал токен.", with = with));
+            return Err(crate::tr!(services::service_with_did, with = with));
         }
         let scope = Some(text("scope")).filter(|scope| !scope.is_empty()).unwrap_or(flow.scope).to_string();
         if let Some(required) = flow.required_scope {
             if !scope.split_whitespace().any(|granted| granted == required) {
-                return Err(crate::tr!(
-                    "Вход в {with} выполнен, но без разрешения отвечать из подписки: при входе разрешите это DuoWave.",
-                    with = with
-                ));
+                return Err(crate::tr!(services::signed_in_to_with, with = with));
             }
         }
         let mut record = TokenRecord {
@@ -160,11 +157,10 @@ impl TokenRecord {
         record.times(answer);
         let id_token = text("id_token");
         if !id_token.is_empty() {
-            let claims =
-                claims(id_token).ok_or_else(|| crate::tr!("Сервис {with} выдал непонятный ID-токен.", with = with))?;
+            let claims = claims(id_token).ok_or_else(|| crate::tr!(services::service_with_issued, with = with))?;
             let says = |name: &str| claims.get(name).and_then(Value::as_str);
             if says("nonce") != Some(nonce) || says("iss") != Some(flow.issuer) {
-                return Err(crate::tr!("Сервис {with} выдал чужой ID-токен.", with = with));
+                return Err(crate::tr!(services::service_with_issued_someone, with = with));
             }
             let audience = claims.get("aud");
             let ours = audience.and_then(Value::as_str) == Some(client_id)

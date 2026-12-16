@@ -259,7 +259,7 @@ impl MovesService {
     }
 
     pub fn job(&self, id: &str) -> Result<MoveJob, ApiError> {
-        self.jobs().get(id).cloned().ok_or_else(|| ApiError::not_found(crate::tr!("Нет такого перехода.")))
+        self.jobs().get(id).cloned().ok_or_else(|| ApiError::not_found(crate::tr!(placement::no_such_move)))
     }
 
     /// The move going now, if any: the panel shows it after a reload.
@@ -270,10 +270,10 @@ impl MovesService {
     /// Starts a move; the panel follows it by its id.
     pub fn start(self: &Arc<Self>, request: MoveRequest, actor: Option<Actor>) -> Result<MoveJob, ApiError> {
         if matches!(request.to, MoveTo::Pc | MoveTo::StationServer) && request.gateway.is_none() {
-            return Err(ApiError::bad_request(crate::tr!("Нужен адрес этого компьютера, как его видит колонка.")));
+            return Err(ApiError::bad_request(crate::tr!(placement::this_computer_s_address)));
         }
         if request.to == MoveTo::Ear && request.ear_of.is_none() {
-            return Err(ApiError::conflict(crate::tr!("Хаб дома не на колонке: подключать ухом не к чему.")));
+            return Err(ApiError::conflict(crate::tr!(placement::home_s_hub_is)));
         }
         if matches!(request.to, MoveTo::Station | MoveTo::StationServer | MoveTo::Ear)
             && payload::info(&self.deps.config).source == payload::PayloadSource::None
@@ -297,7 +297,7 @@ impl MovesService {
         let job = {
             let mut jobs = self.jobs();
             if jobs.values().any(|job| job.status == MoveStatus::Running) {
-                return Err(ApiError::conflict(crate::tr!("Переход уже идёт.")));
+                return Err(ApiError::conflict(crate::tr!(placement::move_is_already)));
             }
             let job = MoveJob {
                 id: crate::utils::ids::uuid(),
@@ -476,10 +476,7 @@ impl MovesService {
         if to_station {
             let machine = self.run_ok(shell, "uname -m", None).await?;
             if machine.trim() != "aarch64" {
-                anyhow::bail!(crate::tr!(
-                    "Колонка — {machine}, а сборка для колонки — aarch64.",
-                    machine = machine.trim()
-                ));
+                anyhow::bail!(crate::tr!(placement::speaker_is_machine, machine = machine.trim()));
             }
             let space = self.run_ok(shell, "df -k /data | tail -n 1", None).await?;
             let free = space.split_whitespace().nth(3).and_then(|kb| kb.parse::<u64>().ok()).unwrap_or(0);
@@ -497,7 +494,7 @@ impl MovesService {
             let program_kb = program_bytes.div_ceil(1024);
             if free + replaced < need_kb || free < program_kb {
                 anyhow::bail!(crate::tr!(
-                    "В /data свободно {free} МБ, а DuoWave нужно {needed} МБ.",
+                    placement::data_has_free,
                     free = free / 1024,
                     needed = need_kb.div_ceil(1024)
                 ));
@@ -506,7 +503,7 @@ impl MovesService {
             let available = memory.split_whitespace().nth(1).and_then(|kb| kb.parse::<u64>().ok()).unwrap_or(u64::MAX);
             if available < NEEDED_MEMORY_KB {
                 anyhow::bail!(crate::tr!(
-                    "У колонки свободно {free} МБ ОЗУ, а DuoWave нужно {needed} МБ.",
+                    placement::speaker_has_free,
                     free = available / 1024,
                     needed = NEEDED_MEMORY_KB / 1024
                 ));
@@ -593,14 +590,7 @@ impl MovesService {
                 .unwrap_or(Value::Null);
         let port = status.get("port").and_then(Value::as_u64).unwrap_or(super::station_fs::DEFAULT_PORT as u64) as u16;
         if port != super::station_fs::DEFAULT_PORT {
-            self.note(
-                id,
-                &crate::tr!(
-                    "Порт {busy} на колонке занят: DuoWave слушает {port}.",
-                    busy = super::station_fs::DEFAULT_PORT,
-                    port = port
-                ),
-            );
+            self.note(id, &crate::tr!(placement::port_busy_on, busy = super::station_fs::DEFAULT_PORT, port = port));
         }
         self.step(id, MoveStep::Install, StepState::Done);
 
@@ -611,13 +601,13 @@ impl MovesService {
             let client = PeerClient::new(address, port, &key);
             self.wait(self.deps.timing.start_ms, || async { client.health().await.is_ok() })
                 .await
-                .ok_or_else(|| anyhow::anyhow!(crate::tr!("DuoWave на колонке не запустился: duowave station log.")))?;
+                .ok_or_else(|| anyhow::anyhow!(crate::tr!(placement::duowave_on_speaker_did)))?;
             let body =
                 json!({ "address": centre.address, "port": centre.port, "key": centre.key, "name": centre.name });
             client
                 .put("/api/v1/home/ear", body)
                 .await
-                .map_err(|error| anyhow::anyhow!(crate::tr!("Колонка не стала ухом хаба: {error}", error = error)))?;
+                .map_err(|error| anyhow::anyhow!(crate::tr!(placement::speaker_did_not_become, error = error)))?;
             self.step(id, MoveStep::Settings, StepState::Done);
             return self.point_and_arrive(id, request, actor, shell, address, port, &key, &watch, None).await;
         }
@@ -664,10 +654,7 @@ impl MovesService {
                 all.iter().filter(|picture| !fit.contains(picture)).map(|picture| picture.data.len() * 3 / 4).sum();
             self.note(
                 id,
-                &crate::tr!(
-                    "Картинки приложений, {size} МБ, на колонку не поедут: там для них 5 МБ. Приложения скачают их снова, когда понадобятся.",
-                    size = format!("{:.1}", left as f64 / (1024.0 * 1024.0))
-                ),
+                &crate::tr!(placement::app_pictures_size, size = format!("{:.1}", left as f64 / (1024.0 * 1024.0))),
             );
         }
         bundle.pictures = Some(fit);
@@ -697,7 +684,7 @@ impl MovesService {
             self.note(
                 id,
                 &crate::tr!(
-                    "Персонаж «{title}» на колонку не поместился: ему нужно {need} МБ, а места там {room} МБ. Он остался на компьютере — освободите место на колонке и установите его там из «Каталога».",
+                    placement::character_title_did,
                     title = title,
                     need = format!("{:.1}", *kb as f64 / 1024.0),
                     room = format!("{:.1}", room.unwrap_or(0) as f64 / 1024.0)
@@ -726,12 +713,13 @@ impl MovesService {
         let client = PeerClient::new(address, port, &key);
         self.wait(self.deps.timing.start_ms, || async { client.health().await.is_ok() })
             .await
-            .ok_or_else(|| anyhow::anyhow!(crate::tr!("DuoWave на колонке не запустился: duowave station log.")))?;
+            .ok_or_else(|| anyhow::anyhow!(crate::tr!(placement::duowave_on_speaker_did)))?;
         if request.to == MoveTo::Station && home.is_some() {
             // Alone: the computer stays known, the station does not lean on it.
-            client.post("/api/v1/home-server/link", json!({ "enabled": false })).await.map_err(|error| {
-                anyhow::anyhow!(crate::tr!("Помощь компьютера не выключилась: {error}", error = error))
-            })?;
+            client
+                .post("/api/v1/home-server/link", json!({ "enabled": false }))
+                .await
+                .map_err(|error| anyhow::anyhow!(crate::tr!(placement::computer_s_help, error = error)))?;
         }
         self.step(id, MoveStep::Settings, StepState::Done);
 
@@ -782,7 +770,7 @@ impl MovesService {
             })
             .await;
         if arrived.is_none() {
-            anyhow::bail!(crate::tr!("Колонка не вернулась к своему хабу за 3 минуты: где она сейчас — «Настройки» → «Колонка» → «Где работает DuoWave»."));
+            anyhow::bail!(crate::tr!(placement::speaker_did_not_return));
         }
         // Where the main settings live from now: the station's gateway is told (it keeps them, or takes them).
         let home = if request.settings_home == SettingsHome::Pc { "pc" } else { "station" };
@@ -819,14 +807,14 @@ impl MovesService {
                 let bundle = client.settings_and_plugins().await.map_err(|error| anyhow::anyhow!(error))?;
                 // Sealed with the key the station opens with now, as its other copies are. A copy is the settings':
                 // its restore leaves the plugins' data as it is then.
-                let key = watch.pair_key().ok_or_else(|| anyhow::anyhow!(crate::tr!("нет ключа пары")))?;
+                let key = watch.pair_key().ok_or_else(|| anyhow::anyhow!(crate::tr!(placement::no_pair_key_2)))?;
                 let copy = transfer::Bundle { plugins: None, timers: None, ..bundle.clone() };
                 let _ = watch.backups.save(&transfer::seal(&copy, &key), bundle.revision);
                 let dir =
                     self.deps.config.skills.state_dir.clone().ok_or_else(|| anyhow::anyhow!("no state folder"))?;
                 std::fs::write(transfer::incoming_file(&dir), serde_json::to_vec(&bundle)?)?;
                 restart = true;
-                self.note(id, &crate::tr!("Настройки взяты с колонки: DuoWave перезапустится на них."));
+                self.note(id, &crate::tr!(placement::settings_were_taken));
                 self.step(id, MoveStep::Settings, StepState::Done);
             }
             (Some(SettingsHome::Pc), Some(client)) => {
@@ -839,16 +827,13 @@ impl MovesService {
                 match taken {
                     Ok(true) => {
                         restart = true;
-                        self.note(
-                            id,
-                            &crate::tr!("Приложения и их данные взяты с колонки: DuoWave перезапустится на них."),
-                        );
+                        self.note(id, &crate::tr!(placement::apps_and_their));
                         self.step(id, MoveStep::Settings, StepState::Done);
                     }
                     Ok(false) => self.step(id, MoveStep::Settings, StepState::Skipped),
                     Err(error) => {
                         tracing::warn!("placement: the plugins' state stays on the station: {error}");
-                        self.note(id, &crate::tr!("Данные приложений остались на колонке: {error}", error = error));
+                        self.note(id, &crate::tr!(placement::app_data_stayed, error = error));
                         self.step(id, MoveStep::Settings, StepState::Skipped);
                     }
                 }
@@ -881,7 +866,7 @@ impl MovesService {
         self.step(id, MoveStep::Arrive, StepState::Running);
         let device = self.await_arrival(receiver, address).await;
         if device.is_none() {
-            anyhow::bail!(crate::tr!("колонка не пришла к этому хабу за 3 минуты"));
+            anyhow::bail!(crate::tr!(placement::speaker_did_not_come));
         }
         self.step(id, MoveStep::Arrive, StepState::Done);
 
@@ -1019,7 +1004,7 @@ impl MovesService {
             if written.addresses != yandex() {
                 anyhow::bail!("the station's voice is not back with Yandex");
             }
-            self.note(id, &crate::tr!("Своя настройка колонки вела не к Яндексу: на ней осталась только наша копия настройки голоса с адресами Яндекса."));
+            self.note(id, &crate::tr!(placement::speaker_s_own_setting));
         }
         let _ = station.run(STEPS.reboot, None).await;
         self.step(id, MoveStep::Remove, StepState::Done);
@@ -1182,8 +1167,8 @@ impl MovesService {
         let lines: Vec<&str> = found.lines().map(str::trim).collect();
         let fired = lines.iter().find_map(|line| line.strip_prefix("fired ")).map(|what| {
             match what.split_whitespace().next() {
-                Some("previous-version") => crate::tr!("новая версия не поднялась — вернулась прежняя"),
-                Some("previous-address") => crate::tr!("DuoWave не поднимался — колонка вернулась к прежнему адресу"),
+                Some("previous-version") => crate::tr!(placement::new_version_did),
+                Some("previous-address") => crate::tr!(placement::duowave_did_not_come),
                 _ => what.to_string(),
             }
         });
@@ -1229,12 +1214,10 @@ impl MovesService {
             .await;
         let outcome = async {
             started.map_err(|error| error.to_string())?;
-            let client = watch.client().ok_or(crate::tr!("хаб не на колонке"))?;
-            self.wait(self.deps.timing.start_ms, || async { client.health().await.is_ok() }).await.ok_or(
-                crate::tr!(
-                    "DuoWave на колонке снова не запустился: смотрите «Настройки» → «Колонка» → «Где работает DuoWave»"
-                ),
-            )?;
+            let client = watch.client().ok_or(crate::tr!(placement::hub_is_not_on))?;
+            self.wait(self.deps.timing.start_ms, || async { client.health().await.is_ok() })
+                .await
+                .ok_or(crate::tr!(placement::duowave_on_speaker_failed))?;
             self.run_ok(shell.as_ref(), &format!("{BIN} station point local --reboot"), None)
                 .await
                 .map(|_| ())
@@ -1255,10 +1238,7 @@ impl MovesService {
             return Ok(());
         }
         if !named.is_empty() && named != BIN {
-            return Err(crate::tr!(
-                "Программы DuoWave на колонке нет, а служба запускает её из {named}: установите этот пакет снова.",
-                named = named
-            ));
+            return Err(crate::tr!(placement::duowave_program_is, named = named));
         }
         let payload = (self.deps.payload)(self.deps.config.clone()).await?;
         let program = payload.program()?;
@@ -1282,9 +1262,9 @@ pub struct HomeOnStation {
 impl std::fmt::Display for HomeOnStation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&if self.silent {
-            crate::tr!("На колонке стоит DuoWave, но он не отвечает: не видно, есть ли там свой дом. Перенос заменит всё, что на колонке, домом этого компьютера. Заменить можно только явно: «Заменить дом на колонке».")
+            crate::tr!(placement::duowave_is_on)
         } else {
-            crate::tr!("На колонке свой дом DuoWave: его люди, персонажи и настройки. Перенос заменит его домом этого компьютера — они пропадут. Чтобы этот компьютер помогал тому дому, подключите его Турбо; заменить дом можно только явно: «Заменить дом на колонке».")
+            crate::tr!(placement::speaker_has_duowave)
         })
     }
 }

@@ -281,7 +281,7 @@ impl Identity {
             .get(&HOME_IDENTITY, None)
             .and_then(|home| home.name)
             .filter(|name| !name.trim().is_empty())
-            .unwrap_or_else(|| crate::tr!("Дом"))
+            .unwrap_or_else(|| crate::tr!(plugins::home))
     }
 
     /// This gateway as a helper names itself, and as it names itself to its helpers: its own id and the name people
@@ -320,7 +320,7 @@ impl Identity {
     pub fn rename(&self, name: Option<&str>, actor: Option<Actor>) -> Result<GatewayView, ApiError> {
         let name = name.map(clean_name).filter(|name| !name.is_empty());
         if name.as_ref().is_some_and(|name| name.chars().count() > NAME_MAX) {
-            return Err(ApiError::bad_request(crate::tr!("Имя — не длиннее {max} знаков.", max = NAME_MAX)));
+            return Err(ApiError::bad_request(crate::tr!(services::name_is_at, max = NAME_MAX)));
         }
         let me = GatewaySelf { name, ..self.me()? };
         self.settings.set(&GATEWAY_SELF, &me, actor.clone())?;
@@ -341,13 +341,13 @@ impl Identity {
                     return name;
                 }
                 match station_model(&self.db, device.as_deref()) {
-                    Some(model) => crate::tr!("Колонка {model}", model = model),
-                    None => crate::tr!("Колонка"),
+                    Some(model) => crate::tr!(services::model_speaker, model = model),
+                    None => crate::tr!(services::speaker),
                 }
             }
             DeviceKind::Computer => match computer_model() {
-                Some(model) => crate::tr!("Компьютер {model}", model = model),
-                None => crate::tr!("Компьютер"),
+                Some(model) => crate::tr!(services::model_computer, model = model),
+                None => crate::tr!(services::computer),
             },
         }
     }

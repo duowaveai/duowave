@@ -182,11 +182,11 @@ impl WorkLessons {
         let mut broke = None;
         for day in &days {
             if night.cancel.is_cancelled() {
-                broke = Some(crate::tr!("Время ночи вышло."));
+                broke = Some(crate::tr!(services::night_s_time));
                 break;
             }
             let Ok(known) = self.memory.db().with(|c| Known::of(c, &day.folder.id)) else {
-                broke = Some(crate::tr!("Не прочитала уроки папки «{folder}».", folder = day.folder.name.clone()));
+                broke = Some(crate::tr!(services::could_not_read_lessons, folder = day.folder.name.clone()));
                 break;
             };
             let (system, user) = prompt(&today, day, &known);
@@ -194,12 +194,12 @@ impl WorkLessons {
                 Ok(answer) => answer,
                 Err(error) => {
                     let why = clip(error.to_string().lines().next().unwrap_or_default(), 160);
-                    broke = Some(crate::tr!("{model} не ответила: {why}", model = slot.title.clone(), why = why));
+                    broke = Some(crate::tr!(services::model_did_not_answer_why, model = slot.title.clone(), why = why));
                     break;
                 }
             };
             let Some(plan) = parse(&answer) else {
-                broke = Some(crate::tr!("{model} ответила не списком действий.", model = slot.title.clone()));
+                broke = Some(crate::tr!(services::model_did_not_answer_with_list, model = slot.title.clone()));
                 break;
             };
             let (actions, skipped) = check(&plan, &day.folder.id, &known);
@@ -212,7 +212,7 @@ impl WorkLessons {
                     tally.skipped += skipped + done.skipped;
                     if proposed + done.merged + done.rewritten + done.closed > 0 {
                         tally.lines.push(crate::tr!(
-                            "«{folder}»: предложено {proposed}, склеено {merged}, закрыто {closed}.",
+                            services::folder_proposed_proposed,
                             folder = day.folder.name.clone(),
                             proposed = proposed.to_string(),
                             merged = (done.merged + done.rewritten).to_string(),
@@ -221,7 +221,7 @@ impl WorkLessons {
                     }
                 }
                 Err(error) => {
-                    broke = Some(crate::tr!("Не записала: {error}", error = error.to_string()));
+                    broke = Some(crate::tr!(services::could_not_write, error = error.to_string()));
                     break;
                 }
             }
@@ -235,10 +235,10 @@ impl WorkLessons {
             }
         }
         let summary = if tally.proposed + tally.merged + tally.closed == 0 {
-            crate::tr!("Новых уроков за день нет.")
+            crate::tr!(services::no_new_lessons)
         } else {
             crate::tr!(
-                "Уроков предложено: {proposed}, склеено: {merged}, закрыто: {closed}.",
+                services::lessons_proposed_proposed,
                 proposed = tally.proposed.to_string(),
                 merged = tally.merged.to_string(),
                 closed = tally.closed.to_string()
@@ -260,7 +260,7 @@ impl SleepPart for WorkLessons {
     }
 
     fn title(&self) -> String {
-        crate::tr!("Уроки работ")
+        crate::tr!(services::lessons_of_works)
     }
 
     fn enabled(&self) -> bool {
@@ -269,13 +269,13 @@ impl SleepPart for WorkLessons {
 
     fn work(&self) -> Result<(), String> {
         if !self.memory.enabled() {
-            return Err(crate::tr!("Память выключена."));
+            return Err(crate::tr!(services::memory_is_off));
         }
         if lessons::work_folders(&self.settings).iter().all(|folder| folder.hidden) {
-            return Err(crate::tr!("Рабочих папок нет."));
+            return Err(crate::tr!(services::there_are_no_work));
         }
         if self.days(&self.events(), Tz::UTC).is_empty() {
-            return Err(crate::tr!("За день в рабочих папках ничего не было."));
+            return Err(crate::tr!(services::nothing_happened_in));
         }
         Ok(())
     }

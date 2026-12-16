@@ -118,13 +118,13 @@ pub(super) async fn socket(
     upgrade: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
     if caller.zone == Zone::Remote && !config.gateway.panel_remote {
-        return Err(ApiError::forbidden(crate::tr!("Пульт вне дома выключен (PANEL_REMOTE).")));
+        return Err(ApiError::forbidden(crate::tr!(placement::panel_away_from)));
     }
     let principal = query
         .ticket
         .as_deref()
         .and_then(|ticket| live.tickets.take(ticket))
-        .ok_or_else(|| ApiError::unauthorized(crate::tr!("Билет живого канала не подошёл: возьмите новый.")))?;
+        .ok_or_else(|| ApiError::unauthorized(crate::tr!(placement::live_channel_ticket)))?;
     let stations = matches!(caller.zone, Zone::Local | Zone::Home);
     let hub = live.clone();
     Ok(upgrade

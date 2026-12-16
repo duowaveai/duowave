@@ -378,7 +378,7 @@ impl MidiService {
             return Err(why.clone());
         }
         if zone == Zone::Remote && !self.remote {
-            return Err(crate::tr!("Клавиатуру слышно только дома: пульт вне дома её не слышит (MIDI_REMOTE)."));
+            return Err(crate::tr!(placement::keyboard_can_be));
         }
         // The gateway's own owners are checked where they are made: the centre's channel by its route.
         if own_owner(package) {
@@ -386,7 +386,7 @@ impl MidiService {
         }
         match self.gate.get() {
             Some(gate) => gate(package),
-            None => Err(crate::tr!("приложения здесь не запущены")),
+            None => Err(crate::tr!(placement::apps_are_not)),
         }
     }
 
@@ -394,7 +394,7 @@ impl MidiService {
     pub fn attach(&self, package: &str, zone: Zone, outbox: mpsc::Sender<Value>) -> Result<(u64, String), String> {
         let mut state = self.lock();
         if state.owners.len() >= MAX_OWNERS {
-            return Err(crate::tr!("Клавиатуру уже слушают {max} страниц — закройте лишние.", max = MAX_OWNERS));
+            return Err(crate::tr!(placement::keyboard_is_already, max = MAX_OWNERS));
         }
         state.next_owner += 1;
         let id = state.next_owner;
@@ -458,7 +458,7 @@ impl MidiService {
             let state = self.lock();
             match state.owners.get(&owner) {
                 Some(owner) => owner.package.clone(),
-                None => return Err(crate::tr!("канал перешёл на новую страницу")),
+                None => return Err(crate::tr!(placement::channel_moved_to)),
             }
         };
         if own_owner(&package) {
@@ -561,7 +561,7 @@ impl MidiService {
     fn listen_one(&self, owner: u64, port: &str) -> Result<(), String> {
         let mut state = self.lock();
         let Some(package) = state.owners.get(&owner).map(|owner| owner.package.clone()) else {
-            return Err(crate::tr!("канала нет"));
+            return Err(crate::tr!(placement::there_is_no));
         };
         if state.owners.get(&owner).is_some_and(|owner| owner.listening.contains(port)) {
             return Ok(());
@@ -572,7 +572,7 @@ impl MidiService {
                 .iter()
                 .find(|info| info.input && info.id == port)
                 .map(|info| info.name.clone())
-                .ok_or_else(|| crate::tr!("Такой клавиатуры нет: её отключили?"))?;
+                .ok_or_else(|| crate::tr!(placement::there_is_no_such))?;
             let link = self.ports.open_input(port, self.sink(port))?;
             tracing::info!(target: "midi", "keyboard «{name}» opened");
             state.inputs.insert(port.to_string(), InputHold { _link: link, name, users: 0, idle_since: None });
@@ -623,18 +623,18 @@ impl MidiService {
         let mut state = self.lock();
         let now = Instant::now();
         {
-            let Some(who) = state.owners.get_mut(&owner) else { return Err(crate::tr!("канала нет")) };
+            let Some(who) = state.owners.get_mut(&owner) else { return Err(crate::tr!(placement::there_is_no)) };
             if now.duration_since(who.second.0) >= Duration::from_secs(1) {
                 who.second = (now, 0);
             }
             who.second.1 += 1;
             if who.second.1 > SEND_RATE {
-                return Err(crate::tr!("Больше {max} сообщений в секунду — лишнее отброшено.", max = SEND_RATE));
+                return Err(crate::tr!(placement::more_than_max, max = SEND_RATE));
             }
         }
         if !state.outputs.contains_key(port) {
             if !state.ports.iter().any(|info| !info.input && info.id == port) {
-                return Err(crate::tr!("Такой клавиатуры нет: её отключили?"));
+                return Err(crate::tr!(placement::there_is_no_such));
             }
             let link = self.ports.open_output(port)?;
             state.outputs.insert(port.to_string(), OutputHold { link, last: now });
@@ -671,7 +671,7 @@ impl MidiService {
     pub fn play(self: &Arc<Self>, owner: u64, id: &str, port: &str, steps: Vec<Step>) -> Result<(), String> {
         self.stop_play(owner);
         if !self.lock().ports.iter().any(|info| !info.input && info.id == port) {
-            return Err(crate::tr!("Такой клавиатуры нет: её отключили?"));
+            return Err(crate::tr!(placement::there_is_no_such));
         }
         // Every note's start and end, in time order; at one moment the ends go first.
         let mut moments: Vec<(u64, bool, usize)> = Vec::with_capacity(steps.len() * 2);
@@ -751,7 +751,7 @@ impl MidiService {
     /// A message past the owners' counting: the service's own, to let go.
     fn raw(&self, port: &str, message: Message) -> Result<(), String> {
         let mut state = self.lock();
-        let hold = state.outputs.get_mut(port).ok_or_else(|| crate::tr!("выход закрыт"))?;
+        let hold = state.outputs.get_mut(port).ok_or_else(|| crate::tr!(placement::output_is_closed))?;
         hold.last = Instant::now();
         hold.link.send(&message.bytes())
     }

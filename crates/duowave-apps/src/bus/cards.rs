@@ -155,7 +155,7 @@ fn unreadable(look: &Map<String, Value>) -> bool {
 /// What is wrong with a card's `look`, in words for the agent; None — the panel paints it.
 fn look_problem(look: &Value) -> Option<String> {
     let Some(fields) = look.as_object() else {
-        return Some(crate::tr!("look: объект {scene?, colors?, picture?, ink?}"));
+        return Some(crate::tr!(plugins::look_object_scene));
     };
     for (name, value) in fields {
         let fine = match name.as_str() {
@@ -170,21 +170,17 @@ fn look_problem(look: &Value) -> Option<String> {
         if !fine {
             return Some(match name.as_str() {
                 "scene" => crate::tr!(
-                    "look.scene: одна из сцен — {scenes}",
+                    plugins::look_scene_one,
                     scenes = SCENES.iter().map(|(scene, _)| *scene).collect::<Vec<_>>().join(", ")
                 ),
-                "colors" => crate::tr!("look.colors: 1–3 цвета \"#rrggbb\""),
-                "ink" => crate::tr!("look.ink: light или dark"),
-                "picture" => crate::tr!("look.picture: {name: имя файла в своей папке} или {address: files/…}"),
-                other => crate::tr!("look: нет поля «{other}» — scene, colors, picture, ink", other = other),
+                "colors" => crate::tr!(plugins::look_colors_1),
+                "ink" => crate::tr!(plugins::look_ink_light),
+                "picture" => crate::tr!(plugins::look_picture_name),
+                other => crate::tr!(plugins::look_no_field, other = other),
             });
         }
     }
-    unreadable(fields).then(|| {
-        crate::tr!(
-            "look.colors: на одном краю текст не прочтётся — возьмите цвета ближе по яркости; светлый фон — ink: dark"
-        )
-    })
+    unreadable(fields).then(|| crate::tr!(plugins::look_colors_text))
 }
 
 /// A picture of the app's own folder (`name`) or of the home's folders by a link (`address: files/…`).
@@ -227,7 +223,7 @@ fn tone_ok(value: &Value) -> bool {
 }
 
 fn tones_said() -> String {
-    crate::tr!("up, down или flat")
+    crate::tr!(plugins::up_down_or)
 }
 
 /// A list of `most` numbers at most.
@@ -243,7 +239,7 @@ fn labels_ok(value: &Value, most: usize) -> bool {
 }
 
 fn labels_said(most: usize) -> String {
-    crate::tr!("до {max} подписей, каждая до {chars} знаков", max = most, chars = SERIES_LABEL_MOST)
+    crate::tr!(plugins::up_to_max, max = most, chars = SERIES_LABEL_MOST)
 }
 
 /// A switch: `{on, tap, with?}`; the tap gets `{on, ...with}`.
@@ -266,20 +262,18 @@ const SERIES_UNIT_MOST: usize = 12;
 /// What is wrong with a card's `series`, the first thing found, in words for the builder; None — the panel draws it.
 fn series_problem(series: &Value) -> Option<String> {
     let Some(fields) = series.as_object() else {
-        return Some(crate::tr!(
-            "series: {kind?, unit?, labels?, lines: [{name, points, previous?, tone?}]} или {kind?, unit?, tabs: [{name, labels?, lines}]}"
-        ));
+        return Some(crate::tr!(plugins::series_kind_unit));
     };
     let given = |name: &str| fields.get(name).filter(|value| !value.is_null());
     let kind = given("kind").map_or(Some("line"), Value::as_str);
     let most = match kind {
         Some("line") => LINE_POINTS_MOST,
         Some("bars" | "stacked") => BARS_POINTS_MOST,
-        _ => return Some(crate::tr!("series.kind: line, bars или stacked")),
+        _ => return Some(crate::tr!(plugins::series_kind_line)),
     };
     let stacked = kind == Some("stacked");
     if given("unit").is_some_and(|unit| !text_ok(unit, SERIES_UNIT_MOST)) {
-        return Some(format!("series.unit: {}", crate::tr!("строка до {max} знаков", max = SERIES_UNIT_MOST)));
+        return Some(format!("series.unit: {}", crate::tr!(plugins::string_up_to, max = SERIES_UNIT_MOST)));
     }
     match (given("lines"), given("tabs")) {
         (Some(lines), None) => {
@@ -291,15 +285,15 @@ fn series_problem(series: &Value) -> Option<String> {
         (None, Some(tabs)) => {
             // The labels belong to a set: with tabs, each tab has its own.
             if given("labels").is_some() {
-                return Some(crate::tr!("series.labels: у вкладок свои labels"));
+                return Some(crate::tr!(plugins::series_labels_tabs));
             }
             let Some(tabs) = tabs.as_array().filter(|tabs| SERIES_TABS.contains(&tabs.len())) else {
-                return Some(crate::tr!("series.tabs: 2–3 вкладки {name, labels?, lines}"));
+                return Some(crate::tr!(plugins::series_tabs_2));
             };
             tabs.iter().enumerate().find_map(|(index, tab)| {
                 let given = |name: &str| tab.get(name).filter(|value| !value.is_null());
                 if !given("name").is_some_and(|name| words_ok(name, SERIES_TAB_MOST)) {
-                    let why = crate::tr!("нужна строка до {max} знаков", max = SERIES_TAB_MOST);
+                    let why = crate::tr!(plugins::string_up_to_max, max = SERIES_TAB_MOST);
                     return Some(format!("series.tabs[{index}].name: {why}"));
                 }
                 if given("labels").is_some_and(|labels| !labels_ok(labels, most)) {
@@ -313,12 +307,12 @@ fn series_problem(series: &Value) -> Option<String> {
                 }
             })
         }
-        _ => Some(crate::tr!("series: нужно что-то одно, lines или tabs")),
+        _ => Some(crate::tr!(plugins::series_lines_or)),
     }
 }
 
 fn lines_said() -> String {
-    crate::tr!("1–4 ряда {name, points, previous?, tone?}")
+    crate::tr!(plugins::n_1_4_series)
 }
 
 /// What is wrong with the named series of one set: the place after `lines` and why («[1].points: до 60 чисел»).
@@ -331,20 +325,15 @@ fn lines_problem(lines: &Value, most: usize, stacked: bool) -> Option<String> {
             return Some(format!("[{index}]: {}", lines_said()));
         }
         let given = |name: &str| line.get(name).filter(|value| !value.is_null());
-        let numbers = || crate::tr!("до {max} чисел", max = most);
+        let numbers = || crate::tr!(plugins::up_to_max_numbers, max = most);
         if !given("name").is_some_and(|name| words_ok(name, SERIES_NAME_MOST)) {
-            return Some(format!(
-                "[{index}].name: {}",
-                crate::tr!("нужна строка до {max} знаков", max = SERIES_NAME_MOST)
-            ));
+            return Some(format!("[{index}].name: {}", crate::tr!(plugins::string_up_to_max, max = SERIES_NAME_MOST)));
         }
         if !given("points").is_some_and(|points| numbers_ok(points, most)) {
             return Some(format!("[{index}].points: {}", numbers()));
         }
         match given("previous") {
-            Some(_) if stacked => {
-                return Some(format!("[{index}].previous: {}", crate::tr!("у stacked прошлого периода нет")))
-            }
+            Some(_) if stacked => return Some(format!("[{index}].previous: {}", crate::tr!(plugins::stacked_has_no))),
             Some(previous) if !numbers_ok(previous, most) => return Some(format!("[{index}].previous: {}", numbers())),
             _ => {}
         }
@@ -360,7 +349,7 @@ const DONUT_TEXT_MOST: usize = 40;
 
 /// What is wrong with a card's `donut`, the first thing found; None — the panel draws it.
 fn donut_problem(donut: &Value) -> Option<String> {
-    let shape = || crate::tr!("donut: {parts: [{label, value, tone?}] — 1–6, value?, text?}");
+    let shape = || crate::tr!(plugins::donut_parts_label);
     let Some(fields) = donut.as_object() else { return Some(shape()) };
     let given = |name: &str| fields.get(name).filter(|value| !value.is_null());
     let Some(parts) = given("parts").and_then(Value::as_array).filter(|parts| DONUT_PARTS.contains(&parts.len()))
@@ -371,7 +360,7 @@ fn donut_problem(donut: &Value) -> Option<String> {
         let fine = part.get("label").is_some_and(|label| text_ok(label, DONUT_LABEL_MOST))
             && part.get("value").and_then(Value::as_f64).is_some_and(|value| value >= 0.0);
         if !fine {
-            return Some(format!("donut.parts[{index}]: {}", crate::tr!("{label, value: число от 0, tone?}")));
+            return Some(format!("donut.parts[{index}]: {}", crate::tr!(plugins::label_value_number)));
         }
         if part.get("tone").filter(|tone| !tone.is_null()).is_some_and(|tone| !tone_ok(tone)) {
             return Some(format!("donut.parts[{index}].tone: {}", tones_said()));
@@ -379,7 +368,7 @@ fn donut_problem(donut: &Value) -> Option<String> {
     }
     for (name, max) in [("value", DONUT_VALUE_MOST), ("text", DONUT_TEXT_MOST)] {
         if given(name).is_some_and(|text| !text_ok(text, max)) {
-            return Some(format!("donut.{name}: {}", crate::tr!("строка до {max} знаков", max = max)));
+            return Some(format!("donut.{name}: {}", crate::tr!(plugins::string_up_to, max = max)));
         }
     }
     None
@@ -394,25 +383,25 @@ const TIME_MOST: usize = 40;
 /// What is wrong with one entry of a `feed`, the first thing found: the field (none: the entry as a whole) and why.
 fn entry_problem(entry: &Value) -> Option<(Option<&'static str>, String)> {
     let Some(fields) = entry.as_object() else {
-        return Some((None, crate::tr!("{who, text, time?, picture?, count?, tap?, with?}")));
+        return Some((None, crate::tr!(plugins::who_text_time)));
     };
     let given = |name: &str| fields.get(name).filter(|value| !value.is_null());
     for (name, max) in [("who", FEED_WHO_MOST), ("text", FEED_TEXT_MOST)] {
         if !given(name).is_some_and(|text| words_ok(text, max)) {
-            return Some((Some(name), crate::tr!("нужна строка до {max} знаков", max = max)));
+            return Some((Some(name), crate::tr!(plugins::string_up_to_max, max = max)));
         }
     }
     if given("time").is_some_and(|time| !text_ok(time, TIME_MOST)) {
-        return Some((Some("time"), crate::tr!("строка до {max} знаков", max = TIME_MOST)));
+        return Some((Some("time"), crate::tr!(plugins::string_up_to, max = TIME_MOST)));
     }
     if given("picture").is_some_and(|picture| !picture_ok(picture)) {
-        return Some((Some("picture"), crate::tr!("{name: имя файла в своей папке} или {address: files/…}")));
+        return Some((Some("picture"), crate::tr!(plugins::name_file_name)));
     }
     if given("count").is_some_and(|count| count.as_u64().is_none()) {
-        return Some((Some("count"), crate::tr!("целое число от 0")));
+        return Some((Some("count"), crate::tr!(plugins::whole_number_from)));
     }
     if given("tap").is_some_and(|tap| !function_ok(tap)) {
-        return Some((Some("tap"), crate::tr!("имя функции")));
+        return Some((Some("tap"), crate::tr!(plugins::function_name)));
     }
     None
 }
@@ -429,16 +418,16 @@ fn row_problem(row: &Value) -> Option<(Option<String>, String)> {
     let fields = row.as_object()?;
     let given = |name: &str| fields.get(name).filter(|value| !value.is_null());
     if fields.get("tap").is_some_and(|tap| !function_ok(tap)) {
-        return Some((None, crate::tr!("tap — имя функции")));
+        return Some((None, crate::tr!(plugins::tap_is_function)));
     }
     if !fields.get("text").is_some_and(|text| text_ok(text, 200)) {
-        return Some((None, crate::tr!("{text, value?, time?, mark?, tap?}")));
+        return Some((None, crate::tr!(plugins::text_value_time)));
     }
     if given("who").is_some_and(|who| !words_ok(who, ROW_WHO_MOST)) {
-        return Some((Some("who".into()), crate::tr!("нужна строка до {max} знаков", max = ROW_WHO_MOST)));
+        return Some((Some("who".into()), crate::tr!(plugins::string_up_to_max, max = ROW_WHO_MOST)));
     }
     match (given("actions"), given("toggle")) {
-        (Some(_), Some(_)) => Some((None, crate::tr!("нужно что-то одно, actions или toggle"))),
+        (Some(_), Some(_)) => Some((None, crate::tr!(plugins::actions_or_toggle))),
         (Some(actions), None) => match actions.as_array() {
             Some(actions) if actions.len() <= ROW_ACTIONS_MOST => {
                 actions.iter().enumerate().find_map(|(index, action)| {
@@ -447,18 +436,15 @@ fn row_problem(row: &Value) -> Option<(Option<String>, String)> {
                         && action.get("tap").is_some_and(function_ok)
                         && tone.is_none_or(|tone| matches!(tone.as_str(), Some("main" | "danger")));
                     (!fine).then(|| {
-                        let why = crate::tr!(
-                            "{text до {max} знаков, tap: функция, with?, tone?: main|danger}",
-                            max = ROW_ACTION_MOST
-                        );
+                        let why = crate::tr!(plugins::text_up_to, max = ROW_ACTION_MOST);
                         (Some(format!("actions[{index}]")), why)
                     })
                 })
             }
-            _ => Some((Some("actions".into()), crate::tr!("список до {max}", max = ROW_ACTIONS_MOST))),
+            _ => Some((Some("actions".into()), crate::tr!(plugins::list_of_up, max = ROW_ACTIONS_MOST))),
         },
         (None, Some(toggle)) => {
-            (!switch_ok(toggle)).then(|| (Some("toggle".into()), crate::tr!("{on: да/нет, tap: функция, with?}")))
+            (!switch_ok(toggle)).then(|| (Some("toggle".into()), crate::tr!(plugins::on_true_false)))
         }
         (None, None) => None,
     }
@@ -497,40 +483,40 @@ fn link_ok(value: &Value) -> bool {
 /// item, as the other lists say it: «items[2].link: только https://».
 fn thing_problem(item: &Value) -> Option<(Option<String>, String)> {
     let Some(fields) = item.as_object() else {
-        return Some((None, crate::tr!("{title, sub?, value?, picture?, link?, button?}")));
+        return Some((None, crate::tr!(plugins::title_sub_value)));
     };
     // A field left out or `null` is not given.
     let given = |name: &str| fields.get(name).filter(|value| !value.is_null());
     if !given("title").is_some_and(|title| words_ok(title, THING_TITLE_MOST)) {
-        return Some((Some("title".into()), crate::tr!("нужна строка до {max} знаков", max = THING_TITLE_MOST)));
+        return Some((Some("title".into()), crate::tr!(plugins::string_up_to_max, max = THING_TITLE_MOST)));
     }
     for (name, max) in [("sub", THING_SUB_MOST), ("value", THING_VALUE_MOST)] {
         if given(name).is_some_and(|text| !text_ok(text, max)) {
-            return Some((Some(name.into()), crate::tr!("строка до {max} знаков", max = max)));
+            return Some((Some(name.into()), crate::tr!(plugins::string_up_to, max = max)));
         }
     }
     // `mark`: the site's own icon, drawn small where a picture of the thing is not (mcp/link_pictures.rs).
     for name in ["picture", "mark"] {
         if given(name).is_some_and(|picture| !picture_ok(picture)) {
-            return Some((Some(name.into()), crate::tr!("{name: имя файла в своей папке} или {address: files/…}")));
+            return Some((Some(name.into()), crate::tr!(plugins::name_file_name)));
         }
     }
     if given("link").is_some_and(|link| !link_ok(link)) {
-        return Some((Some("link".into()), crate::tr!("только https://")));
+        return Some((Some("link".into()), crate::tr!(plugins::https_only)));
     }
     if given("progress").is_some_and(|progress| !progress.as_f64().is_some_and(|share| (0.0..=1.0).contains(&share))) {
-        return Some((Some("progress".into()), crate::tr!("число от 0 до 1")));
+        return Some((Some("progress".into()), crate::tr!(plugins::number_from_0)));
     }
     if given("picked").is_some_and(|picked| !picked.is_boolean()) {
-        return Some((Some("picked".into()), crate::tr!("да или нет")));
+        return Some((Some("picked".into()), crate::tr!(plugins::true_or_false)));
     }
     let button_ok = |button: &Value| {
         button.get("text").is_some_and(|text| words_ok(text, THING_BUTTON_MOST))
             && button.get("tap").is_some_and(function_ok)
     };
-    let button_said = || crate::tr!("{text до {max} знаков, tap: функция, with?}", max = THING_BUTTON_MOST);
+    let button_said = || crate::tr!(plugins::text_up_to_max, max = THING_BUTTON_MOST);
     match (given("button"), given("buttons")) {
-        (Some(_), Some(_)) => Some((None, crate::tr!("нужно что-то одно, button или buttons"))),
+        (Some(_), Some(_)) => Some((None, crate::tr!(plugins::button_or_buttons))),
         (Some(button), None) => (!button_ok(button)).then(|| (Some("button".into()), button_said())),
         (None, Some(buttons)) => match buttons.as_array() {
             Some(buttons) if buttons.len() <= THING_BUTTONS_MOST => {
@@ -538,7 +524,7 @@ fn thing_problem(item: &Value) -> Option<(Option<String>, String)> {
                     (!button_ok(button)).then(|| (Some(format!("buttons[{index}]")), button_said()))
                 })
             }
-            _ => Some((Some("buttons".into()), crate::tr!("список до {max}", max = THING_BUTTONS_MOST))),
+            _ => Some((Some("buttons".into()), crate::tr!(plugins::list_of_up, max = THING_BUTTONS_MOST))),
         },
         (None, None) => None,
     }
@@ -555,22 +541,20 @@ fn home_file(address: &crate::bus::Address) -> bool {
 
 /// What is wrong with a card's `file`, in words for the agent; None — the panel draws it.
 fn file_problem(file: &Value) -> Option<String> {
-    let shape = || crate::tr!("file: {address: files/…/имя файла, title?, size?: байты}");
+    let shape = || crate::tr!(plugins::file_address_files);
     let Some(fields) = file.as_object() else { return Some(shape()) };
     let address = fields.get("address").and_then(Value::as_str).map(crate::bus::Address::parse);
     match address {
         Some(Ok(address)) if home_file(&address) => {}
-        Some(Ok(_)) => {
-            return Some(crate::tr!("file.address: файл из папок дома, не из папки приложения и не из личной"))
-        }
+        Some(Ok(_)) => return Some(crate::tr!(plugins::file_address_file)),
         _ => return Some(shape()),
     }
     let given = |name: &str| fields.get(name).filter(|value| !value.is_null());
     if given("title").is_some_and(|title| !text_ok(title, FILE_TITLE_MOST)) {
-        return Some(format!("file.title: {}", crate::tr!("строка до {max} знаков", max = FILE_TITLE_MOST)));
+        return Some(format!("file.title: {}", crate::tr!(plugins::string_up_to, max = FILE_TITLE_MOST)));
     }
     if given("size").is_some_and(|size| size.as_u64().is_none()) {
-        return Some(crate::tr!("file.size: целое число байт"));
+        return Some(crate::tr!(plugins::file_size_whole));
     }
     None
 }
@@ -579,31 +563,31 @@ fn file_problem(file: &Value) -> Option<String> {
 pub fn check(card: &Value) -> Vec<String> {
     let mut problems = Vec::new();
     let Some(fields) = card.as_object() else {
-        return vec![crate::tr!("карточка — объект")];
+        return vec![crate::tr!(plugins::card_is_object)];
     };
     let mut problem = |text: String| problems.push(text);
     for (name, value) in fields {
         match name.as_str() {
             "big" | "cap" | "empty" => {
                 if !text_ok(value, 300) {
-                    problem(crate::tr!("{name}: строка до 300 знаков", name = name));
+                    problem(crate::tr!(plugins::name_string_up, name = name));
                 }
             }
             "say" => {
                 if !text_ok(value, 1000) {
-                    problem(crate::tr!("say: строка до 1000 знаков"));
+                    problem(crate::tr!(plugins::say_string_up));
                 }
             }
             "delta" => {
                 let tone = value.get("tone").and_then(Value::as_str).unwrap_or("flat");
                 if !value.get("text").is_some_and(|text| text_ok(text, 80)) || !matches!(tone, "up" | "down" | "flat") {
-                    problem(crate::tr!("delta: {text, tone: up|down|flat}"));
+                    problem(crate::tr!(plugins::delta_text_tone));
                 }
             }
             "line" | "bars" => {
                 let max = if name == "line" { LINE_POINTS_MOST } else { BARS_POINTS_MOST };
                 if !value.get("points").is_some_and(|points| numbers_ok(points, max)) {
-                    problem(crate::tr!("{name}: points — до {max} чисел", name = name, max = max));
+                    problem(crate::tr!(plugins::name_points_up, name = name, max = max));
                 }
                 if value.get("tone").filter(|tone| !tone.is_null()).is_some_and(|tone| !tone_ok(tone)) {
                     problem(format!("{name}.tone: {}", tones_said()));
@@ -630,7 +614,7 @@ pub fn check(card: &Value) -> Vec<String> {
                         }
                     }
                 }
-                _ => problem(crate::tr!("{name}: список до {max}", name = name, max = FEED_MOST)),
+                _ => problem(crate::tr!(plugins::name_list_of, name = name, max = FEED_MOST)),
             },
             "rows" => match value.as_array() {
                 Some(rows) if rows.len() <= ROWS_MOST => {
@@ -643,7 +627,7 @@ pub fn check(card: &Value) -> Vec<String> {
                         }
                     }
                 }
-                _ => problem(crate::tr!("{name}: список до {max}", name = name, max = ROWS_MOST)),
+                _ => problem(crate::tr!(plugins::name_list_of, name = name, max = ROWS_MOST)),
             },
             "tiles" | "clocks" | "rings" | "buttons" => {
                 let max = match name.as_str() {
@@ -659,12 +643,12 @@ pub fn check(card: &Value) -> Vec<String> {
                             }
                         }
                     }
-                    _ => problem(crate::tr!("{name}: список до {max}", name = name, max = max)),
+                    _ => problem(crate::tr!(plugins::name_list_of, name = name, max = max)),
                 }
             }
             "items" => match value.as_array() {
                 Some(items) if items.iter().filter(|item| picked(item)).count() > 1 => {
-                    problem(crate::tr!("items: выбранная вещь одна, picked у одной"))
+                    problem(crate::tr!(plugins::items_only_one))
                 }
                 Some(items) if items.len() <= ITEMS_MOST => {
                     for (index, item) in items.iter().enumerate() {
@@ -676,7 +660,7 @@ pub fn check(card: &Value) -> Vec<String> {
                         }
                     }
                 }
-                _ => problem(crate::tr!("{name}: список до {max}", name = name, max = ITEMS_MOST)),
+                _ => problem(crate::tr!(plugins::name_list_of, name = name, max = ITEMS_MOST)),
             },
             "file" => {
                 if let Some(why) = file_problem(value) {
@@ -690,14 +674,12 @@ pub fn check(card: &Value) -> Vec<String> {
             }
             "picture" => {
                 if !picture_ok(value) {
-                    problem(crate::tr!("picture: {name: имя файла в своей папке} или {address: files/…}, caption?"));
+                    problem(crate::tr!(plugins::picture_name_file));
                 }
             }
             "model3d" => {
                 if !model3d_ok(value) {
-                    problem(crate::tr!(
-                        "model3d: {name: файл .glb в своей папке} или {address: files/….glb}, poster?: {name}, caption?"
-                    ));
+                    problem(crate::tr!(plugins::model3d_name_glb));
                 }
             }
             "look" => {
@@ -715,18 +697,18 @@ pub fn check(card: &Value) -> Vec<String> {
                         })
                 });
                 if !fine {
-                    problem(crate::tr!("shares: {parts: [{label, value}]} — до 6"));
+                    problem(crate::tr!(plugins::shares_parts_label));
                 }
             }
             "progress" => {
                 let fine = value.get("value").and_then(Value::as_f64).is_some_and(|share| (0.0..=1.0).contains(&share));
                 if !fine {
-                    problem(crate::tr!("progress: {value: 0…1, text?}"));
+                    problem(crate::tr!(plugins::progress_value_0));
                 }
             }
             "input" => {
                 if !value.get("submit").is_some_and(function_ok) {
-                    problem(crate::tr!("input: {placeholder, submit: имя функции}"));
+                    problem(crate::tr!(plugins::input_placeholder_submit));
                 }
             }
             "choice" => {
@@ -736,16 +718,16 @@ pub fn check(card: &Value) -> Vec<String> {
                         && options.iter().all(|option| option.get("id").is_some() && option.get("text").is_some())
                 });
                 if !fine || !value.get("tap").is_some_and(function_ok) {
-                    problem(crate::tr!("choice: {options: [{id, text}] до 8, selected, tap: функция}"));
+                    problem(crate::tr!(plugins::choice_options_id));
                 }
             }
             "toggle" => {
                 if !value.get("on").is_some_and(Value::is_boolean) || !value.get("tap").is_some_and(function_ok) {
-                    problem(crate::tr!("toggle: {text, on: да/нет, tap: функция}"));
+                    problem(crate::tr!(plugins::toggle_text_on));
                 }
             }
             other => problem(crate::tr!(
-                "нет такой детали: «{other}» — детали карточки: {parts}; своё рисование — окошко",
+                plugins::no_such_part,
                 other = other,
                 parts = PARTS.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(", ")
             )),
@@ -764,7 +746,7 @@ fn picked(item: &Value) -> bool {
 fn table_problem(value: &Value) -> Option<String> {
     let said = || {
         crate::tr!(
-            "table: {head: [строки] до {columns}, rows: [[строки]] до {rows} по столько же ячеек до {cell} знаков, picked?: номер строки}",
+            plugins::table_head_strings,
             columns = TABLE_COLUMNS_MOST,
             rows = TABLE_ROWS_MOST,
             cell = TABLE_CELL_MOST
@@ -786,7 +768,7 @@ fn table_problem(value: &Value) -> Option<String> {
     };
     match value.get("picked").filter(|picked| !picked.is_null()) {
         Some(picked) if !picked.as_u64().is_some_and(|at| (at as usize) < rows.len()) => {
-            Some(crate::tr!("table.picked: номер строки с нуля, меньше {rows}", rows = rows.len()))
+            Some(crate::tr!(plugins::table_picked_row, rows = rows.len()))
         }
         _ => None,
     }
@@ -807,20 +789,20 @@ fn item_problem(part: &str, item: &Value) -> Option<String> {
     let fields = item.as_object()?;
     let tap = fields.get("tap");
     if tap.is_some_and(|tap| !function_ok(tap)) {
-        return Some(crate::tr!("tap — имя функции"));
+        return Some(crate::tr!(plugins::tap_is_function));
     }
     match part {
         "tiles" => (!fields.get("label").is_some_and(|text| text_ok(text, 40))
             || !fields.get("value").is_some_and(|text| text_ok(text, 40)))
-        .then(|| crate::tr!("{label, value}")),
+        .then(|| crate::tr!(plugins::label_value)),
         "clocks" => (!fields.get("label").is_some_and(|text| text_ok(text, 40))
             || !fields.get("offset").and_then(Value::as_i64).is_some_and(|offset| offset.abs() <= 14 * 60))
-        .then(|| crate::tr!("{label, offset: минуты от UTC}")),
+        .then(|| crate::tr!(plugins::label_offset_minutes)),
         "rings" => (!fields.get("label").is_some_and(|text| text_ok(text, 40))
             || !fields.get("endsAt").is_some_and(Value::is_string))
-        .then(|| crate::tr!("{label, endsAt: время ISO}")),
+        .then(|| crate::tr!(plugins::label_endsat_iso)),
         "buttons" => (!fields.get("text").is_some_and(|text| text_ok(text, 40)) || tap.is_none())
-            .then(|| crate::tr!("{text, tap: функция}")),
+            .then(|| crate::tr!(plugins::text_tap_function)),
         _ => None,
     }
 }
@@ -984,7 +966,7 @@ fn donut_said(card: &Value) -> Option<String> {
     let said: Vec<String> = parts
         .iter()
         .map(|(label, value)| {
-            crate::tr!("{label} — {percent} %", label = label, percent = (value / total * 100.0).round() as i64)
+            crate::tr!(plugins::label_percent, label = label, percent = (value / total * 100.0).round() as i64)
         })
         .collect();
     Some(said.join(", "))
@@ -1002,7 +984,7 @@ fn time_said(card: &Value) -> Option<String> {
         let label = text(ring.get("label"))?;
         let ends = chrono::DateTime::parse_from_rfc3339(text(ring.get("endsAt"))?).ok()?;
         let time = ends.with_timezone(&zone).format("%H:%M");
-        Some(crate::tr!("{label} — до {time}", label = label, time = time))
+        Some(crate::tr!(works::label_until_time, label = label, time = time))
     });
     let now = chrono::Utc::now();
     let clocks = list(card.get("clocks")).filter_map(|clock| {
@@ -1039,9 +1021,9 @@ fn captions_said(card: &Value) -> Option<String> {
     if let Some(toggle) = card.get("toggle") {
         if let Some(words) = text(toggle.get("text")) {
             let state = if toggle.get("on").and_then(Value::as_bool) == Some(true) {
-                crate::tr!("включено")
+                crate::tr!(always_on::on)
             } else {
-                crate::tr!("выключено")
+                crate::tr!(services::turned_off)
             };
             said.push(format!("{words}, {state}"));
         }
@@ -1076,8 +1058,8 @@ fn in_a_row(names: &[String], more: usize) -> String {
     match names {
         [] => String::new(),
         [one] if more == 0 => one.clone(),
-        [first @ .., last] if more == 0 => crate::tr!("{list} и {last}", list = first.join(", "), last = last),
-        all => crate::tr!("{list} и ещё {more}", list = all.join(", "), more = more),
+        [first @ .., last] if more == 0 => crate::tr!(plugins::list_and_last, list = first.join(", "), last = last),
+        all => crate::tr!(plugins::list_and_more, list = all.join(", "), more = more),
     }
 }
 
@@ -1091,7 +1073,7 @@ fn things_said(card: &Value, reader: Reader) -> Option<String> {
             let words: Vec<&str> =
                 ["title", "sub", "value"].into_iter().filter_map(|field| text(chosen.get(field))).collect();
             if !words.is_empty() {
-                return Some(crate::tr!("Выбрано: {words}", words = words.join(", ")));
+                return Some(crate::tr!(plugins::picked_words, words = words.join(", ")));
             }
         }
     }
@@ -1110,17 +1092,17 @@ fn things_said(card: &Value, reader: Reader) -> Option<String> {
         .iter()
         .take(reader.things())
         .map(|(item, title)| {
-            let title = crate::tr!("«{title}»", title = title);
+            let title = crate::tr!(plugins::title, title = title);
             let progress = || {
                 let share = item.get("progress")?.as_f64()?;
-                Some(crate::tr!("готово на {percent} %", percent = (share * 100.0).round() as i64))
+                Some(crate::tr!(plugins::percent_done, percent = (share * 100.0).round() as i64))
             };
             match reader {
                 Reader::Voice => title,
                 Reader::Model => std::iter::once(title)
                     .chain(["sub", "value"].into_iter().filter_map(|field| text(item.get(field)).map(String::from)))
                     .chain(progress())
-                    .chain(picked(item).then(|| crate::tr!("выбрано")))
+                    .chain(picked(item).then(|| crate::tr!(plugins::picked)))
                     .chain(text(item.get("link")).map(String::from))
                     .collect::<Vec<_>>()
                     .join(" — "),
@@ -1131,7 +1113,7 @@ fn things_said(card: &Value, reader: Reader) -> Option<String> {
     match reader {
         _ if read.is_empty() => None,
         Reader::Voice => Some(in_a_row(&read, more)),
-        Reader::Model if more > 0 => Some(crate::tr!("{list} и ещё {more}", list = read.join("; "), more = more)),
+        Reader::Model if more > 0 => Some(crate::tr!(plugins::list_and_more, list = read.join("; "), more = more)),
         Reader::Model => Some(read.join("; ")),
     }
 }
@@ -1143,7 +1125,7 @@ fn file_said(card: &Value, reader: Reader) -> Option<String> {
     let address = text(file.get("address"));
     let name = text(file.get("title"))
         .or_else(|| address.and_then(|address| address.rsplit('/').next()).filter(|name| !name.is_empty()))?;
-    let said = crate::tr!("Файл «{title}»", title = name);
+    let said = crate::tr!(plugins::file_title, title = name);
     Some(match (reader, address) {
         (Reader::Model, Some(address)) => format!("{said}: {address}"),
         _ => said,
@@ -1202,8 +1184,8 @@ fn shown(title: &str, card: &Value, reader: Reader) -> String {
                 line = format!("{line}, готово");
             }
             match row.get("toggle").and_then(|toggle| toggle.get("on")).and_then(Value::as_bool) {
-                Some(true) => line = format!("{line}, {}", crate::tr!("включено")),
-                Some(false) => line = format!("{line}, {}", crate::tr!("выключено")),
+                Some(true) => line = format!("{line}, {}", crate::tr!(always_on::on)),
+                Some(false) => line = format!("{line}, {}", crate::tr!(services::turned_off)),
                 None => {}
             }
             Some(line)
@@ -1263,7 +1245,7 @@ fn table_said(card: &Value, reader: Reader) -> Option<String> {
     match reader {
         Reader::Voice => {
             if let Some(at) = picked {
-                return row_said(&rows[at]).map(|said| crate::tr!("Выбрано: {said}", said = said));
+                return row_said(&rows[at]).map(|said| crate::tr!(plugins::picked_said, said = said));
             }
             let names: Vec<String> =
                 rows.iter().take(reader.things()).filter_map(|row| row.first().map(|name| name.to_string())).collect();
@@ -1275,7 +1257,7 @@ fn table_said(card: &Value, reader: Reader) -> Option<String> {
                 .enumerate()
                 .filter_map(|(at, row)| {
                     let said = row_said(row)?;
-                    Some(if picked == Some(at) { format!("{said} ({})", crate::tr!("выбрано")) } else { said })
+                    Some(if picked == Some(at) { format!("{said} ({})", crate::tr!(plugins::picked)) } else { said })
                 })
                 .collect();
             (!all.is_empty()).then(|| all.join("; "))

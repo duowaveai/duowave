@@ -163,7 +163,7 @@ pub(crate) fn allowed(door: &Door, caller: &Caller, needs: Needs) -> Result<(), 
             let given = door.clients.gives(&link.client, ability)
                 && (ability != Ability::Voice || link.own_home || voice_for_others(&door.voice));
             if !given {
-                return Err(ApiError::forbidden(crate::tr!("Это Турбо не даёт этого вашему дому.")));
+                return Err(ApiError::forbidden(crate::tr!(placement::this_turbo_does)));
             }
         }
     } else {
@@ -209,7 +209,7 @@ async fn catalog(
     allowed(&door, &caller, Needs::Ability(Ability::Catalog))?;
     let _ = catalog.feed(query.fresh.is_some()).await;
     let copy =
-        catalog.export_for_station().ok_or_else(|| ApiError::not_found(crate::tr!("Копии каталога здесь нет.")))?;
+        catalog.export_for_station().ok_or_else(|| ApiError::not_found(crate::tr!(placement::there_is_no_catalog)))?;
     Ok(axum::Json(copy).into_response())
 }
 
@@ -228,8 +228,9 @@ async fn catalog_feed(
     axum::extract::Query(query): axum::extract::Query<FileQuery>,
 ) -> Result<Response, ApiError> {
     allowed(&door, &caller, Needs::Ability(Ability::Catalog))?;
-    let copy =
-        catalog.feed_for_station(&query.url).ok_or_else(|| ApiError::not_found(crate::tr!("Этой ленты здесь нет.")))?;
+    let copy = catalog
+        .feed_for_station(&query.url)
+        .ok_or_else(|| ApiError::not_found(crate::tr!(plugins::this_feed_is_not)))?;
     Ok(axum::Json(copy).into_response())
 }
 
@@ -279,7 +280,7 @@ async fn plugins(
 fn own_home_only(door: &Door, caller: &Caller) -> Result<(), ApiError> {
     allowed(door, caller, Needs::Ability(Ability::Voice))?;
     if caller.link().is_some_and(|link| !link.own_home) {
-        return Err(ApiError::forbidden(crate::tr!("Голос персонажа меняет только свой дом этого компьютера.")));
+        return Err(ApiError::forbidden(crate::tr!(placement::only_this_computer)));
     }
     Ok(())
 }
@@ -329,7 +330,7 @@ async fn character(
     }
     if let Some(engine) = request.get("engine").and_then(Value::as_str) {
         if crate::voice_lab::clone_engines::EngineId::parse(engine).is_none() {
-            return Err(ApiError::bad_request(crate::tr!("Нет такой модели голоса: {engine}.", engine = engine)));
+            return Err(ApiError::bad_request(crate::tr!(placement::no_such_voice, engine = engine)));
         }
         // A model that does not fit on the disk here is never downloaded, nor kept.
         super::voice_plan::check_room(&voice_lab, engine).await?;
@@ -444,7 +445,7 @@ async fn messenger_bot(
 ) -> Result<Response, ApiError> {
     allowed(&door, &caller, Needs::Ability(Ability::Messages))?;
     if caller.link().is_some_and(|link| !link.own_home) {
-        return Err(ApiError::forbidden(crate::tr!("Бот Telegram этого компьютера настраивает только его свой дом.")));
+        return Err(ApiError::forbidden(crate::tr!(placement::only_this_computer_s)));
     }
     let request: Value = serde_json::from_slice(&body)
         .map_err(|_| ApiError::bad_request("JSON: {enabled, contacts, alertChat, token}".to_string()))?;
@@ -468,7 +469,7 @@ async fn plugin_install(
 ) -> Result<Response, ApiError> {
     allowed(&door, &caller, Needs::Ability(Ability::Apps))?;
     if caller.link().is_some_and(|link| !link.own_home) {
-        return Err(ApiError::forbidden(crate::tr!("Чужой дом ничего не ставит на этот компьютер.")));
+        return Err(ApiError::forbidden(crate::tr!(placement::another_home_installs)));
     }
     let request: Value =
         serde_json::from_slice(&body).map_err(|_| ApiError::bad_request("JSON: {id, version}".to_string()))?;
@@ -517,19 +518,19 @@ async fn plugin_call(
         _ => crate::plugins::runtime::CallKind::Tool,
     };
     if !plugins.is_active(&id) {
-        return Err(ApiError::conflict(crate::tr!("Приложение {id} здесь не включено.", id = id)));
+        return Err(ApiError::conflict(crate::tr!(placement::app_id_is, id = id)));
     }
     let answer = plugins
         .call(&id, function, input, kind)
         .await
-        .map_err(|error| ApiError::bad_gateway(crate::tr!("Приложение не ответило: {error}.", error = error)))?;
+        .map_err(|error| ApiError::bad_gateway(crate::tr!(placement::app_did_not, error = error)))?;
     Ok(axum::Json(json!({ "result": answer })).into_response())
 }
 
 fn history_of(
     history: &Option<Arc<crate::plugins::history::History>>,
 ) -> Result<Arc<crate::plugins::history::History>, ApiError> {
-    history.clone().ok_or_else(|| ApiError::conflict(crate::tr!("Истории приложений на этом компьютере нет.")))
+    history.clone().ok_or_else(|| ApiError::conflict(crate::tr!(placement::there_is_no_app)))
 }
 
 fn ids_of(body: &Bytes) -> Result<Vec<String>, ApiError> {
@@ -616,10 +617,10 @@ async fn history_fetch(
 }
 
 pub fn no_bot() -> String {
-    crate::tr!("На этом компьютере не настроен бот Telegram: «Приложения» → «Подключения» → Telegram.")
+    crate::tr!(placement::no_telegram_bot)
 }
 pub fn send_shape() -> String {
-    crate::tr!("JSON: {contact, text} — кому и что передать")
+    crate::tr!(placement::json_contact_text)
 }
 
 /// This computer's own Telegram bot (src/calls; links/http.rs gives it), not a helper's: the station's «передай …»
@@ -656,7 +657,7 @@ async fn messenger_inbox(
 ) -> Result<Response, ApiError> {
     allowed(&door, &caller, Needs::Ability(Ability::Messages))?;
     if caller.link().is_some_and(|link| !link.own_home) {
-        return Err(ApiError::forbidden(crate::tr!("Сообщения бота этого компьютера читает только его свой дом.")));
+        return Err(ApiError::forbidden(crate::tr!(always_on::only_this_computer)));
     }
     let kept = crate::talk::messages::for_centre().read(query.after, crate::utils::time::now_ms());
     let mut messages = Vec::new();
@@ -720,14 +721,11 @@ pub async fn pass_on(bot: &dyn MessengerAccess, contact: &str, text: &str) -> Re
     if !bot.enabled() {
         return Err(ApiError::unavailable(no_bot()));
     }
-    let found = bot.contact(contact).ok_or_else(|| {
-        ApiError::not_found(crate::tr!(
-            "У бота Telegram на этом компьютере нет контакта «{contact}».",
-            contact = contact
-        ))
-    })?;
+    let found = bot
+        .contact(contact)
+        .ok_or_else(|| ApiError::not_found(crate::tr!(placement::telegram_bot_on, contact = contact)))?;
     bot.send_text(found.chat_id, text.to_string(), None).await.map_err(|error| {
-        ApiError::bad_gateway(crate::tr!("Telegram не принял сообщение: {error}.", error = format!("{error:#}")))
+        ApiError::bad_gateway(crate::tr!(placement::telegram_did_not, error = format!("{error:#}")))
     })?;
     Ok(found.name)
 }
@@ -928,7 +926,7 @@ async fn forward(
         request = request.body(body);
     }
     let response = request.send().await.map_err(|error| {
-        ApiError::new(StatusCode::BAD_GATEWAY, crate::tr!("Сервер этого компьютера не ответил: {error}", error = error))
+        ApiError::new(StatusCode::BAD_GATEWAY, crate::tr!(placement::this_computer_s, error = error))
     })?;
     let status = StatusCode::from_u16(response.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
     let kind = response.headers().get(header::CONTENT_TYPE).cloned();
@@ -952,8 +950,8 @@ async fn transcribe(
     body: Bytes,
 ) -> Result<Response, ApiError> {
     allowed(&door, &caller, Needs::Ability(Ability::Hearing))?;
-    let hearing = hearing(&builtin)
-        .ok_or_else(|| ApiError::unavailable(crate::tr!("На этом компьютере нет своего распознавания.")))?;
+    let hearing =
+        hearing(&builtin).ok_or_else(|| ApiError::unavailable(crate::tr!(placement::this_computer_has_no)))?;
     let started = Instant::now();
     let (base, key) = match hearing {
         Hearing::Server(base, key) => (base, key),
@@ -1000,7 +998,7 @@ pub async fn imprint_asr(
     }
     match builtin.hearing() {
         Some(crate::helpers::builtin::Hearing::Local(local)) => recognize_here(local, &headers, &body).await,
-        _ => Err(ApiError::unavailable(crate::tr!("На этом компьютере нет своего распознавания."))),
+        _ => Err(ApiError::unavailable(crate::tr!(placement::this_computer_has_no))),
     }
 }
 
@@ -1016,14 +1014,14 @@ pub(crate) async fn recognize_here(
     let file = parts
         .into_iter()
         .find(|(name, _)| name == "file")
-        .ok_or_else(|| ApiError::bad_request(crate::tr!("file: звук WAV")))?
+        .ok_or_else(|| ApiError::bad_request(crate::tr!(placement::file_wav_sound)))?
         .1;
     let wav = crate::speech::audio::pcm::decode_wav(&file)
         .map_err(|error| ApiError::bad_request(format!("file: {error}")))?;
     let text = local.recognize(&wav.pcm, wav.sample_rate, &CancellationToken::new()).await.map_err(|error| {
         ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
-            crate::tr!("Распознавание этого компьютера: {error}", error = format!("{error:#}")),
+            crate::tr!(placement::this_computer_s_speech, error = format!("{error:#}")),
         )
     })?;
     Ok(axum::Json(json!({ "text": text })).into_response())
@@ -1036,7 +1034,7 @@ async fn asr_models(
 ) -> Result<Response, ApiError> {
     allowed(&door, &caller, Needs::Ability(Ability::Hearing))?;
     let (base, key) = match hearing(&builtin) {
-        None => return Err(ApiError::unavailable(crate::tr!("На этом компьютере нет своего распознавания."))),
+        None => return Err(ApiError::unavailable(crate::tr!(placement::this_computer_has_no))),
         // The one model the engine serves, as an OpenAI-compatible server lists it.
         Some(Hearing::Local(local)) => {
             let listed = json!({ "object": "list", "data": [{ "id": local.model(), "object": "model" }] });
@@ -1057,25 +1055,25 @@ async fn speak(
 ) -> Result<Response, ApiError> {
     allowed(&door, &caller, Needs::Ability(Ability::Voice))?;
     let request: Value =
-        serde_json::from_slice(&body).map_err(|_| ApiError::bad_request(crate::tr!("input: текст")))?;
+        serde_json::from_slice(&body).map_err(|_| ApiError::bad_request(crate::tr!(placement::input_text)))?;
     let text = request.get("input").and_then(Value::as_str).unwrap_or("").to_string();
     if text.trim().is_empty() {
-        return Err(ApiError::bad_request(crate::tr!("input: текст")));
+        return Err(ApiError::bad_request(crate::tr!(placement::input_text)));
     }
     let own = voice
         .own_speech()
         .cloned()
-        .ok_or_else(|| ApiError::unavailable(crate::tr!("На этом компьютере нет своего голоса.")))?;
+        .ok_or_else(|| ApiError::unavailable(crate::tr!(placement::this_computer_has_no_voice)))?;
     // Its voice at a cloud's address while the regulator keeps the clouds in: the text stays home (a station of 0.11
     // reads only `tts`).
     if builtin.voice_kept_in() {
-        return Err(ApiError::unavailable(crate::tr!("Регулятор не пускает облако")));
+        return Err(ApiError::unavailable(crate::tr!(placement::regulator_keeps_cloud)));
     }
     let started = Instant::now();
     let spoken = own.synthesize(&text, &CancellationToken::new()).await.map_err(|error| {
         ApiError::new(
             StatusCode::BAD_GATEWAY,
-            crate::tr!("Голос этого компьютера: {error}", error = format!("{error:#}")),
+            crate::tr!(placement::this_computer_s_voice, error = format!("{error:#}")),
         )
     })?;
     served(&door, &caller, 1, Ability::Voice, started);
@@ -1091,7 +1089,7 @@ async fn chat(
 ) -> Result<Response, ApiError> {
     allowed(&door, &caller, Needs::Ability(Ability::Model))?;
     let (base, key) =
-        own_model(&builtin).ok_or_else(|| ApiError::unavailable(crate::tr!("На этом компьютере нет своей модели.")))?;
+        own_model(&builtin).ok_or_else(|| ApiError::unavailable(crate::tr!(placement::this_computer_has_no_model)))?;
     let started = Instant::now();
     let answer = forward(
         reqwest::Method::POST,
@@ -1116,6 +1114,6 @@ async fn llm_models(
 ) -> Result<Response, ApiError> {
     allowed(&door, &caller, Needs::Ability(Ability::Model))?;
     let (base, key) =
-        own_model(&builtin).ok_or_else(|| ApiError::unavailable(crate::tr!("На этом компьютере нет своей модели.")))?;
+        own_model(&builtin).ok_or_else(|| ApiError::unavailable(crate::tr!(placement::this_computer_has_no_model)))?;
     forward(reqwest::Method::GET, format!("{base}/models"), key, None, None, Duration::from_secs(10)).await
 }

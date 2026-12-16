@@ -204,7 +204,7 @@ const LOCAL_HOSTS: &[&str] = &["127.0.0.1", "localhost", "::1", "[::1]"];
 /// The warning's numbers ride in the error's `errors` (`{state: "tight", memory}`): a voice switched on later keeps them
 /// (models' `voice_pending.memory`) and writes the words again for whoever reads them.
 fn tight_memory(admission: &Admission) -> ApiError {
-    let reason = admission.reason.clone().unwrap_or_else(|| crate::tr!("ОЗУ впритык."));
+    let reason = admission.reason.clone().unwrap_or_else(|| crate::tr!(services::memory_is_tight_2));
     let mut error = ApiError::new(StatusCode::PRECONDITION_REQUIRED, reason);
     error.errors = admission.tight.map(|tight| json!({ "state": "tight", "memory": tight }));
     error
@@ -382,16 +382,10 @@ impl VoiceLabService {
                 .local_base
                 .get()
                 .map(|base| format!("{base}/api/v1/voice-lab/asr/{}/v1", self.asr_key))
-                .ok_or_else(|| {
-                    ApiError::unavailable(crate::tr!(
-                        "Распознавание этого компьютера ещё не готово — попробуйте через минуту."
-                    ))
-                });
+                .ok_or_else(|| ApiError::unavailable(crate::tr!(services::this_computer_s_speech)));
         }
         if !self.asr.enabled || !local_url(&self.asr.base_url) {
-            return Err(ApiError::bad_request(crate::tr!(
-                "Для отпечатка нужно своё распознавание на этом компьютере: слова образца не отправляются в облако."
-            )));
+            return Err(ApiError::bad_request(crate::tr!(services::imprint_needs_own)));
         }
         Ok(self.asr.base_url.clone())
     }
@@ -512,7 +506,7 @@ impl VoiceLabService {
             return Err(ApiError::bad_request(fits.reason.unwrap_or_default()));
         }
         if self.installed(spec.id) {
-            return Err(ApiError::conflict(crate::tr!("{title} уже установлена.", title = spec.title)));
+            return Err(ApiError::conflict(crate::tr!(services::title_is_already, title = spec.title)));
         }
         let bench =
             self.config.bench_dir.as_ref().map(|dir| js::resolve(&dir.join("models"))).filter(|dir| dir.exists());
@@ -566,9 +560,9 @@ impl VoiceLabService {
 
     pub fn remove_take(&self, n: Option<i64>) -> Result<(), ApiError> {
         if self.imprint_running() {
-            return Err(ApiError::conflict(crate::tr!("Идёт отпечаток — дубли пока нельзя трогать.")));
+            return Err(ApiError::conflict(crate::tr!(services::imprint_is_in)));
         }
-        let missing = || ApiError::not_found(crate::tr!("нет такого дубля"));
+        let missing = || ApiError::not_found(crate::tr!(services::no_such_take));
         let n = n.and_then(|n| u32::try_from(n).ok()).ok_or_else(missing)?;
         // A take that could not be removed is the 500 Node answered: never «deleted» with the voice left on disk.
         if !self.store.remove_take(n).map_err(ApiError::internal)? {
@@ -579,7 +573,7 @@ impl VoiceLabService {
 
     pub fn clear_draft(&self) -> Result<(), ApiError> {
         if self.imprint_running() {
-            return Err(ApiError::conflict(crate::tr!("Идёт отпечаток — дубли пока нельзя трогать.")));
+            return Err(ApiError::conflict(crate::tr!(services::imprint_is_in)));
         }
         Ok(self.store.clear_draft()?)
     }
@@ -589,7 +583,7 @@ impl VoiceLabService {
             .and_then(|n| u32::try_from(n).ok())
             .map(|n| self.store.take_file(n))
             .filter(|path| path.exists())
-            .ok_or_else(|| ApiError::not_found(crate::tr!("нет такого дубля")))
+            .ok_or_else(|| ApiError::not_found(crate::tr!(services::no_such_take)))
     }
 
     /// «Снять отпечаток»: the best 5-8 seconds of the takes become a voice, under the memory guard. Tight on memory,
@@ -606,14 +600,11 @@ impl VoiceLabService {
         let takes = self.store.takes();
         let seconds: f64 = takes.iter().map(|take| take.seconds).sum();
         if takes.is_empty() || seconds < SHORT_TAKE_SECONDS {
-            return Err(ApiError::bad_request(crate::tr!(
-                "Нужна хотя бы одна запись от {seconds} секунд — лучше три по 40.",
-                seconds = SHORT_TAKE_SECONDS
-            )));
+            return Err(ApiError::bad_request(crate::tr!(services::at_least_one, seconds = SHORT_TAKE_SECONDS)));
         }
         let label = match name.and_then(Value::as_str).map(js::trim).filter(|name| !name.is_empty()) {
             Some(name) => js::slice(name, 60).to_string(),
-            None => crate::tr!("Мой голос").to_string(),
+            None => crate::tr!(services::my_voice).to_string(),
         };
         let files = takes.iter().map(|take| self.store.take_file(take.n)).collect();
         let finish = Finish { adopt: takes, ..Finish::default() };
@@ -640,12 +631,10 @@ impl VoiceLabService {
         let info = self.ready_to_imprint(spec).await?;
         self.store.voice_dir(voice_id).map_err(ApiError::bad_request)?;
         if self.store.voice(voice_id).is_some() {
-            return Err(ApiError::conflict(crate::tr!("Голос {id} уже есть.", id = voice_id)));
+            return Err(ApiError::conflict(crate::tr!(services::voice_id_already, id = voice_id)));
         }
         if !reference.is_file() || words.trim().is_empty() {
-            return Err(ApiError::bad_request(crate::tr!(
-                "Нет образца голоса или его слов — снять отпечаток не из чего."
-            )));
+            return Err(ApiError::bad_request(crate::tr!(services::there_is_no_voice_sample)));
         }
         let source = ImprintSource::Reference { file: reference.to_path_buf(), words: words.trim().to_string() };
         let finish = Finish { meta, ..Finish::default() };
@@ -673,11 +662,11 @@ impl VoiceLabService {
         actor: Option<Actor>,
     ) -> Result<JobState, ApiError> {
         let Some(voice) = self.store.voice(id) else {
-            return Err(ApiError::not_found(crate::tr!("нет такого голоса")));
+            return Err(ApiError::not_found(crate::tr!(services::no_such_voice)));
         };
         let spec = self.spec(engine)?;
         if spec.id == voice.engine {
-            return Err(ApiError::bad_request(crate::tr!("Голос уже снят для {title}.", title = spec.title)));
+            return Err(ApiError::bad_request(crate::tr!(services::voice_is_already, title = spec.title)));
         }
         let info = self.ready_to_imprint(spec).await?;
         let dir = self.store.voice_dir(id).map_err(ApiError::bad_request)?;
@@ -686,9 +675,7 @@ impl VoiceLabService {
             _ => {
                 let takes = self.store.takes_of(id);
                 if takes.is_empty() {
-                    return Err(ApiError::bad_request(crate::tr!(
-                        "У голоса не сохранились ни образец, ни записи — переснять не из чего."
-                    )));
+                    return Err(ApiError::bad_request(crate::tr!(services::voice_has_neither)));
                 }
                 ImprintSource::Takes(takes)
             }
@@ -722,7 +709,7 @@ impl VoiceLabService {
             return Err(ApiError::bad_request(fits.reason.unwrap_or_default()));
         }
         if !self.installed(spec.id) {
-            return Err(ApiError::bad_request(crate::tr!("Сначала установите {title}.", title = spec.title)));
+            return Err(ApiError::bad_request(crate::tr!(services::install_title_first, title = spec.title)));
         }
         Ok(info)
     }
@@ -800,7 +787,7 @@ impl VoiceLabService {
             JobKind::Imprint,
             spec.id,
             move |context: JobContext| async move {
-                context.stage("prepare", &crate::tr!("Готовлю записи"), Some(1.0));
+                context.stage("prepare", &crate::tr!(services::preparing_recordings), Some(1.0));
                 let options = RunOptions {
                     cwd: Some(lab.server_dir.clone()),
                     env: Some(child_env()),
@@ -873,10 +860,10 @@ impl VoiceLabService {
 
     pub fn rename(&self, id: &str, name: Option<&Value>, actor: Option<Actor>) -> Result<OwnVoice, ApiError> {
         if self.store.voice(id).is_none() {
-            return Err(ApiError::not_found(crate::tr!("нет такого голоса")));
+            return Err(ApiError::not_found(crate::tr!(services::no_such_voice)));
         }
         let Some(name) = name.and_then(Value::as_str).map(js::trim).filter(|name| !name.is_empty()) else {
-            return Err(ApiError::bad_request(crate::tr!("Имя не может быть пустым.")));
+            return Err(ApiError::bad_request(crate::tr!(services::name_cannot_be)));
         };
         let renamed = self.store.rename(id, js::slice(name, 60)).map_err(ApiError::internal)?;
         self.events.emit(GatewayEvent::VoiceOwnRenamed { id: id.to_string(), actor });
@@ -885,10 +872,10 @@ impl VoiceLabService {
 
     pub fn remove(&self, id: &str, actor: Option<Actor>) -> Result<(), ApiError> {
         if self.store.voice(id).is_none() {
-            return Err(ApiError::not_found(crate::tr!("нет такого голоса")));
+            return Err(ApiError::not_found(crate::tr!(services::no_such_voice)));
         }
         if self.chosen_voice().as_deref() == Some(id) {
-            return Err(ApiError::conflict(crate::tr!("Этот голос выбран — сначала выберите другой.")));
+            return Err(ApiError::conflict(crate::tr!(services::this_voice_is_chosen)));
         }
         self.store.remove(id).map_err(ApiError::internal)?;
         self.events.emit(GatewayEvent::VoiceOwnDeleted { id: id.to_string(), actor });
@@ -901,7 +888,7 @@ impl VoiceLabService {
             (Some(_), Some(n)) => self.store.sample_path(id, n),
             _ => None,
         };
-        path.ok_or_else(|| ApiError::not_found(crate::tr!("нет такой пробы")))
+        path.ok_or_else(|| ApiError::not_found(crate::tr!(services::no_such_sample)))
     }
 
     /// Every engine as the panel's card shows it here.
@@ -986,13 +973,10 @@ impl VoiceLabService {
     /// afterwards: only the chosen voice holds memory.
     pub async fn prepare(self: &Arc<Self>, id: &str, anyway: bool) -> Result<PreparedVoice, ApiError> {
         let Some(voice) = self.store.voice(id) else {
-            return Err(ApiError::not_found(crate::tr!("нет такого голоса")));
+            return Err(ApiError::not_found(crate::tr!(services::no_such_voice)));
         };
         if !self.installed(voice.engine) {
-            return Err(ApiError::bad_request(crate::tr!(
-                "Модель {title} не установлена.",
-                title = spec(voice.engine).title
-            )));
+            return Err(ApiError::bad_request(crate::tr!(services::title_model_is, title = spec(voice.engine).title)));
         }
         self.ensure(voice.engine, anyway).await?;
         for other in ENGINE_IDS.into_iter().filter(|other| *other != voice.engine) {
@@ -1139,7 +1123,7 @@ impl VoiceLabService {
         };
         self.jobs
             .start(kind, engine.as_str(), work, Some(Box::new(finished)))
-            .map_err(|busy| ApiError::conflict(crate::tr!("Уже идёт {job} — дождитесь её.", job = busy.kind.title())))
+            .map_err(|busy| ApiError::conflict(crate::tr!(services::job_is_already, job = busy.kind.title())))
     }
 
     fn engine_card(&self, engine: EngineId, info: Option<&PlatformInfo>) -> EngineCard {
@@ -1147,7 +1131,9 @@ impl VoiceLabService {
         let fits = match info {
             Some(info) => verdict(spec, info),
             None => Verdict {
-                supported: false, reason: Some(crate::tr!("Проверяю компьютер…")), ..Verdict::default()
+                supported: false,
+                reason: Some(crate::tr!(services::checking_computer_2)),
+                ..Verdict::default()
             },
         };
         let installing = self.jobs.state().is_some_and(|job| {
@@ -1192,13 +1178,10 @@ impl VoiceLabService {
 
     fn availability(&self, info: Option<&PlatformInfo>) -> (bool, Option<String>) {
         if !self.own_speech {
-            return (
-                false,
-                Some(crate::tr!("Свой голосовой сервер не настроен (TTS_OWN_URL): свои голоса пока не зазвучат.")),
-            );
+            return (false, Some(crate::tr!(services::own_voice_server_is_not)));
         }
         let Some(info) = info else {
-            return (false, Some(crate::tr!("Проверяю компьютер…")));
+            return (false, Some(crate::tr!(services::checking_computer_2)));
         };
         if !ENGINE_IDS.iter().any(|engine| verdict(spec(*engine), info).supported) {
             return (false, verdict(spec(EngineId::Omnivoice), info).reason);
@@ -1221,7 +1204,7 @@ impl VoiceLabService {
     fn spec(&self, engine: &str) -> Result<&'static EngineSpec, ApiError> {
         EngineId::parse(engine)
             .map(spec)
-            .ok_or_else(|| ApiError::not_found(crate::tr!("нет модели {engine}", engine = engine)))
+            .ok_or_else(|| ApiError::not_found(crate::tr!(services::no_model_engine, engine = engine)))
     }
 
     /// The own voice chosen to speak (whatever the mode): it cannot be deleted.

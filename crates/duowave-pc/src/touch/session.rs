@@ -80,15 +80,6 @@ pub fn jpeg_size(bytes: &[u8]) -> Option<(u32, u32)> {
     None
 }
 
-/// The point of an act's first action that has one (`click`, `move`, `drag`): pixels of the last frame.
-pub fn point_in(input: &Map<String, Value>) -> Option<(f64, f64)> {
-    input.get("actions")?.as_array()?.iter().find_map(|action| {
-        let x = action.get("x")?.as_f64()?;
-        let y = action.get("y")?.as_f64()?;
-        Some((x, y))
-    })
-}
-
 impl Frame {
     /// The person took the mouse: Dexter let go and the session ended.
     pub fn took_control(&self) -> bool {
@@ -502,14 +493,10 @@ mod tests {
     }
 
     #[test]
-    fn a_frames_size_and_an_acts_point_are_read() {
+    fn a_frames_size_is_read() {
         // SOI, an APP0 of 2 bytes, then SOF0: precision, height 900, width 1440.
         let jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x02, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x03, 0x84, 0x05, 0xA0, 0x03];
         assert_eq!(jpeg_size(&jpeg), Some((1440, 900)));
         assert_eq!(jpeg_size(b"not a jpeg"), None);
-        let input =
-            json!({"actions": [{"type": "key", "keys": ["cmd", "a"]}, {"type": "click", "x": 700, "y": 450.5}]});
-        assert_eq!(point_in(input.as_object().unwrap()), Some((700.0, 450.5)));
-        assert_eq!(point_in(json!({"actions": []}).as_object().unwrap()), None);
     }
 }

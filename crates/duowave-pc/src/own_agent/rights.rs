@@ -148,7 +148,7 @@ pub fn allowed(hosts: &[String], host: &str) -> bool {
 /// stays. `hosts` replaces the list whole.
 pub fn changed(mut rights: Rights, body: &Value) -> Result<Rights, ApiError> {
     let Some(given) = body.as_object() else {
-        return Err(ApiError::bad_request(crate::tr!("Нужен объект с правами агента.")));
+        return Err(ApiError::bad_request(crate::tr!(own_agent::object_with_agent)));
     };
     for (field, right) in [
         ("sites", &mut rights.sites),
@@ -160,25 +160,21 @@ pub fn changed(mut rights: Rights, body: &Value) -> Result<Rights, ApiError> {
         *right = value
             .as_str()
             .and_then(Right::parse)
-            .ok_or_else(|| ApiError::bad_request(crate::tr!("{field}: allow, ask или never.", field = field)))?;
+            .ok_or_else(|| ApiError::bad_request(crate::tr!(own_agent::field_allow_ask, field = field)))?;
     }
     if let Some(hosts) = given.get("hosts") {
-        let list =
-            hosts.as_array().ok_or_else(|| ApiError::bad_request(crate::tr!("hosts: список адресов сайтов.")))?;
+        let list = hosts.as_array().ok_or_else(|| ApiError::bad_request(crate::tr!(own_agent::hosts_list_of)))?;
         let mut kept: Vec<String> = Vec::new();
         for host in list {
             let host = host.as_str().and_then(host_of).ok_or_else(|| {
-                ApiError::bad_request(crate::tr!(
-                    "Не похоже на адрес сайта: {host}",
-                    host = host.as_str().unwrap_or_default()
-                ))
+                ApiError::bad_request(crate::tr!(own_agent::this_does_not, host = host.as_str().unwrap_or_default()))
             })?;
             if !kept.contains(&host) {
                 kept.push(host);
             }
         }
         if kept.len() > HOSTS_MAX {
-            return Err(ApiError::bad_request(crate::tr!("Не больше {max} сайтов.", max = HOSTS_MAX)));
+            return Err(ApiError::bad_request(crate::tr!(own_agent::no_more_than, max = HOSTS_MAX)));
         }
         rights.hosts = kept;
     }

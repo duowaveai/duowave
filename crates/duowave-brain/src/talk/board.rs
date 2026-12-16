@@ -195,16 +195,12 @@ pub fn sees_task(work: &Work, reader: &Reader) -> bool {
 pub fn waits_of(work: &Work) -> Option<String> {
     // A ready thing whose keys or fields come before its yes (talk/ready.rs, `ready_ask`).
     if let Some(fill) = work.question.as_ref().and_then(|question| question.fill.as_ref()) {
-        return Some(if fill.keys {
-            crate::tr!("Ждёт ключа")
-        } else {
-            crate::tr!("Ждёт настроек")
-        });
+        return Some(if fill.keys { crate::tr!(works::waits_for_key) } else { crate::tr!(works::waits_for_settings) });
     }
     if !work.state.queued() {
         return None;
     }
-    super::due::waits_line(work).or_else(|| Some(crate::tr!("В очереди")))
+    super::due::waits_line(work).or_else(|| Some(crate::tr!(works::in_queue)))
 }
 
 /// A leader as the row and the chips show it. `agent:<id>` and `system:<id>` are a system's; `person:<id>` a person's.

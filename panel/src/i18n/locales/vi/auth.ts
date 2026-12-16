@@ -1,0 +1,53 @@
+// Vietnamese: a draft by scripts/i18n/draft-panel.mjs from en/auth.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/auth';
+
+const words: PartialTranslation<typeof ru> = {
+    passwordShort: 'Mật khẩu cần ít nhất 8 ký tự.',
+    passwordsDiffer: 'Hai mật khẩu không khớp.',
+    codeNeeded: 'Nhập mã cài đặt: trình cài đặt hoặc nhật ký DuoWave đã hiển thị mã này.',
+    nameNeeded: 'Nhập tên của bạn.',
+    welcome: 'Chào mừng đến với DuoWave',
+    panel: 'Bảng điều khiển',
+    setupSteps: 'Đầu tiên hãy đặt mật khẩu quản trị viên: ai đặt trước sẽ quản lý Bảng điều khiển. Sau đó bạn chọn nơi DuoWave chạy và việc nó sẽ làm.',
+    loginNamed: 'Nhập tên và mật khẩu mà quản trị viên đã tạo cho bạn.',
+    loginPassword: 'Nhập mật khẩu quản trị viên.',
+    setupCode: 'Mã cài đặt',
+    setupCodeHint: 'Tìm dòng “cài đặt bảng điều khiển lần đầu” trong nhật ký DuoWave. Trên Mac nằm ở logs/duowave.log, trong Docker lệnh docker compose logs gateway sẽ hiển thị.',
+    setupCodeHintStation: (address: string) =>
+        `Trình cài đặt đã hiển thị mã này ở cuối quá trình cài trên Loa. Nếu mất mã, chạy lệnh này trong Terminal của máy tính: ssh -p 2222 root@${address} "grep 'cài đặt bảng điều khiển lần đầu' /data/opt/duowave/gateway/gateway.log | tail -n 1"`,
+    name: 'Tên',
+    adminPassword: 'Mật khẩu quản trị viên',
+    password: 'Mật khẩu',
+    passwordPlaceholder: 'Từ 8 ký tự trở lên',
+    passwordAgain: 'Nhập lại mật khẩu',
+    wait: 'Chờ một chút…',
+    saveAndEnter: 'Lưu và đăng nhập',
+    enter: 'Đăng nhập',
+    setupNoteCode: 'Bạn đang cài đặt từ một máy tính khác với máy đang chạy DuoWave, nên cần mã. Mật khẩu được lưu trong cơ sở dữ liệu của DuoWave dưới dạng mã băm.',
+    setupNote: 'Mật khẩu được lưu trong cơ sở dữ liệu của DuoWave dưới dạng mã băm. Bạn có thể thêm người và quyền của họ sau: “Cài đặt” → “Người và truy cập”.',
+    loginNote: 'Bảng điều khiển sẽ ghi nhớ thiết bị này trong một tháng.',
+    codeTitle: 'Mã từ Ứng dụng',
+    codeLead: 'Bạn đang đăng nhập từ bên ngoài Ngôi nhà. Mở ứng dụng mã trên điện thoại và nhập mã DuoWave.',
+    code: 'Mã',
+    recoveryCode: 'Mã khôi phục',
+    useRecovery: 'Không có mã? Đăng nhập bằng mã khôi phục',
+    useCode: 'Nhập mã từ Ứng dụng',
+    codeNeeded6: 'Nhập sáu chữ số từ Ứng dụng.',
+    recoveryNeeded: 'Nhập mã khôi phục.',
+    remember: 'Ghi nhớ thiết bị này trong 30 ngày',
+    rememberNote: 'Sau đó chỉ cần mật khẩu ở đây. Đừng đánh dấu trên thiết bị của người khác.',
+    back: 'Quay lại',
+    codeNote: 'Ở ngoài Ngôi nhà bạn cần mật khẩu và một mã. Phiên đăng nhập có hiệu lực một tháng kể từ lần dùng cuối.',
+    windowOnly: 'Chưa có mật khẩu để đăng nhập từ trình duyệt. Hãy mở Ứng dụng DuoWave trên máy tính đã cài nó.',
+    windowOnlyHow: 'Mật khẩu được đặt trong Ứng dụng: Cài đặt → Thiết bị → Thêm thiết bị. Với mật khẩu đó bạn cũng có thể đăng nhập từ điện thoại.',
+    firstPasswordLead: 'Hãy đặt mật khẩu. Với mật khẩu này bạn có thể đăng nhập vào Bảng điều khiển từ điện thoại và các thiết bị khác.',
+    firstPasswordNew: 'Mật khẩu mới, ít nhất 8 ký tự',
+    firstPasswordRepeat: 'Nhập lại lần nữa',
+    firstPasswordSave: 'Đặt mật khẩu',
+    firstPasswordSaving: 'Đang đặt…',
+    firstPasswordNote: 'Sau đó DuoWave bắt đầu lắng nghe trên mạng gia đình. Cửa sổ Ứng dụng sẽ tự kết nối lại.',
+    firstPasswordSpeaker: 'Hãy đặt mật khẩu trước khi thiết lập Loa. Với mật khẩu này, Loa, điện thoại và máy tính khác sẽ tìm thấy Ngôi nhà này.',
+};
+
+export default words;

@@ -1,0 +1,62 @@
+// Indonesian: a draft by scripts/i18n/draft-panel.mjs from en/variants.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/variants';
+
+const id: PartialTranslation<typeof ru> = {
+    title: 'Tempat pendengaran, pemikiran dan suara berjalan',
+    variant: {
+        advised: 'Sesuai saran kami',
+        local: 'Di komputer ini',
+        cloud: 'Lewat internet',
+        own: 'Atur sendiri',
+    },
+    variantSub: {
+        advised: 'Pendengaran dan suara berjalan di komputer ini. AI Anda berpikir.',
+        local: 'Semua berjalan di komputer ini. Tidak ada yang lewat internet.',
+        cloud: 'Semua berjalan lewat internet. Tidak perlu mengunduh apa pun.',
+        own: 'Anda memilih setiap bagian sendiri.',
+    },
+    parts: { hearing: 'Pendengaran', thinking: 'Pemikiran', voice: 'Suara' },
+    side: { here: 'di komputer ini', cloud: 'lewat internet', none: 'belum dipilih' },
+    preparing: 'bersiap',
+    preparingPercent: (percent: number) => `bersiap, ${percent}%`,
+    failed: 'tidak berfungsi',
+    fix: {
+        retry: 'Coba lagi',
+        brain: 'Pilih AI',
+        key: 'Tempel kunci',
+        voice: 'Pilih suara',
+        windows: 'Buka Windows Security',
+        cloud: 'Suara lewat internet',
+        language: '',
+    },
+    cannotYet: 'Belum bisa.',
+    ownLead: 'Di varian atur sendiri, Anda memilih setiap bagian sendiri. Label di sebelah kanan menunjukkan apakah tetap di komputer atau lewat internet.',
+    hearingTitle: 'Mendengar dengan apa',
+    first: 'yang pertama untuk bahasa Anda',
+    better: 'lebih akurat untuk bahasa Anda',
+    serving: 'sedang mendengar',
+    downloaded: (mb: number) => `${mb} MB, sudah diunduh.`,
+    toDownload: (mb: number) => `${mb} MB.`,
+    download: 'Unduh',
+    choose: 'Pilih',
+    cloudHearing: 'Layanan di internet',
+    cloudHearingSub: 'OpenAI atau Groq. Tidak perlu mengunduh apa pun.',
+    cloudVoice: 'Suara dari internet',
+    cloudVoiceSub: 'Suara OpenAI. Layanan ini mengenakan biaya untuk setiap jawaban.',
+    hereVoice: 'Suara komputer ini',
+    thinkingChange: 'Ganti',
+    voiceChips: 'Suara jawaban',
+    voiceMore: 'Suara dan karakter lainnya',
+    voiceInstalling: (title: string) => `Memasang suara “${title}”.`,
+    bridge: 'Mendengar lewat internet selama mengunduh',
+    bridgeOn: 'Selama model diunduh, internet yang mendengar.',
+    bridgeOff: 'Tunggu modelnya',
+    details: 'Selengkapnya',
+    firstNote: 'DuoWave lebih dulu mengunduh model pendengaran kecil untuk bahasa Anda, supaya Anda lebih cepat mulai. Model yang lebih akurat bisa diunduh nanti.',
+    keyNote: 'Kunci OpenAI atau Groq langsung dipakai untuk pendengaran, suara dan pemikiran.',
+    changing: 'Mengganti…',
+    sameRows: 'Tiga baris yang sama ada di Pengaturan, di bagian Suara.',
+};
+
+export default id;

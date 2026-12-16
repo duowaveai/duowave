@@ -43,15 +43,13 @@ const WAITING: usize = 5;
 const STALE: Duration = Duration::from_secs(600);
 /// The station's answers to the computer.
 pub fn not_taken() -> String {
-    crate::tr!(
-        "Колонка не берёт сообщения у компьютера: в её «Доме» у компьютера выключены «Сообщения» («Не брать у него…»)."
-    )
+    crate::tr!(placement::speaker_does_not_take)
 }
 pub fn only_pair() -> String {
-    crate::tr!("Сообщения колонке передаёт только компьютер пары.")
+    crate::tr!(placement::only_pair_s)
 }
 pub fn busy() -> String {
-    crate::tr!("Колонка ещё не проиграла прежние голосовые сообщения.")
+    crate::tr!(placement::speaker_has_not_yet)
 }
 
 /// What the station says when the message cannot go.
@@ -192,9 +190,9 @@ pub async fn keep_voice(config: &Arc<Config>, voice: &str) -> Result<PathBuf, Ap
     use base64::Engine as _;
     let audio = base64::engine::general_purpose::STANDARD
         .decode(voice)
-        .map_err(|_| ApiError::bad_request(crate::tr!("voice: base64 голосового сообщения")))?;
+        .map_err(|_| ApiError::bad_request(crate::tr!(placement::voice_voice_message)))?;
     if audio.len() > VOICE_LIMIT {
-        return Err(ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, crate::tr!("Голосовое сообщение больше 2 МБ.")));
+        return Err(ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, crate::tr!(placement::voice_message_is)));
     }
     let dir = waiting_room(config);
     if waiting(&dir) >= WAITING {
@@ -255,10 +253,10 @@ pub async fn receive(
     if home_server.configured().is_none() || !home_server.serves("messages") {
         return Err(ApiError::conflict(not_taken()));
     }
-    let request: Value = serde_json::from_slice(&body)
-        .map_err(|_| ApiError::bad_request(crate::tr!("JSON: {from, text | voice, at}")))?;
+    let request: Value =
+        serde_json::from_slice(&body).map_err(|_| ApiError::bad_request(crate::tr!(placement::json_from_text)))?;
     let field = |name: &str| request.get(name).and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty());
-    let from = field("from").ok_or_else(|| ApiError::bad_request(crate::tr!("from: от кого сообщение")))?.to_string();
+    let from = field("from").ok_or_else(|| ApiError::bad_request(crate::tr!(placement::from_who_message)))?.to_string();
     let text = field("text").map(str::to_string);
     let at = field("at").unwrap_or("-").to_string();
     let file = match field("voice") {
@@ -266,7 +264,7 @@ pub async fn receive(
         Some(voice) => Some(keep_voice(&config, voice).await?),
     };
     if file.is_none() && text.is_none() {
-        return Err(ApiError::bad_request(crate::tr!("text или voice: что сказать")));
+        return Err(ApiError::bad_request(crate::tr!(placement::text_or_voice)));
     }
     tracing::info!(
         "home server: a {} from «{from}» (at {at}) came from the computer's bot",

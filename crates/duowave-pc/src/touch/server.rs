@@ -182,7 +182,7 @@ impl Server {
             if let Some(server) = running.take() {
                 end(server).await;
             }
-            self.fell(crate::tr!("Сервер Dexter-1 перестал отвечать."));
+            self.fell(crate::tr!(touch::dexter_1_server));
         }
         if locked(&self.shown).paused {
             return Err(Down::Paused);
@@ -194,7 +194,7 @@ impl Server {
         let mut server = match self.spawn() {
             Ok(server) => server,
             Err(why) => {
-                self.fell(crate::tr!("Сервер Dexter-1 не запустился: {error}", error = why));
+                self.fell(crate::tr!(touch::dexter_1_server_did, error = why));
                 return Err(Down::Failed(why));
             }
         };
@@ -202,11 +202,7 @@ impl Server {
         loop {
             if let Ok(Some(status)) = server.child.try_wait() {
                 let line = last_line(&self.log());
-                self.fell(crate::tr!(
-                    "Сервер Dexter-1 остановился при запуске ({status}): {line}",
-                    status = status,
-                    line = line
-                ));
+                self.fell(crate::tr!(touch::dexter_1_server_stopped, status = status, line = line));
                 return Err(Down::Failed(format!("{status}: {line}")));
             }
             if probe(server.port).await == Probe::Ready {
@@ -219,7 +215,7 @@ impl Server {
             }
             if started.elapsed() > START_WITHIN {
                 end(server).await;
-                self.fell(crate::tr!("Сервер Dexter-1 не ответил за {seconds} с.", seconds = START_WITHIN.as_secs()));
+                self.fell(crate::tr!(touch::dexter_1_server_did_not, seconds = START_WITHIN.as_secs()));
                 return Err(Down::Slow(START_WITHIN.as_secs()));
             }
             tokio::select! {

@@ -57,7 +57,7 @@ impl AppServers for Service {
         let mcp = self.0.upgrade();
         let (server, tool) = (server.to_string(), tool.to_string());
         Box::pin(async move {
-            let mcp = mcp.ok_or_else(|| crate::tr!("Подключения остановлены."))?;
+            let mcp = mcp.ok_or_else(|| crate::tr!(plugins::connections_are_stopped))?;
             mcp.app_call(&server, &tool, arguments, &cancel).await
         })
     }
@@ -140,8 +140,8 @@ impl Provider for Mcp {
     fn asking(&self, address: &Address, _handle: &str, _level: Level) -> Option<String> {
         let (server, tool) = self.named(address)?;
         Some(match tool {
-            Some(tool) => crate::tr!("звать «{tool}» у подключения «{title}»", tool = tool.title, title = server.title),
-            None => crate::tr!("звать подключение «{title}»", title = server.title),
+            Some(tool) => crate::tr!(plugins::call_tool_of, tool = tool.title, title = server.title),
+            None => crate::tr!(plugins::call_connection_title, title = server.title),
         })
     }
 
@@ -149,13 +149,13 @@ impl Provider for Mcp {
         let servers = self.servers.clone();
         Box::pin(async move {
             if letter.from.kind() != address::APP {
-                return Err(BusError::Denied(crate::tr!("Подключения дома зовут через шину только приложения.")));
+                return Err(BusError::Denied(crate::tr!(plugins::only_apps_call)));
             }
             let server = letter.to.name().unwrap_or_default().to_string();
             let arguments = match letter.input {
                 Value::Object(arguments) => arguments,
                 Value::Null => Map::new(),
-                _ => return Err(BusError::Failed(crate::tr!("Данные инструмента должны быть объектом JSON."))),
+                _ => return Err(BusError::Failed(crate::tr!(plugins::tool_s_input))),
             };
             servers
                 .call(&server, &letter.handle, arguments, letter.trail.cancel.clone())

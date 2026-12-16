@@ -1,8 +1,8 @@
 //! The layer over the screen while «Управление экраном» acts (docs/plans/touch-ux.md, «B», items 2 and 7): one window
-//! of the app with the panel's page `#/screen-layer`. Most of the time a badge beside the pointer that says the step,
-//! every click going through it. When a step would send, pay, publish or delete, the same window becomes the question
-//! in place, beside what it would press: it takes clicks then, and only on itself. «Покажи»'s marks and a try's planned
-//! presses cover the main screen for their seconds, every click going through. The border (border.rs) stays the
+//! of the app with the panel's page `#/screen-layer`. Most of the time a dot of the work's state just above and right
+//! of the pointer's tip (16.12, the owner: the step's words were cut off there and stand in the pill; then the mark was
+//! in the way too: «точечка — нормально»), every click going through it. A question stands in the pill only. «Покажи»'s marks and a try's
+//! planned presses cover the main screen for their seconds, every click going through. The border (border.rs) stays the
 //! frame of the whole screen; this is what the eye is on. Neither shows in Dexter's frames: DuoWave's own windows are
 //! left out of them (touch/session.rs, `hidden_app_pid`).
 
@@ -17,11 +17,10 @@ use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Url, WebviewUrl, W
 use crate::engine::Gateway;
 
 const LABEL: &str = "screen-layer";
-/// The badge, and the question in place, in points.
-const BADGE: (f64, f64) = (260.0, 40.0);
-const ASK: (f64, f64) = (340.0, 170.0);
+/// The badge in points: the dot with room for its ring.
+const BADGE: (f64, f64) = (18.0, 18.0);
 /// Where the badge sits from the pointer's tip.
-const BESIDE: (f64, f64) = (18.0, 20.0);
+const BESIDE: (f64, f64) = (6.0, -16.0);
 /// How often the badge follows the pointer.
 const FOLLOW_EVERY: Duration = Duration::from_millis(30);
 
@@ -46,46 +45,21 @@ pub fn show(app: &AppHandle, layer: Option<Layer>) {
     };
     let Some(window) = window(app) else { return };
     tell(&window, &layer);
-    match &layer.ask {
-        Some(ask) => {
-            let _ = window.set_size(LogicalSize::new(ASK.0, ASK.1));
-            let (x, y) = match ask.at.zip(screen(app)) {
-                Some(((fx, fy), (width, height))) => {
-                    // Beside the point, above it when there is room: the press's target stays visible.
-                    let (px, py) = (fx * width, fy * height);
-                    let x = (px - ASK.0 / 2.0).clamp(8.0, (width - ASK.0 - 8.0).max(8.0));
-                    let y = if py - ASK.1 - 16.0 > 32.0 {
-                        py - ASK.1 - 16.0
-                    } else {
-                        (py + 24.0).min(height - ASK.1 - 8.0)
-                    };
-                    (x, y)
-                }
-                None => pointer(app).map_or((200.0, 200.0), |(x, y)| (x + BESIDE.0, y + BESIDE.1)),
-            };
-            let _ = window.set_position(LogicalPosition::new(x, y));
-            let _ = window.set_ignore_cursor_events(false);
-        }
+    if layer.marks.is_empty() {
+        let _ = window.set_size(LogicalSize::new(BADGE.0, BADGE.1));
+        let _ = window.set_ignore_cursor_events(true);
+        follow(app);
+    } else {
         // «Покажи»'s marks and a try's: the whole main screen, every click going through.
-        None if !layer.marks.is_empty() => {
-            let (width, height) = screen(app).unwrap_or((1440.0, 900.0));
-            let _ = window.set_size(LogicalSize::new(width, height));
-            let _ = window.set_position(LogicalPosition::new(0.0, 0.0));
-            let _ = window.set_ignore_cursor_events(true);
-        }
-        None => {
-            let _ = window.set_size(LogicalSize::new(BADGE.0, BADGE.1));
-            let _ = window.set_ignore_cursor_events(true);
-            follow(app);
-        }
+        let (width, height) = screen(app).unwrap_or((1440.0, 900.0));
+        let _ = window.set_size(LogicalSize::new(width, height));
+        let _ = window.set_position(LogicalPosition::new(0.0, 0.0));
+        let _ = window.set_ignore_cursor_events(true);
     }
     crate::strip::front_without_focus(&window);
 }
 
 fn tell(window: &tauri::WebviewWindow, layer: &Layer) {
-    let ask = layer.ask.as_ref().map_or("null".to_string(), |ask| {
-        serde_json::json!({ "work": ask.work, "seconds": ask.seconds }).to_string()
-    });
     let marks: Vec<serde_json::Value> = layer
         .marks
         .iter()
@@ -102,7 +76,7 @@ fn tell(window: &tauri::WebviewWindow, layer: &Layer) {
         .collect();
     let told = serde_json::json!({ "tone": layer.tone, "word": layer.word, "marks": marks }).to_string();
     let _ = window.eval(format!(
-        "window.__duowaveLayer=Object.assign({told},{{ask:{ask}}});window.dispatchEvent(new Event('duowave-layer'));"
+        "window.__duowaveLayer={told};window.dispatchEvent(new Event('duowave-layer'));"
     ));
 }
 
@@ -133,9 +107,7 @@ fn follow(app: &AppHandle) {
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(FOLLOW_EVERY);
-            let badge = locked(&NOW)
-                .as_ref()
-                .is_some_and(|layer| layer.ask.is_none() && layer.marks.is_empty());
+            let badge = locked(&NOW).as_ref().is_some_and(|layer| layer.marks.is_empty());
             if !badge {
                 break;
             }

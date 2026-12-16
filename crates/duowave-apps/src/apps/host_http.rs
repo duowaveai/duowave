@@ -59,10 +59,7 @@ fn refused(status: StatusCode, message: impl AsRef<str>) -> Response {
 /// The app by its token, from this machine only; the refusal to answer otherwise.
 fn app_of(plugins: &PluginHost, peer: std::net::SocketAddr, headers: &HeaderMap) -> Result<AppHost, Box<Response>> {
     if !peer.ip().is_loopback() {
-        return Err(Box::new(refused(
-            StatusCode::FORBIDDEN,
-            crate::tr!("Host API приложений — только с этого компьютера"),
-        )));
+        return Err(Box::new(refused(StatusCode::FORBIDDEN, crate::tr!(services::apps_host_api))));
     }
     let token = headers
         .get(header::AUTHORIZATION)
@@ -71,7 +68,7 @@ fn app_of(plugins: &PluginHost, peer: std::net::SocketAddr, headers: &HeaderMap)
         .unwrap_or_default();
     plugins
         .app_host(token)
-        .ok_or_else(|| Box::new(refused(StatusCode::UNAUTHORIZED, crate::tr!("нет такого приложения: токен не тот"))))
+        .ok_or_else(|| Box::new(refused(StatusCode::UNAUTHORIZED, crate::tr!(services::no_such_app))))
 }
 
 type Peer = ConnectInfo<std::net::SocketAddr>;
@@ -139,7 +136,7 @@ async fn kv_set(
     match app_of(&plugins, peer, &headers) {
         Ok((_, host)) => {
             let Ok(value) = serde_json::from_slice::<Value>(&body) else {
-                return refused(StatusCode::BAD_REQUEST, crate::tr!("значение — JSON"));
+                return refused(StatusCode::BAD_REQUEST, crate::tr!(services::value_is_json));
             };
             match host.kv_set(&key, value) {
                 Ok(()) => StatusCode::NO_CONTENT.into_response(),
@@ -281,7 +278,7 @@ async fn task_start(
             );
             match started {
                 Ok(task) => {
-                    host.log("info", &crate::tr!("задача «{title}» начата", title = task.title));
+                    host.log("info", &crate::tr!(services::task_title_started, title = task.title));
                     (StatusCode::CREATED, Json(task)).into_response()
                 }
                 Err(error) => task_refused(error),
@@ -362,18 +359,18 @@ async fn task_end(
                 "done" => Outcome::Done(body.get_mut("result").map(Value::take)),
                 "fail" => Outcome::Failed(body.get("error").and_then(Value::as_str).unwrap_or_default().to_string()),
                 "cancelled" => Outcome::Cancelled,
-                _ => return refused(StatusCode::NOT_FOUND, crate::tr!("задачу заканчивают done, fail или cancelled")),
+                _ => return refused(StatusCode::NOT_FOUND, crate::tr!(services::task_is_ended)),
             };
             match tasks.finish(&id, &task, outcome) {
                 Ok(task) => {
                     let how = match (&task.state, &task.error) {
                         (crate::tasks::TaskState::Failed, Some(error)) => {
-                            crate::tr!("не получилась: {error}", error = error)
+                            crate::tr!(services::failed_error, error = error)
                         }
-                        (crate::tasks::TaskState::Cancelled, _) => crate::tr!("отменена").to_string(),
-                        _ => crate::tr!("готова").to_string(),
+                        (crate::tasks::TaskState::Cancelled, _) => crate::tr!(placement::cancelled).to_string(),
+                        _ => crate::tr!(placement::done).to_string(),
                     };
-                    host.log("info", &crate::tr!("задача «{title}» {how}", title = task.title, how = how));
+                    host.log("info", &crate::tr!(services::task_title_how, title = task.title, how = how));
                     Json(task).into_response()
                 }
                 Err(error) => task_refused(error),

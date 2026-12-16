@@ -126,13 +126,12 @@ impl MediaEngine {
 
     /// A key to one file — a photo, a video or a sound by its bytes; else why not, in words.
     pub fn give(&self, path: &Path, grant: Grant) -> Result<Link, String> {
-        let meta = std::fs::metadata(path).map_err(|_| crate::tr!("файла нет"))?;
+        let meta = std::fs::metadata(path).map_err(|_| crate::tr!(plugins::there_is_no_such))?;
         if !meta.is_file() {
-            return Err(crate::tr!("это папка, а не файл"));
+            return Err(crate::tr!(plugins::this_is_folder_not));
         }
         let name = path.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
-        let sniffed = sniff_file(path)
-            .ok_or_else(|| crate::tr!("«{name}» — не фото, не видео и не звук", name = name.clone()))?;
+        let sniffed = sniff_file(path).ok_or_else(|| crate::tr!(plugins::name_is_not, name = name.clone()))?;
         let title = name.rsplit_once('.').map(|(stem, _)| stem.to_string()).filter(|stem| !stem.is_empty());
         let title = title.unwrap_or(name);
         let now = Instant::now();
@@ -228,8 +227,8 @@ pub fn picture_now(path: &Path, sniffed: Sniffed, side: u32, kept: &Path) -> Res
     match sniffed.kind {
         Kind::Image => preview::preview(path, side, kept),
         Kind::Video => probe::cover(path, sniffed, side, kept),
-        Kind::Audio => Err(crate::tr!("у звука нет картинки")),
-        Kind::Model => Err(crate::tr!("у 3D-модели нет картинки")),
+        Kind::Audio => Err(crate::tr!(plugins::sound_has_no)),
+        Kind::Model => Err(crate::tr!(plugins::n_3d_model_has)),
     }
 }
 

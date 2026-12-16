@@ -140,7 +140,8 @@ pub fn upgrade(upgrade: WebSocketUpgrade, relay: Relay) -> axum::response::Respo
 pub async fn serve(socket: WebSocket, relay: Relay) {
     let (mut out, mut incoming) = socket.split();
     let Some(_running) = Running::take() else {
-        let _ = send(&mut out, &json!({ "t": "why", "text": crate::tr!("Клавиатуру уже слушают несколько страниц. Закройте лишние."), "end": true })).await;
+        let _ = send(&mut out, &json!({ "t": "why", "text": crate::tr!(devices::several_pages_already), "end": true }))
+            .await;
         let _ = out.send(WsMessage::Close(Some(CloseFrame { code: 1008, reason: "full".into() }))).await;
         return;
     };
@@ -452,11 +453,11 @@ async fn page_frame(relay: &Relay, legs: &mut [Leg], frame: Value, now: i64) -> 
     };
     match kind.as_str() {
         "ping" => return Some(json!({ "t": "pong", "at": frame.get("at"), "now": now })),
-        "not-json" => return failed(crate::tr!("не JSON")),
+        "not-json" => return failed(crate::tr!(placement::not_json)),
         "resume" => {
             let old = locked(&RESUMES).remove(&field("token"));
             let Some((_, tokens)) = old else {
-                return failed(crate::tr!("Прежний канал уже закрыт."));
+                return failed(crate::tr!(placement::previous_channel_is));
             };
             for leg in legs.iter() {
                 if let Some(token) = tokens.get(&leg.place.id) {
@@ -479,7 +480,7 @@ async fn page_frame(relay: &Relay, legs: &mut [Leg], frame: Value, now: i64) -> 
             // The place's first keyboard that sounds, by the id it knows.
             let output = legs[index].devices.iter().find_map(|device| device.get("output").and_then(Value::as_str));
             let Some(output) = output.map(str::to_string) else {
-                return failed(crate::tr!("Клавиатуры, которая звучит, сейчас нет: её отключили?"));
+                return failed(crate::tr!(devices::there_is_no));
             };
             let mut frame = frame;
             frame["d"] = Value::String(output);
@@ -496,10 +497,10 @@ async fn page_frame(relay: &Relay, legs: &mut [Leg], frame: Value, now: i64) -> 
                 let _ = legs[index].to.send(frame).await;
                 None
             }
-            None => failed(crate::tr!("Такой клавиатуры нет: её отключили?")),
+            None => failed(crate::tr!(placement::there_is_no_such)),
         };
     }
-    failed(crate::tr!("Кадр «{other}» не знаю.", other = kind))
+    failed(crate::tr!(placement::unknown_frame_other, other = kind))
 }
 
 /// This gateway's own keyboards as one leg: an owner of the app, as a page's socket would have.
@@ -564,8 +565,8 @@ async fn open(
     url: &str,
     key: &str,
 ) -> Result<tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>, String> {
-    let mut request = url.into_client_request().map_err(|_| crate::tr!("Адрес Турбо не читается."))?;
-    let bearer = format!("Bearer {key}").parse().map_err(|_| crate::tr!("Ключ Турбо не читается."))?;
+    let mut request = url.into_client_request().map_err(|_| crate::tr!(devices::turbo_s_address))?;
+    let bearer = format!("Bearer {key}").parse().map_err(|_| crate::tr!(devices::turbo_s_key))?;
     request.headers_mut().insert(axum::http::header::AUTHORIZATION, bearer);
     let config = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
         .max_message_size(Some(READ_LIMIT))
@@ -580,11 +581,9 @@ async fn open(
                 .as_ref()
                 .and_then(|body| serde_json::from_slice::<Value>(body).ok())
                 .and_then(|body| body.get("message").and_then(Value::as_str).map(str::to_string));
-            Err(words.unwrap_or_else(|| {
-                crate::tr!("Турбо не открыло клавиатуру (HTTP {status}).", status = response.status().as_u16())
-            }))
+            Err(words.unwrap_or_else(|| crate::tr!(devices::turbo_did_not, status = response.status().as_u16())))
         }
-        _ => Err(crate::tr!("Турбо не ответило.")),
+        _ => Err(crate::tr!(devices::turbo_did_not_answer)),
     }
 }
 
@@ -604,7 +603,7 @@ async fn remote_leg(
         let stream = match open(&url, &key).await {
             Ok(stream) => stream,
             Err(why) => {
-                let text = crate::tr!("{name}: {why}", name = name, why = why);
+                let text = crate::tr!(devices::name_why, name = name, why = why);
                 let _ = up.send((index, json!({ "t": "why", "text": text, "end": true }))).await;
                 return;
             }
@@ -658,7 +657,7 @@ async fn remote_leg(
                 },
             }
         }
-        let text = crate::tr!("Клавиатура отключилась, потому что {name} не на связи.", name = name);
+        let text = crate::tr!(devices::keyboard_is_gone, name = name);
         let _ = up.send((index, json!({ "t": "why", "text": text, "end": true }))).await;
         return;
     }
@@ -685,7 +684,7 @@ async fn linked_leg(
         let response = match events(&client, &base, &key).await {
             Ok(response) => response,
             Err(why) => {
-                let text = crate::tr!("{name}: {why}", name = name, why = why);
+                let text = crate::tr!(devices::name_why, name = name, why = why);
                 let _ = up.send((index, json!({ "t": "why", "text": text, "end": true }))).await;
                 return;
             }
@@ -739,7 +738,7 @@ async fn linked_leg(
                 _ = tokio::time::sleep_until((last_heard + SILENT).into()) => break,
             }
         }
-        let text = crate::tr!("Клавиатура отключилась, потому что {name} не на связи.", name = name);
+        let text = crate::tr!(devices::keyboard_is_gone, name = name);
         let _ = up.send((index, json!({ "t": "why", "text": text, "end": true }))).await;
         return;
     }
@@ -808,7 +807,7 @@ async fn refusal(response: reqwest::Response) -> String {
     body.get("message")
         .and_then(Value::as_str)
         .map(str::to_string)
-        .unwrap_or_else(|| crate::tr!("Турбо не открыло клавиатуру (HTTP {status}).", status = status))
+        .unwrap_or_else(|| crate::tr!(devices::turbo_did_not, status = status))
 }
 
 /// The long answer of a Турбо's notes over the link: its first word within the time of a request at home.
@@ -816,7 +815,7 @@ async fn events(client: &reqwest::Client, base: &str, key: &str) -> Result<reqwe
     let asked = client.get(format!("{base}/events")).bearer_auth(key).send();
     let response = match tokio::time::timeout(CONNECT_WAIT, asked).await {
         Ok(Ok(response)) => response,
-        _ => return Err(crate::tr!("Турбо не ответило.")),
+        _ => return Err(crate::tr!(devices::turbo_did_not_answer)),
     };
     if !response.status().is_success() {
         return Err(refusal(response).await);
@@ -839,7 +838,7 @@ async fn post_frame(
         .json(&json!({ "token": token, "frame": frame }))
         .send()
         .await
-        .map_err(|_| crate::tr!("Турбо не ответило."))?;
+        .map_err(|_| crate::tr!(devices::turbo_did_not_answer))?;
     if !response.status().is_success() {
         return Err(refusal(response).await);
     }

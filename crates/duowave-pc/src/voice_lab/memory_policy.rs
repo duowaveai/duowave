@@ -67,24 +67,17 @@ pub struct Admission {
 pub fn words(tight: &Tight) -> String {
     let gb = |mb: u64| gb(mb as f64);
     match *tight {
-        Tight::Pressure => crate::tr!("Системе уже не хватает ОЗУ — лучше подождать или закрыть тяжёлые программы."),
-        Tight::Swap => crate::tr!("Компьютеру сейчас не хватает ОЗУ, идёт подкачка с диска — лучше подождать минуту."),
-        Tight::Video { free_mb, need_mb } => crate::tr!(
-            "Видеопамяти свободно {free} ГБ, а нужно около {need} ГБ.",
-            free = gb(free_mb),
-            need = gb(need_mb)
-        ),
-        Tight::Reserve { free_mb, need_mb, reserve_mb } => crate::tr!(
-            "ОЗУ впритык: свободно {free} ГБ, нужно около {need} ГБ, а {reserve} ГБ держу для колонки — она может подтормаживать.",
-            free = gb(free_mb),
-            need = gb(need_mb),
-            reserve = gb(reserve_mb)
-        ),
-        Tight::Short { free_mb, need_mb } => crate::tr!(
-            "ОЗУ мало: свободно {free} ГБ, а нужно около {need} ГБ — Мак начнёт подкачку с диска, колонка будет подтормаживать.",
-            free = gb(free_mb),
-            need = gb(need_mb)
-        ),
+        Tight::Pressure => crate::tr!(services::system_is_already),
+        Tight::Swap => crate::tr!(services::computer_is_swapping),
+        Tight::Video { free_mb, need_mb } => {
+            crate::tr!(services::free_gb_of_video, free = gb(free_mb), need = gb(need_mb))
+        }
+        Tight::Reserve { free_mb, need_mb, reserve_mb } => {
+            crate::tr!(services::memory_is_tight, free = gb(free_mb), need = gb(need_mb), reserve = gb(reserve_mb))
+        }
+        Tight::Short { free_mb, need_mb } => {
+            crate::tr!(services::memory_is_low, free = gb(free_mb), need = gb(need_mb))
+        }
     }
 }
 
@@ -200,14 +193,11 @@ impl MemoryWatch {
 pub fn stop_message(reason: StopReason, limit: u64) -> String {
     match reason {
         StopReason::Memory => {
-            crate::tr!(
-                "Остановлено: модель заняла больше {limit} ГБ — намного больше обычного, похоже на сбой.",
-                limit = gb(limit as f64)
-            )
+            crate::tr!(services::stopped_model_took, limit = gb(limit as f64))
         }
-        StopReason::Pressure => crate::tr!("Остановлено: системе стало не хватать ОЗУ — колонка важнее."),
+        StopReason::Pressure => crate::tr!(services::stopped_system_started),
         StopReason::Swap => {
-            crate::tr!("Остановлено: компьютеру не хватило ОЗУ, началась подкачка с диска — колонка важнее.")
+            crate::tr!(services::stopped_computer_started)
         }
     }
 }

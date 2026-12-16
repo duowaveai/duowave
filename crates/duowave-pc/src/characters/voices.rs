@@ -245,9 +245,7 @@ impl CharacterVoices {
     pub fn before_removal(&self, package: &str) -> Result<(), ApiError> {
         let prefix = format!("c-{package}-");
         match self.speaking() {
-            Some(id) if id.starts_with(&prefix) => Err(ApiError::conflict(crate::tr!(
-                "Голос этого персонажа говорит сейчас — сначала выберите другой голос."
-            ))),
+            Some(id) if id.starts_with(&prefix) => Err(ApiError::conflict(crate::tr!(services::this_character_s))),
             _ => Ok(()),
         }
     }
@@ -326,12 +324,10 @@ impl CharacterVoices {
         let engines = self.own.engines().await;
         let Some((engine, _made)) = self.pick(character, &engines) else {
             let no_room = engines.iter().any(|engine| engine.status == "missing" && !self.fits(engine));
-            let room =
-                no_room.then(|| crate::tr!("Модели голоса этого персонажа не помещаются на диск этого компьютера."));
-            let reason =
-                room.or_else(|| engines.iter().find_map(|engine| engine.reason.clone())).unwrap_or_else(|| {
-                    crate::tr!("Голос этого персонажа здесь не зазвучит: ни одна его модель тут не работает.")
-                });
+            let room = no_room.then(|| crate::tr!(placement::this_character_s));
+            let reason = room
+                .or_else(|| engines.iter().find_map(|engine| engine.reason.clone()))
+                .unwrap_or_else(|| crate::tr!(services::this_character_s_voice));
             let state = if fallback.is_some() { VoiceState::Fallback } else { VoiceState::Unsupported };
             return VoiceView { state, fallback, reason: Some(reason), ..VoiceView::none() };
         };

@@ -136,6 +136,16 @@ async fn the_agents_container_is_never_at_home() {
         let app = app.clone();
         async move { Caller::from_request_parts(&mut parts, &app).await.unwrap().zone }
     };
-    assert_eq!(zone_from("192.168.1.30").await, Zone::Remote);
+    // The container's address is looked up in the background as the app starts: a slow machine (Windows on CI) knows
+    // it a moment later.
+    let mut zone = zone_from("192.168.1.30").await;
+    for _ in 0..50 {
+        if zone == Zone::Remote {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        zone = zone_from("192.168.1.30").await;
+    }
+    assert_eq!(zone, Zone::Remote);
     assert_eq!(zone_from("192.168.1.20").await, Zone::Home);
 }

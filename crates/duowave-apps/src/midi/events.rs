@@ -132,7 +132,7 @@ pub fn send(
     token: &str,
     frame: &Value,
 ) -> Result<Option<Value>, String> {
-    let owner = service.owner_of(owner_package, token).ok_or_else(|| crate::tr!("Прежний канал уже закрыт."))?;
+    let owner = service.owner_of(owner_package, token).ok_or_else(|| crate::tr!(placement::previous_channel_is))?;
     Ok(super::socket::answer(service, owner, &frame.to_string()))
 }
 

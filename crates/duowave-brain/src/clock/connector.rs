@@ -90,8 +90,8 @@ impl Connector for ClockConnector {
             id: "clock".into(),
             // Not listed: «Расписание» is its own page; the kind is only a label.
             kind: ConnectorKind::Lookup,
-            title: crate::tr!("Расписание"),
-            description: crate::tr!("Вернуться к делу позже и следить за чем-то"),
+            title: crate::tr!(always_on::schedule),
+            description: crate::tr!(always_on::come_back_to),
             cloud: false,
             env: Vec::new(),
             capabilities: None,
@@ -106,8 +106,8 @@ impl Connector for ClockConnector {
     fn status(&self) -> BoxFuture<'_, ConnectorStatus> {
         Box::pin(async move {
             match self.clock.upgrade() {
-                Some(_) => ConnectorStatus::ready(crate::tr!("включено")),
-                None => ConnectorStatus::off(crate::tr!("не запущено")),
+                Some(_) => ConnectorStatus::ready(crate::tr!(always_on::on)),
+                None => ConnectorStatus::off(crate::tr!(services::not_running)),
             }
         })
     }
@@ -176,7 +176,7 @@ fn run_of(
                 .and_then(|origin| origin.thread.clone())
                 .or_else(|| thread_of(&context.principal));
             let Some(thread) = thread else {
-                return Err(ModelWords(crate::tr!("Не нашлось чата для этого.")).into());
+                return Err(ModelWords(crate::tr!(always_on::no_chat_was)).into());
             };
             let asker = Asker {
                 owner: "thinking".to_string(),

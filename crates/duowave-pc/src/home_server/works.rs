@@ -52,7 +52,7 @@ pub fn hub_of(caller: &Caller) -> String {
 /// The works in folders here, for a caller the door lets in.
 fn works_for(door: &Door, caller: &Caller, works: Option<Arc<FolderWorks>>) -> Result<Arc<FolderWorks>, ApiError> {
     allowed(door, caller, Needs::Ability(Ability::Works))?;
-    works.ok_or_else(|| ApiError::unavailable(crate::tr!("На этом компьютере нет работ в папках.")))
+    works.ok_or_else(|| ApiError::unavailable(crate::tr!(works::this_computer_has)))
 }
 
 async fn call(
@@ -68,11 +68,11 @@ async fn call(
 
 /// The hub's work, or none for it.
 fn mine(works: &FolderWorks, hub: &str, id: &str) -> Result<Record, ApiError> {
-    works.hub_record(hub, id).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))
+    works.hub_record(hub, id).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)))
 }
 
 fn field(name: &str) -> ApiError {
-    ApiError::field(name, crate::tr!("Нужно поле {field}.", field = name))
+    ApiError::field(name, crate::tr!(works::field_field_is, field = name))
 }
 
 /// This computer's work folders and agents, as a hub lists them: each folder with who does its works here.
@@ -166,7 +166,7 @@ pub fn answer(works: &FolderWorks, settings: &SettingsService, hub: &str, letter
             }
             json!({ "works": looks })
         }
-        other => return Err(ApiError::bad_request(crate::tr!("Нет такого глагола: {verb}.", verb = other))),
+        other => return Err(ApiError::bad_request(crate::tr!(works::there_is_no_such_verb, verb = other))),
     })
 }
 

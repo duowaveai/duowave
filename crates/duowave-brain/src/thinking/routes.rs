@@ -66,13 +66,10 @@ async fn set_settings(
         return Ok(ok(view_of(&settings)));
     }
     let parsed: Settings = serde_json::from_value(body).map_err(|error| {
-        ApiError::bad_request(crate::tr!("Настройку «Мышления» не прочитать: {error}", error = error.to_string()))
+        ApiError::bad_request(crate::tr!(services::thinking_setting_cannot, error = error.to_string()))
     })?;
     if parsed.schema > SCHEMA {
-        return Err(ApiError::bad_request(crate::tr!(
-            "Схема {schema} новее этой версии шлюза.",
-            schema = parsed.schema.to_string()
-        )));
+        return Err(ApiError::bad_request(crate::tr!(services::schema_schema_is, schema = parsed.schema.to_string())));
     }
     settings.set(&THINKING, &parsed, caller.actor())?;
     Ok(ok(view_of(&settings)))

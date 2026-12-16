@@ -47,7 +47,7 @@ pub struct HelperKeyView {
 }
 
 fn not_here() -> ApiError {
-    ApiError::not_found(crate::tr!("Этот хаб не помогает другим домам: он не Турбо."))
+    ApiError::not_found(crate::tr!(placement::this_hub_does))
 }
 
 /// The key only to an admin person signed in with a password: never a key, never the pair's pass.
@@ -62,9 +62,7 @@ fn admin(link: &Arc<crate::helpers::link_serve::LinkServer>, caller: &Caller) ->
 pub(crate) fn password_admin(caller: &Caller) -> Result<(), ApiError> {
     let principal = caller.permitted(USERS_MANAGE)?;
     if principal.kind != PrincipalKind::User || principal.role != Some(Role::Admin) || principal.id == "helper" {
-        return Err(ApiError::forbidden(crate::tr!(
-            "Ключ подключения показывается только администратору, вошедшему по паролю."
-        )));
+        return Err(ApiError::forbidden(crate::tr!(placement::connection_key_is_shown)));
     }
     Ok(())
 }
@@ -160,7 +158,7 @@ pub async fn outside(
     Body(body): Body<Value>,
 ) -> Result<Response, ApiError> {
     admin(&link, &caller)?;
-    let wrong = || ApiError::bad_request(crate::tr!("Адрес снаружи: https://имя или https://адрес:порт."));
+    let wrong = || ApiError::bad_request(crate::tr!(placement::outside_address_https));
     // Removed: the setting forgotten, its change told (and logged, with who) as a write would tell it.
     let forget = || -> Result<(), ApiError> {
         if settings.get(&HELPER_OUTSIDE, None).is_some() {
@@ -224,9 +222,7 @@ pub async fn clients(
 
 fn link_client(id: &str) -> Result<(), ApiError> {
     if id.starts_with("key:") {
-        return Err(ApiError::conflict(crate::tr!(
-            "Это ключ из «Доступ» → «Ключи»: что он даёт и как его отозвать — там."
-        )));
+        return Err(ApiError::conflict(crate::tr!(placement::this_is_key)));
     }
     Ok(())
 }
@@ -237,7 +233,7 @@ fn helping_admin(caller: &Caller) -> Result<(), ApiError> {
     caller.zone_at_least(Zone::Home)?;
     let principal = caller.permitted(CONNECTORS_MANAGE)?;
     if principal.kind != PrincipalKind::User || principal.role != Some(Role::Admin) || principal.id == "helper" {
-        return Err(ApiError::forbidden(crate::tr!("«Помогать хабу» включает и выключает администратор.")));
+        return Err(ApiError::forbidden(crate::tr!(placement::help_hub_is)));
     }
     Ok(())
 }
@@ -257,7 +253,7 @@ pub async fn set_gives(
     }
     link_client(&id)?;
     if let Some(helping) = body.get("helping") {
-        let on = helping.as_bool().ok_or_else(|| ApiError::bad_request(crate::tr!("helping: true или false.")))?;
+        let on = helping.as_bool().ok_or_else(|| ApiError::bad_request(crate::tr!(placement::helping_true_or)))?;
         helping_admin(&caller)?;
         link.clients.set_helping(&id, on, caller.actor())?;
         return Ok(ok(json!({ "clients": views(&station_gateway, &link) })));
@@ -266,7 +262,7 @@ pub async fn set_gives(
         .get("gives")
         .and_then(Value::as_array)
         .map(|list| list.iter().filter_map(Value::as_str).filter_map(Ability::parse).collect())
-        .ok_or_else(|| ApiError::bad_request(crate::tr!("gives: список умений.")))?;
+        .ok_or_else(|| ApiError::bad_request(crate::tr!(placement::gives_list_of)))?;
     link.clients.set_gives(&id, gives, caller.actor())?;
     Ok(ok(json!({ "clients": views(&station_gateway, &link) })))
 }

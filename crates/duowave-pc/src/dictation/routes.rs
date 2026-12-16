@@ -116,9 +116,7 @@ fn here(caller: &Caller) -> Result<(), ApiError> {
 }
 
 fn with_port(service: &DictationService) -> Result<Arc<dyn port::DictationPort>, ApiError> {
-    service
-        .port()
-        .ok_or_else(|| ApiError::conflict(crate::tr!("Диктовка работает в приложении DuoWave на компьютере.")))
+    service.port().ok_or_else(|| ApiError::conflict(crate::tr!(services::dictation_works_in)))
 }
 
 async fn read(caller: Caller, Uses(service): Uses<Arc<DictationService>>) -> ApiResult<View> {
@@ -137,13 +135,12 @@ async fn write(
     if settings.key.is_empty() {
         settings.key = crate::settings::definitions::default_dictation_key().to_string();
     }
-    port.key_kind(&settings.key).map_err(|problem| {
-        ApiError::bad_request(crate::tr!("Эта клавиша не подходит для диктовки: {problem}", problem = problem))
-    })?;
+    port.key_kind(&settings.key)
+        .map_err(|problem| ApiError::bad_request(crate::tr!(services::this_key_cannot, problem = problem)))?;
     settings.language = match settings.language.as_deref().map(str::trim).filter(|language| !language.is_empty()) {
         Some(language) => Some(
             duowave_hearing::language::normalize(language)
-                .ok_or_else(|| ApiError::bad_request(crate::tr!("Такого языка нет.")))?,
+                .ok_or_else(|| ApiError::bad_request(crate::tr!(services::there_is_no_such_language)))?,
         ),
         None => None,
     };
@@ -236,9 +233,7 @@ async fn trust(
         std::process::Command::new("open")
             .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
             .spawn()
-            .map_err(|error| {
-                ApiError::conflict(crate::tr!("Настройки не открылись: {error}", error = error.to_string()))
-            })?;
+            .map_err(|error| ApiError::conflict(crate::tr!(services::settings_did_not, error = error.to_string())))?;
     } else {
         port.ask_trust();
     }
@@ -253,9 +248,9 @@ async fn last(caller: Caller, Uses(service): Uses<Arc<DictationService>>) -> Api
 async fn copy_last(caller: Caller, Uses(service): Uses<Arc<DictationService>>) -> ApiResult<serde_json::Value> {
     here(&caller)?;
     let port = with_port(&service)?;
-    let last = service.last().ok_or_else(|| ApiError::not_found(crate::tr!("Последней диктовки нет.")))?;
+    let last = service.last().ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_last)))?;
     port.copy(&last.text)
-        .map_err(|problem| ApiError::conflict(crate::tr!("Текст не скопировался: {problem}", problem = problem)))?;
+        .map_err(|problem| ApiError::conflict(crate::tr!(services::text_was_not, problem = problem)))?;
     Ok(ok(serde_json::json!({ "copied": true })))
 }
 

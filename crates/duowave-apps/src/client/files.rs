@@ -61,13 +61,13 @@ struct FileAsked {
 fn asker(caller: &Caller) -> Result<Principal, ApiError> {
     let principal = caller.permitted(&use_of(CapabilityName::Chat))?.clone();
     if cfg!(feature = "station") {
-        return Err(ApiError::conflict(crate::tr!("На колонке файлы так не открыть и не сохранить.")));
+        return Err(ApiError::conflict(crate::tr!(plugins::on_speaker_files)));
     }
     Ok(principal)
 }
 
 fn files_of(bus: &Bus) -> Result<Arc<Files>, ApiError> {
-    bus.files().ok_or_else(|| ApiError::conflict(crate::tr!("Домашняя папка ещё не готова.")))
+    bus.files().ok_or_else(|| ApiError::conflict(crate::tr!(plugins::home_folder_is)))
 }
 
 /// A person's role; a key without one stands as the admin, as for the folders' own routes.
@@ -83,11 +83,11 @@ fn joined(error: tokio::task::JoinError) -> ApiError {
 /// of a home's folder the person's role sees, and for a person outside the home one the household opened there; a
 /// work's file for whoever holds the chat's right. A file not there and a file not theirs read the same.
 fn card_file(files: &Files, principal: &Principal, zone: Zone, address: &str) -> Result<(Address, PathBuf), ApiError> {
-    let gone = || ApiError::not_found(crate::tr!("Этого файла нет."));
+    let gone = || ApiError::not_found(crate::tr!(plugins::this_file_is));
     let address = Address::parse(address).map_err(ApiError::bad_request)?;
     let spot = files.places().spot(&address).ok_or_else(gone)?;
     if matches!(spot.kind, Kind::App | Kind::Person) {
-        return Err(ApiError::forbidden(crate::tr!("Этот файл не из папок дома.")));
+        return Err(ApiError::forbidden(crate::tr!(plugins::this_file_is_not)));
     }
     if spot.kind != Kind::Work {
         let rule = files.rule(&spot.folder);
@@ -161,13 +161,13 @@ fn hand_over(real: &Path) -> Result<(), ApiError> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|error| ApiError::internal(crate::tr!("Не открылся: {error}", error = error)))?;
+        .map_err(|error| ApiError::internal(crate::tr!(plugins::did_not_open_error, error = error)))?;
     let started = Instant::now();
     loop {
         match child.try_wait() {
             // Explorer answers 1 though it opened the file.
             Ok(Some(status)) if status.success() || cfg!(windows) => return Ok(()),
-            Ok(Some(_)) => return Err(ApiError::conflict(crate::tr!("Компьютер не открыл этот файл."))),
+            Ok(Some(_)) => return Err(ApiError::conflict(crate::tr!(plugins::computer_did_not))),
             Ok(None) if started.elapsed() < OPEN_WAIT => std::thread::sleep(Duration::from_millis(50)),
             _ => {
                 std::thread::spawn(move || child.wait());
@@ -211,14 +211,12 @@ pub(crate) fn keep_copy(
 ) -> Result<(Address, String), ApiError> {
     let (_, source) = card_file(files, principal, zone, address)?;
     let documents = Address::parse(DOCUMENTS).map_err(ApiError::internal)?;
-    let not_ready = || ApiError::conflict(crate::tr!("Домашняя папка ещё не готова."));
+    let not_ready = || ApiError::conflict(crate::tr!(plugins::home_folder_is));
     let spot = files.places().spot(&documents).ok_or_else(not_ready)?;
     if !files.rule(&spot.folder).sees(role_of(principal)) {
-        return Err(ApiError::forbidden(crate::tr!("Папка «Документы» вам закрыта.")));
+        return Err(ApiError::forbidden(crate::tr!(plugins::documents_folder_is)));
     }
-    let failed = |error: std::io::Error| {
-        ApiError::internal(crate::tr!("Копию не положить в «Документы»: {error}", error = error))
-    };
+    let failed = |error: std::io::Error| ApiError::internal(crate::tr!(plugins::copy_could_not, error = error));
     std::fs::create_dir_all(&spot.root).map_err(failed)?;
     let folder = path::root(&spot.root).map_err(|_| not_ready())?;
     let name = source.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
@@ -251,9 +249,7 @@ async fn open(Uses(bus): Uses<Arc<Bus>>, caller: Caller, Body(asked): Body<FileA
     let opened = tokio::task::spawn_blocking(move || -> Result<Address, ApiError> {
         let (address, real) = card_file(&files, &principal, zone, &asked.address)?;
         if !openable(&real) {
-            return Err(ApiError::forbidden(crate::tr!(
-                "Такой файл здесь не открыть: открываются документы и картинки."
-            )));
+            return Err(ApiError::forbidden(crate::tr!(plugins::file_like_this)));
         }
         hand_over(&real)?;
         Ok(address)

@@ -1,0 +1,53 @@
+// German: a draft by scripts/i18n/draft-panel.mjs from en/auth.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/auth';
+
+const words: PartialTranslation<typeof ru> = {
+    passwordShort: 'Das Passwort braucht mindestens 8 Zeichen.',
+    passwordsDiffer: 'Die Passwörter stimmen nicht überein.',
+    codeNeeded: 'Geben Sie den Einrichtungscode ein: Er wurde vom Installer oder im DuoWave-Protokoll angezeigt.',
+    nameNeeded: 'Geben Sie Ihren Namen ein.',
+    welcome: 'Willkommen bei DuoWave',
+    panel: 'Steuerzentrale',
+    setupSteps: 'Legen Sie zuerst das Administratorenpasswort fest: Wer es zuerst festlegt, verwaltet die Steuerzentrale. Danach wählen Sie, wo DuoWave läuft und was es tun soll.',
+    loginNamed: 'Geben Sie den Namen und das Passwort ein, die Ihnen der Administrator gegeben hat.',
+    loginPassword: 'Geben Sie das Administratorenpasswort ein.',
+    setupCode: 'Einrichtungscode',
+    setupCodeHint: 'Suchen Sie die Zeile „first panel setup“ im DuoWave-Protokoll. Auf dem Mac liegt es in logs/duowave.log, in Docker zeigt es docker compose logs gateway.',
+    setupCodeHintStation: (address: string) =>
+        `Der Installer hat ihn am Ende der Installation auf dem Lautsprecher angezeigt. Ist der Code verloren, führen Sie das im Terminal des Computers aus: ssh -p 2222 root@${address} "grep 'first panel setup' /data/opt/duowave/gateway/gateway.log | tail -n 1"`,
+    name: 'Name',
+    adminPassword: 'Administratorenpasswort',
+    password: 'Passwort',
+    passwordPlaceholder: '8 Zeichen oder mehr',
+    passwordAgain: 'Passwort noch einmal',
+    wait: 'Einen Moment…',
+    saveAndEnter: 'Speichern und anmelden',
+    enter: 'Anmelden',
+    setupNoteCode: 'Sie richten von einem anderen Computer ein als dem, auf dem DuoWave läuft, deshalb ist ein Code nötig. Das Passwort wird als Hash in der Datenbank von DuoWave gespeichert.',
+    setupNote: 'Das Passwort wird als Hash in der Datenbank von DuoWave gespeichert. Personen und ihre Rechte können Sie später hinzufügen: „Einstellungen“ → „Personen und Zugriff“.',
+    loginNote: 'Die Steuerzentrale merkt sich dieses Gerät einen Monat lang.',
+    codeTitle: 'Code aus der App',
+    codeLead: 'Sie melden sich von außerhalb des Zuhauses an. Öffnen Sie die Codes-App auf Ihrem Telefon und geben Sie den DuoWave-Code ein.',
+    code: 'Code',
+    recoveryCode: 'Wiederherstellungscode',
+    useRecovery: 'Kein Code? Mit Wiederherstellungscode anmelden',
+    useCode: 'Code aus der App eingeben',
+    codeNeeded6: 'Geben Sie die sechs Ziffern aus der App ein.',
+    recoveryNeeded: 'Geben Sie einen Wiederherstellungscode ein.',
+    remember: 'Dieses Gerät 30 Tage lang merken',
+    rememberNote: 'Dann reicht hier das Passwort allein. Aktivieren Sie es nicht auf einem fremden Gerät.',
+    back: 'Zurück',
+    codeNote: 'Von außerhalb des Zuhauses brauchen Sie Passwort und Code. Die Anmeldung gilt einen Monat ab der letzten Nutzung.',
+    windowOnly: 'Für die Anmeldung aus dem Browser gibt es noch kein Passwort. Öffnen Sie die DuoWave-App auf dem Computer, auf dem sie installiert ist.',
+    windowOnlyHow: 'Das Passwort wird in der App festgelegt: Einstellungen → Geräte → Gerät hinzufügen. Damit können Sie sich auch vom Telefon anmelden.',
+    firstPasswordLead: 'Legen Sie ein Passwort fest. Damit können Sie sich von einem Telefon und anderen Geräten an der Steuerzentrale anmelden.',
+    firstPasswordNew: 'Neues Passwort, mindestens 8 Zeichen',
+    firstPasswordRepeat: 'Noch einmal',
+    firstPasswordSave: 'Passwort festlegen',
+    firstPasswordSaving: 'Wird festgelegt…',
+    firstPasswordNote: 'Danach beginnt DuoWave, im Heimnetzwerk zu lauschen. Das App-Fenster verbindet sich von selbst neu.',
+    firstPasswordSpeaker: 'Legen Sie vor dem Lautsprecher ein Passwort fest. Damit finden der Lautsprecher, ein Telefon und ein anderer Computer dieses Zuhause.',
+};
+
+export default words;

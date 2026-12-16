@@ -95,6 +95,7 @@ import meetings from './meetings';
 import touch from './touch';
 import course from './course';
 import sense from './sense';
+import sets from './sets';
 
 const en: Translation<Messages> = {
     common,
@@ -190,6 +191,7 @@ const en: Translation<Messages> = {
     touch,
     course,
     sense,
+    sets,
 };
 
 export default en;
