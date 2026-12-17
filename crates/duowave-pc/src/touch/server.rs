@@ -419,7 +419,9 @@ mod tests {
         assert_eq!(&args[2..], ["serve", "--host", "127.0.0.1", "--port", "8765", "--device", "mlx"]);
         let env = server_env(Path::new("/t"));
         let get = |name: &str| env.iter().find(|(key, _)| key == name).map(|(_, value)| value.clone());
-        assert_eq!(get("HF_HUB_CACHE").as_deref(), Some("/t/hub"));
+        // The path as this system writes it: `/t\hub` on Windows.
+        let hub = Path::new("/t").join("hub").to_string_lossy().into_owned();
+        assert_eq!(get("HF_HUB_CACHE"), Some(hub));
         assert_eq!(get("HF_HUB_OFFLINE").as_deref(), Some("1"));
         assert!(get("OPENAI_API_KEY").is_none());
     }

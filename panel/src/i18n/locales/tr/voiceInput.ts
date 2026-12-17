@@ -98,6 +98,8 @@ const tr: PartialTranslation<typeof ru> = {
     echoHeard: 'Bilgisayar kendini duyuyor. Tuşla sözünü kesin. Kulaklık yardımcı olur.',
     bargeTitle: 'Bilgisayarın sözünü kesme',
     bargeText: 'Bilgisayar konuşurken «yeter» deyin ya da yeni bir sorun.',
+    aloudTitle: 'Sesli yanıtla',
+    aloudText: 'Bilgisayar yanıtlarını sesli söyler. Kapalıyken yanıtlar Ada’da görünür, bir iş bitince bildirim gelir.',
     bargeNeedsCheck: 'Yankı kontrolünden sonra açılır.',
     stripTitle: 'Ekranın üstünde Ada',
     stripText: 'Açıkken ekranın üstünde ince bir çizgi durur; bilgisayar dinlerken, düşünürken veya yanıtlarken açılır. Kapatılırsa orada hiçbir şey görünmez.',

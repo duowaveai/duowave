@@ -1114,5 +1114,19 @@
   "set_does_not": "Цього набір не називає.",
   "github_link_or": "Потрібне посилання на GitHub чи папка плагіна.",
   "app_app_waits": "Додаток „{app}“ чекає на налаштування: {needs}.",
-  "app_app_waits_for": "Додаток „{app}“ чекає на налаштування: {needs}. Те саме можна під'єднати у „Зв'язках“: {ways}."
+  "app_app_waits_for": "Додаток „{app}“ чекає на налаштування: {needs}. Те саме можна під'єднати у „Зв'язках“: {ways}.",
+  "not_from_the_phone_app": "Це додається лише в панелі на комп'ютері, не з додатка на телефоні.",
+  "no_such_icon": "Такого значка немає.",
+  "catalog_not_taken": "Каталог не прийнято: {problem}",
+  "feed_title_not_taken": "Стрічку „{title}“ не прийнято: {problem}",
+  "index_larger": "його зміст більший за {max} КБ",
+  "pages_larger": "його сторінки з текстами більші за {max} МБ",
+  "page_not_the_one": "файл {name} не той, що названий у змісті",
+  "page_named_missing": "файла {name} немає на сайті",
+  "page_larger": "файл {name} більший за {max} КБ",
+  "pages_list_of": "у змісті немає списку pages",
+  "pages_more_than": "у змісті більше ніж {max} сторінок",
+  "page_file_wrong": "сторінка {page}: url, sha256 або size не ті",
+  "page_language_wrong": "сторінка {page}: „{code}“ не код мови",
+  "page_named_could": "файл {name}: {problem}"
 }

@@ -8,6 +8,8 @@
   "on_true_or": "on: true veya false.",
   "tightok_true_or": "tightOk: true veya false.",
   "stations_true_or": "stations: true veya false.",
+  "listenon_true_or": "listenOn: true veya false.",
+  "aloud_true_or": "aloud: true veya false.",
   "sleepminutes_minutes_from": "sleepMinutes: 0 ile 1440 arası dakika, 0: hiç uyuma.",
   "key_name_of": "key: bir tuşun adı.",
   "uv_is_missing": "uv eksik: DuoWave ile birlikte gelir. Uygulamayı yeniden kurun.",

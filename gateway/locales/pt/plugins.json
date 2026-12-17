@@ -1114,5 +1114,19 @@
   "set_does_not": "O conjunto não menciona isto.",
   "github_link_or": "É preciso um link do GitHub ou uma pasta de plugin.",
   "app_app_waits": "O app “{app}” espera sua configuração: {needs}.",
-  "app_app_waits_for": "O app “{app}” espera sua configuração: {needs}. O mesmo pode ser conectado em Conexões: {ways}."
+  "app_app_waits_for": "O app “{app}” espera sua configuração: {needs}. O mesmo pode ser conectado em Conexões: {ways}.",
+  "not_from_the_phone_app": "Isso só é adicionado no painel no computador, não pelo app no telefone.",
+  "no_such_icon": "Esse ícone não existe.",
+  "catalog_not_taken": "O catálogo não foi aceito: {problem}",
+  "feed_title_not_taken": "O feed “{title}” não foi aceito: {problem}",
+  "index_larger": "o índice dele é maior que {max} KB",
+  "pages_larger": "as páginas dele, com seus textos, são maiores que {max} MB",
+  "page_not_the_one": "o arquivo {name} não é o que o índice dele indica",
+  "page_named_missing": "o arquivo {name} não está no site",
+  "page_larger": "o arquivo {name} é maior que {max} KB",
+  "pages_list_of": "o índice dele não tem a lista de páginas",
+  "pages_more_than": "o índice dele indica mais de {max} páginas",
+  "page_file_wrong": "página {page}: a url, o sha256 ou o size está errado",
+  "page_language_wrong": "página {page}: “{code}” não é um código de idioma",
+  "page_named_could": "o arquivo {name}: {problem}"
 }

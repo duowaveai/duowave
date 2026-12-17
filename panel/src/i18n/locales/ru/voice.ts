@@ -131,6 +131,10 @@ export default {
     pillScreenStep: (step: number, of: number) => `шаг ${step} из ${of}`,
     pillScreenSay: 'Говорите команду для экрана.',
     pillScreenEnough: 'Хватит',
+    // Where a phrase of the session went while a work acted (docs/plans/continuous-talk.md, А4).
+    pillWentAdded: (you: string) => (you ? `В работу: ${you}` : 'Добавлено в работу'),
+    pillWentQueued: (you: string) => (you ? `В очередь: ${you}` : 'Поставлено в очередь'),
+    pillWentStopped: 'Остановлено',
     pillLine: 'Поговорить с DuoWave',
     pillMicTitle: 'Нет доступа к микрофону',
     pillMicText: 'macOS не даёт DuoWave слушать. Разрешите один раз, и всё заработает.',

@@ -1,6 +1,6 @@
 {
   "language": "pt",
-  "version": 1,
+  "version": 2,
   "format": 1,
   "status": "draft",
   "fold": {
@@ -136,5 +136,19 @@
       "esquece",
       "nada"
     ]
+  },
+  "steer": {
+    "stop": ["para", "pare", "parar", "chega", "basta", "já chega", "cancela", "cancele", "cancelar", "stop", "para para"],
+    "status": [
+      "o que você está fazendo",
+      "o que está fazendo",
+      "tá fazendo o quê",
+      "quanto falta",
+      "quanto tempo falta",
+      "ainda demora",
+      "onde você está",
+      "como está indo"
+    ],
+    "next": ["depois", "depois disso", "em seguida", "e depois", "quando terminar", "assim que terminar"]
   }
 }

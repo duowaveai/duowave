@@ -1,6 +1,6 @@
 {
   "language": "tl",
-  "version": 1,
+  "version": 2,
   "format": 1,
   "status": "draft",
   "fold": {},
@@ -124,5 +124,18 @@
       "kalimutan mo na",
       "wala"
     ]
+  },
+  "steer": {
+    "stop": ["tigil", "itigil", "tumigil ka", "hinto", "ihinto", "huminto ka", "tama na", "sapat na", "kanselahin", "stop"],
+    "status": [
+      "anong ginagawa mo",
+      "ano ang ginagawa mo",
+      "gaano pa katagal",
+      "matagal pa ba",
+      "nasaan ka na",
+      "hanggang saan ka na",
+      "kumusta na"
+    ],
+    "next": ["tapos", "pagkatapos", "pagkatapos nito", "pagkatapos niyan", "saka", "kapag tapos ka na", "pag tapos na"]
   }
 }

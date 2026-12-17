@@ -1,6 +1,6 @@
 {
   "language": "tr",
-  "version": 1,
+  "version": 2,
   "format": 1,
   "status": "draft",
   "fold": {
@@ -129,5 +129,18 @@
       "önemli değil",
       "hiç"
     ]
+  },
+  "steer": {
+    "stop": ["dur", "durdur", "yeter", "bu kadar yeter", "iptal", "iptal et", "vazgeç", "kes", "stop", "dur dur"],
+    "status": [
+      "ne yapıyorsun",
+      "şu an ne yapıyorsun",
+      "daha ne kadar",
+      "ne kadar kaldı",
+      "neredesin",
+      "nasıl gidiyor",
+      "hangi adımdasın"
+    ],
+    "next": ["sonra", "ondan sonra", "bundan sonra", "daha sonra", "sonrasında", "bitince", "bitirince"]
   }
 }

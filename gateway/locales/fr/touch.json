@@ -8,6 +8,8 @@
   "on_true_or": "on : true ou false.",
   "tightok_true_or": "tightOk : true ou false.",
   "stations_true_or": "stations : true ou false.",
+  "listenon_true_or": "listenOn : true ou false.",
+  "aloud_true_or": "aloud : true ou false.",
   "sleepminutes_minutes_from": "sleepMinutes : minutes de 0 à 1440, 0 : ne jamais dormir.",
   "key_name_of": "key : le nom d’une touche.",
   "uv_is_missing": "uv est absent : il est fourni avec DuoWave. Réinstallez l’application.",

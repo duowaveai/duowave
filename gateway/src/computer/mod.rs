@@ -968,7 +968,7 @@ impl crate::home::hub_move::HubSeat for HubSeat {
 }
 
 /// The computer's routes: our calls, Windows' reach and the report, the works in folders (folders, agents, runs and
-/// their journals), the helper's pass to the station's gateway.
+/// their journals), the helper's pass to the station's gateway, the phones' live ear (docs/plans/phone-ear.md).
 pub fn routes(routes: Router<Arc<App>>) -> Router<Arc<App>> {
     routes
         .merge(calls::router())
@@ -978,6 +978,7 @@ pub fn routes(routes: Router<Arc<App>>) -> Router<Arc<App>> {
         .merge(works::routes::routes())
         .merge(placement::proxy::routes())
         .merge(crate::channel::routes::routes())
+        .merge(crate::channel::listen_live::routes())
         .merge(models::variants::router())
         .merge(own_agent::routes::routes())
         .merge(dictation::routes::routes())

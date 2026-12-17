@@ -2,7 +2,7 @@
 //! cannot do by itself. «Запись экрана» is asked here — macOS knows the app, and Dexter's processes are its children,
 //! so they see the screen by its right. While a work acts, the strip stays folded into its line and lets every click
 //! through (strip.rs), a border lines the screen (border.rs), the guard holds what cannot be undone (hands.rs), and Escape
-//! stops the work. «Управление экраном»'s own key opens a thought said to «Управление
+//! stops the work, also while it waits for the person's answer. «Управление экраном»'s own key opens a thought said to «Управление
 //! экраном» on the computer's own voice channel (`press_held_for`), as the talk key opens one said to the home
 //! (hotkey.rs). Typing and «Универсальный доступ» are dictation's (dictation.rs).
 
@@ -16,9 +16,12 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::engine::Gateway;
 
-/// The work that acts now: Escape calls its stop.
+/// The work that acts now, or asks: Escape calls its stop.
 static ACTING: Mutex<Option<Acting>> = Mutex::new(None);
+/// The work acts: the strip is folded.
 static ACTS: AtomicBool = AtomicBool::new(false);
+/// Escape is held for the work.
+static HOLDS: AtomicBool = AtomicBool::new(false);
 /// «Управление экраном»'s key as registered now, and why the last one asked for was not.
 static KEY: Mutex<Option<String>> = Mutex::new(None);
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -48,7 +51,7 @@ pub fn acts() -> bool {
     ACTS.load(Ordering::SeqCst)
 }
 
-/// Escape went down: the work that acts stops. False — none acts, the Escape is the strip's or dictation's.
+/// Escape went down: the work that acts or asks stops. False — none does, the Escape is the strip's or dictation's.
 pub fn escape() -> bool {
     let acting = locked(&ACTING).clone();
     match acting {
@@ -82,8 +85,10 @@ impl TouchPort for AppTouch {
 
     fn acting(&self, acting: Option<Acting>) {
         let on = acting.is_some();
+        // A question keeps Escape but opens the strip: it shows the question and takes the mouse (work.rs, `ask`).
+        ACTS.store(acting.as_ref().is_some_and(|acting| acting.folds), Ordering::SeqCst);
         *locked(&ACTING) = acting;
-        if ACTS.swap(on, Ordering::SeqCst) == on {
+        if HOLDS.swap(on, Ordering::SeqCst) == on {
             return;
         }
         let app = self.0.clone();

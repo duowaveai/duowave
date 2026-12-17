@@ -58,7 +58,7 @@ import {
 } from '../voice/pill-model';
 import { useStripSpeaker } from '../voice/strip-speaker';
 import { keyLabel, talkKey } from '../voice/talk-key';
-import { readTouch, touchReady, touchShown, useTouch } from '../voice/touch';
+import { ENOUGH_AFTER_MS, readTouch, touchReady, touchShown, useTouch } from '../voice/touch';
 import '../ui/voice-strip.css';
 
 /** Полоса для хаба: её детали — без поля (фокуса нет) и без картинок; остальное хаб заменит кнопкой «в пульте». */
@@ -125,6 +125,10 @@ interface Voice {
     timers?: TimerView[];
     /** Сессия части (`touch`): каждая фраза — команда экрану (docs/plans/touch-voice.md). */
     session?: string;
+    /** Where the session's last phrase went while a work acted (docs/plans/continuous-talk.md, А4). */
+    went?: LiveVoice['went'];
+    /** The answer's lines shown and not said (А5). */
+    shown?: string;
 }
 
 /** Только что прозвучавший ответ: его дочитывают. */
@@ -251,6 +255,8 @@ export function VoiceStripPage() {
                 language: message.language,
                 timers: message.timers,
                 session: message.session,
+                went: message.went,
+                shown: message.shown,
             });
             failed(message.problem);
         });
@@ -265,7 +271,8 @@ export function VoiceStripPage() {
         if (voice.state === 'speaking' && voice.saying && spoken.current[spoken.current.length - 1] !== voice.saying) {
             spoken.current = [...spoken.current, voice.saying];
         }
-        const answer = request?.answer?.trim() || spoken.current.join(' ');
+        // An answer shown and not said («Отвечать голосом» off) is read as one that sounded.
+        const answer = request?.answer?.trim() || spoken.current.join(' ') || voice.shown || '';
         if (voice.state === 'thinking' || voice.state === 'speaking') {
             lastTurn.current = { you: request?.text ?? lastTurn.current.you, answer, request: voice.request };
         }
@@ -409,7 +416,15 @@ export function VoiceStripPage() {
         setNow(at);
         void api.touchListen().catch(() => setPressedUntil(0));
     };
-    const enough = () => void api.touchListenStop().catch(() => undefined);
+    // In its first moments a session's «Хватит» does nothing: it may stand where «Экран» stood (continuous-talk.md, А1).
+    const sessionSince = useRef(0);
+    useEffect(() => {
+        sessionSince.current = voice.session ? Date.now() : 0;
+    }, [voice.session]);
+    const enough = () => {
+        if (Date.now() - sessionSince.current < ENOUGH_AFTER_MS) return;
+        void api.touchListenStop().catch(() => undefined);
+    };
     // Not set up yet (off, the model, a permission): «Настройки» → «Управление экраном» in DuoWave's window.
     const screenSettings = () => {
         setReadyUntil(0);
@@ -445,6 +460,20 @@ export function VoiceStripPage() {
             })
             .catch(() => undefined)
             .finally(() => setBusy(false));
+    };
+
+    // A work's question is left by the work's stop too, not only by an answer (17.12, the owner: «Ждёт вас» of «Управление
+    // экраном» could not be left).
+    const stopWork = (card: ClientCardView) => {
+        if (card.from.kind !== 'work') return;
+        setBusy(true);
+        api.workDo(card.from.id, 'stop')
+            .then((done) => setSaid({ text: done.said, agent: agentOf(card, systems), until: Date.now() + SAID_FOR_MS }))
+            .catch(() => undefined)
+            .finally(() => {
+                setBusy(false);
+                setVersion((n) => n + 1);
+            });
     };
 
     const more = (count: number) => (count > 0 ? { count, next: () => setIndex((n) => n + 1) } : undefined);
@@ -520,13 +549,14 @@ export function VoiceStripPage() {
             const rows: PillRow[] = [{ t: 'title', text: question }];
             if (question !== card.title) rows.push({ t: 'sub', text: card.title });
             if (typeof card.card.empty === 'string') rows.push({ t: 'sub', text: card.card.empty });
-            const items = buttons.map((button) => ({
+            const items: PillButton[] = buttons.map((button) => ({
                 label: button.label,
                 tone: button.main ? ('lime' as const) : ('dark' as const),
                 act: () => tap(card, button),
                 disabled: busy,
             }));
             if (moreChoices) items.push({ label: tr.voice.pillMoreInPanel, tone: 'dark', act: openPanel, disabled: false });
+            if (card.from.kind === 'work') items.push({ label: tr.voice.pillStop, tone: 'stop', act: () => stopWork(card), disabled: busy });
             if (items.length) rows.push({ t: 'buttons', items });
             const agent = agentOf(card, systems);
             view = {
@@ -791,12 +821,24 @@ function voiceView(
     // line for the command and its «Хватит».
     if (voice.session) {
         const listens = voice.state === 'listening' || (voice.state === 'window' && voice.why === 'session');
+        // Between phrases: where the last one went (continuous-talk.md, А4) and the answer shown, not said (А5).
+        const went =
+            voice.went === 'added'
+                ? tr.voice.pillWentAdded(you)
+                : voice.went === 'queued'
+                  ? tr.voice.pillWentQueued(you)
+                  : voice.went === 'stopped'
+                    ? tr.voice.pillWentStopped
+                    : '';
+        const before: PillRow[] = [];
+        if (went) before.push({ t: 'sub', text: went });
+        if (voice.shown) before.push({ t: 'text', text: voice.shown });
         const view: PillView = listens
             ? {
                   face: 'listen',
                   level: voice.level,
                   rows: [
-                      voice.heard ? words(voice.heard) : { t: 'sub', text: tr.voice.pillScreenSay },
+                      ...(voice.heard ? [words(voice.heard)] : before.length ? before : [{ t: 'sub' as const, text: tr.voice.pillScreenSay }]),
                       { t: 'buttons', items: [{ label: tr.voice.pillScreenEnough, tone: 'stop', act: ctx.enough }] },
                   ],
                   open: openPanel,

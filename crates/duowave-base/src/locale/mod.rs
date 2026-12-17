@@ -207,11 +207,18 @@ async fn set(
 /// first that applies: the pack whose rule took the phrase; the language the recognizer reported for it; in a home
 /// whose language is Russian or English, the letters — Cyrillic or Latin; the household's; none set — Russian, as for
 /// every home from before the setting.
+///
+/// In a Russian home a phrase with a Cyrillic word is Russian: the Latin words beside it are names («Открой Clodie
+/// code», «Открой Safari»: 17.12, the computer's ear counted the letters of a name and answered in English). An
+/// English home keeps the count.
 pub fn of_phrase(matched: Option<&str>, heard: Option<&str>, text: &str) -> String {
     if let Some(code) = matched.and_then(normalize).or_else(|| heard.and_then(normalize)) {
         return code;
     }
     let household = text::household_now().and_then(|code| normalize(&code)).unwrap_or_else(|| SOURCE.to_string());
+    if household == "ru" && text.chars().any(cyrillic) {
+        return household;
+    }
     if matches!(household.as_str(), "ru" | "en") {
         if let Some(code) = letters(text) {
             return code.to_string();
@@ -220,11 +227,16 @@ pub fn of_phrase(matched: Option<&str>, heard: Option<&str>, text: &str) -> Stri
     household
 }
 
+/// A letter of the Cyrillic block.
+fn cyrillic(c: char) -> bool {
+    ('\u{0400}'..='\u{04FF}').contains(&c)
+}
+
 /// Russian or English by the letters: more Cyrillic than Latin — `ru`, more Latin — `en`; neither — none.
 pub fn letters(text: &str) -> Option<&'static str> {
     let (mut cyrillic, mut latin) = (0usize, 0usize);
     for c in text.chars() {
-        if ('\u{0400}'..='\u{04FF}').contains(&c) {
+        if self::cyrillic(c) {
             cyrillic += 1;
         } else if c.is_ascii_alphabetic() {
             latin += 1;

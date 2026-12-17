@@ -168,7 +168,7 @@ fn work_of(parts: &Parts, id: &str) -> What {
 fn door_of(parts: &Parts, device: &str, event: TalkEvent) -> Vec<What> {
     match event {
         TalkEvent::Start { request, by } => vec![What::Begun { request, by: by.to_string() }],
-        TalkEvent::Phrase { text } => vec![What::Say { text }],
+        TalkEvent::Phrase { text } => vec![What::say(text)],
         TalkEvent::Tool { name } => vec![What::Wait { why: WaitWhy::Tool, expect_ms: None, name }],
         TalkEvent::Action { .. } => Vec::new(),
         TalkEvent::Done { said, ms, work, asks, remind, dropped, .. } => {
@@ -188,7 +188,7 @@ fn door_of(parts: &Parts, device: &str, event: TalkEvent) -> Vec<What> {
                 None
             };
             if let Some(remind) = remind {
-                whats.push(What::Say { text: remind });
+                whats.push(What::say(remind));
             }
             match why {
                 Some(why) => {
@@ -203,7 +203,7 @@ fn door_of(parts: &Parts, device: &str, event: TalkEvent) -> Vec<What> {
             tracing::info!(target: "talk", "an answer on {device} broke off: {message}");
             let pack = super::pack::of(parts.talk.lang(device));
             vec![
-                What::Say { text: super::pack::failed_words(pack, spoken.as_deref()) },
+                What::say(super::pack::failed_words(pack, spoken.as_deref())),
                 What::End {
                     outcome: Outcome::Failed,
                     reason: Some(Failure::Error),
@@ -325,7 +325,7 @@ impl door::Thinking for TalkThinking {
                 // No model, or a phrase that cannot be taken: its words, then the end.
                 let reason =
                     if error.status == axum::http::StatusCode::CONFLICT { Failure::NoModel } else { Failure::Error };
-                let _ = sender.unbounded_send(event(What::Say { text: error.message.clone() }));
+                let _ = sender.unbounded_send(event(What::say(error.message.clone())));
                 let _ = sender.unbounded_send(event(What::End {
                     outcome: Outcome::Failed,
                     reason: Some(reason),
@@ -516,13 +516,13 @@ impl Turn_ {
     /// A whole text as phrases, so long ones are synthesized in parallel.
     fn say_text(&self, text: &str) {
         for phrase in crate::dialog::split_phrases(text) {
-            (self.send)(What::Say { text: phrase });
+            (self.send)(What::say(phrase));
         }
     }
 
     async fn say_all(&self, mut phrases: crate::dialog::PhraseStream) -> anyhow::Result<()> {
         while let Some(phrase) = phrases.next().await {
-            (self.send)(What::Say { text: phrase? });
+            (self.send)(What::say(phrase?));
         }
         Ok(())
     }
@@ -609,7 +609,7 @@ impl Turn_ {
             Resolved::Own { skill, intent, context } => (skill, intent, context),
             Resolved::HandedOff => return Ok(()),
             Resolved::Unsupported { phrase } => {
-                (self.send)(What::Say { text: phrase });
+                (self.send)(What::say(phrase));
                 return Ok(());
             }
         };
@@ -734,7 +734,7 @@ impl door::Thinking for DialogThinking {
         let send: Send_ = {
             let (sender, said, event) = (sender.clone(), said.clone(), event.clone());
             Arc::new(move |what: What| {
-                if let What::Say { text } = &what {
+                if let What::Say { text, .. } = &what {
                     said.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(text.clone());
                 }
                 sender.unbounded_send(event(what)).is_ok()
@@ -901,7 +901,7 @@ mod tests {
             matches!(&events[2], What::Follow { capability, ttl_ms: 30_000 } if capability == "games"),
             "{events:?}"
         );
-        assert!(matches!(&events[3], What::Say { text } if text == "Загадала. Ваш ход."), "{events:?}");
+        assert!(matches!(&events[3], What::Say { text, .. } if text == "Загадала. Ваш ход."), "{events:?}");
         assert!(matches!(events.last(), Some(What::End { outcome: Outcome::Answered, .. })), "{events:?}");
 
         // The speech ended on the station: the skill's hook hears when; a turn not spoken tells nothing.
@@ -913,7 +913,7 @@ mod tests {
         // A skill that does not go on: the station forgets the earlier one.
         let events = station_turn(&thinking, "kitchen:2", skill).await;
         assert!(matches!(&events[0], What::Follow { capability, ttl_ms: 0 } if capability.is_empty()), "{events:?}");
-        assert!(matches!(&events[1], What::Say { text } if text == "Игра окончена."), "{events:?}");
+        assert!(matches!(&events[1], What::Say { text, .. } if text == "Игра окончена."), "{events:?}");
     }
 
     #[test]

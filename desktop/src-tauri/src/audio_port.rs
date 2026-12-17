@@ -9,8 +9,9 @@
 //!   it would hush other programs' music, and there is nothing to cancel while the computer is silent. It is switched
 //!   on when the channel asks for it (we listen or speak) and off after. Each switch is a short gap in the sound.
 //! - The engine runs only while there is something to hear or to play, and stops 3 seconds after.
-//! - «The microphone is held by another program»: the default input runs somewhere while our capture does not
-//!   (`kAudioDevicePropertyDeviceIsRunningSomewhere`).
+//! - «The microphone is held by another program»: a process other than ours runs input (Core Audio's process objects,
+//!   macOS 14 and later). An older macOS tells only that the default input runs somewhere
+//!   (`kAudioDevicePropertyDeviceIsRunningSomewhere`); there our own engine running counts as ours, not a call.
 //! - A notification goes through the app's notifications plugin.
 //!
 //! What this does on a real Mac — the formats voice processing gives, the gaps, the echo — is checked by hand.
@@ -35,10 +36,11 @@ use objc2_avf_audio::{
 };
 use objc2_core_audio::{
     kAudioDevicePropertyDeviceIsRunningSomewhere, kAudioDevicePropertyStreams,
-    kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDevices, kAudioObjectPropertyElementMain,
-    kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput,
-    kAudioObjectSystemObject, AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize, AudioObjectID,
-    AudioObjectPropertyAddress,
+    kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDevices, kAudioHardwarePropertyProcessObjectList,
+    kAudioObjectPropertyElementMain, kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal,
+    kAudioObjectPropertyScopeInput, kAudioObjectSystemObject, kAudioProcessPropertyBundleID,
+    kAudioProcessPropertyIsRunningInput, kAudioProcessPropertyPID, AudioObjectGetPropertyData,
+    AudioObjectGetPropertyDataSize, AudioObjectID, AudioObjectPropertyAddress,
 };
 use objc2_foundation::NSString;
 use tauri::{AppHandle, Manager};
@@ -141,6 +143,8 @@ pub struct MacPort {
     refused: Mutex<Option<String>>,
     /// The chosen microphone changed while the engine ran: it is built anew once it rests.
     stale: AtomicBool,
+    /// Who the log last said has the microphone (`mic_busy`): another program's bundle id, empty — unnamed.
+    holder: Mutex<Option<String>>,
     app: AppHandle,
 }
 
@@ -162,6 +166,7 @@ impl MacPort {
             input: Mutex::new(None),
             refused: Mutex::new(None),
             stale: AtomicBool::new(false),
+            holder: Mutex::new(None),
             app,
         });
         let watched = Arc::downgrade(&port);
@@ -529,6 +534,28 @@ impl MacPort {
         input_devices().into_iter().find(|(_, found)| *found == name)
     }
 
+    /// DuoWave's own engine runs with the microphone open.
+    fn own_input_runs(&self) -> bool {
+        let slot = self.lock();
+        // SAFETY: a read of the engine's state, under the lock.
+        slot.as_ref()
+            .is_some_and(|engine| engine.input && unsafe { engine.engine.isRunning() })
+    }
+
+    /// The log says once who took the microphone and once that it is free again, not at every look.
+    fn tell_holder(&self, holder: Option<&str>) {
+        let mut told = self.holder.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if told.as_deref() == holder {
+            return;
+        }
+        *told = holder.map(str::to_string);
+        match holder {
+            Some("") => self.note("the microphone is busy: another program runs it"),
+            Some(holder) => self.note(&format!("the microphone is busy: {holder} runs it")),
+            None => self.note("the microphone is free again"),
+        }
+    }
+
     /// The default input device: whether it runs somewhere — a call, a recorder.
     fn input_runs_somewhere() -> bool {
         let mut device: AudioObjectID = 0;
@@ -568,6 +595,81 @@ impl MacPort {
         };
         read == 0 && running != 0
     }
+}
+
+/// The programs other than DuoWave that run input now, by their bundle id (empty when Core Audio names none); None —
+/// this macOS does not list the processes that use audio (Core Audio's process objects came with macOS 14).
+fn others_on_input() -> Option<Vec<String>> {
+    let mut address = AudioObjectPropertyAddress {
+        mSelector: kAudioHardwarePropertyProcessObjectList,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain,
+    };
+    let mut size: u32 = 0;
+    // SAFETY: Core Audio's size read into a local.
+    let sized = unsafe {
+        AudioObjectGetPropertyDataSize(
+            kAudioObjectSystemObject as AudioObjectID,
+            NonNull::from(&mut address),
+            0,
+            std::ptr::null(),
+            NonNull::from(&mut size),
+        )
+    };
+    if sized != 0 {
+        return None;
+    }
+    let count = size as usize / std::mem::size_of::<AudioObjectID>();
+    let mut processes: Vec<AudioObjectID> = vec![0; count];
+    if count > 0 {
+        // SAFETY: the read fills the vector, of the size given.
+        let read = unsafe {
+            AudioObjectGetPropertyData(
+                kAudioObjectSystemObject as AudioObjectID,
+                NonNull::from(&mut address),
+                0,
+                std::ptr::null(),
+                NonNull::from(&mut size),
+                NonNull::from(processes.as_mut_slice()).cast(),
+            )
+        };
+        if read != 0 {
+            return None;
+        }
+        processes.truncate(size as usize / std::mem::size_of::<AudioObjectID>());
+    }
+    let own = std::process::id() as i32;
+    Some(
+        processes
+            .into_iter()
+            .filter(|process| process_u32(*process, kAudioProcessPropertyIsRunningInput) == Some(1))
+            .filter(|process| process_u32(*process, kAudioProcessPropertyPID).map(|pid| pid as i32) != Some(own))
+            .map(|process| object_string(process, kAudioProcessPropertyBundleID).unwrap_or_default())
+            .collect(),
+    )
+}
+
+/// A 32-bit property of an audio object (a process's pid is a pid_t, read the same way).
+fn process_u32(object: AudioObjectID, selector: u32) -> Option<u32> {
+    let mut address = AudioObjectPropertyAddress {
+        mSelector: selector,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain,
+    };
+    let mut value: u32 = 0;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    // SAFETY: Core Audio's property read into a local of the size given.
+    let read = unsafe {
+        AudioObjectGetPropertyData(
+            object,
+            NonNull::from(&mut address),
+            0,
+            std::ptr::null(),
+            NonNull::from(&mut size),
+            NonNull::from(&mut value).cast(),
+        )
+    };
+    (read == 0).then_some(value)
 }
 
 /// The microphones: Core Audio's devices that have an input stream, with their names.
@@ -638,8 +740,13 @@ fn has_input(device: AudioObjectID) -> bool {
 
 /// A device's name, as macOS shows it in «Звук» (the browser gives the same name to the panel's microphone list).
 fn device_name(device: AudioObjectID) -> Option<String> {
+    object_string(device, kAudioObjectPropertyName)
+}
+
+/// A string property of an audio object: a device's name, a process's bundle id.
+fn object_string(object: AudioObjectID, selector: u32) -> Option<String> {
     let mut address = AudioObjectPropertyAddress {
-        mSelector: kAudioObjectPropertyName,
+        mSelector: selector,
         mScope: kAudioObjectPropertyScopeGlobal,
         mElement: kAudioObjectPropertyElementMain,
     };
@@ -648,7 +755,7 @@ fn device_name(device: AudioObjectID) -> Option<String> {
     // SAFETY: Core Audio writes a CFString reference the caller owns into a local of the size given.
     let read = unsafe {
         AudioObjectGetPropertyData(
-            device,
+            object,
             NonNull::from(&mut address),
             0,
             std::ptr::null(),
@@ -907,8 +1014,19 @@ impl AudioPort for MacPort {
         self.cancels.load(Ordering::Relaxed)
     }
 
+    /// Another program has the microphone: a call, a recorder. DuoWave's own engine is not one (17.12: it runs on for
+    /// `IDLE` after it played, and the device's «runs somewhere» took it for a call and ended the screen's session).
     fn mic_busy(&self) -> bool {
-        !self.capturing() && MacPort::input_runs_somewhere()
+        if self.capturing() {
+            return false;
+        }
+        let holder = match others_on_input() {
+            Some(others) => others.into_iter().next(),
+            // An older macOS tells only the device: while DuoWave's own engine holds it, the microphone is ours.
+            None => (!self.own_input_runs() && MacPort::input_runs_somewhere()).then(String::new),
+        };
+        self.tell_holder(holder.as_deref());
+        holder.is_some()
     }
 
     fn access(&self) -> Access {

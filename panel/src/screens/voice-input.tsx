@@ -696,6 +696,7 @@ export function AppVoiceCard({ inPage = false }: { inPage?: boolean }) {
                 disabled={!admin || !echoOk}
                 onChange={(bargeIn) => change({ bargeIn })}
             />
+            <ToggleRow title={t.aloudTitle} text={t.aloudText} on={voice.aloud ?? true} disabled={!admin} onChange={(aloud) => change({ aloud })} />
             {!inPage && <ToggleRow title={t.stripTitle} text={t.stripText} on={voice.strip} disabled={!admin} onChange={(on) => change({ strip: on })} />}
             {voice.strip && <ToggleRow title={t.stripSpeakerTitle} text={t.stripSpeakerText} on={speakerOnStrip} onChange={setStripSpeaker} />}
             {(voice.wordApp || voice.word) && (

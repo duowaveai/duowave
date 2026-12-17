@@ -104,6 +104,18 @@ pub struct TouchSettings {
     /// (the owner, 16.12: «я бы дал больше … и выключить засыпание вообще»).
     #[serde(default = "sleep_default")]
     pub sleep_minutes: u32,
+    /// «Слушать дальше после команды» (docs/plans/continuous-talk.md, А2, P4): a command said by this computer's voice
+    /// keeps the microphone listening, as «Управлять голосом» does. On by default.
+    #[serde(default = "yes")]
+    pub listen_on: bool,
+    /// «Отвечать голосом» (А5): the screen says its lines. Off, they are shown and not said, and a screen work's
+    /// «готово» is a notification. On by default.
+    #[serde(default = "yes")]
+    pub aloud: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Default for TouchSettings {
@@ -114,6 +126,8 @@ impl Default for TouchSettings {
             tight_ok: false,
             stations: false,
             sleep_minutes: sleep_default(),
+            listen_on: true,
+            aloud: true,
         }
     }
 }
@@ -143,6 +157,8 @@ pub struct TouchService {
     state: Mutex<State>,
     executor: OnceLock<Arc<TouchExecutor>>,
     dialog: OnceLock<Weak<DialogService>>,
+    /// The computer's voice channel: a command said by voice listens on in it (`listen_on`).
+    voice: OnceLock<Weak<duowave_ears::channel::VoiceChannel>>,
     stop: CancellationToken,
 }
 
@@ -245,6 +261,7 @@ impl TouchService {
             state: Mutex::new(State::default()),
             executor: OnceLock::new(),
             dialog: OnceLock::new(),
+            voice: OnceLock::new(),
             stop: CancellationToken::new(),
         })
     }
@@ -253,6 +270,11 @@ impl TouchService {
     pub fn join(self: &Arc<Self>, layer: &Arc<TalkLayer>, dialog: &Arc<DialogService>) {
         let _ = self.dialog.set(Arc::downgrade(dialog));
         let _ = self.executor.set(TouchExecutor::new(layer, Some(dialog), self));
+    }
+
+    /// The computer's voice channel, once it starts: a command said by voice listens on in it.
+    pub fn hear_with(&self, voice: &Arc<duowave_ears::channel::VoiceChannel>) {
+        let _ = self.voice.set(Arc::downgrade(voice));
     }
 
     /// The gateway starts: the key is watched, the server's quiet counted.
@@ -358,7 +380,8 @@ impl TouchService {
         Ok(rights::view(next))
     }
 
-    /// `PUT /api/v1/touch`: the flag, the key, «всё равно», who may call, when the model sleeps.
+    /// `PUT /api/v1/touch`: the flag, the key, «всё равно», who may call, when the model sleeps, whether a command said
+    /// by voice listens on and the screen answers aloud.
     pub fn set_settings(
         &self,
         body: &serde_json::Value,
@@ -377,6 +400,13 @@ impl TouchService {
         if let Some(stations) = given.get("stations") {
             next.stations =
                 stations.as_bool().ok_or_else(|| ApiError::bad_request(crate::tr!(touch::stations_true_or)))?;
+        }
+        if let Some(listen_on) = given.get("listenOn") {
+            next.listen_on =
+                listen_on.as_bool().ok_or_else(|| ApiError::bad_request(crate::tr!(touch::listenon_true_or)))?;
+        }
+        if let Some(aloud) = given.get("aloud") {
+            next.aloud = aloud.as_bool().ok_or_else(|| ApiError::bad_request(crate::tr!(touch::aloud_true_or)))?;
         }
         if let Some(minutes) = given.get("sleepMinutes") {
             next.sleep_minutes = minutes
@@ -699,6 +729,31 @@ impl crate::talk::touch::TouchSocket for TouchService {
         let settings = self.settings();
         settings.on && settings.stations
     }
+
+    fn acting(&self) -> Option<crate::talk::touch::Acting> {
+        self.executor.get()?.acting_now()
+    }
+
+    fn add(&self, origin: &Origin, text: &str) -> bool {
+        self.executor.get().is_some_and(|executor| executor.add_to_acting(origin, text))
+    }
+
+    fn listen_on(&self) {
+        if !self.settings().listen_on {
+            return;
+        }
+        if let Err(why) = self.ready_to_act(&page_lang()) {
+            tracing::info!(target: "touch", "a command said by voice does not listen on: {why}");
+            return;
+        }
+        if let Some(voice) = self.voice.get().and_then(Weak::upgrade) {
+            voice.listen_on(crate::talk::touch::PART);
+        }
+    }
+
+    fn aloud(&self) -> bool {
+        self.settings().aloud
+    }
 }
 
 #[cfg(test)]
@@ -713,5 +768,6 @@ mod tests {
             TouchSettings { on: true, key: KEY_DEFAULT.into(), tight_ok: false, ..TouchSettings::default() }
         );
         assert_eq!(settings.sleep_minutes, SLEEP_DEFAULT);
+        assert!(settings.listen_on && settings.aloud, "a command listens on and the screen answers aloud");
     }
 }

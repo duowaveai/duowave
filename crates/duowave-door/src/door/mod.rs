@@ -236,6 +236,27 @@ pub struct Event {
     pub what: What,
 }
 
+/// A piece of the answer is said unless it says otherwise.
+fn aloud() -> bool {
+    true
+}
+
+fn is_aloud(aloud: &bool) -> bool {
+    *aloud
+}
+
+impl What {
+    /// A piece of the answer, said.
+    pub fn say(text: impl Into<String>) -> What {
+        What::Say { text: text.into(), aloud: true }
+    }
+
+    /// A piece of the answer shown and not said (`aloud` false).
+    pub fn show(text: impl Into<String>) -> What {
+        What::Say { text: text.into(), aloud: false }
+    }
+}
+
 impl Event {
     pub fn new(turn: &str, speaker: Option<&str>, what: What) -> Event {
         Event { v: V, turn: turn.to_string(), speaker: speaker.map(str::to_string), what }
@@ -248,8 +269,14 @@ impl Event {
 pub enum What {
     /// The journal's request of the turn and where Thinking thinks: `home` or `cloud`. It comes first, once.
     Begun { request: String, by: String },
-    /// A piece of the answer, about one sentence.
-    Say { text: String },
+    /// A piece of the answer, about one sentence. `aloud` false: shown and not said — «знай это» of
+    /// docs/plans/continuous-talk.md (the screen's or the computer's «Отвечать голосом» off, А5); a device with no
+    /// screen says it anyway. A peer from before it says every piece.
+    Say {
+        text: String,
+        #[serde(default = "aloud", skip_serializing_if = "is_aloud")]
+        aloud: bool,
+    },
     /// The next `say` will be late.
     Wait {
         why: WaitWhy,
@@ -284,6 +311,10 @@ pub enum What {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         state: Option<String>,
     },
+    /// What became of a phrase said while a work acts (docs/plans/continuous-talk.md, А4): `added` (it went into the
+    /// work), `queued` (a command behind it), `stopped` (the work). The island shows it under the session's name; a
+    /// peer from before it passes it by.
+    Went { to: String },
     /// Not ours: give the phrase to the device's own assistant. `capability`: whose the phrase is, for the device's
     /// journal (a skill's name); `text`: the words the assistant gets instead of the phrase (a quick rule's rewrite,
     /// as text — the voice says what the assistant misreads).
@@ -622,7 +653,7 @@ mod tests {
 
     #[test]
     fn an_event_carries_its_turn_and_who_speaks_and_its_kind_flat() {
-        let event = Event::new("t-1", Some("butler:otto"), What::Say { text: "Поставил.".into() });
+        let event = Event::new("t-1", Some("butler:otto"), What::say("Поставил."));
         assert_eq!(
             serde_json::to_value(&event).unwrap(),
             json!({"v": 1, "turn": "t-1", "as": "butler:otto", "type": "say", "text": "Поставил."})
@@ -632,6 +663,21 @@ mod tests {
                 .unwrap();
         assert_eq!(ask.v, V, "a message without a version is the first one");
         assert_eq!(ask.what, What::Ask { question: "q-1".into(), text: None, expects: Expects::YesNo });
+    }
+
+    #[test]
+    fn a_line_only_shown_says_so_and_where_a_phrase_went_is_an_event_of_its_own() {
+        // docs/plans/continuous-talk.md, А4 and А5: a line said is written as before, an old peer skips `went`.
+        let shown = Event::new("t-1", None, What::show("Хорошо."));
+        assert_eq!(
+            serde_json::to_value(&shown).unwrap(),
+            json!({"v": 1, "turn": "t-1", "type": "say", "text": "Хорошо.", "aloud": false})
+        );
+        let said: Event = serde_json::from_value(json!({"turn": "t-1", "type": "say", "text": "Хорошо."})).unwrap();
+        assert_eq!(said.what, What::say("Хорошо."));
+        let went = serde_json::to_value(Event::new("t-1", None, What::Went { to: "added".into() })).unwrap();
+        assert_eq!(went, json!({"v": 1, "turn": "t-1", "type": "went", "to": "added"}));
+        assert_eq!(serde_json::from_value::<Event>(went).unwrap().what, What::Went { to: "added".into() });
     }
 
     #[test]

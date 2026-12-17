@@ -326,5 +326,12 @@ fn the_language_of_a_phrase_is_the_matched_pack_s_the_heard_one_the_letters_then
         assert_eq!(of_phrase(None, None, "Louder"), "en");
         assert_eq!(of_phrase(None, None, "Громче"), "ru");
         assert_eq!(of_phrase(None, None, "123"), "ru");
+        assert_eq!(
+            of_phrase(None, None, "Открой Clodie code"),
+            "ru",
+            "a Cyrillic word in a Russian home: the rest are names"
+        );
+        assert_eq!(of_phrase(None, None, "Открой Safari"), "ru");
+        assert_eq!(of_phrase(None, Some("en"), "Открой Clodie code"), "en", "the recognizer's language comes first");
     }
 }

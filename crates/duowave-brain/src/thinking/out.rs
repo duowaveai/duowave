@@ -124,7 +124,7 @@ impl Out {
             }
             kept.said.push(text.to_string());
         }
-        self.send(What::Say { text: text.to_string() });
+        self.send(What::say(text.to_string()));
     }
 
     pub fn wait(&self, why: WaitWhy, expect_ms: Option<u64>, name: Option<String>) {

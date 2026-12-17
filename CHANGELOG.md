@@ -3,6 +3,23 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.38.0 — 17.12.2026
+
+- **Talk on while the screen works.** A session of «Управление экраном» stays up while a work acts, and a voice command
+  to the screen keeps listening after its answer. A phrase said during a work goes to it: «стоп» stops it, «что
+  делаешь?» gets an answer, «потом …» waits in the queue, anything else is added to the work. The island shows where a
+  phrase went. Two new switches, both on: «Отвечать голосом» (on the screen's page and in «Голос и слух») and «Слушать
+  дальше после команды». A screen work that waits for an answer stops by Esc, «Стоп» on the island or the round button
+  beside «Ждёт вас» in the chat.
+- **The hub hears a phone's words as they are said.** A phone can send its microphone to the hub (PCM or Opus) and get
+  the words back at once: the first step of a phone as an ear.
+- **The catalog comes in pages.** The hub reads DuoWave's catalog as a signed list of pages and keeps the texts only of
+  its own languages: those of the household, the ones heard at home and each person's panel language. The catalog can
+  grow past the size a hub took whole, and a language picked later brings its texts at once. A page that does not
+  come or does not match keeps the catalog the hub had. A station without internet takes the pages from the computer
+  and checks them itself. Older versions of DuoWave keep reading the catalog as before.
+- **The new words in all 14 languages.**
+
 ## 0.37.4 — 17.12.2026
 
 - **The phone app gets icons.** The catalog, the installed apps and the connections name each icon as a picture on the

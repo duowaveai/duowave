@@ -1114,5 +1114,19 @@
   "set_does_not": "Cela n'est pas nommé par l'ensemble.",
   "github_link_or": "Un lien GitHub ou un dossier de plugin est nécessaire.",
   "app_app_waits": "L'application « {app} » attend son paramètre : {needs}.",
-  "app_app_waits_for": "L'application « {app} » attend son paramètre : {needs}. La même chose peut se connecter dans Connexions : {ways}."
+  "app_app_waits_for": "L'application « {app} » attend son paramètre : {needs}. La même chose peut se connecter dans Connexions : {ways}.",
+  "not_from_the_phone_app": "Cela s’ajoute uniquement dans le tableau de bord sur un ordinateur, pas depuis l’application sur le téléphone.",
+  "no_such_icon": "Cette icône n’existe pas.",
+  "catalog_not_taken": "Le catalogue n’a pas été accepté : {problem}",
+  "feed_title_not_taken": "Le flux « {title} » n’a pas été accepté : {problem}",
+  "index_larger": "son index dépasse {max} Ko",
+  "pages_larger": "ses pages avec leurs textes dépassent {max} Mo",
+  "page_not_the_one": "le fichier {name} n’est pas celui nommé dans son index",
+  "page_named_missing": "le fichier {name} n’est pas sur le site",
+  "page_larger": "le fichier {name} dépasse {max} Ko",
+  "pages_list_of": "son index n’a pas de liste de pages",
+  "pages_more_than": "son index nomme plus de {max} pages",
+  "page_file_wrong": "page {page} : son url, son sha256 ou sa taille est incorrect",
+  "page_language_wrong": "page {page} : « {code} » n’est pas un code de langue",
+  "page_named_could": "le fichier {name} : {problem}"
 }

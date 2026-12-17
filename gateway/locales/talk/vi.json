@@ -1,6 +1,6 @@
 {
   "language": "vi",
-  "version": 7,
+  "version": 8,
   "format": 2,
   "status": "draft",
   "name": "Deevi",
@@ -627,6 +627,8 @@
     "empty": "Không có gì để làm trên màn hình: lệnh trống.",
     "started": "Đang làm trên màn hình.",
     "queued": "Tôi sẽ làm trên màn hình sau lệnh hiện tại.",
+    "added": "Được.",
+    "doing": "Bây giờ: {line}.",
     "starting": "Đang khởi động mô hình cục bộ, lần đầu mất tới một phút",
     "thinking": "Đang nghĩ bước tiếp theo",
     "looking": "Đang xem màn hình",

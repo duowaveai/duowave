@@ -94,7 +94,7 @@ fn through<T: door::Thinking + ?Sized + 'static>(thinking: std::sync::Arc<T>, ph
                     by = if place == "cloud" { "cloud" } else { "home" };
                     TalkEvent::Start { request, by }
                 }
-                What::Say { text } => TalkEvent::Phrase { text },
+                What::Say { text, .. } => TalkEvent::Phrase { text },
                 // A tool at work, by its name for people or none: the panel says «Смотрю: …» or a plain «Смотрю…».
                 What::Wait { why: WaitWhy::Tool, name, .. } => TalkEvent::Tool { name },
                 What::Work { work: id, .. } => {

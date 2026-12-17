@@ -735,6 +735,206 @@ async fn the_helpers_own_requests_run_as_the_person_they_name_and_only_where_the
     assert_eq!(tokio::time::timeout(Duration::from_secs(5), end).await.unwrap().unwrap(), End::Protocol);
 }
 
+// ── The phone's live ear over its line (docs/plans/phone-ear.md, stage 1) ──
+
+/// A phone's door: open, the phone's person, and a router of the test's.
+struct EarDoor {
+    router: Router,
+}
+
+impl UpDoor for EarDoor {
+    fn open(&self) -> bool {
+        true
+    }
+
+    fn router(&self) -> Option<Router> {
+        Some(self.router.clone())
+    }
+
+    fn origin(&self, _person: &Value) -> Option<UpOrigin> {
+        let principal = crate::core::identity::principal::user_principal(
+            "u-1",
+            "Маша",
+            crate::core::identity::roles::Role::Member,
+            None,
+        );
+        Some(UpOrigin { entry: "phone-1".into(), principal, near: false, phone: true })
+    }
+}
+
+/// The answer to the phone's request, line by line, as its pieces come.
+#[derive(Default)]
+struct AnswerLines {
+    held: Vec<u8>,
+    ended: bool,
+}
+
+impl AnswerLines {
+    /// The next line of the answer to `id`; None once it ended.
+    async fn next(&mut self, helper: &mut WebSocketStream<tokio::io::DuplexStream>, id: u32) -> Option<String> {
+        loop {
+            if let Some(at) = self.held.iter().position(|&byte| byte == b'\n') {
+                let line: Vec<u8> = self.held.drain(..=at).collect();
+                return Some(String::from_utf8(line).unwrap().trim_end().to_string());
+            }
+            if self.ended {
+                return None;
+            }
+            let frame = tokio::time::timeout(Duration::from_secs(60), helper.next()).await;
+            match frame.expect("a frame in time").expect("a frame").expect("no error") {
+                Message::Binary(frame) => {
+                    let (at, end, data) = decode_chunk(&frame).unwrap();
+                    if at != id {
+                        continue;
+                    }
+                    self.held.extend_from_slice(&data);
+                    self.ended = end;
+                }
+                Message::Ping(_) | Message::Pong(_) => continue,
+                other => panic!("not a piece: {other}"),
+            }
+        }
+    }
+}
+
+fn live_ear_up(id: u32) -> Value {
+    json!({ "t": "up", "id": UP_BIT | id, "method": "POST", "path": "/api/v1/listen/live?mode=dictate&format=pcm",
+            "headers": { "content-type": "application/octet-stream" }, "body": true,
+            "person": { "name": "Маша", "role": "member" } })
+}
+
+/// A live ear's sound has neither the line's 16 MB cap nor its five minutes: read as it comes, it goes on past both
+/// while it never falls silent for 30 s. (A handler that counts what it read stands for the ear here.)
+#[tokio::test(start_paused = true)]
+async fn a_phones_live_ear_streams_past_the_lines_cap_and_its_five_minutes() {
+    let counted = Router::new().route(
+        LIVE_EAR_PATH,
+        axum::routing::post(|body: Body| async move {
+            let lines = body.into_data_stream().scan(0usize, |total, piece| {
+                *total += piece.map(|piece| piece.len()).unwrap_or(0);
+                std::future::ready(Some(Ok::<_, std::convert::Infallible>(Bytes::from(format!("{total}\n")))))
+            });
+            Body::from_stream(lines)
+        }),
+    );
+    let door: Arc<dyn UpDoor> = Arc::new(EarDoor { router: counted });
+    let Served { mut helper, .. } = session_with(LinkTiming::default(), Some(door)).await;
+    let id = UP_BIT | 1;
+    text(&mut helper, live_ear_up(1)).await;
+    assert_eq!(next_text(&mut helper).await["status"], 200);
+    let mut lines = AnswerLines::default();
+    let mut total = 0;
+    for _ in 0..BODY_MAX / CHUNK + 4 {
+        piece(&mut helper, id, false, &vec![0u8; CHUNK]).await;
+        total += CHUNK;
+        assert_eq!(lines.next(&mut helper, id).await, Some(total.to_string()));
+    }
+    assert!(total > BODY_MAX, "past the cap of a body");
+    for _ in 0..18 {
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        piece(&mut helper, id, false, &[1u8; 640]).await;
+        total += 640;
+        assert_eq!(lines.next(&mut helper, id).await, Some(total.to_string()), "six minutes on");
+    }
+    piece(&mut helper, id, true, &[]).await;
+    assert_eq!(lines.next(&mut helper, id).await, None, "the body's end ends the answer");
+}
+
+/// A phone's dictation through its line (the hub's real ear over a test's «Слух»): the ear's id, the words, the hub's
+/// silence and the thought, in pieces of the phone's id; a second dictation given up with `up-cancel` closes its ear
+/// with nothing kept.
+#[cfg(feature = "pc")]
+#[tokio::test]
+async fn a_phones_dictation_goes_through_its_line_and_up_cancel_keeps_nothing() {
+    use crate::channel::listen_live::{open, Format, LiveEars};
+    use crate::channel::{Hear, Recognized};
+    use crate::speech::test_audio::{silence, voice};
+
+    /// «Слух» in a cloud that hears these texts, one a piece.
+    struct Said(Mutex<std::collections::VecDeque<&'static str>>);
+
+    impl Hear for Said {
+        fn ready(&self) -> bool {
+            true
+        }
+
+        fn at_home(&self) -> bool {
+            false
+        }
+
+        fn recognize(&self, _pcm: Vec<i16>) -> futures::future::BoxFuture<'static, Result<Recognized, String>> {
+            let text = self.0.lock().unwrap().pop_front().unwrap_or_default().to_string();
+            Box::pin(async move { Ok(Recognized { text, language: Some("ru".into()) }) })
+        }
+    }
+
+    let ears = LiveEars::new();
+    let hear = Arc::new(Said(Mutex::new(["раз два", "три", "четыре"].into())));
+    let route = {
+        let (ears, hear) = (ears.clone(), hear.clone());
+        move |body: Body| {
+            let (ears, hear) = (ears.clone(), hear.clone());
+            async move { open(ears, hear, Format::Pcm, body, "u-1") }
+        }
+    };
+    let router = Router::new().route(LIVE_EAR_PATH, axum::routing::post(route));
+    let door: Arc<dyn UpDoor> = Arc::new(EarDoor { router });
+    let Served { mut helper, .. } = session_with(LinkTiming::default(), Some(door)).await;
+    let sound: Vec<u8> = [silence(300.0), voice(800.0, -20.0), silence(600.0), voice(600.0, -20.0), silence(1500.0)]
+        .concat()
+        .iter()
+        .flat_map(|sample| sample.to_le_bytes())
+        .collect();
+    text(&mut helper, live_ear_up(1)).await;
+    let head = next_text(&mut helper).await;
+    assert_eq!(
+        (head["status"].as_u64(), head["headers"]["content-type"].as_str()),
+        (Some(200), Some("application/x-ndjson; charset=utf-8")),
+        "{head}"
+    );
+    for (n, part) in sound.chunks(3333).enumerate() {
+        piece(&mut helper, UP_BIT | 1, false, part).await;
+        if n % 4 == 0 {
+            tokio::task::yield_now().await;
+        }
+    }
+    let mut lines = AnswerLines::default();
+    let mut events = Vec::new();
+    while let Some(line) = lines.next(&mut helper, UP_BIT | 1).await {
+        events.push(serde_json::from_str::<Value>(&line).unwrap());
+    }
+    assert!(events[0]["ear"].as_str().is_some_and(|ear| ear.starts_with("e-")), "{events:?}");
+    let rest: Vec<&Value> = events[1..].iter().collect();
+    assert_eq!(
+        rest,
+        [
+            &json!({ "partial": "раз два" }),
+            &json!({ "partial": "раз два три" }),
+            &json!({ "silence": true }),
+            &json!({ "text": "раз два три", "heard": "cloud", "final": true }),
+        ]
+    );
+    piece(&mut helper, UP_BIT | 1, true, &[]).await;
+    assert_eq!(ears.open_ears(), 0);
+
+    // A second one, given up after its first words: its ear closes, and no thought comes.
+    text(&mut helper, live_ear_up(2)).await;
+    assert_eq!(next_text(&mut helper).await["status"], 200);
+    let mut lines = AnswerLines::default();
+    assert!(lines.next(&mut helper, UP_BIT | 2).await.is_some_and(|line| line.contains("\"ear\"")));
+    piece(&mut helper, UP_BIT | 2, false, &sound[..sound.len() / 2]).await;
+    assert_eq!(lines.next(&mut helper, UP_BIT | 2).await, Some(json!({ "partial": "четыре" }).to_string()));
+    assert_eq!(ears.open_ears(), 1);
+    text(&mut helper, json!({ "t": "up-cancel", "id": UP_BIT | 2 })).await;
+    for _ in 0..100 {
+        if ears.open_ears() == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(ears.open_ears(), 0, "up-cancel closes the ear");
+}
+
 /// A gateway's ids stay below `UP_BIT`, the helper's own above it, whatever their count; the pieces of each are told
 /// apart by their first byte.
 #[test]

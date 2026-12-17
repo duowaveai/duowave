@@ -139,6 +139,10 @@ words! {
         pub started: &'static str,
         /// Said when a command waits behind the one that acts.
         pub queued: &'static str,
+        /// Said when a phrase went into the work that acts (docs/plans/continuous-talk.md, А3): a word, «Хорошо.».
+        pub added: &'static str,
+        /// What the work that acts does, said for «что делаешь?»: `{line}`, its line.
+        pub doing: &'static str,
         /// What a work does now, for the pill and «как там?»: the local model starts, cold (up to a minute).
         pub starting: &'static str,
         /// The planning model thinks over the next step.

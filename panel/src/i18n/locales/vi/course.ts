@@ -106,6 +106,7 @@ const words: PartialTranslation<typeof ru> = {
         'touch.step': 'Điều khiển màn hình: một bước',
         'touch.instant': 'Điều khiển màn hình: lệnh tức thì',
         'touch.held': 'Điều khiển màn hình: nhấn giữ',
+        'touch.added': 'Điều khiển màn hình: đã thêm vào việc',
     },
     outcomes: {
         ready: 'sẵn sàng',

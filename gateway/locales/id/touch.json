@@ -8,6 +8,8 @@
   "on_true_or": "on: true atau false.",
   "tightok_true_or": "tightOk: true atau false.",
   "stations_true_or": "stations: true atau false.",
+  "listenon_true_or": "listenOn: true atau false.",
+  "aloud_true_or": "aloud: true atau false.",
   "sleepminutes_minutes_from": "sleepMinutes: menit dari 0 sampai 1440, 0: jangan pernah tidur.",
   "key_name_of": "key: nama sebuah tombol.",
   "uv_is_missing": "uv tidak ada: uv terpasang bersama DuoWave. Pasang ulang aplikasinya.",

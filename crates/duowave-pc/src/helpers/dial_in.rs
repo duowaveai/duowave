@@ -75,6 +75,17 @@ pub const PAIRINGS: usize = 4;
 /// Wrong keys and proofs a source may make in `WINDOW` before it waits.
 pub const FAILURES: usize = 10;
 pub const WINDOW: Duration = Duration::from_secs(600);
+/// What the hub takes of a phone beyond the panel's API, named in its `welcome`: `ear`, the live ear
+/// (`POST /api/v1/listen/live`, docs/plans/phone-ear.md).
+pub const TAKES: [&str; 1] = ["ear"];
+
+/// What `welcome` says the hub takes of this device beyond the panel's API (docs/plans/self-host-phone-spec.md, 7.1):
+/// the live ear, for a phone whose requests it takes. A hub without it answers its path with 404, and the phone keeps
+/// `POST /api/v1/listen`.
+fn takes(up: bool, person: &UpPerson) -> Option<[&'static str; 1]> {
+    matches!(person, UpPerson::Bound { device, .. } if device == "phone").then_some(TAKES).filter(|_| up)
+}
+
 /// The device's status, its first frame after the hub's `welcome`, within this.
 const STATUS_FIRST: Duration = Duration::from_secs(10);
 
@@ -672,6 +683,9 @@ async fn call_session(dial: Arc<DialIn>, mut sink: WireSink, mut stream: WireStr
         let role = person.role.map(|role| role.as_str());
         welcome["person"] = json!({ "id": person.id, "name": person.name, "role": role });
     }
+    if let Some(takes) = takes(up, &person) {
+        welcome["takes"] = json!(takes);
+    }
     // The ways to the hub now, which the device keeps in place of the line's, and how this call came.
     welcome["paths"] = json!(dial.paths());
     if let Some(host) = dial.outside_name() {
@@ -947,4 +961,24 @@ pub async fn disarm(
     admin(&caller)?;
     dial.disarm();
     Ok(unkept(dial.view()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::identity::principal::user_principal;
+    use crate::core::identity::Role;
+
+    #[test]
+    fn only_a_phone_whose_requests_the_hub_takes_is_told_of_the_live_ear() {
+        let bound = |device: &str| UpPerson::Bound {
+            person: user_principal("u-1", "Маша", Role::Member, None),
+            device: device.to_string(),
+        };
+        assert_eq!(takes(true, &bound("phone")), Some(["ear"]));
+        assert_eq!(takes(false, &bound("phone")), None, "its requests not taken now");
+        assert_eq!(takes(true, &bound("mac")), None, "a computer has an ear of its own");
+        assert_eq!(takes(true, &UpPerson::Named), None);
+        assert_eq!(takes(true, &UpPerson::Nobody), None);
+    }
 }

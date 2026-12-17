@@ -14,6 +14,7 @@ mod home_announce;
 mod home_character_computer;
 mod home_server_serve;
 mod hub_step_down;
+mod listen_live;
 pub(crate) mod mcp_fixtures;
 mod mcp_programs;
 mod models_controller;

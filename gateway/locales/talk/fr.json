@@ -1,6 +1,6 @@
 {
   "language": "fr",
-  "version": 7,
+  "version": 8,
   "format": 2,
   "status": "draft",
   "name": "Deevi",
@@ -690,6 +690,8 @@
     "empty": "Rien à faire à l'écran : la commande est vide.",
     "started": "Je m'en occupe à l'écran.",
     "queued": "Je le ferai à l'écran après la commande en cours.",
+    "added": "D'accord.",
+    "doing": "En ce moment : {line}.",
     "starting": "Je lance le modèle local, jusqu'à une minute la première fois",
     "thinking": "Je réfléchis à l'étape",
     "looking": "Je regarde l'écran",

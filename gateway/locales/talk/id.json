@@ -1,6 +1,6 @@
 {
   "language": "id",
-  "version": 7,
+  "version": 8,
   "format": 2,
   "status": "draft",
   "name": "Deevi",
@@ -655,6 +655,8 @@
     "empty": "Tidak ada yang perlu dilakukan di layar: perintahnya kosong.",
     "started": "Saya kerjakan di layar.",
     "queued": "Saya kerjakan di layar setelah perintah yang sekarang.",
+    "added": "Baik.",
+    "doing": "Sekarang: {line}.",
     "starting": "Menjalankan model lokal, pertama kali hingga satu menit",
     "thinking": "Memikirkan langkah",
     "looking": "Melihat layar",

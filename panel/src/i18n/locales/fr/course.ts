@@ -106,6 +106,7 @@ const words: PartialTranslation<typeof ru> = {
         'touch.step': 'Commande d’écran : une étape',
         'touch.instant': 'Commande d’écran : une commande instantanée',
         'touch.held': 'Commande d’écran : appui maintenu',
+        'touch.added': 'Commande d’écran : ajouté au travail',
     },
     outcomes: {
         ready: 'prêt',

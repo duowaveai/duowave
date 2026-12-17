@@ -172,7 +172,7 @@ fn session_through(
 async fn while_thinking_takes_the_station_a_phrase_goes_to_it_plain_and_a_new_one_stops_it() {
     use crate::door::{Kind, StopWhy, Told, What};
     let app = memory_gateway();
-    let door = Door::new(vec![What::Say { text: "Сейчас расскажу.".into() }], "громче");
+    let door = Door::new(vec![What::say("Сейчас расскажу.")], "громче");
     let (session, mut outgoing) = session_thinking(&app, door.clone());
     {
         let mut inner = session.lock();
@@ -233,7 +233,7 @@ async fn while_thinking_takes_the_station_a_phrase_goes_to_it_plain_and_a_new_on
 async fn a_phrase_that_calls_the_computer_goes_through_the_door_even_when_thinking_does_not_take_the_station() {
     use crate::door::What;
     let app = memory_gateway();
-    let door = Door::new(vec![What::Say { text: "Начинаю.".into() }], "");
+    let door = Door::new(vec![What::say("Начинаю.")], "");
     let calls = Arc::new(|text: &str| text.starts_with("на компьютере"));
     let (session, _outgoing) = session_through(&app, door.clone(), false, calls);
     {

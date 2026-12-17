@@ -1,6 +1,6 @@
 {
   "language": "es",
-  "version": 7,
+  "version": 8,
   "format": 2,
   "status": "draft",
   "name": "Deevi",
@@ -659,6 +659,8 @@
     "empty": "No hay nada que hacer en la pantalla: el comando está vacío.",
     "started": "Lo hago en la pantalla.",
     "queued": "Lo haré en la pantalla después del comando actual.",
+    "added": "Vale.",
+    "doing": "Ahora: {line}.",
     "starting": "Inicio el modelo local, hasta un minuto la primera vez",
     "thinking": "Pensando el paso",
     "looking": "Mirando la pantalla",

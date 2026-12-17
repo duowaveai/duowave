@@ -106,6 +106,7 @@ const tl: PartialTranslation<typeof ru> = {
         'touch.step': 'Control sa screen: hakbang',
         'touch.instant': 'Control sa screen: instant na command',
         'touch.held': 'Control sa screen: matagal na pagpindot',
+        'touch.added': 'Control sa screen: idinagdag sa gawain',
     },
     outcomes: {
         ready: 'handa',

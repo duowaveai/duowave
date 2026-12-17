@@ -106,6 +106,7 @@ const en: Translation<typeof ru> = {
         'touch.step': 'Screen control: a step',
         'touch.instant': 'Screen control: an instant command',
         'touch.held': 'Screen control: a press held',
+        'touch.added': 'Screen control: added to the work',
     },
     outcomes: {
         ready: 'ready',

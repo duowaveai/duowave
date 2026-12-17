@@ -659,6 +659,10 @@ impl TalkLayer {
             (_, summary) => {
                 let more = told.more.as_deref().is_some_and(|more| !more.trim().is_empty());
                 let pointer = match (more, work.card.is_some()) {
+                    // A screen work's result is the screen itself, and its steps are in its card: no pointer, and no
+                    // «Рассказать подробнее?» to take the talk's next command for its answer (17.12: «Открой страницу
+                    // Google» said in a screen's talk went to the conversation).
+                    _ if work.kind == super::works::TOUCH => Pointer::None,
                     (true, _) => Pointer::More,
                     // The agent's card stands in the chat: the result is on the screen already, and its words may
                     // say so — no second pointer there.
@@ -1953,5 +1957,80 @@ mod tests {
         let question = layer.works.get(&spoken.id).unwrap().question.unwrap();
         assert_eq!(question.fill, None);
         assert!(question.text.contains("На стол или примерить?"), "{}", question.text);
+    }
+
+    /// A screen work's end says its result and asks nothing (the hand check of 17.12): «Рассказать подробнее?» took
+    /// the screen talk's next command for its answer and sent it to the conversation. Its steps stay in its card.
+    #[tokio::test]
+    async fn a_screen_works_end_says_its_result_and_asks_nothing() {
+        use futures::future::BoxFuture;
+
+        use crate::talk::executor::{Closed, Doing, Executor, Facts, Reporter, Started, Told};
+
+        struct Screen;
+        impl Executor for Screen {
+            fn name(&self) -> &'static str {
+                "touch"
+            }
+            fn listen(&self, _reports: Reporter) {}
+            fn start(&self, work: &Work) -> Result<Started, String> {
+                Ok(Started { target: format!("touch{}", work.id), title: work.title.clone(), note: None })
+            }
+            fn add(&self, _work: &Work, _text: &str) -> bool {
+                false
+            }
+            fn thing(&self, _name: &str) -> Option<Started> {
+                None
+            }
+            fn open<'a>(&'a self, target: &'a str, _copy: bool) -> BoxFuture<'a, Result<Started, Closed>> {
+                Box::pin(async move { Ok(Started { target: target.into(), title: target.into(), note: None }) })
+            }
+            fn status(&self, _work: &Work) -> Option<Doing> {
+                None
+            }
+            fn details(&self, _work: &Work) -> Option<String> {
+                None
+            }
+            fn facts<'a>(&'a self, _work: &'a Work) -> BoxFuture<'a, Facts> {
+                Box::pin(async { Facts::default() })
+            }
+            fn put<'a>(&'a self, _work: &'a Work, _end: End, _by: ByVoice) -> BoxFuture<'a, Result<Put, String>> {
+                Box::pin(async { Ok(Put::Parked) })
+            }
+            fn stop(&self, _work: &Work) -> bool {
+                true
+            }
+            fn told(&self, _work: &Work) -> Option<Told> {
+                Some(Told {
+                    summary: Some("Открыла страницу в Dia.".into()),
+                    more: Some("Услышал «открой страницу»\nОткрыл Dia, 0.9 с".into()),
+                    ..Told::default()
+                })
+            }
+        }
+
+        let layer = TalkLayer::new(None, EventBus::new());
+        layer.add_executor(Arc::new(Screen));
+        let work = layer.works.create(NewWork {
+            kind: crate::talk::works::TOUCH,
+            face: None,
+            executor: "touch".into(),
+            target: None,
+            title: "Открой страницу".into(),
+            brief: "открой страницу".into(),
+            origin: Origin::computer(Activator::Button),
+            again: false,
+        });
+        let work = layer
+            .works
+            .update(&work.id, |work| {
+                work.target = Some(format!("touch{}", work.id));
+                work.state = WorkState::Ready;
+            })
+            .unwrap();
+        layer.clone().finish(work.clone()).await;
+        let done = layer.works.get(&work.id).unwrap();
+        assert_eq!(done.result.as_ref().map(|result| result.line.as_str()), Some("Готово. Открыла страницу в Dia."));
+        assert_eq!(done.question, None);
     }
 }

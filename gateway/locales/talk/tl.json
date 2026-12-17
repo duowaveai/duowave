@@ -1,6 +1,6 @@
 {
   "language": "tl",
-  "version": 7,
+  "version": 8,
   "format": 2,
   "status": "draft",
   "name": "Deevi",
@@ -647,6 +647,8 @@
     "empty": "Walang gagawin sa screen: walang laman ang utos.",
     "started": "Ginagawa ko na sa screen.",
     "queued": "Gagawin ko sa screen pagkatapos ng kasalukuyang utos.",
+    "added": "Sige.",
+    "doing": "Ngayon: {line}.",
     "starting": "Sinisimulan ang lokal na modelo, hanggang isang minuto sa unang beses",
     "thinking": "Pinag-iisipan ang hakbang",
     "looking": "Tinitingnan ang screen",

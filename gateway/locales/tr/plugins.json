@@ -1114,5 +1114,19 @@
   "set_does_not": "Set bunu belirtmiyor.",
   "github_link_or": "GitHub bağlantısı veya eklenti klasörü gerekli.",
   "app_app_waits": "“{app}” Uygulaması ayarını bekliyor: {needs}.",
-  "app_app_waits_for": "“{app}” Uygulaması ayarını bekliyor: {needs}. Aynısı Bağlantılar içinde de bağlanabilir: {ways}."
+  "app_app_waits_for": "“{app}” Uygulaması ayarını bekliyor: {needs}. Aynısı Bağlantılar içinde de bağlanabilir: {ways}.",
+  "not_from_the_phone_app": "Bu, yalnızca bilgisayardaki Panel üzerinden eklenir, telefonunuzdaki Uygulamadan değil.",
+  "no_such_icon": "Böyle bir simge yok.",
+  "catalog_not_taken": "Katalog kabul edilmedi: {problem}",
+  "feed_title_not_taken": "“{title}” akışı kabul edilmedi: {problem}",
+  "index_larger": "dizini {max} KB'tan büyük",
+  "pages_larger": "metinleriyle birlikte sayfaları {max} MB'tan büyük",
+  "page_not_the_one": "{name} dosyası dizininde adı geçen dosya değil",
+  "page_named_missing": "{name} dosyası sitede yok",
+  "page_larger": "{name} dosyası {max} KB'tan büyük",
+  "pages_list_of": "dizininde sayfa listesi yok",
+  "pages_more_than": "dizini {max} sayfadan fazla sayfa adı geçiyor",
+  "page_file_wrong": "{page} sayfası: url, sha256 veya size hatalı",
+  "page_language_wrong": "{page} sayfası: “{code}” bir dil kodu değil",
+  "page_named_could": "{name} dosyası: {problem}"
 }

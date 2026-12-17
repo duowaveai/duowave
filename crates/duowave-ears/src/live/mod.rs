@@ -137,9 +137,11 @@ const LIFETIME: Duration = Duration::from_secs(15 * 60);
 /// Messages a panel may fall behind by before its stream is closed (it opens it again with a fresh hello).
 const QUEUE: usize = 256;
 
-/// What the panel hears: the state at once, then each change.
+/// What the panel hears: the state at once, then each change. A message is sent and dropped, never kept: the voice's,
+/// the biggest, is not boxed.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
+#[allow(clippy::large_enum_variant)]
 pub enum LiveMessage {
     #[serde(rename_all = "camelCase")]
     Hello {
@@ -205,6 +207,12 @@ pub enum LiveMessage {
         /// The part whose session stands (`touch`, docs/plans/touch-voice.md).
         #[serde(skip_serializing_if = "Option::is_none")]
         session: Option<String>,
+        /// Where the session's last phrase went: `added`, `queued`, `stopped` (docs/plans/continuous-talk.md, А4).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        went: Option<String>,
+        /// The answer's lines shown and not said (А5); only to those who read the journal.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        shown: Option<String>,
     },
 }
 
@@ -532,6 +540,8 @@ impl LiveHub {
                 language,
                 timers,
                 session,
+                went,
+                shown,
             } => {
                 deliver(&mut listeners, &|listener| LiveMessage::Voice {
                     device: device.clone(),
@@ -547,6 +557,8 @@ impl LiveHub {
                     language: language.clone(),
                     timers: if listener.words { timers.clone() } else { nameless(timers) },
                     session: session.clone(),
+                    went: went.clone(),
+                    shown: if listener.words { shown.clone() } else { None },
                 });
             }
             other if RELAYED.contains(&other.name()) => {

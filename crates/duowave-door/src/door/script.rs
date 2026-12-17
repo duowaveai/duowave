@@ -21,7 +21,7 @@ pub enum Step {
 
 impl Step {
     pub fn say(text: &str) -> Step {
-        Step::Event(What::Say { text: text.to_string() })
+        Step::Event(What::say(text.to_string()))
     }
 
     pub fn end(outcome: Outcome) -> Step {
@@ -150,7 +150,7 @@ mod tests {
             ]
         });
         let mut events = script.phrase(phrase("t-1", "привет"));
-        assert_eq!(events.next().await.unwrap().what, What::Say { text: "Вы сказали: привет".into() });
+        assert_eq!(events.next().await.unwrap().what, What::say("Вы сказали: привет"));
         script.tell(News::new(Told::Stop { turn: "t-1".into(), why: StopWhy::Word, heard: None }));
         assert!(events.next().await.is_none(), "the rest of a stopped answer is not said");
         assert_eq!(script.phrases().len(), 1);

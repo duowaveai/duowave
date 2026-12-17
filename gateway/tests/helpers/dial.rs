@@ -327,6 +327,12 @@ async fn a_phone_acts_as_the_person_the_admin_picked_whatever_its_requests_name(
     );
     let (status, there) = ask(&mut socket, 0x8000_0002, "/api/v1/auth/me", json!({})).await;
     assert_eq!((status, &there["id"]), (200, &json!(masha)), "naming nobody: hers too");
+    // The live ear (docs/plans/phone-ear.md, stage 1): `welcome` names it, and its path goes over the line to the
+    // hub's ear — here with «Слух» off, so it is refused with 409 and words, not unknown (404).
+    assert_eq!(welcome["takes"], json!(["ear"]), "{welcome}");
+    let live = "/api/v1/listen/live?mode=dictate&format=opus";
+    let (status, words) = ask_with(&mut socket, 0x8000_0010, "POST", live, json!({})).await;
+    assert_eq!(status, 409, "{words}");
 
     // Маша leaves the home: her phone acts as nobody.
     let removed = send(hub.delete(&format!("/api/v1/users/{masha}")).header(header.clone(), auth.clone())).await;

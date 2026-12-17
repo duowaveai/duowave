@@ -372,7 +372,8 @@ mod tests {
     async fn by_time_a_slow_tool_s_filler_is_thinking_s_to_say_once_before_its_wait() {
         let (said, events, _) = rounds(&[300, 300, 300], 2, Limits { filler: true, ..limits() }).await;
         assert_eq!(said, ["Готово."], "the model's words: the filler is not the answer's");
-        let filler = events.iter().position(|what| matches!(what, What::Say { text } if text == "Сейчас посмотрю."));
+        let filler =
+            events.iter().position(|what| matches!(what, What::Say { text, .. } if text == "Сейчас посмотрю."));
         let tool = events.iter().position(|what| matches!(what, What::Wait { why: WaitWhy::Tool, .. }));
         assert!(matches!((filler, tool), (Some(filler), Some(tool)) if filler < tool), "{events:?}");
         let fillers = events.iter().filter(|what| matches!(what, What::Say { .. })).count();

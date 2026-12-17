@@ -10,8 +10,10 @@
 //!
 //! A file: `fold` — letters taken as others before comparing («ё» → «е»); `thought.short` — whole phrases;
 //! `thought.hanging` — what a thought may end with and not be over; `thought.wait` — «give me a moment», at the end or
-//! the start of a piece; `window.close` — whole phrases. Every entry is compared word by word after the same
-//! normalization as the heard text: lower case, the folds, no punctuation.
+//! the start of a piece; `window.close` — whole phrases; `steer` — a phrase said while a work acts
+//! (docs/plans/continuous-talk.md, А3): `stop` and `status` whole phrases, `next` the words a new command begins with.
+//! Every entry is compared word by word after the same normalization as the heard text: lower case, the folds, no
+//! punctuation. A pack without `steer` (one made before it) reads: every phrase said during a work goes into it.
 //!
 //! An old pack may still carry `shape` (the words of the removed kind `shape`): it is read and ignored.
 
@@ -51,6 +53,8 @@ struct File {
     thought: ThoughtFile,
     #[serde(default)]
     window: WindowFile,
+    #[serde(default)]
+    steer: SteerFile,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -69,6 +73,16 @@ struct WindowFile {
     close: Vec<String>,
 }
 
+#[derive(Debug, Default, Deserialize)]
+struct SteerFile {
+    #[serde(default)]
+    stop: Vec<String>,
+    #[serde(default)]
+    status: Vec<String>,
+    #[serde(default)]
+    next: Vec<String>,
+}
+
 /// One language's lists, each entry as its words.
 #[derive(Debug, Default)]
 pub struct Words {
@@ -77,6 +91,9 @@ pub struct Words {
     hanging: Vec<Vec<String>>,
     wait: Vec<Vec<String>>,
     close: Vec<Vec<String>>,
+    stop: Vec<Vec<String>>,
+    status: Vec<Vec<String>>,
+    next: Vec<Vec<String>>,
 }
 
 impl Words {
@@ -94,6 +111,9 @@ impl Words {
         words.hanging = entries(&words, file.thought.hanging);
         words.wait = entries(&words, file.thought.wait);
         words.close = entries(&words, file.window.close);
+        words.stop = entries(&words, file.steer.stop);
+        words.status = entries(&words, file.steer.status);
+        words.next = entries(&words, file.steer.next);
         Ok(words)
     }
 
@@ -153,14 +173,72 @@ impl Words {
         &self.wait
     }
 
-    /// The whole phrase closes the window after our question: «хватит», «спасибо».
+    /// Whether the words are the list's entries one after another, the whole of them: «хватит, стоп», «нет, спасибо,
+    /// не надо». A person stops in more than one word (17.12, the owner's check: «Хватит, стоп.» began a work, and
+    /// «Ничего не надо, стоп.» went into one).
+    fn chain(list: &[Vec<String>], words: &[String]) -> bool {
+        if words.is_empty() {
+            return false;
+        }
+        // `reached[n]`: the first n words are entries one after another.
+        let mut reached = vec![false; words.len() + 1];
+        reached[0] = true;
+        for from in 0..words.len() {
+            if !reached[from] {
+                continue;
+            }
+            for entry in list.iter().filter(|entry| !entry.is_empty()) {
+                if words[from..].starts_with(entry) {
+                    reached[from + entry.len()] = true;
+                }
+            }
+        }
+        reached[words.len()]
+    }
+
+    /// The whole phrase closes the window after our question: «хватит», «спасибо», «нет, спасибо, всё».
     pub fn closes(&self, text: &str) -> bool {
-        Words::whole(&self.close, &self.split(text))
+        Words::chain(&self.close, &self.split(text))
+    }
+
+    /// The whole phrase stops the work that acts: «стоп», «хватит, стоп». Not the window's «спасибо».
+    pub fn stops(&self, text: &str) -> bool {
+        Words::chain(&self.stop, &self.split(text))
+    }
+
+    /// The whole phrase asks what the work that acts does: «что делаешь», «долго ещё».
+    pub fn asks_status(&self, text: &str) -> bool {
+        Words::whole(&self.status, &self.split(text))
+    }
+
+    /// What follows the words a new command begins with while a work acts («потом открой почту» → «открой почту»),
+    /// from the token after them, without the comma or dash; None — the phrase does not begin with them, or nothing
+    /// follows.
+    pub fn after_next(&self, text: &str) -> Option<String> {
+        let traced = self.split_traced(text);
+        let all: Vec<String> = traced.iter().map(|(word, _)| word.clone()).collect();
+        let head = Words::head(&self.next, &all);
+        if head == 0 {
+            return None;
+        }
+        // The token after the last word of them; a token that holds more words than they are is dropped whole.
+        let from = traced.get(head).map(|(_, token)| *token).unwrap_or_else(|| text.split_whitespace().count());
+        let from = if traced.get(head - 1).map(|(_, token)| *token) == Some(from) { from + 1 } else { from };
+        let rest = text.split_whitespace().skip(from).collect::<Vec<_>>().join(" ");
+        let rest =
+            rest.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, ',' | ':' | ';' | '—' | '–' | '-'));
+        (!self.split(rest).is_empty()).then(|| rest.trim_end().to_string())
     }
 
     /// Whether the language has any words at all.
     pub fn is_empty(&self) -> bool {
-        self.short.is_empty() && self.hanging.is_empty() && self.wait.is_empty() && self.close.is_empty()
+        self.short.is_empty()
+            && self.hanging.is_empty()
+            && self.wait.is_empty()
+            && self.close.is_empty()
+            && self.stop.is_empty()
+            && self.status.is_empty()
+            && self.next.is_empty()
     }
 }
 
@@ -197,6 +275,9 @@ mod tests {
                 ("thought.hanging", &words.hanging),
                 ("thought.wait", &words.wait),
                 ("window.close", &words.close),
+                ("steer.stop", &words.stop),
+                ("steer.status", &words.status),
+                ("steer.next", &words.next),
             ] {
                 assert!(!list.is_empty(), "{code}: {name} is empty");
             }
@@ -223,5 +304,35 @@ mod tests {
         assert!(!words.closes("tschüss"), "a list left out is empty");
         let old = Words::read(r#"{"window": {"close": ["genug"]}, "shape": {"make": ["mach"]}}"#).unwrap();
         assert!(old.closes("Genug"), "an old pack's `shape` is read and ignored");
+        assert!(!old.stops("genug") && old.after_next("dann öffne Notizen").is_none(), "no `steer`: no words of it");
+    }
+
+    #[test]
+    fn steer_s_words_stop_ask_and_cut_a_new_command_s_start() {
+        let ru = of("ru");
+        assert!(ru.stops("Хватит!") && ru.stops("отмена") && !ru.stops("спасибо") && !ru.stops("нет"));
+        assert!(ru.asks_status("Что делаешь?") && ru.asks_status("ты где") && !ru.asks_status("что делаешь с почтой"));
+        assert_eq!(ru.after_next("Потом, открой почту").as_deref(), Some("открой почту"));
+        assert_eq!(ru.after_next("после этого напиши Анне").as_deref(), Some("напиши Анне"), "the longest entry");
+        assert_eq!(ru.after_next("потом"), None, "nothing follows");
+        assert_eq!(ru.after_next("открой потом почту"), None, "only at the start");
+        let en = of("en");
+        assert!(en.stops("Stop.") && en.asks_status("how long will it take"));
+        assert_eq!(en.after_next("After that, open Notes").as_deref(), Some("open Notes"));
+    }
+
+    /// A draft language whose letters carry combining marks (Hindi's vowel signs) reads its own words: the marks are
+    /// letters of the words, not punctuation.
+    #[test]
+    fn a_language_with_combining_marks_reads_its_steer_words() {
+        let words = Words::read(
+            r#"{"steer": {"stop": ["रुको", "बस करो"], "status": ["क्या कर रहे हो"], "next": ["फिर", "उसके बाद"]}}"#,
+        )
+        .unwrap();
+        assert!(words.stops("बस करो!") && words.stops("रुको"));
+        assert!(words.asks_status("क्या कर रहे हो?"));
+        assert_eq!(words.after_next("उसके बाद मेल खोलो").as_deref(), Some("मेल खोलो"));
+        let built: Words = Words::read(include_str!("../../../../gateway/locales/sense/hi.json")).unwrap();
+        assert!(!built.stop.is_empty() && !built.next.is_empty(), "the Hindi draft has its `steer`");
     }
 }

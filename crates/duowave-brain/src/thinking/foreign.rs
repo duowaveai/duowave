@@ -33,7 +33,7 @@ impl door::Thinking for Foreign {
             let event = |what: What| Event::new(&turn, Some(&id), what);
             match answer {
                 Ok(text) => vec![
-                    event(What::Say { text: text.clone() }),
+                    event(What::say(text.clone())),
                     event(What::End { outcome: Outcome::Answered, reason: None, said: text, ms: 0, error: None }),
                 ],
                 Err(error) => vec![event(What::End {

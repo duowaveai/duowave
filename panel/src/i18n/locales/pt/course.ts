@@ -106,6 +106,7 @@ const pt: PartialTranslation<typeof ru> = {
         'touch.step': 'Controle da tela: um passo',
         'touch.instant': 'Controle da tela: um comando instantâneo',
         'touch.held': 'Controle da tela: toque segurado',
+        'touch.added': 'Controle da tela: adicionado ao trabalho',
     },
     outcomes: {
         ready: 'pronta',

@@ -3318,7 +3318,7 @@ impl StationSession {
                     answer.respond_early();
                 }
                 match event.what {
-                    What::Say { text } => {
+                    What::Say { text, .. } => {
                         if let Some((_, timer)) = &early {
                             timer.cancel();
                         }

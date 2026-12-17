@@ -1,6 +1,6 @@
 {
   "language": "tr",
-  "version": 7,
+  "version": 8,
   "format": 2,
   "status": "draft",
   "name": "Deevi",
@@ -653,6 +653,8 @@
     "empty": "Ekranda yapılacak bir şey yok: komut boş.",
     "started": "Ekranda yapıyorum.",
     "queued": "Mevcut komuttan sonra ekranda yapacağım.",
+    "added": "Tamam.",
+    "doing": "Şu an: {line}.",
     "starting": "Yerel modeli başlatıyorum, ilk seferde bir dakikaya kadar",
     "thinking": "Adım düşünülüyor",
     "looking": "Ekrana bakılıyor",

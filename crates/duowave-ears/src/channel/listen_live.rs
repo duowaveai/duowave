@@ -1,0 +1,525 @@
+//! The phone's live ear, stage 1: words while one speaks, for dictation (docs/plans/phone-ear.md, «Stage 1»;
+//! docs/plans/self-host-phone-spec.md, 7.1). The phone streams its sound up as one long request, and the hub answers
+//! with what it hears as it hears it.
+//!
+//! - `POST /api/v1/listen/live?mode=dictate&format=pcm|opus&echo=0|1` — the body is the sound as it is recorded, in
+//!   pieces of any size: `pcm` is 16 kHz mono 16-bit little-endian; `opus` is 20 ms Opus packets of 16 kHz mono, each
+//!   after its length in 2 bytes big-endian (`duowave-voice`'s codec decodes them). The right is `listen`'s
+//!   (`station.say`). The answer is `application/x-ndjson`, one event a line:
+//!   - `{"ear":"e-…"}` first: the ear's id, for `DELETE`;
+//!   - `{"partial":"…"}`: the words so far, each replacing the one before;
+//!   - `{"silence":true}`: the hub ended the thought itself (its pause, a short word, the two minutes, nobody spoke):
+//!     the phone stops recording;
+//!   - `{"text":"…","heard":"home"|"cloud","model"?:"…","final":true}`: the thought, as `POST /api/v1/listen` gives it.
+//!     The stream ends after it.
+//!   - `{"error":"…"}`: «Слух» did not answer, or the sound does not read. The stream ends after it, with no `final`.
+//! - `DELETE /api/v1/listen/live/{ear}` — the person's ✕: the ear stops, nothing is kept, no `final`. The stream's own
+//!   end before `final` (the phone's `up-cancel`, a broken line) is the same. The body's plain end (its end piece) is
+//!   the phone's «готово»: what was heard so far is read and comes as `final`.
+//!
+//! The ear is the computer's (endpoint.rs) on the sound's own time: a piece cut at a 0.4 s pause or at its 14th second,
+//! each read once by «Слух» in order and judged by «Чутьё»; the thought's ceiling is two minutes. With «Слух» at home
+//! the open piece is read again each time it grows by half a second, so words come nearly one by one; one ear of the hub
+//! at a time does it (the first that needs it, until it closes), the others get whole pieces. A cloud «Слух» reads only
+//! whole pieces: the same sound is not paid for twice.
+//!
+//! Nothing goes to Thinking, nothing is written: the text goes into the phone's field. No course events (the plan's
+//! «The event log»: dictation decides nothing).
+
+use std::collections::HashMap;
+use std::convert::Infallible;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use axum::body::{Body, Bytes};
+use axum::extract::{DefaultBodyLimit, Path, Query};
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, post};
+use axum::Router;
+use futures::StreamExt;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use tokio::sync::{mpsc, oneshot};
+use tokio::time::Instant;
+use tokio_stream::wrappers::UnboundedReceiverStream;
+use tokio_util::sync::CancellationToken;
+
+use super::endpoint::{Ending, Endpoint, Step, RATE, START_WAIT_MS};
+use super::{Hear, HomeHearing, Recognized};
+use crate::core::identity::permissions::STATION_SAY;
+use crate::locale;
+use crate::platform::http::{ok, ApiError, ApiResult, Caller, Uses};
+use crate::sense;
+use crate::settings::SettingsService;
+use crate::speech::audio::opus::Decoder;
+use crate::speech::audio::opus_frames::LengthPrefixed;
+use crate::speech::SpeechService;
+
+/// Dictation's thought at most this long from its first speech.
+pub const DICTATION_MAX_MS: u64 = 120_000;
+/// The open piece is read again each time it grows by this much sound: half a second.
+const REREAD_EVERY: usize = RATE as usize / 2;
+/// A body that brings nothing this long ends the ear, as the phone's line gives a silent body up.
+const BODY_SILENCE: Duration = Duration::from_secs(30);
+/// However the sound trickles, the ear ends this long after it opened: the ceiling, the start and a margin. What was
+/// said is read then; «Слух» that has not answered this much later ends the ear with an error.
+const WALL_MAX: Duration = Duration::from_secs(180);
+const LAST_READ: Duration = Duration::from_secs(60);
+/// One Opus packet's samples: 20 ms. A lost packet (an empty one) is this much silence.
+const PACKET: usize = RATE as usize / 50;
+
+crate::route_needs!(Arc<SpeechService>, Arc<SettingsService>);
+
+pub fn routes<S: RouteNeeds>() -> Router<S> {
+    Router::new()
+        .route("/api/v1/listen/live", post(live).layer(DefaultBodyLimit::disable()))
+        .route("/api/v1/listen/live/{ear}", delete(cancel))
+}
+
+/// The ear's query: `mode=dictate` (stage 1 takes no other), `format=pcm|opus`, `echo=0|1` (the phone cancels its own
+/// speaker; dictation plays nothing, so it is read from stage 2 on).
+#[derive(Debug, Default, Deserialize)]
+pub struct LiveQuery {
+    pub mode: Option<String>,
+    pub format: Option<String>,
+    pub echo: Option<String>,
+}
+
+/// How the sound comes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Pcm,
+    Opus,
+}
+
+impl LiveQuery {
+    /// The format of a dictation; a mode or a format it does not take is refused (400).
+    pub fn dictation(&self) -> Result<Format, ApiError> {
+        if self.mode.as_deref() != Some("dictate") {
+            return Err(ApiError::bad_request(crate::tr!(services::live_mode_is_dictate)));
+        }
+        match self.format.as_deref() {
+            Some("pcm") => Ok(Format::Pcm),
+            Some("opus") => Ok(Format::Opus),
+            _ => Err(ApiError::bad_request(crate::tr!(services::live_format_is_needed))),
+        }
+    }
+}
+
+/// The hub's live ears: each one's person and its ✕, and which of them reads its open piece again.
+#[derive(Default)]
+pub struct LiveEars {
+    ears: Mutex<HashMap<String, Arc<OpenEar>>>,
+    rereader: Mutex<Option<String>>,
+}
+
+struct OpenEar {
+    owner: String,
+    cancel: CancellationToken,
+}
+
+impl LiveEars {
+    pub fn new() -> Arc<LiveEars> {
+        Arc::new(LiveEars::default())
+    }
+
+    /// The hub's own: the routes', one per process.
+    pub fn hub() -> Arc<LiveEars> {
+        static HUB: OnceLock<Arc<LiveEars>> = OnceLock::new();
+        HUB.get_or_init(LiveEars::new).clone()
+    }
+
+    fn open(self: &Arc<Self>, owner: &str) -> (String, CancellationToken) {
+        let id = format!("e-{}", crate::utils::ids::random_hex(6));
+        let cancel = CancellationToken::new();
+        let ear = Arc::new(OpenEar { owner: owner.to_string(), cancel: cancel.clone() });
+        locked(&self.ears).insert(id.clone(), ear);
+        (id, cancel)
+    }
+
+    fn close(&self, id: &str) {
+        locked(&self.ears).remove(id);
+        let mut rereader = locked(&self.rereader);
+        if rereader.as_deref() == Some(id) {
+            *rereader = None;
+        }
+    }
+
+    /// The person's ✕: true when their ear was open and is stopped now.
+    pub fn cancel(&self, id: &str, owner: &str) -> bool {
+        let ear = locked(&self.ears).get(id).filter(|ear| ear.owner == owner).cloned();
+        ear.inspect(|ear| ear.cancel.cancel()).is_some()
+    }
+
+    /// How many ears are open.
+    pub fn open_ears(&self) -> usize {
+        locked(&self.ears).len()
+    }
+
+    /// Whether this ear reads its open piece again: it does already, or nobody does and it takes the turn.
+    fn may_reread(&self, id: &str) -> bool {
+        let mut rereader = locked(&self.rereader);
+        match rereader.as_deref() {
+            Some(holder) => holder == id,
+            None => {
+                *rereader = Some(id.to_string());
+                true
+            }
+        }
+    }
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The ear closes with its task, however it ends.
+struct Closing {
+    ears: Arc<LiveEars>,
+    id: String,
+}
+
+impl Drop for Closing {
+    fn drop(&mut self) {
+        self.ears.close(&self.id);
+    }
+}
+
+/// `POST /api/v1/listen/live`.
+pub async fn live(
+    Uses(speech): Uses<Arc<SpeechService>>,
+    Uses(settings): Uses<Arc<SettingsService>>,
+    caller: Caller,
+    Query(query): Query<LiveQuery>,
+    body: Body,
+) -> Result<Response, ApiError> {
+    let principal = caller.permitted(STATION_SAY)?;
+    let format = query.dictation()?;
+    let hear: Arc<dyn Hear> = Arc::new(HomeHearing(speech));
+    if !hear.ready() {
+        // The page of «Слух» goes by the way the household talks, as `listen` says it.
+        let page = if crate::ear::input::on_computer(&settings) {
+            crate::tr!(services::microphone)
+        } else {
+            crate::tr!(services::speaker)
+        };
+        return Err(ApiError::new(StatusCode::CONFLICT, crate::tr!(services::hearing_is_off, page = page)));
+    }
+    Ok(open(LiveEars::hub(), hear, format, body, &principal.id))
+}
+
+/// `DELETE /api/v1/listen/live/{ear}`: only the person whose ear it is.
+pub async fn cancel(caller: Caller, Path(ear): Path<String>) -> ApiResult<Value> {
+    let principal = caller.permitted(STATION_SAY)?;
+    if !LiveEars::hub().cancel(&ear, &principal.id) {
+        return Err(ApiError::not_found(crate::tr!(services::live_ear_is_gone)));
+    }
+    Ok(ok(json!({ "cancelled": true })))
+}
+
+/// An ear over this sound: its events as they come, one JSON a line.
+pub fn open(ears: Arc<LiveEars>, hear: Arc<dyn Hear>, format: Format, body: Body, owner: &str) -> Response {
+    let (id, cancel) = ears.open(owner);
+    let (out, events) = mpsc::unbounded_channel::<Value>();
+    let _ = out.send(json!({ "ear": id }));
+    let closing = Closing { ears: ears.clone(), id: id.clone() };
+    tokio::spawn(async move {
+        let _closing = closing;
+        Ear::new(ears, id, hear, format, out).run(body, cancel).await;
+    });
+    let lines =
+        UnboundedReceiverStream::new(events).map(|event| Ok::<_, Infallible>(Bytes::from(format!("{event}\n"))));
+    let mut response = (StatusCode::OK, Body::from_stream(lines)).into_response();
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/x-ndjson; charset=utf-8"));
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache, no-transform"));
+    headers.insert("x-accel-buffering", HeaderValue::from_static("no"));
+    response
+}
+
+/// The body's bytes as samples.
+enum Sound {
+    /// A byte of a sample cut between two pieces waits for its other half.
+    Pcm(Option<u8>),
+    Opus(LengthPrefixed, Box<Decoder>),
+}
+
+impl Sound {
+    fn new(format: Format) -> Result<Sound, String> {
+        Ok(match format {
+            Format::Pcm => Sound::Pcm(None),
+            Format::Opus => {
+                let decoder = Decoder::new(RATE, 1).map_err(|error| format!("Opus: {error}"))?;
+                Sound::Opus(LengthPrefixed::new(), Box::new(decoder))
+            }
+        })
+    }
+
+    fn samples(&mut self, bytes: &[u8]) -> Result<Vec<i16>, String> {
+        match self {
+            Sound::Pcm(held) => {
+                let mut joined = Vec::with_capacity(bytes.len() + 1);
+                joined.extend(held.take());
+                joined.extend_from_slice(bytes);
+                let (pairs, rest) = joined.as_chunks::<2>();
+                *held = rest.first().copied();
+                Ok(pairs.iter().map(|pair| i16::from_le_bytes(*pair)).collect())
+            }
+            Sound::Opus(packets, decoder) => {
+                let mut samples = Vec::new();
+                for packet in packets.push(bytes).map_err(|error| error.to_string())? {
+                    if packet.is_empty() {
+                        samples.extend(std::iter::repeat_n(0, PACKET));
+                        continue;
+                    }
+                    samples.extend(decoder.decode(&packet).map_err(|error| format!("Opus: {error}"))?);
+                }
+                Ok(samples)
+            }
+        }
+    }
+}
+
+/// What a piece's reading brought: its number and the text, or why «Слух» did not answer.
+type Read = (u32, Result<Recognized, String>);
+
+/// Pieces in, read once each, in order.
+fn in_order(hear: Arc<dyn Hear>) -> (mpsc::UnboundedSender<(u32, Vec<i16>)>, mpsc::UnboundedReceiver<Read>) {
+    let (pieces, mut incoming) = mpsc::unbounded_channel::<(u32, Vec<i16>)>();
+    let (read_by, read) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Some((n, pcm)) = incoming.recv().await {
+            let result = hear.recognize(pcm).await;
+            if read_by.send((n, result)).is_err() {
+                return;
+            }
+        }
+    });
+    (pieces, read)
+}
+
+/// One dictation being heard.
+struct Ear {
+    ears: Arc<LiveEars>,
+    id: String,
+    hear: Arc<dyn Hear>,
+    format: Format,
+    out: mpsc::UnboundedSender<Value>,
+    endpoint: Endpoint,
+    pieces: Option<mpsc::UnboundedSender<(u32, Vec<i16>)>>,
+    /// The pieces' texts, in order.
+    texts: Vec<String>,
+    /// The open piece as last read again.
+    open_text: String,
+    said: String,
+    over: bool,
+    silence_said: bool,
+    /// How long the open piece was when it was last read again.
+    reread_len: usize,
+}
+
+impl Ear {
+    fn new(
+        ears: Arc<LiveEars>,
+        id: String,
+        hear: Arc<dyn Hear>,
+        format: Format,
+        out: mpsc::UnboundedSender<Value>,
+    ) -> Ear {
+        let mut endpoint = Endpoint::new(0, START_WAIT_MS);
+        endpoint.ceiling(DICTATION_MAX_MS);
+        Ear {
+            ears,
+            id,
+            hear,
+            format,
+            out,
+            endpoint,
+            pieces: None,
+            texts: Vec::new(),
+            open_text: String::new(),
+            said: String::new(),
+            over: false,
+            silence_said: false,
+            reread_len: 0,
+        }
+    }
+
+    async fn run(mut self, body: Body, cancel: CancellationToken) {
+        let mut sound = match Sound::new(self.format) {
+            Ok(sound) => sound,
+            Err(error) => return self.fail(crate::tr!(services::live_sound_is_broken, error = error)),
+        };
+        let (pieces, mut read) = in_order(self.hear.clone());
+        self.pieces = Some(pieces);
+        let mut body = body.into_data_stream();
+        let mut sound_ended = false;
+        let mut last_sound = Instant::now();
+        let wall = tokio::time::sleep(WALL_MAX);
+        tokio::pin!(wall);
+        let mut reread: Option<oneshot::Receiver<(u32, Option<String>)>> = None;
+        loop {
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => return,
+                _ = self.out.closed() => return,
+                Some((n, result)) = read.recv() => match result {
+                    Ok(recognized) => self.read(n, recognized),
+                    Err(error) => return self.fail(crate::tr!(services::hearing_did_not_answer, error = error)),
+                },
+                again = async { reread.as_mut().expect("a reading").await }, if reread.is_some() => {
+                    reread = None;
+                    if let Ok((n, Some(text))) = again {
+                        if !self.over && n == self.endpoint.pieces() + 1 {
+                            self.open_text = text.trim().to_string();
+                            self.partial();
+                        }
+                    }
+                }
+                piece = body.next(), if !sound_ended => match piece {
+                    Some(Ok(bytes)) => {
+                        last_sound = Instant::now();
+                        if self.over {
+                            continue;
+                        }
+                        let samples = match sound.samples(&bytes) {
+                            Ok(samples) => samples,
+                            Err(error) => {
+                                return self.fail(crate::tr!(services::live_sound_is_broken, error = error));
+                            }
+                        };
+                        let steps = self.endpoint.push(&samples);
+                        self.steps(steps);
+                        if reread.is_none() {
+                            reread = self.read_again();
+                        }
+                    }
+                    // The line broke: nothing is kept.
+                    Some(Err(_)) => return,
+                    // The phone's «готово»: what was said is read to its end.
+                    None => {
+                        sound_ended = true;
+                        self.end_here();
+                    }
+                },
+                // The sound stopped coming while the thought goes on: the line is gone. Once the thought is over,
+                // the phone may stop sending before the last piece is read.
+                _ = tokio::time::sleep_until(last_sound + BODY_SILENCE), if !sound_ended && !self.over => return,
+                _ = &mut wall => {
+                    if sound_ended && self.over {
+                        let error = format!("no answer in {} s", LAST_READ.as_secs());
+                        return self.fail(crate::tr!(services::hearing_did_not_answer, error = error));
+                    }
+                    sound_ended = true;
+                    self.end_here();
+                    wall.as_mut().reset(Instant::now() + LAST_READ);
+                }
+            }
+            if self.over && self.endpoint.settled() {
+                return self.finish();
+            }
+        }
+    }
+
+    /// The thought ends now, with what was said (the phone's end, the ear's own time up).
+    fn end_here(&mut self) {
+        if self.over {
+            return;
+        }
+        self.over = true;
+        if let Some(step) = self.endpoint.take_rest() {
+            self.steps(vec![step]);
+        }
+    }
+
+    fn steps(&mut self, steps: Vec<Step>) {
+        for step in steps {
+            match step {
+                Step::Piece { n, pcm } => {
+                    self.open_text.clear();
+                    self.reread_len = 0;
+                    if let Some(pieces) = &self.pieces {
+                        let _ = pieces.send((n, pcm));
+                    }
+                }
+                Step::Over(ending) => {
+                    self.over = true;
+                    if ending == Ending::Cap {
+                        if let Some(step) = self.endpoint.take_rest() {
+                            self.steps(vec![step]);
+                        }
+                    }
+                    if !self.silence_said {
+                        self.silence_said = true;
+                        let _ = self.out.send(json!({ "silence": true }));
+                    }
+                }
+                Step::Speech | Step::Level(_) => {}
+            }
+        }
+    }
+
+    /// A piece read: its text kept, judged by «Чутьё» for how long to wait for more.
+    fn read(&mut self, n: u32, recognized: Recognized) {
+        let text = recognized.text.trim().to_string();
+        let thought = (!text.is_empty()).then(|| {
+            let lang = locale::of_phrase(None, recognized.language.as_deref(), &text);
+            sense::home().finished(&text, Some(&lang), n == 1)
+        });
+        if !text.is_empty() {
+            self.texts.push(text);
+        }
+        let steps = self.endpoint.judged(thought.as_ref());
+        self.steps(steps);
+        self.partial();
+    }
+
+    /// The open piece read again, when «Слух» is at home, it grew by half a second and this ear has the turn.
+    fn read_again(&mut self) -> Option<oneshot::Receiver<(u32, Option<String>)>> {
+        if self.over || !self.hear.at_home() {
+            return None;
+        }
+        let open = self.endpoint.open_piece()?;
+        if open.len() < self.reread_len + REREAD_EVERY || !self.ears.may_reread(&self.id) {
+            return None;
+        }
+        self.reread_len = open.len();
+        let (pcm, n, hear) = (open.to_vec(), self.endpoint.pieces() + 1, self.hear.clone());
+        let (done, reading) = oneshot::channel();
+        tokio::spawn(async move {
+            let text = hear.recognize(pcm).await.ok().map(|recognized| recognized.text);
+            let _ = done.send((n, text));
+        });
+        Some(reading)
+    }
+
+    fn joined(&self, with_open: bool) -> String {
+        let open = (with_open && !self.open_text.is_empty()).then_some(self.open_text.as_str());
+        self.texts.iter().map(String::as_str).chain(open).collect::<Vec<_>>().join(" ")
+    }
+
+    fn partial(&mut self) {
+        let words = self.joined(!self.over);
+        if !words.is_empty() && words != self.said {
+            let _ = self.out.send(json!({ "partial": words }));
+            self.said = words;
+        }
+    }
+
+    fn finish(self) {
+        let heard = if self.hear.at_home() { "home" } else { "cloud" };
+        let mut last = json!({ "text": self.joined(false), "heard": heard, "final": true });
+        if let Some(model) = self.hear.model() {
+            last["model"] = json!(model);
+        }
+        let _ = self.out.send(last);
+    }
+
+    fn fail(self, message: String) {
+        let _ = self.out.send(json!({ "error": message }));
+    }
+}
+
+#[cfg(test)]
+mod tests;

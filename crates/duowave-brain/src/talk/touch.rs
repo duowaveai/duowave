@@ -6,7 +6,13 @@
 //!
 //! - **Who may.** This computer always. A station of the home (or a box) only when the admin chose «Вы и колонки дома»
 //!   (`TouchSocket::stations`). Any other place never.
-//! - **«Стоп».** A phrase that closes a window («стоп», «хватит», «отмена») stops the work that acts and begins none.
+//! - **While a work acts** (docs/plans/continuous-talk.md, А3), «Чутьё» `steer` says where a phrase goes: «стоп»,
+//!   «хватит» stop the work; «что делаешь?», «долго ещё?» are told its line; «потом …» is the next command, queued;
+//!   any other words go into the work («нет, второе письмо», «спасибо») with «Хорошо.». Its journal row says what was
+//!   done. With none acting, a phrase that closes a window («стоп», «спасибо») begins nothing.
+//! - **Listening on** (А2). A command this computer's voice said, that began a work or queued one, asks the voice
+//!   channel to keep listening (`TouchSocket::listen_on`): typed, from a station, an instant command — no.
+//! - **«Отвечать голосом»** (А5): off, the lines are shown and not said (`What::show`).
 //! - **Words.** The call words and what it says are the talk pack's `screen` (`ScreenWords`), in every language of the
 //!   packs: a phrase is called by the words of every pack the home holds, and answered in its own language.
 
@@ -17,9 +23,11 @@ use futures::future::BoxFuture;
 use futures::StreamExt;
 
 use super::layer::TalkLayer;
-use super::origin::Origin;
-use super::pack;
+use super::origin::{Origin, Via};
+use super::pack::{self, fill, ScreenWords};
+use super::works::WorkState;
 use crate::door::{self, Event, Events, Failure, Kind, News, Notices, Outcome, Phrase, What};
+use crate::sense::{self, Steer};
 
 /// The part's name in `to.part`.
 pub const PART: &str = "touch";
@@ -81,6 +89,66 @@ pub trait TouchSocket: Send + Sync {
     fn stop(&self) -> bool;
     /// The home's stations may call it: the admin chose «Вы и колонки дома» in «Кто может вызывать голосом».
     fn stations(&self) -> bool;
+    /// The work that acts now (docs/plans/continuous-talk.md, А3); None — none acts.
+    fn acting(&self) -> Option<Acting>;
+    /// Words for the work that acts: it reads them before its next round, and a round the planner thinks now is
+    /// thought again with them. False — none acts.
+    fn add(&self, origin: &Origin, text: &str) -> bool;
+    /// A command this computer's voice said to the screen: the voice channel listens on (А2), when the screen can act
+    /// and «Слушать дальше после команды» is on.
+    fn listen_on(&self);
+    /// «Отвечать голосом» (А5): the screen's lines are said; off — shown and not said.
+    fn aloud(&self) -> bool;
+}
+
+/// The work that acts on the screen now (`TouchSocket::acting`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Acting {
+    /// Its id in the works; none when the talk layer is gone.
+    pub work: Option<String>,
+    /// What it does now, in the work's language; none before its first line.
+    pub line: Option<String>,
+    /// The steps it took.
+    pub steps: u32,
+}
+
+/// «Чутьё»'s question `steer` for a phrase said while a work acts, kept until it is known what was done with it.
+struct Steering {
+    question: sense::Question,
+    answer: sense::Answer,
+}
+
+impl Steering {
+    fn ask(phrase: &Phrase, text: &str, lang: &str, acting: &Acting) -> (Steer, Steering) {
+        let mut question = sense::Question::new(sense::Kind::Steer, text);
+        question.lang = Some(lang.to_string());
+        question.device = Some(phrase.place.device.clone());
+        question.about = acting.work.clone();
+        let answer = sense::home().ask(&question);
+        (Steer::of(&answer, text, Some(lang)), Steering { question, answer })
+    }
+
+    /// Its row in «Чутьё»'s journal, with what was done: `stopped`, `status`, `added`, `queued`, or `began` (the work
+    /// ended meanwhile: the words became a command of their own).
+    fn done(&self, acted: &str) {
+        tracing::info!(target: "talk", "the screen's phrase during a work: {:?} → {acted}", self.answer.pick);
+        if let Some(journal) = sense::home().journal() {
+            let lang = self.question.lang.as_deref().unwrap_or(crate::locale::SOURCE);
+            journal.write(&self.question, lang, &self.answer, false, Some(acted));
+        }
+    }
+}
+
+/// «Сейчас: {line}.» for the work that acts: its line and step, in the phrase's words (the line is the work's own).
+fn doing_line(words: &ScreenWords, acting: &Acting) -> String {
+    let line = acting.line.as_deref().unwrap_or(words.thinking);
+    let line = line.trim_end_matches(|c: char| matches!(c, '.' | '…' | '!' | '।' | '۔') || c.is_whitespace());
+    let line = if acting.steps > 0 {
+        fill(words.step, &[("line", line), ("step", &(acting.steps + 1).to_string())])
+    } else {
+        line.to_string()
+    };
+    fill(words.doing, &[("line", &line)])
 }
 
 /// The part behind the door: one phrase, one work.
@@ -97,12 +165,16 @@ impl TouchThinking {
 
     /// The door's events of one phrase, said in its language.
     async fn answer(&self, phrase: &Phrase) -> Vec<What> {
-        let words = pack::of(&crate::locale::of_phrase(None, phrase.lang.as_deref(), &phrase.text)).screen;
+        let lang = crate::locale::of_phrase(None, phrase.lang.as_deref(), &phrase.text);
+        let words = pack::of(&lang).screen;
         let started = Instant::now();
         let ms = || started.elapsed().as_millis() as u64;
+        // «Отвечать голосом» off (docs/plans/continuous-talk.md, А5): the lines are shown, not said.
+        let aloud = self.socket.aloud();
+        let line = |text: String| if aloud { What::say(text) } else { What::show(text) };
         let failed = |why: String| {
             vec![
-                What::Say { text: why.clone() },
+                line(why.clone()),
                 What::End {
                     outcome: Outcome::Failed,
                     reason: Some(Failure::Error),
@@ -114,6 +186,13 @@ impl TouchThinking {
         };
         let dropped =
             || vec![What::End { outcome: Outcome::Dropped, reason: None, said: String::new(), ms: ms(), error: None }];
+        // A line, where the phrase went (the island shows it, А4), the end.
+        let answered = |said: String, went: Option<&str>| {
+            let mut whats = vec![line(said.clone())];
+            whats.extend(went.map(|to| What::Went { to: to.to_string() }));
+            whats.push(What::End { outcome: Outcome::Answered, reason: None, said, ms: ms(), error: None });
+            whats
+        };
         // The screen is this computer's: its own voice and chat command it, a station of the home only by the admin's
         // choice.
         match phrase.place.kind {
@@ -126,34 +205,70 @@ impl TouchThinking {
         if text.is_empty() {
             return dropped();
         }
-        // «Стоп», «хватит»: the work that acts stops, and nothing new begins.
-        if crate::sense::home().window(text, phrase.lang.as_deref()) == crate::sense::Window::Close {
+        let origin = super::thinking::turn_of(phrase).origin;
+        let mut command = text.to_string();
+        let mut next = false;
+        if let Some(acting) = self.socket.acting() {
+            // While a work acts, «Чутьё» says where the phrase goes (А3).
+            let (steer, steering) = Steering::ask(phrase, text, &lang, &acting);
+            match steer {
+                Steer::Stop => {
+                    steering.done("stopped");
+                    if !self.socket.stop() {
+                        return dropped();
+                    }
+                    return answered(words.stopped.to_string(), Some("stopped"));
+                }
+                Steer::Status => {
+                    steering.done("status");
+                    return answered(doing_line(words, &acting), None);
+                }
+                Steer::Add if self.socket.add(&origin, text) => {
+                    steering.done("added");
+                    return answered(words.added.to_string(), Some("added"));
+                }
+                // It ended meanwhile: the words are a command of their own.
+                Steer::Add => steering.done("began"),
+                Steer::Next(rest) => {
+                    steering.done("queued");
+                    command = rest;
+                    next = true;
+                }
+            }
+        } else if sense::home().window(text, Some(&lang)) == sense::Window::Close {
+            // «Стоп», «спасибо» with nothing acting: nothing begins.
             if !self.socket.stop() {
                 return dropped();
             }
-            let said = words.stopped.to_string();
-            return vec![
-                What::Say { text: said.clone() },
-                What::End { outcome: Outcome::Answered, reason: None, said, ms: ms(), error: None },
-            ];
+            return answered(words.stopped.to_string(), Some("stopped"));
         }
-        let origin = super::thinking::turn_of(phrase).origin;
-        match self.socket.begin(origin, text).await {
+        // Said here by voice: the channel listens on after it (А2). Typed, from a station: no.
+        let spoken_here =
+            phrase.place.kind == Kind::Computer && phrase.place.device == super::COMPUTER && origin.via == Via::Voice;
+        match self.socket.begin(origin, &command).await {
             // An instant command: done, and the screen shows it; nothing to say.
             Ok((said, id)) if id.is_empty() => {
                 vec![What::End { outcome: Outcome::Answered, reason: None, said, ms: ms(), error: None }]
             }
             Ok((said, id)) => {
+                if spoken_here {
+                    self.socket.listen_on();
+                }
                 let work = self.talk.upgrade().and_then(|talk| talk.works.get(&id));
-                vec![
-                    What::Say { text: said.clone() },
+                let queued = work.as_ref().map_or(next, |work| work.state == WorkState::Queued);
+                let mut whats = vec![
+                    line(said.clone()),
                     What::Work {
                         work: id,
                         title: work.as_ref().map(|work| work.title.clone()),
                         state: work.as_ref().map(|work| work.state.as_str().to_string()),
                     },
-                    What::End { outcome: Outcome::Answered, reason: None, said, ms: ms(), error: None },
-                ]
+                ];
+                if queued {
+                    whats.push(What::Went { to: "queued".into() });
+                }
+                whats.push(What::End { outcome: Outcome::Answered, reason: None, said, ms: ms(), error: None });
+                whats
             }
             Err(why) => failed(why),
         }
@@ -185,12 +300,17 @@ mod tests {
     use super::*;
     use crate::door::{Context, Opened, Place, To, Who};
 
-    /// The floor as a test sees it: its answer, whether a work acts, whether stations may call, and the commands it got.
+    /// The floor as a test sees it: its answer, whether a work acts and what it does, whether stations may call and
+    /// its lines are said, the commands it got, the words added, how often it was asked to listen on.
     struct Socket {
         answer: Result<(String, String), String>,
         acting: std::sync::atomic::AtomicBool,
+        doing: Acting,
         stations: bool,
+        aloud: bool,
         got: std::sync::Mutex<Vec<String>>,
+        added: std::sync::Mutex<Vec<String>>,
+        listened: std::sync::atomic::AtomicUsize,
     }
 
     impl TouchSocket for Socket {
@@ -206,6 +326,26 @@ mod tests {
         fn stations(&self) -> bool {
             self.stations
         }
+
+        fn acting(&self) -> Option<Acting> {
+            self.acting.load(std::sync::atomic::Ordering::SeqCst).then(|| self.doing.clone())
+        }
+
+        fn add(&self, _origin: &Origin, text: &str) -> bool {
+            let acting = self.acting.load(std::sync::atomic::Ordering::SeqCst);
+            if acting {
+                self.added.lock().unwrap().push(text.to_string());
+            }
+            acting
+        }
+
+        fn listen_on(&self) {
+            self.listened.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+
+        fn aloud(&self) -> bool {
+            self.aloud
+        }
     }
 
     impl TouchThinking {
@@ -216,7 +356,26 @@ mod tests {
     }
 
     fn socket(answer: Result<(String, String), String>) -> Socket {
-        Socket { answer, acting: false.into(), stations: false, got: Default::default() }
+        Socket {
+            answer,
+            acting: false.into(),
+            doing: Acting::default(),
+            stations: false,
+            aloud: true,
+            got: Default::default(),
+            added: Default::default(),
+            listened: Default::default(),
+        }
+    }
+
+    /// A floor with a work that acts: «Открываю письмо», two steps taken.
+    fn acting(answer: Result<(String, String), String>) -> Socket {
+        let doing = Acting { work: Some("w1".into()), line: Some("Открываю письмо…".into()), steps: 2 };
+        Socket { acting: true.into(), doing, ..socket(answer) }
+    }
+
+    fn listened(socket: &Socket) -> usize {
+        socket.listened.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     fn phrase(kind: Kind, text: &str) -> Phrase {
@@ -251,7 +410,7 @@ mod tests {
     fn a_command_becomes_a_work_and_its_line_is_the_answer() {
         let whats = thinking(Ok(("Начато: создать заметку.".into(), "w1".into())))
             .said(&phrase(Kind::Computer, "создай заметку Hello"));
-        assert!(matches!(&whats[0], What::Say { text } if text == "Начато: создать заметку."));
+        assert!(matches!(&whats[0], What::Say { text, .. } if text == "Начато: создать заметку."));
         assert!(matches!(&whats[1], What::Work { work, .. } if work == "w1"));
         assert!(matches!(&whats[2], What::End { outcome: Outcome::Answered, .. }));
     }
@@ -266,14 +425,14 @@ mod tests {
     #[test]
     fn a_refusal_is_said_and_the_turn_fails() {
         let whats = thinking(Err("Модель Dexter-1 не скачана.".into())).said(&phrase(Kind::Computer, "открой почту"));
-        assert!(matches!(&whats[0], What::Say { text } if text.contains("не скачана")));
+        assert!(matches!(&whats[0], What::Say { text, .. } if text.contains("не скачана")));
         assert!(matches!(&whats[1], What::End { outcome: Outcome::Failed, .. }));
     }
 
     #[test]
     fn only_this_computer_commands_its_screen_unless_the_admin_lets_the_stations() {
         let whats = thinking(Ok(("x".into(), "w".into()))).said(&phrase(Kind::Station, "открой почту"));
-        assert!(matches!(&whats[0], What::Say { text } if text.contains("Кто может вызывать голосом")));
+        assert!(matches!(&whats[0], What::Say { text, .. } if text.contains("Кто может вызывать голосом")));
         assert!(matches!(&whats[1], What::End { outcome: Outcome::Failed, .. }));
         let (allowed, floor) = with(Socket { stations: true, ..socket(Ok(("Начато.".into(), "w".into()))) });
         let whats = allowed.said(&phrase(Kind::Station, "на компьютере открой почту"));
@@ -305,13 +464,75 @@ mod tests {
 
     #[test]
     fn stop_stops_the_work_that_acts_and_begins_none() {
-        let (thinking, floor) = with(Socket { acting: true.into(), ..socket(Ok(("x".into(), "w".into()))) });
+        let (thinking, floor) = with(acting(Ok(("x".into(), "w".into()))));
         let whats = thinking.said(&phrase(Kind::Computer, "Стоп"));
-        assert!(matches!(&whats[0], What::Say { text } if text == pack::of("ru").screen.stopped));
-        assert!(matches!(&whats[1], What::End { outcome: Outcome::Answered, .. }));
+        assert!(matches!(&whats[0], What::Say { text, .. } if text == pack::of("ru").screen.stopped));
+        assert!(matches!(&whats[1], What::Went { to } if to == "stopped"), "the island shows it");
+        assert!(matches!(&whats[2], What::End { outcome: Outcome::Answered, .. }));
         let again = thinking.said(&phrase(Kind::Computer, "на компьютере хватит"));
         assert!(matches!(&again[0], What::End { outcome: Outcome::Dropped, .. }), "nothing acts now");
+        let thanks = thinking.said(&phrase(Kind::Computer, "спасибо"));
+        assert!(matches!(&thanks[0], What::End { outcome: Outcome::Dropped, .. }), "a thanks begins no work");
         assert!(floor.got.lock().unwrap().is_empty(), "no work began");
+    }
+
+    /// While a work acts (docs/plans/continuous-talk.md, А3): «что делаешь?» is told its line and step, words go into
+    /// it with «Хорошо.» — «спасибо» too —, «потом …» queues the rest as a command, «стоп» stops it.
+    #[test]
+    fn a_phrase_said_while_a_work_acts_steers_it() {
+        let queued = "Сделаю на экране после текущей команды.";
+        let (thinking, floor) = with(acting(Ok((queued.into(), "w2".into()))));
+        let ru = pack::of("ru").screen;
+
+        let status = thinking.said(&phrase(Kind::Computer, "что делаешь"));
+        assert!(
+            matches!(&status[0], What::Say { text, .. } if text == "Сейчас: Открываю письмо, шаг 3."),
+            "{status:?}"
+        );
+        assert!(matches!(&status[1], What::End { outcome: Outcome::Answered, .. }));
+
+        for words in ["нет, второе письмо", "спасибо"] {
+            let added = thinking.said(&phrase(Kind::Computer, words));
+            assert!(matches!(&added[0], What::Say { text, .. } if text == ru.added), "{added:?}");
+            assert!(matches!(&added[1], What::Went { to } if to == "added"));
+        }
+        assert_eq!(*floor.added.lock().unwrap(), ["нет, второе письмо", "спасибо"]);
+
+        let next = thinking.said(&phrase(Kind::Computer, "потом открой почту"));
+        assert!(matches!(&next[0], What::Say { text, .. } if text == queued));
+        assert!(matches!(&next[1], What::Work { work, .. } if work == "w2"));
+        assert!(matches!(&next[2], What::Went { to } if to == "queued"));
+        assert_eq!(*floor.got.lock().unwrap(), ["открой почту"], "the words of «потом» are cut");
+
+        let stop = thinking.said(&phrase(Kind::Computer, "стоп"));
+        assert!(matches!(&stop[0], What::Say { text, .. } if text == ru.stopped));
+        assert!(floor.acting().is_none(), "the work stopped");
+        assert_eq!(listened(&floor), 1, "only the queued command listens on");
+    }
+
+    /// A command said by this computer's voice keeps the channel listening (А2); typed, from a station or instant, no.
+    #[test]
+    fn a_command_said_here_listens_on() {
+        let (thinking, floor) =
+            with(Socket { stations: true, ..socket(Ok(("Делаю на экране.".into(), "w".into()))) });
+        thinking.said(&phrase(Kind::Computer, "создай заметку"));
+        assert_eq!(listened(&floor), 1);
+        let mut typed = phrase(Kind::Computer, "создай заметку");
+        typed.opened = Opened::Text;
+        thinking.said(&typed);
+        thinking.said(&phrase(Kind::Station, "на компьютере создай заметку"));
+        assert_eq!(listened(&floor), 1, "typed and a station's: no");
+        let (instant, floor) = with(socket(Ok((String::new(), String::new()))));
+        instant.said(&phrase(Kind::Computer, "прокрути вниз"));
+        assert_eq!(listened(&floor), 0, "an instant command: no");
+    }
+
+    /// «Отвечать голосом» off (А5): the screen's lines are shown, not said.
+    #[test]
+    fn with_answers_aloud_off_the_lines_are_shown_and_not_said() {
+        let quiet = with(Socket { aloud: false, ..socket(Ok(("Делаю на экране.".into(), "w".into()))) }).0;
+        let whats = quiet.said(&phrase(Kind::Computer, "создай заметку"));
+        assert!(matches!(&whats[0], What::Say { text, aloud: false } if text == "Делаю на экране."), "{whats:?}");
     }
 
     /// The call words of a pack file.
@@ -348,6 +569,6 @@ mod tests {
         let mut english = phrase(Kind::Station, "on my Mac open Notes");
         english.lang = Some("en".into());
         let whats = thinking(Ok(("x".into(), "w".into()))).said(&english);
-        assert!(matches!(&whats[0], What::Say { text } if text == pack::of("en").screen.from_station));
+        assert!(matches!(&whats[0], What::Say { text, .. } if text == pack::of("en").screen.from_station));
     }
 }

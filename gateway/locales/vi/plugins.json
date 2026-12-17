@@ -1114,5 +1114,19 @@
   "set_does_not": "Bộ này không nêu tên mục đó.",
   "github_link_or": "Cần link GitHub hoặc thư mục plugin.",
   "app_app_waits": "Ứng dụng “{app}” đang chờ cài đặt: {needs}.",
-  "app_app_waits_for": "Ứng dụng “{app}” đang chờ cài đặt: {needs}. Cũng có thể kết nối trong “Kết nối”: {ways}."
+  "app_app_waits_for": "Ứng dụng “{app}” đang chờ cài đặt: {needs}. Cũng có thể kết nối trong “Kết nối”: {ways}.",
+  "not_from_the_phone_app": "Việc này chỉ được thêm trong Bảng điều khiển trên máy tính, không phải từ Ứng dụng trên điện thoại.",
+  "no_such_icon": "Không có biểu tượng này.",
+  "catalog_not_taken": "Danh mục không được chấp nhận: {problem}",
+  "feed_title_not_taken": "Nguồn tin “{title}” không được chấp nhận: {problem}",
+  "index_larger": "mục lục của nó lớn hơn {max} KB",
+  "pages_larger": "các trang cùng văn bản của nó lớn hơn {max} MB",
+  "page_not_the_one": "tệp {name} không phải là tệp được nêu trong mục lục",
+  "page_named_missing": "tệp {name} không có trên trang web",
+  "page_larger": "tệp {name} lớn hơn {max} KB",
+  "pages_list_of": "mục lục của nó không có danh sách trang",
+  "pages_more_than": "mục lục của nó nêu nhiều hơn {max} trang",
+  "page_file_wrong": "trang {page}: url, sha256 hoặc size không đúng",
+  "page_language_wrong": "trang {page}: “{code}” không phải là mã ngôn ngữ",
+  "page_named_could": "tệp {name}: {problem}"
 }

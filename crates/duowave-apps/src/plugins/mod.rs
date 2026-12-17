@@ -14,6 +14,7 @@ pub mod audience;
 pub mod budget;
 pub mod bundled;
 pub mod catalog;
+pub mod catalog_pages;
 pub mod connector;
 pub mod controller;
 pub mod files;

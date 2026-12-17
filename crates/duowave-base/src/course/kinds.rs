@@ -157,6 +157,9 @@ kinds! {
         update), who=person-… or duowave, data: set, version, what (installed, updated, removed, switched_on, \
         switched_off, brought), skills, source (catalog, or person with from, repo, path, commit, notTaken), brought \
         ({kind, id}), button (set, set_and_apps) and gone (what was removed with it).";
+    CATALOG_REFUSED = "catalog.refused", Hidden => "A file of a packages feed the hub did not take, so the copy before \
+        stayed (docs/plans/catalog-pages.md, «Events»). how=seen, who=duowave, data: feed, file (its address), why \
+        (too_big, signature, hash, missing, format). Once a feed and reason a day.";
     APP_UPDATE = "app.update", Shown => "An app was installed or got a new version. how=seen, who=person-… or duowave, \
         system: the builder, work when a build installed it, data: app, from (null for a first install), to, by \
         (person, builder, catalog, bundled).";
@@ -265,6 +268,13 @@ kinds! {
     TOUCH_HELD = "touch.held", Shown => "The guard of presses held a press of «Управление экраном» (touch) on a button \
         that cannot be undone, or keys the rules keep (docs/plans/touch-ux.md, item 3). how=seen, who=duowave, work, \
         text: the button's name, data: app, role, why (risky, never, key).";
+    TOUCH_ADDED = "touch.added", Shown => "A phrase said while a work of «Управление экраном» (touch) acted went into \
+        it (docs/plans/continuous-talk.md, А3): «нет, второе письмо». how=said, who=person-… or household, work, text: \
+        the words, data: lang, thinking_cut (the planner was thinking and thought again with them).";
+    TALK_SESSION = "talk.session", Hidden => "A part's session on this computer's voice began or ended \
+        (docs/plans/continuous-talk.md, А1): the microphone listens again after each phrase. how=seen, who=duowave, \
+        data: part (touch), phase (began, ended), why (began: button, command; ended: quiet, closing, busy, button, \
+        key, stop, microphone, silent), ms (how long it stood, at its end).";
     TOUCH_SERVER = "touch.server", Hidden => "The model server of «Управление экраном» (touch) on this Mac started, \
         fell or went to sleep. how=seen, who=duowave, data: phase (running, failed, asleep), ms (how long the start \
         took), why (a fall's last line), paused (three falls in five minutes: it waits for «Повторить»).";

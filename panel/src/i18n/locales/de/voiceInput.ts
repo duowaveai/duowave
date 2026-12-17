@@ -98,6 +98,8 @@ const words: PartialTranslation<typeof ru> = {
     echoHeard: 'Der Computer hört sich selbst. Unterbrechen Sie ihn mit der Taste, Kopfhörer helfen.',
     bargeTitle: 'Den Computer überstimmen',
     bargeText: 'Sagen Sie „genug“ oder eine neue Frage, während der Computer spricht.',
+    aloudTitle: 'Laut antworten',
+    aloudText: 'Der Computer spricht seine Antworten laut. Ausgeschaltet erscheinen sie auf der Insel, und eine Mitteilung sagt Ihnen, wann eine Arbeit fertig ist.',
     bargeNeedsCheck: 'Geht nach der Echoprüfung an.',
     stripTitle: 'Insel oben am Bildschirm',
     stripText: 'Solange sie an ist, liegt oben am Bildschirm eine dünne Linie, die sich öffnet, wenn der Computer zuhört, nachdenkt oder antwortet. Ausgeschaltet erscheint dort nichts.',

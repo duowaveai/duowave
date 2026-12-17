@@ -106,6 +106,7 @@ const de: PartialTranslation<typeof ru> = {
         'touch.step': 'Bildschirmsteuerung: ein Schritt',
         'touch.instant': 'Bildschirmsteuerung: ein sofortiger Befehl',
         'touch.held': 'Bildschirmsteuerung: ein Drücken gehalten',
+        'touch.added': 'Bildschirmsteuerung: zur Arbeit hinzugefügt',
     },
     outcomes: {
         ready: 'bereit',

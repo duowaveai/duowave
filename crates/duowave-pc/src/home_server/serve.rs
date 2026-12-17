@@ -192,6 +192,10 @@ fn served(door: &Door, caller: &Caller, which: usize, ability: Ability, started:
 struct CatalogQuery {
     /// The station's person asked to check now: this computer reads its feed again first.
     fresh: Option<String>,
+    /// The station reads the catalog in pages (docs/plans/catalog-pages.md), and these are the languages it keeps
+    /// (`ru,en,…`): this computer's pages as they are, with those languages' texts, when its copy is in pages. A
+    /// station before pages asks without it and gets the feed itself.
+    pages: Option<String>,
 }
 
 /// The packages' catalog for the station without internet of its own (docs/plans/plugins.md, stage 9, «через Mac»):
@@ -208,8 +212,10 @@ async fn catalog(
 ) -> Result<Response, ApiError> {
     allowed(&door, &caller, Needs::Ability(Ability::Catalog))?;
     let _ = catalog.feed(query.fresh.is_some()).await;
-    let copy =
-        catalog.export_for_station().ok_or_else(|| ApiError::not_found(crate::tr!(placement::there_is_no_catalog)))?;
+    let copy = catalog
+        .export_for_station(query.pages.as_deref())
+        .await
+        .ok_or_else(|| ApiError::not_found(crate::tr!(placement::there_is_no_catalog)))?;
     Ok(axum::Json(copy).into_response())
 }
 

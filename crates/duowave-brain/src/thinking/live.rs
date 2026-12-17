@@ -102,7 +102,7 @@ impl door::Thinking for LiveThinking {
                 match events.next().await {
                     Some(Ok(LiveEvent::Text(text))) => {
                         said.push(text.clone());
-                        send(What::Say { text });
+                        send(What::say(text));
                     }
                     Some(Ok(LiveEvent::Call(call))) => {
                         let outcome = (made.run)(call.clone(), CancellationToken::new()).await;

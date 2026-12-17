@@ -1,6 +1,6 @@
 {
   "language": "en",
-  "version": 5,
+  "version": 6,
   "format": 2,
   "status": "checked",
   "name": "Deevi",
@@ -619,6 +619,8 @@
     "empty": "Nothing to do on the screen: the command is empty.",
     "started": "Doing it on the screen.",
     "queued": "I'll do it on the screen after the current command.",
+    "added": "Okay.",
+    "doing": "Now: {line}.",
     "starting": "Starting the local model, up to a minute the first time",
     "thinking": "Thinking about the step",
     "looking": "Looking at the screen",

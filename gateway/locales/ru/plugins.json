@@ -1116,5 +1116,17 @@
   "app_app_waits": "Приложение «{app}» ждёт настройку: {needs}.",
   "app_app_waits_for": "Приложение «{app}» ждёт настройку: {needs}. То же можно подключить в «Подключениях»: {ways}.",
   "not_from_the_phone_app": "Это ставится только в пульте на компьютере, не из приложения на телефоне.",
-  "no_such_icon": "Такого значка нет."
+  "no_such_icon": "Такого значка нет.",
+  "catalog_not_taken": "Каталог не принят: {problem}",
+  "feed_title_not_taken": "Лента «{title}» не принята: {problem}",
+  "index_larger": "его оглавление больше {max} КБ",
+  "pages_larger": "его страницы с текстами больше {max} МБ",
+  "page_not_the_one": "файл {name} не тот, что назван в оглавлении",
+  "page_named_missing": "файла {name} нет на сайте",
+  "page_larger": "файл {name} больше {max} КБ",
+  "pages_list_of": "в оглавлении нет списка pages",
+  "pages_more_than": "в оглавлении больше {max} страниц",
+  "page_file_wrong": "страница {page}: url, sha256 или size не те",
+  "page_language_wrong": "страница {page}: «{code}» не код языка",
+  "page_named_could": "файл {name}: {problem}"
 }

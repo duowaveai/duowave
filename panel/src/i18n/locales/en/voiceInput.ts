@@ -98,6 +98,8 @@ const en: Translation<typeof ru> = {
     echoHeard: 'The computer hears itself. Interrupt it with the key. Headphones help.',
     bargeTitle: 'Talk over the computer',
     bargeText: 'While the computer speaks, say “enough” or a new question.',
+    aloudTitle: 'Answer aloud',
+    aloudText: 'The computer says its answers aloud. Turned off, answers show on the island, and a notification tells you when a work is done.',
     bargeNeedsCheck: 'Turns on after the echo check.',
     stripTitle: 'Island at the top of the screen',
     stripText: 'While it is on, a thin line sits at the top of the screen and opens up when the computer listens, thinks or answers. Turned off, nothing shows there.',
