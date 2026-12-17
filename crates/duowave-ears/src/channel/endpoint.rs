@@ -10,7 +10,10 @@
 //!   for more.
 //! - The thought is over when the silence after speech is that long and every piece is recognized; a short word as
 //!   the first piece ends it as soon as it is recognized; the thought's ceiling is a minute. Nobody spoke in the first
-//!   seconds — the ear says so, and the microphone closes without a word.
+//!   seconds — the ear says so, and the microphone closes without a word. Dictation over a phone's live ear has a
+//!   fixed ceiling of its own, two minutes (`ceiling`; docs/plans/phone-ear.md, stage 1), whatever «Чутьё» says.
+//! - The piece still open can be looked at (`open_piece`): the phone's live ear reads it again while it grows, for
+//!   words while one speaks.
 //!
 //! The ear is logic without a device: frames and judgements in, steps out.
 
@@ -91,6 +94,8 @@ pub struct Endpoint {
     wait_ms: u64,
     end: End,
     max_ms: u64,
+    /// A ceiling «Чутьё»'s judgements do not move (dictation's).
+    ceiling: Option<u64>,
     window: Vec<i16>,
     piece: Vec<i16>,
     over: bool,
@@ -126,6 +131,7 @@ impl Endpoint {
             wait_ms: crate::sense::thought::PLAIN_MS,
             end: End::Plain,
             max_ms: crate::sense::thought::THOUGHT_MAX_MS,
+            ceiling: None,
             window: Vec::with_capacity(WINDOW),
             piece: Vec::new(),
             over: false,
@@ -144,6 +150,23 @@ impl Endpoint {
         levels.sort_by(f64::total_cmp);
         levels.truncate(NOISE_WINDOWS);
         self.noise = levels;
+    }
+
+    /// The thought at most this long from its first speech, whatever its pieces are judged (dictation's two minutes).
+    pub fn ceiling(&mut self, ms: u64) {
+        self.ceiling = Some(ms);
+        self.max_ms = ms;
+    }
+
+    /// The samples since the last cut while speech in them is not yet cut as a piece: what the next piece will begin
+    /// with. None — no speech since the last cut.
+    pub fn open_piece(&self) -> Option<&[i16]> {
+        self.piece_at.is_some().then_some(self.piece.as_slice())
+    }
+
+    /// How many pieces were cut.
+    pub fn pieces(&self) -> u32 {
+        self.pieces
     }
 
     /// Who ends the thought from now.
@@ -259,7 +282,7 @@ impl Endpoint {
         if let Some(thought) = thought {
             self.wait_ms = thought.wait_ms;
             self.end = thought.end;
-            self.max_ms = thought.max_ms;
+            self.max_ms = self.ceiling.unwrap_or(thought.max_ms);
         }
         if !self.over && self.keyed == Keyed::Free && self.end == End::Short && self.piece_at.is_none() {
             self.over = true;
@@ -384,6 +407,30 @@ mod tests {
         assert!(run(&mut ear, &silence(START_WAIT_MS + 2000)).is_empty(), "nobody spoke yet, the key is down");
         ear.keyed(Keyed::Free);
         assert_eq!(kinds(&run(&mut ear, &silence(100))), ["over Nobody"]);
+    }
+
+    /// Dictation's ceiling: two minutes from the first speech, whatever a piece's judgement says of the thought's own.
+    #[test]
+    fn a_fixed_ceiling_outlasts_the_judgements_and_the_open_piece_shows_while_it_grows() {
+        let mut ear = Endpoint::new(0, START_WAIT_MS);
+        ear.ceiling(120_000);
+        let steps = run(&mut ear, &[silence(200), voice(1000, -20.0)].concat());
+        assert_eq!(kinds(&steps), ["speech"]);
+        assert!(ear.open_piece().is_some_and(|open| open.len() >= 16_000), "the open piece holds the second said");
+        run(&mut ear, &silence(500));
+        assert_eq!(ear.open_piece(), None, "cut: nothing open");
+        assert_eq!(ear.pieces(), 1);
+        ear.judged(Some(&Thought { max_ms: 60_000, ..thought(End::Hanging, 200_000) }));
+        let mut talk = Vec::new();
+        for _ in 0..10 {
+            talk.extend(voice(9_000, -20.0));
+            talk.extend(silence(500));
+        }
+        let steps = run(&mut ear, &talk);
+        assert!(!kinds(&steps).iter().any(|kind| kind.starts_with("over")), "past a minute, under two");
+        let more: Vec<i16> = (0..3).flat_map(|_| [voice(9_000, -20.0), silence(500)].concat()).collect();
+        let steps = run(&mut ear, &more);
+        assert!(kinds(&steps).contains(&"over Cap".to_string()), "{:?}", kinds(&steps));
     }
 
     #[test]

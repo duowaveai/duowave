@@ -23,6 +23,9 @@
 //   DRAFT_API=anthropic DRAFT_BASE_URL=https://api.z.ai/api/anthropic DRAFT_MODEL=glm-5.4 DRAFT_API_KEY=… \
 //     node scripts/i18n/draft-panel.mjs de es [--panel | --gateway] [--missing] [--files=common,chat] [--check]
 //
+// Without DRAFT_API_KEY the key comes from ~/.config/duowave/glm-key (one line, the file only its owner reads), and
+// GLM at Z.ai is the model: then `node scripts/i18n/draft-panel.mjs de es --gateway --missing` is enough.
+//
 //   --check     drafts nothing: checks the drafts there are and names the faults
 //   DRAFT_PARALLEL   requests at once over all languages (6)
 import { execFileSync } from 'node:child_process';

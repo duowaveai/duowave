@@ -51,13 +51,17 @@ impl Mark {
     }
 }
 
-/// A work acts on the screen now.
+/// A work acts on the screen now, or waits there for the person's answer.
 #[derive(Clone)]
 pub struct Acting {
     /// What it does, for the pill's line.
     pub line: String,
     /// Escape: stops the work.
     pub stop: Arc<dyn Fn() + Send + Sync>,
+    /// The pill folds into its line and lets clicks through: while the work acts. Not while it asks: the pill shows the
+    /// question and takes the mouse, and Escape still stops the work (17.12, the owner: a question «Ждёт вас» could be
+    /// left only by an answer).
+    pub folds: bool,
 }
 
 pub trait TouchPort: Send + Sync {
@@ -65,7 +69,8 @@ pub trait TouchPort: Send + Sync {
     fn screen_recording(&self) -> bool;
     /// The system's question about it, once; after a refusal the person turns it on in System Settings.
     fn ask_screen_recording(&self);
-    /// A work acts (Some): the pill folds into its line and lets clicks through; Escape calls `stop`. None: as before.
+    /// A work acts or asks (Some): Escape calls `stop`, and while it acts (`folds`) the pill folds into its line and
+    /// lets clicks through. None: as before.
     fn acting(&self, acting: Option<Acting>);
     /// The border around the screen: from a work's start to its end (None), in its own colour while a question waits.
     /// Clicks go through it. An app without one draws nothing.

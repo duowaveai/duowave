@@ -1114,5 +1114,19 @@
   "set_does_not": "El conjunto no menciona esto.",
   "github_link_or": "Se necesita un enlace de GitHub o una carpeta de plugin.",
   "app_app_waits": "La app «{app}» espera su ajuste: {needs}.",
-  "app_app_waits_for": "La app «{app}» espera su ajuste: {needs}. Lo mismo se puede conectar en Conexiones: {ways}."
+  "app_app_waits_for": "La app «{app}» espera su ajuste: {needs}. Lo mismo se puede conectar en Conexiones: {ways}.",
+  "not_from_the_phone_app": "Esto se añade solo en el panel de una computadora, no desde la app del teléfono.",
+  "no_such_icon": "Ese icono no existe.",
+  "catalog_not_taken": "No se aceptó el catálogo: {problem}",
+  "feed_title_not_taken": "No se aceptó la fuente «{title}»: {problem}",
+  "index_larger": "su índice pesa más de {max} KB",
+  "pages_larger": "sus páginas con sus textos pesan más de {max} MB",
+  "page_not_the_one": "el archivo {name} no es el que nombra su índice",
+  "page_named_missing": "el archivo {name} no está en el sitio",
+  "page_larger": "el archivo {name} pesa más de {max} KB",
+  "pages_list_of": "su índice no tiene lista de páginas",
+  "pages_more_than": "su índice nombra más de {max} páginas",
+  "page_file_wrong": "página {page}: su url, sha256 o size no son correctos",
+  "page_language_wrong": "página {page}: «{code}» no es un código de idioma",
+  "page_named_could": "el archivo {name}: {problem}"
 }

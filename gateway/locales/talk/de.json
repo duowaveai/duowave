@@ -1,6 +1,6 @@
 {
   "language": "de",
-  "version": 7,
+  "version": 8,
   "format": 2,
   "status": "draft",
   "name": "Deevi",
@@ -668,6 +668,8 @@
     "empty": "Auf dem Bildschirm gibt es nichts zu tun: der Befehl ist leer.",
     "started": "Ich mache es auf dem Bildschirm.",
     "queued": "Ich mache es nach dem aktuellen Befehl auf dem Bildschirm.",
+    "added": "Gut.",
+    "doing": "Gerade: {line}.",
     "starting": "Ich starte das lokale Modell, beim ersten Mal bis zu einer Minute",
     "thinking": "Ich überlege den Schritt",
     "looking": "Ich schaue auf den Bildschirm",

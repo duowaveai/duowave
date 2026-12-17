@@ -51,7 +51,7 @@ async fn said(events: door::Events) -> Vec<String> {
     events
         .filter_map(|event| async move {
             match event.what {
-                What::Say { text } => Some(text),
+                What::Say { text, .. } => Some(text),
                 _ => None,
             }
         })
@@ -223,7 +223,7 @@ async fn a_foreign_agent_answers_in_its_voice_and_its_notices_carry_its_as() {
         To { agent: Some("agent:hermes".into()), by: door::By::Word, name: Some("Гермес".into()), part: None };
     let events: Vec<_> = switch.phrase(to_hermes).collect().await;
     assert!(events.iter().all(|event| event.speaker.as_deref() == Some("agent:hermes")), "{events:?}");
-    assert!(matches!(&events[0].what, What::Say { text } if text == "Гермес: привет"));
+    assert!(matches!(&events[0].what, What::Say { text, .. } if text == "Гермес: привет"));
     // Its notices, from a scripted second agent, carry its `as`.
     let noisy = Arc::new(Script::saying("—"));
     switch.add_agent("agent:noisy", noisy.clone());

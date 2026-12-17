@@ -1114,5 +1114,19 @@
   "set_does_not": "এটি সেটের নাম নয়।",
   "github_link_or": "একটি GitHub লিঙ্ক বা প্লাগইন ফোল্ডার দরকার।",
   "app_app_waits": "“{app}” অ্যাপ তার সেটিংয়ের জন্য অপেক্ষা করছে: {needs}।",
-  "app_app_waits_for": "“{app}” অ্যাপ তার সেটিংয়ের জন্য অপেক্ষা করছে: {needs}। একই জিনিস Connections-এ যুক্ত করা যায়: {ways}।"
+  "app_app_waits_for": "“{app}” অ্যাপ তার সেটিংয়ের জন্য অপেক্ষা করছে: {needs}। একই জিনিস Connections-এ যুক্ত করা যায়: {ways}।",
+  "not_from_the_phone_app": "এটি শুধুমাত্র কম্পিউটারে প্যানেলে যোগ করা যায়, ফোনের অ্যাপ থেকে নয়।",
+  "no_such_icon": "এমন কোনো আইকন নেই।",
+  "catalog_not_taken": "ক্যাটালগ নেওয়া হয়নি: {problem}",
+  "feed_title_not_taken": "“{title}” ফিড নেওয়া হয়নি: {problem}",
+  "index_larger": "এর সূচি {max} KB-এর বেশি",
+  "pages_larger": "এর পৃষ্ঠাগুলো টেক্সটসহ {max} MB-এর বেশি",
+  "page_not_the_one": "{name} ফাইলটি সূচিতে উল্লেখ করা ফাইলটি নয়",
+  "page_named_missing": "সাইটে {name} ফাইলটি নেই",
+  "page_larger": "{name} ফাইলটি {max} KB-এর বেশি",
+  "pages_list_of": "এর সূচিতে pages-এর তালিকা নেই",
+  "pages_more_than": "এর সূচিতে {max}-এর বেশি পৃষ্ঠা উল্লেখ আছে",
+  "page_file_wrong": "পৃষ্ঠা {page}: এর url, sha256 বা size ভুল",
+  "page_language_wrong": "পৃষ্ঠা {page}: “{code}” কোনো ভাষার কোড নয়",
+  "page_named_could": "ফাইল {name}: {problem}"
 }

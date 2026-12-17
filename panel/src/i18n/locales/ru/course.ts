@@ -110,6 +110,7 @@ export default {
         'touch.step': 'Управление экраном: шаг',
         'touch.instant': 'Управление экраном: мгновенная команда',
         'touch.held': 'Управление экраном: нажатие задержано',
+        'touch.added': 'Управление экраном: добавлено в работу',
     } as Record<string, string>,
     // A work's state in words (`WorkState` in crates/duowave-brain/src/talk/works.rs): its end and `work.state`'s `to`;
     // the panel check holds a word for every state.

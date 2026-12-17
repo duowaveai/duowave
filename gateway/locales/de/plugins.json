@@ -1114,5 +1114,19 @@
   "set_does_not": "Das nennt dieses Set nicht.",
   "github_link_or": "Ein GitHub-Link oder ein Plugin-Ordner ist nötig.",
   "app_app_waits": "Die App „{app}“ wartet auf ihre Einstellung: {needs}.",
-  "app_app_waits_for": "Die App „{app}“ wartet auf ihre Einstellung: {needs}. Dasselbe lässt sich in „Verbindungen“ verbinden: {ways}."
+  "app_app_waits_for": "Die App „{app}“ wartet auf ihre Einstellung: {needs}. Dasselbe lässt sich in „Verbindungen“ verbinden: {ways}.",
+  "not_from_the_phone_app": "Das wird nur in der Steuerzentrale am Computer hinzugefügt, nicht aus der App auf dem Telefon.",
+  "no_such_icon": "Dieses Symbol gibt es nicht.",
+  "catalog_not_taken": "Der Katalog wurde nicht übernommen: {problem}",
+  "feed_title_not_taken": "Der Feed „{title}“ wurde nicht übernommen: {problem}",
+  "index_larger": "sein Inhaltsverzeichnis ist größer als {max} KB",
+  "pages_larger": "sind seine Seiten mit ihren Texten größer als {max} MB",
+  "page_not_the_one": "die Datei {name} ist nicht die, die ihr Inhaltsverzeichnis nennt",
+  "page_named_missing": "die Datei {name} ist nicht auf der Website",
+  "page_larger": "die Datei {name} ist größer als {max} KB",
+  "pages_list_of": "sein Inhaltsverzeichnis hat keine Seitenliste",
+  "pages_more_than": "sein Inhaltsverzeichnis nennt mehr als {max} Seiten",
+  "page_file_wrong": "Seite {page}: url, sha256 oder size stimmen nicht",
+  "page_language_wrong": "Seite {page}: „{code}“ ist kein Sprachcode",
+  "page_named_could": "die Datei {name}: {problem}"
 }

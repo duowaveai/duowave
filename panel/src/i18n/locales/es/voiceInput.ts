@@ -98,6 +98,8 @@ const es: PartialTranslation<typeof ru> = {
     echoHeard: 'El equipo se escucha a sí mismo. Intércrumpelo con la tecla; los auriculares ayudan.',
     bargeTitle: 'Interrumpir al equipo con la voz',
     bargeText: 'Mientras el equipo habla, di «suficiente» o una nueva pregunta.',
+    aloudTitle: 'Responder en voz alta',
+    aloudText: 'El equipo dice sus respuestas en voz alta. Si lo apagas, se ven en la isla y una notificación avisa cuando un trabajo termina.',
     bargeNeedsCheck: 'Se activa después de la comprobación del eco.',
     stripTitle: 'Isla en la parte superior de la pantalla',
     stripText: 'Mientras esté activada, una línea fina aparece en la parte superior de la pantalla y se abre cuando el equipo escucha, piensa o responde. Desactivada, no se muestra nada ahí.',

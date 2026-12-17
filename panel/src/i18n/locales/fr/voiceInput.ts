@@ -98,6 +98,8 @@ const fr: PartialTranslation<typeof ru> = {
     echoHeard: 'L’ordinateur s’entend. Interrompez-le avec la clé. Des casques aident.',
     bargeTitle: 'Parler par-dessus l’ordinateur',
     bargeText: 'Pendant que l’ordinateur parle, dites « ça suffit » ou une nouvelle question.',
+    aloudTitle: 'Répondre à voix haute',
+    aloudText: 'L’ordinateur dit ses réponses à voix haute. Désactivé, elles s’affichent sur l’îlot, et une notification indique quand un travail est terminé.',
     bargeNeedsCheck: 'S’active après la vérification de l’écho.',
     stripTitle: 'Îlot en haut de l’écran',
     stripText: 'Tant qu’il est activé, une fine ligne se trouve en haut de l’écran et s’ouvre quand l’ordinateur écoute, réfléchit ou répond. Désactivé, rien ne s’y affiche.',

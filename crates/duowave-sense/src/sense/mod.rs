@@ -19,6 +19,7 @@
 //! | `answer`, `quick` | Thinking | — | Thinking's own (thinking/sense.rs) |
 //! | `speak` | the outbox's judge | an item rules A let through: `say`, `later`, `merge`, `quiet` | none |
 //! | `agent` | the live lane, the inbox's Picker | the face answers (`self`), on the smart model (`think`), or the home's agent takes it (`agent`) | an agent's name (the caller's) |
+//! | `steer` | the screen's door (talk/touch.rs), the computer's ear | a phrase said while a work acts: it stops the work (`stop`), asks what it does (`status`), is a new command after it (`next`), or is for it (`add`) | words.rs, `steer` |
 //!
 //! Every question goes to the log (target `sense`): the kind, the answer, the step, the time. The kinds that opt in
 //! (`speak`, `agent`) and any kind with a step in shadow go to the journal in the database too (journal.rs).
@@ -56,11 +57,14 @@ pub enum Kind {
     /// «Сам или агенту» (docs/plans/agent-first.md, §2): the face answers on the fast model, on the smart one, or the
     /// home's agent takes the task.
     Agent,
+    /// A phrase said while a work acts (docs/plans/continuous-talk.md, А3): it stops the work, asks what it does, is a
+    /// new command after it, or is for it. The words answer the first three; nobody sure — `add`.
+    Steer,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 7] =
-        [Kind::Finished, Kind::ForUs, Kind::Window, Kind::Answer, Kind::Quick, Kind::Speak, Kind::Agent];
+    pub const ALL: [Kind; 8] =
+        [Kind::Finished, Kind::ForUs, Kind::Window, Kind::Answer, Kind::Quick, Kind::Speak, Kind::Agent, Kind::Steer];
 
     /// Its name, as the settings, the line and the journal write it.
     pub fn as_str(self) -> &'static str {
@@ -72,6 +76,7 @@ impl Kind {
             Kind::Quick => "quick",
             Kind::Speak => "speak",
             Kind::Agent => "agent",
+            Kind::Steer => "steer",
         }
     }
 
@@ -90,6 +95,7 @@ impl Kind {
         match self {
             Kind::Speak => &["say", "later", "merge", "quiet"],
             Kind::Agent => &AGENT,
+            Kind::Steer => &STEER,
             _ => &[],
         }
     }
@@ -97,6 +103,13 @@ impl Kind {
 
 /// The answers of `agent`: the face on the fast model, the face on the smart model, the home's agent.
 pub const AGENT: [&str; 3] = ["self", "think", "agent"];
+
+/// The answers of `steer`: the work stops, what it does is told, a new command waits after it, the words go into it.
+pub const STEER: [&str; 4] = ["stop", "status", "next", "add"];
+
+/// How much the words lean to `add` when none of theirs is in a phrase: the default, not a pick, so a model step
+/// (stage Б) may still answer.
+const ADD_LEAN: f32 = 0.5;
 
 /// What the question is asked about: a piece's place in its thought, the words that belong to another assistant.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -231,6 +244,15 @@ impl WordsStep {
         }
     }
 
+    /// The words a short phrase is read by: its language's, then those of the language its letters are in, when that
+    /// is another. «Слух» in a Russian home wrote «стоп» as «Stop.» and called it Russian (17.12): a stop is a stop in
+    /// either.
+    fn and_letters(lang: Option<&str>, text: &str) -> Vec<&'static Words> {
+        let first = WordsStep::words(lang);
+        let by_letters = crate::locale::letters(text).map(words::of).filter(|words| !std::ptr::eq(*words, first));
+        std::iter::once(first).chain(by_letters).collect()
+    }
+
     fn sure(pick: &str) -> Option<Answer> {
         Some(Answer { pick: Some(pick.to_string()), p: vec![(pick.to_string(), 1.0)], ..Answer::default() })
     }
@@ -253,7 +275,12 @@ impl Step for WordsStep {
                     End::Wait => "wait",
                 })
             }
-            Kind::Window => WordsStep::sure(if words.closes(&question.text) { "close" } else { "phrase" }),
+            Kind::Window => {
+                let text = &question.text;
+                let closes =
+                    WordsStep::and_letters(question.lang.as_deref(), text).iter().any(|words| words.closes(text));
+                WordsStep::sure(if closes { "close" } else { "phrase" })
+            }
             Kind::ForUs => {
                 let heard = words.split(&question.text);
                 let theirs = question.state.others.iter().any(|word| {
@@ -262,7 +289,52 @@ impl Step for WordsStep {
                 });
                 WordsStep::sure(if theirs { "station" } else { "us" })
             }
+            Kind::Steer => {
+                let text = &question.text;
+                let sets = WordsStep::and_letters(question.lang.as_deref(), text);
+                if sets.iter().any(|words| words.stops(text)) {
+                    WordsStep::sure("stop")
+                } else if sets.iter().any(|words| words.asks_status(text)) {
+                    WordsStep::sure("status")
+                } else if sets.iter().any(|words| words.after_next(text).is_some()) {
+                    WordsStep::sure("next")
+                } else {
+                    Some(Answer { pick: None, p: vec![("add".to_string(), ADD_LEAN)], ..Answer::default() })
+                }
+            }
             _ => None,
+        }
+    }
+}
+
+/// What a phrase said while a work acts is for (kind `steer`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Steer {
+    /// The work stops: «стоп», «хватит».
+    Stop,
+    /// What the work does is told: «что делаешь?», «долго ещё?».
+    Status,
+    /// A new command, after the one that acts: the words that made it one are cut off («потом открой почту» →
+    /// «открой почту»).
+    Next(String),
+    /// Words for the work that acts: «нет, второе письмо».
+    Add,
+}
+
+impl Steer {
+    /// What an answer of kind `steer` about `text` says. Nobody sure — `Add`.
+    pub fn of(answer: &Answer, text: &str, lang: Option<&str>) -> Steer {
+        match answer.pick.as_deref() {
+            Some("stop") => Steer::Stop,
+            Some("status") => Steer::Status,
+            // A model's `next` (stage Б) on a phrase without the words: the whole phrase is the command.
+            Some("next") => Steer::Next(
+                WordsStep::and_letters(lang, text)
+                    .iter()
+                    .find_map(|words| words.after_next(text))
+                    .unwrap_or_else(|| text.trim().to_string()),
+            ),
+            _ => Steer::Add,
         }
     }
 }
@@ -353,6 +425,15 @@ impl Sense {
         }
     }
 
+    /// Kind `steer`: what a phrase said while a work acts is for, and the answer as it came. Nobody sure — `Add`: a
+    /// language without the words still talks to its work.
+    pub fn steer(&self, text: &str, lang: Option<&str>) -> (Steer, Answer) {
+        let mut question = Question::new(Kind::Steer, text);
+        question.lang = lang.map(str::to_string);
+        let answer = self.ask(&question);
+        (Steer::of(&answer, text, lang), answer)
+    }
+
     /// Kind `for_us`: whether a phrase the computer heard by itself was said to a station (stage 3, К9).
     pub fn for_us(&self, text: &str, lang: Option<&str>, others: &[String]) -> ForUs {
         let mut question = Question::new(Kind::ForUs, text);
@@ -384,6 +465,37 @@ pub fn home() -> &'static Sense {
 mod tests {
     use super::*;
 
+    /// «Слух» in a Russian home wrote «стоп» as «Stop.» and called it Russian (the hand check of 17.12): the screen took
+    /// it for a command. The words of the language its letters are in read it too.
+    #[test]
+    fn a_stop_written_in_the_letters_of_another_language_is_still_a_stop() {
+        let sense = home();
+        assert_eq!(sense.window("Stop.", Some("ru")), Window::Close);
+        assert_eq!(sense.steer("Stop.", Some("ru")).0, Steer::Stop);
+        assert_eq!(sense.steer("Стоп!", Some("en")).0, Steer::Stop);
+        assert_eq!(sense.steer("then open mail", Some("ru")).0, Steer::Next("open mail".into()));
+        // A Russian phrase with a name in Latin letters is Russian by its letters; a stop word must be the whole phrase.
+        assert_eq!(sense.window("Открой Safari", Some("ru")), Window::Phrase);
+        assert_eq!(sense.window("Stop Safari", Some("ru")), Window::Phrase);
+        assert_eq!(sense.steer("Stop Safari", Some("ru")).0, Steer::Add);
+    }
+
+    /// The owner's check of 17.12: «Хватит, стоп.» with nothing acting began a work, and «Ничего не надо, стоп.» went
+    /// into the work that acted. Stop words one after another are a stop; a phrase with a word of another kind is not.
+    #[test]
+    fn a_stop_said_in_more_than_one_word_is_still_a_stop() {
+        let sense = home();
+        for text in ["Хватит, стоп.", "Ничего не надо, стоп.", "Стоп, стоп, стоп!", "Не надо."]
+        {
+            assert_eq!(sense.window(text, Some("ru")), Window::Close, "{text}");
+            assert_eq!(sense.steer(text, Some("ru")).0, Steer::Stop, "{text}");
+        }
+        assert_eq!(sense.window("Нет, спасибо, всё.", Some("ru")), Window::Close);
+        assert_eq!(sense.steer("Stop, stop.", Some("en")).0, Steer::Stop);
+        assert_eq!(sense.window("Хватит, открой почту", Some("ru")), Window::Phrase);
+        assert_eq!(sense.steer("Стоп, открой почту", Some("ru")).0, Steer::Add);
+    }
+
     #[test]
     fn the_words_step_answers_the_audio_side_s_kinds_and_passes_the_rest() {
         let sense = home();
@@ -393,6 +505,29 @@ mod tests {
         assert_eq!(sense.window("и ещё кнопку", Some("ru")), Window::Phrase);
         let answer = sense.ask(&Question::new(Kind::Quick, "что у меня завтра"));
         assert_eq!((answer.pick, answer.by), (None, By::Words), "Thinking's kinds have no step here");
+    }
+
+    #[test]
+    fn a_phrase_said_while_a_work_acts_stops_it_asks_after_it_queues_a_command_or_goes_into_it() {
+        let sense = home();
+        let steer = |text: &str, lang: &str| sense.steer(text, Some(lang)).0;
+        assert_eq!(steer("Стоп!", "ru"), Steer::Stop);
+        assert_eq!(steer("хватит", "ru"), Steer::Stop);
+        assert_eq!(steer("Что делаешь?", "ru"), Steer::Status);
+        assert_eq!(steer("долго ещё", "ru"), Steer::Status, "«ё» is folded");
+        assert_eq!(steer("Потом открой почту", "ru"), Steer::Next("открой почту".into()));
+        assert_eq!(steer("после этого, напиши Анне", "ru"), Steer::Next("напиши Анне".into()));
+        assert_eq!(steer("нет, второе письмо", "ru"), Steer::Add);
+        assert_eq!(steer("спасибо", "ru"), Steer::Add, "a thank-you is no stop: it closes a window, not a work");
+        assert_eq!(steer("всё", "ru"), Steer::Add);
+        assert_eq!(steer("потом", "ru"), Steer::Add, "nothing follows: no command");
+        assert_eq!(steer("stop", "en"), Steer::Stop);
+        assert_eq!(steer("What are you doing?", "en"), Steer::Status);
+        assert_eq!(steer("then open my mail", "en"), Steer::Next("open my mail".into()));
+        assert_eq!(steer("no, the second one", "en"), Steer::Add);
+        let (_, unsure) = sense.steer("нет, второе письмо", Some("ru"));
+        assert_eq!(unsure.pick, None, "the default is no pick: a model may still answer");
+        assert_eq!(unsure.lean(), Some("add"));
     }
 
     #[test]

@@ -1114,5 +1114,19 @@
   "set_does_not": "Set tidak menyebut ini.",
   "github_link_or": "Perlu tautan GitHub atau folder plugin.",
   "app_app_waits": "Aplikasi “{app}” menunggu pengaturannya: {needs}.",
-  "app_app_waits_for": "Aplikasi “{app}” menunggu pengaturannya: {needs}. Hal yang sama bisa disambungkan di Koneksi: {ways}."
+  "app_app_waits_for": "Aplikasi “{app}” menunggu pengaturannya: {needs}. Hal yang sama bisa disambungkan di Koneksi: {ways}.",
+  "not_from_the_phone_app": "Ini hanya ditambahkan lewat panel di komputer, bukan dari aplikasi di ponsel.",
+  "no_such_icon": "Ikon itu tidak ada.",
+  "catalog_not_taken": "Katalog tidak diterima: {problem}",
+  "feed_title_not_taken": "Feed “{title}” tidak diterima: {problem}",
+  "index_larger": "indeksnya lebih besar dari {max} KB",
+  "pages_larger": "halaman-halamannya beserta teksnya lebih besar dari {max} MB",
+  "page_not_the_one": "file {name} bukan yang disebut di indeksnya",
+  "page_named_missing": "file {name} tidak ada di situs",
+  "page_larger": "file {name} lebih besar dari {max} KB",
+  "pages_list_of": "indeksnya tidak punya daftar pages",
+  "pages_more_than": "indeksnya menyebut lebih dari {max} halaman",
+  "page_file_wrong": "halaman {page}: url, sha256, atau size-nya salah",
+  "page_language_wrong": "halaman {page}: “{code}” bukan kode bahasa",
+  "page_named_could": "file {name}: {problem}"
 }

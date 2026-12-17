@@ -1,6 +1,6 @@
 {
   "language": "id",
-  "version": 1,
+  "version": 2,
   "format": 1,
   "status": "draft",
   "fold": {},
@@ -149,5 +149,18 @@
       "tidak apa-apa",
       "nggak jadi"
     ]
+  },
+  "steer": {
+    "stop": ["stop", "berhenti", "berhentilah", "hentikan", "batal", "batalkan", "cukup", "sudah cukup", "stop stop"],
+    "status": [
+      "sedang apa",
+      "kamu sedang apa",
+      "lagi ngapain",
+      "berapa lama lagi",
+      "masih lama",
+      "sudah sampai mana",
+      "bagaimana progresnya"
+    ],
+    "next": ["lalu", "kemudian", "setelah itu", "habis itu", "selanjutnya", "kalau sudah selesai", "setelah selesai"]
   }
 }

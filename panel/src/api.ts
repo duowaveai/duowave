@@ -1489,6 +1489,11 @@ export interface TouchSettings {
     stations: boolean;
     /** «Модель засыпает»: after this many quiet minutes the server ends and gives its memory back; 0 — never. */
     sleepMinutes: number;
+    /** «Слушать дальше после команды» (docs/plans/continuous-talk.md, А2): a command by voice keeps listening. A gateway
+     * before it has none: on. */
+    listenOn?: boolean;
+    /** «Отвечать голосом» (А5): the screen says its lines; off, they are shown. A gateway before it has none: on. */
+    aloud?: boolean;
 }
 
 /** Where the model and its environments are. `ready`: downloaded, the server asleep until a command. */
@@ -3292,7 +3297,14 @@ export interface LiveVoice {
     timers?: TimerView[];
     /** Сессия части (`touch`, docs/plans/touch-voice.md): каждая фраза идёт ей, ухо слушает снова после каждой. */
     session?: string;
+    /** Where the session's last phrase went while a work acted (docs/plans/continuous-talk.md, А4), until the next one. */
+    went?: VoiceWent;
+    /** The answer's lines shown and not said (А5, «Отвечать голосом» off), until the next phrase. */
+    shown?: string;
 }
+
+/** `added` into the screen's running work, `queued` behind it, `stopped` it. */
+export type VoiceWent = 'added' | 'queued' | 'stopped';
 
 /** Ухо приложения сейчас (`GET /api/v1/talk/voice` → `state`). */
 export interface VoiceView {
@@ -3310,6 +3322,10 @@ export interface VoiceView {
     timers?: TimerView[];
     /** Сессия части, как в `LiveVoice`. */
     session?: string;
+    /** As in `LiveVoice`. */
+    went?: VoiceWent;
+    /** As in `LiveVoice`: only to this computer's own panel. */
+    shown?: string;
 }
 
 /** Пилюля полосы поверх окон: её рамка в CSS px и есть ли что показать (`POST /api/v1/talk/voice/strip`). */
@@ -3350,6 +3366,8 @@ export interface TalkVoiceView {
     inputs?: string[];
     /** Выбранный микрофон; нет — как в системе. С ним компьютер слушает без своего подавления эха. */
     input?: string | null;
+    /** «Отвечать голосом» (docs/plans/continuous-talk.md, P1): off, the computer shows its answers and says nothing. */
+    aloud?: boolean;
 }
 
 export type KeyActivation = 'hold_or_toggle' | 'push_to_talk' | 'toggle';
@@ -3365,6 +3383,7 @@ export interface TalkVoiceChange {
     autoEnd?: boolean;
     /** Микрофон по имени из `inputs`; null — как в системе. */
     input?: string | null;
+    aloud?: boolean;
 }
 
 export interface UnsupportedEntry {

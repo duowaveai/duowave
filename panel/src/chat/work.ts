@@ -73,8 +73,9 @@ export interface WorkHead {
     /** The verbs the hub sends for the work itself, in its order and words, but its stop. A question's answers are its body's. */
     verbs: CardButton[];
     /**
-     * The round stop of a going work: the hub's own stop, as sent (`cancel` under a fresh hand-over, so the hand-over is
-     * marked as taken back; `stop` after), or `'work'` when the hub sent none. None when the work does not go.
+     * The round stop of a work that goes or waits for the person: the hub's own stop, as sent (`cancel` under a fresh
+     * hand-over, so the hand-over is marked as taken back; `stop` after), or `'work'` when the hub sent none. None when
+     * the work does neither. A waiting one is left by it too, not only by an answer (17.12, the owner).
      */
     stop: CardButton | 'work' | null;
 }
@@ -193,7 +194,7 @@ export function workLookOf(card: WorkCardView, line: string, drawable: (parts: C
     // A `panel` tap opens the work's page: in the chat «⋯» does that («Открыть работу», the owner's notes of 11.12).
     const verbs = (parts.buttons ?? []).filter((button) => isObject(button) && typeof button.text === 'string' && typeof button.tap === 'string' && button.tap !== 'panel');
     // The hub's stop of the work is the round one at the row's end (D3): «Отменить» and «Остановить» are one button.
-    const stop = going ? (verbs.find((button) => STOPS.includes(button.tap)) ?? 'work') : null;
+    const stop = going || asking ? (verbs.find((button) => STOPS.includes(button.tap)) ?? 'work') : null;
     const head: WorkHead = {
         title,
         says: step ? { step } : { state: stateSaid },

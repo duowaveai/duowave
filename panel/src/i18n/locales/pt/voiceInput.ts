@@ -98,6 +98,8 @@ const pt: PartialTranslation<typeof ru> = {
     echoHeard: 'O computador ouve a si mesmo. Interrompa com a tecla. Fones de ouvido ajudam.',
     bargeTitle: 'Falar por cima do computador',
     bargeText: 'Enquanto o computador fala, diga “chega” ou uma nova pergunta.',
+    aloudTitle: 'Responder em voz alta',
+    aloudText: 'O computador diz as respostas em voz alta. Desligado, elas aparecem na ilha, e uma notificação avisa quando um trabalho termina.',
     bargeNeedsCheck: 'Ativa depois do teste de eco.',
     stripTitle: 'Ilha no topo da tela',
     stripText: 'Enquanto está ligada, uma linha fina fica no topo da tela e se abre quando o computador ouve, pensa ou responde. Desligada, nada aparece lá.',

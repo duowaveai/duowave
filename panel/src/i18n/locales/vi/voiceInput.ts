@@ -98,6 +98,8 @@ const vi: PartialTranslation<typeof ru> = {
     echoHeard: 'Máy tính nghe thấy chính mình. Hãy ngắt bằng phím, tai nghe sẽ giúp ích.',
     bargeTitle: 'Ngắt lời máy tính',
     bargeText: 'Trong khi máy tính nói, hãy nói “thôi” hoặc một câu hỏi mới.',
+    aloudTitle: 'Trả lời thành tiếng',
+    aloudText: 'Máy tính nói to các câu trả lời. Khi tắt, câu trả lời hiện trên hòn đảo, và một thông báo cho biết khi một việc xong.',
     bargeNeedsCheck: 'Bật sau khi kiểm tra tiếng vang.',
     stripTitle: 'Hòn đảo ở đầu màn hình',
     stripText: 'Khi bật, một đường mảnh nằm ở đầu màn hình và mở ra khi máy tính lắng nghe, suy nghĩ hoặc trả lời. Khi tắt, không có gì hiện ở đó.',

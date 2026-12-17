@@ -1,6 +1,6 @@
 {
   "language": "fr",
-  "version": 1,
+  "version": 2,
   "format": 1,
   "status": "draft",
   "fold": {
@@ -138,6 +138,7 @@
       "annule",
       "annulation",
       "ça suffit",
+      "assez",
       "laisse tomber",
       "laissez tomber",
       "non merci",
@@ -149,5 +150,19 @@
       "oubliez",
       "rien"
     ]
+  },
+  "steer": {
+    "stop": ["stop", "arrête", "arrête-toi", "arrête ça", "annule", "annuler", "ça suffit", "assez", "halte", "stop stop"],
+    "status": [
+      "qu'est-ce que tu fais",
+      "tu fais quoi",
+      "que fais-tu",
+      "c'est encore long",
+      "combien de temps encore",
+      "où en es-tu",
+      "t'en es où",
+      "ça avance"
+    ],
+    "next": ["ensuite", "puis", "après ça", "après cela", "et ensuite", "et puis", "quand tu auras fini", "une fois fini"]
   }
 }

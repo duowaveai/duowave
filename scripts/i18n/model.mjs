@@ -1,6 +1,19 @@
 // The drafting model as every drafting script asks it (scripts/packs/draft-speech.mjs, scripts/i18n/draft-panel.mjs):
 // an OpenAI-style endpoint (DRAFT_API=openai, the default, OpenRouter) or an Anthropic-style one (DRAFT_API=anthropic,
 // Z.ai's for GLM), streamed. DRAFT_BASE_URL, DRAFT_MODEL, DRAFT_API_KEY, DRAFT_MAX_TOKENS (32000), DRAFT_THINKING (off).
+// Without DRAFT_API_KEY the key comes from ~/.config/duowave/glm-key (one line, a file only its owner reads), and GLM
+// at Z.ai is the model: importing this module fills the variables before a script checks them.
+import { existsSync, readFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const keyFile = path.join(os.homedir(), '.config', 'duowave', 'glm-key');
+if (!process.env.DRAFT_API_KEY && existsSync(keyFile)) {
+    process.env.DRAFT_API_KEY = readFileSync(keyFile, 'utf8').trim();
+    process.env.DRAFT_API ??= 'anthropic';
+    process.env.DRAFT_BASE_URL ??= 'https://api.z.ai/api/anthropic';
+    process.env.DRAFT_MODEL ??= 'glm-5.4';
+}
 
 /** The `data:` lines of a server-sent event stream, each parsed; the closing `[DONE]` ends it. */
 async function* events(body) {

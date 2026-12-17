@@ -1114,5 +1114,19 @@
   "set_does_not": "سیٹ یہ نہیں بتاتا۔",
   "github_link_or": "GitHub کا لنک یا پلگ ان کی فولڈر درکار ہے۔",
   "app_app_waits": "ایپ ”{app}” اپنی ترتیب کا انتظار کر رہی ہے: {needs}۔",
-  "app_app_waits_for": "ایپ ”{app}” اپنی ترتیب کا انتظار کر رہی ہے: {needs}۔ یہی چیزیں ”کنکشنز” میں منسلک کی جا سکتی ہیں: {ways}۔"
+  "app_app_waits_for": "ایپ ”{app}” اپنی ترتیب کا انتظار کر رہی ہے: {needs}۔ یہی چیزیں ”کنکشنز” میں منسلک کی جا سکتی ہیں: {ways}۔",
+  "not_from_the_phone_app": "یہ صرف کمپیوٹر پر پینل میں شامل ہوتا ہے، فون کی ایپ سے نہیں۔",
+  "no_such_icon": "ایسا کوئی آئیکن نہیں۔",
+  "catalog_not_taken": "کیٹلاگ قبول نہیں ہوا: {problem}",
+  "feed_title_not_taken": "فیڈ ”{title}” قبول نہیں ہوئی: {problem}",
+  "index_larger": "اس کا اشاریہ {max} KB سے بڑا ہے",
+  "pages_larger": "اس کے صفحے اپنے متون سمیت {max} MB سے بڑے ہیں",
+  "page_not_the_one": "فائل {name} وہی نہیں جس کا نام اشاریہ میں ہے",
+  "page_named_missing": "فائل {name} سائٹ پر موجود نہیں",
+  "page_larger": "فائل {name} {max} KB سے بڑی ہے",
+  "pages_list_of": "اس کے اشاریہ میں صفحات کی فہرست نہیں ہے",
+  "pages_more_than": "اس کے اشاریہ میں {max} سے زیادہ صفحات ہیں",
+  "page_file_wrong": "صفحہ {page}: اس کا url، sha256 یا size درست نہیں",
+  "page_language_wrong": "صفحہ {page}: ”{code}” زبان کا کوڈ نہیں ہے",
+  "page_named_could": "فائل {name}: {problem}"
 }

@@ -10,7 +10,7 @@
 //! Only the newest frame goes to the model as a picture: the older ones are cut to their text.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -92,6 +92,10 @@ struct Run {
     doing: Mutex<Doing>,
     /// The person's words added while it goes («нет, на последнее письмо»).
     added: Mutex<Vec<String>>,
+    /// The planner is thinking a round now: words added then cut it (P3 of docs/plans/continuous-talk.md).
+    planning: AtomicBool,
+    /// Words were added while the planner thinks: it drops the round and thinks again with them.
+    heard: tokio::sync::Notify,
     steps: AtomicU32,
     /// How many steps it may take (the rights' `steps`).
     most: AtomicU32,
@@ -126,6 +130,58 @@ pub struct TouchExecutor {
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Words for a run: kept for its next round, and a round the planner thinks now is cut for them. Whether it was.
+fn hear_added(run: &Run, text: &str) -> bool {
+    locked(&run.added).push(text.trim().to_string());
+    let thinking = run.planning.load(Ordering::Relaxed);
+    if thinking {
+        run.heard.notify_waiters();
+    }
+    thinking
+}
+
+/// The words added since the last round, for the planner.
+fn take_added(run: &Run, messages: &mut Vec<LlmMessage>) {
+    for added in std::mem::take(&mut *locked(&run.added)) {
+        messages.push(LlmMessage::User(format!("The person adds, while you work: {added}")));
+    }
+}
+
+/// One round of the planner, `think` given the messages so far. Words said while it thinks drop the round, and it thinks
+/// again at once with them (P3 of docs/plans/continuous-talk.md). A step in flight (a click, typing) is not cut: words
+/// said then wait for the next round. None: the work was stopped.
+async fn round_hearing<T, F>(
+    run: &Run,
+    target: &str,
+    messages: &mut Vec<LlmMessage>,
+    mut think: impl FnMut(Vec<LlmMessage>) -> F,
+) -> Option<T>
+where
+    F: std::future::Future<Output = T>,
+{
+    loop {
+        // Listening before the round counts as thinking: words that come as it begins cut it too.
+        let heard = run.heard.notified();
+        tokio::pin!(heard);
+        heard.as_mut().enable();
+        run.planning.store(true, Ordering::Relaxed);
+        let round = tokio::select! {
+            turn = think(messages.clone()) => Some(Some(turn)),
+            _ = run.cancel.cancelled() => None,
+            _ = &mut heard => Some(None),
+        };
+        run.planning.store(false, Ordering::Relaxed);
+        match round {
+            None => return None,
+            Some(Some(turn)) => return Some(turn),
+            Some(None) => {
+                tracing::info!(target: "touch", "{target}: words came while the planner thought: it thinks again");
+                take_added(run, messages);
+            }
+        }
+    }
 }
 
 /// A work's title: its request, cut.
@@ -247,6 +303,43 @@ impl TouchExecutor {
         let (target, run) = runs.iter().next()?;
         let line = locked(&run.line).clone();
         Some((target.clone(), line, run.steps.load(Ordering::Relaxed)))
+    }
+
+    /// The work that acts now, for the talk (`TouchSocket::acting`): its work's id, its line, its steps.
+    pub fn acting_now(&self) -> Option<crate::talk::touch::Acting> {
+        let (target, line, steps) = self.acting()?;
+        let work = self.layer.upgrade().and_then(|layer| layer.works.of_target(TOUCH_EXECUTOR, &target));
+        Some(crate::talk::touch::Acting { work: work.map(|work| work.id), line, steps })
+    }
+
+    /// Words said to the screen while a work acts (docs/plans/continuous-talk.md, А3): the work that acts reads them
+    /// before its next round, and a round the planner thinks now is thought again with them (P3). `touch.added` in
+    /// the course. False — none acts.
+    pub fn add_to_acting(&self, origin: &Origin, text: &str) -> bool {
+        let acting = locked(&self.runs).iter().next().map(|(target, run)| (target.clone(), run.clone()));
+        let Some((target, run)) = acting else { return false };
+        let thinking_cut = hear_added(&run, text);
+        tracing::info!(target: "touch", "{target}: words added while it acts{}",
+            if thinking_cut { ", the planner thinks again" } else { "" });
+        self.added_course(&target, origin, text.trim(), thinking_cut);
+        true
+    }
+
+    /// `touch.added` in the course of the work the words went to.
+    fn added_course(&self, target: &str, origin: &Origin, text: &str, thinking_cut: bool) {
+        use crate::course::{self, kinds, Event, How};
+        let Some(layer) = self.layer.upgrade() else { return };
+        let Some(db) = layer.works.db() else { return };
+        let work = layer.works.of_target(TOUCH_EXECUTOR, target);
+        let who = origin.who.as_deref().map(course::person).unwrap_or_else(|| course::HOUSEHOLD.into());
+        let course = work.as_ref().and_then(|work| work.course.clone()).unwrap_or_else(|| course::NONE.into());
+        let lang = layer.lang_of_origin(origin);
+        db.course().write(
+            Event::new(course, kinds::TOUCH_ADDED, who, How::Said)
+                .work(work.map(|work| work.id).unwrap_or_default())
+                .text(text.chars().take(200).collect::<String>())
+                .data(json!({ "lang": lang, "thinking_cut": thinking_cut })),
+        );
     }
 
     /// Stops every work that acts (Escape, the page's «Стоп»).
@@ -404,9 +497,7 @@ impl TouchExecutor {
             if started.elapsed() > limit {
                 return Err(Ended::Failed(fill(screen.out_of_time, &[("minutes", &rights.minutes.to_string())])));
             }
-            for added in std::mem::take(&mut *locked(&run.added)) {
-                messages.push(LlmMessage::User(format!("The person adds, while you work: {added}")));
-            }
+            take_added(run, &mut messages);
             // The person's notes for the app in front, once per app in a work (docs/plans/touch-ux.md, item 10).
             if let Some(app) = front::front().await {
                 service.saw(&app);
@@ -415,12 +506,13 @@ impl TouchExecutor {
                 }
             }
             self.line(run, screen.thinking.into(), Doing::Thinking);
-            let turn = tokio::select! {
-                turn = dialog.touch_round(&key, system.clone(), messages.clone(), tools.clone(), run.cancel.clone()) => {
-                    turn.map_err(|error| Ended::Failed(fill(screen.thinking_failed, &[("error", &error.to_string())])))?
-                }
-                _ = run.cancel.cancelled() => return Err(Ended::Stopped(None)),
-            };
+            let thought = round_hearing(run, target, &mut messages, |messages| {
+                dialog.touch_round(&key, system.clone(), messages, tools.clone(), run.cancel.clone())
+            })
+            .await;
+            let Some(turn) = thought else { return Err(Ended::Stopped(None)) };
+            let turn =
+                turn.map_err(|error| Ended::Failed(fill(screen.thinking_failed, &[("error", &error.to_string())])))?;
             if let (Some(usage), Some(layer)) = (turn.usage.as_ref(), self.layer.upgrade()) {
                 layer.spent(TOUCH_EXECUTOR, target, usage);
             }
@@ -771,9 +863,8 @@ impl TouchExecutor {
         while layer.works.going_on(TOUCH_EXECUTOR, target)?.question.is_some() && tokio::time::Instant::now() < settle {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        if let Some(port) = port::port() {
-            port.acting(None);
-        }
+        // The pill opens for the question and takes the mouse; Escape still stops the work.
+        self.hold(run, false);
         let (answer, answered) = tokio::sync::oneshot::channel();
         locked(&self.waiting).insert(target.to_string(), Waiting { expects: expects.clone(), dangerous, answer });
         *locked(&run.doing) = Doing::Phrase;
@@ -871,10 +962,15 @@ impl TouchExecutor {
 
     /// The pill folds into its line, lets every click through, and Escape stops the work.
     fn fold(&self, run: &Run) {
+        self.hold(run, true);
+    }
+
+    /// Escape stops the work from now on; `folds`: the pill folds into its line and lets every click through.
+    fn hold(&self, run: &Run, folds: bool) {
         let Some(port) = port::port() else { return };
         let line = locked(&run.line).clone().unwrap_or_default();
         let cancel = run.cancel.clone();
-        port.acting(Some(Acting { line, stop: Arc::new(move || cancel.cancel()) }));
+        port.acting(Some(Acting { line, stop: Arc::new(move || cancel.cancel()), folds }));
     }
 
     /// A press the guard held: `touch.held` in the course.
@@ -1082,6 +1178,8 @@ impl Executor for TouchExecutor {
             line: Mutex::new(None),
             doing: Mutex::new(Doing::Thinking),
             added: Mutex::new(Vec::new()),
+            planning: AtomicBool::new(false),
+            heard: tokio::sync::Notify::new(),
             steps: AtomicU32::new(0),
             most: AtomicU32::new(0),
             trail: Mutex::new(Vec::new()),
@@ -1097,12 +1195,13 @@ impl Executor for TouchExecutor {
         Ok(Started { target, title: work.title.clone(), note: None })
     }
 
-    /// The person's words while it acts («нет, на последнее письмо»): the planner reads them before its next step.
+    /// The person's words while it acts («нет, на последнее письмо»): the planner reads them before its next step,
+    /// and a round it thinks now is thought again with them.
     fn add(&self, work: &Work, text: &str) -> bool {
         let Some(target) = work.target.as_deref() else { return false };
         let runs = locked(&self.runs);
         let Some(run) = runs.get(target) else { return false };
-        locked(&run.added).push(text.trim().to_string());
+        hear_added(run, text);
         true
     }
 
@@ -1224,6 +1323,75 @@ mod tests {
         assert_eq!(pictures, 1);
         assert!(matches!(&messages[1], LlmMessage::User(text) if text.contains("first") && text.contains("left out")));
         assert!(matches!(&messages[2], LlmMessage::UserPictures { text, .. } if text.contains("second")));
+    }
+
+    /// A run with nothing on the screen.
+    fn a_run() -> Run {
+        Run {
+            lang: "ru",
+            cancel: CancellationToken::new(),
+            line: Mutex::new(None),
+            doing: Mutex::new(Doing::Thinking),
+            added: Mutex::new(Vec::new()),
+            planning: AtomicBool::new(false),
+            heard: tokio::sync::Notify::new(),
+            steps: AtomicU32::new(0),
+            most: AtomicU32::new(0),
+            trail: Mutex::new(Vec::new()),
+            frame_size: Mutex::new(None),
+            mode: Mode::Do,
+            marks: Mutex::new((Vec::new(), None)),
+        }
+    }
+
+    fn adds(messages: &[LlmMessage], words: &str) -> bool {
+        messages.iter().any(|message| matches!(message, LlmMessage::User(text) if text.contains(words)))
+    }
+
+    #[tokio::test]
+    async fn words_said_while_the_planner_thinks_make_it_think_again_with_them() {
+        let run = Arc::new(a_run());
+        let mut messages = vec![LlmMessage::User("Request: найди письмо от Анны".into())];
+        let adder = {
+            let run = run.clone();
+            tokio::spawn(async move {
+                while !run.planning.load(Ordering::Relaxed) {
+                    tokio::task::yield_now().await;
+                }
+                hear_added(&run, "нет, второе письмо")
+            })
+        };
+        let rounds = AtomicU32::new(0);
+        // The first round thinks until it is cut; the next one answers with what it was given.
+        let given = round_hearing(&run, "t", &mut messages, |messages| {
+            let first = rounds.fetch_add(1, Ordering::Relaxed) == 0;
+            async move {
+                if first {
+                    std::future::pending::<()>().await;
+                }
+                messages
+            }
+        })
+        .await
+        .expect("not stopped");
+        assert!(adder.await.unwrap(), "the words came while the planner thought");
+        assert_eq!(rounds.load(Ordering::Relaxed), 2);
+        assert!(adds(&given, "нет, второе письмо"), "{given:?}");
+        assert!(locked(&run.added).is_empty());
+        assert!(!run.planning.load(Ordering::Relaxed));
+    }
+
+    #[tokio::test]
+    async fn words_said_between_rounds_wait_for_the_next_and_a_stop_ends_the_round() {
+        let run = a_run();
+        assert!(!hear_added(&run, "и закрой вкладку"), "no round is thought: nothing is cut");
+        let mut messages = Vec::new();
+        take_added(&run, &mut messages);
+        assert!(adds(&messages, "и закрой вкладку"));
+        run.cancel.cancel();
+        let round = round_hearing(&run, "t", &mut messages, |_| std::future::pending::<()>()).await;
+        assert!(round.is_none());
+        assert!(!run.planning.load(Ordering::Relaxed));
     }
 
     #[test]

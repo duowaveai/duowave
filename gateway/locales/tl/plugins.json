@@ -1114,5 +1114,19 @@
   "set_does_not": "Hindi ito tinutukoy ng set.",
   "github_link_or": "Kailangan ng GitHub link o plugin folder.",
   "app_app_waits": "Hinihintay ng App na “{app}” ang setting nito: {needs}.",
-  "app_app_waits_for": "Hinihintay ng App na “{app}” ang setting nito: {needs}. Puwede rin itong i-connect sa Mga Koneksyon: {ways}."
+  "app_app_waits_for": "Hinihintay ng App na “{app}” ang setting nito: {needs}. Puwede rin itong i-connect sa Mga Koneksyon: {ways}.",
+  "not_from_the_phone_app": "Idinagdag lang ito sa Panel sa computer, hindi mula sa App sa telepono.",
+  "no_such_icon": "Walang ganyang icon.",
+  "catalog_not_taken": "Hindi tinanggap ang catalog: {problem}",
+  "feed_title_not_taken": "Hindi tinanggap ang feed na “{title}”: {problem}",
+  "index_larger": "mas malaki ang index nito kaysa {max} KB",
+  "pages_larger": "mas malaki ang mga pahina nito kasama ang mga teksto kaysa {max} MB",
+  "page_not_the_one": "hindi ang file na {name} ang nakalagay sa index nito",
+  "page_named_missing": "wala ang file na {name} sa site",
+  "page_larger": "mas malaki ang file na {name} kaysa {max} KB",
+  "pages_list_of": "walang listahan ng pages ang index nito",
+  "pages_more_than": "mahigit {max} na pahina ang nakalagay sa index nito",
+  "page_file_wrong": "pahina {page}: mali ang url, sha256 o size nito",
+  "page_language_wrong": "pahina {page}: hindi language code ang “{code}”",
+  "page_named_could": "file na {name}: {problem}"
 }

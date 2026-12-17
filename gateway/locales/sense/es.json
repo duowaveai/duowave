@@ -1,6 +1,6 @@
 {
   "language": "es",
-  "version": 1,
+  "version": 2,
   "format": 1,
   "status": "draft",
   "fold": {
@@ -134,6 +134,43 @@
       "eso es todo gracias",
       "nada más",
       "ya está"
+    ]
+  },
+  "steer": {
+    "stop": [
+      "para",
+      "detente",
+      "alto",
+      "basta",
+      "ya basta",
+      "suficiente",
+      "es suficiente",
+      "ya es suficiente",
+      "cancela",
+      "cancelar",
+      "deja de hacerlo",
+      "stop",
+      "para para"
+    ],
+    "status": [
+      "qué haces",
+      "qué estás haciendo",
+      "cuánto falta",
+      "cuánto tiempo falta",
+      "dónde estás",
+      "cómo va",
+      "cómo vas",
+      "en qué paso vas"
+    ],
+    "next": [
+      "luego",
+      "después",
+      "después de eso",
+      "y luego",
+      "y después",
+      "a continuación",
+      "cuando termines",
+      "al terminar"
     ]
   }
 }

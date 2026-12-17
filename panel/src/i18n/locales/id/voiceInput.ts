@@ -98,6 +98,8 @@ const id: PartialTranslation<typeof ru> = {
     echoHeard: 'Komputer mendengar dirinya sendiri. Sela dengan kunci; headphone membantu.',
     bargeTitle: 'Menyela komputer dengan suara',
     bargeText: 'Saat komputer bicara, ucapkan “cukup” atau pertanyaan baru.',
+    aloudTitle: 'Jawab dengan suara',
+    aloudText: 'Komputer mengucapkan jawabannya. Jika dimatikan, jawaban tampil di pulau, dan notifikasi memberi tahu saat pekerjaan selesai.',
     bargeNeedsCheck: 'Aktif setelah pemeriksaan gema.',
     stripTitle: 'Pulau di bagian atas layar',
     stripText: 'Saat aktif, ada garis tipis di bagian atas layar yang membuka saat komputer mendengarkan, berpikir, atau menjawab. Jika dimatikan, tidak ada apa-apa di sana.',

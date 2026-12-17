@@ -84,6 +84,11 @@ const en: Translation<typeof ru> = {
     listeningTitle: 'Listening for commands',
     listeningSub: 'Every phrase is a command for the screen. Say «enough» or press the button to finish.',
     listenStop: 'Enough',
+    // A command by voice keeps listening; the screen answers aloud or shows it (docs/plans/continuous-talk.md, А2, А5).
+    listenOnTitle: 'Keep listening after a command',
+    listenOnSub: 'After a command by voice the microphone stays on. While the screen works, you can correct it, ask «what are you doing?» or say «then …». Say «enough» to finish.',
+    aloudTitle: 'Answer aloud',
+    aloudSub: 'The screen says its answers aloud. Turned off, they show on the island, and a notification tells you when the work ends.',
     commandTitle: 'Or write it',
     commandPlaceholder: 'For example: open Notes and create a note «Buy bread»',
     commandGo: 'Do it',

@@ -8,6 +8,8 @@
   "on_true_or": "on: true বা false।",
   "tightok_true_or": "tightOk: true বা false।",
   "stations_true_or": "stations: true বা false।",
+  "listenon_true_or": "listenOn: true বা false।",
+  "aloud_true_or": "aloud: true বা false।",
   "sleepminutes_minutes_from": "sleepMinutes: 0 থেকে 1440 মিনিট, 0: কখনো ঘুমাবে না।",
   "key_name_of": "key: একটি কী-র নাম।",
   "uv_is_missing": "uv নেই: এটি DuoWave-এর সাথে আসে। অ্যাপটি আবার ইনস্টল করুন।",

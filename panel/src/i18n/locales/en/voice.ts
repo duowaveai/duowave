@@ -131,6 +131,10 @@ const en: Translation<typeof ru> = {
     pillScreenStep: (step: number, of: number) => `step ${step} of ${of}`,
     pillScreenSay: 'Say a command for the screen.',
     pillScreenEnough: 'Enough',
+    // Where a phrase of the session went while a work acted (docs/plans/continuous-talk.md, А4).
+    pillWentAdded: (you: string) => (you ? `Into the work: ${you}` : 'Added to the work'),
+    pillWentQueued: (you: string) => (you ? `Queued: ${you}` : 'Queued'),
+    pillWentStopped: 'Stopped',
     pillLine: 'Talk to DuoWave',
     pillMicTitle: 'No access to the microphone',
     pillMicText: 'macOS does not let DuoWave listen. Allow it once, and everything works.',

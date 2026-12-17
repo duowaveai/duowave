@@ -1244,7 +1244,7 @@ async fn a_bare_yes_over_a_cut_answer_adds_nothing_and_starts_nothing() {
     let answer =
         heard_to_end(&gateway, heard("t-plan", "Подумай, как лучше спланировать переезд", Opened::Button, None)).await;
     assert!(
-        answer.iter().any(|event| matches!(&event.what, What::Say { text } if text.contains("коробки"))),
+        answer.iter().any(|event| matches!(&event.what, What::Say { text, .. } if text.contains("коробки"))),
         "{answer:?}"
     );
     duowave::door::Thinking::tell(

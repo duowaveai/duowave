@@ -106,6 +106,7 @@ const tr: PartialTranslation<typeof ru> = {
         'touch.step': 'Ekran kontrolü: adım',
         'touch.instant': 'Ekran kontrolü: anlık komut',
         'touch.held': 'Ekran kontrolü: basılı tutma',
+        'touch.added': 'Ekran kontrolü: işe eklendi',
     },
     outcomes: {
         ready: 'hazır',

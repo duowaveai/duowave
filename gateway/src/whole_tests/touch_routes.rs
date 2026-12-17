@@ -59,8 +59,10 @@ async fn only_the_admin_at_this_computer_reads_touch() {
     let view = &answer["message"];
     assert_eq!(view["app"], json!(false), "no app gave its hands in a test: {view}");
     assert_eq!(view["phase"], json!("off"), "{view}");
-    let settings =
-        json!({ "on": false, "key": "Ctrl+Alt+Space", "tightOk": false, "stations": false, "sleepMinutes": 30 });
+    let settings = json!({
+        "on": false, "key": "Ctrl+Alt+Space", "tightOk": false, "stations": false, "sleepMinutes": 30,
+        "aloud": true, "listenOn": true,
+    });
     assert_eq!(view["settings"], settings, "{view}");
     assert_eq!(view["ready"], json!(false), "{view}");
     assert!(view["sizes"]["model"].as_u64().unwrap() > 4_000_000_000, "the weights' size is known before: {view}");

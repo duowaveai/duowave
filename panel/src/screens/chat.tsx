@@ -1268,6 +1268,8 @@ function WorkRow({ card, look, thread }: { card: WorkCardView; look: WorkLook; t
     const title = head.title || named;
     const says = head.title ? named : '';
     const stop = head.stop;
+    // A work waiting for the person keeps its «Ждёт вас», and the round stop stands after it.
+    const going = !!stop && !head.waits;
     const halt = () => {
         if (stop && stop !== 'work') return tap('stop', stop.tap, stop.with ?? {});
         setStopping(true);
@@ -1283,38 +1285,40 @@ function WorkRow({ card, look, thread }: { card: WorkCardView; look: WorkLook; t
             {verb.text}
         </button>
     ));
+    const round = stop && (
+        <button type="button" class="k-chat-round" aria-label={t.stopIt} title={t.stopIt} aria-busy={busy === 'stop' || stopping} disabled={busy !== null || stopping} onClick={halt}>
+            <KStop size={14} />
+        </button>
+    );
     return (
-        <div class={`k-chat-work${stop ? ' is-going' : ''}`} role="group" aria-label={t.workLabel(title, says)}>
+        <div class={`k-chat-work${going ? ' is-going' : ''}`} role="group" aria-label={t.workLabel(title, says)}>
             <div class="k-chat-work-head">
                 <span class="k-chat-work-text">
                     <span class="k-chat-work-title">{title}</span>
-                    {stop && says && <span class="k-chat-work-step">{upFirst(says)}</span>}
+                    {going && says && <span class="k-chat-work-step">{upFirst(says)}</span>}
                     {head.progress !== null && (
                         <span class="k-chat-work-bar" aria-hidden="true">
                             <i style={{ width: `${head.progress * 100}%` }} />
                         </span>
                     )}
                 </span>
-                {stop && verbs}
-                {stop ? (
-                    <button type="button" class="k-chat-round" aria-label={t.stopIt} title={t.stopIt} aria-busy={busy === 'stop' || stopping} disabled={busy !== null || stopping} onClick={halt}>
-                        <KStop size={14} />
-                    </button>
-                ) : (
-                    says &&
-                    (Mark ? (
-                        <span class={`k-chat-work-state is-${tone} is-mark`} title={upFirst(says)}>
-                            <Mark size={15} />
-                        </span>
-                    ) : (
-                        <span class={`k-chat-work-state is-${tone}`}>
-                            {tone === 'ok' && <KCheck size={14} />}
-                            {upFirst(says)}
-                        </span>
-                    ))
-                )}
+                {going && verbs}
+                {going
+                    ? round
+                    : says &&
+                      (Mark ? (
+                          <span class={`k-chat-work-state is-${tone} is-mark`} title={upFirst(says)}>
+                              <Mark size={15} />
+                          </span>
+                      ) : (
+                          <span class={`k-chat-work-state is-${tone}`}>
+                              {tone === 'ok' && <KCheck size={14} />}
+                              {upFirst(says)}
+                          </span>
+                      ))}
+                {!going && round}
             </div>
-            {!stop && verbs.length > 0 && <div class="k-chat-work-verbs">{verbs}</div>}
+            {!going && verbs.length > 0 && <div class="k-chat-work-verbs">{verbs}</div>}
             {(problem || said) && (
                 <p class="k-small" role={problem ? 'alert' : 'status'}>
                     {problem ?? said}

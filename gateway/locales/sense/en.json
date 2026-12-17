@@ -1,6 +1,6 @@
 {
   "language": "en",
-  "version": 1,
+  "version": 2,
   "format": 1,
   "status": "checked",
   "fold": { "’": "'" },
@@ -26,6 +26,17 @@
     "close": [
       "no", "nope", "not now", "stop", "cancel", "enough", "never mind", "nevermind", "no thanks", "thanks", "thank you", "that's all",
       "that's it", "forget it", "nothing"
+    ]
+  },
+  "steer": {
+    "stop": ["stop", "stop it", "stop that", "stop stop", "cancel", "cancel it", "enough", "that's enough", "halt", "abort"],
+    "status": [
+      "what are you doing", "what are you doing now", "what's going on", "how long", "how long will it take",
+      "how much longer", "where are you", "how is it going", "how's it going", "what step are you on"
+    ],
+    "next": [
+      "then", "and then", "after that", "afterwards", "after this", "when you're done", "when you are done",
+      "once you're done", "once you are done"
     ]
   }
 }

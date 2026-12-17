@@ -8,6 +8,8 @@
   "on_true_or": "on: true или false.",
   "tightok_true_or": "tightOk: true или false.",
   "stations_true_or": "stations: true или false.",
+  "listenon_true_or": "listenOn: true или false.",
+  "aloud_true_or": "aloud: true или false.",
   "sleepminutes_minutes_from": "sleepMinutes: минуты от 0 до 1440, 0 — не засыпать.",
   "key_name_of": "key: название клавиши.",
   "uv_is_missing": "Нет uv: он ставится вместе с DuoWave. Переустановите приложение.",

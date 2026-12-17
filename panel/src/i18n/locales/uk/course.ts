@@ -106,6 +106,7 @@ const words: PartialTranslation<typeof ru> = {
         'touch.step': 'Керування екраном: крок',
         'touch.instant': 'Керування екраном: миттєва команда',
         'touch.held': 'Керування екраном: натискання затримано',
+        'touch.added': 'Керування екраном: додано до роботи',
     },
     outcomes: {
         ready: 'готова',

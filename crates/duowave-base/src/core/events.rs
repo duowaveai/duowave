@@ -187,7 +187,9 @@ events! {
     /// those who may read the journal), why the ear could not do its part (`mic`, `hearing`, `silent`, `thinking`,
     /// `voice`), the language «Слух» hears in (docs/plans/voice-pill.md) and the timers the gateway keeps on the
     /// computer, ringing or counting down (stage 6 of docs/plans/agent-first-decisions.md; their names are words too),
-    /// and the part whose session stands (`touch`, docs/plans/touch-voice.md).
+    /// and the part whose session stands (`touch`, docs/plans/touch-voice.md), where the session's last phrase went
+    /// (`added`, `queued`, `stopped`) and the answer's lines shown and not said (words: as speech; both of
+    /// docs/plans/continuous-talk.md, А4 and А5).
     VoiceChannel = "voice.channel" {
         device: String,
         state: String,
@@ -202,6 +204,8 @@ events! {
         #[serde(default, skip_serializing_if = "Option::is_none")] language: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")] timers: Vec<serde_json::Value>,
         #[serde(default, skip_serializing_if = "Option::is_none")] session: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] went: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] shown: Option<String>,
     }
     WorkChanged = "work.changed" {
         work: String,

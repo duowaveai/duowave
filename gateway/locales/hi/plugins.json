@@ -1114,5 +1114,19 @@
   "set_does_not": "Set यह नहीं बताता।",
   "github_link_or": "GitHub का link या plugin का folder चाहिए।",
   "app_app_waits": "ऐप “{app}” अपनी सेटिंग का इंतज़ार कर रहा है: {needs}।",
-  "app_app_waits_for": "ऐप “{app}” अपनी सेटिंग का इंतज़ार कर रहा है: {needs}। यही चीज़ Connections में भी connect की जा सकती है: {ways}।"
+  "app_app_waits_for": "ऐप “{app}” अपनी सेटिंग का इंतज़ार कर रहा है: {needs}। यही चीज़ Connections में भी connect की जा सकती है: {ways}।",
+  "not_from_the_phone_app": "यह सिर्फ़ कंप्यूटर पर पैनल से जोड़ा जाता है, फ़ोन के ऐप से नहीं।",
+  "no_such_icon": "ऐसा कोई आइकॉन नहीं है।",
+  "catalog_not_taken": "कैटलॉग स्वीकार नहीं हुआ: {problem}",
+  "feed_title_not_taken": "फ़ीड ‘{title}’ स्वीकार नहीं हुई: {problem}",
+  "index_larger": "इसका इंडेक्स {max} KB से बड़ा है",
+  "pages_larger": "इसके पेज अपने टेक्स्ट के साथ {max} MB से बड़े हैं",
+  "page_not_the_one": "फ़ाइल {name} वह नहीं है जिसका नाम इंडेक्स में है",
+  "page_named_missing": "फ़ाइल {name} साइट पर नहीं है",
+  "page_larger": "फ़ाइल {name} {max} KB से बड़ी है",
+  "pages_list_of": "इसके इंडेक्स में pages की सूची नहीं है",
+  "pages_more_than": "इसके इंडेक्स में {max} से ज़्यादा पेज हैं",
+  "page_file_wrong": "पेज {page}: इसका url, sha256 या size ग़लत है",
+  "page_language_wrong": "पेज {page}: ‘{code}’ कोई भाषा कोड नहीं है",
+  "page_named_could": "फ़ाइल {name}: {problem}"
 }

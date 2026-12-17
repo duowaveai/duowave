@@ -98,6 +98,8 @@ const tl: PartialTranslation<typeof ru> = {
     echoHeard: 'Naririnig ng computer ang sarili niya. Putulin mo siya gamit ang key. Nakakatulong ang headphones.',
     bargeTitle: 'Makialam sa pagsasalita ng computer',
     bargeText: 'Habang nagsasalita ang computer, sabihin ang “tama na” o ang bagong tanong.',
+    aloudTitle: 'Sumagot nang malakas',
+    aloudText: 'Sinasabi nang malakas ng computer ang mga sagot nito. Kapag naka-off, makikita ang mga sagot sa island, at may notification kapag tapos na ang isang gawain.',
     bargeNeedsCheck: 'Mabubuksan pagkatapos ng echo check.',
     stripTitle: 'Island sa itaas ng screen',
     stripText: 'Habang naka-on ito, may manipis na linya sa itaas ng screen na bumubukas kapag nakikinig, nag-iisip o sumasagot ang computer. Kapag naka-off, walang lumalabas doon.',

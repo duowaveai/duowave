@@ -1,6 +1,6 @@
 {
   "language": "de",
-  "version": 1,
+  "version": 2,
   "format": 1,
   "status": "draft",
   "fold": {
@@ -164,5 +164,18 @@
       "das war alles",
       "nichts"
     ]
+  },
+  "steer": {
+    "stop": ["stopp", "stop", "halt", "hör auf", "aufhören", "abbrechen", "genug", "es reicht", "lass es", "stopp stopp"],
+    "status": [
+      "was machst du",
+      "was machst du gerade",
+      "wie lange noch",
+      "dauert es noch lange",
+      "wo bist du",
+      "wie weit bist du",
+      "wie läuft es"
+    ],
+    "next": ["dann", "danach", "anschließend", "als nächstes", "und dann", "wenn du fertig bist", "sobald du fertig bist"]
   }
 }

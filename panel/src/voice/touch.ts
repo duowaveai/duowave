@@ -15,6 +15,10 @@ function tell(): void {
     for (const listener of [...listeners]) listener();
 }
 
+/** For the first 1.5 s of a session its «Хватит» does nothing: it stands where the button that began it stood, and the
+ * second click of a double click would end what the first began (docs/plans/continuous-talk.md, А1). */
+export const ENOUGH_AFTER_MS = 1500;
+
 /** A station's page through the pass, in a frame, is about the station: «Управление экраном» is this computer's own. */
 const ELSEWHERE = !!VIA && !TOP_VIA;
 

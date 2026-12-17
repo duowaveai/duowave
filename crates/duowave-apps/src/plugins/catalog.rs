@@ -50,6 +50,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::Digest;
 
+use super::catalog_pages::{self, Wanted};
 use super::controller::{PackageView, PlacementNow, PluginHost};
 use super::install::{self, Expected, MAX_ARCHIVE};
 use super::manifest::{agent_card, author_of, valid_id, AgentCard, Author, PackageKind, HOST_API, MAX_LICENSE};
@@ -83,6 +84,12 @@ const SHELF_FIRST: Duration = Duration::from_secs(90);
 const HOME_AGAIN: Duration = Duration::from_secs(15 * 60);
 const FEED_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_FEED: u64 = 1024 * 1024;
+/// A feed without pages beside it (its index answered 404 or 410) is not asked for them again for this long.
+const NO_PAGES_AGAIN: Duration = Duration::from_secs(24 * 3600);
+/// A feed's file refused goes to the event log once a feed and reason in this long (`catalog.refused`).
+const REFUSED_AGAIN: Duration = Duration::from_secs(24 * 3600);
+/// A feed's pages and texts asked for at once.
+const PAGES_AT_ONCE: usize = 4;
 /// A preview: the picture and up to three phrases.
 const MAX_IMAGE: u64 = 256 * 1024;
 const MAX_SAMPLE: u64 = 64 * 1024;
@@ -847,6 +854,9 @@ struct Fetched {
     /// An own source that answered 404 or 410: closed, its copy gone.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     closed: bool,
+    /// The copy is the feed's pages (catalog_pages.rs): `catalog/` in the folder, and `etag` its index's.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pages: bool,
 }
 
 /// What a feed's folder remembers of its last read.
@@ -855,10 +865,38 @@ fn fetched_in(dir: &Path) -> Option<Fetched> {
     serde_json::from_str(&text).ok()
 }
 
+/// A feed's last good copy, when the folder holds this address's: its text (the feed itself, or its pages joined,
+/// catalog_pages.rs) and, for pages, the bytes of the index their signature is over.
+fn copy_in(dir: &Path, url: &url::Url) -> Option<(String, Option<Vec<u8>>)> {
+    let fetched = fetched_in(dir).filter(|fetched| fetched.url == url.as_str())?;
+    if fetched.pages {
+        let (text, index) = catalog_pages::read_copy(&dir.join(catalog_pages::FOLDER), url)?;
+        return Some((text, Some(index)));
+    }
+    std::fs::read_to_string(dir.join("catalog.json")).ok().map(|text| (text, None))
+}
+
 /// A feed's last good copy as text, when the folder holds this address's.
 fn text_in(dir: &Path, url: &url::Url) -> Option<String> {
-    fetched_in(dir).filter(|fetched| fetched.url == url.as_str())?;
-    std::fs::read_to_string(dir.join("catalog.json")).ok()
+    copy_in(dir, url).map(|(text, _)| text)
+}
+
+/// Whether the folder holds a copy of this address's, without reading it: the feed itself or its pages' index.
+fn has_copy(dir: &Path, url: &url::Url) -> bool {
+    fetched_in(dir).is_some_and(|fetched| {
+        fetched.url == url.as_str()
+            && if fetched.pages {
+                dir.join(catalog_pages::FOLDER).join(catalog_pages::INDEX).is_file()
+            } else {
+                dir.join("catalog.json").is_file()
+            }
+    })
+}
+
+/// The copy of a feed itself goes, with its signature: its pages are the copy now.
+fn forget_feed_copy(dir: &Path) {
+    let _ = std::fs::remove_file(dir.join("catalog.json"));
+    let _ = std::fs::remove_file(dir.join(format!("catalog.json{SIGNATURE_SUFFIX}")));
 }
 
 /// How a feed's address answered.
@@ -876,9 +914,9 @@ enum Answer {
     TooBig,
 }
 
-/// Asks a feed's address for it, with the ETag of the copy here. With `stall`, no byte for that long is a failure on
-/// the way (a mirror is asked next, `ask_through`).
-async fn ask(url: &url::Url, etag: Option<&str>, stall: Option<Duration>) -> Answer {
+/// Asks a feed's address for it, with the ETag of the copy here: at most `max` bytes. With `stall`, no byte for that
+/// long is a failure on the way (a mirror is asked next, `ask_through`).
+async fn ask(url: &url::Url, etag: Option<&str>, stall: Option<Duration>, max: u64) -> Answer {
     let client = match stall {
         None => crate::utils::http::client(),
         Some(stall) => match crate::utils::http::client_builder().read_timeout(stall).build() {
@@ -906,7 +944,7 @@ async fn ask(url: &url::Url, etag: Option<&str>, stall: Option<Duration>) -> Ans
         match response.chunk().await {
             Ok(Some(chunk)) => {
                 body.extend_from_slice(&chunk);
-                if body.len() as u64 > MAX_FEED {
+                if body.len() as u64 > max {
                     return Answer::TooBig;
                 }
             }
@@ -1272,6 +1310,15 @@ struct Status {
     /// When the copy last came through the home server (`through_home`): a copy that came old (the computer could not
     /// read its feed either) is asked again after `HOME_AGAIN`, not at every look.
     through_home: Option<std::time::Instant>,
+    /// The feeds without pages beside them (their index answered 404 or 410), by address: since when.
+    no_pages: HashMap<String, std::time::Instant>,
+    /// The refusals written to the event log, by feed and reason: when (`refused`).
+    refused: HashMap<(String, &'static str), std::time::Instant>,
+    /// The languages whose texts were asked for since the gateway started: one held later wakes a read once.
+    texts_tried: HashSet<String>,
+    /// The feeds whose pages were asked for since the gateway started: a copy of the feed itself asks once, at the first
+    /// look after a start (`pages_untried`).
+    pages_tried: HashSet<String>,
 }
 
 /// A preview that did not come: from which address, when, and whether it cannot come at all (no file there, larger
@@ -1298,6 +1345,17 @@ struct PreviewJob {
 struct FeedStatus {
     offline: bool,
     problem: Option<String>,
+}
+
+/// How a read of a feed's pages went (`read_pages`).
+enum Paged {
+    /// The copy's index is the one, with the texts of every language held: nothing new.
+    Same,
+    /// A new copy is here: its text, joined, and whether its index's signature holds (none: an extra feed, or no
+    /// catalog keys to check it with).
+    New { text: String, signed: Option<bool> },
+    /// The copy before stays: for the network (`why` the failure), or for what the site gave (`why` what).
+    Failed { offline: bool, why: String },
 }
 
 /// How a read of the main feed went.
@@ -1356,6 +1414,9 @@ pub struct PackageCatalog {
     own_node: Option<PathBuf>,
     /// Where else the extra feeds and the own sources may be asked (utils/mirrors.rs).
     mirrors: Mirrors,
+    /// The languages a test holds, instead of the home's.
+    #[cfg(any(test, feature = "testing"))]
+    held: Mutex<Option<Vec<String>>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -1442,6 +1503,8 @@ impl PackageCatalog {
             node_dir: deps.config.node_dir.clone(),
             own_node: deps.config.own_node.clone(),
             mirrors: Mirrors::new(deps.config.mirrors.as_deref(), Some(deps.config.catalog_dir.join(mirrors::MEMORY))),
+            #[cfg(any(test, feature = "testing"))]
+            held: Mutex::new(None),
         })
     }
 
@@ -1476,11 +1539,14 @@ impl PackageCatalog {
         fetched_in(&self.dir)
     }
 
-    /// The last good copy of the main feed, read again, its signature checked again.
+    /// The last good copy of the main feed, read again, its signature checked again: the feed's, or its pages' index's.
     fn main_copy(&self, url: &url::Url) -> Option<Feed> {
-        let text = text_in(&self.dir, url)?;
+        let (text, index) = copy_in(&self.dir, url)?;
         let mut feed = parse_feed(&text, url).ok()?;
-        feed.signed = self.signed(text.as_bytes());
+        feed.signed = match index {
+            Some(index) => self.signed_by(&index, &self.pages_dir().join(catalog_pages::INDEX_SIGNATURE)),
+            None => self.signed(text.as_bytes()),
+        };
         Some(feed)
     }
 
@@ -1659,20 +1725,22 @@ impl PackageCatalog {
         let declared = self.extras(url);
         let status = lock(&self.status);
         declared.iter().any(|extra| {
-            !status.extras.contains_key(extra.url.as_str())
-                && text_in(&self.extra_dir(&extra.url), &extra.url).is_none()
+            !status.extras.contains_key(extra.url.as_str()) && !has_copy(&self.extra_dir(&extra.url), &extra.url)
         })
     }
 
     /// Whether the feed's text is signed by one of the catalog's keys (`catalog.json.minisig` beside the copy): the
     /// reserve's signature holds as well as the release key's, so the catalog moves to it without a gateway release.
     fn signed(&self, text: &[u8]) -> bool {
+        self.signed_by(text, &self.dir.join(format!("catalog.json{SIGNATURE_SUFFIX}")))
+    }
+
+    /// Whether `text` is signed by one of the catalog's keys, by the signature in the file `signature`.
+    fn signed_by(&self, text: &[u8], signature: &Path) -> bool {
         if self.keys.is_empty() {
             return false;
         }
-        let Ok(signature) = std::fs::read_to_string(self.dir.join(format!("catalog.json{SIGNATURE_SUFFIX}"))) else {
-            return false;
-        };
+        let Ok(signature) = std::fs::read_to_string(signature) else { return false };
         crate::utils::verify::verify_any(&self.keys, text, &signature).is_ok()
     }
 
@@ -1706,8 +1774,10 @@ impl PackageCatalog {
             let due = || {
                 refresh
                     || (stale(self.fetched()) && !rested())
-                    || !self.dir.join("catalog.json").exists()
+                    || !has_copy(&self.dir, &url)
                     || self.untried(&url)
+                    || self.texts_wanted(&url)
+                    || self.pages_untried(&url)
             };
             if due() {
                 let _turn = self.reading.lock().await;
@@ -1751,10 +1821,291 @@ impl PackageCatalog {
         }
     }
 
+    /// The copy of the main feed's pages: `catalog/` in its folder.
+    fn pages_dir(&self) -> PathBuf {
+        self.dir.join(catalog_pages::FOLDER)
+    }
+
+    /// The languages whose texts the catalog keeps: the ones this home holds (the language packs' `held`: ru, en, the
+    /// household's, every one heard here and every one a person picked for the panel).
+    fn held_languages(&self) -> Vec<String> {
+        #[cfg(any(test, feature = "testing"))]
+        if let Some(held) = lock(&self.held).clone() {
+            return held;
+        }
+        crate::locale::packs::global().held()
+    }
+
+    /// The languages a test holds, instead of the home's.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn hold_languages(&self, held: &[&str]) {
+        *lock(&self.held) = Some(held.iter().map(|code| code.to_string()).collect());
+    }
+
+    /// Whether the copy of the main feed's pages lacks the texts of a language held here that were not asked for since
+    /// the gateway started: a language a person just picked brings its texts now, not in six hours.
+    fn texts_wanted(&self, url: &url::Url) -> bool {
+        let missing = catalog_pages::missing_texts(&self.pages_dir(), url, &self.held_languages());
+        let status = lock(&self.status);
+        missing.iter().any(|code| !status.texts_tried.contains(code))
+    }
+
+    /// Whether the copy of the main feed is the feed itself and its pages were not asked for since the gateway started: a
+    /// hub updated to read pages takes them at the first look, not when the copy is six hours old. Once a start: a site
+    /// without pages, or no network, waits for the next start or for the copy's age.
+    fn pages_untried(&self, url: &url::Url) -> bool {
+        let paged = self.fetched().is_some_and(|fetched| fetched.url == url.as_str() && fetched.pages);
+        !paged && !lock(&self.status).pages_tried.contains(url.as_str())
+    }
+
+    /// The event log's `catalog.refused` (docs/plans/catalog-pages.md, «Events»): a feed's file this hub did not take,
+    /// and why (`too_big`, `signature`, `hash`, `missing` or `format`). Once a feed and reason a day.
+    fn refused(&self, feed: &url::Url, file: &url::Url, why: &'static str) {
+        {
+            let mut status = lock(&self.status);
+            let key = (feed.to_string(), why);
+            if status.refused.get(&key).is_some_and(|at| at.elapsed() < REFUSED_AGAIN) {
+                return;
+            }
+            status.refused.insert(key, std::time::Instant::now());
+        }
+        use crate::course::{kinds, Event, How};
+        let data = serde_json::json!({ "feed": feed.as_str(), "file": file.as_str(), "why": why });
+        self.db.course().write(
+            Event::new(crate::course::NONE, kinds::CATALOG_REFUSED, crate::course::DUOWAVE, How::Seen).data(data),
+        );
+    }
+
+    /// A file of a feed's pages: the main feed's from its own host alone, an extra feed's from its mirror too.
+    async fn fetch_page(&self, url: &url::Url, extra: bool) -> Result<Vec<u8>, install::Failed> {
+        if extra {
+            self.fetch_through(url, catalog_pages::MAX_PAGE, FEED_TIMEOUT).await
+        } else {
+            install::fetch(url.as_str(), catalog_pages::MAX_PAGE, FEED_TIMEOUT).await
+        }
+    }
+
+    /// A feed's pages (catalog_pages.rs), when its site has them: `catalog/index.json` beside the feed, then each page
+    /// and the texts of the languages held here that the copy does not have yet, each taken only when its hash is the
+    /// one the index names. The files come into `<dir>/catalog/` by their hashes, and the index and `state.json` are
+    /// written last: anything that does not come or does not match keeps the copy before. `Err(None)`: no pages there
+    /// (404, 410: not asked again for a day), or the index did not answer and the copy here is not in pages: the feed
+    /// itself is read as before, and the home server after it. `Err(Some(answer))`: the index did not answer while the
+    /// copy here is in pages: that answer is settled as the feed's would be (the home server, offline), and the feed
+    /// itself is not read in its place, since it lacks the packages only pages carry. `extra`: an extra feed or an own
+    /// source, read through its mirror too, its index not signed.
+    async fn read_pages(&self, dir: &Path, url: &url::Url, extra: bool) -> Result<Paged, Option<Answer>> {
+        let Some(index_url) = catalog_pages::index_url(url) else { return Err(None) };
+        // The languages held are asked for now, whatever comes: one held later wakes a single read (`texts_wanted`),
+        // not one at every look while the site does not answer.
+        let held = self.held_languages();
+        {
+            let mut status = lock(&self.status);
+            status.texts_tried.extend(held.iter().cloned());
+            status.pages_tried.insert(url.to_string());
+        }
+        if lock(&self.status).no_pages.get(url.as_str()).is_some_and(|at| at.elapsed() < NO_PAGES_AGAIN) {
+            return Err(None);
+        }
+        let folder = dir.join(catalog_pages::FOLDER);
+        let known = fetched_in(dir).filter(|fetched| fetched.url == url.as_str() && fetched.pages);
+        let paged_here = known.is_some() && folder.join(catalog_pages::INDEX).is_file();
+        let etag = known.and_then(|fetched| fetched.etag).filter(|_| paged_here);
+        // The site may be published between the index and its pages: then the index is asked once more.
+        for again in [false, true] {
+            let etag = if again { None } else { etag.clone() };
+            let answer = if extra {
+                self.ask_through(&index_url, etag.as_deref(), catalog_pages::MAX_INDEX).await
+            } else {
+                ask(&index_url, etag.as_deref(), None, catalog_pages::MAX_INDEX).await
+            };
+            let (index_text, new_etag, same) = match answer {
+                Answer::Text(text, new_etag) => (text, new_etag, false),
+                Answer::Same => match std::fs::read_to_string(folder.join(catalog_pages::INDEX)) {
+                    Ok(text) => (text, etag, true),
+                    Err(_) => return Err(None),
+                },
+                Answer::Status(reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::GONE) => {
+                    lock(&self.status).no_pages.insert(url.to_string(), std::time::Instant::now());
+                    return Err(None);
+                }
+                Answer::TooBig => {
+                    self.refused(url, &index_url, "too_big");
+                    let why = crate::tr!(plugins::index_larger, max = catalog_pages::MAX_INDEX / 1024);
+                    return Ok(Paged::Failed { offline: false, why });
+                }
+                answer @ (Answer::Unreachable(_) | Answer::Broken(_) | Answer::Status(_)) => {
+                    return Err(paged_here.then_some(answer));
+                }
+            };
+            let index = match catalog_pages::parse_index(&index_text, &index_url) {
+                Ok(index) => index,
+                Err(why) => {
+                    self.refused(url, &index_url, "format");
+                    return Ok(Paged::Failed { offline: false, why });
+                }
+            };
+            let wanted = index.wanted(&folder, &held);
+            if wanted.iter().map(|wanted| wanted.file.size).sum::<u64>() > catalog_pages::MAX_COPY {
+                self.refused(url, &index_url, "too_big");
+                let why = crate::tr!(plugins::pages_larger, max = catalog_pages::MAX_COPY / 1024 / 1024);
+                return Ok(Paged::Failed { offline: false, why });
+            }
+            let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+            let mut coming: Vec<Wanted> = Vec::new();
+            for wanted in &wanted {
+                match catalog_pages::kept(wanted) {
+                    Some(bytes) => {
+                        files.insert(wanted.file.sha256.clone(), bytes);
+                    }
+                    None => coming.push(wanted.clone()),
+                }
+            }
+            if same && coming.is_empty() {
+                let fetched =
+                    Fetched { url: url.to_string(), etag: new_etag, fetched_at: now_iso(), closed: false, pages: true };
+                let _ = write_whole(&dir.join("state.json"), &serde_json::to_vec(&fetched).unwrap_or_default());
+                return Ok(Paged::Same);
+            }
+            let mut came: Vec<(Wanted, Result<Vec<u8>, install::Failed>)> = Vec::new();
+            for group in coming.chunks(PAGES_AT_ONCE) {
+                let mut asks = Vec::with_capacity(group.len());
+                for wanted in group {
+                    asks.push(self.fetch_page(&wanted.file.url, extra));
+                }
+                let answers = futures::future::join_all(asks).await;
+                came.extend(group.iter().cloned().zip(answers));
+            }
+            let mut gone = None;
+            for (wanted, result) in came {
+                let name = catalog_pages::short(&wanted.file.sha256).to_string();
+                match result {
+                    Ok(bytes) if catalog_pages::hash(&bytes) == wanted.file.sha256 => {
+                        if let Err(error) = write_whole(&wanted.path, &bytes) {
+                            return Ok(Paged::Failed { offline: false, why: error.to_string() });
+                        }
+                        files.insert(wanted.file.sha256.clone(), bytes);
+                    }
+                    Ok(_) => {
+                        self.refused(url, &wanted.file.url, "hash");
+                        let why = crate::tr!(plugins::page_not_the_one, name = name);
+                        return Ok(Paged::Failed { offline: false, why });
+                    }
+                    Err(failed) if failed.missing => gone = Some((wanted.file.url.clone(), name)),
+                    Err(failed) if failed.too_big => {
+                        self.refused(url, &wanted.file.url, "too_big");
+                        let why = crate::tr!(plugins::page_larger, name = name, max = catalog_pages::MAX_PAGE / 1024);
+                        return Ok(Paged::Failed { offline: false, why });
+                    }
+                    Err(failed) => return Ok(Paged::Failed { offline: true, why: failed.message }),
+                }
+            }
+            if let Some((file, name)) = gone {
+                if !again {
+                    continue;
+                }
+                self.refused(url, &file, "missing");
+                return Ok(Paged::Failed { offline: false, why: crate::tr!(plugins::page_named_missing, name = name) });
+            }
+            let joined =
+                catalog_pages::join(&index, &files, &held).and_then(|text| parse_feed(&text, url).map(|_| text));
+            let text = match joined {
+                Ok(text) => text,
+                Err(why) => {
+                    self.refused(url, &index_url, "format");
+                    return Ok(Paged::Failed { offline: false, why });
+                }
+            };
+            // Its signature, when the gateway has the catalog's keys: code comes only from pages whose index one of
+            // them signed.
+            let signature_file = folder.join(catalog_pages::INDEX_SIGNATURE);
+            let signature = if extra || self.keys.is_empty() {
+                None
+            } else if same {
+                std::fs::read(&signature_file).ok()
+            } else {
+                let address = format!("{index_url}{SIGNATURE_SUFFIX}");
+                install::download(&address, MAX_SIGNATURE, FEED_TIMEOUT).await.ok()
+            };
+            let fetched =
+                Fetched { url: url.to_string(), etag: new_etag, fetched_at: now_iso(), closed: false, pages: true };
+            let written = match &signature {
+                Some(signature) => write_whole(&signature_file, signature),
+                None => match std::fs::remove_file(&signature_file) {
+                    Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+                    _ => Ok(()),
+                },
+            }
+            .and_then(|()| write_whole(&folder.join(catalog_pages::INDEX), index_text.as_bytes()))
+            .and_then(|()| write_whole(&dir.join("state.json"), &serde_json::to_vec(&fetched).unwrap_or_default()));
+            if let Err(error) = written {
+                return Ok(Paged::Failed { offline: false, why: error.to_string() });
+            }
+            catalog_pages::tidy(&folder, &wanted);
+            forget_feed_copy(dir);
+            let signed = (!extra && !self.keys.is_empty()).then(|| {
+                signature.as_deref().and_then(|signature| std::str::from_utf8(signature).ok()).is_some_and(
+                    |signature| crate::utils::verify::verify_any(&self.keys, index_text.as_bytes(), signature).is_ok(),
+                )
+            });
+            if signed == Some(false) {
+                self.refused(url, &index_url, "signature");
+            }
+            return Ok(Paged::New { text, signed });
+        }
+        Err(None)
+    }
+
+    /// A read of the main feed's pages, settled as a read of the feed itself is: the previews, the status, the log.
+    async fn took_pages(&self, url: &url::Url, paged: Paged) -> Read {
+        let settle = |offline: bool, problem: Option<String>| {
+            let mut status = lock(&self.status);
+            status.offline = offline;
+            status.problem = problem;
+        };
+        match paged {
+            Paged::Same => {
+                self.previews_again(&self.dir, url).await;
+                settle(false, None);
+                Read::Kept
+            }
+            Paged::Failed { offline, why } => {
+                tracing::warn!(target: "plugins", "packages catalog: {url}: {why}; the copy before stays");
+                let problem = if offline {
+                    crate::tr!(plugins::catalog_is_unavailable, error = why)
+                } else {
+                    crate::tr!(plugins::catalog_not_taken, problem = why)
+                };
+                settle(offline, Some(problem));
+                Read::Kept
+            }
+            Paged::New { text, signed } => {
+                let Ok(feed) = parse_feed(&text, url) else { return Read::Kept };
+                for skipped in &feed.skipped {
+                    tracing::warn!(target: "plugins", "packages catalog: left out — {skipped}");
+                }
+                self.previews(&self.dir, &feed).await;
+                if signed == Some(false) {
+                    tracing::warn!(target: "plugins", "packages catalog: its index's signature is missing or does not match: no code from it");
+                    settle(false, Some(crate::tr!(plugins::catalog_signature_did)));
+                    return Read::New;
+                }
+                settle(false, None);
+                tracing::info!(target: "plugins", "packages catalog: {} package(s) from {url} in pages", feed.packages.len());
+                Read::New
+            }
+        }
+    }
+
     /// Reads the main feed: a new copy with its previews, or the copy before and why. `refresh` — a person asked to
     /// check now: through the home server too, its copy is read again first.
     async fn read(&self, url: &url::Url, refresh: bool) -> Read {
-        let known = self.fetched().filter(|fetched| fetched.url == url.as_str());
+        let unanswered = match self.read_pages(&self.dir, url, false).await {
+            Ok(paged) => return self.took_pages(url, paged).await,
+            Err(unanswered) => unanswered,
+        };
+        // The feed itself: the copy's ETag is its only when the copy is the feed, not its pages.
+        let known = self.fetched().filter(|fetched| fetched.url == url.as_str() && !fetched.pages);
         let etag =
             known.as_ref().and_then(|fetched| fetched.etag.clone()).filter(|_| self.dir.join("catalog.json").exists());
         let failed = |problem: String| {
@@ -1771,10 +2122,15 @@ impl PackageCatalog {
             status.problem = Some(crate::tr!(plugins::catalog_is_unavailable, error = error));
             Read::Kept
         };
-        let (text, new_etag) = match ask(url, etag.as_deref(), None).await {
+        let answer = match unanswered {
+            Some(answer) => answer,
+            None => ask(url, etag.as_deref(), None, MAX_FEED).await,
+        };
+        let (text, new_etag) = match answer {
             Answer::Text(text, new_etag) => (text, new_etag),
             Answer::Same => {
-                let fetched = Fetched { url: url.to_string(), etag, fetched_at: now_iso(), closed: false };
+                let fetched =
+                    Fetched { url: url.to_string(), etag, fetched_at: now_iso(), closed: false, pages: false };
                 let _ = write_whole(&self.dir.join("state.json"), &serde_json::to_vec(&fetched).unwrap_or_default());
                 self.previews_again(&self.dir, url).await;
                 let mut status = lock(&self.status);
@@ -1793,7 +2149,10 @@ impl PackageCatalog {
                 }
                 return failed(crate::tr!(plugins::catalog_answered_http, code = code));
             }
-            Answer::TooBig => return failed(crate::tr!(plugins::catalog_is_larger, max_feed = MAX_FEED / 1024)),
+            Answer::TooBig => {
+                self.refused(url, url, "too_big");
+                return failed(crate::tr!(plugins::catalog_is_larger, max_feed = MAX_FEED / 1024));
+            }
         };
         let now = now_iso();
         let feed = match parse_feed(&text, url) {
@@ -1810,7 +2169,7 @@ impl PackageCatalog {
         } else {
             install::download(Self::signature_url(url).as_str(), MAX_SIGNATURE, FEED_TIMEOUT).await.ok()
         };
-        let fetched = Fetched { url: url.to_string(), etag: new_etag, fetched_at: now, closed: false };
+        let fetched = Fetched { url: url.to_string(), etag: new_etag, fetched_at: now, closed: false, pages: false };
         let signature_file = self.dir.join(format!("catalog.json{SIGNATURE_SUFFIX}"));
         let written = write_whole(&self.dir.join("catalog.json"), text.as_bytes())
             .and_then(|()| match &signature {
@@ -1826,7 +2185,10 @@ impl PackageCatalog {
         if let Err(error) = written {
             return failed(crate::tr!(plugins::catalog_copy_was, error = error));
         }
+        // The copy is the feed now: the pages of a copy before go.
+        let _ = std::fs::remove_dir_all(self.pages_dir());
         if !self.keys.is_empty() && !self.signed(text.as_bytes()) {
+            self.refused(url, &Self::signature_url(url), "signature");
             tracing::warn!(target: "plugins", "packages catalog: its signature is missing or does not match: no code from it");
             lock(&self.status).problem = Some(crate::tr!(plugins::catalog_signature_did));
             return Read::New;
@@ -1924,9 +2286,45 @@ impl PackageCatalog {
     async fn read_extra(&self, extra: &ExtraFeed) -> bool {
         let (url, title) = (&extra.url, &extra.title);
         let dir = self.extra_dir(url);
-        let known = fetched_in(&dir).filter(|fetched| fetched.url == url.as_str());
+        let unanswered = match self.read_pages(&dir, url, true).await {
+            Err(unanswered) => unanswered,
+            Ok(paged) => {
+                let outcome = match paged {
+                    Paged::Same => {
+                        self.previews_again(&dir, url).await;
+                        Ok(false)
+                    }
+                    Paged::New { text, .. } => match parse_feed(&text, url) {
+                        Ok(feed) => {
+                            for skipped in &feed.skipped {
+                                tracing::warn!(target: "plugins", "packages catalog: {url}: left out — {skipped}");
+                            }
+                            self.previews(&dir, &feed).await;
+                            tracing::info!(target: "plugins", "packages catalog: {} package(s) from {url} in pages ({})", feed.packages.len(), extra.publisher);
+                            Ok(true)
+                        }
+                        Err(problem) => {
+                            Err((false, crate::tr!(plugins::feed_title_could, title = title, problem = problem)))
+                        }
+                    },
+                    Paged::Failed { offline: true, why } => {
+                        Err((true, crate::tr!(plugins::feed_title_is, title = title, error = why)))
+                    }
+                    Paged::Failed { offline: false, why } => {
+                        Err((false, crate::tr!(plugins::feed_title_not_taken, title = title, problem = why)))
+                    }
+                };
+                return self.settle_extra(url, outcome);
+            }
+        };
+        // The feed itself: the copy's ETag is its only when the copy is the feed, not its pages. Its pages' index that
+        // did not answer, while the copy here is in pages, is settled as the feed's answer, the feed not read.
+        let known = fetched_in(&dir).filter(|fetched| fetched.url == url.as_str() && !fetched.pages);
         let etag = known.and_then(|fetched| fetched.etag).filter(|_| dir.join("catalog.json").exists());
-        let mut answer = self.ask_through(url, etag.as_deref()).await;
+        let mut answer = match unanswered {
+            Some(answer) => answer,
+            None => self.ask_through(url, etag.as_deref(), MAX_FEED).await,
+        };
         // Closed to this gateway, open to the computer at home (a tester's Station Mini 2, 22.11: DuoWave Store and the
         // demo feed did not answer it, the computer beside it read them): the computer's copy, when it reads that feed.
         // As for the main feed, a server's error too (a proxy in front of the feed answers 5xx when it cannot pass).
@@ -1951,7 +2349,8 @@ impl PackageCatalog {
         // A new copy, or none: (offline, why).
         let outcome = match answer {
             Answer::Same => {
-                let fetched = Fetched { url: url.to_string(), etag, fetched_at: now_iso(), closed: false };
+                let fetched =
+                    Fetched { url: url.to_string(), etag, fetched_at: now_iso(), closed: false, pages: false };
                 let _ = write_whole(&dir.join("state.json"), &serde_json::to_vec(&fetched).unwrap_or_default());
                 self.previews_again(&dir, url).await;
                 Ok(false)
@@ -1965,7 +2364,8 @@ impl PackageCatalog {
             {
                 let was = fetched_in(&dir).is_some_and(|fetched| fetched.closed && fetched.url == url.as_str());
                 let _ = std::fs::remove_dir_all(&dir);
-                let fetched = Fetched { url: url.to_string(), etag: None, fetched_at: now_iso(), closed: true };
+                let fetched =
+                    Fetched { url: url.to_string(), etag: None, fetched_at: now_iso(), closed: true, pages: false };
                 let _ = write_whole(&dir.join("state.json"), &serde_json::to_vec(&fetched).unwrap_or_default());
                 if !was {
                     tracing::info!(target: "plugins", "packages catalog: {url}: HTTP {code} — the own source is closed");
@@ -1982,6 +2382,7 @@ impl PackageCatalog {
             }
             Answer::Status(code) => Err((false, crate::tr!(plugins::feed_title_answered, title = title, code = code))),
             Answer::TooBig => {
+                self.refused(url, url, "too_big");
                 Err((false, crate::tr!(plugins::feed_title_is_larger, title = title, max_feed = MAX_FEED / 1024)))
             }
             Answer::Text(text, new_etag) => match parse_feed(&text, url) {
@@ -1996,12 +2397,15 @@ impl PackageCatalog {
                     self.previews(&dir, &feed).await;
                     // Through the computer: as old as it says its copy is.
                     let fetched_at = through_home.clone().flatten().unwrap_or_else(now_iso);
-                    let fetched = Fetched { url: url.to_string(), etag: new_etag, fetched_at, closed: false };
+                    let fetched =
+                        Fetched { url: url.to_string(), etag: new_etag, fetched_at, closed: false, pages: false };
                     let written = write_whole(&dir.join("catalog.json"), text.as_bytes()).and_then(|()| {
                         write_whole(&dir.join("state.json"), &serde_json::to_vec(&fetched).unwrap_or_default())
                     });
                     match written {
                         Ok(()) => {
+                            // The copy is the feed now: the pages of a copy before go.
+                            let _ = std::fs::remove_dir_all(dir.join(catalog_pages::FOLDER));
                             let way = if through_home.is_some() { " through the home server" } else { "" };
                             tracing::info!(target: "plugins", "packages catalog: {} package(s) from {url}{way} ({})", feed.packages.len(), extra.publisher);
                             Ok(true)
@@ -2011,6 +2415,11 @@ impl PackageCatalog {
                 }
             },
         };
+        self.settle_extra(url, outcome)
+    }
+
+    /// An extra feed's read settled: its status, and whether a new copy came.
+    fn settle_extra(&self, url: &url::Url, outcome: Result<bool, (bool, String)>) -> bool {
         let mut status = lock(&self.status);
         let state = status.extras.entry(url.to_string()).or_default();
         match outcome {
@@ -2091,7 +2500,13 @@ impl PackageCatalog {
     async fn through_home(&self, url: &url::Url, fresh: bool) -> bool {
         let Some((home, key)) = self.home.as_ref().and_then(|home| home.up()) else { return false };
         let answer = crate::utils::http::client_without_redirects()
-            .get(format!("{}/home/v1/catalog{}", home.trim_end_matches('/'), if fresh { "?fresh=1" } else { "" }))
+            // The languages it keeps: the computer gives the texts of these alone (`export_for_station`).
+            .get(format!(
+                "{}/home/v1/catalog?pages={}{}",
+                home.trim_end_matches('/'),
+                self.held_languages().join(","),
+                if fresh { "&fresh=1" } else { "" }
+            ))
             .bearer_auth(key)
             // The computer may read its feed and the feeds it names before it answers.
             .timeout(FEED_TIMEOUT * 3)
@@ -2103,8 +2518,6 @@ impl PackageCatalog {
         if body.get("url").and_then(Value::as_str) != Some(url.as_str()) {
             return false;
         }
-        let Some(text) = body.get("feed").and_then(Value::as_str) else { return false };
-        let Ok(feed) = parse_feed(text, url) else { return false };
         // When the computer read it (a computer before 20.11 does not say: now, as before).
         let fetched_at = body
             .get("fetchedAt")
@@ -2115,19 +2528,11 @@ impl PackageCatalog {
             })
             .map(str::to_string)
             .unwrap_or_else(now_iso);
-        let fetched = Fetched { url: url.to_string(), etag: None, fetched_at: fetched_at.clone(), closed: false };
-        let signature_file = self.dir.join(format!("catalog.json{SIGNATURE_SUFFIX}"));
-        let written = write_whole(&self.dir.join("catalog.json"), text.as_bytes())
-            .and_then(|()| match body.get("signature").and_then(Value::as_str) {
-                Some(signature) => write_whole(&signature_file, signature.as_bytes()),
-                None => std::fs::remove_file(&signature_file).or(Ok(())),
-            })
-            .and_then(|()| {
-                write_whole(&self.dir.join("state.json"), &serde_json::to_vec(&fetched).unwrap_or_default())
-            });
-        if written.is_err() {
-            return false;
-        }
+        let feed = match body.get("pages").filter(|pages| pages.is_object()) {
+            Some(pages) => self.pages_from_home(url, pages, &fetched_at),
+            None => self.feed_from_home(url, &body, &fetched_at),
+        };
+        let Some(feed) = feed else { return false };
         // The extra feeds' copies, of the feeds this main one names.
         for copy in body.get("feeds").and_then(Value::as_array).into_iter().flatten() {
             let address = copy.get("url").and_then(Value::as_str);
@@ -2137,8 +2542,13 @@ impl PackageCatalog {
                 continue;
             }
             let dir = self.extra_dir(&extra.url);
-            let fetched =
-                Fetched { url: extra.url.to_string(), etag: None, fetched_at: fetched_at.clone(), closed: false };
+            let fetched = Fetched {
+                url: extra.url.to_string(),
+                etag: None,
+                fetched_at: fetched_at.clone(),
+                closed: false,
+                pages: false,
+            };
             let written = write_whole(&dir.join("catalog.json"), text.as_bytes())
                 .and_then(|()| write_whole(&dir.join("state.json"), &serde_json::to_vec(&fetched).unwrap_or_default()));
             if written.is_ok() {
@@ -2153,6 +2563,85 @@ impl PackageCatalog {
         }
         tracing::info!(target: "plugins", "packages catalog: {} package(s) through the home server", feed.packages.len());
         true
+    }
+
+    /// The feed itself from the home server, with its signature, written here as if read: the copy of its pages before
+    /// goes. None when it does not read or is not written.
+    fn feed_from_home(&self, url: &url::Url, body: &Value, fetched_at: &str) -> Option<Feed> {
+        let text = body.get("feed").and_then(Value::as_str)?;
+        let feed = parse_feed(text, url).ok()?;
+        let fetched = Fetched {
+            url: url.to_string(),
+            etag: None,
+            fetched_at: fetched_at.to_string(),
+            closed: false,
+            pages: false,
+        };
+        let signature_file = self.dir.join(format!("catalog.json{SIGNATURE_SUFFIX}"));
+        write_whole(&self.dir.join("catalog.json"), text.as_bytes())
+            .and_then(|()| match body.get("signature").and_then(Value::as_str) {
+                Some(signature) => write_whole(&signature_file, signature.as_bytes()),
+                None => std::fs::remove_file(&signature_file).or(Ok(())),
+            })
+            .and_then(|()| write_whole(&self.dir.join("state.json"), &serde_json::to_vec(&fetched).unwrap_or_default()))
+            .ok()?;
+        let _ = std::fs::remove_dir_all(self.pages_dir());
+        Some(feed)
+    }
+
+    /// The feed's pages from the home server (`pages`: its index, the index's signature and each file it names that the
+    /// computer has, by hash), written here as if read: every page and the texts of the languages held here, each
+    /// checked against the index here. The index's signature is checked at every read of the copy, with this
+    /// gateway's own keys. None when a page is missing or does not match.
+    fn pages_from_home(&self, url: &url::Url, pages: &Value, fetched_at: &str) -> Option<Feed> {
+        let index_text = pages.get("index").and_then(Value::as_str)?;
+        let index = catalog_pages::parse_index(index_text, &catalog_pages::index_url(url)?).ok()?;
+        let folder = self.pages_dir();
+        let held = self.held_languages();
+        let wanted = index.wanted(&folder, &held);
+        let given = pages.get("files").and_then(Value::as_object);
+        let mut files = BTreeMap::new();
+        for wanted in &wanted {
+            let bytes = match catalog_pages::kept(wanted) {
+                Some(bytes) => bytes,
+                None => {
+                    let text = given.and_then(|given| given.get(&wanted.file.sha256)).and_then(Value::as_str);
+                    let Some(text) = text else {
+                        // Texts the computer does not keep: the packages show in their own language.
+                        if wanted.language.is_some() {
+                            continue;
+                        }
+                        return None;
+                    };
+                    if catalog_pages::hash(text.as_bytes()) != wanted.file.sha256 {
+                        return None;
+                    }
+                    write_whole(&wanted.path, text.as_bytes()).ok()?;
+                    text.as_bytes().to_vec()
+                }
+            };
+            files.insert(wanted.file.sha256.clone(), bytes);
+        }
+        let joined = catalog_pages::join(&index, &files, &held).ok()?;
+        let feed = parse_feed(&joined, url).ok()?;
+        let signature_file = folder.join(catalog_pages::INDEX_SIGNATURE);
+        let fetched = Fetched {
+            url: url.to_string(),
+            etag: None,
+            fetched_at: fetched_at.to_string(),
+            closed: false,
+            pages: true,
+        };
+        let written = match pages.get("signature").and_then(Value::as_str) {
+            Some(signature) => write_whole(&signature_file, signature.as_bytes()),
+            None => std::fs::remove_file(&signature_file).or(Ok(())),
+        }
+        .and_then(|()| write_whole(&folder.join(catalog_pages::INDEX), index_text.as_bytes()))
+        .and_then(|()| write_whole(&self.dir.join("state.json"), &serde_json::to_vec(&fetched).unwrap_or_default()));
+        written.ok()?;
+        catalog_pages::tidy(&folder, &wanted);
+        forget_feed_copy(&self.dir);
+        Some(feed)
     }
 
     /// A file of the feed (an archive, a preview): straight or from its mirror, or through the home server when that
@@ -2194,13 +2683,13 @@ impl PackageCatalog {
     /// `ask` at the feed's own address, then at its mirror's (utils/mirrors.rs). A failure on the way or a server's
     /// error moves on to the next source; so does a mirror's 404 (a mirror behind, or one without this feed), while its
     /// 410 is taken as said: the feed was closed where the mirror copies from. The feed's own answer when none came.
-    async fn ask_through(&self, url: &url::Url, etag: Option<&str>) -> Answer {
+    async fn ask_through(&self, url: &url::Url, etag: Option<&str>, max: u64) -> Answer {
         let sources = self.mirrors.sources(url);
         let (mut own, mut last) = (None, None);
         for (n, source) in sources.iter().enumerate() {
             // The last source is waited for to the end: there is nothing to move on to.
             let stall = (n + 1 < sources.len()).then_some(mirrors::STALL);
-            let answer = ask(&source.url, etag, stall).await;
+            let answer = ask(&source.url, etag, stall, max).await;
             let next = match &answer {
                 Answer::Unreachable(_) | Answer::Broken(_) => true,
                 Answer::Status(code) => {
@@ -2258,29 +2747,71 @@ impl PackageCatalog {
     /// station (home_server/serve.rs, ability `catalog`); the whole feed is too much to read every 15 s.
     pub fn has_copy_for_station(&self) -> bool {
         let Some(Ok(url)) = self.url() else { return false };
-        fetched_in(&self.dir).is_some_and(|fetched| fetched.url == url.as_str())
-            && self.dir.join("catalog.json").is_file()
+        has_copy(&self.dir, &url)
     }
 
-    /// For the station's gateway that leans on this computer: the copy of the feed and its signature, and the copies
-    /// of the extra feeds it names (`feeds: [{url, feed}]`).
-    pub fn export_for_station(&self) -> Option<Value> {
+    /// For the station's gateway that leans on this computer: the copy of the feed, and the copies of the extra feeds it
+    /// names (`feeds: [{url, feed}]`). A station that reads pages (`pages`: the languages it keeps, `ru,en,…`) gets the
+    /// copy's pages as they are here, when the copy is in pages: the index, its signature, every page and the texts of
+    /// those languages that are here, by hash; the station checks them itself. Else the feed itself with its signature:
+    /// when the copy here is in pages, `catalog.json` is read for it now (the site keeps it for gateways before pages),
+    /// and when that fails it gets the pages joined, unsigned.
+    pub async fn export_for_station(&self, pages: Option<&str>) -> Option<Value> {
         let url = self.url().and_then(Result::ok)?;
-        let feed = text_in(&self.dir, &url)?;
-        let signature = std::fs::read_to_string(self.dir.join(format!("catalog.json{SIGNATURE_SUFFIX}"))).ok();
-        let feeds: Vec<Value> = self
-            .declared(&url)
+        let fetched = self.fetched().filter(|fetched| fetched.url == url.as_str());
+        let paged = fetched.as_ref().is_some_and(|fetched| fetched.pages);
+        // When this computer read it: the station keeps the copy as old as it is.
+        let fetched_at = fetched.map(|fetched| fetched.fetched_at);
+        if let Some(languages) = pages.filter(|_| paged) {
+            let folder = self.pages_dir();
+            let index = std::fs::read_to_string(folder.join(catalog_pages::INDEX)).ok()?;
+            let signature = std::fs::read_to_string(folder.join(catalog_pages::INDEX_SIGNATURE)).ok();
+            let parsed = catalog_pages::parse_index(&index, &catalog_pages::index_url(&url)?).ok()?;
+            let languages: Vec<String> =
+                languages.split(',').filter(|code| catalog_pages::language_code(code)).map(str::to_string).collect();
+            let files: serde_json::Map<String, Value> = parsed
+                .wanted(&folder, &languages)
+                .iter()
+                .filter_map(|wanted| {
+                    let text = String::from_utf8(catalog_pages::kept(wanted)?).ok()?;
+                    Some((wanted.file.sha256.clone(), Value::String(text)))
+                })
+                .collect();
+            return Some(serde_json::json!({
+                "url": url.as_str(), "pages": { "index": index, "signature": signature, "files": files },
+                "feeds": self.extra_copies(&url), "fetchedAt": fetched_at
+            }));
+        }
+        let (feed, signature) = if paged {
+            match ask(&url, None, None, MAX_FEED).await {
+                Answer::Text(text, _) => {
+                    let signature = install::download(Self::signature_url(&url).as_str(), MAX_SIGNATURE, FEED_TIMEOUT)
+                        .await
+                        .ok()
+                        .and_then(|bytes| String::from_utf8(bytes).ok());
+                    (text, signature)
+                }
+                _ => (text_in(&self.dir, &url)?, None),
+            }
+        } else {
+            let feed = text_in(&self.dir, &url)?;
+            (feed, std::fs::read_to_string(self.dir.join(format!("catalog.json{SIGNATURE_SUFFIX}"))).ok())
+        };
+        Some(serde_json::json!({
+            "url": url.as_str(), "feed": feed, "signature": signature, "feeds": self.extra_copies(&url),
+            "fetchedAt": fetched_at
+        }))
+    }
+
+    /// The copies of the extra feeds the main one names, for a station: `[{url, feed}]`.
+    fn extra_copies(&self, url: &url::Url) -> Vec<Value> {
+        self.declared(url)
             .into_iter()
             .filter_map(|extra| {
                 let copy = text_in(&self.extra_dir(&extra.url), &extra.url)?;
                 Some(serde_json::json!({ "url": extra.url.as_str(), "feed": copy }))
             })
-            .collect();
-        // When this computer read it: the station keeps the copy as old as it is.
-        let fetched_at = self.fetched().filter(|fetched| fetched.url == url.as_str()).map(|fetched| fetched.fetched_at);
-        Some(serde_json::json!({
-            "url": url.as_str(), "feed": feed, "signature": signature, "feeds": feeds, "fetchedAt": fetched_at
-        }))
+            .collect()
     }
 
     /// For the station's gateway that cannot read one of its extra feeds itself (a tester's Station Mini 2, 22.11:
@@ -2429,8 +2960,9 @@ impl PackageCatalog {
                 continue;
             }
             for version in std::fs::read_dir(package.path()).into_iter().flatten().flatten() {
-                // The extra feeds' folders are theirs (in `feeds`, beside a version of a package of that name).
-                let extra = package.file_name() == FEEDS_DIR
+                // The extra feeds' folders are theirs (in `feeds`, beside a version of a package of that name), and so is
+                // the copy of the feed's pages (in `catalog`).
+                let extra = (package.file_name() == FEEDS_DIR || package.file_name() == catalog_pages::FOLDER)
                     && semver::Version::parse(&version.file_name().to_string_lossy()).is_err();
                 if !extra && !kept.contains(&version.path()) {
                     let _ = std::fs::remove_dir_all(version.path());
@@ -3271,7 +3803,7 @@ impl PackageCatalog {
             }
         }
         // It must answer as a feed: a link with a typo is not kept.
-        let problem = match ask(&url, None, None).await {
+        let problem = match ask(&url, None, None, MAX_FEED).await {
             Answer::Text(text, _) => {
                 parse_feed(&text, &url).err().map(|problem| crate::tr!(plugins::this_is_not_package, problem = problem))
             }
@@ -3570,6 +4102,8 @@ pub mod tests {
         axum::extract::Path(path): axum::extract::Path<String>,
     ) -> axum::response::Response {
         *lock(&site.asked).entry(path.clone()).or_default() += 1;
+        // A file that is not there answers so at once: the catalog's pages a site without them is asked for first.
+        let Some(bytes) = lock(&site.files).get(&path).cloned() else { return StatusCode::NOT_FOUND.into_response() };
         if site.refuse.load(Ordering::SeqCst) > 0 {
             site.refuse.fetch_sub(1, Ordering::SeqCst);
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
@@ -3577,10 +4111,7 @@ pub mod tests {
         if site.stall.load(Ordering::SeqCst) {
             return stalled();
         }
-        match lock(&site.files).get(&path) {
-            Some(bytes) => bytes.clone().into_response(),
-            None => StatusCode::NOT_FOUND.into_response(),
-        }
+        bytes.into_response()
     }
 
     /// An answer that starts and stalls: a kilobyte, and nothing more.
@@ -5992,7 +6523,7 @@ pub mod tests {
         // The computer reads both feeds, and hands them on as its home server does.
         let computer = fixture(FeedSource::Url(main.url.clone()), Placement::Pc);
         assert_eq!(ids(&computer.catalog.view(false).await), ["arthur", "bublik"]);
-        let copy = computer.catalog.export_for_station().unwrap();
+        let copy = computer.catalog.export_for_station(None).await.unwrap();
         assert_eq!(
             (copy["feeds"][0]["url"].as_str(), copy["feeds"].as_array().map(Vec::len)),
             (Some(store.url.as_str()), Some(1))
@@ -6008,7 +6539,7 @@ pub mod tests {
                     "/home/v1/catalog",
                     get(move || {
                         let catalog = export.clone();
-                        async move { axum::Json(catalog.export_for_station().unwrap()) }
+                        async move { axum::Json(catalog.export_for_station(None).await.unwrap()) }
                     }),
                 )
                 .route(
@@ -6184,7 +6715,7 @@ pub mod tests {
         let computer = fixture(FeedSource::Url(main.url.clone()), Placement::Pc);
         assert!(!computer.catalog.has_copy_for_station(), "not read yet");
         assert_eq!(ids(&computer.catalog.view(false).await), ["arthur"]);
-        assert!(computer.catalog.has_copy_for_station() && computer.catalog.export_for_station().is_some());
+        assert!(computer.catalog.has_copy_for_station() && computer.catalog.export_for_station(None).await.is_some());
 
         // The folder still holds the copy of the feed it read before its address changed: none of the new one yet.
         let moved = fixture(FeedSource::Url("https://packages.example.org/catalog.json".into()), Placement::Pc);
@@ -6192,7 +6723,7 @@ pub mod tests {
         for file in ["catalog.json", "state.json"] {
             std::fs::copy(computer.catalog.dir.join(file), moved.catalog.dir.join(file)).unwrap();
         }
-        assert!(!moved.catalog.has_copy_for_station() && moved.catalog.export_for_station().is_none());
+        assert!(!moved.catalog.has_copy_for_station() && moved.catalog.export_for_station(None).await.is_none());
         // No feed at all.
         assert!(!fixture(FeedSource::Missing, Placement::Pc).catalog.has_copy_for_station());
     }
@@ -6360,5 +6891,301 @@ pub mod tests {
         assert!(shelf.catalog.update_shelf().await.is_empty());
         assert_eq!(Recipes::of(&shelf.host).ids(), built_in());
         assert!(updates(&shelf.host).is_empty());
+    }
+
+    impl Site {
+        /// Its feed laid out in pages as the packages' build lays it out (docs/plans/catalog-pages.md): one page, each
+        /// language's texts beside it, the index signed by `keys` when given. The feed itself stays, for gateways
+        /// before pages. The page's path.
+        fn paginate(&self, keys: Option<&minisign::KeyPair>) -> String {
+            let feed: Value = serde_json::from_str(&lock(&self.feed)).unwrap();
+            let mut packages = Vec::new();
+            let mut texts: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+            for package in feed["packages"].as_array().unwrap() {
+                let mut package = package.clone();
+                let mut by: BTreeMap<String, Value> = BTreeMap::new();
+                let (id, version) = (package["id"].clone(), package["version"].clone());
+                let mut put = |code: String, field: &str, given: Value| {
+                    by.entry(code).or_insert_with(|| json!({ "id": id, "version": version }))[field] = given;
+                };
+                if let Some(Value::Object(locales)) = package.as_object_mut().unwrap().remove("locales") {
+                    for (code, given) in locales {
+                        put(code, "texts", given);
+                    }
+                }
+                let card = package.get_mut("connection").and_then(Value::as_object_mut);
+                if let Some(Value::Object(locales)) = card.and_then(|card| card.remove("locales")) {
+                    for (code, given) in locales {
+                        put(code, "connection", given);
+                    }
+                }
+                for (code, entry) in by {
+                    texts.entry(code).or_default().push(entry);
+                }
+                packages.push(package);
+            }
+            let mut files = lock(&self.files);
+            let mut put = |folder: &str, text: String| {
+                let sha256 = hex::encode(sha2::Sha256::digest(text.as_bytes()));
+                let path = format!("{folder}/{sha256}.json");
+                files.insert(format!("catalog/{path}"), text.clone().into_bytes());
+                json!({ "url": path, "sha256": sha256, "size": text.len() })
+            };
+            let count = packages.len();
+            let mut page = put("pages", json!({ "format": 2, "packages": packages }).to_string());
+            let mut by_language = serde_json::Map::new();
+            for (code, list) in texts {
+                let text = json!({ "format": 2, "language": code, "packages": list }).to_string();
+                by_language.insert(code.clone(), put(&format!("texts/{code}"), text));
+            }
+            let path = format!("catalog/{}", page["url"].as_str().unwrap());
+            page["count"] = json!(count);
+            page["texts"] = Value::Object(by_language);
+            let mut index = json!({ "format": 2, "updatedAt": feed["updatedAt"], "pages": [page] });
+            for key in ["feeds", "recommends", "phrases"] {
+                if let Some(value) = feed.get(key) {
+                    index[key] = value.clone();
+                }
+            }
+            let text = index.to_string();
+            if let Some(keys) = keys {
+                let signature =
+                    minisign::sign(Some(&keys.pk), &keys.sk, std::io::Cursor::new(text.as_bytes()), None, None)
+                        .unwrap();
+                files.insert("catalog/index.json.minisig".into(), signature.to_string().into_bytes());
+            }
+            files.insert("catalog/index.json".into(), text.into_bytes());
+            path
+        }
+    }
+
+    /// The reasons of the `catalog.refused` events, in their order.
+    fn refusals(fixture: &Fixture) -> Vec<Value> {
+        let filter = crate::course::Filter {
+            kinds: vec![crate::course::kinds::CATALOG_REFUSED.into()],
+            ..crate::course::Filter::default()
+        };
+        crate::course::read(fixture.host.db(), &filter)
+            .unwrap()
+            .into_iter()
+            .map(|stored| stored.event.data.unwrap_or_default()["why"].clone())
+            .collect()
+    }
+
+    /// The languages of a package's texts in a feed.
+    fn languages_of(feed: &Feed, id: &str) -> Vec<String> {
+        feed.find(id, None).unwrap().locales.keys().cloned().collect()
+    }
+
+    /// The catalog in pages: the index signed, every page and the texts of the languages held come, and the feed itself
+    /// is not read. A language held later brings its texts at the next look, not in six hours, and what is here
+    /// already does not come again.
+    #[tokio::test]
+    async fn the_catalog_in_pages_comes_whole_with_the_languages_held() {
+        let keys = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let site = site().await;
+        let (mut entry, archive) = character("arthur", "1.0.0");
+        entry["locales"] = json!({ "en": { "title": "Arthur" }, "de": { "title": "Arthur (de)" } });
+        site.publish(&[(entry, archive)]);
+        let page = site.paginate(Some(&keys));
+        let fixture = fixture_keyed(FeedSource::Url(site.url.clone()), Placement::Pc, Some(keys.pk.to_base64()));
+        fixture.catalog.hold_languages(&["ru", "en"]);
+        let feed = fixture.catalog.feed(true).await.unwrap();
+        assert!(feed.signed, "the index is signed");
+        assert_eq!(languages_of(&feed, "arthur"), ["en"]);
+        assert_eq!(site.reads.load(Ordering::SeqCst), 0, "the feed itself is not read");
+        assert_eq!(site.asked(&page), 1);
+        assert!(!fixture.catalog.dir.join("catalog.json").exists());
+
+        fixture.catalog.hold_languages(&["ru", "en", "de"]);
+        let feed = fixture.catalog.feed(false).await.unwrap();
+        assert_eq!(languages_of(&feed, "arthur"), ["de", "en"], "German comes now");
+        assert_eq!(site.asked(&page), 1, "the page here does not come again");
+        assert!(fixture.catalog.copy_here().is_some_and(|copy| copy.signed));
+        assert!(refusals(&fixture).is_empty());
+    }
+
+    /// A page that is not the one its index names keeps the whole copy before: the panel says why, and the event log
+    /// has it once.
+    #[tokio::test]
+    async fn a_page_that_is_not_the_one_its_index_names_keeps_the_copy_before() {
+        let site = site().await;
+        site.publish(&[character("arthur", "1.0.0")]);
+        site.paginate(None);
+        let fixture = fixture(FeedSource::Url(site.url.clone()), Placement::Pc);
+        fixture.catalog.hold_languages(&["ru", "en"]);
+        assert_eq!(ids(&fixture.catalog.view(true).await), ["arthur"]);
+
+        site.publish(&[character("arthur", "1.0.0"), character("bublik", "1.0.0")]);
+        let page = site.paginate(None);
+        lock(&site.files).insert(page, br#"{"format":2,"packages":[]}"#.to_vec());
+        let view = fixture.catalog.view(true).await;
+        assert_eq!(ids(&view), ["arthur"], "the copy before");
+        assert!(view.problem.is_some() && !view.offline, "{view:?}");
+        assert_eq!(refusals(&fixture), [json!("hash")]);
+        fixture.catalog.view(true).await;
+        assert_eq!(refusals(&fixture).len(), 1, "once a day");
+    }
+
+    /// A site without pages: its index is asked once, and the feed itself is read as before.
+    #[tokio::test]
+    async fn a_feed_without_pages_is_not_asked_for_them_again_for_a_day() {
+        let site = site().await;
+        site.publish(&[character("arthur", "1.0.0")]);
+        let fixture = fixture(FeedSource::Url(site.url.clone()), Placement::Pc);
+        assert_eq!(ids(&fixture.catalog.view(true).await), ["arthur"]);
+        assert_eq!(ids(&fixture.catalog.view(true).await), ["arthur"]);
+        assert_eq!(site.asked("catalog/index.json"), 1);
+        assert_eq!(site.reads.load(Ordering::SeqCst), 2, "the feed itself, each time");
+    }
+
+    /// A hub updated to read pages, whose copy is still the feed itself, asks for the pages at its first look after a
+    /// start, not when the copy is six hours old, and once a start only.
+    #[tokio::test]
+    async fn a_copy_of_the_feed_itself_takes_the_pages_at_the_first_look_after_a_start() {
+        let site = site().await;
+        site.publish(&[character("arthur", "1.0.0")]);
+        let fixture = fixture(FeedSource::Url(site.url.clone()), Placement::Pc);
+        fixture.catalog.hold_languages(&["ru", "en"]);
+        assert_eq!(ids(&fixture.catalog.view(false).await), ["arthur"]);
+        assert_eq!(ids(&fixture.catalog.view(false).await), ["arthur"]);
+        assert_eq!(site.asked("catalog/index.json"), 1, "once a start");
+        assert!(!fixture.catalog.pages_dir().join(catalog_pages::INDEX).exists());
+
+        // The site publishes pages, and the gateway starts again: what it remembered of its run is gone.
+        let page = site.paginate(None);
+        *lock(&fixture.catalog.status) = Status::default();
+        assert_eq!(ids(&fixture.catalog.view(false).await), ["arthur"]);
+        assert!(fixture.catalog.pages_dir().join(catalog_pages::INDEX).is_file(), "the pages came at the first look");
+        assert_eq!(site.asked(&page), 1);
+        fixture.catalog.view(false).await;
+        assert_eq!(site.asked("catalog/index.json"), 2);
+        assert_eq!(site.reads.load(Ordering::SeqCst), 1, "the feed itself was read before the pages only");
+    }
+
+    /// The copy in pages is checked at every read of it: a page changed here leaves no copy, and the next read brings
+    /// that page again, the rest staying.
+    #[tokio::test]
+    async fn a_copy_in_pages_is_checked_at_every_read_and_a_changed_page_comes_again() {
+        let site = site().await;
+        site.publish(&[character("arthur", "1.0.0")]);
+        let page = site.paginate(None);
+        let fixture = fixture(FeedSource::Url(site.url.clone()), Placement::Pc);
+        fixture.catalog.hold_languages(&["ru", "en"]);
+        assert_eq!(ids(&fixture.catalog.view(true).await), ["arthur"]);
+        let name = page.rsplit('/').next().unwrap();
+        std::fs::write(fixture.catalog.pages_dir().join("pages").join(name), b"{}").unwrap();
+        assert!(fixture.catalog.copy_here().is_none(), "a page changed here: no copy");
+        assert_eq!(ids(&fixture.catalog.view(true).await), ["arthur"]);
+        assert_eq!(site.asked(&page), 2, "the page came again");
+    }
+
+    /// The pages' index that does not answer, while the copy here is in pages, keeps that copy: the feed itself, which
+    /// lacks the packages only pages carry, is not read in its place.
+    #[tokio::test]
+    async fn an_index_that_does_not_answer_keeps_the_copy_in_pages() {
+        let site = site().await;
+        site.publish(&[character("arthur", "1.0.0")]);
+        site.paginate(None);
+        let fixture = fixture(FeedSource::Url(site.url.clone()), Placement::Pc);
+        fixture.catalog.hold_languages(&["ru", "en"]);
+        assert_eq!(ids(&fixture.catalog.view(true).await), ["arthur"]);
+        site.refuse.store(1, Ordering::SeqCst);
+        let view = fixture.catalog.view(true).await;
+        assert_eq!(ids(&view), ["arthur"]);
+        assert!(view.problem.is_some(), "{view:?}");
+        assert_eq!(site.reads.load(Ordering::SeqCst), 0, "the feed itself is not read");
+        assert!(fixture.catalog.pages_dir().join(catalog_pages::INDEX).is_file());
+    }
+
+    /// An extra feed in pages: read as the main feed names it, its feed itself not read.
+    #[tokio::test]
+    async fn an_extra_feed_in_pages_is_read_as_the_main_one_names_it() {
+        let (main, store) = (site().await, site().await);
+        main.publish(&[character("arthur", "1.0.0")]);
+        store.publish(&[character("bublik", "1.0.0")]);
+        store.paginate(None);
+        main.name_feeds(json!([{ "url": store.url, "publisher": "duowave", "title": "DuoWave Store" }]));
+        let fixture = fixture(FeedSource::Url(main.url.clone()), Placement::Pc);
+        fixture.catalog.hold_languages(&["ru", "en"]);
+        let view = fixture.catalog.view(true).await;
+        assert_eq!(ids(&view), ["arthur", "bublik"], "{view:?}");
+        assert_eq!(store.reads.load(Ordering::SeqCst), 0, "the store's feed itself is not read");
+        assert!(!view.feeds[0].offline && view.feeds[0].count == 1, "{view:?}");
+    }
+
+    /// A station without the site in its reach takes the computer's pages and checks them itself: the index's signature
+    /// with its own key, each file by its hash. A station before pages asks without them and gets the feed itself,
+    /// read for it with its signature.
+    #[tokio::test]
+    async fn the_station_takes_the_pages_through_the_computer_and_checks_them_itself() {
+        struct Computer(String);
+        impl crate::plugins::controller::HomeLink for Computer {
+            fn up(&self) -> Option<(String, String)> {
+                Some((self.0.clone(), "pair-key".into()))
+            }
+        }
+        let keys = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let main = site().await;
+        let (mut entry, archive) = character("arthur", "1.0.0");
+        entry["locales"] = json!({ "en": { "title": "Arthur" } });
+        main.publish(&[(entry, archive)]);
+        sign_feed(&main, &keys);
+        main.paginate(Some(&keys));
+        let key = Some(keys.pk.to_base64());
+        let computer = fixture_keyed(FeedSource::Url(main.url.clone()), Placement::Pc, key.clone());
+        computer.catalog.hold_languages(&["ru", "en"]);
+        assert_eq!(ids(&computer.catalog.view(true).await), ["arthur"]);
+        let export = computer.catalog.clone();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let home = format!("http://{}", listener.local_addr().unwrap());
+        let router =
+            Router::new().route(
+                "/home/v1/catalog",
+                get(move |axum::extract::Query(query): axum::extract::Query<BTreeMap<String, String>>| {
+                    let catalog = export.clone();
+                    async move {
+                        axum::Json(catalog.export_for_station(query.get("pages").map(String::as_str)).await.unwrap())
+                    }
+                }),
+            );
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+        let station = fixture_with(
+            FeedSource::Url(main.url.clone()),
+            Placement::StationServer,
+            key,
+            Some(Arc::new(Computer(home))),
+        );
+        station.catalog.hold_languages(&["ru", "en"]);
+        main.down.store(true, Ordering::SeqCst);
+        main.refuse.store(usize::MAX / 2, Ordering::SeqCst);
+        let feed = station.catalog.feed(true).await.unwrap();
+        assert!(feed.signed, "the index's signature holds with the station's own key");
+        assert_eq!(languages_of(&feed, "arthur"), ["en"]);
+        assert!(station.catalog.pages_dir().join(catalog_pages::INDEX).is_file());
+
+        main.down.store(false, Ordering::SeqCst);
+        main.refuse.store(0, Ordering::SeqCst);
+        let older = computer.catalog.export_for_station(None).await.unwrap();
+        assert!(older.get("pages").is_none() && older["feed"].is_string() && older["signature"].is_string(), "{older}");
+    }
+
+    /// A feed past the limit a gateway reads (17.12: the fourth wave of cards) keeps the copy before, and the event log
+    /// has it once.
+    #[tokio::test]
+    async fn a_feed_past_the_limit_keeps_the_copy_before_and_is_in_the_event_log() {
+        let site = site().await;
+        site.publish(&[character("arthur", "1.0.0")]);
+        let fixture = fixture(FeedSource::Url(site.url.clone()), Placement::Pc);
+        assert_eq!(ids(&fixture.catalog.view(true).await), ["arthur"]);
+        let (mut big, archive) = character("bublik", "1.0.0");
+        big["description"] = json!("x".repeat(MAX_FEED as usize));
+        site.publish(&[character("arthur", "1.0.0"), (big, archive)]);
+        let view = fixture.catalog.view(true).await;
+        assert_eq!(ids(&view), ["arthur"]);
+        assert!(view.problem.is_some(), "{view:?}");
+        fixture.catalog.view(true).await;
+        assert_eq!(refusals(&fixture), [json!("too_big")], "once a day");
     }
 }

@@ -1514,6 +1514,10 @@ pub struct TalkVoice {
     /// microphone can be chosen on the first steps).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<String>,
+    /// «Отвечать голосом» (docs/plans/continuous-talk.md, P1): the computer says its answers and notices. Off, it
+    /// says nothing: an answer is shown on the island, a notice as a notification.
+    #[serde(default = "yes")]
+    pub aloud: bool,
 }
 
 impl Default for TalkVoice {
@@ -1528,6 +1532,7 @@ impl Default for TalkVoice {
             activation: KeyActivation::default(),
             auto_end: true,
             input: None,
+            aloud: true,
         }
     }
 }

@@ -5,7 +5,7 @@
 // model and the Mac, the macOS permissions, what it shares with DuoWave, how to call it, its safety, and the removal of
 // the model.
 
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { type TouchNotes, type TouchRights, type TouchRightsView, type TouchView, api, problemOf } from '../api';
 import { tr } from '../i18n';
@@ -19,7 +19,7 @@ import { dictationKeyLabel } from '../voice/dictation';
 import { keyFromPress, keyParts, sameKey } from '../voice/dictation-model';
 import { setChoosingTalkKey } from '../voice/talk-key';
 import { useAppVoice } from '../voice/app-voice';
-import { readTouch, setTouchView, useTouch } from '../voice/touch';
+import { ENOUGH_AFTER_MS, readTouch, setTouchView, useTouch } from '../voice/touch';
 import { SetPage } from './set/page';
 import { RightRow } from './set/agent-machine';
 import { KKeyboard } from './voice-icons';
@@ -96,6 +96,11 @@ export function TouchSetPage() {
     const [said, setSaid] = useState<string | null>(null);
     // «Управлять голосом» (docs/plans/touch-voice.md): the computer's ear tells whose session stands.
     const session = useAppVoice()?.state.session === 'touch';
+    // When it began: «Хватит» takes its place, and a click on it in its first moments does nothing.
+    const sessionSince = useRef(0);
+    useEffect(() => {
+        sessionSince.current = session ? Date.now() : 0;
+    }, [session]);
 
     // The view moves by itself while the model comes down or starts, a permission is asked, a work acts: it is read
     // every 2 s then. Off, the page is only its switch and nothing moves.
@@ -147,6 +152,7 @@ export function TouchSetPage() {
     };
     // The session begins or ends; what the ear does next comes by the live channel.
     const listen = async (on: boolean): Promise<void> => {
+        if (!on && Date.now() - sessionSince.current < ENOUGH_AFTER_MS) return;
         setBusy('listen');
         setProblem(null);
         try {
@@ -435,6 +441,32 @@ export function TouchSetPage() {
                                 {t.listen}
                             </Button>
                         )
+                    }
+                />
+                <Row
+                    title={t.listenOnTitle}
+                    sub={t.listenOnSub}
+                    end={
+                        <Toggle
+                            checked={view.settings.listenOn !== false}
+                            label={t.listenOnTitle}
+                            busy={busy === 'listenOn'}
+                            disabled={busy !== null}
+                            onChange={(listenOn) => void run('listenOn', () => api.setTouch({ listenOn }))}
+                        />
+                    }
+                />
+                <Row
+                    title={t.aloudTitle}
+                    sub={t.aloudSub}
+                    end={
+                        <Toggle
+                            checked={view.settings.aloud !== false}
+                            label={t.aloudTitle}
+                            busy={busy === 'aloud'}
+                            disabled={busy !== null}
+                            onChange={(aloud) => void run('aloud', () => api.setTouch({ aloud }))}
+                        />
                     }
                 />
                 <form

@@ -236,6 +236,11 @@ pub mod tones {
         at(Tone::Stop, volume)
     }
 
+    /// A line shown and not said (docs/plans/continuous-talk.md, А5): «услышала», half as loud.
+    pub fn shown(volume: u8) -> Sound {
+        at(Tone::Stop, volume / 2)
+    }
+
     /// «Не мне»: the open window heard a phrase that was not said to the home (talk/window.rs) — a short sound, not
     /// silence, so the person knows it was heard and let go.
     pub fn let_go(volume: u8) -> Sound {

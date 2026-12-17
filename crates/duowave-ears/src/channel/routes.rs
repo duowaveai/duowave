@@ -97,6 +97,8 @@ pub struct VoiceView {
     /// The microphone chosen to listen with; none — the system's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub input: Option<String>,
+    /// «Отвечать голосом» (docs/plans/continuous-talk.md, P1): off, the computer says nothing and shows it.
+    pub aloud: bool,
 }
 
 fn no_ear() -> ApiError {
@@ -141,6 +143,7 @@ fn view_of(handle: &VoiceHandle, settings: &SettingsService, caller: &Caller) ->
             auto_end: voice.auto_end,
             inputs: channel.port().inputs(),
             input: voice.input,
+            aloud: voice.aloud,
         },
         None => VoiceView {
             port: false,
@@ -162,6 +165,7 @@ fn view_of(handle: &VoiceHandle, settings: &SettingsService, caller: &Caller) ->
             auto_end: voice.auto_end,
             inputs: Vec::new(),
             input: voice.input,
+            aloud: voice.aloud,
         },
     }
 }
@@ -180,6 +184,7 @@ async fn view(
         // What is being said is for this computer's own panel and strip.
         view.state.heard = None;
         view.state.saying = None;
+        view.state.shown = None;
     }
     Ok(ok(view))
 }
@@ -222,6 +227,9 @@ async fn set(
     }
     if let Some(auto_end) = flag("autoEnd") {
         voice.auto_end = auto_end;
+    }
+    if let Some(aloud) = flag("aloud") {
+        voice.aloud = aloud;
     }
     if let Some(activation) = body.get("activation") {
         voice.activation = serde_json::from_value(activation.clone())

@@ -106,6 +106,7 @@ const words: PartialTranslation<typeof ru> = {
         'touch.step': 'Kontrol layar: langkah',
         'touch.instant': 'Kontrol layar: perintah seketika',
         'touch.held': 'Kontrol layar: tekanan ditahan',
+        'touch.added': 'Kontrol layar: ditambahkan ke pekerjaan',
     },
     outcomes: {
         ready: 'siap',

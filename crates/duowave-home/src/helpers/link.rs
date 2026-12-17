@@ -144,6 +144,15 @@ const UP_OPEN: usize = 64;
 const UP_BODIES: usize = 32 * 1024 * 1024;
 const UP_BODY_SILENCE: Duration = Duration::from_secs(30);
 const UP_BODY_WHOLE: Duration = Duration::from_secs(5 * 60);
+/// A phone's live ear (docs/plans/phone-ear.md, stage 1): its body is sound streamed for as long as the person speaks,
+/// read by its handler as it comes. It has no whole-time limit and no cap of its own; what its handler has not read yet
+/// is at most `STREAM_QUEUE` (else 503); a body silent for `UP_BODY_SILENCE` is still given up.
+pub const LIVE_EAR_PATH: &str = "/api/v1/listen/live";
+
+/// The phone's live ear: its sound streams with no whole-time limit and no cap (`LIVE_EAR_PATH`).
+pub fn live_body(path: &str, method: &Method) -> bool {
+    *method == Method::POST && path.split('?').next() == Some(LIVE_EAR_PATH)
+}
 
 pub fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -2604,6 +2613,9 @@ pub async fn answer(
 struct UpRunning {
     body: Option<mpsc::UnboundedSender<Result<Bytes, io::Error>>>,
     held: usize,
+    /// A live ear's body (`live_body`): the bytes its handler has not read yet, counted down as it reads them. None —
+    /// a body held whole, counted in `held`.
+    unread: Option<Arc<AtomicUsize>>,
     started: Instant,
     last: Instant,
     answered: Arc<AtomicBool>,
@@ -2695,9 +2707,21 @@ impl Up {
             self.refuse(id, StatusCode::SERVICE_UNAVAILABLE, has_body);
             return Ok(());
         };
+        let live = has_body && live_body(path, &method);
+        let unread = live.then(|| Arc::new(AtomicUsize::new(0)));
         let (body, sender) = if has_body {
-            let (sender, pieces) = mpsc::unbounded_channel();
-            (Body::from_stream(tokio_stream::wrappers::UnboundedReceiverStream::new(pieces)), Some(sender))
+            let (sender, pieces) = mpsc::unbounded_channel::<Result<Bytes, io::Error>>();
+            let pieces = tokio_stream::wrappers::UnboundedReceiverStream::new(pieces);
+            let body = match unread.clone() {
+                Some(unread) => Body::from_stream(pieces.map(move |piece| {
+                    if let Ok(data) = &piece {
+                        unread.fetch_sub(data.len(), Ordering::SeqCst);
+                    }
+                    piece
+                })),
+                None => Body::from_stream(pieces),
+            };
+            (body, Some(sender))
         } else {
             (Body::empty(), None)
         };
@@ -2715,7 +2739,15 @@ impl Up {
         let now = Instant::now();
         self.running.insert(
             id,
-            UpRunning { body: sender, held: 0, started: now, last: now, answered, task: Some(task.abort_handle()) },
+            UpRunning {
+                body: sender,
+                held: 0,
+                unread,
+                started: now,
+                last: now,
+                answered,
+                task: Some(task.abort_handle()),
+            },
         );
         Ok(())
     }
@@ -2738,7 +2770,17 @@ impl Up {
         if running.body.is_none() {
             return true;
         }
-        if !data.is_empty() {
+        if let (Some(unread), false) = (running.unread.clone(), data.is_empty()) {
+            // A live ear's sound: no cap, only what its handler is behind by.
+            if unread.load(Ordering::SeqCst) + data.len() > STREAM_QUEUE {
+                self.refuse(id, StatusCode::SERVICE_UNAVAILABLE, !end);
+                return true;
+            }
+            unread.fetch_add(data.len(), Ordering::SeqCst);
+            if let Some(body) = &running.body {
+                let _ = body.send(Ok(data));
+            }
+        } else if !data.is_empty() {
             if running.held + data.len() > BODY_MAX {
                 self.refuse(id, StatusCode::PAYLOAD_TOO_LARGE, !end);
                 return true;
@@ -2788,6 +2830,7 @@ impl Up {
             let place = UpRunning {
                 body: None,
                 held: 0,
+                unread: None,
                 started,
                 last: Instant::now(),
                 answered: Arc::new(AtomicBool::new(true)),
@@ -2804,9 +2847,11 @@ impl Up {
     }
 
     /// Bodies that stopped coming for `silence`, or still come `whole` after their request began, are given up (408); a
-    /// refused body's place, already answered, is let go as quietly.
+    /// refused body's place, already answered, is let go as quietly. A live ear's sound has no `whole`.
     fn give_up_late_bodies(&mut self, silence: Duration, whole: Duration) {
-        let late = |running: &UpRunning| running.last.elapsed() >= silence || running.started.elapsed() >= whole;
+        let late = |running: &UpRunning| {
+            running.last.elapsed() >= silence || (running.unread.is_none() && running.started.elapsed() >= whole)
+        };
         self.running.retain(|_, running| running.task.is_some() || !late(running));
         let given_up: Vec<u32> = self
             .running

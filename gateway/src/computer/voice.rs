@@ -83,10 +83,25 @@ pub fn attach(app: &Arc<App>) {
         events: app.events.clone(),
         others: others(app),
         trips: Arc::new(EarTrips(Arc::downgrade(app))),
+        course: {
+            let db = app.db.clone();
+            Arc::new(move |event| db.course().write(event))
+        },
+        says_work: {
+            let app = Arc::downgrade(app);
+            Arc::new(move |work: &str| {
+                let Some(app) = app.upgrade() else { return true };
+                let screen =
+                    app.talk.works.get(work).is_some_and(|work| work.executor == super::touch::work::TOUCH_EXECUTOR);
+                !screen || app.pc.touch.settings().aloud
+            })
+        },
     });
     if app.pc.voice.set(channel.clone()).is_err() {
         return;
     }
+    // A command said to the screen by voice listens on in this channel (docs/plans/continuous-talk.md, А2).
+    app.pc.touch.hear_with(&channel);
     // The timers the gateway keeps on this computer ring here (stage 6 of docs/plans/agent-first-decisions.md): the
     // computer declares its hand `timers` from now on.
     app.skills.timers.attach_ringer(channel.clone());
@@ -393,7 +408,7 @@ fn door_of_json(event: &Value, failed_line: &str) -> Vec<What> {
     let text = |name: &str| event.get(name).and_then(Value::as_str).unwrap_or_default().to_string();
     match event.get("type").and_then(Value::as_str) {
         Some("start") => vec![What::Begun { request: text("request"), by: text("by") }],
-        Some("phrase") => vec![What::Say { text: text("text") }],
+        Some("phrase") => vec![What::say(text("text"))],
         Some("tool") => {
             let name = event.get("name").and_then(Value::as_str).filter(|name| !name.trim().is_empty());
             vec![What::Wait { why: WaitWhy::Tool, expect_ms: None, name: name.map(str::to_string) }]
@@ -412,7 +427,7 @@ fn door_of_json(event: &Value, failed_line: &str) -> Vec<What> {
             let asks = event.get("asks").and_then(Value::as_bool) == Some(true);
             let question = if remind.is_some() { Some("ready") } else { asks.then_some("question") };
             if let Some(remind) = remind {
-                whats.push(What::Say { text: remind });
+                whats.push(What::say(remind));
             }
             match question {
                 Some(question) => {
@@ -424,7 +439,7 @@ fn door_of_json(event: &Value, failed_line: &str) -> Vec<What> {
             whats
         }
         Some("error") => vec![
-            What::Say { text: failed_line.to_string() },
+            What::say(failed_line.to_string()),
             What::End {
                 outcome: Outcome::Failed,
                 reason: Some(Failure::Error),
@@ -474,7 +489,7 @@ impl HomeThinking {
             let answer = async {
                 let failed = |error: String| {
                     vec![
-                        What::Say { text: failed_line.clone() },
+                        What::say(failed_line.clone()),
                         What::End {
                             outcome: Outcome::Failed,
                             reason: Some(Failure::Error),
@@ -705,13 +720,13 @@ mod tests {
     #[test]
     fn the_hub_s_stream_reads_as_the_door_s_events() {
         let said = door_of_json(&json!({"type": "phrase", "text": "Пять часов."}), "—");
-        assert_eq!(said, [What::Say { text: "Пять часов.".into() }]);
+        assert_eq!(said, [What::say("Пять часов.")]);
         let asked = door_of_json(&json!({"type": "done", "said": "Добавить?", "ms": 10, "asks": true}), "—");
         assert!(
             matches!(&asked[..], [What::Ask { question, .. }, What::End { outcome: Outcome::Asked, .. }] if question == "question")
         );
         let reminded = door_of_json(&json!({"type": "done", "said": "", "remind": "Курс валют: на стол?"}), "—");
-        assert!(matches!(&reminded[0], What::Say { text } if text.starts_with("Курс валют")));
+        assert!(matches!(&reminded[0], What::Say { text, .. } if text.starts_with("Курс валют")));
         let broke = door_of_json(&json!({"type": "error", "message": "boom"}), "Не получилось.");
         assert!(matches!(&broke[1], What::End { outcome: Outcome::Failed, error: Some(error), .. } if error == "boom"));
     }

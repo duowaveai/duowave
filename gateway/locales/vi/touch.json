@@ -8,6 +8,8 @@
   "on_true_or": "on: true hoặc false.",
   "tightok_true_or": "tightOk: true hoặc false.",
   "stations_true_or": "stations: true hoặc false.",
+  "listenon_true_or": "listenOn: true hoặc false.",
+  "aloud_true_or": "aloud: true hoặc false.",
   "sleepminutes_minutes_from": "sleepMinutes: số phút từ 0 đến 1440, 0: không bao giờ ngủ.",
   "key_name_of": "key: tên của một phím.",
   "uv_is_missing": "Thiếu uv: nó đi kèm với DuoWave. Hãy cài lại Ứng dụng.",

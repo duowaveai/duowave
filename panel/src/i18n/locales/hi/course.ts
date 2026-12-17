@@ -106,6 +106,7 @@ const hi: PartialTranslation<typeof ru> = {
         'touch.step': 'स्क्रीन कंट्रोल: एक स्टेप',
         'touch.instant': 'स्क्रीन कंट्रोल: तुरंत कमांड',
         'touch.held': 'स्क्रीन कंट्रोल: दबाव रोका गया',
+        'touch.added': 'स्क्रीन कंट्रोल: काम में जोड़ा गया',
     },
     outcomes: {
         ready: 'तैयार',

@@ -1116,5 +1116,17 @@
   "app_app_waits": "The app “{app}” waits for its setting: {needs}.",
   "app_app_waits_for": "The app “{app}” waits for its setting: {needs}. The same can be connected in Connections: {ways}.",
   "not_from_the_phone_app": "This is added only in the panel on a computer, not from the phone app.",
-  "no_such_icon": "No such icon."
+  "no_such_icon": "No such icon.",
+  "catalog_not_taken": "The catalog was not taken: {problem}",
+  "feed_title_not_taken": "The feed “{title}” was not taken: {problem}",
+  "index_larger": "its index is larger than {max} KB",
+  "pages_larger": "its pages with their texts are larger than {max} MB",
+  "page_not_the_one": "the file {name} is not the one its index names",
+  "page_named_missing": "the file {name} is not on the site",
+  "page_larger": "the file {name} is larger than {max} KB",
+  "pages_list_of": "its index has no pages list",
+  "pages_more_than": "its index names more than {max} pages",
+  "page_file_wrong": "page {page}: its url, sha256 or size is wrong",
+  "page_language_wrong": "page {page}: “{code}” is not a language code",
+  "page_named_could": "the file {name}: {problem}"
 }

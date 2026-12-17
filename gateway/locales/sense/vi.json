@@ -1,6 +1,6 @@
 {
   "language": "vi",
-  "version": 1,
+  "version": 2,
   "format": 1,
   "status": "draft",
   "fold": {},
@@ -125,5 +125,10 @@
       "vậy thôi",
       "không có gì"
     ]
+  },
+  "steer": {
+    "stop": ["dừng", "dừng lại", "thôi", "thôi đi", "đủ rồi", "hủy", "hủy bỏ", "ngừng", "ngừng lại", "stop"],
+    "status": ["đang làm gì", "bạn đang làm gì", "còn lâu không", "còn bao lâu", "đến đâu rồi", "tới đâu rồi", "thế nào rồi"],
+    "next": ["sau đó", "rồi", "tiếp theo", "và sau đó", "khi xong", "làm xong thì"]
   }
 }

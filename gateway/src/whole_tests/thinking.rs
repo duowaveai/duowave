@@ -68,11 +68,12 @@ fn shape(events: &[Event]) -> Vec<String> {
         .iter()
         .map(|event| match &event.what {
             What::Begun { by, .. } => format!("begun {by}"),
-            What::Say { text } => format!("say {text}"),
+            What::Say { text, .. } => format!("say {text}"),
             What::Wait { why, name, .. } => format!("wait {why:?} {}", name.clone().unwrap_or_default()),
             What::Ask { question, expects, .. } => format!("ask {question} {expects:?}"),
             What::Hands { hand, .. } => format!("hands {hand}"),
             What::Work { title, state, .. } => format!("work {title:?} {state:?}"),
+            What::Went { to } => format!("went {to}"),
             What::Handoff { .. } => "handoff".into(),
             What::Follow { capability, ttl_ms } => format!("follow {capability} {ttl_ms}"),
             What::End { outcome, reason, said, .. } => format!("end {outcome:?} {reason:?} {said}"),
@@ -606,7 +607,7 @@ async fn a_hand_s_error_reaches_the_model_in_words() {
     .await;
     assert_eq!(hands_of(&events).len(), 1, "{events:?}");
     assert!(
-        events.iter().any(|event| matches!(&event.what, What::Say { text } if text == "Лампа не ответила.")),
+        events.iter().any(|event| matches!(&event.what, What::Say { text, .. } if text == "Лампа не ответила.")),
         "{events:?}"
     );
     let requests = llm.requests.lock().unwrap();
@@ -685,7 +686,9 @@ async fn a_risky_hand_is_asked_first_and_runs_after_yes() {
     open.hands.push("door".into());
     let asked = ear(&ours, open.clone(), |_, _, _| panic!("not before «да»")).await;
     assert!(hands_of(&asked).is_empty(), "{asked:?}");
-    assert!(asked.iter().any(|event| matches!(&event.what, What::Say { text } if text == "Открыть входную дверь?")));
+    assert!(asked
+        .iter()
+        .any(|event| matches!(&event.what, What::Say { text, .. } if text == "Открыть входную дверь?")));
     let mut yes = open;
     yes.turn = "t-2".into();
     yes.text = "да".into();
@@ -697,7 +700,10 @@ async fn a_risky_hand_is_asked_first_and_runs_after_yes() {
     })
     .await;
     assert_eq!(hands_of(&opened).len(), 1, "{opened:?}");
-    assert!(opened.iter().any(|event| matches!(&event.what, What::Say { text } if text == "Готово.")), "{opened:?}");
+    assert!(
+        opened.iter().any(|event| matches!(&event.what, What::Say { text, .. } if text == "Готово.")),
+        "{opened:?}"
+    );
 }
 
 /// The card live for typed phrases, the model at home too (D7 off for the test).
@@ -1011,11 +1017,11 @@ async fn a_live_session_opens_with_the_card_its_calls_run_here_and_a_drop_goes_o
         first.iter().any(|event| matches!(&event.what, What::Hands { device, .. } if device == "kitchen")),
         "the timer as hands: {first:?}"
     );
-    assert!(first.iter().any(|event| matches!(&event.what, What::Say { text } if text == "Готово.")));
+    assert!(first.iter().any(|event| matches!(&event.what, What::Say { text, .. } if text == "Готово.")));
     // The network drops: the pipeline goes on, with the live exchange in its history.
     let second = talk(&thinking, kitchen("t-2", "а что я просил?")).await;
     assert!(
-        second.iter().any(|event| matches!(&event.what, What::Say { text } if text == "Ответ конвейера.")),
+        second.iter().any(|event| matches!(&event.what, What::Say { text, .. } if text == "Ответ конвейера.")),
         "{second:?}"
     );
     let requests = llm.requests.lock().unwrap();
