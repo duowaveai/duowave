@@ -200,6 +200,9 @@ pub struct Entry {
     /// characters' catalog or by voice unless the admin turned on «Показывать скрытые пакеты» (packages.show_hidden,
     /// the hidden developer options). Not `hidden`, the feed's kill switch, which takes a package away from everyone.
     pub unlisted: bool,
+    /// The feed keeps it out of the phone app (`hideInApp`, docs/plans/mobile-app.md): the hub does not list it there,
+    /// installed or not, and does not install it from there. The panel sees it as any other.
+    pub hide_in_app: bool,
     /// The main feed pinned this very archive by its hash (`recommends`): we looked at its code. Code of an extra
     /// feed or an own source installs only so, and only from a signed main feed (`code_allowed`).
     pub pinned: bool,
@@ -644,6 +647,7 @@ fn entry(value: &Value, base: &url::Url) -> Result<Entry, String> {
     let recommended = value.get("recommended").and_then(Value::as_bool).unwrap_or(false);
     let added_at = text("addedAt").filter(|at| chrono::DateTime::parse_from_rfc3339(at).is_ok()).map(str::to_string);
     let unlisted = value.get("unlisted").and_then(Value::as_bool).unwrap_or(false);
+    let hide_in_app = value.get("hideInApp").and_then(Value::as_bool).unwrap_or(false);
     let downloads = downloads_of(value);
     // The packages that go with it: each `{id, why?}`, another one's id; anything else is left out.
     let companions = value
@@ -717,6 +721,7 @@ fn entry(value: &Value, base: &url::Url) -> Result<Entry, String> {
         added_at,
         downloads,
         unlisted,
+        hide_in_app,
         pinned: false,
         agent,
         companions,
@@ -1162,6 +1167,12 @@ pub struct CatalogEntryView {
     /// The feed keeps it out of sight (`unlisted`): listed only while «Показывать скрытые пакеты» is on, or when it is
     /// installed here.
     pub unlisted: bool,
+    /// The feed keeps it out of the phone app (`hideInApp`): the panel may mark it; the phone never gets it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hide_in_app: bool,
+    /// Its icon as a picture (docs/plans/mobile-app.md): the feed's picture, else a built-in app's emoji. None — the
+    /// client draws its letter.
+    pub icon_url: Option<String>,
     /// An agent's card: its program and how to install it, its sign-in, its terms, whether it asks before commands.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<AgentCard>,
@@ -1560,6 +1571,34 @@ impl PackageCatalog {
         parse_feed(&text, &feed).ok()?.phrases.remove(package)?.remove(character)
     }
 
+    /// The feed as its copies here have it, nothing downloaded; None without a feed or a copy.
+    fn copy_here(&self) -> Option<Feed> {
+        let Some(Ok(url)) = self.url() else { return None };
+        self.copy(&url)
+    }
+
+    /// The packages the feed keeps out of the phone app (`hideInApp`), by its copies here.
+    pub fn hidden_in_app(&self) -> HashSet<String> {
+        self.copy_here()
+            .map(|feed| {
+                feed.newest().into_iter().filter(|entry| entry.hide_in_app).map(|entry| entry.id.clone()).collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// An installed package's icon as a picture (docs/plans/mobile-app.md): its preview from the feed when the picture
+    /// is here, else a built-in app's emoji.
+    pub fn icon_url(&self, id: &str) -> Option<String> {
+        let picture = self.copy_here().and_then(|feed| {
+            let newest = feed.newest();
+            let entry = newest.into_iter().find(|entry| entry.id == id)?;
+            let dir = self.preview_dir(entry);
+            self.preview_file(&dir, "image")
+                .map(|_| format!("/api/v1/packages/catalog/{}/preview/image?v={}", entry.id, entry.version))
+        });
+        picture.or_else(|| crate::icons::app_url(id))
+    }
+
     /// The catalog's connection cards as its copies have them (docs/plans/connections.md, §1): read in place, nothing
     /// downloaded. A card of the signed main feed is DuoWave's; one of an extra feed or an own source is checked for
     /// what such a source may not bring, and one that brings it is left out. A card for a newer DuoWave, a hidden one,
@@ -1601,6 +1640,7 @@ impl PackageCatalog {
                     "languages": entry.languages,
                     "locales": locales,
                     "connection": entry.connection,
+                    "hideInApp": entry.hide_in_app,
                 });
                 match Card::read(&value, source) {
                     Ok(card) => Some(card),
@@ -2438,6 +2478,11 @@ impl PackageCatalog {
     /// The catalog for the panel: every package of the feeds (its newest version) and how it stands here, and how each
     /// extra feed stands.
     pub async fn view(&self, refresh: bool) -> CatalogView {
+        self.view_for(refresh, false).await
+    }
+
+    /// The catalog for a client: in the phone app (`in_app`) without the packages the feed keeps out of it.
+    pub async fn view_for(&self, refresh: bool, in_app: bool) -> CatalogView {
         self.host.rescan();
         let feed = self.feed(refresh).await;
         let fetched_at = self
@@ -2475,6 +2520,7 @@ impl PackageCatalog {
                     // An unlisted package shows while the hidden developer option is on, or once it is installed
                     // here: its updates and its card are the household's.
                     .filter(|entry| !entry.unlisted || show_hidden || installed.contains_key(&entry.id))
+                    .filter(|entry| !(in_app && entry.hide_in_app))
                     .map(|entry| {
                         let mine = installed.get(&entry.id);
                         let (state, reason) = entry_state_at(entry, mine, placement, signed, free_mb, turbo_apps);
@@ -2502,7 +2548,9 @@ impl PackageCatalog {
                                 when: download.when.clone(),
                             }))
                             .collect();
+                        let image = self.preview_file(&dir, "image").map(|_| format!("{base}/image{version}"));
                         CatalogEntryView {
+                            icon_url: image.clone().or_else(|| crate::icons::app_url(&entry.id)),
                             id: entry.id.clone(),
                             kind: entry.kind,
                             version: entry.version.to_string(),
@@ -2520,7 +2568,7 @@ impl PackageCatalog {
                             min_gateway: entry.min_gateway.as_ref().map(ToString::to_string),
                             needs: entry.needs.clone(),
                             preview: PreviewView {
-                                image: self.preview_file(&dir, "image").map(|_| format!("{base}/image{version}")),
+                                image,
                                 samples: (1..=entry.samples.len())
                                     .filter(|n| self.preview_file(&dir, &format!("sample-{n}")).is_some())
                                     .map(|n| format!("{base}/{n}{version}"))
@@ -2551,6 +2599,7 @@ impl PackageCatalog {
                             on: (mine.is_some() && matches!(entry.kind, PackageKind::Plugin | PackageKind::App))
                                 .then(|| self.host.is_switched_on(&entry.id)),
                             unlisted: entry.unlisted,
+                            hide_in_app: entry.hide_in_app,
                             agent: entry.agent.clone(),
                             companions: entry.companions.clone(),
                             memory_mb: entry.memory_mb,
@@ -4354,6 +4403,40 @@ pub mod tests {
         let view = catalog.view(false).await;
         assert_eq!(ids(&view), ["arthur", "freeman"], "installed: its card and updates are the household's");
         assert_eq!(catalog.named("фримен", false), Some(("freeman".into(), true)));
+    }
+
+    /// A package the feed keeps out of the phone app (`hideInApp`) is listed for the panel, marked, and not for the
+    /// phone app; its icon is its picture, the same address as its preview.
+    #[tokio::test]
+    async fn a_package_kept_out_of_the_phone_app_is_listed_for_the_panel_only() {
+        let site = site().await;
+        let mut freeman = arthur("1.0.0");
+        freeman["id"] = json!("freeman");
+        freeman["title"] = json!("Фримен");
+        freeman["url"] = json!("freeman-1.0.0.vgp");
+        freeman["hideInApp"] = json!(true);
+        site.publish(&[
+            (arthur("1.0.0"), vgp(&character_manifest("arthur", "1.0.0"))),
+            (freeman, vgp(&character_manifest("freeman", "1.0.0"))),
+        ]);
+        let fixture = fixture(FeedSource::Url(site.url.clone()), Placement::Pc);
+        let catalog = &fixture.catalog;
+        let ids = |view: &CatalogView| view.packages.iter().map(|entry| entry.id.clone()).collect::<Vec<_>>();
+
+        let panel = catalog.view(false).await;
+        assert_eq!(ids(&panel), ["arthur", "freeman"]);
+        let freeman = panel.packages.iter().find(|entry| entry.id == "freeman").unwrap();
+        assert!(freeman.hide_in_app, "the panel may mark it");
+        let arthur = panel.packages.iter().find(|entry| entry.id == "arthur").unwrap();
+        assert!(!arthur.hide_in_app);
+        assert_eq!(arthur.icon_url, arthur.preview.image, "its picture is its icon");
+        assert_eq!(serde_json::to_value(arthur).unwrap().get("hideInApp"), None, "said only when kept out");
+
+        let phone = catalog.view_for(false, true).await;
+        assert_eq!(ids(&phone), ["arthur"], "the phone app does not get it");
+        assert_eq!(catalog.hidden_in_app(), HashSet::from(["freeman".to_string()]));
+        assert_eq!(catalog.icon_url("arthur"), arthur.icon_url, "an installed one finds the same picture");
+        assert_eq!(catalog.icon_url("nobody"), None);
     }
 
     #[tokio::test]

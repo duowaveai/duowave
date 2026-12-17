@@ -64,7 +64,7 @@ fn manager(caller: &Caller) -> Result<(), ApiError> {
 
 pub async fn view(Uses(mcp): Uses<Arc<McpService>>, caller: Caller) -> ApiResult<McpView> {
     caller.permitted(CONNECTORS_VIEW)?;
-    Ok(ok(mcp.view()))
+    Ok(ok(mcp.view_for(crate::client::in_phone_app(&caller))))
 }
 
 pub async fn add(
@@ -73,6 +73,14 @@ pub async fn add(
     Body(input): Body<McpServerInput>,
 ) -> ApiResult<McpServerView> {
     manager(&caller)?;
+    // A card the feed keeps out of the phone app is not connected from there (docs/plans/mobile-app.md).
+    if crate::client::in_phone_app(&caller) {
+        if let Some(super::mcp_import::Json::String(id)) = &input.preset {
+            if mcp.cards().find(Some(id)).is_some_and(|card| card.hide_in_app) {
+                return Err(ApiError::forbidden(crate::tr!(plugins::not_from_the_phone_app)));
+            }
+        }
+    }
     Ok(created(mcp.add(&input, caller.actor())?))
 }
 

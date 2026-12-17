@@ -135,7 +135,7 @@ pub async fn catalog(
     RawQuery(query): RawQuery,
 ) -> ApiResult<CatalogView> {
     caller.permitted(STATION_VIEW)?;
-    Ok(ok(catalog.view(refresh(query.as_deref())).await))
+    Ok(ok(catalog.view_for(refresh(query.as_deref()), crate::client::in_phone_app(&caller)).await))
 }
 
 #[derive(Debug, Deserialize)]
@@ -238,6 +238,9 @@ pub async fn install(
     Body(body): Body<InstallBody>,
 ) -> ApiResult<Value> {
     let actor = may_handle(&caller, catalog.kind_of(&id).await)?;
+    if crate::client::in_phone_app(&caller) && catalog.hidden_in_app().contains(&id) {
+        return Err(ApiError::forbidden(crate::tr!(plugins::not_from_the_phone_app)));
+    }
     let view = catalog.install(&id, body.version.as_deref(), false, actor.clone()).await?;
     let rights_later = body.rights && approve_rights(&plugins, &bus, &caller, &id, actor.clone());
     let view = if body.on { catalog.switch_on(&id, view, actor).await? } else { view };
@@ -378,12 +381,24 @@ fn seen(plugins: &PluginHost, principal: &crate::core::identity::Principal, id: 
 }
 
 /// The packages. A person who is not an admin does not see the apps whose widgets are not for them; an admin sees
-/// every package, to manage it, while its widgets stay closed to them (audience.rs).
-pub async fn list(Uses(plugins): Uses<Arc<PluginHost>>, caller: Caller) -> ApiResult<PackagesView> {
+/// every package, to manage it, while its widgets stay closed to them (audience.rs). The phone app does not see the
+/// ones the feed keeps out of it (`hideInApp`). Each has its icon as a picture when there is one (`iconUrl`).
+pub async fn list(
+    Uses(plugins): Uses<Arc<PluginHost>>,
+    Uses(catalog): Uses<Arc<PackageCatalog>>,
+    caller: Caller,
+) -> ApiResult<PackagesView> {
     let principal = caller.permitted(CONNECTORS_VIEW)?.clone();
     let mut view = plugins.view().await;
     if principal.role != Some(Role::Admin) {
         view.packages.retain(|package| plugins.seen_by(&package.id, &principal));
+    }
+    if crate::client::in_phone_app(&caller) {
+        let hidden = catalog.hidden_in_app();
+        view.packages.retain(|package| !hidden.contains(&package.id));
+    }
+    for package in &mut view.packages {
+        package.icon_url = catalog.icon_url(&package.id);
     }
     Ok(ok(view))
 }
@@ -927,6 +942,22 @@ mod tests {
         let mut caller = Caller::local(Arc::new(Gateless), Some(who.clone()));
         caller.zone = zone;
         caller
+    }
+
+    /// The phone app names itself `android` or `ios`; the panel names nothing and the pill `strip`.
+    #[test]
+    fn the_phone_app_is_known_by_its_name() {
+        let named = |value: Option<&str>| {
+            let mut caller = Caller::local(Arc::new(Gateless), None);
+            if let Some(value) = value {
+                caller.headers.insert(crate::client::CLIENT_HEADER, value.parse().unwrap());
+            }
+            crate::client::in_phone_app(&caller)
+        };
+        assert!(named(Some("ios/1.0; parts=big,cap,rows")));
+        assert!(named(Some("Android/2.3")));
+        assert!(!named(None), "the panel");
+        assert!(!named(Some("strip")), "the pill");
     }
 
     /// Owner 17.12 (docs/plans/security-later.md): outside the home the admin installs, updates and removes code from

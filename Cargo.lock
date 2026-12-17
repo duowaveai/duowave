@@ -1382,7 +1382,7 @@ checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 
 [[package]]
 name = "duowave"
-version = "0.37.3"
+version = "0.37.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1432,7 +1432,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-apps"
-version = "0.37.3"
+version = "0.37.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1491,7 +1491,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-base"
-version = "0.37.3"
+version = "0.37.4"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -1536,7 +1536,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-brain"
-version = "0.37.3"
+version = "0.37.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1575,7 +1575,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-capture"
-version = "0.37.3"
+version = "0.37.4"
 dependencies = [
  "cpal",
  "libc",
@@ -1591,7 +1591,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-dictation"
-version = "0.37.3"
+version = "0.37.4"
 dependencies = [
  "anyhow",
  "arboard",
@@ -1618,7 +1618,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-door"
-version = "0.37.3"
+version = "0.37.4"
 dependencies = [
  "futures",
  "serde",
@@ -1628,7 +1628,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-ears"
-version = "0.37.3"
+version = "0.37.4"
 dependencies = [
  "anyhow",
  "axum",
@@ -1676,7 +1676,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-hearing"
-version = "0.37.3"
+version = "0.37.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1701,7 +1701,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-home"
-version = "0.37.3"
+version = "0.37.4"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -1748,7 +1748,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-meetings"
-version = "0.37.3"
+version = "0.37.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1769,7 +1769,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-pc"
-version = "0.37.3"
+version = "0.37.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1833,7 +1833,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-rights"
-version = "0.37.3"
+version = "0.37.4"
 dependencies = [
  "anyhow",
  "axum",
@@ -1862,7 +1862,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-search"
-version = "0.37.3"
+version = "0.37.4"
 dependencies = [
  "charabia",
  "duowave-base",
@@ -1874,7 +1874,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-sense"
-version = "0.37.3"
+version = "0.37.4"
 dependencies = [
  "async-trait",
  "duowave-base",
@@ -1887,7 +1887,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-voice"
-version = "0.37.3"
+version = "0.37.4"
 dependencies = [
  "anyhow",
  "axum",

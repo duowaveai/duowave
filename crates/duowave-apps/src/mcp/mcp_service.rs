@@ -303,6 +303,9 @@ pub struct McpServerView {
     pub title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub brand: Option<String>,
+    /// Its icon as a picture for the phone app (src/icons): its brand's mark, else its card's own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon_url: Option<String>,
     /// Where its card comes from: `built-in`, `catalog`, `extra` or `own`; `registry`: a find of the open registry, not
     /// checked by DuoWave; none: added by hand.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1223,6 +1226,12 @@ impl McpService {
     // The panel.
 
     pub fn view(&self) -> McpView {
+        self.view_for(false)
+    }
+
+    /// The connections for a client: in the phone app (`in_app`) without the cards the feed keeps out of it, nor the
+    /// servers made from them.
+    pub fn view_for(&self, in_app: bool) -> McpView {
         let cards = self.cards();
         let exchange = self.exchange();
         let ha = self.home_url();
@@ -1232,10 +1241,16 @@ impl McpService {
             .all()
             .iter()
             .filter(|card| programs || card.transport() == TransportKind::Http)
+            .filter(|card| !(in_app && card.hide_in_app))
             .map(|card| card.view(ha.as_deref(), exchange.as_ref()))
             .collect();
         let inner = self.lock();
-        let servers: Vec<McpServerView> = inner.rows.iter().map(|row| self.server_view(&inner, row)).collect();
+        let servers: Vec<McpServerView> = inner
+            .rows
+            .iter()
+            .filter(|row| !(in_app && row.card.as_ref().is_some_and(|card| card.hide_in_app)))
+            .map(|row| self.server_view(&inner, row))
+            .collect();
         McpView {
             presets,
             callback: self.callback.clone(),
@@ -2961,6 +2976,7 @@ impl McpService {
             preset: preset.map(|card| card.id.clone()).or_else(|| row.preset.clone()),
             title: row.title.clone(),
             brand: preset.and_then(|p| p.body.brand.clone()),
+            icon_url: crate::icons::connection_url(preset.and_then(|p| p.body.brand.as_deref()), preset),
             source: preset.map(|card| card.source.name()).or(row.config.registry.as_ref().map(|_| "registry")),
             sign_in,
             own_key: oauth.then(|| own_key(&self.secrets, &row.id)).flatten().map(|key| OwnKeyView {
@@ -4682,6 +4698,34 @@ pub mod tests {
         assert_eq!(added.id, "linear", "its id from its English title");
         let firms = s.mcp.add(&input(json!({ "preset": "p-ba9876543210", "enabled": false })), None).unwrap();
         assert!(!firms.agents && firms.source == Some("own"), "an own source's card keeps agents off");
+    }
+
+    /// A card the feed keeps out of the phone app (`hideInApp`): the panel offers it and lists the server made from
+    /// it; the phone app gets neither.
+    #[test]
+    fn a_card_kept_out_of_the_phone_app_and_its_server_are_not_listed_there() {
+        let s = setup();
+        let mut hidden = card_entry(
+            "p-0123456789ab",
+            "1.0.0",
+            json!({ "transport": "http", "url": "https://mcp.linear.app/mcp", "auth": "oauth", "category": "tasks",
+                "brand": "notion" }),
+        );
+        hidden["hideInApp"] = json!(true);
+        let card = Card::read(&hidden, mcp_cards::Source::Main { signed: true }).unwrap();
+        s.mcp.set_catalog_cards(Arc::new(move || vec![card.clone()]));
+        let added = s.mcp.add(&input(json!({ "preset": "p-0123456789ab", "enabled": false })), None).unwrap();
+        let ids = |view: &McpView| {
+            let presets: Vec<String> =
+                view.presets.iter().filter_map(|card| card["id"].as_str().map(str::to_string)).collect();
+            let servers: Vec<String> = view.servers.iter().map(|server| server.id.clone()).collect();
+            (presets.contains(&"p-0123456789ab".to_string()), servers.contains(&added.id))
+        };
+        let panel = s.mcp.view_for(false);
+        assert_eq!(ids(&panel), (true, true));
+        let server = panel.servers.iter().find(|server| server.id == added.id).unwrap();
+        assert_eq!(server.icon_url, Some(format!("/api/v1/icons/brand/notion?v={}", crate::VERSION)));
+        assert_eq!(ids(&s.mcp.view_for(true)), (false, false), "the phone app gets neither");
     }
 
     /// The connection events written, as JSON.

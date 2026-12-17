@@ -1031,6 +1031,13 @@ mod tests {
         let done = CancellationToken::new();
         tokio::spawn(run(relay(places, None), from_page, to_page, done.clone()));
         next(&mut page, "hello").await;
+        // The note only after the renew: sent before it, it would go with the old token ahead of «resume».
+        for _ in 0..500 {
+            if asked.load(Ordering::SeqCst) >= 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
         page_in.send(json!({ "t": "on", "d": "mac:out-1", "n": 60, "v": 90 })).await.unwrap();
         for _ in 0..500 {
             if sent.lock().unwrap().len() >= 2 {

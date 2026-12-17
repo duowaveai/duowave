@@ -1111,7 +1111,8 @@ mod tests {
     }
 
     fn wait_for(gateway: &Gateway, phase: Phase) {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        // A cold start on a busy CI machine takes longer than at home.
+        let deadline = Instant::now() + Duration::from_secs(30);
         while gateway.status().phase != phase && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(50));
         }

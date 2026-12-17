@@ -291,6 +291,7 @@ struct State {
     failures: Vec<Instant>,
     next_try: Option<Instant>,
     /// When the download's or the unpacking's progress was last told (`own-agent.changed`).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     progress_told: Option<Instant>,
 }
 
@@ -337,6 +338,7 @@ const HOME_KEY: &str = "own-agent:home-key";
 const FAILURES: usize = 3;
 const FAILURE_WINDOW: Duration = Duration::from_secs(300);
 /// How often a download's or an unpacking's progress is told at most (`own-agent.changed`).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 const PROGRESS_TOLD: Duration = Duration::from_secs(2);
 /// How long the agent may take to answer after the machine started (Hermes's first start seeds its home).
 const AGENT_READY: Duration = Duration::from_secs(240);
@@ -698,6 +700,7 @@ impl OwnAgent {
     }
 
     /// The download's or the unpacking's progress, told at most each `PROGRESS_TOLD`; a new phase at once.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn progress(&self, phase: Phase, bytes: u64, total: u64) {
         let mut state = locked(&self.state);
         let changed = state.phase != Some(phase);

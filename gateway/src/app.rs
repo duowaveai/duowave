@@ -2647,6 +2647,7 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(crate::mcp::agent_model::routes())
         .merge(crate::oauth::routes())
         .merge(crate::plugins::routes())
+        .merge(crate::icons::routes())
         .merge(crate::bus::routes::routes())
         .merge(crate::client::routes())
         .merge(crate::client::chat::routes())
