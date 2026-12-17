@@ -20,6 +20,8 @@ const PANEL = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const GLASS_CSS = join(PANEL, 'src/ui/glass.css');
 const OUT_TS = join(PANEL, 'src/brand-icons.ts');
 const OUT_CSS = join(PANEL, 'src/brand-icons.css');
+/** Те же знаки для шлюза: хаб отдаёт знак телефону картинкой (docs/plans/mobile-app.md). */
+const OUT_JSON = join(PANEL, '../crates/duowave-apps/src/icons/brand-icons.json');
 /** Фон значка строки, посчитанный по glass.css, пока темы были в нём: «ночь» и «туман». */
 const SLOT_FALLBACK = { dark: '#2F3135', light: '#FDFEFD' };
 
@@ -92,11 +94,12 @@ for (const mark of marks) {
 const files = [
     [OUT_TS, typescript()],
     [OUT_CSS, stylesheet()],
+    [OUT_JSON, gatewayJson()],
 ];
 if (options.check) {
     const stale = files.filter(([file, text]) => !existsSync(file) || readFileSync(file, 'utf8') !== text);
     for (const [file] of stale) console.error(`устарел: ${file} — запустите скрипт без --check`);
-    if (!stale.length) console.log('brand-icons.ts и brand-icons.css совпадают с источниками');
+    if (!stale.length) console.log('brand-icons.ts, brand-icons.css и brand-icons.json шлюза совпадают с источниками');
     process.exit(stale.length ? 1 : 0);
 }
 for (const [file, text] of files) writeFileSync(file, text);
@@ -406,6 +409,23 @@ function typescript() {
     }
     out.push('};', '');
     return out.join('\n');
+}
+
+/** Знаки для шлюза: контур, правило заливки, рамка и цвет каждой темы (null — цвет текста). */
+function gatewayJson() {
+    const brands = Object.fromEntries(
+        marks.map((mark) => [
+            mark.id,
+            {
+                path: mark.path,
+                ...(mark.fillRule ? { fillRule: mark.fillRule } : {}),
+                ...(mark.viewBox ? { viewBox: mark.viewBox } : {}),
+                dark: mark.dark.colour ?? null,
+                light: mark.light.colour ?? null,
+            },
+        ]),
+    );
+    return `${JSON.stringify({ sources: [`${SIMPLE.pkg}@${SIMPLE.version}`, `${LOBE.pkg}@${LOBE.version}`], brands }, null, 1)}\n`;
 }
 
 function stylesheet() {

@@ -2,7 +2,8 @@
 /**
  * Значки встроенных приложений и подключений без знака бренда: цветные плоские значки Fluent Emoji (Microsoft, MIT).
  * Скачивает закреплённый набор @iconify-json/fluent-emoji-flat, берёт из него только выбранные значки и пишет
- * src/app-icons.ts; те же входы всегда дают тот же файл: версия закреплена, в выводе нет дат.
+ * src/app-icons.ts и тот же набор для шлюза — crates/duowave-apps/src/icons/app-icons.json (хаб отдаёт значок телефону
+ * картинкой, docs/plans/mobile-app.md); те же входы всегда дают те же файлы: версия закреплена, в выводе нет дат.
  *
  *   node panel/scripts/app-icons.mjs                скачать и записать
  *   node panel/scripts/app-icons.mjs --cache DIR    скачанное — в DIR; в следующий раз оттуда, без сети
@@ -17,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 
 const PANEL = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(PANEL, 'src/app-icons.ts');
+const OUT_JSON = join(PANEL, '../crates/duowave-apps/src/icons/app-icons.json');
 const SOURCE = {
     title: 'Fluent Emoji (Flat)',
     pkg: '@iconify-json/fluent-emoji-flat',
@@ -117,15 +119,27 @@ const lines = [
     '',
 ];
 const text = lines.join('\n');
+// Для шлюза: рисунки и какой значок у какого id, без комментариев.
+const json = `${JSON.stringify(
+    {
+        source: `${SOURCE.pkg}@${SOURCE.version}`,
+        shapes: Object.fromEntries(shapes.map((shape) => [shape.icon, { viewBox: shape.viewBox, body: shape.body }])),
+        icons: Object.fromEntries(ICONS.map(([id, icon]) => [id, icon])),
+    },
+    null,
+    1,
+)}\n`;
+const files = [
+    [OUT, text],
+    [OUT_JSON, json],
+];
 
 if (check) {
-    const now = existsSync(OUT) ? readFileSync(OUT, 'utf8') : '';
-    if (now !== text) {
-        console.error('src/app-icons.ts устарел: запустите node panel/scripts/app-icons.mjs');
-        process.exit(1);
-    }
-    console.log('src/app-icons.ts в порядке');
+    const stale = files.filter(([file, want]) => (existsSync(file) ? readFileSync(file, 'utf8') : '') !== want);
+    for (const [file] of stale) console.error(`${file} устарел: запустите node panel/scripts/app-icons.mjs`);
+    if (stale.length) process.exit(1);
+    console.log('src/app-icons.ts и app-icons.json шлюза в порядке');
 } else {
-    writeFileSync(OUT, text);
-    console.log(`src/app-icons.ts: ${ICONS.length} значков, ${shapes.length} рисунков, ${text.length} байт`);
+    for (const [file, want] of files) writeFileSync(file, want);
+    console.log(`src/app-icons.ts: ${ICONS.length} значков, ${shapes.length} рисунков, ${text.length} байт; app-icons.json шлюза: ${json.length} байт`);
 }

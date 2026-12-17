@@ -320,7 +320,7 @@ async fn an_apps_widgets_are_shown_and_called_only_inside_its_audience() {
     let listed = |caller: Caller| {
         let app = app.clone();
         async move {
-            let view = list(Uses::of(&app), caller).await.unwrap().1;
+            let view = list(Uses::of(&app), Uses::of(&app), caller).await.unwrap().1;
             let mut ids: Vec<String> = view
                 .packages
                 .iter()

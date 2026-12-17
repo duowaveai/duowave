@@ -3,6 +3,14 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.37.4 — 17.12.2026
+
+- **The phone app gets icons.** The catalog, the installed apps and the connections name each icon as a picture on the
+  hub: an app's own picture, a built-in app's emoji or a service's mark, the same as the panel shows.
+- **The catalog can keep a package out of the phone app.** Such a package or connection is not shown in the app and is
+  not installed from it; the panel on the computer shows it as before.
+- **The checks pass again on Linux and Windows.** Three tests that waited too little are put right.
+
 ## 0.37.3 — 17.12.2026
 
 - **The admin installs and builds apps away from home.** From the phone or «Внешний пульт» an admin installs from the

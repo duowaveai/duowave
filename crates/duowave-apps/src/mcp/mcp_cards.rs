@@ -242,6 +242,9 @@ pub struct Card {
     pub locales: BTreeMap<String, Texts>,
     pub body: Connection,
     pub source: Source,
+    /// The feed keeps it out of the phone app (`hideInApp`, docs/plans/mobile-app.md): not offered there, nor connected
+    /// from there.
+    pub hide_in_app: bool,
 }
 
 /// How the hub signs in with DuoWave's own app at a service: by itself, or through the exchange.
@@ -288,7 +291,8 @@ impl Card {
             .unwrap_or_default();
         let body = entry.get("connection").cloned().ok_or("connection")?;
         let body: Connection = serde_json::from_value(body).map_err(|error| format!("connection: {error}"))?;
-        let card = Card { id, version, title, description, languages, locales, body, source };
+        let hide_in_app = entry.get("hideInApp").and_then(Value::as_bool).unwrap_or(false);
+        let card = Card { id, version, title, description, languages, locales, body, source, hide_in_app };
         card.check()?;
         Ok(card)
     }
@@ -538,6 +542,11 @@ impl Card {
         put(&mut view, "replaces", json!(body.replaces));
         put(&mut view, "builtIn", json!(body.built_in));
         put(&mut view, "icon", json!(body.icon));
+        // The icon as a picture for the phone app (src/icons): the brand's mark, else the card's own.
+        put(&mut view, "iconUrl", json!(crate::icons::card_url(self)));
+        if self.hide_in_app {
+            view["hideInApp"] = json!(true);
+        }
         put(&mut view, "checked", json!(body.checked));
         if !body.long.is_empty() {
             view["long"] = json!(body.long);
@@ -728,6 +737,32 @@ mod tests {
 
     fn other(own: bool) -> Source {
         Source::Other { feed: "https://feed.example/catalog.json".into(), publisher: "firm".into(), own }
+    }
+
+    /// A card names its icon as a picture for the phone app: its brand's mark first, as the panel draws it, else its own
+    /// path, else none; and whether the feed keeps it out of the phone app.
+    #[test]
+    fn a_card_names_its_icon_and_whether_the_phone_app_gets_it() {
+        let version = crate::VERSION;
+        let mut branded = by_address();
+        branded["brand"] = json!("notion");
+        branded["icon"] = json!({ "path": "M0 0h24v24H0z" });
+        let card = Card::read(&entry(branded), Source::Main { signed: true }).unwrap();
+        assert_eq!(card.view(None, None)["iconUrl"], json!(format!("/api/v1/icons/brand/notion?v={version}")));
+        assert!(!card.hide_in_app && card.view(None, None).get("hideInApp").is_none());
+
+        let mut own = by_address();
+        own["brand"] = json!("no-such-brand");
+        own["icon"] = json!({ "path": "M0 0h24v24H0z" });
+        let mut hidden = entry(own);
+        hidden["hideInApp"] = json!(true);
+        let card = Card::read(&hidden, Source::Main { signed: true }).unwrap();
+        let view = card.view(None, None);
+        assert_eq!(view["iconUrl"], json!("/api/v1/icons/card/p-0123456789ab?v=1.2.0"));
+        assert!(card.hide_in_app && view["hideInApp"] == json!(true));
+
+        let bare = Card::read(&entry(by_address()), Source::Main { signed: true }).unwrap();
+        assert!(bare.view(None, None).get("iconUrl").is_none(), "no mark: the client draws its letter");
     }
 
     /// A server inside the hub is code of the hub's own: only DuoWave's cards name one, and only one there is.

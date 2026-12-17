@@ -3489,6 +3489,7 @@ with `{ROOM}` set to its name.",
                 .map(|package| format!("/panel-plugins/{}/{}/{file}", plugin.id, package.version()))
         };
         PackageView {
+            icon_url: None,
             runs_at,
             origin,
             removable: origin.removable(),
@@ -4097,6 +4098,10 @@ pub struct SettingView {
 pub struct PackageView {
     /// The package's kind: a plugin, or a package of another kind this host lists and does not run.
     pub kind: Option<PackageKind>,
+    /// Its icon as a picture (docs/plans/mobile-app.md), filled by `GET /api/v1/packages` from the catalog's copy: the
+    /// feed's picture, else a built-in app's emoji.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon_url: Option<String>,
     /// Its engine: what the panel says to people instead of the kind — in the gateway (js, wasm), beside it on the
     /// computer (process), in the network (mcp). docs/ARCHITECTURE.md, «Как называем и где работает».
     #[serde(skip_serializing_if = "Option::is_none")]

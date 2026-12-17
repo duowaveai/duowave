@@ -1114,5 +1114,7 @@
   "set_does_not": "The set does not name this.",
   "github_link_or": "A GitHub link or a plugin folder is needed.",
   "app_app_waits": "The app “{app}” waits for its setting: {needs}.",
-  "app_app_waits_for": "The app “{app}” waits for its setting: {needs}. The same can be connected in Connections: {ways}."
+  "app_app_waits_for": "The app “{app}” waits for its setting: {needs}. The same can be connected in Connections: {ways}.",
+  "not_from_the_phone_app": "This is added only in the panel on a computer, not from the phone app.",
+  "no_such_icon": "No such icon."
 }

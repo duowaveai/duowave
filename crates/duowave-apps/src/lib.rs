@@ -23,6 +23,8 @@ pub mod bus;
 pub mod capabilities;
 pub mod client;
 pub mod connectors;
+/// Icons as pictures for the phone app (`iconUrl`).
+pub mod icons;
 pub mod mcp;
 pub mod midi;
 pub mod plugins;

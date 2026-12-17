@@ -68,6 +68,13 @@ const STRIP: &str = "strip";
 /// A card's buttons: as many as `bus/cards.rs` allows.
 const BUTTONS: usize = 4;
 
+/// The request comes from the phone app (docs/plans/mobile-app.md): the phone's own line (`Caller::phone`), or a client
+/// that names itself `android` or `ios`. The packages and connections the feed keeps out of the app (`hideInApp`) are
+/// neither listed nor installed for it.
+pub fn in_phone_app(caller: &Caller) -> bool {
+    caller.phone() || matches!(Client::from_headers(&caller.headers).name.as_str(), "android" | "ios")
+}
+
 /// Who asks: the panel (no header) draws every part; another client the parts it names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Client {
