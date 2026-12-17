@@ -112,6 +112,8 @@ const id: PartialTranslation<typeof ru> = {
     pillWaits: 'menunggu Anda',
     pillSpeaker: 'speaker',
     pillSpeakerHears: 'Speaker mendengarkan',
+    pillPhone: 'ponsel',
+    pillPhoneHears: 'Ponsel mendengarkan',
     pillDone: 'selesai',
     pillFailed: 'gagal',
     pillJustNow: 'baru saja',

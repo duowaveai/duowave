@@ -31,8 +31,9 @@ use crate::storage::Db;
 use crate::updates::UpdatesService;
 
 pub mod links;
-pub mod tools;
 /// The computer's own voice channel, wired to the gateway (docs/plans/audio-interface-3.md, part К).
+pub mod phone_talk;
+pub mod tools;
 pub mod voice;
 
 #[cfg(test)]
@@ -120,6 +121,8 @@ pub struct Computer {
     pub voice: std::sync::OnceLock<Arc<crate::channel::VoiceChannel>>,
     /// Where the ear's sound waits for the word's program (К10, channel/share.rs).
     pub voice_share: std::sync::OnceLock<u16>,
+    /// The talks through the home's phones (docs/plans/phone-ear.md, stage 2; src/computer/phone_talk.rs).
+    pub phone_talks: Arc<crate::channel::phone::PhoneTalks>,
     /// The built-in agent in its own Linux machine (own_agent, docs/plans/own-agent/home-agent.md, stage 1).
     pub own_agent: Arc<own_agent::OwnAgent>,
     /// Dictation in any program (docs/plans/dictation.md): the app gives its hands through the port.
@@ -692,6 +695,7 @@ impl Building {
             home,
             voice: std::sync::OnceLock::new(),
             voice_share: std::sync::OnceLock::new(),
+            phone_talks: crate::channel::phone::PhoneTalks::new(),
             own_agent: self.own_agent.expect(MADE),
             dictation: self.dictation.expect(MADE),
             meetings: self.meetings.expect(MADE),
@@ -882,6 +886,8 @@ pub fn attach(app: &Arc<App>) {
     }
     // The computer's own ear and voice, when the app gave its audio port (part К).
     voice::attach(app);
+    // The talk through the home's phones: every hub but the station, a server too (docs/plans/phone-ear.md, stage 2).
+    phone_talk::attach(app);
     // Dictation hears in the cloud only when the person chose it (docs/plans/dictation.md, principle 2).
     pc.dictation.set_hearings(dictation::hearing::Hearings {
         local: pc.local_asr.clone(),
@@ -1102,6 +1108,7 @@ provides! {
     link: Arc<helpers::link_serve::LinkServer>,
     dial: Arc<helpers::dial_in::DialIn>,
     dial_out: Arc<helpers::dial_out::DialOut>,
+    phone_talks: Arc<crate::channel::phone::PhoneTalks>,
 }
 
 impl Provides<home_server::serve::Door> for App {

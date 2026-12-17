@@ -1487,6 +1487,9 @@ export interface TouchSettings {
     tightOk: boolean;
     /** «Кто может вызывать голосом» → «Вы и колонки дома»: «На компьютере …» said to a station commands this screen. */
     stations: boolean;
+    /** «Телефоны» (docs/plans/phone-ear.md, decision 4): a phrase said into a phone of the home commands this screen. A
+     * gateway before it has none: off. */
+    phones?: boolean;
     /** «Модель засыпает»: after this many quiet minutes the server ends and gives its memory back; 0 — never. */
     sleepMinutes: number;
     /** «Слушать дальше после команды» (docs/plans/continuous-talk.md, А2): a command by voice keeps listening. A gateway

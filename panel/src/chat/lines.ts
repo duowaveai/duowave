@@ -104,9 +104,10 @@ export type SaidMark = { t: 'voice'; place?: string } | { t: 'phone' } | { t: 't
 export function saidOf(line: Pick<ChatLineView, 'who' | 'via' | 'channel' | 'place'>): SaidMark | null {
     if (line.who !== 'person') return null;
     if (line.channel === 'telegram') return { t: 'telegram' };
+    // Said or typed into a phone (docs/plans/phone-ear.md, stage 2): the phone's mark, not the microphone's.
+    if (line.channel === 'phone') return { t: 'phone' };
     // A speaker always hears: an old line of a speaker has no `via` and is still said aloud.
     if (line.via === 'voice' || line.channel === 'speaker') return { t: 'voice', place: line.place || undefined };
-    if (line.channel === 'phone') return { t: 'phone' };
     return null;
 }
 

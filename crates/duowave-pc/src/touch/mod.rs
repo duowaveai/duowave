@@ -100,6 +100,10 @@ pub struct TouchSettings {
     /// station could.
     #[serde(default)]
     pub stations: bool,
+    /// «Телефоны» (docs/plans/phone-ear.md, decision 4): a phrase said into a phone of the home commands this screen,
+    /// at home and away. Off by default, as for the stations. A dangerous step still waits for the computer.
+    #[serde(default)]
+    pub phones: bool,
     /// «Модель засыпает»: after this many quiet minutes the Dexter server ends and gives its memory back; 0 — never
     /// (the owner, 16.12: «я бы дал больше … и выключить засыпание вообще»).
     #[serde(default = "sleep_default")]
@@ -125,6 +129,7 @@ impl Default for TouchSettings {
             key: key_default(),
             tight_ok: false,
             stations: false,
+            phones: false,
             sleep_minutes: sleep_default(),
             listen_on: true,
             aloud: true,
@@ -400,6 +405,9 @@ impl TouchService {
         if let Some(stations) = given.get("stations") {
             next.stations =
                 stations.as_bool().ok_or_else(|| ApiError::bad_request(crate::tr!(touch::stations_true_or)))?;
+        }
+        if let Some(phones) = given.get("phones") {
+            next.phones = phones.as_bool().ok_or_else(|| ApiError::bad_request(crate::tr!(touch::phones_true_or)))?;
         }
         if let Some(listen_on) = given.get("listenOn") {
             next.listen_on =
@@ -728,6 +736,11 @@ impl crate::talk::touch::TouchSocket for TouchService {
     fn stations(&self) -> bool {
         let settings = self.settings();
         settings.on && settings.stations
+    }
+
+    fn phones(&self) -> bool {
+        let settings = self.settings();
+        settings.on && settings.phones
     }
 
     fn acting(&self) -> Option<crate::talk::touch::Acting> {

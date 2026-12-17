@@ -276,12 +276,17 @@ export function cardButtons(card: ClientCardView['card']): { buttons: CardButton
 /** The device of the computer's own ear in the journal (the gateway's `core::origin::COMPUTER`). */
 const COMPUTER_EAR = 'computer';
 
+/** The device of a talk through a phone begins so (the gateway's `core::origin::PHONE_PREFIX`). */
+const PHONE_EAR = 'phone:';
+
 /** How a speaker's question goes, as the island shows it while the computer's own ear is quiet. */
 export interface SpeakerTurn {
     phase: 'listen' | 'think' | 'speak' | 'answered';
     /** The words heard so far. */
     you: string;
     answer: string;
+    /** Said into a phone (docs/plans/phone-ear.md, stage 2), not to a speaker: the island says «телефон». */
+    phone: boolean;
 }
 
 /**
@@ -295,12 +300,13 @@ export function speakerTurn(requests: RequestView[], now: number): SpeakerTurn |
     if (!trip) return null;
     const you = (trip.text ?? trip.partial ?? '').trim();
     const answer = (trip.answer ?? '').trim();
+    const phone = trip.device.startsWith(PHONE_EAR);
     if (trip.status === 'active') {
         const phase = trip.phase === 'think' || trip.phase === 'tool' ? 'think' : trip.phase === 'speak' || trip.phase === 'play' ? 'speak' : 'listen';
-        return { phase, you, answer };
+        return { phase, you, answer, phone };
     }
     const started = Date.parse(trip.startedAt);
     if (!answer || !Number.isFinite(started)) return null;
     const ended = started + (trip.ms ?? 0);
-    return now < ended + readMs(answer) ? { phase: 'answered', you, answer } : null;
+    return now < ended + readMs(answer) ? { phase: 'answered', you, answer, phone } : null;
 }

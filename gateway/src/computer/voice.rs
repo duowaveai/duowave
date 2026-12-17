@@ -58,8 +58,18 @@ pub fn attach(app: &Arc<App>) {
     }
     let parts: crate::talk::Parts = Provides::provide(app.as_ref());
     // The switch picks ours or the talk layer's stand-in per phrase (docs/plans/thinking.md, «implementation»).
-    let local =
-        crate::links::thinking::door(app, Arc::new(TalkThinking::new(parts, app.personas.clone(), people(app))));
+    // The computer's own «Готово»: of the works its ear began, unless its person talks on a phone now (decision 1 of
+    // docs/plans/phone-ear.md: «Готово» goes where the person talks).
+    let ears = {
+        let talks = Arc::downgrade(&app.pc.phone_talks);
+        Arc::new(move |origin: &crate::core::origin::Origin| {
+            origin.device == COMPUTER && talks.upgrade().and_then(|talks| talks.computer_notices_to()).is_none()
+        })
+    };
+    let local = crate::links::thinking::door(
+        app,
+        Arc::new(TalkThinking::for_ears(parts, app.personas.clone(), people(app), ears)),
+    );
     // The «Готово» of the hub's works this channel's phrases began: their changes come on the hub's live channel,
     // which this gateway relays to its panels anyway.
     let peers = Arc::downgrade(app);
@@ -87,14 +97,14 @@ pub fn attach(app: &Arc<App>) {
             let db = app.db.clone();
             Arc::new(move |event| db.course().write(event))
         },
-        says_work: {
-            let app = Arc::downgrade(app);
-            Arc::new(move |work: &str| {
-                let Some(app) = app.upgrade() else { return true };
-                let screen =
-                    app.talk.works.get(work).is_some_and(|work| work.executor == super::touch::work::TOUCH_EXECUTOR);
-                !screen || app.pc.touch.settings().aloud
-            })
+        says_work: says_work(app),
+        place: crate::channel::computer_place(),
+        own: None,
+        // A press, a word, a session's button: the person's talk on their phone ends (docs/plans/phone-ear.md,
+        // decision 1).
+        took: {
+            let talks = app.pc.phone_talks.clone();
+            Arc::new(move |person| talks.took_on_computer(person.as_deref()))
         },
     });
     if app.pc.voice.set(channel.clone()).is_err() {
@@ -124,6 +134,17 @@ pub fn attach(app: &Arc<App>) {
             Err(error) => tracing::warn!(target: "talk", "the ear's sound for the word did not open its port: {error}"),
         }
     });
+}
+
+/// Whether a work's notice is said: the screen's own «Отвечать голосом» for its works (docs/plans/continuous-talk.md,
+/// А5); the computer's and a phone's channel read it the same way.
+pub(super) fn says_work(app: &Arc<App>) -> Arc<dyn Fn(&str) -> bool + Send + Sync> {
+    let app = Arc::downgrade(app);
+    Arc::new(move |work: &str| {
+        let Some(app) = app.upgrade() else { return true };
+        let screen = app.talk.works.get(work).is_some_and(|work| work.executor == super::touch::work::TOUCH_EXECUTOR);
+        !screen || app.pc.touch.settings().aloud
+    })
 }
 
 /// Who speaks into the computer's microphone: the person signed in on its panel, by their id; nobody — the
@@ -556,7 +577,7 @@ fn hub_client() -> reqwest::Client {
     CLIENT.get_or_init(|| crate::utils::http::client_builder().build().expect("the HTTP client builds")).clone()
 }
 
-fn people_of(app: &App) -> People {
+pub(super) fn people_of(app: &App) -> People {
     let (users, household) = (app.access.users.clone(), app.access.household.clone());
     Arc::new(move |id| {
         id.and_then(|id| users.get(id).ok())

@@ -35,7 +35,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::{DefaultBodyLimit, Path, Query};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, post};
+use axum::routing::{delete, get, post};
 use axum::Router;
 use futures::StreamExt;
 use serde::Deserialize;
@@ -46,7 +46,8 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 use tokio_util::sync::CancellationToken;
 
 use super::endpoint::{Ending, Endpoint, Step, RATE, START_WAIT_MS};
-use super::{Hear, HomeHearing, Recognized};
+use super::phone::{self, PhoneTalks};
+use super::{Hear, HomeHearing, Own, Recognized};
 use crate::core::identity::permissions::STATION_SAY;
 use crate::locale;
 use crate::platform::http::{ok, ApiError, ApiResult, Caller, Uses};
@@ -69,21 +70,27 @@ const LAST_READ: Duration = Duration::from_secs(60);
 /// One Opus packet's samples: 20 ms. A lost packet (an empty one) is this much silence.
 const PACKET: usize = RATE as usize / 50;
 
-crate::route_needs!(Arc<SpeechService>, Arc<SettingsService>);
+crate::route_needs!(Arc<SpeechService>, Arc<SettingsService>, Arc<PhoneTalks>);
 
 pub fn routes<S: RouteNeeds>() -> Router<S> {
     Router::new()
         .route("/api/v1/listen/live", post(live).layer(DefaultBodyLimit::disable()))
         .route("/api/v1/listen/live/{ear}", delete(cancel))
+        .route("/api/v1/listen/live/{ear}/play/{id}", get(play))
+        .route("/api/v1/listen/live/{ear}/played", post(played))
+        .route("/api/v1/listen/live/{ear}/press", post(press))
 }
 
-/// The ear's query: `mode=dictate` (stage 1 takes no other), `format=pcm|opus`, `echo=0|1` (the phone cancels its own
-/// speaker; dictation plays nothing, so it is read from stage 2 on).
+/// The ear's query: `mode=dictate|talk`, `format=pcm|opus`, `echo=0|1` (the phone cancels its own speaker: the person
+/// may speak over the answer), and for a talk (stage 2, docs/plans/phone-ear-talk-note.md) `aloud=0|1` (the phone's
+/// «Читать ответы вслух») and `part=touch` (the talk is with «Управление экраном»).
 #[derive(Debug, Default, Deserialize)]
 pub struct LiveQuery {
     pub mode: Option<String>,
     pub format: Option<String>,
     pub echo: Option<String>,
+    pub aloud: Option<String>,
+    pub part: Option<String>,
 }
 
 /// How the sound comes.
@@ -99,6 +106,29 @@ impl LiveQuery {
         if self.mode.as_deref() != Some("dictate") {
             return Err(ApiError::bad_request(crate::tr!(services::live_mode_is_dictate)));
         }
+        self.format()
+    }
+
+    /// Whether this is a talk through the phone (`mode=talk`).
+    pub fn talk(&self) -> bool {
+        self.mode.as_deref() == Some("talk")
+    }
+
+    /// The talk's own settings: the phone's echo cancelling and «Читать ответы вслух» (on unless `aloud=0`).
+    pub fn own(&self) -> Own {
+        Own { aloud: self.aloud.as_deref() != Some("0"), echo: self.echo.as_deref() == Some("1") }
+    }
+
+    /// The talk's part: None — the talk's own; `touch` — «Управление экраном»; another is refused (400).
+    pub fn talk_part(&self) -> Result<Option<&'static str>, ApiError> {
+        match self.part.as_deref() {
+            None | Some("") => Ok(None),
+            Some(phone::TOUCH_PART) => Ok(Some(phone::TOUCH_PART)),
+            Some(_) => Err(ApiError::bad_request(crate::tr!(services::live_part_is_touch))),
+        }
+    }
+
+    pub fn format(&self) -> Result<Format, ApiError> {
         match self.format.as_deref() {
             Some("pcm") => Ok(Format::Pcm),
             Some("opus") => Ok(Format::Opus),
@@ -190,12 +220,14 @@ impl Drop for Closing {
 pub async fn live(
     Uses(speech): Uses<Arc<SpeechService>>,
     Uses(settings): Uses<Arc<SettingsService>>,
+    Uses(talks): Uses<Arc<PhoneTalks>>,
     caller: Caller,
     Query(query): Query<LiveQuery>,
     body: Body,
 ) -> Result<Response, ApiError> {
-    let principal = caller.permitted(STATION_SAY)?;
-    let format = query.dictation()?;
+    let principal = caller.permitted(STATION_SAY)?.clone();
+    let format = if query.talk() { query.format()? } else { query.dictation()? };
+    let part = if query.talk() { query.talk_part()? } else { None };
     let hear: Arc<dyn Hear> = Arc::new(HomeHearing(speech));
     if !hear.ready() {
         // The page of «Слух» goes by the way the household talks, as `listen` says it.
@@ -206,16 +238,71 @@ pub async fn live(
         };
         return Err(ApiError::new(StatusCode::CONFLICT, crate::tr!(services::hearing_is_off, page = page)));
     }
-    Ok(open(LiveEars::hub(), hear, format, body, &principal.id))
+    if !query.talk() {
+        return Ok(open(LiveEars::hub(), hear, format, body, &principal.id));
+    }
+    // The talk through the phone (stage 2): the phone's own device, by its entry (a phone always comes over its line; a
+    // request without one is the person's own, from the panel or a test).
+    let device = format!("{}{}", crate::core::origin::PHONE_PREFIX, caller.own_entry().unwrap_or(&principal.id));
+    let open =
+        phone::Open { device, person: (principal.id.clone(), principal.name.clone()), own: query.own(), part, format };
+    talks.open(open, body).map_err(|refused| ApiError::new(StatusCode::CONFLICT, refused))
 }
 
-/// `DELETE /api/v1/listen/live/{ear}`: only the person whose ear it is.
-pub async fn cancel(caller: Caller, Path(ear): Path<String>) -> ApiResult<Value> {
+/// `DELETE /api/v1/listen/live/{ear}`: only the person whose ear it is. A dictation stops and keeps nothing; a talk
+/// ends.
+pub async fn cancel(Uses(talks): Uses<Arc<PhoneTalks>>, caller: Caller, Path(ear): Path<String>) -> ApiResult<Value> {
     let principal = caller.permitted(STATION_SAY)?;
-    if !LiveEars::hub().cancel(&ear, &principal.id) {
+    if !LiveEars::hub().cancel(&ear, &principal.id) && !talks.cancel(&ear, &principal.id) {
         return Err(ApiError::not_found(crate::tr!(services::live_ear_is_gone)));
     }
     Ok(ok(json!({ "cancelled": true })))
+}
+
+/// `GET /api/v1/listen/live/{ear}/play/{id}`: a sound of the talk, WAV, while it waits to be played.
+pub async fn play(
+    Uses(talks): Uses<Arc<PhoneTalks>>,
+    caller: Caller,
+    Path((ear, id)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    let principal = caller.permitted(STATION_SAY)?;
+    let wav = talks
+        .sound(&ear, &principal.id, &id)
+        .ok_or_else(|| ApiError::not_found(crate::tr!(services::live_sound_is_gone)))?;
+    let mut response = (StatusCode::OK, Body::from(wav.as_ref().clone())).into_response();
+    response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("audio/wav"));
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(response)
+}
+
+/// What the phone tells of a sound: played to its end, or cut.
+#[derive(Debug, Deserialize)]
+pub struct Played {
+    pub id: String,
+    pub end: bool,
+}
+
+/// `POST /api/v1/listen/live/{ear}/played` `{id, end}`.
+pub async fn played(
+    Uses(talks): Uses<Arc<PhoneTalks>>,
+    caller: Caller,
+    Path(ear): Path<String>,
+    axum::Json(played): axum::Json<Played>,
+) -> ApiResult<Value> {
+    let principal = caller.permitted(STATION_SAY)?;
+    if !talks.played(&ear, &principal.id, &played.id, played.end) {
+        return Err(ApiError::not_found(crate::tr!(services::live_sound_is_gone)));
+    }
+    Ok(ok(json!({ "ok": true })))
+}
+
+/// `POST /api/v1/listen/live/{ear}/press`: the phone's talk button while the talk is on.
+pub async fn press(Uses(talks): Uses<Arc<PhoneTalks>>, caller: Caller, Path(ear): Path<String>) -> ApiResult<Value> {
+    let principal = caller.permitted(STATION_SAY)?;
+    if !talks.press(&ear, &principal.id) {
+        return Err(ApiError::not_found(crate::tr!(services::live_ear_is_gone)));
+    }
+    Ok(ok(json!({ "ok": true })))
 }
 
 /// An ear over this sound: its events as they come, one JSON a line.
@@ -239,14 +326,14 @@ pub fn open(ears: Arc<LiveEars>, hear: Arc<dyn Hear>, format: Format, body: Body
 }
 
 /// The body's bytes as samples.
-enum Sound {
+pub(crate) enum Sound {
     /// A byte of a sample cut between two pieces waits for its other half.
     Pcm(Option<u8>),
     Opus(LengthPrefixed, Box<Decoder>),
 }
 
 impl Sound {
-    fn new(format: Format) -> Result<Sound, String> {
+    pub(crate) fn new(format: Format) -> Result<Sound, String> {
         Ok(match format {
             Format::Pcm => Sound::Pcm(None),
             Format::Opus => {
@@ -256,7 +343,7 @@ impl Sound {
         })
     }
 
-    fn samples(&mut self, bytes: &[u8]) -> Result<Vec<i16>, String> {
+    pub(crate) fn samples(&mut self, bytes: &[u8]) -> Result<Vec<i16>, String> {
         match self {
             Sound::Pcm(held) => {
                 let mut joined = Vec::with_capacity(bytes.len() + 1);

@@ -104,8 +104,9 @@ impl Kind {
 /// The answers of `agent`: the face on the fast model, the face on the smart model, the home's agent.
 pub const AGENT: [&str; 3] = ["self", "think", "agent"];
 
-/// The answers of `steer`: the work stops, what it does is told, a new command waits after it, the words go into it.
-pub const STEER: [&str; 4] = ["stop", "status", "next", "add"];
+/// The answers of `steer`: the work stops, what it does is told, a new command waits after it, the words go into it,
+/// nothing was said (a sound or «э-э»: let go).
+pub const STEER: [&str; 5] = ["stop", "status", "next", "add", "empty"];
 
 /// How much the words lean to `add` when none of theirs is in a phrase: the default, not a pick, so a model step
 /// (stage Б) may still answer.
@@ -292,7 +293,9 @@ impl Step for WordsStep {
             Kind::Steer => {
                 let text = &question.text;
                 let sets = WordsStep::and_letters(question.lang.as_deref(), text);
-                if sets.iter().any(|words| words.stops(text)) {
+                if sets.iter().any(|words| words.says_nothing(text)) {
+                    WordsStep::sure("empty")
+                } else if sets.iter().any(|words| words.stops(text)) {
                     WordsStep::sure("stop")
                 } else if sets.iter().any(|words| words.asks_status(text)) {
                     WordsStep::sure("status")
@@ -319,6 +322,9 @@ pub enum Steer {
     Next(String),
     /// Words for the work that acts: «нет, второе письмо».
     Add,
+    /// Nothing for it: no word, or only «э-э», «ну», «вот» — a sound or a hesitation the ear took for words. Let go:
+    /// nothing goes into the work and nothing is said (the owner's word of 18.12).
+    Empty,
 }
 
 impl Steer {
@@ -327,6 +333,7 @@ impl Steer {
         match answer.pick.as_deref() {
             Some("stop") => Steer::Stop,
             Some("status") => Steer::Status,
+            Some("empty") => Steer::Empty,
             // A model's `next` (stage Б) on a phrase without the words: the whole phrase is the command.
             Some("next") => Steer::Next(
                 WordsStep::and_letters(lang, text)
@@ -525,6 +532,12 @@ mod tests {
         assert_eq!(steer("What are you doing?", "en"), Steer::Status);
         assert_eq!(steer("then open my mail", "en"), Steer::Next("open my mail".into()));
         assert_eq!(steer("no, the second one", "en"), Steer::Add);
+        // A sound or a hesitation the ear took for words (the owner's word of 18.12): nothing goes into the work.
+        for nothing in ["…", " . ", "Э-э.", "Ммм…", "ну вот", "Ну, э", "а?"] {
+            assert_eq!(steer(nothing, "ru"), Steer::Empty, "{nothing:?}");
+        }
+        assert_eq!(steer("Uh, um…", "en"), Steer::Empty);
+        assert_eq!(steer("ну, второе письмо", "ru"), Steer::Add, "a word of its own goes in");
         let (_, unsure) = sense.steer("нет, второе письмо", Some("ru"));
         assert_eq!(unsure.pick, None, "the default is no pick: a model may still answer");
         assert_eq!(unsure.lean(), Some("add"));

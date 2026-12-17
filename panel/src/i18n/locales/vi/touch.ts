@@ -104,6 +104,8 @@ const words: PartialTranslation<typeof ru> = {
     whoSub: 'Từ Mac này: bằng phím riêng, nút và các từ «Trên máy tính …». Không từ Loa.',
     whoStationsSub: 'Từ Mac này và từ Loa của Ngôi nhà: «Alice, trên máy tính …».',
     whoStationsWarn: 'Giọng nói chưa được phân biệt: bất kỳ ai gần Loa đều có thể ra lệnh cho màn hình.',
+    phonesTitle: 'Điện thoại',
+    phonesSub: 'Lệnh bằng giọng nói cho màn hình từ điện thoại của Ngôi nhà, ở nhà và đi vắng. Gửi, mua hoặc xóa chỉ trên Mac này.',
 
     // A work acts
     actingTitle: 'DuoWave đang điều khiển màn hình',

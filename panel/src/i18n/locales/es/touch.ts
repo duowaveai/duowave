@@ -104,6 +104,8 @@ const words: PartialTranslation<typeof ru> = {
     whoSub: 'Desde este Mac: con su propia tecla, el botón y las palabras «En el ordenador …». Desde los altavoces, no.',
     whoStationsSub: 'Desde este Mac y desde los altavoces del hogar: «Alice, en el ordenador …».',
     whoStationsWarn: 'Todavía no se distinguen las voces: cualquiera cerca de un altavoz podría darle un comando a la pantalla.',
+    phonesTitle: 'Teléfonos',
+    phonesSub: 'Comandos de voz para la pantalla desde los teléfonos del hogar, en casa y fuera. Enviar, comprar o eliminar, solo en este Mac.',
 
     // A work acts
     actingTitle: 'DuoWave está controlando la pantalla',

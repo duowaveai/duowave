@@ -51,6 +51,11 @@ pub trait AudioPort: Send + Sync {
     fn access(&self) -> Access;
     /// A notification in the screen's corner; tapping it opens the panel.
     fn notify(&self, title: &str, body: &str);
+    /// How long past its own length a sound may still be playing before the channel takes it as lost: the computer's
+    /// sound starts at once; a phone fetches it over the network first (docs/plans/phone-ear.md, stage 2).
+    fn play_grace(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(3)
+    }
     /// The microphones of this computer, by name; empty — the port cannot tell.
     fn inputs(&self) -> Vec<String> {
         Vec::new()

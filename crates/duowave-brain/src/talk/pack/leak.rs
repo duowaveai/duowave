@@ -116,6 +116,10 @@ pub const ADDED: &[(&[&str], &str)] = &[
     (&["work", "say"], "can"),
     (&["work", "say"], "enable_q"),
     (&["work", "say"], "switched_on"),
+    // A phone's phrase while the admin keeps the screen from phones (docs/plans/phone-ear.md, stage 2).
+    (&["screen"], "from_phone"),
+    (&["screen"], "by_phone"),
+    (&["screen"], "added_more"),
 ];
 
 /// An object read whole: a key the shape has no field for is refused, as a misspelled one would lose its words; a

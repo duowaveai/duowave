@@ -535,6 +535,19 @@ export function TouchSetPage() {
                         </Select>
                     }
                 />
+                <Row
+                    title={t.phonesTitle}
+                    sub={t.phonesSub}
+                    end={
+                        <Toggle
+                            checked={view.settings.phones === true}
+                            label={t.phonesTitle}
+                            busy={busy === 'phones'}
+                            disabled={busy !== null}
+                            onChange={(phones) => void run('phones', () => api.setTouch({ phones }))}
+                        />
+                    }
+                />
             </Section>
             {view.settings.stations && <Note tone="warn">{t.whoStationsWarn}</Note>}
 

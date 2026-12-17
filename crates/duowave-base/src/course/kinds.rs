@@ -273,8 +273,12 @@ kinds! {
         the words, data: lang, thinking_cut (the planner was thinking and thought again with them).";
     TALK_SESSION = "talk.session", Hidden => "A part's session on this computer's voice began or ended \
         (docs/plans/continuous-talk.md, А1): the microphone listens again after each phrase. how=seen, who=duowave, \
-        data: part (touch), phase (began, ended), why (began: button, command; ended: quiet, closing, busy, button, \
-        key, stop, microphone, silent), ms (how long it stood, at its end).";
+        data: part (touch; talk — the talk's own session of a phone, docs/plans/phone-ear.md, stage 2), phase (began, \
+        ended), why (began: button, command; ended: quiet, closing, busy, button, key, stop, microphone, silent, \
+        moved), ms (how long it stood, at its end), device (a phone's, turbo:<entry>; none — this computer's).";
+    TALK_MOVED = "talk.moved", Hidden => "A person's talk moved from one device to another (docs/plans/phone-ear.md, \
+        decision 1): their phone's talk opened and silenced the computer or another phone, or the computer's key took \
+        it back. how=seen, who=person-…, data: from, to (computer, or a phone's turbo:<entry>).";
     TOUCH_SERVER = "touch.server", Hidden => "The model server of «Управление экраном» (touch) on this Mac started, \
         fell or went to sleep. how=seen, who=duowave, data: phase (running, failed, asleep), ms (how long the start \
         took), why (a fall's last line), paused (three falls in five minutes: it waits for «Повторить»).";

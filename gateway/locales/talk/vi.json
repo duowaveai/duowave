@@ -606,7 +606,7 @@
     "units": ["KB", "MB", "."]
   },
   "screen": {
-    "calls": ["trên máy tính", "trên máy tính của tôi", "trên máy mac", "trên mac", "trên macbook", "trên laptop"],
+    "calls": ["trên máy tính", "trên máy tính của tôi", "trên máy mac", "trên mac", "trên macbook", "trên laptop", "trên màn hình", "trên màn hình của tôi", "trên pc"],
     "title": "Điều khiển màn hình",
     "yes": "Có",
     "no": "Không",
@@ -628,6 +628,7 @@
     "started": "Đang làm trên màn hình.",
     "queued": "Tôi sẽ làm trên màn hình sau lệnh hiện tại.",
     "added": "Được.",
+    "added_more": ["Vâng.", "Đã rõ.", "Ghi nhận.", "Được thôi.", "Hiểu rồi.", "Ok."],
     "doing": "Bây giờ: {line}.",
     "starting": "Đang khởi động mô hình cục bộ, lần đầu mất tới một phút",
     "thinking": "Đang nghĩ bước tiếp theo",

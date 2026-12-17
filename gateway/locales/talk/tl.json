@@ -626,7 +626,7 @@
     "units": ["KB", "MB", "."]
   },
   "screen": {
-    "calls": ["sa computer", "sa computer ko", "sa kompyuter", "sa kompyuter ko", "sa mac", "sa mac ko", "sa macbook", "sa macbook ko", "sa laptop", "sa laptop ko"],
+    "calls": ["sa computer", "sa computer ko", "sa kompyuter", "sa kompyuter ko", "sa mac", "sa mac ko", "sa macbook", "sa macbook ko", "sa laptop", "sa laptop ko", "sa screen", "sa screen ko", "sa pc", "sa pc ko"],
     "title": "Kontrol ng screen",
     "yes": "Oo",
     "no": "Hindi",
@@ -648,6 +648,7 @@
     "started": "Ginagawa ko na sa screen.",
     "queued": "Gagawin ko sa screen pagkatapos ng kasalukuyang utos.",
     "added": "Sige.",
+    "added_more": ["Okay.", "Noted.", "Gets.", "Ayos.", "Sige, idadagdag ko.", "Naintindihan."],
     "doing": "Ngayon: {line}.",
     "starting": "Sinisimulan ang lokal na modelo, hanggang isang minuto sa unang beses",
     "thinking": "Pinag-iisipan ang hakbang",

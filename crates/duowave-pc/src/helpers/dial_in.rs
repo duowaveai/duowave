@@ -76,13 +76,14 @@ pub const PAIRINGS: usize = 4;
 pub const FAILURES: usize = 10;
 pub const WINDOW: Duration = Duration::from_secs(600);
 /// What the hub takes of a phone beyond the panel's API, named in its `welcome`: `ear`, the live ear
-/// (`POST /api/v1/listen/live`, docs/plans/phone-ear.md).
-pub const TAKES: [&str; 1] = ["ear"];
+/// (`POST /api/v1/listen/live`, docs/plans/phone-ear.md), and `talk`, the talk through the phone on it (`mode=talk`,
+/// stage 2, docs/plans/phone-ear-talk-note.md).
+pub const TAKES: [&str; 2] = ["ear", "talk"];
 
 /// What `welcome` says the hub takes of this device beyond the panel's API (docs/plans/self-host-phone-spec.md, 7.1):
 /// the live ear, for a phone whose requests it takes. A hub without it answers its path with 404, and the phone keeps
 /// `POST /api/v1/listen`.
-fn takes(up: bool, person: &UpPerson) -> Option<[&'static str; 1]> {
+fn takes(up: bool, person: &UpPerson) -> Option<[&'static str; 2]> {
     matches!(person, UpPerson::Bound { device, .. } if device == "phone").then_some(TAKES).filter(|_| up)
 }
 
@@ -975,7 +976,7 @@ mod tests {
             person: user_principal("u-1", "Маша", Role::Member, None),
             device: device.to_string(),
         };
-        assert_eq!(takes(true, &bound("phone")), Some(["ear"]));
+        assert_eq!(takes(true, &bound("phone")), Some(["ear", "talk"]));
         assert_eq!(takes(false, &bound("phone")), None, "its requests not taken now");
         assert_eq!(takes(true, &bound("mac")), None, "a computer has an ear of its own");
         assert_eq!(takes(true, &UpPerson::Named), None);

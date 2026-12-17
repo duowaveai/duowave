@@ -104,6 +104,8 @@ const de: PartialTranslation<typeof ru> = {
     whoSub: 'Von diesem Mac: mit der eigenen Taste, der Schaltfläche und den Worten „Am Computer …“. Nicht von Lautsprechern.',
     whoStationsSub: 'Von diesem Mac und den Lautsprechern des Zuhauses: „Alice, am Computer …“.',
     whoStationsWarn: 'Stimmen werden noch nicht unterschieden: Jeder neben einem Lautsprecher könnte dem Bildschirm einen Befehl geben.',
+    phonesTitle: 'Telefone',
+    phonesSub: "Sprachbefehle an den Bildschirm von den Telefonen des Zuhauses, zu Hause und unterwegs. Senden, kaufen oder löschen nur auf diesem Mac.",
 
     // A work acts
     actingTitle: 'DuoWave steuert den Bildschirm',

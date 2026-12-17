@@ -112,6 +112,8 @@ const de: PartialTranslation<typeof ru> = {
     pillWaits: 'wartet auf Sie',
     pillSpeaker: 'Lautsprecher',
     pillSpeakerHears: 'Der Lautsprecher hört zu',
+    pillPhone: 'Telefon',
+    pillPhoneHears: 'Das Telefon hört zu',
     pillDone: 'fertig',
     pillFailed: 'fehlgeschlagen',
     pillJustNow: 'gerade eben',

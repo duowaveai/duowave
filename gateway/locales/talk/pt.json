@@ -657,7 +657,7 @@
     "units": ["KB", "MB", ","]
   },
   "screen": {
-    "calls": ["no computador", "no meu computador", "no mac", "no meu mac", "no macbook", "no meu macbook", "no notebook", "no meu notebook", "no laptop", "no meu laptop"],
+    "calls": ["no computador", "no meu computador", "no mac", "no meu mac", "no macbook", "no meu macbook", "no notebook", "no meu notebook", "no laptop", "no meu laptop", "na tela", "na minha tela", "no ecrã", "no pc", "no meu pc"],
     "title": "Controle da tela",
     "yes": "Sim",
     "no": "Não",
@@ -679,6 +679,7 @@
     "started": "Fazendo na tela.",
     "queued": "Farei na tela depois do comando atual.",
     "added": "Certo.",
+    "added_more": ["Entendido.", "Anotado.", "Combinado.", "Pode deixar.", "Tudo bem.", "Beleza."],
     "doing": "Agora: {line}.",
     "starting": "Iniciando o modelo local, até um minuto na primeira vez",
     "thinking": "Pensando no passo",

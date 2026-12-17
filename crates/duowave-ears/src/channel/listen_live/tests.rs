@@ -374,7 +374,7 @@ fn the_query_takes_dictation_in_pcm_or_opus_only() {
     let query = |mode: Option<&str>, format: Option<&str>| LiveQuery {
         mode: mode.map(str::to_string),
         format: format.map(str::to_string),
-        echo: None,
+        ..LiveQuery::default()
     };
     assert_eq!(query(Some("dictate"), Some("pcm")).dictation().unwrap(), Format::Pcm);
     assert_eq!(query(Some("dictate"), Some("opus")).dictation().unwrap(), Format::Opus);
@@ -383,6 +383,25 @@ fn the_query_takes_dictation_in_pcm_or_opus_only() {
         assert_eq!(refused.status, StatusCode::BAD_REQUEST);
     }
     assert_eq!(query(Some("dictate"), Some("wav")).dictation().unwrap_err().status, StatusCode::BAD_REQUEST);
+}
+
+/// The talk through the phone (stage 2): its format, its own settings, one part it knows.
+#[test]
+fn the_query_of_a_talk_says_its_format_its_settings_and_its_part() {
+    let talk = |echo: Option<&str>, aloud: Option<&str>, part: Option<&str>| LiveQuery {
+        mode: Some("talk".into()),
+        format: Some("opus".into()),
+        echo: echo.map(str::to_string),
+        aloud: aloud.map(str::to_string),
+        part: part.map(str::to_string),
+    };
+    let plain = talk(None, None, None);
+    assert!(plain.talk());
+    assert_eq!(plain.format().unwrap(), Format::Opus);
+    assert_eq!(plain.own(), Own { aloud: true, echo: false }, "aloud unless the phone says not");
+    assert_eq!(talk(Some("1"), Some("0"), None).own(), Own { aloud: false, echo: true });
+    assert_eq!(talk(None, None, Some("touch")).talk_part().unwrap(), Some("touch"));
+    assert_eq!(talk(None, None, Some("desk")).talk_part().unwrap_err().status, StatusCode::BAD_REQUEST);
 }
 
 /// The test's own «Слух» hears the tones' words, through Opus too.

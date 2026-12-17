@@ -104,6 +104,8 @@ const words: PartialTranslation<typeof ru> = {
     whoSub: "Bu Mac'ten: kendi tuşu, düğme ve «Bilgisayarda …» sözleriyle. Hoparlörlerden değil.",
     whoStationsSub: "Bu Mac'ten ve Evin hoparlörlerinden: «Alice, bilgisayarda …».",
     whoStationsWarn: 'Sesler henüz birbirinden ayırt edilmiyor: hoparlörün yanındaki herkes ekrana komut verebilir.',
+    phonesTitle: 'Telefonlar',
+    phonesSub: "Evin telefonlarından, Ev'de ve dışarıdan ekrana sesli komutlar. Gönderme, satın alma veya silme yalnızca bu Mac'te.",
 
     // A work acts
     actingTitle: 'DuoWave ekranı kontrol ediyor',

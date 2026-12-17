@@ -196,6 +196,12 @@ impl Words {
         reached[words.len()]
     }
 
+    /// Nothing is said: no word at all, or only words a thought may hang on, one after another («э-э», «ну вот», «и»).
+    pub fn says_nothing(&self, text: &str) -> bool {
+        let words = self.split(text);
+        words.is_empty() || Words::chain(&self.hanging, &words)
+    }
+
     /// The whole phrase closes the window after our question: «хватит», «спасибо», «нет, спасибо, всё».
     pub fn closes(&self, text: &str) -> bool {
         Words::chain(&self.close, &self.split(text))

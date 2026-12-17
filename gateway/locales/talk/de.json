@@ -647,7 +647,7 @@
     "units": ["KB", "MB", ","]
   },
   "screen": {
-    "calls": ["am computer", "auf dem computer", "an meinem computer", "auf meinem computer", "am rechner", "auf dem rechner", "am mac", "auf dem mac", "an meinem mac", "auf meinem mac", "am macbook", "auf dem macbook", "auf meinem macbook", "am laptop", "auf dem laptop", "auf meinem laptop"],
+    "calls": ["am computer", "auf dem computer", "an meinem computer", "auf meinem computer", "am rechner", "auf dem rechner", "am mac", "auf dem mac", "an meinem mac", "auf meinem mac", "am macbook", "auf dem macbook", "auf meinem macbook", "am laptop", "auf dem laptop", "auf meinem laptop", "am bildschirm", "auf dem bildschirm", "auf meinem bildschirm", "am pc", "auf dem pc", "auf meinem pc"],
     "title": "Bildschirmsteuerung",
     "yes": "Ja",
     "no": "Nein",
@@ -669,6 +669,7 @@
     "started": "Ich mache es auf dem Bildschirm.",
     "queued": "Ich mache es nach dem aktuellen Befehl auf dem Bildschirm.",
     "added": "Gut.",
+    "added_more": ["Alles klar.", "Verstanden.", "Notiert.", "Mach ich.", "In Ordnung.", "Okay."],
     "doing": "Gerade: {line}.",
     "starting": "Ich starte das lokale Modell, beim ersten Mal bis zu einer Minute",
     "thinking": "Ich überlege den Schritt",

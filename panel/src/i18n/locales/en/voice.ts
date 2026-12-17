@@ -112,6 +112,8 @@ const en: Translation<typeof ru> = {
     pillWaits: 'waiting for you',
     pillSpeaker: 'speaker',
     pillSpeakerHears: 'The speaker listens',
+    pillPhone: 'phone',
+    pillPhoneHears: 'The phone listens',
     pillDone: 'done',
     pillFailed: 'failed',
     pillJustNow: 'just now',

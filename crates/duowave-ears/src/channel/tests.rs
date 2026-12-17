@@ -15,6 +15,9 @@ use crate::ear::port::fake::FakePort;
 use crate::speech::test_audio;
 use crate::storage::db::Db;
 
+/// A phone's talk on this channel (phone.rs).
+mod phone;
+
 /// «Слух» that hears these texts, one a piece, each with the language it reports (none: it tells none).
 struct FakeHear(Mutex<VecDeque<(String, Option<String>)>>);
 
@@ -164,6 +167,9 @@ fn rig(script: Script, heard: &[&str]) -> Rig {
             Arc::new(move |event| course.lock().unwrap().push(event))
         },
         says_work: Arc::new(|work: &str| work != "w-quiet"),
+        place: computer_place(),
+        own: None,
+        took: Arc::new(|_| {}),
     });
     Rig { port, script, hear, speak, settings, channel, trips, course }
 }
@@ -625,6 +631,41 @@ async fn speaking_over_the_answer_cuts_it_once_the_echo_check_passed() {
     assert!(over.context.over.is_some(), "said over our speech");
     assert!(rig.script.news().iter().any(|news| matches!(news.what, Told::Stop { why: StopWhy::Over, .. })));
     let _ = &rig.hear;
+}
+
+/// The phone session's note of 18.12: «Что ты говорил?» over the answer was answered as «Что».
+#[tokio::test(start_paused = true)]
+async fn the_phrase_over_the_answer_is_heard_to_its_end() {
+    let script = Script::answering(|phrase| {
+        if phrase.context.over.is_some() {
+            vec![Does::end(Outcome::Dropped)]
+        } else {
+            vec![
+                Does::say("Солнечная система — это Солнце и всё, что вращается вокруг него."),
+                Does::end(Outcome::Answered),
+            ]
+        }
+    });
+    let rig = rig(script, &["расскажи про солнечную систему", "а сколько", "там планет"]);
+    let voice_settings = TalkVoice { echo: Some(EchoCheck { ok: true, at: 1 }), ..TalkVoice::default() };
+    rig.settings.set(&TALK_VOICE, &voice_settings, None).unwrap();
+    *rig.port.speed.lock().unwrap() = 100.0;
+    rig.channel.press();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(1200));
+    until_in(&rig, "it speaks and listens over itself", || {
+        rig.channel.view().state == State::Speaking && rig.port.capturing() == Some(true)
+    })
+    .await;
+    // «А сколько» — cut off to be heard at half a second —, a short breath, «там планет», the pause that ends it.
+    for frame in [silence(1_200), voice(800), silence(200), voice(700), silence(2_500)].concat().chunks(1_600) {
+        rig.port.hear(frame);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    until("the phrase over the answer reaches Thinking", || rig.script.phrases().len() == 2).await;
+    let over = rig.script.phrases().remove(1);
+    assert_eq!(over.text, "а сколько там планет");
+    assert!(over.context.over.is_some(), "said over our speech");
 }
 
 #[tokio::test(start_paused = true)]

@@ -112,6 +112,8 @@ const tl: PartialTranslation<typeof ru> = {
     pillWaits: 'naghihintay sa iyo',
     pillSpeaker: 'Speaker',
     pillSpeakerHears: 'Nakikinig ang Speaker',
+    pillPhone: 'phone',
+    pillPhoneHears: 'Nakikinig ang phone',
     pillDone: 'tapos',
     pillFailed: 'hindi nagtagumpay',
     pillJustNow: 'kanina lang',

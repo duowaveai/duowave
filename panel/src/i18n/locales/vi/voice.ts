@@ -112,6 +112,8 @@ const vi: PartialTranslation<typeof ru> = {
     pillWaits: 'đang đợi bạn',
     pillSpeaker: 'loa',
     pillSpeakerHears: 'Loa đang nghe',
+    pillPhone: 'điện thoại',
+    pillPhoneHears: 'Điện thoại đang nghe',
     pillDone: 'xong',
     pillFailed: 'không thành công',
     pillJustNow: 'vừa xong',

@@ -3,6 +3,22 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.39.0 — 18.12.2026
+
+- **A talk from the phone.** The phone app can talk with the hub, not only send it words: the hub answers, and the
+  talk moves between the computer and the phone. A session of «Управление экраном» started on the computer goes on
+  from the phone; the switch «Телефоны» on the screen's page lets phones command the screen. The chat and the pill say
+  «телефон» and «Телефон слушает» for a phone, not «колонка».
+- **The phone gets more time.** After an answer the phone listens 12 s, a late sound is still taken, and a phone that
+  sends nothing for 10 s ends its talk.
+- **Screen calls in every language.** «На экране», «на ПК», «в маке» and their kin start a screen work in all 14
+  languages. While a screen work acts, a noise or an empty phrase adds nothing to it, and the confirmation is said in
+  different words, not always «Хорошо».
+- **A phrase said over the answer is heard to its end.** Before, only its first half-second went on. On a phone a
+  sound alone no longer pauses the answer: only words that are not the answer's own stop it.
+- **The checks pass again on Linux and Windows.**
+- **The new words in all 14 languages.**
+
 ## 0.38.0 — 17.12.2026
 
 - **Talk on while the screen works.** A session of «Управление экраном» stays up while a work acts, and a voice command

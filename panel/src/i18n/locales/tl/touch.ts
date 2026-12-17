@@ -104,6 +104,8 @@ const tl: PartialTranslation<typeof ru> = {
     whoSub: 'Mula sa Mac na ito: sariling Key, button at mga salitang «Sa computer …». Hindi mula sa mga Speaker.',
     whoStationsSub: 'Mula sa Mac na ito at sa mga Speaker ng Home: «Alice, sa computer …».',
     whoStationsWarn: 'Hindi pa iniiba ang mga Boses: kahit sino malapit sa Speaker ay pwedeng magbigay ng utos sa screen.',
+    phonesTitle: 'Mga Telepono',
+    phonesSub: 'Mga utos sa Boses sa screen mula sa mga telepono ng Home, sa loob at labas ng bahay. Ang pagpapadala, pagbili o pag-delete ay lang sa Mac na ito.',
 
     // A work acts
     actingTitle: 'Kontrolado ni DuoWave ang screen',

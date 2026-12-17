@@ -632,7 +632,7 @@
     "units": ["KB", "MB", ","]
   },
   "screen": {
-    "calls": ["bilgisayarda", "bilgisayarımda", "mac'te", "mac'imde", "macbook'ta", "macbook'umda", "laptopta", "laptopumda", "dizüstünde"],
+    "calls": ["bilgisayarda", "bilgisayarımda", "mac'te", "mac'imde", "macbook'ta", "macbook'umda", "laptopta", "laptopumda", "dizüstünde", "ekranda", "ekranımda", "pc'de", "pc'mde"],
     "title": "Ekran kontrolü",
     "yes": "Evet",
     "no": "Hayır",
@@ -654,6 +654,7 @@
     "started": "Ekranda yapıyorum.",
     "queued": "Mevcut komuttan sonra ekranda yapacağım.",
     "added": "Tamam.",
+    "added_more": ["Anlaşıldı.", "Peki.", "Olur.", "Tamamdır.", "Not edildi.", "Hallederim."],
     "doing": "Şu an: {line}.",
     "starting": "Yerel modeli başlatıyorum, ilk seferde bir dakikaya kadar",
     "thinking": "Adım düşünülüyor",

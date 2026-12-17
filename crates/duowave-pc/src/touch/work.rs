@@ -83,12 +83,19 @@ enum Answer {
     Always,
 }
 
+/// A phone of the home said the phrase (docs/plans/phone-ear.md, stage 2).
+fn from_phone(origin: &Origin) -> bool {
+    crate::core::origin::is_phone(&origin.device)
+}
+
 struct Run {
     /// The language it speaks in: its own, else the device's (`TalkLayer::lang_of_work`).
     lang: &'static str,
     cancel: CancellationToken,
     /// What it does now, for «как там?» and the pill.
     line: Mutex<Option<String>>,
+    /// A phone of the home began it (docs/plans/phone-ear.md, decision 4): the Mac's pill says so over its line.
+    from_phone: bool,
     doing: Mutex<Doing>,
     /// The person's words added while it goes («нет, на последнее письмо»).
     added: Mutex<Vec<String>>,
@@ -968,7 +975,11 @@ impl TouchExecutor {
     /// Escape stops the work from now on; `folds`: the pill folds into its line and lets every click through.
     fn hold(&self, run: &Run, folds: bool) {
         let Some(port) = port::port() else { return };
-        let line = locked(&run.line).clone().unwrap_or_default();
+        let mut line = locked(&run.line).clone().unwrap_or_default();
+        if run.from_phone {
+            let by = pack::of(run.lang).screen.by_phone;
+            line = if line.is_empty() { by.to_string() } else { format!("{by}: {line}") };
+        }
         let cancel = run.cancel.clone();
         port.acting(Some(Acting { line, stop: Arc::new(move || cancel.cancel()), folds }));
     }
@@ -1176,6 +1187,7 @@ impl Executor for TouchExecutor {
             lang,
             cancel: CancellationToken::new(),
             line: Mutex::new(None),
+            from_phone: from_phone(&work.origin),
             doing: Mutex::new(Doing::Thinking),
             added: Mutex::new(Vec::new()),
             planning: AtomicBool::new(false),
@@ -1331,6 +1343,7 @@ mod tests {
             lang: "ru",
             cancel: CancellationToken::new(),
             line: Mutex::new(None),
+            from_phone: false,
             doing: Mutex::new(Doing::Thinking),
             added: Mutex::new(Vec::new()),
             planning: AtomicBool::new(false),

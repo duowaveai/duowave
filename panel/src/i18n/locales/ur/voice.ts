@@ -112,6 +112,8 @@ const ur: PartialTranslation<typeof ru> = {
     pillWaits: 'جواب کا انتظار',
     pillSpeaker: 'اسپیکر',
     pillSpeakerHears: 'اسپیکر سن رہا ہے',
+    pillPhone: 'فون',
+    pillPhoneHears: 'فون سن رہا ہے',
     pillDone: 'ہوگیا',
     pillFailed: 'نہیں ہوا',
     pillJustNow: 'ابھی',
