@@ -112,6 +112,8 @@ const bn: PartialTranslation<typeof ru> = {
     pillWaits: 'অপেক্ষা করছে',
     pillSpeaker: 'স্পিকার',
     pillSpeakerHears: 'স্পিকার শুনছে',
+    pillPhone: 'ফোন',
+    pillPhoneHears: 'ফোন শুনছে',
     pillDone: 'হয়ে গেছে',
     pillFailed: 'হয়নি',
     pillJustNow: 'এইমাত্র',

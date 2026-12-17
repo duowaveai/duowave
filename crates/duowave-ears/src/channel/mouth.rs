@@ -19,9 +19,6 @@ use crate::ear::port::AudioPort;
 
 /// How many phrases are synthesized ahead of the one playing.
 const AHEAD: usize = 1;
-/// A phrase still «playing» this long after its own length has not been played: the port never said it ended (27.11,
-/// the trial of main: the Mac's engine stopped under a scheduled buffer, and the channel said «Отвечаю» for good).
-const PLAY_GRACE: Duration = Duration::from_secs(3);
 /// A phrase the voice has not made in this time is not said.
 const SYNTHESIS_LIMIT: Duration = Duration::from_secs(30);
 
@@ -117,7 +114,11 @@ async fn run(
                         Some((samples, rate)) => {
                             let _ = told.send(Told::Started { id });
                             let length = Duration::from_millis(samples.len() as u64 * 1000 / u64::from(rate.max(1)));
-                            deadline = Instant::now() + length + PLAY_GRACE;
+                            // Still «playing» this long after its own length, it was not played: the port never
+                            // said it ended (27.11, the trial of main: the Mac's engine stopped under a scheduled
+                            // buffer, and the channel said «Отвечаю» for good). The port says how long: a phone
+                            // fetches the sound first, over a mobile network too (the phone session's note of 18.12).
+                            deadline = Instant::now() + length + port.play_grace();
                             paused = None;
                             playing = Some((id, port.play(samples, rate)));
                         }

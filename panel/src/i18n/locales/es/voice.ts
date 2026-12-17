@@ -112,6 +112,8 @@ const es: PartialTranslation<typeof ru> = {
     pillWaits: 'esperándote',
     pillSpeaker: 'altavoz',
     pillSpeakerHears: 'El altavoz escucha',
+    pillPhone: 'teléfono',
+    pillPhoneHears: 'El teléfono escucha',
     pillDone: 'listo',
     pillFailed: 'falló',
     pillJustNow: 'justo ahora',

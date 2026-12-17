@@ -270,6 +270,21 @@ impl Endpoint {
         Step::Piece { n: self.pieces, pcm: std::mem::take(&mut self.piece) }
     }
 
+    /// The rest of a thought begun elsewhere — over the answer (К7), its first piece heard there: the room's noise
+    /// as it was measured there, the person speaking now, the pauses judged as in any thought.
+    pub fn going_on(&self, start_ms: u64) -> Endpoint {
+        let mut endpoint = Endpoint::new(0, start_ms);
+        endpoint.noise = self.noise.clone();
+        endpoint.speech_at = Some(0);
+        endpoint.pieces = 1;
+        endpoint
+    }
+
+    /// The sound since the last piece was cut, taken: silence and speech as they came.
+    pub fn since_cut(&mut self) -> Vec<i16> {
+        std::mem::take(&mut self.piece)
+    }
+
     /// The rest, as the last piece: the thought ends now (the button, the key let go). None — nothing more was said.
     pub fn take_rest(&mut self) -> Option<Step> {
         self.over = true;

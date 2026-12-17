@@ -669,7 +669,7 @@
     "units": ["Ko", "Mo", ","]
   },
   "screen": {
-    "calls": ["sur l'ordinateur", "sur mon ordinateur", "sur l'ordi", "sur mon ordi", "sur le mac", "sur mon mac", "sur le macbook", "sur mon macbook"],
+    "calls": ["sur l'ordinateur", "sur mon ordinateur", "sur l'ordi", "sur mon ordi", "sur le mac", "sur mon mac", "sur le macbook", "sur mon macbook", "sur l'écran", "sur mon écran", "sur le pc", "sur mon pc"],
     "title": "Contrôle de l'écran",
     "yes": "Oui",
     "no": "Non",
@@ -691,6 +691,7 @@
     "started": "Je m'en occupe à l'écran.",
     "queued": "Je le ferai à l'écran après la commande en cours.",
     "added": "D'accord.",
+    "added_more": ["Compris.", "C'est noté.", "Entendu.", "Très bien.", "Ça marche.", "Je m'en occupe."],
     "doing": "En ce moment : {line}.",
     "starting": "Je lance le modèle local, jusqu'à une minute la première fois",
     "thinking": "Je réfléchis à l'étape",

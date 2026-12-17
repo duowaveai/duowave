@@ -3,7 +3,7 @@
 //!
 //! - `GET /api/v1/touch` — the flag, the machine, the install's phase and step, the permissions, the thinking model, the
 //!   work that acts;
-//! - `PUT /api/v1/touch` — `{on?, key?, tightOk?, stations?, sleepMinutes?, listenOn?, aloud?}` (0 — the model never
+//! - `PUT /api/v1/touch` — `{on?, key?, tightOk?, stations?, phones?, sleepMinutes?, listenOn?, aloud?}` (0 — the model never
 //!   sleeps; `listenOn` and `aloud`: docs/plans/continuous-talk.md, А2 and А5);
 //! - `POST /api/v1/touch/check` — «Проверить снова»: the machine is read again;
 //! - `POST /api/v1/touch/install`, `/cancel`, `/retry` — «Скачать», «Отменить», «Повторить»;

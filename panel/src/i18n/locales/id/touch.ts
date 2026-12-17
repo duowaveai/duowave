@@ -104,6 +104,8 @@ const id: PartialTranslation<typeof ru> = {
     whoSub: 'Dari Mac ini: dengan kunci sendiri, tombol, dan kata «Di komputer …». Tidak dari speaker.',
     whoStationsSub: 'Dari Mac ini dan speaker rumah: «Alice, di komputer …».',
     whoStationsWarn: 'Suara belum dibedakan: siapa pun di dekat speaker bisa memberi perintah ke layar.',
+    phonesTitle: 'Ponsel',
+    phonesSub: "Perintah suara untuk layar dari ponsel rumah, di rumah dan di luar. Mengirim, membeli, atau menghapus hanya di Mac ini.",
 
     // A work acts
     actingTitle: 'DuoWave mengendalikan layar',

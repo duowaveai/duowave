@@ -112,6 +112,8 @@ const tr: PartialTranslation<typeof ru> = {
     pillWaits: 'sizi bekliyor',
     pillSpeaker: 'Hoparlör',
     pillSpeakerHears: 'Hoparlör dinliyor',
+    pillPhone: 'telefon',
+    pillPhoneHears: 'Telefon dinliyor',
     pillDone: 'hazır',
     pillFailed: 'olmadı',
     pillJustNow: 'az önce',

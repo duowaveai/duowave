@@ -104,6 +104,8 @@ const fr: PartialTranslation<typeof ru> = {
     whoSub: 'Depuis ce Mac : sa propre touche, le bouton et les mots « Sur l’ordinateur … ». Pas depuis les enceintes.',
     whoStationsSub: 'Depuis ce Mac et les enceintes de la maison : « Alice, sur l’ordinateur … ».',
     whoStationsWarn: 'Les voix ne sont pas encore distinguées : quiconque est près d’une enceinte pourrait donner une commande à l’écran.',
+    phonesTitle: 'Téléphones',
+    phonesSub: "Des commandes vocales pour l’écran depuis les téléphones de la maison, à la maison comme ailleurs. Envoyer, acheter ou supprimer : seulement sur ce Mac.",
 
     // A work acts
     actingTitle: 'DuoWave contrôle l’écran',

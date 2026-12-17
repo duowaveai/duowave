@@ -264,6 +264,8 @@ pub fn channel_of(origin: &Origin) -> &'static str {
     match origin.device.as_str() {
         COMPUTER => "computer",
         "telegram" => "telegram",
+        // A phone's talk (docs/plans/phone-ear.md, stage 2): signed «Телефон», as a phrase typed on a phone.
+        device if crate::core::origin::is_phone(device) => PHONE,
         _ => "speaker",
     }
 }
@@ -2894,6 +2896,7 @@ mod tests {
         assert!(chat.words_kept());
         assert_eq!(channel_of(&Origin::computer(Activator::Text)), "computer");
         assert_eq!(channel_of(&Origin::station("kitchen", true)), "speaker");
+        assert_eq!(channel_of(&Origin::station("phone:dial-1a2b", true)), "phone", "a phone's talk");
         chat.note_phone("r-9");
         assert!(chat.took_phone("r-9") && !chat.took_phone("r-9"), "a phone's request is taken once");
     }

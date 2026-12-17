@@ -89,6 +89,10 @@ pub trait TouchSocket: Send + Sync {
     fn stop(&self) -> bool;
     /// The home's stations may call it: the admin chose «Вы и колонки дома» in «Кто может вызывать голосом».
     fn stations(&self) -> bool;
+    /// The home's phones may command it: the admin turned «Телефоны» on (docs/plans/phone-ear.md, decision 4).
+    fn phones(&self) -> bool {
+        false
+    }
     /// The work that acts now (docs/plans/continuous-talk.md, А3); None — none acts.
     fn acting(&self) -> Option<Acting>;
     /// Words for the work that acts: it reads them before its next round, and a round the planner thinks now is
@@ -156,11 +160,25 @@ fn doing_line(words: &ScreenWords, acting: &Acting) -> String {
 pub struct TouchThinking {
     socket: Arc<dyn TouchSocket>,
     talk: Weak<TalkLayer>,
+    /// The word said last when a phrase went into the work: the next one is another.
+    agreed: Arc<std::sync::Mutex<Option<&'static str>>>,
 }
 
 impl TouchThinking {
     pub fn new(socket: Arc<dyn TouchSocket>, talk: &Arc<TalkLayer>) -> TouchThinking {
-        TouchThinking { socket, talk: Arc::downgrade(talk) }
+        TouchThinking { socket, talk: Arc::downgrade(talk), agreed: Default::default() }
+    }
+
+    /// What is said when a phrase went into the work: one of the pack's words at random, never the one said last
+    /// (the owner's word of 18.12: «Хорошо» every time grates).
+    fn agree(&self, words: &pack::ScreenWords) -> &'static str {
+        use rand::seq::IndexedRandom;
+        let all: Vec<&'static str> = std::iter::once(words.added).chain(words.added_more.iter().copied()).collect();
+        let mut last = self.agreed.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let fresh: Vec<&'static str> = all.iter().copied().filter(|word| Some(*word) != *last).collect();
+        let word = fresh.choose(&mut rand::rng()).copied().unwrap_or(words.added);
+        *last = Some(word);
+        word
     }
 
     /// The door's events of one phrase, said in its language.
@@ -199,7 +217,9 @@ impl TouchThinking {
             Kind::Computer => {}
             Kind::Station | Kind::Box if self.socket.stations() => {}
             Kind::Station | Kind::Box => return failed(words.from_station.to_string()),
-            Kind::Phone | Kind::Other => return failed(words.elsewhere.to_string()),
+            Kind::Phone if self.socket.phones() => {}
+            Kind::Phone => return failed(words.from_phone.to_string()),
+            Kind::Other => return failed(words.elsewhere.to_string()),
         }
         let text = called(&phrase.text).unwrap_or_else(|| phrase.text.trim());
         if text.is_empty() {
@@ -212,6 +232,11 @@ impl TouchThinking {
             // While a work acts, «Чутьё» says where the phrase goes (А3).
             let (steer, steering) = Steering::ask(phrase, text, &lang, &acting);
             match steer {
+                // A sound or «э-э» while it acts: nothing goes into the work, nothing is said.
+                Steer::Empty => {
+                    steering.done("empty");
+                    return dropped();
+                }
                 Steer::Stop => {
                     steering.done("stopped");
                     if !self.socket.stop() {
@@ -225,7 +250,7 @@ impl TouchThinking {
                 }
                 Steer::Add if self.socket.add(&origin, text) => {
                     steering.done("added");
-                    return answered(words.added.to_string(), Some("added"));
+                    return answered(self.agree(words).to_string(), Some("added"));
                 }
                 // It ended meanwhile: the words are a command of their own.
                 Steer::Add => steering.done("began"),
@@ -307,6 +332,7 @@ mod tests {
         acting: std::sync::atomic::AtomicBool,
         doing: Acting,
         stations: bool,
+        phones: bool,
         aloud: bool,
         got: std::sync::Mutex<Vec<String>>,
         added: std::sync::Mutex<Vec<String>>,
@@ -325,6 +351,10 @@ mod tests {
 
         fn stations(&self) -> bool {
             self.stations
+        }
+
+        fn phones(&self) -> bool {
+            self.phones
         }
 
         fn acting(&self) -> Option<Acting> {
@@ -361,6 +391,7 @@ mod tests {
             acting: false.into(),
             doing: Acting::default(),
             stations: false,
+            phones: false,
             aloud: true,
             got: Default::default(),
             added: Default::default(),
@@ -403,7 +434,7 @@ mod tests {
 
     fn with(socket: Socket) -> (TouchThinking, Arc<Socket>) {
         let socket = Arc::new(socket);
-        (TouchThinking { socket: socket.clone(), talk: Weak::new() }, socket)
+        (TouchThinking { socket: socket.clone(), talk: Weak::new(), agreed: Default::default() }, socket)
     }
 
     #[test]
@@ -439,10 +470,14 @@ mod tests {
         assert!(matches!(&whats[1], What::Work { work, .. } if work == "w"));
         assert_eq!(*floor.got.lock().unwrap(), ["открой почту"]);
         let phone = with(Socket { stations: true, ..socket(Ok(("x".into(), "w".into()))) }).0;
-        assert!(matches!(
-            &phone.said(&phrase(Kind::Phone, "открой почту"))[1],
-            What::End { outcome: Outcome::Failed, .. }
-        ));
+        let refused = phone.said(&phrase(Kind::Phone, "открой почту"));
+        assert!(matches!(&refused[0], What::Say { text, .. } if text.contains("«Телефоны»")));
+        assert!(matches!(&refused[1], What::End { outcome: Outcome::Failed, .. }));
+        // The admin let the phones (docs/plans/phone-ear.md, decision 4): a phone's phrase begins a work.
+        let (phones, floor) = with(Socket { phones: true, ..socket(Ok(("Начато.".into(), "w".into()))) });
+        let whats = phones.said(&phrase(Kind::Phone, "на компьютере открой почту"));
+        assert!(matches!(&whats[1], What::Work { work, .. } if work == "w"));
+        assert_eq!(*floor.got.lock().unwrap(), ["открой почту"]);
         let quiet = thinking(Ok(("x".into(), "w".into()))).said(&phrase(Kind::Computer, "  "));
         assert!(matches!(&quiet[0], What::End { outcome: Outcome::Dropped, .. }));
     }
@@ -453,6 +488,12 @@ mod tests {
         assert_eq!(called("  на   компьютере открой почту."), Some("открой почту."));
         assert_eq!(called("На маке — напиши в Claude привет"), Some("напиши в Claude привет"));
         assert_eq!(called("on my Mac: open Notes"), Some("open Notes"));
+        // The owner's words of 18.12: the screen, the PC, and «в» as well as «на».
+        assert_eq!(called("На экране открой почту"), Some("открой почту"));
+        assert_eq!(called("На ПК открой почту"), Some("открой почту"));
+        assert_eq!(called("В компьютере открой почту"), Some("открой почту"));
+        assert_eq!(called("в маке открой почту"), Some("открой почту"));
+        assert_eq!(called("on the screen, open Notes"), Some("open Notes"));
         assert_eq!(called("на макете поправь шрифт"), None, "a word only begins with the call");
         assert_eq!(called("открой на компьютере заметки"), None, "only at the start");
         assert_eq!(called("На компьютере"), None, "nothing to do");
@@ -491,12 +532,24 @@ mod tests {
         );
         assert!(matches!(&status[1], What::End { outcome: Outcome::Answered, .. }));
 
+        // One of the pack's words, never the same twice in a row (the owner's word of 18.12).
+        let agreed = |text: &str| text == ru.added || ru.added_more.contains(&text);
+        let mut last = String::new();
         for words in ["нет, второе письмо", "спасибо"] {
             let added = thinking.said(&phrase(Kind::Computer, words));
-            assert!(matches!(&added[0], What::Say { text, .. } if text == ru.added), "{added:?}");
+            assert!(matches!(&added[0], What::Say { text, .. } if agreed(text) && *text != last), "{added:?}");
             assert!(matches!(&added[1], What::Went { to } if to == "added"));
+            if let What::Say { text, .. } = &added[0] {
+                last = text.clone();
+            }
         }
         assert_eq!(*floor.added.lock().unwrap(), ["нет, второе письмо", "спасибо"]);
+        // A sound or «э-э» while it acts: nothing goes in, nothing is said.
+        for nothing in ["…", "Э-э.", "ну вот"] {
+            let let_go = thinking.said(&phrase(Kind::Computer, nothing));
+            assert!(matches!(&let_go[..], [What::End { outcome: Outcome::Dropped, .. }]), "{nothing:?}: {let_go:?}");
+        }
+        assert_eq!(floor.added.lock().unwrap().len(), 2, "nothing more went into the work");
 
         let next = thinking.said(&phrase(Kind::Computer, "потом открой почту"));
         assert!(matches!(&next[0], What::Say { text, .. } if text == queued));

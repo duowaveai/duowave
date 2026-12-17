@@ -1,5 +1,5 @@
 //! The phone's live ear on the hub's routes (`channel/listen_live.rs`; docs/plans/phone-ear.md, stage 1): the right of
-//! «Сказать», dictation in PCM or Opus only, «Слух» on, and ✕ only for one's own ear.
+//! «Сказать», dictation or a talk (stage 2) in PCM or Opus only, «Слух» on, and ✕ only for one's own ear.
 
 use std::net::SocketAddr;
 
@@ -14,7 +14,21 @@ use crate::core::identity::Role;
 use crate::platform::http::{Caller, Uses};
 
 fn dictation(format: &str) -> Query<LiveQuery> {
-    Query(LiveQuery { mode: Some("dictate".into()), format: Some(format.into()), echo: Some("0".into()) })
+    Query(LiveQuery {
+        mode: Some("dictate".into()),
+        format: Some(format.into()),
+        echo: Some("0".into()),
+        ..Default::default()
+    })
+}
+
+fn talk(part: Option<&str>) -> Query<LiveQuery> {
+    Query(LiveQuery {
+        mode: Some("talk".into()),
+        format: Some("pcm".into()),
+        part: part.map(str::to_string),
+        ..Default::default()
+    })
 }
 
 #[tokio::test]
@@ -23,18 +37,23 @@ async fn the_live_ear_needs_the_right_dictation_and_hearing_on() {
     let member = || Caller::local(app.clone(), Some(user_principal("u2", "Маша", Role::Member, None)));
     let guest = || Caller::local(app.clone(), Some(user_principal("u3", "Гость", Role::Guest, None)));
     let status = |result: Result<axum::response::Response, crate::ApiError>| result.err().map(|error| error.status);
-    let refused = live(Uses::of(&app), Uses::of(&app), guest(), dictation("pcm"), Body::empty()).await;
+    let refused = live(Uses::of(&app), Uses::of(&app), Uses::of(&app), guest(), dictation("pcm"), Body::empty()).await;
     assert_eq!(status(refused), Some(StatusCode::FORBIDDEN));
-    let talk = Query(LiveQuery { mode: Some("talk".into()), format: Some("pcm".into()), echo: None });
-    let refused = live(Uses::of(&app), Uses::of(&app), member(), talk, Body::empty()).await;
-    assert_eq!(status(refused), Some(StatusCode::BAD_REQUEST), "stage 1 takes dictation only");
-    let refused = live(Uses::of(&app), Uses::of(&app), member(), dictation("wav"), Body::empty()).await;
+    let refused =
+        live(Uses::of(&app), Uses::of(&app), Uses::of(&app), member(), talk(Some("desk")), Body::empty()).await;
+    assert_eq!(status(refused), Some(StatusCode::BAD_REQUEST), "a talk knows one part, the screen");
+    let refused = live(Uses::of(&app), Uses::of(&app), Uses::of(&app), member(), talk(None), Body::empty()).await;
+    assert_eq!(status(refused), Some(StatusCode::CONFLICT), "a talk needs «Слух» too");
+    let refused = live(Uses::of(&app), Uses::of(&app), Uses::of(&app), guest(), talk(None), Body::empty()).await;
+    assert_eq!(status(refused), Some(StatusCode::FORBIDDEN));
+    let refused = live(Uses::of(&app), Uses::of(&app), Uses::of(&app), member(), dictation("wav"), Body::empty()).await;
     assert_eq!(status(refused), Some(StatusCode::BAD_REQUEST));
-    let refused = live(Uses::of(&app), Uses::of(&app), member(), dictation("opus"), Body::empty()).await;
+    let refused =
+        live(Uses::of(&app), Uses::of(&app), Uses::of(&app), member(), dictation("opus"), Body::empty()).await;
     assert_eq!(status(refused), Some(StatusCode::CONFLICT), "«Слух» off");
-    let gone = cancel(member(), Path("e-000000000000".into())).await;
+    let gone = cancel(Uses::of(&app), member(), Path("e-000000000000".into())).await;
     assert_eq!(gone.err().map(|error| error.status), Some(StatusCode::NOT_FOUND));
-    let gone = cancel(guest(), Path("e-000000000000".into())).await;
+    let gone = cancel(Uses::of(&app), guest(), Path("e-000000000000".into())).await;
     assert_eq!(gone.err().map(|error| error.status), Some(StatusCode::FORBIDDEN));
 
     // The path is on the hub's routes: a caller who did not sign in is asked to (401), not told it is unknown (404).

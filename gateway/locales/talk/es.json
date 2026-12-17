@@ -638,7 +638,7 @@
     "units": ["KB", "MB", ","]
   },
   "screen": {
-    "calls": ["en el ordenador", "en mi ordenador", "en la computadora", "en mi computadora", "en el computador", "en mi computador", "en el mac", "en la mac", "en mi mac", "en el macbook", "en mi macbook", "en el portátil", "en mi portátil", "en la laptop", "en mi laptop"],
+    "calls": ["en el ordenador", "en mi ordenador", "en la computadora", "en mi computadora", "en el computador", "en mi computador", "en el mac", "en la mac", "en mi mac", "en el macbook", "en mi macbook", "en el portátil", "en mi portátil", "en la laptop", "en mi laptop", "en la pantalla", "en mi pantalla", "en el pc", "en mi pc"],
     "title": "Control de pantalla",
     "yes": "Sí",
     "no": "No",
@@ -660,6 +660,7 @@
     "started": "Lo hago en la pantalla.",
     "queued": "Lo haré en la pantalla después del comando actual.",
     "added": "Vale.",
+    "added_more": ["Entendido.", "De acuerdo.", "Anotado.", "Claro.", "Perfecto.", "Lo tengo en cuenta."],
     "doing": "Ahora: {line}.",
     "starting": "Inicio el modelo local, hasta un minuto la primera vez",
     "thinking": "Pensando el paso",

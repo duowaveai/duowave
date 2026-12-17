@@ -21,6 +21,7 @@ static ACTING: Mutex<Option<Acting>> = Mutex::new(None);
 /// The work acts: the strip is folded.
 static ACTS: AtomicBool = AtomicBool::new(false);
 /// Escape is held for the work.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 static HOLDS: AtomicBool = AtomicBool::new(false);
 /// «Управление экраном»'s key as registered now, and why the last one asked for was not.
 static KEY: Mutex<Option<String>> = Mutex::new(None);

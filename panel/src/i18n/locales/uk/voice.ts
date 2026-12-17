@@ -112,6 +112,8 @@ const uk: PartialTranslation<typeof ru> = {
     pillWaits: 'чекає відповіді',
     pillSpeaker: 'колонка',
     pillSpeakerHears: 'Колонка слухає',
+    pillPhone: 'телефон',
+    pillPhoneHears: 'Телефон слухає',
     pillDone: 'готово',
     pillFailed: 'не вийшло',
     pillJustNow: 'щойно',

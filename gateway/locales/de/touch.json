@@ -8,6 +8,7 @@
   "on_true_or": "on: true oder false.",
   "tightok_true_or": "tightOk: true oder false.",
   "stations_true_or": "stations: true oder false.",
+  "phones_true_or": "phones: true oder false.",
   "listenon_true_or": "listenOn: true oder false.",
   "aloud_true_or": "aloud: true oder false.",
   "sleepminutes_minutes_from": "sleepMinutes: Minuten von 0 bis 1440, 0: nie in den Ruhezustand.",

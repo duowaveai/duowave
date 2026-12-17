@@ -111,6 +111,9 @@ export default {
     pillWaits: 'ждёт ответа',
     pillSpeaker: 'колонка',
     pillSpeakerHears: 'Колонка слушает',
+    // Разговор через телефон (docs/plans/phone-ear.md, шаг 2): не колонка.
+    pillPhone: 'телефон',
+    pillPhoneHears: 'Телефон слушает',
     pillDone: 'готово',
     pillFailed: 'не получилось',
     pillJustNow: 'только что',

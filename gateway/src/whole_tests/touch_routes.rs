@@ -61,7 +61,7 @@ async fn only_the_admin_at_this_computer_reads_touch() {
     assert_eq!(view["phase"], json!("off"), "{view}");
     let settings = json!({
         "on": false, "key": "Ctrl+Alt+Space", "tightOk": false, "stations": false, "sleepMinutes": 30,
-        "aloud": true, "listenOn": true,
+        "aloud": true, "listenOn": true, "phones": false,
     });
     assert_eq!(view["settings"], settings, "{view}");
     assert_eq!(view["ready"], json!(false), "{view}");

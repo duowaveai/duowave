@@ -1744,6 +1744,8 @@ check('the_island_shows_a_speaker_s_question_and_keeps_its_answer_to_read', () =
     expect(speakerTurn([trip({ phase: 'listen', partial: 'как дела' })], at)?.phase === 'listen', 'a speaker that listens');
     expect(speakerTurn([trip({ phase: 'think', text: 'как дела' })], at)?.phase === 'think', 'a speaker that thinks');
     expect(speakerTurn([trip({ device: 'computer', phase: 'listen' })], at) === null, 'the computer\'s own ear is not the speaker');
+    expect(speakerTurn([trip({ device: 'phone:dial-1a2b', phase: 'listen' })], at)?.phone === true, 'a phone\'s talk is the phone, not a speaker');
+    expect(speakerTurn([trip({ phase: 'listen' })], at)?.phone === false, 'a speaker is a speaker');
     const ended = trip({ status: 'answered', ms: 3000, text: 'как дела', answer: 'Хорошо.' });
     expect(speakerTurn([ended], at + 4000)?.phase === 'answered', 'the answer stays to read');
     expect(speakerTurn([ended], at + 60_000) === null, 'and goes');
@@ -2155,6 +2157,7 @@ check('the_meta_says_who_thought_and_where_and_the_said_mark_how_a_phrase_came',
     expect(person({ via: 'voice', channel: 'speaker', place: 'Кухня' })?.t === 'voice' && (person({ via: 'voice', place: 'Кухня' }) as { place?: string }).place === 'Кухня', 'said aloud with its place');
     expect(person({ channel: 'speaker' })?.t === 'voice', 'an old speaker line was said aloud');
     expect(person({ channel: 'phone', via: 'text' })?.t === 'phone' && person({ channel: 'telegram' })?.t === 'telegram', 'phone and Telegram');
+    expect(person({ channel: 'phone', via: 'voice' })?.t === 'phone', 'said into a phone: the phone\'s mark');
     expect(person({ channel: 'computer', via: 'text' }) === null, 'typed here: no mark');
     expect(saidOf({ who: 'character', via: 'voice' }) === null, 'only a person\'s phrase has the mark');
 });

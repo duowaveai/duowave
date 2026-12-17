@@ -110,6 +110,11 @@ words! {
         pub stopped: &'static str,
         /// A station's phrase while the admin keeps the screen to this computer («Кто может вызывать голосом»).
         pub from_station: &'static str,
+        /// A phone's phrase while the admin keeps the screen from phones (the switch «Телефоны»,
+        /// docs/plans/phone-ear.md, stage 2).
+        pub from_phone: &'static str,
+        /// Over the Mac's pill while a work a phone began acts: «С телефона».
+        pub by_phone: &'static str,
         /// A phrase from a phone or another place.
         pub elsewhere: &'static str,
         /// Why a command cannot act now: switched off.
@@ -141,6 +146,9 @@ words! {
         pub queued: &'static str,
         /// Said when a phrase went into the work that acts (docs/plans/continuous-talk.md, А3): a word, «Хорошо.».
         pub added: &'static str,
+        /// Other such words, said in turn with `added`, never the same twice in a row: «Принято.», «Учту.». Neutral
+        /// and short; impersonal, as every line of the pack.
+        pub added_more: &'static [&'static str],
         /// What the work that acts does, said for «что делаешь?»: `{line}`, its line.
         pub doing: &'static str,
         /// What a work does now, for the pill and «как там?»: the local model starts, cold (up to a minute).

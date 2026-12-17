@@ -47,6 +47,11 @@ use crate::skills::tools::ToolsKind;
 /// A person's id (None — nobody signed in on the device) → who speaks: the gateway gives it (app.rs).
 pub type People = Arc<dyn Fn(Option<&str>) -> Principal + Send + Sync>;
 
+/// Whose «Готово» an ear says: the origin of a work's last phrase (said by an ear) is this ear's to tell. The
+/// computer's: phrases its own ear heard. A phone's ear (docs/plans/phone-ear.md, stage 2) and the computer then share
+/// them by where the person talks now.
+pub type Ears = Arc<dyn Fn(&Origin) -> bool + Send + Sync>;
+
 /// The changes of a work after which its line is said (the panel's `SAID_ON`).
 const SAID_ON: &[&str] = &["ready", "unfinished", "failed", "done"];
 /// The changes after which a waiting notice is no longer needed.
@@ -67,6 +72,7 @@ struct Inner {
     unsaid: Mutex<HashMap<String, String>>,
     listeners: Mutex<Vec<mpsc::UnboundedSender<Outside>>>,
     following: std::sync::OnceLock<()>,
+    ears: Ears,
 }
 
 impl TalkThinking {
@@ -80,8 +86,19 @@ impl TalkThinking {
                 unsaid: Mutex::new(HashMap::new()),
                 listeners: Mutex::new(Vec::new()),
                 following: std::sync::OnceLock::new(),
+                ears: Arc::new(|origin: &Origin| origin.device == COMPUTER),
             }),
         }
+    }
+
+    /// The talk layer behind another ear, or the computer's sharing its «Готово» with the person's phone: `ears` says
+    /// which works' lines are this one's to say.
+    pub fn for_ears(parts: Parts, personas: Arc<PersonaService>, people: People, ears: Ears) -> TalkThinking {
+        let mut thinking = TalkThinking::new(parts, personas, people);
+        if let Some(inner) = Arc::get_mut(&mut thinking.inner) {
+            inner.ears = ears;
+        }
+        thinking
     }
 }
 
@@ -216,15 +233,16 @@ fn door_of(parts: &Parts, device: &str, event: TalkEvent) -> Vec<What> {
     }
 }
 
-/// The last phrase of a work was the computer's own ear's: its line is the channel's to say (stage 3, К5–К6).
-fn by_the_ear(work: &Work) -> bool {
+/// The last phrase of a work was said into an ear this one answers for (`Ears`; the computer's own ear by default):
+/// its line is the channel's to say (stage 3, К5–К6).
+fn by_the_ear(work: &Work, ears: &Ears) -> bool {
     let last = work
         .notes
         .iter()
         .map(|note| (&note.origin, note.at))
         .chain([(&work.origin, work.started_at)])
         .max_by_key(|(_, at)| *at);
-    last.is_some_and(|(origin, _)| origin.device == COMPUTER && origin.name.is_some())
+    last.is_some_and(|(origin, _)| origin.name.is_some() && ears(origin))
 }
 
 /// A work's «Готово» as a notice.
@@ -267,10 +285,9 @@ impl Inner {
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
                 };
                 let Some(inner) = me.upgrade() else { return };
-                let GatewayEvent::WorkChanged { work, device, change } = event.as_ref() else { continue };
-                if device != COMPUTER {
-                    continue;
-                }
+                // Which ear says a work's line is its last phrase's (`by_the_ear`), not the device it began on: a
+                // work begun on the computer is told on the person's phone while they talk there.
+                let GatewayEvent::WorkChanged { work, change, .. } = event.as_ref() else { continue };
                 if WITHDRAWN_ON.contains(&change.as_str()) {
                     inner.send(Outside::new(Unasked::Withdraw { notice: format!("work:{work}") }));
                     continue;
@@ -279,7 +296,7 @@ impl Inner {
                     continue;
                 }
                 let Some(found) = inner.parts.talk.works.get(work) else { continue };
-                if found.said_at.is_some() || !by_the_ear(&found) {
+                if found.said_at.is_some() || !by_the_ear(&found, &inner.ears) {
                     continue;
                 }
                 if let Some(notice) = notice_of(&found, speaker(&inner.personas)) {

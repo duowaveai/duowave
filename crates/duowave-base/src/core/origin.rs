@@ -12,6 +12,16 @@ use crate::core::identity::Role;
 /// The device of a talk without a station: the journal's requests carry it, and the talk's state is kept under it.
 pub const COMPUTER: &str = "computer";
 
+/// The device of a talk through a phone (docs/plans/phone-ear.md, stage 2): `phone:<its entry>`, or `phone:<person>` for
+/// a request without a line. Not the entry's `turbo:<entry>` of the home's devices: a Турбо has that too, and the chat,
+/// the pill and the screen tell a phone by its device.
+pub const PHONE_PREFIX: &str = "phone:";
+
+/// Whether a phrase's device is a phone's talk.
+pub fn is_phone(device: &str) -> bool {
+    device.starts_with(PHONE_PREFIX)
+}
+
 /// The wake word of a Yandex station: today's only activator of a device. The prompts and the rules say the device's
 /// activator, never this word itself.
 pub const STATION_WORD: &str = "Алиса";

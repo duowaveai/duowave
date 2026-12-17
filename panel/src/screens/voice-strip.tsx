@@ -613,15 +613,16 @@ export function VoiceStripPage() {
     const speaker = speakerOnStrip && voice.state === 'quiet' && (shown.kind === 'line' || shown.kind === 'ready') ? speakerTurn(feed.requests, now) : null;
     if (speaker) {
         const rows: PillRow[] = [];
-        if (speaker.phase === 'listen') rows.push(speaker.you ? { t: 'words', text: speaker.you } : { t: 'sub', text: tr.voice.pillSpeakerHears });
+        const hears = speaker.phone ? tr.voice.pillPhoneHears : tr.voice.pillSpeakerHears;
+        if (speaker.phase === 'listen') rows.push(speaker.you ? { t: 'words', text: speaker.you } : { t: 'sub', text: hears });
         else if (speaker.you) rows.push({ t: 'you', text: speaker.you });
         if ((speaker.phase === 'speak' || speaker.phase === 'answered') && speaker.answer) rows.push({ t: 'text', text: speaker.answer });
-        if (!rows.length) rows.push({ t: 'sub', text: tr.voice.pillSpeakerHears });
+        if (!rows.length) rows.push({ t: 'sub', text: hears });
         view = {
             face: speaker.phase === 'listen' ? 'listen' : speaker.phase === 'think' ? 'think' : speaker.phase === 'speak' ? 'speak' : 'success',
             dots: speaker.phase === 'think',
             wave: speaker.phase === 'speak',
-            note: tr.voice.pillSpeaker,
+            note: speaker.phone ? tr.voice.pillPhone : tr.voice.pillSpeaker,
             rows,
             open: openDuoWave,
         };

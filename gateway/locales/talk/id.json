@@ -634,7 +634,7 @@
     "units": ["KB", "MB", ","]
   },
   "screen": {
-    "calls": ["di komputer", "di komputerku", "di komputer saya", "di mac", "di macku", "di mac saya", "di macbook", "di macbook saya", "di laptop", "di laptopku", "di laptop saya"],
+    "calls": ["di komputer", "di komputerku", "di komputer saya", "di mac", "di macku", "di mac saya", "di macbook", "di macbook saya", "di laptop", "di laptopku", "di laptop saya", "di layar", "di layarku", "di layar saya", "di pc", "di pc saya"],
     "title": "Kontrol layar",
     "yes": "Ya",
     "no": "Tidak",
@@ -656,6 +656,7 @@
     "started": "Saya kerjakan di layar.",
     "queued": "Saya kerjakan di layar setelah perintah yang sekarang.",
     "added": "Baik.",
+    "added_more": ["Oke.", "Siap.", "Dicatat.", "Mengerti.", "Sip.", "Baik, saya tambahkan."],
     "doing": "Sekarang: {line}.",
     "starting": "Menjalankan model lokal, pertama kali hingga satu menit",
     "thinking": "Memikirkan langkah",

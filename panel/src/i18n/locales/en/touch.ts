@@ -105,6 +105,8 @@ const en: Translation<typeof ru> = {
     whoSub: 'From this Mac: its own key, the button and the words «On the computer …». Not from speakers.',
     whoStationsSub: "From this Mac and the home's speakers: «Alice, on the computer …».",
     whoStationsWarn: 'Voices are not told apart yet: anyone near a speaker could give the screen a command.',
+    phonesTitle: 'Phones',
+    phonesSub: "Voice commands to the screen from the home's phones, at home and away. Sending, buying or deleting only on this Mac.",
 
     // A work acts
     actingTitle: 'DuoWave is controlling the screen',
