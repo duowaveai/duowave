@@ -14,8 +14,7 @@
   <a href="#install">Install</a> ·
   <a href="#what-it-does">What it does</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture</a> ·
-  <a href="CHANGELOG.md">What's new</a> ·
-  <a href="README.ru.md">По-русски</a>
+  <a href="CHANGELOG.md">What's new</a>
 </p>
 
 It will know your whole life. So it should be yours. DuoWave runs on your computer with the AI you choose, does the
