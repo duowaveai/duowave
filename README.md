@@ -1,12 +1,12 @@
 <p align="center">
-  <a href="https://duowave.ai"><img src="docs/media/readme-cover.png" alt="DuoWave, the open-source alternative to Big Tech's AI agents. Like Grok Bot. But yours. Your boundless intelligence. At home, not in someone's cloud." width="100%"></a>
+  <a href="https://duowave.ai"><img src="docs/media/readme-cover.png" alt="Your personal AI. Any model. Your rules. DuoWave’s character Deevi among Cursor, Codex, OpenClaw, Claude Code and GitHub Copilot" width="100%"></a>
 </p>
 
 <h1 align="center">DuoWave</h1>
 
 <p align="center">
-  <b>The open-source alternative to Big Tech's AI agents.</b><br>
-  A personal AI agent that lives on your own computer, not in someone's cloud, and works with any AI you choose.
+  <b>Your personal AI. Any model. Your rules.</b><br>
+  Free & open-source proactive voice AI agent. It lives on your own computer, not in someone's cloud.
 </p>
 
 <p align="center">
@@ -14,6 +14,7 @@
   <a href="#install">Install</a> ·
   <a href="#what-it-does">What it does</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture</a> ·
+  <a href="CHANGELOG.md">What's new</a> ·
   <a href="README.ru.md">По-русски</a>
 </p>
 
@@ -31,6 +32,10 @@ work, and adapts to you and your habits. It is free, and the code is open under 
 
 - **It does the work, not just answers.** Say or type what you need. Something that takes time runs in the
   background, and DuoWave tells you when it is done.
+- **A talk, not commands.** Say "let's talk" and it listens on until "that's enough". Correct it while it thinks, stop
+  a job with a word and let it go on from the same step.
+- **ScreenWave (Beta).** On a Mac with Apple silicon it presses and types on the screen by your command, with a model
+  that runs on that Mac. It is off until you turn it on, and sending, paying and deleting wait for your yes.
 - **Apps on request.** "Make a widget with the bitcoin price", and it is on your desk. Change it the same way, with
   words. Apps can act on time, every morning at nine or every two hours, and message you on Telegram.
 - **Any AI.** Claude, ChatGPT, Gemini, DeepSeek, Mistral, Groq or OpenRouter with your own key, or a model on your
@@ -58,8 +63,9 @@ work, and adapts to you and your habits. It is free, and the code is open under 
 
 ### Not there yet
 
-It does not look at your screen yet. The built-in agent runs on a Mac; Windows and Linux are planned. Apps for
-Android and iPhone are coming.
+ScreenWave works only on a Mac with Apple silicon. The built-in agent runs on a Mac; Windows and Linux are planned. The
+Android app is an early version from [duowave.ai/download](https://duowave.ai/download); Google Play and the iPhone app
+are coming.
 
 ## Install
 
@@ -67,8 +73,8 @@ Android and iPhone are coming.
 
 Download it for macOS, Windows or Linux from [duowave.ai/download](https://duowave.ai/download) or the
 [latest release](https://github.com/duowaveai/duowave/releases/latest). The first steps set it up on the computer, no
-speaker needed. The installers are not signed by Apple or Microsoft yet, so the system asks you to confirm the first
-start.
+speaker needed. The Mac app is signed and notarized by Apple. The Windows installer is not signed by Microsoft yet, so
+Windows asks you to confirm the first start.
 
 DuoWave itself needs about 200 MB of RAM. Speech recognition and voices on the computer take 2–4 GB more, your own
 voice from a recording 3–8 GB.
@@ -113,5 +119,7 @@ complete and free. Third-party libraries and models keep their own licences, and
 
 - Bugs and ideas: [issues](https://github.com/duowaveai/duowave/issues). Report vulnerabilities by
   [SECURITY.md](SECURITY.md), not in issues.
-- News: the Telegram channel [@DuoWaveAi](https://t.me/+NhXi1k_GYH00YWE1), and a [chat](https://t.me/+3HQjqPeBP0xkZThl)
-  for questions (both in Russian).
+- News: [Telegram](https://t.me/+NhXi1k_GYH00YWE1) · [X](https://x.com/duowaveai) ·
+  [YouTube](https://www.youtube.com/@duowaveai) · [Threads](https://www.threads.com/@duowaveai) ·
+  [Instagram](https://www.instagram.com/duowaveai/) · [TikTok](https://www.tiktok.com/@duowaveai)
+- Questions: the [Telegram chat](https://t.me/+3HQjqPeBP0xkZThl). The Telegram channel and chat are in Russian.

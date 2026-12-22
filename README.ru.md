@@ -90,8 +90,8 @@ wget -qO- http://get.duowave.app/station.sh | sh
 
 Установщики для macOS, Windows и Linux лежат в
 [последнем выпуске](https://github.com/duowaveai/duowave/releases/latest). При первом запуске выберите, где живёт
-DuoWave: на колонке, на компьютере или на обоих. Установщики пока без подписи, поэтому система предупредит при первом
-запуске.
+DuoWave: на колонке, на компьютере или на обоих. Приложение для Mac подписано и проверено Apple. Установщик для Windows пока без подписи
+Microsoft, поэтому Windows предупредит при первом запуске.
 
 Самому DuoWave хватает 200 МБ ОЗУ. Распознавание речи и голос на компьютере просят ещё 2–4 ГБ, свой голос по записи
 3–8 ГБ.
@@ -142,7 +142,9 @@ DuoWave и его знак лицензия кода не покрывает: [T
 
 ## Сообщество
 
-- Новости: канал [@DuoWaveAi](https://t.me/+NhXi1k_GYH00YWE1).
+- Новости: [Telegram](https://t.me/+NhXi1k_GYH00YWE1) · [X](https://x.com/duowaveai) ·
+  [YouTube](https://www.youtube.com/@duowaveai) · [Threads](https://www.threads.com/@duowaveai) ·
+  [Instagram](https://www.instagram.com/duowaveai/) · [TikTok](https://www.tiktok.com/@duowaveai)
 - Вопросы и разговоры: [чат](https://t.me/+3HQjqPeBP0xkZThl).
 - Вики и чат по колонкам: [hackalice.me](https://hackalice.me) и [@hackalice](https://t.me/hackalice).
 - Ошибки и новые модели колонок: [issues](https://github.com/duowaveai/duowave/issues). Уязвимости присылайте по
