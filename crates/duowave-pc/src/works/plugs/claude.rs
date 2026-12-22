@@ -364,7 +364,7 @@ impl ClaudeByHand {
     /// The sessions Claude Code lists: interactive and background ones, begun by hand.
     async fn listed(&self) -> Vec<Value> {
         let Some(program) = (self.program)() else { return Vec::new() };
-        let mut command = tokio::process::Command::new(program);
+        let mut command = crate::utils::process::quiet(program);
         command.args(["agents", "--json"]).kill_on_drop(true);
         let Ok(Ok(output)) = tokio::time::timeout(LIST_WAIT, command.output()).await else { return Vec::new() };
         if !output.status.success() {

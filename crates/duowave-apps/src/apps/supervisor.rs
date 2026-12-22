@@ -322,7 +322,7 @@ fn spawn(launch: &Launch, host: &Arc<dyn HostApi>) -> Result<tokio::process::Chi
     if let Some(files) = &launch.files {
         std::fs::create_dir_all(files).map_err(|error| format!("{}: {error}", files.display()))?;
     }
-    let mut command = tokio::process::Command::new(&launch.program);
+    let mut command = crate::utils::process::quiet(&launch.program);
     command
         .args(&launch.args)
         .env_clear()

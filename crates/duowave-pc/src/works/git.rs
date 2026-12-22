@@ -13,7 +13,7 @@ const GIT_WAIT: Duration = Duration::from_secs(300);
 
 /// Runs `git` in `dir`: what it printed, or why it failed in its own words.
 pub async fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
-    let mut command = tokio::process::Command::new("git");
+    let mut command = crate::utils::process::quiet("git");
     command
         .arg("-C")
         .arg(dir)
@@ -225,7 +225,7 @@ pub fn has_remote(dir: &Path) -> bool {
 
 /// `git` in `dir`, waited for here: what it printed, or nothing when it failed.
 fn git_now(dir: &Path, args: &[&str]) -> String {
-    let output = std::process::Command::new("git")
+    let output = crate::utils::process::quiet_std("git")
         .arg("-C")
         .arg(dir)
         .args(["-c", "core.quotepath=off"])

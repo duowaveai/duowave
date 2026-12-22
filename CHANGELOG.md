@@ -3,6 +3,23 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.40.1 — 22.12.2026
+
+- **More free RAM on the speaker.** The gateway kept the phrases of the built-in apps in all 14 languages as search
+  patterns, some 35 MB from the start and up to 55 MB after a few commands, so on a Lite 2 News and Radio could answer
+  that the speaker had not enough RAM. The phrases now take a little over 1 MB, and every language still works.
+- **A model's tool call written as text is done, not read aloud.** DeepSeek now and then writes a call ("play music")
+  as text in its answer: the speaker read the markup aloud, and nothing played. Such a call now runs as any other,
+  with the same permissions, from DeepSeek's models only; one that is cut short or names an unknown tool is dropped, and DuoWave says that the
+  answer did not work out. Where only words were asked for and the model called a tool again, the speaker no longer
+  stays silent.
+- **Windows: no more flashing black windows.** The programs DuoWave starts behind the scenes (git, coding agents, MCP
+  servers, apps' programs, ffmpeg, system checks) no longer open a console window of their own.
+- **Windows: the permissions' screen is light on the computer.** While it was open, and while speakers were searched
+  for, the network and the firewall were asked about through PowerShell again and again. Now that is at most once in
+  half a minute, and at once after "Allow" or on coming back from Windows' settings. The microphone and the
+  notifications are read without starting a program.
+
 ## 0.40.0 — 22.12.2026
 
 - **One talk.** A talk with the computer is now one conversation. While the hub thinks it still listens: "no, to

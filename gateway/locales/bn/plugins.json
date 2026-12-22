@@ -759,7 +759,6 @@
   "phrase_template_must": "“{template}” বাক্যাংশ অবশ্যই একটি শব্দ দিয়ে শুরু হবে",
   "phrase_template_more": "“{template}” বাক্যাংশ: {max}-এর বেশি স্লট",
   "phrase_template_one": "“{template}” বাক্যাংশ: একই স্লটের নাম দুবার",
-  "phrase_template_error": "“{template}” বাক্যাংশ: {error}",
   "thread_did_not": "থ্রেড শুরু হয়নি: {error}",
   "app_s_thread": "অ্যাপের থ্রেড শেষ হয়েছে",
   "no_runtime_environment": "রানটাইম এনভায়রনমেন্ট নেই: {error}",

@@ -29,7 +29,10 @@ export interface Permissions {
     reread: () => void;
 }
 
-/** Разрешения этого компьютера; `active` — читать раз в секунду. */
+/**
+ * Разрешения этого компьютера; `active` — читать раз в секунду, но не раньше прошлого ответа: на Windows он идёт секунды.
+ * Окно снова впереди — человек мог вернуться из настроек системы: читаем заново, мимо того, что шлюз помнит.
+ */
 export function usePermissions(active = true): Permissions {
     const [view, setView] = useState<PermissionsView | null>(null);
     const [failed, setFailed] = useState(false);
@@ -40,18 +43,32 @@ export function usePermissions(active = true): Permissions {
     useEffect(() => {
         if (!active) return;
         let alive = true;
-        const read = () =>
-            api
-                .permissions()
+        let reading = false;
+        let again = false;
+        const read = (fresh = false): void => {
+            if (reading) {
+                again ||= fresh;
+                return;
+            }
+            reading = true;
+            void api
+                .permissions(fresh)
                 .then((next) => {
                     if (!alive) return;
                     setView(next);
                     setFailed(false);
                 })
-                .catch(() => alive && setFailed(true));
-        void read();
-        const timer = window.setInterval(() => void read(), 1000);
-        const onFocus = () => void read();
+                .catch(() => alive && setFailed(true))
+                .finally(() => {
+                    reading = false;
+                    if (!alive || !again) return;
+                    again = false;
+                    read(true);
+                });
+        };
+        read();
+        const timer = window.setInterval(() => read(), 1000);
+        const onFocus = () => read(true);
         window.addEventListener('focus', onFocus);
         return () => {
             alive = false;

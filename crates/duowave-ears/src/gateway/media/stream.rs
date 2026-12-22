@@ -230,7 +230,7 @@ fn passed(body: Body, kind: Option<String>) -> Response {
 }
 
 fn transcoder(ffmpeg: &Path, url: &str) -> std::io::Result<tokio::process::Child> {
-    tokio::process::Command::new(ffmpeg)
+    crate::utils::process::quiet(ffmpeg)
         .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-reconnect", "1", "-reconnect_streamed", "1"])
         .args(["-i", url, "-vn", "-c:a", "libmp3lame", "-b:a", "128k", "-f", "mp3", "pipe:1"])
         .stdin(std::process::Stdio::null())

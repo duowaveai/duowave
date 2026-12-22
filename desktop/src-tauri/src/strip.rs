@@ -309,6 +309,7 @@ fn in_points(rect: Rect, screen: Screen) -> (f64, f64, f64, f64) {
 }
 
 /// Whether a point of the desktop, in points, is where the island takes the mouse now.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn takes_mouse_at(x: f64, y: f64) -> bool {
     takes().is_some_and(|(left, top, width, height)| x >= left && x < left + width && y >= top && y < top + height)
 }

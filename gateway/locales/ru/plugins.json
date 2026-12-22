@@ -759,7 +759,6 @@
   "phrase_template_must": "фраза «{template}» должна начинаться со слова",
   "phrase_template_more": "фраза «{template}»: больше {max} мест",
   "phrase_template_one": "фраза «{template}»: одно имя места дважды",
-  "phrase_template_error": "фраза «{template}»: {error}",
   "thread_did_not": "поток не запустился: {error}",
   "app_s_thread": "поток приложения завершился",
   "no_runtime_environment": "нет среды исполнения: {error}",

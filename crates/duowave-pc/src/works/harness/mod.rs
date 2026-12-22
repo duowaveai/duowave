@@ -346,7 +346,7 @@ pub enum NotOpened {
 /// A program asked a question (its version, its sign-in): what it printed and its exit code; None — it did not start
 /// or took too long.
 pub async fn ask(program: &Path, args: &[&str], env: &[(String, String)]) -> Option<(String, Option<i32>)> {
-    let mut command = tokio::process::Command::new(program);
+    let mut command = crate::utils::process::quiet(program);
     command
         .args(args)
         .env_clear()

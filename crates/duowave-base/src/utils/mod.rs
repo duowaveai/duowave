@@ -133,23 +133,145 @@ pub mod files {
     }
 }
 
-/// Programs this gateway started.
+/// Programs this gateway starts.
 pub mod process {
+    use std::ffi::OsStr;
+
+    /// Windows: a program with no console of its own to show (CREATE_NO_WINDOW).
+    #[cfg(windows)]
+    const NO_WINDOW: u32 = 0x0800_0000;
+
+    /// A program the gateway runs behind the scenes. The desktop app has no console on Windows, so a console program
+    /// started plainly opens one of its own: a black window for every `reg`, `git` or `claude` (the feedback of 22.12:
+    /// they flashed all the time). Every start goes through here but the ones a person is meant to see; the test
+    /// `every_program_is_started_quietly` keeps it so.
+    pub fn quiet(program: impl AsRef<OsStr>) -> tokio::process::Command {
+        #[cfg_attr(not(windows), allow(unused_mut))]
+        let mut command = tokio::process::Command::new(program);
+        #[cfg(windows)]
+        command.creation_flags(NO_WINDOW);
+        command
+    }
+
+    /// `quiet` for a program waited for on this thread.
+    pub fn quiet_std(program: impl AsRef<OsStr>) -> std::process::Command {
+        #[cfg_attr(not(windows), allow(unused_mut))]
+        let mut command = std::process::Command::new(program);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut command, NO_WINDOW);
+        command
+    }
+
     /// Windows: the program and every program it started, at once (`taskkill /T /F`) — Windows has no signals and no
     /// process groups to send them to; a program killed alone leaves its children running (Claude Code's commands,
     /// uv's Python), holding files and ports. It returns at once; taskkill is waited for on a thread of its own.
     #[cfg(windows)]
     pub fn kill_tree(pid: u32) {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let mut kill = std::process::Command::new("taskkill");
+        let mut kill = quiet_std("taskkill");
         kill.args(["/PID", &pid.to_string(), "/T", "/F"])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW);
+            .stderr(std::process::Stdio::null());
         if let Ok(mut child) = kill.spawn() {
             std::thread::spawn(move || child.wait());
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::path::{Path, PathBuf};
+
+        /// Programs Windows does not have, and `explorer`, which has a window and no console.
+        const NO_CONSOLE_ON_WINDOWS: &[&str] = &[
+            "aplay",
+            "caffeinate",
+            "defaults",
+            "explorer",
+            "explorer.exe",
+            "kill",
+            "mount",
+            "open",
+            "osascript",
+            "pkexec",
+            "ps",
+            "qlmanage",
+            "say",
+            "sh",
+            "sips",
+            "sleep",
+            "stty",
+            "sw_vers",
+            "sync",
+            "sysctl",
+            "systemd-inhibit",
+            "true",
+            "xdg-open",
+        ];
+
+        /// Places that start a program named by a variable, or show its window, on purpose: the file, what is started,
+        /// why.
+        const ON_PURPOSE: &[(&str, &str, &str)] = &[
+            ("duowave-base/src/utils/mod.rs", "program", "`quiet` and `quiet_std` themselves"),
+            ("duowave-base/src/core/identity/home.rs", "program", "a Mac's ioreg and sysctl"),
+            ("duowave-dictation/src/sounds/mute.rs", "program", "Linux only"),
+            ("duowave-hearing/src/local/supervisor.rs", "&self.exe", "below this crate; sets the flag itself"),
+            ("duowave-apps/src/client/files.rs", "program", "open, explorer or xdg-open: the person's own window"),
+            ("duowave-home/src/updates/install.rs", "current", "the gateway itself again, in the terminal it had"),
+            ("duowave-pc/src/platform/terminal.rs", "\"cmd\"", "a terminal the person asked for"),
+            ("duowave-pc/src/platform/terminal.rs", "terminal", "Linux only"),
+        ];
+
+        fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
+            for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    if !path.ends_with("target") && !path.ends_with("tests") {
+                        sources(&path, found);
+                    }
+                } else if path.extension().is_some_and(|extension| extension == "rs") {
+                    found.push(path);
+                }
+            }
+        }
+
+        /// A console program started with `Command::new` flashes a black window over the desktop app on Windows: it
+        /// goes through `quiet` or `quiet_std`, or is named above with its reason. Tests are not read.
+        #[test]
+        fn every_program_is_started_quietly() {
+            // Written in two halves, so this file does not find itself.
+            const CALL: &str = concat!("Command::", "new(");
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            let mut files = Vec::new();
+            for dir in ["crates", "gateway/src", "desktop/src-tauri/src"] {
+                sources(&root.join(dir), &mut files);
+            }
+            assert!(files.len() > 100, "the sources are read: {}", files.len());
+            let mut loud = Vec::new();
+            for file in files {
+                let name = file.to_string_lossy().replace('\\', "/");
+                if ["tests.rs", "testing.rs", "test_stub.rs"].iter().any(|test| name.ends_with(test)) {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&file).unwrap().replace("\r\n", "\n");
+                // The crates' own tests stand at the end of a file, at the margin.
+                let code = text.split("\n#[cfg(test)]\nmod tests {").next().unwrap_or_default();
+                for (line, words) in code.lines().enumerate() {
+                    if words.trim_start().starts_with("//") {
+                        continue;
+                    }
+                    for (_, after) in words.match_indices(CALL).map(|(at, call)| (at, &words[at + call.len()..])) {
+                        let program = after.split(')').next().unwrap_or_default();
+                        let literal = program.trim_matches('"');
+                        let elsewhere = literal.starts_with('/') || NO_CONSOLE_ON_WINDOWS.contains(&literal);
+                        let named = program.starts_with('"') && elsewhere;
+                        let on_purpose = ON_PURPOSE.iter().any(|(at, what, _)| name.ends_with(at) && *what == program);
+                        if !named && !on_purpose {
+                            loud.push(format!("{name}:{}: {}", line + 1, words.trim()));
+                        }
+                    }
+                }
+            }
+            assert!(loud.is_empty(), "start these through utils::process::quiet:\n{}", loud.join("\n"));
         }
     }
 }

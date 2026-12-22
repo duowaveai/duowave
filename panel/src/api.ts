@@ -7256,7 +7256,8 @@ export const api = {
     /** Windows: одно разрешение DuoWave в брандмауэре для частной сети — Windows спросит права на экране компьютера. */
     allowWindowsFirewall: () => ownCall<WindowsNetworkView>('POST', '/api/v1/system/windows-network/allow', {}),
     /** Разрешения этого компьютера (docs/plans/permissions.md): всегда шлюзу этого компьютера, мимо прохода. */
-    permissions: () => ownCall<PermissionsView>('GET', '/api/v1/permissions'),
+    /** `fresh` — человек мог только что поменять настройки системы: сеть Windows смотрится заново, а не раз в полминуты. */
+    permissions: (fresh = false) => ownCall<PermissionsView>('GET', `/api/v1/permissions${fresh ? '?fresh=1' : ''}`),
     /** Вопрос самой системы (macOS): локальная сеть или микрофон. Ответ человека придёт в списке позже. */
     askPermission: (item: PermissionItem) => ownCall<PermissionsView>('POST', `/api/v1/permissions/${item}/ask`, {}),
     /** Брандмауэр пускает DuoWave: окно системы (UAC на Windows, пароль на Linux). */

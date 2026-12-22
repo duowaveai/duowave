@@ -165,7 +165,7 @@ impl Launcher for SystemLauncher {
         timeout: Option<Duration>,
     ) -> BoxFuture<'static, Result<Finished, RunError>> {
         Box::pin(async move {
-            let mut child = tokio::process::Command::new(&program)
+            let mut child = crate::utils::process::quiet(&program)
                 .args(&args)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -205,7 +205,7 @@ impl Launcher for SystemLauncher {
     }
 
     fn start_detached(&self, program: PathBuf, args: Vec<String>, env: Vec<(String, String)>) -> Result<(), String> {
-        let mut command = tokio::process::Command::new(&program);
+        let mut command = crate::utils::process::quiet(&program);
         command.args(&args).env_clear().envs(env).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         // Its own process group: a Ctrl+C to the gateway does not reach it.
         #[cfg(unix)]

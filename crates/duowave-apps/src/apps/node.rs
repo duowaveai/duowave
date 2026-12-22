@@ -164,7 +164,7 @@ impl NodeHome {
         for folder in [&home, &cache] {
             std::fs::create_dir_all(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
         }
-        let mut command = tokio::process::Command::new(&node.program);
+        let mut command = crate::utils::process::quiet(&node.program);
         command
             .arg(npm)
             .args([
@@ -294,7 +294,7 @@ fn unpack(archive: &Path, dir: &Path, version: &str, zip: bool) -> Result<(), St
     let result = (|| {
         if zip {
             // Windows 10 and later carry bsdtar: it unpacks a zip.
-            let status = std::process::Command::new("tar")
+            let status = crate::utils::process::quiet_std("tar")
                 .arg("-xf")
                 .arg(archive)
                 .arg("-C")

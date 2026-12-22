@@ -280,8 +280,9 @@ pub async fn local_network() -> State {
     state
 }
 
-/// The rows of this computer: per OS, only in the desktop app.
-pub async fn rows(desktop: bool) -> Vec<Row> {
+/// The rows of this computer: per OS, only in the desktop app. `fresh`: the person may have just changed the system's
+/// settings, so Windows' network is looked at now and not taken from the last half a minute.
+pub async fn rows(desktop: bool, fresh: bool) -> Vec<Row> {
     if !desktop {
         return Vec::new();
     }
@@ -315,14 +316,18 @@ pub async fn rows(desktop: bool) -> Vec<Row> {
             rows.push(row(Item::ScreenRecording, allowed(Some(touch.screen_recording()))));
         }
     } else if cfg!(windows) {
-        let state = windows_mic::state().await;
+        let state = windows_mic::state();
         rows.push(Row {
             item: Item::Microphone,
             state,
             action: action_of(Item::Microphone, state),
             networks: Vec::new(),
         });
-        let network = crate::platform::windows_net::refresh().await;
+        let network = if fresh {
+            crate::platform::windows_net::refresh().await
+        } else {
+            crate::platform::windows_net::recent().await
+        };
         let (firewall, public) = match &network {
             Some(network) => (
                 if network.firewall_closed() { State::Denied } else { State::Granted },
@@ -343,7 +348,7 @@ pub async fn rows(desktop: bool) -> Vec<Row> {
             action: action_of(Item::NetworkProfile, profile),
             networks: public,
         });
-        rows.push(row(Item::Notifications, windows_notifications().await));
+        rows.push(row(Item::Notifications, windows_notifications()));
     } else if cfg!(target_os = "linux") {
         // Linux asks no program about the microphone, the notifications or the home network: only a firewall turned on
         // keeps the speaker, the phone and the hub away (platform/linux_net.rs). No firewall, no row.
@@ -369,25 +374,14 @@ fn allowed(yes: Option<bool>) -> State {
 }
 
 /// Windows' notifications: allowed unless the system's switch for them all is off (`ToastEnabled` 0).
-async fn windows_notifications() -> State {
-    let asked = tokio::process::Command::new("reg")
-        .args(["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\PushNotifications", "/v", "ToastEnabled"])
-        .kill_on_drop(true)
-        .output();
-    match tokio::time::timeout(Duration::from_secs(5), asked).await {
-        Ok(Ok(out)) => toast_state(out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())),
-        _ => State::Unknown,
-    }
+fn windows_notifications() -> State {
+    use crate::platform::windows_registry::{number, Tree};
+    toast_state(number(Tree::Person, r"Software\Microsoft\Windows\CurrentVersion\PushNotifications", "ToastEnabled"))
 }
 
-/// `reg query`'s answer about `ToastEnabled`: 0x0 — turned off; anything else, or no such value — allowed.
-fn toast_state(answer: Option<String>) -> State {
-    let off = answer.is_some_and(|answer| {
-        answer.lines().any(|line| {
-            line.contains("ToastEnabled") && line.split_whitespace().last().is_some_and(|value| value == "0x0")
-        })
-    });
-    if off {
+/// `ToastEnabled`: 0 — turned off; anything else, or no such value — allowed.
+fn toast_state(enabled: Option<u32>) -> State {
+    if enabled == Some(0) {
         State::Denied
     } else {
         State::Granted
@@ -504,14 +498,8 @@ mod tests {
 
     #[test]
     fn windows_notifications_are_allowed_unless_the_system_turned_them_off() {
-        let answer = |value: &str| {
-            Some(format!(
-                "\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\PushNotifications\r\n    \
-                 ToastEnabled    REG_DWORD    {value}\r\n\r\n"
-            ))
-        };
-        assert_eq!(toast_state(answer("0x0")), State::Denied);
-        assert_eq!(toast_state(answer("0x1")), State::Granted);
+        assert_eq!(toast_state(Some(0)), State::Denied);
+        assert_eq!(toast_state(Some(1)), State::Granted);
         assert_eq!(toast_state(None), State::Granted, "no such value: never turned off");
         assert_eq!(allowed(Some(false)), State::NotAsked);
         assert_eq!(allowed(None), State::Unknown);
@@ -519,6 +507,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_gateway_without_the_app_has_nothing_to_allow() {
-        assert!(rows(false).await.is_empty());
+        assert!(rows(false, false).await.is_empty());
     }
 }

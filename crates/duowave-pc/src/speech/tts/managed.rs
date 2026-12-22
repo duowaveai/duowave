@@ -492,7 +492,7 @@ impl ManagedTts {
             .map_err(|error| error.to_string())?;
         let err = log.try_clone().map_err(|error| error.to_string())?;
         let python = program(&self.env_dir(), "python");
-        let mut command = tokio::process::Command::new(&python);
+        let mut command = crate::utils::process::quiet(&python);
         command
             .arg("-u")
             .arg(self.options.server_dir.join("server.py"))
@@ -507,8 +507,6 @@ impl ManagedTts {
             .stdout(Stdio::from(log))
             .stderr(Stdio::from(err))
             .kill_on_drop(true);
-        #[cfg(windows)]
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         let child = command.spawn().map_err(|error| crate::tr!(services::voice_server_did_not_start, error = error))?;
         tracing::info!("own voice server: starting on port {}", self.options.port);
         Ok(child)
@@ -761,7 +759,7 @@ impl ManagedTts {
             Kit::Full => "import torch, numpy, scipy; print(torch.__version__)",
             Kit::Piper => "import numpy; print('')",
         };
-        let check = tokio::process::Command::new(&python)
+        let check = crate::utils::process::quiet(&python)
             .args(["-c", probe])
             .stdin(Stdio::null())
             .output()
@@ -775,7 +773,7 @@ impl ManagedTts {
         }
         let torch = String::from_utf8_lossy(&check.stdout).trim().to_string();
         // Piper itself runs: its package loads in its own Python (the kit counts as here only then).
-        let piper_check = tokio::process::Command::new(program(&piper_new, "python"))
+        let piper_check = crate::utils::process::quiet(program(&piper_new, "python"))
             .args(["-c", "import piper"])
             .stdin(Stdio::null())
             .output()
@@ -836,7 +834,7 @@ impl ManagedTts {
             .open(self.logs().join("install.log"))
             .map_err(|error| error.to_string())?;
         let err = log.try_clone().map_err(|error| error.to_string())?;
-        let mut command = tokio::process::Command::new(uv);
+        let mut command = crate::utils::process::quiet(uv);
         command
             .args(args)
             .env("UV_PYTHON_INSTALL_DIR", dir.join("python"))
@@ -846,8 +844,6 @@ impl ManagedTts {
             .stdout(Stdio::from(log))
             .stderr(Stdio::from(err))
             .kill_on_drop(true);
-        #[cfg(windows)]
-        command.creation_flags(0x0800_0000);
         let mut child = command.spawn().map_err(|error| crate::tr!(services::uv_did_not, error = error))?;
         let status = tokio::select! {
             status = child.wait() => status.map_err(|error| error.to_string())?,
@@ -875,7 +871,7 @@ pub(crate) async fn find_uv() -> Option<String> {
     if let Some(bundled) = std::env::var_os(BUNDLED_UV_ENV).map(PathBuf::from).filter(|path| path.is_file()) {
         return Some(bundled.to_string_lossy().into_owned());
     }
-    let answered = tokio::process::Command::new("uv")
+    let answered = crate::utils::process::quiet("uv")
         .arg("--version")
         .stdin(Stdio::null())
         .stdout(Stdio::null())

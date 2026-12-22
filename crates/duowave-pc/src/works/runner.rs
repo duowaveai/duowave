@@ -838,7 +838,7 @@ impl FolderWorks {
         };
         #[cfg(not(unix))]
         let mut process = {
-            let mut process = tokio::process::Command::new("cmd");
+            let mut process = crate::utils::process::quiet("cmd");
             process.arg("/C").arg(command);
             process
         };

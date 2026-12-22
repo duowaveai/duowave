@@ -311,7 +311,7 @@ impl NotAnswered {
 /// `wait`. A program that does not start on this machine, or names another version, stops here — before the gateway
 /// becomes it.
 pub fn answers_version(program: &Path, version: &str, wait: Duration) -> Result<(), NotAnswered> {
-    let mut child = std::process::Command::new(program)
+    let mut child = crate::utils::process::quiet_std(program)
         .arg("version")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())

@@ -169,7 +169,7 @@ async fn open_program(spec: &ConnectionSpec, log: LogSink) -> Opened {
 }
 
 async fn start(spec: &ConnectionSpec, command: &str, log: &LogSink, lifecycle: ClientLifecycleMode) -> Opened {
-    let mut process = tokio::process::Command::new(command);
+    let mut process = crate::utils::process::quiet(command);
     process
         .args(&spec.args)
         .env_clear()
@@ -223,7 +223,7 @@ pub fn alive(pid: i32) -> bool {
 /// Whether the process `pid` is still there (Windows: `tasklist`).
 #[cfg(all(any(test, feature = "testing"), not(unix)))]
 pub fn alive(pid: i32) -> bool {
-    std::process::Command::new("tasklist")
+    crate::utils::process::quiet_std("tasklist")
         .args(["/FI", &format!("PID eq {pid}"), "/NH"])
         .output()
         .map(|out| String::from_utf8_lossy(&out.stdout).split_whitespace().any(|word| word == pid.to_string()))

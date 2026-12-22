@@ -110,7 +110,7 @@ mod connect {
         let why_none = if cfg!(target_os = "macos") && crate::stations::connect::discovery::OFF_NETWORK.now() {
             Some(crate::tr!(services::macos_keeps_duowave))
         } else if stations.is_empty() && cfg!(windows) {
-            let network = crate::platform::windows_net::refresh().await;
+            let network = crate::platform::windows_net::recent().await;
             Some(
                 network
                     .as_ref()

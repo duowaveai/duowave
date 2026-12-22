@@ -477,7 +477,7 @@ impl JobContext {
         if job.abort.is_cancelled() {
             return Err(job.stopped());
         }
-        let mut program = tokio::process::Command::new(command);
+        let mut program = crate::utils::process::quiet(command);
         program.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         if let Some(cwd) = &options.cwd {
             program.current_dir(cwd);
@@ -488,8 +488,6 @@ impl JobContext {
         // Its own group on POSIX, so a stop takes the whole tree; stdin stays open — the job dies with the gateway.
         #[cfg(unix)]
         program.process_group(0);
-        #[cfg(windows)]
-        program.creation_flags(super::platform::CREATE_NO_WINDOW);
         let (from, to) = options.percent.unwrap_or_else(|| {
             let percent = job.state().percent as f64;
             (percent, percent)

@@ -759,7 +759,6 @@
   "phrase_template_must": "“{template}” ifadesi bir sözcükle başlamalı",
   "phrase_template_more": "“{template}” ifadesi: {max} sayısından fazla yuva",
   "phrase_template_one": "“{template}” ifadesi: bir yuva adı iki kez",
-  "phrase_template_error": "“{template}” ifadesi: {error}",
   "thread_did_not": "iş parçacığı başlamadı: {error}",
   "app_s_thread": "Uygulamanın iş parçacığı sona erdi",
   "no_runtime_environment": "çalışma ortamı yok: {error}",

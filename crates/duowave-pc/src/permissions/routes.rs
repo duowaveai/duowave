@@ -1,4 +1,5 @@
-//! `GET /api/v1/permissions` — this computer's items now; `POST …/{item}/ask` — the system's own question (macOS);
+//! `GET /api/v1/permissions` — this computer's items now (`?fresh=1` — Windows' network looked at anew, not taken from
+//! the last half a minute); `POST …/{item}/ask` — the system's own question (macOS);
 //! `POST …/{item}/open` — its settings page, on a Mac with the guide window beside it; `POST …/{item}/guide` — the
 //! guide window shown or closed (its own page closes it once the switch is on); `POST …/firewall/allow` — the firewall
 //! let this gateway in: Windows' UAC window, Linux' password window.
@@ -6,7 +7,7 @@
 //! The buttons act on this computer's screen, so they answer only a caller on this computer (loopback): from a phone
 //! the system's windows would come up where nobody looks.
 
-use axum::extract::Path;
+use axum::extract::{Path, Query};
 use axum::routing::{get, post};
 use axum::Router;
 use serde::Deserialize;
@@ -33,8 +34,8 @@ fn here(caller: &Caller) -> bool {
     caller.peer.is_some_and(|peer| peer.ip().is_loopback())
 }
 
-async fn view(caller: &Caller) -> View {
-    let items = super::rows(desktop()).await;
+async fn view(caller: &Caller, fresh: bool) -> View {
+    let items = super::rows(desktop(), fresh).await;
     // An item allowed meanwhile: its guide window has nothing more to say.
     if let Some(port) = super::port() {
         for row in items.iter().filter(|row| row.state == State::Granted) {
@@ -44,9 +45,16 @@ async fn view(caller: &Caller) -> View {
     View { os: super::os(), app: desktop(), here: here(caller), items }
 }
 
-async fn read(caller: Caller) -> ApiResult<View> {
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct ReadQuery {
+    /// The window has just come back to the front: maybe from the system's settings.
+    fresh: Option<String>,
+}
+
+async fn read(caller: Caller, Query(query): Query<ReadQuery>) -> ApiResult<View> {
     caller.permitted(STATION_VIEW)?;
-    Ok(ok(view(&caller).await))
+    Ok(ok(view(&caller, query.fresh.as_deref() == Some("1")).await))
 }
 
 fn item_of(name: &str) -> Result<Item, ApiError> {
@@ -106,7 +114,7 @@ async fn ask(caller: Caller, Path(name): Path<String>) -> ApiResult<View> {
             return Err(ApiError::bad_request(crate::tr!(services::this_permission_is)));
         }
     }
-    Ok(ok(view(&caller).await))
+    Ok(ok(view(&caller, false).await))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -126,7 +134,7 @@ async fn open(caller: Caller, Path(name): Path<String>, Body(input): Body<OpenIn
             port.guide(item, true);
         }
     }
-    Ok(ok(view(&caller).await))
+    Ok(ok(view(&caller, false).await))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -162,5 +170,5 @@ async fn allow(caller: Caller, Path(name): Path<String>) -> ApiResult<View> {
     } else {
         crate::platform::linux_net::allow().await.map_err(ApiError::conflict)?;
     }
-    Ok(ok(view(&caller).await))
+    Ok(ok(view(&caller, false).await))
 }

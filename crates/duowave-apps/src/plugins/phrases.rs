@@ -3,7 +3,10 @@
 //!
 //! A phrase starts with a word of its own: a slot first would take any command that ends in the right words. Two
 //! slots never stand side by side: there would be no telling where one ends.
-use regex::Regex;
+//!
+//! A phrase is kept as its words and slots and compared by hand, with no regex: the built-in apps alone bring some two
+//! thousand phrases in 14 languages, and a regex for each held 35 MB of a station's memory at the start and 55 MB
+//! after a few commands (Lite 2, 238 MB in all; 23.12.2026).
 use serde_json::{Map, Value};
 
 use crate::skills::text::normalize;
@@ -20,12 +23,15 @@ pub struct Phrase {
     pub template: String,
     /// The language it is in, when it came from `locales.<code>`; None — the manifest's own language.
     pub language: Option<String>,
-    pattern: Regex,
-    slots: Vec<String>,
+    parts: Vec<Part>,
 }
 
+/// A piece of a phrase; a space parts it from the next.
+#[derive(Debug, Clone)]
 enum Part {
+    /// Normalized words, taken as they are.
     Words(String),
+    /// A slot: one character or more.
     Slot(String),
 }
 
@@ -80,52 +86,73 @@ impl Phrase {
         if !parts.iter().any(|part| matches!(part, Part::Words(_))) {
             return Err(crate::tr!(plugins::phrase_template_must, template = template));
         }
-        let slots: Vec<String> = parts
-            .iter()
-            .filter_map(|part| match part {
-                Part::Slot(name) => Some(name.clone()),
-                Part::Words(_) => None,
-            })
-            .collect();
+        let slots: Vec<&str> = parts.iter().filter_map(Part::slot).collect();
         if slots.len() > MAX_SLOTS {
             return Err(crate::tr!(plugins::phrase_template_more, template = template, max = MAX_SLOTS));
         }
         if (1..slots.len()).any(|i| slots[..i].contains(&slots[i])) {
             return Err(crate::tr!(plugins::phrase_template_one, template = template));
         }
-        let last = parts.len() - 1;
-        let pattern: Vec<String> = parts
-            .iter()
-            .enumerate()
-            .map(|(index, part)| match part {
-                Part::Words(words) => regex::escape(words),
-                // The last slot takes the rest; one in the middle stops at the first words that follow it.
-                Part::Slot(name) if index == last => format!("(?P<{name}>.+)"),
-                Part::Slot(name) => format!("(?P<{name}>.+?)"),
-            })
-            .collect();
-        let pattern = Regex::new(&format!("^{}$", pattern.join(" ")))
-            .map_err(|error| crate::tr!(plugins::phrase_template_error, template = template, error = error))?;
-        Ok(Phrase { template: template.to_string(), language: None, pattern, slots })
+        Ok(Phrase { template: template.to_string(), language: None, parts })
     }
 
     /// The slots' words when the phrase takes the whole of this normalized text.
+    ///
+    /// A slot stops at the first words that follow it, and the phrase's last words are the text's last. The first
+    /// place is enough, no other need be tried: it leaves the most of the text, and what comes next in the phrase is a
+    /// slot, which takes any words.
     pub fn matches(&self, normalized: &str) -> Option<Map<String, Value>> {
-        let found = self.pattern.captures(normalized)?;
         let mut slots = Map::new();
-        for name in &self.slots {
-            let value = found.name(name)?.as_str().trim();
+        let mut parts = self.parts.as_slice();
+        let mut rest = normalized;
+        loop {
+            let (name, value, left) = match parts {
+                [] => return Some(slots),
+                [Part::Words(words)] => return (rest == words).then_some(slots),
+                [Part::Words(words), more @ ..] => {
+                    rest = rest.strip_prefix(words.as_str())?.strip_prefix(' ')?;
+                    parts = more;
+                    continue;
+                }
+                [Part::Slot(name)] => (name, rest, ""),
+                [Part::Slot(name), Part::Words(words)] => {
+                    (name, rest.strip_suffix(words.as_str())?.strip_suffix(' ')?, "")
+                }
+                [Part::Slot(name), Part::Words(words), ..] => {
+                    let (value, left) = split_at_words(rest, words)?;
+                    (name, value, left)
+                }
+                // `parse` lets no two slots stand side by side.
+                [Part::Slot(_), Part::Slot(_), ..] => return None,
+            };
+            let value = value.trim();
             if value.is_empty() {
                 return None;
             }
             slots.insert(name.clone(), Value::String(value.to_string()));
+            // The words after the slot went with it.
+            parts = parts.get(2..).unwrap_or_default();
+            rest = left;
         }
-        Some(slots)
     }
+}
 
-    pub fn slots(&self) -> &[String] {
-        &self.slots
+impl Part {
+    fn slot(&self) -> Option<&str> {
+        match self {
+            Part::Slot(name) => Some(name),
+            Part::Words(_) => None,
+        }
     }
+}
+
+/// What stands before the first ` words ` of the text (one character or more) and what is left after it.
+fn split_at_words<'a>(text: &'a str, words: &str) -> Option<(&'a str, &'a str)> {
+    let first = text.chars().next()?.len_utf8();
+    text[first..].match_indices(' ').find_map(|(at, _)| {
+        let left = text[first + at + 1..].strip_prefix(words)?.strip_prefix(' ')?;
+        Some((&text[..first + at], left))
+    })
 }
 
 #[cfg(test)]
@@ -151,12 +178,67 @@ mod tests {
             heard(&route, "Когда автобус 25 до Речного вокзала?"),
             Some(json!({"number": "25", "stop": "речного вокзала"}))
         );
-        assert_eq!(route.slots(), ["number", "stop"]);
         let last = Phrase::parse("{game} oynayalım").unwrap();
         assert_eq!(heard(&last, "Satranç oynayalım"), Some(json!({"game": "satranç"})));
         assert_eq!(heard(&last, "oynayalım"), None, "a slot needs words");
         let plain = Phrase::parse("какие радиостанции есть").unwrap();
         assert_eq!(heard(&plain, "Какие радиостанции есть?"), Some(json!({})));
+    }
+
+    /// The regex a phrase was kept as before (23.12.2026): a lazy slot in the middle, a greedy one at the end.
+    fn as_regex(phrase: &Phrase) -> regex::Regex {
+        let last = phrase.parts.len() - 1;
+        let parts: Vec<String> = phrase
+            .parts
+            .iter()
+            .enumerate()
+            .map(|(index, part)| match part {
+                Part::Words(words) => regex::escape(words),
+                Part::Slot(name) if index == last => format!("(?P<{name}>.+)"),
+                Part::Slot(name) => format!("(?P<{name}>.+?)"),
+            })
+            .collect();
+        regex::Regex::new(&format!("^{}$", parts.join(" "))).unwrap()
+    }
+
+    fn by_regex(phrase: &Phrase, regex: &regex::Regex, text: &str) -> Option<Map<String, Value>> {
+        let found = regex.captures(text)?;
+        let names = phrase.parts.iter().filter_map(Part::slot);
+        Some(names.map(|name| (name.to_string(), Value::String(found[name].to_string()))).collect())
+    }
+
+    #[test]
+    fn takes_what_its_regex_took() {
+        // Every text of one to six words of three, one of them the start of another.
+        let mut texts = vec![String::new()];
+        let mut longest = texts.clone();
+        for _ in 0..6 {
+            longest = longest
+                .iter()
+                .flat_map(|text| ["до", "дома", "я"].map(|word| format!("{text} {word}").trim().to_string()))
+                .collect();
+            texts.extend(longest.iter().cloned());
+        }
+        for template in [
+            "до",
+            "до дома",
+            "до {a}",
+            "{a} до",
+            "{a} до дома",
+            "до {a} до",
+            "до {a} до {b}",
+            "до {a} дома {b} до",
+            "{a} до {b}",
+            "{a} до {b} до {c}",
+            "{a} до дома {b} до {c} я",
+            "{a} я {b} я {c} я {d}",
+        ] {
+            let phrase = Phrase::parse(template).unwrap();
+            let regex = as_regex(&phrase);
+            for text in &texts {
+                assert_eq!(phrase.matches(text), by_regex(&phrase, &regex, text), "«{template}» on «{text}»");
+            }
+        }
     }
 
     #[test]

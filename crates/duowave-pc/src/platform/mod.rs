@@ -7,3 +7,4 @@ pub mod linux_net;
 pub mod report;
 pub mod terminal;
 pub mod windows_net;
+pub mod windows_registry;

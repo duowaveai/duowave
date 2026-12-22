@@ -224,10 +224,8 @@ async fn plugin_run(
         _ => return Err(ApiError::bad_request(crate::tr!(works::install_update_or))),
     };
     for args in commands {
-        let mut command = tokio::process::Command::new(&program);
+        let mut command = crate::utils::process::quiet(&program);
         command.args(&args).stdin(std::process::Stdio::null()).kill_on_drop(true);
-        #[cfg(windows)]
-        command.creation_flags(0x0800_0000);
         let output = match tokio::time::timeout(PLUGIN_COMMAND_FOR, command.output()).await {
             Ok(Ok(output)) => output,
             Ok(Err(error)) => {

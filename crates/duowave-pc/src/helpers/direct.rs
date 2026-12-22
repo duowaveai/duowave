@@ -166,10 +166,8 @@ impl Routers {
 /// A program's output, within `ROUTE_TABLE_WITHIN`; none when it cannot run or does not answer.
 #[cfg(any(target_os = "macos", windows))]
 async fn output(program: &str, args: &[&str]) -> Option<String> {
-    let mut command = tokio::process::Command::new(program);
+    let mut command = crate::utils::process::quiet(program);
     command.args(args).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).kill_on_drop(true);
-    #[cfg(windows)]
-    command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     let answer = tokio::time::timeout(ROUTE_TABLE_WITHIN, command.output()).await.ok()?.ok()?;
     answer.status.success().then(|| String::from_utf8_lossy(&answer.stdout).into_owned())
 }

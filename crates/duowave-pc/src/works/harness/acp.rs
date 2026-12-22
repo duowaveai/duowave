@@ -351,7 +351,7 @@ struct Connection {
 
 impl Connection {
     async fn start(program: &Path, card: &AgentCard, open: &Open) -> Result<Arc<Connection>, NotOpened> {
-        let mut command = tokio::process::Command::new(program);
+        let mut command = crate::utils::process::quiet(program);
         command
             .args(&card.acp.command)
             .current_dir(&open.copy)

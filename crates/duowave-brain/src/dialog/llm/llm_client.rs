@@ -355,9 +355,10 @@ impl fmt::Display for ToolCallCut {
 impl std::error::Error for ToolCallCut {}
 
 /// An answer the service did not finish through no fault of the request: the connection could not be made, broke or
-/// ended early mid-answer, the service was overloaded, or the model wrote nothing in its wait for the first word. The same request may go through a little later. Rounds that
-/// may ask again (the workshop agent's, `ToolBox::retries`) do; anywhere else the answer fails with it. A turn's calls
-/// run only once the turn is whole, so none of an interrupted turn's ran.
+/// ended early mid-answer, the service was overloaded, the model wrote nothing in its wait for the first word, or it
+/// wrote a tool call as text that cannot be run (openai_chat.rs, `called_in_text`). The same request may go through a
+/// little later. Rounds that may ask again (the workshop agent's, `ToolBox::retries`) do; anywhere else the answer
+/// fails with it. A turn's calls run only once the turn is whole, so none of an interrupted turn's ran.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Interrupted(pub String);
 

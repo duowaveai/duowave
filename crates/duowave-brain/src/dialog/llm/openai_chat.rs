@@ -1,6 +1,8 @@
 //! Any OpenAI-compatible `POST /chat/completions` with `stream: true`: OpenAI, OpenRouter, Groq, Ollama, LM Studio,
 //! vLLM. No temperature is sent: some models accept only the default. Tools are functions; their calls stream in
-//! pieces by index (or, from providers that send no index, by a new id) and come out once the stream ends.
+//! pieces by index (or, from providers that send no index, by a new id) and come out once the stream ends. A call the
+//! model wrote as text (DeepSeek's markup) never goes out as words: a DeepSeek's, whole and offered, is a call as any
+//! other (`called_in_text`).
 
 use std::collections::BTreeMap;
 
@@ -16,6 +18,7 @@ use super::llm_client::{
     LlmStream, LlmUsage, TokensField, ToolCall, ToolCallCut, ToolChoice,
 };
 use super::sse::Lines;
+use super::tool_markup::{Found, ToolMarkup};
 use crate::dialog::generator::{generate, Yielder};
 use crate::utils::http::client;
 
@@ -245,6 +248,60 @@ struct PendingCall {
     extra: Option<Value>,
 }
 
+/// Whether the model is one of DeepSeek's, by its name or its service: only these write their calls in the markup. In
+/// any other model's answer it is a text the model repeats, a letter or a page, and nobody's call.
+fn writes_calls_as_text(model: &str, url: &str) -> bool {
+    [model, url].iter().any(|named| named.to_ascii_lowercase().contains("deepseek"))
+}
+
+/// The calls the answer's text held (tool_markup.rs), for a turn that came with `calls`: those written whole and
+/// offered in this request, each not among them already — they run as any call. The others are dropped. Err — nothing
+/// may stand in for the answer: a call the output limit cut (`ToolCallCut`, as one that came right), or one dropped
+/// with no other call to go on with: the words before it, if any, promise what is not done, so the answer failed.
+/// From a model that is not DeepSeek's (`writes_calls_as_text`) nothing runs: the markup is only left out of its words.
+fn called_in_text(
+    model: &str,
+    url: &str,
+    request: &LlmRequest,
+    found: &Found,
+    calls: &[ToolCall],
+    words: &str,
+    out_of_tokens: bool,
+) -> anyhow::Result<Vec<ToolCall>> {
+    if !found.seen {
+        return Ok(Vec::new());
+    }
+    if !writes_calls_as_text(model, url) {
+        tracing::warn!(target: "dialog", "{model} repeated tool calls written as text: left out, none run");
+        if calls.is_empty() && words.trim().is_empty() {
+            return Err(interrupted(format!("{model} wrote a tool call as text, and it cannot be run")));
+        }
+        return Ok(Vec::new());
+    }
+    if let Some(cut) = found.unfinished.as_ref().filter(|_| out_of_tokens) {
+        let path = cut.text_of("path").map(str::to_string);
+        return Err(anyhow::Error::new(ToolCallCut { who: "the model", tool: cut.tool.clone(), path }));
+    }
+    let mut taken: Vec<ToolCall> = Vec::new();
+    let mut dropped = usize::from(found.unfinished.is_some());
+    for written in &found.calls {
+        let Some(tool) = request.tools.iter().find(|tool| tool.name == written.tool) else {
+            dropped += 1;
+            continue;
+        };
+        let call = written.call(tool);
+        if !calls.iter().any(|came| came.name == call.name && came.input == call.input) {
+            taken.push(call);
+        }
+    }
+    let names: Vec<&str> = taken.iter().map(|call| call.name.as_str()).collect();
+    tracing::warn!(target: "dialog", "{model} wrote tool calls as text: {names:?} taken, {dropped} dropped");
+    if calls.is_empty() && taken.is_empty() && (found.begun || words.trim().is_empty()) {
+        return Err(interrupted(format!("{model} wrote a tool call as text, and it cannot be run")));
+    }
+    Ok(taken)
+}
+
 async fn run(
     settings: &LlmSettings,
     url: &str,
@@ -337,6 +394,7 @@ async fn run(
     let mut pending: BTreeMap<i64, PendingCall> = BTreeMap::new();
     let mut current: i64 = -1;
     let mut text = String::new();
+    let mut markup = ToolMarkup::default();
     let mut reasoning = String::new();
     // Which field the service streamed its thinking in (`reasoning_content`, DeepSeek's; `reasoning`, OpenRouter's and
     // others'), so it goes back in the same; and the thinking's parts with their signatures (`reasoning_details`), which
@@ -383,8 +441,11 @@ async fn run(
             let delta = chunk.get("choices").and_then(|choices| choices.get(0)).and_then(|choice| choice.get("delta"));
             let Some(delta) = delta else { continue };
             if let Some(content) = delta.get("content").and_then(Value::as_str).filter(|content| !content.is_empty()) {
-                text.push_str(content);
-                y.send(Ok(LlmEvent::Text(content.to_string()))).await;
+                let words = markup.push(content);
+                if !words.is_empty() {
+                    text.push_str(&words);
+                    y.send(Ok(LlmEvent::Text(words))).await;
+                }
             }
             if let Some(more) = delta.get("reasoning_content").and_then(Value::as_str) {
                 reasoning.push_str(more);
@@ -430,8 +491,15 @@ async fn run(
         }
     }
 
+    let found = markup.finish();
+    if !found.words.is_empty() {
+        text.push_str(&found.words);
+        y.send(Ok(LlmEvent::Text(found.words.clone()))).await;
+    }
+    let out_of_tokens = finish_reason.as_deref() == Some("length");
+
     // The limit cut the last call short: its arguments do not parse, and nothing of the turn runs.
-    if finish_reason.as_deref() == Some("length") {
+    if out_of_tokens {
         let cut =
             |call: &&PendingCall| call.arguments.trim().is_empty() || parse_arguments(&call.arguments).1.is_some();
         if let Some(last) = pending.values().next_back().filter(cut) {
@@ -449,6 +517,7 @@ async fn run(
         let written = error.is_some().then_some(piece.arguments);
         calls.push(ToolCall { id, name: piece.name, input, error, written });
     }
+    calls.extend(called_in_text(&model, url, request, &found, &calls, &text, out_of_tokens)?);
     for call in &calls {
         y.send(Ok(LlmEvent::Tool(call.clone()))).await;
     }
@@ -470,7 +539,7 @@ async fn run(
         tool_calls: calls,
         native: (!native.is_empty()).then_some(Value::Object(native)),
         usage,
-        out_of_tokens: finish_reason.as_deref() == Some("length"),
+        out_of_tokens,
     };
     y.send(Ok(LlmEvent::Turn(turn))).await;
     Ok(())
@@ -667,6 +736,127 @@ pub mod tests {
         assert!(calls[0].error.is_some() && calls[0].input.is_empty());
         assert_eq!(calls[0].written.as_deref(), Some("{\"q\": \"ко\nфе\"}"));
         assert_eq!((calls[1].input.clone(), calls[1].written.as_deref()), (input(json!({"q": "чай"})), None));
+    }
+
+    /// Pieces of an answer's text as chunks, the last with `finish`.
+    fn pieces(text: &str, size: usize, finish: &str) -> Vec<Value> {
+        let chars: Vec<char> = text.chars().collect();
+        let mut chunks: Vec<Value> =
+            chars.chunks(size).map(|piece| delta(json!({"content": piece.iter().collect::<String>()}))).collect();
+        chunks.push(json!({"choices": [{"delta": {}, "finish_reason": finish}]}));
+        chunks
+    }
+
+    fn invoke(tool: &str) -> String {
+        format!(
+            "<｜｜DSML｜｜tool_calls>\n<｜｜DSML｜｜invoke name=\"{tool}\">\n\
+             <｜｜DSML｜｜parameter name=\"q\" string=\"true\">кофе</｜｜DSML｜｜parameter>\n\
+             </｜｜DSML｜｜invoke>\n</｜｜DSML｜｜tool_calls>"
+        )
+    }
+
+    /// A station of 0.38.0 said DeepSeek's markup aloud, and the music did not play (issue 20 of the public
+    /// repository): a call written as text is a call when it is whole and offered, and never words.
+    #[tokio::test]
+    async fn a_call_written_as_text_is_a_call_as_any_other_and_never_words() {
+        let (server, url) = stub().await;
+        let llm = OpenAiChatLlm::new(LlmSettings { model: "deepseek-chat".into(), ..settings(&url) });
+        let ask =
+            || LlmRequest { system: "s".into(), messages: question(), tools: vec![tool()], ..LlmRequest::default() };
+        for (before, size) in [("", 1), ("\n\n", 3), ("Сейчас поищу.\n\n", 7), ("Сейчас поищу.", 10_000)]
+        {
+            *server.chunks.lock().unwrap() = pieces(&format!("{before}{}", invoke("search")), size, "stop");
+            let got = events(&llm, ask()).await;
+            let said: String = got
+                .iter()
+                .filter_map(|e| if let LlmEvent::Text(text) = e { Some(text.as_str()) } else { None })
+                .collect();
+            assert_eq!(said.trim(), before.trim(), "by {size}");
+            let Some(LlmEvent::Turn(turn)) = got.last() else { panic!("no turn: {got:?}") };
+            assert_eq!(turn.content, said);
+            assert_eq!(turn.tool_calls.len(), 1);
+            let call = &turn.tool_calls[0];
+            assert_eq!((call.name.as_str(), &call.input, &call.error), ("search", &input(json!({"q": "кофе"})), &None));
+            assert!(got.contains(&LlmEvent::Tool(call.clone())));
+        }
+        // The same call that came right as well runs once; a call the limit left whole runs too.
+        let mut both = pieces(&invoke("search"), 5, "length");
+        both.insert(
+            0,
+            delta(
+                json!({"tool_calls": [{"index": 0, "id": "c1", "function": {"name": "search", "arguments": "{\"q\":\"кофе\"}"}}]}),
+            ),
+        );
+        *server.chunks.lock().unwrap() = both;
+        let calls: Vec<String> = events(&llm, ask())
+            .await
+            .into_iter()
+            .filter_map(|event| if let LlmEvent::Tool(call) = event { Some(call.id) } else { None })
+            .collect();
+        assert_eq!(calls, ["c1"]);
+    }
+
+    /// A letter read aloud may hold the markup: another model that repeats it calls nothing, and says its words.
+    #[tokio::test]
+    async fn markup_from_a_model_that_is_not_deepseeks_is_left_out_and_never_run() {
+        use crate::dialog::llm::Interrupted;
+        assert!(writes_calls_as_text("deepseek/DeepSeek-V4", "https://openrouter.ai/api/v1"));
+        assert!(writes_calls_as_text("chat", "https://api.deepseek.com/v1"));
+        assert!(!writes_calls_as_text("gpt-5", "https://api.openai.com/v1"));
+        let (server, url) = stub().await;
+        let llm = OpenAiChatLlm::new(settings(&url));
+        let ask = || LlmRequest { messages: question(), tools: vec![tool()], ..LlmRequest::default() };
+        *server.chunks.lock().unwrap() = pieces(&format!("В письме: привет.{}", invoke("search")), 4, "stop");
+        let got = events(&llm, ask()).await;
+        assert!(!got.iter().any(|event| matches!(event, LlmEvent::Tool(_))), "{got:?}");
+        let Some(LlmEvent::Turn(turn)) = got.last() else { panic!("no turn: {got:?}") };
+        assert_eq!((turn.content.as_str(), turn.tool_calls.len()), ("В письме: привет.", 0));
+        // Nothing but the markup: the answer failed rather than silence.
+        *server.chunks.lock().unwrap() = pieces(&invoke("search"), 4, "stop");
+        let got: Vec<_> = llm.stream(ask(), CancellationToken::new()).collect().await;
+        assert_eq!(got.len(), 1);
+        assert!(got[0].as_ref().is_err_and(|error| error.is::<Interrupted>()), "{got:?}");
+    }
+
+    /// Markup that is no call of an offered tool is dropped, and the answer fails rather than end in silence or in a
+    /// promise: broken off, a tool not offered, no tools at all.
+    #[tokio::test]
+    async fn markup_that_cannot_be_run_fails_the_answer_and_is_not_said() {
+        use crate::dialog::llm::Interrupted;
+        let (server, url) = stub().await;
+        let llm = OpenAiChatLlm::new(LlmSettings { model: "deepseek-chat".into(), ..settings(&url) });
+        let ask = |tools: Vec<LlmTool>| LlmRequest { messages: question(), tools, ..LlmRequest::default() };
+        let whole = invoke("search");
+        let cut = whole.split_once("фе").unwrap().0;
+        for (text, tools) in [
+            (cut.to_string(), vec![tool()]),
+            (format!("Сейчас поищу. {cut}"), vec![tool()]),
+            (invoke("open_door"), vec![tool()]),
+            (whole.clone(), Vec::new()),
+            ("</｜｜DSML｜｜tool_calls>".to_string(), vec![tool()]),
+        ] {
+            *server.chunks.lock().unwrap() = pieces(&text, 4, "stop");
+            let got: Vec<_> = llm.stream(ask(tools), CancellationToken::new()).collect().await;
+            let (last, before) = got.split_last().unwrap();
+            assert!(last.as_ref().is_err_and(|error| error.is::<Interrupted>()), "{text}: {last:?}");
+            for event in before {
+                let Ok(LlmEvent::Text(words)) = event else { panic!("{text}: {event:?}") };
+                assert!("Сейчас поищу. ".contains(words.as_str()), "{text}: {words}");
+            }
+        }
+        // The output limit cut it: a cut call as any other, with its file when the call named it.
+        let file =
+            "<｜DSML｜tool_calls><｜DSML｜invoke name=\"search\"><｜DSML｜parameter name=\"path\" string=\"true\">\
+                    panel.js</｜DSML｜parameter><｜DSML｜parameter name=\"content\" string=\"true\">export";
+        *server.chunks.lock().unwrap() = pieces(file, 9, "length");
+        let got: Vec<_> = llm.stream(ask(vec![tool()]), CancellationToken::new()).collect().await;
+        assert_eq!(got.len(), 1);
+        let cut = got[0].as_ref().unwrap_err().downcast_ref::<ToolCallCut>().expect("a typed cut");
+        assert_eq!((cut.tool.as_str(), cut.path.as_deref()), ("search", Some("panel.js")));
+        // Words with a stray closing tag after them are an answer.
+        *server.chunks.lock().unwrap() = pieces("Да, 2 < 3.</｜DSML｜tool_calls>", 2, "stop");
+        let got = events(&llm, ask(vec![tool()])).await;
+        assert!(matches!(got.last(), Some(LlmEvent::Turn(turn)) if turn.content == "Да, 2 < 3."), "{got:?}");
     }
 
     #[tokio::test]

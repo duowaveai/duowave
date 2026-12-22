@@ -124,7 +124,7 @@ impl ServerSpawner for ProcessSpawner {
         env: &HashMap<String, String>,
         log: std::fs::File,
     ) -> std::io::Result<Spawned> {
-        let mut server = tokio::process::Command::new(command);
+        let mut server = crate::utils::process::quiet(command);
         server
             .args(args)
             .current_dir(cwd)

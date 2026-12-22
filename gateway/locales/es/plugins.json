@@ -759,7 +759,6 @@
   "phrase_template_must": "la frase «{template}» debe empezar con una palabra",
   "phrase_template_more": "la frase «{template}»: más de {max} espacios",
   "phrase_template_one": "la frase «{template}»: un mismo nombre de espacio dos veces",
-  "phrase_template_error": "la frase «{template}»: {error}",
   "thread_did_not": "el hilo no arrancó: {error}",
   "app_s_thread": "el hilo de la app terminó",
   "no_runtime_environment": "no hay entorno de ejecución: {error}",

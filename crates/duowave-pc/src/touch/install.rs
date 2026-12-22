@@ -235,7 +235,7 @@ async fn sync(dir: &Path, uv: &str, env: &Path, project: &[String], cancel: &Can
     let log =
         std::fs::OpenOptions::new().create(true).append(true).open(&log_path).map_err(|error| error.to_string())?;
     let err = log.try_clone().map_err(|error| error.to_string())?;
-    let mut command = tokio::process::Command::new(uv);
+    let mut command = crate::utils::process::quiet(uv);
     command
         .args(sync_args(project))
         .env("UV_PROJECT_ENVIRONMENT", env)

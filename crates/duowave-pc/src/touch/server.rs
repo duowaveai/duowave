@@ -283,7 +283,7 @@ impl Server {
         let log = std::fs::OpenOptions::new().create(true).append(true).open(&log_path).map_err(|e| e.to_string())?;
         let err = log.try_clone().map_err(|error| error.to_string())?;
         let python = install::python_of(&install::server_env(&self.dir));
-        let mut command = tokio::process::Command::new(&python);
+        let mut command = crate::utils::process::quiet(&python);
         command
             .args(server_args(port))
             .env_clear()

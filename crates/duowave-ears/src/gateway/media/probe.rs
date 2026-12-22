@@ -405,7 +405,7 @@ fn run(command: &mut Command) -> Result<Vec<u8>, String> {
 
 fn by_ffmpeg(ffmpeg: &Path, source: &Path, at: f64, side: u32) -> Result<Vec<u8>, String> {
     let scale = format!("scale='min({side},iw)':'min({side},ih)':force_original_aspect_ratio=decrease");
-    let out = run(Command::new(ffmpeg)
+    let out = run(crate::utils::process::quiet_std(ffmpeg)
         .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-ss", &format!("{at:.2}"), "-i"])
         .arg(source)
         .args(["-frames:v", "1", "-vf", &scale, "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "4", "-"]))?;

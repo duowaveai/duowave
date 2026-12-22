@@ -118,10 +118,10 @@ pub fn read_package(dir: &Path, id: &str, version: &str) -> Candidate {
 }
 
 /// The manifests parsed before, by file: the text read then and what it gave. A rescan comes with every look at the
-/// panel's lists (characters, packages, the catalog — a panel looks every 15 s, its widgets at once), and parsing
-/// compiles a regex for every phrase of a plugin: on the station (musl's mallocng) those compilations, a dozen at
-/// once, left the heap broken up — 16 at a time took the gateway from 14 to 56 MB (16.11.2026). A manifest whose text
-/// is the same is not parsed again: its Manifest is shared.
+/// panel's lists (characters, packages, the catalog — a panel looks every 15 s, its widgets at once). Parsed anew at
+/// each look, a dozen at once, the manifests left the station's heap broken up: 16 at a time took the gateway from 14
+/// to 56 MB (16.11.2026, when a phrase was a regex still). A manifest whose text is the same is not parsed again: its
+/// Manifest is shared.
 type Parsed = HashMap<PathBuf, (String, Arc<Manifest>)>;
 
 fn parsed_cache() -> &'static Mutex<Parsed> {

@@ -759,7 +759,6 @@
   "phrase_template_must": "جملہ ”{template}“ کسی لفظ سے شروع ہونا چاہیے",
   "phrase_template_more": "جملہ ”{template}“: {max} سلاٹس سے زیادہ",
   "phrase_template_one": "جملہ ”{template}“: ایک سلاٹ کا نام دو بار",
-  "phrase_template_error": "جملہ ”{template}“: {error}",
   "thread_did_not": "تھریڈ شروع نہیں ہوا: {error}",
   "app_s_thread": "ایپ کا تھریڈ ختم ہو گیا",
   "no_runtime_environment": "رن ٹائم ماحول نہیں: {error}",

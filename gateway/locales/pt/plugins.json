@@ -759,7 +759,6 @@
   "phrase_template_must": "a frase “{template}” precisa começar com uma palavra",
   "phrase_template_more": "a frase “{template}”: mais de {max} espaços",
   "phrase_template_one": "a frase “{template}”: o mesmo nome de espaço duas vezes",
-  "phrase_template_error": "a frase “{template}”: {error}",
   "thread_did_not": "a thread não iniciou: {error}",
   "app_s_thread": "a thread do app terminou",
   "no_runtime_environment": "sem ambiente de execução: {error}",

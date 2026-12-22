@@ -759,7 +759,6 @@
   "phrase_template_must": "dapat magsimula sa salita ang pariralang “{template}”",
   "phrase_template_more": "pariralang “{template}”: mahigit {max} slots",
   "phrase_template_one": "pariralang “{template}”: isang pangalan ng slot nang dalawang beses",
-  "phrase_template_error": "pariralang “{template}”: {error}",
   "thread_did_not": "hindi nagsimula ang thread: {error}",
   "app_s_thread": "natapos ang thread ng app",
   "no_runtime_environment": "walang runtime environment: {error}",

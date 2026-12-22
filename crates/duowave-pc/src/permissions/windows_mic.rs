@@ -5,59 +5,19 @@
 //!
 //! The keys are not documented by Microsoft; Handy reads the same ones. `NonPackaged` is read first: tools that strip
 //! Windows down may deny the Store apps' key and leave the desktop programs' one open. A key that is missing or cannot
-//! be read counts as allowed — a wrong read must never stop anyone. Read with `reg query` (no rights needed), at most
-//! once in two seconds.
-
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+//! be read counts as allowed — a wrong read must never stop anyone. No rights needed.
 
 use super::State;
+use crate::platform::windows_registry::{text, Tree};
 
 const CONSENT: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
-const AGAIN: Duration = Duration::from_secs(2);
-
-static LAST: Mutex<Option<(Instant, State)>> = Mutex::new(None);
 
 /// The microphone for desktop programs now; off Windows, unknown.
-pub async fn state() -> State {
-    if !cfg!(windows) {
-        return State::Unknown;
-    }
-    if let Some((at, state)) = *LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) {
-        if at.elapsed() < AGAIN {
-            return state;
-        }
-    }
-    let state = tokio::task::spawn_blocking(read).await.unwrap_or(State::Unknown);
-    *LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((Instant::now(), state));
-    state
-}
-
-fn read() -> State {
-    let machine = value_at(&format!(r"HKLM\{CONSENT}"));
-    let person = value_at(&format!(r"HKCU\{CONSENT}"));
-    let desktop = value_at(&format!(r"HKCU\{CONSENT}\NonPackaged"));
+pub fn state() -> State {
+    let machine = text(Tree::Machine, CONSENT, "Value");
+    let person = text(Tree::Person, CONSENT, "Value");
+    let desktop = text(Tree::Person, &format!(r"{CONSENT}\NonPackaged"), "Value");
     judge(machine.as_deref(), person.as_deref(), desktop.as_deref())
-}
-
-/// The `Value` of one key, as `reg query` prints it; None when missing or unread.
-fn value_at(key: &str) -> Option<String> {
-    let out = std::process::Command::new("reg").args(["query", key, "/v", "Value"]).output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    value_of(&String::from_utf8_lossy(&out.stdout))
-}
-
-/// `    Value    REG_SZ    Allow` → `Allow`.
-fn value_of(printed: &str) -> Option<String> {
-    printed.lines().find_map(|line| {
-        let mut parts = line.split_whitespace();
-        if parts.next()? != "Value" || !parts.next()?.starts_with("REG_") {
-            return None;
-        }
-        parts.next().map(str::to_string)
-    })
 }
 
 /// The three switches together: any `Deny` on the way — denied; an `Allow` for desktop programs, or nothing denied —
@@ -80,15 +40,6 @@ fn judge(machine: Option<&str>, person: Option<&str>, desktop: Option<&str>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_value_is_read_from_reg_query() {
-        let printed =
-            "\r\nHKEY_CURRENT_USER\\Software\\...\\microphone\\NonPackaged\r\n    Value    REG_SZ    Deny\r\n\r\n";
-        assert_eq!(value_of(printed).as_deref(), Some("Deny"));
-        assert_eq!(value_of("ERROR: The system was unable to find the specified registry key or value."), None);
-        assert_eq!(value_of("    LastUsedTimeStart    REG_QWORD    0x1d9"), None);
-    }
 
     #[test]
     fn any_deny_on_the_way_denies() {

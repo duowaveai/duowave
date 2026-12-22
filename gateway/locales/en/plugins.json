@@ -759,7 +759,6 @@
   "phrase_template_must": "the phrase “{template}” must start with a word",
   "phrase_template_more": "the phrase “{template}”: more than {max} slots",
   "phrase_template_one": "the phrase “{template}”: one slot name twice",
-  "phrase_template_error": "the phrase “{template}”: {error}",
   "thread_did_not": "the thread did not start: {error}",
   "app_s_thread": "the app’s thread ended",
   "no_runtime_environment": "no runtime environment: {error}",

@@ -759,7 +759,6 @@
   "phrase_template_must": "frasa “{template}” harus dimulai dengan sebuah kata",
   "phrase_template_more": "frasa “{template}”: lebih dari {max} slot",
   "phrase_template_one": "frasa “{template}”: satu nama slot dua kali",
-  "phrase_template_error": "frasa “{template}”: {error}",
   "thread_did_not": "thread tidak dimulai: {error}",
   "app_s_thread": "thread aplikasi berakhir",
   "no_runtime_environment": "tidak ada lingkungan runtime: {error}",

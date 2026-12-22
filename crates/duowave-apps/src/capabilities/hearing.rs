@@ -23,7 +23,7 @@ pub async fn pcm_of(path: &Path) -> Result<(Vec<i16>, u32), String> {
     }
     let ffmpeg = crate::gateway::media::stream::find_ffmpeg()
         .ok_or_else(|| crate::tr!(services::file_not_wav, file = file_name(path)))?;
-    let output = tokio::process::Command::new(ffmpeg)
+    let output = crate::utils::process::quiet(ffmpeg)
         .args(["-v", "error", "-i"])
         .arg(path)
         .args(["-vn", "-ac", "1", "-ar", "16000", "-f", "wav", "-"])

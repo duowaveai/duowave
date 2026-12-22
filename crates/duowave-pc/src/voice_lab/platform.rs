@@ -200,10 +200,8 @@ impl Probe for SystemProbe {
     }
 
     fn run(&self, command: &str, args: &[&str], timeout_ms: u64) -> BoxFuture<'static, CommandResult> {
-        let mut child = tokio::process::Command::new(command);
+        let mut child = crate::utils::process::quiet(command);
         child.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
-        #[cfg(windows)]
-        child.creation_flags(CREATE_NO_WINDOW);
         Box::pin(async move {
             let failed = CommandResult { code: None, stdout: String::new() };
             let Ok(child) = child.spawn() else { return failed };

@@ -759,7 +759,6 @@
   "phrase_template_must": "la phrase « {template} » doit commencer par un mot",
   "phrase_template_more": "la phrase « {template} » : plus de {max} emplacements",
   "phrase_template_one": "la phrase « {template} » : un même nom d'emplacement deux fois",
-  "phrase_template_error": "la phrase « {template} » : {error}",
   "thread_did_not": "le fil n'a pas démarré : {error}",
   "app_s_thread": "le fil de l'application s'est terminé",
   "no_runtime_environment": "pas d'environnement d'exécution : {error}",

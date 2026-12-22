@@ -9,7 +9,7 @@ members = ["gateway", "crates/duowave-door", "crates/duowave-hearing", "crates/d
 exclude = ["desktop/src-tauri", "yam", "apps/own-server", "apps/youtube-lite"]
 
 [workspace.package]
-version = "0.40.0"
+version = "0.40.1"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
@@ -72,7 +72,7 @@ uuid = { version = "1.29.0", features = ["v4", "serde"] }
 webpki-roots = "1.0.11"
 # The language of a typed or heard phrase by its text (crates/duowave-base/src/locale/phrase.rs). MIT.
 whatlang = { version = "0.18.0", default-features = false }
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 [profile.release]
 lto = "thin"

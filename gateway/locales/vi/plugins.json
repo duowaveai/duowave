@@ -759,7 +759,6 @@
   "phrase_template_must": "cụm từ “{template}” phải bắt đầu bằng một từ",
   "phrase_template_more": "cụm từ “{template}”: quá {max} chỗ",
   "phrase_template_one": "cụm từ “{template}”: một tên chỗ dùng hai lần",
-  "phrase_template_error": "cụm từ “{template}”: {error}",
   "thread_did_not": "luồng không khởi động được: {error}",
   "app_s_thread": "luồng của Ứng dụng đã kết thúc",
   "no_runtime_environment": "không có môi trường chạy: {error}",

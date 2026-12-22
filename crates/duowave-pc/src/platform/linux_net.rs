@@ -144,7 +144,7 @@ async fn firewalld_running() -> bool {
 
 /// A command's output when it ended well.
 async fn run(program: &str, args: &[&str]) -> Result<String, ()> {
-    let output = tokio::time::timeout(LOOK_WAIT, tokio::process::Command::new(program).args(args).output()).await;
+    let output = tokio::time::timeout(LOOK_WAIT, crate::utils::process::quiet(program).args(args).output()).await;
     match output {
         Ok(Ok(output)) if output.status.success() => Ok(String::from_utf8_lossy(&output.stdout).into_owned()),
         _ => Err(()),

@@ -223,7 +223,7 @@ async fn bundle_of(app: &Path) -> Option<String> {
 
 async fn run(program: &str, args: &[&str]) -> Option<String> {
     let output =
-        tokio::time::timeout(ASK_FOR, tokio::process::Command::new(program).args(args).output()).await.ok()?.ok()?;
+        tokio::time::timeout(ASK_FOR, crate::utils::process::quiet(program).args(args).output()).await.ok()?.ok()?;
     output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 

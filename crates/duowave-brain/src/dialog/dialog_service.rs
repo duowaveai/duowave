@@ -933,6 +933,11 @@ fn error_phrase(language: &str) -> String {
     crate::skills::commands::say(language, ERROR_PHRASE, &[])
 }
 
+/// The model called a tool where only words were left to say, and said none.
+fn no_words(slot: &ModelSlot) -> anyhow::Error {
+    anyhow!("{} called a tool where it was asked for words", slot.model)
+}
+
 /// The results of a turn's calls in the turn's order, with the ones nobody answered marked as not run.
 fn answered(calls: &[ToolCall], results: &[ToolResult]) -> Vec<ToolResult> {
     calls
@@ -2126,6 +2131,11 @@ impl DialogService {
                         messages.push(LlmMessage::Tool(not_run));
                         continue;
                     }
+                    // Once more a call and no words. A turn of Thinking says a sentence of its own then (`in_words`);
+                    // any other spoken answer would end in silence, so it failed.
+                    if unsaid.is_some() && context.spoken && steer.ran.is_none() && speaker.said.is_empty() {
+                        return Err(no_words(slot));
+                    }
                     let out_of_tokens = ended.as_ref().is_some_and(|turn| turn.out_of_tokens);
                     // Nothing came out of it but the thinking: no call, and no words to speak of (`thought_took`).
                     let thought_only = ended.as_ref().is_some_and(thought_took);
@@ -2391,11 +2401,12 @@ impl DialogService {
             let mut speaker = Speaker::writing(&y, &context);
             tally.asking();
             let mut events = service.round(&slot, request, cancel.clone(), Until::Phrase);
+            let mut called = false;
             while let Some(event) = events.next().await {
                 match event {
                     Ok(LlmEvent::Text(text)) => speaker.push(&text).await,
                     Ok(LlmEvent::Turn(done)) => spent(&tally, &slot, &done),
-                    Ok(_) => {}
+                    Ok(LlmEvent::Tool(_)) => called = true,
                     Err(error) => {
                         tally.failed(&error, Some(&cancel));
                         return y.send(Err(error)).await;
@@ -2403,6 +2414,12 @@ impl DialogService {
                 }
             }
             speaker.flush().await;
+            // Asked for words, the model called a tool, which is not run here: nothing would be said at all.
+            if called && speaker.said.is_empty() {
+                let error = no_words(&slot);
+                tally.failed(&error, Some(&cancel));
+                return y.send(Err(error)).await;
+            }
             speaker.finish().await;
             tally.end(Outcome::Ok);
             service.remember_turn(&key, &question, &speaker.answer(), None);
@@ -3652,6 +3669,81 @@ pub mod tests {
             .await,
             vec!["Новостей нет."]
         );
+    }
+
+    /// The settings of `config` with one of DeepSeek's models: only their calls written as text run.
+    fn deepseek(url: &str) -> DialogConfig {
+        let named = [("DIALOG_PROVIDER", "openai"), ("LLM_MODEL", "deepseek-chat")];
+        let named = Config::for_tests(&Env::from_pairs(named)).dialog;
+        DialogConfig { model: named.model, models: named.models, ..config(Some(url)) }
+    }
+
+    /// DeepSeek's call of `tool` written as text, as a station once said it aloud.
+    fn as_text(tool: &str) -> String {
+        format!(
+            "<｜｜DSML｜｜tool_calls>\n<｜｜DSML｜｜invoke name=\"{tool}\">\n\
+             <｜｜DSML｜｜parameter name=\"query\" string=\"true\">chillout</｜｜DSML｜｜parameter>\n\
+             </｜｜DSML｜｜invoke>\n</｜｜DSML｜｜tool_calls>"
+        )
+    }
+
+    #[tokio::test]
+    async fn a_call_written_as_text_runs_through_the_toolbox_and_one_not_offered_says_the_error_phrase() {
+        let llm = chat().await;
+        let service = dialog(deepseek(&llm.url));
+        let ran = Arc::new(Mutex::new(Vec::new()));
+        let toolbox = || {
+            let (ran, llm) = (ran.clone(), llm.clone());
+            ToolBox::new(vec![tool("play_music")], move |call, _| {
+                ran.lock().unwrap().push((call.name.clone(), Value::Object(call.input.clone())));
+                llm.reply("Играет чилаут.");
+                async { Ok(ToolOutcome::from("Включено.")) }
+            })
+        };
+        let spoken = || DialogContext { spoken: true, ..DialogContext::default() };
+        let say = |toolbox: Option<ToolBox>| {
+            let phrases = service.answer("device-20", "Включи чилаут", spoken(), CancellationToken::new(), toolbox);
+            with_error_phrase(phrases, "ru".into(), CancellationToken::new(), |_| {}).collect::<Vec<String>>()
+        };
+        llm.reply(&as_text("play_music"));
+        assert_eq!(say(Some(toolbox())).await, vec!["Играет чилаут."]);
+        assert_eq!(*ran.lock().unwrap(), vec![("play_music".to_string(), json!({"query": "chillout"}))]);
+        let sent = llm.last();
+        let turn = sent["messages"].as_array().unwrap().iter().find(|m| m["tool_calls"].is_array()).unwrap().clone();
+        assert_eq!(turn["content"], Value::Null, "the markup does not go back as words: {turn}");
+        assert_eq!(turn["tool_calls"][0]["id"], tool_messages(&sent)[0]["tool_call_id"]);
+
+        // Not offered here, or no tools at all: nothing runs, and the person hears it did not work.
+        for (name, with) in [("open_door", true), ("play_music", false)] {
+            llm.reply(&as_text(name));
+            assert_eq!(say(with.then(toolbox)).await, vec![error_phrase("ru")], "{name}");
+        }
+        assert_eq!(ran.lock().unwrap().len(), 1);
+    }
+
+    /// Asked for words only, the model writes a call again and again: a spoken answer ends in the error phrase.
+    #[tokio::test]
+    async fn a_call_in_place_of_the_last_words_is_not_silence() {
+        let llm = chat().await;
+        let service = dialog(deepseek(&llm.url));
+        llm.reply(&as_text("play_music"));
+        let mut toolbox =
+            ToolBox::new(vec![tool("play_music")], |_, _| async { Ok(ToolOutcome::from("Включено.")) });
+        toolbox.rounds = Some(1);
+        let context = DialogContext { spoken: true, ..DialogContext::default() };
+        let heard = |phrases| {
+            with_error_phrase(phrases, "ru".into(), CancellationToken::new(), |_| {}).collect::<Vec<String>>()
+        };
+        let phrases = service.answer("device-21", "Включи", context.clone(), CancellationToken::new(), Some(toolbox));
+        assert_eq!(heard(phrases).await, vec![error_phrase("ru")]);
+        assert_eq!(llm.count(), 3, "a round with tools, the words, the words once more");
+
+        // A command's results put into words, the same.
+        let tools = vec![tool("play_music")];
+        let choice =
+            service.decide("device-22", "Включи", context, CancellationToken::new(), tools, None).await.unwrap();
+        assert_eq!((choice.text.as_str(), choice.calls.len()), ("", 1));
+        assert_eq!(heard(choice.continue_with(Vec::new(), CancellationToken::new())).await, vec![error_phrase("ru")]);
     }
 
     #[tokio::test]

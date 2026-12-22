@@ -262,7 +262,7 @@ impl Session for ClaudeSession {
 
     async fn prompt(&mut self, text: &str, out: Arc<dyn Out>, stop: CancellationToken) -> RunEnd {
         let began = Instant::now();
-        let mut command = tokio::process::Command::new(&self.program);
+        let mut command = crate::utils::process::quiet(&self.program);
         command
             .args(self.args())
             .current_dir(&self.open.copy)

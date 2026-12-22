@@ -516,7 +516,7 @@ impl CommandSystem {
         let program = (self.program)()
             .ok_or_else(|| Refusal::because(crate::tr!(works::title_is_not_found, title = &self.title)))?;
         let args = self.args(verb, values)?;
-        let mut command = tokio::process::Command::new(program);
+        let mut command = crate::utils::process::quiet(program);
         command
             .args(&args)
             .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })

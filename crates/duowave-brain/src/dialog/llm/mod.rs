@@ -9,6 +9,7 @@ pub mod openai_chat;
 pub mod openai_responses;
 pub mod sight;
 pub mod sse;
+mod tool_markup;
 pub mod unreachable;
 
 pub use llm_client::*;

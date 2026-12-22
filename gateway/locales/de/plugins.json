@@ -759,7 +759,6 @@
   "phrase_template_must": "die Phrase „{template}“ muss mit einem Wort beginnen",
   "phrase_template_more": "die Phrase „{template}“: mehr als {max} Plätze",
   "phrase_template_one": "die Phrase „{template}“: ein Platzname zweimal",
-  "phrase_template_error": "die Phrase „{template}“: {error}",
   "thread_did_not": "der Thread ist nicht gestartet: {error}",
   "app_s_thread": "der Thread der App wurde beendet",
   "no_runtime_environment": "keine Laufzeitumgebung: {error}",

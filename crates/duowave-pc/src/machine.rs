@@ -175,10 +175,8 @@ async fn read_laptop() -> Option<bool> {
 const WINDOWS_CHASSIS: &str = "(Get-CimInstance -ClassName Win32_SystemEnclosure).ChassisTypes";
 
 async fn run(program: &str, args: &[&str]) -> Option<String> {
-    let mut command = tokio::process::Command::new(program);
+    let mut command = crate::utils::process::quiet(program);
     command.args(args).stdin(std::process::Stdio::null()).kill_on_drop(true);
-    #[cfg(windows)]
-    command.creation_flags(crate::voice_lab::platform::CREATE_NO_WINDOW);
     let output = tokio::time::timeout(ASK_FOR, command.output()).await.ok()?.ok()?;
     output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }

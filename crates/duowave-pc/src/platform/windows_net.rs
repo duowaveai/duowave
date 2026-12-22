@@ -11,10 +11,14 @@
 //!   one elevation prompt (UAC), only when the person presses the button. Public networks stay closed: the way is to
 //!   make the home network private.
 //!
+//! A look takes PowerShell seconds, and the panel asks every second while its permissions are open: what is polled takes
+//! the look of the last half a minute (`recent`), and any number of askers share one PowerShell.
+//!
 //! The gateway logs the look at its start, so a pasted gateway.log says it.
 
+use std::future::Future;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::routing::{get, post};
 use axum::Router;
@@ -195,8 +199,49 @@ pub fn last() -> Option<WindowsNetwork> {
     LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
 }
 
-/// A fresh look, kept as the last one and told to the log when it differs.
+/// How long a look serves those who only watch (`recent`).
+const LOOK_SERVES: Duration = Duration::from_secs(30);
+
+/// A look and when it began; what PowerShell did not answer is kept too, so a broken one is not asked every second.
+type Looked = Option<(Instant, Option<WindowsNetwork>)>;
+
+static LOOKED: tokio::sync::Mutex<Looked> = tokio::sync::Mutex::const_new(None);
+
+/// A look no older than half a minute: for everything asked by itself, again and again.
+pub async fn recent() -> Option<WindowsNetwork> {
+    shared(&LOOKED, LOOK_SERVES, look_and_tell).await
+}
+
+/// A fresh look: at the start, after the firewall's allowance, when the person comes back from the system's settings.
 pub async fn refresh() -> Option<WindowsNetwork> {
+    shared(&LOOKED, Duration::ZERO, look_and_tell).await
+}
+
+/// The kept look when it is younger than `serves` or began after this was asked (someone else's look, waited for);
+/// else a new one. One at a time.
+async fn shared<F>(
+    kept: &tokio::sync::Mutex<Looked>,
+    serves: Duration,
+    look: impl FnOnce() -> F,
+) -> Option<WindowsNetwork>
+where
+    F: Future<Output = Option<WindowsNetwork>>,
+{
+    let asked = Instant::now();
+    let mut kept = kept.lock().await;
+    if let Some((began, network)) = kept.as_ref() {
+        if *began >= asked || began.elapsed() < serves {
+            return network.clone();
+        }
+    }
+    let began = Instant::now();
+    let network = look().await;
+    *kept = Some((began, network.clone()));
+    network
+}
+
+/// A look, kept as the last one and told to the log when it differs.
+async fn look_and_tell() -> Option<WindowsNetwork> {
     let network = look().await?;
     let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if last.as_ref() != Some(&network) {
@@ -239,7 +284,7 @@ fn view_of(network: Option<WindowsNetwork>) -> NetworkView {
     }
 }
 
-/// `GET /api/v1/system/windows-network` — the look now; `POST …/allow` — the firewall's allowance (one UAC prompt on
+/// `GET /api/v1/system/windows-network` — the look, at most half a minute old; `POST …/allow` — the firewall's allowance (one UAC prompt on
 /// this computer's screen), then the look again.
 pub fn routes<S: RouteState>() -> Router<S> {
     Router::new()
@@ -266,7 +311,7 @@ async fn open_app_control(caller: Caller) -> ApiResult<serde_json::Value> {
 
 async fn read(caller: Caller) -> ApiResult<NetworkView> {
     caller.permitted(STATION_VIEW)?;
-    Ok(ok(view_of(refresh().await)))
+    Ok(ok(view_of(recent().await)))
 }
 
 async fn allow(caller: Caller) -> ApiResult<NetworkView> {
@@ -356,7 +401,7 @@ const UTF8_OUTPUT: &str = "[Console]::OutputEncoding = New-Object System.Text.UT
 /// Runs a PowerShell script with no window and no profile; its stdout when it ends with 0, else why.
 async fn run_powershell(script: &str, env: &[(&str, String)], wait: Duration) -> Result<String, String> {
     let script = format!("{UTF8_OUTPUT}{script}");
-    let mut command = tokio::process::Command::new("powershell.exe");
+    let mut command = crate::utils::process::quiet("powershell.exe");
     command
         .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &script])
         .stdin(std::process::Stdio::null())
@@ -364,8 +409,6 @@ async fn run_powershell(script: &str, env: &[(&str, String)], wait: Duration) ->
     for (name, value) in env {
         command.env(name, value);
     }
-    #[cfg(windows)]
-    command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     let output = tokio::time::timeout(wait, command.output())
         .await
         .map_err(|_| format!("no answer in {} s", wait.as_secs()))?
@@ -385,6 +428,34 @@ mod tests {
 
     fn read(json: &str) -> WindowsNetwork {
         serde_json::from_str(json).unwrap()
+    }
+
+    #[tokio::test]
+    async fn many_askers_share_one_look_and_a_fresh_one_is_new() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        let kept = tokio::sync::Mutex::new(None);
+        let looks = AtomicU32::new(0);
+        let look = || async {
+            looks.fetch_add(1, Ordering::Relaxed);
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            None
+        };
+        // The panel asks every second and the answer takes longer: one look for all, an unanswered one too.
+        tokio::join!(
+            shared(&kept, LOOK_SERVES, look),
+            shared(&kept, LOOK_SERVES, look),
+            shared(&kept, LOOK_SERVES, look)
+        );
+        shared(&kept, LOOK_SERVES, look).await;
+        assert_eq!(looks.load(Ordering::Relaxed), 1);
+        // Back from the system's settings: looked at anew. Those who ask while a look goes on may have changed
+        // something after it began: one more look, shared by them all.
+        let fresh = || shared(&kept, Duration::ZERO, look);
+        tokio::join!(fresh(), fresh(), fresh(), fresh());
+        assert_eq!(looks.load(Ordering::Relaxed), 3);
+        // A kept look too old serves no more.
+        shared(&kept, Duration::from_millis(1), look).await;
+        assert_eq!(looks.load(Ordering::Relaxed), 4);
     }
 
     #[test]
