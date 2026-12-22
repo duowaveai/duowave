@@ -198,7 +198,7 @@ export function Updates({ title, own = false }: { title?: string; own?: boolean 
                     <div class="k-set-home-block">
                         <div class="k-set-home-actions">
                             {status.canInstall && (
-                                <Button kind="dark" busy={busy && !status.installing} disabled={busy || status.installing} onClick={() => void install()}>
+                                <Button kind="accent" busy={busy && !status.installing} disabled={busy || status.installing} onClick={() => void install()}>
                                     {status.installing ? t.installingShort : t.update}
                                 </Button>
                             )}

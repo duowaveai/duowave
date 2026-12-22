@@ -1,20 +1,18 @@
-// Desks of projects (docs/plans/widgets-apps.md, stage 2): the switch «Мой стол · <проект> · …» over the desk, and a
-// project's top line: its name and how many of its works wait for a yes. «Сделать своё», to the desk's chat, stands at
-// the same place on every desk (screens/apps.tsx). A project's desk (`#/apps/desk/<thread>`) is one for everyone who sees the project; the helper's panel and a window
-// through the pass have no switch.
+// Desks of projects (docs/plans/widgets-apps.md, stage 2; docs/plans/simpler-hub.md, decision 11): the title «Мой стол ▾»
+// in the top bar picks the desk. A project's desk (`#/desk/<thread>`) is one for everyone who sees the project; the
+// helper's panel and a window through the pass have no title to pick.
 
 import { useState } from 'preact/hooks';
 
 import { api, type ThreadView, type ThreadsView } from '../api';
 import { projectNow, useTalkVersion } from '../chat/state';
 import { tr } from '../i18n';
-import { Segments } from '../kit/parts';
+import { OnTopBar } from '../kit/frame';
+import { KDown } from '../kit/icons';
 import { usePoll } from '../poll';
 import { usePanel } from '../shell/context';
-import { useDeskContext } from '../shell/widgets';
-import { PopMenu } from '../ui/widget';
+import { MoreMenu } from '../ui/sheet';
 import { VIA } from '../via';
-import { mayAnswer } from './desk-system';
 import { switchProjects } from './desk-switch-model';
 
 const MINE = 'mine';
@@ -47,46 +45,42 @@ export function useDeskThreads(on: boolean): ThreadsView | null {
 }
 
 /**
- * «Мой стол», the current project (the desk's own, else the one last open in «Проекты»), up to three more live
- * projects, newest first, and «⋯» with the rest. Not shown without a live project.
+ * The desk's title in the top bar (docs/plans/simpler-hub.md, decision 11): «Мой стол ▾» or the project's name, and
+ * the menu picks the desk: «Мой стол», then the live projects, newest first (`switchProjects`), the shown one ticked.
+ * On a project's desk the line under the name says how many of its works wait for a yes. Without a live project the
+ * title stays the place's own «Стол». The helper's panel and a window through the pass have none.
  */
-export function DeskSwitch({ project, projects }: { project: string | null; projects: ThreadView[] | null }) {
+export function DeskTitle({ project, projects, waiting }: { project: string | null; projects: ThreadView[] | null; waiting?: { yours: number; others: number } }) {
     const panel = usePanel();
     const t = tr.desk;
     if (panel.role.role === 'helper' || VIA || !projects) return null;
     if (!project && !projects.some((thread) => !thread.archived)) return null;
     const { shown, rest } = switchProjects(project, projectNow(), projects);
-    const go = (id: string) => (id === MINE ? panel.go('apps', 'desk') : panel.go('apps', 'desk', id));
+    const go = (id: string) => (id === MINE ? panel.go('desk', '') : panel.go('desk', id));
+    const title = project ? (projects.find((thread) => thread.id === project)?.title ?? '') : t.myDesk;
+    const sub = [waiting?.yours ? t.waitingYours(waiting.yours) : '', waiting?.others ? t.waitingOthers(waiting.others) : ''].filter(Boolean).join(', ');
+    const items = [
+        { id: MINE, label: t.myDesk, act: () => go(MINE), current: !project },
+        ...[...shown, ...rest].map((thread) => ({ id: thread.id, label: thread.title, act: () => go(thread.id), current: thread.id === project })),
+    ];
     return (
-        <div class="desk-switch">
-            <Segments<string>
-                role="group"
-                size="sm"
-                label={t.desks}
-                value={project ?? MINE}
-                onChange={go}
-                items={[{ id: MINE, label: t.myDesk }, ...shown.map((thread) => ({ id: thread.id, label: thread.title, hint: thread.title }))]}
-            />
-            {rest.length > 0 && <PopMenu label={t.moreDesks} items={rest.map((thread) => ({ label: thread.title, act: () => go(thread.id) }))} />}
-        </div>
-    );
-}
-
-/**
- * A project's top line: its name and the works waiting for a yes (yours and others'). «Сделать своё» is the desk's own,
- * at the same place on every desk (screens/apps.tsx, `make`).
- */
-export function ProjectTopLine() {
-    const desk = useDeskContext();
-    const t = tr.desk;
-    const asking = (desk?.works ?? []).filter((work) => work.group === 'asking');
-    const yours = asking.filter(mayAnswer).length;
-    const others = asking.length - yours;
-    return (
-        <div class="desk-top-line">
-            <h2 class="desk-top-title">{desk?.thread?.title ?? ''}</h2>
-            {yours > 0 && <span class="desk-top-count is-yours">{t.waitingYours(yours)}</span>}
-            {others > 0 && <span class="desk-top-count">{t.waitingOthers(others)}</span>}
-        </div>
+        <OnTopBar>
+            <div class="k-proj-top">
+                <MoreMenu
+                    title={t.desks}
+                    items={items}
+                    faceLabel={tr.hub.deskPick(title)}
+                    face={
+                        <>
+                            <span class="k-proj-words">
+                                <span class="k-proj-title" role="heading" aria-level={1}>{title}</span>
+                                {sub && <span class="k-proj-sub">{sub}</span>}
+                            </span>
+                            <KDown size={14} class="k-proj-chev" />
+                        </>
+                    }
+                />
+            </div>
+        </OnTopBar>
     );
 }

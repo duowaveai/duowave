@@ -54,7 +54,6 @@ const en: Translation<typeof ru> = {
     handing: 'Sending…',
     redo: 'Redo',
     newWidget: 'New widget',
-    newWidgetCap: 'say what to show, and I’ll draw it',
 
     // draft-preview
     callFailed: (fn: string) => `${fn} failed`,
@@ -67,11 +66,11 @@ const en: Translation<typeof ru> = {
     askedVoiceHint: 'or “Say” in the dock: “Make a widget…”',
     adminOnly: 'A new widget is drawn by the workshop agent — an administrator can ask for it.',
     askTitle: 'Say or write what to show',
-    askPlaceholder: 'My tasks for today from Todoist — with the option to tick them off',
+    askPlaceholder: 'My tasks for today from Todoist, with the option to tick them off',
     askLabel: 'What to show on the widget',
     handingToAgent: 'Handing it to the agent…',
     draw: 'Draw',
-    appearsAsTile: 'It will appear on the desk as a tile — you can watch the agent make it, with sample data.',
+    appearsAsTile: 'It will appear on the desk as a tile. You can watch the agent make it, with sample data.',
     /** What is said to the buttons here (docs/plans/voice-creation.md, principle 2). Other languages go to «Чутьё» (widgets-apps.md, §4). */
     voice: {
         fit: ['try on', 'show'],

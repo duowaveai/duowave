@@ -24,6 +24,8 @@ import { ask } from '../ui/confirm';
 import { IconPackage } from '../icons';
 import { icons } from '../sdk';
 import { FramePart, FrameShape, FrameState, FromFrame, ToFrame, ours } from './protocol';
+import { useWidgetSize, WidgetProblem, WidgetSkeleton } from '../ui/widget';
+import { tileSize, tileSizes } from '../mcp-view/app-window-model';
 import { language, tr, useLanguage } from '../i18n';
 
 /** Страница окошка — пульта же, не через проход: её код один на всех. */
@@ -139,15 +141,40 @@ export function AppFrame({
     const frameRef = useRef<HTMLIFrameElement | null>(null);
     const [height, setHeight] = useState(minHeight);
     const [failed, setFailed] = useState<string | null>(null);
+    // On the desk's grid (docs/plans/desk-widgets.md, stage 3): the box is the cells', a skeleton stands in it until
+    // the tile has drawn, and an error stays inside it with «Повторить».
+    const size = useWidgetSize();
+    const [ready, setReady] = useState(false);
+    const [opened, setOpened] = useState(0);
+    const [measured, setMeasured] = useState<{ width: number; height: number } | null>(null);
+    useEffect(() => {
+        const spot = box.current;
+        if (!size || !spot || typeof ResizeObserver === 'undefined') {
+            setMeasured(null);
+            return undefined;
+        }
+        const tell = (): void => {
+            const rect = spot.getBoundingClientRect();
+            const next = { width: Math.round(rect.width), height: Math.round(rect.height) };
+            setMeasured((old) => (old && old.width === next.width && old.height === next.height ? old : next));
+        };
+        const watch = new ResizeObserver(tell);
+        watch.observe(spot);
+        tell();
+        return () => watch.disconnect();
+    }, [size]);
     const panel = usePanel();
     const own = useApi(id);
-    const state = useFrameState(id, draft);
+    const plainState = useFrameState(id, draft);
+    const state: FrameState = size && measured ? { ...plainState, box: { size, ...measured } } : plainState;
     const stateRef = useRef(state);
     stateRef.current = state;
     const callRef = useRef(call ?? ((fn: string, input: unknown) => own.call(fn, input)));
     callRef.current = call ?? ((fn: string, input: unknown) => own.call(fn, input));
 
     useEffect(() => {
+        setReady(false);
+        setFailed(null);
         const frame = makeFrame(false);
         frame.title = tr.frame.frameTitle(id);
         frame.style.cssText = `width:100%;border:0;display:block;height:${minHeight}px;background:transparent;color-scheme:inherit`;
@@ -194,6 +221,8 @@ export function AppFrame({
                     break;
                 case 'duowave:size':
                     setHeight(Math.max(minHeight, Math.min(MAX_HEIGHT, Math.ceil(message.height))));
+                    // Its first size: it has drawn.
+                    setReady(true);
                     break;
                 case 'duowave:failed':
                     setFailed(message.message);
@@ -313,7 +342,7 @@ export function AppFrame({
             frame.remove();
             frameRef.current = null;
         };
-    }, [id, module, styles, JSON.stringify(part), draft]);
+    }, [id, module, styles, JSON.stringify(part), draft, opened, !!size]);
 
     // Перемены пульта — окошку: тема, настройки, номер перемены его пакета.
     const stateKey = JSON.stringify(state);
@@ -322,9 +351,26 @@ export function AppFrame({
     }, [stateKey]);
 
     useEffect(() => {
-        if (frameRef.current) frameRef.current.style.height = `${height}px`;
-    }, [height]);
+        // In a box the tile fills it and scrolls inside (frame/frame.css, `is-boxed`); else it is as tall as it draws.
+        if (frameRef.current) frameRef.current.style.height = size ? '100%' : `${height}px`;
+    }, [height, size, opened]);
 
+    if (size)
+        return (
+            <div class={`app-frame-box is-boxed${ready && !failed ? '' : ' is-waiting'}`}>
+                <div ref={box} class="app-frame-spot" />
+                {!ready && !failed && (
+                    <div class="app-frame-over">
+                        <WidgetSkeleton />
+                    </div>
+                )}
+                {failed && (
+                    <div class="app-frame-over">
+                        <WidgetProblem title={tr.frame.tileFailed} reason={failed} retry={() => setOpened((n) => n + 1)} />
+                    </div>
+                )}
+            </div>
+        );
     return (
         <div class="app-frame-box">
             <div ref={box} />
@@ -380,11 +426,14 @@ export function framedPlugin(key: string, id: string, module: string, styles: st
                 icon: entry.icon ? (iconOf(entry.icon) as SlotContribution['icon']) : undefined,
                 order: entry.order,
                 permission: entry.permission,
-                size: entry.size,
+                // What the frame says is checked: a size of the four, else the panel's default (docs/plans/desk-widgets.md).
+                size: entry.size === undefined ? undefined : tileSize(entry.size),
+                sizes: tileSizes(entry.size ?? 'small', entry.sizes),
                 source: entry.source,
                 initial: entry.initial,
                 roles: entry.roles,
-                bare: entry.bare,
+                // A tile that drew its own frame (`bare`) draws its own top line too: the desk's frame shows no name over it.
+                ownHead: entry.bare,
                 under: entry.under,
                 Component: Component as SlotContribution['Component'],
             };

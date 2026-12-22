@@ -7,13 +7,18 @@
 //! - A notice comes from the Thinking that stands for its device's kind now: the others' notices of the same works
 //!   are not said twice.
 //! - One turn per device still holds (rule 6): the audio side stops the one running first, whoever's it is.
+//! - **By meaning** (layer 6 of docs/plans/continuous-talk-b9-fixes.md): a phrase said on this computer that calls no
+//!   part by its words is asked «Чутьё»'s `screen` while the screen part is on. In shadow the question is asked beside
+//!   and only written; once the seat's check for `screen` passed, the phrase waits for it (at most `SCREEN_MS`) and goes
+//!   to the screen part when `screen` is sure.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use futures::StreamExt;
 
-use crate::door::{self, Events, Kind, News, Notices, Outside, Phrase, Told, Unasked, What};
+use crate::door::{self, Event, Events, Kind, News, Notices, Outcome, Outside, Phrase, Told, Unasked, What};
+use crate::sense::{self, Mode, Sense};
 use crate::settings::SettingsService;
 
 use super::settings::{Implementation, Settings, Where};
@@ -33,12 +38,23 @@ pub enum Whose {
 /// Whether a phrase calls a part by its words at the start («На компьютере …»).
 pub type Calls = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
+/// Whether «Чутьё»'s `screen` may give a part a phrase by its meaning now (the screen part: while it is on).
+pub type Meant = Arc<dyn Fn() -> bool + Send + Sync>;
+
+/// How long a phrase waits for «Чутьё»'s `screen` once it decides: past it, the phrase goes on as before.
+const SCREEN_MS: u64 = 1_500;
+/// `screen` stands from this sureness up: a wrong one takes the mouse from the person.
+const SCREEN_SURE: f32 = 0.85;
+
 /// One of the computer's own parts behind the door.
 #[derive(Clone)]
 pub struct Part {
     pub thinking: Arc<dyn door::Thinking>,
     /// Whether a phrase calls it by its words: it may say no while the part is off. None — only its own key says to it.
     pub called: Option<Calls>,
+    /// Whether «Чутьё»'s `screen` may give it a phrase said on this computer that calls nobody (layer 6 of
+    /// docs/plans/continuous-talk-b9-fixes.md). None — never.
+    pub meant: Option<Meant>,
 }
 
 /// The computer's own parts, said to by their own key (`to.part`) or called by their words. One for the gateway: the
@@ -64,6 +80,13 @@ impl OwnParts {
             .find(|(_, part)| part.called.as_ref().is_some_and(|called| called(text)))
             .map(|(name, _)| name)
     }
+
+    /// The part «Чутьё»'s `screen` may give a phrase to now.
+    pub fn meant(&self) -> Option<String> {
+        let parts: Vec<(String, Part)> =
+            lock(&self.0).iter().map(|(name, part)| (name.clone(), part.clone())).collect();
+        parts.into_iter().find(|(_, part)| part.meant.as_ref().is_some_and(|meant| meant())).map(|(name, _)| name)
+    }
 }
 
 /// The door's one side, with several Thinkings behind it.
@@ -83,6 +106,8 @@ pub struct Switch {
     ended: Arc<Mutex<std::collections::VecDeque<(String, Whose)>>>,
     calls: Arc<Mutex<HashMap<String, Whose>>>,
     notices: Arc<Mutex<HashMap<String, Whose>>>,
+    /// «Чутьё» as the switch asks it: a test's, else the home's.
+    sense: Option<Arc<Sense>>,
 }
 
 /// How many ended turns the switch remembers for their `said`.
@@ -123,7 +148,15 @@ impl Switch {
             ended: Arc::new(Mutex::new(std::collections::VecDeque::new())),
             calls: Arc::new(Mutex::new(HashMap::new())),
             notices: Arc::new(Mutex::new(HashMap::new())),
+            sense: None,
         }
+    }
+
+    /// The same, asking this «Чутьё» in place of the home's.
+    #[cfg(test)]
+    pub(crate) fn with_sense(mut self, sense: Arc<Sense>) -> Switch {
+        self.sense = Some(sense);
+        self
     }
 
     /// A second agent's Thinking takes the phrases said to it (`to.agent`) from now on.
@@ -137,7 +170,7 @@ impl Switch {
 
     /// A part takes the phrases said to it by its own key (`to.part`) from now on.
     pub fn add_part(&self, part: &str, thinking: Arc<dyn door::Thinking>) {
-        self.parts.add(part, Part { thinking, called: None });
+        self.parts.add(part, Part { thinking, called: None, meant: None });
     }
 
     fn thinking(&self, whose: &Whose) -> Option<Arc<dyn door::Thinking>> {
@@ -167,6 +200,88 @@ impl Switch {
             Implementation::Ours => Whose::Ours,
         }
     }
+
+    /// «Чутьё»'s `screen` for a phrase (layer 6 of docs/plans/continuous-talk-b9-fixes.md): one said or typed on this
+    /// computer that goes to a Thinking, while a part takes phrases by their meaning; the part, and the question. The
+    /// window's phrases are not asked: the reader tells their noise (talk/reader.rs).
+    fn screen_question(&self, phrase: &Phrase, whose: &Whose) -> Option<(String, sense::Question)> {
+        if !matches!(whose, Whose::Talk | Whose::Ours)
+            || phrase.place.kind != Kind::Computer
+            || matches!(phrase.opened, door::Opened::Window)
+            || phrase.text.trim().is_empty()
+        {
+            return None;
+        }
+        let part = self.parts.meant()?;
+        let lang = crate::talk::thinking::language_of(phrase);
+        let mut question = crate::dialog::sense_models::screen_question(&phrase.text, Some(&lang));
+        question.device = Some(phrase.place.device.clone());
+        question.about = Some(phrase.turn.clone());
+        question.deadline_ms = Some(SCREEN_MS);
+        Some((part, question))
+    }
+
+    /// The phrase by «Чутьё»'s `screen`: in shadow the question is asked beside and only written, and the phrase goes
+    /// on at once; once it decides, the phrase waits for it and goes to the part when `screen` is sure. A later phrase
+    /// on the device meanwhile: this one is dropped, as its turn was stopped.
+    fn by_meaning(
+        &self,
+        part: String,
+        question: sense::Question,
+        thinking: Arc<dyn door::Thinking>,
+        phrase: Phrase,
+    ) -> Events {
+        let asked = self.sense.clone();
+        let mode = asked.as_deref().unwrap_or_else(|| sense::home()).mode(sense::Kind::Screen);
+        let Some(to_part) = self.parts.thinking(&part).filter(|_| mode != Mode::Off) else {
+            return thinking.phrase(phrase);
+        };
+        if mode == Mode::Shadow {
+            if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+                runtime.spawn(async move {
+                    asked.as_deref().unwrap_or_else(|| sense::home()).ask_async(&question).await;
+                });
+            }
+            return thinking.phrase(phrase);
+        }
+        let (turns, devices) = (self.turns.clone(), self.devices.clone());
+        let started = std::time::Instant::now();
+        futures::stream::once(async move {
+            let sense = asked.as_deref().unwrap_or_else(|| sense::home());
+            let answer = sense.ask_async(&question).await;
+            let sure = answer.sureness().unwrap_or(0.0);
+            let screen = answer.pick.as_deref() == Some("screen") && sure >= SCREEN_SURE;
+            if let Some(journal) = sense.journal() {
+                let acted = match (screen, answer.pick.as_deref()) {
+                    (true, _) => "screen",
+                    (_, Some("screen")) => "unsure",
+                    (_, None) => "none",
+                    _ => "other",
+                };
+                journal.acted(sense::Kind::Screen, &phrase.turn, acted);
+            }
+            let (device, turn) = (phrase.place.device.clone(), phrase.turn.clone());
+            if lock(&devices).get(&device) != Some(&turn) {
+                tracing::info!(target: "thinking", "{device} {turn}: a later phrase came while «Чутьё» was asked");
+                let end = What::End {
+                    outcome: Outcome::Dropped,
+                    reason: None,
+                    said: String::new(),
+                    ms: started.elapsed().as_millis() as u64,
+                    error: None,
+                };
+                return futures::stream::iter(vec![Event::new(&turn, None, end)]).boxed();
+            }
+            if !screen {
+                return thinking.phrase(phrase);
+            }
+            tracing::info!(target: "thinking", "{device} {turn}: «Чутьё» gives the phrase to {part} at p {sure:.2}");
+            lock(&turns).insert(turn, Whose::Part(part));
+            to_part.phrase(phrase)
+        })
+        .flatten()
+        .boxed()
+    }
 }
 
 impl door::Thinking for Switch {
@@ -189,12 +304,17 @@ impl door::Thinking for Switch {
             }
         }
         lock(&self.turns).insert(turn.clone(), whose.clone());
+        let events = match self.screen_question(&phrase, &whose) {
+            Some((part, question)) => self.by_meaning(part, question, thinking, phrase),
+            None => thinking.phrase(phrase),
+        };
         let (turns, calls, ended) = (self.turns.clone(), self.calls.clone(), self.ended.clone());
-        thinking
-            .phrase(phrase)
+        events
             .inspect(move |event| match &event.what {
+                // Whose the turn is now: «Чутьё»'s `screen` may have given it to a part.
                 What::Hands { call, .. } => {
-                    lock(&calls).insert(call.clone(), whose.clone());
+                    let now = lock(&turns).get(&turn).cloned().unwrap_or_else(|| whose.clone());
+                    lock(&calls).insert(call.clone(), now);
                 }
                 What::End { .. } => {
                     if let Some(whose) = lock(&turns).remove(&turn) {
@@ -221,7 +341,7 @@ impl door::Thinking for Switch {
                 .or_else(|| lock(&self.turns).get(turn).cloned()),
             Told::HandsDone { call, .. } => lock(&self.calls).remove(call),
             Told::Delivered { notice: Some(notice), .. } => lock(&self.notices).get(notice).cloned(),
-            Told::NoAnswer { .. } | Told::Delivered { notice: None, .. } | Told::Unknown => None,
+            Told::NoAnswer { .. } | Told::Delivered { notice: None, .. } | Told::Talk { .. } | Told::Unknown => None,
         };
         match whose.and_then(|whose| self.thinking(&whose)) {
             Some(thinking) => thinking.tell(news),

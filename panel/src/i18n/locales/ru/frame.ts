@@ -15,4 +15,5 @@ export default {
     notAFile: 'не файл',
     asks: (id: string, title: string) => `«${id}» спрашивает: ${title}`,
     didNotOpen: 'Окошко не открылось:',
+    tileFailed: 'Не открылось',
 };

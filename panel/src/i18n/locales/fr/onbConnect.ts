@@ -142,7 +142,7 @@ const words: PartialTranslation<typeof ru> = {
     connect: 'Connecter',
     answerTitle1: 'Qui répond',
     answerTitle2: 'sur l’enceinte ?',
-    answerLead: 'L’enceinte reste. Choisissez ce qu’elle fait et ce que fait votre IA. Vous pouvez changer à tout moment sur le bureau.',
+    answerLead: "L'enceinte reste. Choisissez ce qu'elle fait et ce que fait votre IA. Vous pouvez changer à tout moment sur le Desk.",
     best: 'Recommandé',
     needsPc: 'nécessite un ordinateur',
     modeRelay: 'Enceinte',
@@ -191,7 +191,7 @@ const words: PartialTranslation<typeof ru> = {
     noteLocal:
         "Le modèle sur l’ordinateur répond tant qu’il est allumé. S’il se met en veille, l’enceinte prend le modèle cloud de secours s’il y en a un, sinon c’est l’enceinte qui répond.",
     noteDefault: 'Sans modèle, l’enceinte répond à tout en mode « Enceinte + votre IA », donc rien ne casse. Vous pouvez en connecter un plus tard : « Paramètres » → « Modèle ».',
-    noModel: 'Rien ne change pour l’instant, DuoWave est connecté. Activez votre IA à tout moment sur le bureau : « Enceinte + votre IA ».',
+    noModel: 'Rien ne change pour l’instant, DuoWave est connecté. Activez votre IA à tout moment sur le Desk : « Enceinte + votre IA ».',
     keyLabel: 'Clé',
     keyPlaceholder: 'Collez la clé : sk-…, AQVN…',
     keyService: 'Service',

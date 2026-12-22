@@ -235,9 +235,22 @@ impl Computer {
 
 pub fn attach(_app: &Arc<App>) {}
 
-/// No routes of a computer's: the station's build has no /calls.
+/// No routes of a computer's: the station's build has no /calls. The call in the panel asks for the computer's talk
+/// session (docs/plans/simpler-hub.md, stage 1): here there is none, and the panel runs its own call.
 pub fn routes(routes: Router<Arc<App>>) -> Router<Arc<App>> {
-    routes
+    use axum::routing::post;
+    routes.route("/api/v1/talk/voice/session", post(no_ear).put(no_ear).delete(no_ear))
+}
+
+/// No facts of a computer's: the station's `GET /api/v1/machine` says only what it is and where the hub is.
+pub async fn machine(_app: &App) -> Option<serde_json::Value> {
+    None
+}
+
+/// The computer's ear is not in this build: the same answer as a computer's gateway without its app.
+async fn no_ear(caller: crate::platform::http::Caller) -> crate::platform::http::ApiResult<()> {
+    caller.permitted(crate::core::identity::permissions::STATION_VIEW)?;
+    Err(crate::platform::http::ApiError::conflict(crate::tr!(devices::this_gateway_has)))
 }
 
 pub fn outermost(routes: Router, _app: &Arc<App>) -> Router {

@@ -3,7 +3,7 @@ import { createPortal } from 'preact/compat';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { IconChevronLeft, IconClose } from '../icons';
-import { KDots } from '../kit/icons';
+import { KCheck, KDots } from '../kit/icons';
 import { Segments } from '../kit/parts';
 import { VIA } from '../via';
 import { tr } from '../i18n';
@@ -301,6 +301,10 @@ export interface SheetMenuItem {
     act: () => void;
     disabled?: boolean;
     danger?: boolean;
+    /** The one shown now (the desk picked in «Мой стол ▾»): marked with a tick. */
+    current?: boolean;
+    /** When two labels may be the same (two projects of one name). */
+    id?: string;
 }
 
 /** Вкладка окна: «Обзор · Доступ · Настройки · Версии». */
@@ -339,10 +343,12 @@ interface Props<T extends string = string> {
     shape?: 'window' | 'dialog';
     /** A wide window (760 points): a code editor, a table. */
     wide?: boolean;
+    /** A window of its own the size of the screen, as «Настройки» (owner 18.12): the cube with «Мои» and «Каталог». */
+    big?: boolean;
 }
 
 /** «⋯» в шапке окна и в строке списка: меню редких действий; закрывается нажатием мимо и Esc (Esc не закрывает окно). */
-export function MoreMenu({ title, items }: { title: string; items: SheetMenuItem[] }) {
+export function MoreMenu({ title, items, face, faceLabel }: { title: string; items: SheetMenuItem[]; face?: ComponentChildren; faceLabel?: string }) {
     const [open, setOpen] = useState(false);
     const box = useRef<HTMLDivElement>(null);
     useEffect(() => {
@@ -367,23 +373,33 @@ export function MoreMenu({ title, items }: { title: string; items: SheetMenuItem
     const danger = items.filter((item) => item.danger);
     const row = (item: SheetMenuItem) => (
         <button
-            key={item.label}
+            key={item.id ?? item.label}
             type="button"
             role="menuitem"
-            class={`k-menu-item${item.danger ? ' is-danger' : ''}`}
+            class={`k-menu-item${item.danger ? ' is-danger' : ''}${item.current ? ' is-current' : ''}`}
+            aria-current={item.current ? 'true' : undefined}
             disabled={item.disabled}
             onClick={() => {
                 setOpen(false);
                 item.act();
             }}
         >
-            {item.label}
+            <span class="k-menu-words">{item.label}</span>
+            {item.current && <KCheck size={16} />}
         </button>
     );
     return (
         <div class="k-menu-box" ref={box}>
-            <button type="button" class="k-icon-btn" aria-label={tr.ui.moreOf(title)} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-                <KDots size={18} />
+            {/* `face`: the menu opens from its own words (a project's name in the top bar), not from «⋯». */}
+            <button
+                type="button"
+                class={face ? 'k-menu-face' : 'k-icon-btn'}
+                aria-label={face ? (faceLabel ?? title) : tr.ui.moreOf(title)}
+                aria-haspopup="menu"
+                aria-expanded={open}
+                onClick={() => setOpen(!open)}
+            >
+                {face ?? <KDots size={18} />}
             </button>
             {open && (
                 <div class="k-menu" role="menu" aria-label={tr.ui.moreOf(title)}>
@@ -418,6 +434,7 @@ export function Sheet<T extends string = string>({
     layer = 'sheet',
     shape = 'window',
     wide,
+    big,
 }: Props<T>) {
     const panel = useRef<HTMLElement>(null);
     const labelId = useId();
@@ -441,7 +458,7 @@ export function Sheet<T extends string = string>({
 
     return (
         <Overlay layer={layer} hidden={stacked.hidden} onDismiss={dismissable ? onClose : undefined} onClose={onClose}>
-            <section ref={panel} role="dialog" aria-modal="true" aria-labelledby={labelId} class={`k-win${wide ? ' is-wide' : ''}`}>
+            <section ref={panel} role="dialog" aria-modal="true" aria-labelledby={labelId} class={`k-win${wide ? ' is-wide' : ''}${big ? ' is-big' : ''}`}>
                 <span class="k-win-grabber" aria-hidden="true" />
                 <header class={`k-win-head${stacked.below ? ' is-back' : ''}`}>
                     {stacked.below ? (
@@ -472,7 +489,7 @@ export function Sheet<T extends string = string>({
                 </header>
                 {tabs && tabs.length > 1 && (
                     <div class="k-win-tabs">
-                        <Segments<T> fill label={title} value={tab ?? tabs[0].id} onChange={(id) => onTab?.(id)} items={tabs.map((entry) => ({ id: entry.id, label: entry.label }))} />
+                        <Segments<T> fill={!big} label={title} value={tab ?? tabs[0].id} onChange={(id) => onTab?.(id)} items={tabs.map((entry) => ({ id: entry.id, label: entry.label }))} />
                     </div>
                 )}
                 <div class="k-win-body">{children}</div>

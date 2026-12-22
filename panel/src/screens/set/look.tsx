@@ -1,12 +1,21 @@
-// «Оформление»: light and dark, the theme, the language, the desk. Not drawn: built in stage 8 from the kit.
+// «Вид» and «Язык» (docs/plans/simpler-hub.md, decision 19): two pages. «Вид» holds the theme with light and dark (the
+// switch of the former account menu, H2), the desk and the first steps again; «Язык» the panel's and the home's.
 
-import { LookPage } from '../places';
+import { Language, LookSections } from '../settings';
 import { SetPage } from './page';
 
 export function LookSetPage() {
     return (
         <SetPage id="look">
-            <LookPage />
+            <LookSections />
+        </SetPage>
+    );
+}
+
+export function LanguageSetPage() {
+    return (
+        <SetPage id="language">
+            <Language />
         </SetPage>
     );
 }

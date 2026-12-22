@@ -12,10 +12,13 @@
 //!
 //! - `POST /api/v1/desk/cards` `{card, title?, agent, desk, from?}` → `{id, key}`: the caller writes that desk;
 //! - `GET /api/v1/desk/cards/{id}` → `{id, agent, title?, card, at}`, `DELETE` → 204; 404 for whoever cannot see it.
+//!   A deleted card leaves the computer's desktop too, where a person put its widget (screen/floats.rs).
 //!
 //! - `GET /api/v1/desk/{key}` → `{layout, at}`; `PUT` the layout → `{at}`; `DELETE` → 204. The key is `gateway`,
-//!   `helper` or `project:<thread>`. `PUT` and `DELETE` take `?why=move|reset|restore&widget=a,b`: why the panel wrote
-//!   (a hand move of these widgets, «Расставить заново», «Вернуть как было»), for the events.
+//!   `helper` or `project:<thread>`. `PUT` and `DELETE` take `?why=move|size|reset|restore|grid&widget=a,b`: why the
+//!   panel wrote (a hand move of these widgets, a hand change of their size, «Расставить заново», «Вернуть как было»,
+//!   the desk laid on the grid once: docs/plans/desk-widgets.md), for the events. `widget` goes with `move` and `size`
+//!   only, comma-separated, 20 at most.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -32,6 +35,7 @@ use crate::core::events::GatewayEvent;
 use crate::core::identity::principal::PrincipalKind;
 use crate::course::{self, kinds, Event, How};
 use crate::platform::http::{created, ok, ApiError, ApiResult, Body, Caller};
+use crate::screen::floats::Float;
 use crate::storage::Db;
 use crate::talk::desks::{self, Why, KIND};
 use crate::talk::pinned::{self, NewPinned, Pinned};
@@ -88,8 +92,9 @@ pub(super) fn layout_of(db: &Db, row: &str) -> Option<Value> {
     desks::kept(db, row).ok().flatten().map(|(layout, _)| layout).filter(Value::is_object)
 }
 
-/// The keys of what a layout has on the desk, in its order: placed or added, not taken away. The panel's own rule
-/// (shell/widgets.ts, `onDesk`) also counts its starting widgets; those are the panel's, not an app's.
+/// The keys of what a layout has on the desk, in its order: placed, added or in the grid's cells, not taken away. On the
+/// grid its order is the cells' reading order. The panel's own rule (shell/widgets.ts, `onDesk`) also counts its
+/// starting widgets; those are the panel's, not an app's.
 pub(super) fn keys_on(layout: &Value) -> Vec<String> {
     let list = |key: &str| -> Vec<String> {
         layout
@@ -103,23 +108,26 @@ pub(super) fn keys_on(layout: &Value) -> Vec<String> {
     };
     let hidden = list("hidden");
     let order = list("order");
+    let cells = desks::reading_order(layout);
     let mut keys: Vec<String> = list("added");
-    for key in layout.get("places").and_then(Value::as_object).into_iter().flat_map(|places| places.keys()) {
-        if !keys.contains(key) {
-            keys.push(key.clone());
+    let places = layout.get("places").and_then(Value::as_object).into_iter().flat_map(|places| places.keys());
+    for key in places.cloned().chain(cells.iter().cloned()) {
+        if !keys.contains(&key) {
+            keys.push(key);
         }
     }
     keys.retain(|key| !hidden.contains(key));
-    // The order the person set first, the rest as they came.
-    keys.sort_by_key(|key| order.iter().position(|ordered| ordered == key).unwrap_or(usize::MAX));
+    // The cells' reading order first, then the order the person set, the rest as they came.
+    let at = |list: &[String], key: &String| list.iter().position(|known| known == key).unwrap_or(usize::MAX);
+    keys.sort_by_key(|key| (at(&cells, key), at(&order, key)));
     keys
 }
 
-/// Why the panel wrote, and the widgets it moved by hand (`?why=move&widget=a,b`).
+/// Why the panel wrote, and the widgets it moved or sized by hand (`?why=move&widget=a,b`, `?why=size&widget=a,b`).
 fn why_of(query: &HashMap<String, String>) -> (Option<Why>, Vec<String>) {
     let why = query.get("why").and_then(|why| Why::parse(why.trim()));
-    let moved = match why {
-        Some(Why::Move) => query
+    let named = match why {
+        Some(why) if why.names_widgets() => query
             .get("widget")
             .map(|list| {
                 list.split(',')
@@ -132,19 +140,15 @@ fn why_of(query: &HashMap<String, String>) -> (Option<Why>, Vec<String>) {
             .unwrap_or_default(),
         _ => Vec::new(),
     };
-    (why, moved)
+    (why, named)
 }
 
 /// The changes a person made, as events of the log (rule 4).
 fn told(app: &App, row: &Row, old: Option<&Value>, new: Option<&Value>, query: &HashMap<String, String>) {
-    let (why, moved) = why_of(query);
-    for change in desks::changes(old, new, why, &moved) {
-        let mut data = json!({ "desk": row.desk, "what": change.what });
-        if let Some(widget) = &change.widget {
-            data["widget"] = json!(widget);
-        }
+    let (why, named) = why_of(query);
+    for change in desks::changes(old, new, why, &named) {
         let event = Event::new(course::current().unwrap_or_default(), kinds::DESK_CHANGE, row.who.clone(), change.how)
-            .data(data);
+            .data(change.data(&row.desk));
         app.db.course().write(event);
     }
 }
@@ -312,8 +316,21 @@ async fn unpin(State(app): State<Arc<App>>, caller: Caller, Path(id): Path<Strin
     let data = json!({ "desk": row.desk, "what": "unpin", "widget": card.key(), "agent": card.agent });
     let event = Event::new(course::current().unwrap_or_default(), kinds::DESK_CHANGE, row.who.clone(), How::Said);
     app.db.course().write(event.data(data));
+    for float in app.screen.forget(&card.key()) {
+        app.screen.note(row.who.clone(), "off_screen", &float);
+    }
     changed(&app, &row, &at);
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The widgets the computer kept on its desktop, without the agents' cards of this home that are deleted: a window of
+/// one would stand empty. Another home's cards and a card that could not be read stay.
+pub fn still_there(db: &Db, saved: Vec<Float>) -> Vec<Float> {
+    let gone = |float: &Float| {
+        float.via.is_none()
+            && float.widget.strip_prefix(pinned::KEY).is_some_and(|id| matches!(pinned::pinned(db, id), Ok(None)))
+    };
+    saved.into_iter().filter(|float| !gone(float)).collect()
 }
 
 #[cfg(test)]
@@ -499,6 +516,57 @@ mod tests {
         );
     }
 
+    /// docs/plans/desk-widgets.md: the conversion to the grid is one `grid` event, a hand size change is `resized`
+    /// with the size, the phone's own with `phone`, and a move on the grid is a new cell; each with who.
+    #[tokio::test]
+    async fn the_grid_s_conversion_sizes_and_moves_are_desk_change_events() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = app_in(dir.path());
+        let barista = || person(&app, "u-barista", "Бариста", Role::Member);
+        let put = |layout: Value, query: Query<HashMap<String, String>>| {
+            write(State(app.clone()), barista(), Path("gateway".into()), query, Body(layout))
+        };
+        let card = "package.p-0123456789ab.card.sales";
+        let canvas = json!({ "v": 1, "added": [card], "hidden": [], "places": { card: { "x": 0, "y": 0 } } });
+        put(canvas.clone(), no_why()).await.unwrap();
+        let mut grid = canvas.clone();
+        grid["grid"] = json!(1);
+        grid["cells"] = json!({ "core.hub": { "col": 0, "row": 0, "size": "large" }, card: { "col": 4, "row": 0, "size": "wide" } });
+        put(grid.clone(), why("grid", "")).await.unwrap();
+        grid["cells"][card]["size"] = json!("small");
+        put(grid.clone(), why("size", card)).await.unwrap();
+        grid["phone"] = json!({ "sizes": { card: "wide" } });
+        put(grid.clone(), why("size", card)).await.unwrap();
+        grid["cells"][card]["row"] = json!(4);
+        put(grid.clone(), why("move", &format!("{card},core.hub"))).await.unwrap();
+
+        let filter = course::Filter { kinds: vec!["desk.change".into()], ..Default::default() };
+        let seen: Vec<Value> = course::read(&app.db, &filter)
+            .unwrap()
+            .iter()
+            .map(|stored| {
+                let mut data = stored.event.data.clone().unwrap_or_default();
+                data["how"] = serde_json::to_value(stored.event.how).unwrap();
+                data["who"] = json!(stored.event.who);
+                data
+            })
+            .collect();
+        let who = "person-u-barista";
+        assert_eq!(
+            seen,
+            [
+                json!({ "desk": "gateway", "what": "add", "widget": card, "how": "said", "who": who }),
+                json!({ "desk": "gateway", "what": "grid", "how": "seen", "who": who }),
+                json!({ "desk": "gateway", "what": "resized", "widget": card, "size": "small", "how": "said", "who": who }),
+                json!({ "desk": "gateway", "what": "resized", "widget": card, "size": "wide", "phone": true,
+                    "how": "said", "who": who }),
+                json!({ "desk": "gateway", "what": "move", "widget": card, "how": "said", "who": who }),
+            ]
+        );
+        // What stands on it, in the cells' reading order.
+        assert_eq!(keys_on(&grid), ["core.hub", card]);
+    }
+
     #[tokio::test]
     async fn a_project_desk_write_is_told_to_the_panels() {
         let dir = tempfile::tempdir().unwrap();
@@ -538,6 +606,36 @@ mod tests {
     /// docs/plans/widgets-apps.md, §9: «Поставить на стол» keeps the agent's card on that desk, its key in the layout;
     /// whoever sees the desk reads it, anyone else is told there is none; taking it away takes its key too; a
     /// project's pinned cards go with the project.
+    #[tokio::test]
+    async fn a_deleted_card_leaves_the_computers_desktop() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = app_in(dir.path());
+        let cook = || person(&app, "u-cook", "Повар", Role::Member);
+        app.screen.set_available(true);
+        let mut keys = Vec::new();
+        for _ in 0..2 {
+            let made = pin(State(app.clone()), cook(), pin_body("gateway", sales())).await.unwrap().1;
+            keys.push(made["key"].as_str().unwrap().to_string());
+            app.screen.pin(&keys[keys.len() - 1], "Выручка", None, None).unwrap();
+        }
+        app.screen.pin(&keys[0], "Выручка", Some("link:hub"), None).unwrap();
+        app.screen.pin("core.clock", "Часы", None, None).unwrap();
+        let kept = app.screen.floats();
+
+        let id = keys[0].strip_prefix(pinned::KEY).unwrap().to_string();
+        assert_eq!(unpin(State(app.clone()), cook(), Path(id)).await.unwrap(), StatusCode::NO_CONTENT);
+        let on = |floats: &[Float]| floats.iter().map(|float| float.widget.clone()).collect::<Vec<_>>();
+        let left = [keys[1].clone(), keys[0].clone(), "core.clock".to_string()];
+        assert_eq!(on(&app.screen.floats()), left, "the other home's card of the same key stays");
+        let filter = course::Filter { kinds: vec!["desk.change".into()], ..Default::default() };
+        let seen = course::read(&app.db, &filter).unwrap();
+        let off = seen.iter().filter_map(|event| event.event.data.clone()).filter(|data| data["what"] == "off_screen");
+        assert_eq!(off.count(), 1, "the one event log says it left the screen");
+
+        // A list kept before the card was deleted: the next start gives back only what is there.
+        assert_eq!(on(&still_there(&app.db, kept)), left);
+    }
+
     #[tokio::test]
     async fn an_agents_card_pinned_to_a_desk_is_seen_by_whoever_sees_the_desk() {
         let dir = tempfile::tempdir().unwrap();

@@ -21,6 +21,8 @@ import { AudioDevice, audioDevices, chosenInput, chosenOutput, outputChoosable, 
 import { micSounds, micSoundsVolume, playTone, rerouteTones, setMicSounds, setMicSoundsVolume } from '../voice/tones';
 import { DEFAULT_TALK_KEY, TalkKey, keyLabel, keyOf, same, setChoosingTalkKey, setTalkKey, useTalkKeyChoice } from '../voice/talk-key';
 import { keyName, readAppVoice, useAppVoice } from '../voice/app-voice';
+import { useDictation } from '../voice/dictation';
+import { keysClash } from '../voice/key-clash';
 import { VIA } from '../via';
 import { languageName, localAsrNeedsCard, useLocalAsr } from './local-asr';
 import { KKeyboard } from './voice-icons';
@@ -203,7 +205,7 @@ export function Readiness({ onGo }: { onGo?: () => void }) {
 const MIC_ALLOWED = 'duowave:mic-allowed';
 
 /** Inputs and outputs of sound by name; they come with names once the microphone was allowed. */
-function useAudioDevices(): { inputs: AudioDevice[]; outputs: AudioDevice[] } {
+export function useAudioDevices(): { inputs: AudioDevice[]; outputs: AudioDevice[] } {
     const [devices, setDevices] = useState<{ inputs: AudioDevice[]; outputs: AudioDevice[] }>({ inputs: [], outputs: [] });
     useEffect(() => {
         if (!recordingSupport().ok) return;
@@ -224,7 +226,7 @@ function useAudioDevices(): { inputs: AudioDevice[]; outputs: AudioDevice[] } {
  * or a chosen one. With the app's ear the choice is the app's: it listens with it even with the window closed, and the
  * window's check takes the same microphone by its name. Without the ear it is this window's microphone.
  */
-function useMicChoice(onPick?: () => void) {
+export function useMicChoice(onPick?: () => void) {
     const voice = useAppVoice();
     const inApp = !!voice?.port && !!voice.here && (voice.inputs?.length ?? 0) > 0;
     const { inputs: devices } = useAudioDevices();
@@ -444,8 +446,11 @@ export function TalkKeyChoice({ listen = false }: { listen?: boolean } = {}) {
     const [waiting, setWaiting] = useState(listen);
     const [problem, setProblem] = useState<string | null>(null);
     const voice = useAppVoice();
+    const dictation = useDictation();
     const everywhere = !!voice?.port && voice.here;
     const pick = (next: TalkKey) => {
+        // The dictation's key is not the talk key too: refused before the system is asked (it would say «занята»).
+        if (dictation?.settings.on && keysClash(next, dictation.settings.key)) return setProblem(t.keyDictation);
         if (everywhere) {
             const name = keyName(next);
             if (!name) return setProblem(t.keyNotGlobal);
@@ -532,9 +537,10 @@ function KeyActivationChoice({ voice, onProblem }: { voice: TalkVoiceView; onPro
                     items={ACTIVATIONS.map((mode) => ({ id: mode, title: title(mode), sub: about(mode) }))}
                 />
             </WinSection>
-            <WinSection group>
+            {/* A tap is the call in «Держать или нажать», and a held key is ended by its release: only «Два нажатия» asks. */}
+            {now === 'toggle' && <WinSection group>
                 <ToggleRow title={t.autoEndTitle} text={t.autoEndText} on={voice.autoEnd ?? true} disabled={!may} onChange={(autoEnd) => change({ autoEnd })} />
-            </WinSection>
+            </WinSection>}
         </>
     );
 }
@@ -697,6 +703,20 @@ export function AppVoiceCard({ inPage = false }: { inPage?: boolean }) {
                 onChange={(bargeIn) => change({ bargeIn })}
             />
             <ToggleRow title={t.aloudTitle} text={t.aloudText} on={voice.aloud ?? true} disabled={!admin} onChange={(aloud) => change({ aloud })} />
+            <ToggleRow
+                title={t.afterAnswerTitle}
+                text={t.afterAnswerText}
+                on={voice.afterAnswer ?? false}
+                disabled={!admin}
+                onChange={(afterAnswer) => change({ afterAnswer })}
+            />
+            <ToggleRow
+                title={t.stepNewsTitle}
+                text={t.stepNewsText}
+                on={(voice.stepNews ?? false) && voice.aloud !== false}
+                disabled={!admin || voice.aloud === false}
+                onChange={(stepNews) => change({ stepNews })}
+            />
             {!inPage && <ToggleRow title={t.stripTitle} text={t.stripText} on={voice.strip} disabled={!admin} onChange={(on) => change({ strip: on })} />}
             {voice.strip && <ToggleRow title={t.stripSpeakerTitle} text={t.stripSpeakerText} on={speakerOnStrip} onChange={setStripSpeaker} />}
             {(voice.wordApp || voice.word) && (
@@ -770,7 +790,9 @@ export function MicKeySection() {
                 </span>
                 <span class="k-row-end">
                     <kbd class="k-set-voice-key">{keyLabel(key)}</kbd>
-                    <Button onClick={() => setOpen('key')}>{t.keyChange}</Button>
+                    <Button size="sm" onClick={() => setOpen('key')}>
+                        {t.keyChange}
+                    </Button>
                 </span>
             </div>
             <Row
@@ -834,12 +856,14 @@ export function MicKeySection() {
     );
 }
 
-/** Пустой стол, рядом с «Подключите колонку»: «Или говорите микрофоном этого компьютера». */
-export function MicFirstCard() {
-    const here = useTalkChoiceHere();
+/**
+ * The empty desk's «Микрофон этого компьютера» (screens/desk-start.tsx): whether this computer can take the talk, and
+ * the start of it, asked first as the settings ask it.
+ */
+export function useMicFirst(): { here: boolean; busy: boolean; problem: string | null; start: () => Promise<void> } {
+    const here = useTalkChoiceHere() && can('station.mode');
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
-    if (!here || !can('station.mode')) return null;
     const start = async () => {
         if (!(await ask(toComputer()))) return;
         setBusy(true);
@@ -852,24 +876,5 @@ export function MicFirstCard() {
             setBusy(false);
         }
     };
-    return (
-        <section class="card glass flex flex-col gap-12" aria-labelledby="mic-first-h">
-            <h2 id="mic-first-h" class="t-title m-0">
-                {tr.voiceInput.micFirstTitle}
-            </h2>
-            <p class="t-meta m-0 c-text">
-                {tr.voiceInput.micFirstText}
-            </p>
-            <div>
-                <button class="w-btn w-btn-ink" disabled={busy} onClick={() => void start()}>
-                    <IconMic size={16} /> {busy ? tr.voiceInput.enabling : tr.voiceInput.talkWithMic}
-                </button>
-            </div>
-            {problem && (
-                <p role="alert" class="w-cap m-0 c-dot-offline">
-                    {problem}
-                </p>
-            )}
-        </section>
-    );
+    return { here, busy, problem, start };
 }

@@ -52,6 +52,7 @@ const words: PartialTranslation<typeof ru> = {
         'work.due': 'Đã đến lúc',
         'work.state': 'Công việc',
         'work.plan': 'Kế hoạch',
+        'work.placed': 'Đã ghi vào kế hoạch',
         'work.made': 'Đã tạo',
         'work.rule': 'Quy tắc tác vụ',
         'work.question': 'Câu hỏi',

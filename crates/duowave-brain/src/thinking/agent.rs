@@ -22,7 +22,7 @@ use crate::settings::SettingsService;
 use super::settings::{HistoryView, Settings};
 
 /// How long a word's agent keeps the device's talk after it spoke.
-pub const TALK_MS: u64 = 60_000;
+pub const TALK_MS: u64 = crate::talk::windows::AGENT_TALK;
 
 /// The agent of a turn.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

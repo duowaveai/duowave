@@ -697,7 +697,7 @@ mod tests {
     }
 
     fn context(principal: crate::core::identity::principal::Principal) -> ToolContext {
-        ToolContext { principal, cancel: CancellationToken::new(), ear: None, origin: None }
+        ToolContext { principal, cancel: CancellationToken::new(), ear: None, origin: None, told: Default::default() }
     }
 
     #[tokio::test]

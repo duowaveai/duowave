@@ -1,4 +1,5 @@
-// «Приложения» → «Список» (docs/plans/one-interface.md, stage 5; board `PcList`): everything installed, without the
+// «Мои» in the cube (docs/plans/simpler-hub.md, stage 3): «Сделать своё» first, then «Приложения и виджеты», «Подключения»
+// and «Наборы». Earlier «Приложения» → «Список» (docs/plans/one-interface.md, stage 5; board `PcList`): everything installed, without the
 // characters and the themes (they are chosen in «Персонаж» and «Оформление»). A search and the filters «Все · На столе ·
 // Сделано вами»; the update on top; each app with «на столе», «На стол» (its widget goes onto the desk) or «Открыть»
 // (its own window), and the chevron to its window with the tabs «Обзор · Доступ · Настройки · Версии». Below: what the
@@ -11,11 +12,12 @@ import { api, can, problemOf, sessionStore } from '../api';
 import type { CatalogEntry, HomeApp, HomeAppPlace, PackageKind, PackageView, PackagesView } from '../api';
 import { useHomeDevices } from '../home-devices';
 import { locale, tr } from '../i18n';
-import { KAgent, KCharacter, KChevron, KPalette, type KIcon } from '../kit/icons';
-import { Button, ChipButton, Empty, IconButton, Note, Row, RowGroup, SearchField, Section, SkeletonRows, State, type Tone } from '../kit/parts';
+import { KAgent, KCharacter, KChevron, KPalette, KPlus, type KIcon } from '../kit/icons';
+import { Button, ChipButton, Empty, IconButton, Note, Row, RowGroup, SearchField, Section, SkeletonRows, State, Tile, type Tone } from '../kit/parts';
 import { panelSafeMode } from '../plugins/loader';
 import { usePoll } from '../poll';
 import { useLinkedItem, usePanel } from '../shell/context';
+import { openCube } from '../shell/cube';
 import { DeskWidget, onDesk, useDeskLayout, useWidgets } from '../shell/widgets';
 import { appIconOf } from '../ui/app-icon';
 import { BuiltinGlyph, hasBuiltinLogo } from '../ui/builtin-logos';
@@ -23,7 +25,10 @@ import { useMediaUrl } from '../ui/media';
 import { Sheet } from '../ui/sheet';
 import { onComputer } from '../voice-input';
 import { CatalogEntrySheet, canManage, isInstalled, placeOf, useCatalog, useEngines, usePackageActions } from './catalog';
-import { ClockLines, InstalledPackageSheet, LaterLine, ScheduleBlock, SchedulesSwitchLine, appSectionOf, keepsSchedule, laterWhen, scheduleWords, useClockSchedule, useLaterCommands } from './plugins';
+import { ConnectionsList } from './set/connections';
+import { SetsSection } from './set/agent-sets';
+import { InstalledPackageSheet, appSectionOf, scheduleWords, useClockSchedule, useLaterCommands } from './plugins';
+import { isTimed } from './schedule';
 import '../kit/areas/apps.css';
 
 const isAdmin = (): boolean => can('plugins.manage') && sessionStore.get()?.role === 'admin';
@@ -94,11 +99,6 @@ export function AppsList({ extra }: { extra: Array<{ key: string; title: string 
     const [error, setError] = useState<string | null>(null);
     const [query, setQuery] = useState('');
     const [filter, setFilter] = useState<Filter>('all');
-    // `apps?schedule` opens «Расписание» (the agent's sheet links to it).
-    const [schedules, setSchedules] = useState(panel.link.query.schedule !== undefined);
-    useEffect(() => {
-        if (panel.link.query.schedule !== undefined) setSchedules(true);
-    }, [panel.link.query.schedule]);
     const [updatingAll, setUpdatingAll] = useState(false);
     const admin = isAdmin();
     const viewing = can('connectors.view');
@@ -137,7 +137,7 @@ export function AppsList({ extra }: { extra: Array<{ key: string; title: string 
     const updates = all.filter((entry) => byId.get(entry.id)?.state === 'update');
     const waiting = all.map((entry) => byId.get(entry.id)).filter((entry): entry is CatalogEntry => !!entry?.waits);
     const manageable = updates.filter((entry) => canManage(entry.kind));
-    const timed = all.filter((entry) => entry.enabled && keepsSchedule(entry));
+    const timed = all.filter(isTimed);
     const unsupported = !onComputer() && can('journal.view') ? panel.debug.unsupported : [];
     const opened = linked.item ? installed?.packages.find((entry) => entry.id === linked.item) : undefined;
     // Ссылка вела на ещё не поставленный пакет: его окно каталога.
@@ -174,6 +174,21 @@ export function AppsList({ extra }: { extra: Array<{ key: string; title: string 
 
     return (
         <>
+            {/* «Сделать своё» (H1): the first row of «Мои», what the person wants made is said in the chat. */}
+            {role !== 'helper' && (
+                <Section group>
+                    <Row
+                        icon={
+                            <Tile>
+                                <KPlus size={16} />
+                            </Tile>
+                        }
+                        title={t.makeOwn}
+                        sub={tr.hub.makeOwnSub}
+                        onClick={() => panel.go('chat', '')}
+                    />
+                </Section>
+            )}
             <div class="k-apps-tools">
                 <SearchField value={query} onInput={setQuery} placeholder={t.searchList} />
                 <div class="k-chips" role="group" aria-label={t.filterGroup}>
@@ -194,7 +209,7 @@ export function AppsList({ extra }: { extra: Array<{ key: string; title: string 
                     title={t.updatesTitle(updates.length)}
                     aside={
                         manageable.length > 1 ? (
-                            <Button size="sm" busy={updatingAll} disabled={updatingAll || Object.keys(actions.busy).length > 0} onClick={() => void updateAll()}>
+                            <Button size="sm" kind="accent" busy={updatingAll} disabled={updatingAll || Object.keys(actions.busy).length > 0} onClick={() => void updateAll()}>
                                 {tr.magicplace.updateAll}
                             </Button>
                         ) : undefined
@@ -211,7 +226,7 @@ export function AppsList({ extra }: { extra: Array<{ key: string; title: string 
                                 sub={noteOf(entry.id) ?? t.updateLine(entry.version ?? null, fresh?.version ?? '')}
                                 end={
                                     canManage(entry.kind) && (
-                                        <Button busy={actions.busy[entry.id] === 'update'} disabled={!!actions.busy[entry.id]} onClick={() => void actions.update(entry.id, entry.title)}>
+                                        <Button kind="accent" busy={actions.busy[entry.id] === 'update'} disabled={!!actions.busy[entry.id]} onClick={() => void actions.update(entry.id, entry.title)}>
                                             {tr.magicplace.update}
                                         </Button>
                                     )
@@ -226,10 +241,10 @@ export function AppsList({ extra }: { extra: Array<{ key: string; title: string 
             )}
 
             {viewing && (
-                <Section title={tr.catalog.installedTitle}>
+                <Section title={tr.hub.mineApps}>
                     {!installed && !error && <SkeletonRows rows={4} icon label={tr.ui.loading} />}
                     {installed && all.length === 0 && (
-                        <Empty title={t.nothingInstalled} text={t.nothingInstalledText} action={<Button kind="dark" onClick={() => panel.go('apps', 'catalog')}>{t.openCatalog}</Button>} />
+                        <Empty title={t.nothingInstalled} text={t.nothingInstalledText} action={<Button kind="dark" onClick={() => openCube('catalog')}>{t.openCatalog}</Button>} />
                     )}
                     {installed && all.length > 0 && listed.length === 0 && <p class="k-sub k-apps-pad">{t.nothingFound}</p>}
                     {listed.length > 0 && (
@@ -258,13 +273,18 @@ export function AppsList({ extra }: { extra: Array<{ key: string; title: string 
                 </Section>
             )}
 
-            {/* Always here, an empty one too (hand check 47: the owner looked for it and did not find it). */}
+            {/* «Подключения» and «Наборы» (decision 10): the connected ones with their cards, and the home's sets. */}
+            {browsing && viewing && role !== 'helper' && <ConnectionsList mine />}
+            {browsing && can('settings.edit') && role !== 'helper' && <SetsSection />}
+
+            {/* Always here, an empty one too (hand check 47: the owner looked for it and did not find it). The list itself
+                is on «Время и расписание» of the settings. */}
             {browsing && (
                 <Section title={t.selfTitle} group>
                     <Row
                         title={t.schedules}
                         sub={<SchedulesLine apps={timed} later={later.commands.length} timers={clock.lines.length} offer={clock.offers[0]?.title} />}
-                        onClick={() => setSchedules(true)}
+                        onClick={() => panel.go('settings', 'time')}
                         label={t.schedulesOpen}
                     />
                 </Section>
@@ -298,20 +318,6 @@ export function AppsList({ extra }: { extra: Array<{ key: string; title: string 
             )}
 
             {browsing && can('station.view') && <OtherDevices />}
-
-            {schedules && (
-                <Sheet title={t.schedules} about={t.schedulesAbout} onClose={() => setSchedules(false)}>
-                    <ClockLines clock={clock} />
-                    {timed.length > 0 && <SchedulesSwitchLine />}
-                    {timed.map((entry) => (
-                        <ScheduleBlock key={entry.id} id={entry.id} admin={admin} title={entry.title} />
-                    ))}
-                    <LaterLine later={later} />
-                    {timed.length === 0 && later.commands.length === 0 && clock.lines.length === 0 && clock.offers.length === 0 && (
-                        <p class="k-sub">{t.schedulesEmpty}</p>
-                    )}
-                </Sheet>
-            )}
 
             {opened && (
                 <InstalledPackageSheet

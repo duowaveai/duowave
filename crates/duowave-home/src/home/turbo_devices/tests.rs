@@ -358,6 +358,7 @@ async fn the_brain_sees_where_things_are_uses_them_and_wakes_a_sleeping_computer
         cancel: tokio_util::sync::CancellationToken::new(),
         ear: None,
         origin: Some(crate::talk::Origin::station("kitchen", true)),
+        told: Default::default(),
     };
     let input = |value: Value| value.as_object().cloned().unwrap();
     let listed = (tool("home_devices").run)(input(json!({})), context()).await.unwrap();

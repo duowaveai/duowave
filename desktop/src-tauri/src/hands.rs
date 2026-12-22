@@ -4,13 +4,14 @@
 //! The guard is an event tap of this app's session. While a work acts, every mouse button and key that one of the
 //! app's child processes posts (Dexter's client) stops here first: the element under it is read through
 //! Accessibility, within 100 ms, and `guard::verdict` decides. A held press goes no further, its release with it, and
-//! the work hears of it (`held`). The person's own mouse and keys, and DuoWave's own typing, pass untouched. Off
-//! between works: the tap is disabled, nothing is read.
+//! the work hears of it (`held`). The person's own mouse and keys, and DuoWave's own typing, pass untouched; that the
+//! person moved the pointer is only noted (`pointer_moved`), the sign of their take when Dexter's session ends without
+//! saying it. Off between works: the tap is disabled, nothing is read.
 //!
 //! Instant keys go by key codes, whatever the keyboard's layout; the wheel by lines at the pointer.
 
 #[cfg(target_os = "macos")]
-pub use mac::{guard, held, keys_held, press_keys, scroll};
+pub use mac::{guard, held, keys_held, pointer_moved, press_keys, scroll};
 
 #[cfg(not(target_os = "macos"))]
 mod elsewhere {
@@ -19,6 +20,9 @@ mod elsewhere {
     pub fn guard(_guard: Option<bool>) {}
     pub fn held() -> Vec<Held> {
         Vec::new()
+    }
+    pub fn pointer_moved() -> bool {
+        false
     }
     pub fn keys_held(_keys: &str) -> Option<Held> {
         None
@@ -33,7 +37,7 @@ mod elsewhere {
 
 #[cfg(not(target_os = "macos"))]
 #[allow(unused_imports)]
-pub use elsewhere::{guard, held, keys_held, press_keys, scroll};
+pub use elsewhere::{guard, held, keys_held, pointer_moved, press_keys, scroll};
 
 #[cfg(target_os = "macos")]
 mod mac {
@@ -70,6 +74,9 @@ mod mac {
     static STARTED: Once = Once::new();
     /// Whether a process is one of this app's children, by pid: asked once each.
     static CHILDREN: Mutex<Option<HashMap<i64, bool>>> = Mutex::new(None);
+    /// The person moved the pointer, scrolled or pressed a mouse button outside DuoWave's windows since
+    /// `pointer_moved` looked last (fix 24 of docs/plans/continuous-talk-b9-fixes.md).
+    static POINTER: AtomicBool = AtomicBool::new(false);
 
     fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -114,6 +121,11 @@ mod mac {
         std::mem::take(&mut *locked(&HELD))
     }
 
+    /// Whether the person used the pointer since the last call, while a work acted.
+    pub fn pointer_moved() -> bool {
+        POINTER.swap(false, Ordering::SeqCst)
+    }
+
     /// Whether an instant command's keys would be held: the app in front and its focused field.
     pub fn keys_held(keys: &str) -> Option<Held> {
         let words = Words::of_packs();
@@ -138,6 +150,11 @@ mod mac {
                 CGEventType::RightMouseDown,
                 CGEventType::RightMouseUp,
                 CGEventType::KeyDown,
+                // Only noted for the person, never held: whether they took the mouse.
+                CGEventType::MouseMoved,
+                CGEventType::LeftMouseDragged,
+                CGEventType::RightMouseDragged,
+                CGEventType::ScrollWheel,
             ];
             let tap = CGEventTap::new(
                 CGEventTapLocation::Session,
@@ -184,6 +201,9 @@ mod mac {
         }
         let pid = event.get_integer_value_field(EventField::EVENT_SOURCE_UNIX_PROCESS_ID);
         if !child(pid) {
+            if pid != i64::from(std::process::id()) && persons_pointer(kind, event) {
+                POINTER.store(true, Ordering::SeqCst);
+            }
             return CallbackResult::Keep;
         }
         if matches!(kind, CGEventType::LeftMouseUp | CGEventType::RightMouseUp) {
@@ -196,7 +216,11 @@ mod mac {
         let press = match kind {
             CGEventType::LeftMouseDown | CGEventType::RightMouseDown => {
                 let at = event.location();
-                Press::Mouse(element_at(at.x as f32, at.y as f32))
+                if own_area(at.x, at.y) {
+                    Press::OwnWindow
+                } else {
+                    Press::Mouse(element_at(at.x as f32, at.y as f32))
+                }
             }
             CGEventType::KeyDown => {
                 let code = event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE) as CGKeyCode;
@@ -213,7 +237,13 @@ mod mac {
             return CallbackResult::Keep;
         };
         match guard::verdict(&press, &words, state == OPEN) {
-            None => CallbackResult::Keep,
+            None => {
+                // The ring by the pointer flashes on every press that goes through (layer.rs).
+                if matches!(press, Press::Mouse(_)) {
+                    crate::layer::flash();
+                }
+                CallbackResult::Keep
+            }
             Some(held) => {
                 if matches!(press, Press::Mouse(_)) {
                     DROP_UP.store(true, Ordering::SeqCst);
@@ -222,6 +252,27 @@ mod mac {
                 CallbackResult::Drop
             }
         }
+    }
+
+    /// Whether an event of the person's own is their pointer: a move, a drag, a scroll, a press outside DuoWave's own
+    /// windows (the island's «Стоп» is not a take).
+    fn persons_pointer(kind: CGEventType, event: &CGEvent) -> bool {
+        match kind {
+            CGEventType::MouseMoved
+            | CGEventType::LeftMouseDragged
+            | CGEventType::RightMouseDragged
+            | CGEventType::ScrollWheel => true,
+            CGEventType::LeftMouseDown | CGEventType::RightMouseDown => {
+                let at = event.location();
+                !own_area(at.x, at.y)
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether a point, in points of the desktop, is where one of DuoWave's own windows takes the mouse now.
+    fn own_area(x: f64, y: f64) -> bool {
+        crate::strip::takes_mouse_at(x, y) || crate::layer::takes_mouse_at(x, y)
     }
 
     /// Whether `pid` is one of this app's children or theirs (Dexter's client, its server): never the app itself,

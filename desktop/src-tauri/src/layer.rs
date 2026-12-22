@@ -5,9 +5,15 @@
 //! planned presses cover the main screen for their seconds, every click going through. The border (border.rs) stays the
 //! frame of the whole screen; this is what the eye is on. Neither shows in Dexter's frames: DuoWave's own windows are
 //! left out of them (touch/session.rs, `hidden_app_pid`).
+//!
+//! ScreenWave (21.12, docs/plans/screenwave-look.md, decisions 3 and 4): the dot became a ring around the pointer's tip
+//! that flashes on every press Dexter makes (hands.rs tells `flash`), none on a pause; «Покажи»'s labels are white cards
+//! with × by their circles. The window takes the mouse over its cards only, so the × closes one and every other click
+//! goes through, and not while Dexter's `act` plays (`dexter_acts`): its moves reach the program under them.
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use duowave::computer::touch::port::Layer;
@@ -17,10 +23,13 @@ use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Url, WebviewUrl, W
 use crate::engine::Gateway;
 
 const LABEL: &str = "screen-layer";
-/// The badge in points: the dot with room for its ring.
-const BADGE: (f64, f64) = (18.0, 18.0);
-/// Where the badge sits from the pointer's tip.
-const BESIDE: (f64, f64) = (6.0, -16.0);
+/// The badge in points: the ring around the pointer's tip with room for its flash.
+const BADGE: (f64, f64) = (56.0, 56.0);
+/// Where the badge sits from the pointer's tip: its middle on it.
+const BESIDE: (f64, f64) = (-28.0, -28.0);
+/// A card of «Покажи» from its mark's point, and its size, in points: as screen-layer.css draws it (`.layer-card`).
+const CARD_FROM: (f64, f64) = (26.0, -16.0);
+const CARD: (f64, f64) = (248.0, 56.0);
 /// How often the badge follows the pointer.
 const FOLLOW_EVERY: Duration = Duration::from_millis(30);
 
@@ -29,6 +38,15 @@ static NOW: Mutex<Option<Layer>> = Mutex::new(None);
 static FOLLOWING: AtomicBool = AtomicBool::new(false);
 /// The page loaded again: it is told again.
 static LOADED: AtomicBool = AtomicBool::new(false);
+/// Dexter's `act` plays: the cards take no mouse.
+static DEXTER: AtomicBool = AtomicBool::new(false);
+/// The cards the person closed with ×, by their place among the marks; cleared when the marks change.
+static CLOSED: Mutex<Option<HashSet<usize>>> = Mutex::new(None);
+/// The cards' boxes now, in points of the main screen: where the window takes the mouse.
+static CARDS: Mutex<Vec<(f64, f64, f64, f64)>> = Mutex::new(Vec::new());
+/// Whether the window takes the mouse now.
+static TAKING: AtomicBool = AtomicBool::new(false);
+static APP: OnceLock<AppHandle> = OnceLock::new();
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -36,8 +54,14 @@ fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 /// The layer as the work wants it. On the main thread.
 pub fn show(app: &AppHandle, layer: Option<Layer>) {
-    *locked(&NOW) = layer.clone();
+    let _ = APP.set(app.clone());
+    let before = std::mem::replace(&mut *locked(&NOW), layer.clone());
+    if before.map(|before| before.marks) != layer.as_ref().map(|layer| layer.marks.clone()) {
+        *locked(&CLOSED) = None;
+    }
+    cards_now(app);
     let Some(layer) = layer else {
+        TAKING.store(false, Ordering::SeqCst);
         if let Some(window) = app.get_webview_window(LABEL) {
             let _ = window.hide();
         }
@@ -48,15 +72,105 @@ pub fn show(app: &AppHandle, layer: Option<Layer>) {
     if layer.marks.is_empty() {
         let _ = window.set_size(LogicalSize::new(BADGE.0, BADGE.1));
         let _ = window.set_ignore_cursor_events(true);
-        follow(app);
+        TAKING.store(false, Ordering::SeqCst);
     } else {
-        // «Покажи»'s marks and a try's: the whole main screen, every click going through.
+        // «Покажи»'s marks and a try's: the whole main screen, every click going through but over its cards.
         let (width, height) = screen(app).unwrap_or((1440.0, 900.0));
         let _ = window.set_size(LogicalSize::new(width, height));
         let _ = window.set_position(LogicalPosition::new(0.0, 0.0));
-        let _ = window.set_ignore_cursor_events(true);
     }
+    follow(app);
     crate::strip::front_without_focus(&window);
+}
+
+/// Dexter's `act` plays now, or is over.
+pub fn dexter_acts(acts: bool) {
+    DEXTER.store(acts, Ordering::SeqCst);
+}
+
+/// Dexter's `act` plays now: the island's «Стоп» and «Покажи»'s cards let its presses through to the program under them.
+pub fn dexter_acting() -> bool {
+    DEXTER.load(Ordering::SeqCst)
+}
+
+/// A press Dexter made went through: the ring flashes. From any thread.
+pub fn flash() {
+    let Some(app) = APP.get() else { return };
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(window) = handle.get_webview_window(LABEL) {
+            let _ = window.eval("window.dispatchEvent(new Event('duowave-layer-flash'));");
+        }
+    });
+}
+
+/// Whether a point of the desktop, in points, is on a card that takes the mouse now.
+pub fn takes_mouse_at(x: f64, y: f64) -> bool {
+    !dexter_acting() && on_card(x, y)
+}
+
+fn on_card(x: f64, y: f64) -> bool {
+    locked(&CARDS)
+        .iter()
+        .any(|(left, top, width, height)| x >= *left && x < left + width && y >= *top && y < top + height)
+}
+
+/// The cards' boxes from the marks up now: a placed mark with words has one, unless the person closed it.
+fn cards_now(app: &AppHandle) {
+    let (width, height) = screen(app).unwrap_or((1440.0, 900.0));
+    let closed = locked(&CLOSED).clone().unwrap_or_default();
+    let boxes = locked(&NOW)
+        .as_ref()
+        .map_or_else(Vec::new, |layer| card_boxes(&layer.marks, (width, height), &closed));
+    *locked(&CARDS) = boxes;
+}
+
+/// The cards' boxes in points: by each placed mark with words, kept on the screen.
+fn card_boxes(
+    marks: &[duowave::computer::touch::port::Mark],
+    (width, height): (f64, f64),
+    closed: &HashSet<usize>,
+) -> Vec<(f64, f64, f64, f64)> {
+    marks
+        .iter()
+        .enumerate()
+        .filter(|(index, mark)| !closed.contains(index) && !mark.label.is_empty())
+        .filter_map(|(_, mark)| mark.at)
+        .map(|(x, y)| {
+            let left = (x * width + CARD_FROM.0).clamp(0.0, (width - CARD.0).max(0.0));
+            let top = (y * height + CARD_FROM.1).clamp(0.0, (height - CARD.1).max(0.0));
+            (left, top, CARD.0, CARD.1)
+        })
+        .collect()
+}
+
+/// The page says which cards the person closed and where its cards stand as drawn: its title,
+/// `closed:0,2|cards:300,120,180,40;…` (left, top, width, height in points). A short card takes the mouse over its own
+/// box only, not over the widest one's; before the page has told, the boxes are reckoned from the marks.
+fn told_by_page(app: &AppHandle, title: &str) {
+    let mut parts = title.split('|');
+    let Some(list) = parts.next().and_then(|first| first.strip_prefix("closed:")) else {
+        return;
+    };
+    let closed: HashSet<usize> = list.split(',').filter_map(|one| one.trim().parse().ok()).collect();
+    *locked(&CLOSED) = Some(closed);
+    match parts.find_map(|part| part.strip_prefix("cards:")) {
+        Some(drawn) => *locked(&CARDS) = boxes_of(drawn),
+        None => cards_now(app),
+    }
+}
+
+/// The boxes the page drew: `left,top,width,height` each, `;` between them.
+fn boxes_of(list: &str) -> Vec<(f64, f64, f64, f64)> {
+    list.split(';')
+        .filter_map(|one| {
+            let numbers: Vec<f64> = one.split(',').filter_map(|value| value.trim().parse().ok()).collect();
+            match numbers[..] {
+                [left, top, width, height] if width > 0.0 && height > 0.0 => Some((left, top, width, height)),
+                _ => None,
+            }
+        })
+        .collect()
 }
 
 fn tell(window: &tauri::WebviewWindow, layer: &Layer) {
@@ -98,7 +212,7 @@ fn pointer(app: &AppHandle) -> Option<(f64, f64)> {
     Some((at.x / scale, at.y / scale))
 }
 
-/// The badge goes with the pointer while it is a badge.
+/// While the layer is up: the badge goes with the pointer, and over a card the window takes the mouse.
 fn follow(app: &AppHandle) {
     if FOLLOWING.swap(true, Ordering::SeqCst) {
         return;
@@ -107,18 +221,29 @@ fn follow(app: &AppHandle) {
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(FOLLOW_EVERY);
-            let badge = locked(&NOW).as_ref().is_some_and(|layer| layer.marks.is_empty());
-            if !badge {
+            let Some(badge) = locked(&NOW).as_ref().map(|layer| layer.marks.is_empty()) else {
                 break;
-            }
+            };
             let Some((x, y)) = pointer(&app) else { continue };
             let handle = app.clone();
-            let _ = app.run_on_main_thread(move || {
-                if let Some(window) = handle.get_webview_window(LABEL) {
-                    let _ = window.set_position(LogicalPosition::new(x + BESIDE.0, y + BESIDE.1));
-                }
-            });
+            if badge {
+                let _ = app.run_on_main_thread(move || {
+                    if let Some(window) = handle.get_webview_window(LABEL) {
+                        let _ = window.set_position(LogicalPosition::new(x + BESIDE.0, y + BESIDE.1));
+                    }
+                });
+                continue;
+            }
+            let take = takes_mouse_at(x, y);
+            if TAKING.swap(take, Ordering::SeqCst) != take {
+                let _ = app.run_on_main_thread(move || {
+                    if let Some(window) = handle.get_webview_window(LABEL) {
+                        let _ = window.set_ignore_cursor_events(!take);
+                    }
+                });
+            }
         }
+        TAKING.store(false, Ordering::SeqCst);
         FOLLOWING.store(false, Ordering::SeqCst);
     });
 }
@@ -135,6 +260,7 @@ fn window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
     let port = app.state::<Arc<Gateway>>().status().port;
     let url = Url::parse(&format!("http://127.0.0.1:{port}/panel/#/screen-layer")).ok()?;
     let handle = app.clone();
+    let titled = app.clone();
     let builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(url))
         .title("DuoWave")
         .decorations(false)
@@ -149,6 +275,7 @@ fn window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
         .resizable(false)
         .inner_size(BADGE.0, BADGE.1)
         .visible(false)
+        .on_document_title_changed(move |_, title| told_by_page(&titled, &title))
         .on_page_load(move |_, payload| {
             if matches!(payload.event(), PageLoadEvent::Finished) {
                 if let (Some(window), Some(layer)) = (handle.get_webview_window(LABEL), locked(&NOW).clone()) {
@@ -173,4 +300,49 @@ fn window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
     }
     crate::strip::above_the_menu_bar(&window);
     Some(window)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use duowave::computer::touch::port::Mark;
+
+    fn mark(at: Option<(f64, f64)>, label: &str) -> Mark {
+        Mark {
+            kind: "circle".into(),
+            at,
+            span: None,
+            label: label.into(),
+        }
+    }
+
+    #[test]
+    fn the_page_tells_the_boxes_it_drew() {
+        assert_eq!(
+            boxes_of("300,120,180,40;10,20,248,56"),
+            vec![(300.0, 120.0, 180.0, 40.0), (10.0, 20.0, 248.0, 56.0)]
+        );
+        assert!(boxes_of("").is_empty(), "no cards drawn");
+        assert_eq!(
+            boxes_of("1,2,3;4,5,0,6;7,8,9,10"),
+            vec![(7.0, 8.0, 9.0, 10.0)],
+            "broken and empty boxes are left out"
+        );
+    }
+
+    #[test]
+    fn a_card_stands_by_each_placed_mark_with_words_and_a_closed_one_is_gone() {
+        let marks = [
+            mark(Some((0.5, 0.5)), "Сетка здесь"),
+            mark(Some((0.1, 0.1)), ""),
+            mark(None, "В строке"),
+            mark(Some((0.99, 0.99)), "У края"),
+        ];
+        let boxes = card_boxes(&marks, (1000.0, 800.0), &HashSet::new());
+        assert_eq!(boxes.len(), 2, "no card for a mark without words or without a place");
+        assert_eq!(boxes[0], (526.0, 384.0, CARD.0, CARD.1));
+        assert_eq!(boxes[1].0, 1000.0 - CARD.0, "a card at the edge stays on the screen");
+        let closed: HashSet<usize> = [0].into();
+        assert_eq!(card_boxes(&marks, (1000.0, 800.0), &closed).len(), 1);
+    }
 }

@@ -30,6 +30,8 @@
   "call_tool_of": "i-call ang “{tool}” ng server na “{server}” gamit ang {request}",
   "app": "App",
   "task_task_has": "Nagtapos na ang task na {task} sa DuoWave, at ang task na {next} ang nagpapatuloy sa usapang ito: i-call ang mga tool gamit ang task na “{next}”.",
+  "task_task_held": "Naka-pause ang task na {task} sa DuoWave: huwag munang ituloy at huwag tumawag ng tools para dito. Kapag sinabi ng tao na ituloy, babalik ito sa iyo bilang bagong turn.",
+  "name_the_task": "Ibigay ang gawain: ipasa ang id nito sa task, gaya ng nasa task line nito (dw-…) o gaya ng ibinigay mo sa desk_card.",
   "task_task_no": "Hindi na nagpapatuloy sa DuoWave ang task na {task}: ito ay pinatay, ipinasa sa ibang Agent, o nagtapos na. Huwag itong ipagpatuloy, at huwag mag-call ng tool para dito.",
   "task": "Task",
   "name_asks_question": "Nagtatanong si {name}: {question}. Payagan? Sumagot sa «Trabaho».",

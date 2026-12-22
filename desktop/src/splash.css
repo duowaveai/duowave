@@ -94,7 +94,7 @@ main {
     }
 }
 
-/* Failed: «не расслышал» — the left eye smaller, the body sways once (−6°, 5°, −4°, 2°, 0°). */
+/* Failed: "didn't catch that" — the left eye smaller, the body sways once (−6°, 5°, −4°, 2°, 0°). */
 [data-phase="failed"] .mark .eye.left {
     transform: scale(0.72);
 }

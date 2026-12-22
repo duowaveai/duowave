@@ -1,0 +1,198 @@
+/* The workshop and an app's own tab (owner 19.12): the column of «Задачи», a quiet «‹ Мои» link, captions over framed
+   groups; a draft's row says what was asked and where it is now, with a dot as on «Задачи». */
+
+.k-place.k-deeper { width: 100%; max-width: 760px; margin: 0 auto; box-sizing: border-box; padding: 12px 24px 32px; gap: 16px; }
+.k-deeper .k-page-head .k-h1, .k-deeper .k-page-head h1 { font-size: 24px; line-height: 30px; }
+.k-deeper .k-page-head .k-lead, .k-deeper .k-page-head p { font-size: 14px; line-height: 20px; color: var(--k-sub); }
+.k-deeper .k-section { gap: 6px; }
+.k-deeper .k-section + .k-section { margin-top: 8px; }
+.k-deeper .k-section-head { margin: 0 6px; }
+.k-deeper .k-section-title { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--k-sub); }
+.k-deeper .k-section > .k-sub { margin: 0 6px; font-size: 13px; line-height: 19px; }
+.k-deeper .k-win-x-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+
+/* A draft's row: what was asked on one line, the stage at the right. */
+.k-workshop-asked { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.k-workshop-stage { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; line-height: 18px; color: var(--k-sub); white-space: nowrap; }
+.k-workshop-stage > i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--k-line); }
+.k-workshop-stage.is-work > i { background: none; width: 10px; height: 10px; box-sizing: border-box; border: 2px solid var(--k-accent); border-right-color: transparent; animation: k-spin 0.9s linear infinite; }
+.k-workshop-stage.is-ready { color: var(--k-text); }
+.k-workshop-stage.is-ready > i { background: var(--k-accent); }
+.k-workshop-stage.is-done > i { background: var(--k-ok); }
+.k-workshop-stage.is-bad > i { background: var(--k-danger); }
+@media (prefers-reduced-motion: reduce) { .k-workshop-stage.is-work > i { animation: none; } }
+
+@media (max-width: 760px) {
+    .k-place.k-deeper { padding: 22px 12px 24px; }
+    .k-deeper .k-page-head .k-h1, .k-deeper .k-page-head h1 { font-size: 22px; line-height: 28px; }
+}
+
+/* The draft's actions: small buttons, as on a work's page. */
+.k-deeper .k-win-x-actions > .k-btn { height: 32px; min-height: 32px; padding: 0 12px; font-size: 13px; border-radius: var(--k-r-btn-sm); }
+
+/* ─── «Мастерская» as an editor's window (owner 19.12) ───────────────────────────────────────────────────────────── */
+/* The window: as «Настройки», wider; a thin head with the name and the cross, then three columns: the drafts and the
+   files, the code, the agent and the rest as tabs. */
+.k-setwin.k-ide-win { max-width: 1440px; }
+.k-ide-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 48px; padding: 0 8px 0 18px; border-bottom: 1px solid var(--k-line-soft); }
+.k-ide-head > h2 { margin: 0; font-size: 15px; line-height: 20px; font-weight: 600; color: var(--k-text); }
+.k-ide-close.k-icon-btn { width: 34px; height: 34px; border-radius: 10px; }
+.k-ide-close.k-icon-btn:hover { background: var(--k-hover); }
+
+.k-ide { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 232px minmax(0, 1fr) 360px; }
+.k-ide.is-empty { grid-template-columns: 232px minmax(0, 1fr); }
+.own-page-body .k-ide { height: 100dvh; }
+
+/* The left column: the side's ground, a line at its edge, as the list of «Настройки». */
+.k-ide-side { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 12px 8px; background: color-mix(in srgb, var(--k-surface) 55%, var(--k-ground)); border-right: 1px solid var(--k-line); }
+.k-ide-cap { display: flex; align-items: center; justify-content: space-between; min-height: 24px; padding: 0 8px; font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--k-sub); }
+.k-ide-add { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--k-sub); cursor: pointer; }
+.k-ide-add:hover { background: var(--k-hover); color: var(--k-text); }
+.k-ide-drafts, .k-ide-files { display: flex; flex-direction: column; gap: 1px; }
+.k-ide-draft, .k-ide-file {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 30px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--k-text);
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+}
+.k-ide-draft:hover, .k-ide-file:hover { background: var(--k-hover); }
+.k-ide-draft.is-on, .k-ide-file.is-on { background: var(--k-chip); font-weight: 500; }
+.k-ide-draft-t, .k-ide-file > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.k-ide-draft > .k-workshop-stage { width: 10px; justify-content: center; }
+.k-ide-file { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+.k-ide-file.is-new { color: var(--k-sub); }
+.k-ide-file.is-new > svg { flex: none; margin: 0 -1px; }
+.k-ide-ext { flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--k-line); }
+.k-ide-ext.is-json { background: #f59e0b; }
+.k-ide-ext.is-js { background: #eab308; }
+.k-ide-ext.is-css { background: #38bdf8; }
+.k-ide-ext.is-html { background: #fb7185; }
+.k-ide-ext.is-md { background: #a3a3a3; }
+.k-ide-dirty { flex: none; width: 7px; height: 7px; margin-left: auto; border-radius: 50%; background: var(--k-text); }
+.k-ide-delete { margin-top: auto; align-self: flex-start; min-height: 30px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--k-danger); font: inherit; font-size: 13px; cursor: pointer; }
+.k-ide-delete:hover { background: color-mix(in srgb, var(--k-danger) 10%, transparent); }
+
+/* The middle: the toolbar, notes, the file's tab, the code to the bottom, the status line. */
+.k-ide-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.k-ide-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-height: 52px; padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--k-line-soft); }
+.k-ide-name { flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; }
+.k-ide-name > b { font-size: 15px; line-height: 20px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.k-ide-name > span { font-size: 12px; line-height: 16px; color: var(--k-sub); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.k-ide-acts { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.k-ide-acts > .k-btn, .k-ide-status > .k-btn, .k-ide-prow > .k-btn { height: 30px; min-height: 30px; padding: 0 12px; font-size: 13px; border-radius: var(--k-r-btn-sm); }
+.k-ide-notes { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 10px 16px; border-bottom: 1px solid var(--k-line-soft); }
+.k-ide-notes > * { margin: 0; }
+.k-ide-tabs { flex: none; display: flex; align-items: flex-end; gap: 2px; height: 36px; padding: 0 8px; background: color-mix(in srgb, var(--k-surface) 60%, transparent); border-bottom: 1px solid var(--k-line-soft); }
+.k-ide-tab { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px; border-radius: 8px 8px 0 0; background: var(--k-ground); box-shadow: 0 0 0 1px var(--k-line-soft); clip-path: inset(-1px -1px 0 -1px); font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: var(--k-text); }
+.k-ide-tab > .k-ide-dirty { margin-left: 2px; }
+.k-ide-code { flex: 1 1 auto; min-height: 0; display: flex; }
+.k-ide-code > .code-editor { flex: 1 1 auto; min-height: 0; margin: 0; border: 0; border-radius: 0; background: none; display: flex; }
+.k-ide-code > .code-editor > .code-input { flex: 1 1 auto; height: 100%; min-height: 0; resize: none; overflow: auto; border-radius: 0; }
+html[data-look] .k-ide-code > .code-editor:focus-within { border-color: transparent; }
+.k-ide-status { flex: none; display: flex; align-items: center; gap: 14px; min-height: 40px; padding: 4px 10px 4px 16px; border-top: 1px solid var(--k-line-soft); font-size: 12px; line-height: 16px; color: var(--k-sub); }
+.k-ide-status > .is-dirty { color: var(--k-text); font-weight: 500; }
+.k-ide-grow { flex: 1 1 auto; }
+
+/* Line numbers in the editor: a column of their own, scrolled with the code. */
+.code-editor.has-numbers > .code-hl,
+.code-editor.has-numbers > .code-input { padding-left: 56px; }
+.code-gutter {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 44px;
+    overflow: hidden;
+    pointer-events: none;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    padding: 11px 10px 10px 0;
+    box-sizing: border-box;
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--k-sub);
+    opacity: 0.6;
+    border-right: 1px solid var(--k-line-soft);
+}
+.code-gutter > span { display: block; flex: none; }
+
+/* The right: tabs on top, the open one below in its own scroll. */
+.k-ide-panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--k-line-soft); }
+.k-ide-ptabs { flex: none; display: flex; gap: 2px; height: 52px; align-items: center; padding: 0 10px; border-bottom: 1px solid var(--k-line-soft); overflow-x: auto; scrollbar-width: none; }
+.k-ide-ptab { flex: 1 1 auto; min-width: 0; height: 30px; padding: 0 8px; white-space: nowrap; border: 0; border-radius: 8px; background: none; color: var(--k-sub); font: inherit; font-size: 13px; cursor: pointer; }
+.k-ide-ptab:hover { background: var(--k-hover); color: var(--k-text); }
+.k-ide-ptab.is-on { background: var(--k-chip); color: var(--k-text); font-weight: 500; }
+.k-ide-pbody { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 14px; }
+.k-ide-pbody .k-section { gap: 6px; }
+.k-ide-pbody .k-section-head { margin: 0 4px; }
+.k-ide-pbody .k-section-title { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--k-sub); }
+.k-ide-pbody .k-btn { height: 32px; min-height: 32px; padding: 0 12px; font-size: 13px; border-radius: var(--k-r-btn-sm); }
+.k-ide-prow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+/* Without an open draft: the middle tells how to start, in a column. */
+.k-ide-welcome { overflow-y: auto; gap: 16px; padding: 24px max(24px, calc((100% - 640px) / 2)) 32px; }
+.k-ide-welcome .k-page-head .k-h1, .k-ide-welcome .k-page-head h1 { font-size: 24px; line-height: 30px; }
+.k-ide-welcome .k-section { gap: 6px; }
+.k-ide-welcome .k-section-head { margin: 0 6px; }
+.k-ide-welcome .k-section-title { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--k-sub); }
+.k-ide-welcome .k-section > .k-sub { margin: 0 6px; font-size: 13px; line-height: 19px; }
+.k-ide-welcome .k-win-x-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.k-ide-welcome .k-win-x-actions > .k-btn { height: 32px; min-height: 32px; padding: 0 12px; font-size: 13px; border-radius: var(--k-r-btn-sm); }
+.k-ide-pick { margin: 0 6px; }
+
+@media (max-width: 1100px) {
+    .k-ide { grid-template-columns: 200px minmax(0, 1fr) 300px; }
+}
+/* A phone and a narrow window: one column, the drafts and files on top, the code, then the tabs. */
+@media (max-width: 760px) {
+    .k-ide, .k-ide.is-empty { display: flex; flex-direction: column; overflow-y: auto; }
+    .k-ide-side { flex: none; overflow: visible; border-right: 0; border-bottom: 1px solid var(--k-line-soft); }
+    .k-ide-main { flex: none; }
+    .k-ide-bar { flex-direction: column; align-items: stretch; }
+    .k-ide-acts { justify-content: flex-start; }
+    .k-ide-code { height: 60dvh; flex: none; }
+    .k-ide-panel { flex: none; border-left: 0; border-top: 1px solid var(--k-line-soft); }
+    .k-ide-pbody { overflow: visible; }
+    .k-ide-welcome { overflow: visible; padding: 20px 14px 28px; }
+}
+/* The tabs at the right: fields of an editor's size (36 px, a 10 px corner), the words for the agent a few lines,
+   a field beside its button where it fits; groups with the window's smaller corner. */
+.k-ide-pbody .k-win-x-form { flex-wrap: nowrap; align-items: flex-start; }
+.k-ide-pbody .k-win-x-form > .k-win-x-grow { flex: 1 1 auto; min-width: 0; }
+.k-ide-pbody .k-win-x-form:has(> textarea) { flex-direction: column; align-items: stretch; }
+.k-ide-pbody .k-win-x-form:has(> textarea) > .k-btn { align-self: flex-end; }
+html .k-ide-pbody :is(.k-input, .k-select).k-win-x-grow,
+html .k-ide-pbody :is(.k-input, .k-select) { height: 34px; min-height: 34px; padding: 0 10px; border-radius: 10px; font-size: 13px; }
+html .k-ide-pbody .k-select { padding-right: 28px; }
+html .k-ide-pbody .k-textarea { min-height: 76px; height: auto; padding: 8px 10px; border-radius: 10px; font-size: 13px; line-height: 19px; resize: vertical; }
+html .k-ide-pbody .k-win-x-form > .k-btn { height: 34px; min-height: 34px; }
+html .k-ide-pbody :is(.k-group, .k-card).k-group,
+html .k-ide-pbody :is(.k-group, .k-card).k-card { border-radius: 14px; }
+html .k-ide-pbody .k-group > .k-row:first-child { border-top-left-radius: 14px; border-top-right-radius: 14px; }
+html .k-ide-pbody .k-group > .k-row:last-child { border-bottom-left-radius: 14px; border-bottom-right-radius: 14px; }
+.k-ide-pbody .k-win-x-stack { gap: 14px; padding: 12px; }
+.k-ide-pbody .k-h3 { margin: 0 0 6px; font-size: 13px; line-height: 18px; font-weight: 600; }
+.k-ide-pbody .k-row { min-height: 0; padding: 10px 12px; }
+/* The window's head already says «Мастерская»: the page keeps only its line. */
+.k-ide-welcome .k-page-head .k-h1, .k-ide-welcome .k-page-head h1 { display: none; }
+
+/* A narrow window (owner 19.12: the buttons over the code ran onto the right panel): the name keeps its line, the
+   buttons go under it when they do not fit, the tabs at the right share the width. */
+@media (max-width: 1100px) {
+    .k-ide-ptabs { padding: 0 6px; gap: 0; }
+    .k-ide-ptab { padding: 0 5px; font-size: 12.5px; }
+    .k-ide-name { flex-basis: 100%; }
+    .k-ide-acts { justify-content: flex-start; gap: 4px; }
+    .k-ide-acts > .k-btn { padding: 0 10px; }
+}

@@ -5,7 +5,7 @@ import type ru from '../ru/now';
 const tl: PartialTranslation<typeof ru> = {
     title: 'Ngayon',
     view: 'Paano ipapakita',
-    desk: 'Desktop',
+    desk: 'Desk',
     list: 'Listahan',
     loading: 'Binabasa kung ano ang nangyayari…',
     unavailable: 'Hindi na-load ang «Ngayon» feed.',

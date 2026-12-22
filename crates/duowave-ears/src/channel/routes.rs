@@ -10,6 +10,12 @@
 //!   stops, the strip stays) — only from this computer (zone `Local`) and with the panel's microphone right
 //!   (`station.say`): a phone cannot open the computer's microphone.
 //! - `POST /api/v1/talk/voice/check` — the echo check: from this computer, the admin's.
+//! - `POST /api/v1/talk/voice/session` — the call in the panel on this computer (docs/plans/simpler-hub.md, stage 1):
+//!   the talk's own session (`TALK`) begins, as a phone's talk does — the channel listens again after each answer, until
+//!   a minute of quiet, «хватит» or `DELETE …/session`, which ends it (`talk.session` in the event log, both ways).
+//!   `PUT …/session {muted}` turns the session's microphone off and on again; the session stands. All three answer
+//!   `{state}` (the channel's view: `session`, `muted`, `over`), from this computer only, with the panel's microphone
+//!   right (`station.say`), as `…/press`.
 //! - `POST /api/v1/talk/voice/timers/stop` — the pill's «Стоп» of a timer ringing on this computer (stage 6 of
 //!   docs/plans/agent-first-decisions.md): from this computer, whoever is at it; works without the ear too.
 //! - `POST /api/v1/talk/voice/panel {work?, place?}` — the strip asks for the panel's window (from this computer); with
@@ -56,9 +62,11 @@ pub fn routes<S: RouteNeeds>() -> Router<S> {
         .route("/api/v1/talk/voice/stop", post(stop))
         .route("/api/v1/talk/voice/hush", post(hush))
         .route("/api/v1/talk/voice/check", post(check))
+        .route("/api/v1/talk/voice/chime", post(chime))
         .route("/api/v1/talk/voice/panel", post(panel))
         .route("/api/v1/talk/voice/strip", post(strip))
         .route("/api/v1/talk/voice/timers/stop", post(stop_timers))
+        .route("/api/v1/talk/voice/session", post(session_begin).put(session_mute).delete(session_end))
 }
 
 #[derive(Debug, Serialize)]
@@ -97,8 +105,17 @@ pub struct VoiceView {
     /// The microphone chosen to listen with; none — the system's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub input: Option<String>,
+    /// This computer's speakers and headphones by name, as the port lists them; empty without an ear.
+    pub outputs: Vec<String>,
+    /// The output chosen for the voice; none — the system's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
     /// «Отвечать голосом» (docs/plans/continuous-talk.md, P1): off, the computer says nothing and shows it.
     pub aloud: bool,
+    /// «Разговор после ответа» (docs/plans/continuous-talk-b.md, Б2): an answer begins «Разговор».
+    pub after_answer: bool,
+    /// «Новости шагов» (docs/plans/continuous-talk-b9.md, step 5): a work's news said outside «Разговор» too.
+    pub step_news: bool,
 }
 
 fn no_ear() -> ApiError {
@@ -143,7 +160,11 @@ fn view_of(handle: &VoiceHandle, settings: &SettingsService, caller: &Caller) ->
             auto_end: voice.auto_end,
             inputs: channel.port().inputs(),
             input: voice.input,
+            outputs: channel.port().outputs(),
+            output: voice.output,
             aloud: voice.aloud,
+            after_answer: voice.after_answer,
+            step_news: voice.step_news,
         },
         None => VoiceView {
             port: false,
@@ -165,7 +186,11 @@ fn view_of(handle: &VoiceHandle, settings: &SettingsService, caller: &Caller) ->
             auto_end: voice.auto_end,
             inputs: Vec::new(),
             input: voice.input,
+            outputs: Vec::new(),
+            output: voice.output,
             aloud: voice.aloud,
+            after_answer: voice.after_answer,
+            step_news: voice.step_news,
         },
     }
 }
@@ -231,6 +256,12 @@ async fn set(
     if let Some(aloud) = flag("aloud") {
         voice.aloud = aloud;
     }
+    if let Some(after_answer) = flag("afterAnswer") {
+        voice.after_answer = after_answer;
+    }
+    if let Some(step_news) = flag("stepNews") {
+        voice.step_news = step_news;
+    }
     if let Some(activation) = body.get("activation") {
         voice.activation = serde_json::from_value(activation.clone())
             .map_err(|_| ApiError::bad_request(crate::tr!(devices::there_is_no_such)))?;
@@ -240,9 +271,19 @@ async fn set(
     if let Some(input) = body.get("input") {
         voice.input = input.as_str().map(str::trim).filter(|name| !name.is_empty()).map(str::to_string);
     }
+    // The output: a name from the port's list, or null / "" for the system's.
+    let output_given = body.get("output").is_some();
+    if let Some(output) = body.get("output") {
+        voice.output = output.as_str().map(str::trim).filter(|name| !name.is_empty()).map(str::to_string);
+    }
     settings.set(&TALK_VOICE, &voice, caller.actor())?;
-    if let Some(channel) = handle.0.as_ref().filter(|_| input_given) {
-        channel.port().set_input(voice.input.as_deref());
+    if let Some(channel) = handle.0.as_ref() {
+        if input_given {
+            channel.port().set_input(voice.input.as_deref());
+        }
+        if output_given {
+            channel.port().set_output(voice.output.as_deref());
+        }
     }
     if let Some(key) = body.get("key").and_then(Value::as_str).map(str::trim) {
         if !valid_key(key) {
@@ -304,6 +345,66 @@ async fn hush(Uses(handle): Uses<VoiceHandle>, caller: Caller) -> ApiResult<Done
     Ok(ok(Done { state: channel.view() }))
 }
 
+/// How long a session's route waits for the channel to take it: the answer shows the session as it stands then.
+const SETTLES: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// The channel's view once `settled` holds, or as it is after `SETTLES`: the channel takes a command on its own task.
+async fn settled(channel: &VoiceChannel, settled: impl Fn(&View) -> bool) -> View {
+    let mut watch = channel.watch();
+    let wait = async {
+        loop {
+            if settled(&watch.borrow_and_update()) {
+                return;
+            }
+            if watch.changed().await.is_err() {
+                return;
+            }
+        }
+    };
+    let _ = tokio::time::timeout(SETTLES, wait).await;
+    channel.view()
+}
+
+/// The call in the panel begins: the talk's own session on this computer.
+async fn session_begin(Uses(handle): Uses<VoiceHandle>, caller: Caller) -> ApiResult<Done> {
+    let channel = local_say(&handle, &caller)?;
+    channel.session(super::TALK);
+    // Begun, or refused with its problem said (no microphone, no hearing).
+    let state = settled(channel, |view| {
+        view.session.as_deref() == Some(super::TALK) || view.problem.is_some() || view.state == State::Speaking
+    })
+    .await;
+    Ok(ok(Done { state }))
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct MuteInput {
+    muted: bool,
+}
+
+/// The call's «Выключить микрофон»: the session's ear closes or opens again, the session stands.
+async fn session_mute(
+    Uses(handle): Uses<VoiceHandle>,
+    caller: Caller,
+    Body(input): Body<MuteInput>,
+) -> ApiResult<Done> {
+    let channel = local_say(&handle, &caller)?;
+    if channel.view().session.is_none() {
+        return Err(ApiError::conflict(crate::tr!(devices::no_talk_session)));
+    }
+    channel.mute_session(input.muted);
+    let state = settled(channel, |view| view.muted == input.muted || view.session.is_none()).await;
+    Ok(ok(Done { state }))
+}
+
+/// «Закончить разговор»: the session ends; what was already said goes on.
+async fn session_end(Uses(handle): Uses<VoiceHandle>, caller: Caller) -> ApiResult<Done> {
+    let channel = local_say(&handle, &caller)?;
+    channel.end_session();
+    let state = settled(channel, |view| view.session.is_none()).await;
+    Ok(ok(Done { state }))
+}
+
 /// How many timers the pill's «Стоп» stopped.
 #[derive(Debug, Serialize)]
 pub struct Stopped {
@@ -324,6 +425,32 @@ async fn check(Uses(handle): Uses<VoiceHandle>, caller: Caller) -> ApiResult<sup
     let channel = channel_of(&handle)?;
     let checked = channel.check().await.map_err(ApiError::conflict)?;
     Ok(ok(checked))
+}
+
+/// A short chime on the chosen speakers or headphones: the output is checked before any voice is there (owner, 19.12,
+/// the step «Доступы»). True once it played to the end.
+async fn chime(Uses(handle): Uses<VoiceHandle>, caller: Caller) -> ApiResult<Value> {
+    caller.zone_at_least(Zone::Local)?;
+    caller.permitted(STATION_MODE)?;
+    let channel = channel_of(&handle)?;
+    let played = channel.port().play(chime_samples(), CHIME_RATE).await;
+    Ok(ok(serde_json::json!({ "played": played })))
+}
+
+const CHIME_RATE: u32 = 24_000;
+
+/// Two soft notes, up a fifth, each fading out: about 0.6 s.
+fn chime_samples() -> Vec<i16> {
+    let note = |hz: f32, length: f32| {
+        let count = (CHIME_RATE as f32 * length) as usize;
+        (0..count).map(move |at| {
+            let time = at as f32 / CHIME_RATE as f32;
+            let rise = (time / 0.01).min(1.0);
+            let fall = (-time * 7.0).exp();
+            (2.0 * std::f32::consts::PI * hz * time).sin() * rise * fall * 0.35
+        })
+    };
+    note(660.0, 0.25).chain(note(990.0, 0.4)).map(|value| (value * f32::from(i16::MAX)) as i16).collect()
 }
 
 /// Where the panel's window opens: at a work's card, where a tool's window stands, or as it was.
@@ -379,5 +506,15 @@ mod tests {
         for key in ["Space", "Alt+", "Alt+Shift", "Alt+Пробел", "Alt+Space+X+Y+Z", ""] {
             assert!(!valid_key(key), "{key}");
         }
+    }
+    /// The chime is short, soft and ends quiet: no click at its end.
+    #[test]
+    fn the_chime_is_short_soft_and_fades() {
+        let samples = chime_samples();
+        let seconds = samples.len() as f32 / CHIME_RATE as f32;
+        assert!((0.5..1.0).contains(&seconds), "{seconds}");
+        let loudest = samples.iter().map(|sample| sample.unsigned_abs()).max().unwrap();
+        assert!(loudest < i16::MAX as u16 / 2, "{loudest}");
+        assert!(samples.last().unwrap().unsigned_abs() < 2_000);
     }
 }

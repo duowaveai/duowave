@@ -19,7 +19,7 @@ import { PanelContext, type PanelState } from '../shell/context';
 import { registeredPlugins } from '../shell/registry';
 import { deskActions, deskKeyOf, deskLayout, onDesk, useWidgets } from '../shell/widgets';
 import { panelMedia } from './media';
-import { CardMediaContext, CardParts, CardSettingContext, clockOf, drawable, type CardData, type CardMedia, type Tap } from './parts';
+import { CardMediaContext, CardParts, CardSettingContext, CardSizeContext, clockOf, drawable, type CardData, type CardMedia, type Tap } from './parts';
 import { inPlace } from './place-words';
 import { fitsInline as fitsInlineSet, type Place } from './places';
 
@@ -318,7 +318,12 @@ export function PlacedParts({ parts, place, tap = noTap, busy, app = 'client' }:
         <CardSettingContext.Provider value={desk ? 'desk' : 'chat'}>
             <CardMediaContext.Provider value={media}>
                 <div ref={ref} class={`k-cards-at k-cards-placed${narrow && !desk ? ' is-narrow' : ''}`}>
-                    {shows(drawn) && <CardParts card={drawn} tap={tap} busy={busy} density={small ? 'inline' : undefined} />}
+                    {/* A card inside a widget's row is drawn by its place, never by the widget's size on the desk. */}
+                    {shows(drawn) && (
+                        <CardSizeContext.Provider value={null}>
+                            <CardParts card={drawn} tap={tap} busy={busy} density={small ? 'inline' : undefined} />
+                        </CardSizeContext.Provider>
+                    )}
                     <Words words={words} />
                 </div>
             </CardMediaContext.Provider>

@@ -5,6 +5,11 @@ import type ru from '../ru/setMain';
 const fr: PartialTranslation<typeof ru> = {
     attention: 'À regarder',
     hearing: 'Ouïe',
+    whereHere: 'ici',
+    whereHelper: 'auxiliaire',
+    whereCloud: 'cloud',
+    whereYandex: 'Yandex',
+    whereAlice: 'Alice',
     voice: 'Voix',
     and: 'et',
     // The state on the right

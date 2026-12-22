@@ -64,6 +64,12 @@ interface Pose {
     b: Body;
 }
 
+/** An upright eye `by` times as tall; an arch stays as it is. */
+const taller = (eye: Eye, by: number): Eye =>
+    Math.abs(eye.x1 - eye.x2) > 0.5
+        ? eye
+        : { ...eye, y1: CY + (eye.y1 - CY) * by, ay: CY + (eye.ay - CY) * by, by: CY + (eye.by - CY) * by, y2: CY + (eye.y2 - CY) * by };
+
 const open = (x: number): Eye => ({
     ox: x,
     x1: x,
@@ -203,6 +209,8 @@ export interface DiviMark {
     destroy: () => void;
     /** Play another state (see `DiviState`); the mark is driven from now on. */
     state: (next: DiviState) => void;
+    /** The voice it listens to, 0…1: open eyes grow with it, as on the phone (its `Divi.kt`). 0 — as drawn. */
+    level: (value: number) => void;
 }
 
 /** The parts of a mark the page already drew (see the top), or null when `host` is not such an <svg>. */
@@ -219,6 +227,8 @@ function adopt(host: Element): { group: SVGGElement; eyes: Array<{ g: SVGGElemen
 export function mountDivi(host: Element, options: DiviOptions = {}): DiviMark {
     let pose = POSES.listen();
     let tween = 0;
+    /** How loud the voice is that the open eyes grow with (`level`). */
+    let grow = 0;
     let busy = false;
     let alive = true;
     const timers = new Set<number>();
@@ -258,8 +268,9 @@ export function mountDivi(host: Element, options: DiviOptions = {}): DiviMark {
         const { b } = next;
         // The body squats and hops from the bottom centre (128, 216).
         group.setAttribute('transform', `translate(0 ${b.ty}) translate(128 216) scale(${b.sx} ${b.sy}) translate(-128 -216)`);
-        [next.l, next.r].forEach((eye, index) => {
+        [next.l, next.r].forEach((drawn, index) => {
             const { g, path } = eyes[index];
+            const eye = grow > 0 ? taller(drawn, 1 + 1.6 * grow) : drawn;
             g.setAttribute('transform', `translate(${eye.ox + eye.dx} ${CY}) scale(1 ${eye.sy}) translate(${-eye.ox} ${-CY})`);
             path.setAttribute('d', `M${eye.x1} ${eye.y1}C${eye.ax} ${eye.ay} ${eye.bx} ${eye.by} ${eye.x2} ${eye.y2}`);
             path.setAttribute('stroke-width', String(eye.w));
@@ -489,6 +500,12 @@ export function mountDivi(host: Element, options: DiviOptions = {}): DiviMark {
             target.removeEventListener('focusin', hover);
         },
         state: (next) => void play(next),
+        level: (value) => {
+            const next = reduced() ? 0 : Math.max(0, Math.min(1, value));
+            if (Math.abs(next - grow) < 0.01) return;
+            grow = next;
+            set(pose);
+        },
     };
 }
 

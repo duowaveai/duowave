@@ -7,6 +7,8 @@ license.workspace = true
 publish.workspace = true
 
 [features]
+# Silero VAD for the pieces (duowave-hearing's feature); the tests on real sounds need it.
+silero = ["duowave-hearing/silero"]
 # The dictation key from any program (keyboard.rs): handy-keys, a keyboard tap on a Mac, a hook on Windows, evdev on
 # Linux.
 keys = ["dep:handy-keys"]
@@ -55,8 +57,9 @@ cpal = { workspace = true, optional = true }
 objc2 = { version = "0.6.5", optional = true }
 # Strings, arrays and data for the clipboard.
 objc2-foundation = { version = "0.3.2", optional = true, default-features = false, features = ["std", "NSArray", "NSData", "NSString"] }
-# The clipboard (NSPasteboard) with every item and type of what was in it.
-objc2-app-kit = { version = "0.3.2", optional = true, default-features = false, features = ["std", "NSPasteboard", "NSPasteboardItem"] }
+# The clipboard (NSPasteboard) with every item and type of what was in it; the program in front (NSWorkspace), when
+# Accessibility names none.
+objc2-app-kit = { version = "0.3.2", optional = true, default-features = false, features = ["std", "libc", "NSPasteboard", "NSPasteboardItem", "NSRunningApplication", "NSWorkspace"] }
 # The field under the cursor (Accessibility returns Core Foundation objects) and whether the main run loop runs.
 objc2-core-foundation = { version = "0.3.2", optional = true, default-features = false, features = ["std", "CFRunLoop", "CFString"] }
 # ⌘V and typing as keyboard events (CGEventPost).

@@ -140,6 +140,13 @@ const de: PartialTranslation<typeof ru> = {
     changeAction: 'Passwort ändern',
     signOut: 'Abmelden',
     signOutEverywhere: 'Überall abmelden',
+    tabPeople: 'Personen',
+    tabOutside: 'Von außen',
+    tabPermissions: 'Berechtigungen',
+    permissionsMissing: (n: number) => `Nicht erlaubt: ${n}`,
+    passwordTitle: 'Passwort',
+    signOutTitle: 'Wo Sie angemeldet sind',
+    signOutAbout: 'Die Steuerzentrale kann auch auf Ihren anderen Geräten offen sein. „Überall abmelden“ schließt sie auf allen gleichzeitig.',
     // «Home networks» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'Heimnetzwerke',
     homeNetworksAbout:

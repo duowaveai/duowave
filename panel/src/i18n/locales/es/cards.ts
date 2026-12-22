@@ -126,7 +126,7 @@ const es: PartialTranslation<typeof ru> = {
         noneHere: 'No se muestra aquí',
         sourcesTitle: 'Una tarjeta de cada fuente',
         sources: {
-            own: 'Tarjeta propia de DiVi: una habilidad o Pensando. Sin línea de fuente.',
+            own: 'Tarjeta propia de Deevi: una habilidad o Pensando. Sin línea de fuente.',
             station: 'Una habilidad: el temporizador de un altavoz. El anillo es verde en todos los lugares.',
             stationPast: 'El temporizador de un altavoz pasado su hora. El hub no lo ve sonar.',
             app: 'Una app. El hub firma la tarjeta y añade «Abrir» y «Poner en el inicio».',

@@ -34,8 +34,9 @@ use tokio::sync::{broadcast, mpsc};
 
 use self::hearing::{Chosen, Deaf, Hearings};
 use self::port::{DictationPort, Field, Listening, Outcome, Sound, Tone};
-use crate::settings::definitions::{Dictation, DICTATION};
+use crate::settings::definitions::{Dictation, DictationHearing, DICTATION};
 use crate::settings::SettingsService;
+use crate::speech::cloud_speech::ComputerSpeech;
 
 crate::route_needs!(Arc<DictationService>);
 
@@ -263,6 +264,20 @@ impl DictationService {
 
     pub fn hearings(&self) -> Hearings {
         lock(&self.hearings).clone()
+    }
+
+    /// What «Как в разговоре» hears with now: this computer or the cloud, as talk does (`computer_speech`).
+    pub fn talk_hears(&self) -> DictationHearing {
+        hearing::resolve(DictationHearing::Talk, ComputerSpeech::read(&self.settings).hearing)
+    }
+
+    /// What a choice hears with now, «Как в разговоре» resolved.
+    fn hears(&self, choice: DictationHearing) -> DictationHearing {
+        if choice == DictationHearing::Talk {
+            self.talk_hears()
+        } else {
+            choice
+        }
     }
 
     /// The app's hands, when it gave them.
@@ -535,7 +550,7 @@ impl DictationService {
         if !trying && port.field() == Field::Password {
             return Err(Some(Ending::PasswordField));
         }
-        let chosen = self.hearings().choose(settings.hearing).map_err(|deaf| Some(Ending::from(deaf)))?;
+        let chosen = self.hearings().choose(self.hears(settings.hearing)).map_err(|deaf| Some(Ending::from(deaf)))?;
         let (frames, heard) = mpsc::channel(64);
         let listening = port.listen(settings.microphone.as_deref(), frames).map_err(|problem| {
             tracing::warn!(target: "dictation", "the microphone did not open: {problem}");

@@ -1,0 +1,91 @@
+/* The first steps → «Привет» and «Готово» (screens/onb/hi.tsx, screens/onb/done.tsx; docs/plans/simpler-hub.md,
+   decisions 32 and 38): DiVi's live face and the words at the left, the machine, hearing and voice, or what is set at the
+   right. Colours from the panel's theme (--k-*). */
+
+.onb .oh1 { width: 100%; max-width: 1080px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 392px); gap: 48px; align-items: center; }
+.onb .oh1-hello { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; min-width: 0; }
+.onb .oh1-hello .lead { max-width: 480px; }
+.onb .oh1-title { margin-top: 6px; }
+.onb .oh1-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.onb .oh1-cap { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--k-sub); }
+
+/* ─── The face: breathes from its feet, blinks, the eyes turn to the pointer ─── */
+.onb .oh1-face { display: block; flex: none; width: 104px; height: 104px; }
+/* The live mark sets its own size in px: the box decides it. */
+.onb .oh1-face > .duowave-mark { display: block; width: 100% !important; height: 100% !important; }
+.onb .oh1-face svg { display: block; width: 100%; height: 100%; overflow: visible; }
+
+/* ─── What DiVi can do: one row of marks ─── */
+.onb .oh1-can { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.onb .oh1-can li { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: var(--k-r-pill); background: var(--k-chip); color: var(--k-text); font-size: 13px; font-weight: 500; white-space: nowrap; }
+.onb .oh1-can svg { color: var(--k-accent-text); }
+
+/* ─── Cards at the right ─── */
+.onb .oh1-card { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; border-radius: var(--k-r-card); background: var(--k-surface); box-shadow: var(--k-ring); min-width: 0; }
+.onb .oh1-card-title { font-size: 14px; line-height: 20px; font-weight: 500; color: var(--k-text); }
+.onb .oh1-machine { display: flex; align-items: center; gap: 16px; }
+.onb .oh1-art { flex: none; width: 124px; height: 74px; }
+.onb .oh1-machine-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.onb .oh1-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+/* Hearing and voice getting ready */
+.onb .oh1-part { display: flex; flex-direction: column; gap: 6px; }
+.onb .oh1-part-line { display: flex; align-items: center; gap: 10px; font-size: 13px; line-height: 18px; }
+.onb .oh1-part-title { flex: 1; min-width: 0; color: var(--k-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.onb .oh1-part-mark { flex: none; width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--k-sub); }
+.onb .oh1-part-mark.is-ready { background: var(--k-tint-ok); color: var(--k-accent-text); }
+.onb .oh1-part-mark.is-failed { background: var(--k-tint-warn); color: var(--k-mark-warn); }
+.onb .oh1-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--k-line); border-top-color: var(--k-ink); animation: onb-spin 0.9s linear infinite; }
+
+/* «Уже есть дом DuoWave?»: a quiet row, a line around it and no ground */
+.onb .oh1-join { border-radius: var(--k-r-card); box-shadow: inset 0 0 0 1px var(--k-line); }
+.onb .oh1-join .k-row { border-radius: var(--k-r-card); min-height: 0; padding: 12px 14px 12px 16px; }
+.onb .oh1-join .k-row-t { font-size: 14px; line-height: 20px; }
+.onb .oh1-field { display: flex; flex-direction: column; gap: 6px; }
+.onb .oh1-field label { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--k-sub); }
+.onb .oh1-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+.onb .oh1-back { align-self: flex-start; height: 32px; padding: 0 10px; margin-left: -10px; font-size: 13px; }
+
+/* ─── «Готово»: what is set ─── */
+.onb .oh6 { align-items: center; }
+.onb .oh1-card.oh6-list { padding: 4px 0; gap: 0; }
+.onb .oh6-row { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 18px; border-bottom: 1px solid var(--k-line-soft); font-size: 14px; line-height: 20px; }
+.onb .oh6-row:last-child { border-bottom: 0; }
+.onb .oh6-row > b { flex: none; width: 128px; font-weight: 500; color: var(--k-sub); }
+.onb .oh6-row > span { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--k-text); }
+.onb .oh6-row .k-sub { font-size: 13px; }
+.onb .oh6-catalog { border-radius: var(--k-r-card); box-shadow: inset 0 0 0 1px var(--k-line); }
+.onb .oh6-catalog .k-row { border-radius: var(--k-r-card); min-height: 0; padding: 12px 14px 12px 16px; }
+.onb .oh6-catalog .k-row-t { font-size: 14px; line-height: 20px; }
+
+/* ─── Lower windows: the face and the title smaller, so the step fits without scrolling ─── */
+@media (max-height: 820px) {
+    .onb .oh1-hello { gap: 10px; }
+    .onb .oh1-face { width: 84px; height: 84px; }
+    .onb .oh1 .h1 { font-size: 38px; }
+    .onb .oh1-card { padding: 14px 16px; gap: 8px; }
+    .onb .oh1-art { width: 104px; height: 62px; }
+}
+
+/* ─── Narrow: one column, the words first ─── */
+@media (max-width: 980px) {
+    .onb .oh1 { grid-template-columns: minmax(0, 1fr); gap: 24px; max-width: 560px; }
+}
+@media (max-width: 760px) {
+    .onb .oh1-face { width: 72px; height: 72px; }
+    .onb .oh1 .h1 { font-size: 32px; }
+    .onb .oh1-can li { height: 30px; padding: 0 10px; font-size: 12px; }
+    .onb .oh1-art { width: 92px; height: 56px; }
+    .onb .oh1-machine { gap: 12px; }
+    .onb .oh6-row { padding: 8px 14px; }
+    .onb .oh6-row > b { width: 96px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .onb .oh1-spin { animation: none; }
+}
+/* What keeps the home network out, in the narrow card «Уже есть дом DuoWave?» (onb/net-access.tsx): the text takes the
+   width, the button goes under it. */
+.onb .oh1-card .perm-row { flex-wrap: wrap; padding: 12px; }
+.onb .oh1-card .perm-icon { display: none; }
+.onb .oh1-card .perm-side { width: 100%; align-items: flex-start; }

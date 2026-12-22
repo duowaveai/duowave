@@ -10,7 +10,7 @@
 //! Only the newest frame goes to the model as a picture: the older ones are cut to their text.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -21,7 +21,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::front::{self, App};
 use super::guard;
-use super::port::{self, Acting, Border, Layer, Mark};
+use super::port::{self, Acting, Border, Count, Layer, Mark};
 use super::rights::{TouchRights, Verdict};
 use super::server::{Down, Phase};
 use super::session::{self, Effect, Frame, NoSession, Session};
@@ -30,12 +30,14 @@ use super::{prompt, TouchService};
 use crate::dialog::llm::{LlmMessage, LlmPicture, LlmTool, ToolCall, ToolResult};
 use crate::dialog::DialogService;
 use crate::own_agent::rights::Right;
+use crate::talk::acts::ActBy;
 use crate::talk::executor::{
     ByVoice, Closed, Doing, Executor, Facts, NotAnswered, Put, Report, Reporter, Started, Told,
 };
 use crate::talk::layer::TalkLayer;
 use crate::talk::origin::Origin;
 use crate::talk::pack::{self, fill};
+use crate::talk::plans::{added_words, ADDED};
 use crate::talk::system::{Expects, Reply};
 use crate::talk::works::{End, NewWork, Work, WorkState, TOUCH};
 use crate::utils::time::now_ms;
@@ -46,6 +48,8 @@ pub const TOUCH_EXECUTOR: &str = "touch";
 const MARK_LAST: Duration = Duration::from_secs(6);
 /// How long the badge says how a work ended.
 const BADGE_LAST: Duration = Duration::from_secs(2);
+/// How long a held work's edge stays grey (the owner, 21.12): then only the island says «Пауза», up to the hold's end.
+const GREY_FOR: Duration = Duration::from_secs(60);
 /// The trail's lines: the first two (the request, where the screen goes) stay, the oldest step after them goes.
 const TRAIL_MAX: usize = 40;
 const TRAIL_KEPT: usize = 2;
@@ -58,21 +62,75 @@ const DANGEROUS_WAIT: Duration = Duration::from_secs(300);
 const SETTLE_WAIT: Duration = Duration::from_millis(500);
 /// An app opened is in front within this.
 const OPENED_WAIT: Duration = Duration::from_millis(1500);
-const TITLE_MAX: usize = 60;
 
 /// How a work ended before its planner said «готово».
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Ended {
-    /// Stopped: by the person, or a no that leaves nothing to do; what to say, if anything.
+    /// Stopped by its planner — at the person's words, or a no that leaves nothing to do —; what to say, if anything.
     Stopped(Option<String>),
+    /// Cut by a stop from outside its planner: the island's «Стоп», Escape twice, a switch (the run's `stop_by`), or an
+    /// act of the talk layer, which writes its own (fix 27 of docs/plans/continuous-talk-b9-fixes.md).
+    Cut,
+    /// Held by the planner at the person's words (docs/plans/continuous-talk-b9.md, step 1): it goes on later from
+    /// where it stopped; what it said.
+    Held(Option<String>),
+    /// The person took the mouse (ScreenWave, docs/plans/screenwave-look.md, decision 2): held as a «стоп» holds it —
+    /// one pause, one state —, and «продолжай» or the island's «Продолжить» goes on from its next step.
+    Taken,
+    /// Dexter's session ended with no sign of the person's mouse (fix 24): held as the mouse holds it.
+    SessionOver,
+    /// It reached a limit of its rights, its acts or its minutes: why, in words. It fails, by the limit (fix 28).
+    Limit(String),
     Failed(String),
 }
 
-/// What the person allowed in this work only.
+/// What the person allowed in this work only: kept while it is held, so going on asks none of it again.
 #[derive(Default)]
 struct Allowed {
     apps: HashSet<String>,
     opened: HashSet<String>,
+    /// The screen goes to the cloud model, said yes to once.
+    online: bool,
+}
+
+/// The layer of a run: the badge's tone and words, and the island's command and work.
+fn layer_of(run: &Run, tone: &'static str, word: String, count: Count, marks: Vec<Mark>) -> Layer {
+    Layer { command: Some(run.command.clone()), work: Some(run.work.clone()), tone, word, count, marks, folded: false }
+}
+
+/// The limit of acts reached (fix 28 of docs/plans/continuous-talk-b9-fixes.md): the next act is not done, and the work
+/// ends by the limit, in acts. Looks, plans and questions are free: the minutes limit bounds them.
+fn out_of_acts(run: &Run) -> Option<Ended> {
+    let most = run.most.load(Ordering::Relaxed);
+    let most_words = most.to_string();
+    let words = || fill(pack::of(run.lang).screen.out_of_steps, &[("acts", &most_words), ("steps", &most_words)]);
+    (most > 0 && run.acts.load(Ordering::Relaxed) >= most).then(|| Ended::Limit(words()))
+}
+
+/// Why Dexter's session did not open, in the work's words. Cut while it opened, the work was stopped, it did not fail
+/// (finding 47 of docs/plans/continuous-talk-b9-fixes.md: «Dexter не ответил: cancelled»).
+fn no_session(no: NoSession, run: &Run) -> Ended {
+    if run.cancel.is_cancelled() {
+        return Ended::Cut;
+    }
+    let screen = pack::of(run.lang).screen;
+    match no {
+        NoSession::Open(why) => Ended::Failed(fill(screen.client_failed, &[("why", &why)])),
+        NoSession::Begin(error) => Ended::Failed(fill(screen.no_answer, &[("error", &error)])),
+    }
+}
+
+/// Who held a run: one pause, whoever made it (Б9, step 1; ScreenWave, docs/plans/screenwave-look.md, decision 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HeldBy {
+    /// A person's act through the talk layer (`Executor::pause`): the work is held there already.
+    Person,
+    /// The planner, at the person's words (its `stop`).
+    Doer,
+    /// The person took the mouse.
+    Mouse,
+    /// Dexter's session ended with no sign of the mouse.
+    Session,
 }
 
 /// A yes-no-always answer.
@@ -92,6 +150,9 @@ struct Run {
     /// The language it speaks in: its own, else the device's (`TalkLayer::lang_of_work`).
     lang: &'static str,
     cancel: CancellationToken,
+    /// Who cut it from outside its planner and the talk layer's acts (the island's «Стоп», Escape twice, a switch):
+    /// its end writes the act by them (fix 27). Shared with the app's Escape (`hold`).
+    stop_by: Arc<Mutex<Option<ActBy>>>,
     /// What it does now, for «как там?» and the pill.
     line: Mutex<Option<String>>,
     /// A phone of the home began it (docs/plans/phone-ear.md, decision 4): the Mac's pill says so over its line.
@@ -103,17 +164,94 @@ struct Run {
     planning: AtomicBool,
     /// Words were added while the planner thinks: it drops the round and thinks again with them.
     heard: tokio::sync::Notify,
+    /// The person's words went into the planner's messages: after its round they are read (`Report::Read`, layer 3
+    /// of docs/plans/continuous-talk-b9-fixes.md), and the work's next plan places them.
+    read: AtomicBool,
+    /// The planner's rounds, its runs' before a hold too: «как там?» says the step.
     steps: AtomicU32,
-    /// How many steps it may take (the rights' `steps`).
+    /// The acts done (fix 28): an act that played actions, text typed, an app opened; its runs' before a hold too. The
+    /// limit and the plan's reminder count them; looks are free.
+    acts: AtomicU32,
+    /// How many acts it may do (the rights' `steps`, its stored name).
     most: AtomicU32,
     /// Its steps with their times, for the page and the work's card (docs/plans/touch-ux.md, item 1).
     trail: Mutex<Vec<String>>,
     /// The last frame's size in pixels: an act's point becomes a place on the screen.
     frame_size: Mutex<Option<(u32, u32)>>,
+    /// The command as the person said it: the island's second line (ScreenWave, docs/plans/screenwave-look.md).
+    command: String,
+    /// The work's id: the island's «Шаги» opens its card.
+    work: String,
     /// Acts, shows or tries (items 8 and 9).
     mode: Mode,
     /// The marks up on the layer, and when they went up.
     marks: Mutex<(Vec<Mark>, Option<Instant>)>,
+    /// A person held it (`Executor::pause`, docs/plans/continuous-talk-b9.md, step 1): its end keeps what goes on with
+    /// it, and the work stays held.
+    held: AtomicBool,
+    /// The steps its runs before this one took, when it goes on after a hold: its own count from there.
+    first: u32,
+    /// What the person allowed in this work, between its steps.
+    allowed: Mutex<Allowed>,
+    /// What its runs before this one did, when it goes on after a hold: for the planner's first message.
+    before: Option<String>,
+}
+
+/// A held work's run as it was when it stopped (Б9, step 1): what it goes on with.
+struct Kept {
+    /// The request, as the work began.
+    text: String,
+    lang: &'static str,
+    mode: Mode,
+    from_phone: bool,
+    trail: Vec<String>,
+    steps: u32,
+    acts: u32,
+    /// The person's words not read yet, and those said to it while it was held.
+    added: Vec<String>,
+    allowed: Allowed,
+}
+
+impl Run {
+    fn new(lang: &'static str, mode: Mode, from_phone: bool, command: String, work: String) -> Run {
+        Run {
+            lang,
+            cancel: CancellationToken::new(),
+            stop_by: Arc::new(Mutex::new(None)),
+            line: Mutex::new(None),
+            from_phone,
+            command,
+            work,
+            doing: Mutex::new(Doing::Thinking),
+            added: Mutex::new(Vec::new()),
+            planning: AtomicBool::new(false),
+            heard: tokio::sync::Notify::new(),
+            read: AtomicBool::new(false),
+            steps: AtomicU32::new(0),
+            acts: AtomicU32::new(0),
+            most: AtomicU32::new(0),
+            trail: Mutex::new(Vec::new()),
+            frame_size: Mutex::new(None),
+            mode,
+            marks: Mutex::new((Vec::new(), None)),
+            held: AtomicBool::new(false),
+            first: 0,
+            allowed: Mutex::new(Allowed::default()),
+            before: None,
+        }
+    }
+
+    /// A run that goes on with a held work: its steps, trail and words carried, and what was done told.
+    fn going_on(kept: Kept, work: String) -> Run {
+        let before = prompt::went_on(kept.steps, &kept.trail);
+        let run = Run::new(kept.lang, kept.mode, kept.from_phone, kept.text, work);
+        *locked(&run.trail) = kept.trail;
+        *locked(&run.added) = kept.added;
+        *locked(&run.allowed) = kept.allowed;
+        run.steps.store(kept.steps, Ordering::Relaxed);
+        run.acts.store(kept.acts, Ordering::Relaxed);
+        Run { first: kept.steps, before: Some(before), ..run }
+    }
 }
 
 struct Waiting {
@@ -131,12 +269,37 @@ pub struct TouchExecutor {
     /// A work's request, kept from its creation to its start (a queued one starts later).
     staged: Mutex<HashMap<String, (String, Mode)>>,
     runs: Mutex<HashMap<String, Arc<Run>>>,
+    /// The held works' runs, by target (Б9, step 1): what each goes on with.
+    kept: Mutex<HashMap<String, Kept>>,
     waiting: Mutex<HashMap<String, Waiting>>,
     told: Mutex<HashMap<String, Told>>,
+    /// Counts the looks `idle_look` set: the grey edge goes after `GREY_FOR` only when no look came since.
+    looks: AtomicU64,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// A run cut from outside its planner, by `by` (the first who did it is kept): its end writes the act by them. None —
+/// the gateway stops, nobody acted.
+fn cut(cancel: &CancellationToken, stop_by: &Mutex<Option<ActBy>>, by: Option<ActBy>) {
+    if let Some(by) = by {
+        locked(stop_by).get_or_insert(by);
+    }
+    cancel.cancel();
+}
+
+/// How a run ends when its Dexter session is over (fix 24 of docs/plans/continuous-talk-b9-fixes.md): the person's
+/// mouse holds it by any sign — Dexter's words, or the session's end with the pointer moved by the person since the last
+/// act —, and a session over with no sign of the mouse holds it too, by the session. Never a stop. None — the session
+/// goes on. `frame`: the act's answer, if one came; `closed`: Dexter's program or its connection ended by itself.
+fn session_end(frame: Option<&Frame>, closed: bool, moved: impl FnOnce() -> bool) -> Option<Ended> {
+    if frame.is_some_and(Frame::took_control) {
+        return Some(Ended::Taken);
+    }
+    let over = closed || frame.is_some_and(Frame::session_ended);
+    over.then(|| if moved() { Ended::Taken } else { Ended::SessionOver })
 }
 
 /// Words for a run: kept for its next round, and a round the planner thinks now is cut for them. Whether it was.
@@ -149,11 +312,14 @@ fn hear_added(run: &Run, text: &str) -> bool {
     thinking
 }
 
-/// The words added since the last round, for the planner.
-fn take_added(run: &Run, messages: &mut Vec<LlmMessage>) {
-    for added in std::mem::take(&mut *locked(&run.added)) {
-        messages.push(LlmMessage::User(format!("The person adds, while you work: {added}")));
-    }
+/// The words added since the last round, for the planner: all of them in one message, at a step's boundary (step 4
+/// of docs/plans/continuous-talk-b9.md), for it to place in its plan. Whether there were any: they are read now.
+fn take_added(run: &Run, messages: &mut Vec<LlmMessage>) -> bool {
+    let added = std::mem::take(&mut *locked(&run.added));
+    let Some(words) = added_words(&added) else { return false };
+    messages.push(LlmMessage::User(format!("{ADDED} {words}")));
+    run.read.store(true, Ordering::Relaxed);
+    true
 }
 
 /// One round of the planner, `think` given the messages so far. Words said while it thinks drop the round, and it thinks
@@ -191,7 +357,6 @@ where
     }
 }
 
-/// A work's title: its request, cut.
 /// The marks still up, and how long they stay.
 fn marks_left(run: &Run) -> (Vec<Mark>, Duration) {
     let marks = locked(&run.marks);
@@ -208,11 +373,9 @@ fn sized(run: &Run, frame: &Frame) {
     }
 }
 
-/// The step it is on and how many it may take; None before its first step.
-fn step_of(run: &Run) -> Option<(u32, u32)> {
-    let most = run.most.load(Ordering::Relaxed);
-    let now = run.steps.load(Ordering::Relaxed) + 1;
-    (most > 0).then_some((now.min(most), most))
+/// A work's plan, entries done and all of them.
+fn plan_of(work: &Work) -> Option<(usize, usize)> {
+    work.plan.as_ref().map(|plan| (plan.done, plan.total))
 }
 
 /// Seconds with one decimal: «2.4».
@@ -232,15 +395,6 @@ pub fn recipient_line(model: &crate::dialog::llm::brain::ModelSlot, lang: &str) 
     }
 }
 
-pub fn title_of(text: &str) -> String {
-    let text = text.trim();
-    if text.chars().count() <= TITLE_MAX {
-        return text.to_string();
-    }
-    let cut: String = text.chars().take(TITLE_MAX - 1).collect();
-    format!("{}…", cut.trim_end())
-}
-
 impl TouchExecutor {
     /// The executor for a layer: it joins the layer.
     pub fn new(
@@ -258,6 +412,8 @@ impl TouchExecutor {
             runs: Mutex::new(HashMap::new()),
             waiting: Mutex::new(HashMap::new()),
             told: Mutex::new(HashMap::new()),
+            kept: Mutex::new(HashMap::new()),
+            looks: AtomicU64::new(0),
         });
         layer.add_executor(executor.clone());
         executor
@@ -282,7 +438,8 @@ impl TouchExecutor {
         if text.is_empty() {
             return Err(screen.empty.into());
         }
-        let title = title_of(text);
+        // The request's words, until the planner names the work (the tool `plan`).
+        let title = crate::talk::folder::title_of(text);
         let wait = layer.works.may_start_kind(TOUCH, &origin, false, now_ms()).is_err();
         let work = layer.works.create(NewWork {
             kind: TOUCH,
@@ -319,40 +476,96 @@ impl TouchExecutor {
         Some(crate::talk::touch::Acting { work: work.map(|work| work.id), line, steps })
     }
 
-    /// Words said to the screen while a work acts (docs/plans/continuous-talk.md, А3): the work that acts reads them
-    /// before its next round, and a round the planner thinks now is thought again with them (P3). `touch.added` in
-    /// the course. False — none acts.
-    pub fn add_to_acting(&self, origin: &Origin, text: &str) -> bool {
-        let acting = locked(&self.runs).iter().next().map(|(target, run)| (target.clone(), run.clone()));
-        let Some((target, run)) = acting else { return false };
-        let thinking_cut = hear_added(&run, text);
-        tracing::info!(target: "touch", "{target}: words added while it acts{}",
-            if thinking_cut { ", the planner thinks again" } else { "" });
-        self.added_course(&target, origin, text.trim(), thinking_cut);
-        true
+    /// The screen work held last, for the talk (`TouchSocket::held`, docs/plans/continuous-talk-b9.md, step 1): its
+    /// work's id, its last line, its steps. None — none is held.
+    pub fn held_now(&self) -> Option<crate::talk::touch::Acting> {
+        self.newest_held(|work, kept| crate::talk::touch::Acting {
+            work: Some(work.id),
+            line: kept.trail.last().cloned(),
+            steps: kept.steps,
+        })
     }
 
-    /// `touch.added` in the course of the work the words went to.
-    fn added_course(&self, target: &str, origin: &Origin, text: &str, thinking_cut: bool) {
-        use crate::course::{self, kinds, Event, How};
-        let Some(layer) = self.layer.upgrade() else { return };
-        let Some(db) = layer.works.db() else { return };
-        let work = layer.works.of_target(TOUCH_EXECUTOR, target);
-        let who = origin.who.as_deref().map(course::person).unwrap_or_else(|| course::HOUSEHOLD.into());
-        let course = work.as_ref().and_then(|work| work.course.clone()).unwrap_or_else(|| course::NONE.into());
-        let lang = layer.lang_of_origin(origin);
-        db.course().write(
-            Event::new(course, kinds::TOUCH_ADDED, who, How::Said)
-                .work(work.map(|work| work.id).unwrap_or_default())
-                .text(text.chars().take(200).collect::<String>())
-                .data(json!({ "lang": lang, "thinking_cut": thinking_cut })),
-        );
+    /// The screen work held last, as `read` takes it with what it keeps: the work the talk and the island name.
+    fn newest_held<T>(&self, read: impl FnOnce(Work, &Kept) -> T) -> Option<T> {
+        let layer = self.layer.upgrade()?;
+        let kept = locked(&self.kept);
+        kept.iter()
+            .filter_map(|(target, kept)| {
+                let work = layer.works.of_target(TOUCH_EXECUTOR, target).filter(|work| work.state.paused())?;
+                Some((work, kept))
+            })
+            .max_by_key(|(work, _)| work.updated_at)
+            .map(|(work, kept)| read(work, kept))
     }
 
-    /// Stops every work that acts (Escape, the page's «Стоп»).
-    pub fn stop_all(&self) -> bool {
+    /// The screen while no run acts (ScreenWave, docs/plans/screenwave-look.md, decision 2): the newest held work's
+    /// pause — a grey edge for `GREY_FOR`, and «Пауза» on the island with «Продолжить» and «Стоп» —, else nothing. A
+    /// hold is one state whoever made it (a «стоп», the planner, the person's mouse), and its look comes from that
+    /// state: the island's stays while the work is held and goes when it goes on or ends.
+    fn idle_look(&self) {
+        let Some(port) = port::port() else { return };
+        if !locked(&self.runs).is_empty() {
+            return;
+        }
+        // Held, it shows what is done of its plan, as the voice says it («сделано 2 из 4»); the limit's edge waits for it
+        // to go on.
+        let paused = self.newest_held(|work, kept| Layer {
+            count: Count::of(plan_of(&work), 0, 0),
+            command: Some(kept.text.clone()),
+            work: Some(work.id),
+            tone: "paused",
+            word: pack::of(kept.lang).screen.badge_paused.into(),
+            marks: Vec::new(),
+            folded: false,
+        });
+        let look = self.looks.fetch_add(1, Ordering::Relaxed) + 1;
+        let grey = paused.is_some();
+        port.border(grey.then_some(Border::Paused));
+        port.layer(paused.clone());
+        if let Some(paused) = paused {
+            let me = self.me.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(GREY_FOR).await;
+                let Some(me) = me.upgrade() else { return };
+                // The grey goes, and the island folds into the pill with «Пауза» (fix 29), unless a look came since.
+                if me.looks.load(Ordering::Relaxed) == look && locked(&me.runs).is_empty() {
+                    port.border(None);
+                    port.layer(Some(Layer { folded: true, ..paused }));
+                }
+            });
+        }
+    }
+
+    /// A held work goes on (Б9, step 1): a new run of the same work from its next step, with what was done and the
+    /// words said since. One mouse: while another work acts on the screen it does not, and says why.
+    fn go_on_with(&self, work: &Work, words: Option<&str>) -> Result<(), String> {
+        let lang = self.layer.upgrade().map_or(crate::locale::SOURCE, |layer| layer.lang_of_work(work));
+        let screen = pack::of(lang).screen;
+        let target = work.target.clone().ok_or_else(|| screen.done_before.to_string())?;
+        if locked(&self.runs).keys().any(|acting| *acting != target) {
+            return Err(screen.busy.into());
+        }
+        let (Some(me), Ok(handle)) = (self.me.upgrade(), tokio::runtime::Handle::try_current()) else {
+            return Err("no runtime for a screen work".into());
+        };
+        let mut kept = locked(&self.kept).remove(&target).ok_or_else(|| screen.done_before.to_string())?;
+        if let Some(words) = words.map(str::trim).filter(|words| !words.is_empty()) {
+            kept.added.push(words.to_string());
+        }
+        let text = kept.text.clone();
+        let run = Arc::new(Run::going_on(kept, work.id.clone()));
+        tracing::info!(target: "touch", "{target}: goes on after a hold from step {}", run.first + 1);
+        locked(&self.runs).insert(target.clone(), run.clone());
+        handle.spawn(me.run(target, work.clone(), text, run));
+        Ok(())
+    }
+
+    /// Stops every work that acts (the island's and the page's «Стоп», the switch, the talk's «стоп» when no act of the
+    /// talk layer took it), by `by`: their ends write the act by them (fix 27). None — the gateway stops.
+    pub fn stop_all(&self, by: Option<ActBy>) -> bool {
         let runs = locked(&self.runs);
-        runs.values().for_each(|run| run.cancel.cancel());
+        runs.values().for_each(|run| cut(&run.cancel, &run.stop_by, by));
         !runs.is_empty()
     }
 
@@ -371,38 +584,151 @@ impl TouchExecutor {
 
     async fn run(self: Arc<Self>, target: String, work: Work, text: String, run: Arc<Run>) {
         let outcome = self.drive(&target, &work, &text, &run).await;
+        self.finish(&target, &work, &text, &run, outcome);
+    }
+
+    /// How a run ended, told. Held — by a person's act, by the planner at their words, by the person's mouse or its
+    /// session's end — it is kept to go on and does not end: one pause, whoever made it. Else the work ends, and an end
+    /// that no act of the talk layer made — the island's «Стоп», Escape twice, the planner's own stop, a limit — writes
+    /// its act with who made it (fix 27 of docs/plans/continuous-talk-b9-fixes.md).
+    fn finish(&self, target: &str, work: &Work, text: &str, run: &Run, outcome: Result<String, Ended>) {
         let trail = Some(locked(&run.trail).join("\n")).filter(|trail| !trail.is_empty());
+        let held = match &outcome {
+            Err(Ended::Held(said)) => Some((said.clone(), HeldBy::Doer)),
+            Err(Ended::Taken) => Some((None, HeldBy::Mouse)),
+            Err(Ended::SessionOver) => Some((None, HeldBy::Session)),
+            _ if run.held.load(Ordering::Relaxed) => Some((None, HeldBy::Person)),
+            _ => None,
+        };
         if let Some(port) = port::port() {
             port.acting(None);
             port.border(None);
             port.guard(None);
+        }
+        if let Some((said, by)) = held {
+            self.keep_held(target, work, text, run, said, trail, by);
+            return;
+        }
+        if let Some(port) = port::port() {
             let screen = pack::of(run.lang).screen;
             let (tone, word) = match &outcome {
                 Ok(_) => ("done", screen.badge_done),
-                Err(Ended::Stopped(_)) => ("done", screen.stopped.trim_end_matches('.')),
-                Err(Ended::Failed(_)) => ("failed", screen.badge_failed),
+                Err(Ended::Stopped(_) | Ended::Cut | Ended::Held(_) | Ended::Taken | Ended::SessionOver) => {
+                    ("done", screen.stopped.trim_end_matches('.'))
+                }
+                Err(Ended::Limit(_) | Ended::Failed(_)) => ("failed", screen.badge_failed),
             };
-            let (marks, last) = marks_left(&run);
-            port.layer(Some(Layer { tone, word: word.into(), step: None, marks }));
+            let (marks, last) = marks_left(run);
+            port.layer(Some(layer_of(run, tone, word.into(), Count::default(), marks)));
             let me = self.me.clone();
             tokio::spawn(async move {
                 tokio::time::sleep(last.max(BADGE_LAST)).await;
-                // A queued work may have begun meanwhile: its badge stays.
-                if me.upgrade().is_none_or(|me| locked(&me.runs).is_empty()) {
+                // A queued work may have begun meanwhile: its badge stays. Else what stands: a held work's pause, or
+                // nothing.
+                if let Some(me) = me.upgrade() {
+                    me.idle_look();
+                } else {
                     port.layer(None);
                 }
             });
         }
+        // Who ended it, when no act of the talk layer did (that one wrote its own): the act is written after the end.
+        let by = match &outcome {
+            Err(Ended::Cut) => locked(&run.stop_by).map(|by| (by, String::new())),
+            Err(Ended::Stopped(said)) => Some((ActBy::Doer, said.clone().unwrap_or_default())),
+            Err(Ended::Limit(why)) => Some((ActBy::Limit, why.clone())),
+            _ => None,
+        };
+        if matches!(outcome, Err(Ended::Cut)) && by.is_none() {
+            tracing::info!(target: "touch", "{target}: stopped by an act of the talk layer, or the gateway stops");
+        }
+        let before = self.layer.upgrade().and_then(|layer| layer.works.get(&work.id));
         let (state, told) = match outcome {
             // «Подробнее»: the trail of its steps.
             Ok(said) => (WorkState::Ready, Told { summary: Some(said), more: trail, ..Told::default() }),
-            Err(Ended::Stopped(said)) => (WorkState::Stopped, Told { summary: said, more: trail, ..Told::default() }),
-            Err(Ended::Failed(why)) => {
+            Err(Ended::Held(said) | Ended::Stopped(said)) => {
+                (WorkState::Stopped, Told { summary: said, more: trail, ..Told::default() })
+            }
+            Err(Ended::Cut | Ended::Taken | Ended::SessionOver) => {
+                (WorkState::Stopped, Told { more: trail, ..Told::default() })
+            }
+            Err(Ended::Limit(why) | Ended::Failed(why)) => {
                 tracing::warn!(target: "touch", "a work failed: {why}");
                 (WorkState::Failed, Told { error: Some(why), more: trail, ..Told::default() })
             }
         };
-        self.end(&target, state, told);
+        self.end(target, state, told);
+        if let (Some((by, words)), Some(before), Some(layer)) = (by, before, self.layer.upgrade()) {
+            // The island's «Стоп» and Escape are pressed at this computer; the planner and the limit act for the work.
+            let origin = match by {
+                ActBy::Button | ActBy::Escape => Origin::computer(crate::talk::origin::Activator::Button),
+                _ => before.origin.clone(),
+            };
+            layer.acted_by(&origin, &before, duowave_brain::sense::Act::Cancel, &words, by);
+        }
+    }
+
+    /// A run cut by a hold: what it did and the words said to it are kept for its going on, and the work stays held.
+    /// A person's act held it already (`pause`); the planner's own hold, at the person's words, and the person's mouse
+    /// are told to the talk layer now, with their words (Б9, step 1; ScreenWave, decision 2). Then the island shows the
+    /// pause.
+    #[allow(clippy::too_many_arguments)]
+    fn keep_held(
+        &self,
+        target: &str,
+        work: &Work,
+        text: &str,
+        run: &Run,
+        said: Option<String>,
+        trail: Option<String>,
+        by: HeldBy,
+    ) {
+        let kept = Kept {
+            text: text.to_string(),
+            lang: run.lang,
+            mode: run.mode,
+            from_phone: run.from_phone,
+            trail: locked(&run.trail).clone(),
+            steps: run.steps.load(Ordering::Relaxed),
+            acts: run.acts.load(Ordering::Relaxed),
+            added: std::mem::take(&mut *locked(&run.added)),
+            allowed: std::mem::take(&mut *locked(&run.allowed)),
+        };
+        // A question it asked goes with the run: going on, it asks again if it still needs to.
+        if let Some(layer) = self.layer.upgrade() {
+            layer.works.update(&work.id, |work| work.question = None);
+        }
+        tracing::info!(target: "touch", "{target}: held after {} steps{}", kept.steps, match by {
+            HeldBy::Person => "",
+            HeldBy::Doer => ", by the planner at the person's words",
+            HeldBy::Mouse => ", the person took the mouse",
+            HeldBy::Session => ", Dexter's session ended",
+        });
+        locked(&self.kept).insert(target.to_string(), kept);
+        locked(&self.waiting).remove(target);
+        locked(&self.runs).remove(target);
+        let summary = said.clone().or_else(|| Some(pack::of(run.lang).screen.stopped.to_string()));
+        locked(&self.told).insert(target.to_string(), Told { summary, more: trail, ..Told::default() });
+        let acted = match by {
+            HeldBy::Person => None,
+            HeldBy::Doer => Some(ActBy::Doer),
+            HeldBy::Mouse => Some(ActBy::Mouse),
+            HeldBy::Session => Some(ActBy::Session),
+        };
+        if let (Some(acted), Some(layer)) = (acted, self.layer.upgrade()) {
+            if let Err(why) = layer.held_by_doer(&work.id, said.as_deref(), acted) {
+                // It could not be held: it ends stopped, as a stop always did.
+                tracing::warn!(target: "touch", "{target}: not held ({why}): it ends stopped");
+                locked(&self.kept).remove(target);
+                self.report(Report::Ended {
+                    target: target.to_string(),
+                    state: WorkState::Stopped,
+                    line: None,
+                    title: None,
+                });
+            }
+        }
+        self.idle_look();
     }
 
     /// The work from its checks to its end; the planner's last words, or how it ended.
@@ -414,23 +740,26 @@ impl TouchExecutor {
         service.ready_to_act(run.lang).map_err(Ended::Failed)?;
         let mut rights = service.rights();
         let model = dialog.touch_model().ok_or_else(|| Ended::Failed(screen.no_model.into()))?;
-        self.trail(run, fill(screen.heard, &[("text", text)]));
+        if run.before.is_none() {
+            self.trail(run, fill(screen.heard, &[("text", text)]));
+        }
         self.trail(run, recipient_line(&model, run.lang));
         if !model.pictures {
             return Err(Ended::Failed(fill(screen.blind_model, &[("model", &model.title)])));
         }
-        if model.cloud {
+        if model.cloud && !locked(&run.allowed).online {
             match rights.screen_online(false, run.lang) {
                 Verdict::Go => {}
                 Verdict::Refuse(why) => return Err(Ended::Failed(why)),
                 Verdict::Ask => {
                     let question = fill(screen.ask_online, &[("model", &model.title)]);
                     match self.ask_always(target, run, &question).await {
-                        Answer::Yes => {}
+                        Answer::Yes => locked(&run.allowed).online = true,
                         Answer::Always => {
                             rights.online = Right::Allow;
                             service.save_rights(&rights);
                         }
+                        Answer::No if run.cancel.is_cancelled() => return Err(Ended::Cut),
                         Answer::No => return Err(Ended::Stopped(Some(screen.not_shown.into()))),
                     }
                 }
@@ -447,17 +776,15 @@ impl TouchExecutor {
             self.fold(run);
         }
         let address = service.server().ensure(&run.cancel).await.map_err(|down| match down {
-            _ if run.cancel.is_cancelled() => Ended::Stopped(None),
+            _ if run.cancel.is_cancelled() => Ended::Cut,
             Down::Paused => Ended::Failed(screen.server_paused.into()),
             Down::NotInstalled => Ended::Failed(screen.not_downloaded.into()),
             Down::Failed(why) => Ended::Failed(fill(screen.server_failed, &[("why", &why)])),
             Down::Slow(seconds) => Ended::Failed(fill(screen.server_slow, &[("seconds", &seconds.to_string())])),
             Down::Stopped => Ended::Failed(screen.gone.into()),
         })?;
-        let (session, first) = Session::start(service.dir(), &address, &run.cancel).await.map_err(|no| match no {
-            NoSession::Open(why) => Ended::Failed(fill(screen.client_failed, &[("why", &why)])),
-            NoSession::Begin(error) => Ended::Failed(fill(screen.no_answer, &[("error", &error)])),
-        })?;
+        let (session, first) =
+            Session::start(service.dir(), &address, &run.cancel).await.map_err(|no| no_session(no, run))?;
         let outcome = self.steps(&session, first, &dialog, &service, target, work, text, run, &mut rights).await;
         session.finish().await;
         service.server().used();
@@ -493,16 +820,27 @@ impl TouchExecutor {
         let tools = tools(session, run.mode);
         let key = format!("work:{TOUCH_EXECUTOR}:{target}");
         let mut messages = vec![LlmMessage::User(prompt::request(text, front.as_ref()))];
+        // Going on after a hold: what was done, before the screen as it is now.
+        if let Some(before) = &run.before {
+            messages.push(LlmMessage::User(before.clone()));
+        }
         push_frame(&mut messages, &first);
-        let mut allowed = Allowed::default();
         let mut noted: HashSet<String> = HashSet::new();
+        // The rights' `steps` is the limit of acts (fix 28): it ends the run at its next act (`out_of_acts`), and the
+        // minutes bound the rounds. The rounds and the acts of the runs before a hold count on.
         run.most.store(rights.steps, Ordering::Relaxed);
-        for round in 1..=rights.steps {
+        let mut round = run.first;
+        loop {
+            round += 1;
             if run.cancel.is_cancelled() {
-                return Err(Ended::Stopped(None));
+                return Err(Ended::Cut);
+            }
+            // Dexter's program may end between two acts: its session is over, and the run is held (fix 24).
+            if let Some(ended) = self.ended_session(target, session, None) {
+                return Err(ended);
             }
             if started.elapsed() > limit {
-                return Err(Ended::Failed(fill(screen.out_of_time, &[("minutes", &rights.minutes.to_string())])));
+                return Err(Ended::Limit(fill(screen.out_of_time, &[("minutes", &rights.minutes.to_string())])));
             }
             take_added(run, &mut messages);
             // The person's notes for the app in front, once per app in a work (docs/plans/touch-ux.md, item 10).
@@ -517,9 +855,17 @@ impl TouchExecutor {
                 dialog.touch_round(&key, system.clone(), messages, tools.clone(), run.cancel.clone())
             })
             .await;
-            let Some(turn) = thought else { return Err(Ended::Stopped(None)) };
-            let turn =
-                turn.map_err(|error| Ended::Failed(fill(screen.thinking_failed, &[("error", &error.to_string())])))?;
+            let Some(turn) = thought else { return Err(Ended::Cut) };
+            // The planner thought a round with the person's words: they are read.
+            if run.read.swap(false, Ordering::Relaxed) {
+                self.report(Report::Read { target: target.to_string() });
+            }
+            // «Стоп» while the planner thinks aborts its call: the work was stopped, it did not fail (the owner's
+            // check 72 of 19.12: «Мышление не ответило: This operation was aborted»).
+            let turn = turn.map_err(|error| match () {
+                _ if run.cancel.is_cancelled() => Ended::Cut,
+                _ => Ended::Failed(fill(screen.thinking_failed, &[("error", &error.to_string())])),
+            })?;
             if let (Some(usage), Some(layer)) = (turn.usage.as_ref(), self.layer.upgrade()) {
                 layer.spent(TOUCH_EXECUTOR, target, usage);
             }
@@ -538,14 +884,23 @@ impl TouchExecutor {
             }
             let mut results = Vec::new();
             let mut newest = None;
+            // The person's mouse ends the run held (`act`: `Ended::Taken`): the rest of this turn is not done.
             for call in &calls {
-                let step = self.step(call, session, service, target, work, run, rights, &mut allowed).await?;
+                let mut allowed = std::mem::take(&mut *locked(&run.allowed));
+                let step = self.step(call, session, service, target, work, run, rights, &mut allowed).await;
+                *locked(&run.allowed) = allowed;
+                let step = step?;
                 results.push(step.result);
                 if step.frame.is_some() {
                     newest = step.frame;
                 }
                 if let Some(said) = step.finished {
                     return Ok(said);
+                }
+                // The person asked to stop or to drop it: held, or ended when they cancelled (Б9, step 1).
+                if let Some((said, cancel)) = step.stopped {
+                    let said = Some(said).filter(|said| !said.is_empty());
+                    return Err(if cancel { Ended::Stopped(said) } else { Ended::Held(said) });
                 }
             }
             messages.push(LlmMessage::Tool(results));
@@ -554,10 +909,31 @@ impl TouchExecutor {
             }
             run.steps.store(round, Ordering::Relaxed);
         }
-        Err(Ended::Failed(fill(screen.out_of_steps, &[("steps", &rights.steps.to_string())])))
     }
 
-    /// One of the planner's calls.
+    /// Whether Dexter's session is over, and how the run ends then (`session_end`, fix 24): the sign it showed is
+    /// logged.
+    fn ended_session(&self, target: &str, session: &Session, frame: Option<&Frame>) -> Option<Ended> {
+        let closed = session.over();
+        let mut moved = false;
+        let ended = session_end(frame, closed, || {
+            moved = port::port().is_some_and(|port| port.pointer_moved());
+            moved
+        })?;
+        let sign = match (&ended, frame) {
+            (Ended::Taken, Some(frame)) if frame.took_control() => "Dexter says the person took the mouse".to_string(),
+            _ => format!(
+                "Dexter's session is over ({}){}",
+                if closed { "its program ended" } else { "Dexter refused the act" },
+                if moved { ", and the person moved the pointer" } else { ", no sign of the person's mouse" }
+            ),
+        };
+        tracing::info!(target: "touch", "{target}: {sign}");
+        Some(ended)
+    }
+
+    /// One of the planner's calls. An act — actions to play, text to type, an app to open — past the limit of acts is not
+    /// done: the run ends by the limit (fix 28).
     #[allow(clippy::too_many_arguments)]
     async fn step(
         &self,
@@ -574,6 +950,15 @@ impl TouchExecutor {
             return Ok(Step::error(call, format!("error: {error}")));
         }
         let input = &call.input;
+        let acts = match call.name.as_str() {
+            "act" => session::actions_in(input) > 0,
+            "type_text" => run.mode != Mode::Show,
+            "open_app" => true,
+            _ => false,
+        };
+        if let Some(limit) = acts.then(|| out_of_acts(run)).flatten() {
+            return Err(limit);
+        }
         match call.name.as_str() {
             "act" if run.mode == Mode::Show && show::not_shown(input).is_some() => Ok(Step::error(
                 call,
@@ -582,7 +967,10 @@ impl TouchExecutor {
                     show::not_shown(input).unwrap_or_default()
                 ),
             )),
-            "act" => self.act(call, session, service, target, work, run, rights, allowed).await,
+            "act" => {
+                let step = self.act(call, session, service, target, work, run, rights, allowed).await?;
+                Ok(self.plan_reminded(step, call, work, run))
+            }
             "type_text" if run.mode == Mode::Show => {
                 Ok(Step::error(call, "error: this work only shows: nothing is typed".into()))
             }
@@ -616,17 +1004,66 @@ impl TouchExecutor {
                     Some(Reply::No) => "no".to_string(),
                     Some(Reply::Choice(at)) => options.get(at).cloned().unwrap_or_default(),
                     Some(Reply::Free(text)) => text,
-                    None if run.cancel.is_cancelled() => return Err(Ended::Stopped(None)),
+                    None if run.cancel.is_cancelled() => return Err(Ended::Cut),
                     None => "the person did not answer".to_string(),
                 };
                 Ok(Step::ok(call, format!("the person answered: {said}")))
+            }
+            // Its plan at the layer, as every work's (step 4 of docs/plans/continuous-talk-b9.md).
+            "plan" => {
+                let entries = crate::talk::plans::entries_of(input.get("steps").unwrap_or(&Value::Null));
+                let Some(layer) = self.layer.upgrade() else {
+                    return Ok(Step::error(call, "error: the plan is not kept now".into()));
+                };
+                layer.name_work(&work.id, &text_of(input, "title"));
+                match layer.plan_set(&work.id, entries, None, crate::talk::plans::PlanFrom::Tool) {
+                    Some(work) => Ok(Step::ok(call, format!("the plan:\n{}", plan_lines(&work)))),
+                    None => Ok(Step::error(call, "error: say the steps' words in steps".into())),
+                }
+            }
+            "place" => {
+                let place = crate::talk::plans::Place::of(&Value::Object(input.clone()));
+                let Some(layer) = self.layer.upgrade() else {
+                    return Ok(Step::error(call, "error: the plan is not kept now".into()));
+                };
+                match layer.plan_place(&work.id, &place) {
+                    Ok((work, n)) => {
+                        Ok(Step::ok(call, format!("placed as step {n}; the plan:\n{}", plan_lines(&work))))
+                    }
+                    Err(why) => Ok(Step::error(call, format!("error: {why}"))),
+                }
             }
             "finish" => {
                 let said = text_of(input, "said");
                 Ok(Step { finished: Some(said.clone()), ..Step::ok(call, "finished".into()) })
             }
+            "stop" => {
+                let said = text_of(input, "said");
+                let cancel = input.get("cancel").and_then(Value::as_bool).unwrap_or(false);
+                Ok(Step { stopped: Some((said, cancel)), ..Step::ok(call, "stopped".into()) })
+            }
             other => Ok(Step::error(call, format!("error: there is no tool {other}"))),
         }
+    }
+
+    /// An act done, the third or later of a run whose work keeps no plan: its answer reminds the planner to send one
+    /// (layer 4 of docs/plans/continuous-talk-b9-fixes.md: a task of two steps or more keeps a plan, and the news of
+    /// its steps come from it).
+    fn plan_reminded(&self, mut step: Step, call: &ToolCall, work: &Work, run: &Run) -> Step {
+        if step.frame.is_none() || session::actions_in(&call.input) == 0 {
+            return step;
+        }
+        let acted = run.acts.load(Ordering::Relaxed);
+        let planned = self
+            .layer
+            .upgrade()
+            .and_then(|layer| layer.works.get(&work.id))
+            .and_then(|work| work.plan)
+            .is_some_and(|plan| !plan.entries.is_empty());
+        if let Some(reminder) = plan_reminder(acted, planned) {
+            step.result.content.push_str(reminder);
+        }
+        step
     }
 
     /// `act`: the rights for the app in front and the effect, then Dexter.
@@ -672,7 +1109,7 @@ impl TouchExecutor {
                         };
                         match self.ask(target, run, &question, Expects::YesNo, true).await {
                             Some(Reply::Yes) => confirmed = true,
-                            None if run.cancel.is_cancelled() => return Err(Ended::Stopped(None)),
+                            None if run.cancel.is_cancelled() => return Err(Ended::Cut),
                             _ => {
                                 return Ok(Step::refused(
                                     call,
@@ -693,10 +1130,23 @@ impl TouchExecutor {
         if let (true, Some(guard)) = (confirmed, &guard) {
             guard.guard(Some(true));
         }
+        if let Some(port) = &guard {
+            // The person's pointer counts from this act on (fix 24): a take is known by it if the session ends.
+            port.pointer_moved();
+            port.dexter_acts(true);
+        }
         let frame = tokio::select! {
-            frame = session.act(input, &run.cancel) => frame,
-            _ = run.cancel.cancelled() => return Err(Ended::Stopped(None)),
+            frame = session.act(input, &run.cancel) => Some(frame),
+            _ = run.cancel.cancelled() => None,
         };
+        if let Some(port) = &guard {
+            port.dexter_acts(false);
+        }
+        let Some(frame) = frame else { return Err(Ended::Cut) };
+        // Dexter took the act: one act, however many actions it holds (fix 28).
+        if count > 0 && frame.is_ok() {
+            run.acts.fetch_add(1, Ordering::Relaxed);
+        }
         // The tap sees the last events a moment after Dexter posted them.
         tokio::time::sleep(GUARD_SETTLES).await;
         let held = guard.as_ref().map(|guard| guard.held()).unwrap_or_default();
@@ -705,12 +1155,21 @@ impl TouchExecutor {
         }
         let frame = match frame {
             Ok(frame) => frame,
-            Err(why) => return Ok(Step::error(call, format!("error: Dexter did not answer: {why}"))),
+            // No answer because the session is over (its program ended): held, as the mouse holds it (fix 24).
+            Err(why) => {
+                if let Some(ended) = self.ended_session(target, session, None) {
+                    return Err(ended);
+                }
+                return Ok(Step::error(call, format!("error: Dexter did not answer: {why}")));
+            }
         };
         sized(run, &frame);
         self.course(run, work, &line, app.as_ref(), effect, count, frame.failed, began.elapsed());
-        if frame.took_control() {
-            return Err(Ended::Stopped(Some(pack::of(run.lang).screen.mouse_taken.into())));
+        // The person took the mouse, by any sign (Dexter's words, its session's end and the pointer moved): the work is
+        // held as a «стоп» holds it, with its line («На паузе: …»), and goes on from its next step by «продолжай» or the
+        // island's «Продолжить» (ScreenWave, decision 2; Б9, step 1; fix 24). It never stops here.
+        if let Some(ended) = self.ended_session(target, session, Some(&frame)) {
+            return Err(ended);
         }
         if !held.is_empty() {
             let screen = pack::of(run.lang).screen;
@@ -720,17 +1179,16 @@ impl TouchExecutor {
             }
             self.line(run, fill(screen.held, &[("name", held[0].name())]), Doing::Trying);
             if let Some(port) = port::port() {
-                let step = step_of(run);
-                port.layer(Some(Layer { tone: "held", word: screen.badge_held.into(), step, marks: Vec::new() }));
+                port.layer(Some(layer_of(run, "held", screen.badge_held.into(), self.count_of(run), Vec::new())));
             }
             self.fold(run);
             let refusals: Vec<String> = held.iter().map(guard::Held::for_planner).collect();
             let content = format!("{}\n{}", refusals.join("\n"), frame.text);
             let result = ToolResult { id: call.id.clone(), content, is_error: true };
-            return Ok(Step { result, frame: Some(frame), finished: None });
+            return Ok(Step { result, frame: Some(frame), finished: None, stopped: None });
         }
         let result = ToolResult { id: call.id.clone(), content: frame.text.clone(), is_error: frame.failed };
-        Ok(Step { result, frame: Some(frame), finished: None })
+        Ok(Step { result, frame: Some(frame), finished: None, stopped: None })
     }
 
     /// Whether this app may be acted in: Some — the call's refusal.
@@ -770,7 +1228,7 @@ impl TouchExecutor {
                         }
                         Ok(None)
                     }
-                    Answer::No if run.cancel.is_cancelled() => Err(Ended::Stopped(None)),
+                    Answer::No if run.cancel.is_cancelled() => Err(Ended::Cut),
                     Answer::No => Ok(Some(Step::refused(
                         call,
                         &format!(
@@ -806,7 +1264,7 @@ impl TouchExecutor {
                     Some(Reply::Yes) => {
                         allowed.opened.insert(app.bundle.clone());
                     }
-                    None if run.cancel.is_cancelled() => return Err(Ended::Stopped(None)),
+                    None if run.cancel.is_cancelled() => return Err(Ended::Cut),
                     _ => return Ok(Step::refused(call, "the person did not allow opening it: finish and say so")),
                 }
             }
@@ -816,6 +1274,7 @@ impl TouchExecutor {
         if let Err(why) = front::open(&app).await {
             return Ok(Step::error(call, format!("error: {why}")));
         }
+        run.acts.fetch_add(1, Ordering::Relaxed);
         tokio::time::sleep(OPENED_WAIT).await;
         Ok(Step::ok(call, format!("opened {} ({}); call act with no actions to see it", app.name, app.bundle)))
     }
@@ -846,7 +1305,10 @@ impl TouchExecutor {
         let typed = super::port::type_text(&text).await;
         self.course(run, work, typing, app.as_ref(), Effect::None, 0, typed.is_err(), began.elapsed());
         match typed {
-            Ok(()) => Ok(Step::ok(call, "typed".into())),
+            Ok(()) => {
+                run.acts.fetch_add(1, Ordering::Relaxed);
+                Ok(Step::ok(call, "typed".into()))
+            }
             Err(why) => Ok(Step::error(call, format!("error: {why}"))),
         }
     }
@@ -870,7 +1332,7 @@ impl TouchExecutor {
         while layer.works.going_on(TOUCH_EXECUTOR, target)?.question.is_some() && tokio::time::Instant::now() < settle {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        // The pill opens for the question and takes the mouse; Escape still stops the work.
+        // The pill opens for the question and takes the mouse; Escape twice still stops the work.
         self.hold(run, false);
         let (answer, answered) = tokio::sync::oneshot::channel();
         locked(&self.waiting).insert(target.to_string(), Waiting { expects: expects.clone(), dangerous, answer });
@@ -878,7 +1340,7 @@ impl TouchExecutor {
         if let Some(port) = port::port() {
             port.border(Some(Border::Asking));
             let word = pack::of(run.lang).screen.badge_waiting.into();
-            port.layer(Some(Layer { tone: "waiting", word, step: step_of(run), marks: marks_left(run).0 }));
+            port.layer(Some(layer_of(run, "waiting", word, self.count_of(run), marks_left(run).0)));
         }
         layer.ask_on(TOUCH_EXECUTOR, target, pack::of(run.lang).screen.title, text, Some(expects), dangerous);
         let wait = if dangerous { DANGEROUS_WAIT } else { ASK_WAIT };
@@ -945,11 +1407,17 @@ impl TouchExecutor {
         })
     }
 
+    /// How far a run's work is, for the island: its plan's entries as the layer keeps them, and the limit's edge.
+    fn count_of(&self, run: &Run) -> Count {
+        let plan = self.layer.upgrade().and_then(|layer| layer.works.get(&run.work)).as_ref().and_then(plan_of);
+        Count::of(plan, run.acts.load(Ordering::Relaxed), run.most.load(Ordering::Relaxed))
+    }
+
     /// The badge beside the pointer says the step (docs/plans/touch-ux.md, item 7).
     fn badge(&self, run: &Run) {
         let Some(port) = port::port() else { return };
         let word = locked(&run.line).clone().unwrap_or_else(|| pack::of(run.lang).screen.looking.into());
-        port.layer(Some(Layer { tone: "acting", word, step: step_of(run), marks: marks_left(run).0 }));
+        port.layer(Some(layer_of(run, "acting", word, self.count_of(run), marks_left(run).0)));
     }
 
     /// A line of the trail: the request and where the screen goes stay first, the latest steps after them.
@@ -967,12 +1435,13 @@ impl TouchExecutor {
         runs.values().next().map(|run| locked(&run.trail).clone()).unwrap_or_default()
     }
 
-    /// The pill folds into its line, lets every click through, and Escape stops the work.
+    /// The pill folds into its line, lets every click through, and Escape twice stops the work.
     fn fold(&self, run: &Run) {
         self.hold(run, true);
     }
 
-    /// Escape stops the work from now on; `folds`: the pill folds into its line and lets every click through.
+    /// Escape twice stops the work from now on; `folds`: the pill folds into its line and lets every click through. A
+    /// held work has no run here, so Escape is the person's then.
     fn hold(&self, run: &Run, folds: bool) {
         let Some(port) = port::port() else { return };
         let mut line = locked(&run.line).clone().unwrap_or_default();
@@ -980,8 +1449,8 @@ impl TouchExecutor {
             let by = pack::of(run.lang).screen.by_phone;
             line = if line.is_empty() { by.to_string() } else { format!("{by}: {line}") };
         }
-        let cancel = run.cancel.clone();
-        port.acting(Some(Acting { line, stop: Arc::new(move || cancel.cancel()), folds }));
+        let (cancel, stop_by) = (run.cancel.clone(), run.stop_by.clone());
+        port.acting(Some(Acting { line, stop: Arc::new(move |by| cut(&cancel, &stop_by, Some(by))), folds }));
     }
 
     /// A press the guard held: `touch.held` in the course.
@@ -1062,15 +1531,19 @@ struct Step {
     result: ToolResult,
     frame: Option<Frame>,
     finished: Option<String>,
+    /// The planner stopped at the person's words: what it said, and whether they cancelled (Б9, step 1).
+    stopped: Option<(String, bool)>,
 }
 
 impl Step {
     fn ok(call: &ToolCall, content: String) -> Step {
-        Step { result: ToolResult { id: call.id.clone(), content, is_error: false }, frame: None, finished: None }
+        let result = ToolResult { id: call.id.clone(), content, is_error: false };
+        Step { result, frame: None, finished: None, stopped: None }
     }
 
     fn error(call: &ToolCall, content: String) -> Step {
-        Step { result: ToolResult { id: call.id.clone(), content, is_error: true }, frame: None, finished: None }
+        let result = ToolResult { id: call.id.clone(), content, is_error: true };
+        Step { result, frame: None, finished: None, stopped: None }
     }
 
     fn refused(call: &ToolCall, why: &str) -> Step {
@@ -1102,16 +1575,39 @@ fn push_frame(messages: &mut Vec<LlmMessage>, frame: &Frame) {
     }
 }
 
+/// A work's plan for the planner: its steps with their numbers.
+fn plan_lines(work: &Work) -> String {
+    work.plan.as_ref().map(|plan| plan.lines()).unwrap_or_default()
+}
+
+/// The acts a run may do with no plan: a task of two steps or more sends its plan first (prompt.rs).
+const PLAN_FREE_ACTS: u32 = 2;
+
+/// What an act's answer adds when the run acted more than `PLAN_FREE_ACTS` times and its work keeps no plan.
+const PLAN_REMINDER: &str =
+    "\nreminder: this task has more than two steps and no plan: send your plan with plan now, then go on.";
+
+/// The reminder of the plan for the `acted`-th act of a run: from the third, while the work keeps none.
+fn plan_reminder(acted: u32, planned: bool) -> Option<&'static str> {
+    (acted > PLAN_FREE_ACTS && !planned).then_some(PLAN_REMINDER)
+}
+
 /// The planner's tools: Dexter's `act` as changed (session.rs), and DuoWave's own.
 fn tools(session: &Session, mode: Mode) -> Vec<LlmTool> {
-    let line =
-        json!({"type": "string", "description": "What you do, for the person, in their language, 2 to 6 words."});
     let act = match mode {
         Mode::Show => LlmTool { parameters: show::show_schema(&session.act.parameters), ..session.act.clone() },
         Mode::Do | Mode::Try => session.act.clone(),
     };
+    let mut tools = vec![act];
+    tools.extend(own_tools(mode));
+    tools
+}
+
+/// DuoWave's own tools of the planner, after Dexter's `act`.
+fn own_tools(mode: Mode) -> Vec<LlmTool> {
+    let line =
+        json!({"type": "string", "description": "What you do, for the person, in their language, 2 to 6 words."});
     let mut tools = vec![
-        act,
         LlmTool {
             name: "open_app".into(),
             description: "Bring an app to the front, starting it if needed, by its name as macOS knows it (Mail, \
@@ -1150,6 +1646,51 @@ fn tools(session: &Session, mode: Mode) -> Vec<LlmTool> {
             }),
         },
         LlmTool {
+            name: "plan".into(),
+            description: "Your plan of the work, whole each time: its steps in order with their states, each a few \
+                words in the person's language. Send it first for a task of two steps or more, and again when a step \
+                ends. The person sees it; the answer gives each step its number. `title`: the whole work's name in \
+                the person's language, 2 to 5 words, said aloud when it is held or ends."
+                .into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string"},
+                    "steps": {
+                        "type": "array",
+                        "maxItems": crate::talk::plans::ENTRIES,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "text": {"type": "string"},
+                                "state": {"type": "string", "enum": ["pending", "working", "done", "skipped"]}
+                            },
+                            "required": ["text"]
+                        }
+                    }
+                },
+                "required": ["title", "steps"]
+            }),
+        },
+        LlmTool {
+            name: "place".into(),
+            description: "Put the person's added words into your plan as a step of theirs: after the step numbered \
+                `after` (0: first), in place of step `change` (their words change it), the removal of step `remove` \
+                (they no longer want it), or, none of these, at the end. `request`: the step in their language, a few \
+                words. Then go on with the plan."
+                .into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "request": {"type": "string"},
+                    "after": {"type": "integer", "minimum": 0},
+                    "change": {"type": "integer", "minimum": 1},
+                    "remove": {"type": "integer", "minimum": 1}
+                },
+                "required": ["request"]
+            }),
+        },
+        LlmTool {
             name: "finish".into(),
             description: "End the work: one or two short sentences for the person in their language, what you did \
                 or what stopped you and what is left. DuoWave says them aloud."
@@ -1157,6 +1698,18 @@ fn tools(session: &Session, mode: Mode) -> Vec<LlmTool> {
             parameters: json!({
                 "type": "object",
                 "properties": {"said": {"type": "string"}},
+                "required": ["said"]
+            }),
+        },
+        LlmTool {
+            name: "stop".into(),
+            description: "The person asked you to stop, wait or drop the task, in any words: stop here. The work is \
+                held where it is and can go on later from this step; cancel: true only when they clearly cancel it. \
+                One short sentence for the person in their language: where you stopped."
+                .into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {"said": {"type": "string"}, "cancel": {"type": "boolean"}},
                 "required": ["said"]
             }),
         },
@@ -1183,22 +1736,7 @@ impl Executor for TouchExecutor {
             locked(&self.staged).remove(&work.id).unwrap_or_else(|| (work.brief.clone(), Mode::of(&work.brief)));
         let target = format!("touch{}", work.id);
         let lang = self.layer.upgrade().map_or(crate::locale::SOURCE, |layer| layer.lang_of_work(work));
-        let run = Arc::new(Run {
-            lang,
-            cancel: CancellationToken::new(),
-            line: Mutex::new(None),
-            from_phone: from_phone(&work.origin),
-            doing: Mutex::new(Doing::Thinking),
-            added: Mutex::new(Vec::new()),
-            planning: AtomicBool::new(false),
-            heard: tokio::sync::Notify::new(),
-            steps: AtomicU32::new(0),
-            most: AtomicU32::new(0),
-            trail: Mutex::new(Vec::new()),
-            frame_size: Mutex::new(None),
-            mode,
-            marks: Mutex::new((Vec::new(), None)),
-        });
+        let run = Arc::new(Run::new(lang, mode, from_phone(&work.origin), text.clone(), work.id.clone()));
         let (Some(me), Ok(handle)) = (self.me.upgrade(), tokio::runtime::Handle::try_current()) else {
             return Err("no runtime for a screen work".into());
         };
@@ -1213,7 +1751,9 @@ impl Executor for TouchExecutor {
         let Some(target) = work.target.as_deref() else { return false };
         let runs = locked(&self.runs);
         let Some(run) = runs.get(target) else { return false };
-        hear_added(run, text);
+        let thinking_cut = hear_added(run, text);
+        tracing::info!(target: "touch", "{target}: words added while it acts{}",
+            if thinking_cut { ", the planner thinks again" } else { "" });
         true
     }
 
@@ -1267,13 +1807,43 @@ impl Executor for TouchExecutor {
 
     fn stop(&self, work: &Work) -> bool {
         let Some(target) = work.target.as_deref() else { return false };
-        match locked(&self.runs).get(target) {
-            Some(run) => {
-                run.cancel.cancel();
-                true
-            }
-            None => false,
+        if let Some(run) = locked(&self.runs).get(target) {
+            run.cancel.cancel();
+            return true;
         }
+        // A held one, cancelled or ended by itself: what it kept to go on is let go, and its pause leaves the screen.
+        let held = locked(&self.kept).remove(target).is_some();
+        if held {
+            self.idle_look();
+        }
+        held
+    }
+
+    /// A screen work holds and goes on later where it was (docs/plans/continuous-talk-b9.md, step 1): one that acts
+    /// now, or one held already. A try of the page does not.
+    fn pausable(&self, work: &Work) -> bool {
+        let Some(target) = work.target.as_deref() else { return false };
+        let acting = locked(&self.runs).get(target).is_some_and(|run| run.mode != Mode::Try);
+        acting || locked(&self.kept).contains_key(target)
+    }
+
+    /// Holds the work that acts: its run is cut where it is, and its end keeps what it goes on with.
+    fn pause(&self, work: &Work) -> bool {
+        let Some(target) = work.target.as_deref() else { return false };
+        if let Some(run) = locked(&self.runs).get(target) {
+            run.held.store(true, Ordering::Relaxed);
+            run.cancel.cancel();
+            return true;
+        }
+        locked(&self.kept).contains_key(target)
+    }
+
+    fn go_on(&self, work: &Work) -> Result<(), String> {
+        self.go_on_with(work, None)
+    }
+
+    fn go_on_saying(&self, work: &Work, text: &str) -> Result<(), String> {
+        self.go_on_with(work, Some(text))
     }
 
     fn running(&self, work: &Work) -> Option<bool> {
@@ -1316,13 +1886,22 @@ impl Executor for TouchExecutor {
 mod tests {
     use super::*;
 
+    /// Step 4 of Б9: the words said since the last step go to the planner at once, in one message, for it to place.
     #[test]
-    fn a_long_request_is_cut_for_the_title() {
-        assert_eq!(title_of("  создай заметку Hello "), "создай заметку Hello");
-        let long = "ответь Ане в Почте, что я опоздаю на пятнадцать минут и пусть начинают без меня";
-        let title = title_of(long);
-        assert!(title.ends_with('…'));
-        assert!(title.chars().count() <= TITLE_MAX);
+    fn the_words_since_the_last_step_go_as_one_message() {
+        let run = a_run();
+        hear_added(&run, "и сравни завтраки");
+        hear_added(&run, "  ");
+        hear_added(&run, "только без такси");
+        let mut messages = Vec::new();
+        take_added(&run, &mut messages);
+        assert_eq!(messages.len(), 1);
+        assert!(adds(&messages, "«и сравни завтраки», then «только без такси»"), "{messages:?}");
+        take_added(&run, &mut messages);
+        assert_eq!(messages.len(), 1, "nothing new: no message");
+        assert_eq!(added_words(&["одно".into()]).as_deref(), Some("одно"));
+        let names: Vec<String> = own_tools(Mode::Do).into_iter().map(|tool| tool.name).collect();
+        assert!(names.iter().any(|name| name == "plan") && names.iter().any(|name| name == "place"), "{names:?}");
     }
 
     #[test]
@@ -1339,22 +1918,297 @@ mod tests {
 
     /// A run with nothing on the screen.
     fn a_run() -> Run {
-        Run {
+        Run::new("ru", Mode::Do, false, "ответь Ане".into(), String::new())
+    }
+
+    /// Finding 47: a command stopped while Dexter's session opens is stopped, not failed.
+    #[test]
+    fn a_session_cut_while_it_opens_is_a_stop() {
+        let run = a_run();
+        let failed = || NoSession::Begin("cancelled".into());
+        assert!(matches!(no_session(failed(), &run), Ended::Failed(_)), "nobody stopped it");
+        run.cancel.cancel();
+        assert!(matches!(no_session(failed(), &run), Ended::Cut));
+        assert!(matches!(no_session(NoSession::Open("closed".into()), &run), Ended::Cut));
+    }
+
+    /// The executor in a talk layer of its own, with no screen server and no model: a run it begins fails at once.
+    fn an_executor() -> (Arc<TalkLayer>, Arc<TouchExecutor>) {
+        executor_in(TalkLayer::new(None, crate::core::events::EventBus::new()))
+    }
+
+    /// The executor in a talk layer whose event log is written.
+    fn a_written_executor() -> (Arc<TalkLayer>, Arc<TouchExecutor>, Arc<crate::storage::Db>) {
+        let db = Arc::new(crate::storage::Db::memory());
+        let (layer, executor) = executor_in(TalkLayer::new(Some(db.clone()), crate::core::events::EventBus::new()));
+        (layer, executor, db)
+    }
+
+    /// `work.acted` as written, in order: the act and who made it.
+    fn acts_written(db: &crate::storage::Db) -> Vec<(String, String)> {
+        let filter =
+            crate::course::Filter { kinds: vec![crate::course::kinds::WORK_ACTED.into()], ..Default::default() };
+        let mut rows = crate::course::read(db, &filter).unwrap();
+        rows.sort_by_key(|row| row.id);
+        rows.into_iter()
+            .map(|row| {
+                let data = row.event.data.unwrap_or_default();
+                let word = |key: &str| data.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+                (word("act"), word("by"))
+            })
+            .collect()
+    }
+
+    fn executor_in(layer: Arc<TalkLayer>) -> (Arc<TalkLayer>, Arc<TouchExecutor>) {
+        let executor = Arc::new_cyclic(|me| TouchExecutor {
+            me: me.clone(),
+            layer: Arc::downgrade(&layer),
+            dialog: Weak::new(),
+            service: Weak::new(),
+            reporter: OnceLock::new(),
+            staged: Mutex::new(HashMap::new()),
+            runs: Mutex::new(HashMap::new()),
+            waiting: Mutex::new(HashMap::new()),
+            told: Mutex::new(HashMap::new()),
+            kept: Mutex::new(HashMap::new()),
+            looks: AtomicU64::new(0),
+        });
+        layer.add_executor(executor.clone());
+        (layer, executor)
+    }
+
+    /// A screen work the layer keeps going, its run on `touch<id>`.
+    fn a_screen_work(layer: &TalkLayer) -> Work {
+        let work = layer.works.create(NewWork {
+            kind: TOUCH,
+            face: None,
+            executor: TOUCH_EXECUTOR.into(),
+            target: None,
+            title: "Ответить Ане".into(),
+            brief: "ответь Ане".into(),
+            origin: Origin::computer(crate::talk::origin::Activator::Button),
+            again: false,
+        });
+        layer
+            .works
+            .update(&work.id, |work| {
+                work.state = WorkState::Working;
+                work.target = Some(format!("touch{}", work.id));
+            })
+            .unwrap()
+    }
+
+    fn kept(steps: u32) -> Kept {
+        Kept {
+            text: "ответь Ане".into(),
             lang: "ru",
-            cancel: CancellationToken::new(),
-            line: Mutex::new(None),
-            from_phone: false,
-            doing: Mutex::new(Doing::Thinking),
-            added: Mutex::new(Vec::new()),
-            planning: AtomicBool::new(false),
-            heard: tokio::sync::Notify::new(),
-            steps: AtomicU32::new(0),
-            most: AtomicU32::new(0),
-            trail: Mutex::new(Vec::new()),
-            frame_size: Mutex::new(None),
             mode: Mode::Do,
-            marks: Mutex::new((Vec::new(), None)),
+            from_phone: false,
+            trail: vec!["Открываю «Почта»".into(), "Открываю письмо · 3 с".into()],
+            steps,
+            acts: steps + 2,
+            added: vec!["и закрой вкладку".into()],
+            allowed: Allowed { online: true, ..Allowed::default() },
         }
+    }
+
+    /// Б9, step 1: a held work goes on from its next step, with what was done, the words since and what was allowed;
+    /// while another work acts on the screen it does not, and says why.
+    #[tokio::test]
+    async fn a_held_work_goes_on_from_its_next_step_with_what_was_done() {
+        let (layer, executor) = an_executor();
+        let work = a_screen_work(&layer);
+        let target = work.target.clone().unwrap();
+        locked(&executor.kept).insert(target.clone(), kept(3));
+        assert!(executor.pausable(&work), "a held one goes on");
+        locked(&executor.runs).insert("touch-other".into(), Arc::new(a_run()));
+        let busy = executor.go_on_saying(&work, "нет, второе письмо");
+        assert_eq!(busy, Err(pack::of("ru").screen.busy.to_string()));
+        assert!(locked(&executor.kept).contains_key(&target), "kept for later");
+        locked(&executor.runs).remove("touch-other");
+        executor.go_on_saying(&work, "нет, второе письмо").unwrap();
+        let run = locked(&executor.runs).get(&target).cloned().expect("a run goes on");
+        assert_eq!(run.first, 3);
+        assert_eq!(run.steps.load(Ordering::Relaxed), 3);
+        assert_eq!(run.acts.load(Ordering::Relaxed), 5, "the acts before the hold count on to the limit");
+        assert_eq!(*locked(&run.added), ["и закрой вкладку", "нет, второе письмо"]);
+        assert!(locked(&run.allowed).online, "the cloud model is not asked again");
+        let before = run.before.clone().unwrap();
+        assert!(before.contains("after 3 steps") && before.contains("- Открываю письмо · 3 с"), "{before}");
+        assert!(!locked(&executor.kept).contains_key(&target));
+    }
+
+    #[tokio::test]
+    async fn a_person_holds_the_run_and_a_cancel_lets_the_kept_one_go() {
+        let (layer, executor) = an_executor();
+        let work = a_screen_work(&layer);
+        let target = work.target.clone().unwrap();
+        let run = Arc::new(a_run());
+        locked(&executor.runs).insert(target.clone(), run.clone());
+        assert!(executor.pausable(&work));
+        assert!(executor.pause(&work));
+        assert!(run.held.load(Ordering::Relaxed) && run.cancel.is_cancelled(), "cut where it is, to be kept");
+        locked(&executor.runs).remove(&target);
+        locked(&executor.kept).insert(target.clone(), kept(2));
+        assert!(executor.stop(&work), "a held one is cancelled");
+        assert!(!locked(&executor.kept).contains_key(&target));
+        assert!(!executor.pausable(&work), "nothing left to go on with");
+        let tried = Arc::new(Run::new("ru", Mode::Try, false, String::new(), String::new()));
+        locked(&executor.runs).insert(target.clone(), tried);
+        assert!(!executor.pausable(&work), "a try of the page is not held");
+    }
+
+    /// Layer 4 of docs/plans/continuous-talk-b9-fixes.md (the owner's check 100 of 20.12: no screen work kept a plan,
+    /// so none told its steps): a task of two steps or more sends its plan first, and from the third act with none, the
+    /// act's answer reminds the planner.
+    #[test]
+    fn a_task_of_two_steps_keeps_a_plan_and_the_third_act_with_none_is_reminded() {
+        assert_eq!(plan_reminder(1, false), None);
+        assert_eq!(plan_reminder(2, false), None);
+        assert_eq!(plan_reminder(3, false), Some(PLAN_REMINDER));
+        assert_eq!(plan_reminder(7, false), Some(PLAN_REMINDER));
+        assert_eq!(plan_reminder(3, true), None, "a plan kept");
+        let rules = prompt::system("ru", "");
+        assert!(rules.contains("For a task of two steps or more, send your plan with plan first"), "{rules}");
+        let plan = own_tools(Mode::Do).into_iter().find(|tool| tool.name == "plan").expect("the plan tool");
+        assert!(plan.description.contains("first for a task of two steps or more"), "{}", plan.description);
+    }
+
+    /// The planner stopped at the person's words: the work is held, its words are its line, and what it did is kept.
+    #[tokio::test]
+    async fn the_planners_stop_holds_the_work_with_its_words() {
+        let (layer, executor) = an_executor();
+        let work = a_screen_work(&layer);
+        let target = work.target.clone().unwrap();
+        let run = a_run();
+        locked(&run.trail).push("Открываю «Почта»".into());
+        run.steps.store(1, Ordering::Relaxed);
+        let said = Some("Остановилась на письме Ане.".to_string());
+        executor.keep_held(&target, &work, "ответь Ане", &run, said, None, HeldBy::Doer);
+        let held = layer.works.get(&work.id).unwrap();
+        assert_eq!(held.state, WorkState::Paused);
+        assert_eq!(held.result.as_ref().map(|result| result.line.as_str()), Some("Остановилась на письме Ане."));
+        assert_eq!(locked(&executor.kept).get(&target).map(|kept| kept.steps), Some(1));
+        let now = executor.held_now().expect("held");
+        assert_eq!(now.work.as_deref(), Some(work.id.as_str()));
+        assert_eq!(now.line.as_deref(), Some("Открываю «Почта»"));
+    }
+
+    /// The person took the mouse (ScreenWave, decision 2): the work is held as a «стоп» holds it — the same state, the
+    /// same line, what it did kept to go on —, and «продолжай» or «отмени» act on it as on any held work. One pause.
+    #[tokio::test]
+    async fn the_persons_mouse_holds_the_work_as_a_stop_does() {
+        let (layer, executor) = an_executor();
+        let work = a_screen_work(&layer);
+        let target = work.target.clone().unwrap();
+        let run = a_run();
+        locked(&run.trail).push("Открываю «Почта»".into());
+        run.steps.store(2, Ordering::Relaxed);
+        executor.keep_held(&target, &work, "ответь Ане", &run, None, None, HeldBy::Mouse);
+        let held = layer.works.get(&work.id).unwrap();
+        assert_eq!(held.state, WorkState::Paused);
+        assert_eq!(held.result.as_ref().map(|result| result.line.as_str()), Some("На паузе: ответить Ане."));
+        assert_eq!(locked(&executor.kept).get(&target).map(|kept| kept.steps), Some(2));
+        assert_eq!(executor.held_now().and_then(|now| now.work).as_deref(), Some(work.id.as_str()));
+        // «Отмени»: it ends, and what it kept to go on is let go.
+        assert!(executor.stop(&held));
+        assert!(locked(&executor.kept).is_empty());
+    }
+
+    /// A run of `work` that acts now, as the executor keeps it.
+    fn acting_run(executor: &TouchExecutor, work: &Work) -> Arc<Run> {
+        let run = Arc::new(Run::new("ru", Mode::Do, false, "ответь Ане".into(), work.id.clone()));
+        locked(&executor.runs).insert(work.target.clone().unwrap(), run.clone());
+        run
+    }
+
+    /// Fix 24 (recheck 119: the owner moved the mouse and the work ended `stopped`): Dexter's session closed before any
+    /// frame said the person took the mouse. With the pointer moved by the person since the last act the work is held by
+    /// the mouse, with no sign of it by the session; never stopped. Dexter's own words hold it by the mouse whatever
+    /// the pointer did.
+    #[tokio::test]
+    async fn a_session_closed_before_a_frame_says_it_holds_the_work_by_the_mouse() {
+        let frame = |text: &str, failed: bool| Frame { text: text.into(), jpeg: None, failed };
+        assert_eq!(session_end(None, false, || true), None, "an open session goes on, whatever the pointer did");
+        assert_eq!(session_end(Some(&frame("clicked at (10, 20)", false)), false, || true), None);
+        assert_eq!(session_end(None, true, || true), Some(Ended::Taken), "closed, and the pointer moved");
+        assert_eq!(session_end(None, true, || false), Some(Ended::SessionOver), "closed, no sign of the mouse");
+        let refused =
+            frame("the session ended (session failed: server gone). Call close, then act to start a new session", true);
+        assert_eq!(session_end(Some(&refused), false, || true), Some(Ended::Taken));
+        assert_eq!(session_end(Some(&refused), false, || false), Some(Ended::SessionOver));
+        let lost = frame(
+            "news: session failed: Dexter can no longer see the user's mouse, so it stopped. Ask the user before you \
+             go on. Then call close, and the next act opens a new session",
+            false,
+        );
+        assert_eq!(session_end(Some(&lost), false, || false), Some(Ended::Taken), "Dexter's words are enough");
+
+        let (layer, executor, db) = a_written_executor();
+        let work = a_screen_work(&layer);
+        let run = acting_run(&executor, &work);
+        let ended = session_end(None, true, || true).unwrap();
+        executor.finish(&work.target.clone().unwrap(), &work, "ответь Ане", &run, Err(ended));
+        assert_eq!(layer.works.get(&work.id).unwrap().state, WorkState::Paused, "held, not stopped");
+        assert!(executor.held_now().is_some(), "kept to go on");
+        let other = a_screen_work(&layer);
+        let run = acting_run(&executor, &other);
+        executor.finish(&other.target.clone().unwrap(), &other, "ответь Ане", &run, Err(Ended::SessionOver));
+        assert_eq!(layer.works.get(&other.id).unwrap().state, WorkState::Paused);
+        assert_eq!(acts_written(&db), [("pause".into(), "mouse".into()), ("pause".into(), "session".into())]);
+    }
+
+    /// Fix 27: every way a screen work ends writes its act with who made it — the island's «Стоп» (a button), Escape
+    /// twice, the planner's own stop, the limit —; an act of the talk layer writes its own, so a cut with nobody named
+    /// writes none.
+    #[tokio::test]
+    async fn every_end_of_a_screen_work_names_its_cause() {
+        let (layer, executor, db) = a_written_executor();
+        let end = |outcome: Result<String, Ended>, how: &dyn Fn(&Run)| {
+            let work = a_screen_work(&layer);
+            let run = acting_run(&executor, &work);
+            how(&run);
+            executor.finish(&work.target.clone().unwrap(), &work, "ответь Ане", &run, outcome);
+            layer.works.get(&work.id).unwrap().state
+        };
+        // The island's «Стоп»: `POST /api/v1/touch/stop`.
+        let stopped = end(Err(Ended::Cut), &|_| {
+            assert!(executor.stop_all(Some(ActBy::Button)));
+        });
+        assert_eq!(stopped, WorkState::Stopped);
+        // Escape twice: the app calls the acting work's stop by Escape.
+        let escaped = end(Err(Ended::Cut), &|run| cut(&run.cancel, &run.stop_by, Some(ActBy::Escape)));
+        assert_eq!(escaped, WorkState::Stopped);
+        // The talk layer's act (it writes its own), or the gateway stops: nothing more.
+        end(Err(Ended::Cut), &|run| run.cancel.cancel());
+        end(Err(Ended::Stopped(Some("Хорошо, не отвечаю.".into()))), &|_| {});
+        let limit = end(Err(Ended::Limit("Команда дошла до предела в 10 действий.".into())), &|_| {});
+        assert_eq!(limit, WorkState::Failed);
+        assert_eq!(
+            acts_written(&db),
+            [
+                ("cancel".into(), "button".into()),
+                ("cancel".into(), "escape".into()),
+                ("cancel".into(), "doer".into()),
+                ("cancel".into(), "limit".into())
+            ]
+        );
+    }
+
+    /// Fix 28 (recheck 126: at a limit of 10 a work made 13 acts, the limit counted the planner's rounds): the limit
+    /// counts acts, and the act past it is not done; the end says it in acts.
+    #[test]
+    fn the_limit_counts_acts_and_the_one_past_it_ends_the_work() {
+        let run = a_run();
+        run.most.store(10, Ordering::Relaxed);
+        run.steps.store(25, Ordering::Relaxed);
+        run.acts.store(9, Ordering::Relaxed);
+        assert_eq!(out_of_acts(&run), None, "looks are free: 25 rounds, 9 acts");
+        run.acts.store(10, Ordering::Relaxed);
+        let Some(Ended::Limit(why)) = out_of_acts(&run) else { panic!("the eleventh act is past the limit") };
+        assert!(why.contains("действий") && why.contains("10"), "{why}");
+        run.most.store(0, Ordering::Relaxed);
+        assert_eq!(out_of_acts(&run), None, "no limit known yet");
     }
 
     fn adds(messages: &[LlmMessage], words: &str) -> bool {
@@ -1409,13 +2263,27 @@ mod tests {
 
     #[test]
     fn the_planner_has_act_and_duowaves_own_tools() {
-        let names: Vec<&str> = ["open_app", "type_text", "ask_person", "finish"].to_vec();
+        let names: Vec<&str> = ["open_app", "type_text", "ask_person", "finish", "stop"].to_vec();
         let act = LlmTool { name: "act".into(), description: String::new(), parameters: json!({}) };
         let fake = |act: LlmTool| -> Vec<String> {
             let mut all = vec![act.name.clone()];
             all.extend(names.iter().map(|name| name.to_string()));
             all
         };
-        assert_eq!(fake(act), ["act", "open_app", "type_text", "ask_person", "finish"]);
+        assert_eq!(fake(act), ["act", "open_app", "type_text", "ask_person", "finish", "stop"]);
+    }
+
+    /// The owner's choice of 21.12: the island counts the plan's entries, «шаг 2 из 4», never the acts a work may take,
+    /// and shows the limit only from three acts left.
+    #[test]
+    fn the_island_counts_by_the_plan_and_shows_the_limit_only_at_its_edge() {
+        assert_eq!(Count::of(Some((1, 4)), 7, 30), Count { plan: Some((1, 4)), left: None });
+        assert_eq!(Count::of(Some((0, 1)), 0, 30), Count::default(), "one entry: no number");
+        assert_eq!(Count::of(None, 3, 30), Count::default(), "before its plan: no number");
+        assert_eq!(Count::of(None, 27, 30), Count { plan: None, left: Some(3) });
+        assert_eq!(Count::of(Some((5, 4)), 29, 30), Count { plan: Some((4, 4)), left: Some(1) });
+        assert_eq!(Count::of(None, 26, 30).left, None, "four left: far from the edge");
+        assert_eq!(Count::of(None, 30, 30).left, None);
+        assert_eq!(Count::of(None, 5, 0).left, None, "no limit");
     }
 }

@@ -140,6 +140,13 @@ const vi: PartialTranslation<typeof ru> = {
     changeAction: 'Đổi mật khẩu',
     signOut: 'Đăng xuất',
     signOutEverywhere: 'Đăng xuất ở mọi nơi',
+    tabPeople: 'Người',
+    tabOutside: 'Bên ngoài',
+    tabPermissions: 'Quyền',
+    permissionsMissing: (n: number) => `Chưa cho phép: ${n}`,
+    passwordTitle: 'Mật khẩu',
+    signOutTitle: 'Nơi bạn đang đăng nhập',
+    signOutAbout: 'Bảng điều khiển có thể đang mở trên các thiết bị khác của bạn. “Đăng xuất ở mọi nơi” sẽ đóng nó trên tất cả cùng lúc.',
     // «Home networks» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'Mạng của Ngôi nhà',
     homeNetworksAbout:

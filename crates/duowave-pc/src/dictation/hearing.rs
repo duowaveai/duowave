@@ -14,6 +14,7 @@ use crate::settings::definitions::DictationHearing;
 use crate::speech::asr::local::supervisor::LocalAsr;
 use crate::speech::asr::speech_recognizer::SpeechRecognizer;
 use crate::speech::cloud_speech::CloudSpeech;
+use crate::speech::cloud_speech::Side;
 
 /// What can hear on this gateway.
 #[derive(Clone, Default)]
@@ -57,10 +58,20 @@ pub struct Chosen {
     pub model: String,
 }
 
+/// «Как в разговоре» as what hears now: this computer when talk hears here, the cloud when talk hears there.
+pub fn resolve(choice: DictationHearing, talk: Side) -> DictationHearing {
+    match (choice, talk) {
+        (DictationHearing::Talk, Side::Cloud) => DictationHearing::Cloud,
+        (DictationHearing::Talk, _) => DictationHearing::Home,
+        (chosen, _) => chosen,
+    }
+}
+
 impl Hearings {
+    /// What hears for a choice, `Talk` resolved first ([`resolve`]); an unresolved one hears at home.
     pub fn choose(&self, choice: DictationHearing) -> Result<Chosen, Deaf> {
         match choice {
-            DictationHearing::Home => {
+            DictationHearing::Home | DictationHearing::Talk => {
                 #[cfg(test)]
                 if let Some((recognizer, model)) = &self.test {
                     return Ok(Chosen { recognizer: recognizer.clone(), at_home: true, model: model.clone() });
@@ -109,5 +120,18 @@ impl Recognizer for Cloud {
 
     fn ready(&self) -> bool {
         self.0.available()
+    }
+}
+
+#[cfg(test)]
+mod resolve_tests {
+    use super::*;
+
+    #[test]
+    fn as_in_talk_hears_where_talk_hears_and_a_choice_of_its_own_stays() {
+        assert_eq!(resolve(DictationHearing::Talk, Side::Cloud), DictationHearing::Cloud);
+        assert_eq!(resolve(DictationHearing::Talk, Side::Here), DictationHearing::Home);
+        assert_eq!(resolve(DictationHearing::Home, Side::Cloud), DictationHearing::Home);
+        assert_eq!(resolve(DictationHearing::Cloud, Side::Here), DictationHearing::Cloud);
     }
 }

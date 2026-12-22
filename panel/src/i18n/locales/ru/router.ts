@@ -114,7 +114,7 @@ export default {
     seatBackground: 'Фон',
     seatAgent: 'Агент',
     seatSense: 'Чутьё',
-    seatTouch: 'Управление экраном',
+    seatTouch: 'ScreenWave',
     reasonSeat: 'модель места',
     reasonBackup: 'подхватила «Запасная»',
     reasonCommand: 'правило: команда',

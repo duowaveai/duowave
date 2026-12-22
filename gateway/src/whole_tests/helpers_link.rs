@@ -864,7 +864,7 @@ async fn a_phones_dictation_goes_through_its_line_and_up_cancel_keeps_nothing() 
 
         fn recognize(&self, _pcm: Vec<i16>) -> futures::future::BoxFuture<'static, Result<Recognized, String>> {
             let text = self.0.lock().unwrap().pop_front().unwrap_or_default().to_string();
-            Box::pin(async move { Ok(Recognized { text, language: Some("ru".into()) }) })
+            Box::pin(async move { Ok(Recognized { text, language: Some("ru".into()), model: None }) })
         }
     }
 

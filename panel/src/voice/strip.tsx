@@ -129,6 +129,12 @@ export function stripNow(): StripMessage | null {
     return hideAt && Date.now() > hideAt ? null : current;
 }
 
+/** Every change of the strip (voice/call.ts takes the words of the talk from it). */
+export function onStrip(listener: Listener): () => void {
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+}
+
 export function useStrip(): StripMessage | null {
     const [message, setMessage] = useState<StripMessage | null>(stripNow);
     useEffect(() => {
@@ -224,11 +230,20 @@ export function pillOf(message: StripMessage): PillView {
     return view;
 }
 
+/** What is heard and answered stands with DiVi, in a call or as one phrase (voice/phrase.ts), never on the pill (the
+ * owner, 22.12: «чёрную полосу уберём»). */
+const TALK: ReadonlyArray<StripMessage['kind']> = ['listen', 'answer'];
+/** While she stands there, her panel tells these too. */
+const CALLS: ReadonlyArray<StripMessage['kind']> = ['hold', 'note'];
+
 /** Полоса над доком: пилюля. Пусто — её нет. */
-export function VoiceStrip({ chatOpen = false }: { chatOpen?: boolean }) {
+export function VoiceStrip({ chatOpen = false, calling = false }: { chatOpen?: boolean; calling?: boolean }) {
     const message = useStrip();
     const shown = useWorksShown();
-    if (!message) return null;
+    if (!message || TALK.includes(message.kind)) return null;
+    // While a call goes on (and until the ear says it is over), its panel tells what went wrong too (owner, 22.12: the
+    // pill lay over the call's line, and its «×» closed the pill, not the call).
+    if (calling && CALLS.includes(message.kind)) return null;
     // A question about a work whose card the open conversation shows with its buttons is asked there, not over it.
     if (message.work && shown(message.work)) return null;
     // The chat already shows these words. The pill still comes while the microphone waits for an answer (`wait`).

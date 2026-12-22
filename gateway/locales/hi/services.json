@@ -1029,5 +1029,12 @@
   "paste_app_s": "ऐप का Client ID पेस्ट करें।",
   "this_service_also": "इस सेवा को ऐप का Client Secret भी चाहिए।",
   "this_does_not_look_like_directory": "यह डायरेक्टरी जैसी नहीं दिखती: Directory (tenant) ID या संगठन का डोमेन पेस्ट करें।",
-  "go_back_to": "DuoWave विंडो पर वापस जाएँ।"
+  "go_back_to": "DuoWave विंडो पर वापस जाएँ।",
+  "meeting_notes_are_off": "मीटिंग नोट्स बंद हैं। इन्हें सेटिंग्स में चालू करें।",
+  "setup_field_is_wrong": "पहले कदम: ‘’{field}’’ फ़ील्ड सही नहीं है।",
+  "setup_is_for_people": "पहले कदम एक इंसान पूरे करता है, कोई कुंजी नहीं।",
+  "linux_firewall_none": "कोई फ़ायरवॉल इस कंप्यूटर को बंद नहीं करता, कुछ खोलने की ज़रूरत नहीं।",
+  "linux_firewall_declined": "पासवर्ड विंडो बंद कर दी गई। फ़ायरवॉल में कोई बदलाव नहीं हुआ।",
+  "linux_firewall_failed": "फ़ायरवॉल ने नियम स्वीकार नहीं किया: {said}",
+  "linux_firewall_no_pkexec": "पासवर्ड विंडो (pkexec) नहीं खुली: {error}"
 }

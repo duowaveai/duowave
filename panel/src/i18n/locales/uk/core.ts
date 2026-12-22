@@ -6,7 +6,7 @@ const uk: PartialTranslation<typeof ru> = {
     // words.ts: English has no cases — every form is the same.
     device: () => 'колонка',
     assistantStation: 'Колонка',
-    assistantComputer: 'Deevi',
+    assistantComputer: 'ДіВі',
     examplePhraseStation: 'Увімкни джазове радіо',
     examplePhraseComputer: 'Яка завтра погода?',
     clockOwnerStation: 'колонки',

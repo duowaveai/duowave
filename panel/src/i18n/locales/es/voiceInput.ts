@@ -77,10 +77,7 @@ const es: PartialTranslation<typeof ru> = {
     keyIsSearch: 'Este atajo abre la búsqueda. Elige otro.',
     keySpace: 'Espacio',
 
-    micFirstTitle: 'O habla con el micrófono de este equipo',
-    micFirstText: 'No necesitas altavoz: pulsa «Hablar» y pregunta, y DuoWave responde con la voz del equipo. La memoria, las apps y el personaje siguen igual.',
     enabling: 'Activando…',
-    talkWithMic: 'Hablar con el micrófono',
 
     // The computer's voice: the DuoWave app's ear and voice on this Mac (AppVoiceCard).
     appCardTitle: 'Voz del equipo',
@@ -100,6 +97,10 @@ const es: PartialTranslation<typeof ru> = {
     bargeText: 'Mientras el equipo habla, di «suficiente» o una nueva pregunta.',
     aloudTitle: 'Responder en voz alta',
     aloudText: 'El equipo dice sus respuestas en voz alta. Si lo apagas, se ven en la isla y una notificación avisa cuando un trabajo termina.',
+    afterAnswerTitle: 'Seguir hablando tras la respuesta',
+    afterAnswerText: 'Después de responder, el ordenador sigue escuchando, sin tecla. La conversación termina tras un minuto de silencio o si dices «eso es todo».',
+    stepNewsTitle: 'Novedades de los pasos',
+    stepNewsText: 'Mientras avanza una tarea, el equipo dice qué paso ya está hecho y qué palabras tuyas entraron en su plan. En una conversación lo dice siempre.',
     bargeNeedsCheck: 'Se activa después de la comprobación del eco.',
     stripTitle: 'Isla en la parte superior de la pantalla',
     stripText: 'Mientras esté activada, una línea fina aparece en la parte superior de la pantalla y se abre cuando el equipo escucha, piensa o responde. Desactivada, no se muestra nada ahí.',
@@ -111,6 +112,7 @@ const es: PartialTranslation<typeof ru> = {
     wordExperimental: 'Función experimental',
     keyEverywhere: (key: string) => `${key} funciona en cualquier programa: pulsa y habla, o mantenla pulsada como un walkie-talkie.`,
     keyTaken: 'Otro programa usa esta tecla. Elige otra.',
+    keyDictation: 'El dictado ya usa esta tecla. Elige otra.',
     keyNotGlobal: 'Esta tecla no funciona en todos los programas. Usa una combinación con ⌥, ⌃, ⇧ o ⌘ y una letra, un dígito o Espacio.',
     activationTitle: 'Cómo funciona la tecla',
     activationHoldOrToggle: 'Mantener o pulsar',

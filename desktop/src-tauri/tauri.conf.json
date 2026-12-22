@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "DuoWave",
-  "version": "0.39.0",
+  "version": "0.40.0",
   "identifier": "app.duowave.desktop",
   "build": {
     "frontendDist": "../src",
@@ -45,7 +45,9 @@
       "../../tts-server/requirements.txt": "tts-server/requirements.txt",
       "../../tts-server/requirements-piper.txt": "tts-server/requirements-piper.txt",
       "../../assets/silero_vad.onnx": "assets/silero_vad.onnx",
-      "../../assets/SILERO_VAD_LICENSE": "assets/SILERO_VAD_LICENSE"
+      "../../assets/SILERO_VAD_LICENSE": "assets/SILERO_VAD_LICENSE",
+      "../../assets/smart-turn-v3.2-cpu.onnx": "assets/smart-turn-v3.2-cpu.onnx",
+      "../../assets/SMART_TURN_LICENSE": "assets/SMART_TURN_LICENSE"
     },
     "externalBin": ["binaries/uv"],
     "createUpdaterArtifacts": false,

@@ -1,11 +1,7 @@
-/* «Приложения» of the one interface (docs/plans/one-interface.md, stage 5; boards `PcDesk`, `PcList`, `PcCatalog`,
-   `PhApps`, `PcWindow`): the switch, the desk as a list on a phone, the list of what is installed, the catalog and the
+/* «Стол», «Мои» and «Каталог» (docs/plans/simpler-hub.md, stage 2; earlier docs/plans/one-interface.md, stage 5; boards
+   `PcDesk`, `PcList`, `PcCatalog`, `PhApps`, `PcWindow`): the desk as a list on a phone, the list of what is installed, the catalog and the
    parts of the apps' windows. The kit has no part for these; they use its tokens only. The desk's own look stays in
    ui/desk.css (decision 5). */
-
-/* ─── The switch «Стол · Список · Каталог» ─────────────────────── */
-.k-apps-top-switch { display: flex; align-items: center; min-width: 0; }
-.k-apps-phone-switch { display: none; }
 
 /* ─── The places ───────────────────────────────────────────────── */
 .k-place.k-apps-list { max-width: 920px; }
@@ -33,7 +29,6 @@
     background-size: 24px 24px;
 }
 html[data-backdrop='on'] .k-apps-desk-scroll { background-color: transparent; background-image: none; }
-.k-apps-desk-widgets { width: 100%; max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .k-apps-desk-hint {
     flex: none;
     align-self: center;
@@ -46,7 +41,6 @@ html[data-backdrop='on'] .k-apps-desk-scroll { background-color: transparent; ba
     color: var(--k-sub);
     text-align: center;
 }
-.k-apps-make-row { flex: none; width: 100%; max-width: 664px; margin: 0 auto; box-sizing: border-box; padding: 8px 12px 0; }
 
 /* ─── «Список» (board `PcList`) ────────────────────────────────── */
 .k-apps-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
@@ -87,7 +81,6 @@ html[data-backdrop='on'] .k-apps-desk-scroll { background-color: transparent; ba
     overflow-wrap: anywhere;
 }
 .k-apps-codes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.k-apps-row-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .k-apps-said { display: block; margin-top: 2px; }
 .k-apps-said.is-warn { color: var(--k-warn); }
 .k-apps-thumb { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -296,11 +289,6 @@ html[data-backdrop='on'] .k-apps-desk-scroll { background-color: transparent; ba
 @media (prefers-reduced-motion: reduce) { .k-apps-fit-tile { transition: none; } }
 /* The widget of the draft stands on the tile itself: no frame of its own inside it. */
 .k-apps-fit-tile > .widget-agent-preview > .widget { border: 0; box-shadow: none; padding: 0; background: transparent; }
-/* A card with its own look stands twice, side by side or one under the other on a narrow stand: «Просто, в теме» and
-   «Нарядно», each under its chip. The picked one has the chosen ring. */
-.k-apps-looks { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; gap: 16px 20px; min-width: 0; max-width: 100%; }
-.k-apps-look { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; max-width: 100%; }
-.k-apps-look.is-picked > .k-apps-fit-tile { box-shadow: var(--k-shadow-widget), var(--k-ring-strong); }
 .k-apps-block { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border-radius: var(--k-r-card); background: var(--k-surface); box-shadow: var(--k-ring); }
 .k-apps-block b { font-weight: 500; color: var(--k-text); }
 .k-apps-lock { display: flex; align-items: flex-start; gap: 6px; }
@@ -345,9 +333,6 @@ html[data-backdrop='on'] .k-apps-desk-scroll { background-color: transparent; ba
 /* ─── Phone and narrow windows ─────────────────────────────────── */
 @media (max-width: 760px) {
     /* The top bar has no left part on a phone: the switch stands at the top of the place (board `PhApps`). */
-    .k-apps-top-switch { display: none; }
-    .k-apps-phone-switch { display: block; }
-    .k-apps-phone > .k-apps-phone-switch { flex: none; padding: 4px 12px 0; }
     .k-apps-desk-scroll { margin-top: 10px; padding: 12px; }
     .k-place.k-apps-catalog { padding-top: 12px; }
     .k-apps-h2 { font-size: 20px; line-height: 26px; }
@@ -358,4 +343,15 @@ html[data-backdrop='on'] .k-apps-desk-scroll { background-color: transparent; ba
 }
 @media (max-width: 1100px) and (min-width: 761px) {
     .k-apps-fit { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* What is done by the clock (screens/plugins.tsx, TimedRow): the next time as a calendar leaf, the row, its buttons. */
+.k-timed-leaf { flex: none; display: grid; place-items: center; align-content: center; gap: 1px; min-width: 62px; min-height: 48px; padding: 4px 8px; box-sizing: border-box; border-radius: var(--k-r-inner); background: var(--k-chip); color: var(--k-sub); font-size: 11px; line-height: 14px; }
+.k-timed-leaf b { color: var(--k-text); font-size: 15px; line-height: 19px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.k-timed.is-off .k-timed-leaf, .k-timed.is-off .k-row-main { opacity: 0.6; }
+.k-timed .k-row-note { display: block; }
+@media (max-width: 760px) {
+    .k-timed { flex-wrap: wrap; row-gap: 4px; }
+    .k-timed > .k-row-main { flex: 1 1 calc(100% - 90px); }
+    .k-timed > .k-row-end { width: 100%; justify-content: flex-end; }
 }

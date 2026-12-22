@@ -353,7 +353,12 @@ mod tests {
             if says.is_empty() {
                 anyhow::bail!("the model is not loaded");
             }
-            Ok(Heard { text: says.remove(0).to_string(), language: Some("ru".into()), words: Vec::new() })
+            Ok(Heard {
+                text: says.remove(0).to_string(),
+                language: Some("ru".into()),
+                language_by: None,
+                words: Vec::new(),
+            })
         }
 
         fn ready(&self) -> bool {

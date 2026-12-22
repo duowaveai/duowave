@@ -145,6 +145,12 @@ fn kind_of(input: &Map<String, Value>, key: &str) -> Option<EntityKind> {
     input.get(key).and_then(Value::as_str).and_then(EntityKind::parse).filter(|kind| *kind != EntityKind::Household)
 }
 
+/// The acts' own lines in the phrase's language.
+fn told_words(context: &ToolContext) -> &'static crate::thinking::words::ToldWords {
+    let lang = context.origin.as_ref().and_then(|origin| origin.language.as_deref());
+    &crate::thinking::words::of_phrase(lang, "").told
+}
+
 fn run_remember(memory: &Arc<MemoryService>) -> ToolRun {
     let memory = Arc::downgrade(memory);
     Arc::new(move |input: Map<String, Value>, context: ToolContext| -> BoxFuture<'static, anyhow::Result<String>> {
@@ -168,7 +174,12 @@ fn run_remember(memory: &Arc<MemoryService>) -> ToolRun {
                 wish: input.get("wish").and_then(Value::as_bool).unwrap_or(false)
                     || super::commands::is_wish(&text_of(&input, "fact").unwrap_or_default()),
             };
-            Ok(match memory.remember(wanted, origin, Source::Model, Some(&context.principal)) {
+            let remembered = memory.remember(wanted, origin, Source::Model, Some(&context.principal));
+            // A fact kept is an act: its own line is said as it is (fix 4 of docs/plans/continuous-talk-b9-fixes.md).
+            if matches!(remembered, Ok(Remembered::Added { .. })) {
+                context.told.say(&told_words(&context).remembered);
+            }
+            Ok(match remembered {
                 Ok(Remembered::Added { fact, closed: Some(old) }) => {
                     format!("Remembered: {}. Closed the old fact: {}.", fact.text, old.text)
                 }
@@ -192,7 +203,10 @@ fn run_forget(memory: &Arc<MemoryService>) -> ToolRun {
             let what = text_of(&input, "what").ok_or_else(|| anyhow::anyhow!("what is empty"))?;
             let viewer = memory.viewer_for(&context.principal);
             Ok(match memory.forget(&what, &viewer, Some(&context.principal))? {
-                Some(fact) => format!("Closed: {}.", fact.text),
+                Some(fact) => {
+                    context.told.say(&told_words(&context).forgotten);
+                    format!("Closed: {}.", fact.text)
+                }
                 None => "Nothing like that is remembered.".to_string(),
             })
         })
@@ -248,6 +262,7 @@ mod tests {
             cancel: CancellationToken::new(),
             ear: None,
             origin: None,
+            told: Default::default(),
         }
     }
 
@@ -283,6 +298,30 @@ mod tests {
             "Closed: Маша — сестра Пети."
         );
         assert_eq!(call(&tools, "recall", json!({"query": "Маша"})).await.unwrap(), "Nothing remembered about that.");
+    }
+
+    /// Fix 4 of docs/plans/continuous-talk-b9-fixes.md: a fact kept or closed leaves its act's own line in the
+    /// phrase's language, said as it is; a fact known already, or nothing to close, leaves none.
+    #[tokio::test]
+    async fn a_fact_kept_or_closed_leaves_its_own_line_in_the_phrase_s_language() {
+        let memory = memory();
+        let tools = MemoryConnector::new(&memory).tools();
+        let run = |name: &str, input: Value, lang: &str| {
+            let tool = tools.iter().find(|tool| tool.tool.name == name).expect("offered");
+            let mut origin = crate::core::origin::Origin::computer(crate::talk::Activator::Text);
+            origin.language = Some(lang.to_string());
+            let context = ToolContext { origin: Some(origin), ..context() };
+            let told = context.told.clone();
+            let run = (tool.run)(input.as_object().unwrap().clone(), context);
+            async move {
+                run.await.unwrap();
+                told.take()
+            }
+        };
+        assert_eq!(run("remember", json!({"fact": "Любимый сыр — бри"}), "ru").await.as_deref(), Some("Запомнено."));
+        assert_eq!(run("remember", json!({"fact": "Любимый сыр — бри"}), "ru").await, None, "known already");
+        assert_eq!(run("forget", json!({"what": "сыр бри"}), "en").await.as_deref(), Some("Forgotten."));
+        assert_eq!(run("forget", json!({"what": "сыр бри"}), "en").await, None, "nothing to close");
     }
 
     /// Hand check 05.12: «Запомни, что я хочу…» was kept as a plain fact. A wish is kept as a wish, told by the model

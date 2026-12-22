@@ -32,6 +32,7 @@ const vi: PartialTranslation<typeof ru> = {
     entryWorking: 'đang chạy…',
     entryWaits: 'đang chờ bạn',
     entrySkipped: 'đã bỏ qua',
+    entryYours: 'từ bạn',
     stepOf: (done: number, total: number) => `${done}/${total}`,
     openWork: 'Mở Công việc',
     steps: 'Các bước',

@@ -69,6 +69,8 @@ pub struct Task {
     pub speaker: bool,
     /// When it came, ms.
     pub at: u64,
+    /// The live phrase's turn: one phrase, one act — a hand-over claims it (`TalkLayer::claim`). None for a batch.
+    pub turn: Option<String>,
 }
 
 impl Task {
@@ -78,11 +80,12 @@ impl Task {
             text: phrase.text.trim().to_string(),
             origin: crate::talk::thinking::turn_of(phrase).origin.of(principal),
             person: phrase.who.person.clone().filter(|person| !person.is_empty()),
-            lang: phrase.lang.clone(),
+            lang: Some(crate::talk::thinking::language_of(phrase)),
             live: true,
             timer: false,
             speaker: matches!(phrase.place.kind, crate::door::Kind::Station | crate::door::Kind::Box),
             at: now_ms(),
+            turn: Some(phrase.turn.clone()),
         }
     }
 }
@@ -239,9 +242,21 @@ impl AgentFirst {
         if !may {
             question.options = vec!["self".into(), "think".into()];
         }
+        // One phrase, one act (М1, fix 14 of the recheck of 21.12): a hand-over claims the phrase's turn; one acted on
+        // by «Чутьё»'s act already (a work held, resumed, «какую?» asked) is not handed over too.
+        let claims = || {
+            let claimed = task.turn.as_deref().is_none_or(|turn| talk.claim(&device, turn, "agent"));
+            if !claimed {
+                talk.picked(&origin, &task.text, address::Pick::nowhere("sense", "acted"));
+            }
+            claimed
+        };
         // The words step: an agent's name.
         if may {
             if let Some(named) = talk.systems().and_then(|executor| executor.named_agent(&task.text)) {
+                if !claims() {
+                    return Verdict::Free;
+                }
                 self.write_words(&question);
                 let verdict = self.hand(talk, origin.clone(), &task.text, None, named.as_deref(), Why::Named, &id);
                 return picked_new(talk, &origin, &task.text, verdict, address::Pick::new_task("rules", None));
@@ -270,6 +285,12 @@ impl AgentFirst {
             answer.ms
         );
         let verdict = match answer.pick.as_deref() {
+            Some("agent") if may && sure >= agent_sure(talk) && !claims() => {
+                if let Some(journal) = &journal {
+                    journal.acted(Kind::Agent, &id, "acted");
+                }
+                return Verdict::Free;
+            }
             Some("agent") if may && sure >= agent_sure(talk) => {
                 // `to` a work the phrase goes on with: its words go there, not to a new work with the old task.
                 if let Some(to) = address_of(&answer) {
@@ -439,6 +460,7 @@ impl AgentFirst {
             timer: turn.events.iter().all(|event| event.kind == crate::inbox::EventKind::Timer),
             speaker: false,
             at: now_ms(),
+            turn: None,
         })
     }
 }
@@ -553,6 +575,35 @@ pub async fn check_and_write(
     Some(checked)
 }
 
+/// The small model's check for `act` (docs/plans/continuous-talk-b9.md, step 2) in the home's language, written to the
+/// course (`sense.check`, with `kind`). None: no small model is set.
+pub async fn check_act_and_write(
+    dialog: &Arc<crate::dialog::DialogService>,
+    settings: &Arc<crate::settings::SettingsService>,
+    db: Option<&Arc<crate::storage::db::Db>>,
+) -> Option<crate::dialog::sense_models::Checked> {
+    let lang = crate::locale::text::household_now()
+        .as_deref()
+        .and_then(crate::locale::normalize)
+        .unwrap_or_else(|| crate::locale::SOURCE.to_string());
+    let checked = crate::dialog::sense_models::check_small_act(dialog, settings, &lang).await?;
+    if let Some(db) = db {
+        let mut data = serde_json::to_value(&checked).unwrap_or_default();
+        if let Some(data) = data.as_object_mut() {
+            data.insert("kind".into(), serde_json::json!("act"));
+        }
+        let event = duowave_base::course::Event::new(
+            duowave_base::course::NONE.to_string(),
+            duowave_base::course::kinds::SENSE_CHECK,
+            duowave_base::course::DUOWAVE.to_string(),
+            duowave_base::course::How::Seen,
+        )
+        .data(data);
+        db.course().write(event);
+    }
+    Some(checked)
+}
+
 /// At the gateway's start: the small model is checked when it has no check of its own yet (a new model, or one set
 /// before this check existed).
 pub fn check_when_new(
@@ -569,6 +620,86 @@ pub fn check_when_new(
     let (dialog, settings) = (dialog.clone(), settings.clone());
     tokio::spawn(async move {
         check_and_write(&dialog, &settings, db.as_ref()).await;
+    });
+}
+
+/// The seat's check of a kind it takes once checked (`line`, layer 4; `screen`, layer 6 of
+/// docs/plans/continuous-talk-b9-fixes.md) in the home's language, written to the course (`sense.check`, with its
+/// `kind`). None: the seat has no model.
+pub async fn check_seat_and_write(
+    dialog: &Arc<crate::dialog::DialogService>,
+    settings: &Arc<crate::settings::SettingsService>,
+    db: Option<&Arc<crate::storage::db::Db>>,
+    kind: crate::sense::Kind,
+) -> Option<crate::dialog::sense_models::Checked> {
+    let lang = crate::locale::text::household_now()
+        .as_deref()
+        .and_then(crate::locale::normalize)
+        .unwrap_or_else(|| crate::locale::SOURCE.to_string());
+    let checked = crate::dialog::sense_models::check_seat(dialog, settings, kind, &lang).await?;
+    if let Some(db) = db {
+        let mut data = serde_json::to_value(&checked).unwrap_or_default();
+        if let Some(data) = data.as_object_mut() {
+            data.insert("kind".into(), serde_json::json!(kind.as_str()));
+            data.insert("by".into(), serde_json::json!("model"));
+        }
+        let event = duowave_base::course::Event::new(
+            duowave_base::course::NONE.to_string(),
+            duowave_base::course::kinds::SENSE_CHECK,
+            duowave_base::course::DUOWAVE.to_string(),
+            duowave_base::course::How::Seen,
+        )
+        .data(data);
+        db.course().write(event);
+    }
+    Some(checked)
+}
+
+/// The seat's checks as they are first needed (layers 4 and 6 of docs/plans/continuous-talk-b9-fixes.md): a kind's
+/// check of the model the seat stands on runs once in a process, when the kind is first asked of it — `line` at a
+/// work's first own line, `screen` once the screen part is on —, never at every start (the start's check asked the
+/// model twenty times in every gateway; the station's test of 21.12 saw them). The model switched: its own check.
+pub type SeatChecks = Arc<dyn Fn(crate::sense::Kind) + Send + Sync>;
+
+/// `SeatChecks` over `check_seat_when_new`, once per kind and model. The dialog is held weakly, as «Чутьё»'s own seat
+/// step holds it: the talk layer that keeps these checks keeps no dialog alive.
+pub fn seat_checks(
+    dialog: &Arc<crate::dialog::DialogService>,
+    settings: &Arc<crate::settings::SettingsService>,
+    db: Option<Arc<crate::storage::db::Db>>,
+) -> SeatChecks {
+    let (dialog, settings) = (Arc::downgrade(dialog), settings.clone());
+    let asked = Mutex::new(std::collections::HashSet::<String>::new());
+    Arc::new(move |kind| {
+        let Some(dialog) = dialog.upgrade() else { return };
+        let Some(seat) = dialog.sense_seat() else { return };
+        let key = format!("{}:{}/{}", kind.as_str(), seat.provider, seat.model);
+        if asked.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(key) {
+            check_seat_when_new(&dialog, &settings, db.clone(), kind);
+        }
+    })
+}
+
+/// The seat checked for a kind it takes once checked when it has no check of the model it stands on (a new model, or
+/// one set before this check), and the person did not put the kind off: through `seat_checks`, `line` at a work's
+/// first own line, `screen` when the screen part is on. Until it passes, the kind is in shadow.
+pub fn check_seat_when_new(
+    dialog: &Arc<crate::dialog::DialogService>,
+    settings: &Arc<crate::settings::SettingsService>,
+    db: Option<Arc<crate::storage::db::Db>>,
+    kind: crate::sense::Kind,
+) {
+    use crate::dialog::sense_models::SenseModels;
+    let models = SenseModels::of(settings);
+    let Some(seat) = dialog.sense_seat() else { return };
+    if models.seat_mode(kind, Some(&seat)) == crate::sense::Mode::Off
+        || models.seat_check(kind).is_some_and(|check| check.is(&seat))
+    {
+        return;
+    }
+    let (dialog, settings) = (dialog.clone(), settings.clone());
+    tokio::spawn(async move {
+        check_seat_and_write(&dialog, &settings, db.as_ref(), kind).await;
     });
 }
 

@@ -77,10 +77,7 @@ const id: PartialTranslation<typeof ru> = {
     keyIsSearch: 'Pintasan ini membuka pencarian. Pilih yang lain.',
     keySpace: 'Spasi',
 
-    micFirstTitle: 'Atau bicara dengan mikrofon komputer ini',
-    micFirstText: 'Tidak perlu speaker: tekan “Ucapkan” dan tanyakan, DuoWave menjawab dengan suara komputer. Ingatan, aplikasi, dan karakternya tetap sama.',
     enabling: 'Mengaktifkan…',
-    talkWithMic: 'Bicara dengan mikrofon',
 
     // The computer's voice: the DuoWave app's ear and voice on this Mac (AppVoiceCard).
     appCardTitle: 'Suara komputer',
@@ -100,6 +97,10 @@ const id: PartialTranslation<typeof ru> = {
     bargeText: 'Saat komputer bicara, ucapkan “cukup” atau pertanyaan baru.',
     aloudTitle: 'Jawab dengan suara',
     aloudText: 'Komputer mengucapkan jawabannya. Jika dimatikan, jawaban tampil di pulau, dan notifikasi memberi tahu saat pekerjaan selesai.',
+    afterAnswerTitle: 'Lanjut bicara setelah jawaban',
+    afterAnswerText: 'Setelah menjawab, komputer terus mendengarkan tanpa tombol. Percakapan berakhir setelah semenit hening atau saat Anda bilang “cukup”.',
+    stepNewsTitle: 'Kabar langkah',
+    stepNewsText: 'Saat sebuah pekerjaan berjalan, komputer memberi tahu langkah mana yang selesai dan kata Anda mana yang masuk ke rencananya. Dalam obrolan, ia selalu memberi tahunya.',
     bargeNeedsCheck: 'Aktif setelah pemeriksaan gema.',
     stripTitle: 'Pulau di bagian atas layar',
     stripText: 'Saat aktif, ada garis tipis di bagian atas layar yang membuka saat komputer mendengarkan, berpikir, atau menjawab. Jika dimatikan, tidak ada apa-apa di sana.',
@@ -111,6 +112,7 @@ const id: PartialTranslation<typeof ru> = {
     wordExperimental: 'Fitur eksperimental',
     keyEverywhere: (key: string) => `${key} bekerja di aplikasi mana pun: tekan dan bicara, atau tahan seperti walkie-talkie.`,
     keyTaken: 'Kunci ini dipakai aplikasi lain. Pilih yang lain.',
+    keyDictation: 'Kunci ini sudah dipakai dikte. Pilih yang lain.',
     keyNotGlobal: 'Kunci ini tidak bekerja di semua aplikasi. Gunakan kombinasi ⌥, ⌃, ⇧ atau ⌘ dengan huruf, angka, atau Spasi.',
     activationTitle: 'Cara kerja kunci',
     activationHoldOrToggle: 'Tahan atau tekan',

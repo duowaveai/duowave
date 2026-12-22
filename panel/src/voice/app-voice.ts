@@ -11,10 +11,18 @@ import { hideStrip, showStrip, stripNow, updateStrip } from './strip';
 import type { TalkKey } from './talk-key';
 
 let view: TalkVoiceView | null = null;
+/** The ear's last message: its level and words are not kept in the view. */
+let last: LiveVoice | null = null;
 const listeners = new Set<() => void>();
 
 function tell(): void {
     for (const listener of [...listeners]) listener();
+}
+
+/** Every change of the ear (voice/call.ts follows its state and its session). */
+export function onAppVoice(listener: () => void): () => void {
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
 }
 
 /** Ухо приложения есть, и пульт — на этом компьютере. */
@@ -25,6 +33,11 @@ export function appVoiceHere(): boolean {
 /** Что известно об ухе приложения. */
 export function appVoice(): TalkVoiceView | null {
     return view;
+}
+
+/** What the ear hears or says now, as its last message told. */
+export function appVoiceLast(): LiveVoice | null {
+    return last;
 }
 
 /** Перечитать: после входа, на новом канале и после смены настроек. */
@@ -62,8 +75,9 @@ export function releaseAppVoice(heldMs: number): void {
 
 /** Полоса по сообщению уха: «Слушаю» с уровнем, «Распознаю», «Думаю», окно с отсчётом, «Жду продолжения». */
 export function heardAppVoice(message: LiveVoice): void {
+    last = message;
     if (view) {
-        const state = { ...view.state, state: message.state, why: message.why, wait: message.wait, parked: message.parked, session: message.session };
+        const state = { ...view.state, state: message.state, why: message.why, wait: message.wait, parked: message.parked, session: message.session, part: message.part };
         view = { ...view, state };
     }
     tell();

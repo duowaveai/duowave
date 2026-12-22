@@ -35,6 +35,8 @@
   "whole_answer": "পুরো উত্তর",
   "panel_shows_this": "এই কার্ডটি প্যানেলে পুরো দেখা যায়।",
   "time_s_up": "সময় শেষ",
+  "not_finished": "শেষ হয়নি",
+  "on_hold": "বিরতিতে আছে",
   "paused_left_left": "বিরতিতে, {left} বাকি",
   "name_timer": "“{name}” টাইমার",
   "timer_for_duration": "{duration}-এর টাইমার",
@@ -63,6 +65,8 @@
   "run_command": "কমান্ড চালানো",
   "allowed_without_asking": "না জিজ্ঞেস করেই অনুমোদিত: {what}",
   "not_allowed_by": "“সে কী করতে পারে” অনুমোদন করে না: {what}",
+  "allowed_without_asking_plain": "জিজ্ঞেস না করেই অনুমোদিত।",
+  "not_allowed_by_plain": "“এটি কী করতে পারে” অনুমোদন করে না।",
   "agent_was_disconnected": "এজেন্ট সংযোগ বিচ্ছিন্ন হয়েছে।",
   "agent_took_more": "এজেন্টের উত্তর দিতে তিন ঘণ্টার বেশি লেগেছে।",
   "agent_does_not": "এজেন্ট তার ঠিকানায় সাড়া দিচ্ছে না।",
@@ -153,7 +157,7 @@
   "work_request_or": "একটি কাজ, অনুরোধ বা ফোল্ডার লাগবে।",
   "only_home_s": "এই ধাপ শুধু বাড়ির অ্যাডমিন দেখতে পান।",
   "there_is_no_such_chat": "এমন কোনো চ্যাট নেই।",
-  "to_desk": "ডেস্কটপে যান",
+  "to_desk": "ডেস্কে যান",
   "turn_on": "চালু করুন",
   "apply": "প্রয়োগ করুন",
   "try_it_on": "একবার দেখুন",
@@ -340,5 +344,8 @@
   "dangerous_git_or": "বিপজ্জনক git বা rm কমান্ড",
   "sends_files_out": "ফাইল বাইরে পাঠায়",
   "same_command_fails": "একই কমান্ড পরপর পাঁচবারের বেশি ব্যর্থ হয়",
-  "there_is_no_such_rule": "এমন কোনো নিয়ম নেই।"
+  "there_is_no_such_rule": "এমন কোনো নিয়ম নেই।",
+  "system_cannot": "এই সিস্টেম তা পারে না।",
+  "claude_session_is_open": "সেশন এখনও খোলা আছে যেখানে শুরু হয়েছিল। সেখানেই চালিয়ে যান।",
+  "no_terminal": "টার্মিনাল খোলা যায়নি: {error}"
 }

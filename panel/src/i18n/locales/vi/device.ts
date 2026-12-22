@@ -234,7 +234,7 @@ const device: PartialTranslation<typeof ru> = {
     happenedLead: 'Loa kể về nó kể cả khi DuoWave trên đó không trả lời.',
     retry: 'Thử lại',
     voiceSection: 'Giọng nói của ai trả lời',
-    voiceLead: 'Giọng nói mà Loa dùng để trả lời trong phòng của nó. Một giọng cho cả Ngôi nhà.',
+    voiceLead: 'Giọng nói mà Loa này dùng để trả lời trong phòng của nó.',
     waitsLead: 'Loa xin vào Ngôi nhà. Hãy cho vào hoặc từ chối.',
 
     asksTitle: 'Xin vào',

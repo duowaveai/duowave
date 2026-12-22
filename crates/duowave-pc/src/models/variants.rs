@@ -49,17 +49,17 @@ const VOICE_CHIPS: &[(&str, &[Chip])] = &[
     (
         "ru",
         &[
+            ("piper-irina", "ru_RU-irina-medium", ""),
             ("piper-denis", "ru_RU-denis-medium", ""),
             ("piper-dmitri", "ru_RU-dmitri-medium", ""),
-            ("piper-irina", "ru_RU-irina-medium", ""),
             ("piper-ruslan", "ru_RU-ruslan-medium", ""),
         ],
     ),
     (
         "en",
         &[
+            ("piper-en_GB-alba-medium", "en_GB-alba-medium", ""),
             ("piper-en_US-mike-medium", "en_US-mike-medium", "CC0"),
-            ("piper-en_US-joe-medium", "en_US-joe-medium", "CC0"),
             ("piper-en_US-kathleen-medium", "en_US-kathleen-medium", "CC0"),
             ("piper-en_GB-cori-medium", "en_GB-cori-medium", "CC BY 4.0"),
         ],

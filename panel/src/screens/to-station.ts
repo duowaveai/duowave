@@ -1,13 +1,14 @@
-// Мастерская помощника → колонка (docs/plans/desk.md, этап 4; макет WindowWorkshop): плагин пишется и пробуется на
-// компьютере, ставится и работает на колонке — и без компьютера. Черновик уходит в мастерскую колонки через проход
-// помощника (файлы — как есть, лишние там убираются), а проба и установка идут уже там, рядом с прежней версией.
+// The helper's workshop → the station (docs/plans/desk.md, stage 4; mockup WindowWorkshop): a plugin is written and
+// tried on the computer, then installed and run on the station, also without the computer. The draft goes to the
+// station's workshop through the helper's pass-through (files as they are, extra ones removed there), and the trial and
+// install run there, next to the previous version.
 
 import { DraftView, InstallPlan, InstallReport, PackageView, api, stationCall } from '../api';
 
 const draftPath = (id: string, path = '') => `/api/v1/workshop/drafts/${encodeURIComponent(id)}${path}`;
 const filePath = (id: string, file: string) => draftPath(id, `/files/${file.split('/').map(encodeURIComponent).join('/')}`);
 
-/** Черновик компьютера — в мастерскую колонки: создать там, если нет, переписать файлы, убрать лишние. */
+/** The computer's draft to the station's workshop: create it there if missing, rewrite files, remove extra ones. */
 export async function pushDraft(station: string, id: string): Promise<DraftView> {
     const draft = await api.workshopDraft(id);
     let there: DraftView | null = null;
@@ -27,7 +28,7 @@ export async function pushDraft(station: string, id: string): Promise<DraftView>
     return there ?? draft;
 }
 
-/** Что сделает установка на колонке: версии, права и хосты — показать администратору до «да». */
+/** What the install on the station will do: versions, rights and hosts, shown to the administrator before the "yes". */
 export function stationPlan(station: string, id: string): Promise<InstallPlan> {
     return stationCall<InstallPlan>(station, 'GET', draftPath(id, '/install'));
 }
@@ -40,7 +41,7 @@ export function stationTrial(station: string, id: string, minutes: number): Prom
     return stationCall<InstallReport>(station, 'POST', draftPath(id, '/trial'), { approve: true, minutes });
 }
 
-/** Какая версия плагина стоит на колонке; null — не стоит или колонки нет на связи. */
+/** Which plugin version is installed on the station; null when it is not installed or the station is offline. */
 export async function stationVersion(station: string, id: string): Promise<string | null> {
     try {
         const view = await stationCall<PackageView>(station, 'GET', `/api/v1/packages/${encodeURIComponent(id)}`);

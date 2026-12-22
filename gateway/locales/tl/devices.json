@@ -30,7 +30,7 @@
   "computer_has_no": "Walang sariling Boses ang computer: pumili sa «Voice».",
   "checking_whether_i": "Tinitingnan ko kung naririnig ko ang sarili ko. Isa, dalawa, tatlo.",
   "microphone_gave_no": "Walang ibinigay na tunog ang microphone habang sa check: suriin ang access sa microphone at subukan ulit.",
-  "i_could_not": "Hindi ako nakasagot. Ang detalye ay nasa Panel.",
+  "i_could_not": "Hindi ako nakasagot. Ang detalye ay nasa Chat.",
   "speaker": "ang Speaker",
   "this_gateway_has": "Walang tainga ang gateway na ito: ang computer mismo ang nakikinig at nagsasalita sa DuoWave app sa Mac.",
   "there_is_no_such": "Walang ganyang paraan ng pag-hold sa key.",
@@ -98,5 +98,6 @@
   "no_such_ability": "Walang ganyang kakayahan: {what}",
   "this_computer_no": "Hindi na binibigyan ng computer na ito ang Home ng keyboard nito.",
   "midi_file_is": "Masyadong malaki ang MIDI file.",
-  "computer_s_ear": "handa pa ang tunog ng tenga ng computer: subukan ulit sa isang segundo"
+  "computer_s_ear": "handa pa ang tunog ng tenga ng computer: subukan ulit sa isang segundo",
+  "no_talk_session": "Walang usapang nagaganap ngayon."
 }

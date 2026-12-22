@@ -101,6 +101,10 @@ pub const RETIRED: &[(&str, &[&str])] = &[
     // hand check of 11.12).
     ("BackgroundWords", &["ready", "ready_bare"]),
     ("RuleWords", &["door_open", "door_close", "door_open_any", "door_close_any", "start", "hand_work", "go_on"]),
+    // The screen's words of agreement are every work's now, `work.ack` (docs/plans/continuous-talk-b9.md, step 5).
+    // The mouse taken holds a screen work as a «стоп» does, with its words (one pause, ScreenWave's decision 2): its own
+    // line went, and packs drafted before still carry it (fix 26 of docs/plans/continuous-talk-b9-fixes.md).
+    ("ScreenWords", &["added", "added_more", "mouse_taken"]),
 ];
 
 /// The fields added after format 1 packs were made (the hand-over's lines, docs/plans/agent-first.md, §3), by their
@@ -119,7 +123,18 @@ pub const ADDED: &[(&[&str], &str)] = &[
     // A phone's phrase while the admin keeps the screen from phones (docs/plans/phone-ear.md, stage 2).
     (&["screen"], "from_phone"),
     (&["screen"], "by_phone"),
-    (&["screen"], "added_more"),
+    // «Разговор» asked for in words (docs/plans/continuous-talk-b.md, Б2).
+    (&[], "talk"),
+    // The acts on works (docs/plans/continuous-talk-b9.md, step 1).
+    (&["work", "say"], "resumed"),
+    (&["work", "say"], "cancelled"),
+    (&["work", "say"], "going_already"),
+    (&["screen"], "busy"),
+    // Answers by events (docs/plans/continuous-talk-b9.md, step 5).
+    (&["work"], "ack"),
+    (&["work", "say"], "placed"),
+    (&["work", "say"], "taken_out"),
+    (&["work", "say"], "step_done"),
 ];
 
 /// An object read whole: a key the shape has no field for is refused, as a misspelled one would lose its words; a

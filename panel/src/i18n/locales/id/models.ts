@@ -36,8 +36,9 @@ const id: PartialTranslation<typeof ru> = {
     computerVoiceShort: 'Suara komputer',
     whoseVoice: 'Suara siapa yang menjawab',
     computerDown: 'Komputer sedang luring. Sampai kembali, suara speaker yang menjawab.',
-    allByComputer: 'Semua jawaban berbunyi dengan suara komputer.',
-    ourByComputer: 'Jawaban kami berbunyi dengan suara komputer, dan jawaban speaker sendiri berbunyi dengan suara speaker.',
+    allByComputer: (voice?: string) => (voice ? `Semua jawaban berbunyi dengan suara komputer “${voice}”.` : 'Semua jawaban berbunyi dengan suara komputer.'),
+    ourByComputer: (voice?: string) =>
+        voice ? `Jawaban kami berbunyi dengan suara “${voice}”, jawaban cloud speaker berbunyi dengan suara speaker.` : 'Jawaban kami berbunyi dengan suara komputer, jawaban cloud speaker berbunyi dengan suara speaker.',
     aliceAnswers: 'Suara speaker yang menjawab.',
     alice: 'Speaker',
     cloudVoice: 'Suara cloud',

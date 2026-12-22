@@ -52,6 +52,7 @@ const de: PartialTranslation<typeof ru> = {
         'work.due': 'Die Zeit ist gekommen',
         'work.state': 'Aufgabe',
         'work.plan': 'Plan',
+        'work.placed': 'In den Plan aufgenommen',
         'work.made': 'Erledigt',
         'work.rule': 'Aufgabenregel',
         'work.question': 'Frage',

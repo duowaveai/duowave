@@ -3,9 +3,10 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/onbTry';
 
 const pt: PartialTranslation<typeof ru> = {
-    title: 'Tente dizer',
-    howComputer: 'Diga você mesmo ou toque em uma frase — eu mostro como fica. Enquanto o DuoWave trabalha, você pode continuar falando.',
-    howStation: 'Fale com o alto-falante — o resultado aparece aqui, no início. Toque em uma frase para ver como fica.',
+    title: 'Experimente você mesmo',
+    howComputer: 'Toque em uma frase para ver o que acontece. Isto é só uma demonstração: nada é feito de verdade.',
+    howStation: 'Diga para o alto-falante, e o resultado aparece no início. Toque em uma frase para ver como fica.',
+    count: (n: number, total: number) => `${n} de ${total}`,
     wake: { station: 'a palavra do alto-falante', computer: 'Deevi' },
     readyTitle: 'Ainda não está tudo pronto',
     setupInstalling: (title: string, done: number, total: number) => `${title} ainda está sendo instalado: ${done} de ${total} prontos.`,
@@ -15,25 +16,23 @@ const pt: PartialTranslation<typeof ru> = {
     setupVoiceAway: (name: string) => `A voz de “${name}” só toca em um computador Turbo. Até lá, as respostas usam a voz do alto-falante.`,
     ask: (name: string, text: string) => `“${name}, ${text}”`,
 
-    keyAlt: '⌥',
-    keySpace: 'Espaço',
-    keyBody: 'Segure e fale, solte e o DuoWave pensa. Ou use o botão verde-limão na barra.',
-    stationChip: (name: string) => `“${name}, …”`,
-    stationBody: 'Fale com o alto-falante como de costume. O que for feito aparece aqui, no início.',
-
     stageLabel: 'Como acontece',
     again: 'De novo',
 
     demos: {
-        widget: { phrase: 'crie um widget com a cotação do dólar', kind: 'um widget em um minuto — depois você conversa com ele' },
-        game: { phrase: 'crie um jogo — uma cobrinha neon', kind: 'um jogo a partir de uma descrição — abre em uma janela' },
-        search: { phrase: 'ache o que está passando no cinema', kind: 'busca na web — resposta por voz e em um cartão' },
-        memory: { phrase: 'lembre-se: a Mia é alérgica a nozes', kind: 'memória — compartilhada por todos os personagens' },
-        links: { phrase: 'o que você lembra sobre a Mia?', kind: 'conexões — quem é quem para quem' },
+        widget: { phrase: 'crie um widget com a cotação do dólar',
+        kind: 'Um widget fica pronto em um minuto. Depois você pode conversar com ele.', },
+        game: { phrase: 'faça um jogo de cobrinha neon', kind: 'Um jogo a partir de uma descrição. Ele abre em uma janela.' },
+        search: { phrase: 'ache o que está passando no cinema',
+        kind: 'Uma busca na web. A resposta vem por voz e como um cartão.', },
+        memory: { phrase: 'lembre-se: a Mia é alérgica a nozes',
+        kind: 'A memória é compartilhada por todos os personagens.', },
+        links: { phrase: 'o que você lembra sobre a Mia?',
+        kind: 'Conexões: quem é quem para quem.', },
         sleep: {
             phrase: 'o que você descobriu durante a noite?',
             phraseStation: 'o que você descobriu durante a noite?',
-            kind: 'sono — de noite o DuoWave arruma tudo',
+            kind: 'De noite o DuoWave arruma a memória.',
         },
     },
 
@@ -112,10 +111,9 @@ const pt: PartialTranslation<typeof ru> = {
         undo: 'Desfazer',
         ask: 'o que eu cozinho para o jantar?',
         reply: '“Macarrão com legumes e queijo — sem nozes, a Mia pode comer. Quer que eu envie a receita?”',
-        homeTitle: 'A memória mora na sua casa',
-        homeBody:
-            'Ela fica guardada e organizada no alto-falante ou no computador, não na nuvem de outra pessoa. O modelo na nuvem recebe só o que precisa para a resposta — dá para ver na janela Memória. Para não enviar nada, escolha um modelo no computador.',
-        homeNote: 'A memória é compartilhada por todos os personagens da casa. Qualquer registro pode ser apagado — “esqueça as nozes”.',
+        homeTitle: 'A memória fica na sua casa',
+        homeBody: 'Ela fica no seu computador, não na nuvem de outra pessoa. Um modelo na internet recebe só o que a resposta precisa.',
+        homeNote: 'Apague dizendo “esqueça as nozes”.',
     },
 
     links: {
@@ -165,7 +163,7 @@ const pt: PartialTranslation<typeof ru> = {
         memory: {
             title: 'Lembrei',
             body: 'Depois, “o que eu cozinho para o jantar?” recebe uma resposta sem nozes.',
-            grey: 'A memória mora em casa, no alto-falante ou no computador. O modelo na nuvem recebe só o que a resposta precisa.',
+            grey: 'A memória fica em casa, no alto-falante ou no computador. Um modelo na nuvem recebe só o que a resposta precisa.',
         },
         links: {
             title: 'Mia — filha',

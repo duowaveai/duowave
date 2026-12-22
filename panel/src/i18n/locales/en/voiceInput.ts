@@ -77,14 +77,11 @@ const en: Translation<typeof ru> = {
     keyIsSearch: 'This shortcut opens the search. Choose another one.',
     keySpace: 'Space',
 
-    micFirstTitle: 'Or talk with this computer’s microphone',
-    micFirstText: 'No speaker needed: press “Say” and ask, and DuoWave answers in the computer’s voice. Memory, apps and character stay the same.',
     enabling: 'Turning on…',
-    talkWithMic: 'Talk with the microphone',
 
     // The computer's voice: the DuoWave app's ear and voice on this Mac (AppVoiceCard).
     appCardTitle: 'Computer voice',
-    appRowSub: 'Cutting in by voice, the word, the speaker on the island',
+    appRowSub: 'Cutting in by voice, talk after an answer, the word, the speaker on the island',
     appTitle: 'The computer hears and speaks by itself',
     appReady: 'Press “Say” or the key in any program. The DuoWave window can be closed.',
     appNoAccess:
@@ -100,6 +97,10 @@ const en: Translation<typeof ru> = {
     bargeText: 'While the computer speaks, say “enough” or a new question.',
     aloudTitle: 'Answer aloud',
     aloudText: 'The computer says its answers aloud. Turned off, answers show on the island, and a notification tells you when a work is done.',
+    afterAnswerTitle: 'Keep talking after an answer',
+    afterAnswerText: 'After an answer the computer keeps listening, with no key. The talk ends after a minute of quiet or when you say “enough”.',
+    stepNewsTitle: 'Step news',
+    stepNewsText: 'While a work goes, the computer says which step is done and which of your words went into its plan. In a talk it always does.',
     bargeNeedsCheck: 'Turns on after the echo check.',
     stripTitle: 'Island at the top of the screen',
     stripText: 'While it is on, a thin line sits at the top of the screen and opens up when the computer listens, thinks or answers. Turned off, nothing shows there.',
@@ -109,18 +110,19 @@ const en: Translation<typeof ru> = {
     wordText: 'The computer waits for the activator word without the key. For privacy and security the word is recognized on this computer, and the sound goes nowhere and is not recorded.',
     wordOnText: 'The computer waits for the activator word. For privacy and security the word is recognized on this computer, and the sound goes nowhere and is not recorded.',
     wordExperimental: 'Experimental feature',
-    keyEverywhere: (key: string) => `${key} works in any program: press and speak, or hold it like a walkie-talkie.`,
+    keyEverywhere: (key: string) => `${key} works in any program: tap it for a call, or hold it like a walkie-talkie.`,
     keyTaken: 'Another program uses this key. Choose another one.',
+    keyDictation: 'Dictation already uses this key. Choose another one.',
     keyNotGlobal: 'This key does not work in all programs. Use a combination with ⌥, ⌃, ⇧ or ⌘ and a letter, a digit or Space.',
     activationTitle: 'How the key works',
     activationHoldOrToggle: 'Hold or tap',
     activationPushToTalk: 'While held',
     activationToggle: 'Two presses',
-    activationHoldOrToggleAbout: 'Hold it while you speak and let go when you are done. Or tap it: I listen until the next press.',
+    activationHoldOrToggleAbout: 'Tap it and a call begins: I listen and answer until you tap again. Hold it and speak, and it is a walkie-talkie: let go and the phrase goes.',
     activationPushToTalkAbout: 'I listen while the key is down. Let it go and the phrase goes.',
     activationToggleAbout: 'The first press: I listen. The second press: the phrase goes.',
     autoEndTitle: 'Notice when I am done',
-    autoEndText: 'After a tap the phrase goes by itself when you are done. Pressing again works too. Switch it off to send it only with the key.',
+    autoEndText: 'After the first press the phrase goes by itself when you are done. Pressing again works too. Switch it off to send it only with the key.',
 };
 
 export default en;

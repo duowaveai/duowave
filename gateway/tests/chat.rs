@@ -80,6 +80,39 @@ async fn a_typed_phrase_and_its_answer_come_into_the_general_chat() {
     gateway.stop().await;
 }
 
+/// The owner's decision of 19.12 (variant В): an answer on a screen is said by its first part and shown whole. The
+/// stream gives the said piece as `phrase` and the details as `details`; `done` says the voice and the text apart; the
+/// chat's line keeps the text with its Markdown, and beside it `voice`; the course's `answer` names the voice too.
+#[tokio::test]
+async fn an_answer_on_a_screen_keeps_its_voice_apart_from_its_text() {
+    const ANSWER: &str = "Нашла три рейса, дешевле всего во вторник.\n\n[details]\n\n- **Вт**, 8:10\n- Ср, 9:30";
+    const SHOWN: &str = "Нашла три рейса, дешевле всего во вторник.\n\n\n- **Вт**, 8:10\n- Ср, 9:30";
+    const VOICE: &str = "Нашла три рейса, дешевле всего во вторник. Подробности в чате.";
+    let llm = ChatStub::start().await;
+    llm.set_reply(ANSWER);
+    let (gateway, admin) = with_brain(&llm).await;
+    let main = threads(&gateway, &admin).await["main"]["id"].as_str().expect("a general chat").to_string();
+    let events =
+        streamed(gateway.post("/api/v1/talk").signed(&admin).json(&json!({ "text": "Найди рейсы", "voice": true })))
+            .await;
+    let said: Vec<&str> =
+        events.iter().filter(|event| event["type"] == "phrase").filter_map(|event| event["text"].as_str()).collect();
+    assert_eq!(said.join(" "), VOICE, "{events:?}");
+    assert!(events.iter().any(|event| event["type"] == "details"), "{events:?}");
+    let done = events.iter().find(|event| event["type"] == "done").expect("done");
+    assert_eq!((done["said"].as_str(), done["written"].as_str()), (Some(VOICE), Some(SHOWN)), "{done}");
+    let lines = lines_when(&gateway, &admin, &main, |lines| lines.len() >= 2).await;
+    assert_eq!((lines[1]["text"].as_str(), lines[1]["voice"].as_str()), (Some(SHOWN), Some(VOICE)), "{lines:?}");
+    assert!(lines[1]["thought"].get("voice").is_none(), "{lines:?}");
+    let answer = course_event(&gateway, &admin, "answer").await.expect("the answer in the course");
+    assert_eq!(answer["data"]["voice"].as_str(), Some(VOICE), "{answer}");
+    // The check of its claims reads the answer as the chat has it, without the voice's own line (fix 36 of
+    // docs/plans/continuous-talk-b9-fixes.md: «Никаких подробностей я в чат не отправляла»).
+    let checked = llm.checked().first().expect("the check of the answer").to_string();
+    assert!(checked.contains("Ср, 9:30") && !checked.contains("Подробности в чате"), "{checked}");
+    gateway.stop().await;
+}
+
 /// Finding 10 of the hand check of 09.12 (stage 6 of docs/plans/agent-first-decisions.md): the face said «Запускаю…»
 /// with no `work_start`. «Чутьё»'s check reads the answer with the turn's receipts — no call — and the face takes the
 /// claim back right after the answer, once: said, written under the answer marked as a correction, kept in the talk's
@@ -168,7 +201,8 @@ async fn a_claim_no_call_backs_is_taken_back_right_after_the_answer() {
 /// The re-check of 11.12, N48: the face named three dinners on the computer, then an agent's work showed three games
 /// in the chat, and «расскажи подробнее о второй» was answered about the second dinner: the face's history held only
 /// its own answers. The games shown after the dinners are in the history now, after that answer and before the
-/// question, so the list said last is the games'.
+/// question, so the list said last is the games'. They are kept with the question the dinners answered, never in the
+/// answer: the face copies its own turns (the owner's check of 19.12).
 #[tokio::test]
 async fn a_result_shown_after_the_answer_comes_before_the_next_question_in_the_faces_history() {
     use duowave::talk::works::{NewWork, WorkCard, WorkResult, WorkState};
@@ -218,15 +252,18 @@ async fn a_result_shown_after_the_answer_comes_before_the_next_question_in_the_f
     let messages = asked["messages"].as_array().unwrap();
     let answer = &messages[messages.len() - 2];
     assert_eq!(answer["role"], "assistant", "{messages:?}");
-    let answer = answer["content"].as_str().unwrap_or_default();
-    assert!(answer.starts_with(DINNERS), "{answer}");
+    assert_eq!(answer["content"], DINNERS, "the answer as it was said");
+    let asked_before = &messages[messages.len() - 3];
+    assert_eq!(asked_before["role"], "user", "{messages:?}");
+    let asked_before = asked_before["content"].as_str().unwrap_or_default();
+    assert!(asked_before.starts_with("составь три варианта ужина на пятницу"), "{asked_before}");
     assert!(
-        answer.contains(&format!(
+        asked_before.contains(&format!(
             "shown in the chat: [р{}] «Подбери три настольные игры», done: «Три игры на вечер: готово.». Its items, in \
              order: 1 «Билет на поезд», 2 «7 чудес», 3 «Кодовые имена».",
             games.id
         )),
-        "the games after the dinners: {answer}"
+        "the games after the dinners: {asked_before}"
     );
     gateway.stop().await;
 }
@@ -784,7 +821,7 @@ async fn a_turn_never_ends_in_silence() {
     let events = streamed(gateway.post("/api/v1/talk").signed(&admin).json(&json!({ "text": PHRASE }))).await;
     let phrases: Vec<&str> =
         events.iter().filter(|event| event["type"] == "phrase").filter_map(|event| event["text"].as_str()).collect();
-    assert_eq!(phrases, ["Не получилось ответить. Подробности в пульте."], "{events:?}");
+    assert_eq!(phrases, ["Не получилось ответить. Подробности в чате."], "{events:?}");
     assert_eq!(events.last().map(|event| event["type"].clone()), Some(json!("error")), "{events:?}");
     assert_eq!(last_status(&gateway, &admin).await, "failed");
     let empty = course_event(&gateway, &admin, "answer.empty").await.expect("answer.empty in the request's course");

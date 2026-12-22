@@ -54,6 +54,34 @@ const loaded = new Map<string, string>();
 const THEMES_ID = 'packages.themes';
 const pluginKey = (id: string): string => `package.${id}`;
 
+/** The list of the apps' parts was read once; the last read failed (the hub is away). */
+let listRead = false;
+let listFailed = false;
+/** The parts as the last read said, by the plugin they come as: `package.<id>`. */
+const listed = new Set<string>();
+const partsListeners = new Set<() => void>();
+
+/** Why a widget is not here: its app's parts are still read, the hub does not answer, the app is off or taken away, or nothing of it is missing. */
+export type PartState = 'reading' | 'away' | 'off' | 'here';
+
+/** The state of the app a widget key names (`package.<id>.<widget>`); a built-in widget's app is always here. */
+export function partStateOf(key: string): PartState {
+    if (!key.startsWith('package.')) return 'here';
+    if ([...listed].some((plugin) => key.startsWith(`${plugin}.`))) return 'here';
+    if (listFailed) return 'away';
+    return listRead ? 'off' : 'reading';
+}
+
+/** Told when the list of the apps' parts was read, or was not. */
+export function onParts(listener: () => void): () => void {
+    partsListeners.add(listener);
+    return () => partsListeners.delete(listener);
+}
+
+function partsTold(): void {
+    for (const listener of [...partsListeners]) listener();
+}
+
 /** Включён ли плагин на этом шлюзе: его часть пульта загружена (у помощника — компьютера). */
 export function enabledHere(id: string): boolean {
     return loaded.has(id);
@@ -106,7 +134,8 @@ function cardWidgets(part: PanelPart): SlotContribution[] {
             id: `card.${spec.id}`,
             title: spec.title ?? part.title,
             icon: (spec.icon && (icons as Record<string, SlotContribution['icon']>)[spec.icon]) || undefined,
-            size: spec.size === 'large' ? 'large' : 'small',
+            // A card's old `large` is wide on the grid; it takes all four sizes (docs/plans/desk-widgets.md, «Grid and sizes»).
+            size: spec.size === 'large' ? 'wide' : spec.size === 'wide' || spec.size === 'tall' ? spec.size : 'small',
             initial: spec.initial ?? false,
             // Чья карточка — подписью справа; совпадает с её заголовком — просто «приложение», как у прежних виджетов.
             // Не вписан ключ — «ждёт ключ» (docs/plans/audio-interface.md, «На стол голосом»).
@@ -118,6 +147,8 @@ function cardWidgets(part: PanelPart): SlotContribution[] {
                   : (spec.title ?? part.title) === part.title
                   ? tr.core.sourceApp
                   : part.title,
+            // The frame says it by the name (docs/plans/desk-widgets.md): the card cannot read its service without it.
+            alert: part.waits?.length ? tr.core.waitsKey : part.refused?.length ? tr.core.keyRefused : undefined,
             Component: (() => h(AppCard, { app: part.id, spec })) as SlotContribution['Component'],
         }));
 }
@@ -140,7 +171,7 @@ function windowParts(part: PanelPart): { sections: SectionDef[]; widgets: SlotCo
                       title: tile.title,
                       icon,
                       size: tile.size,
-                      // Its height is dragged on the desk and kept: a page that fills its frame has none of its own.
+                      sizes: tile.sizes,
                       tall: true,
                       initial: tile.initial,
                       source: tr.core.sourceApp,
@@ -185,6 +216,8 @@ async function syncParts(): Promise<void> {
         parts = (await api.packagePanelParts()).parts;
     } catch {
         // The hub away with no copy of the list yet: asked again after a pause.
+        listFailed = true;
+        partsTold();
         retryLater();
         return;
     }
@@ -224,6 +257,12 @@ async function syncParts(): Promise<void> {
         packageSettings.delete(id);
         unregisterPlugin(pluginKey(id));
     }
+    // Said when the parts stand in the registry: a widget is «off» only after its app had its turn.
+    listed.clear();
+    for (const id of seen) listed.add(pluginKey(id));
+    listRead = true;
+    listFailed = false;
+    partsTold();
     if (settingsChanged) for (const listener of settingsListeners) listener();
     if (failed) retryLater();
     else retries = 0;

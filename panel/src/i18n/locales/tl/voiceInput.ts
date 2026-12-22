@@ -77,10 +77,7 @@ const tl: PartialTranslation<typeof ru> = {
     keyIsSearch: 'Binubuksan ng shortcut na ito ang search. Pumili ng iba.',
     keySpace: 'Space',
 
-    micFirstTitle: 'O makipag-usap gamit ang mikropono ng computer na ito',
-    micFirstText: 'Hindi kailangan ng Speaker: pindutin ang “Sabihin” at magtanong, at sasagot si DuoWave sa boses ng computer. Pareho pa rin ang Alaala, mga App at pagkatao.',
     enabling: 'Binubuksan…',
-    talkWithMic: 'Makipag-usap gamit ang mikropono',
 
     // The computer's voice: the DuoWave app's ear and voice on this Mac (AppVoiceCard).
     appCardTitle: 'Boses ng computer',
@@ -100,6 +97,10 @@ const tl: PartialTranslation<typeof ru> = {
     bargeText: 'Habang nagsasalita ang computer, sabihin ang “tama na” o ang bagong tanong.',
     aloudTitle: 'Sumagot nang malakas',
     aloudText: 'Sinasabi nang malakas ng computer ang mga sagot nito. Kapag naka-off, makikita ang mga sagot sa island, at may notification kapag tapos na ang isang gawain.',
+    afterAnswerTitle: 'Tuloy ang usapan pagkatapos sumagot',
+    afterAnswerText: 'Pagkatapos sumagot, patuloy na nakikinig ang computer kahit walang pindot. Matatapos ang usapan pagkalipas ng isang minutong katahimikan o kapag sinabi mong “tama na”.',
+    stepNewsTitle: 'Balita ng mga hakbang',
+    stepNewsText: 'Habang may tumatakbong Trabaho, sinasabi ng computer kung aling hakbang ang tapos na at aling salita mo ang pumasok sa plano nito. Sa usapan, laging sinasabi niya ito.',
     bargeNeedsCheck: 'Mabubuksan pagkatapos ng echo check.',
     stripTitle: 'Island sa itaas ng screen',
     stripText: 'Habang naka-on ito, may manipis na linya sa itaas ng screen na bumubukas kapag nakikinig, nag-iisip o sumasagot ang computer. Kapag naka-off, walang lumalabas doon.',
@@ -111,6 +112,7 @@ const tl: PartialTranslation<typeof ru> = {
     wordExperimental: 'Experimental na feature',
     keyEverywhere: (key: string) => `Gumagana ang ${key} sa anumang program: pindutin at magsalita, o pindutin nang matagal tulad ng walkie-talkie.`,
     keyTaken: 'Ginagamit ng ibang program ang key na ito. Pumili ng iba.',
+    keyDictation: 'Ginagamit na ng Dictation ang key na ito. Pumili ng iba.',
     keyNotGlobal: 'Hindi gumagana ang key na ito sa lahat ng program. Gumamit ng kombinasyon na may ⌥, ⌃, ⇧ o ⌘ at isang titik, numero o Space.',
     activationTitle: 'Paano gumagana ang key',
     activationHoldOrToggle: 'Pindutin nang matagal o i-tap',

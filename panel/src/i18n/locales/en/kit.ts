@@ -10,7 +10,7 @@ const en: Translation<typeof ru> = {
         const parts: string[] = [];
         if (waiting > 0) parts.push(`${things(waiting)} ${waiting === 1 ? 'waits' : 'wait'} for you`);
         if (running > 0) parts.push(`${waiting > 0 ? (running === 1 ? 'one' : running) : things(running)} ${running === 1 ? 'runs' : 'run'}`);
-        return parts.length ? `${name}. ${parts.join(', ')}. Open the works` : `${name}. Open the works`;
+        return parts.length ? `${name}. ${parts.join(', ')}. Quick settings` : `${name}. Quick settings`;
     },
     waitingWord: (n: number) => (n === 1 ? 'waits for you' : 'wait for you'),
     runningWords: (n: number) => `${n} running`,
@@ -50,7 +50,7 @@ const en: Translation<typeof ru> = {
             { text: 'A table for the first evening', state: 'pending' as const },
             { text: 'Book and pay', state: 'pending' as const },
         ],
-        boardLead: 'DiVi',
+        boardLead: 'Deevi',
         boardPerson: 'Lena',
         windows: 'Windows',
         openWindow: 'Open a window',

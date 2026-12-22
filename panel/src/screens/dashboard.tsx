@@ -39,7 +39,8 @@ import {
     IconSparkle,
     IconVoice,
 } from '../icons';
-import { StationDrawing, StationStage } from '../stations';
+import { DIVI_DRAWING, StationDrawing, StationStage } from '../stations';
+import { useFaceName } from '../face/state';
 import { usePanel } from '../shell/context';
 import { useOnComputer } from '../voice-input';
 import { micOn, onMic } from '../voice/mic';
@@ -92,7 +93,7 @@ import { backupPlace } from './brain-backup';
 import { fallLine, turboOf } from './turbo-model';
 import { AsleepLine, FallLine, TurboBody, TurboSlot } from './turbo-scene';
 import { FoldedNotes, HomeStrip, NOTES_FOLDED } from './home-scene';
-import { useDeskFloat } from './desk-canvas';
+import { useDeskFloat } from './desk-grid';
 import { remember, useRecalled } from '../shell/memory';
 import { CallWord, aliceOnly, chooseWord, removeWords, useCallWords } from './call-words';
 
@@ -193,7 +194,18 @@ interface Props {
     orbit?: OrbitWays;
     /** The one interface: a press on the DiVi opens the short setup of the character instead of the question's path. */
     figure?: { open: () => void; label: string };
+    /** How the hub stands on the desk (`HubFace`); today's scene when not said. */
+    face?: HubFace;
+    /** Where the hub on the desk puts its warning lines, in every size: the desk's top line (screens/desk.tsx). */
+    linesHost?: HTMLElement | null;
 }
+
+/**
+ * How the hub stands (docs/plans/desk-widgets.md, «The hub»): `large` today's scene, `wide` the figure and the three
+ * nodes as rows, `small` the figure. `lines` is only its warning lines («Турбо уснуло», «Голоса нет…»), over a desk the
+ * hub was taken off. The second body (the Turbo card) stands with the scene only.
+ */
+export type HubFace = 'large' | 'wide' | 'small' | 'lines';
 
 /** Where the nodes of the ring lead in the one interface, and how a screen reader names each. */
 export interface OrbitWays {
@@ -248,7 +260,7 @@ function useScene(fixed?: number): [preact.RefObject<HTMLDivElement>, Scene] {
             observer?.disconnect();
         };
     }, []);
-    return [box, useMemo(() => sceneOf(size.width, size.room), [size.width, size.room])];
+    return [box, useMemo(() => sceneOf(size.width, size.room, fixed !== undefined), [size.width, size.room, fixed !== undefined])];
 }
 
 /**
@@ -263,7 +275,7 @@ function useTalkStage(): 'listen' | 'speak' | null {
     return listening ? 'listen' : speaking ? 'speak' : null;
 }
 
-export function Dashboard({ health, session, drawing, online, trip, skew = 0, version = 0, onOpenSettings, onOpenHouse, whoOpen, onToggleWho, room, onOpenHome, onOpenTurbo, notesFolded, orbit, figure }: Props) {
+export function Dashboard({ health, session, drawing, online, trip, skew = 0, version = 0, onOpenSettings, onOpenHouse, whoOpen, onToggleWho, room, onOpenHome, onOpenTurbo, notesFolded, orbit, figure, face = 'large', linesHost }: Props) {
     const mode: PanelMode = health?.panelMode ?? (health?.mode === 'relay' ? 'relay' : 'gateway');
     /** Свободный стол: карточка Турбо висит над ним, а не стоит рядом с колонкой. */
     const floatHost = useDeskFloat();
@@ -506,9 +518,14 @@ export function Dashboard({ health, session, drawing, online, trip, skew = 0, ve
     const asleep = turbo && !turbo.builtin && !turbo.up && turbo.helper.allowed !== false;
     // На свободном столе второе тело не стоит рядом с колонкой, а висит поверх стола у правого края: места у виджетов
     // не берёт, закрывается крестиком; закрыто — у колонки точка-молния.
-    const floating = !!floatHost && !!side;
+    const large = face === 'large';
+    // A wide or small hub names its figure: without a speaker it is the character's (DiVi's body), named as the top bar
+    // names the character; a speaker goes by its own name.
+    const divi = drawing === DIVI_DRAWING;
+    const faceName = useFaceName(version, drawing.title, divi && (face === 'wide' || face === 'small') && can('station.view'));
+    const floating = large && !!floatHost && !!side;
     /** Блок Турбо стоит у колонки: в узком окне, и его не скрыли. */
-    const inline = !floating && !!side && !turboHidden;
+    const inline = large && !floating && !!side && !turboHidden;
     // «Поток запросов» (полоса дома и «Если Турбо уснёт») сворачивается крестиком в любом окне — и в узком, где сцена
     // стоит в ленте (замечание 16 после 0.18.1: крестик был только на свободном столе).
     const fold = !!notesFolded;
@@ -519,10 +536,77 @@ export function Dashboard({ health, session, drawing, online, trip, skew = 0, ve
         </>
     );
 
-    return (
+    const lines = (
         <>
             {asleep && <AsleepLine turbo={turbo} station={station} />}
             <TruthStrip nodes={nodes} truth={truth} mode={mode} open={whoOpen} onToggle={onToggleWho} />
+        </>
+    );
+    const sheets = (
+        <>
+            {sheet === 'words' && (
+                <ChoiceSheet
+                    key="words"
+                    spec={wordsSpec(callWords.words, callWords.station, () => panel.go('magicplace', 'store', undefined, { kind: 'word' }))}
+                    onClose={() => setSheet(null)}
+                    onApplied={callWords.reload}
+                />
+            )}
+            {sheet && sheet !== 'links' && sheet !== 'words' && (
+                <ChoiceSheet key={sheet} spec={specFor(sheet, context)} onClose={() => setSheet(null)} onApplied={() => void reload()} />
+            )}
+            {sheet === 'links' && (
+                <LinksSheet
+                    sats={sats}
+                    sleeping={sleeping}
+                    loaded={!!connectors}
+                    allowed={mayLinks}
+                    onClose={() => setSheet(null)}
+                    onOpenHouse={onOpenHouse}
+                />
+            )}
+        </>
+    );
+    if (face === 'lines')
+        return (
+            <>
+                {lines}
+                {sheets}
+            </>
+        );
+    if (face === 'wide' || face === 'small') {
+        // Idle, the line under the figure says whether it is there; at work, what it does («Слушает…»).
+        const status = shown === 'idle' ? (online ? tr.desk.online : tr.desk.offline) : caption;
+        return (
+            <>
+                {linesHost && createPortal(lines, linesHost)}
+                <HubFaceView
+                    size={face}
+                    drawing={drawing}
+                    name={divi ? faceName : drawing.title}
+                    ring={ring}
+                    stage={artStage}
+                    online={online}
+                    timeZone={session?.device?.timezone}
+                    status={status}
+                    tone={stepTone}
+                    nodes={nodes}
+                    lit={lit}
+                    onFigure={figure ? figure.open : play}
+                    figureLabel={figure ? figure.label : live ? tr.dashboard.showTripExample(live.label) : tr.dashboard.showTrip}
+                    onNode={(key) => (orbit ? orbit.open(key) : setSheet(key))}
+                    nodeLabel={(key, value, where) =>
+                        orbit ? orbit.label(key, NODE_LABELS[key], value, where) : tr.dashboard.nodeAria(NODE_LABELS[key], value, where)
+                    }
+                />
+                {sheets}
+            </>
+        );
+    }
+
+    return (
+        <>
+            {linesHost ? createPortal(lines, linesHost) : lines}
             <div class={`dash-pair${inline ? ' has-side' : ''}`}>
             <div ref={box} class="dash-stage" style={{ height: `${Math.round(scene.height * scene.scale)}px` }}>
                 <div
@@ -717,29 +801,88 @@ export function Dashboard({ health, session, drawing, online, trip, skew = 0, ve
             {/* Дом целиком (docs/plans/home-and-devices.md, этап 1): колонки, что слышат для центра, Алиса и облака,
                 приложения, легенда цветов; под ними — что встанет вместо Турбо, если он уснёт. Свёрнуто — значок. */}
             {fold ? <FoldedNotes>{notes(true)}</FoldedNotes> : notes(false)}
-
-            {sheet === 'words' && (
-                <ChoiceSheet
-                    key="words"
-                    spec={wordsSpec(callWords.words, callWords.station, () => panel.go('magicplace', 'store', undefined, { kind: 'word' }))}
-                    onClose={() => setSheet(null)}
-                    onApplied={callWords.reload}
-                />
-            )}
-            {sheet && sheet !== 'links' && sheet !== 'words' && (
-                <ChoiceSheet key={sheet} spec={specFor(sheet, context)} onClose={() => setSheet(null)} onApplied={() => void reload()} />
-            )}
-            {sheet === 'links' && (
-                <LinksSheet
-                    sats={sats}
-                    sleeping={sleeping}
-                    loaded={!!connectors}
-                    allowed={mayLinks}
-                    onClose={() => setSheet(null)}
-                    onOpenHouse={onOpenHouse}
-                />
-            )}
+            {sheets}
         </>
+    );
+}
+
+/**
+ * The hub wide or small (`HubFace`): the figure with its name and what it does now, a press shows the question's path
+ * as the scene does; wide adds «Слышит · Думает · Говорит» as rows, each opening what its node opens.
+ */
+function HubFaceView({
+    size,
+    drawing,
+    name,
+    ring,
+    stage,
+    online,
+    timeZone,
+    status,
+    tone,
+    nodes,
+    lit,
+    onFigure,
+    figureLabel,
+    onNode,
+    nodeLabel,
+}: {
+    size: 'wide' | 'small';
+    drawing: StationDrawing;
+    name: string;
+    ring: string;
+    stage: StationStage;
+    online: boolean;
+    timeZone?: string;
+    status: string;
+    tone: Tone;
+    nodes: Record<NodeKey, NodeView>;
+    lit: NodeKey[];
+    onFigure: () => void;
+    figureLabel: string;
+    onNode: (key: OrbitKey) => void;
+    nodeLabel: (key: OrbitKey, value: string, where: string) => string;
+}) {
+    const { Art } = drawing;
+    return (
+        <div class={`hub-face is-${size}`}>
+            <button type="button" class="hub-face-figure" aria-label={figureLabel} onClick={onFigure}>
+                <span class="hub-face-art" aria-hidden="true">
+                    <Art skin={drawing.color} clock={drawing.clock} sticker={drawing.sticker} ring={ring} stage={stage} offline={!online} timeZone={timeZone} />
+                </span>
+                <b class="hub-face-name">{name}</b>
+                <span class={`hub-face-status ${toneClass(tone)}`} aria-live="polite">
+                    <i aria-hidden="true" />
+                    {status}
+                </span>
+            </button>
+            {size === 'wide' && (
+                <div class="hub-face-rows">
+                    {ORDER.map((key) => {
+                        const node = nodes[key];
+                        const NodeIcon = NODE_ICONS[key];
+                        const where = node.tone !== 'off' ? `, ${WHERE[node.tone]}` : '';
+                        return (
+                            <button
+                                key={key}
+                                type="button"
+                                class={`hub-face-row ${toneClass(node.tone)}${lit.includes(key) ? ' on' : ''}`}
+                                aria-label={nodeLabel(key, node.value, where)}
+                                onClick={() => onNode(key)}
+                            >
+                                <span class="hub-face-icon" aria-hidden="true">
+                                    <NodeIcon size={14} />
+                                </span>
+                                <span class="hub-face-words">
+                                    <small>{NODE_LABELS[key]}</small>
+                                    <b>{node.value}</b>
+                                </span>
+                            </button>
+                        );
+                    })}
+                </div>
+            )}
+        </div>
     );
 }
 

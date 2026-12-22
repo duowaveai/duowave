@@ -1514,10 +1514,22 @@ pub struct TalkVoice {
     /// microphone can be chosen on the first steps).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<String>,
+    /// The speakers or headphones the computer's voice plays on, by name; none — the system's (owner, 19.12: chosen on
+    /// the step «Доступы» with the microphone).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
     /// «Отвечать голосом» (docs/plans/continuous-talk.md, P1): the computer says its answers and notices. Off, it
     /// says nothing: an answer is shown on the island, a notice as a notification.
     #[serde(default = "yes")]
     pub aloud: bool,
+    /// «Разговор после ответа» (docs/plans/continuous-talk-b.md, Б2): after an answer the computer's «Разговор» begins,
+    /// and it listens on as in a session. Off by default.
+    #[serde(default)]
+    pub after_answer: bool,
+    /// «Новости шагов» (docs/plans/continuous-talk-b9.md, step 5): the computer says a work's news — a step done, the
+    /// person's words taken into its plan — outside «Разговор» too. Off by default: in «Разговор» they are said anyway.
+    #[serde(default)]
+    pub step_news: bool,
 }
 
 impl Default for TalkVoice {
@@ -1532,7 +1544,10 @@ impl Default for TalkVoice {
             activation: KeyActivation::default(),
             auto_end: true,
             input: None,
+            output: None,
             aloud: true,
+            after_answer: false,
+            step_news: false,
         }
     }
 }
@@ -1613,6 +1628,16 @@ pub const QUIET_HOURS: SettingDefinition<QuietHours> = SettingDefinition {
         let minute = |name: &str| value.get(name).and_then(Value::as_u64).filter(|m| *m < 24 * 60).map(|m| m as u16);
         Some(QuietHours { from: minute("from")?, to: minute("to")? })
     },
+};
+
+/// The home's time zone, chosen by the person («Europe/Lisbon»): the quiet hours, the schedules, the night and the time
+/// in answers go by it. Empty or none: this computer's own clock, on a station hub the station's.
+pub const HOME_ZONE: SettingDefinition<String> = SettingDefinition {
+    key: "home_zone",
+    scope: SettingScope::Global,
+    description: "Часовой пояс дома",
+    sensitive: false,
+    parse: |value| value.as_str().map(|zone| zone.trim().to_string()),
 };
 
 #[cfg(test)]

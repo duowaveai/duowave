@@ -38,7 +38,16 @@ export function deskOfDraft(draft: Pick<DraftView, 'project'>, role: Role): Desk
  */
 export function repairedLayout(layout: DeskLayout, widgets: Pick<DeskWidget, 'key'>[]): DeskLayout | null {
     const known = new Set(widgets.map((widget) => widget.key));
-    const used = new Set([...layout.added, ...layout.hidden, ...Object.keys(layout.places), ...layout.order, ...Object.keys(layout.fresh ?? {})]);
+    const used = new Set([
+        ...layout.added,
+        ...layout.hidden,
+        ...Object.keys(layout.places),
+        ...layout.order,
+        ...Object.keys(layout.fresh ?? {}),
+        ...Object.keys(layout.cells ?? {}),
+        ...(layout.phone?.order ?? []),
+        ...Object.keys(layout.phone?.sizes ?? {}),
+    ]);
     const moves = new Map<string, string>();
     for (const key of used) {
         const match = /^package\.([^.]+)\.main$/.exec(key);
@@ -50,6 +59,10 @@ export function repairedLayout(layout: DeskLayout, widgets: Pick<DeskWidget, 'ke
     const to = (key: string): string => moves.get(key) ?? key;
     const rename = <T,>(record: Record<string, T> | undefined): Record<string, T> | undefined =>
         record && Object.fromEntries(Object.entries(record).map(([key, value]) => [to(key), value]));
+    const phone = layout.phone && {
+        ...(layout.phone.order ? { order: layout.phone.order.map(to) } : {}),
+        ...(layout.phone.sizes ? { sizes: rename(layout.phone.sizes) } : {}),
+    };
     return {
         ...layout,
         added: layout.added.map(to),
@@ -57,6 +70,8 @@ export function repairedLayout(layout: DeskLayout, widgets: Pick<DeskWidget, 'ke
         order: layout.order.map(to),
         places: rename(layout.places) ?? {},
         fresh: rename(layout.fresh),
+        cells: rename(layout.cells),
+        phone,
     };
 }
 

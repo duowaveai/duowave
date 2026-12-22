@@ -4,7 +4,7 @@
 # at its next check (hourly); in the desktop app the app updates itself; in Docker, Home Assistant or a package the
 # panel says it loudly instead, without the «×».
 #
-# One line a release: the version, then why, for people. Add it before the tag: the release's feed is written from this
-# file in the release workflow. Marking a release already published: add the line here, download the release's assets,
-# write its feed again as release.yml does (node scripts/release/feed.mjs <assets> <tag> <download base>) and upload it
-# in place of the release's latest.json (gh release upload <tag> latest.json --clobber).
+# One line per release: the version, then why, for people. Add it before the tag: the release's feed is written from
+# this file in the release workflow. Marking a release already published: add the line here, download the release's
+# assets, write its feed again as release.yml does (node scripts/release/feed.mjs <assets> <tag> <download base>) and
+# upload it in place of the release's latest.json (gh release upload <tag> latest.json --clobber).

@@ -414,11 +414,17 @@ pub fn card_handed(
         "going"
     } else if work.state.queued() {
         "queued"
+    } else if work.state.paused() {
+        // Held by a person: neither going nor done (20.12: the card of a work held at step 1 showed ✓ «Done.»).
+        "paused"
     } else if matches!(work.state, WorkState::Failed | WorkState::Interrupted) {
         "failed"
     } else if work.state == WorkState::Stopped {
         // Stopped by a person: not «готово» (the hand check of 09.12, finding 9).
         "stopped"
+    } else if work.state == WorkState::Unfinished {
+        // Its run ended before the task did: never «готово» (layer 1 of docs/plans/continuous-talk-b9-fixes.md).
+        "unfinished"
     } else {
         "done"
     };
@@ -464,6 +470,21 @@ pub fn card_handed(
             buttons.extend(open);
             card.insert("buttons".into(), Value::Array(buttons));
         }
+        "paused" => {
+            // Where it stands: «На паузе · 1 из 3», and «Продолжить» beside «Остановить».
+            let cap = match work.plan.as_ref().filter(|plan| plan.total > 0) {
+                Some(plan) => format!(
+                    "{} · {}",
+                    crate::tr!(works::on_hold),
+                    crate::tr!(works::done_total, done = plan.done, total = plan.total)
+                ),
+                None => crate::tr!(works::on_hold),
+            };
+            card.insert("cap".into(), Value::String(cap));
+            let mut buttons = vec![button(crate::tr!(works::continue_text), "resume", json!({}))];
+            buttons.extend(stops(false));
+            card.insert("buttons".into(), Value::Array(buttons));
+        }
         "queued" => {
             // A work with a time says when it starts: «Начнётся в 18:52» (talk/due.rs).
             let cap = crate::talk::due::waits_line(work).unwrap_or_else(|| crate::tr!(works::waiting_in_queue));
@@ -478,6 +499,8 @@ pub fn card_handed(
                     crate::tr!(works::it_did_not)
                 } else if state == "stopped" {
                     crate::tr!(services::stopped)
+                } else if state == "unfinished" {
+                    crate::tr!(works::not_finished)
                 } else {
                     crate::tr!(works::done)
                 }
@@ -787,7 +810,9 @@ pub async fn tap_card(
             };
             said.ok_or_else(|| ApiError::conflict(crate::tr!(services::work_asks_nothing)))?
         }
-        "stop" => talk.act(&origin, "stop", Some(id)).await.unwrap_or_else(|refusal| refusal.for_person(pack)),
+        "stop" | "resume" => {
+            talk.act_by_button(&origin, &tap.tap, id).await.unwrap_or_else(|refusal| refusal.for_person(pack))
+        }
         // Under a fresh hand-over (docs/plans/agent-first.md, decision 9).
         "fast" | "cancel" => match talk.take_back(&origin, id, tap.tap == "fast").await {
             Ok((said, again)) => {

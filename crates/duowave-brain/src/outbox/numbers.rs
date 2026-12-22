@@ -3,8 +3,9 @@
 //!
 //! - **The judge** (`speak`): its verdicts, what the outbox did after them, and the quiet items the person pulled back
 //!   with «Это надо было сказать».
-//! - **The model steps** (`speak` and `agent`): how long they take, the ones in shadow apart, and how often a step in
-//!   shadow picked what the active one did.
+//! - **The model steps** (`speak`, `agent` and `aim`): how long they take, the ones in shadow apart, and how often a
+//!   step in shadow picked what the active one did — for `aim`, what was done (docs/plans/continuous-talk-b.md, Б5):
+//!   its words pick little, and the face's work tools wrote the rest.
 //!
 //! The rows in shadow changed nothing, so the judge counts only the active ones.
 
@@ -44,7 +45,7 @@ pub struct Judged {
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Step {
-    /// `speak` or `agent`.
+    /// `speak`, `agent` or `aim`.
     pub question: String,
     pub lang: String,
     /// `small` or `model`.
@@ -77,8 +78,9 @@ pub fn numbers(journal: &Journal, from: u64) -> Numbers {
     let since = |kind: Kind| -> Vec<Row> {
         journal.rows(kind, COMPUTER_ROWS as usize).into_iter().filter(|row| row.at >= from).collect()
     };
-    let (speak, agent) = (since(Kind::Speak), since(Kind::Agent));
-    Numbers { from, speak: judged(&speak), steps: steps(&[&speak, &agent]) }
+    // `act` (Б9), and `aim`'s old rows (Б5): both compared with what was done.
+    let (speak, agent, aim, act) = (since(Kind::Speak), since(Kind::Agent), since(Kind::Aim), since(Kind::Act));
+    Numbers { from, speak: judged(&speak), steps: steps(&[&speak, &agent, &aim, &act]) }
 }
 
 /// Russian first: it is set first. Then the others by their code.
@@ -156,11 +158,18 @@ fn steps(kinds: &[&[Row]]) -> Vec<Step> {
     type Key = (String, (bool, String), String, bool);
     let mut all: BTreeMap<Key, (Step, Vec<u64>)> = BTreeMap::new();
     for rows in kinds {
-        // The active pick of each question, for the steps in shadow beside it.
+        // The active pick of each question, for the steps in shadow beside it; for `act` and `aim`, what was done, and a
+        // phrase nothing was written of (a turn cut short) is not compared.
         let active: BTreeMap<&str, Option<&str>> = rows
             .iter()
             .filter(|row| !row.shadow)
-            .filter_map(|row| Some((row.about.as_deref()?, row.pick.as_deref())))
+            .filter_map(|row| {
+                let about = row.about.as_deref()?;
+                if row.kind == Kind::Act.as_str() || row.kind == Kind::Aim.as_str() {
+                    return Some((about, Some(row.acted.as_deref()?)));
+                }
+                Some((about, row.pick.as_deref()))
+            })
             .collect();
         for row in rows.iter().filter(|row| by_model(row)) {
             let by = row.by.clone().unwrap_or_default();
@@ -285,6 +294,48 @@ mod tests {
         assert_eq!((tried.late, tried.unsure, tried.passed), (1, 1, 1));
         assert_eq!((tried.compared, tried.agreed), (3, 1), "d-x has no active answer");
         assert_eq!(tried.median_ms, Some(30));
+    }
+
+    /// `aim` (docs/plans/continuous-talk-b.md, Б5): the small model in shadow is compared with what was done — the
+    /// words' own action, or the face's work tools —, with the work it named; a phrase nothing was written of is not.
+    #[test]
+    fn aim_in_shadow_is_compared_with_what_was_done() {
+        let journal = Journal::new(Arc::new(Db::memory()), 100);
+        let aim = |about: &str, text: &str, answer: &Answer, shadow: bool, acted: Option<&str>| {
+            let question = Question { about: Some(about.to_string()), ..Question::new(Kind::Aim, text) };
+            journal.write(&question, "ru", answer, shadow, acted);
+        };
+        let to = |pick: &str, to: Option<&str>| Answer {
+            pick: Some(pick.to_string()),
+            p: vec![(pick.to_string(), 0.9)],
+            by: By::Small,
+            ms: 400,
+            detail: to.map(|to| serde_json::json!({ "to": to })),
+        };
+        // The words stopped р3; the face added words to р4; the face answered itself; a turn cut short.
+        aim(
+            "t-1",
+            "стоп",
+            &Answer { detail: Some(serde_json::json!({ "to": "р3" })), ..answer(Some("stop"), By::Words, 0) },
+            false,
+            Some("stop:р3"),
+        );
+        aim("t-2", "и ещё хлеб", &answer(None, By::Words, 0), false, None);
+        assert!(journal.acted(Kind::Aim, "t-2", "add:р4"));
+        aim("t-3", "который час", &answer(None, By::Words, 0), false, None);
+        assert!(journal.acted(Kind::Aim, "t-3", "home"));
+        aim("t-4", "и это тоже", &answer(None, By::Words, 0), false, None);
+        aim("t-1", "стоп", &to("stop", Some("р3")), true, None);
+        aim("t-2", "и ещё хлеб", &to("add", Some("р3")), true, None);
+        aim("t-3", "который час", &to("home", None), true, None);
+        aim("t-4", "и это тоже", &to("add", Some("р4")), true, None);
+
+        let rows = journal.rows(Kind::Aim, 10);
+        assert!(rows.iter().any(|row| row.shadow && row.pick.as_deref() == Some("stop:р3")), "{rows:?}");
+        let numbers = numbers(&journal, 0);
+        let tried = numbers.steps.iter().find(|step| step.question == "aim" && step.shadow).expect("aim in shadow");
+        assert_eq!((tried.by.as_str(), tried.answers), ("small", 4));
+        assert_eq!((tried.compared, tried.agreed), (3, 2), "the wrong work is not agreed; t-4 is not compared");
     }
 
     #[test]

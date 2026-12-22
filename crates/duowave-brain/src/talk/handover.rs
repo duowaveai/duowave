@@ -24,7 +24,7 @@ use super::{pack, Origin, TalkLayer};
 use crate::utils::time::now_ms;
 
 /// How long a hand-over keeps its phrase for «Ответить быстро»: the buttons stand under a fresh hand-over only.
-pub const KEPT_MS: u64 = 30 * 60_000;
+pub const KEPT_MS: u64 = super::windows::HANDOVER_KEPT;
 /// How long a phrase given back stays `self` for its next turn: the panel sends it again at once.
 const BACK_MS: u64 = 2 * 60_000;
 

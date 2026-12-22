@@ -33,6 +33,8 @@ const ur: PartialTranslation<typeof ru> = {
     keyPressSub: 'منسوخ کرنے کے لیے Esc دبائیں۔',
     keyCancel: 'منسوخ کریں',
     keyDefault: (label: string) => `واپس ${label}`,
+    keyTalk: 'یہ بات چیت کی کلید ہے۔ کوئی اور چنیں۔',
+    keyMoved: (talk: string, key: string) => `${talk} بات چیت کی کلید ہے، اس لیے ڈکٹیشن ${key} سُنتی ہے۔`,
     keyTypes: (mac: boolean) =>
         mac
             ? 'کلید کے ساتھ ⌃، ⌥ یا ⌘ شامل کریں: ورنہ یہ فیلڈ میں ٹائپ کر دے گی۔'
@@ -52,6 +54,8 @@ const ur: PartialTranslation<typeof ru> = {
     languageHome: (name: string) => `گھر جیسی (${name})`,
     languageHomeUnknown: 'گھر جیسی',
     hearingTitle: 'کون پہچانے',
+    hearingTalk: 'جیسے بات چیت میں',
+    hearingTalkSub: (cloud: boolean): string => (cloud ? 'اب کلاؤڈ پہچان رہا ہے، جیسے آپ Deevi سے بات کرتے ہیں۔' : 'اب یہ کمپیوٹر پہچان رہا ہے، جیسے آپ Deevi سے بات کرتے ہیں۔'),
     hearingHome: 'یہ کمپیوٹر، بغیر انٹرنیٹ کے',
     hearingCloud: 'کلاؤڈ',
     hearingCloudChip: 'انٹرنیٹ کے ذریعے',
@@ -61,7 +65,7 @@ const ur: PartialTranslation<typeof ru> = {
     whyNotReady: 'شناخت کا ماڈل ابھی ڈاؤن لوڈ یا لوڈ ہو رہا ہے۔',
     whyNoCloud: 'شناخت کے لیے کلاؤڈ سیٹ اپ نہیں ہے۔',
     setUpCloud: 'کلاؤڈ سیٹ اپ کریں',
-    openHearing: '”آواز اور سماعت“ کھولیں',
+    openHearing: '”بات چیت اور سماعت“ کھولیں',
     neverFallsBack: 'اگ چنا ہوا ذریعہ نہ سُن سکے تو ڈکٹیشن بتا دیتی ہے اور خود کلاؤڈ نہیں جاتی۔',
 
     micTitle: 'مائیکروفون',

@@ -17,6 +17,7 @@ const tl: PartialTranslation<typeof ru> = {
     notAFile: 'hindi file',
     asks: (id: string, title: string) => `Nagtatanong ang “${id}”: ${title}`,
     didNotOpen: 'Hindi nag-open ang window:',
+    tileFailed: 'Hindi nag-open',
 };
 
 export default tl;

@@ -1,18 +1,18 @@
 // French: a draft by scripts/i18n/draft-panel.mjs from en/brain.ts (a person who checked it writes «// checked» here).
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/brain';
 
 const fr: PartialTranslation<typeof ru> = {
     // Sections of the page (board SetModel)
     accounts: 'Comptes IA',
-    which: 'Quel modèle',
+    which: 'Qui réfléchit',
     where: 'Où il tourne',
     tryTitle: 'Essayer',
     reading: 'Lecture des comptes IA',
+    modelsCount: (n: number) => `${n} ${plural(n, { one: 'modèle', other: 'modèles' })}`,
 
     // Accounts
-    inUse: 'Utilisé',
-    inUseSub: (what: string) => `Utilisé. ${what}`,
     signedInWord: 'Connecté',
     keySavedWord: 'Clé enregistrée',
     worksHomeWord: 'Tourne à la maison',
@@ -32,8 +32,13 @@ const fr: PartialTranslation<typeof ru> = {
     envSub: (title: string, fast: string, smart: string) => (smart && smart !== fast ? `${title}, rapide ${fast}, intelligent ${smart}` : `${title}, ${fast}`),
     envAnswers: 'répond',
     envBackup: 'de secours',
+    addFirst: 'Connecter une IA',
     noProviders: 'Pas encore de compte. Connectez-vous à OpenRouter, ajoutez un service avec votre propre clé ou connectez un modèle sur cet ordinateur.',
     noProvidersEnv: 'Pas encore de compte, le modèle des paramètres de lancement répond. Connectez-vous à OpenRouter, ajoutez un service avec votre propre clé ou connectez un modèle sur cet ordinateur.',
+    one: 'Modèle',
+    oneAutoSub: 'DuoWave choisit',
+    oneSplitSub: 'Les questions simples vont au premier, les difficiles au second',
+    and: ' et ',
 
     // Which model
     fast: 'Rapide',
@@ -55,6 +60,24 @@ const fr: PartialTranslation<typeof ru> = {
     adminChooses: 'Seul l’administrateur peut choisir les modèles.',
     applied: 'Enregistré. Cela marche dès la prochaine question.',
     smartNeedsFast: 'Choisissez d’abord le rapide',
+    oneTitle: 'Modèle',
+    hintFast: 'rapide',
+    hintSmart: 'intelligent',
+    hintHome: 'à la maison, sans internet',
+    hintCloud: 'dans le cloud',
+    modelAbout: 'Qui réfléchit pour Deevi.',
+    whoAnswers: 'Qui répond',
+    autoHint: 'Tant que DuoWave choisit, les listes sont fermées. Désactivez-le pour choisir vous-même.',
+    oneForAllHint: 'Un modèle pour tout : choisissez « Comme le rapide » pour l’intelligent.',
+    combo: {
+        search: 'Trouver un modèle',
+        more: (n: number) => `${n} autres`,
+        none: 'Non choisi',
+        nothing: 'Ce modèle n’existe pas.',
+        home: 'à la maison',
+        advised: 'conseillé',
+        oneForAll: 'un modèle pour tout',
+    },
 
     // Choice windows
     fastTitle: 'Modèle rapide',
@@ -64,8 +87,8 @@ const fr: PartialTranslation<typeof ru> = {
     backupTitle: 'Modèle de secours',
     backupAbout: 'Répond quand le principal n’a pas répondu.',
     depthAbout: 'Modèles Claude uniquement.',
-    optAuto: 'Choisir tout seul',
-    optAutoSub: 'DuoWave prend un modèle d’un compte qui marche',
+    optAuto: 'DuoWave choisit',
+    optAutoSub: 'Prend le modèle d’un compte qui fonctionne',
     optAutoNow: (model: string) => `Actuellement ${model}`,
     autoNow: (model: string) => `tout seul : ${model}`,
     optNotChosen: 'Non choisi',
@@ -111,7 +134,7 @@ const fr: PartialTranslation<typeof ru> = {
     nowRefresh: 'Actualiser',
     nowReading: 'Lecture…',
     nowEmpty: 'Rien ne se passe en ce moment. Ce texte est vide et n’entre pas dans la question.',
-    nowAbout: 'Le modèle reçoit ce texte avec chaque question sur cet ordinateur : ce qui se fait, ce qui attend une réponse, ce qui est posé sur le bureau. Avec un modèle dans le cloud, il part dans le cloud.',
+    nowAbout: 'Le modèle reçoit ce texte avec chaque question sur cet ordinateur : ce qui se fait, ce qui attend une réponse, ce qui est sur le Desk. Avec un modèle dans le cloud, il part dans le cloud.',
 
     // The account's window
     aboutCloud: 'Tourne dans le cloud, les questions partent sur internet',
@@ -120,6 +143,7 @@ const fr: PartialTranslation<typeof ru> = {
     stateWorks: 'fonctionne',
     stateNotChecked: 'pas encore vérifié',
     stateBackup: 'de secours',
+    stateMain: 'principal',
     checkSection: 'Vérification',
     check: 'Vérifier',
     notChecked: 'Pas encore vérifié',

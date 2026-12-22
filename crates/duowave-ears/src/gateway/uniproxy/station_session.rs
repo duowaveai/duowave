@@ -668,11 +668,13 @@ struct HeldVoice {
 /// The station's streams given to Yandex as they are, the newest kept: what Yandex says on them is the station's.
 const KEPT_STATION_STREAMS: usize = 8;
 
-/// What is known of a phrase's language (`locale::of_phrase`).
+/// What is known of a phrase's language (`locale::phrase::decide`).
 #[derive(Debug, Clone, Default)]
 struct PhraseLanguage {
     text: String,
     heard: Option<String>,
+    /// The language of a recognition model that knows one only.
+    model: Option<String>,
     matched: Option<String>,
 }
 
@@ -797,9 +799,19 @@ impl Inner {
     /// The language of a phrase by the rule of `locale::of_phrase`: the pack that took it, the recognizer's, the
     /// letters, the household's.
     fn language_of(&self, text: &str) -> String {
+        self.decided_language(text).code
+    }
+
+    /// The phrase's language and where it came from (layer 6 of docs/plans/continuous-talk-b9-fixes.md): decided here
+    /// once, and the phrase carries it to Thinking.
+    fn decided_language(&self, text: &str) -> crate::locale::phrase::Language {
         let known = self.phrase_language(text);
-        let heard = known.and_then(|known| known.heard.as_deref());
-        crate::locale::of_phrase(known.and_then(|known| known.matched.as_deref()), heard, text)
+        crate::locale::phrase::decide(
+            known.and_then(|known| known.matched.as_deref()),
+            known.and_then(|known| known.heard.as_deref()),
+            known.and_then(|known| known.model.as_deref()),
+            text,
+        )
     }
 
     fn voice(&mut self, key: VoiceKey) -> Option<&mut VoiceRequest> {
@@ -2275,8 +2287,9 @@ impl StationSession {
             }
         }
         let heard = recognition.as_ref().and_then(|recognition| recognition.language.clone());
+        let model = recognition.as_ref().and_then(|recognition| recognition.model_language.clone());
         let text = recognition.map(|recognition| recognition.text).unwrap_or_default();
-        inner.phrase_language = Some(PhraseLanguage { text: text.clone(), heard, matched: None });
+        inner.phrase_language = Some(PhraseLanguage { text: text.clone(), heard, model, matched: None });
         self.answer_voice(&mut inner, key, &text);
         self.end_voice(&mut inner, key, &outcome);
     }
@@ -2545,9 +2558,9 @@ impl StationSession {
         // The pack whose rule took the phrase says its language: the reply is said in it.
         if let Decision::Intent { language: Some(language), .. } = &decision {
             let known = inner.phrase_language.take().filter(|known| known.text == text);
-            let heard = known.and_then(|known| known.heard);
+            let (heard, model) = known.map(|known| (known.heard, known.model)).unwrap_or_default();
             let matched = Some(language.clone());
-            inner.phrase_language = Some(PhraseLanguage { text: text.to_string(), heard, matched });
+            inner.phrase_language = Some(PhraseLanguage { text: text.to_string(), heard, model, matched });
         }
         // The request's journal keeps the phrase's language (the event log's `phrase`).
         if let Some(trip) = inner.trip(r#ref) {
@@ -2875,7 +2888,7 @@ impl StationSession {
                 wording: Some(self.wording(inner, r#ref)),
             },
         );
-        let phrase = self.door_phrase(&turn, request, text, activation.as_ref());
+        let phrase = self.door_phrase(inner, &turn, request, text, activation.as_ref());
         let handoff = Handoff {
             r#ref: r#ref.to_string(),
             request: request.clone(),
@@ -3053,7 +3066,7 @@ impl StationSession {
                 wording: Some(self.wording(inner, r#ref)),
             },
         );
-        let phrase = self.door_phrase(&turn, request, text, activation.as_ref());
+        let phrase = self.door_phrase(inner, &turn, request, text, activation.as_ref());
         let handoff =
             Handoff { r#ref: r#ref.to_string(), request: request.clone(), text: text.to_string(), capability };
         let phrases = self.door_answer(None, &answer, turn, phrase, Some(handoff), None);
@@ -3091,7 +3104,7 @@ impl StationSession {
                 wording: Some(self.wording(inner, r#ref)),
             },
         );
-        let phrase = self.door_phrase(&turn, request, text, activation.as_ref());
+        let phrase = self.door_phrase(inner, &turn, request, text, activation.as_ref());
         let handoff =
             Handoff { r#ref: r#ref.to_string(), request: request.clone(), text: text.to_string(), capability };
         let phrases = self.door_answer(None, &answer, turn, phrase, Some(handoff), None);
@@ -3507,7 +3520,7 @@ impl StationSession {
         }
         let turn = self.door_turn(r#ref);
         let activation = inner.activation(r#ref);
-        let mut phrase = self.door_phrase(&turn, request, text, activation.as_ref());
+        let mut phrase = self.door_phrase(inner, &turn, request, text, activation.as_ref());
         // Its own assistant only while Yandex is on the line: a handoff it could not take would leave silence.
         if !self.yandex_available(inner) {
             phrase.hands.retain(|group| group != crate::door::hands::ASSISTANT);
@@ -3585,7 +3598,7 @@ impl StationSession {
                 wording: None,
             },
         );
-        let phrase = self.door_phrase(&turn, request, text, activation.as_ref());
+        let phrase = self.door_phrase(inner, &turn, request, text, activation.as_ref());
         let phrases = self.door_answer(None, &answer, turn, phrase, None, None);
         let parts = self.with_errors(&answer, phrases, inner.language_of(text));
         self.spawn_answer(answer, parts, text.to_string());
@@ -3595,6 +3608,7 @@ impl StationSession {
     /// voice budget.
     fn door_phrase(
         &self,
+        inner: &Inner,
         turn: &str,
         request: &AliceRequest,
         text: &str,
@@ -3603,11 +3617,13 @@ impl StationSession {
         use crate::door::{Budget, By, Context, Kind, Opened, Phrase, Place, To, Who, V};
         let origin = self.origin(activation, request);
         let word = origin.activator == crate::talk::Activator::Word;
+        let language = inner.decided_language(text);
         Phrase {
             v: V,
             turn: turn.to_string(),
             text: text.to_string(),
-            lang: None,
+            lang: Some(language.code),
+            lang_from: Some(language.source.as_str().to_string()),
             alts: Vec::new(),
             who: Who::default(),
             to: To {
@@ -3815,13 +3831,8 @@ impl StationSession {
             }
         }
         crate::skills::skill::show_card(&self.device_tag, outcome.card.clone());
-        let content = outcome.data.or(outcome.speech).unwrap_or_else(|| "done".into());
-        // Headlines are other people's text: after them the model is offered nothing that acts.
-        Ok(if intent.capability == CapabilityName::News {
-            ToolOutcome::tainted(content)
-        } else {
-            ToolOutcome::from(content)
-        })
+        // A lookup's words are the model's, an act's speech is said as its own line (fix 4).
+        Ok(outcome.into_tool(intent.capability))
     }
 
     /// A tool's name for people on the journal's step, in the phrase's language: the one source the computer's turn

@@ -6,10 +6,19 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { HelperPart, StationGatewayView, api, can, problemOf } from '../../api';
+import { answerJoin, useHomeJoins } from '../../home-join';
+import { readHomeDevices } from '../../home-devices';
 import { tr } from '../../i18n';
+import { KComputer, KExternal } from '../../kit/icons';
+import { Button, Note, State } from '../../kit/parts';
+import { clock } from '../../time';
+import { FirstPassword, useWindowOnly } from '../../ui/first-password';
+import { Sheet } from '../../ui/sheet';
+import { Step, Steps } from '../../ui/steps';
 import { Switch } from '../../ui/switch';
 import { AllowFirewall } from '../connect';
 import { KeepAwake, parts } from '../helper-pc';
+import { notePick } from './record';
 
 export function TurboStep({ station, name, onDone }: { station: string; name: string; onDone: () => void }) {
     const t = tr.onboarding;
@@ -95,5 +104,115 @@ export function TurboStep({ station, name, onDone }: { station: string; name: st
                 </div>
             </section>
         </div>
+    );
+}
+
+/** Where DuoWave for a computer is downloaded. */
+const INSTALL_URL = 'https://duowave.app/';
+
+/**
+ * «Добавить Турбо» of «Ещё можно» (docs/plans/simpler-hub.md, decisions 26 and 37): a window over the onboarding with
+ * the steps of «Добавить устройство» → «Компьютер». DuoWave goes on the other computer, which asks to join the home
+ * with a code of 6 digits; the code shows here and the person lets it in. The home password comes first while there is
+ * none: with it the hub listens to the home network.
+ */
+export function TurboWindow({ onClose }: { onClose: () => void }) {
+    const t = tr.onbHub.more;
+    const home = tr.setHome;
+    const { windowOnly, reread } = useWindowOnly();
+    const requests = useHomeJoins().filter((request) => request.kind === 'turbo');
+    const [joined, setJoined] = useState<string | null>(null);
+    const [busy, setBusy] = useState<string | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const request = requests[0];
+    const answer = async (id: string, allow: boolean): Promise<void> => {
+        setBusy(id);
+        setError(null);
+        try {
+            await answerJoin(id, allow);
+            if (allow) {
+                setJoined(request?.name ?? '');
+                notePick({ what: 'turbo', picked: 'joined' });
+            }
+            void readHomeDevices();
+        } catch (e) {
+            setError(problemOf(e));
+        } finally {
+            setBusy(null);
+        }
+    };
+    return (
+        <Sheet
+            title={t.turboOpen}
+            about={t.turboLead}
+            icon={<KComputer size={20} />}
+            onClose={onClose}
+            footer={
+                <Button kind="dark" onClick={onClose}>
+                    {t.done}
+                </Button>
+            }
+        >
+            {windowOnly === true ? (
+                <>
+                    <Note>{t.passwordFirst}</Note>
+                    <FirstPassword onDone={reread} />
+                </>
+            ) : (
+                windowOnly === false && (
+                    <Steps title={home.stepsComputer}>
+                        <Step
+                            mark={1}
+                            state={request || joined !== null ? 'done' : 'now'}
+                            title={home.stepInstall}
+                            end={
+                                <Button size="sm" href={INSTALL_URL} target="_blank" icon={<KExternal size={16} />}>
+                                    {home.stepInstallButton}
+                                </Button>
+                            }
+                        />
+                        <Step
+                            mark={2}
+                            state={joined !== null ? 'done' : request ? 'now' : 'next'}
+                            title={request ? home.stepCodeFrom(request.name) : t.turboAsk}
+                            sub={request ? undefined : joined !== null ? undefined : t.turboWait}
+                            top={!!request}
+                            end={
+                                request ? (
+                                    <div class="om-actions">
+                                        <Button kind="dark" busy={busy === request.id} disabled={busy !== null} onClick={() => void answer(request.id, true)}>
+                                            {tr.devices.joinAllow}
+                                        </Button>
+                                        <Button kind="ghost" disabled={busy !== null} onClick={() => void answer(request.id, false)}>
+                                            {tr.devices.joinDeny}
+                                        </Button>
+                                    </div>
+                                ) : joined === null ? (
+                                    <span class="k-spinner" aria-hidden="true" />
+                                ) : undefined
+                            }
+                        >
+                            {request?.code && (
+                                <>
+                                    <div class="k-set-home-code" role="img" aria-label={`${tr.devices.joinCodeLabel}: ${request.code.split('').join(' ')}`}>
+                                        {request.code
+                                            .replace(/\D/g, '')
+                                            .split('')
+                                            .map((digit, at) => (
+                                                <span key={at} aria-hidden="true">
+                                                    {digit}
+                                                </span>
+                                            ))}
+                                    </div>
+                                    <span class="k-set-home-step-s">{home.stepCodeUntil(clock(request.expiresAt))}</span>
+                                </>
+                            )}
+                            {error && <Note tone="danger">{error}</Note>}
+                        </Step>
+                        {joined !== null && <Step mark={3} state="done" title={<State tone="ok">{t.turboJoined(joined)}</State>} />}
+                    </Steps>
+                )
+            )}
+        </Sheet>
     );
 }

@@ -33,6 +33,8 @@ const tr: PartialTranslation<typeof ru> = {
     keyPressSub: 'İptal etmek için Esc’e basın.',
     keyCancel: 'İptal',
     keyDefault: (label: string) => `${label} tuşuna dön`,
+    keyTalk: 'Bu, konuşma tuşudur. Başka bir tuş seçin.',
+    keyMoved: (talk: string, key: string) => `${talk} konuşma tuşu olduğundan dikte ${key} tuşunu dinliyor.`,
     keyTypes: (mac: boolean) =>
         mac
             ? 'Tuşa ⌃, ⌥ veya ⌘ ekleyin: yoksa alana yazardı.'
@@ -52,6 +54,8 @@ const tr: PartialTranslation<typeof ru> = {
     languageHome: (name: string) => `Eveteki gibi (${name})`,
     languageHomeUnknown: 'Eveteki gibi',
     hearingTitle: 'Ne tanısın',
+    hearingTalk: 'Konuşmadaki gibi',
+    hearingTalkSub: (cloud: boolean): string => (cloud ? 'Şimdi bulut tanıyor, Deevi ile konuşurduğunuz gibi.' : 'Şimdi bu bilgisayar tanıyor, Deevi ile konuşurduğunuz gibi.'),
     hearingHome: 'Bu bilgisayarda, internetsiz',
     hearingCloud: 'Bulut',
     hearingCloudChip: 'İnternet üzerinden',
@@ -61,7 +65,7 @@ const tr: PartialTranslation<typeof ru> = {
     whyNotReady: 'Tanıma modeli hâlâ indiriliyor veya yükleniyor.',
     whyNoCloud: 'Tanıma için bulut ayarlanmamış.',
     setUpCloud: 'Bulutu ayarla',
-    openHearing: '“Ses ve duyma”yı aç',
+    openHearing: '“Konuşma ve duyma”yı aç',
     neverFallsBack: 'Seçilen duymazsa dikte bunu söyler ve kendi başına buluta gitmez.',
 
     micTitle: 'Mikrofon',

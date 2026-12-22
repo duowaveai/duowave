@@ -21,7 +21,6 @@ import {
     HarnessView,
     McpCardIcon,
     OutboxLine,
-    QuietHours,
     ProviderView,
     RouterBudgets,
     TelegramStranger,
@@ -35,7 +34,6 @@ import { BRANDS, type BrandId } from '../brand-icons';
 import { tr } from '../i18n';
 import { KClose, KPlus } from '../kit/icons';
 import { Button, Chip, DangerRow, Field, IconButton, Input, Note, Row, State, Tile, Toggle, type Tone } from '../kit/parts';
-import { TimeField } from '../kit/time-field';
 import { timeAgo } from '../time';
 import { APP_EMOJI } from '../app-icons';
 import { BrandMark } from '../ui/brand';
@@ -1052,16 +1050,12 @@ function journalSub(line: OutboxLine): string {
  * and «Журнал»: what the outbox did with what it wanted to say (docs/plans/always-on.md, sections 5, 11 and 13). An
  * older gateway has none of it, and nothing shows.
  */
-/** Minutes from midnight as «23:00». */
-const clockOf = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
-
 function AgentSpeaks({ link }: { link: AgentLinkView }) {
     const t = tr.connectors;
     const panel = usePanel();
     const mayEdit = can('settings.edit');
     const mayRead = can('journal.view');
     const [freedom, setFreedom] = useState<AgentFreedom | null>(null);
-    const [quiet, setQuiet] = useState<QuietHours | null>(null);
     const [day, setDay] = useState<AgentDay | null>(null);
     const [budgets, setBudgets] = useState<RouterBudgets | null>(null);
     const [limit, setLimit] = useState('');
@@ -1073,10 +1067,7 @@ function AgentSpeaks({ link }: { link: AgentLinkView }) {
         const abort = new AbortController();
         if (mayRead) {
             api.outboxSettings(abort.signal)
-                .then((settings) => {
-                    setFreedom(settings.freedom[link.id] ?? 'important');
-                    setQuiet(settings.quiet);
-                })
+                .then((settings) => setFreedom(settings.freedom[link.id] ?? 'important'))
                 .catch(() => setFreedom(null));
             api.outboxJournal(`agent-${link.id}`, JOURNAL_MAX, abort.signal)
                 .then(setLines)
@@ -1100,19 +1091,6 @@ function AgentSpeaks({ link }: { link: AgentLinkView }) {
         setError(null);
         api.setAgentFreedom(link.id, value as AgentFreedom)
             .then((settings) => setFreedom(settings.freedom[link.id] ?? 'important'))
-            .catch((e) => setError(problemOf(e)))
-            .finally(() => setBusy(false));
-    };
-    // «Тихие часы»: the whole home's, here because they say when the agent may speak by itself.
-    const setQuietEnd = (end: keyof QuietHours, time: string) => {
-        const [hours, minutes] = time.split(':').map(Number);
-        if (!quiet || !Number.isFinite(hours) || !Number.isFinite(minutes)) return;
-        const next = { ...quiet, [end]: hours * 60 + minutes };
-        if (next.from === quiet.from && next.to === quiet.to) return;
-        setBusy(true);
-        setError(null);
-        api.setQuietHours(next)
-            .then((settings) => setQuiet(settings.quiet))
             .catch((e) => setError(problemOf(e)))
             .finally(() => setBusy(false));
     };
@@ -1160,29 +1138,9 @@ function AgentSpeaks({ link }: { link: AgentLinkView }) {
     return (
         <>
             {freedom && <RadioRows legend={t.freedomLegend} value={freedom} options={options} disabled={busy || !mayEdit} onChange={choose} />}
-            {quiet && (
-                <WinSection title={t.quietTitle}>
-                    <p class="k-sub">{t.quietAbout}</p>
-                    <div class="k-group">
-                    {(['from', 'to'] as const).map((end) => (
-                        <div class="k-row" key={end}>
-                            <span class="k-row-main">
-                                <span class="k-row-t">{end === 'from' ? t.quietFrom : t.quietTo}</span>
-                            </span>
-                            <TimeField
-                                label={end === 'from' ? t.quietFrom : t.quietTo}
-                                value={clockOf(quiet[end])}
-                                disabled={busy || !mayEdit}
-                                onChange={(time) => setQuietEnd(end, time)}
-                            />
-                        </div>
-                    ))}
-                    </div>
-                </WinSection>
-            )}
-            {/* The agent's watches and reminders are in «Расписание» (hand check 47: it was hard to find). */}
+            {/* The home's quiet hours and the agent's watches and reminders: on «Время и расписание». */}
             <WinSection group>
-                <Row title={t.scheduleRow} sub={t.scheduleRowSub} onClick={() => panel.go('apps', 'list', undefined, { schedule: '' })} />
+                <Row title={tr.time.toTime} sub={tr.time.toTimeSub} onClick={() => panel.go('settings', 'time')} />
             </WinSection>
             {spent && (
                 <WinSection title={t.dayTitle} group>

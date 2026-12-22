@@ -5,7 +5,9 @@
 pub mod controller;
 pub mod desk;
 pub mod look;
+pub mod machine;
 pub mod networks;
+pub mod setup;
 pub mod state;
 
 pub use controller::{panel_policy, routes};

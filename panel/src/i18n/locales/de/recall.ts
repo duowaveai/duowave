@@ -83,15 +83,14 @@ const words: PartialTranslation<typeof ru> = {
     statHome: 'Zuhause',
     statHomeAbout: 'Personen, Haustiere, Räume und Gewohnheiten.',
     statPersonal: 'Eigene der Figuren',
-    statPersonalAbout: 'Meinungen und Eindrücke. Das Tagebuch kommt mit der nächsten Stufe.',
+    statPersonalAbout: 'Meinungen, Eindrücke und das Tagebuch.',
     statTalks: 'Gespräche',
     statTalksAbout: '7 Tage wörtlich gespeichert, danach bleibt nur das Wesentliche.',
     usedTitle: 'Speicherplatz',
     usedOf: (used: string, limit: string) => `${used} von ${limit}`,
     usedPercent: (share: string) => `${share} % belegt`,
     outTitle: 'Was das Zuhause verlässt',
-    outText:
-        'Das Gedächtnis selbst sendet nichts nach draußen. Die Einträge bleiben in Ihrem Zuhause, und ein Gespräch geht dorthin, wo es immer hingeht: zum Modell der Antworten. Die Durchsicht von Gesprächen, die Suche nach Sinn und die Reflexion kommen mit den nächsten Stufen, und hier sehen Sie, wer wem was gibt.',
+    outText: 'Das Gedächtnis selbst sendet nichts hinaus. Die Einträge bleiben in Ihrem Zuhause. Ein Gespräch geht wie immer zum Modell der Antworten, die Arbeit über Nacht zum Gedächtnismodell. Sie wählen es im Reiter „Einstellungen“.',
 
     newTitle: 'Neu',
     wholeHouse: 'Das ganze Zuhause',
@@ -105,7 +104,7 @@ const words: PartialTranslation<typeof ru> = {
     undo: 'Rückgängig',
 
     eyesTitle: 'Durch die Augen der Figur',
-    eyesAbout: 'Das steht immer im Prompt dessen, der gerade antwortet. Das weiß sie sicher, den Rest findet sie über die Frage.',
+    eyesAbout: 'Das steht immer im Prompt dessen, der gerade antwortet. Die Figur weiß das sicher und findet den Rest auf Nachfrage.',
     eyesEmpty: 'Noch leer. Nichts geht in den Prompt.',
     eyesPercent: (share: number) => `Der Prompt ist zu ${share} % voll`,
     eyesCount: (items: number, maxItems: number, tokens: number, maxTokens: number) =>

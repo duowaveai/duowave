@@ -11,12 +11,13 @@
 // Two sizes (docs/plans/landing-chat-tasks.md, §4.2): the card's own, and the inline size (`density="inline"`) of a
 // card inside an answer and of a question's peek. Which part is drawn in which place is the table of places.ts.
 
-import { createContext, type ComponentChildren, type FunctionComponent } from 'preact';
+import { createContext, Fragment, type ComponentChildren, type FunctionComponent } from 'preact';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { locale, tr } from '../i18n';
 import { KExternal } from '../kit/icons';
 import { Button, CardActions, ChipButton, Chips, Input, Progress, Toggle } from '../kit/parts';
+import { PARTS as DRAWN, ROWS, shownAt, type CardSize, type PartName } from './by-size';
 import type { CardFile } from './file-part';
 import { INLINE_MOST, PARTS, PEEK_ITEMS } from './places';
 import '../kit/areas/cards.css';
@@ -1367,77 +1368,137 @@ function InlineParts({ card, tap, busy, ink }: { card: CardData; tap: Tap; busy:
  * `ink`, the words of a painted card: light or dark whatever the panel's theme. `density="inline"`, the inline size of
  * a card inside an answer and of a question's peek; none, the card's own size, the desk's.
  */
-export function CardParts({ card, tap, busy = false, ink, density }: { card: CardData; tap: Tap; busy?: boolean; ink?: 'light' | 'dark' | null; density?: 'inline' }) {
+/**
+ * The size of the desk's frame a card stands in (docs/plans/desk-widgets.md, stage 3): its parts by that size
+ * (by-size.ts). None outside the desk's grid, in the chat and in a window: every part.
+ */
+export const CardSizeContext = createContext<CardSize | null>(null);
+
+export function CardParts({
+    card,
+    tap,
+    busy = false,
+    ink,
+    density,
+    size: given,
+}: {
+    card: CardData;
+    tap: Tap;
+    busy?: boolean;
+    ink?: 'light' | 'dark' | null;
+    density?: 'inline';
+    /** The desk's size to draw for; none, the frame's around it. */
+    size?: CardSize | null;
+}) {
     const media = useContext(CardMediaContext);
     const setting = useContext(CardSettingContext);
+    const framed = useContext(CardSizeContext);
+    const size = given === undefined ? framed : given;
     if (density === 'inline') return <InlineParts card={card} tap={tap} busy={busy} ink={ink} />;
     const line = numbers(card.line?.points).slice(0, 200);
     const bars = numbers(card.bars?.points).slice(0, 60);
+    const rows = size ? ROWS[size] : undefined;
+    // Each part as it is drawn, in the drawing order (by-size.ts, `PARTS`); one the card has not is nothing.
+    const draw: Record<PartName, ComponentChildren> = {
+        line: line.length > 1 && <Line points={line} area={card.line?.area} tone={card.line?.tone} />,
+        bars: bars.length > 0 && <Bars points={bars} labels={card.bars?.labels} tone={card.bars?.tone} />,
+        series: isObject(card.series) && <Series series={card.series} />,
+        tiles: card.tiles && card.tiles.length > 0 && (
+            <div class="k-cards-tiles">
+                {card.tiles.slice(0, size === 'small' ? 4 : 8).map((tile, index) => (
+                    <div key={index} class="k-cards-tile">
+                        <span class="k-small">{tile.label}</span>
+                        <b>{tile.value}</b>
+                    </div>
+                ))}
+            </div>
+        ),
+        picture: media.Picture && (card.picture?.name || card.picture?.address) && <media.Picture picture={card.picture} />,
+        model3d: media.Model && (card.model3d?.name || card.model3d?.address) && <media.Model part={card.model3d} />,
+        clocks: card.clocks && card.clocks.length > 0 && <Clocks clocks={card.clocks.slice(0, size === 'small' ? 2 : 6)} />,
+        rings: card.rings && card.rings.length > 0 && <Rings rings={card.rings.slice(0, size === 'small' ? 2 : 6)} />,
+        shares: card.shares && <Shares parts={card.shares.parts ?? []} />,
+        donut: isObject(card.donut) && <Donut donut={card.donut} />,
+        rows: card.rows && card.rows.length > 0 && <Rows rows={card.rows.slice(0, rows ?? 50)} tap={tap} busy={busy} />,
+        feed: Array.isArray(card.feed) && card.feed.length > 0 && <Feed feed={card.feed.slice(0, rows ?? 20)} tap={tap} busy={busy} />,
+        items: card.items && card.items.length > 0 && <Items items={card.items.slice(0, rows ?? 10)} tap={tap} busy={busy} />,
+        table: isObject(card.table) && <Table table={card.table} />,
+        file: media.File && card.file?.address && <media.File file={card.file} />,
+        progress: card.progress && (
+            <div class="k-cards-progress">
+                <Progress value={Math.min(1, Math.max(0, card.progress.value)) * 100} label={card.progress.text ?? tr.cards.progress} />
+                {card.progress.text && <span class="k-small">{card.progress.text}</span>}
+            </div>
+        ),
+        choice: card.choice && (
+            <Chips>
+                {card.choice.options.slice(0, 8).map((option) => (
+                    <ChipButton key={option.id} selected={card.choice!.selected === option.id} disabled={busy} onClick={() => tap(card.choice!.tap, { id: option.id })}>
+                        {option.text}
+                    </ChipButton>
+                ))}
+            </Chips>
+        ),
+        toggle: card.toggle && (
+            <div class="k-cards-toggle">
+                <span>{card.toggle.text}</span>
+                <Toggle checked={!!card.toggle.on} label={card.toggle.text} disabled={busy} onChange={(on) => tap(card.toggle!.tap, { on })} />
+            </div>
+        ),
+        input: card.input && <Field input={card.input} tap={tap} busy={busy} />,
+        buttons: card.buttons && card.buttons.length > 0 && (
+            <CardActions>
+                {card.buttons.slice(0, size === 'small' ? 2 : 4).map((button, index) => (
+                    <Button key={index} kind={button.ink ? 'dark' : 'plain'} disabled={busy} onClick={() => tap(button.tap, button.with ?? {})}>
+                        {button.text}
+                    </Button>
+                ))}
+            </CardActions>
+        ),
+    };
+    const head = (card.big || card.delta) && (
+        <div class="k-cards-head">
+            {card.big && <span class="k-cards-big">{card.big}</span>}
+            {card.delta && <Delta delta={card.delta} />}
+        </div>
+    );
+    const cap = card.cap && <p class="k-sub">{card.cap}</p>;
+    const nothing = !drawable(card) && <p class="k-small">{card.empty ?? tr.cards.nothingYet}</p>;
+    const present = DRAWN.filter((part) => !!draw[part]);
+    const kind = `k-cards${setting === 'chat' ? ' is-chat' : ''}${ink ? ` is-ink-${ink}` : ''}${size ? ` is-${size}` : ''}`;
+    const each = (parts: PartName[]) => parts.map((part) => <Fragment key={part}>{draw[part]}</Fragment>);
+    if (!size)
+        return (
+            <div class={kind}>
+                {head}
+                {cap}
+                {each(present)}
+                {nothing}
+            </div>
+        );
+    const shown = shownAt(present, !!(head || cap), size);
+    // Wide: the second part beside the first; with one part, the head on the left and the part on the right.
+    const beside = shown.beside.length > 0 ? shown.beside : size === 'wide' && (head || cap) ? shown.first : [];
+    if (beside.length > 0)
+        return (
+            <div class={kind}>
+                <div class="k-cards-pair">
+                    <div class="k-cards-col">
+                        {head}
+                        {cap}
+                        {shown.beside.length > 0 && each(shown.first)}
+                    </div>
+                    <div class="k-cards-col">{each(beside)}</div>
+                </div>
+                {nothing}
+            </div>
+        );
     return (
-        <div class={`k-cards${setting === 'chat' ? ' is-chat' : ''}${ink ? ` is-ink-${ink}` : ''}`}>
-            {(card.big || card.delta) && (
-                <div class="k-cards-head">
-                    {card.big && <span class="k-cards-big">{card.big}</span>}
-                    {card.delta && <Delta delta={card.delta} />}
-                </div>
-            )}
-            {card.cap && <p class="k-sub">{card.cap}</p>}
-            {line.length > 1 && <Line points={line} area={card.line?.area} tone={card.line?.tone} />}
-            {bars.length > 0 && <Bars points={bars} labels={card.bars?.labels} tone={card.bars?.tone} />}
-            {isObject(card.series) && <Series series={card.series} />}
-            {card.tiles && card.tiles.length > 0 && (
-                <div class="k-cards-tiles">
-                    {card.tiles.slice(0, 8).map((tile, index) => (
-                        <div key={index} class="k-cards-tile">
-                            <span class="k-small">{tile.label}</span>
-                            <b>{tile.value}</b>
-                        </div>
-                    ))}
-                </div>
-            )}
-            {media.Picture && (card.picture?.name || card.picture?.address) && <media.Picture picture={card.picture} />}
-            {media.Model && (card.model3d?.name || card.model3d?.address) && <media.Model part={card.model3d} />}
-            {card.clocks && card.clocks.length > 0 && <Clocks clocks={card.clocks.slice(0, 6)} />}
-            {card.rings && card.rings.length > 0 && <Rings rings={card.rings.slice(0, 6)} />}
-            {card.shares && <Shares parts={card.shares.parts ?? []} />}
-            {isObject(card.donut) && <Donut donut={card.donut} />}
-            {card.rows && card.rows.length > 0 && <Rows rows={card.rows.slice(0, 50)} tap={tap} busy={busy} />}
-            {Array.isArray(card.feed) && card.feed.length > 0 && <Feed feed={card.feed.slice(0, 20)} tap={tap} busy={busy} />}
-            {card.items && card.items.length > 0 && <Items items={card.items.slice(0, 10)} tap={tap} busy={busy} />}
-            {isObject(card.table) && <Table table={card.table} />}
-            {media.File && card.file?.address && <media.File file={card.file} />}
-            {card.progress && (
-                <div class="k-cards-progress">
-                    <Progress value={Math.min(1, Math.max(0, card.progress.value)) * 100} label={card.progress.text ?? tr.cards.progress} />
-                    {card.progress.text && <span class="k-small">{card.progress.text}</span>}
-                </div>
-            )}
-            {card.choice && (
-                <Chips>
-                    {card.choice.options.slice(0, 8).map((option) => (
-                        <ChipButton key={option.id} selected={card.choice!.selected === option.id} disabled={busy} onClick={() => tap(card.choice!.tap, { id: option.id })}>
-                            {option.text}
-                        </ChipButton>
-                    ))}
-                </Chips>
-            )}
-            {card.toggle && (
-                <div class="k-cards-toggle">
-                    <span>{card.toggle.text}</span>
-                    <Toggle checked={!!card.toggle.on} label={card.toggle.text} disabled={busy} onChange={(on) => tap(card.toggle!.tap, { on })} />
-                </div>
-            )}
-            {card.input && <Field input={card.input} tap={tap} busy={busy} />}
-            {card.buttons && card.buttons.length > 0 && (
-                <CardActions>
-                    {card.buttons.slice(0, 4).map((button, index) => (
-                        <Button key={index} kind={button.ink ? 'dark' : 'plain'} disabled={busy} onClick={() => tap(button.tap, button.with ?? {})}>
-                            {button.text}
-                        </Button>
-                    ))}
-                </CardActions>
-            )}
-            {!drawable(card) && <p class="k-small">{card.empty ?? tr.cards.nothingYet}</p>}
+        <div class={kind}>
+            {head}
+            {cap}
+            {each(shown.first)}
+            {nothing}
         </div>
     );
 }

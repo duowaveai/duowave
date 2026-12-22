@@ -24,16 +24,19 @@ use serde_json::{json, Map, Value};
 
 use super::asked::{Kind, Pending};
 use super::executor::{Closed, Doing, Started};
+use super::focus::near_of;
 use super::layer::TalkLayer;
 use super::origin::{Activator, Origin};
 use super::pack::{self, fill};
+use super::windows::Channel;
 use super::works::WORKSHOP;
-use super::works::{Asked, End, Face, Focus, NewWork, Refused, Work, WorkState, APP, SHOWS, SIMILAR_MS};
+use super::works::{Asked, End, Face, NewWork, Refused, Work, WorkState, APP, SHOWS, SIMILAR_MS};
 use crate::core::identity::permissions::use_of;
 use crate::dialog::connectors::{
     Connector, ConnectorKind, ConnectorManifest, ConnectorStatus, ToolContext, ToolContribution,
 };
 use crate::dialog::llm::LlmTool;
+use crate::sense::{self, Act, Pick};
 use crate::skills::capabilities::CapabilityName;
 use crate::utils::time::now_ms;
 
@@ -134,6 +137,23 @@ pub fn alike(a: &HashSet<String>, b: &HashSet<String>) -> bool {
     shared > 0 && shared * 2 >= a.len().min(b.len())
 }
 
+/// The titles of works the person chooses among, told apart: a title two of them share gets the time each began
+/// («Рецепты, 14:05»), so «какую?» never offers one name twice (the owner's check 85 of 20.12).
+fn told_apart(works: &[Work]) -> Vec<String> {
+    works
+        .iter()
+        .map(|work| {
+            if works.iter().filter(|other| other.title == work.title).count() < 2 {
+                return work.title.clone();
+            }
+            match super::chat::at_home(work.started_at).map(|at| at.format("%H:%M")) {
+                Some(began) => format!("{}, {began}", work.title),
+                None => work.title.clone(),
+            }
+        })
+        .collect()
+}
+
 /// Whether a title is a new thing's name until its maker names it («Новый виджет»): no thing is alike by it.
 pub(super) fn unnamed(title: &str) -> bool {
     [pack::of(crate::memory::text::Lang::Ru), pack::of(crate::memory::text::Lang::En)]
@@ -191,6 +211,8 @@ impl TalkLayer {
         title: Option<&str>,
         new: bool,
     ) -> Result<String, Refusal> {
+        // What the face did with a phrase «Чутьё»'s `aim` passed it (docs/plans/continuous-talk-b.md, Б5).
+        self.aim_acted(&origin.device, "new", None);
         self.start_work(origin, brief, face, title, new).map(|(_, said)| said)
     }
 
@@ -271,12 +293,18 @@ impl TalkLayer {
     /// The work a `thing` names on a device: a label of the block («р3», «[w3]», «3»), a title, or — named not at
     /// all — the thing in focus.
     pub(super) fn find(&self, device: &str, thing: Option<&str>) -> Found {
+        self.find_by(device, Channel::Voice, thing, None)
+    }
+
+    /// `find` for a phrase of a channel and an act: a thing named is found by its name; none named — the work the
+    /// focus means, of those the act fits (talk/focus.rs, layer 2 of docs/plans/continuous-talk-b9-fixes.md).
+    pub(super) fn find_by(&self, device: &str, channel: Channel, thing: Option<&str>, act: Option<Act>) -> Found {
         let thing = thing.map(str::trim).filter(|thing| !thing.is_empty());
         let Some(thing) = thing else {
-            return match self.works.focus(device, now_ms()) {
-                Focus::One(work) => Found::One(work),
-                Focus::Many(works) => Found::Many(works),
-                Focus::None => Found::None,
+            return match self.meant(device, channel, act) {
+                Pick::Near(work) | Pick::Only(work) => Found::One(work),
+                Pick::Which(works) => Found::Many(works),
+                Pick::None => Found::None,
             };
         };
         let label = thing.trim_start_matches('[').trim_end_matches(']');
@@ -315,12 +343,40 @@ impl TalkLayer {
                 if let [at] = going.as_slice() {
                     return Found::One(matched.remove(*at));
                 }
-                // Namesakes: the one talked about last.
-                if matched.iter().all(|work| work.title == matched[0].title) {
-                    matched.sort_by_key(|work| std::cmp::Reverse(work.updated_at));
-                    return Found::One(matched.remove(0));
+                // Namesakes: the one talked about last here, else the newest.
+                let now = now_ms();
+                let mut aged: Vec<(Work, Option<u64>)> = matched
+                    .into_iter()
+                    .map(|work| {
+                        let ago = self.talked_at(device, &work).map(|at| now.saturating_sub(at));
+                        (work, ago)
+                    })
+                    .collect();
+                aged.sort_by_key(|(work, ago)| (ago.unwrap_or(u64::MAX), std::cmp::Reverse(work.updated_at)));
+                if aged.iter().all(|(work, _)| work.title == aged[0].0.title) {
+                    return Found::One(aged.remove(0).0);
                 }
-                return Found::Many(matched);
+                // Alike by name: the focus's pick of those in the device's context — talked about just now, or the
+                // only one there; else the person is asked, three at most (the owner's check 85 of 20.12 listed every
+                // old held work, two of them of one name).
+                let context: Vec<(Work, Option<u64>)> = aged
+                    .iter()
+                    .filter(|(_, ago)| ago.is_some_and(|ago| ago <= super::windows::REMEMBERED))
+                    .cloned()
+                    .collect();
+                let pick = if context.is_empty() {
+                    Pick::Which(aged)
+                } else {
+                    sense::pick(context, |(_, ago)| near_of(*ago, channel), |(work, _)| work.going(), |(_, ago)| *ago)
+                };
+                return match pick.map(|(work, _)| work) {
+                    Pick::Near(work) | Pick::Only(work) => Found::One(work),
+                    Pick::Which(mut works) => {
+                        works.truncate(sense::act::WHICH_MAX);
+                        Found::Many(works)
+                    }
+                    Pick::None => Found::None,
+                };
             }
         }
         // An app on the desk or a draft no work of this device names — by its id or its name; else a thing that was
@@ -334,6 +390,35 @@ impl TalkLayer {
         }
     }
 
+    /// The person's words into a going work: the one way in for every executor and every path — words, a reply on
+    /// its card, a phrase while the screen acts (layer 3 of docs/plans/continuous-talk-b9-fixes.md; till 20.12 a screen
+    /// work's words went around it, as `touch.added`, and never reached its notes). Its executor takes them for its
+    /// doer; the work keeps them as a note for its plan to place (`work.answer` in the course, by `told`). None: the
+    /// work does not go, or its run takes no words now.
+    pub fn words_into(&self, work: &Work, origin: &Origin, said: &str, shown: &str) -> Option<Work> {
+        let executor = self.executor(&work.executor)?;
+        if !work.going() || !executor.add(work, said) {
+            return None;
+        }
+        let note = super::works::note_of(shown, origin.clone(), now_ms());
+        let going = self.works.update(&work.id, |going| going.notes.push(note))?;
+        self.told(&going, "note");
+        Some(going)
+    }
+
+    /// The receipt of words added to a going work whose doer reads them only after its turn ends (an agent DuoWave
+    /// cannot reach between its steps, М3 of docs/plans/continuous-talk-b9-fixes.md): «{system} прочтёт это после
+    /// своего ответа». None: they reach it at its next step, and the receipt is the usual one.
+    pub(super) fn read_after(&self, work: &Work, device: &str) -> Option<String> {
+        let executor = self.executor(&work.executor)?;
+        if executor.reads_now(work) {
+            return None;
+        }
+        let system = executor.who(work).unwrap_or_default();
+        let say = &pack::of(self.lang(device)).work.say;
+        Some(fill(say.noted_after, &[("title", &work.title), ("system", &system)]))
+    }
+
     /// `work_add`: words for the thing in work go to that work («вдогонку»); for a thing that is done — an app on the
     /// desk too — they begin its new version. A built-in app is not changed: the person is asked about a copy.
     pub async fn add(&self, origin: Origin, text: &str, thing: Option<&str>, copy: bool) -> Result<String, Refusal> {
@@ -343,41 +428,68 @@ impl TalkLayer {
         }
         let device = origin.device.clone();
         let say = &pack::of(self.lang(&device)).work.say;
-        // Words go only to the work they are about (stage 5 of docs/plans/agent-first-decisions.md): named by none,
-        // they go nowhere — several in work are the person's question which, never the one in focus.
-        let thing = thing.map(str::trim).filter(|thing| !thing.is_empty());
-        if thing.is_none() {
-            return Err(match self.works.focus(&device, now_ms()) {
-                Focus::Many(works) => self.which(&device, &works, "add", Some(text)),
-                _ => Refusal::ForModel(super::address::WHICH_WORK.to_string()),
-            });
-        }
+        // Words go only to the work they are about (stage 5 of docs/plans/agent-first-decisions.md). Named by none, the
+        // work talked about here just now takes them, «вдогонку», and is named (the focus, layer 2 of
+        // docs/plans/continuous-talk-b9-fixes.md); several are the person's question which; one talked about longer ago
+        // is not taken for granted: the face names it or asks.
+        let near = match thing.map(str::trim).filter(|thing| !thing.is_empty()) {
+            Some(_) => None,
+            None => match self.meant(&device, Channel::of(&origin), Some(crate::sense::Act::Add)) {
+                Pick::Near(work) => Some(work.id),
+                Pick::Which(works) => return Err(self.which(&device, &works, "add", Some(text))),
+                Pick::Only(_) | Pick::None => {
+                    return Err(Refusal::ForModel(super::address::WHICH_WORK.to_string()));
+                }
+            },
+        };
+        let thing = near.as_deref().or(thing.map(str::trim).filter(|thing| !thing.is_empty()));
         let (executor_name, target, title, kind) = match self.find(&device, thing) {
             Found::Many(works) => return Err(self.which(&device, &works, "add", Some(text))),
             Found::Gone(work) => return Err(self.gone(&device, &work)),
             Found::None => return Err(Refusal::NoThing),
             Found::One(work) => {
+                // What the face did with a phrase «Чутьё»'s `aim` passed it (docs/plans/continuous-talk-b.md, Б5).
+                self.aim_acted(&device, "add", Some(&work));
                 let executor =
                     self.executor(&work.executor).ok_or_else(|| Refusal::Failed("its executor is gone".into()))?;
                 // Words for a thing in work go to the work going on it: the one named, or a newer version of the same
                 // thing already going — another record next to it would be a twin whose end goes nowhere (19.11).
+                // An ended work already taken up again goes on in that one: «Продолжить» twice made two (the owner's
+                // check of 19.12, works 571 and 572 from 570).
                 let going = if work.going() {
                     Some(work.clone())
                 } else {
-                    work.target.as_deref().and_then(|target| self.works.going_on(&work.executor, target))
+                    work.target.as_deref().and_then(|target| self.works.going_on(&work.executor, target)).or_else(
+                        || {
+                            self.works
+                                .all(None, None)
+                                .into_iter()
+                                .find(|later| later.going() && later.from_work.as_deref() == Some(work.id.as_str()))
+                        },
+                    )
                 };
                 // Words to a work that waits on its own question are that question's answer, as its button's (N49).
                 if let Some(said) = self.words_answer(&origin, going.as_ref().unwrap_or(&work), text) {
                     return Ok(said);
                 }
-                if let Some(going) = going.filter(|going| executor.add(going, text)) {
-                    let note = super::works::note_of(text, origin.clone(), now_ms());
-                    if let Some(going) = self.works.update(&going.id, |going| going.notes.push(note)) {
-                        self.told(&going, "note");
+                // Words for a work the person held go on with it, with them: its resume note carries them to its doer
+                // (fix 3 of the recheck of 21.12: words for the held search were refused, and a new work began instead).
+                if going.is_none() && work.state.paused() {
+                    let by = super::acts::ActBy::Face;
+                    return Box::pin(self.apply(&origin, crate::sense::Act::Correct, &work, text, by)).await;
+                }
+                if let Some(going) = going.and_then(|going| self.words_into(&going, &origin, text, text)) {
+                    // A word at once, never the same twice in a row (step 5 of docs/plans/continuous-talk-b9.md); with
+                    // several works going here, the line names the one the words went to, never echoes them (the hand
+                    // check of 11.12, finding 18: «Добавлю: добавь молоко.»). Words that wait for the end of the
+                    // doer's turn are said to wait (М3 of docs/plans/continuous-talk-b9-fixes.md).
+                    if let Some(after) = self.read_after(&going, &device) {
+                        return Ok(after);
                     }
-                    // The line names the work the words went to, never echoes them (the hand check of 11.12, finding
-                    // 18: «Добавлю: добавь молоко.»).
-                    return Ok(fill(say.noted, &[("title", &going.title)]));
+                    if self.acting_on(&device).iter().any(|other| other.id != going.id) {
+                        return Ok(fill(say.noted, &[("title", &going.title)]));
+                    }
+                    return Ok(self.ack(self.lang(&device)).to_string());
                 }
                 // A work system that takes no words on the way says so; «следи за этой» is what it can. An agent of
                 // its own goes on after the end: a new work, with the earlier talk.
@@ -455,6 +567,73 @@ impl TalkLayer {
         executor.put(&work, end, by).await.map_err(Refusal::Failed)
     }
 
+    /// `show` of a done work, or of a thing shown as it is (layer 8 of docs/plans/continuous-talk-b9-fixes.md): a draft
+    /// of the Workshop is tried on and a work system's work opened in its own window, as before (the hand check of
+    /// 27.11); any other work gives what it came to as the home keeps it (`result_line`). Only with nothing kept, the
+    /// executor's own word: a work system that cannot show its works from here says so (check 84 of 20.12 got it for
+    /// an agent's recipes the home had).
+    async fn show(
+        &self,
+        work: &Work,
+        executor: &dyn super::executor::Executor,
+        by: super::executor::ByVoice,
+        say: &pack::SayWords,
+    ) -> Result<String, Refusal> {
+        let as_it_is = shown_as_it_is(work, executor);
+        if !as_it_is {
+            if let Some(line) = self.result_line(work).await {
+                return Ok(line);
+            }
+        }
+        Ok(match self.put_thing(work, End::Fitting, by).await? {
+            super::executor::Put::Shown { open: true } => say.shown.to_string(),
+            // «Открой» on a work system's work (the hand check of 27.11: it said «Плитка ждёт на столе»).
+            super::executor::Put::InSystem { system } => fill(say.opened_in, &[("system", &system)]),
+            super::executor::Put::NoOpen { system } => fill(say.no_open, &[("system", &system)]),
+            // No thing of the desk, and none of its result kept: nothing more was said of it.
+            _ if !as_it_is => say.no_details.to_string(),
+            _ => say.tile_waits.to_string(),
+        })
+    }
+
+    /// What a done work came to, as the home keeps it (layer 8 of docs/plans/continuous-talk-b9-fixes.md): its name
+    /// and its retelling in the work's language (the gate of `retold.rs`), else its card's spoken words, with the
+    /// panel's pointer when the panel shows more: its card, the answer as it came, a file it made. With none of its
+    /// words kept, or none in the work's language, its name and the pointer. None when the home keeps nothing of it.
+    pub(super) async fn result_line(&self, work: &Work) -> Option<String> {
+        let pack = pack::of(self.lang_of_work(work));
+        let result = work.result.as_ref();
+        let kept = |text: Option<&str>| text.map(str::trim).filter(|text| !text.is_empty()).map(str::to_string);
+        let told = [
+            kept(result.and_then(|result| result.summary.as_deref())),
+            kept(work.card.as_ref().map(|card| card.spoken.as_str())),
+        ];
+        let mut words = None;
+        for text in told.into_iter().flatten() {
+            words = self.in_work_language(work, super::retold::Outside::End, &text).await;
+            if words.is_some() {
+                break;
+            }
+        }
+        let more = work.card.is_some()
+            || kept(result.and_then(|result| result.data.as_deref())).is_some()
+            || work.made.iter().any(|thing| thing.kind == super::works::made::FILE);
+        let pointer = if more { pack.work.background.in_panel } else { "" };
+        match words {
+            Some(words) => {
+                let head = fill(pack.work.say.result, &[("title", work.title.as_str()), ("result", words.trim())]);
+                Some(pack::line(&head, &[pointer]))
+            }
+            None if more => Some(super::ready::done_line(
+                &pack.work.background,
+                Some(&work.title),
+                None,
+                super::ready::Pointer::Panel,
+            )),
+            None => None,
+        }
+    }
+
     /// The question about a thing that is gone — make it again? — the layer's own: its wish waits for the answer.
     pub(super) fn gone(&self, device: &str, work: &Work) -> Refusal {
         let refusal = Refusal::Gone { title: work.title.clone() };
@@ -472,9 +651,17 @@ impl TalkLayer {
     /// The question which of these things — the layer's own: the action waits for the answer («первая», «вторая»,
     /// «последняя», or the reader's reading), as «Поправить … или новую?» does.
     pub(super) fn which(&self, device: &str, works: &[Work], act: &str, text: Option<&str>) -> Refusal {
+        // Three at most, the focus's order: the one talked about last first (layer 2 of
+        // docs/plans/continuous-talk-b9-fixes.md).
+        let works = &works[..works.len().min(sense::act::WHICH_MAX)];
+        self.aim_asked(device);
         let pack = pack::of(self.lang(device));
         let refusal = Refusal::Which(
-            works.iter().map(|work| (work.title.clone(), format!("{}{}", pack.work.label, work.id))).collect(),
+            works
+                .iter()
+                .zip(told_apart(works))
+                .map(|(work, title)| (title, format!("{}{}", pack.work.label, work.id)))
+                .collect(),
         );
         let waits = Pending {
             text: text.unwrap_or_default().to_string(),
@@ -487,23 +674,99 @@ impl TalkLayer {
         refusal
     }
 
-    /// `work_do`: how it goes, what was done, try it on, the desk, the drafts, stop.
+    /// `work_do`: how it goes, what was done, try it on, the desk, the drafts, stop; hold, go on, cancel through
+    /// «записи работ» (`apply`, docs/plans/continuous-talk-b9.md, step 1). The face's.
     pub async fn act(&self, origin: &Origin, action: &str, thing: Option<&str>) -> Result<String, Refusal> {
+        self.act_by(origin, action, thing, super::acts::ActBy::Face).await
+    }
+
+    /// An act by a button of a card or a row (the chat, «Сейчас», «Работы»): `stop` ends the work, `resume` goes on
+    /// with a held one, any other is `act`'s; the act is written as the button's (rule 4 of Б9; 20.12, check 82: «Стоп»
+    /// on a held work's card ended it and wrote nothing).
+    pub async fn act_by_button(&self, origin: &Origin, action: &str, id: &str) -> Result<String, Refusal> {
+        let before = self.works.get(id);
+        let said = self.act_by(origin, action, Some(id), super::acts::ActBy::Button).await;
+        if action == "stop" {
+            if let Some(before) = &before {
+                self.button_acted(origin, before, crate::sense::Act::Cancel);
+            }
+        }
+        said
+    }
+
+    /// `act`, decided by `by`: the words of the rules and of «Чутьё» act through it too.
+    pub async fn act_by(
+        &self,
+        origin: &Origin,
+        action: &str,
+        thing: Option<&str>,
+        by: super::acts::ActBy,
+    ) -> Result<String, Refusal> {
         let device = origin.device.as_str();
         let say = &pack::of(self.lang(device)).work.say;
-        let work = match self.find(device, thing) {
+        // None named: the work the focus means, of those the act fits (talk/focus.rs); «как там» with none going or
+        // held is about the thing just made, an ended work of the context.
+        let fits = match action {
+            "pause" => Some(Act::Pause),
+            "resume" => Some(Act::Resume),
+            "stop" | "cancel" => Some(Act::Cancel),
+            "status" => Some(Act::Status),
+            _ => None,
+        };
+        let channel = Channel::of(origin);
+        let found = match self.find_by(device, channel, thing, fits) {
+            Found::None if fits == Some(Act::Status) => self.find_by(device, channel, thing, None),
+            // A stop with nothing going ends the work held just now (fix 8 of the recheck of 21.12), as «Чутьё»'s
+            // words do (`Moment::act_of`): never one held longer ago.
+            Found::None if fits == Some(Act::Pause) && thing.is_none() => {
+                match self.meant(device, channel, Some(Act::Resume)) {
+                    Pick::Near(work) => Found::One(work),
+                    _ => Found::None,
+                }
+            }
+            found => found,
+        };
+        let work = match found {
             Found::One(work) => work,
             Found::Many(works) => return Err(self.which(device, &works, action, None)),
             Found::Gone(work) => return Err(self.gone(device, &work)),
             Found::None if action == "status" && thing.is_none() => return Ok(say.nothing.to_string()),
             Found::None | Found::Thing(..) => return Err(Refusal::NoThing),
         };
+        // What the face did with a phrase «Чутьё»'s `act` passed it (Б5, Б9), named as the acts are: a hold, a resume,
+        // a cancel (an old `stop` called here ends the work: a cancel), a status; the rest is the face's own.
+        match action {
+            "pause" => self.aim_acted(device, "pause", Some(&work)),
+            "resume" => self.aim_acted(device, "resume", Some(&work)),
+            "stop" | "cancel" => self.aim_acted(device, "cancel", Some(&work)),
+            "status" | "details" => self.aim_acted(device, "status", Some(&work)),
+            _ => {}
+        }
+        // Hold, go on, cancel: the one path, checked against the work's state (rule 1 of Б9).
+        if let Some(act) = crate::sense::Act::parse(action).filter(|act| {
+            matches!(act, crate::sense::Act::Pause | crate::sense::Act::Resume | crate::sense::Act::Cancel)
+        }) {
+            return self.apply(origin, act, &work, "", by).await;
+        }
+        self.act_on_work(origin, action, work).await
+    }
+
+    /// `act` on a found work, past the one path: the console's own actions, and «stop» as the end it always was.
+    pub(super) async fn act_on_work(&self, origin: &Origin, action: &str, work: Work) -> Result<String, Refusal> {
+        let device = origin.device.as_str();
+        let say = &pack::of(self.lang(device)).work.say;
         let executor = self.executor(&work.executor).ok_or_else(|| Refusal::Failed("its executor is gone".into()))?;
         let title = in_sentence(&work.title);
         // Talked about: the thing stays in focus, and the history keeps its line for this phrase.
         self.works.update(&work.id, |_| {});
         self.acted_on(device, &work.id);
         let by = super::executor::ByVoice { device: device.to_string(), who: origin.who.clone(), home: origin.home };
+        // «Покажи», «где они?» (layer 8 of docs/plans/continuous-talk-b9-fixes.md): the home's own copy first. A work
+        // not done whose thing is not shown as it is says where it stands, as «как там» does.
+        let action = match action {
+            "show" if !shown_as_it_is(&work, executor.as_ref()) && !done(&work) => "status",
+            action => action,
+        };
         Ok(match action {
             // A work in a folder: its line from the agent's journal — «В работе шесть минут: правит `form.ts`».
             "status" if work.going() && work.kind == super::works::FOLDER => {
@@ -553,21 +816,20 @@ impl TalkLayer {
                 let pack = pack::of(self.lang(device));
                 fill(say.working, &[("since", &since), ("doing", super::now::doing_words(pack, doing))])
             }
-            "status" if work.state.queued() => fill(say.waiting, &[("title", &work.title)]),
-            "status" => fill(say.ready, &[("title", &work.title)]),
+            "status" => state_line(&work, say),
             "details" => executor.details(&work).unwrap_or_else(|| say.no_details.to_string()),
-            "show" => match self.put_thing(&work, End::Fitting, by).await? {
-                super::executor::Put::Shown { open: true } => say.shown.to_string(),
-                // «Открой» on a work system's work (the hand check of 27.11: it said «Плитка ждёт на столе»).
-                super::executor::Put::InSystem { system } => fill(say.opened_in, &[("system", &system)]),
-                super::executor::Put::NoOpen { system } => fill(say.no_open, &[("system", &system)]),
-                _ => say.tile_waits.to_string(),
-            },
+            "show" => self.show(&work, executor.as_ref(), by, say).await?,
             "park" => {
                 self.put_thing(&work, End::Parked, by).await?;
                 say.parked.to_string()
             }
             "desk" => self.desk(origin, &work).await?,
+            // A held one ends here, and its executor lets go of what it kept to go on (docs/plans/continuous-talk-b9.md).
+            "stop" if work.state.paused() => {
+                let who = origin.who.as_deref().map(crate::course::person);
+                self.end_held(&work, &who.unwrap_or_else(|| crate::course::HOUSEHOLD.into()));
+                fill(say.stopped, &[("title", &title)])
+            }
             // Off the queue: it never began.
             "stop" if work.state.queued() => {
                 if let Some(work) = self.works.update(&work.id, |work| work.state = WorkState::Stopped) {
@@ -702,12 +964,15 @@ pub fn add_tool() -> LlmTool {
 pub fn do_tool() -> LlmTool {
     LlmTool {
         name: "work_do".into(),
-        description: "Act on a thing made or being made: status, details (what was done), show (to look at), \
-                      desk, park (to drafts), stop."
+        description: "Act on a work or the thing it made. pause: any stop, it holds; cancel: it ends; park: to \
+                      drafts."
             .into(),
         parameters: object(
             json!({
-                "action": { "type": "string", "enum": ["status", "details", "show", "desk", "park", "stop"] },
+                "action": {
+                    "type": "string",
+                    "enum": ["status", "details", "show", "desk", "park", "pause", "resume", "cancel"]
+                },
                 "thing": { "type": "string", "description": "Its label («[р3]») or name; none: the last." }
             }),
             &["action"],
@@ -724,6 +989,24 @@ pub fn open_tool() -> LlmTool {
         parameters: object(json!({ "work": { "type": "string" } }), &["work"]),
     }
 }
+
+/// «Разговор» on this device (docs/plans/continuous-talk-b.md, Б2): after each answer it listens on with no key, until
+/// a minute of quiet or «хватит».
+pub fn talk_tool() -> LlmTool {
+    LlmTool {
+        name: "talk_mode".into(),
+        description:
+            "Keep listening after your answers on this device, with no key (on), or stop listening (off). On when the \
+                      person wants a conversation of several turns in any words: to chat, talk things over, discuss, \
+                      argue, think aloud, be listened to longer. Not for one question. Off when they end it."
+                .into(),
+        parameters: object(json!({ "on": { "type": "boolean" } }), &["on"]),
+    }
+}
+
+/// What `talk_mode` tells the face where it cannot act: the device has no talk of ours, or the phrase was typed.
+pub const NO_TALK_HERE: &str = "Nothing was done: «Разговор» is a voice talk on the computer or a phone, and this \
+                                phrase was typed or came from another device. Tell them in your own words.";
 
 /// What a works tool tells the face when no work fits: not a line for the person, a result to go on from.
 pub const NOTHING_TO_ACT: &str =
@@ -859,9 +1142,24 @@ impl Connector for TalkConnector {
                 .boxed()
             }),
             tool(do_tool(), |layer, input, origin| {
-                async move { layer.act(&origin, text(&input, "action").unwrap_or_default(), text(&input, "thing")).await }
-                    .boxed()
+                async move {
+                    // An old call's «stop» is a stop by meaning: it holds where the work can be held (rule 2 of Б9).
+                    let action = match text(&input, "action").unwrap_or_default() {
+                        "stop" => "pause",
+                        action => action,
+                    };
+                    layer.act(&origin, action, text(&input, "thing")).await
+                }
+                .boxed()
             }),
+            // «Разговор» asked for in any words: the turn's end tells the device (`want_talk`).
+            ToolContribution {
+                kept: None,
+                ..tool(talk_tool(), |layer, input, origin| {
+                    async move { layer.talk_mode(&origin, input.get("on").and_then(Value::as_bool).unwrap_or(true)) }
+                        .boxed()
+                })
+            },
             // Read only, for the model to answer from: not spoken, nothing kept in its place.
             ToolContribution {
                 read_only: true,
@@ -876,6 +1174,53 @@ impl Connector for TalkConnector {
                 })
             },
         ]
+    }
+}
+
+/// Whether a work's thing is shown as it is, not from the home's copy (layer 8 of
+/// docs/plans/continuous-talk-b9-fixes.md): a draft of the Workshop is tried on, and a work system that opens its works
+/// in its own window opens it there.
+fn shown_as_it_is(work: &Work, executor: &dyn super::executor::Executor) -> bool {
+    work.executor == WORKSHOP
+        || work.made.iter().any(|thing| super::works::made::is_draft(&thing.kind))
+        || executor.opens(work).is_some()
+}
+
+/// A work that came to its end and keeps what it came to: ready or done.
+fn done(work: &Work) -> bool {
+    matches!(work.state, WorkState::Ready | WorkState::Done)
+}
+
+/// A work not going, asked about: where it stands in the pack's words, by its state — one table for every executor
+/// (docs/plans/continuous-talk-b9-fixes.md, layer 1). «Готово» only for a work done or ready: on 20.12 «Как там?»
+/// got «…: готово.» for a work held at step 1 of 3, its card ✓ «Done.».
+pub(super) fn state_line(work: &Work, say: &pack::SayWords) -> String {
+    // The title as a sentence's first words, or inside one: «Письмо Ане: на паузе…», «На паузе: письмо Ане.».
+    let titled = |template: &str, more: &[(&str, &str)]| {
+        let title = if template.starts_with("{title}") { work.title.clone() } else { in_sentence(&work.title) };
+        let mut fills = vec![("title", title.as_str())];
+        fills.extend_from_slice(more);
+        fill(template, &fills)
+    };
+    // A question it waits on is its state: «… всё ещё ждёт: из какого города лететь?».
+    let asks = work.question.as_ref().filter(|question| {
+        matches!(question.kind, Some(Kind::Question | Kind::Permission | Kind::Unfinished | Kind::Wait | Kind::Budget))
+    });
+    if let Some(question) = asks.filter(|_| !matches!(work.state, WorkState::Stopped | WorkState::Failed)) {
+        let ask = question.text.rsplit_once(": ").map_or(question.text.as_str(), |(_, ask)| ask);
+        return titled(say.remind, &[("ask", ask)]);
+    }
+    match work.state {
+        WorkState::Paused => match work.plan.as_ref().filter(|plan| plan.total > 0) {
+            Some(plan) => titled(say.held_at, &[("done", &plan.done.to_string()), ("total", &plan.total.to_string())]),
+            None => titled(say.held, &[]),
+        },
+        WorkState::Queued => titled(say.waiting, &[]),
+        WorkState::Unfinished => titled(say.unfinished_line, &[]),
+        WorkState::Failed => titled(say.failed_line, &[]),
+        WorkState::Stopped => titled(say.stopped, &[]),
+        WorkState::Interrupted => titled(say.cut, &[]),
+        WorkState::Working | WorkState::Ready | WorkState::Done => titled(say.ready, &[]),
     }
 }
 
@@ -911,6 +1256,7 @@ mod tests {
             cancel: CancellationToken::new(),
             ear: None,
             origin: Some(Origin::computer(Activator::Button)),
+            told: Default::default(),
         };
         let input = |value: Value| value.as_object().cloned().unwrap_or_default();
         let since = now_ms();
@@ -981,6 +1327,7 @@ mod tests {
             cancel: CancellationToken::new(),
             ear: None,
             origin: Some(Origin::station("kitchen", true)),
+            told: Default::default(),
         };
         let input = |value: Value| value.as_object().cloned().unwrap_or_default();
         for asked in ["[р1]", "р1", "1"] {
@@ -1058,6 +1405,27 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(5));
         layer.works.update(&yesterday.id, |_| {});
         assert_eq!(found(&layer), Some(yesterday.id), "both ready: the one talked about last");
+    }
+
+    /// «Какую?» names three works at most, and two of one title are told apart by when each began (layer 2 of
+    /// docs/plans/continuous-talk-b9-fixes.md; the owner's check 85 of 20.12: «Рецепты» or «Рецепты»?).
+    #[test]
+    fn which_names_three_at_most_and_tells_namesakes_apart() {
+        let (layer, _keeper) = crate::talk::acts::tests::layer();
+        let device = crate::talk::origin::COMPUTER;
+        let works: Vec<Work> = ["Рецепты", "Рецепты", "Отчёт", "Письмо"]
+            .into_iter()
+            .map(|title| crate::talk::acts::tests::going(&layer, title))
+            .collect();
+        layer.works.rewrite(&works[0].id, |work| work.started_at = 1_700_000_000_000);
+        layer.works.rewrite(&works[1].id, |work| work.started_at = 1_700_000_000_000 + 3 * 3_600_000);
+        let works: Vec<Work> = works.iter().filter_map(|work| layer.works.get(&work.id)).collect();
+        let Refusal::Which(things) = layer.which(device, &works, "resume", None) else { panic!("asked which") };
+        assert_eq!(things.len(), 3, "three at most");
+        let titles: Vec<&str> = things.iter().map(|(title, _)| title.as_str()).collect();
+        assert!(titles[0].starts_with("Рецепты, ") && titles[1].starts_with("Рецепты, "), "{titles:?}");
+        assert_ne!(titles[0], titles[1], "told apart: {titles:?}");
+        assert_eq!(titles[2], "Отчёт", "a title of its own stays as it is");
     }
 
     /// A thing removed is known by its id, never its name: off the desk with its draft kept — in the drafts; its

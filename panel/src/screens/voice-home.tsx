@@ -25,7 +25,8 @@ import { WaitingCard } from '../voice/pending-voice';
 import { aliceOnly, chooseWord, removeWords, useCallWords } from './call-words';
 import { CloudSpeechWindow } from './cloud-speech';
 import { languageName, localAsrLine, localAsrPercent, useLocalAsr } from './local-asr';
-import { HearingModelsWindow, HomeVoiceChoice, OwnVoiceWindow, VoicesWindow, listenOf, useModels } from './models';
+import { deviceName } from './device-parts';
+import { HearingModelsWindow, HomeVoiceRow, OwnVoiceWindow, VoicesWindow, listenOf, useModels } from './models';
 import { SaySheet } from './say';
 import { useVariants } from './variants';
 import { KPackage, KSound } from './voice-icons';
@@ -347,7 +348,20 @@ function HearingSection({ anchor }: { anchor?: preact.Ref<HTMLDivElement> }) {
                 ) : (
                     <HearingModelsWindow onClose={() => setOpen(null)} />
                 ))}
-            {open === 'cloud' && <CloudSpeechWindow part="hearing" problem={cloudProblem} onClose={() => setOpen(null)} onChanged={variants.reread} />}
+            {open === 'cloud' && (
+                <CloudSpeechWindow
+                    part="hearing"
+                    problem={cloudProblem}
+                    onClose={() => setOpen(null)}
+                    // Opened because «В облаке» was refused for want of a key: once the key is saved the note goes and
+                    // the side the person asked for is taken (owner's checks 20.12: the note stayed over «работает»).
+                    onChanged={() => {
+                        if (!cloudProblem) return variants.reread();
+                        setCloudProblem(null);
+                        void change({ hearing: 'cloud' }, 'side');
+                    }}
+                />
+            )}
             {open === 'word' && <WordWindow onClose={() => setOpen(null)} />}
         </div>
     );
@@ -650,6 +664,9 @@ export function VoiceParts({ waiting = true }: { waiting?: boolean }) {
     const t = tr.setVoice;
     const panel = usePanel();
     const variants = useVariants();
+    // The speaker that leans on this hub (the centre is a speaker): its voice is chosen in its window (owner 19.12).
+    const centre = centreOf(useHomeDevices().view);
+    const speaker = centre?.kind === 'station' ? centre : undefined;
     const view = variants.view;
     const models = useModels({ every: 15_000 });
     const elsewhere = useVoiceElsewhere();
@@ -715,7 +732,7 @@ export function VoiceParts({ waiting = true }: { waiting?: boolean }) {
             <Section title={t.voice} group>
                 {view && <SideRow part="voice" view={view} busy={busy} onPick={(side) => void pickSide(side)} />}
                 {view && <PartProblem part="voice" now={view.voice} onFix={fix} />}
-                <HomeVoiceChoice />
+                {speaker && <HomeVoiceRow name={deviceName(speaker, false)} onOpen={() => panel.go('settings', 'devices', speaker.id)} />}
                 <div>
                     <div class="k-row k-set-voice-wrap">
                         <Tile>
@@ -791,7 +808,19 @@ export function VoiceParts({ waiting = true }: { waiting?: boolean }) {
                     <OwnVoiceWindow onClose={() => setOpen(null)} />
                 ))}
             {open === 'say' && <SaySheet health={panel.health} debug={panel.debug} onClose={() => setOpen(null)} />}
-            {open === 'cloud' && <CloudSpeechWindow part="voice" problem={cloudProblem} onClose={() => setOpen(null)} onChanged={variants.reread} />}
+            {open === 'cloud' && (
+                <CloudSpeechWindow
+                    part="voice"
+                    problem={cloudProblem}
+                    onClose={() => setOpen(null)}
+                    // As for hearing: the key saved, the note goes and the voice goes to the cloud as asked.
+                    onChanged={() => {
+                        if (!cloudProblem) return variants.reread();
+                        setCloudProblem(null);
+                        void pickSide('cloud');
+                    }}
+                />
+            )}
         </>
     );
 }

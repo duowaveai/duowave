@@ -19,7 +19,7 @@ const words: PartialTranslation<typeof ru> = {
     peopleAccess: 'মানুষ ও অনুমতি',
     signOut: 'সাইন আউট',
     // A Turbo (stage 7 of the home-setup-flow plan): this computer’s own desk — from here, not instead of the home’s panel.
-    ownDesk: 'এই কম্পিউটারের ডেস্কটপ',
+    ownDesk: 'এই কম্পিউটারের ডেস্ক',
     homeDesk: 'বাড়ির প্যানেল',
     // search
     closeSearch: 'সার্চ বন্ধ করুন',
@@ -30,12 +30,17 @@ const words: PartialTranslation<typeof ru> = {
     searchNone: 'কিছু পাওয়া যায়নি। অন্য শব্দ দিয়ে চেষ্টা করুন।',
     search: {
         chat: { title: 'চ্যাট', path: '', words: 'চ্যাট সাধারণ চ্যাট কথা বলা মেসেজ লেখা আলাপ' },
-        projects: { title: 'প্রজেক্ট', path: '', words: 'প্রজেক্ট প্রজেক্ট ফোল্ডার বিষয় আলাপ বিষয় অনুযায়ী' },
+        projects: { title: 'প্রজেক্ট',
+        path: 'চ্যাট', words: 'প্রজেক্ট প্রজেক্ট ফোল্ডার বিষয় আলাপ বিষয় অনুযায়ী' },
         overview: { title: 'ওভারভিউ', path: 'সেটিংস', words: 'ওভারভিউ সব কি চলছে অবস্থা স্ট্যাটাস কী যুক্ত' },
         agent: { title: 'এজেন্ট', path: 'সেটিংস', words: 'এজেন্ট hermes openclaw মেশিন linux নিজের এজেন্ট অনুমতি নিজে নিজে কাজ করে' },
         privacy: { title: 'গোপনীয়তা', path: 'সেটিংস', words: 'গোপনীয়তা বাড়ি থেকে কী বের হয় ইন্টারনেট ইতিহাস রাখা' },
-        home: { title: 'ডেস্কটপ', path: 'অ্যাপ', words: 'ডেস্কটপ স্পিকার উইজেট বাড়ি মূল স্ক্রিন' },
-        newWidget: { title: 'নতুন উইজেট', path: 'অ্যাপ → ডেস্কটপ', words: 'উইজেট যোগ করুন টাইল প্লাস' },
+        home: {
+        title: 'ডেস্ক', path: 'অ্যাপ',
+        words: 'ডেস্ক উইজেট শর্টকাট মূল স্ক্রিন', },
+        homePlace: { title: 'বাড়ি', path: '', words: 'বাড়ি ডিভাইস স্পিকার কম্পিউটার হাব সব কি চলছে অবস্থা' },
+        newWidget: { title: 'নতুন উইজেট',
+        path: 'ডেস্ক', words: 'উইজেট যোগ করুন টাইল প্লাস' },
         sayText: { title: 'একটা টেক্সট বলুন…', path: 'সেটিংস → ভয়েস ও শোনা', words: 'বলুন স্পিকারে বলুন জোরে পড়ুন ডিকটেশন টেক্সট স্পিকার চরিত্রের ভয়েসে' },
         character: { title: 'চরিত্র', path: 'সেটিংস', words: 'চরিত্র কে উত্তর দেয় স্পিকার arthur mila নিজের চরিত্র' },
         allCharacters: { title: 'সব চরিত্র', path: 'সেটিংস → চরিত্র', words: 'অন্য চরিত্র বেছে নিন চরিত্রের ক্যাটালগ' },
@@ -54,7 +59,8 @@ const words: PartialTranslation<typeof ru> = {
         cantYet: { title: 'এখনো পারে না', path: 'অ্যাপ → তালিকা', words: 'শেখান পারে না বুঝতে পারেনি স্কিল বানান' },
         connections: { title: 'সংযোগ', path: 'সেটিংস', words: 'কানেক্টর সংযোগ telegram স্মার্ট হোম home assistant কল খবর আবহাওয়া' },
         mcp: { title: 'প্রোগ্রাম (MCP)', path: 'সেটিংস → সংযোগ', words: 'mcp প্রোগ্রাম টুল এজেন্ট সার্ভার' },
-        shortcuts: { title: 'শর্টকাট', path: 'সেটিংস → চেহারা', words: 'শর্টকাট শর্টকাট বার শর্টকাট যোগ করুন ডেস্কটপ দ্রুত খোলা পিন' },
+        shortcuts: { title: 'শর্টকাট', path: 'সেটিংস → চেহারা',
+        words: 'শর্টকাট শর্টকাটের বার শর্টকাট যোগ করুন ডেস্ক দ্রুত খোলা পিন', },
         works: { title: 'কাজ', path: 'চরিত্রের প্যানেল', words: 'কাজ কী চলছে অগ্রগতি লাইন অপেক্ষা জিজ্ঞাসা ব্যাকগ্রাউন্ড টাস্ক টুল এজেন্ট ওয়ার্কশপ মডেল' },
         workFolders: { title: 'কাজের ফোল্ডার', path: 'কাজ', words: 'কাজের ফোল্ডার এজেন্ট claude code প্রজেক্ট রিপোজিটরি git ব্রাঞ্চ অনুমোদিত কমান্ড সাইন ইন সাবস্ক্রিপশন কী' },
         folders: { title: 'ফোল্ডার', path: 'অ্যাপ', words: 'ফোল্ডার ফাইল ছবি ভিডিও ডকুমেন্ট usb ড্রাইভ বাড়ির ফোল্ডার' },
@@ -166,7 +172,7 @@ const words: PartialTranslation<typeof ru> = {
     modeNames: { relay: 'স্পিকার', gateway: 'স্পিকার + আপনার AI', own: 'আপনার AI' } as Record<string, string>,
     stationMode: (mode: string) => `স্পিকারের মোড: “${mode}”`,
     // theme-picker, themes
-    viewDeskTitle: 'ডেস্কটপ ও ডক',
+    viewDeskTitle: 'ডেস্ক ও ডক',
     viewDeskAbout: 'মাঝে স্পিকার, চারপাশে উইজেট, সেকশন উইন্ডো হিসেবে; ফোনে একটি ফিড',
     viewDeskAboutMic: 'মাঝে Deevi, চারপাশে উইজেট, সেকশন উইন্ডো হিসেবে; ফোনে একটি ফিড',
     viewSidebarTitle: 'সাইডবার',

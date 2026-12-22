@@ -135,6 +135,38 @@ function bodyOf(id: string): FunctionComponent<Record<string, unknown>> {
     return body;
 }
 
+/** A card as a desk widget; none, it is deleted or not for this person. */
+function widgetOf(id: string): DeskWidget | null {
+    const entry = entries.get(id);
+    if (entry?.state === 'gone' || entry?.state === 'refused') return null;
+    const view = entry?.state === 'ok' || entry?.state === 'failed' ? entry.view : undefined;
+    return {
+        id,
+        key: pinnedKey(id),
+        plugin: 'pinned',
+        // An agent's card: wide on the grid, any of the four (docs/plans/desk-widgets.md, «Grid and sizes»).
+        size: 'wide',
+        sizes: ['small', 'wide', 'tall', 'large'],
+        initial: false,
+        title: view?.title || tr.desk.pinnedTitle,
+        source: view ? agentNameOf(view.agent, agents ?? new Map()) : undefined,
+        Component: bodyOf(id),
+    };
+}
+
+/**
+ * One pinned card by its widget key, whatever desk it is on, for the computer's desktop (float/): its widget, or null for
+ * a card that is deleted or not for this person. Undefined: the key is not a pinned card's.
+ */
+export function usePinnedWidget(key: string): DeskWidget | null | undefined {
+    useEntries();
+    const id = pinnedIdOf(key);
+    useEffect(() => {
+        if (id && !entries.has(id)) read(id);
+    }, [id]);
+    return id ? widgetOf(id) : undefined;
+}
+
 /**
  * The pinned cards of a desk as its widgets, and the desk's actions with «Убрать со стола» that deletes such a card.
  * A card that is gone leaves the layout; one refused stays in it and draws nothing.
@@ -149,22 +181,7 @@ export function usePinnedWidgets(desk: DeskKey, layout: DeskLayout, actions: Des
     useEffect(() => {
         for (const id of gone) actions.forget(pinnedKey(id));
     }, [desk, gone.join()]);
-    const widgets: DeskWidget[] = [];
-    for (const id of ids) {
-        const entry = entries.get(id);
-        if (entry?.state === 'gone' || entry?.state === 'refused') continue;
-        const view = entry?.state === 'ok' || entry?.state === 'failed' ? entry.view : undefined;
-        widgets.push({
-            id,
-            key: pinnedKey(id),
-            plugin: 'pinned',
-            size: 'small',
-            initial: false,
-            title: view?.title || tr.desk.pinnedTitle,
-            source: view ? agentNameOf(view.agent, agents ?? new Map()) : undefined,
-            Component: bodyOf(id),
-        });
-    }
+    const widgets = ids.map(widgetOf).filter((widget): widget is DeskWidget => !!widget);
     return {
         widgets,
         actions: {

@@ -11,9 +11,14 @@
 //! A file: `fold` — letters taken as others before comparing («ё» → «е»); `thought.short` — whole phrases;
 //! `thought.hanging` — what a thought may end with and not be over; `thought.wait` — «give me a moment», at the end or
 //! the start of a piece; `window.close` — whole phrases; `steer` — a phrase said while a work acts
-//! (docs/plans/continuous-talk.md, А3): `stop` and `status` whole phrases, `next` the words a new command begins with.
+//! (docs/plans/continuous-talk.md, А3): `stop` and `status` whole phrases, `next` the words a new command begins with,
+//! `filler` the words a person puts around them and that change nothing («ээ», «ну», «пожалуйста»; stage Б of
+//! docs/plans/continuous-talk-b.md, Б4): «ээ стоп» stops as «стоп» does; `cancel`, `resume` and `quiet` (Б9,
+//! docs/plans/continuous-talk-b9.md): the words that end a work and do not only hold it («отмени»), that let a held
+//! one go on («продолжай»), and that stop our voice and not the work («замолчи»).
 //! Every entry is compared word by word after the same normalization as the heard text: lower case, the folds, no
-//! punctuation. A pack without `steer` (one made before it) reads: every phrase said during a work goes into it.
+//! punctuation, a long sound as its short one («эээээ» as «ээ»). A pack without `steer` (one made before it) reads:
+//! every phrase said during a work goes into it.
 //!
 //! An old pack may still carry `shape` (the words of the removed kind `shape`): it is read and ignored.
 
@@ -81,6 +86,16 @@ struct SteerFile {
     status: Vec<String>,
     #[serde(default)]
     next: Vec<String>,
+    #[serde(default)]
+    filler: Vec<String>,
+    #[serde(default)]
+    nod: Vec<String>,
+    #[serde(default)]
+    cancel: Vec<String>,
+    #[serde(default)]
+    resume: Vec<String>,
+    #[serde(default)]
+    quiet: Vec<String>,
 }
 
 /// One language's lists, each entry as its words.
@@ -94,11 +109,19 @@ pub struct Words {
     stop: Vec<Vec<String>>,
     status: Vec<Vec<String>>,
     next: Vec<Vec<String>>,
+    filler: Vec<Vec<String>>,
+    /// A listener's sounds: the nods and the fillers together (`listens`).
+    nod: Vec<Vec<String>>,
+    /// The nods alone (`nods`): a phrase of fillers only says nothing.
+    nods: Vec<Vec<String>>,
+    cancel: Vec<Vec<String>>,
+    resume: Vec<Vec<String>>,
+    quiet: Vec<Vec<String>>,
 }
 
 impl Words {
     /// A language's file read: an entry that normalizes to nothing is left out.
-    fn read(json: &str) -> Result<Words, serde_json::Error> {
+    pub(super) fn read(json: &str) -> Result<Words, serde_json::Error> {
         let file: File = serde_json::from_str(json)?;
         let mut fold: Vec<(String, String)> = file.fold.into_iter().collect();
         // Longer folds first: «’s» before «’».
@@ -114,22 +137,35 @@ impl Words {
         words.stop = entries(&words, file.steer.stop);
         words.status = entries(&words, file.steer.status);
         words.next = entries(&words, file.steer.next);
+        words.filler = entries(&words, file.steer.filler);
+        words.nods = entries(&words, file.steer.nod);
+        let mut nod = words.nods.clone();
+        nod.extend(words.filler.iter().cloned());
+        words.nod = nod;
+        words.cancel = entries(&words, file.steer.cancel);
+        words.resume = entries(&words, file.steer.resume);
+        words.quiet = entries(&words, file.steer.quiet);
         Ok(words)
     }
 
     /// One heard word as the lists compare it: lower case, folded, letters and digits only (it may fall into two:
-    /// «that's» → «that», «s»).
+    /// «that's» → «that», «s»), a letter said long as twice («эээээ» → «ээ», «stooop» → «stoop»; digits as they are).
     fn normal(&self, token: &str) -> Vec<String> {
         let mut text = token.to_lowercase();
         for (from, to) in &self.fold {
             text = text.replace(from.as_str(), to);
         }
-        text.chars()
-            .map(|c| if duowave_base::locale::word_char(c) { c } else { ' ' })
-            .collect::<String>()
-            .split_whitespace()
-            .map(str::to_string)
-            .collect()
+        let mut kept = String::with_capacity(text.len());
+        let (mut last, mut run) = (None, 0);
+        for c in text.chars() {
+            let c = if duowave_base::locale::word_char(c) { c } else { ' ' };
+            run = if Some(c) == last { run + 1 } else { 1 };
+            last = Some(c);
+            if run <= 2 || !c.is_alphabetic() {
+                kept.push(c);
+            }
+        }
+        kept.split_whitespace().map(str::to_string).collect()
     }
 
     /// The words of a text as the lists compare them.
@@ -158,6 +194,56 @@ impl Words {
     /// Whether the words are one of the list's entries, whole.
     fn whole(list: &[Vec<String>], words: &[String]) -> bool {
         !words.is_empty() && list.iter().any(|entry| entry.as_slice() == words)
+    }
+
+    /// Where the words may begin and end once the fillers around them are let go: the starts (the words before each
+    /// are fillers, one entry after another; 0 always) and the ends (the words after each are; the length always).
+    fn cuts(&self, words: &[String]) -> (Vec<usize>, Vec<usize>) {
+        let n = words.len();
+        let mut starts = vec![false; n + 1];
+        starts[0] = true;
+        for from in 0..n {
+            if starts[from] {
+                for entry in self.filler.iter().filter(|entry| words[from..].starts_with(entry)) {
+                    starts[from + entry.len()] = true;
+                }
+            }
+        }
+        let mut ends = vec![false; n + 1];
+        ends[n] = true;
+        for to in (1..=n).rev() {
+            if ends[to] {
+                for entry in self.filler.iter().filter(|entry| words[..to].ends_with(entry)) {
+                    ends[to - entry.len()] = true;
+                }
+            }
+        }
+        let on = |marks: Vec<bool>| marks.iter().enumerate().filter(|(_, on)| **on).map(|(at, _)| at).collect();
+        (on(starts), on(ends))
+    }
+
+    /// Whether the words pass `test` as they are, or with fillers at their start or end let go («ээ стоп», «стоп,
+    /// пожалуйста»). Something must stay: a phrase of fillers only is taken as it is. The words as they are come first,
+    /// so an entry that holds a filler itself («tama na») is not cut.
+    fn bare(&self, words: &[String], test: impl Fn(&[String]) -> bool) -> bool {
+        if test(words) {
+            return true;
+        }
+        if self.filler.is_empty() || words.is_empty() {
+            return false;
+        }
+        let (starts, ends) = self.cuts(words);
+        starts
+            .iter()
+            .any(|&from| ends.iter().any(|&to| from < to && (from, to) != (0, words.len()) && test(&words[from..to])))
+    }
+
+    /// Whether the whole phrase, fillers around it let go, is one of `entries` — words of another pack (the talk's
+    /// `talk.begin`, docs/plans/continuous-talk-b.md, Б2), normalized as these lists are.
+    pub fn says_one_of(&self, entries: &[&str], text: &str) -> bool {
+        let entries: Vec<Vec<String>> =
+            entries.iter().map(|entry| self.split(entry)).filter(|entry| !entry.is_empty()).collect();
+        self.bare(&self.split(text), |words| Words::whole(&entries, words))
     }
 
     /// The whole phrase is a short one: it ends at once.
@@ -196,10 +282,65 @@ impl Words {
         reached[words.len()]
     }
 
+    /// As `chain`, over the entries of `others` and `key` together, with a `key` entry among them: «стоп, отмени» ends a
+    /// work, «да, продолжай» lets it go on.
+    fn chain_with(others: &[Vec<String>], key: &[Vec<String>], words: &[String]) -> bool {
+        if words.is_empty() || key.is_empty() {
+            return false;
+        }
+        // `reached[n]`: the first n words are entries one after another, without (0) or with (1) a key entry.
+        let mut reached = vec![[false; 2]; words.len() + 1];
+        reached[0][0] = true;
+        for from in 0..words.len() {
+            for had in 0..2 {
+                if !reached[from][had] {
+                    continue;
+                }
+                for (list, is_key) in [(others, false), (key, true)] {
+                    for entry in list.iter().filter(|entry| !entry.is_empty() && words[from..].starts_with(entry)) {
+                        reached[from + entry.len()][usize::from(had == 1 || is_key)] = true;
+                    }
+                }
+            }
+        }
+        reached[words.len()][1]
+    }
+
     /// Nothing is said: no word at all, or only words a thought may hang on, one after another («э-э», «ну вот», «и»).
     pub fn says_nothing(&self, text: &str) -> bool {
         let words = self.split(text);
         words.is_empty() || Words::chain(&self.hanging, &words)
+    }
+
+    /// Nothing is said but a hesitation (docs/plans/continuous-talk-b.md, Б4, `aim`'s `empty`): no word at all, or only
+    /// words that are both a filler and a word a thought may hang on — «э-э», «ну вот», «мм» —, never a word that says
+    /// something alone, as «пока», «как» or «где» (a thought hangs on them, and they are a goodbye or a question).
+    pub fn hesitates(&self, text: &str) -> bool {
+        self.split(text).iter().all(|word| {
+            let one = std::slice::from_ref(word);
+            self.filler.iter().any(|entry| entry.as_slice() == one)
+                && self.hanging.iter().any(|entry| entry.as_slice() == one)
+        })
+    }
+
+    /// Fillers only: nothing is said — «ну вот», «блин», «uh, well» (Б9: a sound or a hesitation, never a nod).
+    pub fn fills(&self, text: &str) -> bool {
+        Words::chain(&self.filler, &self.split(text))
+    }
+
+    /// A listener's nod: a few words, a nod among its fillers — «угу», «ну да», «ага, понятно», «ладно» (Б9). Fillers
+    /// alone are not one (`fills`).
+    pub fn nods(&self, text: &str) -> bool {
+        let words = self.split(text);
+        words.len() <= LISTENS_MAX && Words::chain_with(&self.filler, &self.nods, &words)
+    }
+
+    /// A listener's sounds only, said over an answer: nods and fillers, a few words — «угу», «да-да, понятно», «ага,
+    /// ну» —, which tell «I am listening» and ask nothing (the owner's check 69 of 19.12: «Да.» said over the answer
+    /// cut it). The words are the language's key ones; any word beyond them says something, and the phrase is not one.
+    pub fn listens(&self, text: &str) -> bool {
+        let words = self.split(text);
+        words.len() <= LISTENS_MAX && Words::chain(&self.nod, &words)
     }
 
     /// The whole phrase closes the window after our question: «хватит», «спасибо», «нет, спасибо, всё».
@@ -207,14 +348,32 @@ impl Words {
         Words::chain(&self.close, &self.split(text))
     }
 
-    /// The whole phrase stops the work that acts: «стоп», «хватит, стоп». Not the window's «спасибо».
+    /// The whole phrase stops the work that acts: «стоп», «хватит, стоп», «ээ, стоп», «остановись, пожалуйста». Not the
+    /// window's «спасибо».
     pub fn stops(&self, text: &str) -> bool {
-        Words::chain(&self.stop, &self.split(text))
+        self.bare(&self.split(text), |words| Words::chain(&self.stop, words))
     }
 
-    /// The whole phrase asks what the work that acts does: «что делаешь», «долго ещё».
+    /// The whole phrase ends the work, not only holds it (Б9): «отмени», «стоп, отмени задачу», «cancel it» — stop and
+    /// cancel words one after another, a cancel among them.
+    pub fn cancels(&self, text: &str) -> bool {
+        self.bare(&self.split(text), |words| Words::chain_with(&self.stop, &self.cancel, words))
+    }
+
+    /// The whole phrase lets a held work go on (Б9): «продолжай», «да, давай дальше», «go on» — a listener's words and
+    /// a resume one after another, a resume among them.
+    pub fn resumes(&self, text: &str) -> bool {
+        self.bare(&self.split(text), |words| Words::chain_with(&self.nod, &self.resume, words))
+    }
+
+    /// The whole phrase stops our voice and not a work (Б9): «замолчи», «стоп, помолчи», «be quiet».
+    pub fn quiets(&self, text: &str) -> bool {
+        self.bare(&self.split(text), |words| Words::chain_with(&self.stop, &self.quiet, words))
+    }
+
+    /// The whole phrase asks what the work that acts does: «что делаешь», «долго ещё», «ну, как там?».
     pub fn asks_status(&self, text: &str) -> bool {
-        Words::whole(&self.status, &self.split(text))
+        self.bare(&self.split(text), |words| Words::whole(&self.status, words))
     }
 
     /// What follows the words a new command begins with while a work acts («потом открой почту» → «открой почту»),
@@ -223,10 +382,14 @@ impl Words {
     pub fn after_next(&self, text: &str) -> Option<String> {
         let traced = self.split_traced(text);
         let all: Vec<String> = traced.iter().map(|(word, _)| word.clone()).collect();
-        let head = Words::head(&self.next, &all);
-        if head == 0 {
-            return None;
-        }
+        // Fillers before them are let go («ну, потом открой почту»): the first start they are found at.
+        let (starts, _) = self.cuts(&all);
+        let (lead, head) = starts
+            .iter()
+            .filter(|&&lead| lead < all.len())
+            .map(|&lead| (lead, Words::head(&self.next, &all[lead..])))
+            .find(|(_, head)| *head > 0)?;
+        let head = lead + head;
         // The token after the last word of them; a token that holds more words than they are is dropped whole.
         let from = traced.get(head).map(|(_, token)| *token).unwrap_or_else(|| text.split_whitespace().count());
         let from = if traced.get(head - 1).map(|(_, token)| *token) == Some(from) { from + 1 } else { from };
@@ -245,8 +408,15 @@ impl Words {
             && self.stop.is_empty()
             && self.status.is_empty()
             && self.next.is_empty()
+            && self.filler.is_empty()
+            && self.cancel.is_empty()
+            && self.resume.is_empty()
+            && self.quiet.is_empty()
     }
 }
+
+/// The most words a listener's nod has: a longer phrase says something.
+const LISTENS_MAX: usize = 6;
 
 static NONE: LazyLock<Words> = LazyLock::new(Words::default);
 
@@ -284,10 +454,34 @@ mod tests {
                 ("steer.stop", &words.stop),
                 ("steer.status", &words.status),
                 ("steer.next", &words.next),
+                ("steer.filler", &words.filler),
+                ("steer.nod", &words.nod),
+                ("steer.cancel", &words.cancel),
+                ("steer.resume", &words.resume),
+                ("steer.quiet", &words.quiet),
             ] {
                 assert!(!list.is_empty(), "{code}: {name} is empty");
             }
         }
+    }
+
+    /// A listener's nod over an answer lets it go on: the key words in any order with fillers, a few of them. A word
+    /// beyond them, a stop or a question is something said.
+    #[test]
+    fn a_listener_s_nod_is_its_key_words_with_fillers_and_nothing_more() {
+        let ru = of("ru");
+        for nod in ["Да.", "угу", "Ага, понятно.", "да-да, ну да", "Ну ясно", "э-э, ага"]
+        {
+            assert!(ru.listens(nod), "{nod}");
+        }
+        for said in ["Да, расскажи про вино", "стоп", "нет", "а почему?", "", "да да да да да да да"]
+        {
+            assert!(!ru.listens(said), "{said}");
+        }
+        let en = of("en");
+        assert!(en.listens("Uh huh, right.") && en.listens("Yeah, okay") && !en.listens("yeah, but why?"));
+        let de = Words::read(r#"{"steer": {"filler": ["äh"], "nod": ["ja", "ach so"]}}"#).unwrap();
+        assert!(de.listens("Äh, ach so, ja") && !de.listens("ja, und dann?"), "a drafted pack's nod");
     }
 
     #[test]
@@ -325,6 +519,61 @@ mod tests {
         let en = of("en");
         assert!(en.stops("Stop.") && en.asks_status("how long will it take"));
         assert_eq!(en.after_next("After that, open Notes").as_deref(), Some("open Notes"));
+    }
+
+    /// Fillers around a stop or a status are let go, as a long sound is read as its short one (docs/plans/
+    /// continuous-talk-b.md, Б4: the owner's «ээ стоп» of 19.12). A phrase of fillers only is taken as it is, and an
+    /// entry that holds a filler is found whole first.
+    #[test]
+    fn fillers_around_the_words_change_nothing() {
+        let ru = of("ru");
+        for stop in
+            ["ээ стоп", "Ну, хватит.", "хватит уже", "остановись, пожалуйста", "Эээээ… стоп!", "так, стоп", "харэ"]
+        {
+            assert!(ru.stops(stop), "{stop}");
+        }
+        assert!(ru.stops("всё, хватит") && ru.stops("ладно, всё, стоп") && !ru.stops("всё"));
+        for status in ["ну как там?", "а долго ещё?", "слушай, что делаешь?", "что там?", "ну что там"]
+        {
+            assert!(ru.asks_status(status), "{status}");
+        }
+        assert!(!ru.stops("ну") && !ru.stops("пожалуйста") && !ru.asks_status("ну"), "fillers only: nothing of them");
+        assert!(
+            !ru.stops("ээ стоп машина") && !ru.stops("хватит уже искать билеты"),
+            "more words: a phrase of its own"
+        );
+        assert_eq!(ru.after_next("Ну, потом открой почту").as_deref(), Some("открой почту"));
+        assert_eq!(
+            ru.after_next("а потом открой почту").as_deref(),
+            Some("открой почту"),
+            "an entry with a filler, whole"
+        );
+        let en = of("en");
+        assert!(
+            en.stops("uh, stop")
+                && en.stops("okay stop")
+                && en.stops("just stop it, please")
+                && en.stops("Cut it out!")
+        );
+        assert!(en.asks_status("so, how's it going?") && en.asks_status("are you done yet"));
+        // A filler that is a part of an entry: the entry is found as it is, before any filler is let go.
+        let words = Words::read(r#"{"steer": {"stop": ["tama na"], "filler": ["na", "po"]}}"#).unwrap();
+        assert!(words.stops("tama na") && words.stops("tama na po") && !words.stops("tama"));
+    }
+
+    #[test]
+    fn a_letter_said_long_reads_as_twice_and_digits_stay() {
+        let ru = of("ru");
+        assert_eq!(ru.split("Эээээ, стооооп"), ["ээ", "стооп"], "three or more of one letter are two");
+        assert_eq!(ru.split("1000 и 1 000"), ["1000", "и", "1", "000"], "digits stay as they are");
+    }
+
+    #[test]
+    fn another_pack_s_words_are_found_whole_with_fillers_around() {
+        let ru = of("ru");
+        let begin = ["давай поговорим", "послушай меня"];
+        assert!(ru.says_one_of(&begin, "Давай поговорим!") && ru.says_one_of(&begin, "ну, послушай меня, пожалуйста"));
+        assert!(!ru.says_one_of(&begin, "давай поговорим о погоде"));
     }
 
     /// A draft language whose letters carry combining marks (Hindi's vowel signs) reads its own words: the marks are

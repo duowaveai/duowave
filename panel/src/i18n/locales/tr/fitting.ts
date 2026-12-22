@@ -4,9 +4,6 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/fitting';
 
 const tr: PartialTranslation<typeof ru> = {
-    widthNarrow: 'Dar',
-    widthNormal: 'Normal',
-    widthWide: 'Geniş',
 
     // willBe
     willWidget: 'Ana ekranda bir Widget',
@@ -38,17 +35,16 @@ const tr: PartialTranslation<typeof ru> = {
     draftNothingInstalled: 'taslak · hiçbir şey kurulmadı',
     agentStillWorking: 'Ajan hâlâ çalışıyor',
     openCode: 'Kodu aç',
-    widthLabel: 'Widget genişliği',
     standWindow: 'Uygulama penceresi, örnek verilerle',
     standWidget: 'Ana ekranda böyle duracak',
+    standSizes: 'işaretli boyutta duracak',
+    sizeLabel: 'Widget boyutu',
+    landsInSize: 'böyle duracak',
+    orLikeSize: '«büyük yap»',
     standSample: 'örnek veriler',
     collapse: 'Daralt',
     expand: 'Genişlet',
-    // Two looks of a card and “Another look” of a window (docs/plans/widgets-apps.md)
-    standLooks: 'iki görünüm, birini seçin',
-    looksLabel: 'Kart görünümü',
-    lookPlain: 'Sade, temaya uygun',
-    lookDressy: 'Süslü',
+    // “Another look” of a window (docs/plans/widgets-apps.md)
     otherLook: 'Başka bir görünüm',
     otherLookBusy: 'Ajan başka bir görünüm hazırlıyor…',
     otherLookAsk: 'Bu pencereye şimdikinden farklı bir görünüm ver. Verileri ve pencerenin yaptığı işi olduğu gibi bırak.',
@@ -99,12 +95,12 @@ const tr: PartialTranslation<typeof ru> = {
     keyByHandBold: 'elle yapıştırın',
     orLike: 'Ya da böyle: ',
     orLikeSay: (title: string) => `«${title} — …»`,
-    orLikeWider: '«daha geniş yap»',
     redoEllipsis: 'Yeniden yap…',
     toDrafts: 'Taslaklara',
     pasteKey: 'Anahtar yapıştır',
     onlyPhrases: 'Yalnızca ifadeler',
     toDesk: 'Ana ekrana',
+    toScreen: 'Masaüstüne',
     enable: 'Aç',
     tryOnSpeaker: 'Hoparlörde deneyin…',
     tryOnVoice: 'Deneyin…',
@@ -112,17 +108,17 @@ const tr: PartialTranslation<typeof ru> = {
     /** What is said to the buttons here (docs/plans/voice-creation.md, principle 2). Other languages go to «Чутьё» (widgets-apps.md, §4). */
     voice: {
         toDesk: ['ana ekrana', 'koy'],
+        toScreen: ['masaüstüne'],
         park: ['taslaklara'],
         redo: ['yeniden yap', 'tekrar yap'],
         onlyPhrases: ['yalnızca ifadeler'],
         tryIt: ['dene', 'deneyelim'],
-        narrow: ['dar', 'daha dar yap'],
-        normal: ['normal'],
-        wide: ['geniş', 'daha geniş yap'],
+        sizeSmall: ['küçük', 'küçük yap'],
+        sizeWide: ['geniş', 'geniş yap'],
+        sizeTall: ['uzun', 'uzun yap'],
+        sizeLarge: ['büyük', 'büyük yap'],
         cancel: ['vazgeç'],
         otherLook: ['başka bir görünüm'],
-        plain: ['sade', 'temaya uygun', 'daha sade'],
-        dressy: ['süslü', 'daha süslü'],
     },
 };
 

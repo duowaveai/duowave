@@ -14,6 +14,11 @@ use reqwest::StatusCode;
 use serde_json::{json, Value};
 use support::{bearer, message, until, Gateway};
 
+/// The word said at once when words went into the only work going (step 5 of docs/plans/continuous-talk-b9.md).
+fn acked(said: &str) -> bool {
+    duowave::talk::pack::of("ru").work.ack.contains(&said)
+}
+
 trait Signed {
     fn signed(self, token: &str) -> Self;
 }
@@ -299,9 +304,9 @@ async fn an_addition_goes_into_the_work_going_on_and_a_change_of_a_ready_thing_i
     let draft = gateway.app.workshop.drafts()[0].id.clone();
     // E: while the agent works, the brain's tool adds the words to the work going on.
     let added = talk(&gateway, &admin, "Ещё нужна кнопка, чтобы слушать произношение.").await;
-    // The line names the work the words went to, never echoes them (the hand check of 11.12, finding 18).
-    let title = gateway.app.talk.works().get("1").unwrap().title;
-    assert_eq!(added, format!("Добавлю в «{title}»."));
+    // A word at once, never an echo of the words (the hand check of 11.12, finding 18): one work goes, so it is the
+    // pack's short word (step 5 of continuous-talk-b9.md).
+    assert!(acked(&added), "{added}");
     assert!(until(10_000, || gateway.app.talk.works().get("1").is_some_and(|work| work.result.is_some())).await);
     let work = message(gateway.get("/api/v1/works/1").signed(&admin), StatusCode::OK).await;
     assert_eq!(work["state"], "ready", "{work}");
@@ -332,7 +337,8 @@ async fn an_addition_goes_into_the_work_going_on_and_a_change_of_a_ready_thing_i
 }
 
 /// Steps 7 and 6: what the model spent is in the journal — the request's tokens, every round summed — and in the
-/// work's record; a spoken answer asks for at most 600 tokens; the request says where its phrase came from.
+/// work's record; an answer the panel shows asks for at most 1500 tokens (its first part said, its details shown,
+/// dialog/voice_part.rs; a station's spoken one 600); the request says where its phrase came from.
 #[tokio::test]
 async fn the_journal_and_the_work_tell_what_the_model_spent_and_a_spoken_answer_is_short() {
     let llm = ChatStub::start().await;
@@ -342,7 +348,7 @@ async fn the_journal_and_the_work_tell_what_the_model_spent_and_a_spoken_answer_
     llm.set_reply("Сейчас полдень.");
     assert_eq!(talk(&gateway, &admin, "Который час?").await, "Сейчас полдень.");
     let brain = llm.requests().into_iter().find(|request| !by_agent(request)).unwrap();
-    assert_eq!(brain["max_tokens"], 600, "a spoken answer: a few sentences");
+    assert_eq!(brain["max_tokens"], 1500, "a screen's answer: a few sentences said, room for its details");
 
     assert!(until(2000, || !gateway.app.requests.recent_views(5).is_empty()).await);
     let journal = message(gateway.get("/api/v1/requests?device=computer").signed(&admin), StatusCode::OK).await;
@@ -746,8 +752,7 @@ async fn the_hand_check_of_14_november_again() {
     heard.push(said);
     assert!(until(10_000, || gateway.app.workshop.drafts().len() == 1).await);
     let said = spoken(&gateway, &admin, "Ещё кнопку, чтобы слушать произношение, добавь.", "button").await;
-    let title = gateway.app.talk.works().get("1").unwrap().title;
-    assert_eq!(said, format!("Добавлю в «{title}»."));
+    assert!(acked(&said), "{said}");
     heard.push(said);
 
     // 5: «Готово», and «на стол» in the window after it.
@@ -880,7 +885,8 @@ async fn in_window(gateway: &Gateway, admin: &str, text: &str, why: &str) -> Val
 /// words, it says «Готово: сделала.» without a single call, and its reader reads a wish into a new thing whenever it
 /// can. The closed window takes «и ещё…» to the work going on and the answers to the questions — the layer's and the
 /// brain's own — and lets go of what its reader reads as not said to the home: talk in the room, a new wish it cannot
-/// read, never reach the journal, the history or a work. «Хватит» declines the question; nobody's answer leaves it
+/// read, never reach the journal, the history or a work. Right after a work was talked about, a phrase it reads so is
+/// more for that work (layer 2 of docs/plans/continuous-talk-b9-fixes.md, the owner's check 65 of 20.12). «Хватит» declines the question; nobody's answer leaves it
 /// waiting. Agent-first: the wish is the home's agent's, its widget a draft at the bench; the face's «Что-то ещё
 /// добавить?» after «Делаю…» is gone with its builds, and «Передаю агенту.» asks nothing. Stage 4 of
 /// docs/plans/agent-first-decisions.md: no list of what the window takes — the reader decides with the device's
@@ -898,6 +904,10 @@ async fn the_closed_window_takes_an_answer_and_more_and_lets_go_of_the_rest() {
         if reads(request) {
             let reading = if said.contains("курсом валют") {
                 json!({ "act": "new", "text": "виджет с курсом валют", "title": "Курс валют" })
+            } else if said.contains("с погодой") && system_of(request).contains("heard in the open window") {
+                // A new wish with no tie to what was just said, heard in the window: noise, as the window's reader is
+                // told (a phrase it reads nothing in goes to the face, fix 13 of the recheck of 21.12).
+                json!({ "act": "noise" })
             } else if said.contains("с погодой") {
                 json!({ "act": "new", "text": "виджет с погодой", "title": "Погода" })
             } else if said.contains("юань") {
@@ -927,18 +937,8 @@ async fn the_closed_window_takes_an_answer_and_more_and_lets_go_of_the_rest() {
             .any(|request| !by_simple_agent(request) && !reads(request) && last_said(request).contains(words))
     };
 
-    // The wish — after the button: a work.
-    assert_eq!(spoken(&gateway, &admin, "Я хочу виджет с курсом валют", "button").await, "Передаю агенту.");
-    assert!(until(10_000, || gateway.app.workshop.drafts().len() == 1).await);
-    // «И ещё…» in the window after the hand-over: the work's, said by the layer; the brain is not asked.
-    let added = in_window(&gateway, &admin, "И ещё пусть показывает юань", "work").await;
-    let title = gateway.app.talk.works().get("1").unwrap().title;
-    assert_eq!(added["said"], format!("Добавлю в «{title}»."));
-    assert!(!brain_heard("юань"));
-    let work = gateway.app.talk.works().get("1").unwrap();
-    assert_eq!(work.notes.len(), 1, "{work:?}");
-
-    // Talk in the room and a new wish, said in the window: not taken — no request, no work, no word of the brain.
+    // Talk in the room and a new wish, said in the window with no work talked about: not taken — no request, no work,
+    // no word of the brain.
     let before = journal(&gateway);
     for text in ["А что на ужин?", "Сделай ещё виджет с погодой"] {
         let dropped = in_window(&gateway, &admin, text, "work").await;
@@ -946,6 +946,22 @@ async fn the_closed_window_takes_an_answer_and_more_and_lets_go_of_the_rest() {
         assert!(!brain_heard(text), "{text}");
     }
     assert_eq!(journal(&gateway), before, "nothing the window did not take is in the journal");
+    assert!(gateway.app.talk.works().all(None, None).is_empty(), "no work without the button");
+
+    // The wish — after the button: a work.
+    assert_eq!(spoken(&gateway, &admin, "Я хочу виджет с курсом валют", "button").await, "Передаю агенту.");
+    assert!(until(10_000, || gateway.app.workshop.drafts().len() == 1).await);
+    // «И ещё…» in the window after the hand-over: the work's, said by the layer; the brain is not asked.
+    let added = in_window(&gateway, &admin, "И ещё пусть показывает юань", "work").await;
+    assert!(acked(added["said"].as_str().unwrap_or_default()), "{added}");
+    assert!(!brain_heard("юань"));
+    // More right after it, which the reader reads as not said to the home: the work talked about just now takes it,
+    // never let go as noise.
+    let more = in_window(&gateway, &admin, "И фон потемнее", "work").await;
+    assert!(acked(more["said"].as_str().unwrap_or_default()), "{more}");
+    assert!(!brain_heard("фон потемнее"));
+    let work = gateway.app.talk.works().get("1").unwrap();
+    assert_eq!(work.notes.len(), 2, "{work:?}");
     assert_eq!(gateway.app.talk.works().all(None, None).len(), 1, "no new work without the button");
 
     // «Готово…»: the panel said it; in the window «какая погода» is no answer — not taken, the lie never heard.
@@ -1179,6 +1195,7 @@ fn heard(turn: &str, text: &str, opened: duowave::door::Opened, over: Option<&st
         turn: turn.into(),
         text: text.into(),
         lang: None,
+        lang_from: None,
         alts: Vec::new(),
         who: Who::default(),
         to: To { agent: None, by: By::Button, name: Some("app".into()), part: None },
@@ -1277,13 +1294,15 @@ async fn a_bare_yes_over_a_cut_answer_adds_nothing_and_starts_nothing() {
     assert_eq!(data["ids"], json!(["1"]), "the picture showed the recipes: {data}");
 
     // A later stop of the same turn — the switch's «one turn per device» at the next phrase — cuts nothing: the next
-    // «Да» is no cut and goes to the face, whose `work_add` on a bare yes to nothing is refused.
+    // «Да» is no cut. Said while the recipes go, with nothing open, it is a listener's nod (Б9: «Чутьё»'s `act`), let
+    // go; typed, it goes to the face, whose `work_add` on a bare yes to nothing is refused.
     duowave::door::Thinking::tell(
         &*gateway.app.thinking,
         News::new(Told::Stop { turn: "t-plan".into(), why: StopWhy::New, heard: None }),
     );
-    let yes = heard_to_end(&gateway, heard("t-yes", "Да", Opened::Button, None)).await;
-    assert!(yes.iter().any(|event| matches!(event.what, What::Say { .. })), "answered: {yes:?}");
+    let nod = heard_to_end(&gateway, heard("t-yes", "Да", Opened::Button, None)).await;
+    assert!(!nod.iter().any(|event| matches!(event.what, What::Say { .. })), "a nod, let go: {nod:?}");
+    assert!(!talk(&gateway, &admin, "Да").await.is_empty(), "typed: the face answered");
     assert!(gateway.app.talk.works().get("1").is_some_and(|work| work.notes.is_empty()), "still nothing added");
     let refused = events_of(&gateway, "pick").into_iter().filter_map(|event| event.data);
     assert!(refused.into_iter().any(|data| data["why"] == "nothing_open"), "the refused addition is a pick to nowhere");
@@ -1425,7 +1444,7 @@ async fn sense_sends_a_phrase_that_goes_on_with_a_work_to_that_work() {
     assert_eq!(talk(&gateway, &admin, "Подбери рецепты на неделю").await, "Передаю агенту.");
     let added = talk(&gateway, &admin, "И сравни цены с прошлым годом").await;
     let all = gateway.app.talk.works().all(None, None);
-    assert_eq!(added, format!("Добавлю в «{}».", all[0].title));
+    assert!(acked(&added), "{added}");
     assert_eq!(all.len(), 1, "no new work: {all:?}");
     assert_eq!(all[0].notes.len(), 1, "{:?}", all[0].notes);
     let picks: Vec<Value> = events_of(&gateway, "pick").into_iter().filter_map(|event| event.data).collect();
@@ -1504,5 +1523,35 @@ async fn details_are_the_faces_with_the_result_and_the_history_keeps_what_was_sa
     assert!(history.contains(&SECOND.to_string()), "{history:?}");
     assert!(history.contains(&status), "the layer's words as said: {history:?}");
     assert!(!history.iter().any(|said| said.contains("Подробностей нет")), "{history:?}");
+    gateway.stop().await;
+}
+
+/// The owner's checks 70 and 71 of 19.12 (docs/plans/continuous-talk-b.md, Б2): in «Разговор» «Сколько времени?» and
+/// «Как ты вообще?» were said to the home, its reader read nothing of them, and the window let them go with no word.
+/// Fix 13 of the recheck of 21.12: outside a talk the same — «А-а, как там статус?» after a «Готово» was dropped. A
+/// phrase the window hears that nothing could read is the conversation's, in a talk or not: the face answers it; only
+/// what the reader reads as noise is let go.
+#[tokio::test]
+async fn a_phrase_the_window_hears_that_nothing_could_read_is_answered() {
+    let llm = ChatStub::start().await;
+    llm.set_responder(|request| {
+        if reads(request) {
+            // The reader says something instead of reading: nothing is read.
+            return Some(Scripted::reply("Сейчас посмотрю."));
+        }
+        Some(Scripted::reply(if last_said(request).contains("Сколько времени") {
+            "Без двадцати семь."
+        } else {
+            "Хорошо."
+        }))
+    });
+    let (gateway, admin) = with_brain(&llm).await;
+
+    let alone = in_window(&gateway, &admin, "Сколько времени?", "ready").await;
+    assert_eq!(alone["said"], "Без двадцати семь.", "{alone}");
+
+    gateway.app.talk.talk_stands("computer", true);
+    let talking = in_window(&gateway, &admin, "Сколько времени?", "ready").await;
+    assert_eq!(talking["said"], "Без двадцати семь.", "{talking}");
     gateway.stop().await;
 }

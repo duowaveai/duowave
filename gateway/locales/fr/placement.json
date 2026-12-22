@@ -535,5 +535,16 @@
   "without_speaker_s": "Sans l'auxiliaire propre de l'enceinte. Pas encore de radio, d'histoires, de rappels ni de compétences.",
   "mode_relay_gateway": "mode : relay, gateway ou own",
   "not_network_networks": "Ce n'est pas un réseau : {networks}. Écrivez-le ainsi : 100.64.0.0/10.",
-  "too_wide_network": "Réseau trop large : {networks}. C'est une partie d'internet, pas un réseau à vous."
+  "too_wide_network": "Réseau trop large : {networks}. C'est une partie d'internet, pas un réseau à vous.",
+  "no_screen_here": "Il n'y a pas d'écran ici : ces fenêtres sont ouvertes par l'application DuoWave sur un ordinateur.",
+  "which_widget": "Quel widget ?",
+  "screen_full_of_widgets": "Il y a déjà {most} widgets sur le bureau. Retirez-en un.",
+  "no_such_widget_on_screen": "Ce widget n'est plus sur le bureau.",
+  "widget_cant_do": "Un widget ne sait pas faire « {other} ».",
+  "no_such_place_in_panel": "Cet emplacement n'existe pas dans le tableau de bord.",
+  "float_menu_on_desktop": "Sur le bureau (sous les fenêtres)",
+  "float_menu_over_windows": "Au-dessus de toutes les fenêtres",
+  "float_menu_lock": "Verrouiller en place",
+  "float_menu_open": "Ouvrir dans DuoWave",
+  "float_menu_off": "Retirer du bureau"
 }

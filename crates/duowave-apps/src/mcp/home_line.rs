@@ -133,8 +133,9 @@ trend or a file, show it with show_card for that task before the final answer. S
 by its shape — things as items, a comparison as a table, figures as numbers, a change over time as a trend — and give \
 each thing that has a look of its own (a cover, a product, a place, a person) its picture from the pages you read, and \
 the link to its own page, not to a list of many; words alone only when the result is words. When the person must choose before \
-you go on, ask with ask_choice and wait for the answer. Report steps with task_step. For a task of three steps or \
-more, send its plan with task_plan first, and again when a step ends. Write everything the person sees — answers, \
+you go on, ask with ask_choice and wait for the answer. Report steps with task_step. For a task of two steps or \
+more, send its plan with task_plan first, and again when a step ends. When the person adds words while a task with a \
+plan goes, put each request into the plan with task_place, then go on with it. Write everything the person sees — answers, \
 steps, plans, cards, questions and the words you write while you work — in the language DuoWave's note names for the \
 task (none named: the language of the task).";
 
@@ -249,6 +250,9 @@ pub struct HomeLine {
     passport: Arc<crate::talk::passport::Passport>,
     /// The apps' own words for their tools. None: a sheet names an app by its id.
     app_words: OnceLock<Weak<dyn AppWords>>,
+    /// Where the person has the folders the built-in agent's machine shares (`~/DuoWave`, fix 17 of
+    /// docs/plans/continuous-talk-b9-fixes.md): its steps and cards name its files there. None: as it wrote them.
+    shared_home: OnceLock<String>,
 }
 
 /// A tool's grant.
@@ -258,7 +262,7 @@ fn grant_of(tool: &str) -> Option<&'static str> {
         "ask_yes_no" | "ask_choice" => Some(AGENT_ASK),
         "notify" => Some(AGENT_NOTIFY),
         // A card is a desk card's kin: the agents connected before get it without connecting again.
-        "desk_card" | "task_step" | "task_plan" | "show_card" | "card_update" => Some(AGENT_DESK),
+        "desk_card" | "task_step" | "task_plan" | "task_place" | "show_card" | "card_update" => Some(AGENT_DESK),
         // A task's own project (docs/plans/agent-first.md, §11): the same grant as its steps and plan.
         "project_start" | "project_way" => Some(AGENT_DESK),
         "follow_up" | "watch" | "every" | "timers" | "cancel_timer" => Some(AGENT_TIMERS),
@@ -293,7 +297,22 @@ impl HomeLine {
             skills: OnceLock::new(),
             passport: crate::talk::passport::Passport::new(),
             app_words: OnceLock::new(),
+            shared_home: OnceLock::new(),
         })
+    }
+
+    /// Where the person has the folders the built-in agent's machine shares (`OwnRules::home`).
+    pub fn set_shared_home(&self, home: String) {
+        let _ = self.shared_home.set(home);
+    }
+
+    /// An agent's words as the person reads them: the built-in agent's paths in the folders its machine shares named
+    /// where the person has them (fix 17 of docs/plans/continuous-talk-b9-fixes.md).
+    fn shown(&self, line: &AgentLine, text: &str) -> String {
+        match self.shared_home.get().filter(|_| line.own()) {
+            Some(home) => super::agent_media::person_paths(text, home),
+            None => text.to_string(),
+        }
     }
 
     /// The apps' own words for their tools (the plugins).
@@ -559,21 +578,95 @@ impl HomeLine {
     /// The key and the `why` of what an agent says, from the path, never from its words: during a task a person gave
     /// it through DuoWave it is that work's answer (`asked`); anything it begins by itself, its own timers' tasks too,
     /// is `news`.
-    fn path_of(&self, principal: &Principal, task: Option<&str>) -> (String, Why) {
+    pub(super) fn path_of(&self, principal: &Principal, task: Option<&str>) -> (String, Why) {
         let line = self.line_of(principal);
-        let task = task.filter(|task| line.knows(task)).map(str::to_string).or_else(|| line.only_going());
-        let work = task
+        // The work by its full target (`agent-<key>/dw-…`, as the layer keeps it): the bare id never matched, and every
+        // line of an agent went out as its news (layer 3 of docs/plans/continuous-talk-b9-fixes.md).
+        let work = self
+            .task_of_call(&line, task)
             .filter(|task| ours(task))
-            .and_then(|task| {
-                let talk = self.talk()?;
-                let id = talk.work_of(crate::talk::systems::SYSTEM_EXECUTOR, &task)?;
-                talk.works().get(&id)
-            })
+            .and_then(|task| self.talk()?.system_work(&format!("{}/{task}", line.id)))
             .filter(|work| work.origin.name.as_deref() != Some(crate::talk::agent_events::TIMER));
         match work {
             Some(work) => (crate::inbox::keys::work(&work.id), Why::Asked),
             None => (crate::inbox::keys::agent(&principal.id), Why::News),
         }
+    }
+
+    /// What the task a call names comes to: found by its id, never guessed (layer 3 of
+    /// docs/plans/continuous-talk-b9-fixes.md; 20.12: a held work's question came as another work's, and the widget
+    /// one work made was written to the other, because a task the line no longer knew was taken for the line's only
+    /// going one). DuoWave's own task (`dw-…`) is found by its full target: one whose work takes no calls now — held,
+    /// stopped, handed over, answered — is refused with words that tell its agent to stop, and `work.late` is written
+    /// (the hand check of 11.12, N35: a plan of work 377 five seconds after its handoff); one no work has and the line
+    /// does not know (an earlier turn of a work, after «продолжай») is refused as ended. A task the agent showed itself
+    /// is the line's while it knows it.
+    fn named(&self, principal: &Principal, task: Option<&str>, tool: &str) -> Named {
+        let Some(task) = task.map(str::trim).filter(|task| !task.is_empty()) else { return Named::None };
+        let line = self.line_of(principal);
+        if !ours(task) {
+            return if line.knows(task) { Named::Task(task.to_string()) } else { Named::None };
+        }
+        let work = self.talk().and_then(|talk| talk.system_work(&format!("{}/{task}", line.id)));
+        // The mark of words given before the hold: its agent read them in the turn the hold cut (finding 55 of
+        // docs/plans/continuous-talk-b9-fixes.md: «Учтено» came 2 s after «стоп» and was lost).
+        let marks = tool == "task_place" && work.as_ref().is_some_and(|work| work.awaits_mark());
+        if let Some(work) = work.as_ref().filter(|work| !work.state.takes_news() && !marks) {
+            tracing::info!(target: "mcp", "agent {}: {tool} for {task}, work {} {}: refused", principal.name, work.id, work.state.as_str());
+            if let Some(talk) = self.talk() {
+                talk.late(work, tool);
+            }
+            // A held work (20.12: the agent went on, asked and finished every step of a work stopped by «стоп»): its
+            // agent stops now, and the person's «продолжай» gives it a new turn.
+            if work.state.paused() {
+                return Named::Refused(crate::tr!(own_agent::task_task_held, task = task));
+            }
+            // Its talk goes on in a follow-up of this agent's: the agent took the ended task's id from that talk, and
+            // the answer names the task it is in now (the re-check of 11.12, N41).
+            if let Some(next) = self.talk().and_then(|talk| follow_up_of(&talk, &line.id, &work.id)) {
+                return Named::Refused(crate::tr!(own_agent::task_task_has, task = task, next = next));
+            }
+            return Named::Refused(crate::tr!(own_agent::task_task_no, task = task));
+        }
+        // A turn the line has begun is the line's before the layer has its id (the work keeps the target it was given
+        // until the start answers).
+        if work.is_some() || line.knows(task) {
+            return Named::Task(task.to_string());
+        }
+        tracing::info!(target: "mcp", "agent {}: {tool} for {task}, no work has it: refused", principal.name);
+        Named::Refused(crate::tr!(own_agent::task_task_no, task = task))
+    }
+
+    /// How many of the agent's works are held: a held agent may not have stopped (20.12, works 592 and 613 went on), so
+    /// a call that names no task may be one of theirs.
+    fn held_of(&self, line: &AgentLine) -> usize {
+        let Some(talk) = self.talk() else { return 0 };
+        let prefix = format!("{}/", line.id);
+        talk.works()
+            .all(None, Some(crate::talk::works::WorkState::Paused))
+            .iter()
+            .filter(|work| work.executor == crate::talk::systems::SYSTEM_EXECUTOR)
+            .filter(|work| work.target.as_deref().is_some_and(|target| target.starts_with(&prefix)))
+            .count()
+    }
+
+    /// The task a call is about (layer 3 of docs/plans/continuous-talk-b9-fixes.md): the one it names when the line
+    /// has it, none for one it does not know; with none named, the line's only going task, unless a held work of the
+    /// agent's may be the caller. Never a guess among several.
+    fn task_of_call(&self, line: &AgentLine, task: Option<&str>) -> Option<String> {
+        match task.map(str::trim).filter(|task| !task.is_empty()) {
+            Some(task) => line.task_of(Some(task)),
+            None if self.held_of(line) > 0 => None,
+            None => line.only_going(),
+        }
+    }
+
+    /// The words that ask the agent to name its task, when a call that needs one names none and the agent has several
+    /// works it may be calling for, going or held. They name no task: an agent of a held work must not take another's
+    /// id (the hand check of 09.12, finding 3, hung such a question on the latest task; 20.12 showed it is not always
+    /// the one meant).
+    fn name_the_task(&self, line: &AgentLine) -> Option<String> {
+        (line.going_count() + self.held_of(line) > 1).then(|| crate::tr!(own_agent::name_the_task))
     }
 
     /// The clock the agents' timers are kept on.
@@ -758,7 +851,7 @@ it says so, and the answer comes to you in the task later. {ASK_FIRST}"),
                     "line": text(&format!("The step, or the result at its end. {PEOPLE_READ}")),
                     "state": { "type": "string", "enum": ["working", "ready", "unfinished", "failed", "stopped"] },
                     "outcome": text("After a step the person allowed: what came of it, at most 80 characters, as «ряд 7, места 8 и 9».") } } }),
-            json!({ "name": "task_plan", "description": format!("The plan of a task, whole each time: its steps in order with their states. Call it first for a task of three steps or more, and again when a step ends. Keep the words of the steps. {PEOPLE_READ}"),
+            json!({ "name": "task_plan", "description": format!("The plan of a task, whole each time: its steps in order with their states. Call it first for a task of two steps or more, and again when a step ends. Keep the words of the steps. The answer gives each step its number, for task_place. {PEOPLE_READ}"),
                 "inputSchema": { "type": "object", "required": ["task", "entries"], "properties": {
                     "task": text("Your id of the task, as for task_step."),
                     "entries": { "type": "array", "maxItems": 12, "description": "The steps, in order, each a few words.",
@@ -766,6 +859,13 @@ it says so, and the answer comes to you in the task later. {ASK_FIRST}"),
                             "text": text("The step, as «Найти прямые рейсы», at most 120 characters."),
                             "state": { "type": "string", "enum": ["pending", "working", "done", "skipped"] } } } },
                     "sub": text("A line under the task's title, at most 80 characters, as «14–18 мая · двое».") } } }),
+            json!({ "name": "task_place", "description": format!("Put the person's words, added while a task with a plan goes, into its plan as a step of theirs: after the step numbered after (0: first), in place of step change (their words change it), the removal of step remove (they no longer want it), or, none of these, at the end. The answer gives the plan with each step's number. {PEOPLE_READ}"),
+                "inputSchema": { "type": "object", "required": ["task", "request"], "properties": {
+                    "task": text("Your id of the task, as for task_plan."),
+                    "request": text("The step, in a few words, as «Сравнить цены на завтрак», at most 120 characters."),
+                    "after": { "type": "integer", "minimum": 0 },
+                    "change": { "type": "integer", "minimum": 1 },
+                    "remove": { "type": "integer", "minimum": 1 } } } }),
             json!({ "name": "project_start", "description": "Put a DuoWave task that leaves files (code, a site, a program) and is in no project into a new project of the person's, and get its folder to write the files to. A task already in a project gets that project.",
                 "inputSchema": { "type": "object", "required": ["task", "title"], "properties": {
                     "task": text("The task's id in DuoWave (dw-…)."),
@@ -857,23 +957,28 @@ this timer belongs to: its runs go on in that task's project. None: your only ta
 
     /// A tool called by this caller: its answer, or why not in words.
     pub async fn call(&self, principal: &Principal, tool: &str, args: &Map<String, Value>) -> Result<String, String> {
-        // A task of DuoWave's (`dw-…`) whose work ended — stopped, handed to another agent, answered — takes no more
-        // calls, whatever the tool: its agent may not have heard the stop yet (its stream closed between two of its
-        // steps), and the answer tells it to stop (the hand check of 11.12, N35: a plan of work 377 came five seconds
-        // after its handoff). The work's record says it, as for every executor; an id no work has is left as it was.
-        if let Some(task) = args.get("task").and_then(Value::as_str).map(str::trim).filter(|task| ours(task)) {
-            let line = self.line_of(principal);
-            let work = self.talk().and_then(|talk| talk.system_work(&format!("{}/{task}", line.id)));
-            if let Some(work) = work.filter(|work| work.ended()) {
-                tracing::info!(target: "mcp", "agent {}: {tool} for {task}, work {} {}: refused", principal.name, work.id, work.state.as_str());
-                // Its talk goes on in a follow-up of this agent's: the agent took the ended task's id from that talk,
-                // and the answer names the task it is in now (the re-check of 11.12, N41).
-                if let Some(next) = self.talk().and_then(|talk| follow_up_of(&talk, &line.id, &work.id)) {
-                    return Err(crate::tr!(own_agent::task_task_has, task = task, next = next));
-                }
-                return Err(crate::tr!(own_agent::task_task_no, task = task));
-            }
+        match self.called(principal, tool, args).await {
+            Called::Done(answer) => Ok(answer),
+            Called::Failed(why) | Called::Closed(why) => Err(why),
         }
+    }
+
+    /// The same, with a task that takes no calls now told apart from a call that failed (fix 16 of
+    /// docs/plans/continuous-talk-b9-fixes.md): MCP gives the first as the tool's words, not as its error.
+    async fn called(&self, principal: &Principal, tool: &str, args: &Map<String, Value>) -> Called {
+        // The task the call names, as the one resolver finds it: a task of DuoWave's that takes no calls now is
+        // refused here, whatever the tool (layer 3 of docs/plans/continuous-talk-b9-fixes.md).
+        if let Named::Refused(words) = self.named(principal, args.get("task").and_then(Value::as_str), tool) {
+            return Called::Closed(words);
+        }
+        match self.call_named(principal, tool, args).await {
+            Ok(answer) => Called::Done(answer),
+            Err(why) => Called::Failed(why),
+        }
+    }
+
+    /// A tool called for a task that takes calls (or none named): its answer, or why not in words.
+    async fn call_named(&self, principal: &Principal, tool: &str, args: &Map<String, Value>) -> Result<String, String> {
         if grant_of(tool).is_none() {
             if let Some(contribution) = self.shared_all().into_iter().find(|shared| shared.tool.name == tool) {
                 let (arguments, named) = task_taken(&contribution, args);
@@ -908,6 +1013,7 @@ this timer belongs to: its runs go on in that task's project. None: your only ta
                 cancel: tokio_util::sync::CancellationToken::new(),
                 ear: None,
                 origin: None,
+                told: Default::default(),
             };
             return (contribution.run)(args.clone(), context).await.map_err(|error| error.to_string());
         }
@@ -965,10 +1071,10 @@ this timer belongs to: its runs go on in that task's project. None: your only ta
                 };
                 let task = needed("task")?;
                 let line = self.line_of(principal);
-                line.step(&task, &needed("line")?, state);
+                line.step(&task, &self.shown(&line, &needed("line")?), state);
                 // The tail of the task's last answered sheet (docs/plans/landing-chat-tasks.md §7).
                 if let Some(outcome) = text("outcome").filter(|outcome| !outcome.trim().is_empty()) {
-                    line.emit(SystemEvent::Tail { work: task.clone(), text: outcome });
+                    line.emit(SystemEvent::Tail { work: task.clone(), text: self.shown(&line, &outcome) });
                 }
                 // DuoWave's own work only takes the step: it ends when its answer does.
                 Ok(if state.going() || ours(&task) { "noted" } else { "ended" }.into())
@@ -983,12 +1089,40 @@ this timer belongs to: its runs go on in that task's project. None: your only ta
                 if !ours(&task) && !locked(&line.works).contains_key(&task) {
                     line.card(&task, &task, None);
                 }
+                // The numbers it gets, for task_place (docs/plans/continuous-talk-b9.md, step 4): as the layer will
+                // make it from the plan the work has now.
+                let numbered = self.talk().and_then(|talk| {
+                    let id = talk.work_of(crate::talk::systems::SYSTEM_EXECUTOR, &format!("{}/{task}", line.id));
+                    let before = id.and_then(|id| talk.works.get(&id)).and_then(|work| work.plan);
+                    let from = crate::talk::plans::PlanFrom::Tool;
+                    crate::talk::plans::Plan::made(entries.clone(), None, from, before.as_ref(), None, 0)
+                });
                 line.emit(SystemEvent::Plan { work: task, entries, sub: text("sub"), own: false });
-                Ok("noted".into())
+                Ok(match numbered {
+                    Some(plan) => format!("noted; the plan:\n{}", plan.lines()),
+                    None => "noted".into(),
+                })
+            }
+            // The person's words into the task's plan (docs/plans/continuous-talk-b9.md, step 4): the doer places them.
+            "task_place" => {
+                let task = needed("task")?;
+                let place = crate::talk::plans::Place::of(&Value::Object(args.clone()));
+                let line = self.line_of(principal);
+                let talk = self.talk().ok_or_else(|| crate::tr!(works::there_is_no_such_duowave))?;
+                let work = talk
+                    .work_of(crate::talk::systems::SYSTEM_EXECUTOR, &format!("{}/{task}", line.id))
+                    .ok_or_else(|| crate::tr!(works::there_is_no_such_duowave))?;
+                let (work, n) = talk.plan_place(&work, &place)?;
+                let plan = work.plan.as_ref().map(|plan| plan.lines()).unwrap_or_default();
+                let placed = format!("placed as step {n}; the plan:\n{plan}");
+                Ok(match work.state.paused() {
+                    true => format!("{placed}\n{}", crate::tr!(own_agent::task_task_held, task = task)),
+                    false => placed,
+                })
             }
             "project_start" | "project_way" => {
                 let task = needed("task")?;
-                let work = crate::plugins::workshop::bench::BenchTasks::work_of(self, principal, Some(&task))
+                let work = crate::plugins::workshop::bench::BenchTasks::work_of(self, principal, Some(&task))?
                     .ok_or_else(|| crate::tr!(works::there_is_no_such_duowave))?;
                 let chat =
                     self.talk().and_then(|talk| talk.chat()).ok_or_else(|| crate::tr!(works::projects_are_not))?;
@@ -1004,6 +1138,11 @@ this timer belongs to: its runs go on in that task's project. None: your only ta
             }
             "ask_yes_no" | "ask_choice" => {
                 let question = needed("question")?;
+                if text("task").is_none() {
+                    if let Some(words) = self.name_the_task(&self.line_of(principal)) {
+                        return Err(words);
+                    }
+                }
                 // A question with a sheet is a gate, never the agent's own.
                 let gate = args.get(super::sheet::ARGUMENT).is_some_and(Value::is_object);
                 let most = self.line_of(principal).ask_wait(gate, text("task").as_deref());
@@ -1167,7 +1306,7 @@ impl HomeLine {
             None => name.clone(),
         };
         let line = self.line_of(principal);
-        let task = named.filter(|task| line.knows(task)).or_else(|| line.only_going());
+        let task = self.task_of_call(&line, named.as_deref());
         let sheeted = sheet.is_some();
         if !crate::core::identity::can(Some(principal), using.grant) {
             let why = crate::tr!(works::this_key_has, right = title_of(using.grant));
@@ -1223,6 +1362,7 @@ impl HomeLine {
             cancel: tokio_util::sync::CancellationToken::new(),
             ear: None,
             origin,
+            told: Default::default(),
         };
         let answer = (contribution.run)(arguments, context).await.map_err(|error| error.to_string());
         if let Some(heard) = &heard {
@@ -1444,7 +1584,7 @@ impl HomeLine {
         };
         let line = self.line_of(principal);
         let mut arguments = args.clone();
-        let task = passed.take_task(&mut arguments).filter(|task| line.knows(task)).or_else(|| line.only_going());
+        let task = self.task_of_call(&line, passed.take_task(&mut arguments).as_deref());
         let (arguments, sheet) =
             if passed.asks { sheet_taken(&passed.tool.input_schema, arguments) } else { (arguments, None) };
         let mut heard = None;
@@ -1535,7 +1675,12 @@ impl HomeLine {
         let shaped = if size > agent_cards::CALL_MAX {
             Err(vec![crate::tr!(own_agent::card_is_over)])
         } else {
-            agent_cards::shape(args, line.own())
+            // Its words name the person's paths; a file or a picture keeps the machine's, which the card takes.
+            let shown = match self.shared_home.get().filter(|_| line.own()) {
+                Some(home) => agent_cards::words_with_paths(args, home),
+                None => args.clone(),
+            };
+            agent_cards::shape(&shown, line.own())
         };
         let mut shaped = match shaped {
             Ok(shaped) => shaped,
@@ -1833,8 +1978,6 @@ pub struct AgentLine {
     id: String,
     title: String,
     works: Mutex<HashMap<String, Seen>>,
-    /// The order the line's works began in, by task: the latest going one takes a question that names none.
-    begun: Mutex<HashMap<String, u64>>,
     /// The calls waiting for a question's answer, by the question's id: each with its own mark, as the same question
     /// asked again while an earlier call still waits on it waits beside it (the re-check of 11.12, N38).
     waiting: Mutex<HashMap<String, Vec<Waiting>>>,
@@ -1915,7 +2058,6 @@ impl AgentLine {
             id: id.into(),
             title: title.into(),
             works: Mutex::new(HashMap::new()),
-            begun: Mutex::new(HashMap::new()),
             waiting: Mutex::new(HashMap::new()),
             listeners: Mutex::new(Vec::new()),
             next: AtomicU64::new(1),
@@ -2017,21 +2159,18 @@ impl AgentLine {
         tasks.next().is_none().then(|| task.clone())
     }
 
-    /// The line's latest going task (a question's or a window's own work is not a task): a question that names no
-    /// task hangs on it, never on a work of its own (the hand check of 09.12, finding 3).
-    fn latest_going(&self) -> Option<String> {
-        let works = locked(&self.works);
-        let begun = locked(&self.begun);
-        works
-            .keys()
-            .filter(|task| !task.starts_with(ASKED) && !task.starts_with(VIEWED))
-            .max_by_key(|task| begun.get(*task).copied().unwrap_or(0))
-            .cloned()
+    /// How many tasks the line has going (a question's or a window's own work is not a task).
+    fn going_count(&self) -> usize {
+        locked(&self.works).keys().filter(|task| !task.starts_with(ASKED) && !task.starts_with(VIEWED)).count()
     }
 
-    /// The task a question is about: the one it names when the line has it, else the line's latest going task.
+    /// The task a call is about: the one it names when the line has it, none for a task the line does not know; with
+    /// none named, the line's only going task. Never a guess among several.
     fn task_of(&self, task: Option<&str>) -> Option<String> {
-        task.filter(|task| locked(&self.works).contains_key(*task)).map(str::to_string).or_else(|| self.latest_going())
+        match task.map(str::trim).filter(|task| !task.is_empty()) {
+            Some(task) => self.knows(task).then(|| task.to_string()),
+            None => self.only_going(),
+        }
     }
 
     /// Whether the agent's own question, in these words and expecting this, is open with the person already for the
@@ -2044,15 +2183,6 @@ impl AgentLine {
             || locked(&self.open)
                 .values()
                 .any(|open| open.work == task && open.text == question && open.expects == *expects)
-    }
-
-    /// A task of the line began: its place in the order.
-    fn note_begun(&self, task: &str) {
-        let order = self.next.fetch_add(1, Ordering::Relaxed);
-        let works = locked(&self.works);
-        let mut begun = locked(&self.begun);
-        begun.retain(|known, _| works.contains_key(known));
-        begun.insert(task.to_string(), order);
     }
 
     fn refusals(&self, task: &str) -> u32 {
@@ -2118,9 +2248,6 @@ impl AgentLine {
                 }
             }
         };
-        if begun.is_some() {
-            self.note_begun(task);
-        }
         match begun {
             Some(seen) => self.emit(SystemEvent::Began { seen }),
             None => self.emit(SystemEvent::State { work: task.to_string(), state: SystemState::Working, line }),
@@ -2168,7 +2295,6 @@ impl AgentLine {
     /// DuoWave's own work begins: a task given to the agent (agent_link.rs).
     pub(super) fn begin_ours(&self, seen: Seen) {
         locked(&self.works).insert(seen.id.clone(), seen.clone());
-        self.note_begun(&seen.id);
         self.emit(SystemEvent::Began { seen });
     }
 
@@ -2624,13 +2750,15 @@ async fn home(
     Ok(axum::Json(answer).into_response())
 }
 
-/// `tools/call`: the tool's words, or why it refused, in its `content`.
-async fn tool_call(line: &HomeLine, principal: &Principal, params: &Value) -> Value {
+/// `tools/call`: the tool's words, or why it refused, in its `content`. A task that takes no calls now is told in
+/// the tool's words, not as its error (`Called::Closed`): the agent reads why and stops, and its harness keeps the
+/// line open for its other tasks.
+pub(super) async fn tool_call(line: &HomeLine, principal: &Principal, params: &Value) -> Value {
     let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
     let arguments = params.get("arguments").and_then(Value::as_object).cloned().unwrap_or_default();
-    let (text, failed) = match line.call(principal, name, &arguments).await {
-        Ok(text) => (text, false),
-        Err(why) => (why, true),
+    let (text, failed) = match line.called(principal, name, &arguments).await {
+        Called::Done(text) | Called::Closed(text) => (text, false),
+        Called::Failed(why) => (why, true),
     };
     json!({ "content": [{ "type": "text", "text": text }], "isError": failed })
 }
@@ -2686,13 +2814,40 @@ fn skills_open(line: &HomeLine, principal: &Principal) -> Option<Arc<crate::agen
     crate::core::identity::can(Some(principal), AGENT_SKILLS).then(|| line.skills()).flatten()
 }
 
-/// The bench's calls for an agent's task (workshop/bench.rs): the task named, or the agent's only going one.
+/// The bench's calls for an agent's task (workshop/bench.rs): the task named, found by the one resolver, or the agent's
+/// only going one when it names none. A task whose work takes no calls now refuses the call (20.12: a held work's agent
+/// went on, and the widget it made was written to the other work going).
 impl crate::plugins::workshop::bench::BenchTasks for HomeLine {
-    fn work_of(&self, principal: &Principal, task: Option<&str>) -> Option<String> {
+    fn work_of(&self, principal: &Principal, task: Option<&str>) -> Result<Option<String>, String> {
         let line = self.line_of(principal);
-        let task = task.filter(|task| line.knows(task)).map(str::to_string).or_else(|| line.only_going())?;
-        self.talk()?.system_work(&format!("{}/{task}", line.id)).map(|work| work.id)
+        let task = match self.named(principal, task, "bench") {
+            Named::Refused(words) => return Err(words),
+            Named::Task(task) => Some(task),
+            Named::None => self.task_of_call(&line, task),
+        };
+        Ok(task.and_then(|task| self.talk()?.system_work(&format!("{}/{task}", line.id))).map(|work| work.id))
     }
+}
+
+/// What came of a call (`HomeLine::called`).
+enum Called {
+    Done(String),
+    Failed(String),
+    /// The task it names takes no calls now — held by the person, stopped, handed over, ended —, with the words that
+    /// tell the agent so. No fault of the line: a harness that pauses a server after a few failed calls (Hermes:
+    /// «rejected the last 3 calls… Paused for ~59s», the recheck of 21.12) would close every task's tools with it,
+    /// the resumed one's too.
+    Closed(String),
+}
+
+/// What the task a call names comes to (`HomeLine::named`).
+enum Named {
+    /// A task of the line's: DuoWave's own that takes calls, or one the agent showed.
+    Task(String),
+    /// None named, or one of the agent's own the line does not know.
+    None,
+    /// The call is refused, with the words for the agent.
+    Refused(String),
 }
 
 #[cfg(test)]
@@ -3128,8 +3283,8 @@ mod tests {
         assert_eq!(names, ["say"]);
         assert_eq!(
             bench.line.tools(&key(&["agent.*"])).len(),
-            16,
-            "with the apps' two, the skills' four, task_plan and the project's two"
+            17,
+            "with the apps' two, the skills' four, task_plan, task_place and the project's two"
         );
         let said = bench.line.call(&only_say, "say", &args(json!({ "text": "Билеты подешевели" }))).await;
         assert_eq!(said.as_deref(), Ok("said"));
@@ -3623,7 +3778,12 @@ mod tests {
             { "text": "Тихий отель у моря", "state": "working" },
             { "text": "Забронировать и оплатить" }
         ] }));
-        assert_eq!(bench.line.call(&agent, "task_plan", &plan).await.as_deref(), Ok("noted"));
+        let noted = bench.line.call(&agent, "task_plan", &plan).await.unwrap();
+        assert_eq!(
+            noted,
+            "noted; the plan:\n1. [done] Найти прямые рейсы\n2. [working] Тихий отель у моря\n3. [pending] Забронировать \
+             и оплатить"
+        );
         let layer = bench.layer.clone();
         let id = work.id.clone();
         until("the plan is the work's", || layer.works.get(&id).and_then(|work| work.plan).is_some()).await;
@@ -3634,7 +3794,11 @@ mod tests {
             { "text": "найти прямые рейсы", "state": "pending" },
             { "text": "Отель у моря", "state": "done" }
         ] }));
-        assert_eq!(bench.line.call(&agent, "task_plan", &again).await.as_deref(), Ok("noted"));
+        let noted = bench.line.call(&agent, "task_plan", &again).await.unwrap();
+        assert_eq!(
+            noted, "noted; the plan:\n1. [done] найти прямые рейсы\n4. [done] Отель у моря",
+            "a new step's number is new"
+        );
         let layer = bench.layer.clone();
         let id = work.id.clone();
         until("the plan changes", || {
@@ -3646,6 +3810,20 @@ mod tests {
 
         let empty = args(json!({ "task": "t-7", "entries": [{ "text": "  " }] }));
         assert!(bench.line.call(&agent, "task_plan", &empty).await.is_err());
+
+        // The person's words into its plan (docs/plans/continuous-talk-b9.md, step 4): the answer gives the numbers.
+        let place = args(json!({ "task": "t-7", "request": "Завтрак включён", "after": 4 }));
+        let placed = bench.line.call(&agent, "task_place", &place).await.unwrap();
+        assert!(placed.starts_with("placed as step 5; the plan:\n"), "{placed}");
+        assert!(placed.ends_with("4. [done] Отель у моря\n5. [pending] Завтрак включён (the person's)"), "{placed}");
+        let kept = bench.layer.works.get(&work.id).unwrap().plan.unwrap();
+        assert_eq!(
+            kept.entries.last().map(|entry| (entry.text.as_str(), entry.yours)),
+            Some(("Завтрак включён", true))
+        );
+        let nowhere = args(json!({ "task": "t-7", "request": "x", "after": 9 }));
+        let refused = bench.line.call(&agent, "task_place", &nowhere).await.unwrap_err();
+        assert_eq!(refused, "there is no entry 9 in the plan");
     }
 
     /// Where a thing is made (docs/plans/agent-first.md, §11): a task that leaves files gets a project of its own by
@@ -3738,9 +3916,11 @@ mod tests {
     }
 
     /// Finding 3 of the hand check of 09.12: with two tasks of the agent going, a question that names none was a work
-    /// of its own each time. It hangs on the agent's latest going task now; no work is made for it.
+    /// of its own each time; hung on the latest task, it went to the wrong work on 20.12. Now nothing is guessed (layer
+    /// 3 of docs/plans/continuous-talk-b9-fixes.md): the call is refused with words that ask for its task, no work is
+    /// made and no work gets a question; asked again with its task, it is that task's.
     #[tokio::test]
-    async fn a_question_with_no_task_hangs_on_the_agents_latest_going_task() {
+    async fn a_question_with_no_task_among_several_is_refused() {
         let bench = bench();
         let agent = key(&["agent.*"]);
         for (task, title) in [("t-1", "Рецепты обеда"), ("t-2", "Фильмы на вечер")] {
@@ -3750,22 +3930,30 @@ mod tests {
         let layer = bench.layer.clone();
         let titled = move |title: &str| layer.works.all(None, None).into_iter().find(|work| work.title == title);
         until("both tasks show", || titled("Фильмы на вечер").is_some() && titled("Рецепты обеда").is_some()).await;
-        let latest = titled("Фильмы на вечер").unwrap();
         let before = bench.layer.works.all(None, None).len();
 
+        let question = args(json!({ "question": "Взять с субтитрами?", "wait": 5 }));
+        let refused = bench.line.call(&agent, "ask_yes_no", &question).await.unwrap_err();
+        assert_eq!(
+            refused,
+            "Назовите задачу: передайте в task её id из строки задачи (dw-…) или тот, что вы дали ей в desk_card."
+        );
+        assert_eq!(bench.layer.works.all(None, None).len(), before, "no work of its own");
+        assert!(bench.layer.works.all(None, None).iter().all(|work| work.question.is_none()), "no question anywhere");
+
+        let films = titled("Фильмы на вечер").unwrap();
         let (line, asking) = (bench.line.clone(), agent.clone());
         let asked = tokio::spawn(async move {
-            let question = args(json!({ "question": "Взять с субтитрами?", "wait": 5 }));
+            let question = args(json!({ "question": "Взять с субтитрами?", "task": "t-2", "wait": 5 }));
             line.call(&asking, "ask_yes_no", &question).await
         });
         let layer = bench.layer.clone();
-        let id = latest.id.clone();
-        until("the question is the latest task's", || layer.works.get(&id).and_then(|work| work.question).is_some())
+        let id = films.id.clone();
+        until("the question is the named task's", || layer.works.get(&id).and_then(|work| work.question).is_some())
             .await;
-        assert_eq!(bench.layer.works.all(None, None).len(), before, "no work of its own");
         let other = titled("Рецепты обеда").unwrap();
         assert!(bench.layer.works.get(&other.id).unwrap().question.is_none());
-        bench.layer.answer(admin(), &latest.id, Kind::Question, false, crate::talk::ready::Answer::Yes).await;
+        bench.layer.answer(admin(), &films.id, Kind::Question, false, crate::talk::ready::Answer::Yes).await;
         assert_eq!(asked.await.unwrap().as_deref(), Ok("yes"));
     }
 

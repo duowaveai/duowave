@@ -1,48 +1,41 @@
-// The character on top and its panel (docs/plans/one-interface.md, stages 2 and 4): whether the panel is open, which
-// tab, whether the short setup of the character is open, and which tab a work's full page came from. The face is the
-// same on every screen; its panel opens next to the chat and the projects, and floats over the other places.
+// The character on top (docs/plans/simpler-hub.md, H4): whether her quick settings are open under the pill, and which of
+// their windows: a part of the short setup, «Язык», «Что ДиВи можно». The face is the same on every screen. Her former
+// panel with its tabs is gone: the works are «Задачи», the rest are the quick settings' links.
 
 import { useEffect, useState } from 'preact/hooks';
 
 import { api, CHARACTER_CHOSEN } from '../api';
 
-export type FaceTab = 'works' | 'can' | 'history' | 'persona';
+/** A part of the character's setup a row of the quick settings opens (screens/persona-quick.tsx); 'all' — the whole. */
+export type PersonaOpen = false | 'all' | 'persona' | 'voice' | 'think';
 
-let open = false;
-let tab: FaceTab = 'works';
-let persona = false;
+/** The quick settings under DiVi's pill (docs/plans/simpler-hub.md, H4). */
+let quick = false;
+let persona: PersonaOpen = false;
+/** The windows «Язык» and «Что ДиВи можно» of the quick settings. */
+let language = false;
+let canOpen = false;
 const listeners = new Set<() => void>();
 
 function tell(): void {
     for (const listener of [...listeners]) listener();
 }
 
-/** Open the character's panel, on a tab if named. */
-export function openFace(next?: FaceTab): void {
-    open = true;
-    if (next) tab = next;
+export function toggleQuick(): void {
+    quick = !quick;
     tell();
 }
 
-export function closeFace(): void {
-    if (!open) return;
-    open = false;
+export function closeQuick(): void {
+    if (!quick) return;
+    quick = false;
     tell();
 }
 
-export function toggleFace(): void {
-    open = !open;
-    tell();
-}
-
-export function setFaceTab(next: FaceTab): void {
-    tab = next;
-    tell();
-}
-
-/** The short setup of the character (board `PcPersona`): a window over the screen. */
-export function openPersona(): void {
-    persona = true;
+/** The short setup of the character (board `PcPersona`): a window over the screen, or one part of it. */
+export function openPersona(part: Exclude<PersonaOpen, false> = 'all'): void {
+    persona = part;
+    quick = false;
     tell();
 }
 
@@ -51,24 +44,29 @@ export function closePersona(): void {
     tell();
 }
 
-/** The panel's tab a work's page was opened from: its «‹ Работы» comes back to it. */
-let workFrom: FaceTab | null = null;
-
-/** A work's full page opens from the panel: the panel closes (the page takes the screen) and remembers its tab. */
-export function leaveForWork(): void {
-    workFrom = tab;
-    open = false;
+export function openLanguage(): void {
+    language = true;
+    quick = false;
     tell();
 }
 
-/** The tab the open work's page came from, once; null — the page was opened by a link. */
-export function takeWorkFrom(): FaceTab | null {
-    const from = workFrom;
-    workFrom = null;
-    return from;
+export function closeLanguage(): void {
+    language = false;
+    tell();
 }
 
-export function useFace(): { open: boolean; tab: FaceTab; persona: boolean } {
+export function openCan(): void {
+    canOpen = true;
+    quick = false;
+    tell();
+}
+
+export function closeCan(): void {
+    canOpen = false;
+    tell();
+}
+
+export function useFace(): { quick: boolean; persona: PersonaOpen; language: boolean; can: boolean } {
     const [, setTick] = useState(0);
     useEffect(() => {
         const listener = () => setTick((value) => value + 1);
@@ -77,7 +75,7 @@ export function useFace(): { open: boolean; tab: FaceTab; persona: boolean } {
             listeners.delete(listener);
         };
     }, []);
-    return { open, tab, persona };
+    return { quick, persona, language, can: canOpen };
 }
 
 // ─── The name on top ─────────────────────────────────────────

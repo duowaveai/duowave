@@ -36,8 +36,9 @@ const words: PartialTranslation<typeof ru> = {
     computerVoiceShort: 'Voix de l’ordinateur',
     whoseVoice: 'Quelle voix répond',
     computerDown: 'L’ordinateur est hors ligne. En attendant son retour, la voix de l’enceinte répond.',
-    allByComputer: 'Toutes les réponses sonnent avec la voix de l’ordinateur.',
-    ourByComputer: 'Nos réponses sonnent avec la voix de l’ordinateur, et les réponses propres de l’enceinte avec la voix de l’enceinte.',
+    allByComputer: (voice?: string) => (voice ? `Toutes les réponses sonnent avec la voix « ${voice} ».` : 'Toutes les réponses sonnent avec la voix de l’ordinateur.'),
+    ourByComputer: (voice?: string) =>
+        voice ? `Nos réponses sonnent avec la voix « ${voice} », et les réponses propres de l’enceinte avec la voix de l’enceinte.` : 'Nos réponses sonnent avec la voix de l’ordinateur, et les réponses propres de l’enceinte avec la voix de l’enceinte.',
     aliceAnswers: 'La voix de l’enceinte répond.',
     alice: 'Enceinte',
     cloudVoice: 'Voix du cloud',

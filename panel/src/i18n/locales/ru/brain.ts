@@ -1,16 +1,16 @@
 // Тексты: страница «Модель» и её окна (screens/brain.tsx), доступ DuoWave (screens/brain-connect.ts).
+import { plural } from '../../format';
 
 export default {
     // Разделы страницы (доска SetModel)
     accounts: 'Аккаунты ИИ',
-    which: 'Какая модель',
+    which: 'Кто думает',
     where: 'Где работает',
     tryTitle: 'Проверить',
     reading: 'Читаю аккаунты ИИ',
 
     // Аккаунты
-    inUse: 'Используется',
-    inUseSub: (what: string) => `Используется. ${what}`,
+    modelsCount: (n: number) => `${n} ${plural(n, { one: 'модель', few: 'модели', many: 'моделей' })}`,
     signedInWord: 'Вход выполнен',
     keySavedWord: 'Ключ сохранён',
     worksHomeWord: 'Работает дома',
@@ -30,10 +30,16 @@ export default {
     envSub: (title: string, fast: string, smart: string) => (smart && smart !== fast ? `${title}, быстрая ${fast}, умная ${smart}` : `${title}, ${fast}`),
     envAnswers: 'отвечает',
     envBackup: 'запасная',
+    // The lime button on «Добавить» while no account answers (screens/brain.tsx, owner 20.12).
+    addFirst: 'Подключить ИИ',
     noProviders: 'Аккаунтов пока нет. Войдите в OpenRouter, добавьте сервис со своим ключом или подключите модель на этом компьютере.',
     noProvidersEnv: 'Аккаунтов пока нет, отвечает модель из настроек запуска. Войдите в OpenRouter, добавьте сервис со своим ключом или подключите модель на этом компьютере.',
 
     // Какая модель
+    one: 'Модель',
+    oneAutoSub: 'Выбирает DuoWave',
+    oneSplitSub: 'На простое отвечает первая, на трудное вторая',
+    and: ' и ',
     fast: 'Быстрая',
     smart: 'Умная',
     backup: 'Запасная',
@@ -55,6 +61,25 @@ export default {
     smartNeedsFast: 'Сначала выберите быструю',
 
     // Окна выбора
+    oneTitle: 'Модель',
+    hintFast: 'быстрая',
+    hintSmart: 'умная',
+    hintHome: 'дома, без интернета',
+    hintCloud: 'в облаке',
+    // «Модель» as one window (owner 19.12, sketch variant Б): a switch, two rows with drop-down lists, the backup.
+    modelAbout: 'Кто думает за ДиВи.',
+    whoAnswers: 'Кто отвечает',
+    autoHint: 'Пока выбирает DuoWave, списки закрыты. Выключите, чтобы выбрать самому.',
+    oneForAllHint: 'Одна модель на всё: в «Умной» выберите «Как быстрая».',
+    combo: {
+        search: 'Найти модель',
+        more: (n: number) => `Ещё ${n}`,
+        none: 'Не выбрана',
+        nothing: 'Такой модели нет.',
+        home: 'дома',
+        advised: 'советуем',
+        oneForAll: 'одна модель на всё',
+    },
     fastTitle: 'Быстрая модель',
     fastAbout: 'Отвечает в разговоре и на команды.',
     smartTitle: 'Умная модель',
@@ -62,8 +87,8 @@ export default {
     backupTitle: 'Запасная модель',
     backupAbout: 'Отвечает, когда основная не ответила.',
     depthAbout: 'Только у моделей Claude.',
-    optAuto: 'Выбирать самому',
-    optAutoSub: 'DuoWave берёт модель аккаунта, который работает',
+    optAuto: 'Выбирает DuoWave',
+    optAutoSub: 'Берёт модель аккаунта, который работает',
     optAutoNow: (model: string) => `Сейчас ${model}`,
     autoNow: (model: string) => `сам: ${model}`,
     optNotChosen: 'Не выбрана',
@@ -120,6 +145,7 @@ export default {
     stateWorks: 'работает',
     stateNotChecked: 'ещё не проверен',
     stateBackup: 'запасная',
+    stateMain: 'основная',
     checkSection: 'Проверка',
     check: 'Проверить',
     notChecked: 'Ещё не проверен',

@@ -58,6 +58,9 @@ use crate::utils::time::now_iso;
 /// A check's request may not wait longer: a spoken answer could not either.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// A service's list of models is good for this long (`refresh_lists`).
+const LIST_FRESH: chrono::Duration = chrono::Duration::hours(24);
+
 /// Models of an OpenAI-compatible list that do not chat.
 static NOT_CHAT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(embed|whisper|tts|dall-e|moderation|transcri|image|audio|realtime|search|rerank)").unwrap()
@@ -374,6 +377,8 @@ pub struct BrainService {
     /// The rows whose model list this start asked for by itself (by id and `created_at`), listed or being asked: once
     /// each; one whose request failed is let go of, to be asked again.
     listed: Mutex<HashSet<(String, String)>>,
+    /// When each service's list came last, by the row's id and `created_at` (`refresh_lists`); this start's only.
+    list_came: Mutex<HashMap<(String, String), chrono::DateTime<chrono::Utc>>>,
 }
 
 /// The helpers as «Мозг» read them for one decision — before its own lock (helper_models.rs).
@@ -518,6 +523,7 @@ impl BrainService {
             owner: OnceLock::new(),
             refusals: OnceLock::new(),
             listed: Mutex::new(HashSet::new()),
+            list_came: Mutex::new(HashMap::new()),
         };
         service.fill_no_address()?;
         service.reload()?;
@@ -1109,22 +1115,37 @@ impl BrainService {
         };
         let client = build(&settings);
         let full = model_for(&row.preset, &row.options, &target);
-        let started = Instant::now();
         let mut first_word_ms = None;
-        let words = LlmRequest {
-            system: "Отвечай одним словом.".into(),
-            messages: vec![LlmMessage::User("Скажи «да».".into())],
-            model: Some(full.clone()),
-            ..LlmRequest::default()
-        };
-        let cancel = CancellationToken::new();
-        let answered = drain(client.stream(words, cancel.clone()), cancel, |event| {
-            if matches!(event, LlmEvent::Text(_)) && first_word_ms.is_none() {
-                first_word_ms = Some(started.elapsed().as_millis() as u64);
+        let mut answered = Ok(());
+        // A «too many requests» right at the check is asked again once, a moment later: a fresh key's first minute
+        // may allow only a few requests. A refusal for money or a wrong key is not (it would only repeat).
+        for attempt in 0..2 {
+            if attempt > 0 {
+                tokio::time::sleep(CHECK_BUSY_PAUSE).await;
             }
-        })
-        .await;
+            let started = Instant::now();
+            let words = LlmRequest {
+                system: "Отвечай одним словом.".into(),
+                messages: vec![LlmMessage::User("Скажи «да».".into())],
+                model: Some(full.clone()),
+                ..LlmRequest::default()
+            };
+            let cancel = CancellationToken::new();
+            answered = drain(client.stream(words, cancel.clone()), cancel, |event| {
+                if matches!(event, LlmEvent::Text(_)) && first_word_ms.is_none() {
+                    first_word_ms = Some(started.elapsed().as_millis() as u64);
+                }
+            })
+            .await;
+            match &answered {
+                Err(error) if attempt == 0 && refused_as_busy(error) => continue,
+                _ => break,
+            }
+        }
         if let Err(error) = answered {
+            // What the service said, for the log: the person sees only the phrase.
+            let detail = self.secrets.redact(&check_detail(&error));
+            tracing::warn!(target: "brain", "{}: the check of {target} failed: {detail}", row.title);
             let problem = Some(self.problem_of(&error));
             return self.save_check(
                 &row,
@@ -2645,6 +2666,53 @@ impl BrainService {
         Ok(id)
     }
 
+    /// The connected clouds' lists of models, asked again once a day and at the start: a service's new models show by
+    /// themselves (fix 33 of docs/plans/continuous-talk-b9-fixes.md). Called every hour; one that fails keeps its old
+    /// list and is asked at the next call. The choice is never touched. Not a helper's or this computer's own models
+    /// (theirs are asked when they come up), not a row without its key, not one the regulator or its VPN refuses.
+    pub async fn refresh_lists(&self, now: chrono::DateTime<chrono::Utc>) {
+        let (rows, _) = self.snapshot();
+        let seen = self.seen();
+        if !seen.lets(Reach::Foreign) {
+            return;
+        }
+        let mut changed = None;
+        for row in rows {
+            let asked = (row.id.clone(), row.created_at.clone());
+            let fresh = self
+                .list_came
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get(&asked)
+                .is_some_and(|came| now - *came < LIST_FRESH);
+            let local = row.helper().is_some() || preset_of(&row.preset).is_some_and(|preset| preset.local);
+            let signed = self.secrets.has(&key_of(&row.id)) || self.access_of(&row).is_some();
+            if fresh || local || !signed || self.refused(&row.id) {
+                continue;
+            }
+            match self.models(&row.id).await {
+                Ok(models) => {
+                    self.list_came.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(asked, now);
+                    if models != row.models {
+                        tracing::info!(target: "brain", "{}: its list of models changed, {} now", row.id, models.len());
+                        changed.get_or_insert(row.id);
+                    }
+                }
+                Err(error) => {
+                    let error = self.secrets.redact(&format!("{error:#}"));
+                    tracing::info!(target: "brain", "{}: its models are not listed, asked again later: {error}", row.id);
+                }
+            }
+        }
+        if let Some(first) = changed {
+            self.events.emit(GatewayEvent::BrainChanged {
+                change: "models.listed".into(),
+                provider_id: Some(first),
+                actor: None,
+            });
+        }
+    }
+
     /// A row's model list asked in the background, the way «Обновить» asks it: once per start when it comes; one that
     /// failed is asked again at the next occasion (a helper up or away, a change of the helpers or of the choice), one
     /// being asked is not asked twice. `then_backup` — the default backup is looked at again when it comes.
@@ -2926,6 +2994,24 @@ impl BrainSource for BrainService {
 
 /// The tests, and the stand-ins the tests of the crates above take too (feature `testing`): without `test`
 /// only the stand-ins are built.
+/// The pause before a check asks again after «too many requests».
+const CHECK_BUSY_PAUSE: Duration = Duration::from_secs(3);
+
+/// A refusal read as «too many requests, a moment» (limits.rs `LimitReason::Busy`), not money or access.
+fn refused_as_busy(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<crate::dialog::llm::llm_client::SpokenFailure>()
+        .is_some_and(|failure| failure.detail.contains("(Busy"))
+}
+
+/// A failed check's detail for the log: the service's status and code when it said them, else the error.
+fn check_detail(error: &anyhow::Error) -> String {
+    match error.downcast_ref::<crate::dialog::llm::llm_client::SpokenFailure>() {
+        Some(failure) => failure.detail.clone(),
+        None => format!("{error:#}"),
+    }
+}
+
 #[cfg(any(test, feature = "testing"))]
 #[cfg_attr(not(test), allow(dead_code, unused_imports))]
 pub mod tests {
@@ -3171,6 +3257,33 @@ pub mod tests {
         let _: Vec<_> = slot.client.stream(request, CancellationToken::new()).collect().await;
         let (_, headers) = service.chats.lock().unwrap().last().cloned().unwrap();
         assert_eq!(headers["authorization"], "Bearer sk-test-key-1234");
+    }
+
+    /// Fix 33 of docs/plans/continuous-talk-b9-fixes.md: a service's list is asked again by itself, once a day; the
+    /// news goes out only when it changed, and a failure keeps the old list for the next try.
+    #[tokio::test]
+    async fn the_lists_of_models_are_asked_again_once_a_day() {
+        let (_service, url) = service().await;
+        let (brain, _) = brain();
+        let key = |key: &str| input(json!({"preset": "custom-openai", "baseUrl": url, "key": key}));
+        let id = brain.add(&key("sk-wrong-key-0000"), None).unwrap().id;
+        let models = || brain.view().providers[0].models.clone();
+        let start = chrono::Utc::now();
+        brain.refresh_lists(start).await;
+        assert!(models().is_empty(), "refused: nothing kept");
+        brain.update(&id, &input(json!({"key": "sk-test-key-1234"})), None).unwrap();
+        brain.refresh_lists(start + chrono::Duration::hours(1)).await;
+        assert_eq!(models(), ["big-model", "small-model"], "asked again at the next hour");
+
+        let forget = || {
+            brain.db.with(|c| c.execute("UPDATE llm_providers SET models = '[\"old\"]'", [])).unwrap();
+            brain.reload().unwrap();
+        };
+        forget();
+        brain.refresh_lists(start + chrono::Duration::hours(20)).await;
+        assert_eq!(models(), ["old"], "not twice a day");
+        brain.refresh_lists(start + chrono::Duration::hours(26)).await;
+        assert_eq!(models(), ["big-model", "small-model"]);
     }
 
     #[tokio::test]
@@ -4228,14 +4341,14 @@ pub mod tests {
     async fn a_hint_counts_only_by_its_exact_name() {
         let (brain, _helpers, _) = on_a_helper();
         let openai = brain.add(&input(json!({"preset": "openai", "key": "sk-openai-test-0001"})), None).unwrap();
-        listed(&brain, &openai.id, &["codex-mini-latest", "gpt-5-mini-2026-01", "gpt-5.5-pro"]);
+        listed(&brain, &openai.id, &["codex-mini-latest", "gpt-5.4-mini-2026-03", "gpt-5.5-pro"]);
         brain.keep_backup();
         let view = brain.view();
         assert_eq!(view.choice.backup, None, "no part of a name is guessed");
         assert_eq!(view.note.unwrap().kind, "backupNeeded");
-        listed(&brain, &openai.id, &["gpt-5-mini", "gpt-5-mini-2026-01"]);
+        listed(&brain, &openai.id, &["gpt-5.4-mini", "gpt-5.4-mini-2026-03"]);
         brain.keep_backup();
-        assert_eq!(brain.view().choice.backup.unwrap().model, "gpt-5-mini");
+        assert_eq!(brain.view().choice.backup.unwrap().model, "gpt-5.4-mini");
 
         let (brain, _helpers, _) = on_a_helper();
         let gemini = brain.add(&input(json!({"preset": "gemini", "key": "gemini-test-key-0001"})), None).unwrap();
@@ -4333,14 +4446,14 @@ pub mod tests {
         assert_eq!(brain.status().profiles.fast.unwrap().model, "claude-haiku-5-5", "it answers");
         // An account later in the panel's order takes nothing while the first answers.
         let openai = brain.add(&input(json!({"preset": "openai", "key": "sk-test-key-1234"})), None).unwrap().id;
-        listed(&brain, &openai, &["gpt-5", "gpt-5-mini"]);
+        listed(&brain, &openai, &["gpt-5", "gpt-5.4-mini"]);
         brain.keep_auto();
         assert_eq!(brain.view().choice.fast.unwrap().provider, claude);
         // The account goes: the gateway's own pick holds nothing back, and the next account that names a model is
         // taken; it names no smart one, so the smart follows the fast.
         brain.remove(&claude, None).unwrap();
         let view = brain.view();
-        let mini = BrainPick { provider: openai.clone(), model: "gpt-5-mini".into() };
+        let mini = BrainPick { provider: openai.clone(), model: "gpt-5.4-mini".into() };
         assert_eq!((view.choice.fast.as_ref(), view.choice.smart.as_ref()), (Some(&mini), Some(&mini)));
         // A person's own pick is theirs: the gateway no longer keeps that model, and it holds its provider back.
         let view = brain.choose(&object(json!({"smart": {"provider": openai, "model": "gpt-5"}})), None).unwrap();
@@ -4386,7 +4499,7 @@ pub mod tests {
         let (brain, _helpers, _) = on_a_helper();
         brain.add(&input(json!({"preset": "claude", "key": "sk-ant-test-0001"})), None).unwrap();
         let openai = brain.add(&input(json!({"preset": "openai", "key": "sk-test-openai-0001"})), None).unwrap();
-        listed(&brain, &openai.id, &["gpt-5-mini", "gpt-5"]);
+        listed(&brain, &openai.id, &["gpt-5.4-mini", "gpt-5"]);
         brain.keep_backup();
         let first = brain.view().choice.backup.expect("the gateway chose a backup");
         // Removing the provider of the gateway's own pick is not refused: the pick goes with it, and the gateway

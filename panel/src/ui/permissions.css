@@ -86,3 +86,66 @@
   fill: #111; stroke: #fff; stroke-width: 1.4; stroke-linejoin: round; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .35));
 }
 .perm-picture figcaption { text-align: center; max-width: 300px; color: var(--sub, rgba(127, 127, 127, .9)); }
+
+/* A row with a drawing (the onboarding's «Доступы», decision 33): the drawing of the system's window at the left, the
+   button under the text. The drawing takes the panel's colours (--k-*), not the system's: it shows where to press. */
+.perm-row.has-pic { flex-direction: row; align-items: flex-start; gap: 16px; padding: 12px; border: 0; border-radius: var(--k-r-card); }
+.perm-row.has-pic .perm-text { padding-top: 2px; }
+.perm-act { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; }
+.perm-act .perm-link { margin: 0; }
+.perm-pic { flex: none; width: 160px; height: 100px; display: block; overflow: visible; }
+.perm-pic .pp-win, .perm-pic .pp-desk { fill: var(--k-card); stroke: var(--k-line); }
+.perm-pic .pp-desk { fill: var(--k-chip); stroke: none; }
+.perm-pic .pp-side { fill: var(--k-chip); }
+.perm-pic .pp-tl { opacity: .85; }
+.perm-pic .pp-tl.is-r { fill: #ff5f57; }
+.perm-pic .pp-tl.is-y { fill: #febc2e; }
+.perm-pic .pp-tl.is-g { fill: #28c840; }
+.perm-pic .pp-winbar { fill: none; stroke: var(--k-sub); stroke-width: 1.2; stroke-linecap: round; }
+.perm-pic .pp-line { fill: var(--k-sub); opacity: .4; }
+.perm-pic .pp-head { fill: var(--k-text); opacity: .75; }
+.perm-pic .pp-sel { fill: var(--k-accent); }
+.perm-pic .pp-sel-line { fill: var(--k-on-accent); opacity: .8; }
+.perm-pic .pp-sel-win { fill: var(--k-hover); }
+.perm-pic .pp-sel-bar { fill: var(--k-accent); }
+.perm-pic .pp-glyph, .perm-pic .pp-prompt-glyph { fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.perm-pic .pp-glyph { stroke: var(--k-text); }
+.perm-pic .pp-prompt-glyph { stroke: #ffffff; }
+.perm-pic .pp-row { fill: var(--k-surface); stroke: var(--k-line-soft); }
+.perm-pic .pp-target { stroke: var(--k-accent); stroke-width: 1.4; }
+.perm-pic .pp-app { fill: var(--k-chip); }
+.perm-pic .pp-name { fill: var(--k-text); font: 600 8px/1 var(--k-font, system-ui), sans-serif; }
+.perm-pic .pp-sw-off, .perm-pic .pp-sw { fill: var(--k-switch-off); }
+.perm-pic .pp-knob { fill: #ffffff; }
+.perm-pic.is-done .pp-sw { fill: var(--k-accent); }
+.perm-pic.is-done .pp-knob-move { transform: translateX(7px); }
+.perm-pic .pp-alert { fill: var(--k-card); stroke: var(--k-line); }
+.perm-pic .pp-prompt-icon { fill: #8e8e93; }
+.perm-pic .pp-prompt-icon.is-localNetwork { fill: #2f80ed; }
+.perm-pic .pp-badge { fill: #2f8cff; stroke: var(--k-card); stroke-width: 1.5; }
+.perm-pic .pp-btn { fill: var(--k-chip); }
+.perm-pic .pp-allow { fill: var(--k-ink); }
+.perm-pic .pp-cursor { fill: var(--k-text); stroke: var(--k-surface); stroke-width: 1; stroke-linejoin: round; }
+
+/* The loop: the pointer comes to the switch (or to «Разрешить»), presses, the switch turns on. */
+.perm-pic.is-live .pp-move { animation: pp-move 3.6s ease-in-out infinite; }
+.perm-pic.is-live .pp-sw { animation: pp-sw 3.6s ease-in-out infinite; }
+.perm-pic.is-live .pp-knob-move { animation: pp-knob 3.6s ease-in-out infinite; }
+.perm-pic.is-live .pp-allow { animation: pp-press 3.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes pp-move {
+  0% { transform: translate(18px, 22px); opacity: 0; }
+  12% { opacity: 1; }
+  38%, 86% { transform: translate(0, 0); opacity: 1; }
+  100% { transform: translate(0, 0); opacity: 0; }
+}
+@keyframes pp-sw { 0%, 44% { fill: var(--k-switch-off); } 52%, 100% { fill: var(--k-accent); } }
+@keyframes pp-knob { 0%, 44% { transform: translateX(0); } 52%, 100% { transform: translateX(7px); } }
+@keyframes pp-press { 0%, 40%, 50%, 100% { transform: scale(1); } 45% { transform: scale(.94); } }
+@media (prefers-reduced-motion: reduce) {
+  .perm-pic.is-live .pp-move, .perm-pic.is-live .pp-sw, .perm-pic.is-live .pp-knob-move, .perm-pic.is-live .pp-allow { animation: none; }
+}
+@media (max-width: 560px) {
+  .perm-row.has-pic { flex-wrap: nowrap; gap: 12px; }
+  .perm-pic { width: 112px; height: 70px; }
+  .perm-row.has-pic .perm-btn { width: auto; }
+}

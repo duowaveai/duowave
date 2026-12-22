@@ -30,6 +30,8 @@
   "call_tool_of": "panggil “{tool}” dari server “{server}” dengan {request}",
   "app": "Aplikasi",
   "task_task_has": "Tugas {task} sudah berakhir di DuoWave, dan tugas {next} melanjutkan percakapan ini: panggil alat dengan task “{next}”.",
+  "task_task_held": "Pengguna menghentikan sementara tugas {task} di DuoWave: berhenti mengerjakannya dan jangan panggil alat apa pun untuk tugas itu. Saat pengguna bilang untuk melanjutkan, tugas itu akan kembali ke Anda sebagai giliran baru.",
+  "name_the_task": "Sebutkan pekerjaannya: berikan id-nya di task, seperti pada baris pekerjaannya (dw-…) atau seperti yang Anda berikan di desk_card.",
   "task_task_no": "Tugas {task} tidak berjalan lagi di DuoWave: dihentikan, diserahkan ke agen lain, atau sudah berakhir. Jangan lanjutkan, dan jangan panggil alat untuknya.",
   "task": "Tugas",
   "name_asks_question": "{name} bertanya: {question}. Izinkan? Jawab di «Pekerjaan».",

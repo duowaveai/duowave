@@ -694,6 +694,8 @@ impl WorkSystem for CommandSystem {
             build: card.bench.is_some() && self.has(&card.start),
             hub: false,
             takes: false,
+            // «Стоп» ends its work: nothing of it is kept to go on from.
+            hold: crate::talk::system::Hold::None,
         }
     }
 

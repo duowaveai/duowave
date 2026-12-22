@@ -52,6 +52,7 @@ const tr: PartialTranslation<typeof ru> = {
         'work.due': 'Zamanı geldi',
         'work.state': 'İş',
         'work.plan': 'Plan',
+        'work.placed': 'Plana alındı',
         'work.made': 'Yapıldı',
         'work.rule': 'Görev kuralı',
         'work.question': 'Soru',

@@ -35,6 +35,8 @@
   "whole_answer": "पूरा जवाब",
   "panel_shows_this": "यह कार्ड पैनल पर पूरा दिखता है।",
   "time_s_up": "वक़्त ख़त्म",
+  "not_finished": "पूरा नहीं हुआ",
+  "on_hold": "रुका हुआ है",
   "paused_left_left": "रुका हुआ है, {left} बाक़ी",
   "name_timer": "{name} टाइमर",
   "timer_for_duration": "{duration} का टाइमर",
@@ -63,6 +65,8 @@
   "run_command": "कमांड चलाना",
   "allowed_without_asking": "बिना पूछे अनुमति है: {what}",
   "not_allowed_by": "“वह क्या कर सकता है” से अनुमति नहीं है: {what}",
+  "allowed_without_asking_plain": "बिना पूछे की अनुमति है।",
+  "not_allowed_by_plain": "“इसे क्या करने दें” सेटिंग से अनुमति नहीं है।",
   "agent_was_disconnected": "एजेंट को डिस्कनेक्ट कर दिया गया।",
   "agent_took_more": "एजेंट को जवाब देने में तीन घंटे से ज़्यादा लग गए।",
   "agent_does_not": "एजेंट अपने पते पर जवाब नहीं देता।",
@@ -340,5 +344,8 @@
   "dangerous_git_or": "खतरनाक git या rm command",
   "sends_files_out": "files बाहर भेजता है",
   "same_command_fails": "एक ही command लगातार पाँच बार से ज़्यादा fail हो रही है",
-  "there_is_no_such_rule": "ऐसा कोई rule नहीं है।"
+  "there_is_no_such_rule": "ऐसा कोई rule नहीं है।",
+  "system_cannot": "यह सिस्टम ऐसा नहीं कर सकती।",
+  "claude_session_is_open": "सेशन अभी भी वहीं खुला है जहाँ उसे शुरू किया गया था। वहीं उसे जारी रखें।",
+  "no_terminal": "टर्मिनल नहीं खुला: {error}"
 }

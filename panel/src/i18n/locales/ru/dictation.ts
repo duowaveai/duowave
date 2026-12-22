@@ -34,6 +34,8 @@ export default {
     keyPressSub: 'Нажмите Esc, чтобы отменить.',
     keyCancel: 'Отменить',
     keyDefault: (label: string) => `Вернуть ${label}`,
+    keyTalk: 'Это клавиша разговора. Выберите другую.',
+    keyMoved: (talk: string, key: string) => `${talk} уже у разговора, поэтому диктовка слушает ${key}.`,
     keyTypes: (mac: boolean): string =>
         mac
             ? 'Нужна ⌃, ⌥ или ⌘ вместе с клавишей: иначе она печатала бы в поле.'
@@ -55,6 +57,8 @@ export default {
     languageHome: (name: string) => `Как в доме (${name})`,
     languageHomeUnknown: 'Как в доме',
     hearingTitle: 'Чем распознавать',
+    hearingTalk: 'Как в разговоре',
+    hearingTalkSub: (cloud: boolean): string => (cloud ? 'Сейчас распознаёт облако, как в разговоре с ДиВи.' : 'Сейчас распознаёт этот компьютер, как в разговоре с ДиВи.'),
     hearingHome: 'На этом компьютере, без интернета',
     hearingCloud: 'В облаке',
     hearingCloudChip: 'Через интернет',
@@ -64,7 +68,7 @@ export default {
     whyNotReady: 'Модель распознавания ещё скачивается или загружается.',
     whyNoCloud: 'Облако для распознавания не настроено.',
     setUpCloud: 'Настроить облако',
-    openHearing: 'Открыть «Голос и слух»',
+    openHearing: 'Открыть «Разговор и слух»',
     neverFallsBack: 'Если выбранное не слышит, диктовка скажет об этом и не уйдёт в облако сама.',
 
     // Микрофон

@@ -23,7 +23,7 @@ use dispatch2::DispatchQueue;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, ProtocolObject};
 use objc2::{define_class, msg_send, AnyThread, DefinedClass, MainThreadMarker};
-use objc2_app_kit::{NSPasteboard, NSPasteboardItem, NSPasteboardTypeString, NSPasteboardWriting};
+use objc2_app_kit::{NSPasteboard, NSPasteboardItem, NSPasteboardTypeString, NSPasteboardWriting, NSWorkspace};
 use objc2_core_foundation::{CFRetained, CFRunLoop, CFString, CFType};
 use objc2_core_graphics::{CGEvent, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation, CGKeyCode};
 use objc2_foundation::{NSArray, NSData, NSInteger, NSString};
@@ -75,6 +75,7 @@ const AX_NO_VALUE: AxError = -25212;
 extern "C" {
     fn AXIsProcessTrusted() -> u8;
     fn AXUIElementCreateSystemWide() -> Option<NonNull<CFType>>;
+    fn AXUIElementCreateApplication(pid: i32) -> Option<NonNull<CFType>>;
     fn AXUIElementCopyAttributeValue(element: &CFType, attribute: &CFString, value: *mut *const CFType) -> AxError;
     fn AXUIElementIsAttributeSettable(element: &CFType, attribute: &CFString, settable: *mut u8) -> AxError;
     fn AXUIElementSetMessagingTimeout(element: &CFType, seconds: f32) -> AxError;
@@ -132,7 +133,12 @@ pub(super) fn focus() -> (Field, Focus) {
     };
     let program = match copy_attribute(&system, "AXFocusedApplication") {
         Ok(program) => program,
-        Err(AX_NO_VALUE) => return (Field::Nothing, Focus::default()),
+        // The system-wide element names no program now and then while one is in front (the owner's «Поля нет» in a
+        // chat, 19.12): the program in front is asked by its process instead, and only with none is there nothing.
+        Err(AX_NO_VALUE) => match front_program() {
+            Some(program) => program,
+            None => return (Field::Nothing, Focus::default()),
+        },
         Err(_) => return (unseen(), Focus::default()),
     };
     // Per element: a timeout set on the system-wide element would change it for the whole program.
@@ -154,6 +160,20 @@ pub(super) fn focus() -> (Field, Focus) {
         && (settable(&element, "AXValue") || settable(&element, "AXSelectedTextRange"));
     let field = classify::mac_field(role.as_deref(), subrole.as_deref(), settable, secure_input());
     (field, Focus { element: Some(Element(element)), process })
+}
+
+/// The program in front as AppKit knows it, as an Accessibility element.
+fn front_program() -> Option<CFRetained<CFType>> {
+    let pid = NSWorkspace::sharedWorkspace().frontmostApplication()?.processIdentifier();
+    // SAFETY: returns a new (+1) reference, or null.
+    unsafe { AXUIElementCreateApplication(pid) }.map(|raw| unsafe { CFRetained::from_raw(raw) })
+}
+
+/// The program in front by its bundle id (`com.apple.Notes`), for the dictation's log when the text stays in the
+/// clipboard: which program would not show its field.
+pub(super) fn front_name() -> Option<String> {
+    let front = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+    front.bundleIdentifier().or_else(|| front.localizedName()).map(|name| name.to_string())
 }
 
 /// An element that cannot be seen: a password field when Secure Input is on, otherwise unreadable.

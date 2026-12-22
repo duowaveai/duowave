@@ -1,18 +1,18 @@
 // German: a draft by scripts/i18n/draft-panel.mjs from en/brain.ts (a person who checked it writes «// checked» here).
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/brain';
 
 const de: PartialTranslation<typeof ru> = {
     // Sections of the page (board SetModel)
     accounts: 'KI-Konten',
-    which: 'Welches Modell',
+    which: 'Wer denkt',
     where: 'Wo es läuft',
     tryTitle: 'Ausprobieren',
     reading: 'KI-Konten werden gelesen',
+    modelsCount: (n: number) => `${n} ${plural(n, { one: 'Modell', other: 'Modelle' })}`,
 
     // Accounts
-    inUse: 'In Benutzung',
-    inUseSub: (what: string) => `In Benutzung. ${what}`,
     signedInWord: 'Angemeldet',
     keySavedWord: 'Schlüssel gespeichert',
     worksHomeWord: 'Läuft zuhause',
@@ -32,8 +32,13 @@ const de: PartialTranslation<typeof ru> = {
     envSub: (title: string, fast: string, smart: string) => (smart && smart !== fast ? `${title}, schnell ${fast}, schlau ${smart}` : `${title}, ${fast}`),
     envAnswers: 'antwortet',
     envBackup: 'Ersatz',
+    addFirst: 'KI verbinden',
     noProviders: 'Noch keine Konten. Melden Sie sich bei OpenRouter an, fügen Sie einen Dienst mit eigenem Schlüssel hinzu oder verbinden Sie ein Modell auf diesem Computer.',
     noProvidersEnv: 'Noch keine Konten, es antwortet das Modell aus den Starteinstellungen. Melden Sie sich bei OpenRouter an, fügen Sie einen Dienst mit eigenem Schlüssel hinzu oder verbinden Sie ein Modell auf diesem Computer.',
+    one: 'Modell',
+    oneAutoSub: 'DuoWave wählt',
+    oneSplitSub: 'Einfache Fragen gehen an das erste, schwere an das zweite',
+    and: ' und ',
 
     // Which model
     fast: 'Schnell',
@@ -55,6 +60,24 @@ const de: PartialTranslation<typeof ru> = {
     adminChooses: 'Nur der Administrator kann Modelle wählen.',
     applied: 'Gespeichert. Es gilt ab der nächsten Frage.',
     smartNeedsFast: 'Wählen Sie zuerst das schnelle Modell',
+    oneTitle: 'Modell',
+    hintFast: 'schnell',
+    hintSmart: 'schlau',
+    hintHome: 'zuhause, ohne Internet',
+    hintCloud: 'in der Cloud',
+    modelAbout: 'Wer für Deevi denkt.',
+    whoAnswers: 'Wer antwortet',
+    autoHint: 'Solange DuoWave wählt, sind die Listen geschlossen. Schalten Sie es aus, um selbst zu wählen.',
+    oneForAllHint: 'Ein Modell für alles: Wählen Sie beim Schlauen „Wie schnell“.',
+    combo: {
+        search: 'Modell finden',
+        more: (n: number) => `${n} weitere`,
+        none: 'Nicht gewählt',
+        nothing: 'Dieses Modell gibt es nicht.',
+        home: 'zuhause',
+        advised: 'empfohlen',
+        oneForAll: 'ein Modell für alles',
+    },
 
     // Choice windows
     fastTitle: 'Schnelles Modell',
@@ -64,8 +87,8 @@ const de: PartialTranslation<typeof ru> = {
     backupTitle: 'Ersatzmodell',
     backupAbout: 'Antwortet, wenn das Hauptmodell nicht geantwortet hat.',
     depthAbout: 'Nur bei Claude-Modellen.',
-    optAuto: 'Selbst wählen',
-    optAutoSub: 'DuoWave nimmt ein Modell eines Kontos, das funktioniert',
+    optAuto: 'DuoWave wählt',
+    optAutoSub: 'Nimmt das Modell eines Kontos, das funktioniert',
     optAutoNow: (model: string) => `Jetzt ${model}`,
     autoNow: (model: string) => `von selbst: ${model}`,
     optNotChosen: 'Nicht gewählt',
@@ -120,6 +143,7 @@ const de: PartialTranslation<typeof ru> = {
     stateWorks: 'funktioniert',
     stateNotChecked: 'noch nicht geprüft',
     stateBackup: 'Ersatz',
+    stateMain: 'Hauptmodell',
     checkSection: 'Prüfen',
     check: 'Prüfen',
     notChecked: 'Noch nicht geprüft',

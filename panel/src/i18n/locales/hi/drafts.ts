@@ -54,7 +54,6 @@ const hi: PartialTranslation<typeof ru> = {
     handing: 'भेजा जा रहा है…',
     redo: 'फिर से करें',
     newWidget: 'नया विजेट',
-    newWidgetCap: 'बोलें क्या दिखाना है, मैं बना दूँगा',
 
     // draft-preview
     callFailed: (fn: string) => `${fn} काम नहीं कर सका`,

@@ -50,6 +50,11 @@ function tell(): void {
     for (const listener of [...listeners]) listener(!!current);
 }
 
+/** Whether the answer's words sound now (else it is still being written): the call's face says «Говорю» or «Думаю». */
+export function answerSpeaking(): boolean {
+    return !!current && current.spoken < current.phrases.length && !current.mute;
+}
+
 /** Отвечает ли пульт сейчас (пишется ответ или звучит голос). */
 export function answering(): boolean {
     return !!current;
@@ -180,6 +185,7 @@ export function answerTo(turn: TalkTurn, after?: (why: WindowWhy) => void, voice
         if (event.type === 'tool') updateStrip('answer', { head: tr.voice.looking(event.name) });
         if (event.type === 'phrase') {
             answer.phrases.push({ text: event.text });
+            if (answer.phrases.length === 1) tell();
             updateStrip('answer', { head: tr.voice.answering, text: answer.phrases.map((phrase) => phrase.text).join(' ') });
             ask(answer);
             void speak(answer);

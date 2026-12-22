@@ -79,6 +79,8 @@ pub struct View {
     pub dictating: bool,
     pub home: HearingState,
     pub cloud: HearingState,
+    /// What «Как в разговоре» hears with now: `home` or `cloud`.
+    pub talk: DictationHearing,
     pub microphones: Vec<Microphone>,
     /// The speakers and headphones the sounds may play on.
     pub outputs: Vec<Output>,
@@ -104,6 +106,7 @@ fn view(service: &DictationService) -> View {
         dictating: service.dictating(),
         home: HearingState::of(hearings.state(DictationHearing::Home)),
         cloud: HearingState::of(hearings.state(DictationHearing::Cloud)),
+        talk: service.talk_hears(),
         microphones: port.as_ref().map(|port| port.microphones()).unwrap_or_default(),
         outputs: port.map(|port| port.outputs()).unwrap_or_default(),
     }

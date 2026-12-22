@@ -1,20 +1,72 @@
-// Первые шаги компьютера → «Инструменты» (docs/plans/onboarding-computer.md, часть H): что DuoWave нашёл на этом
-// компьютере — Claude Code, bb, T3 Code. Claude Code показывает, сколько сессий DuoWave видит, и ставит плагин по кнопке:
-// DuoWave показывает обе команды и выполняет их после нажатия (решение 12); нет программы `claude` или команда не прошла —
-// команды остаются на экране с «Скопировать». Системе, что начинает работы, — вопрос «Что поручать …?». Ничего не
-// нашлось — шаг пропускается сам, а «Сейчас» подскажет про инструменты.
+// One onboarding → «Ещё можно» → «ИИ-инструменты» (docs/plans/simpler-hub.md, decisions 26 and 37; the tools of
+// docs/plans/onboarding-computer.md, part H). A window over the onboarding with what DuoWave found on this computer:
+// Claude Code, bb, T3 Code. Claude Code shows how many sessions DuoWave sees and installs the plugin by a button:
+// DuoWave shows both commands and runs them after the press (decision 12). Without the `claude` program, or when a
+// command fails, the commands stay on screen with «Скопировать». A system that starts works gets «Что поручать …?».
+// The card shows only when something was found.
 
 import { useEffect, useState } from 'preact/hooks';
 
 import { api, problemOf, type AssignMode, type ClaudePluginView, type WorkSystemView, type WorkSystemsSetup } from '../../api';
 import { tr } from '../../i18n';
-import { useOnboarding, useStepNav } from './nav';
-import '../../ui/onboarding-canvas.css';
-import '../../ui/onb-computer.css';
+import { KCode, KMic, KSpeaker } from '../../kit/icons';
+import { Button, Note, Row, Section, Segments, SkeletonRows, State, Tile } from '../../kit/parts';
+import { BrandMark } from '../../ui/brand';
+import { Sheet } from '../../ui/sheet';
+import { notePick } from './record';
+import '../../ui/onb-more.css';
 
-/** Наша система: она не «найденный инструмент». */
+/** Our own system: it is not a «found tool». */
 const OURS = 'duowave';
+/** DuoWave's agents (the simple one, «Полный» and «Лёгкий», one linked by its address) come as systems of this plug:
+ * they have rows of their own on the step, so they are not found tools either (owner 19.12: «два простых агента»). */
+const AGENT_LINK = 'agent-link';
+
+/** A tool found on this computer: not DuoWave and none of its agents, and ready. */
+const foundTool = (system: WorkSystemView) => system.id !== OURS && system.plug !== AGENT_LINK && system.ready.ready;
 const CLAUDE = 'claude-code';
+
+/** The AI tools found on this computer (Claude Code, Codex…, not DuoWave itself) and how many are connected. */
+export interface FoundTools {
+    systems: WorkSystemView[];
+    setup: WorkSystemsSetup | null;
+    /** Given work, or Claude Code's plugin installed here in this window. */
+    connected: number;
+}
+
+/** The tools found here; null while reading. `reread` after the window changed something. */
+export function useFoundTools(): { tools: FoundTools | null; reread: () => void } {
+    const [tools, setTools] = useState<FoundTools | null>(null);
+    const [round, setRound] = useState(0);
+    useEffect(() => {
+        const abort = new AbortController();
+        Promise.all([api.workSystems(abort.signal), api.workSystemsSetup(abort.signal).catch(() => null)]).then(
+            ([list, setup]) => {
+                const systems = list.systems.filter(foundTool);
+                const connected = systems.filter((system) => modeOf(setup, system.id) !== null || plugged.has(system.id)).length;
+                setTools({ systems, setup, connected });
+            },
+            () => !abort.signal.aborted && setTools({ systems: [], setup: null, connected: 0 }),
+        );
+        return () => abort.abort();
+    }, [round]);
+    return { tools, reread: () => setRound((n) => n + 1) };
+}
+
+/** Tools whose plugin was installed in this run of the panel: the gateway does not say it. */
+const plugged = new Set<string>();
+
+/** A found tool's sign: Claude Code and Codex by their marks (owner, 19.12), the others by their first letters. */
+export function ToolMark({ system, size = 20 }: { system: WorkSystemView; size?: number }) {
+    if (system.id === CLAUDE) return <BrandMark id="claude" size={size} />;
+    if (system.id === 'codex') return <BrandMark id="codex" size={size} />;
+    return <>{system.title.slice(0, 2)}</>;
+}
+
+/** This tool gets work from DuoWave: given work, or its plugin installed here. */
+export function toolConnected(tools: FoundTools | null, id: string): boolean {
+    return !!tools && (modeOf(tools.setup, id) !== null || plugged.has(id));
+}
 
 function modeOf(setup: WorkSystemsSetup | null, id: string): AssignMode | null {
     if (setup?.default === id) return 'all';
@@ -22,11 +74,16 @@ function modeOf(setup: WorkSystemsSetup | null, id: string): AssignMode | null {
     return null;
 }
 
-/** Плагин Claude Code: показать команды, выполнить по нажатию, при неудаче оставить их с «Скопировать». */
-function ClaudePlugin() {
+/** Claude Code's plugin: show the commands, run them on a press, leave them with «Скопировать» when that fails. */
+/**
+ * Claude Code's own card (owner 20.12: «кнопка уехала, карточка не очень по стилю»): its mark on a tile of its colour,
+ * the open sessions DuoWave sees as a live mark, «Установить плагин» at the right as the other tools' buttons, and what
+ * the plugin gives in two short lines with pictures. The commands open under it after the press.
+ */
+function ClaudeCard({ system, sessions, onDone }: { system: WorkSystemView; sessions: number; onDone: () => void }) {
     const t = tr.onbComputer.tools;
     const [plugin, setPlugin] = useState<ClaudePluginView | null>(null);
-    const [stage, setStage] = useState<'idle' | 'shown' | 'running' | 'done' | 'byHand'>('idle');
+    const [stage, setStage] = useState<'idle' | 'shown' | 'running' | 'done' | 'byHand'>(plugged.has(CLAUDE) ? 'done' : 'idle');
     const [problem, setProblem] = useState<string | null>(null);
     const [copied, setCopied] = useState(false);
     const show = async () => {
@@ -43,8 +100,12 @@ function ClaudePlugin() {
         setProblem(null);
         try {
             const result = await api.claudePluginRun('install');
-            if (result.done) setStage('done');
-            else {
+            if (result.done) {
+                plugged.add(CLAUDE);
+                setStage('done');
+                notePick({ what: 'tools', picked: 'plugin' });
+                onDone();
+            } else {
                 setProblem(result.output ?? null);
                 setStage('byHand');
             }
@@ -54,34 +115,56 @@ function ClaudePlugin() {
         }
     };
     const commands = plugin?.install.join('\n') ?? '';
-    if (stage === 'done') {
-        return (
-            <p class="small oc-tool-note" role="status">
-                {t.pluginDone}
-            </p>
-        );
-    }
     return (
-        <div class="oc-plugin">
-            {stage === 'idle' && (
-                <button type="button" class="dw-btn dw-btn-sm dw-btn-dark" onClick={() => void show()}>
-                    {t.plugin}
-                </button>
-            )}
-            {stage !== 'idle' && plugin && (
-                <>
-                    {plugin.elsewhere && (
-                        <span class="small" role="alert">
-                            {t.pluginElsewhere(plugin.elsewhere)}
-                        </span>
+        <Section group>
+            <div class="om-claude">
+                <span class="om-claude-mark" aria-hidden="true">
+                    <ToolMark system={system} size={22} />
+                </span>
+                <div class="om-claude-words">
+                    <span class="om-claude-title">
+                        {system.title}
+                        {sessions > 0 && (
+                            <span class="om-claude-live">
+                                <i aria-hidden="true" />
+                                {t.sessionsLive(sessions)}
+                            </span>
+                        )}
+                    </span>
+                    <span class="k-sub">{t.found}</span>
+                </div>
+                <div class="om-claude-end">
+                    {stage === 'done' ? (
+                        <State tone="ok">{t.connected}</State>
+                    ) : (
+                        stage === 'idle' && (
+                            <Button size="sm" kind="dark" onClick={() => void show()}>
+                                {t.plugin}
+                            </Button>
+                        )
                     )}
-                    <span class="small">{stage === 'byHand' ? t.pluginByHand : t.pluginShow}</span>
-                    <pre class="oc-commands">{commands}</pre>
-                    <div class="oc-plugin-actions">
+                </div>
+            </div>
+            <div class="om-claude-gives">
+                <span>
+                    <KMic size={15} />
+                    {t.pluginAsks}
+                </span>
+                <span>
+                    <KSpeaker size={15} />
+                    {t.pluginTells}
+                </span>
+            </div>
+            {stage === 'done' && <p class="om-claude-note k-sub">{t.pluginDone}</p>}
+            {stage !== 'idle' && stage !== 'done' && plugin && (
+                <div class="om-tool-more">
+                    {plugin.elsewhere && <Note tone="warn">{t.pluginElsewhere(plugin.elsewhere)}</Note>}
+                    <span class="k-sub">{stage === 'byHand' ? t.pluginByHand : t.pluginShow}</span>
+                    <pre class="om-commands">{commands}</pre>
+                    <div class="om-actions">
                         {stage === 'byHand' ? (
-                            <button
-                                type="button"
-                                class="dw-btn dw-btn-sm dw-btn-light"
+                            <Button
+                                size="sm"
                                 onClick={() =>
                                     void navigator.clipboard
                                         ?.writeText(commands)
@@ -90,30 +173,30 @@ function ClaudePlugin() {
                                 }
                             >
                                 {copied ? t.copied : t.copy}
-                            </button>
+                            </Button>
                         ) : (
                             <>
-                                <button type="button" class="dw-btn dw-btn-sm dw-btn-dark" disabled={stage === 'running'} onClick={() => void run()}>
+                                <Button size="sm" kind="dark" busy={stage === 'running'} onClick={() => void run()}>
                                     {stage === 'running' ? t.pluginRunning : t.pluginRun}
-                                </button>
-                                <button type="button" class="btn-ghost" disabled={stage === 'running'} onClick={() => setStage('idle')}>
+                                </Button>
+                                <Button size="sm" kind="ghost" disabled={stage === 'running'} onClick={() => setStage('idle')}>
                                     {t.pluginCancel}
-                                </button>
+                                </Button>
                             </>
                         )}
                     </div>
-                </>
+                </div>
             )}
             {problem && (
-                <p class="small onb-problem" role="alert">
-                    {problem}
-                </p>
+                <div class="om-tool-more">
+                    <Note tone="danger">{problem}</Note>
+                </div>
             )}
-        </div>
+        </Section>
     );
 }
 
-/** «Что поручать …?» с тремя ответами. */
+/** «Что поручать …?» with three answers. */
 function Assign({ system, mode, onSetup }: { system: WorkSystemView; mode: AssignMode | null; onSetup: (setup: WorkSystemsSetup) => void }) {
     const t = tr.onbComputer.tools;
     const [busy, setBusy] = useState(false);
@@ -121,10 +204,12 @@ function Assign({ system, mode, onSetup }: { system: WorkSystemView; mode: Assig
     const choices: AssignMode[] = system.can.places ? ['all', 'places', 'named'] : ['all', 'named'];
     const label = (choice: AssignMode) => (choice === 'all' ? tr.router.assignAll : choice === 'places' ? tr.router.assignPlaces : tr.router.assignNamed);
     const pick = async (choice: AssignMode) => {
+        if (busy) return;
         setBusy(true);
         setProblem(null);
         try {
             onSetup(await api.assignWorkSystem(system.id, choice));
+            notePick({ what: 'tools', picked: `${system.id}:${choice}` });
         } catch (error) {
             setProblem(problemOf(error));
         } finally {
@@ -132,123 +217,97 @@ function Assign({ system, mode, onSetup }: { system: WorkSystemView; mode: Assig
         }
     };
     return (
-        <div class="oc-assign">
-            <span class="small">{t.ask(system.title)}</span>
-            <div class="oc-assign-choices" role="radiogroup" aria-label={t.ask(system.title)}>
-                {choices.map((choice) => (
-                    <button
-                        key={choice}
-                        type="button"
-                        role="radio"
-                        aria-checked={(mode ?? 'named') === choice ? 'true' : 'false'}
-                        class={`vr-chip${(mode ?? 'named') === choice ? ' on' : ''}`}
-                        disabled={busy}
-                        onClick={() => void pick(choice)}
-                    >
-                        {label(choice)}
-                    </button>
-                ))}
-            </div>
-            {problem && (
-                <p class="small onb-problem" role="alert">
-                    {problem}
-                </p>
-            )}
+        <div class="om-tool-more">
+            <span class="k-sub">{t.ask(system.title)}</span>
+            <Segments<AssignMode> label={t.ask(system.title)} value={mode ?? 'named'} onChange={(choice) => void pick(choice)} items={choices.map((choice) => ({ id: choice, label: label(choice) }))} />
+            {problem && <Note tone="danger">{problem}</Note>}
         </div>
     );
 }
 
-export function ToolsStep() {
+export function ToolsWindow({ onChanged, onClose }: { onChanged: () => void; onClose: () => void }) {
     const t = tr.onbComputer.tools;
-    const onboarding = useOnboarding();
     const [systems, setSystems] = useState<WorkSystemView[] | null>(null);
     const [setup, setSetup] = useState<WorkSystemsSetup | null>(null);
     const [sessions, setSessions] = useState(0);
     const [open, setOpen] = useState<string[]>([]);
-    useStepNav({ label: t.done, secondary: { label: t.skip, onClick: () => onboarding.next() } }, []);
     useEffect(() => {
         const abort = new AbortController();
-        Promise.all([api.workSystems(abort.signal), api.workSystemsSetup(abort.signal).catch(() => null)])
-            .then(([list, fresh]) => {
-                // Только найденное на этом компьютере: и то, что лишь смотрит (Claude Code в терминале).
-                const found = list.systems.filter((system) => system.id !== OURS && system.ready.ready);
-                setSystems(found);
+        Promise.all([api.workSystems(abort.signal), api.workSystemsSetup(abort.signal).catch(() => null)]).then(
+            ([list, fresh]) => {
+                // Only what was found on this computer, with what only watches (Claude Code in a terminal).
+                setSystems(list.systems.filter(foundTool));
                 setSetup(fresh);
-                // Ничего не нашлось: шаг пропускается сам.
-                if (found.length === 0) onboarding.next();
-            })
-            .catch(() => {
-                if (!abort.signal.aborted) onboarding.next();
-            });
-        // Сессии Claude Code, что DuoWave видит: работы этой системы, начатые не им.
+            },
+            () => !abort.signal.aborted && setSystems([]),
+        );
+        // Claude Code's sessions DuoWave sees: works of this system it did not start.
         api.works()
             .then((works) => setSessions(works.filter((work) => work.system === CLAUDE && work.outside).length))
             .catch(() => undefined);
         return () => abort.abort();
     }, []);
-    if (!systems) {
-        return (
-            <p class="small" role="status">
-                {t.looking}
-            </p>
-        );
-    }
     return (
-        <div class="onb-split">
-            <section class="onb-col oc-col oc-tools">
-                <h1 class="h2">{t.title}</h1>
-                <p class="lead">{t.lead}</p>
-                <ul class="oc-tool-list">
-                    {systems.map((system) => {
-                        const mode = modeOf(setup, system.id);
-                        const shown = open.includes(system.id) || mode !== null;
-                        return (
-                            <li key={system.id} class="card card-tight oc-tool">
-                                <span class="oc-tool-mark" aria-hidden="true">
-                                    {system.title.slice(0, 2)}
-                                </span>
-                                <span class="oc-tool-body">
-                                    <b>{system.title}</b>
-                                    <span class="small">{system.id === CLAUDE ? t.sessions(sessions) : t.found}</span>
-                                    {system.id === CLAUDE ? (
-                                        <ClaudePlugin />
-                                    ) : system.can.start ? (
-                                        shown ? (
-                                            <Assign system={system} mode={mode} onSetup={setSetup} />
-                                        ) : (
-                                            <button type="button" class="dw-btn dw-btn-sm dw-btn-dark oc-tool-btn" onClick={() => setOpen((all) => [...all, system.id])}>
-                                                {t.connect}
-                                            </button>
-                                        )
-                                    ) : null}
-                                </span>
-                                {mode !== null && <span class="vr-side vr-side-here">{t.connected}</span>}
-                            </li>
-                        );
-                    })}
-                    <li class="card card-tight oc-tool">
-                        <span class="oc-tool-mark" aria-hidden="true">
-                            +
-                        </span>
-                        <span class="oc-tool-body">
-                            <b>{t.other}</b>
-                            <span class="small">{t.otherSub}</span>
-                        </span>
-                        <button type="button" class="dw-btn dw-btn-sm dw-btn-light" onClick={() => onboarding.leave('magicplace')}>
-                            {t.add}
-                        </button>
-                    </li>
-                </ul>
-                <div class="oc-hints">
-                    <span class="small">{t.hintsLead}</span>
-                    {t.hints.map((hint) => (
-                        <span key={hint} class="oc-hint">
-                            {hint}
-                        </span>
-                    ))}
-                </div>
-                <p class="small oc-note">{t.nothing}</p>
-            </section>
-        </div>
+        <Sheet
+            title={tr.onbHub.more.toolsTitle}
+            about={t.lead}
+            icon={<KCode size={20} />}
+            onClose={onClose}
+            footer={
+                <Button kind="dark" onClick={onClose}>
+                    {t.done}
+                </Button>
+            }
+        >
+            {!systems ? (
+                <SkeletonRows rows={2} icon label={t.looking} />
+            ) : (
+                systems.map((system) => {
+                    const mode = modeOf(setup, system.id);
+                    const shown = open.includes(system.id) || mode !== null;
+                    if (system.id === CLAUDE) return <ClaudeCard key={system.id} system={system} sessions={sessions} onDone={onChanged} />;
+                    return (
+                        <Section key={system.id} group>
+                            <Row
+                                icon={
+                                    <Tile>
+                                        <ToolMark system={system} size={16} />
+                                    </Tile>
+                                }
+                                title={system.title}
+                                sub={t.found}
+                                end={
+                                    mode !== null ? (
+                                        <State tone="ok">{t.connected}</State>
+                                    ) : system.can.start && !shown ? (
+                                        <Button size="sm" kind="dark" onClick={() => setOpen((all) => [...all, system.id])}>
+                                            {t.connect}
+                                        </Button>
+                                    ) : undefined
+                                }
+                            />
+                            {system.can.start && shown && (
+                                <Assign
+                                    system={system}
+                                    mode={mode}
+                                    onSetup={(next) => {
+                                        setSetup(next);
+                                        onChanged();
+                                    }}
+                                />
+                            )}
+                        </Section>
+                    );
+                })
+            )}
+            <div class="om-hints">
+                <span class="k-sub">{t.hintsLead}</span>
+                {t.hints.map((hint) => (
+                    <span key={hint} class="om-hint">
+                        {hint}
+                    </span>
+                ))}
+            </div>
+        </Sheet>
     );
 }

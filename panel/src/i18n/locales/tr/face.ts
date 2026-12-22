@@ -96,6 +96,13 @@ const tr: PartialTranslation<typeof ru> = {
     thinkApplied: 'Tamam. Sonraki sorudan itibaren böyle düşünecek.',
     modelSub: 'YZ hesapları ve yedek model',
     allSettings: 'Karakterin, hafızanın ve uyandırma kelimesinin tüm ayarları',
+    quickTitle: (name: string) => `Hızlı ayarlar: ${name}`,
+    quickPersona: 'Karakter',
+    quickThinking: 'Düşünme',
+    quickLanguage: 'Dil',
+    quickHistory: 'Sohbet geçmişi',
+    quickCan: (name: string) => `${name} neleri yapabilir`,
+    quickAll: (name: string) => `Tüm ayarlar: ${name}`,
 };
 
 export default tr;

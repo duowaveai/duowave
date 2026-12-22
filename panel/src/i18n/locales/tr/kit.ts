@@ -8,9 +8,9 @@ const things = (n: number) => `${n} ${plural(n, { one: 'iş', other: 'iş' })}`;
 const tr: PartialTranslation<typeof ru> = {
     faceLabel: (name: string, waiting: number, running: number) => {
         const parts: string[] = [];
-        if (waiting > 0) parts.push(`${things(waiting)} sizi bekliyor`);
-        if (running > 0) parts.push(`${waiting > 0 ? things(running) : things(running)} sürüyor`);
-        return parts.length ? `${name}. ${parts.join(', ')}. İşleri aç` : `${name}. İşleri aç`;
+        if (waiting > 0) parts.push(`${things(waiting)} iş ${waiting === 1 ? 'sizi bekliyor' : 'sizi bekliyor'}`);
+        if (running > 0) parts.push(`${waiting > 0 ? (running === 1 ? 'bir' : running) : things(running)} iş ${running === 1 ? 'sürüyor' : 'sürüyor'}`);
+        return parts.length ? `${name}. ${parts.join(', ')}. Hızlı ayarlar` : `${name}. Hızlı ayarlar`;
     },
     waitingWord: (n: number) => (n === 1 ? 'iş sizi bekliyor' : 'iş sizi bekliyor'),
     runningWords: (n: number) => `${n} iş sürüyor`,
@@ -50,7 +50,7 @@ const tr: PartialTranslation<typeof ru> = {
             { text: 'İlk akşam için masa', state: 'pending' as const },
             { text: 'Ayırt ve öde', state: 'pending' as const },
         ],
-        boardLead: 'DiVi',
+        boardLead: 'Deevi',
         boardPerson: 'Lena',
         windows: 'Pencereler',
         openWindow: 'Pencere aç',

@@ -20,7 +20,7 @@ export function JoinRequests() {
     const [busy, setBusy] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     // «Добавить устройство» shows a computer's code in its own step: not twice.
-    const adding = panel.link.section === 'settings' && panel.link.tab === 'devices' && panel.link.item === 'add';
+    const adding = panel.link.section === 'home' && panel.link.tab === 'devices' && panel.link.item === 'add';
     const requests = adding ? all.filter((request) => request.kind !== 'turbo') : all;
     if (requests.length === 0) return null;
     const t = tr.devices;

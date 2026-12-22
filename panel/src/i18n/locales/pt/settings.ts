@@ -140,6 +140,13 @@ const pt: PartialTranslation<typeof ru> = {
     changeAction: 'Alterar a senha',
     signOut: 'Sair',
     signOutEverywhere: 'Sair em todos',
+    tabPeople: 'Pessoas',
+    tabOutside: 'Fora de casa',
+    tabPermissions: 'Permissões',
+    permissionsMissing: (n: number) => `Não permitido: ${n}`,
+    passwordTitle: 'Senha',
+    signOutTitle: 'Onde você está com a conta aberta',
+    signOutAbout: 'O painel pode estar aberto também nos seus outros dispositivos. “Sair em todos” fecha neles de uma vez.',
     // «Home networks» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'Redes da casa',
     homeNetworksAbout:

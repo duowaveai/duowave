@@ -81,7 +81,7 @@ fn names_a_failures_plain_cause_money_a_limit_a_key_and_nothing_else() {
     assert_eq!(failure_why("Anthropic stream broke: 14029 tokens", say), None);
     assert_eq!(
         fill(say.failed_why_line, &[("title", "Новая игра"), ("why", say.why_money)]),
-        "Новая игра: не получилось — на ключе «Мышления» кончились деньги. Подробности в пульте."
+        "Новая игра: не получилось — на ключе «Мышления» кончились деньги. Подробности в чате."
     );
 }
 

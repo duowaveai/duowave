@@ -3,6 +3,7 @@ import type { AvailabilityView, FeatureState, Placement } from '../availability'
 import { Scenario, Solved, solve } from '../truth';
 import { executorOf } from '../executor';
 import { formatList, tr } from '../i18n';
+import { modelName } from './model-name';
 
 // Дашборд без отрисовки: что на самом деле работает в каждом узле орбиты при этом режиме и откуда, каким
 // цветом его показать и что сказать в подписи. Источник — API шлюза; макет — renderVals в
@@ -144,8 +145,14 @@ export function claudeName(id: string): string {
     return `${match[1][0].toUpperCase()}${match[1].slice(1)} ${match[2]}${match[3] ? `.${match[3]}` : ''}`;
 }
 
+// By the model, never by the provider's protocol: GLM over an Anthropic-compatible API is GLM (owner 19.12: «Думает
+// Claude», while GLM 4.5 thought).
 const FAMILIES: Array<[RegExp, string]> = [
+    [/^claude/i, 'Claude'],
     [/^(gpt|o\d|chatgpt)/i, 'ChatGPT'],
+    [/^glm/i, 'GLM'],
+    [/^kimi/i, 'Kimi'],
+    [/^minimax/i, 'MiniMax'],
     [/^llama/i, 'Llama'],
     [/^qwen/i, 'Qwen'],
     [/^gemma/i, 'Gemma'],
@@ -160,7 +167,9 @@ const FAMILIES: Array<[RegExp, string]> = [
 export function familyName(model: string): string {
     const base = model.split('/').pop() ?? model;
     for (const [pattern, name] of FAMILIES) if (pattern.test(base)) return name;
-    return base.split(':')[0] || tr.dashboard.modelWord;
+    // Any other family reads as the settings name it (`chat-latest` → «Chat», `qwen3:8b` → «Qwen3»), not as a raw id.
+    const family = base.split(':')[0];
+    return family ? modelName(family) : tr.dashboard.modelWord;
 }
 
 /** Глубина мышления по настройке шлюза: effort Claude и вторая, умная модель для сложного. */
@@ -176,12 +185,12 @@ export function ourBrain(brain: BrainStatus | undefined): { name: string; detail
     const chosen = brain.profiles?.fast;
     if (brain.source === 'panel' && chosen) {
         const harder = brain.profiles?.smart;
-        const named = (model: string, kind: string) => (kind === 'anthropic' ? claudeName(model) : model);
+        const named = (model: string) => claudeName(model);
         const second =
-            harder && (harder.model !== chosen.model || harder.provider !== chosen.provider) ? tr.dashboard.harder(named(harder.model, harder.kind)) : '';
+            harder && (harder.model !== chosen.model || harder.provider !== chosen.provider) ? tr.dashboard.harder(named(harder.model)) : '';
         return {
-            name: chosen.kind === 'anthropic' ? 'Claude' : familyName(chosen.model),
-            detail: `${named(chosen.model, chosen.kind)} · ${chosen.title}${second}`,
+            name: familyName(chosen.model),
+            detail: `${named(chosen.model)} · ${chosen.title}${second}`,
             tone: chosen.cloud ? 'cloud' : 'own',
             usable: true,
         };
@@ -194,7 +203,7 @@ export function ourBrain(brain: BrainStatus | undefined): { name: string; detail
             return { name: tr.dashboard.echoName, detail: tr.dashboard.echoDetail, tone: 'own', usable: true };
         case 'anthropic':
             return {
-                name: 'Claude',
+                name: fast ? familyName(fast) : 'Claude',
                 detail: `${claudeName(fast)} · Anthropic${smart !== fast ? tr.dashboard.harder(claudeName(smart)) : ''}`,
                 tone: 'cloud',
                 usable: true,

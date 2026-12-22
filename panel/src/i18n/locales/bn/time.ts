@@ -1,0 +1,37 @@
+// Bengali: a draft by scripts/i18n/draft-panel.mjs from en/time.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/time';
+
+const words: PartialTranslation<typeof ru> = {
+    picture: 'বাড়ির দিন, তাতে নীরব সময় দেখানো',
+    night: 'নীরব',
+    day: 'DuoWave নিজে থেকে কথা বলতে পারে',
+    dayAll: 'নীরব সময় নেই',
+    fromChip: 'শুরু',
+    toChip: 'শেষ',
+    fromLabel: 'নীরব সময় শুরু',
+    toLabel: 'নীরব সময় শেষ',
+    now: (time: string) => `এখন ${time}`,
+    quiet: 'নীরব সময়',
+    quietAbout: 'এই সময়ে DuoWave আর এজেন্টরা শুধু উত্তর দেয়, নিজে থেকে কখনও কথা বলে না। খবর সকাল পর্যন্ত অপেক্ষা করে।',
+    quietOff: 'বন্ধ: DuoWave আর এজেন্টরা যেকোনো সময় কথা বলতে পারে।',
+    when: 'কখন নীরব',
+    until: 'থেকে',
+    zone: 'টাইম জোন',
+    zoneAbout: 'নীরব সময়, সময়সূচি, রাতের কাজ আর উত্তরে বলা সময় এটি মেনে চলে।',
+    zoneOwn: 'এই কম্পিউটারের মতো',
+    zoneOwnStation: 'স্পিকারের মতো',
+    zoneNone: 'বেছে নেওয়া হয়নি',
+    zoneNoneAbout: 'এই কম্পিউটার তার টাইম জোন জানায়নি। আপনি কোথায় থাকেন বেছে নিন।',
+    zonePick: 'টাইম জোন বেছে নিন',
+    zoneSearch: 'শহর বা দেশ',
+    zoneNotFound: 'কিছু পাওয়া যায়নি। কোনো দেশ বা বড় শহর লিখে দেখুন।',
+    zoneMore: (n: number) => `প্রথম ${n}টি দেখানো হচ্ছে। খোঁজ আরও নির্দিষ্ট করুন।`,
+    nightWork: 'রাতের কাজ',
+    nightAbout: 'আপনি ঘুমালে Deevi স্মৃতি আর শিক্ষাগুলো গুছিয়ে রাখে।',
+    schedule: 'সময়সূচি',
+    toTime: 'নীরব সময় ও সময়সূচি',
+    toTimeSub: 'এজেন্ট কখন চুপ থাকে, তার নজরদারি, রিমাইন্ডার আর সময় ধরে কাজ',
+};
+
+export default words;

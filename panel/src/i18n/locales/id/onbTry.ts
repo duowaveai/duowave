@@ -3,9 +3,10 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/onbTry';
 
 const id: PartialTranslation<typeof ru> = {
-    title: 'Coba katakan',
-    howComputer: 'Ucapkan sendiri atau ketuk satu baris — saya tunjukkan bentuknya. Selagi DuoWave bekerja, Anda tetap bisa bicara.',
-    howStation: 'Ucapkan ke speaker — hasilnya muncul di sini, di layar utama. Ketuk satu baris untuk melihat bentuknya.',
+    title: 'Coba sendiri',
+    howComputer: 'Ketuk sebuah frasa untuk melihat apa yang terjadi. Ini hanya demo: tidak ada yang benar-benar dilakukan.',
+    howStation: 'Ucapkan ke speaker, dan hasilnya muncul di layar utama. Ketuk sebuah frasa untuk melihat bentuknya.',
+    count: (n: number, total: number) => `${n} dari ${total}`,
     wake: { station: 'kata untuk speaker', computer: 'Deevi' },
     readyTitle: 'Belum semuanya siap',
     setupInstalling: (title: string, done: number, total: number) => `${title} masih dipasang: ${done} dari ${total} selesai.`,
@@ -15,25 +16,23 @@ const id: PartialTranslation<typeof ru> = {
     setupVoiceAway: (name: string) => `Suara “${name}” hanya diputar dari komputer Turbo. Selama belum ada, jawaban memakai suara speaker.`,
     ask: (name: string, text: string) => `“${name}, ${text}”`,
 
-    keyAlt: '⌥',
-    keySpace: 'Spasi',
-    keyBody: 'Tahan dan bicara, lepaskan dan DuoWave berpikir. Atau pakai tombol hijau muda di dock.',
-    stationChip: (name: string) => `“${name}, …”`,
-    stationBody: 'Bicara ke speaker seperti biasa. Apa pun yang selesai muncul di sini, di layar utama.',
-
     stageLabel: 'Cara kerjanya',
     again: 'Lagi',
 
     demos: {
-        widget: { phrase: 'buat widget kurs dolar', kind: 'widget dalam semenit — lalu Anda bisa bicara padanya' },
-        game: { phrase: 'buat game — ular neon', kind: 'game dari deskripsi — terbuka di jendela' },
-        search: { phrase: 'cari film apa yang tayang di bioskop', kind: 'pencarian web — dijawab dengan suara dan kartu' },
-        memory: { phrase: 'ingat: Mia alergi kacang', kind: 'ingatan — dipakai bersama semua karakter' },
-        links: { phrase: 'apa yang kamu ingat tentang Mia?', kind: 'tautan — siapa siapa bagi siapa' },
+        widget: { phrase: 'buat widget kurs dolar',
+        kind: 'Widget siap dalam semenit. Lalu Anda bisa bicara padanya.', },
+        game: { phrase: 'buat game ular neon', kind: 'Game dari sebuah deskripsi. Terbuka di jendela.' },
+        search: { phrase: 'cari film apa yang tayang di bioskop',
+        kind: 'Pencarian web. Jawabannya datang sebagai suara dan kartu.', },
+        memory: { phrase: 'ingat: Mia alergi kacang',
+        kind: 'Ingatan dipakai bersama semua karakter.', },
+        links: { phrase: 'apa yang kamu ingat tentang Mia?',
+        kind: 'Tautan: siapa siapa bagi siapa.', },
         sleep: {
             phrase: 'apa yang kamu pelajari semalam?',
             phraseStation: 'apa yang kamu pelajari semalam?',
-            kind: 'tidur — malam hari DuoWave merapikan',
+            kind: 'Di malam hari DuoWave merapikan ingatan.',
         },
     },
 
@@ -112,10 +111,9 @@ const id: PartialTranslation<typeof ru> = {
         undo: 'Urungkan',
         ask: 'apa yang harus saya masak untuk makan malam?',
         reply: '“Pasta dengan sayur dan keju — tanpa kacang, jadi aman untuk Mia. Kirim resepnya?”',
-        homeTitle: 'Ingatan tersimpan di rumah Anda',
-        homeBody:
-            'Disimpan dan diurutkan di speaker atau komputer, bukan di cloud orang lain. Model cloud hanya menerima yang diperlukan untuk jawaban — Anda bisa melihatnya di jendela Ingatan. Agar tidak ada yang terkirim sama sekali, pilih model di komputer.',
-        homeNote: 'Ingatan dipakai bersama semua karakter di rumah. Entri apa pun bisa dihapus — “lupakan soal kacang”.',
+        homeTitle: 'Ingatan tetap di rumah Anda',
+        homeBody: 'Ingatannya tetap di komputer Anda, bukan di cloud orang lain. Model di internet hanya menerima yang diperlukan untuk jawaban.',
+        homeNote: 'Hapus dengan mengatakan “lupakan soal kacang”.',
     },
 
     links: {
@@ -165,7 +163,7 @@ const id: PartialTranslation<typeof ru> = {
         memory: {
             title: 'Diingat',
             body: 'Nanti, “apa yang harus saya masak untuk makan malam?” dijawab tanpa kacang.',
-            grey: 'Ingatan tersimpan di rumah, di speaker atau komputer. Model cloud hanya menerima yang diperlukan untuk jawaban.',
+            grey: 'Ingatan tetap di rumah, di speaker atau komputer. Model cloud hanya menerima yang diperlukan untuk jawaban.',
         },
         links: {
             title: 'Mia — anak perempuan',

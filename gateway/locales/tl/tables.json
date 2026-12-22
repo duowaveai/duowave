@@ -11,7 +11,7 @@
   "Этот вопрос уже закрыт.": "Sarado na ang tanong na ito.",
   "Такого вида исполнителей нет.": "Walang ganitong uri ng tagapagpatupad.",
   "Мастерская": "Workshop",
-  "Делает вещи для дома: виджет на стол, стол из нескольких виджетов, приложение с окном, службу по расписанию": "Gumagawa ng mga bagay para sa Home: Widget sa Desktop, Desktop na gawa sa ilang Widget, App na may window, service na may iskedyul",
+  "Делает вещи для дома: виджет на стол, стол из нескольких виджетов, приложение с окном, службу по расписанию": "Gumagawa ng mga bagay para sa Home: isang Widget para sa Desk, isang Desk na gawa sa ilang Widget, isang App na may window, isang service sa isang schedule",
   "мастерская": "workshop",
   "мастерской": "workshop",
   "мастерскую": "workshop",
@@ -405,5 +405,5 @@
   "Потолок запуска — от 0 до 1000 долларов.": "Ang ceiling ng run ay mula 0 hanggang 1000 dolyar.",
   "Удалить": "I-delete",
   "Такого ключа этой вещи не нужно.": "Hindi kailangan ng bagay na ito ang ganyang key.",
-  "Делаю {n}: {list}. По одному, каждый встанет на стол, когда готов.": "Ginagawa ang {n}: {list}. Isa-isa, pupunta sa Desktop ang bawat isa kapag handa na."
+  "Делаю {n}: {list}. По одному, каждый встанет на стол, когда готов.": "Ginagawa ko ang {n}: {list}. Isa-isa, pupunta sa Desk ang bawat isa kapag ready na."
 }

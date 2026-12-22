@@ -139,6 +139,14 @@ export default {
     changeAction: 'Сменить пароль',
     signOut: 'Выйти',
     signOutEverywhere: 'Выйти везде',
+    // «Люди и доступ» в вкладках (docs/plans/simpler-hub.md, решение 39)
+    tabPeople: 'Люди',
+    tabOutside: 'Снаружи',
+    tabPermissions: 'Разрешения',
+    permissionsMissing: (n: number) => `Не разрешено: ${n}`,
+    passwordTitle: 'Пароль',
+    signOutTitle: 'Где вы вошли',
+    signOutAbout: 'Пульт может быть открыт и на других ваших устройствах. «Выйти везде» закроет его на всех сразу.',
     // «Сети дома» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'Сети дома',
     homeNetworksAbout:

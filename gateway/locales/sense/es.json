@@ -1,6 +1,6 @@
 {
   "language": "es",
-  "version": 2,
+  "version": 6,
   "format": 1,
   "status": "draft",
   "fold": {
@@ -150,7 +150,21 @@
       "cancelar",
       "deja de hacerlo",
       "stop",
-      "para para"
+      "para para",
+      "para ahí mismo",
+      "paaaara",
+      "por favor para ya",
+      "basta basta",
+      "déjalo",
+      "deja eso",
+      "ya está",
+      "ya está bien",
+      "corta ya",
+      "déjalo ya",
+      "olvídalo",
+      "da igual",
+      "no te molestes",
+      "deja de buscar"
     ],
     "status": [
       "qué haces",
@@ -160,7 +174,28 @@
       "dónde estás",
       "cómo va",
       "cómo vas",
-      "en qué paso vas"
+      "en qué paso vas",
+      "qué estás haciendo ahora",
+      "cuánto va a tardar",
+      "en qué paso estás",
+      "cuál es el estado",
+      "qué tan avanzado vas",
+      "ya terminaste",
+      "ya terminaste o no",
+      "ya está listo o no",
+      "cómo va todo",
+      "casi listo ya",
+      "qué tal va",
+      "cuánto va a tardar ahora",
+      "cómo va ahora",
+      "ya terminaste o qué",
+      "cuánto",
+      "qué pasa",
+      "por dónde vas",
+      "ya encontraste algo",
+      "en qué vas",
+      "cómo se ve",
+      "dónde estás ahora"
     ],
     "next": [
       "luego",
@@ -171,6 +206,23 @@
       "a continuación",
       "cuando termines",
       "al terminar"
+    ],
+    "filler": ["eh", "em", "este", "pues", "bueno", "o sea", "a ver", "vale", "ok", "okey", "por favor", "ya", "ehhh", "ehm", "emm", "eh mm", "em mm", "eh ah", "em hm", "eh hm", "em ah", "eh mmm", "em mmm", "eh emm", "em emm", "em e", "eh e", "ah"],
+    "nod": ["sí", "si", "ajá", "vale", "claro", "ok", "okay", "entiendo", "exacto", "ya", "mhm", "bien", "de acuerdo", "interesante", "entendido", "ya veo", "guay", "qué bien", "bueno entonces"],
+    "cancel": [
+      "cancela", "cancelar", "cancela eso", "cancela la tarea", "cancela todo", "anula", "anula eso", "aborta",
+      "cancela por completo", "cancela definitivamente", "aborta eso", "cancela esto", "cancela eso del todo",
+      "solo cancela", "vamos a cancelar"
+    ],
+    "resume": [
+      "continúa", "continuar", "sigue", "sigue adelante", "sigue con la tarea", "retoma", "retómalo", "retoma la tarea",
+      "reanuda", "prosigue", "puedes continuar", "continúa donde lo dejaste", "termina la tarea", "vuelve a la tarea",
+      "sigue así", "adelante", "procede", "continúa porfa", "no pares", "volvemos a ello", "termínalo",
+      "sigue trabajando", "sigue con eso", "solo continúa", "sigamos", "vuelve a ello", "continúa con la tarea"
+    ],
+    "quiet": [
+      "cállate", "cállate la boca", "quédate callado", "silencio", "guarda silencio", "deja de hablar", "no hables",
+      "basta de hablar", "shh", "ya no hables", "chito", "chiss", "cierra la boca", "nada de hablar", "cortala"
     ]
   }
 }

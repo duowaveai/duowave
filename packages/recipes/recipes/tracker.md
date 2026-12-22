@@ -28,8 +28,8 @@ the same act.
 
 ## The look
 
-- A personal card may be dressier than a working one, but the progress stays readable. The bars take the theme's
-  colours, and red appears only for «over the budget».
+- A personal card may carry more feeling than a working one through its words and its picture, and the progress
+  stays readable. The bars take the theme's colours, and red appears only for «over the budget».
 - A finished day may get one small moment, such as the word «Сделано». No celebration on every tap.
 - A reminder says when, in the home's way of writing time: «в 21:00», «с 9 до 21».
 

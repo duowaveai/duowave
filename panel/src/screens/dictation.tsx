@@ -44,9 +44,11 @@ import {
     sideKeys,
     tryNext,
 } from '../voice/dictation-model';
-import { setChoosingTalkKey } from '../voice/talk-key';
+import { freeDictationKey, keysClash } from '../voice/key-clash';
+import { keyLabel, setChoosingTalkKey, useTalkKeyChoice } from '../voice/talk-key';
 import { CloudSpeechWindow } from './cloud-speech';
 import { languageName } from './local-asr';
+import { HowExample } from './how-example';
 import { SetPage } from './set/page';
 import { KKeyboard } from './voice-icons';
 import { RadioRows } from './voice-input';
@@ -121,6 +123,8 @@ export function DictationSetPage() {
     const [last, setLast] = useState<DictationLast | null | undefined>(undefined);
     const [copied, setCopied] = useState(false);
     const [asked, setAsked] = useState(false);
+    const [moved, setMoved] = useState<string | null>(null);
+    const talk = useTalkKeyChoice();
     /** The volume while its slider moves; saved when it is let go. */
     const [volume, setVolume] = useState<number | null>(null);
     // The test window hears the page's one stream.
@@ -183,7 +187,8 @@ export function DictationSetPage() {
         setBusy(what);
         setProblem(null);
         try {
-            await saveDictation(patch);
+            const next = await saveDictation(patch);
+            if (patch.key && patch.on) setMoved(t.keyMoved(keyLabel(talk), dictationKeyLabel(next.settings.key, next.os)));
         } catch (error) {
             setProblem(problemOf(error));
         } finally {
@@ -208,6 +213,12 @@ export function DictationSetPage() {
             setProblem(problemOf(error));
         }
     };
+    // Switched on over the talk key, dictation takes a spare combination and says which (owner, 19.12).
+    const switchOn = (on: boolean): void => {
+        setMoved(null);
+        const free = on ? freeDictationKey(talk, settings.key, os) : settings.key;
+        void change(free !== settings.key ? { on, key: free } : { on }, 'on');
+    };
     const toggle = (name: 'sounds' | 'muteWhileDictating' | 'pill' | 'commands' | 'typing', title: string, sub: string) => {
         const flip = (on: boolean): void => {
             const patch: Partial<DictationSettings> = {};
@@ -224,6 +235,7 @@ export function DictationSetPage() {
 
     return (
         <SetPage id="dictation">
+            <HowExample kind="dictation" />
             <Section group label={t.onTitle}>
                 <Row
                     icon={
@@ -232,12 +244,16 @@ export function DictationSetPage() {
                         </Tile>
                     }
                     title={t.onTitle}
-                    sub={t.onText}
-                    end={
-                        <Toggle checked={settings.on} label={t.onTitle} busy={busy === 'on'} onChange={(on) => void change({ on }, 'on')} />
+                    sub={
+                        <>
+                            {t.onText}
+                            <span class="k-row-note">{tr.hub.sharedHearing}</span>
+                        </>
                     }
+                    end={<Toggle checked={settings.on} label={t.onTitle} busy={busy === 'on'} onChange={switchOn} />}
                 />
             </Section>
+            {moved && settings.on && <Note>{moved}</Note>}
 
             {untrusted && (
                 <div>
@@ -270,7 +286,9 @@ export function DictationSetPage() {
                     </span>
                     <span class="k-row-end">
                         <kbd class="k-set-voice-key">{dictationKeyLabel(settings.key, os)}</kbd>
-                        <Button onClick={() => setOpen('key')}>{t.keyChange}</Button>
+                        <Button size="sm" onClick={() => setOpen('key')}>
+                            {t.keyChange}
+                        </Button>
                     </span>
                 </div>
             </Section>
@@ -309,6 +327,32 @@ export function DictationSetPage() {
                     disabled={busy === 'hearing'}
                     onPick={(hearing) => void change({ hearing }, 'hearing')}
                     items={[
+                        // «Как в разговоре» first: one choice for talk and dictation (owner 19.12, variant Б).
+                        ...(view.talk
+                            ? [
+                                  {
+                                      id: 'talk' as const,
+                                      title:
+                                          view.talk === 'cloud' ? (
+                                              <span class="k-set-voice-pair">
+                                                  {t.hearingTalk} <Chip tone="warn">{t.hearingCloudChip}</Chip>
+                                              </span>
+                                          ) : (
+                                              t.hearingTalk
+                                          ),
+                                      sub: view[view.talk].ready ? t.hearingTalkSub(view.talk === 'cloud') : hearsLine(view[view.talk], view.talk),
+                                      under: VIA ? undefined : (
+                                          <div class="k-set-voice-under is-inner">
+                                              <div>
+                                                  <Button size="sm" onClick={own(() => panel.go('settings', 'voice'))}>
+                                                      {t.openHearing}
+                                                  </Button>
+                                              </div>
+                                          </div>
+                                      ),
+                                  },
+                              ]
+                            : []),
                         {
                             id: 'home',
                             title: t.hearingHome,
@@ -494,10 +538,12 @@ function DictationKeyWindow({ view, onClose }: { view: DictationView; onClose: (
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
     const kind = view.keyKind ?? (parts.side ? 'modifier' : 'combination');
+    const talk = useTalkKeyChoice();
 
     const pick = async (next: string): Promise<void> => {
-        setBusy(true);
         setProblem(null);
+        if (keysClash(talk, next)) return setProblem(t.keyTalk);
+        setBusy(true);
         try {
             await saveDictation({ key: next });
         } catch (error) {

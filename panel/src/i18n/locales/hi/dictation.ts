@@ -33,6 +33,8 @@ const hi: PartialTranslation<typeof ru> = {
     keyPressSub: 'रद्द करने के लिए Esc दबाएँ।',
     keyCancel: 'रद्द करें',
     keyDefault: (label: string) => `${label} पर वापस`,
+    keyTalk: 'यह बात करने की कुंजी है। कोई दूसरी चुनें।',
+    keyMoved: (talk: string, key: string) => `${talk} बात करने की कुंजी है, इसलिए डिक्टेशन ${key} सुनता है।`,
     keyTypes: (mac: boolean) =>
         mac
             ? 'कुंजी के साथ ⌃, ⌥ या ⌘ जोड़ें: वरना वह फ़ील्ड में टाइप हो जाएगी।'
@@ -52,6 +54,8 @@ const hi: PartialTranslation<typeof ru> = {
     languageHome: (name: string) => `घर जैसा (${name})`,
     languageHomeUnknown: 'घर जैसा',
     hearingTitle: 'क्या पहचाने',
+    hearingTalk: 'बातचीत जैसा',
+    hearingTalkSub: (cloud: boolean): string => (cloud ? 'अभी क्लाउड पहचानता है, जैसे आप Deevi से बात करते हैं।' : 'अभी यह कंप्यूटर पहचानता है, जैसे आप Deevi से बात करते हैं।'),
     hearingHome: 'यह कंप्यूटर, बिना इंटरनेट',
     hearingCloud: 'क्लाउड',
     hearingCloudChip: 'इंटरनेट से',
@@ -61,7 +65,7 @@ const hi: PartialTranslation<typeof ru> = {
     whyNotReady: 'पहचान का मॉडल अभी डाउनलोड या लोड हो रहा है।',
     whyNoCloud: 'पहचान के लिए क्लाउड सेट नहीं है।',
     setUpCloud: 'क्लाउड सेट करें',
-    openHearing: '“आवाज़ और सुनना” खोलें',
+    openHearing: '“बातचीत और पहचान” खोलें',
     neverFallsBack: 'अगर चुना हुआ विकल्प न सुन पाए, तो डिक्टेशन बताएगा और खुद क्लाउड नहीं जाएगा।',
 
     micTitle: 'माइक्रोफ़ोन',

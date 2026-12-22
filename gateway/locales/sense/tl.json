@@ -1,6 +1,6 @@
 {
   "language": "tl",
-  "version": 2,
+  "version": 6,
   "format": 1,
   "status": "draft",
   "fold": {},
@@ -126,7 +126,7 @@
     ]
   },
   "steer": {
-    "stop": ["tigil", "itigil", "tumigil ka", "hinto", "ihinto", "huminto ka", "tama na", "sapat na", "kanselahin", "stop"],
+    "stop": ["tigil", "itigil", "tumigil ka", "hinto", "ihinto", "huminto ka", "tama na", "sapat na", "kanselahin", "stop", "tigilan mo 'yan", "tigil 'yan", "tigilan mo na", "tigilan mo nga", "tigilan mo na ang paghahanap", "hinto muna", "tigil na", "hinto na", "istop mo na", "istop", "itapon mo na 'yan", "sobra na", "sobra na yan", "sobra na 'yan", "sobra na talaga", "sobra na talaga talaga", "sobra na please", "bitawan mo na", "kalimutan mo na", "wag na lang", "wag mo nang pag-aksayahan", "wag mo nang pag-aksayahan na", "tigilan mo na yan", "tigil tigil tigil please", "tigil na please"],
     "status": [
       "anong ginagawa mo",
       "ano ang ginagawa mo",
@@ -134,8 +134,61 @@
       "matagal pa ba",
       "nasaan ka na",
       "hanggang saan ka na",
-      "kumusta na"
+      "kumusta na",
+      "kumusta na ba",
+      "anong ginagawa mo ngayon",
+      "gaano katagal",
+      "gaano katagal pa ba",
+      "saan ka na",
+      "saang hakbang ka na",
+      "anong status",
+      "gaano ka na kalayo",
+      "tapos ka na ba",
+      "tapos na ba",
+      "okay na ba",
+      "kumusta na ang takbo",
+      "anong nangyayari",
+      "gaano katagal pa ngayon",
+      "ano'ng ginagawa mo",
+      "ano'ng ginagawa mo ngayon",
+      "ano'ng status",
+      "ano'ng status ngayon",
+      "ano'ng nangyayari",
+      "ano'ng nangyayari ngayon",
+      "malapit na matapos",
+      "malapit na matapos ngayon",
+      "malapit na matapos ha",
+      "tapos ka na",
+      "tapos ka na ba ngayon",
+      "tapos na ba talaga ngayon",
+      "kumusta na ang takbo ngayon",
+      "kumusta na ha",
+      "gaano pa katagal ha",
+      "status",
+      "ilan na ang nagawa mo",
+      "may nakuha ka na ba",
+      "paano na ang lagay"
     ],
-    "next": ["tapos", "pagkatapos", "pagkatapos nito", "pagkatapos niyan", "saka", "kapag tapos ka na", "pag tapos na"]
+    "next": ["pagkatapos", "pagkatapos nito", "pagkatapos niyan", "saka", "kapag tapos ka na", "pag tapos na"],
+    "filler": ["ah", "eh", "uhm", "ano", "kasi", "naman", "po", "nga", "sige", "please", "pakiusap", "na", "ok", "okay", "ahhh", "ahm", "um", "ehm", "e", "ay", "so", "well"],
+    "nod": ["oo", "opo", "sige", "okay", "ok", "ah", "talaga", "tama", "gets", "oo nga", "gets ko", "gets ko na", "ganoon", "ganoon pala", "ayos", "ganda", "totoo", "eksakto", "kakaiba", "okay lang", "uh huh", "yep"],
+    "cancel": [
+      "kanselahin", "kanselahin mo", "kanselahin ito", "kanselahin iyan", "kanselahin ang task",
+      "kanselahin ang trabaho", "kanselahin lahat", "kanselahin mo 'yan", "patayin mo na", "kanselahin mo 'yung task",
+      "kanselahin mo na lang", "paki-kansela na lang", "kanselahin 'to", "kanselahin na natin", "kanselahin na lang",
+      "scrapped na 'yan", "scrapped na yan", "abort", "kanselahin mo na lang 'yan", "kanselahin mo na lang yan"
+    ],
+    "resume": [
+      "ipagpatuloy", "ipagpatuloy mo", "ituloy", "ituloy mo", "magpatuloy", "magpatuloy ka", "ituloy mo pa",
+      "tuloy mo lang", "ituloy ang trabaho", "balikan mo ang task", "tapusin mo", "sige na", "sige ituloy mo",
+      "tuloy mo", "tuloy-tuloy mo lang", "ituloy mo lang", "pwede mo nang ituloy", "tuloy mo na", "tuloy mo lang yan",
+      "balik ka na dyan", "tuloy mo ang trabaho", "ituloy mo kung saan ka nag-stop", "ituloy mo lang yun",
+      "tuloy na natin", "sundan mo ulit", "balik ka dyan", "ituloy mo yung task", "pwede na"
+    ],
+    "quiet": [
+      "tumahimik ka", "tumahimik", "wag kang magsalita", "huwag kang magsalita", "wag ka nang magsalita",
+      "huwag ka nang magsalita", "tama na", "tama na yan", "tahimik ka", "tahimik", "tigilan mo ang pagsasalita", "sst",
+      "dahan-dahan tahimik", "sobra nang salita", "hinaan mo", "walang satsat"
+    ]
   }
 }

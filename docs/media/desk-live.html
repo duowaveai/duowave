@@ -28,7 +28,7 @@ html.embed .view{padding:0}
 html.embed .stage{box-shadow:none}
 ::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
 
-/* Пульт DuoWave, тема «Минимал»: светлая и тёмная, переключатель в шапке */
+/* DuoWave panel, «Minimal» theme: light and dark, the switch is in the header */
 .dw{
   --bg:#FFFFFF;--grid:#E4E0DB;--card:#FFFFFF;--line:#ECE9E6;--line2:#F1EFED;--chip:#F3F1EF;
   --ink:#000000;--sub:rgba(0,0,0,.56);--sub2:rgba(0,0,0,.6);--track:#EFECE9;--day:#FAFAFA;--orbit:#E2DDD8;
@@ -129,7 +129,7 @@ html.embed .stage{box-shadow:none}
 .stage-phone .lbl{width:110px}
 .stage-phone .ring{width:56px;height:56px}
 
-/* Движение: медленно и мелко, только сдвиг, масштаб и прозрачность */
+/* Motion: slow and small, only translate, scale and opacity */
 @keyframes dw-breathe{0%,100%{opacity:.72;transform:scale(.95)}50%{opacity:1;transform:scale(1.04)}}
 @keyframes dw-swell{0%,100%{transform:scale(.9)}50%{transform:scale(1.1)}}
 @keyframes dw-ping{0%{transform:scale(1);opacity:.65}100%{transform:scale(1.75);opacity:0}}
@@ -651,7 +651,7 @@ html.embed .stage{box-shadow:none}
   var phoneStage = document.getElementById('stage-phone');
   var roots = $$('.dw');
 
-  /* Масштаб: стол 1600×900 или, на узком экране, телефон 390×844 — целиком в окне */
+  /* Scale: the 1600×900 desk or, on a narrow screen, the 390×844 phone, fitted whole in the window */
   function fit() {
     var w = box.clientWidth, h = box.clientHeight;
     if (!w || !h) return;
@@ -670,12 +670,12 @@ html.embed .stage{box-shadow:none}
   var hm = function (t) { t = ((Math.floor(t) % 86400) + 86400) % 86400; return pad2(Math.floor(t / 3600)) + ':' + pad2(Math.floor((t % 3600) / 60)); };
   var group = function (n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); };
 
-  /* Часы демонстрации: вечер 10 ноября, 19:24:18, дальше идут вместе с реальным временем */
+  /* Demo clock: the evening of 10 November, 19:24:18, then it runs along with real time */
   var T0 = 19 * 3600 + 24 * 60 + 18;
   var demo = 0;
   var now = function () { return T0 + demo; };
 
-  /* Тема: светлая и тёмная, переключение кругом от кнопки */
+  /* Theme: light and dark, switched with a circle growing from the button */
   function setTheme(dark, x, y) {
     var apply = function () { roots.forEach(function (r) { r.setAttribute('data-theme', dark ? 'dark' : 'light'); }); };
     if (reduce.matches) { apply(); return; }
@@ -695,7 +695,7 @@ html.embed .stage{box-shadow:none}
     }
   }
 
-  /* ДиВи: открывает глаза, моргает, радуется наведению, поглядывает по сторонам */
+  /* Deevi: opens its eyes, blinks, is glad on hover, glances around */
   var EYE_Y = 124, HS = 1 + 0.33 * 0.4;
   function openEye(x) { return { ox: x, x1: x, y1: EYE_Y - 14, cx: x, cy: EYE_Y, x2: x, y2: EYE_Y + 14, w: 33.6, sy: 1 }; }
   function archEye(x) { return { ox: x, x1: x - 15 * HS, y1: EYE_Y + 6, cx: x, cy: EYE_Y - 16, x2: x + 15 * HS, y2: EYE_Y + 6, w: 19.6, sy: 1 }; }
@@ -793,7 +793,7 @@ html.embed .stage{box-shadow:none}
     }, 4500 + Math.random() * 4000);
   })();
 
-  /* Музыка: три песни, пауза, перемотка, волна дорожки */
+  /* Music: three songs, pause, seeking, the track's waveform */
   var HEIGHTS = [6, 9, 12, 8, 14, 18, 11, 7, 10, 16, 22, 15, 9, 12, 19, 24, 17, 11, 8, 13, 20, 26, 18, 12, 9, 14, 21, 16, 10, 7, 11, 17, 23, 19, 13, 9, 12, 18, 14, 8, 6, 10, 15, 20, 16, 11, 8, 12, 17, 13, 9, 7, 11, 14, 10, 7, 9, 12, 8, 6, 9, 13, 18, 22, 17, 12, 8, 11, 16, 21, 25, 19, 14, 10, 13, 17, 12, 9, 7, 5];
   $$('[data-wave]').forEach(function (wave) {
     var n = +wave.getAttribute('data-bars');
@@ -829,7 +829,7 @@ html.embed .stage{box-shadow:none}
     renderMusic();
   }
 
-  /* Таймеры колонки: идут по часам демонстрации, кончился — пульс и новый круг */
+  /* Station timers: run on the demo clock; when one ends, a pulse and a new round */
   var TIMERS = [
     { key: 'pasta', total: 600, end: T0 + 342 },
     { key: 'tea', total: 300, end: T0 + 192 },
@@ -855,7 +855,7 @@ html.embed .stage{box-shadow:none}
     });
   }
 
-  /* Часы, время в шапке, «через N мин» в календаре */
+  /* Clock, the time in the header, "in N min" in the calendar */
   function renderClocks() {
     var t = now();
     $$('[data-clock="hm"]').forEach(function (el) { el.textContent = hm(t); });
@@ -872,7 +872,7 @@ html.embed .stage{box-shadow:none}
     $$('[data-until]').forEach(function (el) { el.textContent = mins > 0 ? 'через ' + mins + ' мин' : 'сейчас'; });
   }
 
-  /* Биткоин: раз в 7 секунд новая точка графика и новая цена */
+  /* Bitcoin: a new chart point and a new price every 7 seconds */
   var SPARK_Y = [43.9, 48.0, 36.7, 45.2, 34.9, 36.6, 41.0, 32.0, 40.2, 32.8, 39.6, 39.5, 33.9, 27.1, 40.4, 39.0, 31.7, 25.8, 32.2, 34.7, 23.0, 38.5, 21.9, 30.4, 30.8, 29.0, 23.3, 11.8, 21.3, 12.2, 9.6, 13.3, 9.2, 17.6, 17.5, 14.9, 6.5, 11.6, 14.2, 9.8, 12.6, 15.6, 6.5, 6.0];
   var prices = SPARK_Y.map(function (y) { return 72330 + (1 - (y - 6) / 42) * 1950; });
   function deltaText() {
@@ -916,7 +916,7 @@ html.embed .stage{box-shadow:none}
     renderBtc(true);
   }
 
-  /* Змейка: сама ползёт к яблоку, ест, растёт до 26 клеток; кнопка ставит на паузу */
+  /* Snake: crawls to the apple by itself, eats, grows up to 26 cells; the button pauses it */
   var COLS = 15, ROWS = 10, DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
   var START = [[1, 7], [2, 7], [3, 7], [4, 7], [4, 6], [4, 5], [4, 4], [4, 3], [5, 3], [6, 3], [7, 3], [8, 3], [8, 4], [8, 5], [9, 5], [10, 5]];
   var snake, dir, apple, score, record = 31, snakePaused = false;
@@ -986,7 +986,7 @@ html.embed .stage{box-shadow:none}
     });
   }
 
-  /* Колонка: вопрос → Слух → Мозг → Голос → ответ, круг 12 секунд; «Сказать» или щелчок по колонке — сразу */
+  /* Station: question → Hearing → Brain → Voice → answer, a 12 s round; the Say button or a click on the station: at once */
   var QA = [
     { q: 'Что с биткоином?', a: function () { return 'За сутки ' + deltaText(); }, s: '0,6 с' },
     { q: 'Что сейчас играет?', a: function () { return (playing ? 'Играет «' : 'На паузе «') + TRACKS[track].t + '»'; }, s: '0,4 с' },
@@ -1061,7 +1061,7 @@ html.embed .stage{box-shadow:none}
     introDone = true; cycleT = 0; step = 0;
   }
 
-  /* Калькулятор: настоящий; сам по себе раз в 11 секунд что-то считает, после ваших нажатий ждёт 20 секунд */
+  /* Calculator: a real one; on its own it computes something every 11 seconds, after your presses it waits 20 seconds */
   var calcExpr = $$('[data-calc-expr]'), calcOut = $$('[data-calc-out]');
   var calc = { cur: '3750', prev: null, op: null, fresh: true, expr: '1 250 × 3' };
   function fmtCalc(s) {
@@ -1134,7 +1134,7 @@ html.embed .stage{box-shadow:none}
     }
   }
 
-  /* Щелчки: тема, «Сказать», музыка, змейка, калькулятор */
+  /* Clicks: theme, the Say button, music, snake, calculator */
   document.addEventListener('click', function (e) {
     var key = e.target.closest('[data-k]');
     if (key) { calcQ = []; calcHold = 20000; press(key.getAttribute('data-k')); calcKey(key.getAttribute('data-k')); return; }
@@ -1152,13 +1152,13 @@ html.embed .stage{box-shadow:none}
     else if (act === 'like') { btn.setAttribute('aria-pressed', btn.getAttribute('aria-pressed') === 'true' ? 'false' : 'true'); }
     else if (act === 'snake') { snakePaused = !snakePaused; renderSnakeButton(); }
   });
-  /* Список покупок — одинаковый на всех экранах */
+  /* Shopping list: the same on every screen */
   document.addEventListener('change', function (e) {
     if (!e.target.classList || !e.target.classList.contains('chk')) return;
     $$('#' + e.target.id).forEach(function (c) { c.checked = e.target.checked; });
   });
 
-  /* Один цикл на всё; когда блок не виден или вкладка скрыта — пауза */
+  /* One loop for everything; paused when the block is out of view or the tab is hidden */
   var raf = 0, last = 0, secAcc = 0, snakeAcc = 0, btcAcc = 0;
   function frame(ts) {
     var dt = Math.max(0, Math.min(100, ts - last));

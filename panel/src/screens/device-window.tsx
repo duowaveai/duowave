@@ -142,7 +142,7 @@ export function DeviceLine() {
     const name = shortName(device);
     const words = device.state === 'asleep' ? tr.device.lineAsleep(name) : tr.device.lineOffline(name);
     return (
-        <button type="button" class="k-dev-line" onClick={() => openDevice(device.id)}>
+        <button type="button" class="k-dev-line" title={words} onClick={() => openDevice(device.id)}>
             <span class="k-dot is-warn" aria-hidden="true" />
             {words}
         </button>

@@ -1,6 +1,6 @@
 {
   "language": "de",
-  "version": 2,
+  "version": 6,
   "format": 1,
   "status": "draft",
   "fold": {
@@ -166,7 +166,7 @@
     ]
   },
   "steer": {
-    "stop": ["stopp", "stop", "halt", "hör auf", "aufhören", "abbrechen", "genug", "es reicht", "lass es", "stopp stopp"],
+    "stop": ["stopp", "stop", "halt", "hör auf", "aufhören", "abbrechen", "genug", "es reicht", "lass es", "stopp stopp", "lass das", "hör auf damit", "unterlass das", "lass das bleiben", "hör auf zu suchen", "jetzt sofort stoppen", "hör jetzt auf", "lass es jetzt endlich", "hör endlich auf", "vergiss den auftrag", "vergiss das wieder", "mach das weg", "vergiss das", "das reicht", "vergiss es", "schon gut", "stopp sofort", "reicht's aber", "lieber nicht", "gut lieber nicht", "das war's stopp", "stopp genau da", "lass das endlich", "stopp stopp stopp", "lieber nicht schon wieder", "stopp endlich"],
     "status": [
       "was machst du",
       "was machst du gerade",
@@ -174,8 +174,48 @@
       "dauert es noch lange",
       "wo bist du",
       "wie weit bist du",
-      "wie läuft es"
+      "wie läuft es",
+      "wie läuft's",
+      "wie lange",
+      "wie lange dauert's",
+      "bei welchem schritt bist du",
+      "was ist der status",
+      "bist du fertig",
+      "bist du schon fertig",
+      "ist es schon fertig",
+      "was ist jetzt der status",
+      "schon was gefunden",
+      "wie läuft's jetzt",
+      "bist du jetzt fertig",
+      "bist du jetzt schon fertig",
+      "wie lange dauert's jetzt",
+      "wie lange was",
+      "bist du fertig was",
+      "was machst du gerade was",
+      "wie läuft's was",
+      "und was ist der status",
+      "wo stehst du",
+      "wie sieht's aus"
     ],
-    "next": ["dann", "danach", "anschließend", "als nächstes", "und dann", "wenn du fertig bist", "sobald du fertig bist"]
+    "next": ["dann", "danach", "anschließend", "als nächstes", "und dann", "wenn du fertig bist", "sobald du fertig bist"],
+    "filler": ["äh", "ähm", "öh", "hm", "hmm", "na", "naja", "also", "so", "okay", "ok", "bitte", "mal", "jetzt", "äääh", "ähmm", "ähmmm", "ähhhh", "mm", "ah", "oh", "tja", "ähhm"],
+    "nod": ["ja", "jaja", "genau", "aha", "okay", "ok", "mhm", "stimmt", "verstehe", "ich verstehe", "klar", "richtig", "gut", "interessant", "ach so", "verstanden", "jep", "jo", "alles klar", "schön"],
+    "cancel": [
+      "abbrechen", "brich ab", "das abbrechen", "auftrag abbrechen", "aufgabe abbrechen", "alles abbrechen",
+      "arbeit abbrechen", "stornier das", "brich das ab", "abbruch", "sag das ab", "das hier abbrechen",
+      "lasst uns abbrechen", "brich es ab", "brich das komplett ab", "brich die aufgabe ab", "einfach abbrechen",
+      "brich das wieder ab"
+    ],
+    "resume": [
+      "weiter", "weitermachen", "mach weiter", "weiter gehts", "arbeite weiter", "fortsetzen", "setze fort",
+      "setz fort", "mach dort weiter wo du aufgehört hast", "weiter wo du aufgehört hast", "du kannst weitermachen",
+      "bitte fortfahren", "weiter machen", "weiter geht's", "du kannst weiter machen", "zurück zur sache",
+      "mach damit weiter", "einfach weiter", "lass uns weiter machen", "greif es wieder auf", "setz die aufgabe fort",
+      "bleib dran", "mach es fertig"
+    ],
+    "quiet": [
+      "sei still", "still", "ruhe", "sei ruhig", "hör auf zu reden", "nicht reden", "quatsch nicht", "red nicht",
+      "halt die klappe", "pssst", "schweig", "hör auf zu sprechen", "pscht", "pschitt", "genug geredet"
+    ]
   }
 }

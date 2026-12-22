@@ -1,25 +1,26 @@
-/* The paint of the desk's widget frame (ui/widget.tsx): a card with a look (cards/look.tsx) paints the whole widget,
-   its head too. The card's own parts and the look's layers are the kit's (kit/areas/cards.css); these rules style the
-   frame's classes and stay with the desk until it is drawn (docs/plans/one-interface.md, decision 5). Below them, the
-   two parts that came with the agents' cards, `items` and `file` (card.tsx, file-part.tsx), in the kit's tokens. */
+/* The desk's widget frame painted by a card's look (ui/widget.tsx; cards/look.tsx, `DeskLookLayers`): a sky in the
+   panel's colours or a picture of the content under the whole frame, the words light over it (docs/plans/desk-widgets.md,
+   decision 7). The card's own parts and the look's layers are the kit's (kit/areas/cards.css); these rules style the
+   frame's own classes. Below them, the two parts that came with the agents' cards, `items` and `file` (card.tsx,
+   file-part.tsx), in the kit's tokens. */
 
-.widget-painted { border-color: transparent; isolation: isolate; box-shadow: 0 10px 28px rgba(20, 28, 60, 0.2); }
-/* Шапка — слоем выше тела: её меню «…» раскрывается поверх содержимого. На одном слое тело, идущее следом, накрывало
-   меню (владелец, 14.11, «Курсы валют»). С открытым меню весь виджет встаёт над соседями, как простой: меню длиннее
-   виджета не уходит под следующий. */
-.widget-painted > .widget-head { position: relative; z-index: 2; }
-.widget-painted > .widget-body { position: relative; z-index: 1; }
-.widget-painted:has(.widget-menu) { z-index: 15; }
-
-/* Вид не зависит от темы пульта: шапке — свои цвета, меню «…» остаётся как было. */
-.widget-painted.look-ink-light > .widget-head { color: #fff; }
-.widget-painted.look-ink-light > .widget-head .widget-title { text-shadow: 0 1px 10px rgba(0, 0, 0, 0.25); }
-.widget-painted.look-ink-light > .widget-head .widget-src { color: rgba(255, 255, 255, 0.78); }
-.widget-painted.look-ink-light > .widget-head .widget-more { color: rgba(255, 255, 255, 0.85); }
-.widget-painted.look-ink-light > .widget-head .widget-more:hover { background: rgba(255, 255, 255, 0.18); color: #fff; }
-.widget-painted.look-ink-dark > .widget-head { color: #10131a; }
-.widget-painted.look-ink-dark > .widget-head .widget-src,
-.widget-painted.look-ink-dark > .widget-head .widget-more { color: rgba(16, 19, 26, 0.65); }
+.widget-painted {
+    border-color: rgba(255, 255, 255, 0.12);
+    box-shadow: 0 10px 28px rgba(20, 28, 60, 0.2);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    color: #fff;
+    /* The panel's tokens inside, for a built-in widget on a picture (the music): light words, a white main button. */
+    --text: #fff;
+    --sub: rgba(255, 255, 255, 0.8);
+    --ink-bg: #fff;
+    --ink-hi: #f1f1f1;
+    --ink-fg: #1f2a3d;
+    --chip-bg: rgba(255, 255, 255, 0.18);
+    --hover-bg: rgba(255, 255, 255, 0.14);
+}
+.widget-painted > .widget-name { color: #fff; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.25); }
+.widget-painted > .widget-name > svg { color: rgba(255, 255, 255, 0.85); }
 
 /* `items`: a row a thing, as the rows of a card are laid (kit/areas/cards.css), with a picture tile on the left and the
    value over its one button on the right. A long title or line wraps; the site and the button's words keep one line. */

@@ -474,3 +474,23 @@ export const IconShare = ({ size = 20 }: IconProps) =>
         <path d="m7 8 5-5 5 5" />
         <path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" />
     </>);
+
+/** Up: a widget one place earlier in a column (the desk widget's menu). */
+export const IconChevronUp = ({ size = 16 }: IconProps) => svg(size, <path d="M6 15l6-6 6 6" stroke-width="2.4" />);
+
+/** A widget's width: arrows both ways. */
+export const IconWidth = ({ size = 20 }: IconProps) => svg(size, <path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4" />);
+
+/** The computer's desktop: a monitor on its stand. */
+export const IconMonitor = ({ size = 20 }: IconProps) =>
+    svg(size, <>
+        <rect x="3" y="4" width="18" height="12" rx="2" />
+        <path d="M8 20h8M12 16v4" />
+    </>);
+
+/** One's own copy: two sheets. */
+export const IconCopy = ({ size = 20 }: IconProps) =>
+    svg(size, <>
+        <rect x="9" y="9" width="11" height="11" rx="2" />
+        <path d="M5 15V6a2 2 0 0 1 2-2h9" />
+    </>);

@@ -20,6 +20,7 @@ const en: Translation<typeof ru> = {
     listenMore: (seconds: number) => `listening ${seconds} s more`,
     chipFit: 'try it on',
     chipDesk: 'to the desk',
+    chipScreen: 'to the desktop',
     chipEnable: 'turn on',
     chipApply: 'apply',
     chipRedo: 'redo…',
@@ -31,6 +32,8 @@ const en: Translation<typeof ru> = {
     knowComputer: (phrase: string) => ` You can now say it too: “${phrase}”.`,
     done: 'Done',
     onDesk: (title: string, know: string) => `“${title}” is on the desk.${know}`,
+    onDeskAndScreen: (title: string, know: string) => `“${title}” is on the desk and on the desktop.${know}`,
+    notOnScreen: 'Not on the desktop',
     chipRemove: 'remove it',
     chipAgain: 'make another…',
 
@@ -128,11 +131,15 @@ const en: Translation<typeof ru> = {
     pillReady: (key: string) => `Press ${key} and speak.`,
     pillTalk: 'Talk',
     pillSpeakNow: 'Go ahead, I am listening.',
-    pillScreen: 'Screen',
     pillScreenNote: 'screen control',
     pillScreenStep: (step: number, of: number) => `step ${step} of ${of}`,
+    pillScreenDone: (done: number, of: number) => `${done} of ${of} done`,
+    // A label and the number after it, so that no plural form is needed.
+    pillScreenLeft: (left: number) => `actions left: ${left}`,
     pillScreenSay: 'Say a command for the screen.',
     pillScreenEnough: 'Enough',
+    pillScreenSteps: 'Steps',
+    pillTalkNote: 'conversation',
     // Where a phrase of the session went while a work acted (docs/plans/continuous-talk.md, А4).
     pillWentAdded: (you: string) => (you ? `Into the work: ${you}` : 'Added to the work'),
     pillWentQueued: (you: string) => (you ? `Queued: ${you}` : 'Queued'),

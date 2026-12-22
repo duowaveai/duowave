@@ -237,7 +237,7 @@ const device: PartialTranslation<typeof ru> = {
     happenedLead: 'তাতে DuoWave উত্তর না দিলেও স্পিকার নিজের কথা বলবে।',
     retry: 'আবার চেষ্টা করুন',
     voiceSection: 'কার ভয়েস উত্তর দেয়',
-    voiceLead: 'স্পিকার তার ঘরে যে ভয়েসে উত্তর দেয়। পুরো বাড়ির জন্য একটাই।',
+    voiceLead: 'যে ভয়েসে এই স্পিকার তার ঘরে উত্তর দেয়।',
     waitsLead: 'স্পিকার বাড়িতে ঢুকতে চায়। ঢুকতে দিন বা আটকান।',
 
     asksTitle: 'ঢুকতে চায়',

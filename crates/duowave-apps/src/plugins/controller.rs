@@ -1056,7 +1056,11 @@ impl PluginHost {
                             page: format!("/app-window/{}/{}", plugin.id, package.version()),
                             icon: spec.icon,
                             screen: spec.screen,
-                            tile: spec.tile.map(|tile| WindowTileView { size: tile.size, initial: tile.initial }),
+                            tile: spec.tile.map(|tile| WindowTileView {
+                                size: tile.size,
+                                sizes: tile.sizes,
+                                initial: tile.initial,
+                            }),
                             prefers_border: spec.prefers_border,
                         },
                     );
@@ -1231,8 +1235,8 @@ impl PluginHost {
         &self.settings
     }
 
-    /// The gateway's database: the Workshop writes its events to the log (`kit.missing`, `look.picked`) and reads the
-    /// home's taste from it.
+    /// The gateway's database: the Workshop writes its events to the log (`kit.missing`, `look.made`, `look.picked`) and
+    /// reads the home's latest looks from it.
     pub fn db(&self) -> &Arc<Db> {
         &self.db
     }
@@ -3927,10 +3931,13 @@ pub struct WindowPart {
     pub prefers_border: Option<bool>,
 }
 
-/// A window's tile on the desk.
+/// A window's tile on the desk: the size it lands in, the sizes it takes when its manifest says (none: the panel's
+/// own default for an old tile, small, wide and large), whether a new desk shows it.
 #[derive(Debug, Clone, Serialize)]
 pub struct WindowTileView {
     pub size: manifest::TileSize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sizes: Option<Vec<manifest::TileSize>>,
     pub initial: bool,
 }
 
@@ -4432,7 +4439,13 @@ mod tests {
         assert_eq!(tool.tool.description, "[Эхо] Повторяет слово");
         assert!(tool.outside && !tool.read_only, "a plugin with net: rights brings text from outside");
         let input = json!({"word": "б"}).as_object().cloned().unwrap();
-        let context = ToolContext { principal: system(), cancel: CancellationToken::new(), ear: None, origin: None };
+        let context = ToolContext {
+            principal: system(),
+            cancel: CancellationToken::new(),
+            ear: None,
+            origin: None,
+            told: Default::default(),
+        };
         assert_eq!((tool.run)(input, context).await.unwrap(), "б (2)");
 
         let sources = fixture.media.of(MediaKind::Music);
@@ -4928,8 +4941,8 @@ mod tests {
     async fn an_apps_window_joins_its_panel_part_and_panel_js_stays_as_it_was() {
         let dir = tempfile::tempdir().unwrap();
         let mut both = echo("1.0.0");
-        both["contributes"]["panel"] =
-            json!({ "calls": ["say"], "window": { "icon": "list", "tile": { "size": "small" } } });
+        both["contributes"]["panel"] = json!({ "calls": ["say"],
+            "window": { "icon": "list", "tile": { "size": "small", "sizes": ["wide", "small"] } } });
         write_package(dir.path(), &both, Some(CODE));
         std::fs::write(dir.path().join("echo/1.0.0/panel.js"), "export default {};").unwrap();
         std::fs::write(dir.path().join("echo/1.0.0/window.html"), "<p>Эхо</p>").unwrap();
@@ -4949,7 +4962,7 @@ mod tests {
             echo["window"],
             json!({
                 "uri": "ui://echo/window.html", "page": "/app-window/echo/1.0.0", "icon": "list", "screen": true,
-                "tile": { "size": "small", "initial": false }
+                "tile": { "size": "small", "sizes": ["small", "wide"], "initial": false }
             })
         );
         let old = part("old");
@@ -5340,14 +5353,25 @@ mod tests {
         };
         let tool = host.tool_contributions().into_iter().find(|tool| tool.tool.name == "tuner_play").unwrap();
         assert_eq!(tool.permission, "use:radio");
-        let context =
-            ToolContext { principal: system(), cancel: CancellationToken::new(), ear: Some(station), origin: None };
+        let context = ToolContext {
+            principal: system(),
+            cancel: CancellationToken::new(),
+            ear: Some(station),
+            origin: None,
+            told: Default::default(),
+        };
         let said = (tool.run)(Map::new(), context).await.unwrap();
         assert!(said.contains("Playing «Станция А» now") && said.contains("Включаю станцию А"), "{said}");
         assert_eq!(added.lock().unwrap()[0].name(), "play");
         // Outside a station's turn with no station on the line nothing plays, and the call fails: a refusal in words
         // for the model, never a success (the hand check of 11.12, S3).
-        let check = ToolContext { principal: system(), cancel: CancellationToken::new(), ear: None, origin: None };
+        let check = ToolContext {
+            principal: system(),
+            cancel: CancellationToken::new(),
+            ear: None,
+            origin: None,
+            told: Default::default(),
+        };
         let undone = (tool.run)(Map::new(), check).await.unwrap_err();
         let words = undone.downcast_ref::<ModelWords>().expect("a refusal: the receipt is `refused`");
         assert_eq!(words.0, "No station is on the line now, so nothing was done.");
@@ -5362,23 +5386,45 @@ mod tests {
                 true
             }),
         };
-        let context =
-            ToolContext { principal: system(), cancel: CancellationToken::new(), ear: Some(station), origin: None };
+        let context = ToolContext {
+            principal: system(),
+            cancel: CancellationToken::new(),
+            ear: Some(station),
+            origin: None,
+            told: Default::default(),
+        };
         let said = (pause.run)(Map::new(), context).await.unwrap();
         assert!(said.contains("player — pause") && said.contains("Пауза"), "{said}");
         assert_eq!(added.lock().unwrap().last().unwrap().name(), "pause_player");
-        let check = ToolContext { principal: system(), cancel: CancellationToken::new(), ear: None, origin: None };
+        let check = ToolContext {
+            principal: system(),
+            cancel: CancellationToken::new(),
+            ear: None,
+            origin: None,
+            told: Default::default(),
+        };
         assert!((pause.run)(Map::new(), check).await.unwrap().contains("\"station\":false"));
         // The player told with no station on the line changed nothing: failed too.
         let still = host.tool_contributions().into_iter().find(|tool| tool.tool.name == "tuner_stop").unwrap();
-        let check = ToolContext { principal: system(), cancel: CancellationToken::new(), ear: None, origin: None };
+        let check = ToolContext {
+            principal: system(),
+            cancel: CancellationToken::new(),
+            ear: None,
+            origin: None,
+            told: Default::default(),
+        };
         let undone = (still.run)(Map::new(), check).await.unwrap_err();
         assert!(undone.downcast_ref::<ModelWords>().is_some_and(|words| words.0.starts_with("No station is on")));
         // A play of nothing playable did nothing, with a station or without one.
         let empty = host.tool_contributions().into_iter().find(|tool| tool.tool.name == "tuner_none").unwrap();
         let station = StationAct { device: "kitchen".into(), media_base_url: None, add: Arc::new(|_| true) };
-        let context =
-            ToolContext { principal: system(), cancel: CancellationToken::new(), ear: Some(station), origin: None };
+        let context = ToolContext {
+            principal: system(),
+            cancel: CancellationToken::new(),
+            ear: Some(station),
+            origin: None,
+            told: Default::default(),
+        };
         let undone = (empty.run)(Map::new(), context).await.unwrap_err();
         assert!(undone.downcast_ref::<ModelWords>().is_some_and(|words| words.0.starts_with("Nothing to play")));
 
@@ -5404,8 +5450,13 @@ mod tests {
         // The answer went out while the tool worked (the station said «Сейчас посмотрю»): the play is pushed, and the
         // model is told it plays — not «ask the user to say it again» (test 19.11, remark 9).
         let late = StationAct { device: "kitchen".into(), media_base_url: None, add: Arc::new(|_| false) };
-        let context =
-            ToolContext { principal: system(), cancel: CancellationToken::new(), ear: Some(late), origin: None };
+        let context = ToolContext {
+            principal: system(),
+            cancel: CancellationToken::new(),
+            ear: Some(late),
+            origin: None,
+            told: Default::default(),
+        };
         let said = (tool.run)(Map::new(), context).await.unwrap();
         assert!(said.starts_with("Playing «Станция А» now"), "{said}");
         assert_eq!(pushed.0.lock().unwrap().as_slice(), ["ask_again", "ask_again"]);
@@ -5500,6 +5551,7 @@ mod tests {
             cancel: CancellationToken::new(),
             ear: None,
             origin,
+            told: Default::default(),
         };
         let input = |value: Value| value.as_object().cloned().unwrap();
         let last = || pushed.0.lock().unwrap().last().cloned().unwrap();
@@ -5871,6 +5923,7 @@ mod tests {
             cancel: CancellationToken::new(),
             ear: None,
             origin: None,
+            told: Default::default(),
         };
         let input = Map::from_iter([("app".to_string(), json!("fresh-rap"))]);
         let read = (tool.run)(input, context.clone()).await.unwrap();

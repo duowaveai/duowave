@@ -30,7 +30,7 @@
   "computer_has_no": "Der Computer hat keine eigene Stimme: Wählen Sie eine unter „Stimme“.",
   "checking_whether_i": "Ich prüfe, ob ich mich selbst höre. Eins, zwei, drei.",
   "microphone_gave_no": "Das Mikrofon gab bei der Prüfung keinen Ton: Prüfen Sie den Mikrofonzugriff und versuchen Sie es erneut.",
-  "i_could_not": "Antworten hat nicht geklappt. Details in der Steuerzentrale.",
+  "i_could_not": "Ich konnte nicht antworten. Die Details stehen im Chat.",
   "speaker": "der Lautsprecher",
   "this_gateway_has": "Dieses Gateway hat kein Ohr: Der Computer hört und spricht selbst in der DuoWave-App auf einem Mac.",
   "there_is_no_such": "Diese Art, die Taste zu halten, gibt es nicht.",
@@ -98,5 +98,6 @@
   "no_such_ability": "Diese Fähigkeit gibt es nicht: {what}",
   "this_computer_no": "Dieser Computer gibt dem Zuhause seine Tastatur nicht mehr.",
   "midi_file_is": "Die MIDI-Datei ist zu groß.",
-  "computer_s_ear": "Der Ohr-Klang des Computers ist noch nicht bereit: Versuchen Sie es in einer Sekunde erneut"
+  "computer_s_ear": "Der Ohr-Klang des Computers ist noch nicht bereit: Versuchen Sie es in einer Sekunde erneut",
+  "no_talk_session": "Gerade läuft kein Gespräch."
 }

@@ -4,6 +4,7 @@
 // frame of the home's window (`?own=workshop`: drafts are written on this computer). They talk to this computer's own
 // gateway past the pass (`ownApi`), so they work while the hub is away.
 
+import { useKeepAwake } from './this-computer';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { ApiError, api, can, ownApi, problemOf } from '../api';
@@ -134,38 +135,15 @@ export const parts = (): Array<{ id: HelperPart; title: string; without: string 
  * вернётся, только когда помощник проснётся. Настройка приложения DuoWave: в браузере вне его её нет.
  */
 export function KeepAwake() {
-    const [state, setState] = useState<{ managed: boolean; keepAwake?: boolean } | null>(null);
-    const [busy, setBusy] = useState(false);
-    useEffect(() => {
-        let alive = true;
-        void api
-            .desktopAwake()
-            .then((fresh) => alive && setState(fresh))
-            .catch(() => alive && setState({ managed: false }));
-        return () => {
-            alive = false;
-        };
-    }, []);
-    if (!state?.managed) return null;
+    const awake = useKeepAwake();
+    if (!awake.shown) return null;
     return (
         <label class="w-toggle">
             <span class="flex-1 min-w-0 flex flex-col">
                 <span class="w-strong">{tr.desk.keepAwake}</span>
                 <span class="w-cap">{tr.desk.keepAwakeNote}</span>
             </span>
-            <Switch
-                on={state.keepAwake !== false}
-                label={tr.desk.keepAwake}
-                disabled={busy || !can('settings.edit')}
-                onChange={(on) => {
-                    setBusy(true);
-                    void api
-                        .setDesktopAwake(on)
-                        .then(setState)
-                        .catch(() => undefined)
-                        .finally(() => setBusy(false));
-                }}
-            />
+            <Switch on={awake.on} label={tr.desk.keepAwake} disabled={awake.busy || !can('settings.edit')} onChange={awake.set} />
         </label>
     );
 }

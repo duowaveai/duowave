@@ -54,7 +54,6 @@ const uk: PartialTranslation<typeof ru> = {
     handing: 'Передаю…',
     redo: 'Переробити',
     newWidget: 'Новий віджет',
-    newWidgetCap: 'скажіть, що показати, — намалюю',
 
     // draft-preview
     callFailed: (fn: string) => `${fn} не спрацювала`,
@@ -67,11 +66,11 @@ const uk: PartialTranslation<typeof ru> = {
     askedVoiceHint: 'або «Сказати» в доку: «Зроби віджет…»',
     adminOnly: 'Новий віджет малює агент майстерні — це може адміністратор.',
     askTitle: 'Скажіть або напишіть, що показати',
-    askPlaceholder: 'Мої справи на сьогодні з Todoist — і щоб можна було відмічати',
+    askPlaceholder: 'Мої справи на сьогодні з Todoist, щоб можна було відмічати',
     askLabel: 'Що показати на віджеті',
     handingToAgent: 'Передаю агенту…',
     draw: 'Намалювати',
-    appearsAsTile: 'Річ з’явиться на головному екрані плиткою — там видно, як агент її робить, і приклад даних.',
+    appearsAsTile: 'Річ з’явиться на столі плиткою. На ній видно, як агент її робить, і приклад даних.',
     /** What is said to the buttons here (docs/plans/voice-creation.md, principle 2). Other languages go to «Чутьё» (widgets-apps.md, §4). */
     voice: {
         fit: ['приміряти', 'покажи'],

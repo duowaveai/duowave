@@ -107,8 +107,12 @@ export function ShowcaseWidget() {
     const snake = appSectionOf(SNAKE);
     const { tile: draft, landed } = useDeskDrafts();
     const [layout, actions] = useDeskLayout(panel.role.role);
-    /** Свой виджет на столе: сделанный (сел из «Примерки» или черновик уже на столе) или оставленная змейка. */
-    const own = landed || layout.added.some((key) => key.startsWith('package.'));
+    /**
+     * Свой виджет на столе: сделанный (сел из «Примерки» или черновик уже на столе) или поставленный из приложения.
+     * Змейка, оставленная здесь же кнопкой «Оставить на столе», — не свой: витрина ждёт третьей карточки (владелец,
+     * 19.12: «оставил игру, витрина закрылась до третьего пункта»).
+     */
+    const own = landed || layout.added.some((key) => key.startsWith('package.') && key !== SNAKE_TILE);
     const mayChoose = can('models.manage');
 
     useEffect(() => {

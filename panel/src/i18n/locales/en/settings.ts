@@ -141,6 +141,14 @@ const en: Translation<typeof ru> = {
     changeAction: 'Change the password',
     signOut: 'Sign out',
     signOutEverywhere: 'Sign out everywhere',
+    // «People and access» in tabs (docs/plans/simpler-hub.md, decision 39)
+    tabPeople: 'People',
+    tabOutside: 'Outside',
+    tabPermissions: 'Permissions',
+    permissionsMissing: (n: number) => `Not allowed: ${n}`,
+    passwordTitle: 'Password',
+    signOutTitle: 'Where you are signed in',
+    signOutAbout: 'The panel may be open on your other devices too. “Sign out everywhere” closes it on all of them at once.',
     // «Home networks» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'Home networks',
     homeNetworksAbout:

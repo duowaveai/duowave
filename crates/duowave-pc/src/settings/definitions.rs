@@ -196,11 +196,14 @@ pub struct Dictation {
     pub pill: bool,
 }
 
-/// What hears a dictation: never the cloud unless chosen (docs/plans/dictation.md, principle 2).
+/// What hears a dictation: never the cloud unless chosen (docs/plans/dictation.md, principle 2). `Talk`, the default
+/// (owner 19.12, variant Б): as talk hears (`computer_speech`), so one choice is enough; the cloud only when the person
+/// chose it there. Call notes keep `Home` or `Cloud`: their panel offers no `Talk`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DictationHearing {
     #[default]
+    Talk,
     Home,
     Cloud,
 }
@@ -224,7 +227,7 @@ impl Default for Dictation {
             sound_output: None,
             mute_while_dictating: false,
             language: None,
-            hearing: DictationHearing::Home,
+            hearing: DictationHearing::Talk,
             microphone: None,
             typing: false,
             commands: true,
@@ -246,6 +249,9 @@ pub const DICTATION: SettingDefinition<Dictation> = SettingDefinition {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Meetings {
+    /// «Заметки встреч» is on (docs/plans/simpler-hub.md, H8). Off: nothing is recorded, and the feature offers no key
+    /// or button of its own; the notes already made stay. On by default, so a home that had it keeps it.
+    pub on: bool,
     /// What the computer plays is recorded too, as «Собеседники»: the other side of a call.
     pub system_sound: bool,
     /// The microphone by its id; none — «Автоматически».
@@ -268,6 +274,7 @@ pub const DEFAULT_MEETING_TEMPLATE: &str = "standard_meeting";
 impl Default for Meetings {
     fn default() -> Meetings {
         Meetings {
+            on: true,
             system_sound: true,
             microphone: None,
             hearing: DictationHearing::Home,

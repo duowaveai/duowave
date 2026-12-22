@@ -1,18 +1,18 @@
 // Hindi: a draft by scripts/i18n/draft-panel.mjs from en/brain.ts (a person who checked it writes «// checked» here).
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/brain';
 
 const hi: PartialTranslation<typeof ru> = {
     // Sections of the page (board SetModel)
     accounts: 'AI अकाउंट',
-    which: 'कौन-सा मॉडल',
+    which: 'कौन सोचता है',
     where: 'कहाँ चलता है',
     tryTitle: 'आज़माएँ',
     reading: 'AI अकाउंट पढ़े जा रहे हैं',
+    modelsCount: (n: number) => `${n} ${plural(n, { one: 'मॉडल', other: 'मॉडल' })}`,
 
     // Accounts
-    inUse: 'इस्तेमाल में',
-    inUseSub: (what: string) => `इस्तेमाल में। ${what}`,
     signedInWord: 'साइन इन है',
     keySavedWord: 'कुंजी सेव है',
     worksHomeWord: 'घर पर चलता है',
@@ -32,8 +32,13 @@ const hi: PartialTranslation<typeof ru> = {
     envSub: (title: string, fast: string, smart: string) => (smart && smart !== fast ? `${title}, फ़ास्ट ${fast}, स्मार्ट ${smart}` : `${title}, ${fast}`),
     envAnswers: 'जवाब देता है',
     envBackup: 'बैकअप',
+    addFirst: 'AI कनेक्ट करें',
     noProviders: 'अभी कोई अकाउंट नहीं है। OpenRouter में साइन इन करें, अपनी कुंजी से सर्विस जोड़ें या इस कंप्यूटर पर मॉडल कनेक्ट करें।',
     noProvidersEnv: 'अभी कोई अकाउंट नहीं है, लॉन्च सेटिंग्स का मॉडल जवाब देता है। OpenRouter में साइन इन करें, अपनी कुंजी से सर्विस जोड़ें या इस कंप्यूटर पर मॉडल कनेक्ट करें।',
+    one: 'मॉडल',
+    oneAutoSub: 'DuoWave चुनता है',
+    oneSplitSub: 'आसान सवाल पहले वाले को, मुश्किल दूसरे वाले को',
+    and: ' और ',
 
     // Which model
     fast: 'फ़ास्ट',
@@ -55,6 +60,24 @@ const hi: PartialTranslation<typeof ru> = {
     adminChooses: 'मॉडल सिर्फ़ एडमिन चुन सकता है।',
     applied: 'सेव हो गया। अगले सवाल से लागू होगा।',
     smartNeedsFast: 'पहले फ़ास्ट वाला चुनें',
+    oneTitle: 'मॉडल',
+    hintFast: 'फ़ास्ट',
+    hintSmart: 'स्मार्ट',
+    hintHome: 'घर पर, बिना इंटरनेट',
+    hintCloud: 'क्लाउड में',
+    modelAbout: 'Deevi के लिए कौन सोचता है।',
+    whoAnswers: 'कौन जवाब देता है',
+    autoHint: 'जब तक DuoWave चुनता है, सूचियाँ बंद रहती हैं। अपने आप चुनने के लिए इसे बंद करें।',
+    oneForAllHint: 'सबके लिए एक मॉडल: स्मार्ट के लिए “फ़ास्ट जैसा” चुनें।',
+    combo: {
+        search: 'मॉडल खोजें',
+        more: (n: number) => `${n} और`,
+        none: 'नहीं चुना',
+        nothing: 'ऐसा कोई मॉडल नहीं है।',
+        home: 'घर पर',
+        advised: 'सुझाया',
+        oneForAll: 'सबके लिए एक मॉडल',
+    },
 
     // Choice windows
     fastTitle: 'फ़ास्ट मॉडल',
@@ -64,8 +87,8 @@ const hi: PartialTranslation<typeof ru> = {
     backupTitle: 'बैकअप मॉडल',
     backupAbout: 'जवाब देता है जब मुख्य मॉडल न दे।',
     depthAbout: 'सिर्फ़ Claude मॉडल में।',
-    optAuto: 'अपने आप चुनें',
-    optAutoSub: 'DuoWave उस अकाउंट का मॉडल लेता है जो काम कर रहा है',
+    optAuto: 'DuoWave चुनता है',
+    optAutoSub: 'उस अकाउंट का मॉडल लेता है जो काम कर रहा है',
     optAutoNow: (model: string) => `अभी ${model}`,
     autoNow: (model: string) => `अपने आप: ${model}`,
     optNotChosen: 'नहीं चुना',
@@ -120,6 +143,7 @@ const hi: PartialTranslation<typeof ru> = {
     stateWorks: 'काम कर रहा है',
     stateNotChecked: 'अभी चेक नहीं हुआ',
     stateBackup: 'बैकअप',
+    stateMain: 'मुख्य',
     checkSection: 'जाँच',
     check: 'जाँचें',
     notChecked: 'अभी जाँचा नहीं गया',

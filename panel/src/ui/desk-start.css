@@ -1,0 +1,77 @@
+/* The empty desk with no speaker (screens/desk-start.tsx, owner 19.12): two ways to talk in one row, as wide as the
+   showcase under it. Cards and pictures as «Ещё можно» (ui/onb-more.css). Only the panel's colours (--k-*). */
+
+.ds {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    width: 100%;
+}
+.ds-head {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.ds-title {
+    margin: 0;
+    font-size: 22px;
+    line-height: 28px;
+    font-weight: 650;
+    color: var(--k-text);
+}
+.ds-lead {
+    margin: 0;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--k-sub);
+}
+.ds-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 12px;
+}
+.ds-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 8px 14px;
+    border-radius: var(--k-r-card);
+    background: var(--k-surface);
+    box-shadow: var(--k-ring);
+    color: var(--k-text);
+}
+.ds-pic {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 6px;
+    padding: 14px 0;
+    border-radius: var(--k-r-inner);
+    background: var(--k-hover);
+}
+.ds-card h3 {
+    margin: 0 8px;
+    font-size: 16px;
+    line-height: 22px;
+    font-weight: 600;
+}
+.ds-card p {
+    margin: 0 8px;
+    font-size: 13.5px;
+    line-height: 19px;
+    color: var(--k-sub);
+}
+.ds-act {
+    margin: auto 8px 0;
+    padding-top: 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.ds-note {
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--k-sub);
+}
+.ds-card .ds-problem {
+    color: var(--k-danger, var(--k-text));
+}

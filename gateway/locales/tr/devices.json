@@ -30,7 +30,7 @@
   "computer_has_no": "Bilgisayarın kendi sesi yok: «Ses» içinde birini seçin.",
   "checking_whether_i": "Kendimi duyuyor muyum, denetliyorum. Bir, iki, üç.",
   "microphone_gave_no": "Mikrofon denetleme sırasında ses vermedi: mikrofon erişimini denetleyip yeniden deneyin.",
-  "i_could_not": "Yanıt veremedim. Ayrıntılar Panel'de.",
+  "i_could_not": "Yanıt veremedim. Ayrıntılar sohbette.",
   "speaker": "hoparlör",
   "this_gateway_has": "Bu ağ geçidinin kulağı yok: bilgisayar Mac'teki DuoWave uygulamasında kendisi dinler ve konuşur.",
   "there_is_no_such": "Anahtarı böyle tutmak diye bir yol yok.",
@@ -98,5 +98,6 @@
   "no_such_ability": "Böyle bir yetenek yok: {what}",
   "this_computer_no": "Bu bilgisayar artık Ev'e klavyesini vermiyor.",
   "midi_file_is": "MIDI dosyası çok büyük.",
-  "computer_s_ear": "bilgisayarın kulağının sesi henüz hazır değil: bir saniye sonra tekrar deneyin"
+  "computer_s_ear": "bilgisayarın kulağının sesi henüz hazır değil: bir saniye sonra tekrar deneyin",
+  "no_talk_session": "Şu anda konuşma yok."
 }

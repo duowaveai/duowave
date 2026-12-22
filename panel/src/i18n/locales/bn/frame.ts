@@ -17,6 +17,7 @@ const bn: PartialTranslation<typeof ru> = {
     notAFile: 'ফাইল নয়',
     asks: (id: string, title: string) => `“${id}” জিজ্ঞেস করছে: ${title}`,
     didNotOpen: 'উইন্ডো খোলেনি:',
+    tileFailed: 'খোলেনি',
 };
 
 export default bn;

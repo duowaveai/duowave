@@ -17,8 +17,15 @@ export default {
     microphone: 'Микрофон',
     microphoneWhy: 'Чтобы слышать вас, когда вы нажимаете «Сказать» или клавишу разговора.',
     microphoneWhyWindows: 'Windows выключил микрофон для программ, и DuoWave вас не слышит.',
+    notifications: 'Уведомления',
+    notificationsWhy: 'Чтобы сказать, когда задача готова или ДиВи нужен ваш ответ.',
+    accessibility: 'Универсальный доступ',
+    accessibilityWhy: 'Чтобы вставлять надиктованный текст в любую программу.',
+    screenRecording: 'Запись экрана',
+    screenRecordingWhy: 'Чтобы управлять экраном голосом: DuoWave видит, куда нажать.',
     firewall: 'Брандмауэр',
     firewallWhy: 'Брандмауэр Windows не пускает колонку к этому компьютеру.',
+    firewallWhyLinux: 'Брандмауэр (ufw или firewalld) не пускает колонку, телефон и хаб к этому компьютеру и мешает их найти.',
     networkProfile: 'Общедоступная сеть',
     networkProfileWhy: (names: string) =>
         `Сеть «${names}» в Windows отмечена как общедоступная. В такой сети Windows никого не пускает к компьютеру.`,
@@ -35,6 +42,7 @@ export default {
     stepsMicrophoneWindows: 'В «Параметрах» включите «Доступ к микрофону» и «Разрешить классическим приложениям доступ к микрофону».',
     stepsNetworkWindows: 'Откройте сеть, к которой подключён компьютер, и выберите «Частная сеть».',
     stepsFirewall: 'Windows попросит разрешение администратора.',
+    stepsFirewallLinux: 'Система спросит пароль. DuoWave откроет свой порт и поиск устройств только для домашних сетей.',
     notHere: 'Кнопки работают только в приложении DuoWave на этом компьютере.',
     failed: 'Не получилось. Попробуйте ещё раз.',
 
@@ -49,10 +57,15 @@ export default {
 
     // Окно-подсказка рядом с «Системными настройками»
     /** The section of the Mac's «Конфиденциальность и безопасность» by its own name there: the settings may open on the list of sections. */
-    guide: (section: string) => `Откройте «${section}», найдите DuoWave и включите переключатель.`,
+    guideIn: 'В Системных настройках откройте',
+    guideFind: 'Найдите DuoWave и включите.',
     guideMicrophone: 'Микрофон',
     guideLocalNetwork: 'Локальная сеть',
-    guideDone: 'Готово. Настройки можно закрыть.',
+    guideNotifications: 'Уведомления',
+    guideAccessibility: 'Универсальный доступ',
+    guideScreenRecording: 'Запись экрана и системного аудио',
+    guideDoneTitle: 'Готово',
+    guideDone: 'Настройки можно закрыть.',
     guideClose: 'Закрыть подсказку',
 
     // «Настройки» → «Доступ»

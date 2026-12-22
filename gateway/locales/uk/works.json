@@ -35,6 +35,8 @@
   "whole_answer": "Уся відповідь",
   "panel_shows_this": "Панель показує цю картку повністю.",
   "time_s_up": "Час вийшов",
+  "not_finished": "Не завершено",
+  "on_hold": "На паузі",
   "paused_left_left": "На паузі, залишилося {left}",
   "name_timer": "Таймер “{name}”",
   "timer_for_duration": "Таймер тривалістю {duration}",
@@ -63,6 +65,8 @@
   "run_command": "виконати команду",
   "allowed_without_asking": "Дозволено без запиту: {what}",
   "not_allowed_by": "Не дозволено налаштуванням “Що йому можна”: {what}",
+  "allowed_without_asking_plain": "Дозволено без запиту.",
+  "not_allowed_by_plain": "Не дозволено налаштуванням «Що йому можна».",
   "agent_was_disconnected": "Агента відключено.",
   "agent_took_more": "Агент відповідав довше трьох годин.",
   "agent_does_not": "Агент не відповідає за своєю адресою.",
@@ -340,5 +344,8 @@
   "dangerous_git_or": "Небезпечна команда git або rm",
   "sends_files_out": "Надсилає файли назовні",
   "same_command_fails": "Одна й та сама команда падає більше п'яти разів підряд",
-  "there_is_no_such_rule": "Такого правила немає."
+  "there_is_no_such_rule": "Такого правила немає.",
+  "system_cannot": "Ця система так не вміє.",
+  "claude_session_is_open": "Сесія все ще відкрита там, де її почали. Продовжте її там.",
+  "no_terminal": "Не вдалося відкрити термінал: {error}"
 }

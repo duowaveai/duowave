@@ -1,8 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <!-- The app icon: ДиВи, DuoWave's mark (DESIGN.md), inverted — the whole plate is the face, night with lime eyes,
+  <!-- The app icon: Deevi, DuoWave's mark (DESIGN.md), inverted — the whole plate is the face, night with lime eyes,
        both open (the mark at rest since 13.11.2026; the wink only in motion). Dark rather than lime: macOS 26 darkens
-       an icon's plate in the Dock's dark mode, and dark eyes on a lime plate vanished there. The 100 px margin is macOS's icon grid (824 px plate, radius 184). Source for
-       `cargo tauri icon ../icon.svg` in src-tauri/ (desktop/README.md). -->
+       an icon's plate in the Dock's dark mode, and dark eyes on a lime plate vanished there. The 100 px margin is
+       macOS's icon grid (824 px plate, radius 184). Source for `cargo tauri icon ../icon.svg` in src-tauri/
+       (desktop/README.md). -->
   <defs>
     <linearGradient id="night" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#1A222C"/>

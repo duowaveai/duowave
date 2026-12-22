@@ -1637,6 +1637,22 @@ impl crate::mcp::agent_link::OwnRules for MachineRules {
     fn task(&self, task: &str) -> String {
         task_in_machine(task, &self.home)
     }
+
+    fn home(&self) -> Option<String> {
+        let theirs = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).ok();
+        Some(home_as_named(&self.home, theirs.as_deref()))
+    }
+}
+
+/// The home folder as the person names it (fix 17 of docs/plans/continuous-talk-b9-fixes.md): under their own folder
+/// with `~` (`~/DuoWave`), so neither the agent's note nor its lines carry the account's name; elsewhere as it is.
+fn home_as_named(home: &Path, theirs: Option<&str>) -> String {
+    let theirs = theirs.map(|theirs| theirs.trim_end_matches('/')).filter(|theirs| !theirs.is_empty());
+    match theirs.and_then(|theirs| home.strip_prefix(theirs).ok()) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
+        Some(rest) => format!("~/{}", rest.to_string_lossy()),
+        None => home.to_string_lossy().trim_end_matches('/').to_string(),
+    }
 }
 
 /// A task's lines that are a file of the home folder (`- /Users/…/DuoWave/Projects/Ремонт/смета.csv`, as a work's
@@ -1891,6 +1907,19 @@ mod tests {
         let status = agent.status();
         assert_eq!((status.box_id, status.ram_mb), ("light", 700));
         assert_eq!(status.version, boxes::LIGHT.agent_version, "not unpacked yet: the descriptor's");
+    }
+
+    /// Fix 17 of the Б9 recheck: the agent is told the home folder where the person has it, by `~` under their own
+    /// folder, never by the account's name.
+    #[test]
+    fn the_home_folder_is_named_as_the_person_has_it() {
+        let named = |home: &str, theirs: Option<&str>| home_as_named(Path::new(home), theirs);
+        assert_eq!(named("/Users/user/DuoWave", Some("/Users/user")), "~/DuoWave");
+        assert_eq!(named("/Users/user/DuoWave/", Some("/Users/user/")), "~/DuoWave");
+        assert_eq!(named("/Users/user", Some("/Users/user")), "~");
+        assert_eq!(named("/Users/owner/DuoWave", Some("/Users/user")), "/Users/owner/DuoWave");
+        assert_eq!(named("/data/files/home", None), "/data/files/home");
+        assert_eq!(named("/data/files/home", Some("")), "/data/files/home");
     }
 
     #[test]

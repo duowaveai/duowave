@@ -281,6 +281,11 @@ function useStation(): FrameState['station'] {
     return now?.station ?? { device: null, name: '', online: false, mode: null, role: 'gateway' };
 }
 
+/** The tile's size on the desk and its box in points (docs/plans/desk-widgets.md); null outside a box. */
+function useTileBox(): FrameState['box'] | null {
+    return useFrameState()?.box ?? null;
+}
+
 function can(permission: string): boolean {
     return state?.permissions.includes(permission) ?? false;
 }
@@ -464,6 +469,7 @@ export const sdk = {
     usePanelState,
     useLive,
     useStation,
+    useTileBox,
     icons,
     can,
     Card,

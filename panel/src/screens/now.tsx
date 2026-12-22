@@ -17,8 +17,8 @@ import { useEffect, useState } from 'preact/hooks';
 import { api, can, problemOf, type ClientCardView, type ClientNowView, type HomeVoiceAnswer, type WorkSystemView, type WorkView } from '../api';
 import { Answers } from '../cards/answers';
 import { CardView, type CardData } from '../cards/card';
-import { closeFace, leaveForWork } from '../face/state';
 import { tr } from '../i18n';
+import { openCube } from '../shell/cube';
 import { Mark } from '../kit/frame';
 import { Badge, Button, Chip, Empty, Note, SkeletonRows } from '../kit/parts';
 import { showSettling, settlingLine, useSettling } from '../magicplace/settling';
@@ -33,6 +33,7 @@ import { goPlace, noteTalkChange, openProject } from '../chat/state';
 import { clock, timeAgo } from '../time';
 import { ask } from '../ui/confirm';
 import { Sheet } from '../ui/sheet';
+import { useWidgetSize } from '../ui/widget';
 import { VIA } from '../via';
 import { asksOwner, goesOn, pendingWords, plainName, rereadVoiceWaiting, showVoiceWaiting, useVoiceWaiting } from '../voice/pending-voice';
 import { timerClock } from '../voice/pill-model';
@@ -77,13 +78,10 @@ export function useNow(on = true): { now: ClientNowView | null; problem: string 
     return { now, problem, reread, set: setNow };
 }
 
-/** Go to a page of its own from the panel: the panel closes, the page takes the screen. */
+/** Go to a page of its own from «Задачи». */
 function useLeave(): (section: string, tab?: string, item?: string) => void {
     const panel = usePanel();
-    return (section, tab, item) => {
-        closeFace();
-        panel.go(section, tab, item);
-    };
+    return (section, tab, item) => panel.go(section, tab, item);
 }
 
 /** Where a card's work is talked about: its project, the chat, else its own page (for those who see «Работы»). */
@@ -92,10 +90,7 @@ function useOpenCard(): (item: ClientCardView) => void {
     return (item) => {
         if (item.thread) return openProject(item.thread.id);
         if (item.chat) return goPlace('chat');
-        if (item.from.kind === 'work' && can('settings.edit')) {
-            leaveForWork();
-            panel.go('works', item.from.id);
-        }
+        if (item.from.kind === 'work' && can('settings.edit')) panel.go('works', item.from.id);
     };
 }
 
@@ -106,7 +101,7 @@ function useOpenCard(): (item: ClientCardView) => void {
  * попросили — «Чат» или проект, — что за дело и одна кнопка-глагол: первый ответ вопроса, «Стоп», «Открыть». Нажатие на
  * строку открывает дело там, где о нём говорили; вся карточка — в чате. Без мест (пульт Турбо) — карточка целиком.
  */
-function NowItem({ item, onDone, whole = false }: { item: ClientCardView; onDone: () => void; whole?: boolean }) {
+function NowItem({ item, onDone, whole = false, row = false }: { item: ClientCardView; onDone: () => void; whole?: boolean; row?: boolean }) {
     const open = useOpenCard();
     const [busy, setBusy] = useState(false);
     const [said, setSaid] = useState<string | null>(null);
@@ -125,7 +120,7 @@ function NowItem({ item, onDone, whole = false }: { item: ClientCardView; onDone
             .finally(() => setBusy(false));
     };
     const verb = item.verb;
-    if (whole || !verb) {
+    if (!row && (whole || !verb)) {
         return (
             <li class={`now-item now-${item.state}`}>
                 <button type="button" class="now-item-title" onClick={() => open(item)}>
@@ -146,14 +141,16 @@ function NowItem({ item, onDone, whole = false }: { item: ClientCardView; onDone
                 <span class="now-row-where">{item.thread?.title ?? tr.chat.fromChat}</span>
                 <span class="now-row-title">{item.title}</span>
             </button>
-            <button
-                type="button"
-                class={`w-btn${item.state === 'asking' ? ' chat-ink' : ''}`}
-                disabled={busy}
-                onClick={() => tap(verb.tap, verb.with ?? {})}
-            >
-                {verb.text}
-            </button>
+            {verb && (
+                <button
+                    type="button"
+                    class={`w-btn${item.state === 'asking' ? ' chat-ink' : ''}`}
+                    disabled={busy}
+                    onClick={() => tap(verb.tap, verb.with ?? {})}
+                >
+                    {verb.text}
+                </button>
+            )}
             {said && (
                 <p class="small now-said now-row-said" role="status">
                     {said}
@@ -229,11 +226,37 @@ export function NowWidget() {
     const { now, problem, reread } = useNow();
     const tools = useTools();
     const [all, setAll] = useState(false);
+    const size = useWidgetSize();
     if (!now) return <p class="small m-0">{problem ? t.unavailable : t.loading}</p>;
     const section = (id: string) => now.sections.find((one) => one.id === id)?.cards ?? [];
     const asking = section('asking');
     const going = section('going');
     const done = section('done');
+    // Wide and tall on the grid (docs/plans/desk-widgets.md, stage 3): a line each, the cards open by a tap.
+    if (size === 'wide' || size === 'tall') {
+        const shown = [...asking, ...going, ...done].slice(0, size === 'wide' ? 2 : 5);
+        return (
+            <div class={`now-card is-lines is-${size}`}>
+                <button type="button" class="small now-summary now-summary-all" onClick={() => setAll(true)}>
+                    {t.summary(going.length, asking.length)}
+                </button>
+                {shown.length > 0 ? (
+                    <ul class="now-items">
+                        {shown.map((item) => (
+                            <NowItem key={item.id} item={item} onDone={reread} row />
+                        ))}
+                    </ul>
+                ) : (
+                    <Hints tools={(tools?.length ?? 0) > 0} />
+                )}
+                {all && (
+                    <Sheet title={t.title} onClose={() => setAll(false)}>
+                        <NowList />
+                    </Sheet>
+                )}
+            </div>
+        );
+    }
     if (!rows) {
         const shown = [...asking, ...going, ...done].slice(0, ON_CARD);
         return (
@@ -509,7 +532,6 @@ function JobLine({ entry, jobs, others }: { entry: PlaqueJob; jobs: AgentJobs; o
     const widget = useWidgetDraft(entry.job.draft, entry.whose === 'station' ? (jobs.station ?? undefined) : undefined);
     const words = plaqueWords(entry, others, widget, jobs.tick);
     const open = () => {
-        closeFace();
         if (entry.whose === 'station') panel.go('skills', 'workshop', entry.job.draft, { on: 'station' });
         else panel.go('skills', 'workshop', entry.job.draft);
     };
@@ -665,10 +687,7 @@ function DoneLine({ item, work, skew }: { item: ClientCardView; work?: WorkView;
         action = (
             <Button
                 size="sm"
-                onClick={() => {
-                    leaveForWork();
-                    panel.go('works', item.from.id);
-                }}
+                onClick={() => panel.go('works', item.from.id)}
             >
                 {first.text}
             </Button>
@@ -714,15 +733,35 @@ function DoneLine({ item, work, skew }: { item: ClientCardView; work?: WorkView;
 }
 
 /** The heading of a part of «Работы»: its name and, at «Ждёт вас», how many. */
-function Part({ title, count, children }: { title: string; count?: number; children: preact.ComponentChildren }) {
+function Part({ title, count, quiet, children }: { title: string; count?: number; quiet?: boolean; children: preact.ComponentChildren }) {
     return (
         <section class="k-face-part" aria-label={title}>
             <div class="k-face-part-head">
                 <h3 class="k-face-part-title">{title}</h3>
-                {count !== undefined && <Badge count={count} />}
+                {count !== undefined && (quiet ? <em class="k-face-part-count k-num">{count}</em> : <Badge count={count} />)}
             </div>
             {children}
         </section>
+    );
+}
+
+/** «Задачи» with nothing in them: a quiet line of what to say, and where the AI tools are connected. */
+function TasksHints({ tools }: { tools: boolean }) {
+    const t = tr.now;
+    return (
+        <div class="k-tasks-hints">
+            <p class="k-sub">{t.hintsLead}</p>
+            <div class="k-chips">
+                {hintPhrases().map((phrase) => (
+                    <Chip key={phrase}>{phrase}</Chip>
+                ))}
+            </div>
+            {!tools && (
+                <button type="button" class="k-tasks-link" onClick={() => openCube('mine')}>
+                    {tr.hub.tasksTools}
+                </button>
+            )}
+        </div>
     );
 }
 
@@ -758,7 +797,7 @@ function KitHints({ tools }: { tools: boolean }) {
  * `PcQuestions`; one question — the warm card of `PcFace`); «Идёт» — the works of the hub and what used to stand in the
  * top bar (the workshop agent, an install, the voice); «Готово сегодня» — what ended today, older ones are in «История».
  */
-export function NowList() {
+export function NowList({ project, framed }: { project?: string | null; framed?: boolean } = {}) {
     const t = tr.face;
     const panel = usePanel();
     const { now, problem, reread } = useNow();
@@ -774,7 +813,10 @@ export function NowList() {
         reread();
     };
     const skew = panel.feed.skew;
-    const section = (id: string) => now?.sections.find((one) => one.id === id)?.cards ?? [];
+    // «Задачи» filtered by a project (docs/plans/simpler-hub.md, decision 4): only that project's works; the rest of the
+    // rows (an install, the voice, the workshop) belong to no project and stand only unfiltered.
+    const mine = (item: ClientCardView) => project === undefined || project === null || item.thread?.id === project;
+    const section = (id: string) => (now?.sections.find((one) => one.id === id)?.cards ?? []).filter(mine);
     const asking = [...section('asking')].sort((a, b) => a.updatedAt - b.updatedAt);
     const going = section('going');
     const done = section('done').filter((item) => isToday(ours(item.updatedAt, skew)));
@@ -789,19 +831,21 @@ export function NowList() {
     // A job of the workshop is a work of kind `app` whose target is its draft; one without such a work is a row of its own.
     const jobOf = (work?: WorkView) => (work?.kind === 'app' && work.target ? jobs.shown.find((entry) => entry.job.draft === work.target) : undefined);
     const covered = new Set((works ?? []).filter((work) => work.kind === 'app' && work.target).map((work) => work.target));
-    const alone = works ? jobs.shown.filter((entry) => !covered.has(entry.job.draft)) : [];
+    const alone = works && (project === undefined || project === null) ? jobs.shown.filter((entry) => !covered.has(entry.job.draft)) : [];
     const aloneGoing = alone.filter((entry) => entry.job.busy);
     const aloneDone = alone.filter((entry) => !entry.job.busy);
-    const setupGoing = setup.filter((row) => !row.done);
-    const setupDone = setup.filter((row) => row.done);
-    const voiceAsks = !!voice && asksOwner(voice);
+    const all = project === undefined || project === null;
+    const setupGoing = all ? setup.filter((row) => !row.done) : [];
+    const setupDone = all ? setup.filter((row) => row.done) : [];
+    const voiceAsks = all && !!voice && asksOwner(voice);
     const waitingCount = asking.length + (voiceAsks ? 1 : 0);
     const one = waitingCount === 1;
     const goingCount = going.length + aloneGoing.length + setupGoing.length;
     const doneCount = done.length + aloneDone.length + setupDone.length;
     // «На паузе» (docs/plans/projects-board.md, §6): held by a person, not going and not ended. One whose question
     // waits stands in «Ждёт вас».
-    const paused = (works ?? []).filter((work) => work.group === 'paused');
+    // A paused work names no project here: unfiltered only.
+    const paused = all ? (works ?? []).filter((work) => work.group === 'paused') : [];
     const now0 = gatewayNow(skew, tick);
     const whoOf = (item: ClientCardView): string | null => (item.from.system ? systemTitle(item.from.system, systems) : null);
     const setupLine = (row: SetupRow) => (
@@ -823,6 +867,56 @@ export function NowList() {
         />
     );
 
+    // «Задачи» as in the sketch (owner 18.12): the three parts always, each a framed group with its count, «Пусто» in an
+    // empty one; the hints only when all three are empty.
+    if (framed) {
+        const empty = <p class="k-tasks-empty">{tr.hub.tasksEmpty}</p>;
+        const nothing = waitingCount + goingCount + doneCount + paused.length === 0;
+        return (
+            <div class="k-face-works is-framed">
+                {said && <Note>{said}</Note>}
+                <Part title={t.waiting} count={waitingCount} quiet>
+                    <div class="k-tasks-group">
+                        {voiceAsks && <VoiceAsk one={false} main />}
+                        {asking.map((item, at) => (
+                            <AskCard key={item.id} item={item} one={false} main={at === 0 && !voiceAsks} who={whoOf(item)} skew={skew} onSaid={say} />
+                        ))}
+                        {waitingCount === 0 && empty}
+                    </div>
+                </Part>
+                <Part title={t.going} count={goingCount + paused.length} quiet>
+                    <div class="k-tasks-group">
+                        {going.map((item) => {
+                            if (item.from.kind === 'timer') return <TimerLine key={item.id} item={item} skew={skew} onSaid={say} />;
+                            const work = workOf(item);
+                            return <GoingLine key={item.id} item={item} work={work} job={jobOf(work)} now={now0} onSaid={say} />;
+                        })}
+                        {aloneGoing.map((entry) => (
+                            <JobLine key={`${entry.whose}:${entry.job.draft}`} entry={entry} jobs={jobs} others={aloneGoing.filter((other) => other !== entry)} />
+                        ))}
+                        {setupGoing.map(setupLine)}
+                        {paused.map((work) => (
+                            <PausedLine key={work.id} work={work} onSaid={say} />
+                        ))}
+                        {goingCount + paused.length === 0 && empty}
+                    </div>
+                </Part>
+                <Part title={t.doneToday} count={doneCount} quiet>
+                    <div class="k-tasks-group">
+                        {setupDone.map(setupLine)}
+                        {aloneDone.map((entry) => (
+                            <JobLine key={`${entry.whose}:${entry.job.draft}`} entry={entry} jobs={jobs} others={[]} />
+                        ))}
+                        {done.map((item) => (
+                            <DoneLine key={item.id} item={item} work={workOf(item)} skew={skew} />
+                        ))}
+                        {doneCount === 0 && empty}
+                    </div>
+                </Part>
+                {nothing && <TasksHints tools={(tools?.length ?? 0) > 0} />}
+            </div>
+        );
+    }
     return (
         <div class="k-face-works">
             {said && <Note>{said}</Note>}

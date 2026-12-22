@@ -140,6 +140,13 @@ const es: PartialTranslation<typeof ru> = {
     changeAction: 'Cambiar la contraseña',
     signOut: 'Cerrar sesión',
     signOutEverywhere: 'Cerrar sesión en todos',
+    tabPeople: 'Personas',
+    tabOutside: 'Fuera',
+    tabPermissions: 'Permisos',
+    permissionsMissing: (n: number) => `Sin permitir: ${n}`,
+    passwordTitle: 'Contraseña',
+    signOutTitle: 'Dónde tienes la sesión iniciada',
+    signOutAbout: 'El panel puede estar abierto también en tus otros dispositivos. «Cerrar sesión en todos» lo cierra en todos a la vez.',
     // «Home networks» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'Redes del hogar',
     homeNetworksAbout:

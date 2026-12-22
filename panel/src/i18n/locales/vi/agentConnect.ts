@@ -8,10 +8,8 @@ const words: PartialTranslation<typeof ru> = {
     address: 'Địa chỉ Agent',
     key: 'Khóa API',
     whereTitle: 'Lấy địa chỉ và khóa API ở đâu',
-    whereHermes:
-        'Trong Hermes, bật API server: API_SERVER_ENABLED=true và khóa API dài ít nhất 16 ký tự trong API_SERVER_KEY. Rồi chạy hermes gateway. Địa chỉ trên máy tính này là http://127.0.0.1:8642.',
-    whereOpenclaw:
-        'Trong OpenClaw, bật lối vào cho tác vụ bằng cài đặt gateway.http.endpoints.chatCompletions.enabled. Khóa API chính là token của cổng OpenClaw.',
+    whereHermes: 'Bật máy chủ API và đặt khóa API dài ít nhất 16 ký tự, rồi chạy hermes gateway. Địa chỉ trên máy tính này là http://127.0.0.1:8642.',
+    whereOpenclaw: 'Bật lối vào cho các tác vụ. Khóa API là token của cổng kết nối OpenClaw.',
     connect: 'Kiểm tra và kết nối',
     checking: 'Đang kiểm tra…',
     speakTitle: 'Để Agent cũng có thể tự lên tiếng',
@@ -51,8 +49,8 @@ const words: PartialTranslation<typeof ru> = {
     },
     boxes: {
         title: 'Máy nào',
-        hermes: 'Hermes',
-        hermesSub: 'Agent đầy đủ kèm trình duyệt. Nó chỉ chạy lệnh nguy hiểm sau khi bạn nói “có”.',
+        hermes: 'Agent đầy đủ',
+        hermesSub: 'Có trình duyệt. Lệnh nguy hiểm chỉ chạy sau khi bạn đồng ý.',
         light: 'Agent nhẹ',
         lightSub: 'Chiếm ít bộ nhớ và RAM hơn. Chỉ làm việc bằng lệnh.',
         ram: (size: string) => `RAM ${size}`,

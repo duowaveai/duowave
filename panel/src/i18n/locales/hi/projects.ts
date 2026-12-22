@@ -32,6 +32,7 @@ const hi: PartialTranslation<typeof ru> = {
     entryWorking: 'चल रहा है…',
     entryWaits: 'आपका इंतज़ार है',
     entrySkipped: 'छोड़ा गया',
+    entryYours: 'आपकी तरफ़ से',
     stepOf: (done: number, total: number) => `${done}/${total}`,
     openWork: 'काम खोलें',
     steps: 'स्टेप',

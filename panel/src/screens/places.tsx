@@ -404,6 +404,9 @@ function stepName(question: SenseStepNumbers['question']): string {
     switch (question) {
         case 'agent':
             return t.stepAgent;
+        case 'aim':
+        case 'act':
+            return t.stepAim;
         default:
             return t.stepSpeak;
     }
@@ -504,7 +507,9 @@ function JudgeOptions() {
                                 const time = (ms: number | null) => (ms === null ? '—' : ms < 1000 ? t.msShort(formatNumber(ms)) : seconds(ms));
                                 const sub = [t.stepTimes(time(step.medianMs), time(step.p95Ms), step.answers)];
                                 if (step.shadow) {
-                                    if (step.compared) sub.push(t.stepCompared(step.agreed, step.compared));
+                                    // `act` (and the old `aim`) in shadow is compared with what was done, the others with the main step.
+                                    const done = step.question === 'act' || step.question === 'aim';
+                                    if (step.compared) sub.push((done ? t.stepComparedDone : t.stepCompared)(step.agreed, step.compared));
                                     const missed = counted([
                                         [t.stepLate, step.late],
                                         [t.stepUnsure, step.unsure],

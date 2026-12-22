@@ -52,6 +52,7 @@ const words: PartialTranslation<typeof ru> = {
         'work.due': 'اس کا وقت آ گیا',
         'work.state': 'کام',
         'work.plan': 'منصوبہ',
+        'work.placed': 'منصوبے میں شامل',
         'work.made': 'بن گیا',
         'work.rule': 'ٹاسک کا اصول',
         'work.question': 'سوال',

@@ -374,7 +374,7 @@ async fn a_mac_whose_model_is_on_this_computer_gets_a_cloud_backup_by_itself_and
 
     // A cloud key, OpenAI's, whose models «Обновить» has listed (here written as it leaves them: no request out).
     let openai = add(&pc, &auth, json!({"preset": "openai"})).await;
-    let listed = json!(["gpt-5", "gpt-5-mini"]).to_string();
+    let listed = json!(["gpt-5.4", "gpt-5.4-mini"]).to_string();
     pc.app
         .db
         .with(|c| c.execute("UPDATE llm_providers SET models = ?2 WHERE id = ?1", rusqlite::params![openai, listed]))
@@ -383,11 +383,11 @@ async fn a_mac_whose_model_is_on_this_computer_gets_a_cloud_backup_by_itself_and
     message(key.json(&json!({"key": "sk-test-openai-0001"})), StatusCode::OK).await;
     assert!(until(5000, || pc.app.brain.view().choice.backup.is_some()).await, "the gateway sets the backup itself");
     let brain = message(pc.get("/api/v1/brain").header(auth.0.clone(), auth.1.clone()), StatusCode::OK).await;
-    assert_eq!(brain["choice"]["backup"], json!({"provider": openai, "model": "gpt-5-mini"}));
+    assert_eq!(brain["choice"]["backup"], json!({"provider": openai, "model": "gpt-5.4-mini"}));
     assert_eq!(brain["choice"]["backupBy"], "gateway");
     let note = brain["note"]["text"].as_str().unwrap_or_default();
     assert_eq!(brain["note"]["kind"], "backupAuto", "{note}");
-    assert!(note.contains("gpt-5-mini (OpenAI)") && note.contains("могут стоить денег"), "{note}");
+    assert!(note.contains("gpt-5.4-mini (OpenAI)") && note.contains("могут стоить денег"), "{note}");
     // A cloud backup behind the model at home: what the model reads may leave the house now.
     assert!(pc.app.dialog.in_cloud(), "folders without their tick closed, questions in words need the switch");
     assert!(pc.app.bus.files().expect("the folders").leaving().1, "the panel's amber");
@@ -398,7 +398,7 @@ async fn a_mac_whose_model_is_on_this_computer_gets_a_cloud_backup_by_itself_and
     ollama.close().await;
     pc.app.pc.builtin.check().await;
     let slot = BrainSource::slot(&*pc.app.brain, ModelProfile::Fast).unwrap();
-    assert_eq!((slot.provider.as_str(), slot.model.as_str(), slot.cloud), (openai.as_str(), "gpt-5-mini", true));
+    assert_eq!((slot.provider.as_str(), slot.model.as_str(), slot.cloud), (openai.as_str(), "gpt-5.4-mini", true));
     let row = now(&helpers(&pc, &auth).await, "model").clone();
     assert_eq!(
         (row["by"].as_str(), row["name"].as_str(), row["first"].as_bool(), row["why"].as_str()),

@@ -270,14 +270,9 @@ async fn run(
     if let (Some(card), Some(chat)) = (outcome.card.clone(), deps.parts.talk.chat()) {
         chat.note_skill_card(&deps.origin.device, card);
     }
-    // The skill's commands for a station (the weather on its display) have nowhere to go here: its words do.
-    let content = outcome.data.or(outcome.speech).unwrap_or_else(|| "done".into());
-    // Headlines are other people's text: after them the model is offered nothing that acts.
-    Ok(if intent.capability == CapabilityName::News {
-        ToolOutcome::tainted(content)
-    } else {
-        ToolOutcome::from(content)
-    })
+    // The skill's commands for a station (the weather on its display) have nowhere to go here: its words do — a
+    // lookup's to the model, an act's said as its own line.
+    Ok(outcome.into_tool(intent.capability))
 }
 
 #[cfg(test)]

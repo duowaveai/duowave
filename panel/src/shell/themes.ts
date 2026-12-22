@@ -354,8 +354,9 @@ export function backgroundOf(theme: Theme, mode: Mode, id?: string | null): Them
 
 /**
  * Glass surfaces of one mode, shared by «Стекло» and voice themes on glass (theme-colors.ts derives the same names).
- * A surface is see-through only where ui/glass-material.css blurs what is under it. The widgets on the desk and the
- * dotted stage that shows a widget keep today's opaque look (`widget-bg`, `stage-bg`, `stage-dot`).
+ * A surface is see-through only where ui/glass-material.css blurs what is under it. The desk's widgets are frosted there
+ * (docs/plans/desk-widgets.md); `widget-bg` is the sheet of an app's window and of a widget in «Минимал», and the dotted
+ * stage that shows a widget keeps today's opaque look (`stage-bg`, `stage-dot`).
  */
 const GLASS_LIGHT: Palette = {
     ...MINIMAL.palette.light,
@@ -399,7 +400,7 @@ const GLASS_LIGHT: Palette = {
     'label-bg': 'rgba(255, 255, 255, 0.72)',
     'label-border': 'rgba(255, 255, 255, 0.6)',
     orbit: 'rgba(17, 17, 17, 0.14)',
-    // Kept as today: the widgets, the stage that shows a widget, and the desk's dots (a touch darker over a gradient)
+    // An app window's sheet, the stage that shows a widget, and the desk's dots (a touch darker over a gradient)
     'widget-bg': '#FFFFFF',
     'stage-bg': '#FDFCFC',
     'stage-dot': '#E4E0DB',

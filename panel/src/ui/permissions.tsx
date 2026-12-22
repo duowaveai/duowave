@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { type PermissionItem, type PermissionRow, type PermissionsView, api, problemOf } from '../api';
 import { tr } from '../i18n';
+import appIcon from './guide-app-icon.png';
 import './permissions.css';
 
 /** Строке ещё нужно разрешение: система отказала или ещё не спрашивала. `unknown` не мешает никому. */
@@ -69,6 +70,8 @@ export function usePermissions(active = true): Permissions {
                 setView(await api.askPermission(row.item));
             } else if (action === 'open') {
                 setView(await api.openPermission(row.item, view?.os === 'mac'));
+            } else if (view?.os === 'linux') {
+                setView(await api.allowPermission(row.item));
             } else {
                 await api.allowWindowsFirewall();
                 setRound((now) => now + 1);
@@ -101,6 +104,20 @@ const ICONS: Record<PermissionItem, preact.ComponentChildren> = {
         </>
     ),
     firewall: <path d="M12 3l7.5 3v5.5c0 4.5-3.2 8.2-7.5 9.5-4.3-1.3-7.5-5-7.5-9.5V6z" />,
+    notifications: <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2.2 2.2 0 0 0 4 0" />,
+    accessibility: (
+        <>
+            <circle cx="12" cy="4.5" r="1.8" />
+            <path d="M5 8.5l7 1.5 7-1.5M12 10v4.5M12 14.5l-3 6M12 14.5l3 6" />
+        </>
+    ),
+    screenRecording: (
+        <>
+            <rect x="3" y="4.5" width="18" height="12" rx="2" />
+            <circle cx="12" cy="10.5" r="2.5" />
+            <path d="M8 20h8" />
+        </>
+    ),
     networkProfile: (
         <>
             <circle cx="12" cy="12" r="9" />
@@ -130,6 +147,12 @@ function title(row: PermissionRow): string {
             return t.firewall;
         case 'networkProfile':
             return t.networkProfile;
+        case 'notifications':
+            return t.notifications;
+        case 'accessibility':
+            return t.accessibility;
+        case 'screenRecording':
+            return t.screenRecording;
     }
 }
 
@@ -141,9 +164,15 @@ function why(row: PermissionRow, os: PermissionsView['os']): string {
         case 'microphone':
             return os === 'windows' && row.state === 'denied' ? t.microphoneWhyWindows : t.microphoneWhy;
         case 'firewall':
-            return t.firewallWhy;
+            return os === 'linux' ? t.firewallWhyLinux : t.firewallWhy;
         case 'networkProfile':
             return t.networkProfileWhy((row.networks ?? []).join('», «'));
+        case 'notifications':
+            return t.notificationsWhy;
+        case 'accessibility':
+            return t.accessibilityWhy;
+        case 'screenRecording':
+            return t.screenRecordingWhy;
     }
 }
 
@@ -157,6 +186,7 @@ function steps(row: PermissionRow, os: PermissionsView['os'], waiting: boolean):
         if (row.item === 'firewall') return t.stepsFirewall;
         return null;
     }
+    if (os === 'linux' && row.item === 'firewall') return t.stepsFirewallLinux;
     if (os === 'mac' && (row.state === 'denied' || waiting)) return t.noWindowMac;
     return null;
 }
@@ -166,26 +196,32 @@ function label(action: PermissionRow['action']): string {
     return action === 'ask' ? t.ask : action === 'allowFirewall' ? t.allowFirewall : t.open;
 }
 
-/** Кнопки по месту: в первых шагах — их капсулы, в пульте — его кнопки. */
+/** Buttons by place: the onboarding draws with the kit (decision 31), the settings with the panel's own buttons. */
 const BUTTONS = {
-    onb: { main: 'dw-btn dw-btn-accent', light: 'dw-btn dw-btn-light', quiet: 'btn-ghost' },
+    onb: { main: 'k-btn k-btn-sm k-btn-accent', light: 'k-btn k-btn-sm', quiet: 'k-btn k-btn-sm k-btn-ghost' },
     panel: { main: 'btn btn-main btn-sm', light: 'btn btn-plain btn-sm', quiet: 'btn btn-plain btn-sm' },
 };
 
 /**
  * Строки разрешений. `items` — какие показать и в каком порядке (по умолчанию все); `order` — по очереди: кнопка
  * следующей строки появляется, когда у предыдущей есть ответ (шаг «Разрешения» на Mac). `look` — где стоят строки.
+ * `pictures`: each row shows a drawing of the system's own window and where to press instead of its icon, the button
+ * under the text (the onboarding's «Доступы», decision 33). `why`: a row's own line in place of the usual one.
  */
 export function PermissionRows({
     perms,
     items,
     order = false,
     look = 'panel',
+    pictures = false,
+    why: whyOwn,
 }: {
     perms: Permissions;
     items?: PermissionItem[];
     order?: boolean;
     look?: 'onb' | 'panel';
+    pictures?: boolean;
+    why?: Partial<Record<PermissionItem, string>>;
 }) {
     const t = tr.permissions;
     const buttons = BUTTONS[look];
@@ -204,47 +240,61 @@ export function PermissionRows({
                 const turn = !blocked;
                 if (order && needs(row) && !waiting) blocked = true;
                 const hint = can ? steps(row, view.os, waiting) : null;
-                return (
-                    <div key={row.item} class={`perm-row${row.state === 'granted' ? ' is-ok' : ''}`}>
-                        <span class="perm-icon">
-                            <Icon item={row.item} />
+                const side =
+                    row.state === 'granted' ? (
+                        <span class="perm-ok">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M5 12.5l4.5 4.5L19 7.5" />
+                            </svg>
+                            {t.granted}
                         </span>
+                    ) : waiting ? (
+                        <span class="perm-wait" role="status">
+                            <span class="perm-spin" aria-hidden="true" />
+                            {t.waiting}
+                        </span>
+                    ) : can && row.action && turn ? (
+                        <button
+                            type="button"
+                            class={`${row.action === 'ask' ? buttons.main : buttons.light} perm-btn`}
+                            disabled={perms.busy !== null}
+                            aria-busy={perms.busy === row.item || undefined}
+                            onClick={() => void perms.act(row)}
+                        >
+                            {label(row.action)}
+                        </button>
+                    ) : null;
+                // Ждём ответа, а окна, может быть, не было: настройки — здесь же, тише кнопки.
+                const again = can && waiting && view.os === 'mac' && (
+                    <button type="button" class={`${buttons.quiet} perm-link`} onClick={() => void perms.act(row, 'open')}>
+                        {t.open}
+                    </button>
+                );
+                return (
+                    <div key={row.item} class={`perm-row${row.state === 'granted' ? ' is-ok' : ''}${pictures ? ' has-pic k-card' : ''}`}>
+                        {pictures ? (
+                            <PermissionPicture item={row.item} os={view.os} action={row.action} done={row.state === 'granted'} />
+                        ) : (
+                            <span class="perm-icon">
+                                <Icon item={row.item} />
+                            </span>
+                        )}
                         <span class="perm-text">
                             <b>{title(row)}</b>
-                            <span class="perm-why">{why(row, view.os)}</span>
+                            <span class="perm-why">{whyOwn?.[row.item] ?? why(row, view.os)}</span>
                             {hint && <span class="perm-hint">{hint}</span>}
-                            {/* Ждём ответа, а окна, может быть, не было: настройки — здесь же, тише кнопки. */}
-                            {can && waiting && view.os === 'mac' && (
-                                <button type="button" class={`${buttons.quiet} perm-link`} onClick={() => void perms.act(row, 'open')}>
-                                    {t.open}
-                                </button>
+                            {pictures ? (
+                                (side || again) && (
+                                    <span class="perm-act">
+                                        {side}
+                                        {again}
+                                    </span>
+                                )
+                            ) : (
+                                again
                             )}
                         </span>
-                        <span class="perm-side">
-                            {row.state === 'granted' ? (
-                                <span class="perm-ok">
-                                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                                        <path d="M5 12.5l4.5 4.5L19 7.5" />
-                                    </svg>
-                                    {t.granted}
-                                </span>
-                            ) : waiting ? (
-                                <span class="perm-wait" role="status">
-                                    <span class="perm-spin" aria-hidden="true" />
-                                    {t.waiting}
-                                </span>
-                            ) : can && row.action && turn ? (
-                                <button
-                                    type="button"
-                                    class={`${row.action === 'ask' ? buttons.main : buttons.light} perm-btn`}
-                                    disabled={perms.busy !== null}
-                                    aria-busy={perms.busy === row.item || undefined}
-                                    onClick={() => void perms.act(row)}
-                                >
-                                    {label(row.action)}
-                                </button>
-                            ) : null}
-                        </span>
+                        {!pictures && <span class="perm-side">{side}</span>}
                     </div>
                 );
             })}
@@ -342,5 +392,149 @@ export function SystemPrompt({ item }: { item: 'localNetwork' | 'microphone' }) 
             </div>
             <figcaption class="small">{t.pictureCaption}</figcaption>
         </figure>
+    );
+}
+
+// ─── Small drawings of the system's windows (the onboarding's «Доступы», decision 33) ──────────────────────
+
+/** Which line of the System Settings sidebar is lit: «Уведомления» stands high, «Конфиденциальность» lower. */
+const SIDE_LIT: Partial<Record<PermissionItem, number>> = { notifications: 1 };
+
+/** A row of the list in the drawing: an app's icon, its name as a line, a switch that is off. */
+function OtherRow({ y }: { y: number }) {
+    return (
+        <g>
+            <rect class="pp-row" x="52" y={y} width="100" height="18" rx="5" />
+            <rect class="pp-app" x="57" y={y + 4} width="10" height="10" rx="2.5" />
+            <rect class="pp-line" x="72" y={y + 7.5} width="34" height="3.5" rx="1.75" />
+            <rect class="pp-sw-off" x="132" y={y + 5} width="15" height="8" rx="4" />
+            <circle class="pp-knob" cx="136" cy={y + 9} r="3" />
+        </g>
+    );
+}
+
+/** The mouse pointer, its tip at 0,0. */
+function Pointer({ x, y }: { x: number; y: number }) {
+    return (
+        <g transform={`translate(${x} ${y})`}>
+            <path class="pp-cursor" d="M0 0l9.5 5.8-4.2.9 2.5 4.7-1.8.9-2.5-4.7L0 10.4z" />
+        </g>
+    );
+}
+
+/**
+ * A small schematic drawing of the window the system shows for an item, and where to press. A Mac asking for the
+ * microphone shows its own alert: the pointer goes to «Разрешить». On Linux it is the system's password window (the
+ * firewall's allowance). Every other case is the settings' list (System Settings on a Mac, «Параметры» on Windows) with DuoWave's own row, whose switch the pointer turns on in a loop. Done:
+ * the switch stays on. Colours are the panel's own: it is a picture of where to press, not a copy of the system.
+ */
+export function PermissionPicture({
+    item,
+    os,
+    action,
+    done = false,
+}: {
+    item: PermissionItem;
+    os: PermissionsView['os'];
+    action?: PermissionRow['action'];
+    done?: boolean;
+}) {
+    const mac = os !== 'windows';
+    const live = done ? '' : ' is-live';
+    if (mac && action === 'ask' && (item === 'microphone' || item === 'localNetwork')) {
+        return (
+            <svg class={`perm-pic is-prompt${done ? ' is-done' : live}`} viewBox="0 0 160 100" aria-hidden="true">
+                <rect class="pp-desk" x=".5" y=".5" width="159" height="99" rx="10" />
+                <rect class="pp-alert" x="28" y="8" width="104" height="84" rx="14" />
+                <rect class={`pp-prompt-icon is-${item}`} x="40" y="17" width="20" height="20" rx="5" />
+                <g class="pp-prompt-glyph" transform="translate(43 20) scale(.58)">
+                    {ICONS[item]}
+                </g>
+                <rect class="pp-badge" x="54" y="30" width="10" height="10" rx="3" />
+                <rect class="pp-head" x="40" y="45" width="78" height="4.5" rx="2.25" />
+                <rect class="pp-head" x="40" y="53" width="58" height="4.5" rx="2.25" />
+                <rect class="pp-line" x="40" y="62" width="70" height="3" rx="1.5" />
+                <rect class="pp-btn" x="38" y="72" width="40" height="12" rx="6" />
+                <rect class="pp-allow" x="82" y="72" width="40" height="12" rx="6" />
+                {!done && (
+                    <g class="pp-move">
+                        <Pointer x={108} y={79} />
+                    </g>
+                )}
+            </svg>
+        );
+    }
+    if (os === 'linux') {
+        // Linux has no list of switches: one password window of the system (polkit) lets DuoWave in, the pointer on
+        // its confirm button.
+        return (
+            <svg class={`perm-pic is-prompt${done ? ' is-done' : live}`} viewBox="0 0 160 100" aria-hidden="true">
+                <rect class="pp-desk" x=".5" y=".5" width="159" height="99" rx="10" />
+                <rect class="pp-alert" x="24" y="10" width="112" height="80" rx="10" />
+                <g class="pp-glyph" transform="translate(36 19) scale(.58)">
+                    <rect x="5" y="11" width="14" height="10" rx="2.5" />
+                    <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+                </g>
+                <rect class="pp-head" x="54" y="21" width="66" height="4.5" rx="2.25" />
+                <rect class="pp-line" x="54" y="30" width="52" height="3" rx="1.5" />
+                <rect class="pp-row" x="36" y="44" width="88" height="14" rx="4" />
+                {[0, 1, 2, 3, 4, 5].map((index) => (
+                    <circle key={index} class="pp-head" cx={44 + index * 7} cy="51" r="1.8" />
+                ))}
+                <rect class="pp-btn" x="44" y="68" width="38" height="12" rx="6" />
+                <rect class="pp-allow" x="86" y="68" width="38" height="12" rx="6" />
+                {!done && (
+                    <g class="pp-move">
+                        <Pointer x={110} y={75} />
+                    </g>
+                )}
+            </svg>
+        );
+    }
+    const lit = SIDE_LIT[item] ?? 3;
+    return (
+        <svg class={`perm-pic is-list${mac ? '' : ' is-windows'}${done ? ' is-done' : live}`} viewBox="0 0 160 100" aria-hidden="true">
+            <rect class="pp-win" x=".5" y=".5" width="159" height="99" rx={mac ? 10 : 6} />
+            {mac ? (
+                <>
+                    <path class="pp-side" d="M10.5 .5H44v99H10.5a10 10 0 0 1-10-10v-79a10 10 0 0 1 10-10z" />
+                    <circle class="pp-tl is-r" cx="9" cy="9" r="2.6" />
+                    <circle class="pp-tl is-y" cx="16" cy="9" r="2.6" />
+                    <circle class="pp-tl is-g" cx="23" cy="9" r="2.6" />
+                </>
+            ) : (
+                <path class="pp-winbar" d="M124 8.5h6M137 6h5v5h-5zM149 6l5 5M154 6l-5 5" />
+            )}
+            {[0, 1, 2, 3, 4, 5].map((index) => {
+                const y = 22 + index * 11;
+                return index === lit ? (
+                    <g key={index}>
+                        <rect class={mac ? 'pp-sel' : 'pp-sel-win'} x={mac ? 4 : 3} y={y - 3.5} width={mac ? 36 : 38} height="10.5" rx={mac ? 4 : 3} />
+                        {!mac && <rect class="pp-sel-bar" x="4" y={y - 1.5} width="2" height="6.5" rx="1" />}
+                        <rect class={mac ? 'pp-sel-line' : 'pp-line'} x="9" y={y} width="24" height="3.5" rx="1.75" />
+                    </g>
+                ) : (
+                    <rect key={index} class="pp-line" x="9" y={y} width={[26, 20, 24, 22, 18, 25][index]} height="3.5" rx="1.75" />
+                );
+            })}
+            <g class="pp-glyph" transform="translate(52 7) scale(.58)">
+                {ICONS[item]}
+            </g>
+            <rect class="pp-head" x="70" y="11.5" width="46" height="5" rx="2.5" />
+            <OtherRow y={28} />
+            <rect class="pp-row pp-target" x="52" y="50" width="100" height="18" rx="5" />
+            <image href={appIcon} x="57" y="54" width="10" height="10" />
+            <text class="pp-name" x="71" y="61.6">
+                DuoWave
+            </text>
+            <rect class="pp-sw" x="132" y="55" width="15" height="8" rx="4" />
+            <circle class="pp-knob pp-knob-move" cx="136" cy="59" r="3" />
+            <OtherRow y={72} />
+            {!done && (
+                <g class="pp-move">
+                    <Pointer x={141} y={60} />
+                </g>
+            )}
+        </svg>
     );
 }

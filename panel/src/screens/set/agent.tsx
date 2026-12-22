@@ -11,17 +11,18 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { AgentLinkView, OwnAgentStatus, SetView, api, can, problemOf } from '../../api';
 import { tr } from '../../i18n';
-import { KAgent, KFolder, KGlobe, KModel, KPlug } from '../../kit/icons';
+import { KAgent, KFolder, KGlobe, KModel, KPlug, KSparkle } from '../../kit/icons';
+import { useFineMode } from '../../shell/dev';
 import { Button, Progress, Row, Section, SkeletonRows, StatusDot, Tile, type Tone } from '../../kit/parts';
 import { usePanel } from '../../shell/context';
 import { ask } from '../../ui/confirm';
 import { MoreMenu, type SheetMenuItem } from '../../ui/sheet';
 import { AgentConnectSheet, ownAgentLine, ownAgentNeeds, useAgentLinks, useOwnAgent } from '../agent-connect';
 import { AgentLinkWindow, ConnectionTile, Problem } from '../connectors';
+import { HowExample } from '../how-example';
 import { connectedApart, ownAgentMoving, ownAgentPercent, ownAgentShown } from '../own-agent-model';
 import { useWorkSystems } from '../work-folders';
 import { BoxesSection, MachineRows, RightsSection, useAgentMachine, useAgentRights } from './agent-machine';
-import { SetsSection } from './agent-sets';
 import { SkillsSection } from './agent-skills';
 import { TakersSection } from './agent-takers';
 import '../../kit/areas/set-agent.css';
@@ -64,6 +65,7 @@ export function AgentPage() {
     const t = tr.setAgent;
     const own = tr.agentConnect.own;
     const panel = usePanel();
+    const fine = useFineMode();
     const read = useOwnAgent();
     const agents = useAgentLinks();
     const systems = useWorkSystems(can('settings.edit'));
@@ -76,6 +78,15 @@ export function AgentPage() {
     const [opened, setOpened] = useState<string | null>(null);
     // The home's sets as «Наборы» read them: «Скиллы» names the set of a skill and rereads when one switches.
     const [sets, setSets] = useState<SetView[]>([]);
+    // «Наборы» moved to «Мои» (docs/plans/simpler-hub.md, stage 3): the page reads them only to name a skill's set.
+    useEffect(() => {
+        if (!can('settings.edit')) return;
+        const abort = new AbortController();
+        api.sets()
+            .then((read) => !abort.signal.aborted && setSets(read.sets))
+            .catch(() => undefined);
+        return () => abort.abort();
+    }, [panel.version]);
     const status = read.status;
     // The machine's RAM, disk and logs, and the rights as a choice (stage 10, items 2 and 3): only where the gateway has them.
     const machineOn = mayManage && read.known && !!status && ownAgentShown(status);
@@ -202,7 +213,33 @@ export function AgentPage() {
                 {note && <p class="k-set-agent-note">{note}</p>}
                 {needs && <p class="k-set-agent-note">{needs}</p>}
             </div>
+            <HowExample kind="agent" />
             <Problem text={error} />
+            {/* Variant А (docs/plans/simpler-hub.md, decision 18): under the agent's card the simple agent, which is
+                always there as the backup, and «Чутьё» among the fine settings. */}
+            <Section group>
+                <Row
+                    icon={
+                        <Tile>
+                            <KAgent size={16} />
+                        </Tile>
+                    }
+                    title={tr.hub.simpleAgent}
+                    sub={tr.hub.simpleAgentSub}
+                />
+                {fine && can('journal.view') && (
+                    <Row
+                        icon={
+                            <Tile>
+                                <KSparkle size={16} />
+                            </Tile>
+                        }
+                        title={tr.hub.senseRow}
+                        sub={tr.one.pages.sense.lead}
+                        onClick={() => panel.go('settings', 'sense')}
+                    />
+                )}
+            </Section>
             {mayManage && !read.known && <SkeletonRows rows={3} icon label={t.reading} />}
 
             {mayManage && read.known && here && (
@@ -225,10 +262,10 @@ export function AgentPage() {
                                     <KModel size={16} />
                                 </Tile>
                             }
-                            title={tr.one.pages.model.title}
+                            title={tr.one.pages.thinking.title}
                             value={t.modelSame}
                             compact
-                            onClick={() => panel.go('settings', 'model')}
+                            onClick={() => panel.go('settings', 'thinking')}
                         />
                         <MachineRows machine={machine} logIcon={terminal()} />
                     </Section>
@@ -291,7 +328,6 @@ export function AgentPage() {
                 </Section>
             )}
 
-            {can('settings.edit') && <SetsSection onRead={setSets} />}
             {can('settings.edit') && <SkillsSection sets={sets} />}
 
             {removable && mayLink && (

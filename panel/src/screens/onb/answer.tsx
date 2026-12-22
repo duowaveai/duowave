@@ -34,6 +34,9 @@ import { inviteCode } from '../../invite-code';
 import { usePanel } from '../../shell/context';
 import { NoArrival, linkActive, restoreLink, useSpeakerLink } from './speaker';
 import { useOnboarding, useStepNav } from './nav';
+import { pageOnPress } from '../../ui/open-page';
+import { Button, Input } from '../../kit/parts';
+import { Said } from './brain';
 import '../../ui/onboarding-canvas.css';
 import '../../ui/onb-connect.css';
 
@@ -177,6 +180,10 @@ export function AnswerStep() {
     /** Вход идёт: его начало, провайдер и имя сервиса для строк («Откройте DuoWave…»). */
     const [signin, setSignin] = useState<{ start: SignInStart; provider: string; service: string } | null>(null);
     const [pasted, setPasted] = useState('');
+    /** «Не вернулось само?» pressed: the field for a code or an address shows. */
+    const [manual, setManual] = useState(false);
+    /** «Есть код приглашения?» pressed: the invite field shows. */
+    const [inviteOpen, setInviteOpen] = useState(false);
     /** Что вписано в поле кода приглашения. */
     const [inviteDraft, setInviteDraft] = useState('');
     const [restoring, setRestoring] = useState(false);
@@ -271,18 +278,19 @@ export function AnswerStep() {
      * шлюза. Код приглашения, если он вписан, шлюз приложит к входу DuoWave сам.
      */
     const signIn = (which: SignInPath) => {
-        const page = window.open('about:blank', '_blank');
-        if (page) page.opener = null;
+        // In the app the page opens in the system browser (ui/open-page.ts): a blank window there is refused.
+        const page = pageOnPress();
         const service = presetOf(which)?.signIn?.with ?? (which === DUOWAVE ? t.optDuowave : t.optOpenRouter);
         void work(async () => {
             try {
                 const provider = view?.providers.find((entry) => entry.preset === which) ?? (await modelGate.addProvider({ preset: which }));
                 const start = await modelGate.signInProvider(provider.id);
                 setPasted('');
+                setManual(false);
                 setSignin({ start, provider: provider.id, service });
-                if (page && !page.closed) page.location.href = start.url;
+                page.open(start.url);
             } catch (e) {
-                page?.close();
+                page.close();
                 throw e;
             }
         });
@@ -448,8 +456,6 @@ export function AnswerStep() {
         ...(only ? [] : [{ id: 'local' as const, title: t.optLocal, sub: t.optLocalSub }]),
     ];
     const invited = !!view?.invite;
-    /** DuoWave ещё не вошёл и кода нет: сначала «Есть код приглашения?», кнопка ряда — не нужна. */
-    const askCode = path === 'duowave' && !signed && !invited;
     const actions: Record<ModelPath, string> = {
         duowave: invited ? t.actDuowaveGift : t.actDuowave,
         openrouter: t.actSignIn,
@@ -533,85 +539,91 @@ export function AnswerStep() {
                                 </button>
                             ))}
                         </div>
-                        {!askCode && (
-                            <button type="button" class="dw-btn dw-btn-lg dw-btn-dark" disabled={busy || held || !mayModel || !view} onClick={act}>
-                                {busy && !keyOpen ? t.checkingModel : signed ? t.actDone : actions[path]}
-                            </button>
-                        )}
+                        <button type="button" class="dw-btn dw-btn-lg dw-btn-dark" disabled={busy || held || !mayModel || !view} onClick={act}>
+                            {busy && !keyOpen ? t.checkingModel : signed ? t.actDone : actions[path]}
+                        </button>
                     </div>
 
-                    {/* Страница сервиса — большой кнопкой, а не мелкой ссылкой в строке: после «Получить подарок» было не
-                        понять, что дальше её надо открыть (замечание 7 проверки шага 11). */}
+                    {/* A sign-in is one press (decision 35): the page opened at the press, here the wait with a spinner
+                        and «Открыть ещё раз»; the field for a code or an address only under «Не вернулось само?». */}
                     {signin && (
-                        <div class="onb-cx-btns">
-                            <a class="dw-btn dw-btn-lg dw-btn-accent" href={signin.start.url} target="_blank" rel="noopener noreferrer">
-                                {tr.ui.signInOpen(signin.service)}
-                            </a>
-                            <span class="small">
-                                {signin.start.mode === 'code'
-                                    ? tr.ui.signInSayCode(signin.service)
-                                    : signin.start.mode === 'address'
-                                      ? tr.ui.signInSayAddress(signin.service)
-                                      : tr.ui.signInSayHere(signin.service)}
-                            </span>
-                        </div>
-                    )}
-                    {signin && (
-                        <div class="onb-cx-form">
-                            <input
-                                class="input"
-                                autocomplete="off"
-                                aria-label={signin.start.mode === 'code' ? tr.ui.signInCodeFrom(signin.service) : tr.ui.signInAddressAfter}
-                                placeholder={
-                                    signin.start.mode === 'code'
-                                        ? tr.ui.signInCodeFrom(signin.service)
-                                        : signin.start.mode === 'address'
-                                          ? tr.ui.signInAddressAfter
-                                          : tr.ui.signInPlaceholderHere
+                        <div class="onb-wait">
+                            <Said
+                                mark="busy"
+                                title={tr.onbBrain.step.waitTitle(signin.service)}
+                                note={tr.onbBrain.step.waitNote}
+                                end={
+                                    <Button size="sm" href={signin.start.url} target="_blank">
+                                        {tr.onbBrain.step.openAgain}
+                                    </Button>
                                 }
-                                value={pasted}
-                                onInput={(e) => setPasted((e.target as HTMLInputElement).value)}
                             />
-                            <button type="button" class="dw-btn dw-btn-light" disabled={!pasted.trim() || busy} onClick={finishSignIn}>
-                                {tr.ui.signInFinish}
-                            </button>
+                            {!manual ? (
+                                <button type="button" class="k-link k-link-button k-sub onb-wait-manual" onClick={() => setManual(true)}>
+                                    {tr.onbBrain.step.manual}
+                                </button>
+                            ) : (
+                                <form
+                                    class="onb-inline-form onb-wait-manual"
+                                    onSubmit={(e) => {
+                                        e.preventDefault();
+                                        if (pasted.trim() && !busy) finishSignIn();
+                                    }}
+                                >
+                                    <Input
+                                        autocomplete="off"
+                                        aria-label={signin.start.mode === 'code' ? tr.ui.signInCodeFrom(signin.service) : tr.ui.signInAddressAfter}
+                                        placeholder={
+                                            signin.start.mode === 'code'
+                                                ? tr.ui.signInCodeFrom(signin.service)
+                                                : signin.start.mode === 'address'
+                                                  ? tr.ui.signInAddressAfter
+                                                  : tr.ui.signInPlaceholderHere
+                                        }
+                                        value={pasted}
+                                        onInput={(e) => setPasted((e.target as HTMLInputElement).value)}
+                                    />
+                                    <Button type="submit" disabled={!pasted.trim() || busy}>
+                                        {tr.ui.signInFinish}
+                                    </Button>
+                                </form>
+                            )}
                         </div>
                     )}
 
-                    {/* DuoWave: сначала код приглашения — до входа, как на шаге «Кто думает»; кода нет — «Подключить без
-                        кода» сразу открывает сайт. Код вписан — кнопка в ряду: «Получить подарок». */}
+                    {/* DuoWave: the row's button signs in at once; the invite code is folded, off the normal path. */}
                     {path === 'duowave' && !signed && !signin && invited && <p class="small onb-cx-p">{t.duowaveGiftNote}</p>}
-                    {askCode && !signin && (
+                    {path === 'duowave' && !signed && !signin && !invited && (
                         <>
-                            <p class="small onb-cx-p">
-                                <b>{t.inviteAsk}</b> {t.inviteWhy}
-                            </p>
-                            <form
-                                class="onb-cx-form"
-                                onSubmit={(e) => {
-                                    e.preventDefault();
-                                    if (inviteDraft.trim() && !busy) saveInvite();
-                                }}
-                            >
-                                <input
-                                    class="input"
-                                    autocomplete="off"
-                                    spellcheck={false}
-                                    aria-label={t.inviteLabel}
-                                    placeholder={t.invitePlaceholder}
-                                    value={inviteDraft}
-                                    onInput={(e) => setInviteDraft((e.target as HTMLInputElement).value)}
-                                />
-                                <button type="submit" class="dw-btn dw-btn-dark" disabled={!inviteDraft.trim() || busy || held || !mayModel}>
-                                    {t.inviteSave}
+                            {!inviteOpen ? (
+                                <button type="button" class="k-link k-link-button k-sub" onClick={() => setInviteOpen(true)}>
+                                    {t.inviteAsk}
                                 </button>
-                            </form>
-                            <div class="onb-cx-btns">
-                                <button type="button" class="dw-btn dw-btn-light" disabled={busy || held || !mayModel || !view} onClick={() => signIn('duowave')}>
-                                    {busy ? t.checkingModel : t.actDuowaveNoCode}
-                                </button>
-                                <span class="small">{t.duowaveNote}</span>
-                            </div>
+                            ) : (
+                                <>
+                                    <p class="small onb-cx-p">{t.inviteWhy}</p>
+                                    <form
+                                        class="onb-cx-form"
+                                        onSubmit={(e) => {
+                                            e.preventDefault();
+                                            if (inviteDraft.trim() && !busy) saveInvite();
+                                        }}
+                                    >
+                                        <input
+                                            class="input"
+                                            autocomplete="off"
+                                            spellcheck={false}
+                                            aria-label={t.inviteLabel}
+                                            placeholder={t.invitePlaceholder}
+                                            value={inviteDraft}
+                                            onInput={(e) => setInviteDraft((e.target as HTMLInputElement).value)}
+                                        />
+                                        <button type="submit" class="dw-btn dw-btn-dark" disabled={!inviteDraft.trim() || busy || held || !mayModel}>
+                                            {t.inviteSave}
+                                        </button>
+                                    </form>
+                                </>
+                            )}
                         </>
                     )}
 

@@ -129,6 +129,7 @@ fn said_by(text: &str, who: &Principal) -> Task {
         timer: false,
         speaker: false,
         at: now_ms(),
+        turn: None,
     }
 }
 

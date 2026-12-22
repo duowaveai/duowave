@@ -96,6 +96,13 @@ const vi: PartialTranslation<typeof ru> = {
     thinkApplied: 'Xong. Nó suy nghĩ như vậy từ câu hỏi tiếp theo.',
     modelSub: 'Tài khoản AI và Mô hình dự phòng',
     allSettings: 'Tất cả cài đặt của nhân vật, Bộ nhớ và Từ khóa đánh thức',
+    quickTitle: (name: string) => `Cài đặt nhanh: ${name}`,
+    quickPersona: 'Nhân vật',
+    quickThinking: 'Suy nghĩ',
+    quickLanguage: 'Ngôn ngữ',
+    quickHistory: 'Lịch sử trò chuyện',
+    quickCan: (name: string) => `Những gì ${name} được làm`,
+    quickAll: (name: string) => `Tất cả cài đặt: ${name}`,
 };
 
 export default vi;

@@ -54,7 +54,6 @@ const words: PartialTranslation<typeof ru> = {
     handing: 'Đang gửi…',
     redo: 'Làm lại',
     newWidget: 'Tiện ích mới',
-    newWidgetCap: 'nói cần hiển thị gì, tôi sẽ vẽ cho',
 
     // draft-preview
     callFailed: (fn: string) => `${fn} gặp lỗi`,

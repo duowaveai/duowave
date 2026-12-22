@@ -17,7 +17,7 @@ import { Button, Field, Input, Note, SkeletonRows } from '../kit/parts';
 import { QrImage } from '../ui/qr-image';
 import { Sheet } from '../ui/sheet';
 import { Step, Steps } from '../ui/steps';
-import { windowKey } from '../window-key';
+import { pageOnPress } from '../ui/open-page';
 import { CodesSetup, RecoveryCodes, outsideAddress } from './outside-access';
 import '../kit/areas/set-home.css';
 
@@ -173,29 +173,17 @@ function RelayStep({
         setProblem(null);
         setOpened(false);
         setStarting(true);
-        // The window opens now, on the press: one opened after the hub's answer is a popup to the browser. The DuoWave
-        // app refuses a blank window and opens every other site in the browser itself (desktop main.rs, on_navigation),
-        // so there the page is opened by going to it, as the MCP sign-in does.
-        const page = window.open('about:blank', '_blank');
-        if (page) page.opener = null;
+        // The window opens now, on the press; in the app the page goes to the system browser (ui/open-page.ts). Else the
+        // link opens it.
+        const page = pageOnPress();
         api.outsideSignIn()
             .then((fresh) => {
                 setStarted(fresh);
                 setTried(true);
-                try {
-                    if (page && !page.closed) {
-                        page.location.href = fresh.url;
-                        setOpened(true);
-                    } else if (windowKey()) {
-                        window.location.assign(fresh.url);
-                        setOpened(true);
-                    }
-                } catch {
-                    // Closed while the hub answered: the link opens the page.
-                }
+                if (page.open(fresh.url)) setOpened(true);
             })
             .catch((e) => {
-                page?.close();
+                page.close();
                 setProblem(problemOf(e));
             })
             .finally(() => setStarting(false));

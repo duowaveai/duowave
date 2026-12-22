@@ -188,6 +188,12 @@ pub trait Executor: Send + Sync {
     fn takes_words(&self, _work: &Work) -> bool {
         true
     }
+    /// Whether words added to the going work now reach its doer at its next step, or wait for the end of its turn (a
+    /// work system's agent that DuoWave cannot reach between its steps, М3 of docs/plans/continuous-talk-b9-fixes.md):
+    /// the person's receipt says which. By default at the next step.
+    fn reads_now(&self, _work: &Work) -> bool {
+        true
+    }
     /// The executor's own thing a person names that no work names (an app on the desk): its id and title.
     fn thing(&self, name: &str) -> Option<Started>;
     /// Gets an existing thing ready for a new version (a draft from the installed app). A built-in app is not
@@ -274,6 +280,12 @@ pub trait Executor: Send + Sync {
     }
     /// Pauses the work going on: its run is cut after the step it is in, its session kept. False: it did not.
     fn pause(&self, _work: &Work) -> bool {
+        false
+    }
+    /// Whether a work whose run ended can go on as a new turn of itself with the person's words (docs/plans/
+    /// continuous-talk-b9-fixes.md, layer 1): the run ended asking them, and their answer goes on in the same work by
+    /// `go_on_saying`. False: words after its end begin a follow-up.
+    fn goes_on_after(&self, _work: &Work) -> bool {
         false
     }
     /// A paused work goes on where it was, in the same session and as the same work; why not, in words.

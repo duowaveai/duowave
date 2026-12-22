@@ -19,7 +19,7 @@ const words: PartialTranslation<typeof ru> = {
     peopleAccess: 'Personnes et accès',
     signOut: 'Se déconnecter',
     // A Turbo (stage 7 of the home-setup-flow plan): this computer’s own desk — from here, not instead of the home’s panel.
-    ownDesk: 'Bureau de cet ordinateur',
+    ownDesk: 'Desk de cet ordinateur',
     homeDesk: 'Tableau de bord de la maison',
     // search
     closeSearch: 'Fermer la recherche',
@@ -30,12 +30,17 @@ const words: PartialTranslation<typeof ru> = {
     searchNone: 'Rien trouvé. Essayez un autre mot.',
     search: {
         chat: { title: 'Discussion', path: '', words: 'discussion générale discussion conversation parler écrire messages' },
-        projects: { title: 'Projets', path: '', words: 'projets projet dossier sujets conversations par sujet' },
+        projects: { title: 'Projets',
+        path: 'Discussion', words: 'projets projet dossier sujets conversations par sujet' },
         overview: { title: 'Vue d’ensemble', path: 'Paramètres', words: 'vue d’ensemble tout fonctionne état statut ce qui est connecté' },
         agent: { title: 'Agent', path: 'Paramètres', words: 'agent hermes openclaw machine linux propre agent droits travaille seul' },
         privacy: { title: 'Confidentialité', path: 'Paramètres', words: 'confidentialité ce qui quitte la maison sortie vers internet historique conservé' },
-        home: { title: 'Bureau', path: 'Applications', words: 'bureau enceinte widgets maison écran principal' },
-        newWidget: { title: 'Nouveau widget', path: 'Applications → Bureau', words: 'ajouter widget tuile plus' },
+        home: {
+        title: 'Desk', path: 'Applications',
+        words: 'desk widgets raccourcis écran principal', },
+        homePlace: { title: 'Maison', path: '', words: 'maison appareils enceinte ordinateur hub tout fonctionne état' },
+        newWidget: { title: 'Nouveau widget',
+        path: 'Desk', words: 'ajouter widget tuile plus' },
         sayText: { title: 'Dire un texte…', path: 'Paramètres → Voix et audition', words: 'dire parler via l’enceinte lire à voix haute dicter texte à l’enceinte avec la voix du personnage' },
         character: { title: 'Personnage', path: 'Paramètres', words: 'personnages qui répond enceinte arthur mila propre personnage' },
         allCharacters: { title: 'Tous les personnages', path: 'Paramètres → Personnage', words: 'choisir un autre personnage catalogue de personnages' },
@@ -54,7 +59,8 @@ const words: PartialTranslation<typeof ru> = {
         cantYet: { title: 'Pas encore possible', path: 'Applications → Liste', words: 'apprendre ne sait pas faire n’a pas compris compétence créer' },
         connections: { title: 'Connexions', path: 'Paramètres', words: 'connecteurs connexions telegram maison connectée home assistant appels actualités météo' },
         mcp: { title: 'Programmes (MCP)', path: 'Paramètres → Connexions', words: 'mcp programmes outils agent serveur' },
-        shortcuts: { title: 'Raccourcis', path: 'Paramètres → Apparence', words: 'raccourci raccourcis barre de raccourcis ajouter un raccourci bureau ouverture rapide épingler' },
+        shortcuts: { title: 'Raccourcis', path: 'Paramètres → Apparence',
+        words: 'raccourci raccourcis barre des raccourcis ajouter un raccourci desk ouvrir vite épingler', },
         works: { title: 'Travaux', path: 'Tableau de bord du personnage', words: 'travaux ce qui se passe progression file d’attente en attente demande tâches en arrière-plan outils agent atelier modèle' },
         workFolders: { title: 'Dossiers de travail', path: 'Travaux', words: 'dossiers de travail agent agents claude code projet dépôt git branche commandes autorisées connexion abonnement clé' },
         folders: { title: 'Dossiers', path: 'Applications', words: 'dossiers fichiers photos vidéos documents clé usb dossier de la maison' },
@@ -166,7 +172,7 @@ const words: PartialTranslation<typeof ru> = {
     modeNames: { relay: 'Enceinte', gateway: 'Enceinte + votre IA', own: 'Votre IA' } as Record<string, string>,
     stationMode: (mode: string) => `sur l’enceinte « ${mode} »`,
     // theme-picker, themes
-    viewDeskTitle: 'Bureau et dock',
+    viewDeskTitle: 'Desk et dock',
     viewDeskAbout: 'L’enceinte au centre, les widgets autour, les sections en fenêtres ; un fil sur téléphone',
     viewDeskAboutMic: 'Deevi au centre, les widgets autour, les sections en fenêtres ; un fil sur téléphone',
     viewSidebarTitle: 'Barre latérale',

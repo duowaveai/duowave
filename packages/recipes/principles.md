@@ -25,6 +25,10 @@ Then:
   empty list, a late order or a fall.
 - A working card (money, orders, tasks) is a tool. Precision and calm come first, and its character lives in small
   details. A home card (the family, a countdown, the evening) may carry more feeling. A game is a world of its own.
+- The desk holds a card in one of four sizes: small (a square of 168 points), wide (352 by 168), tall (168 by 352) and
+  large (352 square). The person picks it in «Примерка» and in the widget's «⋯». Small shows the head and the first
+  part, wide the head and two parts side by side, tall the head and a list, large all of it (`docs` «cards», «What a
+  card shows at each size»). So the answer goes first: the small square still answers the question.
 
 Example: «сделай виджет выручки» for a café owner who looks between orders gives a big «18 420 ₽», the pill «+6 %»,
 the caption «к тому же дню прошлой недели» and a thin line of the last eight days. No table, no axes, no picture.
@@ -35,33 +39,30 @@ The Workshop puts these in the instructions:
 
 - **The theme:** glass or flat, and three colours for each mode (background, text, accent).
 - **The neighbours:** the titles of the widgets on the target desk, and which of them wear their own look.
-- **The taste:** one line made from the people's own picks, such as «здесь любят нарядные домашние виджеты и
-  простые рабочие».
 - **The recipe**, when one was picked. Read it first.
 
 How to use them:
 
 - Light or dark belongs to the device, not to the home. The same card shows light on a phone at noon and dark on the
   wall tablet at night. Design for both modes, and look at both in «Примерка».
-- Join the neighbours. Among plain cards, one dressy card is the loudest thing on the desk, so it should be the card
-  the person looks at most. Four loud cards in a row tire the eye.
-- On glass the desk is soft and see-through, and a saturated block of colour shouts louder than on a flat theme. Keep
-  a dressy look deep and calm there.
-- Follow the taste line. It comes from what the people of this home picked.
+- Join the neighbours. Every widget on the desk stands in the same frame and material, so a card stands out by what
+  it says: one big number, one clear list. Four cards that all shout tire the eye.
 - The person's own words win. «строго», «ярко», «как газета»: do what they said, even where these principles would
   choose otherwise.
-- With no theme in the instructions, make the plain card, and a dressy look of deep neutral colours.
+- With no theme in the instructions, make the card in the theme's own colours: the panel gives them.
 
-## 3. Two looks
+## 3. One look, by meaning
 
-- A card without `look` follows the theme: its background, its text, its accent. This plain look always fits.
-- `look` paints the whole widget: colours, a scene the panel draws, a photo. Give a card a dressy `look`. «Примерка»
-  shows it beside the plain one, in the theme, and the person picks with one tap. The picks make the taste line.
-- Build the dressy look from the theme as well: the accent's family a few steps deeper or lighter, or a colour that
-  means something in the task. Do not bring a palette from elsewhere.
-- Both looks show the same data, in the same order, with the same taps. Only the paint differs.
-- «Сделай красивее», «сделай в теме», «другой вид»: change the look, never the data or the logic. «В теме» means the
-  theme's own colours, or no `look` at all.
+- A card without `look` follows the theme: its background, its text, its accent. This is how a card stands on the
+  desk, in the desk's own frame.
+- On the desk the colour comes from meaning. A card's `look` shows there only as a sky (`look.scene`, the skies in
+  `docs` «cards»), drawn still in the panel's own sky colours by day or night, or as a picture of the content (a
+  cover, a photo, a poster, a map) under a veil so the text reads. Give a card a sky or a picture only when it tells
+  something: rain behind a forecast of rain, the cover of the record that plays.
+- `look.colors` and the decorative scenes are drawn only on a card in a chat. The Workshop's check refuses them on a
+  desk card.
+- «Сделай красивее», «сделай в теме», «другой вид»: change the layout, the words or the picture, never the data or the
+  logic. «В теме» means no `look` at all.
 - A window gets one look, and the person can ask for «Другой вид».
 
 ## 4. Decoration earns its place
@@ -203,7 +204,7 @@ The speaker says each card aloud, and the model answers questions from it.
 ## 12. Before you finish
 
 1. Can the person answer the card's question within three seconds?
-2. Do the plain and the dressy look both read, light and dark, in «Примерка»?
+2. Does it read in every size it takes, light and dark, in «Примерка»?
 3. Empty, one item, many, a very long name, an error: does each state look right?
 4. Does every tap answer with the new state?
 5. Does `say` answer the question aloud?

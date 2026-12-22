@@ -1,0 +1,142 @@
+/* The ☰ list as in the sketch (owner 18.12): the whole height of the window, square, on the side's own ground with a
+   line at its edge. It slides in over any place or stands pinned at the side of every place, the desk too; its edge
+   drags its width (--k-side-w, shell/chats-list.ts). Rows are quiet: a letter, a name, and only what needs the person. */
+
+:root {
+    --k-side-w: 272px;
+    --k-side-bg: color-mix(in srgb, var(--k-surface) 55%, var(--k-ground));
+    --k-side-sel: color-mix(in srgb, var(--k-text) 12%, transparent);
+}
+
+/* Pinned: a column of its own, the shell takes the rest. Things fixed inside the shell (the desk's field, its icons)
+   stand in the shell's part, not under the list. */
+.k-app { display: flex; height: 100dvh; min-width: 0; }
+.k-app > .k-shell { flex: 1 1 auto; min-width: 0; }
+.k-app.is-pinned > .k-shell { contain: layout; }
+.k-side-col {
+    flex: none;
+    width: var(--k-side-w);
+    height: 100dvh;
+    background: var(--k-side-bg);
+    border-right: 1px solid var(--k-line);
+    box-sizing: border-box;
+    position: relative;
+    z-index: 20;
+}
+html[data-backdrop='on'] .k-side-col { background: color-mix(in srgb, var(--k-side-bg) 86%, transparent); backdrop-filter: blur(24px); }
+
+/* The drawer: from the very top to the very bottom, no rounding, over the top bar. */
+.k-scrim > .k-drawer.is-left {
+    top: 0;
+    bottom: 0;
+    left: 0;
+    right: auto;
+    width: var(--k-side-w);
+    max-width: 86vw;
+    padding: 0;
+    border-radius: 0;
+    background: var(--k-side-bg);
+    box-shadow: 1px 0 0 var(--k-line), 18px 0 48px rgba(0, 0, 0, 0.28);
+    overflow: visible;
+    scrollbar-gutter: auto;
+    animation: k-side-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes k-side-in { from { transform: translateX(-100%); } }
+@media (prefers-reduced-motion: reduce) { .k-scrim > .k-drawer.is-left { animation: none; } }
+@media (max-width: 760px) {
+    .k-scrim > .k-drawer.is-left { top: 0; bottom: 0; left: 0; right: auto; width: min(320px, 86vw); animation-name: k-side-in; }
+}
+
+.k-side {
+    position: relative;
+    height: 100%;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: calc(10px + env(safe-area-inset-top)) 10px calc(8px + env(safe-area-inset-bottom));
+    color: var(--k-text);
+    font-family: var(--k-font);
+}
+.k-side-top { flex: none; display: flex; align-items: center; gap: 9px; padding: 2px 2px 8px 4px; min-height: 40px; }
+.k-side-brand { margin-right: auto; font-size: 15px; font-weight: 600; }
+.k-side-ib.k-icon-btn { width: 32px; height: 32px; border-radius: 8px; color: var(--k-text); }
+.k-side-ib.k-icon-btn:hover { background: var(--k-hover); }
+.k-side-ib.k-icon-btn.is-on { background: var(--k-side-sel); }
+.k-side-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 2px; scrollbar-width: thin; margin: 0 -4px; padding: 0 4px; }
+.k-side-scroll > * { flex-shrink: 0; }
+
+.k-side-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 38px;
+    padding: 0 10px;
+    box-sizing: border-box;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--k-text);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+}
+.k-side-item:hover { background: var(--k-hover); }
+.k-side-item[aria-current='page'] { background: var(--k-side-sel); }
+.k-side-item.is-mute { color: var(--k-sub); font-weight: 400; }
+.k-side-item > svg { flex: none; }
+.k-side-item:focus-visible, .k-side-home:focus-visible { outline: 2px solid var(--k-ink); outline-offset: -2px; }
+.k-side-l { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-side-cap { padding: 14px 4px 4px 10px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--k-sub); }
+.k-side-note { margin: 2px 10px 6px; font-size: 13px; line-height: 18px; color: var(--k-sub); }
+.k-side-tile {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1;
+    background: color-mix(in srgb, var(--tile) 22%, transparent);
+    color: var(--tile);
+}
+.k-side-cnt { flex: none; padding: 1px 7px; border-radius: 999px; font-size: 12px; line-height: 17px; font-weight: 600; white-space: nowrap; }
+.k-side-cnt.is-warn { background: var(--k-tint-warn); color: var(--k-mark-warn); }
+
+.k-side-foot { flex: none; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--k-line); }
+.k-side-home {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 10px 12px;
+    box-sizing: border-box;
+    border: 0;
+    border-radius: 12px;
+    background: var(--k-surface);
+    box-shadow: var(--k-ring);
+    color: var(--k-text);
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.k-side-home:hover { background-image: linear-gradient(var(--k-hover), var(--k-hover)); }
+.k-side-home[aria-current='page'] { box-shadow: 0 0 0 1.5px var(--k-text); }
+.k-side-home-main { min-width: 0; display: flex; flex-direction: column; }
+.k-side-home-main > b { font-size: 14px; line-height: 19px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-side-home-main > small { font-size: 12px; line-height: 16px; color: var(--k-sub); }
+
+/* The edge that drags the width. */
+.k-side-grip { position: absolute; top: 0; bottom: 0; right: -4px; width: 8px; cursor: col-resize; z-index: 2; touch-action: none; }
+.k-side-grip::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; transition: background-color 0.15s ease; }
+.k-side-grip:hover::after, .k-side-grip:focus-visible::after, html.k-side-dragging .k-side-grip::after { background: var(--k-accent); }
+.k-side-grip:focus-visible { outline: none; }
+html.k-side-dragging, html.k-side-dragging * { cursor: col-resize !important; user-select: none !important; }
+
+/* A phone's top bar has no room for search: it opens from the list instead. */
+@media (max-width: 760px) { .k-icon-btn.k-top-search { display: none; } }

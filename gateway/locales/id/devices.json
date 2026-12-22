@@ -30,7 +30,7 @@
   "computer_has_no": "Komputer tidak punya suara sendiri: pilih di «Suara».",
   "checking_whether_i": "Memeriksa apakah saya mendengar diri sendiri. Satu, dua, tiga.",
   "microphone_gave_no": "Mikrofon tidak memberi suara saat pemeriksaan: periksa akses ke mikrofon dan coba lagi.",
-  "i_could_not": "Tidak bisa menjawab. Detailnya di panel.",
+  "i_could_not": "Tidak bisa menjawab. Detailnya ada di obrolan.",
   "speaker": "speaker",
   "this_gateway_has": "Gateway ini tidak punya telinga: komputer mendengar dan berbicara sendiri di aplikasi DuoWave di Mac.",
   "there_is_no_such": "Tidak ada cara seperti itu untuk menahan tombol.",
@@ -98,5 +98,6 @@
   "no_such_ability": "Kemampuan itu tidak ada: {what}",
   "this_computer_no": "Komputer ini tidak lagi memberikan keyboard-nya ke rumah.",
   "midi_file_is": "File MIDI terlalu besar.",
-  "computer_s_ear": "suara telinga komputer belum siap: coba lagi sebentar lagi"
+  "computer_s_ear": "suara telinga komputer belum siap: coba lagi sebentar lagi",
+  "no_talk_session": "Saat ini tidak ada percakapan yang berlangsung."
 }

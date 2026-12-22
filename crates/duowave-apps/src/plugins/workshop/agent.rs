@@ -36,7 +36,15 @@ pub fn cards_doc() -> String {
         crate::bus::cards::PARTS.iter().map(|(name, what)| format!("- `{name}` — {what}")).collect();
     let scenes: Vec<String> =
         crate::bus::cards::SCENES.iter().map(|(name, what)| format!("- `{name}` — {what}")).collect();
-    format!("{CARDS}\n{}\n\nThe look's scenes (`look.scene`):\n\n{}\n", parts.join("\n"), scenes.join("\n"))
+    let sizes: Vec<String> =
+        crate::bus::cards::BY_SIZE.iter().map(|(name, what)| format!("- `{name}` — {what}")).collect();
+    format!(
+        "{CARDS}\n{}\n\nThe look's scenes (`look.scene`): the desk draws only the skies, the decorations only a chat \
+card:\n\n{}\n\nWhat a card shows at each size on the desk (`size`):\n\n{}\n",
+        parts.join("\n"),
+        scenes.join("\n"),
+        sizes.join("\n")
+    )
 }
 
 /// A game window to learn from: what makes it, then the whole built-in «Неоновая змейка» — its manifest, panel.js and
@@ -45,18 +53,23 @@ pub fn game_doc() -> String {
     format!(
         "# Окошко-игра: пример «Неоновая змейка» (встроенная)\n\n\
 Игра, своё рисование, живая графика — окошко (`panel.js`), не карточка. Что делает её красивой и живой:\n\n\
-- Плитка стола со своей рамкой: `bare: true` в `desk.widgets`, корень с классом `widget`, свой фон и свет; на ней \
-уже что-то движется (змейка играет сама), рядом рекорд и кнопка «Играть» → `usePanelState().go(id)`.\n\
+- Плитка стола стоит в рамке стола, как всё на столе: стекло в «Стекле», сплошная в «Минимале», название мелко \
+сверху. Своей рамки, фона, тени и свечения у плитки нет, `bare` стол больше не слушает. В рамке уже что-то движется \
+(змейка играет сама), рядом рекорд и кнопка «Играть» → `usePanelState().go(id)`.\n\
+- Размеры плитки на сетке стола (клетка 76 точек, зазор 16): small 168 × 168, wide 352 × 168, tall 168 × 352, \
+large 352 × 352. `size` в `desk.widgets` — в каком она встаёт, `sizes` — какие берёт (без него small, wide и large). \
+Стол говорит плитке её размер и коробку. Коробка не растёт, что выше, листается внутри. Рисуйте под каждый размер.\n\
 - Сама игра — раздел `sections: [{{ id, title, icon, Screen, nav: \"link\" }}]`, его открывает `go`.\n\
-- Холст по ширине окошка (высоту окошко берёт по содержимому): ширина × доля, с пределами; `devicePixelRatio`.\n\
+- Холст в разделе по ширине окошка (высоту окошко берёт по содержимому): ширина × доля, с пределами; на плитке по \
+её коробке; `devicePixelRatio`.\n\
 - Один цикл `requestAnimationFrame` (60 кадров в игре, 30 на плитке), стоп при `document.hidden`.\n\
 - Сети у окошка нет (`connect-src 'none'`): 3D и эффекты — своим кодом на canvas, без библиотек.\n\
 - Управление: стрелки и WASD (окошко слышит клавиши в фокусе — подсказка «нажмите на поле»), свайпы, кнопки на \
 экране; пробел — пауза; пауза, когда окошко теряет фокус.\n\
 - Звук — WebAudio после первого нажатия, короткие ноты синтезом, кнопка «без звука».\n\
-- Свои цвета поверх любой темы — фон, текст, кнопки и текст на них, так игра одинакова в светлой и тёмной теме; \
-свет, искры, тряска при ошибке; панели и кнопки поверх холста. Неон — вид этой змейки, а не правило: вид своей игры \
-начинается с её задачи и дома — принципы в «Рецептах» (`docs` «principles»).\n\
+- Свои цвета живут внутри игры: поле, фишки, текст, кнопки и текст на них, так игра одинакова в светлой и тёмной \
+теме; свет, искры, тряска при ошибке; панели и кнопки поверх холста. Рамка и фон плитки — стола. Неон — вид этой \
+змейки, а не правило: вид своей игры начинается с её задачи и дома — принципы в «Рецептах» (`docs` «principles»).\n\
 - Рекорд и данные — в `backend.js` через `useApi(id).call`: функция чтения ничего не пишет, пишет функция действия.\n\
 - Тексты — словарём `{{ ru: {{…}}, en: {{…}} }}`: в компонентах `useT(T)`, подписи раздела и плитки в `definePlugin` — \
 `t(T, key)` из SDK; в манифесте — `languages` и `locales.en` (`docs`, тема `authoring`, «Языки»).\n\n\
@@ -72,11 +85,11 @@ pub const THEMES: &str = include_str!("../../../../../docs/design/glass/THEMES.m
 pub const EXAMPLES: &[(&str, &str)] = &[
     ("quiz", "игра голосом на колонке: вопросы, ходы, таймер «Время вышло!», счёт в kv"),
     ("games", "игры-разговоры, где ведёт модель (`model` + `continue`): без окошка"),
-    ("snake", "окошко-игра «Неоновая змейка»: canvas, плитка со своей рамкой, раздел «Играть», клавиши, свайпы, звук"),
+    ("snake", "окошко-игра «Неоновая змейка»: canvas, плитка в рамке стола по размерам, раздел «Играть», клавиши, свайпы, звук"),
     ("midi", "окошко с уроком и клавиатурой: своё рисование, ввод тоньше кнопок, звук, только компьютер"),
     ("folders", "окошко-альбом из домашней папки: фото дня на карточке, листание в окошке"),
     ("widget", "простая карточка: число, подпись, кнопка, память в kv"),
-    ("weather", "карточка с сетью: данные из интернета, пример ответа, живой вид по погоде и времени суток"),
+    ("weather", "карточка с сетью: данные из интернета, пример ответа, небо по погоде и времени суток"),
     ("currency", "карточка с числами и линией из сети"),
     ("shopping", "список голосом и карточкой: фразы, инструменты для «Мышления», строки и кнопки"),
     ("plugin", "навык: фраза колонке и инструмент для модели"),
@@ -312,8 +325,8 @@ fn docs_description() -> String {
         "Reference: home — the home the draft goes to (its theme, the neighbours on the desk and their looks, the looks \
 its latest things wear, its themes): read it with principles before choosing a look; principles — how a look starts \
 from the task and the home, read before the first file of a widget, a desk or an app{recipes_line}; authoring — the manifest, Host API, bus, limits; station — what the speaker can do; \
-cards — widget cards, their parts and looks (scenes, colours, photos) and when a window is needed (window.html, or \
-panel.js for the SDK); panel — the panel SDK (panel.js); game — an example of a fine game window (all of «Неоновая змейка»; its neon is its own \
+cards — widget cards, their parts, the desk's frame and four sizes, a background by meaning (a sky, a picture of the \
+content) and when a window is needed (window.html, or panel.js for the SDK); panel — the panel SDK (panel.js); game — an example of a fine game window (all of «Неоновая змейка»; its neon is its own \
 look, not a rule); examples — examples to build from, not templates: the list, and with `name` that example's files \
 ({}); themes — the theme contract: three colours of a mode, a backdrop from the panel's scenes, the palette; \
 connections — the home's MCP connections (DeepWiki, a calendar, …) with their tools' arguments: read it before an app \
@@ -690,7 +703,7 @@ pub async fn run_tool(workshop: &Workshop, draft: &str, name: &str, input: &Map<
 }
 
 /// The home a draft goes to, as a builder reads it from `docs` «home» and with its new draft: the theme of whoever
-/// asked, the neighbours and their looks, the home's latest looks or its themes, the taste (home.rs).
+/// asked, the neighbours and their looks, the home's latest looks or its themes (home.rs).
 fn home_of(workshop: &Workshop, draft: &str) -> String {
     let who = workshop.kept_card(draft).and_then(|card| card.who);
     format!(

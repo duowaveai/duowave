@@ -5,7 +5,7 @@
   "hub": "হাব",
   "panel": "প্যানেল",
   "speaker": "স্পিকার",
-  "desk": "ডেস্কটপ",
+  "desk": "ডেস্ক",
   "widget": "উইজেট",
   "app": "অ্যাপ",
   "home": "বাড়ি",
@@ -25,5 +25,7 @@
   "connection": "সংযোগ",
   "skill": "স্কিল",
   "memory": "স্মৃতি",
-  "set (of skills)": "সেট"
+  "set (of skills)": "সেট",
+  "Deevi": "Deevi",
+  "desktop": "ডেস্কটপ"
 }

@@ -33,7 +33,13 @@ const declared = (helper: HelperView): AbilityView[] =>
  */
 export function turboOf(view: HelpersView | undefined): TurboView | undefined {
     if (!view) return undefined;
-    const others = view.helpers.filter((helper) => !helper.builtin && helper.enabled && helper.state !== 'self' && helper.state !== 'twin');
+    // A phone dials the hub as a helper with nothing to give: for now it is only a phone, not the Turbo (owner 20.12:
+    // «Турбо · Pixel 9 не на связи» on a home with a phone and no Turbo). A phone that one day gives hearing, voice or a
+    // model is a Turbo like any other.
+    const phoneOnly = (helper: HelperView) => helper.dial?.device === 'phone' && helper.abilities.length === 0;
+    const others = view.helpers.filter(
+        (helper) => !helper.builtin && helper.enabled && helper.state !== 'self' && helper.state !== 'twin' && !phoneOnly(helper),
+    );
     const giving = others.find((helper) => givenBy(view.now, helper.id).length > 0);
     const chosen = giving ?? others[0];
     if (chosen)

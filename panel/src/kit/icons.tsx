@@ -41,6 +41,13 @@ export const KSettings = make(
         <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1" />
     </>,
 );
+/** A gear: the top bar's button to the settings (docs/plans/simpler-hub.md, decision 39). */
+export const KGear = make(
+    <>
+        <path d="M19.26 13.42L21.63 14.69L20.71 16.91L18.14 16.13L16.13 18.14L16.91 20.71L14.69 21.63L13.42 19.26L10.58 19.26L9.31 21.63L7.09 20.71L7.87 18.14L5.86 16.13L3.29 16.91L2.37 14.69L4.74 13.42L4.74 10.58L2.37 9.31L3.29 7.09L5.86 7.87L7.87 5.86L7.09 3.29L9.31 2.37L10.58 4.74L13.42 4.74L14.69 2.37L16.91 3.29L16.13 5.86L18.14 7.87L20.71 7.09L21.63 9.31L19.26 10.58Z" />
+        <circle cx="12" cy="12" r="3" />
+    </>,
+);
 export const KMic = make(
     <>
         <rect x="9" y="3" width="6" height="11" rx="3" />
@@ -71,6 +78,23 @@ export const KPlus = make(<path d="M12 5v14M5 12h14" />);
 export const KSend = make(<path d="M12 19V5M6 11l6-6 6 6" />);
 export const KStop = make(<rect x="7" y="7" width="10" height="10" rx="2" />);
 export const KChevron = make(<path d="M9 6l6 6-6 6" />);
+export const KChevronDown = make(<path d="M6 9l6 6 6-6" />);
+/** «Выйти»: a door and an arrow out of it. */
+export const KLogout = make(
+    <>
+        <path d="M14 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8" />
+        <path d="M17 8l4 4-4 4M21 12H10" />
+    </>,
+);
+/** «Тонкие настройки»: three sliders. */
+export const KSliders = make(
+    <>
+        <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />
+        <circle cx="16" cy="6" r="2" />
+        <circle cx="10" cy="12" r="2" />
+        <circle cx="18" cy="18" r="2" />
+    </>,
+);
 export const KBackIcon = make(<path d="M15 6l-6 6 6 6" />);
 export const KDown = make(<path d="M6 9l6 6 6-6" />);
 export const KClose = make(<path d="M6 6l12 12M18 6L6 18" />);
@@ -95,6 +119,21 @@ export const KPhone = make(
         <path d="M11 18h2" />
     </>,
 );
+/** A walkie-talkie: one phrase, the key held (voice/phrase.ts). */
+export const KWalkie = make(
+    <>
+        <rect x="7" y="9" width="10" height="12.5" rx="2.5" />
+        <path d="M9.5 9V2M10.5 13.5h3" />
+    </>,
+);
+/** A handset: the call of the chat's line (docs/plans/simpler-hub.md, stage 1). */
+export const KCall = make(<path d="M6.6 3.5h2.6l1.5 4-2 1.3a11 11 0 0 0 6.5 6.5l1.3-2 4 1.5v2.6a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 4.6 5.7a2 2 0 0 1 2-2.2z" />);
+/** ☰: the list of chats and projects (docs/plans/simpler-hub.md, decision 2). */
+export const KMenu = make(<path d="M4 7h16M4 12h16M4 17h16" />);
+/** The cube: «Мои» and «Каталог» (decision 10). */
+export const KCube = make(<path d="M12 3.5l7.5 4.2v8.6L12 20.5l-7.5-4.2V7.7L12 3.5zM4.8 7.9L12 12l7.2-4.1M12 12v8.3" />);
+/** «Задачи»: a list with ticks (decision 4). */
+export const KTasks = make(<path d="M4 6.5l1.5 1.5 2.5-3M4 12.5l1.5 1.5 2.5-3M4 18.5l1.5 1.5 2.5-3M11 7h9M11 13h9M11 19h9" />);
 export const KSpeaker = make(
     <>
         <rect x="6" y="3" width="12" height="18" rx="4" />
@@ -168,6 +207,9 @@ export const KGlobe = make(
 export const KHome = make(<path d="M4 11l8-6.5 8 6.5M6 9.5V19a1 1 0 0 0 1 1h3.5v-5h3v5H17a1 1 0 0 0 1-1V9.5" />);
 export const KCloud = make(<path d="M7 18.5a4 4 0 0 1-.6-7.96A5.5 5.5 0 0 1 17 9.1a4.7 4.7 0 0 1 .3 9.4H7z" />);
 export const KDownload = make(<path d="M12 4v11M7 10l5 5 5-5M5 20h14" />);
+/** The archive: a box with its lid. */
+export const KCopy = make(<path d="M9 9h10v10H9zM5 15V5h10" />);
+export const KArchive = make(<path d="M4 5h16v4H4zM5 9v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4" />);
 export const KPin = make(<path d="M9 4h6l-1 5 3 3v2H7v-2l3-3-1-5zM12 14v6" />);
 
 // Settings pages

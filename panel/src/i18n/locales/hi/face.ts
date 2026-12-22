@@ -96,6 +96,13 @@ const hi: PartialTranslation<typeof ru> = {
     thinkApplied: 'हो गया। अगले सवाल से वह ऐसे ही सोचेगा।',
     modelSub: 'AI अकाउंट और बैकअप मॉडल',
     allSettings: 'किरदार, मेमोरी और वेक वर्ड की सारी सेटिंग्स',
+    quickTitle: (name: string) => `क्विक सेटिंग्स: ${name}`,
+    quickPersona: 'किरदार',
+    quickThinking: 'सोचना',
+    quickLanguage: 'भाषा',
+    quickHistory: 'बातचीत का इतिहास',
+    quickCan: (name: string) => `${name} क्या कर सकता है`,
+    quickAll: (name: string) => `सारी सेटिंग्स: ${name}`,
 };
 
 export default hi;

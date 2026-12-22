@@ -35,6 +35,8 @@
   "whole_answer": "A resposta inteira",
   "panel_shows_this": "O painel mostra este cartão por inteiro.",
   "time_s_up": "O tempo acabou",
+  "not_finished": "Não terminado",
+  "on_hold": "Em pausa",
   "paused_left_left": "Pausado, restam {left}",
   "name_timer": "Timer «{name}»",
   "timer_for_duration": "Timer de {duration}",
@@ -63,6 +65,8 @@
   "run_command": "executar um comando",
   "allowed_without_asking": "Permitido sem perguntar: {what}",
   "not_allowed_by": "Não permitido por “O que ele pode fazer”: {what}",
+  "allowed_without_asking_plain": "Permitido sem perguntar.",
+  "not_allowed_by_plain": "Não permitido por “O que ele pode fazer”.",
   "agent_was_disconnected": "O agente foi desconectado.",
   "agent_took_more": "O agente levou mais de três horas para responder.",
   "agent_does_not": "O agente não responde no endereço dele.",
@@ -340,5 +344,8 @@
   "dangerous_git_or": "Um comando perigoso de git ou rm",
   "sends_files_out": "Envia arquivos para fora",
   "same_command_fails": "O mesmo comando falha mais de cinco vezes seguidas",
-  "there_is_no_such_rule": "Não existe essa regra."
+  "there_is_no_such_rule": "Não existe essa regra.",
+  "system_cannot": "Este sistema não sabe fazer isso.",
+  "claude_session_is_open": "A sessão ainda está aberta onde começou. Continue por lá.",
+  "no_terminal": "Não foi possível abrir o terminal: {error}"
 }

@@ -30,6 +30,8 @@
   "call_tool_of": "appeler « {tool} » du serveur « {server} » avec {request}",
   "app": "Application",
   "task_task_has": "La tâche {task} est terminée dans DuoWave, et la tâche {next} continue cette conversation : appelez les outils avec task « {next} ».",
+  "task_task_held": "La personne a mis la tâche {task} en pause dans DuoWave : arrêtez de travailler dessus et n’appelez aucun outil pour elle. Quand elle dira de continuer, elle reviendra à vous comme un nouveau tour.",
+  "name_the_task": "Nommez la tâche : passez son id dans task, comme la ligne de tâche le donne (dw-…) ou comme vous l'avez indiqué dans desk_card.",
   "task_task_no": "La tâche {task} ne continue plus dans DuoWave : elle a été arrêtée, transmise à un autre agent, ou elle est terminée. Ne la continuez pas et n'appelez aucun outil pour elle.",
   "task": "Tâche",
   "name_asks_question": "{name} demande : {question}. Autoriser ? Répondez dans « Travaux ».",

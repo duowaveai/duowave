@@ -12,6 +12,7 @@ pub mod persona_service;
 pub mod phrase_splitter;
 pub mod sense_models;
 pub mod system_prompt;
+pub mod voice_part;
 
 use std::sync::Arc;
 
@@ -22,11 +23,12 @@ pub use dialog_service::{
     DialogService, Filler, Inbox, ModelChoice, PhraseStream, Pictures, RanBy, RequestParts, Seen, SeenBy, SlowBy,
     Steer, ToolBox, ToolFilter, ToolOutcome, ToolRun, UsageSink, ERROR_PHRASE, LOOKUP_FILLER, SPEECH_MAX_TOKENS,
 };
-pub use dialog_service::{without_pictures, UNSEEN_PICTURES};
+pub use dialog_service::{without_pictures, AsWritten, Piece, Writing, SCREEN_MAX_TOKENS, UNSEEN_PICTURES};
 pub use llm::brain::{BrainProfile, BrainSource, BrainStatus, ModelSlot};
 pub use persona_service::PersonaService;
-pub use phrase_splitter::{split_phrases, PhraseSplitter};
+pub use phrase_splitter::{split_phrases, Cut, PhraseSplitter};
 pub use system_prompt::Channel;
+pub use voice_part::Aloud;
 
 crate::route_needs!(
     Arc<brain::BrainService>,

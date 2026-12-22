@@ -33,6 +33,8 @@ const uk: PartialTranslation<typeof ru> = {
     keyPressSub: 'Натисніть Esc, щоб скасувати.',
     keyCancel: 'Скасувати',
     keyDefault: (label: string) => `Повернути ${label}`,
+    keyTalk: 'Це клавіша розмови. Виберіть іншу.',
+    keyMoved: (talk: string, key: string) => `${talk} вже зайнята розмовою, тому диктування слухає ${key}.`,
     keyTypes: (mac: boolean) =>
         mac
             ? 'Додайте ⌃, ⌥ чи ⌘ до клавіші: інакше вона друкувала б у полі.'
@@ -52,6 +54,8 @@ const uk: PartialTranslation<typeof ru> = {
     languageHome: (name: string) => `Як у домі (${name})`,
     languageHomeUnknown: 'Як у домі',
     hearingTitle: 'Чим розпізнавати',
+    hearingTalk: 'Як у розмові',
+    hearingTalkSub: (cloud: boolean): string => (cloud ? 'Зараз розпізнає хмара, як у розмові з ДіВі.' : 'Зараз розпізнає цей компʼютер, як у розмові з ДіВі.'),
     hearingHome: 'На цьому компʼютері, без інтернету',
     hearingCloud: 'В хмарі',
     hearingCloudChip: 'Через інтернет',
@@ -61,7 +65,7 @@ const uk: PartialTranslation<typeof ru> = {
     whyNotReady: 'Модель розпізнавання ще завантажується або відкривається.',
     whyNoCloud: 'Хмару для розпізнавання не налаштовано.',
     setUpCloud: 'Налаштувати хмару',
-    openHearing: 'Відкрити «Голос і слух»',
+    openHearing: 'Відкрити «Розмова і слух»',
     neverFallsBack: 'Якщо вибране не чує, диктування скаже про це і саме в хмару не піде.',
 
     micTitle: 'Мікрофон',

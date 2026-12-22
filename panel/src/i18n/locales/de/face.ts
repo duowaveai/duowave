@@ -96,6 +96,13 @@ const de: PartialTranslation<typeof ru> = {
     thinkApplied: 'Erledigt. Ab der nächsten Frage denkt es so.',
     modelSub: 'KI-Konten und das Ersatzmodell',
     allSettings: 'Alle Einstellungen für Charakter, Gedächtnis und Aktivierungswort',
+    quickTitle: (name: string) => `Schnelleinstellungen: ${name}`,
+    quickPersona: 'Charakter',
+    quickThinking: 'Denken',
+    quickLanguage: 'Sprache',
+    quickHistory: 'Gesprächsverlauf',
+    quickCan: (name: string) => `Was ${name} darf`,
+    quickAll: (name: string) => `Alle Einstellungen: ${name}`,
 };
 
 export default de;

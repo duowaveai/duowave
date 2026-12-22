@@ -103,6 +103,17 @@ pub fn split_phrases(text: &str) -> Vec<String> {
     phrases
 }
 
+/// A phrase for speech and the model's text it was cut from, as written: its line breaks, spaces and Markdown. The
+/// written pieces of an answer, joined as they are, give the answer as the model wrote it (a screen draws it); the
+/// spoken ones are cleaned for a voice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cut {
+    pub spoken: String,
+    pub written: String,
+    /// Said aloud; else only shown (dialog/voice_part.rs: a screen's details).
+    pub aloud: bool,
+}
+
 /// Cuts the text an LLM streams into phrases for speech synthesis: the first goes out as soon as it is a
 /// sentence, so the answer starts sounding while the model is still writing; later ones are whole
 /// sentences merged while short.
@@ -111,6 +122,8 @@ pub struct PhraseSplitter {
     buffer: Vec<char>,
     emitted: usize,
     options: PhraseSplitterOptions,
+    /// Text taken that said nothing aloud (a rule, a blank line, a lone list marker): it goes with the next phrase.
+    carried: String,
 }
 
 impl PhraseSplitter {
@@ -119,10 +132,20 @@ impl PhraseSplitter {
     }
 
     pub fn with_options(options: PhraseSplitterOptions) -> PhraseSplitter {
-        PhraseSplitter { buffer: Vec::new(), emitted: 0, options }
+        PhraseSplitter { buffer: Vec::new(), emitted: 0, options, carried: String::new() }
     }
 
     pub fn push(&mut self, delta: &str) -> Vec<String> {
+        self.push_cuts(delta).into_iter().map(|cut| cut.spoken).collect()
+    }
+
+    /// What is left when the text is complete.
+    pub fn flush(&mut self) -> Vec<String> {
+        self.flush_cuts().into_iter().map(|cut| cut.spoken).collect()
+    }
+
+    /// The phrases ready with the text each was cut from (`Cut`).
+    pub fn push_cuts(&mut self, delta: &str) -> Vec<Cut> {
         self.buffer.extend(delta.chars());
         let mut phrases = Vec::new();
         while let Some(cut) = self.find_cut() {
@@ -131,11 +154,22 @@ impl PhraseSplitter {
         phrases
     }
 
-    /// What is left when the text is complete.
-    pub fn flush(&mut self) -> Vec<String> {
+    /// What is left when the text is complete, with its text. Written text after the last phrase that says nothing
+    /// aloud (a closing rule) goes with that phrase; with no phrase at all it stays unsaid.
+    pub fn flush_cuts(&mut self) -> Vec<Cut> {
         let mut phrases = Vec::new();
         self.take(self.buffer.len(), &mut phrases);
+        if !self.carried.is_empty() {
+            if let Some(last) = phrases.last_mut() {
+                last.written.push_str(&std::mem::take(&mut self.carried));
+            }
+        }
         phrases
+    }
+
+    /// Written text that went with no phrase: the end of an answer that said nothing more aloud.
+    pub fn unsaid(&mut self) -> String {
+        std::mem::take(&mut self.carried)
     }
 
     fn find_cut(&self) -> Option<usize> {
@@ -160,13 +194,14 @@ impl PhraseSplitter {
         }
     }
 
-    fn take(&mut self, length: usize, phrases: &mut Vec<String>) {
+    fn take(&mut self, length: usize, phrases: &mut Vec<Cut>) {
         let taken: String = self.buffer.drain(..length.min(self.buffer.len())).collect();
         let phrase = clean_for_speech(&taken);
+        self.carried.push_str(&taken);
         if phrase.is_empty() {
             return;
         }
-        phrases.push(phrase);
+        phrases.push(Cut { spoken: phrase, written: std::mem::take(&mut self.carried), aloud: true });
         self.emitted += 1;
     }
 }
@@ -215,6 +250,30 @@ mod tests {
         assert!(phrases.len() > 1);
         assert!(phrases[0].ends_with("начало,"), "{:?}", phrases[0]);
         assert_eq!(phrases.join(" "), clean_for_speech(&long));
+    }
+
+    #[test]
+    fn the_written_pieces_join_into_the_text_as_the_model_wrote_it() {
+        let text = "**Суббота, 19 декабря**\n\n- Погода: +33, морось.\n- Ужин в **19:00**.\n\n---\n\n```\nlet a = 1;\n```\nСпокойного дня!";
+        for delta in [1, 3, 7, 50] {
+            let mut splitter = PhraseSplitter::new();
+            let chars: Vec<char> = text.chars().collect();
+            let mut cuts = Vec::new();
+            for piece in chars.chunks(delta) {
+                cuts.extend(splitter.push_cuts(&piece.iter().collect::<String>()));
+            }
+            cuts.extend(splitter.flush_cuts());
+            let written: String = cuts.iter().map(|cut| cut.written.as_str()).collect();
+            assert_eq!(written, text, "delta {delta}");
+            // The voice hears no marks: each spoken phrase is the cleaned form of what it was cut from.
+            for cut in &cuts {
+                assert!(
+                    !cut.spoken.contains('*') && !cut.spoken.contains('`') && !cut.spoken.contains('\n'),
+                    "{cut:?}"
+                );
+            }
+            assert_eq!(cuts.iter().map(|cut| cut.spoken.as_str()).collect::<Vec<_>>(), split(text, delta));
+        }
     }
 
     #[test]

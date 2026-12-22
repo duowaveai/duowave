@@ -81,3 +81,22 @@ export function useDevMode(): boolean {
     useMemoryTick();
     return devMode();
 }
+
+// «Тонкие настройки» (docs/plans/simpler-hub.md, decision 17): one switch at the bottom of the settings list adds the
+// pages «Модели по ролям», «Журнал» and «Для разработчиков» and the rows for experienced users on other pages. Kept per
+// person on the gateway, next to the developer layer.
+const FINE = 'fine';
+
+export function fineMode(): boolean {
+    return recalled<boolean>(FINE) === true;
+}
+
+export function setFineMode(next: boolean): void {
+    remember(FINE, next ? true : undefined);
+}
+
+/** Whether «Тонкие настройки» are on; drawn again when they switch. */
+export function useFineMode(): boolean {
+    useMemoryTick();
+    return fineMode();
+}

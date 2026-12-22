@@ -28,7 +28,7 @@ pub trait SpeechRecognizer: Send + Sync {
     ) -> BoxFuture<'a, Result<super::Heard>> {
         Box::pin(async move {
             let text = self.recognize(pcm, sample_rate, cancel).await?;
-            Ok(super::Heard { text, language: None, words: Vec::new() })
+            Ok(super::Heard { text, ..super::Heard::default() })
         })
     }
     /// Recognizes with each word's time and the language, where the engine can tell them (the hearing for apps,
@@ -42,7 +42,12 @@ pub trait SpeechRecognizer: Send + Sync {
     ) -> BoxFuture<'a, Result<super::Heard>> {
         Box::pin(async move {
             let text = self.recognize(pcm, sample_rate, cancel).await?;
-            Ok(super::Heard { text, language: language.map(str::to_string), words: Vec::new() })
+            Ok(super::Heard {
+                text,
+                language: language.map(str::to_string),
+                language_by: language.map(|_| super::LanguageBy::Told),
+                words: Vec::new(),
+            })
         })
     }
     /// Quick reachability check for the startup log, which also learns the model that serves; never fails.

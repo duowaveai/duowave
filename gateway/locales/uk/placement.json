@@ -535,5 +535,16 @@
   "without_speaker_s": "Без власного помічника колонки. Радіо, казки, нагадування й навички поки не вміємо.",
   "mode_relay_gateway": "режим: relay, gateway або own",
   "not_network_networks": "Це не мережа: {networks}. Пишіть так: 100.64.0.0/10.",
-  "too_wide_network": "Занадто широка мережа: {networks}. Це частина інтернету, а не власна мережа."
+  "too_wide_network": "Занадто широка мережа: {networks}. Це частина інтернету, а не власна мережа.",
+  "no_screen_here": "Тут немає екрана: ці вікна відкриває додаток DuoWave на комп'ютері.",
+  "which_widget": "Який віджет?",
+  "screen_full_of_widgets": "На робочому столі вже {most} віджетів. Приберіть один.",
+  "no_such_widget_on_screen": "Цього віджета на робочому столі вже немає.",
+  "widget_cant_do": "Віджет не уміє «{other}».",
+  "no_such_place_in_panel": "Такого місця в панелі немає.",
+  "float_menu_on_desktop": "На робочий стіл (під вікнами)",
+  "float_menu_over_windows": "Поверх усіх вікон",
+  "float_menu_lock": "Закріпити",
+  "float_menu_open": "Відкрити в DuoWave",
+  "float_menu_off": "Прибрати з робочого столу"
 }

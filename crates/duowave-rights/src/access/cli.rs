@@ -80,9 +80,8 @@ fn options(args: &[String]) -> Result<Options, String> {
 }
 
 fn setup(options: Options, here: Here) -> i32 {
-    if options.language.is_some() {
-        crate::locale::text::remember_household(options.language);
-    }
+    // `--lang`, else the terminal's language; none set is English (`locale::of_terminal`).
+    crate::locale::text::remember_household(Some(options.language.unwrap_or_else(crate::locale::of_terminal)));
     let _ = rustls::crypto::ring::default_provider().install_default();
     let on_station = here.station_port.is_some();
     let port = match (options.port, here.station_port) {

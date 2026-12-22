@@ -30,6 +30,8 @@
   "call_tool_of": "„{tool}“ vom Server „{server}“ aufrufen mit {request}",
   "app": "App",
   "task_task_has": "Die Aufgabe {task} ist in DuoWave beendet, und die Aufgabe {next} führt dieses Gespräch fort: Rufen Sie Werkzeuge mit task „{next}“ auf.",
+  "task_task_held": "Die Person hat die Aufgabe {task} in DuoWave pausiert: Hören Sie auf, daran zu arbeiten, und rufen Sie dafür keine Werkzeuge auf. Wenn die Person sagt, Sie sollen weitermachen, kommt sie als neuer Zug zurück.",
+  "name_the_task": "Nennen Sie die Aufgabe: Geben Sie ihre ID in task weiter, so wie sie in der Aufgabenzeile steht (dw-…), oder so, wie Sie sie in desk_card vergeben haben.",
   "task_task_no": "Die Aufgabe {task} läuft in DuoWave nicht mehr: Sie wurde gestoppt, an einen anderen Agenten übergeben oder ist beendet. Führen Sie sie nicht fort und rufen Sie keine Werkzeuge dafür auf.",
   "task": "Aufgabe",
   "name_asks_question": "{name} fragt: {question}. Erlauben? Antworten Sie in „Aufgaben“.",

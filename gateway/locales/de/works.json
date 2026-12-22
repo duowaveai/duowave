@@ -35,6 +35,8 @@
   "whole_answer": "Die ganze Antwort",
   "panel_shows_this": "Diese Karte zeigt die Steuerzentrale vollständig an.",
   "time_s_up": "Die Zeit ist um",
+  "not_finished": "Nicht fertig",
+  "on_hold": "Pausiert",
   "paused_left_left": "Pausiert, noch {left}",
   "name_timer": "Timer „{name}“",
   "timer_for_duration": "Timer auf {duration}",
@@ -63,6 +65,8 @@
   "run_command": "einen Befehl ausführen",
   "allowed_without_asking": "Ohne Rückfrage erlaubt: {what}",
   "not_allowed_by": "Nicht erlaubt durch „Was er darf“: {what}",
+  "allowed_without_asking_plain": "Ohne Rückfrage erlaubt.",
+  "not_allowed_by_plain": "Nicht erlaubt durch „Was es darf“.",
   "agent_was_disconnected": "Der Agent wurde getrennt.",
   "agent_took_more": "Der Agent brauchte länger als drei Stunden für die Antwort.",
   "agent_does_not": "Der Agent antwortet nicht unter seiner Adresse.",
@@ -340,5 +344,8 @@
   "dangerous_git_or": "Ein gefährlicher git- oder rm-Befehl",
   "sends_files_out": "Sendet Dateien nach draußen",
   "same_command_fails": "Derselbe Befehl schlägt mehr als fünfmal hintereinander fehl",
-  "there_is_no_such_rule": "Diese Regel gibt es nicht."
+  "there_is_no_such_rule": "Diese Regel gibt es nicht.",
+  "system_cannot": "Das kann dieses System nicht.",
+  "claude_session_is_open": "Die Sitzung ist noch dort geöffnet, wo sie begonnen wurde. Setzen Sie sie dort fort.",
+  "no_terminal": "Das Terminal konnte nicht geöffnet werden: {error}"
 }

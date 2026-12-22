@@ -64,6 +64,7 @@ export const WEB_SDK = new Set([
     'noteName',
     'useLocale',
     'useT',
+    'useTileBox',
     't',
     'pick',
 ]);

@@ -5,6 +5,11 @@ import type ru from '../ru/setMain';
 const en: Translation<typeof ru> = {
     attention: 'Worth a look',
     hearing: 'Hearing',
+    whereHere: 'here',
+    whereHelper: 'helper',
+    whereCloud: 'cloud',
+    whereYandex: 'Yandex',
+    whereAlice: 'Alice',
     voice: 'Voice',
     and: 'and',
     // The state on the right

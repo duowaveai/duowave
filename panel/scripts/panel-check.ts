@@ -6,12 +6,14 @@
 //
 //     node panel/scripts/panel-check.ts        (или pnpm --filter panel check)
 
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { BrainView, MeetingLine, ProviderView } from '../src/api.ts';
+import type { BrainView, MeetingLine, ProviderView, RequestStep } from '../src/api.ts';
+import { pendingOf } from '../src/screens/onb/trip.ts';
 import { paintedAround } from '../src/shell/backdrop-around.ts';
+import { cloudVoicesShown } from '../src/screens/onb/cloud-voices.ts';
 import { deskKeyOf, deskOfDraft, landingsOf, repairedLayout } from '../src/shell/desk-repair.ts';
 import { kindOfParts, orderByKind, readingOrder, type WidgetKind } from '../src/shell/desk-order.ts';
 import { PINNED, agentNameOf, pinDeskOf, pinnedIdOf, pinnedIdsOf, pinnedKey, withoutKey } from '../src/shell/pinned-model.ts';
@@ -30,11 +32,11 @@ import { NO_BACKUP, backupIdle, backupOf, backupShown, blankBackups, pickValue }
 import { fallLine, fallOf, turboOf } from '../src/screens/turbo-model.ts';
 import { hubAddress } from '../src/screens/onb/hub-address.ts';
 import type { HelperView, HelpersView, HomeDevice, HomeDevices } from '../src/api.ts';
-import { FULL_REACH, type Laid, type Rect, arrange, dashboard, overlaps, pushApart, underTop, wideColumns } from '../src/screens/desk-places.ts';
+import { type Cells, type GridItem, SIZES, cellOrder, convert, firstFree, fits, flowed, resized, rightOf, settle } from '../src/screens/desk-cells.ts';
 import { stationOfferOf, stationUpdatePressable, stationUpdateStep } from '../src/station-update.ts';
 import type { StationUpdatePlan } from '../src/api.ts';
 import { bannerOffer } from '../src/update-offer.ts';
-import { COMPUTER_STEPS, computerSteps, passwordStep, scansOf, stepsOf } from '../src/screens/onb/steps.ts';
+import { branchOf, resumeAt, stepNamed, stepsOf } from '../src/screens/onb/steps.ts';
 import { connectedApart, offWeb, ownAgentEvery, ownAgentMoving, ownAgentPercent, ownAgentShown } from '../src/screens/own-agent-model.ts';
 import type { AgentLinkView, ListedAgent, OwnAgentStatus } from '../src/api.ts';
 import { inviteCode } from '../src/invite-code.ts';
@@ -70,16 +72,19 @@ import {
 import type { StripInput } from '../src/voice/pill-model.ts';
 import { ISLAND_SPRINGS, SpringValue, settlingTime, springProgress } from '../src/voice/spring.ts';
 import * as dictation from '../src/voice/dictation-model.ts';
+import { freeDictationKey, keysClash } from '../src/voice/key-clash.ts';
 import { SERIES, apartOf, contrastOf, dataColors } from '../src/shell/data-colors.ts';
 import * as meetings from '../src/voice/meetings-model.ts';
 import type { PillState, TryState } from '../src/voice/dictation-model.ts';
 import type { DictationEvent } from '../src/api.ts';
 import * as voiceActions from '../src/voice/actions.ts';
 import { switchProjects } from '../src/screens/desk-switch-model.ts';
-import { appsShowsDesk } from '../src/screens/apps-view.ts';
 import { WINDOW_TILE, asToolResult, refusal, toolRoute, windowContributions, windowOfManifest } from '../src/mcp-view/app-window-model.ts';
 import type { PanelPart } from '../src/api.ts';
 import * as chatLines from '../src/chat/lines.ts';
+import * as reveal from '../src/chat/reveal.ts';
+import { doneAnswer, withPhrase } from '../src/chat/joined.ts';
+import { parseInline, parseMarkdown, pathAt, plainOf, safeHref, type Block, type Inline } from '../src/chat/markdown.ts';
 import { thresholdAbout, thresholdMove, thresholdName, thresholdNumber } from '../src/screens/set/sense-words.ts';
 import senseRu from '../src/i18n/locales/ru/sense.ts';
 import senseEn from '../src/i18n/locales/en/sense.ts';
@@ -89,6 +94,7 @@ import setAgentRu from '../src/i18n/locales/ru/setAgent.ts';
 import type { ChatLineView } from '../src/api.ts';
 import { merged } from '../src/i18n/merge.ts';
 import { LANGUAGES } from '../src/i18n/languages.ts';
+import { draftGroups } from '../src/screens/workshop-groups.ts';
 
 const checks: Array<[string, () => void]> = [];
 const check = (name: string, run: () => void): void => void checks.push([name, run]);
@@ -224,7 +230,9 @@ check('the_look_page_holds_the_language_the_desk_and_the_first_steps', () => {
     // Since the one interface (docs/plans/one-interface.md, stage 8) its parts are LookSections, and «Люди и доступ»
     // AccessSections; the former settings of a Turbo's own panel show the same.
     const look = textOf('src/screens/settings.tsx', 'LookSections');
-    for (const part of ['<Language />', '<ThemeCard />', '<Desk />', 'openOnboarding']) expect(look.includes(part), `«Оформление» has no ${part}`);
+    for (const part of ['<ThemeCard />', '<Desk />', 'openOnboarding']) expect(look.includes(part), `«Вид» has no ${part}`);
+    // «Язык» is a page of its own (docs/plans/simpler-hub.md, decision 19).
+    expect(/<Language \/>/.test(textOf('src/screens/set/look.tsx', 'LanguageSetPage')), '«Язык» shows the language');
     expect(/<LookSections \/>/.test(textOf('src/screens/places.tsx', 'LookPage')), 'the former settings show another «Оформление»');
     expect(/<AccessSections \/>/.test(textOf('src/screens/places.tsx', 'AccessPage')), 'the former settings show another «Люди и доступ»');
 });
@@ -475,94 +483,73 @@ check('a_widget_landed_under_its_package_main_goes_to_the_tile_the_desk_draws', 
     expect(repairedLayout(layout, [{ key: 'package.btc.main' }]) === null, 'a real main stays');
 });
 
-// Group Б of the owner's bug list of 19.11: widgets jumped left and right when one was put on the desk or taken off,
-// and one hid under another. The desk as desk-canvas.tsx draws it: scene in the middle, columns 60 points from it.
-const DESK = {
-    columns: [-640, 340, -980, 680],
-    width: 300,
-    top: -260,
-    gap: 16,
-    sight: { left: -1250, right: 1250, bottom: 600 },
-    guess: 200,
-    addHeight: 140,
-};
-const SCENE: Rect = { x: -280, y: -260, w: 560, h: 456 };
-/** Lay out, then keep what the desk gave: places as the layout would store them. */
-function laidOut(widgets: Laid[], fixed: Rect[] = [SCENE]): { places: Record<string, { x: number; y: number; w?: number; h?: number }>; add: { x: number; y: number } } {
-    const done = arrange(widgets, fixed, DESK);
-    const places = Object.fromEntries(widgets.flatMap((widget) => (widget.place ? [[widget.key, widget.place]] : [])));
-    return { places: { ...places, ...done.fresh }, add: done.add };
-}
-const rectsOf = (places: Record<string, { x: number; y: number; w?: number }>, heights: Record<string, number>): Array<Rect & { key: string }> =>
-    Object.entries(places)
-        .filter(([key]) => (heights[key] ?? 0) > 0)
-        .map(([key, place]) => ({ key, x: place.x, y: place.y, w: place.w ?? 300, h: heights[key] }));
-function apart(rects: Rect[], what: string): void {
-    for (const [i, a] of rects.entries()) for (const b of rects.slice(i + 1)) expect(!overlaps(a, b), `${what}: ${JSON.stringify(a)} lies on ${JSON.stringify(b)}`);
-}
-
-check('a_widget_put_on_the_desk_or_taken_off_moves_no_other', () => {
-    const heights: Record<string, number> = { btc: 470, radio: 200, notes: 260 };
-    const first = laidOut(Object.keys(heights).map((key) => ({ key, height: heights[key] })));
-    expect(Object.keys(first.places).length === 3, 'each got a place');
-    apart([SCENE, ...rectsOf(first.places, heights)], 'first layout');
-    // Bitcoin and the radio stand at the speaker, left and right, from the top — as the columns stood.
-    expect(first.places.btc.x === -640 && first.places.btc.y === -260, `btc at ${JSON.stringify(first.places.btc)}`);
-    // Put a new one on: the others stay where they were.
-    heights.weather = 180;
-    const more = laidOut([...Object.keys(first.places).map((key) => ({ key, place: first.places[key], height: heights[key] })), { key: 'weather', height: 180 }]);
-    for (const key of Object.keys(first.places)) expect(JSON.stringify(more.places[key]) === JSON.stringify(first.places[key]), `${key} moved when weather came`);
-    apart([SCENE, ...rectsOf(more.places, heights)], 'with weather');
-    // Take the radio off (its place goes with it): the others stay; «Новый виджет» shows where the next one goes.
-    const { radio: _gone, ...left } = more.places;
-    void _gone;
-    const less = laidOut(Object.keys(left).map((key) => ({ key, place: left[key], height: heights[key] })));
-    for (const key of Object.keys(left)) expect(JSON.stringify(less.places[key]) === JSON.stringify(left[key]), `${key} moved when the radio left`);
-    apart([SCENE, ...rectsOf(less.places, heights), { ...less.add, w: 300, h: 140 }], '«Новый виджет» on a free place');
-    // A widget that is still loading (measured, but short) does not squeeze into a narrow gap it would outgrow.
-    const gap = laidOut([{ key: 'a', place: { x: -640, y: -260 }, height: 100 }, { key: 'b', place: { x: -640, y: -40 }, height: 300 }, { key: 'new', height: 60 }]);
-    expect(!(gap.places.new.x === -640 && gap.places.new.y < -40), `the newcomer went into a gap of 104: ${JSON.stringify(gap.places.new)}`);
+// Group Б of the owner's bug list of 19.11 (widgets jumped when one was put on the desk or taken off, one hid under
+// another) and the owner's asks of 20.12: the desk is a grid of cells now (docs/plans/desk-widgets.md, stage 2), and
+// nothing moves by itself. screens/desk-cells.test.ts tests the same functions with `node --test`.
+check('a_widget_put_on_the_grid_or_taken_off_moves_no_other', () => {
+    const items: GridItem[] = [
+        { key: 'core.hub', size: 'large', sizes: ['large'] },
+        { key: 'btc', size: 'wide', sizes: SIZES },
+        { key: 'notes', size: 'small', sizes: SIZES },
+    ];
+    const first = settle(items, {}, 12).cells;
+    expect(first['core.hub'].col === 0 && first['core.hub'].row === 0, `the hub first: ${JSON.stringify(first['core.hub'])}`);
+    // A new one: the others stay where they were.
+    const next = settle([...items, { key: 'snake', size: 'small', sizes: ['small', 'wide', 'large'] }], first, 12);
+    expect(Object.keys(next.moved).join() === 'snake', `only the new one is written: ${Object.keys(next.moved).join()}`);
+    // One taken off: a hole, and no one moves into it.
+    const { btc: _gone, ...rest } = next.cells;
+    const after = settle(items.filter((item) => item.key !== 'btc'), rest, 12);
+    expect(Object.keys(after.moved).length === 0, 'the hole stays');
 });
 
-check('the_new_widget_tile_stays_and_the_new_widget_lands_on_it', () => {
-    // «Новый виджет» stands where the next widget will go; it does not jump when a place higher up frees, and the new
-    // widget (a draft landed from the workshop) takes exactly its place.
-    const kept = { x: 340, y: -260 };
-    const widgets: Laid[] = [{ key: 'btc', place: { x: -640, y: -260 }, height: 300 }];
-    expect(JSON.stringify(arrange(widgets, [SCENE], { ...DESK, keep: kept }).add) === JSON.stringify(kept), 'the tile stays');
-    const landed = arrange([...widgets, { key: 'snake', height: 260 }], [SCENE], { ...DESK, keep: kept });
-    expect(JSON.stringify(landed.fresh.snake) === JSON.stringify({ x: 340, y: -260, w: 300, h: 260 }), `landed at ${JSON.stringify(landed.fresh.snake)}`);
-    // Something hangs over the desk there (the Turbo card): nothing new goes under it.
-    const covered = arrange(widgets, [SCENE], { ...DESK, cover: { x: 300, y: -400, w: 700, h: 300 } });
-    expect(covered.add.y >= -100 + 16 || covered.add.x < 300, `the tile went under the card: ${JSON.stringify(covered.add)}`);
+check('the_dashed_tile_s_cells_are_where_the_made_widget_lands', () => {
+    // The owner's ask 4 of 20.12: «+» jumped, and a widget being made showed in one place and landed in another.
+    const kept: Cells = { 'core.hub': { col: 0, row: 0, size: 'large' }, a: { col: 4, row: 0, size: 'small' } };
+    const spot = firstFree(kept, 'wide', 12);
+    const landed = settle([{ key: 'made', size: 'wide', sizes: SIZES, want: spot }], kept, 12).cells.made;
+    expect(landed.col === spot.col && landed.row === spot.row, `lands in the tile's cells: ${JSON.stringify(landed)}`);
+    const grid = source('src/screens/desk-grid.tsx');
+    expect(/draftSpots\.set\(desk/.test(grid) && /isFresh\(layout, widget\.key\) \? landing/.test(grid), 'the grid keeps the tile\'s cells for the landing');
+    expect(/class="desk-grid-tools"/.test(grid) && /onClick=\{onAdd\}/.test(grid), '«+» stands in the top line');
 });
 
-check('a_widget_that_shows_up_later_never_lies_on_another', () => {
-    // Fresh Hip-Hop & Rap landed while the music widget hid (nothing played); then the music began.
-    const heights: Record<string, number> = { music: 0, hiphop: 160 };
-    const landed = laidOut([{ key: 'music', height: 0 }, { key: 'hiphop', height: 160 }]);
-    expect(!landed.places.music, 'a hidden widget takes no place yet');
-    heights.music = 200;
-    const played = laidOut([{ key: 'music', height: 200 }, { key: 'hiphop', place: landed.places.hiphop, height: 160 }]);
-    expect(JSON.stringify(played.places.hiphop) === JSON.stringify(landed.places.hiphop), 'Fresh Hip-Hop stays');
-    apart([SCENE, ...rectsOf(played.places, heights)], 'music came');
-    // The music stops (hidden again): its place is held, a new widget does not go there.
-    heights.music = 0;
-    const kept = laidOut([{ key: 'music', place: played.places.music, height: 0 }, { key: 'hiphop', place: played.places.hiphop, height: 160 }, { key: 'clock', height: 150 }]);
-    apart([SCENE, { ...played.places.music, w: 300, h: played.places.music.h ?? 0 }, ...rectsOf(kept.places, { hiphop: 160, clock: 150 })], 'the place of the hidden music');
-    // An old desk where one already lies on another (the owner's screenshot): the lower one moves down, under it.
-    const moved = pushApart([{ key: 'music', x: -640, y: -260, w: 300, h: 200 }, { key: 'hiphop', x: -640, y: -250, w: 300, h: 160 }], [], 16);
-    expect(!moved.music && moved.hiphop?.y === -44, `moved: ${JSON.stringify(moved)}`);
+check('a_widget_written_over_another_goes_to_free_cells', () => {
+    // Two windows wrote the desk at once: the earlier in reading order stays, the other goes to the nearest free cells.
+    const { cells, moved } = settle(
+        [
+            { key: 'a', size: 'wide', sizes: SIZES },
+            { key: 'b', size: 'small', sizes: SIZES },
+        ],
+        { a: { col: 0, row: 0, size: 'wide' }, b: { col: 2, row: 0, size: 'small' } },
+        12,
+    );
+    expect(!moved.a && !!moved.b && fits({ a: cells.a }, cells.b, 12), `apart: ${JSON.stringify(cells)}`);
 });
 
-check('a_widget_that_grows_moves_down_only_the_one_it_lies_on', () => {
-    const places = { btc: { x: -640, y: -260 }, notes: { x: -640, y: 30 }, far: { x: -980, y: -260 }, right: { x: 340, y: -260 } };
-    // Bitcoin's data came: 270 → 470 points; it now lies on «notes» below it, not on the others.
-    const moved = pushApart(rectsOf(places, { btc: 470, notes: 200, far: 300, right: 300 }), [], 16);
-    expect(JSON.stringify(Object.keys(moved)) === '["notes"]' && moved.notes.y === 226, `moved: ${JSON.stringify(moved)}`);
-    // The showcase under the scene stands under the widgets that begin above its spot and reach into it.
-    expect(underTop(250, 454, [{ x: -640, y: -260, w: 300, h: 560 }], 20) === 320, 'under the near column');
-    expect(underTop(250, 454, [{ x: -980, y: -260, w: 300, h: 900 }], 20) === 250, 'a far column is not in its way');
+check('an_old_desk_is_put_on_the_grid_in_its_reading_order', () => {
+    const cells = convert(
+        [
+            { key: 'right', place: { x: 340, y: -260, h: 180 }, sizes: SIZES, size: 'small' },
+            { key: 'core.hub', sizes: ['large'], size: 'large', first: true },
+            { key: 'left', place: { x: -640, y: -250, w: 420, h: 420 }, sizes: SIZES, size: 'small' },
+        ],
+        12,
+    );
+    expect(cells['core.hub'].col === 0 && cells['core.hub'].row === 0, 'the hub at the top left');
+    expect(cellOrder(cells).join() === 'core.hub,right,left', `in the reading order of the old places: ${cellOrder(cells).join()}`);
+    expect(cells.left.size === 'large' && cells.right.size === 'wide', `sizes from how they were drawn: ${JSON.stringify(cells)}`);
+    const store = source('src/shell/widgets.ts');
+    expect(/cells\?: Record<string, DeskCell>/.test(store) && /grid\?: 1/.test(store) && /v: 1;/.test(store), 'still v: 1, with the new fields');
+    expect(/grid \? \{ kind: 'grid' \}/.test(store), 'one desk.change with why grid');
+});
+
+check('a_narrow_window_shows_the_order_and_a_size_takes_only_free_cells', () => {
+    const cells: Cells = { 'core.hub': { col: 0, row: 0, size: 'large' }, a: { col: 10, row: 0, size: 'small' } };
+    expect(rightOf(cells) === 12, 'the layout is 12 columns wide');
+    const shown = flowed(cells, 6);
+    expect(shown.a.col === 4 && shown.a.row === 0, `in reading order in 6 columns: ${JSON.stringify(shown.a)}`);
+    expect(resized(cells, 'core.hub', 'wide', 12)?.size === 'wide' && resized(cells, 'a', 'wide', 12) === null, 'a size only where it fits');
 });
 
 check('a_widget_put_on_the_desk_by_voice_past_the_fitting_lands_on_the_desk', () => {
@@ -580,18 +567,6 @@ check('a_widget_put_on_the_desk_by_voice_past_the_fitting_lands_on_the_desk', ()
     expect(landingsOf(['fresh'], { added: [], hidden: [] }, widgets).length === 0, 'no tile yet — nothing');
     const desk = source('src/screens/desk.tsx');
     expect(/landingsOf\(drafts\.installed/.test(desk) && /actions\.land\(key\)/.test(desk), 'the desk lands them');
-});
-
-// ─── Project desks (docs/plans/widgets-apps.md, stage 2): columns without the scene, full rows, «Расставить заново» ──
-
-check('a_desk_without_the_scene_lays_columns_across_the_window', () => {
-    const wide = wideColumns(1440);
-    expect(wide.columns.join() === '-660,-320,20,360' && wide.left === -660 && wide.total === 1320, `1440: ${JSON.stringify(wide)}`);
-    const mid = wideColumns(1100);
-    expect(mid.columns.length === 3 && mid.columns[0] === -490 && mid.total === 980, `1100: ${JSON.stringify(mid)}`);
-    const narrow = wideColumns(600);
-    expect(narrow.columns.join() === '-150' && narrow.total === 300, `600: ${JSON.stringify(narrow)}`);
-    expect(wideColumns(5000).columns.length === 6, 'six columns at most');
 });
 
 check('a_card_s_kind_is_known_by_its_parts', () => {
@@ -614,50 +589,6 @@ check('rearrange_sorts_by_kind_and_keeps_the_person_s_order_within_each', () => 
         { key: 'bottom', x: -660, y: 300 },
     ]);
     expect(read.join() === 'left,right,lower,bottom', `reading order: ${read.join()}`);
-});
-
-check('a_dashboard_fills_the_shortest_column_and_gives_a_full_widget_its_own_row', () => {
-    const grid = wideColumns(1440);
-    const places = dashboard(
-        [
-            { key: 'n1', height: 100 },
-            { key: 'n2', height: 300 },
-            { key: 'hidden', height: 0 },
-            { key: 'full', full: true, height: 200 },
-            { key: 'l1', height: 150 },
-            { key: 'l2' },
-        ],
-        grid,
-        0,
-        16,
-        200,
-    );
-    expect(!places.hidden, 'a widget hidden while empty gets no place');
-    expect(places.n1.x === -660 && places.n1.y === 0 && places.n2.x === -320 && places.n2.y === 0, `first row: ${JSON.stringify([places.n1, places.n2])}`);
-    expect(places.full.full === true && places.full.x === grid.left && places.full.y === 316, `the full row under all: ${JSON.stringify(places.full)}`);
-    expect(places.l1.x === -660 && places.l1.y === 532 && places.l2.x === -320 && places.l2.y === 532 && places.l2.h === 200, `after it: ${JSON.stringify([places.l1, places.l2])}`);
-    expect(Object.values(places).every((place) => place.full || !('w' in place)), 'their own widths are dropped');
-});
-
-check('a_full_widget_keeps_its_row_after_rearrange', () => {
-    const grid = wideColumns(1440);
-    const heights: Record<string, number> = { n1: 100, n2: 300, full: 200, l1: 150 };
-    const places = dashboard(Object.keys(heights).map((key) => ({ key, full: key === 'full', height: heights[key] })), grid, 0, 16, 200);
-    // As desk-canvas.tsx lays it: a full widget stretches FULL_REACH each way; a new one comes later.
-    const reach = (key: string) => (places[key].full ? { ...places[key], x: -FULL_REACH, w: 2 * FULL_REACH } : { ...places[key], w: 300 });
-    const laid: Laid[] = [...Object.keys(places).map((key) => ({ key, place: reach(key), height: heights[key] })), { key: 'new', height: 180 }];
-    const desk = { columns: grid.columns, width: 300, top: 0, gap: 16, sight: { left: -720, right: 720, bottom: 2000 }, guess: 200, addHeight: 140 };
-    const done = arrange(laid, [], desk);
-    const spot = done.fresh.new;
-    const row = { x: -FULL_REACH, y: places.full.y, w: 2 * FULL_REACH, h: heights.full };
-    expect(!!spot && !overlaps({ ...spot, w: 300, h: 180 }, row), `the newcomer stands beside the full row: ${JSON.stringify(spot)}`);
-    // The first one grows onto the full row: the row moves down, and what was under it too.
-    heights.n1 = 400;
-    const rects = [...Object.keys(places).map((key) => ({ key, ...reach(key), h: heights[key] })), { key: 'new', ...spot, w: 300, h: 180 }];
-    const moved = pushApart(rects, [], 16);
-    const after = rects.map((rect) => ({ ...rect, y: moved[rect.key]?.y ?? rect.y }));
-    expect(moved.full?.y === 416 && moved.full.x === -FULL_REACH, `the full row moved down: ${JSON.stringify(moved.full)}`);
-    apart(after, 'after the growth');
 });
 
 check('a_widget_made_in_a_project_lands_on_that_project_s_desk', () => {
@@ -929,11 +860,11 @@ check('an_app_card_refused_to_this_person_draws_nothing', () => {
 check('the_home_bar_lights_the_device_whose_page_is_open_and_else_this_one', () => {
     const ids = ['hall', 'mac'];
     const at = (section: string, tab?: string, item?: string) => ({ section, tab, item });
-    expect(chosenDevice(at('settings', 'devices', 'hall'), ids, 'mac') === 'hall', 'the page of «Гостиная» open: it is lit, not this Mac');
-    expect(chosenDevice(at('settings', 'devices', 'mac'), ids, 'mac') === 'mac', 'back to the Mac: the Mac');
-    expect(chosenDevice(at('settings', 'devices'), ids, 'mac') === 'mac', 'the list of devices: this device');
+    expect(chosenDevice(at('home', 'devices', 'hall'), ids, 'mac') === 'hall', 'the page of «Гостиная» open: it is lit, not this Mac');
+    expect(chosenDevice(at('home', 'devices', 'mac'), ids, 'mac') === 'mac', 'back to the Mac: the Mac');
+    expect(chosenDevice(at('home', 'devices'), ids, 'mac') === 'mac', 'the list of devices: this device');
     expect(chosenDevice(at('home'), ids, 'mac') === 'mac', 'elsewhere: this device');
-    expect(chosenDevice(at('settings', 'devices', 'gone'), ids, 'mac') === 'mac', 'a device not in the home: this device');
+    expect(chosenDevice(at('home', 'devices', 'gone'), ids, 'mac') === 'mac', 'a device not in the home: this device');
     expect(chosenDevice(at('skills', 'devices', 'hall'), ids, undefined) === undefined, 'another section with the same tab is not the page');
     // The home bar went with the former shell (one-interface-devices.md, D7): a second computer's mark opens its window.
     expect(/openDevice\(THIS\)/.test(textOf('src/shell/device-mark.tsx', 'DeviceMark')), 'the mark of this computer opens its window');
@@ -1083,70 +1014,97 @@ check('an_invitation_code_reaches_the_gateway_as_the_site_takes_it_whatever_was_
     }
 });
 
-check('the_computer_path_has_its_four_steps_and_the_speaker_path_keeps_its_own', () => {
-    const same = (a: string[], b: string[]) => JSON.stringify(a) === JSON.stringify(b);
-    expect(same(COMPUTER_STEPS, ['mic', 'ai', 'hello', 'tools']), 'the computer path: microphone, your AI, first phrase, tools');
-    expect(same(stepsOf('computer', false, false, 'start'), COMPUTER_STEPS), '«Начать» opens the four steps');
-    expect(same(stepsOf('computer', false, true, 'start'), COMPUTER_STEPS), 'no permissions step (local network) on the computer path');
-    expect(
-        same(stepsOf('stationPc', false, false, 'speaker'), ['where', 'speaker', 'answer', 'character', 'try', 'store', 'status']),
-        'the speaker path is unchanged',
-    );
-    expect(same(stepsOf('stationPc', false, true, 'speaker').slice(0, 2), ['allow', 'where']), 'the speaker path asks its permissions first');
-    expect(same(stepsOf('computer', false, false, 'speaker'), ['where', ...COMPUTER_STEPS]), '«Хаб — этот компьютер» leads into the computer steps');
-    expect(same(stepsOf('computer', true, false, 'start'), ['character', 'try', 'store', 'status']), 'on the station itself nothing changes');
-    expect(!scansOf('start', false) && !scansOf(undefined, false) && scansOf('speaker', false), 'the LAN search runs only behind the second door');
-    expect(!scansOf('speaker', true), 'no search on the station itself');
-    expect(!passwordStep('start', false) && passwordStep('speaker', false) && passwordStep(undefined, true), 'the password step only on the speaker path');
-    expect(same(stepsOf('stationPc', false, true, 'speaker', true).slice(0, 3), ['password', 'allow', 'where']), 'without a password the speaker path starts with it');
-    expect(same(stepsOf('computer', false, false, 'start', true), COMPUTER_STEPS), 'the computer path asks no password');
-    const frame = source('src/screens/onboarding.tsx');
-    expect(frame.includes('useScan(scansOf(door, onStation)'), 'onboarding.tsx starts the LAN search by scansOf only');
-    expect(frame.includes('<StartScreen'), 'the first screen with the two doors');
+check('the_thinker_is_named_by_its_model_not_by_the_providers_protocol', () => {
+    // 19.12: GLM through an Anthropic-compatible API showed «Думает Claude».
+    const dash = source('src/screens/dash-model.ts');
+    expect(dash.includes("[/^claude/i, 'Claude']") && dash.includes("[/^glm/i, 'GLM']"), 'Claude and GLM are families of models');
+    expect(!dash.includes("kind === 'anthropic' ? 'Claude'"), 'no «Claude» by the provider kind');
 });
 
-// 29.11, the owner (docs/plans/own-agent/home-agent.md, decision 12): on a Mac the built-in agent is the default, so the
-// computer path offers it as a step of its own, before «Инструменты». Elsewhere, and with an older gateway, the steps
-// stay as they were.
-check('a_mac_with_the_built_in_agent_offers_it_before_the_tools_and_nothing_else_changes', () => {
+check('the_workshops_drafts_come_in_three_groups_newest_first', () => {
+    // 19.12, variant Б: «Сейчас» (the agent's and the last three touched), «Стоят», «В черновиках»; a search keeps what
+    // has the words in its name or its request.
+    const draft = (id: string, stage: string, updated: number, title = id) => ({ id, title, files: [], problems: [], needs: [], meta: { by: 'panel', asked: `make ${title}`, kind: 'widget', stage, updated, kept: true } }) as never;
+    const all = [draft('a', 'installed', 1), draft('b', 'parked', 2), draft('c', 'working', 3), draft('d', 'installed', 9), draft('e', 'parked', 8), draft('f', 'installed', 7), draft('g', 'installed', 6), draft('h', 'failed', 0, 'Hetzner')];
+    const groups = draftGroups(all);
+    const ids = (id: string) => groups.find((group) => group.id === id)?.drafts.map((entry) => (entry as { id: string }).id).join('');
+    expect(ids('now') === 'defch', `now: the last three and the lively ones, newest first (${ids('now')})`);
+    expect(ids('installed') === 'ga' && ids('parked') === 'b', 'the rest by stage, newest first');
+    const found = draftGroups(all, 'hetz');
+    expect(found.length === 1 && found[0].drafts.length === 1, 'a search keeps what it finds');
+    expect(draftGroups([]).length === 0, 'no empty groups');
+});
+
+check('the_panels_memory_copy_belongs_to_one_home', () => {
+    // 19.12: a fresh home opened the first steps in the middle: the browser's copy was another home's, and its keys
+    // went to the new gateway. The copy is stamped with the home's id (which a hub move keeps), a foreign one never goes
+    // to the gateway, and the steps wait for the gateway's memory.
+    const memory = source('src/shell/memory.ts');
+    expect(memory.includes('const mine = !!home && copyHome() === home;'), 'only a copy of this very home is its own');
+    expect(memory.includes('const onlyHere = mine ?'), 'a foreign copy sends nothing to the gateway');
+    expect(memory.includes('if (home) stampCopy(home);'), 'the copy takes the home it now holds');
+    const app = source('src/app.tsx');
+    expect(app.includes("auth === 'ok' && memoryReady && onboardingOpen"), 'the steps open once the memory came');
+    expect(app.includes("auth === 'ok' && memoryReady && !VIA && !OWN_PAGE && onboardingPending()"), 'and so does a record left open');
+    expect(app.includes('setTimeout(() => setMemoryReady(true), 4000)'), 'a silent gateway holds nothing up for long');
+});
+
+check('one_onboarding_has_five_steps_and_done_on_each_branch', () => {
+    // 18.12 (docs/plans/simpler-hub.md, stage 6): one onboarding, the second step by where the hub lives, the branch
+    // picked by itself, an old record going on at its first step not done.
     const same = (a: string[], b: string[]) => JSON.stringify(a) === JSON.stringify(b);
-    const withAgent = ['mic', 'ai', 'hello', 'agent', 'tools'];
-    expect(same(computerSteps(true), withAgent), 'the agent comes after the first phrase, before the tools');
-    expect(same(computerSteps(), COMPUTER_STEPS) && computerSteps() !== COMPUTER_STEPS, 'without it, a copy of the four steps');
-    expect(same(stepsOf('computer', false, false, 'start', false, true), withAgent), '«Начать» on such a Mac');
-    expect(same(stepsOf('computer', false, true, 'start', true, true), withAgent), 'no permissions and no password there either');
-    expect(same(stepsOf('computer', false, false, 'speaker', false, true), ['where', ...withAgent]), '«Хаб — этот компьютер» gets it too');
-    expect(
-        same(stepsOf('stationPc', false, false, 'speaker', false, true), ['where', 'speaker', 'answer', 'character', 'try', 'store', 'status']),
-        'the speaker path never has it',
-    );
-    expect(same(stepsOf('computer', true, false, 'start', false, true), ['character', 'try', 'store', 'status']), 'nor the station itself');
+    const tail = ['mind', 'first', 'more', 'done'];
+    expect(same(stepsOf('computer'), ['hi', 'access', 'mind', 'agent', 'first', 'more', 'done']), 'this computer: «Доступы» second, «Агент» after «Мышление и голос»');
+    expect(same(stepsOf('speaker'), ['hi', 'speaker', ...tail]), 'a speaker: «Колонка» second');
+    expect(same(stepsOf('server'), ['hi', 'entry', ...tail]), 'a server: «Вход» second');
+    const mac = {
+        kind: 'computer',
+        place: 'home',
+        managedBy: null,
+        app: true,
+        os: 'mac',
+        arch: 'aarch64',
+        chip: 'Apple M4',
+        ramGb: 16,
+        gpu: 'apple',
+        freeDiskGb: 100,
+        laptop: true,
+        tier: 'strong',
+    } as const;
+    expect(branchOf(mac, false, true) === 'computer', 'the app on the hub’s own computer');
+    expect(branchOf(mac, false, false) === 'server', 'a browser on another device');
+    expect(branchOf({ ...mac, app: false }, false, true) === 'server', 'a gateway without the app (Docker)');
+    expect(branchOf({ kind: 'station', place: 'home' }, false, false) === 'speaker', 'a speaker’s build');
+    expect(branchOf(null, true, false) === 'speaker' && branchOf(null, false, true) === 'computer' && branchOf(null, false, false) === 'server', 'an older gateway: what the panel knows');
+    const computer = stepsOf('computer');
+    expect(resumeAt(computer, undefined) === 'hi', 'no record: «Привет»');
+    expect(resumeAt(computer, { step: 'mind', done: ['hi', 'access'] }) === 'mind', 'a new record at its step');
+    expect(resumeAt(computer, { step: 'hello', done: ['mic', 'ai'] }) === 'agent', 'an old record at its first step not done: «Агент» is new');
+    expect(resumeAt(computer, { step: 'where' }) === 'hi', 'an old record at its start');
+    expect(resumeAt(stepsOf('speaker'), { step: 'try', done: ['where', 'speaker', 'answer', 'character'] }) === 'mind', 'a speaker’s old record');
+    expect(stepNamed('ai', computer) === 'mind' && stepNamed('tools', computer) === 'more' && stepNamed('nothing', computer) === undefined, 'old steps by their new names');
     const frame = source('src/screens/onboarding.tsx');
-    // Each call to its closing bracket: the arguments hold brackets of their own.
-    const calls = [...frame.matchAll(/\bstepsOf\(/g)].map((found) => {
-        let depth = 0;
-        for (let at = found.index; at < frame.length; at++) {
-            if (frame[at] === '(') depth++;
-            if (frame[at] === ')' && --depth === 0) return frame.slice(found.index, at + 1).replace(/\s+/g, ' ');
-        }
-        return '';
-    });
-    expect(calls.length === 4 && calls.every((call) => /,\s*(agent|resumedAgent),?\s*\)$/.test(call)), 'every stepsOf call of the frame passes the agent flag');
-    expect(frame.includes("step === 'agent' ? (") && frame.includes('<AgentStep />'), 'the frame draws the step');
-    expect(frame.includes('api.ownAgent(abort.signal)') && frame.includes('setAgentHere(status.supported)'), 'the step only where the gateway says supported');
-    const step = source('src/screens/onb/agent.tsx');
-    expect(step.includes('touched ? picked : chosenBox(status)'), 'the machine chosen in the gateway (Hermes by default) is chosen already');
-    expect(
-        step.includes('if (!chosen || already) return;') &&
-            step.includes('await api.ownAgentChoose(chosen);') &&
-            step.includes('await api.ownAgentOn();'),
-        '«Дальше» chooses the machine and turns it on only when chosen and not on yet, then the frame goes on',
-    );
-    expect(step.includes('box.needsStrongModel') && step.includes('lightPoints(smart)'), 'the light agent’s points under it, before «Дальше»');
-    for (const lang of ['ru', 'en']) {
-        expect(/\bagent: '/.test(source(`src/i18n/locales/${lang}/onboarding.ts`)), `${lang}: the step's name in the bar`);
-        expect(source(`src/i18n/locales/${lang}/onbComputer.ts`).includes('agent: {'), `${lang}: the step's words`);
-    }
+    expect(!frame.includes('<StartScreen') && !frame.includes('WhereStep') && !frame.includes('choiceMap'), 'no doors and no «Где»');
+    expect(frame.includes('branchOf(machine, onStation, actionable(perms.view))'), 'the branch by the machine and where the panel runs');
+    expect(frame.includes('api.setupDone(') && frame.includes("report('skipped')") && frame.includes("report('finished')"), 'the end, finished or skipped, goes to the gateway');
+    expect(frame.includes('useScan(joining &&'), 'the network is searched only once «Подключиться» is pressed');
+    const agent = source('src/screens/onb/agent.tsx');
+    expect(!agent.includes('useStepNav') && agent.includes('await api.ownAgentOn()') && agent.includes('ownAgentChoose(chosen)'), 'the agent card installs by its own button, not at «Дальше»');
+    const agentStep = source('src/screens/onb/agent-step.tsx');
+    const more = source('src/screens/onb/more.tsx');
+    expect(more.includes('useState<Win | null>(keptWindow)') && more.includes('patchRecord({ window: win ?? undefined })') && more.includes('if (readRecord()?.window) patchRecord({ window: undefined })'), 'a card\'s window of «Ещё можно» is in the record: after the first password restarts the hub, the steps come back into it');
+    expect(more.includes("device.roles.includes('turbo') && !device.roles.includes('centre')"), 'the hub computer is «Центр» and «Турбо» at once: that is no Turbo connected');
+    expect(source('src/screens/showcase.tsx').includes("key.startsWith('package.') && key !== SNAKE_TILE"), 'the snake kept from the showcase is not one\'s own widget: the showcase stays for its third card');
+    expect(source('src/ui/glass-material.css').includes(':is(.widget:not(.widget-painted), .sc-card)'), 'on glass every widget of the desk and the showcase\'s cards are frosted, an app\'s widget as our own (docs/plans/desk-widgets.md, decision 6)');
+    const deskFrame = source('src/ui/widget.tsx');
+    expect(!deskFrame.includes('widget.bare') && deskFrame.includes('<div class="widget-tools">') && deskFrame.includes('deskLookOf(paint.look)'), 'one frame for every widget: no bare widget, «⋯» floats in the corner, a look paints the frame only with a sky or a picture');
+    expect(source('src/cards/look.tsx').includes("if (!sky && !look.picture) return null;"), 'on the desk an app\'s own colours and decorative scenes are not drawn (decision 7)');
+    const tools = source('src/screens/onb/tools.tsx');
+    expect(tools.includes("system.plug !== AGENT_LINK") && (tools.match(/list\.systems\.filter\(foundTool\)/g) ?? []).length === 2, '«Уже на этом компьютере» lists no agent of DuoWave: the simple one is not twice on the step');
+    expect(agentStep.includes('label: installs ? t.installNext : undefined'), 'the step «Агент» says it installs: «Установить и дальше», not a plain «Дальше»');
+    const word = source('src/screens/onb/word.tsx');
+    expect(word.includes('voice.here') && word.includes('setTalkVoice({ word: true })'), '«Звать по слову» only in the app on this computer');
+    expect(/\^#\\\/\?onboarding/.test(source('src/app.tsx')), '#/onboarding opens the steps');
 });
 
 check('the_built_in_agent_is_read_often_only_while_it_moves_and_shows_once_in_its_card', () => {
@@ -1484,8 +1442,12 @@ check('each_shoulder_starts_at_the_island_s_edge', () => {
     // WebKit draws a small SVG from where it starts and cuts its width to whole pixels. The left shoulder, drawn from
     // its outer side, ended a pixel short of the island: a light line between them while talking (owner 04.12).
     const pill = source('src/voice/pill.tsx');
-    const paths = [...pill.matchAll(/class="vpill-shoulder"[\s\S]*?<path d="([^"]+)"/g)].map((found) => found[1]);
-    expect(paths.length === 2 && paths[0] === paths[1], 'both shoulders are one shape, its black side against the island');
+    // One piece drawn twice (fix 10: it carries ScreenWave's edge too), so both are one shape.
+    const piece = /const shoulder = [\s\S]*?class=\{`vpill-shoulder[\s\S]*?<path d="M10 0H0V10A10 10 0 0 1 10 0Z" \/>/.test(pill);
+    expect(
+        piece && /\{shoulder\(shoulderLeft\)\}\s*\{shoulder\(shoulderRight\)\}/.test(pill),
+        'both shoulders are one shape, its black side against the island',
+    );
     expect(
         /-half \+ under, ' scaleX\(-1\)'/.test(pill) && /half - under, ''/.test(pill),
         'the left one is mirrored at the edge, both a little under it',
@@ -1546,8 +1508,10 @@ check('a_narrow_window_leaves_the_talk_its_room', () => {
     expect(/useWiderThanPlace\(\)/.test(source('src/cards/parts.tsx')), 'the table measures its own wrap');
     const screen = source('src/screens/projects.tsx');
     expect(/<OnTopBar>/.test(screen), 'on a computer the head stands in the top bar');
-    expect(/class="k-proj-phone-head"/.test(screen) && /<MoreMenu title=\{title\} items=\{phoneMenu\} \/>/.test(screen), 'on a phone one row, the rest behind «⋯»');
-    expect(/phoneMenu=\{\[\.\.\.goes, \.\.\.acts\.items\]\}/.test(screen), 'the folder, the results and the desk go into the phone\'s «⋯»');
+    // Since the simpler hub (docs/plans/simpler-hub.md, decision 5) the name is the menu, on a phone as on a computer.
+    expect(/class="k-proj-phone-head"/.test(screen) && /<MoreMenu title=\{title\} items=\{menu\} face=\{words\(top\)\}/.test(screen), 'on a phone one row, the name opens the menu');
+    expect(/label: t\.folderChip\(total\)/.test(screen) && /label: tr\.desk\.projectDesk/.test(screen) && /label: tr\.hub\.pause/.test(screen), 'the folder, the desk and the pause are in the name\'s menu');
+    expect(/<PlanButton card=\{card\}/.test(screen), '«План и результаты» stand at the top bar\'s right');
     const projects = source('src/kit/areas/projects.css');
     expect(/\.k-proj-sub \{[^}]*flex: 0 100 auto/.test(projects), 'the line under the name gives way first');
     const frame = source('src/kit/frame.tsx');
@@ -1558,7 +1522,8 @@ check('the_line_under_a_project_s_title_is_the_board_s_in_the_head_and_the_list'
     // The hand check of 11.12, finding 30: the rhythm «Каждый день в 08:00» was in the board's `sub` and on no screen.
     const projects = source('src/screens/projects.tsx');
     expect(/const sub = \[band\.card \? band\.card\.row\.sub : thread\.sub,/.test(projects), 'the head takes the board\'s line');
-    expect(/row\.sub && <span class="k-proj-row-sub">/.test(projects), 'the list shows the same line');
+    // Since the sketch's list (owner 18.12) a row is its name and its mark: the line is the row's hint.
+    expect(/title=\{row\.sub \? `\$\{row\.sub\} · \$\{words\}` : words\}/.test(projects), 'the list shows the same line');
     expect(!/projectLead/.test(projects), 'the panel adds nothing of its own there');
 });
 
@@ -1702,34 +1667,72 @@ check('the_panel_opens_where_it_was_left_without_a_link_s_one_off_words', () => 
 
 check('every_former_address_leads_to_its_new_place', () => {
     // docs/plans/one-interface.md, stage 2: the site, notices, the search and old bookmarks open the panel by address.
+    // docs/plans/simpler-hub.md, stage 2: the dock «Чат · Задачи · Стол» and «Дом»; the list and the catalog are the
+    // cube's window (`#/cube/…`, opened over the place by app.tsx); projects are chats; works and tasks are «Задачи».
     const table: Array<[string, string]> = [
-        ['#/home', '#/apps/desk'],
-        ['#/character', '#/settings/character'],
-        ['#/character/brain', '#/settings/model'],
-        ['#/character/voice', '#/settings/voice'],
+        ['#/home', '#/home'],
+        ['#/desk', '#/desk'],
+        ['#/desk/t-1', '#/desk/t-1'],
+        ['#/apps', '#/desk'],
+        ['#/apps/desk', '#/desk'],
+        ['#/apps/desk/t-1', '#/desk/t-1'],
+        ['#/apps/list', '#/cube/mine'],
+        ['#/apps/list?schedule', '#/settings/time?schedule'],
+        ['#/apps/catalog', '#/cube/catalog'],
+        ['#/apps/catalog/p-4?install', '#/cube/catalog/p-4?install'],
+        ['#/apps/ext/tab-1', '#/apps/ext/tab-1'],
+        ['#/projects', '#/chat'],
+        ['#/projects/w-w1a2b3c4d', '#/tasks/w-w1a2b3c4d'],
+        ['#/works', '#/tasks'],
+        ['#/works/folders', '#/tasks/folders'],
+        ['#/works/w1a2b3c4d/journal', '#/tasks/w1a2b3c4d/journal'],
+        ['#/tasks', '#/tasks'],
+        ['#/tasks/w-w1a2b3c4d', '#/tasks/w-w1a2b3c4d'],
+        ['#/magicplace', '#/cube/catalog'],
+        ['#/magicplace/store?kind=word', '#/cube/catalog?kind=word'],
+        ['#/character', '#/settings/persona'],
+        ['#/character/brain', '#/settings/thinking'],
+        ['#/character/voice', '#/settings/persona'],
         ['#/character/memory/house', '#/settings/memory/house'],
-        ['#/character/characters/p-6dbdfc39330b', '#/settings/character/p-6dbdfc39330b'],
-        ['#/mind/characters/p-6dbdfc39330b?install', '#/apps/catalog/p-6dbdfc39330b?install'],
-        ['#/brain', '#/settings/character'],
-        ['#/voice/recognition', '#/settings/voice/hearing'],
-        ['#/skills', '#/apps/list'],
-        ['#/skills/installed/p-1', '#/apps/list/p-1'],
-        ['#/skills/connectors/telegram', '#/settings/connections/telegram'],
+        ['#/character/characters/p-6dbdfc39330b', '#/settings/persona/p-6dbdfc39330b'],
+        ['#/mind/characters/p-6dbdfc39330b?install', '#/cube/catalog/p-6dbdfc39330b?install'],
+        ['#/brain', '#/settings/persona'],
+        ['#/voice/recognition', '#/settings/talk/hearing'],
+        ['#/skills', '#/cube/mine'],
+        ['#/skills/installed/p-1', '#/cube/mine/p-1'],
+        ['#/skills/connectors/telegram', '#/cube/mine/connection:telegram'],
+        // Stage 3 of the simpler hub: «Подключения» and «Наборы» are groups of «Мои».
+        ['#/settings/connections', '#/cube/mine'],
+        ['#/settings/connections/mcp:m-1', '#/cube/mine/connection:mcp:m-1'],
+        ['#/settings/agent/set:s-1', '#/cube/mine/set:s-1'],
+        ['#/settings/agent', '#/settings/agent'],
         ['#/skills/workshop/d-1', '#/apps/workshop/d-1'],
-        ['#/skills/catalog', '#/apps/catalog'],
-        ['#/magicplace/store/p-2', '#/apps/catalog/p-2'],
-        ['#/house/packages/p-3?install', '#/apps/catalog/p-3?install'],
+        ['#/skills/catalog', '#/cube/catalog'],
+        ['#/magicplace/store/p-2', '#/cube/catalog/p-2'],
+        ['#/house/packages/p-3?install', '#/cube/catalog/p-3?install'],
         ['#/workshop/drafts/d-2', '#/apps/workshop/d-2'],
-        ['#/journal', '#/settings/privacy/history'],
+        ['#/journal', '#/settings/journal'],
         ['#/egress', '#/settings/privacy/egress'],
-        ['#/settings/station', '#/settings/devices'],
-        ['#/settings/hearing', '#/settings/voice/hearing'],
+        // Stage 4: the devices and the summary are «Дом».
+        ['#/settings/station', '#/home/devices'],
+        ['#/settings/devices', '#/home/devices'],
+        ['#/settings/devices/add?kind=turbo', '#/home/devices/add?kind=turbo'],
+        ['#/settings/devices/h-1', '#/home/devices/h-1'],
+        ['#/settings/overview', '#/home'],
+        ['#/home', '#/home'],
+        ['#/settings/hearing', '#/settings/talk/hearing'],
         ['#/settings/dev', '#/settings/developer'],
         ['#/settings/updates', '#/settings/updates'],
         ['#/settings/folders', '#/folders'],
+        // Stage 5: the pages of the six groups.
+        ['#/settings/model/spend', '#/settings/thinking/spend'],
+        ['#/settings/privacy/history', '#/settings/journal'],
+        ['#/settings/voice', '#/settings/talk'],
+        ['#/settings/look', '#/settings/look'],
         ['#/chat', '#/chat'],
-        ['#/projects/t-1', '#/projects/t-1'],
-        ['#/works/w-1', '#/works/w-1'],
+        ['#/chat/t-1', '#/chat/t-1'],
+        ['#/projects/t-1', '#/chat/t-1'],
+        ['#/works/w1a2b3c4d', '#/tasks/w1a2b3c4d'],
     ];
     for (const [old, now] of table) {
         const place = parsePlace(old);
@@ -1817,9 +1820,31 @@ check('the_dictation_key_is_written_as_the_gateway_and_the_app_both_read_it', ()
     expect(dictation.defaultKey('mac') === 'Alt+Shift+Space' && dictation.defaultKey('windows') === 'Control+Shift+Space', 'the usual key as the gateway has it');
 });
 
+// The talk key and the dictation key are never one key (owner, 19.12): each choice refuses the other's, and dictation
+// switched on over the talk key takes a spare combination.
+check('talk_key_and_dictation_key_never_share', () => {
+    const talk = (code: string, mods: { alt?: boolean; ctrl?: boolean; shift?: boolean; meta?: boolean } = {}) => ({
+        code,
+        alt: !!mods.alt,
+        ctrl: !!mods.ctrl,
+        shift: !!mods.shift,
+        meta: !!mods.meta,
+    });
+    const altShiftSpace = talk('Space', { alt: true, shift: true });
+    expect(keysClash(altShiftSpace, 'Alt+Shift+Space') && keysClash(altShiftSpace, 'opt+shift+space'), 'one combination, any spelling');
+    expect(!keysClash(talk('Space', { alt: true }), 'Alt+Shift+Space') && !keysClash(altShiftSpace, 'AltRight'), 'other keys are free');
+    expect(keysClash(talk('KeyD', { meta: true, shift: true }), 'Shift+Super+D'), 'letters and ⌘ as dictation writes them');
+    expect(freeDictationKey(talk('Space', { alt: true }), 'Alt+Shift+Space', 'mac') === 'Alt+Shift+Space', 'no clash keeps the chosen key');
+    expect(freeDictationKey(altShiftSpace, 'Alt+Shift+Space', 'mac') === 'Control+Shift+Space', 'a clash takes the first spare one');
+    const ctrlShiftSpace = talk('Space', { ctrl: true, shift: true });
+    expect(freeDictationKey(ctrlShiftSpace, 'Control+Shift+Space', 'windows') === 'Control+Alt+Space', 'the same on Windows');
+    for (const file of ['src/screens/onb/key-picker.tsx', 'src/screens/onb/access.tsx', 'src/screens/voice-input.tsx', 'src/screens/dictation.tsx'])
+        expect(/keysClash|freeDictationKey/.test(source(file)), `${file} keeps the two keys apart`);
+});
+
 check('dictation_has_its_settings_page_and_its_see_through_pill_page', () => {
     const pages = source('src/screens/set/pages.tsx');
-    expect(/id: 'voice'[^\n]*\n\s*\{ id: 'dictation', icon: KDictation, Page: DictationSetPage, shown: dictationShown \}/.test(pages), '«Диктовка» follows «Голос и слух», only when the app gave its hands');
+    expect(/id: 'talk'[^\n]*\n\s*\{ id: 'dictation', icon: KDictation, group: 'features', Page: DictationSetPage, shown: dictationShown \}/.test(pages), '«Диктовка» follows «Разговор и слух», only when the app gave its hands');
     expect(/useDictationShown\(\)/.test(source('src/screens/set/frame.tsx')), 'the list is drawn again when the page comes');
     for (const language of ['ru', 'en']) {
         expect(/dictation: \{ title:/.test(source(`src/i18n/locales/${language}/one.ts`)), `the page has its title in ${language}`);
@@ -1885,7 +1910,7 @@ check('the_notes_are_drawn_as_text_never_as_html', () => {
 check('meetings_have_their_settings_page_after_dictation', () => {
     const pages = source('src/screens/set/pages.tsx');
     expect(
-        /\{ id: 'dictation'[^\n]*\n\s*\{ id: 'meetings', icon: KMeetings, Page: MeetingsSetPage, shown: meetingsShown, deeper: 'any' \}/.test(pages),
+        /\{ id: 'dictation'[^\n]*\n\s*\{ id: 'meetings', icon: KMeetings, group: 'features', Page: MeetingsSetPage, shown: meetingsShown, deeper: 'any' \}/.test(pages),
         '«Встречи» follow «Диктовка», only when the app gave its ears, a meeting deeper',
     );
     const frame = source('src/screens/set/frame.tsx');
@@ -1906,7 +1931,9 @@ check('a_turbo_of_a_speaker_hub_opens_the_hubs_chat_and_projects_and_its_lines_s
     // hub's through the pass. Before, they said «Разговор идёт на хабе» on every second computer.
     const app = source('src/app.tsx');
     expect(/const hubChat = !!VIA && !VIA_LINK;/.test(app), 'the hub that is a speaker gives its chat through the pass');
-    expect(/const onHub = second && !hubChat && \(section === 'chat' \|\| section === 'projects'\);/.test(app), 'the placeholder only where the chat does not come');
+    // Since the simpler hub (stage 2) the projects' chats are «Чат» too.
+    // With the settings as a window, the place under it decides (owner 18.12).
+    expect(/const onHub = second && !hubChat && place === 'chat';/.test(app), 'the placeholder only where the chat does not come');
     // A typed line goes to the hub alone: the Turbo's own gateway keeps another chat and may have no model.
     const api = source('src/api.ts');
     expect(/if \(hubOnly\) return fetch\(gw\(path\), init\);/.test(api), 'no fall back to this computer for the hub’s line');
@@ -2131,10 +2158,10 @@ check('the_desk_switch_names_an_archived_project_only_on_its_own_desk', () => {
 });
 
 check('the_workshop_and_an_apps_tab_are_no_desk_and_scroll', () => {
-    expect(appsShowsDesk(undefined) && appsShowsDesk('desk'), 'no tab and «desk» are the desk');
-    expect(!appsShowsDesk('list'), 'the list is no desk');
-    expect(!appsShowsDesk('workshop'), 'the Workshop scrolls in the page');
-    expect(!appsShowsDesk('ext'), 'an app\'s tab scrolls in the page');
+    // Since the simpler hub (stage 2) the desk is a place of its own; the workshop and an app's tab stay in «apps».
+    expect(hashOf(parsePlace('#/apps/workshop/d-1')!) === '#/apps/workshop/d-1', 'the Workshop is no desk');
+    expect(hashOf(parsePlace('#/apps/ext/tab-1')!) === '#/apps/ext/tab-1', 'an app\'s tab is no desk');
+    expect(/const desk = place === 'desk';/.test(source('src/app.tsx')), 'only the desk keeps its own scroll');
 });
 
 // ─── The chat's column (chat/lines.ts, docs/plans/landing-chat-tasks.md, §1, §2, §9) ─────────────────────────────────
@@ -2393,15 +2420,63 @@ check('a_card_at_any_place_draws_its_pictures_and_a_thing_without_one_its_initia
 
 check('the_desks_head_stays_put_when_another_desk_is_chosen', () => {
     // The hand check of 11.12: «Сделать своё» jumped from the right edge to the project's title, and the switch went
-    // away for a second at a tap on a desk. One place for the button on every desk; the next desk starts from the chats
-    // last read.
+    // away for a second at a tap on a desk. Since the simpler hub (docs/plans/simpler-hub.md, H1 and decision 11)
+    // «Сделать своё» left the desk for «Мои», and the desk is picked by its title in the top bar; the next desk still
+    // starts from the chats last read.
     const desk = source('src/screens/desk.tsx');
-    expect(/float=\{ways\?\.make\}/.test(desk), 'the button floats on every desk');
-    expect(/make: <MakeOwn project=\{project\} \/>/.test(source('src/screens/apps.tsx')), 'to the desk\'s own chat');
+    expect(!/ways\?\.make/.test(desk) && !/MakeOwn/.test(source('src/screens/apps.tsx')), 'no «Сделать своё» on the desk');
     const sw = source('src/screens/desk-switch.tsx');
-    const top = /export function ProjectTopLine[^]*?\n\}\n/.exec(sw)?.[0] ?? '';
-    expect(!/<Button/.test(top), 'no second button in a project\'s top line');
+    expect(/export function DeskTitle/.test(sw) && /<OnTopBar>/.test(sw) && /switchProjects\(project, projectNow\(\), projects\)/.test(sw), 'the title in the top bar picks the desk');
     expect(/useState<ThreadsView \| null>\(lastThreads\)/.test(sw) && /lastThreads = next/.test(sw), 'the chats last read');
+});
+
+check('the_desk_has_an_edit_mode_and_no_lock', () => {
+    // docs/plans/simpler-hub.md, decision 12 and H9: widgets move by hand only in the edit mode, which is never saved.
+    // docs/plans/desk-widgets.md, stage 2: «Изменить» in the desk's top line, beside «+»; no pan, zoom or minimap.
+    const grid = source('src/screens/desk-grid.tsx');
+    expect(/const \[editing, setEditing\] = useState\(false\)/.test(grid), 'the edit mode starts off and lives in the page');
+    expect(/handle: editing && !narrow \? grip\(widget\.key\) : undefined/.test(grid), 'no handle outside it');
+    expect(!/actions\.lock|layout\.locked/.test(grid) && !/lock: \(on/.test(source('src/shell/widgets.ts')), 'the lock is gone');
+    expect(!/MiniMap|zoom/.test(grid) && /tr\.desk\.editGrid/.test(grid), '«Изменить» in the top line, no minimap or zoom');
+    expect(!existsSync(new URL('../src/screens/desk-canvas.tsx', import.meta.url)) && !existsSync(new URL('../src/screens/desk-places.ts', import.meta.url)), 'the canvas is gone');
+});
+
+check('home_is_one_screen_with_one_hook_for_the_app_switches', () => {
+    // docs/plans/simpler-hub.md, stage 4: «Дом» gathers the summary, «Этот Mac», the agents and the devices.
+    const home = source('src/screens/home-place.tsx');
+    for (const part of ['<HubCard />', '<OverviewPage place />', '<ThisComputerSection />', '<ConnectionsList agents />', '<DevicesPage />'])
+        expect(home.includes(part), `«Дом» has ${part}`);
+    // Keep-awake and start at login are read in one place: the hook, never a copy in a screen.
+    for (const file of ['src/screens/set/overview.tsx', 'src/screens/device-hub.tsx', 'src/screens/device-this.tsx', 'src/screens/helpers.tsx', 'src/screens/helper-pc.tsx'])
+        expect(!/desktopAwake\(|desktopAutostart\(|setDesktopAwake\(|setDesktopAutostart\(/.test(source(file)), `${file} reads the switches through screens/this-computer.tsx`);
+});
+
+check('settings_are_six_groups_with_fine_settings_at_the_bottom', () => {
+    // docs/plans/simpler-hub.md, decisions 15–17, H2, H3.
+    const pages = source('src/screens/set/pages.tsx');
+    const ids = [...pages.matchAll(/\{ id: '(\w+)', icon: \w+, group: '(\w+)'/g)].map((found) => `${found[2]}:${found[1]}`);
+    const want = [
+        'divi:persona', 'divi:thinking', 'divi:memory', 'divi:time', 'talk:talk', 'features:dictation', 'features:meetings',
+        'features:touch', 'agent:agent', 'agent:connections', 'agent:sense', 'home:devices', 'home:access', 'app:look', 'app:language', 'app:privacy',
+        'app:updates', 'fine:journal', 'fine:developer',
+    ];
+    expect(ids.join() === want.join(), `the pages in their groups, not ${ids.join()}`);
+    expect(/id: 'connections'[^\n]*link: 'mine'/.test(pages) && /id: 'devices'[^\n]*link: 'home'/.test(pages), '«Подключения» and «Устройства» are link rows');
+    expect(/id: 'sense'[^\n]*unlisted: true/.test(pages), '«Чутьё» has no row of its own');
+    const frame = source('src/screens/set/frame.tsx');
+    expect(/page\.group !== 'fine' \|\| fine/.test(frame), 'the fine pages show only with «Тонкие настройки» on');
+    // Decision 39 (19.12): no person row on top; the top bar's gear opens the settings, «Люди и доступ» is one page of tabs.
+    expect(!/k-nav-me/.test(frame), 'no person row on top of the settings list');
+    expect(/KGear/.test(source('src/shell/one-shell.tsx')) && !/KUser/.test(source('src/shell/one-shell.tsx')), 'the top bar has a gear, not a person');
+    expect(/ACCESS_TABS/.test(source('src/screens/settings.tsx')), '«Люди и доступ» is one page of tabs');
+    expect(/class="k-nav-item k-nav-out"/.test(frame) && /panel\.signOut\(\)/.test(frame), '«Выйти» at the bottom');
+    expect(/placeholder=\{tr\.hub\.findSetting\}/.test(frame), '«Найти настройку»');
+    expect(/useFineMode\(\)/.test(source('src/screens/set/agent.tsx')), '«Чутьё» as a fine row on «Агент»');
+    // Owner 19.12, variant Б: «Модели по ролям» is part of «Мышление», the model first; the fast and the smart one apart in fine mode.
+    const brain = source('src/screens/brain.tsx');
+    expect(!/RolesPage/.test(source('src/screens/set/model.tsx')) && /case 'roles':\s*return \['settings', 'thinking'/.test(source('src/shell/links.ts')), '«Модели по ролям» leads to «Мышление»');
+    expect(brain.indexOf('title={t.which}') > 0 && brain.indexOf('title={t.which}') < brain.lastIndexOf('title={t.accounts}'), '«Кто думает» stands above the accounts');
+    expect(/\{fine \? \(/.test(brain) && /title=\{t\.one\}/.test(brain), 'one «Модель» row, the fast and the smart one apart in fine mode');
 });
 
 check('an_agent_or_a_system_name_in_a_sentence_is_quoted_whole', () => {
@@ -2451,7 +2526,286 @@ check('a hub is typed by its address, a name or the panel\'s own address, port 7
     expect(hubAddress('my hub') === null, 'a space is no address');
 });
 
+// ─── An answer's Markdown in the chat (chat/markdown.ts; hand check 154) ─────────────────────────────────────────────
+
+// 19.12, the owner: a morning summary showed «**Суббота, 19 декабря**» and «1. …» with their marks.
+check('an_answer_s_markdown_is_read_into_bold_lists_and_paragraphs_and_its_marks_are_gone', () => {
+    const summary = [
+        'Сводка собрана: на Пхукете +33.',
+        '',
+        '**Суббота, 19 декабря**',
+        '',
+        '🌤 **Погода (Пхукет):** сейчас +33, днём до +33.',
+        '',
+        '📅 **Дела на день:** ужин у друзей в **19:00**.',
+        'Выходной, о работе молчу.',
+        '',
+        '📰 **Важное за ночь:**',
+        '1. В России повысят минимальные цены.',
+        '2. В Германии создадут комиссию.',
+        '3. Еврокомиссия обязала россиян.',
+        '',
+        'Спокойного дня!',
+    ].join('\n');
+    const blocks = parseMarkdown(summary);
+    expect(blocks.map((block) => block.t).join(' ') === 'p p p p p list p', `blocks: ${blocks.map((block) => block.t).join(' ')}`);
+    const head = blocks[1] as Extract<Block, { t: 'p' }>;
+    expect(head.inline.length === 1 && head.inline[0].t === 'strong', 'the day is bold');
+    const day = blocks[3] as Extract<Block, { t: 'p' }>;
+    expect(day.inline.filter((node) => node.t === 'strong').length === 2 && day.inline.some((node) => node.t === 'br'), 'two bolds and a break in one paragraph');
+    const list = blocks[5] as Extract<Block, { t: 'list' }>;
+    expect(list.ordered && list.start === 1 && list.items.length === 3, 'a numbered list of three');
+    const plain = plainOf(blocks);
+    expect(!/\*\*|^\d\. /m.test(plain), `no marks left: ${plain}`);
+});
+
+check('markdown_headings_lists_quotes_code_and_links_are_read_and_unsafe_links_are_words', () => {
+    const kinds = (text: string) => parseMarkdown(text).map((block) => block.t).join(' ');
+    expect(kinds('# Утро\n## План\ntext') === 'h h p', kinds('# Утро\n## План\ntext'));
+    expect(kinds('- a\n- b\n\n* c') === 'list list', 'another bullet is another list');
+    const nested = parseMarkdown('- a\n  - b\n  - c\n- d')[0] as Extract<Block, { t: 'list' }>;
+    expect(nested.items.length === 2 && nested.items[0][1]?.t === 'list', 'a deeper item is a list inside');
+    const loose = parseMarkdown('1. a\n\n2. b\n\n7) c')[0] as Extract<Block, { t: 'list' }>;
+    expect(loose.items.length === 2, 'blank lines keep one list, another delimiter starts another');
+    expect(kinds('> said\n> twice\n\nafter') === 'quote p', 'a quote then a paragraph');
+    const code = parseMarkdown('```js\nconst a = **b**;\n```')[0];
+    expect(code.t === 'code' && code.lang === 'js' && code.text === 'const a = **b**;', 'a code block keeps its marks');
+    expect(kinds('2026. год был длинным') === 'p', 'a year is not a list');
+    const one = (text: string): Inline => parseInline(text)[0];
+    const link = one('[Meduza](https://meduza.io/rss)');
+    expect(link.t === 'link' && link.href === 'https://meduza.io/rss', 'a link');
+    const bad = one('[click](javascript:alert(1))');
+    expect(bad.t === 'span', `a javascript: link is its words: ${JSON.stringify(bad)}`);
+    expect(safeHref('javascript:alert(1)') === null && safeHref(' JaVaScRiPt:x') === null && safeHref('data:text/html,x') === null, 'only the web and mail');
+    expect(safeHref('mailto:a@b.c') === 'mailto:a@b.c', 'mail opens');
+    const bare = parseInline('see https://example.org/a_(b). Next');
+    expect(bare[1]?.t === 'link' && bare[1].href === 'https://example.org/a_(b)' && bare[2]?.t === 'text' && bare[2].text === '. Next', `a bare address: ${JSON.stringify(bare)}`);
+    expect(one('`a **b**`').t === 'code', 'marks inside code are code');
+    expect(parseInline('snake_case_name').length === 1, 'an underscore inside a word marks nothing');
+    expect(parseInline('5 * 3 * 2').length === 1, 'a star between spaces marks nothing');
+    expect(one('***both***').t === 'strong', 'three stars are bold and italic');
+    expect(one('~~old~~').t === 'del', 'struck');
+    expect(one('\\*not\\*').t === 'text', 'an escaped star is a star');
+});
+
+check('a_streaming_answer_s_unclosed_marks_hold_to_the_end_and_a_finished_one_keeps_them_as_characters', () => {
+    const streaming = parseInline('**Суб', true);
+    expect(streaming.length === 1 && streaming[0].t === 'strong', `live: bold already: ${JSON.stringify(streaming)}`);
+    const done = parseInline('**Суб');
+    expect(done.length === 1 && done[0].t === 'text' && done[0].text === '**Суб', 'finished: the stars as they are');
+    const half = parseInline('see [Meduza](https://medu', true);
+    expect(half[1]?.t === 'span', `live: half a link shows its words: ${JSON.stringify(half)}`);
+    expect(parseInline('`npm ru', true)[0].t === 'code', 'live: code goes on');
+    const fence = parseMarkdown('```\nconst a', true);
+    expect(fence.length === 1 && fence[0].t === 'code' && fence[0].text === 'const a', 'live: an open fence is code');
+    for (const text of ['**', '*', '[', '[a](', '- ', '1.', '> ', '#', '```', '__a', '~~', '<http'])
+        expect(Array.isArray(parseMarkdown(text, true)) && Array.isArray(parseMarkdown(text)), `${text} reads without a throw`);
+});
+
+// 19.12, the owner: «2*3*4» stays a sum; raw HTML is shown as tags in the look of code; paths and file names too.
+check('digits_keep_their_stars_raw_html_and_paths_wear_the_look_of_code_and_plain_words_stay_words', () => {
+    const shape = (nodes: Inline[]): string =>
+        nodes.map((node) => (node.t === 'text' ? node.text : node.t === 'code' ? `[${node.of ?? 'code'}:${node.text}]` : node.t === 'br' ? '\n' : `${node.t}(${shape(node.children)})`)).join('');
+    const same = (text: string, want: string) => expect(shape(parseInline(text)) === want, `${text} → ${shape(parseInline(text))}, want ${want}`);
+    same('2*3*4', '2*3*4');
+    same('2**3**4', '2**3**4');
+    same('*курсив* и **жирный**', 'em(курсив) и strong(жирный)');
+    same('в **19:00**.', 'в strong(19:00).');
+    same('<b>не жирный</b>', '[tag:<b>]не жирный[tag:</b>]');
+    same('<script>alert(1)</script>', '[tag:<script>]alert(1)[tag:</script>]');
+    same('<div class="x"> и <br/>', '[tag:<div class="x">] и [tag:<br/>]');
+    for (const text of ['a < b > c', '5 > 3', '<3', '→ <- ->', 'x <= y'] as const) same(text, text);
+    for (const [text, path] of [
+        ['/usr/local/bin', '/usr/local/bin'],
+        ['~/Projects/site/x.txt', '~/Projects/site/x.txt'],
+        ['./run.sh', './run.sh'],
+        ['../a/b', '../a/b'],
+        ['C:\\Users\\x\\file.txt', 'C:\\Users\\x\\file.txt'],
+        ['my_file_name.txt', 'my_file_name.txt'],
+        ['duowave.sqlite.', 'duowave.sqlite'],
+        ['index.html,', 'index.html'],
+        ['main.rs', 'main.rs'],
+    ] as const)
+        expect(pathAt(text) === path, `${text} is the path ${path}: ${pathAt(text)}`);
+    same('открой ~/Projects/site/x.txt и main.rs.', 'открой [path:~/Projects/site/x.txt] и [path:main.rs].');
+    same('(см. ./run.sh)', '(см. [path:./run.sh])');
+    for (const text of ['19/12', '19.12.2026', 'и/или', 'км/ч', '50/50', '3.5', '0.39.0', 'конец.Начало', 'example.com', 'user@mail.ru', 'Next.js', '/start', '/12/2026', 'a/b'])
+        expect(pathAt(text) === null && shape(parseInline(text)) === text, `${text} stays words: ${shape(parseInline(text))}`);
+    const web = parseInline('https://example.org/files/main.rs');
+    expect(web.length === 1 && web[0].t === 'link', 'a web address stays a link');
+    const linked = parseInline('[~/Projects/x.txt](https://example.org)')[0];
+    expect(linked.t === 'link' && linked.children.length === 1 && linked.children[0].t === 'text', 'a path inside a link stays words');
+    const code = parseMarkdown('```\ncat /usr/local/bin/x.sh\n```')[0];
+    expect(code.t === 'code' && code.text === 'cat /usr/local/bin/x.sh', 'a code block keeps its paths as they are');
+    expect(shape(parseInline('`main.rs`')) === '[code:main.rs]', 'inline code stays code');
+});
+
+// 19.12, the owner: answers came abruptly. A new answer is typed from a buffer at a steady pace, by whole words; a long
+// block that came whole ends in at most CAP_MS; a streamed answer's line goes on from where the stream left it.
+check('an_answer_is_typed_by_whole_words_at_a_steady_pace_and_a_long_block_ends_within_the_cap', () => {
+    const run = (text: string, from = 0, frame = 16) => {
+        let state = reveal.revealFrom(from, 0);
+        const seen: number[] = [];
+        let now = 0;
+        while (!reveal.revealed(state, text) && now < 10_000) {
+            now += frame;
+            state = reveal.step(state, text, now);
+            seen.push(reveal.shownOf(state, text));
+        }
+        return { ms: now, seen };
+    };
+    const short = 'Хорошо, напомню в 18:00.';
+    const typed = run(short);
+    expect(typed.ms > 150 && typed.ms <= (short.length / reveal.BASE_CPS) * 1000 + 50, `a short answer types for a moment: ${typed.ms} ms`);
+    for (const shown of typed.seen) expect(shown === 0 || shown === short.length || /\s/.test(short[shown - 1]), `a cut inside a word: ${short.slice(0, shown)}`);
+    const long = 'слово '.repeat(1500);
+    const block = run(long);
+    expect(block.ms <= reveal.CAP_MS + 50, `a long block ends within the cap: ${block.ms} ms`);
+    expect(block.seen.length > 40, `and it still types over many frames: ${block.seen.length}`);
+    const steps = block.seen.map((shown, at) => shown - (block.seen[at - 1] ?? 0)).slice(1, -2);
+    expect(Math.max(...steps) - Math.min(...steps) <= 12, `an even pace: ${Math.min(...steps)}…${Math.max(...steps)}`);
+    // A stream: the text grows by phrases; the pace is set again each time, and nothing shown goes back.
+    let state = reveal.revealFrom(0, 0);
+    let text = '';
+    let shown = 0;
+    for (let now = 0, phrase = 0; now < 4_000; now += 16) {
+        if (now % 400 === 0 && phrase < 8) text += `Фраза номер ${++phrase} готова. `;
+        state = reveal.step(state, text, now);
+        expect(reveal.shownOf(state, text) >= shown, 'a stream never goes back');
+        shown = reveal.shownOf(state, text);
+    }
+    expect(shown === text.length, 'a stream ends shown whole');
+    // The hand-over: the line written after the stream goes on from the same words, cut back to a word's start.
+    reveal.forgetShown();
+    expect(reveal.startOf('Новый ответ', 0) === 0, 'no stream: from the start');
+    reveal.noteShown('Завтра до плюс шести, к вечеру дождь.', 22, 1_000);
+    expect(reveal.startOf('Завтра до плюс шести, к вечеру дождь.', 2_000) === 22, 'from where the stream left it');
+    expect(reveal.startOf('Завтра до плюс семи.', 2_000) === 15, `words that part in a word: back to its start: ${reveal.startOf('Завтра до плюс семи.', 2_000)}`);
+    expect(reveal.startOf('Другой ответ совсем.', 2_000) === 0, 'other words: from the start');
+    expect(reveal.startOf('Завтра до плюс шести, к вечеру дождь.', 60_000) === 0, 'too late: from the start');
+    reveal.forgetShown();
+});
+
+check('the_talk_sticks_to_its_end_offers_a_way_down_and_types_only_what_came_while_open', () => {
+    const chat = source('src/screens/chat.tsx');
+    const talk = chat.slice(chat.indexOf('export function Conversation('), chat.indexOf('function EmptyChat('));
+    expect(talk.includes("behavior: glide && !reducedMotion() ? 'smooth' : 'auto'"), 'a glide to the end, a jump with less motion');
+    expect(talk.includes('toEnd(false)') && talk.includes('landed.current = true'), 'opening lands at the end at once');
+    expect(talk.includes('if (pending.length > sent.current) toEnd(true)'), "one's own message always goes to the end");
+    expect(talk.includes('else if (grew) setNews(true)') && talk.includes('k-chat-down-dot'), 'read higher up: not pulled, the «↓» gets a dot');
+    expect(talk.includes('openedWith.current = Math.max(0, ...next.lines.map((line) => line.id))'), 'the lines the chat opened with are known');
+    expect(chat.includes("reveal={fresh ? 'new' : undefined}") && chat.includes('reveal="stream"'), 'new answers and the stream are typed');
+    const view = source('src/chat/markdown-view.tsx');
+    expect(view.includes('!reducedMotion()') && view.includes('parseMarkdown(shown, partly)'), 'less motion shows at once; the shown part is read as live');
+    const css = source('src/kit/areas/chat.css');
+    expect(css.includes('.k-chat-msg.is-fresh') && css.includes('k-chat-fade-in'), 'cards fade in, not typed');
+    for (const lang of ['ru', 'en']) expect(source(`src/i18n/locales/${lang}/chat.ts`).includes('toEndNew:'), `${lang} names the «↓»`);
+});
+
+// 19.12, the owner: a direct answer's paragraphs, lists and code reached the chat as one line. The phrases carry the
+// model's text they were cut from (`written`), joined as they are; an older gateway's phrases join with a space.
+check('a_streamed_answer_joins_its_written_pieces_as_they_are_and_keeps_its_markdown', () => {
+    const pieces: Array<[string, string]> = [
+        ['Суббота, 19 декабря', '**Суббота, 19 декабря**'],
+        ['Погода: +33.', '\n\n- Погода: +33.'],
+        ['Ужин в 19:00.', '\n- Ужин в **19:00**.'],
+        ['Спокойного дня!', '\n\nСпокойного дня!'],
+    ];
+    const answer = pieces.reduce((text, [spoken, written]) => withPhrase(text, spoken, written), '');
+    expect(answer === '**Суббота, 19 декабря**\n\n- Погода: +33.\n- Ужин в **19:00**.\n\nСпокойного дня!', `as written: ${JSON.stringify(answer)}`);
+    const blocks = parseMarkdown(answer);
+    expect(blocks.map((block) => block.t).join(' ') === 'p list p', `drawn: ${blocks.map((block) => block.t).join(' ')}`);
+    const older = pieces.reduce((text, [spoken]) => withPhrase(text, spoken), '');
+    expect(older === 'Суббота, 19 декабря Погода: +33. Ужин в 19:00. Спокойного дня!', `an older gateway: ${older}`);
+    expect(withPhrase('Готово.', 'Ещё?') === 'Готово. Ещё?' && withPhrase('Абзац.\n', 'Ещё?') === 'Абзац.\nЕщё?', 'a phrase without its text joins with a space, unless one is there');
+    expect(doneAnswer(answer, 'spoken words', answer) === answer, 'done: as written');
+    expect(doneAnswer(older, 'spoken words') === 'spoken words', 'an older gateway: the said words, as before');
+    expect(doneAnswer('what came', '', undefined) === 'what came', 'nothing said: what came stays');
+    const send = source('src/chat/send.ts');
+    expect(send.includes('withPhrase(item.answer, event.text, event.written)') && send.includes('doneAnswer(item.answer, event.said, event.written)'), 'the chat joins by them');
+    expect(source('src/voice/speak.ts').includes('answer.phrases.push({ text: event.text })'), 'the voice still says the cleaned text');
+});
+
+// 19.12, the owner's variant В: on a screen the voice says the answer's first part, the details are only shown. The
+// stream sends them as `details`; the chat shows them, the voice never gets them; the line carries `voice` apart.
+check('an_answers_details_are_shown_in_the_chat_and_never_said', () => {
+    let answer = withPhrase('', 'Нашла три рейса.', 'Нашла три рейса.');
+    answer = withPhrase(answer, '', '\n\n- **Вт**, 8:10');
+    answer = withPhrase(answer, 'Подробности в чате.', '');
+    expect(answer === 'Нашла три рейса.\n\n- **Вт**, 8:10', `shown: ${JSON.stringify(answer)}`);
+    expect(source('src/chat/send.ts').includes("event.type === 'details'"), 'the chat takes the details');
+    const speak = source('src/voice/speak.ts');
+    expect(!speak.includes("'details'") && speak.includes("event.type === 'phrase'"), 'the voice says phrases only');
+    const api = source('src/api.ts');
+    expect(api.includes("{ type: 'details'; written: string }") && /first part is said\. Old lines[^]*?\n\s+voice\?: string;/.test(api), 'the event and the line\'s voice are typed');
+});
+
+// 19.12, the owner: text in ``` fences is shown as it is, in a frame, and can be copied.
+check('fenced_text_is_one_block_as_written_with_a_copy_button_even_on_one_line', () => {
+    const one = (text: string, live = false) => {
+        const blocks = parseMarkdown(text, live);
+        expect(blocks.length === 1 && blocks[0].t === 'code', `${JSON.stringify(text)} → ${JSON.stringify(blocks)}`);
+        return blocks[0] as Extract<Block, { t: 'code' }>;
+    };
+    expect(one('```npm run dev```').text === 'npm run dev', 'a block on one line');
+    expect(one('```\n**не жирный**\n  отступ\n```').text === '**не жирный**\n  отступ', 'marks and indents stay as written');
+    const lang = one('```ts\nconst a = 1;\n```');
+    expect(lang.lang === 'ts' && lang.text === 'const a = 1;', 'a language word');
+    expect(one('```npm run de', true).text === 'npm run de', 'a one-line block while it streams is code already');
+    expect(parseInline('see ```x``` here')[1]?.t === 'code', 'fences inside a sentence are code in the line');
+    const view = source('src/chat/markdown-view.tsx');
+    expect(view.includes('navigator.clipboard.writeText(text)') && view.includes('class="k-md-copy"') && view.includes('selection.addRange(range)'), 'a copy button, and the text selected where the clipboard is closed');
+    for (const lang of ['ru', 'en']) expect(source(`src/i18n/locales/${lang}/chat.ts`).includes('copyCode:'), `${lang} names the copy button`);
+});
+
+check('the_chat_draws_answers_with_markdown_and_the_person_s_words_as_typed', () => {
+    const chat = source('src/screens/chat.tsx');
+    expect(chat.includes("{words && <Words text={words} reveal={fresh ? 'new' : undefined} />}"), "an answer's words are drawn with Markdown");
+    expect(chat.includes("<Words text={item.answer} live={item.state === 'going'} reveal=\"stream\" />"), 'a streaming answer is live');
+    const person = chat.slice(chat.indexOf('function Person('), chat.indexOf('function CharMsg('));
+    expect(person.length > 0 && !person.includes('<Words'), "the person's words stay as typed");
+    const view = source('src/chat/markdown-view.tsx');
+    expect(!view.includes('dangerouslySetInnerHTML') && !view.includes('innerHTML'), 'no HTML from an answer');
+    expect(view.includes('target="_blank" rel="noopener noreferrer"'), 'links open apart');
+});
+
 let failed = 0;
+// The assistant's name in every language (brand/DIVI.md, owner 19.12): «ДиВи» in Russian, «ДіВі» in Ukrainian,
+// «Deevi» everywhere else; never «DiVi» or «Divi» in what people read. Keys like `groupDivi` are left alone.
+check('the assistant is ДиВи, ДіВі or Deevi in every language, never DiVi', () => {
+    const wrong = /(?<![A-Za-z_])(DiVi|Divi)(?![A-Za-z_])/;
+    const ukWrong = /(?<![A-Za-z_А-Яа-яІіЇїЄєҐґ])(Діві|DiVi|Divi|Deevi)(?![A-Za-z_А-Яа-яІіЇїЄєҐґ])/;
+    const folder = join(ROOT, 'src', 'i18n', 'locales');
+    for (const lang of readdirSync(folder)) {
+        if (lang === 'ru' || !/^[a-z]{2}$/.test(lang)) continue;
+        for (const file of sources(join(folder, lang))) {
+            const text = readFileSync(file, 'utf8');
+            const bad = lang === 'uk' ? ukWrong.exec(text) : wrong.exec(text);
+            expect(!bad, `${relative(ROOT, file)} writes «${bad?.[1]}»`);
+        }
+    }
+});
+
+// The voice list's internet voices (onb/mind.tsx): the one speaking first, four at most, no repeats.
+check('the voice list shows the speaking internet voice first, four at most', () => {
+    const all = ['alloy', 'ash', 'coral', 'marin', 'cedar', 'sage'];
+    expect(cloudVoicesShown(all).join() === 'alloy,ash,coral,marin', 'four in the service order');
+    expect(cloudVoicesShown(all, 'cedar').join() === 'cedar,alloy,ash,coral', 'the speaking one first');
+});
+
+// «Первая фраза»: the spinner stands on the step under way, from the key to the last word (onb/trip.ts).
+check('the first phrase shows a spinner on the step that goes on', () => {
+    const step = (phase: RequestStep['phase'], ms?: number): RequestStep => ({ phase, at: 0, ms });
+    const trip = (steps: RequestStep[], text?: string, answer?: string, status: RequestView['status'] = 'active') => ({ status, steps, text, answer });
+    expect(pendingOf(null, true) === 'listen', 'the key held: listening');
+    expect(pendingOf(trip([], undefined, undefined, 'answered'), true) === 'listen', 'a new talk over the last answer');
+    expect(pendingOf(trip([step('recognize')]), false) === 'heard', 'recognizing');
+    expect(pendingOf(trip([step('recognize', 300)], 'привет'), false) === 'thought', 'thinking');
+    expect(pendingOf(trip([step('recognize', 300), step('think', 900)], 'привет', 'Привет!'), false) === 'said', 'voicing');
+    expect(pendingOf(trip([step('recognize', 300), step('think', 900), step('speak', 400)], 'привет', 'Привет!'), false) === null, 'all done');
+    expect(pendingOf(trip([], 'привет', 'Привет!', 'answered'), false) === null, 'answered');
+});
+
 for (const [name, run] of checks) {
     try {
         run();

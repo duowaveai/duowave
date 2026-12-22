@@ -3,8 +3,16 @@
 // dot of the work's state above and right of the pointer (16.12, the owner: no mark there, it was in the way), or
 // «Покажи»'s marks. The step's words and the questions stand in the pill (16.12, the owner: the words were cut off by the pointer,
 // and the question in place was the pill's twin).
+//
+// ScreenWave (21.12, docs/plans/screenwave-look.md, decisions 3 and 4): a ring around the pointer's tip, blue while it
+// acts, amber while a «да» waits, none on a pause, flashing on each of Dexter's presses (`duowave-layer-flash`).
+// «Покажи»'s marks are blue circles with a white card and its ×: the window takes the mouse over the cards only
+// (layer.rs). The page's title tells the app the cards the person closed and the boxes of the cards as drawn,
+// `closed:0,2|cards:300,120,180,40;…`: a short card takes the mouse over its own box only.
 
 import { useEffect, useState } from 'preact/hooks';
+
+import { tr } from '../i18n';
 
 import '../ui/screen-layer.css';
 
@@ -19,7 +27,7 @@ interface Mark {
 }
 
 interface Told {
-    tone: 'acting' | 'waiting' | 'done' | 'failed' | 'held';
+    tone: 'acting' | 'waiting' | 'paused' | 'done' | 'failed' | 'held';
     word: string;
     /** «Покажи»'s marks and a try's planned presses: the window covers the main screen then. */
     marks?: Mark[];
@@ -40,12 +48,22 @@ export function ScreenLayerPage() {
     }, []);
     const marks = told?.marks ?? [];
     if (told && marks.length) return <Marks marks={marks} tone={told.tone} word={told.word} />;
-    return <div class="layer-root">{told && <Badge tone={told.tone} word={told.word} />}</div>;
+    return <div class="layer-root">{told && told.tone !== 'paused' && <Ring tone={told.tone} word={told.word} />}</div>;
 }
 
-/** The work's dot: blue acts, amber waits or held, green done, red failed. */
-function Badge({ tone, word }: { tone: Told['tone']; word: string }) {
-    return <span class={`layer-face is-${tone}`} role="status" aria-label={word} title={word} />;
+/** The ring around the pointer's tip: blue acts, amber waits or held, green done, red failed; a flash on each press. */
+function Ring({ tone, word }: { tone: Told['tone']; word: string }) {
+    const [flashes, setFlashes] = useState(0);
+    useEffect(() => {
+        const flash = () => setFlashes((count) => count + 1);
+        window.addEventListener('duowave-layer-flash', flash);
+        return () => window.removeEventListener('duowave-layer-flash', flash);
+    }, []);
+    return (
+        <span class={`layer-ring is-${tone}`} role="status" aria-label={word}>
+            {flashes > 0 && <span key={flashes} class="layer-flash" aria-hidden="true" />}
+        </span>
+    );
 }
 
 const percent = (fraction: number): string => `${(fraction * 100).toFixed(2)}%`;
@@ -54,6 +72,20 @@ const percent = (fraction: number): string => `${(fraction * 100).toFixed(2)}%`;
 function Marks({ marks, tone, word }: { marks: Mark[]; tone: Told['tone']; word: string }) {
     const placed = marks.filter((mark) => mark.x !== null && mark.y !== null);
     const loose = marks.filter((mark) => mark.x === null || mark.y === null);
+    // The cards the person closed, by their place among the marks (layer.rs, `card_boxes`); new marks, none closed.
+    const [closed, setClosed] = useState<number[]>([]);
+    const shownMarks = JSON.stringify(marks);
+    useEffect(() => setClosed([]), [shownMarks]);
+    useEffect(() => {
+        // After the paint: the cards' boxes as drawn, in points of the screen (the window covers the main screen).
+        const boxes = [...document.querySelectorAll<HTMLElement>('.layer-card')].map((card) => {
+            const box = card.getBoundingClientRect();
+            const left = Math.floor(box.left);
+            const top = Math.floor(box.top);
+            return [left, top, Math.ceil(box.right) - left, Math.ceil(box.bottom) - top].join(',');
+        });
+        document.title = `closed:${closed.join(',')}|cards:${boxes.join(';')}`;
+    }, [closed, shownMarks]);
     return (
         <div class="layer-root is-marks">
             <svg class="layer-marks" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
@@ -87,13 +119,16 @@ function Marks({ marks, tone, word }: { marks: Mark[]; tone: Told['tone']; word:
                     return null;
                 })}
             </svg>
-            {placed
-                .filter((mark) => mark.label)
-                .map((mark, index) => (
-                    <span key={index} class="layer-label" style={{ left: percent(mark.x!), top: percent(mark.y!) }}>
-                        {mark.label}
-                    </span>
-                ))}
+            {marks.map((mark, index) =>
+                mark.x === null || mark.y === null || !mark.label || closed.includes(index) ? null : (
+                    <div key={index} class="layer-card" style={{ left: `clamp(0px, calc(${percent(mark.x)} + 26px), calc(100% - 248px))`, top: `clamp(0px, calc(${percent(mark.y)} - 16px), calc(100% - 56px))` }}>
+                        <button type="button" class="layer-card-close" aria-label={tr.touch.layerCardClose} onClick={() => setClosed((all) => [...all, index])}>
+                            ×
+                        </button>
+                        <span class="layer-card-text">{mark.label}</span>
+                    </div>
+                ),
+            )}
             <div class="layer-row">
                 <span class={`layer-badge is-${tone}`}>
                     <span class="layer-dot" />

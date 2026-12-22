@@ -9,7 +9,9 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// What the gateway's log line says before the code.
-pub const LOG_MARK: &str = "первая настройка пульта";
+pub const LOG_MARK: &str = "first panel setup";
+/// The same line as gateways before 0.40.0 wrote it: a station's log may still hold it.
+pub const OLD_LOG_MARK: &str = "первая настройка пульта";
 /// How many of the log's last lines are shown when no code is in it.
 pub const TAIL_LINES: usize = 15;
 /// How long a fresh start has to write its code, at most.
@@ -26,7 +28,7 @@ pub fn code_in(text: &str) -> Option<String> {
 
 /// The latest first-run code in a log's text: the last start's.
 pub fn last_code(log: &str) -> Option<String> {
-    log.lines().rev().filter(|line| line.contains(LOG_MARK)).find_map(code_in)
+    log.lines().rev().filter(|line| line.contains(LOG_MARK) || line.contains(OLD_LOG_MARK)).find_map(code_in)
 }
 
 /// The last `count` lines of a log's text, the empty ones left out.
@@ -66,6 +68,16 @@ mod tests {
 
     const LINE: &str =
         "2026-11-22T10:00:00Z WARN первая настройка пульта: с этого компьютера — без кода, с другого устройства — код";
+
+    /// The line as gateways from 0.40.0 write it.
+    const ENGLISH: &str =
+        "2026-12-22T10:00:00Z WARN first panel setup: from this computer no code, from another device the code";
+
+    #[test]
+    fn the_code_is_read_from_the_english_line_and_the_old_russian_one() {
+        assert_eq!(last_code(&format!("{LINE} 1111-2222\n{ENGLISH} 4821-0937\n")).as_deref(), Some("4821-0937"));
+        assert_eq!(last_code(&format!("{ENGLISH} 4821-0937\n{LINE} 1111-2222\n")).as_deref(), Some("1111-2222"));
+    }
 
     #[test]
     fn the_code_is_the_last_starts() {

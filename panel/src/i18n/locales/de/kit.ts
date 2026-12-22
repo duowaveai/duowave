@@ -12,7 +12,7 @@ const de: PartialTranslation<typeof ru> = {
         const parts: string[] = [];
         if (waiting > 0) parts.push(`${things(waiting)} ${waits(waiting)} auf Sie`);
         if (running > 0) parts.push(`${waiting > 0 ? (running === 1 ? 'eine' : running) : things(running)} ${runs(running)}`);
-        return parts.length ? `${name}. ${parts.join(', ')}. Aufgaben öffnen` : `${name}. Aufgaben öffnen`;
+        return parts.length ? `${name}. ${parts.join(', ')}. Schnelleinstellungen` : `${name}. Schnelleinstellungen`;
     },
     waitingWord: (n: number) => `${waits(n)} auf Sie`,
     runningWords: (n: number) => `${n} ${runs(n)}`,
@@ -52,7 +52,7 @@ const de: PartialTranslation<typeof ru> = {
             { text: 'Ein Tisch für den ersten Abend', state: 'pending' as const },
             { text: 'Buchen und bezahlen', state: 'pending' as const },
         ],
-        boardLead: 'DiVi',
+        boardLead: 'Deevi',
         boardPerson: 'Lena',
         windows: 'Fenster',
         openWindow: 'Fenster öffnen',

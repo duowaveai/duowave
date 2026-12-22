@@ -4,9 +4,6 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/fitting';
 
 const words: PartialTranslation<typeof ru> = {
-    widthNarrow: 'Schmal',
-    widthNormal: 'Normal',
-    widthWide: 'Breit',
 
     // willBe
     willWidget: 'ein Widget auf dem Startbildschirm',
@@ -38,17 +35,16 @@ const words: PartialTranslation<typeof ru> = {
     draftNothingInstalled: 'Entwurf · nichts installiert',
     agentStillWorking: 'der Agent arbeitet noch',
     openCode: 'Code öffnen',
-    widthLabel: 'Widget-Breite',
     standWindow: 'App-Fenster, mit Beispieldaten',
     standWidget: 'so liegt es auf dem Startbildschirm',
+    standSizes: 'liegt in der markierten Größe',
+    sizeLabel: 'Widget-Größe',
+    landsInSize: 'liegt so',
+    orLikeSize: '„mach es groß“',
     standSample: 'Beispieldaten',
     collapse: 'Einklappen',
     expand: 'Ausklappen',
-    // Two looks of a card and “Another look” of a window (docs/plans/widgets-apps.md)
-    standLooks: 'zwei Looks, wählen Sie einen',
-    looksLabel: 'Karten-Look',
-    lookPlain: 'Schlicht, im Design',
-    lookDressy: 'Gehoben',
+    // “Another look” of a window (docs/plans/widgets-apps.md)
     otherLook: 'Anderer Look',
     otherLookBusy: 'Der Agent erstellt einen anderen Look…',
     otherLookAsk: 'Gib diesem Fenster einen anderen Look, der sich vom jetzigen unterscheidet. Lass die Daten und das, was das Fenster tut, unverändert.',
@@ -99,12 +95,12 @@ const words: PartialTranslation<typeof ru> = {
     keyByHandBold: 'von Hand einfügen',
     orLike: 'Oder so: ',
     orLikeSay: (title: string) => `„${title} — …“`,
-    orLikeWider: '„mach es breiter“',
     redoEllipsis: 'Neu machen…',
     toDrafts: 'Zu den Entwürfen',
     pasteKey: 'Schlüssel einfügen',
     onlyPhrases: 'Nur Phrasen',
     toDesk: 'Auf den Startbildschirm',
+    toScreen: 'Auf den Desktop',
     enable: 'Einschalten',
     tryOnSpeaker: 'Am Lautsprecher testen…',
     tryOnVoice: 'Testen…',
@@ -112,17 +108,17 @@ const words: PartialTranslation<typeof ru> = {
     /** What is said to the buttons here (docs/plans/voice-creation.md, principle 2). Other languages go to «Чутьё» (widgets-apps.md, §4). */
     voice: {
         toDesk: ['auf den Startbildschirm', 'hinlegen'],
+        toScreen: ['auf den Desktop'],
         park: ['zu den Entwürfen'],
         redo: ['noch mal', 'neu machen'],
         onlyPhrases: ['nur Phrasen'],
         tryIt: ['probier es', 'probieren'],
-        narrow: ['schmal', 'mach es schmaler'],
-        normal: ['normal'],
-        wide: ['breit', 'mach es breiter'],
+        sizeSmall: ['klein', 'mach es klein'],
+        sizeWide: ['breit', 'mach es breit'],
+        sizeTall: ['hoch', 'mach es hoch'],
+        sizeLarge: ['groß', 'mach es groß'],
         cancel: ['abbrechen'],
         otherLook: ['anderer Look'],
-        plain: ['schlicht', 'im Design', 'einfacher'],
-        dressy: ['gehoben', 'aufwendiger'],
     },
 };
 

@@ -21,7 +21,7 @@ pub mod rows;
 pub mod tools;
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock, Weak};
+use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::Duration;
 
 use futures::future::BoxFuture;
@@ -281,6 +281,8 @@ pub struct Clock {
     /// Only the centre ticks: a helper that only helps a station does not, or timers would run twice.
     leads: Arc<dyn Fn() -> bool + Send + Sync>,
     ticking: AtomicBool,
+    /// The zone the rhythms' next times were counted in, as the last tick saw it.
+    counted: Mutex<Option<Tz>>,
     cancel: CancellationToken,
     /// The sources with rules of their own, ticked with the clock.
     riders: RwLock<Vec<Weak<dyn Rider>>>,
@@ -307,6 +309,7 @@ impl Clock {
             changed: RwLock::new(None),
             leads,
             ticking: AtomicBool::new(false),
+            counted: Mutex::new(None),
             cancel: CancellationToken::new(),
             riders: RwLock::new(Vec::new()),
             nudged: Arc::new(tokio::sync::Notify::new()),
@@ -555,6 +558,7 @@ impl Clock {
         if !(self.leads)() || self.ticking.swap(true, Ordering::SeqCst) {
             return 0;
         }
+        self.zone_moved(now);
         // The rows of a source with rules of its own are its to run (`Rider`).
         let own = rows::OWN_RULES.iter().map(|source| format!("'{source}'")).collect::<Vec<_>>().join(", ");
         let due = self.select(
@@ -575,6 +579,28 @@ impl Clock {
         }
         self.ticking.store(false, Ordering::SeqCst);
         written
+    }
+
+    /// The home's zone is another one since the last tick (a person chose it, the computer travelled): the rhythms'
+    /// next times are counted again, «08:00» is 08:00 there. What is due already runs, a once keeps its moment.
+    fn zone_moved(&self, now: u64) {
+        let zone = self.zone();
+        let before = self.counted.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).replace(zone);
+        if before.is_none_or(|before| before == zone) {
+            return;
+        }
+        let own = rows::OWN_RULES.iter().map(|source| format!("'{source}'")).collect::<Vec<_>>().join(", ");
+        let waiting = self.select(
+            &format!(
+                "enabled = 1 AND rhythm IS NOT NULL AND next_at > ?1 AND (executor IS NULL OR executor NOT IN ({own}))"
+            ),
+            &[&now.to_string()],
+        );
+        for timer in waiting {
+            if let Some(next) = self.next_of(&timer, now) {
+                self.moved(&timer, Some(next), timer.enabled, None, None);
+            }
+        }
     }
 
     /// «Запустить сейчас» (hand check 21): a watch, a regular task or a once runs at once as at its time, through the
@@ -1111,6 +1137,28 @@ mod tests {
         assert_eq!(events[0].source, format!("timer-{}", timer.id));
         clock.ran(&timer.id, Ran::Done("спросил".into()));
         assert!(clock.get(&timer.id).is_none(), "a once that ran is gone");
+    }
+
+    /// «Каждый день в 08:00» is 08:00 where the home is: a zone chosen in the settings moves it at the next tick.
+    #[test]
+    fn another_zone_of_the_home_moves_the_rhythms_and_leaves_a_once_at_its_moment() {
+        let db = Arc::new(Db::memory());
+        let home = Arc::new(std::sync::Mutex::new("Europe/Moscow".parse::<Tz>().unwrap()));
+        let read = home.clone();
+        let clock =
+            Clock::new(db.clone(), Inbox::new(db, false), Arc::new(move || *read.lock().unwrap()), Arc::new(|| true));
+        let now = at("2026-12-04T10:00:00+03:00");
+        let daily = When::At { at: "08:00".into(), days: crate::clock::rhythm::Days::Daily };
+        let news =
+            clock.set_at(NewTimer::every("person-p1", "thread-t1", TimerKind::Watch, daily, "Новости"), now).unwrap();
+        let once = clock.set_at(NewTimer::once("thinking", "thread-t1", now + 60 * 60_000, "Позвонить"), now).unwrap();
+        assert_eq!(news.next_at, Some(at("2026-12-05T08:00:00+03:00")));
+        clock.tick(now);
+        assert_eq!(clock.get(&news.id).unwrap().next_at, news.next_at, "the same zone moves nothing");
+        *home.lock().unwrap() = "Europe/Lisbon".parse().unwrap();
+        clock.tick(now + 15_000);
+        assert_eq!(clock.get(&news.id).unwrap().next_at, Some(at("2026-12-04T08:00:00+00:00")));
+        assert_eq!(clock.get(&once.id).unwrap().next_at, once.next_at);
     }
 
     #[test]

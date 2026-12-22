@@ -3,7 +3,7 @@
 //!
 //! - The line is the gateway's, from the title, the manifest and the install's plan — never the agent's words: «Испанский:
 //!   готово. На стол или примерить?», «…Нужен ключ Todoist…», «…Будет ходить на api.todoist.com…»; «не доделано.
-//!   Продолжить?»; «не получилось. Подробности в пульте.». A new version of a thing on the desk that passes its check
+//!   Продолжить?»; «не получилось. Подробности в чате.». A new version of a thing on the desk that passes its check
 //!   and asks for nothing new goes there at once: «Испанский: слова крупнее. На столе.»; one that asks — «…Применить?».
 //! - It is said where the work was asked: a station says it when it is free (up to ten minutes); a line it did not say
 //!   to its end (cut by «стоп», the station busy) is said once more after the device's next conversation. The
@@ -20,10 +20,11 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use super::asked::{Kind, Pending, ANSWER_FOR};
-use super::executor::{ByVoice, Put};
+use super::executor::{ByVoice, Put, Told};
 use super::layer::TalkLayer;
 use super::origin::{Origin, COMPUTER};
 use super::pack::{self, fill, Pack};
+use super::retold::Outside;
 use super::work_tools::{in_sentence, Refusal};
 use super::works::{End, Face, Outcome, Question, Work, WorkResult, WorkState};
 use crate::core::events::GatewayEvent;
@@ -304,7 +305,10 @@ impl TalkLayer {
             work.kind.as_str(),
             super::works::TOOL | super::works::TASK | super::works::SYSTEM | super::works::TOUCH
         ) {
-            return self.finish_background(work, executor);
+            // What of its end is said, in the work's language (layer 6's gate for outside text, retold.rs).
+            let told = executor.told(&work).unwrap_or_default();
+            let said = self.end_words(&work, &told).await;
+            return self.finish_background(work, executor, told, said);
         }
         if work.kind == super::works::FOLDER {
             return self.finish_folder(work, executor);
@@ -622,9 +626,14 @@ impl TalkLayer {
     /// A background work's «Готово» (docs/plans/long-tools.md, point 3): the frame is the pack's — the name, «готово»
     /// or «не получилось», one pointer — and the result in it is the model's retelling (`done_line`). A retelling with
     /// more behind it asks «Рассказать подробнее?». Nothing to put anywhere: the work is done once it is said.
-    fn finish_background(self: &Arc<Self>, work: Work, executor: Arc<dyn super::executor::Executor>) {
+    fn finish_background(
+        self: &Arc<Self>,
+        work: Work,
+        executor: Arc<dyn super::executor::Executor>,
+        told: Told,
+        said: EndWords,
+    ) {
         let words = &pack::of(self.lang_of_work(&work)).work.background;
-        let told = executor.told(&work).unwrap_or_default();
         let title = work.title.clone();
         // A work begun outside is quiet unless watched (D1 of docs/plans/work-systems.md): its end is kept, not said.
         let quiet = work.outside && !work.watched;
@@ -636,26 +645,64 @@ impl TalkLayer {
         .then(|| self.offer_of(&work))
         .flatten();
         let handoff = &pack::of(self.lang_of_work(&work)).work.handoff;
-        let (line, kind) = match (work.state, told.summary.as_deref()) {
+        // A run that ended asking the person waits for them (layer 1 of docs/plans/continuous-talk-b9-fixes.md): the
+        // agent's own question still open, or its end text that asks. Their answer goes on in the same work
+        // (`go_on_answered`), and it never ends done while it waits (work 617 ended «Готово. Жду город вылета…»).
+        let can_wait = !quiet
+            && work.state == WorkState::Ready
+            && offer.is_none()
+            && made_skill(&work).is_none()
+            && executor.goes_on_after(&work);
+        let open = work.question.clone().filter(|question| question.kind == Some(Kind::Question) && question.waits());
+        let open_asks = open.is_some();
+        let asked = can_wait
+            .then(|| {
+                open.or_else(|| {
+                    let mut question = Question::new(said.ask.clone()?, u64::MAX, Kind::Question);
+                    question.expects = Some(super::system::Expects::Free);
+                    Some(question)
+                })
+            })
+            .flatten();
+        let (line, kind) = match (work.state, said.summary.as_deref()) {
+            // What it asks, in its own words: no «Готово», no pointer; the ask after them when they do not hold it.
+            (_, summary) if asked.is_some() => {
+                let ask = asked.as_ref().map(|question| question.text.trim()).unwrap_or_default();
+                let summary = summary.map(str::trim).filter(|summary| !summary.is_empty());
+                let held = |summary: &str| summary.contains(ask) || (!open_asks && said.ask_in_summary);
+                let line = match summary {
+                    Some(summary) if held(summary) => summary.to_string(),
+                    Some(summary) => format!("{summary} {ask}"),
+                    None => ask.to_string(),
+                };
+                (line, Some(Kind::Question))
+            }
             (WorkState::Unfinished, summary) if offer.is_some() => {
                 let line = fill(handoff.unfinished, &[("title", &title), ("summary", summary.unwrap_or_default())]);
                 (line.trim_end().to_string(), None)
             }
             (WorkState::Failed, _) => {
                 // A system that refused to begin says why in the end it reported (T3 Code «the project has no default
-                // model», the hand check of 27.11); «жду ответа сервиса» only when nobody said anything.
-                let reported =
-                    work.result.as_ref().map(|result| result.line.trim().to_string()).filter(|line| !line.is_empty());
-                let why = told
-                    .error
-                    .clone()
-                    .or(reported)
-                    .unwrap_or_else(|| words.waiting_answer.trim_end_matches('.').to_lowercase());
-                (fill(words.failed, &[("title", &title), ("why", &why)]), None)
+                // model», the hand check of 27.11); «жду ответа сервиса» only when nobody said anything. Why told in
+                // another language and not said again is left out: the card has it.
+                let line = match &said.why {
+                    Some(Some(why)) => fill(words.failed, &[("title", &title), ("why", why)]),
+                    Some(None) => fill(pack::of(self.lang_of_work(&work)).work.say.failed_line, &[("title", &title)]),
+                    None => {
+                        let why = words.waiting_answer.trim_end_matches('.').to_lowercase();
+                        fill(words.failed, &[("title", &title), ("why", &why)])
+                    }
+                };
+                (line, None)
             }
             // An agent's own timer's news is its result alone: the task's words are the agent's own note, not the
             // person's (the hand check of 05.12: «Проверь курс биткоина и сообщи его человеку…» in the journal).
             (_, Some(summary)) if agent_source(&work).is_some() => (capitalized(summary.trim()), None),
+            // Not finished is never «Готово» (layer 1): what it came to, and it stays not finished.
+            (WorkState::Unfinished, summary) => {
+                let line = fill(handoff.unfinished, &[("title", &title), ("summary", summary.unwrap_or_default())]);
+                (line.trim_end().to_string(), None)
+            }
             (_, summary) => {
                 let more = told.more.as_deref().is_some_and(|more| !more.trim().is_empty());
                 let pointer = match (more, work.card.is_some()) {
@@ -690,14 +737,19 @@ impl TalkLayer {
             None => (line, kind),
         };
         let until = now_ms() + ANSWER_FOR.as_millis() as u64;
-        let question = kind.filter(|_| !quiet).map(|kind| {
-            let mut question = Question::new(line.clone(), until, kind);
-            question.offers = offer.iter().cloned().collect();
-            question
-        });
+        let waits = asked.is_some();
+        let question = match asked {
+            Some(asked) => Some(asked),
+            None => kind.filter(|_| !quiet).map(|kind| {
+                let mut question = Question::new(line.clone(), until, kind);
+                question.offers = offer.iter().cloned().collect();
+                question
+            }),
+        };
         let failed = work.state == WorkState::Failed;
-        // An unfinished work offered to another system stays unfinished until the answer; one asking «Включить?» ready.
-        let keep_state = offer.is_some() || skill.is_some();
+        // An unfinished work stays unfinished, one offered to another system until the answer; one asking «Включить?»
+        // ready, and one that waits for the person's answer ready too.
+        let keep_state = offer.is_some() || skill.is_some() || waits || work.state == WorkState::Unfinished;
         let Some(work) = self.works.update(&work.id, |work| {
             work.result = Some(WorkResult {
                 line: line.clone(),
@@ -782,10 +834,50 @@ impl TalkLayer {
         }
     }
 
+    /// A work's line for a door that says it once its device is free, the computer's (layer 5 of
+    /// docs/plans/continuous-talk-b9-fixes.md): kept on the work as meant (`Work.lines`, as a station's line is), let
+    /// through the outbox's rules (`door_says`), and said until `late` after it was first meant — the same age as a
+    /// station's line. Some: until when the door may say it. None: not now — too old (let go as `line.dropped`; the
+    /// chat has its words), or the outbox keeps it quiet.
+    pub fn door_line(&self, work: &Work, device: &str, text: &str, asks: bool) -> Option<u64> {
+        self.line_meant(&work.id, device, text);
+        let at = self.works.get(&work.id)?.lines.iter().rev().find(|line| open_line(line, device, text))?.at;
+        let until = at + super::windows::LATE;
+        if until <= now_ms() {
+            self.drop_line(&work.id, device, text, super::works::lines::OLD);
+            return None;
+        }
+        self.door_says(work, text, asks, at).then_some(until)
+    }
+
+    /// What became of a work's line at a door (layer 5): said, or let go as too old to say. The work's record and the
+    /// outbox's item say so; the chat has the line's words from the work's end.
+    pub fn door_told(&self, id: &str, device: &str, told: DoorTold) {
+        let Some(work) = self.works.get(id) else { return };
+        let open = work
+            .lines
+            .iter()
+            .rev()
+            .find(|line| line.device == device && line.said_at.is_none() && line.dropped.is_none());
+        let Some(line) = open else { return };
+        match told {
+            DoorTold::Said => self.line_ended(id, device, &line.text, LineEnd::Said),
+            DoorTold::Late => {
+                self.drop_line(id, device, &line.text, super::works::lines::OLD);
+                if let Some(outbox) = self.outbox.get().and_then(std::sync::Weak::upgrade) {
+                    use crate::outbox::{sources, Reason};
+                    outbox.let_go(&sources::work(id), &door_idem(line.at), Reason::Late);
+                }
+            }
+        }
+    }
+
     /// A work's line the computer's voice window says itself (the door's notice, docs/plans/always-on.md, section 5):
-    /// rules A decide at once and «Журнал» shows it. In quiet hours and under «Не беспокоить» it is not said: the work's
-    /// card is in the chat. An agent's own timer's work is its news, under its freedom. True: say it.
-    pub fn door_says(&self, work: &Work, line: &str, asks: bool) -> bool {
+    /// rules A decide at once and «Журнал» shows it — one item a line, by when it was first meant (`at`), so that the
+    /// line said once more is the same item and a new end of the work a new one. In quiet hours and under «Не
+    /// беспокоить» it is not said: the work's card is in the chat. An agent's own timer's work is its news, under its
+    /// freedom. True: say it.
+    fn door_says(&self, work: &Work, line: &str, asks: bool, at: u64) -> bool {
         let asks = asks && asks_for_real(work);
         // «Напоминать вслух» off (docs/plans/projects-board.md, §5): a project's timer's lines come into the chat
         // silently. A question is still said: it waits for a person.
@@ -809,7 +901,7 @@ impl TalkLayer {
             .device(Some(COMPUTER))
             .person(answerer.as_ref().and_then(super::people::Answerer::person))
             .card(serde_json::json!({ "work": work.id }))
-            .idem("door")
+            .idem(&door_idem(at))
             .no_chat();
         outbox.said_by(item, crate::outbox::Channel::Aloud, "door:computer").is_ok()
     }
@@ -1427,7 +1519,28 @@ impl TalkLayer {
             return Some(Replied::Refused(words.gone.to_string()));
         };
         let by_voice = origin.via == super::origin::Via::Voice;
-        Some(match executor.answer_reply(&work, reply.clone(), by_voice) {
+        let took = match executor.answer_reply(&work, reply.clone(), by_voice) {
+            // Its run ended asking (layer 1's waiting) and nothing of it holds the question now: the answer goes on in
+            // the same work, as a new turn of its talk.
+            Err(super::executor::NotAnswered::Gone) if !work.going() && executor.goes_on_after(&work) => {
+                let said = super::layer::answer_words(&reply, question.expects.as_ref()).0.unwrap_or_default();
+                let ask = question.text.trim();
+                let note = format!("(The person answered your question «{ask}»: {said}.)");
+                let who =
+                    origin.who.as_deref().map(crate::course::person).unwrap_or_else(|| crate::course::HOUSEHOLD.into());
+                // Answered before it goes on: the course's `work.answer` comes before its new turn.
+                self.ended_answered(id, Outcome::Answered, Some(reply.clone()));
+                self.works.update(id, |work| work.answered(Some(&reply)));
+                if let Err(why) = self.go_on_answered(id, &who, &note) {
+                    // Words go where they would without the question: a follow-up of the ended work.
+                    tracing::warn!(target: "talk", "work {id}: did not go on with the answer: {why}");
+                    return Some(Replied::Not(super::executor::NotAnswered::Gone));
+                }
+                return Some(Replied::Answered(words.answered.to_string()));
+            }
+            took => took,
+        };
+        Some(match took {
             Ok(()) => {
                 self.ended_answered(id, Outcome::Answered, Some(reply.clone()));
                 if let Some(work) = self.works.update(id, |work| work.answered(Some(&reply))) {
@@ -1481,6 +1594,25 @@ enum Replied {
     Refused(String),
     /// Its executor took no answer.
     Not(super::executor::NotAnswered),
+}
+
+/// What became of a work's line at the computer's door (layer 5 of docs/plans/continuous-talk-b9-fixes.md).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DoorTold {
+    /// Said to its end.
+    Said,
+    /// It waited longer than `late` to be said: let go.
+    Late,
+}
+
+/// The outbox's key of a door's line: the door, and when the line was first meant.
+fn door_idem(at: u64) -> String {
+    format!("door:{at}")
+}
+
+/// A work's line on a device not said and not let go yet, with these words.
+fn open_line(line: &super::works::WorkLine, device: &str, text: &str) -> bool {
+    line.device == device && line.text == text && line.said_at.is_none() && line.dropped.is_none()
 }
 
 /// How a work's line on a station ended this time.
@@ -1544,10 +1676,78 @@ pub(crate) fn agent_source(work: &Work) -> Option<String> {
     work.system.clone().filter(|system| own && crate::outbox::sources::agent_of(system).is_some())
 }
 
+/// The signs that end a question, in the scripts of the packs and beyond: «?», the full-width «？» of Chinese and
+/// Japanese, the Arabic and Urdu «؟», the Greek «;», the Armenian «՞», the Ethiopic «፧».
+const QUESTION_MARKS: &[char] = &['?', '？', '؟', '\u{37e}', '՞', '፧'];
+
+/// The question an agent's end text asks the person (layer 1 of docs/plans/continuous-talk-b9-fixes.md): its last
+/// sentence, when it ends with a question mark of any script, past closing quotes and brackets. None: no sign shows
+/// one. An end that asks with no sign («…напишите, откуда лететь.», work 617) is «Чутьё»'s to read (layer 4's line
+/// classifier), never a list of words.
+pub(super) fn end_asks(text: &str) -> Option<String> {
+    let closers: &[char] = &['"', '\'', '»', '”', '’', ')', ']', '}', '*', '_', '`'];
+    let text = text.trim_end().trim_end_matches(|c: char| closers.contains(&c) || c.is_whitespace());
+    let last = text.chars().next_back()?;
+    if !QUESTION_MARKS.contains(&last) {
+        return None;
+    }
+    // The sentence it ends: from the end of the one before it, or the line before it.
+    let body = &text[..text.len() - last.len_utf8()];
+    let ends: &[char] = &['.', '!', '…', '。', '！', '।', '۔', '\n'];
+    let start = body
+        .char_indices()
+        .rev()
+        .find(|(_, c)| ends.contains(c) || QUESTION_MARKS.contains(c))
+        .map_or(0, |(at, c)| at + c.len_utf8());
+    let sentence = text[start..].trim().trim_start_matches(['-', '*', '•', ' ', '«', '“', '„', '"']).trim();
+    (sentence.chars().count() > 1).then(|| sentence.to_string())
+}
+
 /// Whether the work's question waits for an answer: «Рассказать подробнее?» (`More`) only offers more, it is no
 /// question that may pass the quiet hours or an agent's freedom.
 fn asks_for_real(work: &Work) -> bool {
     work.question.as_ref().and_then(|question| question.kind).is_some_and(|kind| kind != Kind::More)
+}
+
+/// What of a background work's end is said (layer 6's gate for outside text, retold.rs): its summary, the question its
+/// end asks by its sign, why it failed — each in the work's language, as it came, said again, or left out.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct EndWords {
+    /// The summary as said: none — there is none, or it is left out.
+    summary: Option<String>,
+    /// The question the end asks by the sign of its last sentence (`end_asks`), as said. Never left out.
+    ask: Option<String>,
+    /// Whether the summary held that question as it came: then the summary alone is said.
+    ask_in_summary: bool,
+    /// Why a failed work failed (the executor's error, else the line it reported): none — nothing told; `Some(None)`
+    /// — told, and left out.
+    why: Option<Option<String>>,
+}
+
+impl TalkLayer {
+    /// The words of a background work's end, through the gate for outside text: each line in another language than
+    /// the work's is said again by the model, or left out (retold.rs).
+    pub(super) async fn end_words(&self, work: &Work, told: &Told) -> EndWords {
+        let summary = told.summary.as_deref().map(str::trim).filter(|summary| !summary.is_empty());
+        let text = told.more.as_deref().filter(|more| !more.trim().is_empty()).or(told.summary.as_deref());
+        let ask = text.and_then(end_asks);
+        let ask_in_summary = matches!((summary, ask.as_deref()), (Some(summary), Some(ask)) if summary.contains(ask));
+        let why = (work.state == WorkState::Failed).then(|| {
+            let reported = work.result.as_ref().map(|result| result.line.trim()).filter(|line| !line.is_empty());
+            told.error.clone().or(reported.map(str::to_string))
+        });
+        let mut said = EndWords { ask_in_summary, ..EndWords::default() };
+        if let Some(summary) = summary {
+            said.summary = self.in_work_language(work, Outside::End, summary).await;
+        }
+        if let Some(ask) = ask {
+            said.ask = self.in_work_language(work, Outside::Ask, &ask).await;
+        }
+        if let Some(why) = why.flatten() {
+            said.why = Some(self.in_work_language(work, Outside::Why, &why).await);
+        }
+        said
+    }
 }
 
 /// The one pointer a spoken «done» may end with (the hand check of 11.12, R2).
@@ -1555,14 +1755,14 @@ fn asks_for_real(work: &Work) -> bool {
 pub(super) enum Pointer {
     /// More is told aloud on a «да»: «Рассказать подробнее?».
     More,
-    /// The rest is in the panel: «Подробности в пульте.»
+    /// The rest is in the panel: «Подробности в чате.»
     Panel,
     /// None: the result stands on a screen already (the agent's card in the chat).
     None,
 }
 
 /// A background work's spoken «done», put together of parts (the hand check of 11.12, R2: «Пусть агент составит три
-/// варианта ужина и спросит меня, како…: готово. Вот три варианта ужина … Подробности в пульте. Рассказать
+/// варианта ужина и спросит меня, како…: готово. Вот три варианта ужина … Подробности в чате. Рассказать
 /// подробнее?»): what tells which work it was, the retelling, one pointer at most.
 ///
 /// Decided by what the parts are, never by what their words say, so it holds in every language:
@@ -1587,12 +1787,8 @@ pub(super) fn done_line(
         Pointer::Panel => words.in_panel,
         Pointer::None => "",
     };
-    [head.as_str(), summary.unwrap_or_default(), tail]
-        .iter()
-        .map(|part| part.trim())
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ")
+    // The one composer (layer 5): «Готово.» is not put before a summary that begins with it.
+    pack::line(&head, &[summary.unwrap_or_default(), tail])
 }
 
 #[cfg(test)]
@@ -1601,6 +1797,21 @@ mod tests {
     use crate::core::events::EventBus;
     use crate::talk::origin::Activator;
     use crate::talk::works::{lines, NewWork, WorkLine, FOLDER};
+
+    /// An end asks by the sign its last sentence ends with, in any script, never by its words (layer 1): the
+    /// sentence that asks, past quotes and a list's mark; an end with no sign asks nothing a rule can tell.
+    #[test]
+    fn an_end_asks_by_the_sign_of_its_last_sentence() {
+        assert_eq!(end_asks("Нашла три отеля. Какой забронировать?").as_deref(), Some("Какой забронировать?"));
+        assert_eq!(end_asks("Found three.\nWhich one should I book?\n").as_deref(), Some("Which one should I book?"));
+        assert_eq!(end_asks("Вот так. «Какой взять?»").as_deref(), Some("Какой взять?"));
+        assert_eq!(end_asks("- Какой выбрать?").as_deref(), Some("Какой выбрать?"));
+        assert_eq!(end_asks("找到三家酒店。要订哪一家？").as_deref(), Some("要订哪一家？"));
+        assert_eq!(end_asks("تین ہوٹل ملے۔ کون سا بک کروں؟").as_deref(), Some("کون سا بک کروں؟"));
+        assert_eq!(end_asks("Готово."), None);
+        assert_eq!(end_asks("Жду город вылета: напишите, откуда лететь (по умолчанию ближайшие выходные)."), None);
+        assert_eq!(end_asks("?"), None);
+    }
 
     /// R2 of the hand check of 11.12: the spoken «done» is the retelling when there is one, else the work's name when
     /// it has one, and one pointer at most — decided by what the parts are, in every pack.
@@ -1618,14 +1829,14 @@ mod tests {
         );
         assert_eq!(
             done_line(ru, Some("Медленное дело"), Some("Найдено три позиции."), Pointer::Panel),
-            "Готово. Найдено три позиции. Подробности в пульте."
+            "Готово. Найдено три позиции. Подробности в чате."
         );
         // No retelling: the name, when the work has one; the person's own words are never said back.
         assert_eq!(
             done_line(ru, Some("Медленное дело"), None, Pointer::Panel),
-            "Медленное дело: готово. Подробности в пульте."
+            "Медленное дело: готово. Подробности в чате."
         );
-        assert_eq!(done_line(ru, None, None, Pointer::Panel), "Готово. Подробности в пульте.");
+        assert_eq!(done_line(ru, None, None, Pointer::Panel), "Готово. Подробности в чате.");
         assert_eq!(done_line(ru, None, Some("  "), Pointer::None), "Готово.");
         assert_eq!(done_line(ru, Some(" "), None, Pointer::None), "Готово.", "a blank name is none");
         // The same parts in English, and in a pack read from its file.
@@ -1646,6 +1857,34 @@ mod tests {
             assert_eq!(line, format!("{} Y. {}", words.done_plain, words.in_panel), "{file}");
             let line = done_line(words, Some("X"), None, Pointer::None);
             assert_eq!(line, fill(words.done, &[("title", "X")]), "{file}");
+        }
+    }
+
+    /// Layer 5 (the owner's check 94 of 20.12, work 615: «Готово. Готово: в Заметках создана заметка…»): a retelling
+    /// that begins with the pack's «Готово» gets no «Готово.» before it, in every pack; a name with its own full stop
+    /// gives one full stop.
+    #[test]
+    fn a_retelling_that_begins_with_done_gets_no_done_before_it() {
+        let ru = &pack::of(crate::memory::text::Lang::Ru).work.background;
+        let made = "Готово: в Заметках создана заметка «Покупки» с молоком, хлебом и яйцами.";
+        assert_eq!(done_line(ru, None, Some(made), Pointer::None), made);
+        assert_eq!(done_line(ru, None, Some("Готово."), Pointer::None), "Готово.");
+        assert_eq!(done_line(ru, Some("Ответить по почте."), None, Pointer::None), "Ответить по почте: готово.");
+        let en = &pack::of(crate::memory::text::Lang::En).work.background;
+        assert_eq!(
+            done_line(en, None, Some("Done: the note is made."), Pointer::More),
+            "Done: the note is made. Shall I tell you more?"
+        );
+        for file in ["de", "tr", "vi", "uk"] {
+            let text = std::fs::read_to_string(format!(
+                "{}/../../gateway/locales/talk/{file}.json",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap();
+            let pack = Pack::read(&text).unwrap();
+            let words = &pack.work.background;
+            let summary = format!("{} Y.", words.done_plain.trim_end_matches(['.', '!']));
+            assert_eq!(done_line(words, None, Some(&summary), Pointer::None), summary, "{file}");
         }
     }
 
@@ -1766,6 +2005,53 @@ mod tests {
         assert_eq!(dropped[0].event.data.as_ref().unwrap()["reason"], "newer_work");
         assert_eq!(dropped[0].event.data.as_ref().unwrap()["missed"], "unsaid");
         assert_eq!(station.0.load(std::sync::atomic::Ordering::SeqCst), 1, "asked once, not late");
+    }
+
+    /// Layer 5 (the owner's check 94 of 20.12: work 615's «Готово» waited in the computer's queue and was said 19
+    /// minutes late): the computer's door keeps a work's line on the work as meant, with a station's age. Asked again
+    /// (the other Thinking, the line said once more after a turn) it is the same line with the same age; said, it is
+    /// marked said; first meant longer than `late` ago, it is let go as `line.dropped` and is not said. Its words are
+    /// the chat's already, from the work's end.
+    #[tokio::test]
+    async fn a_door_line_is_said_until_late_after_it_was_first_meant() {
+        let db = Arc::new(crate::storage::Db::memory());
+        let layer = TalkLayer::new(Some(db.clone()), EventBus::new());
+        let made = agent_task(&layer, "Создай заметку покупки", WorkState::Done, "Готово: заметка «Покупки».");
+        let text = "Готово: заметка «Покупки».";
+        let until = layer.door_line(&made, COMPUTER, text, false).expect("a fresh line is said");
+        assert!(until > now_ms() && until <= now_ms() + crate::talk::windows::LATE);
+        assert_eq!(layer.door_line(&made, COMPUTER, text, false), Some(until), "the same line, the same age");
+        assert_eq!(layer.works.get(&made.id).unwrap().lines.len(), 1);
+        layer.door_told(&made.id, COMPUTER, DoorTold::Said);
+        assert!(layer.works.get(&made.id).unwrap().lines[0].said_at.is_some());
+
+        let late = agent_task(&layer, "Ответь по почте", WorkState::Done, "Готово: письмо отправлено.");
+        let old = now_ms() - crate::talk::windows::LATE - 1_000;
+        let text = "Готово: письмо отправлено.";
+        layer.works.update(&late.id, |work| {
+            let line = WorkLine {
+                device: COMPUTER.into(),
+                text: text.into(),
+                at: old,
+                said_at: None,
+                missed: None,
+                dropped: None,
+            };
+            work.lines.push(line);
+        });
+        assert_eq!(layer.door_line(&late, COMPUTER, text, false), None, "too old to say");
+        assert_eq!(layer.works.get(&late.id).unwrap().lines[0].dropped.as_deref(), Some(lines::OLD));
+        // A line the ear let go as it waited: the same record.
+        let waited = agent_task(&layer, "Найди рецепт", WorkState::Done, "Готово: рецепт.");
+        assert!(layer.door_line(&waited, COMPUTER, "Готово: рецепт.", false).is_some());
+        layer.door_told(&waited.id, COMPUTER, DoorTold::Late);
+        assert_eq!(layer.works.get(&waited.id).unwrap().lines[0].dropped.as_deref(), Some(lines::OLD));
+        crate::course::flush(&db);
+        let filter =
+            crate::course::Filter { kinds: vec![crate::course::kinds::LINE_DROPPED.into()], ..Default::default() };
+        let dropped = crate::course::read(&db, &filter).unwrap();
+        let works: Vec<_> = dropped.iter().filter_map(|row| row.event.work.clone()).collect();
+        assert!(works.contains(&late.id) && works.contains(&waited.id), "{works:?}");
     }
 
     /// A line not said in time is said after the next talk while it is the news; one older than five minutes, or of a
@@ -2032,5 +2318,105 @@ mod tests {
         let done = layer.works.get(&work.id).unwrap();
         assert_eq!(done.result.as_ref().map(|result| result.line.as_str()), Some("Готово. Открыла страницу в Dia."));
         assert_eq!(done.question, None);
+    }
+
+    /// Layer 6's gate for outside text: an end told in another language than the work's is said again in it by the
+    /// model, or left out — here no model stands. The summary is left out and the pointer says where the rest is;
+    /// why a work failed, told in English in a Russian work, is left out of «не получилось»; the result keeps the
+    /// original.
+    #[tokio::test]
+    async fn an_end_told_in_another_language_is_left_out_with_no_model() {
+        use futures::future::BoxFuture;
+
+        use crate::talk::executor::{Closed, Doing, Executor, Facts, Reporter, Started, Told};
+
+        struct Teller(std::sync::Mutex<Told>);
+        impl Executor for Teller {
+            fn name(&self) -> &'static str {
+                "teller"
+            }
+            fn listen(&self, _reports: Reporter) {}
+            fn start(&self, work: &Work) -> Result<Started, String> {
+                Ok(Started { target: format!("t{}", work.id), title: work.title.clone(), note: None })
+            }
+            fn add(&self, _work: &Work, _text: &str) -> bool {
+                false
+            }
+            fn thing(&self, _name: &str) -> Option<Started> {
+                None
+            }
+            fn open<'a>(&'a self, target: &'a str, _copy: bool) -> BoxFuture<'a, Result<Started, Closed>> {
+                Box::pin(async move { Ok(Started { target: target.into(), title: target.into(), note: None }) })
+            }
+            fn status(&self, _work: &Work) -> Option<Doing> {
+                None
+            }
+            fn details(&self, _work: &Work) -> Option<String> {
+                None
+            }
+            fn facts<'a>(&'a self, _work: &'a Work) -> BoxFuture<'a, Facts> {
+                Box::pin(async { Facts::default() })
+            }
+            fn put<'a>(&'a self, _work: &'a Work, _end: End, _by: ByVoice) -> BoxFuture<'a, Result<Put, String>> {
+                Box::pin(async { Ok(Put::Parked) })
+            }
+            fn stop(&self, _work: &Work) -> bool {
+                true
+            }
+            fn told(&self, _work: &Work) -> Option<Told> {
+                Some(self.0.lock().unwrap().clone())
+            }
+        }
+
+        let summary = "Ich habe drei Hotels in Lissabon gefunden, das günstigste kostet 80 Euro pro Nacht.";
+        let teller = Arc::new(Teller(std::sync::Mutex::new(Told {
+            summary: Some(summary.into()),
+            more: Some(format!("{summary}\nHotel Avenida, 80 Euro.\nHotel Baixa, 95 Euro.")),
+            ..Told::default()
+        })));
+        let layer = TalkLayer::new(None, EventBus::new());
+        layer.add_executor(teller.clone());
+        let ended = |state: WorkState| {
+            let work = layer.works.create(NewWork {
+                kind: crate::talk::works::TASK,
+                face: None,
+                executor: "teller".into(),
+                target: None,
+                title: "найди отели в Лиссабоне".into(),
+                brief: "найди отели в Лиссабоне".into(),
+                origin: Origin::computer(Activator::Button),
+                again: false,
+            });
+            layer
+                .works
+                .update(&work.id, |work| {
+                    work.target = Some(format!("t{}", work.id));
+                    work.state = state;
+                })
+                .unwrap()
+        };
+        let work = ended(WorkState::Ready);
+        assert_eq!(layer.lang_of_work(&work), "ru");
+        layer.clone().finish(work.clone()).await;
+        let done = layer.works.get(&work.id).unwrap();
+        let result = done.result.clone().unwrap();
+        assert_eq!(
+            result.line, "найди отели в Лиссабоне: готово. Рассказать подробнее?",
+            "the summary left out, the rest on «да»"
+        );
+        assert_eq!(result.summary.as_deref(), Some(summary), "the result keeps the original");
+
+        *teller.0.lock().unwrap() = Told { error: Some("the project has no default model".into()), ..Told::default() };
+        let work = ended(WorkState::Failed);
+        layer.clone().finish(work.clone()).await;
+        let failed = layer.works.get(&work.id).unwrap().result.unwrap().line;
+        assert_eq!(failed, "найди отели в Лиссабоне: не получилось. Подробности в чате.");
+
+        *teller.0.lock().unwrap() =
+            Told { error: Some("в проекте не выбрана модель".into()), ..Told::default() };
+        let work = ended(WorkState::Failed);
+        layer.clone().finish(work.clone()).await;
+        let failed = layer.works.get(&work.id).unwrap().result.unwrap().line;
+        assert!(failed.contains("не получилось — в проекте не выбрана модель"), "{failed}");
     }
 }

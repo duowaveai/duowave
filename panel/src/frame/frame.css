@@ -1,5 +1,5 @@
-/* Окошко приложения (frame.html): прозрачное — его рамку и фон даёт пульт (виджет стола, раздел), оно рисует только
-   содержимое и по нему же высотой. */
+/* An app's window (frame.html): transparent, since the panel gives its frame and background (a desk widget, a
+   section); it draws only its content and takes that content's height. */
 html,
 body {
     background: transparent !important;
@@ -12,4 +12,15 @@ body {
 }
 #root {
     display: flow-root;
+}
+
+/* In a box on the desk's grid (frame/boot.tsx, `applyBox`): the box never grows, what is taller scrolls inside. */
+html.is-boxed,
+html.is-boxed body {
+    height: 100%;
+}
+html.is-boxed body {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
 }

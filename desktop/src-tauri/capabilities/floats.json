@@ -1,0 +1,9 @@
+{
+  "identifier": "floats",
+  "description": "Windows with no frame (src/floats.rs): a desk widget on the screen is dragged by its head, and its window keeps the box of the widget's size on the desk, its edge cannot stretch it. Nothing else: the panel's page has no other right on the app.",
+  "windows": ["float-*"],
+  "remote": {
+    "urls": ["http://127.0.0.1:*/*"]
+  },
+  "permissions": ["core:window:allow-start-dragging", "core:window:allow-set-size", "core:window:allow-set-size-constraints"]
+}

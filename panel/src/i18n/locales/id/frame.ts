@@ -17,6 +17,7 @@ const id: PartialTranslation<typeof ru> = {
     notAFile: 'bukan file',
     asks: (id: string, title: string) => `“${id}” bertanya: ${title}`,
     didNotOpen: 'Jendela tidak terbuka:',
+    tileFailed: 'Tidak terbuka',
 };
 
 export default id;

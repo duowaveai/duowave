@@ -44,6 +44,13 @@ export const TOP_VIA: boolean = (() => {
  */
 export const OWN_PAGE: string | null = VIA ? null : params.get('own')?.trim() || null;
 
+/**
+ * A desk widget on the computer's screen (float/, desktop/src-tauri/src/floats.rs): `?float=<widget>` — the window of
+ * the DuoWave app with this widget only, see-through around it. With `?via=` beside it, the widget is the home's whose
+ * centre is a station or a server, read through the same pass as the main window.
+ */
+export const FLOAT: string | null = params.get('float')?.trim() || null;
+
 
 /**
  * `?onboarding` — открыть «Первые шаги» сразу: так их просит окно колонки у помощника («Настройки» → «Пройти первые

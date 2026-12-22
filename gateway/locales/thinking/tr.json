@@ -1,6 +1,6 @@
 {
   "language": "tr",
-  "version": 1,
+  "version": 2,
   "format": 1,
   "status": "draft",
   "not_that": [
@@ -20,6 +20,14 @@
     "refused": "Peki, yapmıyorum.",
     "no_answer": "Cihaz yanıt vermedi.",
     "no_device": "Burada böyle bir cihaz yok."
+  },
+  "told": {
+    "remembered": "Hatırlandı.",
+    "forgotten": "Unutuldu.",
+    "come_back": "Buna {when} döneceğim.",
+    "watching": "Takip edeceğim. İlk kontrol {when}.",
+    "every": "Bunu düzenli yapacağım. İlk kez {when}.",
+    "cancelled": "İptal edildi."
   },
   "tools": {
     "weather": "hava durumu",

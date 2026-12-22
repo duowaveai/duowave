@@ -35,8 +35,8 @@ The developer's commands (`src/tools`; the Node gateway's `pnpm replay`, `journa
 | `duowave replay <file.in.ogg> [--no-asr] [--wav out.wav]` | a recorded request (`audio/` of a session's journal) through the speech pipeline: the same decoding, gain, VAD and end of utterance as live, plus recognition — interim, final and all audio after the wake word; `--wav` writes what recognition got. Settings from the environment: `VAD_END_SILENCE_MS=900 duowave replay …` |
 | `duowave journal [--all]` | the session journal live (`RECORDER_DIR`), one line per event without the routine; `--all` prints every event, the station's side connections too |
 | `duowave animations [journal dir] [content dir]` | light animations Yandex sent in relay mode, from the journals into `CONTENT_DIR/animations/<time>_<hash>.b64` for the LED skill |
-| `duowave call-sim [--url ws://127.0.0.1:<PORT>/calls/ws] [--device default] [--play voice.wav] [--record heard.wav] [--answer-after 1500] [--call "Мама"]` | a station for our calls without the station: joins the calls hub from this computer, answers (or calls `--call`), plays the WAV (a tone without one) as its microphone and writes what it heard. PC build only |
-| `duowave livekit-token --name "Мама" [--days 30]` | a LiveKit room access `{"url","token"}` for an app or the LiveKit page («Или вставьте доступ»), the same as `GET /calls/livekit/token` gives at home; LiveKit as the panel set it up (the gateway's database). PC build only |
+| `duowave call-sim [--url ws://127.0.0.1:<PORT>/calls/ws] [--device default] [--play voice.wav] [--record heard.wav] [--answer-after 1500] [--call "Mom"]` | a station for our calls without the station: joins the calls hub from this computer, answers (or calls `--call`), plays the WAV (a tone without one) as its microphone and writes what it heard. PC build only |
+| `duowave livekit-token --name "Mom" [--days 30]` | a LiveKit room access `{"url","token"}` for an app or the LiveKit page (its paste-the-access box), the same as `GET /calls/livekit/token` gives at home; LiveKit as the panel set it up (the gateway's database). PC build only |
 
 The station's build has `replay`, `journal` and `animations`; it has no calls, so neither `call-sim` nor
 `livekit-token`.
@@ -76,7 +76,7 @@ Every change on a station is the owner's decision (the station rules in the repo
 ## Updates
 
 The gateway checks the release feed (`latest.json`, `UPDATE_FEED_URL`, https only; the release build names the
-repository's) at start and every `UPDATE_CHECK_HOURS`, offers a newer version in the panel («Дом» → «Обновления») and
+repository's) at start and every `UPDATE_CHECK_HOURS`, offers a newer version in the panel («Home» → «Updates») and
 installs it only when someone with the right `system.update` agrees: the archive is downloaded, its minisign signature
 checked against the keys built in (`updates.pub`), its `release.json` too — the archive is installed only as the very
 version offered, built for this platform and newer than the running one, so a feed in the wrong hands cannot take the
@@ -90,9 +90,9 @@ once), the image or the add-on.
 
 Packages of every kind (plugins, apps, characters, themes) live in `PACKAGES_DIR` (`DATA_DIR/packages` by default),
 `<id>/<version>/` each. The catalog is one static feed of packages of every kind (`catalog.json`; `PACKAGES_FEED_URL`,
-`off` turns it off; a release build may name one with `DUOWAVE_PACKAGES_FEED`). The panel lists it in «Дом» →
-«Пакеты», and the gateway installs a package from it as a `.vgp` archive (tar.gz with `manifest.json` and `assets/`)
+`off` turns it off; a release build may name one with `DUOWAVE_PACKAGES_FEED`). The panel lists it in «Home» →
+«Packages», and the gateway installs a package from it as a `.vgp` archive (tar.gz with `manifest.json` and `assets/`)
 after checking its size and SHA-256 against the feed; nothing is installed without someone with the right asking.
 The feed has no signature yet, so only packages without code (characters, themes) are installed from it. Characters
-(«Мозг» → «Персонажи», `/api/v1/characters`) are the first kind: a character's prompt, tones, avatar and voice
+(«Brain» → «Characters», `/api/v1/characters`) are the first kind: a character's prompt, tones, avatar and voice
 snapshots for the voice lab's engines (docs/plans/characters.md).

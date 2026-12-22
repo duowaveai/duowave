@@ -40,6 +40,8 @@ mod talk_listen;
 mod talk_ready;
 mod talk_ready_gateway;
 mod talk_rules_gateway;
+#[cfg(feature = "pc")]
+mod talk_session_routes;
 mod thinking;
 #[cfg(feature = "pc")]
 mod touch_routes;

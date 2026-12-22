@@ -1,25 +1,32 @@
-// «Проекты» (docs/plans/own-agent/home-agent.md, этап 8; docs/plans/one-interface.md, stage 3; board `PcProjects`;
-// docs/plans/projects-board.md): у большой темы свой разговор и своя папка `Projects/<имя>` в домашней папке DuoWave.
-// На широком экране — список слева, разговор проекта посередине, «Результаты» справа; на телефоне — список, а проект
-// открывается своим экраном. The list is the board's (`GET /api/v1/board`): projects, then «Задачи», the works begun
-// outside any project, each a card with its leader's mark and its state. Over the talk stands the strip of the current
-// work, and it unfolds into the card in the talk's place (screens/project-card.tsx). The address is `#/projects/<id>`, a
-// task's `#/projects/w-<work>`.
+// «Чат» with the projects (docs/plans/simpler-hub.md, decisions 2, 3 and 5; earlier docs/plans/projects-board.md): a big
+// theme has its own chat and its own folder `Projects/<name>` in DuoWave's home folder. The general chat and a
+// project's chat open in one place (`#/chat`, `#/chat/<id>`); the ☰ list holds «Найти», «Общий чат» and the projects,
+// and the pin keeps it at the chat's side. A project's name in the top bar is its menu; «План и результаты» stands at
+// the bar's right. Over the talk stands the strip of the current work, and it unfolds into the card in the talk's place
+// (screens/project-card.tsx). A task, a work begun outside any project, is a page of «Задачи» (`#/tasks/w-<work>`).
 
+import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { type BoardCard, type BoardRow, FolderItem, ThreadView, api, problemOf } from '../api';
 import { noteTalkChange, openProject, useNarrow, useProjectFocus, useTalkVersion } from '../chat/state';
-import { closeFace } from '../face/state';
+import { closeQuick } from '../face/state';
 import { foldersChanged, useFoldersVersion } from '../folders/state';
 import { tr } from '../i18n';
-import { Line, LineInput, OnTopBar } from '../kit/frame';
-import { KApps, KBackIcon, KChevron, KFile, KFolder, KPlus, KSend } from '../kit/icons';
-import { Button, Field, IconButton, Input, Section, StatusDot, Toggle } from '../kit/parts';
+import { Drawer, Line, LineInput, Mark, OnTopBar, OnTopBarEnd } from '../kit/frame';
+import { openSearch } from '../shell/search-open';
+import { KArchive, KBackIcon, KChat, KChevron, KClose, KDown, KFile, KList, KPin, KPlus, KSearch, KSend } from '../kit/icons';
+import { Button, Field, IconButton, Input, StatusDot, Toggle } from '../kit/parts';
+import { ScreenOrb } from '../kit/screen-orb';
+import { useHomeDevices } from '../home-devices';
 import { usePoll } from '../poll';
+import { PIN_WIDTH, SIDE_MAX, SIDE_MIN, closeChatsList, dragSideWidth, setChatsPinned, stepSideWidth, useChatsList, useSideWidth } from '../shell/chats-list';
 import { usePanel } from '../shell/context';
 import { ask } from '../ui/confirm';
 import { MoreMenu, Sheet, type SheetMenuItem } from '../ui/sheet';
+import { VIA } from '../via';
+import { useAppVoice } from '../voice/app-voice';
+import { ENOUGH_AFTER_MS, SCREEN_NAME, askTouchSetup, touchReady, useTouch, useTouchShown } from '../voice/touch';
 import { Conversation, FittingPane, Problem, TalkLine, useThreads, useWide, type Fitting } from './chat';
 import { LeaderMark, Results, WorkPanel, rowWords, toneOf, useBoard, useCard } from './project-card';
 import '../kit/areas/chat.css';
@@ -50,148 +57,309 @@ function rowOf(thread: ThreadView): BoardRow {
 }
 
 /**
- * The place «Проекты». On a wide screen the list, the project's talk and «Результаты» (board `PcProjects`), thin lines
- * between them (owner 01.12: an empty project read as one white field). The talk stands in the very column of the chat,
- * in the middle and as wide, the list and the results at its sides: going from the chat to a project and back nothing
- * moves (owner 01.12). In a narrow window the list and a project take turns, a project has «‹ Проекты». The character's
- * panel slides in over it (the shell draws it).
+ * The place «Чат» (docs/plans/simpler-hub.md, decisions 2, 3 and 5): the general chat, or a project's chat in the very
+ * same place (`#/chat/<id>`). The talk keeps the chat's column of 760 points in the middle. The ☰ list stands at its
+ * left when pinned (from 900 points); «План и результаты» or the try-on of a widget at its right. With neither, the talk
+ * is the place's only column.
  */
-export function ProjectsPlace() {
+export function ChatsPlace() {
     const panel = usePanel();
-    const { projects, problem, reread } = useThreads();
+    const { main, projects, problem, reread } = useThreads();
     const board = useBoard();
     const small = useNarrow();
-    const listBeside = useWide('(min-width: 900px)');
-    // «Результаты» stand at the talk's side only where the talk keeps the chat's 760 points: 760 + two sides.
+    const pinRoom = useWide(PIN_WIDTH);
+    const list = useChatsList();
+    // The side panel stands at the talk's side only where the talk keeps the chat's 760 points: 760 + two sides.
     const roomy = useWide('(min-width: 1360px)');
     const paneWide = useWide();
     const [fitting, setFitting] = useState<Fitting | null>(null);
-    const asked = panel.link.section === 'projects' ? panel.link.tab || null : null;
-    // Проекта нет в списке (его удалили на другом устройстве, или новый ещё не перечитан): пульт показывает список, а
-    // выбор не сбрасывает — новый проект откроется, как только список его увидит.
+    const [planOpen, setPlanOpen] = useState(false);
+    const asked = panel.link.section === 'chat' ? panel.link.tab || null : null;
+    // A project not in the list (deleted on another device, or a new one not read yet): the general chat shows, and the
+    // address stays: a new project opens as soon as the list sees it.
     const open = projects?.find((thread) => thread.id === asked) ?? null;
-    const task = !open && asked?.startsWith('w-') ? board.rows?.find((row) => row.id === asked) ?? null : null;
     useProjectFocus(open?.id ?? null);
-    useEffect(() => setFitting(null), [open?.id, task?.id]);
+    useEffect(() => {
+        setFitting(null);
+        setPlanOpen(false);
+    }, [open?.id]);
     const rows = board.rows ?? (board.problem && projects ? projects.map(rowOf) : null);
-    if (!projects || !rows) {
-        const said = problem ?? (projects ? board.problem : null);
-        return <div class="k-chat-place">{said ? <Problem text={said} onRetry={problem ? reread : board.reread} /> : <p class="k-chat-quiet k-sub">{tr.chat.loading}</p>}</div>;
-    }
-    const fit = (next: Fitting) => {
-        closeFace();
-        setFitting(next);
-    };
+    // The pinned list stands at the side of every place now (shell/one-shell.tsx), not as the chat's column.
+    const pinned = false;
+    const fit =
+        paneWide && !small
+            ? (next: Fitting) => {
+                  closeQuick();
+                  setPlanOpen(false);
+                  setFitting(next);
+              }
+            : undefined;
     const changed = () => {
         reread();
         board.reread();
     };
-    const shown = open ?? task;
-    // The list stands beside the talk when there is room; else the list and a project take turns.
-    const listRoom = !small && listBeside;
-    const showList = !shown || listRoom;
-    const resultsBeside = !small && roomy;
-    return (
-        <div class={`k-chat-projects${listRoom ? ' is-three' : ''}`}>
-            {showList && <ProjectsList rows={rows} many={board.many} open={shown?.id ?? null} onChanged={changed} />}
-            {open ? (
-                <ProjectTalk
-                    key={open.id}
-                    thread={open}
-                    row={rows.find((row) => row.id === open.id) ?? rowOf(open)}
-                    back={!showList}
-                    beside={resultsBeside && !fitting}
-                    fitting={fitting && paneWide && !small ? <FittingPane fitting={fitting} onClose={() => setFitting(null)} /> : null}
-                    onChanged={changed}
-                    onFit={paneWide && !small ? fit : undefined}
-                />
-            ) : task ? (
-                <TaskTalk key={task.id} row={task} back={!showList} beside={resultsBeside} onChanged={changed} />
-            ) : (
-                listRoom && (
+    const fittingPane = fitting && fit ? <FittingPane fitting={fitting} onClose={() => setFitting(null)} /> : null;
+    const beside = roomy && !small;
+    // Three columns when something stands at a side; the empty side keeps the talk in the middle.
+    const three = pinned || !!fittingPane || (!!open && planOpen && beside);
+    const empty = <span aria-hidden="true" />;
+    let talk: preact.ComponentChildren;
+    if (open) {
+        const row = rows?.find((entry) => entry.id === open.id) ?? rowOf(open);
+        talk = (
+            <ProjectTalk
+                key={open.id}
+                thread={open}
+                row={row}
+                planOpen={planOpen}
+                onPlan={(next) => {
+                    setFitting(null);
+                    setPlanOpen(next);
+                }}
+                beside={beside}
+                three={three}
+                fitting={fittingPane}
+                onChanged={changed}
+                onFit={fit}
+            />
+        );
+    } else {
+        talk = (
+            <>
+                {main ? (
+                    <section class="k-chat-project" aria-label={tr.one.generalChat}>
+                        <Conversation thread={main.id} onFit={fit} />
+                        <TalkLine />
+                    </section>
+                ) : (
                     <div class="k-chat-project">
-                        <p class="k-chat-pick k-sub">{rows.length > 0 ? tr.chat.chooseProject : tr.projects.boardEmpty}</p>
+                        {problem ? <Problem text={problem} onRetry={reread} /> : <p class="k-chat-quiet k-sub">{tr.chat.loading}</p>}
                     </div>
-                )
-            )}
+                )}
+                {three && (fittingPane ?? empty)}
+            </>
+        );
+    }
+    return (
+        <div class={`k-chat-projects${three ? ' is-three' : ''}`}>
+            {three && empty}
+            {talk}
         </div>
     );
 }
 
-// ─── Список ──────────────────────────────────────────────────
+// ─── The ☰ list ──────────────────────────────────────────────
+
+/** A project's letter on a colour of the theme's data series, the same colour for the same project every time. */
+function ProjectTile({ id, title }: { id: string; title: string }) {
+    let hash = 0;
+    for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) | 0;
+    const series = `var(--k-series-${(Math.abs(hash) % 6) + 1})`;
+    const letter = [...title.trim()][0]?.toLocaleUpperCase() ?? '·';
+    return (
+        <span class="k-side-tile" style={{ '--tile': series }} aria-hidden="true">
+            {letter}
+        </span>
+    );
+}
 
 /**
- * A row of the list (L2; the drawing's frames 20–29): the leader's mark (DuoWave's own while no one leads), the title
- * in two lines at most, the line under it as the board gives it (`sub`: the person's own, the current plan's, or the
- * project's rhythm — the same line as the project's head; the hand check of 11.12, finding 30), then the state with
- * its dot and count. A quiet row with its own line says only that line.
+ * A row of the list (owner 18.12, as in the sketch): the project's letter, its name in one line, and at the right the
+ * state that needs the person: «ждёт» in amber, a violet dot while a work goes. The whole state is the row's name.
  */
-function BoardRowButton({ row, open }: { row: BoardRow; open: boolean }) {
+function BoardRowButton({ row, open, onDesk, onPick }: { row: BoardRow; open: boolean; onDesk: boolean; onPick: () => void }) {
+    const panel = usePanel();
     const t = tr.chat;
     const words = rowWords(row);
-    const quiet = row.state === 'quiet';
+    const asking = row.state === 'asking';
+    const going = row.state === 'working' || row.state === 'queued';
     return (
         <button
             type="button"
-            class="k-proj-row"
+            class="k-side-item"
             aria-current={open ? 'page' : undefined}
-            aria-label={row.state === 'asking' && row.mayAnswer ? t.projectWaits(row.title) : `${row.title}. ${words}`}
-            onClick={() => openProject(row.id)}
+            aria-label={asking && row.mayAnswer ? t.projectWaits(row.title) : `${row.title}. ${words}`}
+            title={row.sub ? `${row.sub} · ${words}` : words}
+            onClick={() => {
+                // On the desk a project switches the desk, in the chat the chat (owner, 19.12).
+                if (onDesk) panel.go('desk', row.id);
+                else openProject(row.id);
+                onPick();
+            }}
         >
-            <LeaderMark leader={row.leader} size={26} />
-            <span class="k-proj-row-main">
-                <span class="k-proj-row-title">{row.title}</span>
-                {row.sub && <span class="k-proj-row-sub">{row.sub}</span>}
-                {!(quiet && row.sub) && (
-                    <span class="k-proj-row-state">
-                        {!quiet && <StatusDot tone={toneOf(row.state)} />}
-                        <span class="k-proj-row-words">{words}</span>
-                    </span>
-                )}
+            <ProjectTile id={row.id} title={row.title} />
+            <span class="k-side-l">{row.title}</span>
+            {asking ? <span class="k-side-cnt is-warn">{tr.hub.waitsShort}</span> : going ? <StatusDot tone="run" /> : null}
+        </button>
+    );
+}
+
+/**
+ * ScreenWave's round button over the list's foot, on a Mac that has it (docs/plans/screenwave-look.md, decision 9; moved
+ * out of the dock by the owner on 22.12): ready, it begins the mode as the key's tap does, and a second press ends it;
+ * not yet, its window of first steps. Its voice words are the talk packs' («ScreenWave …»).
+ */
+function ScreenButton({ onPick }: { onPick: () => void }) {
+    const panel = usePanel();
+    const touch = useTouch();
+    const shown = useTouchShown();
+    const session = useAppVoice()?.state.session === 'touch';
+    const since = useRef(0);
+    useEffect(() => {
+        since.current = session ? Date.now() : 0;
+    }, [session]);
+    if (!shown) return null;
+    const press = (): void => {
+        if (session) {
+            // The first moments of a session: a double press is not its end (voice/touch.ts).
+            if (Date.now() - since.current >= ENOUGH_AFTER_MS) void api.touchListenStop().catch(() => undefined);
+            return;
+        }
+        onPick();
+        if (touchReady()) return void api.touchListen().catch(() => undefined);
+        askTouchSetup();
+        panel.go('settings', 'touch');
+    };
+    const label = session ? tr.touch.listenStop : SCREEN_NAME;
+    return (
+        <button type="button" class={`k-orb-btn${session || touch?.acting ? ' is-on' : ''}`} aria-label={label} aria-pressed={session} data-tip onClick={press}>
+            <ScreenOrb size={52} />
+            <span class="k-orb-tip" aria-hidden="true">
+                {label}
             </span>
         </button>
     );
 }
 
-function ProjectsList({ rows, many, open, onChanged }: { rows: BoardRow[]; many: boolean; open: string | null; onChanged: () => void }) {
+/** The list's foot: the home, where its hub runs and how many devices are with it. A tap opens «Дом». */
+function HomeFoot({ onPick }: { onPick: () => void }) {
+    const panel = usePanel();
+    const devices = useHomeDevices();
+    const list = devices.view?.devices ?? [];
+    const near = list.filter((device) => device.state === 'online').length;
+    const where = panel.health?.placement?.role === 'station' ? tr.hub.footSpeaker : tr.hub.footHere;
+    return (
+        <div class="k-side-foot">
+            <ScreenButton onPick={onPick} />
+            <button
+                type="button"
+                class="k-side-home"
+                aria-current={panel.section === 'home' ? 'page' : undefined}
+                onClick={() => {
+                    onPick();
+                    panel.go('home');
+                }}
+            >
+                <StatusDot tone={panel.offline ? 'off' : 'ok'} />
+                <span class="k-side-home-main">
+                    <b>{tr.hub.footHome(where)}</b>
+                    <small>{panel.offline ? tr.hub.footAway : tr.hub.footNear(near)}</small>
+                </span>
+            </button>
+        </div>
+    );
+}
+
+/**
+ * The ☰ list (decision 2; owner 18.12, as in the sketch): DuoWave on top with the pin, «Общий чат», the projects with
+ * what waits, «Новый проект» and the archive, the home at the foot. It slides in from the left over any place, or stands
+ * pinned at the side of every place (shell/one-shell.tsx); its right edge drags its width.
+ */
+export function ChatsList({ rows, many, open, pinned, onChanged, onPick }: { rows: BoardRow[] | null; many: boolean; open: string | null; pinned?: boolean; onChanged: () => void; onPick?: () => void }) {
     const t = tr.chat;
+    const h = tr.hub;
+    const panel = usePanel();
+    const pinRoom = useWide(PIN_WIDTH);
+    const small = useNarrow();
+    const width = useSideWidth();
     const [making, setMaking] = useState(false);
     const [archived, setArchived] = useState(false);
-    const live = rows.filter((row) => row.kind === 'project' && !row.archived);
-    const tasks = rows.filter((row) => row.kind === 'task');
-    const old = rows.filter((row) => row.kind === 'project' && row.archived);
+    const picked = () => onPick?.();
+    const live = (rows ?? []).filter((row) => row.kind === 'project' && !row.archived);
+    const old = (rows ?? []).filter((row) => row.kind === 'project' && row.archived);
     // An archived project that is open keeps its row in sight.
     const oldShown = archived || old.some((row) => row.id === open);
-    const row = (item: BoardRow) => <BoardRowButton key={item.id} row={item} open={open === item.id} />;
+    const onDesk = panel.section === 'desk' && panel.role.role === 'gateway' && !VIA;
+    const row = (item: BoardRow) => <BoardRowButton key={item.id} row={item} open={open === item.id} onDesk={onDesk} onPick={picked} />;
+    const general = panel.section === 'chat' && !open;
     return (
-        <nav class="k-chat-list k-proj-list" aria-label={t.yourProjects}>
-            <div class="k-proj-cap">
-                <h3 class="k-proj-caption">{t.projects}</h3>
-                {live.length > 0 && <IconButton kind="plain" icon={KPlus} size={18} label={t.newProject} onClick={() => setMaking(true)} />}
+        <nav class={`k-side${pinned ? ' is-pinned' : ''}`} aria-label={h.chatsList}>
+            <div class="k-side-top">
+                <Mark size={26} />
+                <b class="k-side-brand">DuoWave</b>
+                {pinRoom && !small && (
+                    <IconButton
+                        kind="plain"
+                        class={`k-side-ib${pinned ? ' is-on' : ''}`}
+                        icon={KPin}
+                        size={18}
+                        label={pinned ? h.unpin : h.pin}
+                        aria-pressed={!!pinned}
+                        onClick={() => setChatsPinned(!pinned)}
+                    />
+                )}
+                {/* On a phone the top bar has no room for search: it stands here, where the pin would. */}
+                {small && (
+                    <IconButton
+                        kind="plain"
+                        class="k-side-ib"
+                        icon={KSearch}
+                        size={18}
+                        label={h.search}
+                        onClick={() => {
+                            closeChatsList();
+                            openSearch();
+                        }}
+                    />
+                )}
+                {!pinned && <IconButton kind="plain" class="k-side-ib" icon={KClose} size={18} label={h.closeList} onClick={closeChatsList} />}
             </div>
-            {live.length === 0 && <p class="k-sub k-chat-list-note">{t.noProjects}</p>}
-            {live.map(row)}
-            {live.length === 0 && (
-                <Button class="k-chat-list-new" icon={<KPlus size={16} />} onClick={() => setMaking(true)}>
-                    {t.newProject}
-                </Button>
-            )}
-            {live.length === 0 && <p class="k-small k-chat-list-note">{t.voiceHint}</p>}
-            {tasks.length > 0 && (
-                <>
-                    <div class="k-proj-cap is-tasks">
-                        <h3 class="k-proj-caption">{tr.projects.tasks}</h3>
-                    </div>
-                    {tasks.map(row)}
-                </>
-            )}
-            {old.length > 0 && (
-                <>
-                    <button type="button" class="k-proj-archive" aria-expanded={oldShown} onClick={() => setArchived(!oldShown)}>
-                        {t.archive(old.length)}
+            <div class="k-side-scroll">
+                <button
+                    type="button"
+                    class="k-side-item"
+                    aria-current={general ? 'page' : undefined}
+                    onClick={() => {
+                        picked();
+                        panel.go('chat', '');
+                    }}
+                >
+                    <KChat size={18} />
+                    <span class="k-side-l">{tr.one.generalChat}</span>
+                </button>
+                <div class="k-side-cap">{t.projects}</div>
+                {!rows && <p class="k-side-note">{tr.chat.loading}</p>}
+                {rows && live.length === 0 && <p class="k-side-note">{t.noProjects}</p>}
+                {live.map(row)}
+                <button type="button" class="k-side-item is-mute" onClick={() => setMaking(true)}>
+                    <KPlus size={16} />
+                    <span class="k-side-l">{t.newProject}</span>
+                </button>
+                {old.length > 0 && (
+                    <button type="button" class="k-side-item is-mute" aria-expanded={oldShown} onClick={() => setArchived(!oldShown)}>
+                        <KArchive size={16} />
+                        <span class="k-side-l">{t.archive(old.length)}</span>
                     </button>
-                    {oldShown && old.map(row)}
-                </>
+                )}
+                {oldShown && old.map(row)}
+            </div>
+            <HomeFoot onPick={picked} />
+            {!small && (
+                <div
+                    class="k-side-grip"
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label={h.listWidth}
+                    aria-valuemin={SIDE_MIN}
+                    aria-valuemax={SIDE_MAX}
+                    aria-valuenow={width}
+                    tabIndex={0}
+                    onPointerDown={(event) => dragSideWidth(event, width)}
+                    onKeyDown={(event) => {
+                        if (event.key === 'ArrowLeft') stepSideWidth(width, -16);
+                        if (event.key === 'ArrowRight') stepSideWidth(width, 16);
+                    }}
+                />
             )}
             {making && (
                 <NameSheet
@@ -206,6 +374,7 @@ function ProjectsList({ rows, many, open, onChanged }: { rows: BoardRow[]; many:
                             noteTalkChange('talk.changed');
                             onChanged();
                             openProject(thread.id);
+                            picked();
                         })
                     }
                 />
@@ -213,6 +382,39 @@ function ProjectsList({ rows, many, open, onChanged }: { rows: BoardRow[]; many:
         </nav>
     );
 }
+
+/** The list with its rows read: in the drawer or pinned at the side of every place. */
+export function ChatsSide({ pinned, onPick }: { pinned?: boolean; onPick?: () => void }) {
+    const panel = usePanel();
+    const { projects, reread } = useThreads();
+    const board = useBoard();
+    const rows = board.rows ?? (board.problem && projects ? projects.map(rowOf) : null);
+    // The row of the chat or the desk on screen.
+    const open = panel.section === 'chat' || panel.section === 'desk' ? panel.link.tab || null : null;
+    return (
+        <ChatsList
+            rows={rows}
+            many={board.many}
+            open={open}
+            pinned={pinned}
+            onPick={onPick}
+            onChanged={() => {
+                reread();
+                board.reread();
+            }}
+        />
+    );
+}
+
+/** The ☰ list sliding in from the left over the page, the whole height, when it is not pinned (app.tsx). */
+export function ChatsDrawer() {
+    return (
+        <Drawer side="left" label={tr.hub.chatsList} onClose={closeChatsList}>
+            <ChatsSide onPick={closeChatsList} />
+        </Drawer>
+    );
+}
+
 
 /** Название проекта: новое или другое. A small window: the field, «Отмена» and the dark button. */
 function NameSheet({
@@ -327,187 +529,147 @@ function useBand(row: BoardRow) {
     }, [unfolded]);
     const open = !!card && unfolded;
     const panel = card ? <WorkPanel card={card} open={open} unfold={line} onFold={fold} onCard={put} /> : null;
-    return { card, panel, open };
+    return { card, panel, open, unfold: () => card && setUnfolded(true) };
 }
 
-/** «Результаты» at the talk's right (from 1360 points), under the page's own block. */
-function ResultsSide({ card, children }: { card: BoardCard; children?: preact.ComponentChildren }) {
+/**
+ * «План и результаты» (decision 5): one panel on the button at the top bar's right, only in a project or a task. At
+ * the talk's side from 1360 points, a sheet where there is no room. Its plan row unfolds the band over the talk, where
+ * the plan stands with its question and its rule; the results stand here.
+ */
+function PlanPanel({ card, onPlan }: { card: BoardCard; onPlan?: () => void }) {
+    const t = tr.projects;
     return (
-        <aside class="k-chat-folder k-board-side" aria-label={tr.projects.results}>
-            {children}
+        <>
+            {card.plan && onPlan && (
+                <button type="button" class="k-board-folder" onClick={onPlan}>
+                    <KList size={18} />
+                    <span>{tr.hub.planOpen}</span>
+                    <KChevron size={16} />
+                </button>
+            )}
             <Results card={card} />
-        </aside>
+            {card.results.length === 0 && !card.plan && <p class="k-sub">{t.resultsCount(0)}</p>}
+        </>
     );
 }
 
-/** «Результаты» as a sheet, where there is no room for them at the talk's side. */
-function useResultsSheet(card: BoardCard | null) {
-    const [open, setOpen] = useState(false);
-    const sheet = open && card && (
-        <Sheet title={tr.projects.results} onClose={() => setOpen(false)}>
-            <Results card={card} />
-        </Sheet>
-    );
-    return { show: () => setOpen(true), sheet };
-}
-
-/** A small button of the head: an icon and a count («Папка, 4 файла» it says aloud), or an icon and short words. */
-function Mini({ icon, count, words, label, onClick }: { icon: preact.ComponentChildren; count?: number; words?: string; label: string; onClick: () => void }) {
+/** The button of «План и результаты» in the top bar, with the number of results; pressed while its panel is open. */
+function PlanButton({ card, open, onToggle }: { card: BoardCard | null; open: boolean; onToggle: () => void }) {
+    const count = card?.results.length ?? 0;
     return (
-        <button type="button" class="k-proj-mini" aria-label={label} title={label} onClick={onClick}>
-            {icon}
-            {count !== undefined && <span class="k-num">{count}</span>}
-            {words && <span>{words}</span>}
+        <button type="button" class="k-plan-btn" aria-pressed={open} aria-label={tr.hub.planLabel(count)} onClick={onToggle}>
+            <KFile size={16} />
+            <span class="k-plan-btn-words">{tr.hub.plan}</span>
+            {count > 0 && <span class="k-num">{count}</span>}
         </button>
     );
 }
 
 /**
- * A page's head (docs/plans/projects-board-look.md, «The head»; owner 11.12, variant Б: the talk gets the head's room).
- * On a computer it stands in the top bar in place of «Проекты»: «‹» where the list is not beside, the name, the line
- * under it, then the small buttons and «⋯» unless they stand at the talk's side. On a phone the bar has no room: one row
- * under it, «‹», the name and «⋯» with all the rest.
+ * A page's head (decision 5): in the top bar's left, its name with the line under it is one button that opens the
+ * menu; `end` («План и результаты») at the bar's right. On a phone the bar has no room: one row under it, the name and
+ * the same menu, `end` at its right.
  */
-function PageHead({
-    back,
-    title,
-    sub,
-    minis,
-    menu,
-    phoneMenu,
-}: {
-    back: boolean;
-    title: string;
-    sub?: string;
-    minis?: preact.ComponentChildren;
-    menu: SheetMenuItem[];
-    phoneMenu: SheetMenuItem[];
-}) {
+function PageHead({ title, sub, menu, back, end }: { title: string; sub?: string; menu: SheetMenuItem[]; back?: { label: string; go: () => void }; end?: ComponentChildren }) {
     const small = useNarrow();
-    const backButton = back && <IconButton label={tr.kit.backTo(tr.chat.projects)} icon={KBackIcon} kind="plain" onClick={() => openProject(null)} />;
     const words = (top: boolean) => (
-        <div class="k-proj-words">
-            {top ? <h1 class="k-proj-title">{title}</h1> : <h2 class="k-proj-title">{title}</h2>}
-            {sub && <span class="k-proj-sub">{sub}</span>}
-        </div>
+        <>
+            <span class="k-proj-words">
+                {top ? <span class="k-proj-title" role="heading" aria-level={1}>{title}</span> : <span class="k-proj-title" role="heading" aria-level={2}>{title}</span>}
+                {sub && <span class="k-proj-sub">{sub}</span>}
+            </span>
+            {menu.length > 0 && <KDown size={14} class="k-proj-chev" />}
+        </>
     );
-    if (small) {
+    const backButton = back && <IconButton label={tr.kit.backTo(back.label)} icon={KBackIcon} kind="plain" onClick={back.go} />;
+    const head = (top: boolean) =>
+        menu.length > 0 ? (
+            <MoreMenu title={title} items={menu} face={words(top)} faceLabel={tr.hub.projectMenu(title)} />
+        ) : (
+            words(top)
+        );
+    if (small)
         return (
             <div class="k-proj-phone-head">
                 {backButton}
-                {words(false)}
-                <MoreMenu title={title} items={phoneMenu} />
+                {head(false)}
+                {end}
             </div>
         );
-    }
     return (
-        <OnTopBar>
-            <div class="k-proj-top">
-                {backButton}
-                {words(true)}
-                {(minis || menu.length > 0) && (
-                    <div class="k-proj-top-acts">
-                        {minis}
-                        <MoreMenu title={title} items={menu} />
-                    </div>
-                )}
-            </div>
-        </OnTopBar>
-    );
-}
-
-/** The page's block at the talk's side, over «Результаты» (variant Б): its caption, «⋯», and rows that lead on. */
-function SideBlock({ cap, title, menu, rows }: { cap: string; title: string; menu: SheetMenuItem[]; rows: { icon: preact.ComponentChildren; label: string; act: () => void }[] }) {
-    return (
-        <div class="k-proj-side">
-            <Section title={cap} aside={menu.length > 0 ? <MoreMenu title={title} items={menu} /> : undefined}>
-                <div class="k-proj-side-rows">
-                    {rows.map((row) => (
-                        <button key={row.label} type="button" class="k-board-folder" onClick={row.act}>
-                            {row.icon}
-                            <span>{row.label}</span>
-                            <KChevron size={16} />
-                        </button>
-                    ))}
+        <>
+            <OnTopBar>
+                <div class="k-proj-top">
+                    {backButton}
+                    {head(true)}
                 </div>
-            </Section>
-        </div>
+            </OnTopBar>
+            {end && <OnTopBarEnd>{end}</OnTopBarEnd>}
+        </>
     );
 }
 
-/** A project's talk: its head, the strip or the card, the talk and the line under it, as in the chat. */
+/** A project's talk: its head, the band or the card, the talk and the line under it, as in the chat; its side. */
 function ProjectTalk({
     thread,
     row,
-    back,
+    planOpen,
+    onPlan,
     beside,
+    three,
     fitting,
     onChanged,
     onFit,
 }: {
     thread: ThreadView;
     row: BoardRow;
-    back: boolean;
+    planOpen: boolean;
+    onPlan: (open: boolean) => void;
     beside: boolean;
+    three: boolean;
     fitting: preact.ComponentChildren;
     onChanged: () => void;
     onFit?: (fitting: Fitting) => void;
 }) {
-    const t = tr.chat;
     const p = tr.projects;
     const band = useBand(row);
     const acts = useProjectActs(thread, band.card, onChanged);
-    const results = useResultsSheet(band.card);
-    // Where «Результаты» stand at the talk's side, the project's block stands over them, and the top bar keeps only the name.
-    const side = beside && !!band.card;
     // The line under the name is the board's, as in the list: the person's own, the current plan's, or the project's
     // rhythm (the hand check of 11.12, finding 30).
     const sub = [band.card ? band.card.row.sub : thread.sub, thread.shared ? p.shared : undefined].filter(Boolean).join(' · ') || undefined;
-    const folder = acts.folder;
-    const goes = [
-        ...(folder ? [{ label: t.folderChip(folder.count), act: folder.go }] : []),
-        ...(band.card ? [{ label: p.resultsCount(band.card.results.length), act: results.show }] : []),
-        ...(acts.desk ? [{ label: tr.desk.projectDesk, act: acts.desk }] : []),
-    ];
-    const minis = !side && (
-        <>
-            {folder && <Mini icon={<KFolder size={16} />} count={folder.count} label={t.folderChip(folder.count)} onClick={folder.go} />}
-            {band.card && <Mini icon={<KFile size={16} />} count={band.card.results.length} label={p.resultsCount(band.card.results.length)} onClick={results.show} />}
-            {/* The project's own desk (docs/plans/widgets-apps.md, stage 2): its cards and widgets, one for all who see it. */}
-            {acts.desk && <IconButton label={tr.desk.projectDesk} icon={KApps} kind="plain" size={16} onClick={acts.desk} />}
-        </>
-    );
+    const card = band.card;
+    const unfold = () => {
+        band.unfold();
+        if (!beside) onPlan(false);
+    };
+    const side = !fitting && planOpen && beside && card ? (
+        <aside class="k-chat-folder k-board-side" aria-label={tr.hub.plan}>
+            <PlanPanel card={card} onPlan={unfold} />
+        </aside>
+    ) : null;
     return (
         <>
             <section class="k-chat-project" aria-label={thread.title}>
-                <PageHead back={back} title={thread.title} sub={sub} minis={minis} menu={side ? [] : acts.items} phoneMenu={[...goes, ...acts.items]} />
+                <PageHead title={thread.title} sub={sub} menu={acts.items} end={card && <PlanButton card={card} open={planOpen} onToggle={() => onPlan(!planOpen)} />} />
                 {band.panel}
                 {!band.open && <Conversation thread={thread.id} onFit={onFit} empty={<p class="k-sub k-chat-empty">{tr.chat.projectEmpty(thread.title)}</p>} />}
                 <TalkLine thread={thread.id} title={thread.title} folder={folderOf(thread)} />
-                {results.sheet}
+                {planOpen && !beside && card && (
+                    <Sheet title={tr.hub.plan} onClose={() => onPlan(false)}>
+                        <PlanPanel card={card} onPlan={unfold} />
+                    </Sheet>
+                )}
                 {acts.sheets}
             </section>
-            {fitting ||
-                (side && band.card ? (
-                    <ResultsSide card={band.card}>
-                        <SideBlock
-                            cap={p.projectCap}
-                            title={thread.title}
-                            menu={acts.items}
-                            rows={[
-                                ...(folder ? [{ icon: <KFolder size={18} />, label: t.folderChip(folder.count), act: folder.go }] : []),
-                                ...(acts.desk ? [{ icon: <KApps size={18} />, label: tr.desk.projectDesk, act: acts.desk }] : []),
-                            ]}
-                        />
-                    </ResultsSide>
-                ) : null)}
+            {three && (fitting || side || <span aria-hidden="true" />)}
         </>
     );
 }
 
 /**
- * A project's rare actions behind «⋯» (rename, the line under the name, the work folder, shared, archive, delete) with
- * their sheets, and where its folder and its desk are.
+ * A project's menu on its name (decision 5): rename, the line under the name, the folder, the work folder, shared,
+ * pause, the project's desk, archive, delete — with their sheets.
  */
 function useProjectActs(thread: ThreadView, card: BoardCard | null, onChanged: () => void) {
     const t = tr.chat;
@@ -539,12 +701,23 @@ function useProjectActs(thread: ThreadView, card: BoardCard | null, onChanged: (
         if (!(await ask({ title: shared ? p.makeShared : p.makeOwn, text: shared ? p.sharedAsk : p.ownAsk, ok: shared ? p.makeShared : p.makeOwn }))) return;
         await update({ shared }).catch(() => undefined);
     };
+    // Pause and resume are the board's own actions on the project's row.
+    const pause = (action: 'pause' | 'resume') =>
+        void api
+            .boardDo(thread.id, { action })
+            .then(changed)
+            .catch(() => undefined);
+    const desk = panel.role.role === 'gateway' ? () => panel.go('desk', thread.id) : null;
     const items: SheetMenuItem[] = [
         { label: t.rename, act: () => setEditing('title') },
         { label: p.sub, act: () => setEditing('sub') },
+        ...(address ? [{ label: t.folderChip(total), act: () => panel.go('folders', address) }] : []),
         { label: p.workFolder, act: () => setEditing('folder') },
         ...(card?.can.share ? [{ label: p.makeShared, act: () => void share(true) }] : []),
         ...(card?.can.unshare ? [{ label: p.makeOwn, act: () => void share(false) }] : []),
+        ...(card?.can.pause ? [{ label: tr.hub.pause, act: () => pause('pause') }] : []),
+        ...(card?.can.resume ? [{ label: tr.hub.resume, act: () => pause('resume') }] : []),
+        ...(desk ? [{ label: tr.desk.projectDesk, act: desk }] : []),
         { label: thread.archived ? t.fromArchive : t.toArchive, act: archive },
         { label: t.delete, act: () => void remove(), danger: true },
     ];
@@ -568,25 +741,23 @@ function useProjectActs(thread: ThreadView, card: BoardCard | null, onChanged: (
             )}
         </>
     );
-    return {
-        items,
-        sheets,
-        folder: address ? { count: total, go: () => panel.go('folders', address) } : null,
-        desk: panel.role.role === 'gateway' ? () => panel.go('apps', 'desk', thread.id) : null,
-    };
+    return { items, sheets };
 }
 
 // ─── Задача ──────────────────────────────────────────────────
 
 /**
- * A task's page (docs/plans/projects-board.md, T1–T3): the work's own lines of the chat it was begun in, the strip over
- * them, and «Сказать по задаче…», which goes to the work as words after it. Its head is a project's (`PageHead`):
- * «Результаты» and «Сделать проектом» stand at the side from 1360 points, else small buttons in the top bar.
+ * A task's page in «Задачи» (`#/tasks/w-<work>`; docs/plans/projects-board.md, T1–T3): the work's own lines of the chat
+ * it was begun in, the band over them, and «Сказать по задаче…», which goes to the work as words after it. Its head
+ * is a page's: «‹ Задачи», the name, and «Сделать проектом» in its menu; «План и результаты» as in a project.
  */
-function TaskTalk({ row, back, beside, onChanged }: { row: BoardRow; back: boolean; beside: boolean; onChanged: () => void }) {
+export function TaskTalk({ row, onChanged }: { row: BoardRow; onChanged: () => void }) {
     const t = tr.projects;
+    const panel = usePanel();
     const band = useBand(row);
-    const results = useResultsSheet(band.card);
+    const small = useNarrow();
+    const beside = useWide('(min-width: 1360px)') && !small;
+    const [planOpen, setPlanOpen] = useState(false);
     const work = row.work ?? row.id.slice(2);
     const [problem, setProblem] = useState<string | null>(null);
     const promote = () => {
@@ -600,22 +771,24 @@ function TaskTalk({ row, back, beside, onChanged }: { row: BoardRow; back: boole
             })
             .catch((error) => setProblem(problemOf(error)));
     };
-    const side = beside && !!band.card;
-    const canPromote = !!band.card?.can.promote;
-    const minis = !side && (
-        <>
-            {band.card && <Mini icon={<KFile size={16} />} count={band.card.results.length} label={t.resultsCount(band.card.results.length)} onClick={results.show} />}
-            {canPromote && <Mini icon={<KPlus size={16} />} words={t.promote} label={t.promote} onClick={promote} />}
-        </>
-    );
-    const phoneMenu = [
-        ...(band.card ? [{ label: t.resultsCount(band.card.results.length), act: results.show }] : []),
-        ...(canPromote ? [{ label: t.promote, act: promote }] : []),
-    ];
+    const card = band.card;
+    const menu = card?.can.promote ? [{ label: t.promote, act: promote }] : [];
+    const unfold = () => {
+        band.unfold();
+        if (!beside) setPlanOpen(false);
+    };
+    const side = planOpen && beside && card;
     return (
-        <>
+        <div class={`k-chat-projects${side ? ' is-three' : ''}`}>
+            {side && <span aria-hidden="true" />}
             <section class="k-chat-project" aria-label={row.title}>
-                <PageHead back={back} title={row.title} sub={row.sub} minis={minis} menu={[]} phoneMenu={phoneMenu} />
+                <PageHead
+                    title={row.title}
+                    sub={row.sub}
+                    menu={menu}
+                    back={{ label: tr.hub.tasks, go: () => panel.go('tasks', '') }}
+                    end={card && <PlanButton card={card} open={planOpen} onToggle={() => setPlanOpen(!planOpen)} />}
+                />
                 {problem && (
                     <p class="k-small k-board-problem" role="alert">
                         {problem}
@@ -634,14 +807,18 @@ function TaskTalk({ row, back, beside, onChanged }: { row: BoardRow; back: boole
                         </div>
                     ))}
                 <TaskLine work={work} />
-                {results.sheet}
+                {planOpen && !beside && card && (
+                    <Sheet title={tr.hub.plan} onClose={() => setPlanOpen(false)}>
+                        <PlanPanel card={card} onPlan={unfold} />
+                    </Sheet>
+                )}
             </section>
-            {side && band.card ? (
-                <ResultsSide card={band.card}>
-                    {canPromote && <SideBlock cap={t.taskCap} title={row.title} menu={[]} rows={[{ icon: <KPlus size={18} />, label: t.promote, act: promote }]} />}
-                </ResultsSide>
-            ) : null}
-        </>
+            {side && (
+                <aside class="k-chat-folder k-board-side" aria-label={tr.hub.plan}>
+                    <PlanPanel card={card} onPlan={unfold} />
+                </aside>
+            )}
+        </div>
     );
 }
 

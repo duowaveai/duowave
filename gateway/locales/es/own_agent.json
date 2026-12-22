@@ -30,6 +30,8 @@
   "call_tool_of": "llamar a «{tool}» del servidor «{server}» con {request}",
   "app": "App",
   "task_task_has": "La tarea {task} terminó en DuoWave, y la tarea {next} continúa con esta conversación: llama a las herramientas con la tarea «{next}».",
+  "task_task_held": "La persona ha puesto en pausa la tarea {task} en DuoWave: deja de trabajar en ella y no llames herramientas para ella. Cuando diga que continúes, volverá a ti como un nuevo turno.",
+  "name_the_task": "Nombra la tarea: pasa su id en task, tal como lo da su línea de tarea (dw-…) o tal como lo indicaste en desk_card.",
   "task_task_no": "La tarea {task} ya no continúa en DuoWave: se detuvo, se pasó a otro agente o terminó. No la continúes ni llames a herramientas para ella.",
   "task": "Tarea",
   "name_asks_question": "{name} pregunta: {question}. ¿Permitir? Responde en «Tareas».",

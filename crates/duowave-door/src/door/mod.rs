@@ -35,9 +35,14 @@ pub struct Phrase {
     /// The turn: the audio side makes the id, and every event of the answer carries it.
     pub turn: String,
     pub text: String,
-    /// The phrase's language, from recognition or the home's setting.
+    /// The phrase's language, decided once where the phrase comes in (`locale::phrase::decide` on the gateway's
+    /// side): Thinking takes it as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
+    /// Where `lang` came from: `matched` (the pack whose rule took it), `detected` (the recognizer heard it), `model`
+    /// (the recognition model knows one language), `letters`, `detector` (the text), `household`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lang_from: Option<String>,
     /// Other readings, when recognition gives them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alts: Vec<String>,
@@ -185,6 +190,10 @@ pub struct Context {
     /// is home by its kind.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub home: bool,
+    /// Said in a part's session the person opened by its key (a tap of ⌃⌥ Space for ScreenWave): a mode, so the
+    /// session's first phrase is one of it as the later ones are (docs/plans/screenwave-look.md, decision 7).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub session: bool,
 }
 
 /// What the window opened after: Thinking's question, a work's line, a notice.
@@ -248,12 +257,17 @@ fn is_aloud(aloud: &bool) -> bool {
 impl What {
     /// A piece of the answer, said.
     pub fn say(text: impl Into<String>) -> What {
-        What::Say { text: text.into(), aloud: true }
+        What::Say { text: text.into(), aloud: true, written: None }
+    }
+
+    /// A piece of the answer said, with the model's text it was cut from (`written`).
+    pub fn say_written(text: impl Into<String>, written: Option<String>) -> What {
+        What::Say { text: text.into(), aloud: true, written }
     }
 
     /// A piece of the answer shown and not said (`aloud` false).
     pub fn show(text: impl Into<String>) -> What {
-        What::Say { text: text.into(), aloud: false }
+        What::Say { text: text.into(), aloud: false, written: None }
     }
 }
 
@@ -276,6 +290,11 @@ pub enum What {
         text: String,
         #[serde(default = "aloud", skip_serializing_if = "is_aloud")]
         aloud: bool,
+        /// The model's text `text` was cut from, as written: line breaks, spaces and Markdown kept, so a screen that
+        /// joins the pieces as they are shows the answer as written; `text` is the same cleaned for a voice. None — a
+        /// piece with no text behind it (a peer from before it sends none): a screen joins `text` with a space.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        written: Option<String>,
     },
     /// The next `say` will be late.
     Wait {
@@ -315,6 +334,10 @@ pub enum What {
     /// work), `queued` (a command behind it), `stopped` (the work). The island shows it under the session's name; a
     /// peer from before it passes it by.
     Went { to: String },
+    /// «Разговор» on this device begins (`on`) or ends (docs/plans/continuous-talk-b.md, Б2): the person asked to be
+    /// listened to on («давай поговорим», «не выключайся, я ещё скажу») or to stop. Sent before `end`; the audio side
+    /// begins or ends its talk session, and what the turn says goes on. A peer from before it passes it by.
+    Talk { on: bool },
     /// Not ours: give the phrase to the device's own assistant. `capability`: whose the phrase is, for the device's
     /// journal (a skill's name); `text`: the words the assistant gets instead of the phrase (a quick rule's rewrite,
     /// as text — the voice says what the assistant misreads).
@@ -352,6 +375,10 @@ pub enum WaitWhy {
     Tool,
     Model,
     Work,
+    /// A second look (docs/plans/continuous-talk-b9.md, «Along the way»): a stop or a correction said to a work waits
+    /// for more words before it acts; a stop said meanwhile goes with it, not against the turn. A peer from before it
+    /// reads it as `other`.
+    Look,
     #[serde(other)]
     Other,
 }
@@ -433,6 +460,9 @@ pub enum Told {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
+    /// A talk session began (`on`) or ended on a device (docs/plans/continuous-talk-b.md, Б3): while it stands, a
+    /// work's question is said there when it comes, as a notice. Thinking from before passes it by.
+    Talk { device: String, on: bool },
     /// What became of a notice (or a `show`).
     Delivered {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -477,8 +507,11 @@ pub struct Played {
 pub enum Delivery {
     /// Said to its end.
     Said,
-    /// Said, and cut.
+    /// Said, and cut: spoken over, or by the next thing. It may be said once more.
     Cut,
+    /// Said, and the person stopped it by hand («Стоп», the call's cross): heard as much as they wanted, never said
+    /// again (finding 43 of docs/plans/continuous-talk-b9-fixes.md).
+    Stopped,
     /// Not now: it waits for the next talk.
     Later,
     /// Not said, and it will not be.
@@ -555,6 +588,10 @@ pub struct Notice {
 pub enum NoticeWhy {
     WorkReady,
     WorkQuestion,
+    /// A work's news while it goes (docs/plans/continuous-talk-b9.md, step 5): a step done, the person's words taken
+    /// into its plan. Said where the person listens, after the questions and «Готово»; never a notification. A peer
+    /// from before it reads it as `other`.
+    WorkStep,
     Reminder,
     Schedule,
     App,

@@ -922,7 +922,7 @@ mod tests {
         let done = || layer.works().get(&id).is_some_and(|work| work.state == WorkState::Done);
         until("the work is done", done, Duration::from_secs(10)).await;
         let result = layer.works().get(&id).unwrap().result.unwrap();
-        assert_eq!(result.line, "Медленное дело: готово. Подробности в пульте.");
+        assert_eq!(result.line, "Медленное дело: готово. Подробности в чате.");
         assert_eq!(result.data.as_deref(), Some("slow done"));
         s.mcp.shutdown().await;
     }

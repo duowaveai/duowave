@@ -30,6 +30,8 @@
   "call_tool_of": "«{server}» sunucusunun «{tool}» aracını {request} ile çağır",
   "app": "Uygulama",
   "task_task_has": "{task} görevi DuoWave'de bitti, bu konuşmayı {next} görevi sürdürüyor: araçları task «{next}» ile çağırın.",
+  "task_task_held": "Kişi, {task} görevini DuoWave'de beklemeye aldı: üzerinde çalışmayı bırakın ve onun için hiçbir araç çağırmayın. Kişi devam demeden önce size yeni bir tur olarak geri gelir.",
+  "name_the_task": "Görevi belirtin: task alanına, görev satırında göründğü şekliyle (dw-…) veya desk_card içinde verdiğiniz id'yi geçirin.",
   "task_task_no": "{task} görevi DuoWave'de artık sürmüyor: durduruldu, başka bir Ajana verildi veya bitti. Onu sürdürmeyin ve onun için araç çağırmayın.",
   "task": "Görev",
   "name_asks_question": "{name} soruyor: {question}. İzin verilsin mi? «İşler» içinde yanıtlayın.",

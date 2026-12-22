@@ -1,6 +1,6 @@
 {
   "language": "pt",
-  "version": 1,
+  "version": 2,
   "format": 1,
   "status": "draft",
   "not_that": [
@@ -19,6 +19,14 @@
     "refused": "Tudo bem, não vou fazer.",
     "no_answer": "O aparelho não respondeu.",
     "no_device": "Não tem esse aparelho aqui."
+  },
+  "told": {
+    "remembered": "Lembrado.",
+    "forgotten": "Esquecido.",
+    "come_back": "Volto a isso {when}.",
+    "watching": "Ficarei de olho. A primeira verificação é {when}.",
+    "every": "Farei isso sempre. A primeira vez é {when}.",
+    "cancelled": "Cancelado."
   },
   "tools": {
     "weather": "clima",

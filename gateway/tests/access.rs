@@ -465,6 +465,7 @@ async fn an_agents_key_speaks_mcp_to_the_home_by_its_grants() {
             "desk_card",
             "task_step",
             "task_plan",
+            "task_place",
             "project_start",
             "project_way",
             "show_card",

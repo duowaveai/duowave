@@ -586,6 +586,21 @@ impl Outbox {
         }
     }
 
+    /// An item a path took to deliver itself (`said_by`) and then let go (layer 5 of
+    /// docs/plans/continuous-talk-b9-fixes.md: the computer's door lets a work's line go that waited too long to be
+    /// said): its record says so with the reason. Its words are in the chat already.
+    pub fn let_go(&self, source: &str, idem: &str, reason: Reason) {
+        let id = self.db.with(|c| {
+            c.query_row("SELECT id FROM agent_outbox WHERE source = ?1 AND idem = ?2", params![source, idem], |row| {
+                row.get::<_, String>(0)
+            })
+            .optional()
+        });
+        if let Ok(Some(id)) = id {
+            self.mark(&id, states::DROPPED, Some(reason.as_str()), None);
+        }
+    }
+
     /// Whether nothing goes aloud now: the quiet hours, or «Не беспокоить».
     pub fn hushed(&self) -> bool {
         let now = now_ms();

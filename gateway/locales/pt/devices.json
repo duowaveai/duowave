@@ -30,7 +30,7 @@
   "computer_has_no": "O computador não tem voz própria: escolha uma em «Voz».",
   "checking_whether_i": "Verificando se ouço a mim mesmo. Um, dois, três.",
   "microphone_gave_no": "O microfone não deu som durante a verificação: confira o acesso ao microfone e tente de novo.",
-  "i_could_not": "Não consegui responder. Os detalhes estão no painel.",
+  "i_could_not": "Não consegui responder. Os detalhes estão no chat.",
   "speaker": "o alto-falante",
   "this_gateway_has": "Este gateway não tem ouvido: o computador ouve e fala por si mesmo no app DuoWave em um Mac.",
   "there_is_no_such": "Não existe essa forma de segurar a tecla.",
@@ -98,5 +98,6 @@
   "no_such_ability": "Não existe essa habilidade: {what}",
   "this_computer_no": "Este computador não dá mais o teclado à casa.",
   "midi_file_is": "O arquivo MIDI é grande demais.",
-  "computer_s_ear": "o som de ouvido do computador ainda não está pronto: tente de novo em um segundo"
+  "computer_s_ear": "o som de ouvido do computador ainda não está pronto: tente de novo em um segundo",
+  "no_talk_session": "Não há nenhuma conversa acontecendo agora."
 }

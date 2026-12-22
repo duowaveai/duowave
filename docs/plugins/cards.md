@@ -17,7 +17,7 @@ sets around a card (its frame, «из «…»», a work's state, «⋯»), is in
 ## Card or window: four questions
 
 1. Do you need your own drawing: a canvas, a game, a drawing app, a diagram that is not among the parts? (A nice
-   background is not a reason: `look` gives it.)
+   background is not a reason: on the desk every widget stands in the desk's frame, below.)
 2. Do you need input finer than a field and buttons: dragging, on-screen keys, a MIDI keyboard?
 3. Do you need motion more often than once a second: animation, notes under the fingers?
 4. Do you need sound in the panel?
@@ -38,7 +38,8 @@ way.
 
 - It lies in the package root and is declared in `contributes.panel.window` (`true` or
   `{icon, screen, tile, prefersBorder}`): its own screen (`screen`, yes by default) and/or a tile on the desk
-  (`tile: {size: "large" | "small", initial}`).
+  (`tile: {size, sizes?, initial}`: the size it lands in, `large` when not said, and the sizes it takes, small, wide and
+  large when not said; below, «On the desk»).
 - Everything is inside the page: styles and scripts inline, pictures as `data:` or `duowave_file`. The window has no
   network of its own: no `fetch`, no `<script src>`, no fonts or pictures by link. Data comes only through the app's
   functions: `await duowave.call("list", {...})`, and the name must be in `contributes.panel.calls`.
@@ -50,10 +51,10 @@ way.
 - The panel puts the `window.duowave` helper into the page itself: `ready`, `context`, `call(name, args)`,
   `on("context", fn)`, `fullscreen(on)`. A page with its own `App` class from ext-apps sets
   `window.DUOWAVE_OWN_BRIDGE = true`, and the helper stays silent.
-- Height. A page sized by its content (a list, a form) grows by itself, in a tile up to 600 points. A page that fills
-  the whole frame (`html, body { height: 100% }`, a map, a chart over the whole area) has no height of its own: a tile
-  gives it 360 points, a screen 640. The person drags the tile by its corner on the desk, and the desk remembers its
-  height. Make such a page flexible: it fills what it is given, and long content scrolls inside.
+- Height. On the desk a tile has the fixed box of its size (below, «On the desk»), and a page taller than its box
+  scrolls inside. On its own screen a page sized by its content (a list, a form) grows by itself, and a page that fills
+  the whole frame (`html, body { height: 100% }`, a map, a chart over the whole area) gets 640 points. Make the page
+  flexible: it fills what it is given, and long content scrolls inside.
 - For the speaker, a page is up to 512 KB. A window cannot write to the chat yet.
 
 Example: `docs` "examples", `window-tally` (“Home chores”, «Дела дома»): a list with a field and buttons, `backend.js`
@@ -80,14 +81,48 @@ tasks. Its type is `docs/plugins/panel-sdk.d.ts`, topic `panel`.
 ```
 
 - `function`: a `backend.js` function from `contributes.panel.calls`; it returns the card.
-- `size`: `small` (default) or `large`; `initial`: on the desk right away; `refreshS`: re-read every that many
-  seconds (not more often than once in 10 s). Without it the card is re-read when the app's data changes
-  (`host.kv.set`), so the card function writes nothing.
+- `size`: the size it lands in on the desk, `small` (default), `wide`, `tall` or `large` (a `large` from before the grid
+  lands wide); a card takes all four, and the person changes it with «⋯». `initial`: on the desk right away;
+  `refreshS`: re-read every that many seconds (not more often than once in 10 s). Without it the card is re-read when
+  the app's data changes (`host.kv.set`), so the card function writes nothing.
 - `icon`: the name of a panel icon: `weather`, `music`, `timer`, `list`, `coins`, `globe`, `heart`, `speaker`,
   `sparkle`, `package`.
-- `plain`: `true` means the panel draws the card in the theme, without its `look`. The choice “Plain, in the theme”
-  («Просто, в теме») in “Try-on” («Примерка») sets it, and the choice “Dressy” («Нарядно») clears it. Do not set it
-  yourself: the person chooses the look.
+- `plain`: `true` means the panel draws the card in the theme, without its `look`. “Try-on” («Примерка») set it once
+  with its two looks; it shows every size now, and an old `plain` stays as it was. Do not set it yourself.
+
+## On the desk: one frame, four sizes
+
+Every widget on the desk stands in the desk's own frame: glass in «Стекло», solid in «Минимал», its name small at the
+top left, «⋯» on hover. A card or a tile draws no frame, background, shadow or glow of its own, and `bare` is not
+honoured on the desk any more: the frame goes around everything.
+
+The desk is a grid of square cells, 76 points with 16 between them on a computer. A widget takes one of four sizes:
+
+| Size | Cells | Box on a computer, points |
+|---|---|---|
+| `small` | 2 × 2 | 168 × 168 |
+| `wide` | 4 × 2 | 352 × 168 |
+| `tall` | 2 × 4 | 168 × 352 |
+| `large` | 4 × 4 | 352 × 352 |
+
+A phone has four columns of the same cells, the cell as wide as the screen allows, and sizes of its own (smaller by
+default). Loading, an empty card and an error show inside the box: a widget keeps its size and its neighbours never
+move.
+
+A card takes all four sizes, and the panel shows the parts that fit:
+
+- `small`: the head (`big`, `delta`, `cap`) and the first part;
+- `wide`: the first two parts side by side;
+- `tall`: the first part and a list under it;
+- `large`: all the parts.
+
+So the most important part goes first. The card function answers the same at every size: the panel shows more or less
+of it.
+
+A tile (`desk.widgets` in `panel.js`, or `contributes.panel.window.tile`) says the size it lands in (`size`) and may say
+the sizes it takes (`sizes`, one or more of the four; its `size` among them). Without `sizes` it takes small, wide and
+large. The desk tells a tile its size and its box: the box does not grow with the content, and what is taller scrolls
+inside. Draw it for each size it takes.
 
 ## The function's answer is a card
 
@@ -134,42 +169,38 @@ The look starts from the task and the home, not from a list of looks. The whole 
 things by kind: `docs` "recipes/work-panel", "recipes/tracker", "recipes/study", "recipes/home", "recipes/game",
 "recipes/teacher".
 
-- A card without `look` follows the panel's theme: its background, text and accent, in light and in dark. This look
-  always fits.
-- `look` paints the whole widget together with its header: a gradient of your own colors, a live panel scene behind
-  the content, your own photo as the background. The panel draws the scene: the app only names it, no app code runs
-  in the panel. Text, buttons and the text on buttons, fields and switches on a look are its own, the same in any
-  theme.
-- Give the card a dressy `look`. “Try-on” will show it twice, “Plain, in the theme” and “Dressy”, and the person
-  chooses with one tap (the choice sets `plain`, above). The choices add up to the home's taste, and its builder
-  gets it in the task.
-- A dressy look is also built from the theme: its accent deeper or lighter, or a color that means something in the
-  task. Decoration only where it helps reading (rain behind a rain forecast) or sets a mood the task asks for. Data,
-  order and taps are the same in both looks.
-- The person's words («строго» "strict", «ярко» "bright", «как газета» "like a newspaper") matter more than these
-  rules. «Сделай красивее» ("make it prettier") and «сделай в теме» ("make it in the theme") change the look, not
-  the data and not the logic.
+- A card without `look` stands in the desk's material and follows the panel's theme: its background, text and accent,
+  in light and in dark. This look always fits, and most cards keep it.
+- Colour by meaning: on the desk a card has a background of its own only when the background says something, and
+  there are two: a sky (the weather, the time of day) and a picture of the content (a cover, a photo, a poster, a
+  map). The test: does the background change with what the card shows? A colour that is always the same is
+  decoration: leave `look` out. A colour that follows the data but is no sky and no picture (green when a price is up)
+  is no background either: up and down stay on the numbers (`tone`).
+- The panel draws the sky still, in its own sky colours by day and by night, and the picture full under a veil; text
+  on either is light. The app only names them, no app code runs in the panel.
+- `look.colors` and the decorative scenes (`aurora`, `waves`, `bubbles`, `sparkles`, `grid`) are not drawn on the
+  desk, and the Workshop's check refuses them in a desk card of new work. A card in a chat still draws them; an
+  installed app's old values stay accepted.
+- The person's words («строго» "strict", «ярко» "bright", «как газета» "like a newspaper") shape what the card shows
+  and in what order; the desk's frame stays. «Сделай красивее» ("make it prettier") and «сделай в теме» ("make it in
+  the theme") change how the content reads, not the data and not the logic.
 
 ```js
 return {
   big: "+7°",
   cap: "дождь · ветер 4 м/с",
   tiles: [{ label: "завтра", value: "+5°" }],
-  look: { scene: "rain", colors: ["#2d3e55", "#4b6987", "#6a8aa9"] },
+  look: { scene: "rain" },
 };
 ```
 
-- `scene`: what moves behind the card (the list is below; each scene says what it draws). A scene is good when it
-  shows the data itself or the mood of the task; motion pulls the eye, and a desk of moving cards is tiring. The scene
-  stands still when the widget is off screen and with “reduce motion” («меньше движения») on.
-- `colors`: 1–3 `#rrggbb` colors of the background gradient, close in brightness; without them, the scene's colors.
-- `picture`: a background photo, from your own folder `{name}` (`await host.files.download`) or from the home's
-  folder `{address}`; the panel darkens it so the text reads.
-- `ink`: the text color, `light` (white on color) or `dark` for a light background; without it the panel picks it by
-  the background's brightness. Text must read on every color of the look: a gradient from dark to very light, or a
-  light background under white text, will not do; `check` names such a look, and the panel dims the background so
-  the text is not lost.
-- The look changes with the data: the weather changed, so the scene changed; the card function returns it every time.
+- `scene`: a sky from the list below (`sun`, `clouds`, `rain`, `storm`, `snow`, `fog`, `stars`), for a card about the
+  weather or the time of day. The rest of the list is decoration, drawn only in a chat.
+- `picture`: a picture of the content, from your own folder `{name}` (`await host.files.download`) or from the home's
+  folder `{address}`.
+- `colors`: 1–3 `#rrggbb` colors of a gradient, close in brightness: only a chat card draws them.
+- `ink`: the text color of a chat card, `light` or `dark`; on the desk text on a sky or a picture is always light.
+- The look changes with the data: the weather changed, so the sky changed; the card function returns it every time.
 
 ### Colors of charts and shares
 
@@ -377,4 +408,5 @@ style with the desk, and your own HTML and CSS are needed only for what the kit 
 
 ## All parts
 
-When the gateway gives this guide (`docs` "cards"), its list of parts follows here, each with what it draws:
+When the gateway gives this guide (`docs` "cards"), its list of parts follows here, each with what it draws, then the
+scenes, the skies first, and what each size shows:

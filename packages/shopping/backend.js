@@ -387,7 +387,6 @@ function card(note) {
     rows: list.map((entry) => ({ text: entry.text, mark: "on", tap: "removeCard", with: { id: entry.id } })),
     input: { placeholder: t("add"), submit: "addCard" },
     cap: note ?? (list.length === 0 ? t("empty") : undefined),
-    look: { scene: "bubbles", colors: ["#0b7a72", "#18b07a", "#7ad77f"] },
     say: list.length === 0 ? t("listEmpty") : t("listAll", { words: list.map((entry) => entry.text).join(", ") }),
   };
 }

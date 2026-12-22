@@ -10,6 +10,7 @@ import { CardSpec, DraftTrying, api, problemOf } from '../api';
 import type { SlotContribution } from '../shell/slot';
 import { CardData, CardView, Tap, cardOf, plainCard } from './card';
 import { tr } from '../i18n';
+import { useWidgetSize, WidgetSkeleton } from '../ui/widget';
 
 async function callDraft(id: string, fn: string, input: unknown, trying: DraftTrying): Promise<unknown> {
     const report = await api.runDraft(id, fn, input, trying);
@@ -65,7 +66,15 @@ export function useDraftCard(id: string, nonce: number, trying?: DraftTrying, on
                 setCard(null);
                 return;
             }
-            onWidget?.({ id: `card.${found.id}`, title: found.title, size: found.size === 'large' ? 'large' : 'small', Component: () => null });
+            // All four sizes, as the desk takes a card (plugins/loader.ts). The size «Примерка» marks: the card's own (an
+            // old `large` is wide), else wide (docs/plans/desk-widgets.md, «Примерка»).
+            onWidget?.({
+                id: `card.${found.id}`,
+                title: found.title,
+                size: found.size === 'large' ? 'wide' : (found.size ?? 'wide'),
+                sizes: ['small', 'wide', 'tall', 'large'],
+                Component: () => null,
+            });
             try {
                 const next = cardOf(await callDraft(id, found.function, {}, how));
                 if (!alive) return;
@@ -93,11 +102,16 @@ export function useDraftCard(id: string, nonce: number, trying?: DraftTrying, on
     return { spec, card, error, busy, tap };
 }
 
-/** The card of a draft in its box: the card, «загружаю», or what went wrong. */
-export function DraftCardBox({ id, card, error, busy, tap }: { id: string; card: CardData | null; error: string | null; busy: boolean; tap: Tap }) {
+/**
+ * The card of a draft in its box: the card, «загружаю», or what went wrong. `desk`: its look as the desk draws it, a sky
+ * or a picture only (docs/plans/desk-widgets.md, decision 7).
+ */
+export function DraftCardBox({ id, card, error, busy, tap, desk = false }: { id: string; card: CardData | null; error: string | null; busy: boolean; tap: Tap; desk?: boolean }) {
+    // In a size's box («Примерка»): a skeleton while it reads, as on the desk.
+    const boxed = useWidgetSize() !== null;
     return (
         <div class="k-cards-app">
-            {card ? <CardView app={id} card={card} tap={tap} busy={busy} /> : !error && <p class="k-small">{tr.cards.loading}</p>}
+            {card ? <CardView app={id} card={card} tap={tap} busy={busy} desk={desk} /> : !error && (boxed ? <WidgetSkeleton /> : <p class="k-small">{tr.cards.loading}</p>)}
             {error && (
                 <p class="k-small k-cards-error" role="alert">
                     {error}

@@ -30,6 +30,7 @@ pub mod dictation;
 pub mod helpers;
 pub mod home;
 pub mod home_server;
+pub mod machine;
 pub mod mcp;
 pub mod meetings;
 pub mod models;

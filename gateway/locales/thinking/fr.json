@@ -1,6 +1,6 @@
 {
   "language": "fr",
-  "version": 1,
+  "version": 2,
   "format": 1,
   "status": "draft",
   "not_that": [
@@ -21,6 +21,14 @@
     "refused": "D'accord, je n'en fais rien.",
     "no_answer": "L'appareil n'a pas répondu.",
     "no_device": "Il n'y a pas d'appareil de ce genre ici."
+  },
+  "told": {
+    "remembered": "C'est noté.",
+    "forgotten": "C'est oublié.",
+    "come_back": "J'y reviendrai {when}.",
+    "watching": "Je continue de surveiller. La première vérification aura lieu {when}.",
+    "every": "Je le ferai régulièrement. La première fois, c'est {when}.",
+    "cancelled": "C'est annulé."
   },
   "tools": {
     "weather": "météo",

@@ -368,7 +368,9 @@ mod tests {
         ) -> BoxFuture<'a, Result<Heard>> {
             async {
                 let words = vec![crate::speech::asr::HeardWord { word: "свет".into(), start: 0.2, end: 0.6 }];
-                Ok(Heard { text: "включи свет".into(), language: Some("ru".into()), words })
+                Ok(Heard {
+                    text: "включи свет".into(), language: Some("ru".into()), language_by: None, words
+                })
             }
             .boxed()
         }

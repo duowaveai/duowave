@@ -535,5 +535,16 @@
   "without_speaker_s": "स्पीकर के अपने सहायक के बिना। रेडियो, कहानियाँ, रिमाइंडर और स्किल अभी नहीं चलते।",
   "mode_relay_gateway": "mode: relay, gateway या own",
   "not_network_networks": "यह नेटवर्क नहीं है: {networks}। ऐसे लिखें: 100.64.0.0/10।",
-  "too_wide_network": "नेटवर्क बहुत बड़ा है: {networks}। यह इंटरनेट का एक हिस्सा है, आपका अपना नेटवर्क नहीं।"
+  "too_wide_network": "नेटवर्क बहुत बड़ा है: {networks}। यह इंटरनेट का एक हिस्सा है, आपका अपना नेटवर्क नहीं।",
+  "no_screen_here": "यहाँ कोई स्क्रीन नहीं है: ये विंडोज़ कंप्यूटर पर DuoWave ऐप खोलता है।",
+  "which_widget": "कौन सा विजेट?",
+  "screen_full_of_widgets": "डेस्कटॉप पर पहले से {most} विजेट हैं। एक हटाएँ।",
+  "no_such_widget_on_screen": "यह विजेट अब डेस्कटॉप पर नहीं है।",
+  "widget_cant_do": "विजेट “{other}” नहीं कर सकता।",
+  "no_such_place_in_panel": "पैनल में ऐसी जगह नहीं है।",
+  "float_menu_on_desktop": "डेस्कटॉप पर (विंडोज़ के नीचे)",
+  "float_menu_over_windows": "सभी विंडोज़ के ऊपर",
+  "float_menu_lock": "जगह पर पिन करें",
+  "float_menu_open": "DuoWave में खोलें",
+  "float_menu_off": "डेस्कटॉप से हटाएँ"
 }

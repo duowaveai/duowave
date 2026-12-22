@@ -58,6 +58,26 @@ pub enum Taken {
     Window,
 }
 
+/// «Разговор» asked for in its common words (docs/plans/continuous-talk-b.md, Б2): the whole phrase is one of the talk
+/// pack's `talk.begin`, the fillers around it let go («ну, давай поговорим»), said by voice where a voice talk of ours
+/// is — the computer, a phone. Its line («Слушаю.»), and the turn's end asks the device to listen on (`want_talk`).
+/// Before every step, whatever steps the device runs, as the ringing timer's stop: with no model. A phrase with more in
+/// it («давай поговорим о погоде») goes on to the face, whose `talk_mode` reads any words.
+pub fn talk_begins(ctx: &Ctx<'_>) -> Option<String> {
+    if !matches!(ctx.phrase.place.kind, Kind::Computer | Kind::Phone)
+        || ctx.turn.origin.via != crate::core::origin::Via::Voice
+    {
+        return None;
+    }
+    let device = &ctx.turn.origin.device;
+    let pack = crate::talk::pack::of(ctx.parts.talk.lang(device));
+    if !crate::sense::words::of(pack.language).says_one_of(pack.talk.begin, &ctx.turn.text) {
+        return None;
+    }
+    ctx.parts.talk.want_talk(device, true);
+    Some(pack.talk.on.to_string())
+}
+
 /// One step of the fast route.
 pub trait FastStep: Send + Sync {
     fn name(&self) -> &'static str;

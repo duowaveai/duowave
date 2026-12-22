@@ -3,9 +3,10 @@ import type { Translation } from '../../types';
 import type ru from '../ru/onbTry';
 
 const en: Translation<typeof ru> = {
-    title: 'Try saying',
-    howComputer: 'Say it yourself or tap a line — I will show what it looks like. While DuoWave works, you can keep talking.',
-    howStation: 'Say it to the speaker — the result shows up here, on the desk. Tap a line to see what it looks like.',
+    title: 'Try it yourself',
+    howComputer: 'Tap a phrase to see what happens. This is only a show: nothing is done for real.',
+    howStation: 'Say it to the speaker, and the result shows up on the desk. Tap a phrase to see what it looks like.',
+    count: (n: number, total: number) => `${n} of ${total}`,
     wake: { station: 'the speaker’s word', computer: 'Deevi' },
     readyTitle: 'Not everything is ready yet',
     setupInstalling: (title: string, done: number, total: number) => `${title} is still installing: ${done} of ${total} done.`,
@@ -15,25 +16,19 @@ const en: Translation<typeof ru> = {
     setupVoiceAway: (name: string) => `The voice of “${name}” plays only from a Turbo computer. Until there is one, answers use the speaker’s voice.`,
     ask: (name: string, text: string) => `“${name}, ${text}”`,
 
-    keyAlt: '⌥',
-    keySpace: 'Space',
-    keyBody: 'Hold it and talk, let go and DuoWave thinks. Or use the lime button in the dock.',
-    stationChip: (name: string) => `“${name}, …”`,
-    stationBody: 'Talk to the speaker as usual. Whatever gets done shows up here, on the desk.',
-
     stageLabel: 'How it happens',
     again: 'Again',
 
     demos: {
-        widget: { phrase: 'make a widget with the dollar rate', kind: 'a widget in a minute — then you talk to it' },
-        game: { phrase: 'make a game — a neon snake', kind: 'a game from a description — opens in a window' },
-        search: { phrase: 'find what’s on at the cinema', kind: 'web search — answered by voice and a card' },
-        memory: { phrase: 'remember: Mia is allergic to nuts', kind: 'memory — shared by all characters' },
-        links: { phrase: 'what do you remember about Mia?', kind: 'links — who is who to whom' },
+        widget: { phrase: 'make a widget with the dollar rate', kind: 'A widget is ready in a minute. Then you can talk to it.' },
+        game: { phrase: 'make a neon snake game', kind: 'A game from a description. It opens in a window.' },
+        search: { phrase: 'find what’s on at the cinema', kind: 'A web search. The answer comes by voice and as a card.' },
+        memory: { phrase: 'remember: Mia is allergic to nuts', kind: 'Memory is shared by all characters.' },
+        links: { phrase: 'what do you remember about Mia?', kind: 'Links: who is who to whom.' },
         sleep: {
             phrase: 'what did you figure out overnight?',
             phraseStation: 'what did you figure out overnight?',
-            kind: 'sleep — at night DuoWave tidies up',
+            kind: 'At night DuoWave tidies up the memory.',
         },
     },
 
@@ -112,10 +107,9 @@ const en: Translation<typeof ru> = {
         undo: 'Undo',
         ask: 'what should I cook for dinner?',
         reply: '“Pasta with vegetables and cheese — no nuts, so Mia can have it. Send the recipe?”',
-        homeTitle: 'Memory lives at your home',
-        homeBody:
-            'It is kept and sorted on the speaker or the computer, not in someone else’s cloud. A cloud model gets only what it needs for the answer — you can see it in the Memory window. To send nothing at all, pick a model on the computer.',
-        homeNote: 'Memory is shared by all characters at home. Any entry can be erased — “forget about the nuts”.',
+        homeTitle: 'Memory stays at your home',
+        homeBody: 'It stays on your computer, not in someone’s cloud. A model on the internet gets only what the answer needs.',
+        homeNote: 'Erase it by saying “forget about the nuts”.',
     },
 
     links: {
@@ -165,7 +159,7 @@ const en: Translation<typeof ru> = {
         memory: {
             title: 'Remembered',
             body: 'Later, “what should I cook for dinner?” gets an answer without nuts.',
-            grey: 'Memory lives at home, on the speaker or the computer. A cloud model gets only what the answer needs.',
+            grey: 'Memory stays at home, on the speaker or the computer. A cloud model gets only what the answer needs.',
         },
         links: {
             title: 'Mia — daughter',

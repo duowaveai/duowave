@@ -535,5 +535,16 @@
   "without_speaker_s": "اسپیکر کے اپنے مددگار کے بغیر۔ ریڈیو، کہانیاں، یاد دہانیاں اور مہارتیں ابھی نہیں۔",
   "mode_relay_gateway": "mode: relay، gateway یا own",
   "not_network_networks": "یہ نیٹ ورک نہیں ہے: {networks}۔ ایسے لکھیں: 100.64.0.0/10۔",
-  "too_wide_network": "بہت بڑا نیٹ ورک: {networks}۔ یہ انٹرنیٹ کا حصہ ہے، آپ کا اپنا نیٹ ورک نہیں۔"
+  "too_wide_network": "بہت بڑا نیٹ ورک: {networks}۔ یہ انٹرنیٹ کا حصہ ہے، آپ کا اپنا نیٹ ورک نہیں۔",
+  "no_screen_here": "یہاں کوئی اسکرین نہیں: یہ ونڈوز کمپیوٹر پر DuoWave ایپ کھولتی ہے۔",
+  "which_widget": "کون سا ویجیٹ؟",
+  "screen_full_of_widgets": "ڈیسک ٹاپ پر پہلے ہی {most} ویجیٹ ہیں۔ ایک ہٹا دیں۔",
+  "no_such_widget_on_screen": "یہ ویجیٹ اب ڈیسک ٹاپ پر نہیں ہے۔",
+  "widget_cant_do": "ویجیٹ ”{other}“ نہیں کر سکتا۔",
+  "no_such_place_in_panel": "پینل میں ایسی جگہ نہیں ہے۔",
+  "float_menu_on_desktop": "ڈیسک ٹاپ پر (ونڈوز کے نیچے)",
+  "float_menu_over_windows": "تمام ونڈوز کے اوپر",
+  "float_menu_lock": "جگہ پر مقفل کریں",
+  "float_menu_open": "DuoWave میں کھولیں",
+  "float_menu_off": "ڈیسک ٹاپ سے ہٹائیں"
 }

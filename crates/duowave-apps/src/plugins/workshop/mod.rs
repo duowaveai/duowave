@@ -22,7 +22,7 @@ pub mod bench;
 /// The computer's agents that can build at the bench (`BenchSource`).
 pub mod builders;
 pub mod cli;
-/// What the builder is told of the home: the theme, the neighbours on the desk, the taste (docs/plans/widgets-apps.md).
+/// What the builder is told of the home: the theme, the neighbours on the desk, their looks (docs/plans/widgets-apps.md).
 pub mod home;
 pub mod make;
 pub mod meta;
@@ -1017,6 +1017,14 @@ impl Workshop {
             report.manifest.extend(taken);
             report.warnings.extend(named);
         }
+        // New work keeps the desk's rule (docs/plans/desk-widgets.md, decision 7): a desk card's background is a sky or
+        // a picture of its content, a tile stands in the desk's frame. Refused here, for the builder to fix; an
+        // install and the apps already installed are not held to it (sandbox.rs, `desk_rule`).
+        let refused = sandbox::desk_rule(&folder, &report.looks);
+        if !refused.is_empty() {
+            report.ok = false;
+            report.manifest.extend(refused);
+        }
         self.note_kit_missing(id, &folder, &report.kit_missing);
         self.note_looks(id, &folder, &report.looks);
         Ok(report)
@@ -1131,7 +1139,8 @@ impl Workshop {
 
     /// «Примерка»'s pick of a draft's two looks (docs/plans/widgets-apps.md, §2): «Просто, в теме» (`plain`) sets
     /// `"plain": true` on every card of its manifest, «Нарядно» takes it off. The pick goes into the event log
-    /// (`look.picked`): the home's taste is read from there (home.rs).
+    /// (`look.picked`). The panel no longer offers the pick (docs/plans/desk-widgets.md, decision 8: «Примерка» shows
+    /// every size instead) and no taste is read from the picks any more; the route stays for an older panel.
     pub fn pick_look(&self, id: &str, plain: bool, by: Option<&Actor>) -> Result<DraftView, ApiError> {
         let folder = self.existing(id)?;
         if self.working(id) {

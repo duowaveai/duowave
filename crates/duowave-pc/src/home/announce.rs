@@ -121,9 +121,13 @@ fn addresses(near: Option<Ipv4Addr>) -> Vec<Ipv4Addr> {
 }
 
 /// Whether the home has a device on the home network to talk to: a station (let in or knocking), another computer as
-/// a helper, or a centre elsewhere this computer serves (a Turbo, an ear).
+/// a helper, or a centre elsewhere this computer serves (a Turbo, an ear). This computer's own built-in helper is in
+/// the helpers' list too and is not another computer: counted, a fresh home went on the home network at once and
+/// macOS asked at «Gateway is starting» (owner, 19.12).
 pub fn home_has_devices(parts: &Parts, pc: &Computer) -> bool {
-    !parts.stations.list().is_empty() || !parts.helpers.views().is_empty() || role(parts, pc) != "centre"
+    !parts.stations.list().is_empty()
+        || parts.helpers.views().iter().any(|helper| !helper.builtin)
+        || role(parts, pc) != "centre"
 }
 
 /// Starts the announcer (again: an earlier one of this process stops first — the desktop app restarts its engine in

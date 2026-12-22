@@ -34,10 +34,8 @@ pub const AT_ONCE: usize = 2;
 pub const NEW_EVERY_MS: u64 = 2 * 60_000;
 /// New works by voice a day (additions and edits do not count).
 pub const NEW_PER_DAY: usize = 10;
-/// A wish like a thing of this long ago is a question: edit it, or make a new one?
-pub const SIMILAR_MS: u64 = 30 * 60_000;
-/// The thing talked about this long ago is still in focus.
-pub const FOCUS_MS: u64 = 30 * 60_000;
+/// A wish like a thing of this long ago is a question: edit it, or make a new one? (`windows.rs`)
+pub const SIMILAR_MS: u64 = super::windows::SIMILAR;
 /// Ended works are kept this long.
 const KEPT_MS: u64 = 30 * 24 * 60 * 60_000;
 /// What a record keeps of a wish and of a note.
@@ -146,6 +144,14 @@ impl WorkState {
     pub fn paused(self) -> bool {
         self == WorkState::Paused
     }
+
+    /// Its doer's news of it going on are taken: a plan, a step, a question, a thing made. Only a work going or
+    /// waiting for its turn takes them. A held one takes none: its run was cut, and what its doer sends after the
+    /// hold comes late (the hand checks of 20.12: a held agent went on, asked, and finished every step of a work
+    /// the person had stopped); an ended one none either (docs/plans/continuous-talk-b9-fixes.md, layer 1).
+    pub fn takes_news(self) -> bool {
+        self.going() || self.queued()
+    }
 }
 
 /// What a thing becomes: a widget of the desk, a skill, a game, a theme.
@@ -199,6 +205,13 @@ pub struct Note {
     /// When the executor took it in (the agent read it between its steps).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read_at: Option<u64>,
+    /// The journal's request of the turn it was said in (docs/plans/continuous-talk-b9.md, step 5): the person's line
+    /// of that request in the chat is marked by what became of it. None — said with no request, or kept before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<String>,
+    /// The number of the plan's entry its doer made of it (step 5): «учтено», and «сделано» once that entry is done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub n: Option<u32>,
 }
 
 /// How a person decided about a thing that is ready.
@@ -329,8 +342,8 @@ pub mod lines {
     pub const CHANGED: &str = "changed";
     /// Not said the second time either.
     pub const UNSAID_AGAIN: &str = "unsaid_again";
-    /// A line not said in time is said late at most this long after it was meant.
-    pub const LATE_MS: u64 = 5 * 60_000;
+    /// A line not said in time is said late at most this long after it was meant (`windows.rs`).
+    pub const LATE_MS: u64 = crate::talk::windows::LATE;
 }
 
 /// An agent's card of a work (docs/plans/own-agent/result-cards.md, «Where the card shows»): what it found, as the
@@ -418,6 +431,11 @@ impl WorkCard {
 }
 
 impl Work {
+    /// Held with words of the person's its doer took no step of yet: their mark may still come.
+    pub fn awaits_mark(&self) -> bool {
+        self.state.paused() && self.notes.iter().any(|note| note.n.is_none())
+    }
+
     /// The work's own question was answered with `reply` (not a question of rights): it holds nothing now, and a card
     /// the work showed before is of an earlier moment (the hand check of 11.12, work 408: the agent showed three
     /// dinners with «Взять этот», asked which, got «куриная грудка», ended with its own words on it — and the end said
@@ -785,17 +803,6 @@ pub struct NewWork {
     pub again: bool,
 }
 
-/// The thing in focus of a device: the one in work, or the one talked about in the last half hour. An answer of one
-/// lookup, never kept: its size does not matter.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(clippy::large_enum_variant)]
-pub enum Focus {
-    None,
-    One(Work),
-    /// More than one fits: the person is asked which.
-    Many(Vec<Work>),
-}
-
 /// Why a new work is not started now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refused {
@@ -832,8 +839,8 @@ pub struct Works {
 /// The phrases of a device kept: the latest, and the one before it.
 const PHRASES: usize = 2;
 
-/// A device's phrase is the one a work begun now was asked with this long after it was heard.
-const PHRASE_MS: u64 = 2 * 60_000;
+/// A device's phrase is the one a work begun now was asked with this long after it was heard (`windows.rs`).
+const PHRASE_MS: u64 = super::windows::BEGUN_PHRASE;
 
 fn short(text: &str, max: usize) -> String {
     let text = text.trim();
@@ -1194,12 +1201,25 @@ impl Works {
     }
 
     /// Changes a record and keeps it; None when there is no such work.
+    /// Changes a record as it is, its times too: a test's work of long ago.
+    #[cfg(test)]
+    pub(crate) fn rewrite(&self, id: &str, change: impl FnOnce(&mut Work)) {
+        if let Some(work) = self.list().iter_mut().find(|work| work.id == id) {
+            change(work);
+        }
+    }
+
     pub fn update(&self, id: &str, change: impl FnOnce(&mut Work)) -> Option<Work> {
         let work = {
             let mut list = self.list();
             let work = list.iter_mut().find(|work| work.id == id)?;
             change(work);
             work.updated_at = now_ms();
+            // A stopped work waits for no answer: its question is not «Ждёт вас» any more (the owner's check 68 of
+            // 19.12: the strip kept asking for a work stopped).
+            if work.state == WorkState::Stopped {
+                work.question = None;
+            }
             // A paused work has not ended (docs/plans/projects-board.md, §6).
             let open = work.going() || work.state.paused();
             if !open && work.ended_at.is_none() {
@@ -1284,29 +1304,6 @@ impl Works {
     pub fn going(&self) -> usize {
         self.list().iter().filter(|work| work.going()).count()
     }
-
-    /// The thing in focus of a device: the one in work, or the one talked about in the last half hour — this one
-    /// function answers it for the rules and the tools (the second rule).
-    pub fn focus(&self, device: &str, now: u64) -> Focus {
-        let works = self.all(Some(device), None);
-        let going: Vec<Work> = works.iter().filter(|work| work.going()).cloned().collect();
-        match going.len() {
-            1 => return Focus::One(going[0].clone()),
-            n if n > 1 => return Focus::Many(going),
-            _ => {}
-        }
-        // Of the recent ones, the one talked about last; one thing in several records counts once. A thing that is gone
-        // is in nobody's focus.
-        let mut recent: Vec<Work> = works
-            .into_iter()
-            .filter(|work| now.saturating_sub(work.updated_at) < FOCUS_MS && !work.removed())
-            .collect();
-        recent.sort_by_key(|work| std::cmp::Reverse(work.updated_at));
-        match recent.into_iter().next() {
-            Some(work) => Focus::One(work),
-            None => Focus::None,
-        }
-    }
 }
 
 /// Two phrases are about the same task: their words (three letters and more, as `skills::text::normalize` gives them)
@@ -1336,7 +1333,7 @@ pub fn repeats_task(work: &Work, text: &str) -> bool {
 
 /// A record's note: its text kept short.
 pub fn note_of(text: &str, origin: Origin, at: u64) -> Note {
-    Note { text: short(text, NOTE), at, origin, read_at: None }
+    Note { text: short(text, NOTE), at, origin, read_at: None, request: None, n: None }
 }
 
 fn json<T: Serialize>(value: &T) -> String {
@@ -1792,8 +1789,13 @@ mod tests {
 
         let stopped = works.create(new("pc", "Остановлена", Via::Text));
         works.update(&stopped.id, |work| work.plan = Some(plan(&[done, pending])));
+        works.update(&stopped.id, |work| {
+            work.question =
+                Some(serde_json::from_value(serde_json::json!({ "text": "Рядом или заменить?", "until": 1 })).unwrap())
+        });
         let ended = works.update(&stopped.id, |work| work.state = WorkState::Stopped).unwrap();
         assert_eq!(counts(&ended), Some((1, 2)), "a stopped work's entries left stay left");
+        assert!(ended.question.is_none(), "a stopped work waits for no answer");
     }
 
     fn new(device: &str, title: &str, via: Via) -> NewWork {
@@ -1907,31 +1909,6 @@ mod tests {
         let cut: Vec<String> = works.cut_at_start().into_iter().map(|work| work.id).collect();
         assert_eq!(cut, ["1"]);
         assert!(works.cut_at_start().is_empty(), "once");
-    }
-
-    #[test]
-    fn the_focus_is_the_work_going_on_or_the_one_talked_about_lately_and_two_are_a_question() {
-        let works = Works::open(None);
-        assert_eq!(works.focus("kitchen", now_ms()), Focus::None);
-        let first = works.create(new("kitchen", "Испанский", Via::Voice));
-        assert!(matches!(works.focus("kitchen", now_ms()), Focus::One(work) if work.id == first.id));
-        assert_eq!(works.focus("hall", now_ms()), Focus::None, "another device has its own focus");
-        works.set_at_once(5);
-        let second = works.create(new("kitchen", "Учитель", Via::Voice));
-        let Focus::Many(both) = works.focus("kitchen", now_ms()) else { panic!("two go on") };
-        assert_eq!(both.len(), 2);
-        works.update(&first.id, |work| work.state = WorkState::Ready);
-        assert!(matches!(works.focus("kitchen", now_ms()), Focus::One(work) if work.id == second.id));
-        works.update(&second.id, |work| work.state = WorkState::Ready);
-        assert!(
-            matches!(works.focus("kitchen", now_ms()), Focus::One(work) if work.id == second.id),
-            "the newest change"
-        );
-        assert_eq!(
-            works.focus("kitchen", now_ms() + FOCUS_MS + 1),
-            Focus::None,
-            "half an hour later nothing is in focus"
-        );
     }
 
     #[test]
@@ -2140,9 +2117,12 @@ mod many {
         let expected: Vec<(String, String)> =
             (0..5).map(|n| (format!("thing-{}", n + 1), format!("и ещё {n}"))).collect();
         assert_eq!(added, expected);
-        // Two going on and none named: the person is asked which.
+        // Several going on and none named: the person is asked which, of three at most, the one talked about last first
+        // (layer 2 of docs/plans/continuous-talk-b9-fixes.md).
         let asked = layer.add(typed(), "покрупнее", None, false).await.unwrap_err();
-        assert!(matches!(asked, crate::talk::work_tools::Refusal::Which(ref things) if things.len() == 5), "{asked:?}");
+        let crate::talk::work_tools::Refusal::Which(things) = asked else { panic!("{asked:?}") };
+        let labels: Vec<&str> = things.iter().map(|(_, label)| label.as_str()).collect();
+        assert_eq!(labels, ["р5", "р4", "р3"]);
     }
 
     /// 20.11: «Делаю: … Что-то ещё добавить?» is the device's question. «Нет, не надо» answers it — the work goes on;

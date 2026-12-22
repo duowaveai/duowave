@@ -19,11 +19,11 @@ export function viewsOf(device: HomeDevice, mine: boolean): DeviceView[] {
 
 /**
  * Какая капсула строки дома светлая (shell/home-bar.tsx): устройство, чья страница открыта
- * (`#/settings/devices/<id>`), если оно в доме, иначе — то, на котором открыт пульт. Строка и страница выбирают одно и
+ * (`#/home/devices/<id>`), если оно в доме, иначе — то, на котором открыт пульт. Строка и страница выбирают одно и
  * то же в обе стороны: нажатие на капсулу открывает страницу, а переход на странице переводит свет строки.
  */
 export function chosenDevice(link: { section: string; tab?: string; item?: string }, ids: string[], mine: string | undefined): string | undefined {
-    const opened = link.section === 'settings' && link.tab === 'devices' ? link.item : undefined;
+    const opened = link.section === 'home' && link.tab === 'devices' ? link.item : undefined;
     return opened && ids.includes(opened) ? opened : mine;
 }
 

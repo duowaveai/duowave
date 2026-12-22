@@ -126,7 +126,7 @@ const en: Translation<typeof ru> = {
         noneHere: 'Not shown here',
         sourcesTitle: 'A card from every source',
         sources: {
-            own: 'DiVi’s own card: a skill or Thinking. No source line.',
+            own: 'Deevi’s own card: a skill or Thinking. No source line.',
             station: 'A skill: a speaker’s timer. The ring is green in every place.',
             stationPast: 'A speaker’s timer past its time. The hub doesn’t see it ring.',
             app: 'An app. The hub signs the card and adds “Open” and “Put on the desk”.',

@@ -280,7 +280,9 @@ pub fn routes() -> Router<Arc<App>> {
         .merge(panel_routes(&BuiltIn))
         .merge(super::desk::routes())
         .merge(super::state::routes())
+        .merge(super::machine::routes())
         .merge(super::networks::routes())
+        .merge(super::setup::routes())
 }
 
 /// /panel over the panel's files: the shell, its assets, and the shell again for any other path.

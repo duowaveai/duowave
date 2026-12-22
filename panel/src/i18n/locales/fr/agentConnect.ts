@@ -8,10 +8,8 @@ const fr: PartialTranslation<typeof ru> = {
     address: 'Adresse de l’agent',
     key: 'Clé',
     whereTitle: 'Où trouver l’adresse et la clé',
-    whereHermes:
-        'Dans Hermes, activez le serveur API : API_SERVER_ENABLED=true et une clé d’au moins 16 caractères dans API_SERVER_KEY. Puis lancez hermes gateway. L’adresse sur cet ordinateur est http://127.0.0.1:8642.',
-    whereOpenclaw:
-        'Dans OpenClaw, activez l’entrée pour les tâches avec le paramètre gateway.http.endpoints.chatCompletions.enabled. La clé est le jeton de la passerelle OpenClaw.',
+    whereHermes: 'Activez le serveur API et définissez une clé d’au moins 16 caractères, puis lancez hermes gateway. L’adresse sur cet ordinateur est http://127.0.0.1:8642.',
+    whereOpenclaw: 'Activez l’entrée pour les tâches. La clé est le jeton de la passerelle OpenClaw.',
     connect: 'Vérifier et connecter',
     checking: 'Vérification…',
     speakTitle: 'Pour que l’agent puisse aussi parler le premier',
@@ -51,8 +49,8 @@ const fr: PartialTranslation<typeof ru> = {
     },
     boxes: {
         title: 'Quelle machine',
-        hermes: 'Hermes',
-        hermesSub: 'L’agent complet avec un navigateur. Il n’exécute les commandes dangereuses qu’après votre « oui ».',
+        hermes: 'Agent complet',
+        hermesSub: 'Avec un navigateur. Les commandes risquées ne s’exécutent qu’après votre « oui ».',
         light: 'Agent léger',
         lightSub: 'Occupe moins de stockage et de mémoire. Fonctionne uniquement par commandes.',
         ram: (size: string) => `RAM ${size}`,

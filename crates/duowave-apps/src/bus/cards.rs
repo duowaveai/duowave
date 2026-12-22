@@ -7,8 +7,12 @@
 //! The parts are fixed: an app cannot invent one. A part a widget needs and the set lacks is either a window (its own
 //! drawing) or a new part added here and in the panel (`panel/src/cards/`) once, for everyone.
 //!
-//! A card's `look` paints the whole widget: its colours as a gradient, a picture of its own behind, and a living scene
-//! the panel draws — rain, snow, the sun, stars, waves. The scenes are the panel's too: an app names one, never draws it.
+//! A card's `look` names its background: a scene the panel draws, a picture, colours of its own. The scenes are the
+//! panel's too: an app names one, never draws it. On the desk the colour comes from meaning (docs/plans/desk-widgets.md,
+//! decision 7): the panel draws only a sky ([`SKIES`]), still and in its own sky colours by day or night, or a picture
+//! of the content (a cover, a photo, a poster, a map) under a veil so the text reads. `look.colors` and the decorative
+//! scenes are not drawn on the desk; a card in a chat still wears them. The check here keeps accepting them, so the
+//! installed apps keep working; the Workshop holds new work to the desk's rule (workshop/sandbox.rs, `desk_rule`).
 //!
 //! Two parts came with the agents' cards (docs/plans/own-agent/result-cards.md, «New card parts»), for everyone: `items`,
 //! the things found — films, goods, tickets — each a row with its picture (or its site's small mark), its link and one
@@ -88,27 +92,48 @@ picked?: номер выбранной строки с нуля}, как пыл�
     ("say", "своя фраза для голоса"),
     (
         "look",
-        "вид всего виджета: {scene?: сцена ниже, colors?: [\"#rrggbb\"] — 1–3 цвета градиента фона, picture?: {name} или \
-{address: files/…} — фото фоном, ink?: light|dark — светлый текст (по умолчанию) или тёмный на светлом фоне}",
+        "фон карточки, только когда он что-то значит: {scene?: небо из сцен ниже, когда карточка про погоду или время \
+суток, picture?: {name} или {address: files/…} — картинка содержимого (обложка, фото, афиша, карта), ink?: light|dark}. \
+На столе пульт рисует только небо (в своих цветах, днём и ночью) или картинку под вуалью, текст на них светлый. \
+colors (цвета градиента) и сцены-украшения стол не рисует, их видно только в чате. Без look карточка в материале стола",
     ),
 ];
 
 /// The living scenes behind a card (`look.scene`), drawn by the panel, each with what it shows. A hint says what is
-/// drawn, never which topic a scene suits: the look starts from the task (docs/plans/widgets-apps.md, §2).
+/// drawn, never which topic a scene suits: the look starts from the task (docs/plans/widgets-apps.md, §2). On the desk
+/// only the skies are drawn ([`SKIES`]); the rest are decoration, drawn in a chat and in a theme's backdrop.
 pub const SCENES: &[(&str, &str)] = &[
-    ("sun", "солнце с лучами и бликами"),
-    ("clouds", "плывущие облака"),
-    ("rain", "капли дождя"),
-    ("storm", "ливень и вспышки молний"),
-    ("snow", "падающий снег"),
-    ("fog", "плывущий туман"),
-    ("stars", "мерцающие звёзды и падающая звезда"),
-    ("aurora", "переливы северного сияния"),
-    ("waves", "бегущие волны"),
-    ("bubbles", "всплывающие пузырьки"),
-    ("sparkles", "вспыхивающие искры"),
-    ("grid", "неоновая сетка и закат"),
+    ("sun", "небо: солнце с лучами"),
+    ("clouds", "небо: облака"),
+    ("rain", "небо: дождь"),
+    ("storm", "небо: ливень и молнии"),
+    ("snow", "небо: снег"),
+    ("fog", "небо: туман"),
+    ("stars", "небо: ночь со звёздами"),
+    ("aurora", "украшение: переливы северного сияния, на столе не рисуется"),
+    ("waves", "украшение: бегущие волны, на столе не рисуется"),
+    ("bubbles", "украшение: всплывающие пузырьки, на столе не рисуется"),
+    ("sparkles", "украшение: вспыхивающие искры, на столе не рисуется"),
+    ("grid", "украшение: неоновая сетка и закат, на столе не рисуется"),
 ];
+
+/// What a card shows at each of the desk's four sizes (docs/plans/desk-widgets.md, «Grid and sizes» and stage 3): the
+/// panel takes the parts in the card's order, so the most important goes first. The workshop's agent reads it with the
+/// parts; the sizes are the manifest's (`plugins::manifest::TileSize`).
+pub const BY_SIZE: &[(&str, &str)] = &[
+    ("small", "2×2 клетки, 168 × 168 точек: шапка (big, delta, cap) и первая часть"),
+    ("wide", "4×2 клетки, 352 × 168 точек: шапка и первые две части рядом"),
+    ("tall", "2×4 клетки, 168 × 352 точек: шапка, первая часть и список под ней"),
+    ("large", "4×4 клетки, 352 × 352 точек: все части"),
+];
+
+/// The scenes the desk draws: the sky, by the weather and the time of day (docs/plans/desk-widgets.md, decision 7).
+pub const SKIES: &[&str] = &["sun", "clouds", "rain", "storm", "snow", "fog", "stars"];
+
+/// Whether the desk draws this scene: a sky.
+pub fn is_sky(scene: &str) -> bool {
+    SKIES.contains(&scene)
+}
 
 /// `#rgb` or `#rrggbb`.
 fn color_ok(value: &Value) -> bool {
@@ -1427,6 +1452,14 @@ mod tests {
         });
         assert_eq!(check(&painted), Vec::<String>::new());
         assert_eq!(check(&json!({"big": "1", "look": {"colors": ["#fff"]}})), Vec::<String>::new());
+        // The desk draws only the skies (docs/plans/desk-widgets.md, decision 7), yet an installed app's decoration is
+        // still a card: the desk leaves it out, the check does not refuse it.
+        assert!(SKIES.iter().all(|sky| SCENES.iter().any(|(scene, _)| scene == sky)), "every sky is a scene");
+        assert!(is_sky("rain") && is_sky("stars") && !is_sky("sparkles") && !is_sky("grid"));
+        assert_eq!(check(&json!({"big": "1", "look": {"scene": "sparkles"}})), Vec::<String>::new());
+        // What each size shows is told for the manifest's four sizes, in their order.
+        let sizes: Vec<&str> = crate::plugins::manifest::TileSize::ALL.iter().map(|size| size.as_str()).collect();
+        assert_eq!(BY_SIZE.iter().map(|(size, _)| *size).collect::<Vec<_>>(), sizes);
         for (look, about) in [
             (json!({"scene": "lava"}), "look.scene: одна из сцен"),
             (json!({"colors": ["red"]}), "look.colors"),

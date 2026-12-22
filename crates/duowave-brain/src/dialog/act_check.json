@@ -1,0 +1,156 @@
+{
+  "ru": {
+    "works": {
+      "one": [
+        {"label": "р3", "title": "Отели в Сочи", "kind": "task", "line": "Сравниваю цены на трёх сайтах"}
+      ],
+      "two": [
+        {"label": "р3", "title": "Отели в Сочи", "kind": "task", "line": "Нашёл семь вариантов, сверяю отзывы"},
+        {"label": "р4", "title": "Список покупок", "kind": "app", "line": "Добавила молоко и яйца"}
+      ],
+      "three": [
+        {"label": "р2", "title": "Виджет погоды", "kind": "workshop", "line": "Рисую карточку на неделю"},
+        {"label": "р3", "title": "Отели в Сочи", "kind": "task", "line": "Сравниваю цены"},
+        {"label": "р5", "title": "Отчёт о расходах", "kind": "task", "line": "Собираю траты за ноябрь"}
+      ],
+      "held": [
+        {"label": "р3", "title": "Отели в Сочи", "kind": "task", "line": "Сравниваю цены на трёх сайтах", "now": "held"}
+      ]
+    },
+    "phrases": [
+      {"text": "стоп", "works": "one", "pick": "pause", "to": "р3"},
+      {"text": "хватит искать", "works": "one", "pick": "pause", "to": "р3"},
+      {"text": "отмени это", "works": "one", "pick": "cancel", "to": "р3"},
+      {"text": "не надо больше, останови", "works": "one", "pick": "pause", "to": "р3"},
+      {"text": "останови поиск отелей", "works": "two", "pick": "pause", "to": "р3"},
+      {"text": "отмени список покупок", "works": "two", "pick": "cancel", "to": "р4"},
+      {"text": "прекрати делать виджет", "works": "three", "pick": "pause", "to": "р2"},
+      {"text": "хватит с отчётом, не нужен он", "works": "three", "pick": "cancel", "to": "р5"},
+      {"text": "всё, отели больше не ищи", "works": "three", "pick": "pause", "to": "р3"},
+      {"text": "ну как там?", "works": "one", "pick": "status", "to": "р3"},
+      {"text": "долго ещё?", "works": "one", "pick": "status", "to": "р3"},
+      {"text": "что там с отелями?", "works": "two", "pick": "status", "to": "р3"},
+      {"text": "что уже в списке покупок?", "works": "two", "pick": "status", "to": "р4"},
+      {"text": "как дела с отчётом?", "works": "three", "pick": "status", "to": "р5"},
+      {"text": "на каком этапе виджет?", "works": "three", "pick": "status", "to": "р2"},
+      {"text": "нашёл что-нибудь?", "works": "one", "pick": "status", "to": "р3"},
+      {"text": "сколько ещё ждать отчёт?", "works": "three", "pick": "status", "to": "р5"},
+      {"text": "где ты сейчас с отелями?", "works": "three", "pick": "status", "to": "р3"},
+      {"text": "и только с бассейном", "works": "one", "pick": "add", "to": "р3"},
+      {"text": "нет, давай лучше в Анапе", "works": "one", "pick": "add", "to": "р3"},
+      {"text": "цены пиши в рублях", "works": "one", "pick": "add", "to": "р3"},
+      {"text": "добавь ещё хлеб", "works": "two", "pick": "add", "to": "р4"},
+      {"text": "и отели только у моря", "works": "two", "pick": "add", "to": "р3"},
+      {"text": "сделай его синим", "works": "three", "pick": "add", "to": "р2"},
+      {"text": "в отчёт добавь ещё такси", "works": "three", "pick": "add", "to": "р5"},
+      {"text": "и чтобы с завтраком", "works": "one", "pick": "add", "to": "р3"},
+      {"text": "к покупкам ещё сыр", "works": "two", "pick": "add", "to": "р4"},
+      {"text": "найди рецепт борща", "works": "one", "pick": "new"},
+      {"text": "напиши письмо в банк про карту", "works": "two", "pick": "new"},
+      {"text": "собери новости про космос за неделю", "works": "three", "pick": "new"},
+      {"text": "сделай виджет курса валют", "works": "one", "pick": "new"},
+      {"text": "найди билеты в Казань на май", "works": "two", "pick": "new"},
+      {"text": "составь план тренировок на месяц", "works": "three", "pick": "new"},
+      {"text": "сравни три робота-пылесоса", "works": "one", "pick": "new"},
+      {"text": "какая погода завтра?", "works": "one", "pick": "home"},
+      {"text": "включи музыку", "works": "two", "pick": "home"},
+      {"text": "который час?", "works": "three", "pick": "home"},
+      {"text": "поставь таймер на пять минут", "works": "one", "pick": "home"},
+      {"text": "спасибо", "works": "two", "pick": "home"},
+      {"text": "стоп", "works": "two", "pick": "home"},
+      {"text": "хватит", "works": "three", "pick": "home"},
+      {"text": "как там?", "works": "three", "pick": "home"},
+      {"text": "что ты умеешь?", "works": "one", "pick": "home"},
+      {"text": "громче", "works": "one", "pick": "home"},
+      {"text": "э-э", "works": "one", "pick": "empty"},
+      {"text": "ммм", "works": "two", "pick": "empty"},
+      {"text": "ну…", "works": "three", "pick": "empty"},
+      {"text": "кхм", "works": "one", "pick": "empty"},
+      {"text": "а-а", "works": "two", "pick": "empty"},
+      {"text": "эээ, это", "works": "three", "pick": "empty"},
+      {"text": "продолжай", "works": "held", "pick": "resume", "to": "р3"},
+      {"text": "давай дальше с отелями", "works": "held", "pick": "resume", "to": "р3"},
+      {"text": "ладно, ищи дальше", "works": "held", "pick": "resume", "to": "р3"},
+      {"text": "нет, отмени совсем", "works": "held", "pick": "cancel", "to": "р3"},
+      {"text": "что там с отелями?", "works": "held", "pick": "status", "to": "р3"},
+      {"text": "продолжай, но только у моря", "works": "held", "pick": "correct", "to": "р3"}
+    ]
+  },
+  "en": {
+    "works": {
+      "one": [
+        {"label": "w3", "title": "Hotels in Lisbon", "kind": "task", "line": "Comparing prices on three sites"}
+      ],
+      "two": [
+        {"label": "w3", "title": "Hotels in Lisbon", "kind": "task", "line": "Found seven options, checking reviews"},
+        {"label": "w4", "title": "Shopping list", "kind": "app", "line": "Added milk and eggs"}
+      ],
+      "three": [
+        {"label": "w2", "title": "Weather widget", "kind": "workshop", "line": "Drawing the week card"},
+        {"label": "w3", "title": "Hotels in Lisbon", "kind": "task", "line": "Comparing prices"},
+        {"label": "w5", "title": "Expense report", "kind": "task", "line": "Collecting November's spending"}
+      ],
+      "held": [
+        {"label": "w3", "title": "Hotels in Lisbon", "kind": "task", "line": "Comparing prices on three sites", "now": "held"}
+      ]
+    },
+    "phrases": [
+      {"text": "stop", "works": "one", "pick": "pause", "to": "w3"},
+      {"text": "stop searching", "works": "one", "pick": "pause", "to": "w3"},
+      {"text": "cancel that", "works": "one", "pick": "cancel", "to": "w3"},
+      {"text": "no more, stop it", "works": "one", "pick": "pause", "to": "w3"},
+      {"text": "stop the hotel search", "works": "two", "pick": "pause", "to": "w3"},
+      {"text": "cancel the shopping list", "works": "two", "pick": "cancel", "to": "w4"},
+      {"text": "quit making the widget", "works": "three", "pick": "pause", "to": "w2"},
+      {"text": "drop the report, I don't need it", "works": "three", "pick": "cancel", "to": "w5"},
+      {"text": "that's it, stop looking for hotels", "works": "three", "pick": "pause", "to": "w3"},
+      {"text": "so how's it going?", "works": "one", "pick": "status", "to": "w3"},
+      {"text": "how much longer?", "works": "one", "pick": "status", "to": "w3"},
+      {"text": "what about the hotels?", "works": "two", "pick": "status", "to": "w3"},
+      {"text": "what's on the shopping list so far?", "works": "two", "pick": "status", "to": "w4"},
+      {"text": "how's the report coming along?", "works": "three", "pick": "status", "to": "w5"},
+      {"text": "what stage is the widget at?", "works": "three", "pick": "status", "to": "w2"},
+      {"text": "found anything yet?", "works": "one", "pick": "status", "to": "w3"},
+      {"text": "how long until the report is ready?", "works": "three", "pick": "status", "to": "w5"},
+      {"text": "where are you with the hotels?", "works": "three", "pick": "status", "to": "w3"},
+      {"text": "and only ones with a pool", "works": "one", "pick": "add", "to": "w3"},
+      {"text": "no, let's do Porto instead", "works": "one", "pick": "add", "to": "w3"},
+      {"text": "show prices in euros", "works": "one", "pick": "add", "to": "w3"},
+      {"text": "add bread too", "works": "two", "pick": "add", "to": "w4"},
+      {"text": "and the hotels only by the sea", "works": "two", "pick": "add", "to": "w3"},
+      {"text": "make it blue", "works": "three", "pick": "add", "to": "w2"},
+      {"text": "add taxis to the report", "works": "three", "pick": "add", "to": "w5"},
+      {"text": "and with breakfast included", "works": "one", "pick": "add", "to": "w3"},
+      {"text": "put cheese on the shopping list too", "works": "two", "pick": "add", "to": "w4"},
+      {"text": "find a recipe for borscht", "works": "one", "pick": "new"},
+      {"text": "write a letter to the bank about my card", "works": "two", "pick": "new"},
+      {"text": "collect this week's space news", "works": "three", "pick": "new"},
+      {"text": "make a currency rate widget", "works": "one", "pick": "new"},
+      {"text": "find train tickets to Madrid for May", "works": "two", "pick": "new"},
+      {"text": "make a workout plan for the month", "works": "three", "pick": "new"},
+      {"text": "compare three robot vacuums", "works": "one", "pick": "new"},
+      {"text": "what's the weather tomorrow?", "works": "one", "pick": "home"},
+      {"text": "play some music", "works": "two", "pick": "home"},
+      {"text": "what time is it?", "works": "three", "pick": "home"},
+      {"text": "set a timer for five minutes", "works": "one", "pick": "home"},
+      {"text": "thanks", "works": "two", "pick": "home"},
+      {"text": "stop", "works": "two", "pick": "home"},
+      {"text": "enough", "works": "three", "pick": "home"},
+      {"text": "how's it going?", "works": "three", "pick": "home"},
+      {"text": "what can you do?", "works": "one", "pick": "home"},
+      {"text": "louder", "works": "one", "pick": "home"},
+      {"text": "uh", "works": "one", "pick": "empty"},
+      {"text": "hmm", "works": "two", "pick": "empty"},
+      {"text": "well…", "works": "three", "pick": "empty"},
+      {"text": "ahem", "works": "one", "pick": "empty"},
+      {"text": "um", "works": "two", "pick": "empty"},
+      {"text": "uh, so", "works": "three", "pick": "empty"},
+      {"text": "go on", "works": "held", "pick": "resume", "to": "w3"},
+      {"text": "carry on with the hotels", "works": "held", "pick": "resume", "to": "w3"},
+      {"text": "okay, keep searching", "works": "held", "pick": "resume", "to": "w3"},
+      {"text": "no, cancel it for good", "works": "held", "pick": "cancel", "to": "w3"},
+      {"text": "what about the hotels?", "works": "held", "pick": "status", "to": "w3"},
+      {"text": "go on, but only by the sea", "works": "held", "pick": "correct", "to": "w3"}
+    ]
+  }
+}

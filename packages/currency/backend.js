@@ -997,8 +997,8 @@ export async function refresh() {
 // 92,50 in Russian, 92.50 in English.
 const money = (value) => decimal(value, 2);
 
-// The panel desk's card (docs/plugins/cards.md): the rate and its change since the day before. The panel draws it.
-const MONEY_LOOK = { scene: "sparkles", colors: ["#0b5345", "#138a6b", "#35b98c"] };
+// The panel desk's card (docs/plugins/cards.md): the rate and its change since the day before. The panel draws it, in
+// the desk's material: a rate has no sky or picture of its own (docs/plans/desk-widgets.md, decision 7).
 
 const SYMBOLS = {
   RUB: "₽", EUR: "€", USD: "$", GBP: "£", TRY: "₺", INR: "₹", JPY: "¥", CNY: "¥", UAH: "₴", KZT: "₸", PHP: "₱",
@@ -1010,11 +1010,11 @@ export async function ratesCard() {
   try {
     data = await panelRates();
   } catch (error) {
-    return { empty: said(error), look: MONEY_LOOK };
+    return { empty: said(error) };
   }
   const [first, ...rest] = data.rates;
   const ecbCard = data.kind === "ecb";
-  if (!first) return { empty: t(ecbCard ? "noneEcb" : "none"), look: MONEY_LOOK };
+  if (!first) return { empty: t(ecbCard ? "noneEcb" : "none") };
   const day = dayOf(data.date);
   const sign = SYMBOLS[data.base] ?? data.base;
   if (!ecbCard) {
@@ -1024,13 +1024,12 @@ export async function ratesCard() {
     });
     const lang = language();
     const unit = lang === "ru" ? t("rub") : lang === "en" ? t("rubles", { count: 2 }) : nameIn("RUB", 2);
-    // The first currency big, the rest as rows; the look is emerald with sparkles (docs/plugins/cards.md, «Вид»).
+    // The first currency big, the rest as rows.
     return {
       big: `${money(first.value)} ₽`,
       delta: change(first),
       cap: `${nameOf(first)} · ${day ? t("cbrOn", { day }) : t("cbr")}`,
       rows: rest.map((rate) => ({ text: `${rate.code} · ${nameOf(rate)}`, value: `${money(rate.value)} ₽`, delta: change(rate) })),
-      look: MONEY_LOOK,
       say: data.rates.map((rate) => t("cardSay", { name: nameOf(rate), value: money(rate.value), unit })).join("; "),
     };
   }
@@ -1054,7 +1053,6 @@ export async function ratesCard() {
       if (delta) row.delta = delta;
       return row;
     }),
-    look: MONEY_LOOK,
     say: data.rates
       .map((quote) => {
         const value = Number(quote.value.toFixed(digitsFor(quote.value)));

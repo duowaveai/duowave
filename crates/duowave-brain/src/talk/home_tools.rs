@@ -325,7 +325,8 @@ fn widget_of(input: &Map<String, Value>) -> anyhow::Result<String> {
     Ok(widget.to_string())
 }
 
-/// What a layout shows: added or placed, not taken away. The panel's own starting widgets stand too until hidden.
+/// What a layout shows: added, placed or in the grid's cells, not taken away, with its place and its cell. The panel's
+/// own starting widgets stand too until hidden.
 fn widgets_on(layout: &Value) -> Vec<Value> {
     let list = |field: &str| -> Vec<String> {
         layout
@@ -339,29 +340,51 @@ fn widgets_on(layout: &Value) -> Vec<Value> {
     };
     let hidden = list("hidden");
     let places = layout.get("places").and_then(Value::as_object).cloned().unwrap_or_default();
+    let cells = layout.get("cells").and_then(Value::as_object).cloned().unwrap_or_default();
     let mut keys = list("added");
-    for key in places.keys() {
-        if !keys.contains(key) {
-            keys.push(key.clone());
+    for key in places.keys().cloned().chain(desks::reading_order(layout)) {
+        if !keys.contains(&key) {
+            keys.push(key);
         }
     }
+    // Its cells on the grid (docs/plans/desk-widgets.md); one not laid on the grid yet gets them when the desk opens.
     keys.into_iter()
         .filter(|key| !hidden.contains(key))
-        .map(|key| json!({ "widget": key, "place": places.get(&key) }))
+        .map(|key| {
+            let mut widget = json!({ "widget": key });
+            if let Some(cell) = cells.get(&key) {
+                widget["cell"] = cell.clone();
+            }
+            widget
+        })
         .collect()
 }
 
-/// A place from the input: x and y, a width and a height when given.
-fn place_of(input: &Map<String, Value>) -> Option<Value> {
-    let number = |field: &str| input.get(field).and_then(Value::as_f64).filter(|value| value.is_finite());
-    let (x, y) = (number("x")?, number("y")?);
-    let mut place = json!({ "x": x.round(), "y": y.round() });
-    for field in ["w", "h"] {
-        if let Some(size) = number(field).filter(|size| *size >= 80.0 && *size <= 4000.0) {
-            place[field] = json!(size.round());
-        }
-    }
-    Some(place)
+/// A widget's cells from the input (docs/plans/desk-widgets.md): its column and row from the desk's top left, the ones
+/// it stands in when the input has none, and its size, the one it has, else wide. None for a widget with no cells yet
+/// and no column and row in the input. The panel turns a size the widget does not take into the nearest it takes and
+/// moves a widget off cells taken by another.
+fn cell_of(input: &Map<String, Value>, old: Option<&Value>) -> Option<Value> {
+    let whole = |value: Option<&Value>| {
+        value
+            .and_then(Value::as_f64)
+            .filter(|number| number.is_finite() && (0.0..=400.0).contains(number))
+            .map(f64::round)
+    };
+    let old_number = |field: &str| whole(old.and_then(|cell| cell.get(field)));
+    let col = whole(input.get("col")).or_else(|| old_number("col"))?;
+    let row = whole(input.get("row")).or_else(|| old_number("row"))?;
+    let known = |value: Option<&Value>| -> Option<&'static str> {
+        let word = value?.as_str()?;
+        desks::SIZES.into_iter().find(|size| *size == word)
+    };
+    let size = known(input.get("size")).or_else(|| known(old.and_then(|cell| cell.get("size")))).unwrap_or("wide");
+    Some(json!({ "col": col as u64, "row": row as u64, "size": size }))
+}
+
+/// The cells a widget stands in on a layout, if it has them.
+fn cell_in(layout: &Value, widget: &str) -> Option<Value> {
+    layout.get("cells").and_then(|cells| cells.get(widget)).cloned()
 }
 
 /// A desk written by an agent: the open panels read it again, and each change is a `desk.change` with who (rule 4).
@@ -378,12 +401,9 @@ fn written(
     chat.desk_written(desk, at);
     let why = if moved.is_empty() { None } else { Some(desks::Why::Move) };
     for change in desks::changes(old, Some(new), why, moved) {
-        let mut data = json!({ "desk": desk, "what": change.what });
-        if let Some(widget) = &change.widget {
-            data["widget"] = json!(widget);
-        }
         let who = course::agent(&context.principal.id);
-        let event = Event::new(course::current().unwrap_or_default(), kinds::DESK_CHANGE, who, change.how).data(data);
+        let event = Event::new(course::current().unwrap_or_default(), kinds::DESK_CHANGE, who, change.how)
+            .data(change.data(desk));
         chat.db().course().write(event);
     }
 }
@@ -418,11 +438,11 @@ fn widget_place(
 ) -> anyhow::Result<String> {
     let (row, desk) = desk_named(chat, text(input, "desk").unwrap_or_default())?;
     let widget = widget_of(input)?;
-    let place = place_of(input);
+    let placed = input.contains_key("col") && input.contains_key("row");
     let (old, new, at) = desks::rewrite(chat.db(), &row, |layout| {
         let mut layout = super::pinned::with_key(layout, &widget);
-        if let Some(place) = place {
-            layout["places"][&widget] = place;
+        if let Some(cell) = cell_of(input, cell_in(&layout, &widget).as_ref()).filter(|_| placed) {
+            layout["cells"][&widget] = cell;
         }
         layout
     })?;
@@ -438,10 +458,15 @@ fn widget_move(
 ) -> anyhow::Result<String> {
     let (row, desk) = desk_named(chat, text(input, "desk").unwrap_or_default())?;
     let widget = widget_of(input)?;
-    let place = place_of(input).ok_or_else(|| anyhow::anyhow!("the fields x and y are needed"))?;
+    let kept = desks::kept(chat.db(), &row)?.map(|(layout, _)| layout);
+    if cell_of(input, kept.as_ref().and_then(|layout| cell_in(layout, &widget)).as_ref()).is_none() {
+        anyhow::bail!("the fields col and row are needed: the widget has no cells on this desk yet");
+    }
     let (old, new, at) = desks::rewrite(chat.db(), &row, |layout| {
         let mut layout = super::pinned::with_key(layout, &widget);
-        layout["places"][&widget] = place;
+        if let Some(cell) = cell_of(input, cell_in(&layout, &widget).as_ref()) {
+            layout["cells"][&widget] = cell;
+        }
         layout
     })?;
     written(chat, &desk, old.as_ref(), &new, &at, context, std::slice::from_ref(&widget));
@@ -545,8 +570,12 @@ impl Connector for HomeToolsConnector {
         let desk = json!({ "type": "string", "description": "The desk, as desks_list names it: project:<id> or \
             gateway:<person>." });
         let widget = json!({ "type": "string", "description": "The widget's key, as desks_list shows it." });
-        let point = json!({ "type": "number", "description": "Points on the desk from its middle column." });
-        let size = json!({ "type": "number", "description": "Points, 80 to 4000." });
+        let col = json!({ "type": "integer", "description": "The column from the desk's left, 0 first. A widget takes 2 \
+            columns (small, tall) or 4 (wide, large)." });
+        let row = json!({ "type": "integer", "description": "The row from the desk's top, 0 first. A widget takes 2 rows \
+            (small, wide) or 4 (tall, large)." });
+        let size = json!({ "type": "string", "enum": desks::SIZES, "description": "small 2×2 cells, wide 4×2, tall 2×4, \
+            large 4×4. A widget takes only its own sizes: another is turned into the nearest it takes." });
         vec![
             given(
                 tool(
@@ -657,7 +686,7 @@ impl Connector for HomeToolsConnector {
                 tool(
                     "desks_list",
                     "The home's desks: each project's and each person's on the hub or a Turbo, with the widgets they \
-                     show and their places.",
+                     show and their cells on the desk's grid.",
                     json!({}),
                     &[],
                 ),
@@ -669,8 +698,9 @@ impl Connector for HomeToolsConnector {
                 tool(
                     "widget_place",
                     "Put a widget on a desk: an app's (package.<app>.card.<card>, package.<app>.window) or the panel's \
-                     own (core.<name>). With x and y it stands there; without, the desk finds it a free place.",
-                    json!({ "desk": desk, "widget": widget, "x": point, "y": point, "w": size }),
+                     own (core.<name>). With col and row it stands in those cells; without, the desk finds it free \
+                     cells. A widget on cells another took moves to the nearest free ones.",
+                    json!({ "desk": desk, "widget": widget, "col": col, "row": row, "size": size }),
                     &["desk", "widget"],
                 ),
                 Act::Now(widget_place),
@@ -680,9 +710,9 @@ impl Connector for HomeToolsConnector {
             given(
                 tool(
                     "widget_move",
-                    "Move a widget on a desk, or make it wider or taller.",
-                    json!({ "desk": desk, "widget": widget, "x": point, "y": point, "w": size, "h": size }),
-                    &["desk", "widget", "x", "y"],
+                    "Move a widget to other cells of a desk, or change its size. A field left out stays as it is.",
+                    json!({ "desk": desk, "widget": widget, "col": col, "row": row, "size": size }),
+                    &["desk", "widget"],
                 ),
                 Act::Now(widget_move),
                 AGENT_SCREEN,
@@ -736,6 +766,7 @@ mod tests {
             cancel: tokio_util::sync::CancellationToken::new(),
             ear: None,
             origin: None,
+            told: Default::default(),
         };
         futures::executor::block_on((tool.run)(input, context))
     }
@@ -796,10 +827,14 @@ mod tests {
         let desk = format!("project:{}", made["made"]["id"].as_str().unwrap());
         let widget = "package.p-000000000001.card.weather";
         call(&connector, "widget_place", json!({ "desk": desk, "widget": widget })).unwrap();
-        call(&connector, "widget_move", json!({ "desk": desk, "widget": widget, "x": 120, "y": 40, "w": 500 }))
-            .unwrap();
+        // docs/plans/desk-widgets.md: the grid's cells, not the old canvas's points.
+        assert!(call(&connector, "widget_move", json!({ "desk": desk, "widget": widget, "size": "large" })).is_err());
+        call(&connector, "widget_move", json!({ "desk": desk, "widget": widget, "col": 4, "row": 2 })).unwrap();
+        call(&connector, "widget_move", json!({ "desk": desk, "widget": widget, "size": "large" })).unwrap();
+        call(&connector, "widget_move", json!({ "desk": desk, "widget": widget, "size": "huge", "row": 3.2 })).unwrap();
         let listed = call(&connector, "desks_list", json!({})).unwrap();
-        assert!(listed.contains(widget) && listed.contains("\"x\":120.0") && listed.contains("Сад"), "{listed}");
+        assert!(listed.contains(widget) && listed.contains("Сад"), "{listed}");
+        assert!(listed.contains(r#""cell":{"col":4,"row":3,"size":"large"}"#) && !listed.contains("place"), "{listed}");
         call(&connector, "widget_remove", json!({ "desk": desk, "widget": widget })).unwrap();
         call(&connector, "widget_remove", json!({ "desk": desk, "widget": "core.notes" })).unwrap();
         let (layout, _) = desks::kept(chat.db(), &desk).unwrap().unwrap();
@@ -819,6 +854,7 @@ mod tests {
             .map(|data| data["what"].to_string())
             .collect();
         assert!(whats.iter().any(|what| what == "\"add\"") && whats.iter().any(|what| what == "\"move\""), "{whats:?}");
+        assert!(whats.iter().any(|what| what == "\"resized\""), "{whats:?}");
         assert!(logged.iter().all(|stored| stored.event.who == format!("agent-{}", home().id)));
     }
 }

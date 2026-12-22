@@ -5,7 +5,7 @@ import type ru from '../ru/now';
 const words: PartialTranslation<typeof ru> = {
     title: 'Maintenant',
     view: 'Comment l’afficher',
-    desk: 'Bureau',
+    desk: 'Desk',
     list: 'Liste',
     loading: 'Lecture de ce qui se passe…',
     unavailable: 'Le fil «Maintenant» n’a pas pu être chargé.',

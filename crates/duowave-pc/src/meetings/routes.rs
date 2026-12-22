@@ -4,7 +4,8 @@
 //!
 //! - `GET /api/v1/meetings` — whether the app gave its ears, the settings, what hears, the meeting being recorded, the
 //!   list, what writes the notes;
-//! - `PUT /api/v1/meetings` — the settings;
+//! - `PUT /api/v1/meetings` — the settings; `on: false` switches «Заметки встреч» off (docs/plans/simpler-hub.md, H8):
+//!   a meeting being recorded ends and is kept, nothing more is recorded, the notes already made stay;
 //! - `POST /api/v1/meetings/start`, `POST /api/v1/meetings/stop` — «Записать встречу», «Остановить»;
 //! - `GET /api/v1/meetings/events` — the live transcript and the notes' progress, as server-sent events;
 //! - `GET /api/v1/meetings/{id}`, `DELETE /api/v1/meetings/{id}` — a meeting whole, its removal;
@@ -183,6 +184,7 @@ fn deaf(deaf: Deaf) -> ApiError {
 /// A problem as the page reads it.
 fn said(problem: Problem) -> ApiError {
     match problem {
+        Problem::Off => ApiError::conflict(crate::tr!(services::meeting_notes_are_off)),
         Problem::NoApp => ApiError::conflict(crate::tr!(services::meetings_are_recorded)),
         Problem::NoFolder => ApiError::conflict(crate::tr!(services::gateway_has_nowhere)),
         Problem::Deaf(why) => deaf(why),
@@ -225,6 +227,10 @@ async fn write(
         return Err(ApiError::bad_request(crate::tr!(services::there_is_no_such_kind_of)));
     }
     service.save(&settings, caller.actor())?;
+    // Switched off while a meeting is recorded: it ends and is kept, as by «Остановить».
+    if !settings.on && service.recording() {
+        service.end().await.map_err(said)?;
+    }
     Ok(ok(view(&service)))
 }
 

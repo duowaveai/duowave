@@ -253,6 +253,9 @@ export function WorkPanel({
     ) : null;
     const question = card.work && asking ? <Question work={card.work} row={row} /> : null;
     const soFar = card.work?.card && !card.work.card.view && placesAny(card.work.card.parts, 'work') ? card.work.card : null;
+    // Nothing goes: no strip at all, the talk gets its room (owner 18.12). The plan and the results stay one tap away
+    // in «План и результаты», whose plan row unfolds this card.
+    if (quiet && !open && row.more === 0 && !problem) return null;
     return (
         <section class={`k-board-work is-${row.state}${open ? ' is-open' : ''}`} aria-label={row.title}>
             <div class="k-board-work-head">
@@ -297,7 +300,7 @@ export function WorkPanel({
                                 waits={held}
                                 under={question}
                                 label={t.steps}
-                                words={{ working: t.entryWorking, waits: t.entryWaits, skipped: t.entrySkipped }}
+                                words={{ working: t.entryWorking, waits: t.entryWaits, skipped: t.entrySkipped, yours: t.entryYours }}
                             />
                         </div>
                     ) : card.work?.step || question ? (

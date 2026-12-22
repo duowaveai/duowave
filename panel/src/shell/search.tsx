@@ -35,18 +35,19 @@ const admin = (): boolean => can('plugins.manage') && sessionStore.get()?.role =
 export function searchPlaces(helper: boolean, onStation: boolean): SearchPlace[] {
     const s = tr.shell.search;
     return [
-        // The one interface (docs/plans/one-interface.md): the chat and the projects are places of the dock.
+        // The dock of the simpler hub (docs/plans/simpler-hub.md): «Чат» with the projects in its ☰ list, «Задачи», «Стол», «Дом».
         { title: s.chat.title, path: s.chat.path, words: s.chat.words, place: { section: 'chat' }, when: () => !helper },
-        { title: s.projects.title, path: s.projects.path, words: s.projects.words, place: { section: 'projects' }, when: () => !helper },
+        { title: s.projects.title, path: s.projects.path, words: s.projects.words, place: { section: 'chat' }, when: () => !helper },
         { title: s.overview.title, path: s.overview.path, words: s.overview.words, place: { section: 'settings', tab: 'overview' }, when: () => !helper },
         { title: s.agent.title, path: s.agent.path, words: s.agent.words, place: { section: 'settings', tab: 'agent' }, when: () => !helper && can('connectors.view') },
         { title: s.privacy.title, path: s.privacy.path, words: s.privacy.words, place: { section: 'settings', tab: 'privacy' }, when: () => !helper && (can('connectors.view') || can('journal.view')) },
-        { title: s.home.title, path: s.home.path, words: s.home.words, place: { section: 'home' } },
+        { title: s.home.title, path: s.home.path, words: s.home.words, place: { section: 'desk' } },
+        { title: s.homePlace.title, path: s.homePlace.path, words: s.homePlace.words, place: { section: 'home' } },
         { title: s.shortcuts.title, path: s.shortcuts.path, words: s.shortcuts.words, place: { section: 'settings', tab: 'look' } },
-        // «Работы» (docs/plans/router-and-works.md, решение 17): ячейки в доке нет — виджет на столе, плашка и поиск.
-        { title: s.works.title, path: s.works.path, words: s.works.words, place: { section: 'works', tab: '' }, when: () => can('settings.edit') },
-        // «Рабочие папки» и «Агенты» (этап 3) — со страницы «Работы» (решение владельца 16.11.2026).
-        { title: s.workFolders.title, path: s.workFolders.path, words: s.workFolders.words, place: { section: 'works', tab: 'folders' }, when: () => can('settings.edit') },
+        // «Задачи»: a cell of the dock since the simpler hub (decision 4).
+        { title: s.works.title, path: s.works.path, words: s.works.words, place: { section: 'tasks', tab: '' }, when: () => can('settings.edit') },
+        // «Рабочие папки»: from the page «Задачи» (owner, 16.11.2026).
+        { title: s.workFolders.title, path: s.workFolders.path, words: s.workFolders.words, place: { section: 'tasks', tab: 'folders' }, when: () => can('settings.edit') },
         { title: s.folders.title, path: s.folders.path, words: s.folders.words, place: { section: 'folders' }, when: () => can('station.view') },
         { title: s.newWidget.title, path: s.newWidget.path, words: s.newWidget.words, act: 'add' },
         // «Сказать» в доке — микрофон пульта (docs/plans/voice-creation.md, решение 1); свой текст голосом персонажа или
@@ -68,9 +69,9 @@ export function searchPlaces(helper: boolean, onStation: boolean): SearchPlace[]
         { title: s.pause.title, path: s.pause.path, words: s.pause.words, place: { section: 'character', tab: 'memory', item: 'overview' }, when: () => can('memory.view') },
         { title: s.memorySettings.title, path: s.memorySettings.path, words: s.memorySettings.words, place: { section: 'character', tab: 'memory', item: 'settings' }, when: () => can('memory.view') },
 
-        { title: s.apps.title, path: s.apps.path, words: s.apps.words, place: { section: 'skills', tab: 'list' }, when: () => can('station.view') },
-        { title: s.installed.title, path: s.installed.path, words: s.installed.words, place: { section: 'skills', tab: 'installed' }, when: () => can('station.view') },
-        { title: s.cantYet.title, path: s.cantYet.path, words: s.cantYet.words, place: { section: 'skills', tab: 'list' }, when: () => can('journal.view') },
+        { title: s.apps.title, path: s.apps.path, words: s.apps.words, place: { section: 'cube', tab: 'mine' }, when: () => can('station.view') },
+        { title: s.installed.title, path: s.installed.path, words: s.installed.words, place: { section: 'cube', tab: 'mine' }, when: () => can('station.view') },
+        { title: s.cantYet.title, path: s.cantYet.path, words: s.cantYet.words, place: { section: 'cube', tab: 'mine' }, when: () => can('journal.view') },
         {
             title: s.connections.title, path: s.connections.path, words: s.connections.words,
             place: { section: 'skills', tab: 'connectors' },
@@ -79,7 +80,7 @@ export function searchPlaces(helper: boolean, onStation: boolean): SearchPlace[]
         { title: s.mcp.title, path: s.mcp.path, words: s.mcp.words, place: { section: 'skills', tab: 'connectors' }, when: () => can('connectors.view') },
         // MagicPlace — магазин: находится по общим словам («магазин», «каталог», «маркет», «store»); чужих названий магазинов
         // на экране и в поиске нет — они только голосом (docs/plans/magicplace.md).
-        { title: s.catalog.title, path: s.catalog.path, words: s.catalog.words, place: { section: 'magicplace' }, when: () => can('station.view') },
+        { title: s.catalog.title, path: s.catalog.path, words: s.catalog.words, place: { section: 'cube', tab: 'catalog' }, when: () => can('station.view') },
         { title: s.workshop.title, path: s.workshop.path, words: s.workshop.words, place: { section: 'skills', tab: 'workshop' }, when: admin },
         { title: s.routes.title, path: s.routes.path, words: s.routes.words, place: { section: 'skills', tab: 'installed' }, when: () => !onComputer() },
 
@@ -219,18 +220,37 @@ export function SearchPalette({
  * Клавиша «Сказать» в окне пульта (по умолчанию ⌥Пробел, своя — voice/talk-key.ts) — то же, что кнопка
  * (docs/plans/mic-mode.md): начать слушать или закончить фразу.
  */
-export function useTalkKey(talk: () => void): void {
-    const latest = useRef(talk);
-    latest.current = talk;
+export function useTalkKey(press: () => void, release: (heldMs: number) => void): void {
+    const latest = useRef({ press, release });
+    latest.current = { press, release };
     useEffect(() => {
+        let down: { code: string; at: number } | null = null;
         const onKey = (event: KeyboardEvent) => {
+            if (down && event.code === down.code) return event.preventDefault();
             if (!choosingTalkKey() && isTalkKey(event)) {
                 event.preventDefault();
-                latest.current();
+                down = { code: event.code, at: performance.now() };
+                latest.current.press();
             }
         };
+        const up = () => {
+            if (!down) return;
+            const held = performance.now() - down.at;
+            down = null;
+            latest.current.release(held);
+        };
+        const onUp = (event: KeyboardEvent) => {
+            if (event.code === down?.code) up();
+        };
         window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
+        window.addEventListener('keyup', onUp);
+        // Another window took the keys: its release will not come here.
+        window.addEventListener('blur', up);
+        return () => {
+            window.removeEventListener('keydown', onKey);
+            window.removeEventListener('keyup', onUp);
+            window.removeEventListener('blur', up);
+        };
     }, []);
 }
 

@@ -114,8 +114,9 @@ impl OpenAiTranscriber {
         Ok(self.recognize_spoken(pcm, sample_rate, cancel).await?.text)
     }
 
-    /// A spoken command: its text, and the language the server says it heard when it was not told one (a server
-    /// that names none, or was told the language, gives none: the phrase's language is then read otherwise).
+    /// A spoken command: its text, and the language the server says it heard when it was not told one; told one, the
+    /// language is the one told, marked so (a server that names none gives none: the phrase's language is then read
+    /// otherwise).
     pub async fn recognize_spoken(
         &self,
         pcm: &[i16],
@@ -153,16 +154,15 @@ impl OpenAiTranscriber {
             bail!("HTTP {}: {}", status.as_u16(), body.chars().take(300).collect::<String>());
         }
         let parsed: Value = serde_json::from_str(&body)?;
-        let mut heard = heard_of(&parsed, None);
+        let mut heard = heard_of(&parsed, told.as_deref());
         heard.words.clear();
-        if told.is_some() {
-            heard.language = None;
-        }
         Ok(heard)
     }
 
     /// The whole of an audio with each word's time and the language (`verbose_json`, word timestamps). A server
-    /// that gives no words answers the text alone; a long audio gets its own timeout, not a spoken phrase's.
+    /// that gives no words answers the text alone; a long audio gets its own timeout, not a spoken phrase's. OpenAI's
+    /// `gpt-4o-*-transcribe` refuse `verbose_json` (HTTP 400, the owner's dictation 19.12): they are asked for `json`,
+    /// and any other server that refuses the format is asked once more for `json`.
     pub async fn recognize_heard(
         &self,
         pcm: &[i16],
@@ -170,13 +170,37 @@ impl OpenAiTranscriber {
         language: Option<&str>,
         cancel: &CancellationToken,
     ) -> Result<super::Heard> {
+        let model = self.inner.config.model.clone();
+        if gives_word_times(&model) {
+            match self.transcribe_whole(pcm, sample_rate, language, true, cancel).await {
+                Err(Refused::Format(body)) => {
+                    tracing::info!(target: "speech", "{model} gives no word times ({body}): asked again for the text");
+                }
+                other => return other.map_err(Refused::into_error),
+            }
+        }
+        self.transcribe_whole(pcm, sample_rate, language, false, cancel).await.map_err(Refused::into_error)
+    }
+
+    async fn transcribe_whole(
+        &self,
+        pcm: &[i16],
+        sample_rate: u32,
+        language: Option<&str>,
+        word_times: bool,
+        cancel: &CancellationToken,
+    ) -> Result<super::Heard, Refused> {
         let config = &self.inner.config;
-        let file = Part::bytes(encode_wav(pcm, sample_rate)).file_name("speech.wav").mime_str("audio/wav")?;
-        let mut form = Form::new()
-            .part("file", file)
-            .text("model", config.model.clone())
-            .text("response_format", "verbose_json")
-            .text("timestamp_granularities[]", "word");
+        let file = Part::bytes(encode_wav(pcm, sample_rate))
+            .file_name("speech.wav")
+            .mime_str("audio/wav")
+            .map_err(|error| Refused::Other(error.into()))?;
+        let mut form = Form::new().part("file", file).text("model", config.model.clone());
+        form = if word_times {
+            form.text("response_format", "verbose_json").text("timestamp_granularities[]", "word")
+        } else {
+            form.text("response_format", "json")
+        };
         if let Some(language) = language.or(config.language.as_deref()).filter(|language| !language.is_empty()) {
             form = form.text("language", language.to_string());
         }
@@ -193,14 +217,19 @@ impl OpenAiTranscriber {
             Ok::<_, reqwest::Error>((status, response.bytes().await?))
         };
         let (status, body) = tokio::select! {
-            result = exchange => result?,
-            _ = cancel.cancelled() => bail!("recognition cancelled"),
+            result = exchange => result.map_err(|error| Refused::Other(error.into()))?,
+            _ = cancel.cancelled() => return Err(Refused::Other(anyhow::anyhow!("recognition cancelled"))),
         };
         let body = utf8_text(&body);
         if !status.is_success() {
-            bail!("HTTP {}: {}", status.as_u16(), body.chars().take(300).collect::<String>());
+            let said = body.chars().take(300).collect::<String>();
+            if word_times && status.as_u16() == 400 && body.contains("response_format") {
+                return Err(Refused::Format(said));
+            }
+            return Err(Refused::Other(anyhow::anyhow!("HTTP {}: {said}", status.as_u16())));
         }
-        Ok(heard_of(&serde_json::from_str(&body)?, language))
+        let parsed: Value = serde_json::from_str(&body).map_err(|error| Refused::Other(error.into()))?;
+        Ok(heard_of(&parsed, language))
     }
 
     pub async fn probe(&self) -> String {
@@ -305,8 +334,30 @@ impl Inner {
     }
 }
 
+/// Why a whole audio was not heard: the server refused the asked format (asked again for `json`), or anything else.
+enum Refused {
+    Format(String),
+    Other(anyhow::Error),
+}
+
+impl Refused {
+    fn into_error(self) -> anyhow::Error {
+        match self {
+            Refused::Format(said) => anyhow::anyhow!("HTTP 400: {said}"),
+            Refused::Other(error) => error,
+        }
+    }
+}
+
+/// Whether a model answers `verbose_json` with word times: Whisper and the servers built like it do, OpenAI's
+/// `gpt-4o-transcribe` and `gpt-4o-mini-transcribe` (and their dated names) answer `json` or `text` only.
+fn gives_word_times(model: &str) -> bool {
+    !model.to_ascii_lowercase().contains("transcribe")
+}
+
 /// `verbose_json` as servers answer it: `text`, `language` (a code or OpenAI's English name), `words[{word, start,
-/// end}]`; a server without words answers the text.
+/// end}]`; a server without words answers the text. Asked in a language, the language is the one asked, as told: a
+/// server names back the language it was given.
 fn heard_of(parsed: &Value, asked: Option<&str>) -> super::Heard {
     let text =
         parsed.get("text").and_then(Value::as_str).map(|text| text.trim_matches(is_js_space)).unwrap_or("").to_string();
@@ -318,7 +369,12 @@ fn heard_of(parsed: &Value, asked: Option<&str>) -> super::Heard {
             "english" => "en".to_string(),
             other => other.to_string(),
         })
-        .or_else(|| asked.map(str::to_string));
+        .filter(|language| !language.is_empty());
+    let (language, language_by) = match (asked.filter(|asked| !asked.is_empty()), language) {
+        (Some(asked), _) => (Some(asked.to_string()), Some(super::LanguageBy::Told)),
+        (None, Some(heard)) => (Some(heard), Some(super::LanguageBy::Detected)),
+        (None, None) => (None, None),
+    };
     let words = parsed
         .get("words")
         .and_then(Value::as_array)
@@ -336,7 +392,7 @@ fn heard_of(parsed: &Value, asked: Option<&str>) -> super::Heard {
                 .collect()
         })
         .unwrap_or_default();
-    super::Heard { text, language, words }
+    super::Heard { text, language, language_by, words }
 }
 
 impl SpeechRecognizer for OpenAiTranscriber {
@@ -564,6 +620,42 @@ mod tests {
             clock.load(Ordering::SeqCst)
         });
         Setup { server, now, asr }
+    }
+
+    fn answer(status: u16, body: &str) -> Reply {
+        Reply::Answer { status, content_type: "application/json", body: body.to_string() }
+    }
+
+    fn format_of(request: &Request) -> &'static str {
+        let body = String::from_utf8_lossy(&request.body);
+        if body.contains("verbose_json") {
+            "verbose_json"
+        } else {
+            "json"
+        }
+    }
+
+    #[tokio::test]
+    async fn a_whole_audio_asks_openais_transcribe_models_for_json_and_others_again_when_they_refuse_the_format() {
+        // gpt-4o-mini-transcribe refuses verbose_json (the owner's dictation, 19.12): it is asked for json at once.
+        let server = ScriptedServer::start().await;
+        let asr = OpenAiTranscriber::new(AsrConfig {
+            model: "gpt-4o-mini-transcribe".into(),
+            ..config(&format!("{}/v1/", server.origin))
+        });
+        server.then(answer(200, r#"{"text":"привет"}"#));
+        let heard = asr.recognize_heard(&[0; 1600], 16_000, None, &CancellationToken::new()).await.unwrap();
+        assert_eq!(heard.text, "привет");
+        assert_eq!(format_of(&server.requests.lock().unwrap()[0]), "json");
+
+        // A Whisper-like server is asked for word times; one that refuses the format is asked once more for json.
+        let Setup { server, asr, .. } = setup().await;
+        server.then(answer(400, r#"{"error":{"message":"response_format 'verbose_json' is not compatible"}}"#));
+        server.then(answer(200, r#"{"text":"ещё раз"}"#));
+        let heard = asr.recognize_heard(&[0; 1600], 16_000, None, &CancellationToken::new()).await.unwrap();
+        assert_eq!(heard.text, "ещё раз");
+        let requests = server.requests.lock().unwrap();
+        assert_eq!((format_of(&requests[0]), format_of(&requests[1])), ("verbose_json", "json"));
     }
 
     #[tokio::test]

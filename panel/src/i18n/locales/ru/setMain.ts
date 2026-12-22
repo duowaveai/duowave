@@ -3,6 +3,11 @@
 export default {
     attention: 'Нужно взглянуть',
     hearing: 'Слух',
+    whereHere: 'здесь',
+    whereHelper: 'помощник',
+    whereCloud: 'облако',
+    whereYandex: 'Яндекс',
+    whereAlice: 'Алиса',
     voice: 'Голос',
     and: 'и',
     // Состояние справа

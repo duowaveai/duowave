@@ -4,7 +4,7 @@
 
 import { DraftFace, DraftView, InstallPlan, MadeDraft, api, problemOf } from '../api';
 import { tr } from '../i18n';
-import { hideStrip, showStrip } from './strip';
+import { StripChip, hideStrip, showStrip } from './strip';
 import { byMode } from '../words';
 
 /** Слова «сделай…»: просьба как она есть, а «мои дела на сегодня» из поля «+» — как просьба виджета. */
@@ -80,7 +80,7 @@ export function failed(error: unknown): string {
  */
 export function announceReady(
     draft: DraftView,
-    acts: { fit: () => void; desk: () => void; redo: () => void; park: () => void; drop: () => void },
+    acts: { fit: () => void; desk: () => void; redo: () => void; park: () => void; drop: () => void; screen?: () => void },
     seconds = 0,
     line?: string,
     head?: string,
@@ -104,6 +104,8 @@ export function announceReady(
                 : [
                       { label: tr.voice.chipFit, act: acts.fit },
                       { label: face === 'widget' ? tr.voice.chipDesk : face === 'theme' ? tr.voice.chipApply : tr.voice.chipEnable, act: acts.desk },
+                      // A widget just made goes to the computer's desktop as well, where the app can put it there.
+                      ...(face === 'widget' && acts.screen ? [{ label: tr.voice.chipScreen, act: acts.screen }] : []),
                   ]),
             { label: tr.voice.chipRedo, act: acts.redo },
             { label: tr.voice.chipPark, act: acts.park },
@@ -113,22 +115,33 @@ export function announceReady(
     });
 }
 
+/**
+ * The computer's desktop for a widget just put on the desk: `put` puts it there; `chosen` — the person asked for it
+ * («На рабочий стол»), else the strip offers it.
+ */
+export interface ScreenOffer {
+    put: () => Promise<void>;
+    chosen: boolean;
+}
+
 /** Сделано: на столе. Полоса — что колонка теперь знает, и что можно сказать дальше. */
-export function announceLanded(title: string, phrases: string[], acts: { redo: () => void; again: () => void; remove: () => void }): void {
+export function announceLanded(title: string, phrases: string[], acts: { redo: () => void; again: () => void; remove: () => void }, screen?: ScreenOffer): void {
     const know = phrases.length > 0 ? byMode(tr.voice.knowStation(phrases[0]), tr.voice.knowComputer(phrases[0])) : '';
-    showStrip(
-        {
-            kind: 'done',
-            head: tr.voice.done,
-            text: tr.voice.onDesk(title, know),
-            chips: [
-                { label: tr.voice.chipRemove, act: acts.remove },
-                { label: tr.voice.chipRedo, act: acts.redo },
-                { label: tr.voice.chipAgain, act: acts.again },
-            ],
-        },
-        12_000,
-    );
+    const chips = [
+        { label: tr.voice.chipRemove, act: acts.remove },
+        { label: tr.voice.chipRedo, act: acts.redo },
+        { label: tr.voice.chipAgain, act: acts.again },
+    ];
+    const done = (text: string, offer: StripChip[] = []) => showStrip({ kind: 'done', head: tr.voice.done, text, chips: [...offer, ...chips] }, 12_000);
+    const put = () =>
+        void screen?.put().then(
+            () => done(tr.voice.onDeskAndScreen(title, know)),
+            (e) => showStrip({ kind: 'note', head: tr.voice.notOnScreen, text: problemOf(e), chips }, 12_000),
+        );
+    if (screen?.chosen) {
+        done(tr.voice.onDesk(title, know));
+        put();
+    } else done(tr.voice.onDesk(title, know), screen ? [{ label: tr.voice.chipScreen, act: put }] : []);
 }
 
 export { hideStrip };

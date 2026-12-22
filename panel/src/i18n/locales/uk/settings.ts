@@ -140,6 +140,13 @@ const uk: PartialTranslation<typeof ru> = {
     changeAction: 'Змінити пароль',
     signOut: 'Вийти',
     signOutEverywhere: 'Вийти всюди',
+    tabPeople: 'Люди',
+    tabOutside: 'Ззовні',
+    tabPermissions: 'Дозволи',
+    permissionsMissing: (n: number) => `Не дозволено: ${n}`,
+    passwordTitle: 'Пароль',
+    signOutTitle: 'Де ви ввійшли',
+    signOutAbout: 'Панель може бути відкрита й на інших ваших пристроях. «Вийти всюди» закриє її на всіх одразу.',
     // «Home networks» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'Мережі дому',
     homeNetworksAbout:

@@ -535,5 +535,16 @@
   "without_speaker_s": "Sin el asistente propio del altavoz. Aún no hay radio, cuentos, recordatorios ni habilidades.",
   "mode_relay_gateway": "mode: relay, gateway u own",
   "not_network_networks": "No es una red: {networks}. Escríbela así: 100.64.0.0/10.",
-  "too_wide_network": "Red demasiado amplia: {networks}. Eso es una parte de internet, no una red propia."
+  "too_wide_network": "Red demasiado amplia: {networks}. Eso es una parte de internet, no una red propia.",
+  "no_screen_here": "Aquí no hay pantalla: estas ventanas las abre la app de DuoWave en un ordenador.",
+  "which_widget": "¿Qué widget?",
+  "screen_full_of_widgets": "Ya hay {most} widgets en el escritorio. Quita uno.",
+  "no_such_widget_on_screen": "Este widget ya no está en el escritorio.",
+  "widget_cant_do": "Un widget no puede hacer «{other}».",
+  "no_such_place_in_panel": "Ese lugar no existe en el panel.",
+  "float_menu_on_desktop": "En el escritorio (bajo las ventanas)",
+  "float_menu_over_windows": "Sobre todas las ventanas",
+  "float_menu_lock": "Fijar en su lugar",
+  "float_menu_open": "Abrir en DuoWave",
+  "float_menu_off": "Quitar del escritorio"
 }

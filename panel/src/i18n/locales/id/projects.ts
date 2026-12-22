@@ -32,6 +32,7 @@ const id: PartialTranslation<typeof ru> = {
     entryWorking: 'berjalan…',
     entryWaits: 'menunggu Anda',
     entrySkipped: 'dilewati',
+    entryYours: 'dari Anda',
     stepOf: (done: number, total: number) => `${done}/${total}`,
     openWork: 'Buka pekerjaan',
     steps: 'Langkah',

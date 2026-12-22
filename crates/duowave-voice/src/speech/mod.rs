@@ -15,7 +15,7 @@ pub mod wake_word_gains;
 use std::sync::Arc;
 
 // The VAD and the end of speech are the hearing core's (crates/duowave-hearing).
-pub use duowave_hearing::{endpoint, vad};
+pub use duowave_hearing::{endpoint, turn, vad};
 pub use speech_service::{Recognition, SpeechService, SpeechStatus};
 pub use voice_service::VoiceService;
 

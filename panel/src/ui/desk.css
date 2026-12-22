@@ -90,81 +90,110 @@ html[data-theme='dark'] {
 .theme-backdrop[data-ink='dark'] .theme-backdrop-layer { filter: invert(1) hue-rotate(180deg); }
 .theme-backdrop-dim { position: absolute; inset: 0; }
 
-html[data-backdrop='on'] .desk-canvas { background-color: transparent; background-image: none; }
+html[data-backdrop='on'] .desk-grid-page { background-color: transparent; background-image: none; }
 
 /* Широкий экран: колонка посередине, виджеты в столбцах по бокам. */
 .desk-scene { position: relative; min-width: 0; --pad-x: 0px; }
 .desk-scene .dash-stage { margin: 0; }
 
-/* Телефон и узкое окно: лента, маленькие виджеты — по два в ряд, большие — во всю ширину. */
-.desk-feed { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
-.desk-feed-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.desk-feed-grid > .widget-large,
-.desk-feed-grid > .widget-bare.widget-large,
-.desk-feed-grid > .desk-add-tile { grid-column: span 2; }
 .desk-solo { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
 /* Широкие виджеты «под сценой» стола без колонки (витрина) — под столбцом, своей ширины. */
-.desk-solo-wide { max-width: 908px; margin: 16px auto 0; display: flex; flex-direction: column; gap: 16px; }
+/* width: the showcase measures itself by its box (container: inline-size), so a box sized by its content gives it
+   none: in the desk's flex row it collapsed to a sliver (owner 19.12). */
+.desk-solo-wide { width: 100%; max-width: 908px; margin: 16px auto 0; display: flex; flex-direction: column; gap: 16px; }
 .desk-solo-wide:empty { display: none; }
+.desk-solo-after { margin-top: 16px; }
+.desk-solo-after:empty { display: none; }
 
 /* Боковая панель: колонка, под ней виджеты столбцом. */
-.desk-column .widget,
-.desk-column .widget-bare { width: 100%; }
-
-/* «Новый виджет» — пунктирная плитка. */
-.desk-add-tile {
-    min-height: 116px;
-    border: 1.5px dashed #d6d1cb;
-    border-radius: 16px;
-    background: color-mix(in srgb, var(--bg) 70%, transparent);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    color: var(--text);
-    font-size: 14px;
-    line-height: 20px;
-    font-weight: 500;
-    padding: 12px;
-}
-.desk-add-tile:hover { border-color: var(--sub); }
-html[data-theme='dark'] .desk-add-tile { border-color: #3a3734; }
+.desk-column .widget { width: 100%; }
 
 /* ─── Виджет ───────────────────────────────────────────────────── */
-/* Пустой виджет с `hideWhileEmpty` (ui/widget.tsx) не виден вместе со своим местом: в столбце, в ленте и в сетке ленты
-   без видимых виджетов не остаётся лишнего зазора. */
+/* One frame for every widget (ui/widget.tsx, docs/plans/desk-widgets.md, «The look»): the desk's material, one radius,
+   one padding and no head row. The name stands small at the top left; «⋯» floats in the top right corner on hover, on
+   a long press and in the desk's edit mode. Пустой виджет с `hideWhileEmpty` не виден вместе со своим местом: в
+   столбце без видимых виджетов не остаётся лишнего зазора. */
 .widget[hidden],
-.widget-bare[hidden],
-.desk-slot:has(> [hidden]),
-.desk-feed-grid:not(:has(> :not([hidden]))) { display: none; }
+.desk-slot:has(> [hidden]) { display: none; }
 .widget {
     position: relative;
+    isolation: isolate;
     background: var(--widget-bg);
     border: 1px solid var(--widget-line);
-    border-radius: 16px;
+    border-radius: 22px;
     box-shadow: var(--widget-shadow);
-    padding: 10px 12px 14px 14px;
+    padding: 14px 16px 16px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
     min-width: 0;
 }
-.widget-head {
+.widget-name {
+    margin: 0;
     display: flex;
     align-items: center;
-    gap: 8px;
-    font-size: 13px;
-    line-height: 18px;
-    font-weight: 500;
-    min-height: 28px;
+    gap: 6px;
+    min-width: 0;
+    min-height: 18px;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 600;
+    color: var(--text);
 }
-.widget-head > svg { flex: none; }
+.widget-name > svg { flex: none; color: var(--sub); }
 .widget-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A small grey word at the end of a head row (the tile of a widget being made, the onboarding's sketches). */
 .widget-src { margin-left: auto; font-size: 11px; line-height: 14px; font-weight: 400; color: var(--sub); white-space: nowrap; }
+/* A warning by the name («ждёт ключ»): an orange dot and its words. */
+.widget-alert { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; color: #a75808; white-space: nowrap; }
+.widget-alert::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+/* The last update failed and the old data stays (ui/widget.tsx, `useWidgetStale`): an orange dot by the name, the words
+   in a large widget; a widget with its own top line has it in its corner. */
+.widget-stale { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; color: var(--k-warn, #d97706); white-space: nowrap; }
+.widget-stale::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.widget-stale.is-corner { position: absolute; top: 12px; left: 12px; z-index: 3; }
+
+/* In a box (the grid, the computer's screen): what does not fit fades out at the bottom instead of being cut. */
+.widget-body.is-cut {
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+}
+
+/* An app's tile in a box (frame/host.tsx): it fills the box; a skeleton or its error stands over it until it draws. */
+.app-frame-box.is-boxed { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.app-frame-box.is-boxed > .app-frame-spot { flex: 1 1 auto; min-height: 0; }
+.app-frame-box.is-waiting > .app-frame-spot { visibility: hidden; }
+.app-frame-over { position: absolute; inset: 0; display: flex; flex-direction: column; }
+
+/* A widget's states inside its box (docs/plans/desk-widgets.md, «Loading, empty, error»): the box keeps its size. */
+.widget-skeleton { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; }
+.widget-skeleton-bar,
+.widget-skeleton-block {
+    display: block;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--text, currentColor) 9%, transparent);
+    animation: widget-skeleton-pulse 1.6s ease-in-out infinite;
+}
+.widget-skeleton-bar { height: 12px; width: 70%; }
+.widget-skeleton-bar.is-big { height: 30px; width: 46%; border-radius: 10px; }
+.widget-skeleton-bar.is-small { width: 58%; }
+.widget-skeleton-block { flex: 1 1 auto; min-height: 40px; border-radius: 12px; }
+.widget-skeleton-block.is-act { flex: none; height: 32px; min-height: 0; width: 50%; border-radius: 999px; }
+.widget-skeleton-lines { display: flex; flex-direction: column; gap: 10px; }
+.widget-skeleton-lines > .widget-skeleton-bar:nth-child(2n) { width: 54%; }
+@keyframes widget-skeleton-pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) {
+    .widget-skeleton-bar,
+    .widget-skeleton-block { animation: none; }
+}
+.widget-state { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 8px; flex: 1 1 auto; min-height: 0; padding: 0 1px; }
+.widget-state p { margin: 0; }
+.widget-state-title { font-size: 14px; line-height: 20px; font-weight: 600; }
+.widget-state-words { font-size: 13px; line-height: 18px; color: var(--sub); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.widget-state.is-problem .widget-state-title { color: var(--k-warn, #d97706); }
+html[data-theme='dark'] .widget-alert,
+.widget-painted .widget-alert { color: #f3a640; }
 .widget-menu-box { position: relative; flex: none; }
-.widget-head .widget-src + .widget-menu-box { margin-left: 0; }
-.widget-head .widget-title + .widget-menu-box { margin-left: auto; }
 .widget-more {
     width: 28px;
     height: 28px;
@@ -175,6 +204,32 @@ html[data-theme='dark'] .desk-add-tile { border-color: #3a3734; }
     color: var(--sub);
 }
 .widget-more:hover { background: var(--hover-bg); color: var(--text); }
+/* The frame's «⋯»: a small round button over the corner, white in the light theme, shown on hover, focus, a long press
+   (`is-pressed`), in the desk's edit mode and while its menu is open. On a touch screen it takes no tap until shown. */
+.widget-tools { position: absolute; top: 9px; right: 9px; z-index: 3; opacity: 0; transition: opacity 0.15s; }
+.widget:hover > .widget-tools,
+.widget:focus-within > .widget-tools,
+.widget.is-pressed > .widget-tools,
+.is-editing .widget > .widget-tools,
+.widget-tools:has(.widget-menu) { opacity: 1; }
+@media (hover: none) {
+    .widget:not(.is-pressed):not(:focus-within) > .widget-tools:not(:has(.widget-menu)) { pointer-events: none; }
+    .is-editing .widget > .widget-tools { pointer-events: auto; }
+}
+.widget-tools .widget-more { width: 26px; height: 26px; background: #fff; color: #1a1a1a; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14); }
+.widget-tools .widget-more:hover { background: #f2f2f2; color: #111; }
+html[data-theme='dark'] .widget-tools .widget-more { background: #3a3a3c; color: #f2f2f2; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4); }
+html[data-theme='dark'] .widget-tools .widget-more:hover { background: #48484a; }
+.widget-tools .widget-menu { top: 30px; }
+/* С открытым меню виджет встаёт над соседями: меню длиннее виджета не уходит под следующий. */
+.widget:has(.widget-menu) { z-index: 15; }
+/* A widget's window on the screen is dragged by its name, or by its top edge when it draws its own top line. */
+.widget-grab { position: absolute; left: 0; right: 44px; top: 0; height: 32px; z-index: 2; cursor: grab; touch-action: none; }
+.widget-grip { cursor: grab; touch-action: none; }
+.widget-grip:active { cursor: grabbing; }
+/* The desk's edit mode: the whole widget is the handle, over its body and under «⋯». */
+.widget-handle { position: absolute; inset: 0; z-index: 2; border-radius: inherit; cursor: grab; touch-action: none; }
+.widget-handle:active { cursor: grabbing; }
 .widget-menu {
     position: absolute;
     top: 32px;
@@ -190,22 +245,36 @@ html[data-theme='dark'] .desk-add-tile { border-color: #3a3734; }
 .widget-menu-note { margin: 0; padding: 6px 12px 4px; font-size: 12px; line-height: 16px; color: var(--sub); }
 .widget-menu .tab-more-item:disabled { opacity: 0.45; cursor: default; }
 .widget-menu .tab-more-item:disabled:hover { background: none; }
-.widget-body { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
-.widget-body > section.card { padding: 0; border: 0; background: none; box-shadow: none; }
-.widget-bare { position: relative; min-width: 0; }
-.widget-bare > section,
-.widget-bare > div:first-child > section { margin: 0; }
-.widget-bare-menu { position: absolute; top: 8px; right: 8px; z-index: 2; opacity: 0; transition: opacity 0.15s; }
-.widget-bare:hover .widget-bare-menu,
-.widget-bare:focus-within .widget-bare-menu { opacity: 1; }
-@media (hover: none) { .widget-bare-menu { opacity: 1; } }
-.widget-bare:has(> :first-child:empty) { display: none; }
-.widget-bare > .card,
-.widget-bare > section.card {
-    background: var(--widget-bg);
-    border-color: var(--widget-line);
-    box-shadow: var(--widget-shadow);
-}
+/* The desk widget's menu, variant А (the owner, 20.12): as wide as its longest line, never wrapped; denser rows, a
+   picture before the words, groups apart by a thin line, «Убрать со стола» in the warning colour. A row with two small
+   buttons («Ширина − +», «Место ↑ ↓») is no button itself. */
+.widget-menu { width: max-content; max-width: min(320px, 90vw); }
+.widget-menu .tab-more-item { min-height: 36px; font-size: 14px; font-weight: 500; white-space: nowrap; }
+.widget-menu-icon { display: inline-flex; width: 16px; flex: none; justify-content: center; color: var(--sub); }
+.widget-menu-line { height: 1px; margin: 4px 10px; background: var(--widget-line, var(--glass-border)); }
+.widget-menu .tab-more-item.is-danger,
+.widget-menu .tab-more-item.is-danger .widget-menu-icon { color: var(--dot-offline); }
+.widget-menu .widget-menu-steps:hover { background: none; }
+.widget-menu-step-pair { margin-left: auto; padding-left: 16px; display: inline-flex; gap: 4px; }
+.widget-menu-step { width: 30px; height: 26px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--text); background: var(--chip-bg, rgba(127, 127, 127, 0.16)); }
+.widget-menu-step:hover:not(:disabled) { background: var(--strong-hi, rgba(127, 127, 127, 0.26)); }
+.widget-menu-step:disabled { opacity: 0.35; cursor: default; }
+/* «Размер» (the grid) in one row (the owner, 21.12): a small button per size with its shape, four points a cell, as in
+   the sketch; the chosen one in ink. Each says its size in a hint and aloud. */
+.widget-menu-size { flex: none; margin-left: 16px; box-sizing: border-box; border: 1.5px solid currentColor; border-radius: 2px; color: var(--sub); }
+.widget-menu-size.is-small { width: 8px; height: 8px; }
+.widget-menu-size.is-wide { width: 16px; height: 8px; }
+.widget-menu-size.is-tall { width: 8px; height: 16px; }
+.widget-menu-size.is-large { width: 16px; height: 16px; }
+.widget-menu-pick .widget-menu-size { margin-left: 0; }
+.widget-menu-pick:hover .widget-menu-size { color: var(--text); }
+.widget-menu-pick[aria-checked='true'],
+.widget-menu-pick[aria-checked='true']:hover:not(:disabled) { background: var(--ink-bg); }
+.widget-menu-pick[aria-checked='true'] .widget-menu-size { color: var(--ink-fg); background: color-mix(in srgb, currentColor 18%, transparent); }
+.widget-menu-pick:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+.widget-body { position: relative; z-index: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+/* A widget that drew its own sheet (a card, a section) stands inside this frame: its own sheet goes. */
+.widget-body > :is(section.card, section.widget) { padding: 0; margin: 0; border: 0; border-radius: 0; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
 
 /* Содержимое виджетов: строки, подписи, крупные числа, кнопки. */
 .w-rows > * + * { border-top: 1px solid var(--row-line, var(--divider)); }
@@ -308,8 +377,7 @@ html[data-theme='dark'] .desk-add-tile { border-color: #3a3734; }
 
 /* ─── Музыка и таймеры (screens/station-widgets.tsx) ───────────── */
 /* Мягкий тон обложки фоном, волна дорожки вместо полосы, чёрная кнопка игры: лайм — только у «Сказать». */
-.widget.music { background: var(--music-tone, var(--widget-bg)); border-color: rgba(0, 0, 0, 0.05); border-radius: 20px; padding: 14px; gap: 10px; }
-html[data-theme='dark'] .widget.music { background: color-mix(in srgb, var(--music-tone, #262422) 14%, var(--widget-bg)); border-color: var(--widget-line); }
+.widget.music { gap: 10px; }
 .music-cover {
     position: relative;
     width: 64px;
@@ -332,6 +400,16 @@ html[data-theme='dark'] .widget.music { background: color-mix(in srgb, var(--mus
 .music-wave > span { width: 3px; flex: none; border-radius: 2px; background: color-mix(in srgb, var(--text) 20%, transparent); }
 .music-wave > span.on { background: var(--text); }
 .music-controls { display: flex; align-items: center; justify-content: center; gap: 14px; }
+/* The built-in widgets in each size they take on the grid (docs/plans/desk-widgets.md, stage 3; their sizes are in
+   builtin.tsx). Music: small the cover, the title and ▶; wide without the wave; large a big cover. */
+.widget.is-boxed.widget-small .music-cover { width: 48px; height: 48px; border-radius: 11px; }
+.widget.is-boxed.widget-small :is(.music-where, .music-progress, .music-air, .music-controls > .music-ctl, .music > .flex > .music-ctl) { display: none; }
+.widget.is-boxed.widget-small .music-title { margin: 0; white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; font-size: 14px; line-height: 18px; }
+.widget.is-boxed.widget-wide :is(.music-progress, .music-air) { display: none; }
+.widget.is-boxed.widget-large .music-cover { width: 120px; height: 120px; border-radius: 18px; }
+.widget.is-boxed.widget-large .music { justify-content: space-between; height: 100%; }
+/* «Кто отвечает» and the catalog in a small square: their picture over their words. */
+.widget.is-boxed.widget-small :is(.now-char, .mp-widget) { flex-direction: column; align-items: flex-start; justify-content: center; gap: 10px; height: 100%; }
 .music-ctl { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--text); flex: none; }
 .music-ctl:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 8%, transparent); }
 .music-ctl:disabled,
@@ -341,121 +419,155 @@ html[data-theme='dark'] .widget.music { background: color-mix(in srgb, var(--mus
 .mt-2 { margin-top: 2px; }
 .mt-6 { margin-top: 6px; }
 
-/* ─── Свободный стол (screens/desk-canvas.tsx) ─────────────────── */
-/* Поле без краёв под верхней строкой; плоскость сдвигается и масштабируется трансформом, колонка — в её начале. */
-.desk-shell:has(.desk-canvas) .desk-main { padding: 0; min-height: 0; background: none; }
-/* clip, а не hidden: hidden — всё ещё прокрутка, и фокус в обрезанном краем виджете сдвинул бы поле мимо pan. */
-.desk-canvas {
-    position: fixed;
-    top: calc(var(--top-h) + env(safe-area-inset-top));
-    left: 0;
-    right: 0;
-    bottom: 0;
-    overflow: hidden;
-    overflow: clip;
-    touch-action: none;
-    cursor: grab;
+/* ─── The desk on a grid (screens/desk-grid.tsx, docs/plans/desk-widgets.md) ─────────────── */
+/* The page scrolls itself: it runs under the floating top bar, as the old field did (owner 01.12), and stops above the
+   dock, fading out under both. Cells of 76 points with gaps of 16, left-aligned; the top line is as wide as the grid. */
+.desk-grid-page {
+    --cell: 76px;
+    --gap: 16px;
+    position: absolute;
+    inset: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    box-sizing: border-box;
+    padding: calc(var(--k-top-h, var(--top-h)) + 8px) 28px var(--k-dock-zone, 96px);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    -webkit-mask-image: linear-gradient(to bottom, transparent calc(var(--k-top-h, 0px) - 8px), #000 calc(var(--k-top-h, 0px) + 12px), #000 calc(100% - var(--k-dock-zone, 0px) + 4px), transparent calc(100% - var(--dock-gap) - var(--dock-h) / 2));
+    mask-image: linear-gradient(to bottom, transparent calc(var(--k-top-h, 0px) - 8px), #000 calc(var(--k-top-h, 0px) + 12px), #000 calc(100% - var(--k-dock-zone, 0px) + 4px), transparent calc(100% - var(--dock-gap) - var(--dock-h) / 2));
+    /* The desk keeps its dots (owner 06.12); they move with the widgets. */
     background-color: var(--bg);
     background-image: radial-gradient(circle, var(--desk-dot) 1px, transparent 1.4px);
     background-size: 24px 24px;
+    background-attachment: local;
 }
-.desk-canvas:active { cursor: grabbing; }
-.desk-plane { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-origin: 0 0; cursor: default; }
-.desk-scene-spot { position: absolute; }
-/* «Новый виджет» — своим местом на поле: там, где встанет следующий виджет (screens/desk-places.ts). */
-.desk-plane > .desk-add-spot { position: absolute; }
-/* Под сценой — виджеты, что просят встать там (`under`, «Лента»): во всю ширину сцены. */
-.desk-under { position: absolute; display: flex; flex-direction: column; gap: 16px; will-change: opacity; }
-.desk-slot { position: relative; }
-.desk-placed { position: absolute; }
-/* Виджеты на поле — всегда своим слоем. В окне приложения (WebKit) столбцы у колонки прыгали вниз на
-   долю точки и обратно, пока на сцене горели слух и голос (владелец, 11.11, масштаб стола 86 %): похоже, движок то
-   выносит столбец в отдельный слой, то возвращает, и при дробном масштабе тот встаёт на пиксели иначе. Слой, который
-   не меняется, не прыгает. Подсказка — opacity, а не transform: слой с will-change: transform Chrome не перерисовывает
-   при смене масштаба стола, и текст в нём мылится. */
-.desk-placed { will-change: opacity; }
-/* Свой слой — своё наложение: виджет с открытым меню встаёт над соседями, чтобы меню не ушло под них. */
-.desk-placed:has(.widget-menu) { z-index: 16; }
-.desk-placed.is-moving { z-index: 5; }
-.desk-placed.is-moving > .widget,
-.desk-placed.is-moving > .widget-bare > .widget,
-.desk-placed.is-moving > .widget-bare > section { box-shadow: 0 18px 48px rgba(0, 0, 0, 0.14); }
-.widget-grip { cursor: grab; touch-action: none; }
-.widget-grip:active { cursor: grabbing; }
-.widget-bare-grip { position: absolute; left: 0; right: 40px; top: 0; height: 28px; cursor: grab; touch-action: none; }
-.desk-resize {
-    position: absolute;
-    right: 2px;
-    bottom: 2px;
-    width: 14px;
-    height: 14px;
-    cursor: ew-resize;
-    border-right: 2px solid var(--glass-border);
-    border-bottom: 2px solid var(--glass-border);
-    border-radius: 0 0 6px 0;
-    opacity: 0;
-    transition: opacity 0.15s;
-    touch-action: none;
+/* The page's rows keep their height: a top line with the hub's lines in it grows, it is not squeezed under the top bar. */
+.desk-grid-page > * { flex-shrink: 0; }
+/* «+» and «Изменить» stay at the top right when lines come into the top line under the title. */
+.desk-grid-top { display: flex; align-items: flex-start; gap: 12px; min-height: 36px; width: min(100%, calc(var(--cols, 12) * (var(--cell) + var(--gap)) - var(--gap))); }
+.desk-grid-head { flex: 1 1 auto; min-width: 0; min-height: 36px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
+.desk-grid-head:empty { visibility: hidden; }
+.desk-grid-tools { flex: none; display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.desk-grid-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 1px solid var(--widget-line, var(--glass-border));
+    background: var(--widget-bg, var(--strong-bg));
+    color: var(--text);
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 500;
+    white-space: nowrap;
 }
-.desk-placed.is-tall .desk-resize { cursor: nwse-resize; }
-.desk-placed:hover .desk-resize,
-.desk-placed.is-moving .desk-resize { opacity: 1; }
-/* Поверх стола у правого края — то, что не на поле и места у виджетов не берёт (карточка Турбо, screens/dashboard.tsx). */
-.desk-float { position: absolute; top: 16px; right: 20px; z-index: 7; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; pointer-events: none; }
+.desk-grid-btn:hover { background: var(--hover-bg); }
+.desk-grid-btn:focus-visible { outline: 2px solid var(--bar-agent); outline-offset: 2px; }
+/* «На рабочем столе» with how many widgets stand there; its words go where the top line is narrow. */
+.desk-on-screen-count { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--hover-bg); font-size: 12px; line-height: 18px; text-align: center; }
+.desk-phone .desk-on-screen-words { display: none; }
+.desk-solo > .desk-on-screen { align-self: center; }
+/* «Готово»: the edit mode is on. Chosen things in «Минимал» are ink. */
+.desk-grid-btn.desk-edit[aria-pressed='true'] { background: var(--ink-bg); border-color: var(--ink-bg); color: var(--ink-fg); }
+.desk-grid-btn.desk-edit[aria-pressed='true']:hover { background: var(--ink-hi); border-color: var(--ink-hi); }
+.desk-grid-banner { width: min(100%, 560px); display: flex; flex-direction: column; gap: 10px; }
+.desk-grid-narrow { margin: 0; font-size: 13px; line-height: 18px; color: var(--sub); }
+.desk-grid-area { position: relative; min-width: 0; }
+.desk-grid { display: grid; grid-template-columns: repeat(var(--cols, 12), var(--cell)); grid-auto-rows: var(--cell); gap: var(--gap); justify-content: start; position: relative; }
+/* A widget fills its cells: it never grows or shrinks with what it shows (decision 9). */
+.desk-cell { position: relative; min-width: 0; min-height: 0; display: flex; }
+.desk-cell > .widget,
+.desk-cell > .draft-place,
+.desk-cell > .draft-place > .draft-tile { flex: 1 1 auto; min-width: 0; min-height: 0; }
+/* What does not fit is cut inside the frame (stage 3 gives each size its own layout); «⋯» and its menu stay over it. */
+.desk-cell > .widget > .widget-body { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.desk-cell.is-waiting { display: none; }
+.desk-cell:has(.widget-menu) { z-index: 16; }
+.desk-cell:focus-visible { outline: 2px solid var(--bar-agent); outline-offset: 3px; border-radius: 24px; }
+.desk-cell.is-moving { z-index: 12; opacity: 0.9; }
+.desk-cell.is-moving > .widget { box-shadow: 0 24px 50px rgba(0, 0, 0, 0.22); }
+/* The edit mode: the cells show faintly, the widgets sway a little; the target of a drag is outlined, red on taken cells. */
+.desk-grid-cell { border-radius: 14px; background: color-mix(in srgb, var(--text) 5%, transparent); pointer-events: none; }
+.desk-grid-target { border-radius: 22px; border: 2px dashed var(--k-mark-ok, #65a30d); background: var(--k-tint-ok, rgba(101, 163, 13, 0.12)); z-index: 11; pointer-events: none; }
+.desk-grid-target.is-bad { border-color: var(--k-mark-danger, #b91c1c); background: var(--k-tint-danger, rgba(185, 28, 28, 0.12)); }
+.desk-grid.is-editing > .desk-cell:not(.is-moving) { animation: desk-sway 0.28s ease-in-out infinite alternate; }
+.desk-grid.is-editing > .desk-cell:nth-child(2n):not(.is-moving) { animation-delay: -0.14s; }
+@keyframes desk-sway {
+    from { transform: rotate(-0.35deg); }
+    to { transform: rotate(0.35deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .desk-grid.is-editing > .desk-cell:not(.is-moving) { animation: none; }
+}
+/* The phone and a narrow window (screens/desk-phone.tsx, docs/plans/desk-widgets.md, «On the phone»): four columns,
+   each cell's side from the width (square rows by the area's own width), gaps of 12; the place around it scrolls. A
+   wider window keeps a big phone's width: the widgets stay near their sizes on a computer. */
+.desk-phone { --gap: 12px; width: 100%; max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.desk-phone > * { flex-shrink: 0; }
+.desk-phone .desk-grid-top { width: 100%; }
+.desk-phone-area { container-type: inline-size; min-width: 0; }
+.desk-phone .desk-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: calc((100cqw - 3 * var(--gap)) / 4); }
+/* A finger rests on a widget before it lifts: until then it scrolls the desk. A long press is the edit mode here, not
+   the system's menu or a selection. */
+.desk-phone .widget-handle { touch-action: pan-y; }
+.desk-phone .desk-cell { -webkit-touch-callout: none; }
+.desk-phone.is-editing .desk-cell { -webkit-user-select: none; user-select: none; }
+/* The desk alone (`#/apps/desk?only=desk`, the phone apps): the whole page, room at the bottom for the app's own bar.
+   «Готово» of the edit mode floats at the top right over the widgets, nothing moves when it comes. */
+.desk-only { position: fixed; inset: 0; }
+.desk-phone.is-only > .desk-grid-top { position: sticky; top: 0; z-index: 20; height: 0; min-height: 0; margin-bottom: -12px; overflow: visible; }
+.desk-phone.is-only > .desk-grid-top .desk-grid-btn { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); }
+.desk-only .k-apps-desk-scroll { margin-top: 0; padding: 12px 12px calc(96px + env(safe-area-inset-bottom)); }
+/* The app's own ground around the desk alone (`--app-page`, the Android app gives it, panel/PanelScreen.kt): the
+   widgets fade into it under the app's header and above its tab bar, as the app's lists fade under its bar (owner,
+   21.12.2026). No ground given (a browser), no fade. A widget's open menu and «Готово» stand over the fade. */
+.desk-only::before,
+.desk-only::after { content: ''; position: absolute; left: 0; right: 0; z-index: 15; pointer-events: none; }
+.desk-only::before { top: 0; height: 16px; background: linear-gradient(var(--app-page), transparent); }
+.desk-only::after { bottom: 0; height: 32px; background: linear-gradient(transparent, var(--app-page)); }
+
+/* What floats over the grid at its top right (the Turbo card, screens/dashboard.tsx): new widgets keep its cells free
+   (desk-grid.tsx measures it), the ones that stood there stay under it. */
+.desk-float { position: absolute; top: 0; right: 0; z-index: 7; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; pointer-events: none; }
 .desk-float:empty { display: none; }
 .desk-float > * { pointer-events: auto; }
-.desk-canvas-banner { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); z-index: 6; width: min(560px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 10px; }
-/* Баннер — своим слоем над полем, и его карточки непрозрачны (замечание 21 после 0.18.2: раскрытое «Состояние дома»
-   на столе окна приложения рисовалось под кругом колонки, пока поле не сдвинули). Слой — подсказкой transform: баннер не
-   масштабируется, текст не мылится. Фон — цвет карточки поверх цвета страницы: полупрозрачная тема не пропускает сцену. */
-.desk-canvas-banner { isolation: isolate; will-change: transform; }
-.desk-canvas-banner .card.glass { background: linear-gradient(var(--glass-bg), var(--glass-bg)), var(--bg); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12); }
-/* Поле, опущенное под баннер (desk-canvas.tsx, push): ходит плавно, когда баннер пришёл или ушёл. */
-.desk-push { position: absolute; inset: 0; transition: transform 0.25s ease; }
-@media (prefers-reduced-motion: reduce) { .desk-push { transition: none; } }
+/* A line said over the desk («Здесь занято.»), in the same place as «Вернуть как было». */
+.desk-said { display: inline-flex; align-items: center; min-height: 36px; padding: 0 16px; border-radius: 999px; background: var(--ink-bg); color: var(--ink-fg); font-size: 13px; line-height: 18px; font-weight: 500; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16); white-space: nowrap; }
+.desk-undo:has(.desk-said):has(.desk-undo-btn) { display: flex; gap: 8px; }
+/* The hub in its cells (screens/hub-widget.tsx): the scene in the middle, its lines over its bottom. */
+.hub-widget { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: center; }
+.hub-widget .desk-scene-lines { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; }
+.desk-cell > .widget:has(.hub-widget) { padding: 8px; }
+/* The hub wide and small (screens/dashboard.tsx, `HubFaceView`): the figure with its name and what it does now; wide,
+   «Слышит · Думает · Говорит» as rows beside it. */
+.hub-face { flex: 1 1 auto; min-height: 0; display: flex; align-items: center; gap: 12px; }
+.hub-face.is-small { justify-content: center; }
+.hub-face-figure { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; max-width: 100%; padding: 4px; border: 0; border-radius: 16px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.hub-face.is-wide .hub-face-figure { flex: none; width: 116px; }
+.hub-face-figure:focus-visible,
+.hub-face-row:focus-visible { outline: 2px solid var(--bar-agent); outline-offset: 2px; }
+.hub-face-art { display: block; width: 100px; height: 84px; margin-bottom: 4px; }
+.hub-face.is-wide .hub-face-art { width: 92px; height: 77px; }
+.hub-face-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; color: var(--text); }
+.hub-face-status { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; color: var(--sub); }
+.hub-face-status > i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tone-line); }
+.hub-face-rows { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.hub-face-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 5px 8px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background 0.2s; }
+.hub-face-row:hover { background: var(--hover-bg); }
+.hub-face-icon { flex: none; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--tone-bg); color: var(--tone-fg); box-shadow: inset 0 0 0 1.5px var(--tone-soft); transition: box-shadow 0.3s; }
+.hub-face-row.on .hub-face-icon { box-shadow: inset 0 0 0 2px var(--tone-line); }
+.hub-face-words { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.hub-face-words small { font-size: 11px; color: var(--sub); }
+.hub-face-words b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--text); }
+/* The hub's lines in the desk's top line: as wide as the line, none when there is nothing to say. */
+.desk-hub-lines:empty { display: none; }
+.desk-top-lines .truth-strip,
+.desk-top-lines .turbo-asleep { margin: 0 0 8px; }
 
-/* Замок, масштаб и мини-карта — справа внизу, над полем: ряд с замком в углу — на линии дока, серединой к его середине,
-   карта — над рядом. Закреплённый стол показывает в углу только замок: «Расставить заново» и масштаб не видны, но
-   держат место — замок не прыгает, когда стол открывают, — а карты нет. Стол начинается открытым (22.11). */
-.desk-tools { position: absolute; right: 20px; bottom: calc(var(--dock-gap) + (var(--dock-h) - 32px) / 2 + env(safe-area-inset-bottom)); z-index: 6; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
-.desk-tools.is-locked .desk-tool { visibility: hidden; }
-.desk-zoom { display: flex; align-items: center; gap: 6px; }
-.desk-zoom-btn {
-    width: 32px;
-    height: 32px;
-    border-radius: 50%;
-    border: 1px solid var(--glass-border);
-    background: linear-gradient(var(--strong-bg), var(--strong-bg)), var(--bg);
-    color: var(--text);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-.desk-zoom-btn:hover { background: var(--hover-bg); }
-.desk-zoom-level { min-width: 52px; height: 32px; border-radius: 999px; font-size: 13px; line-height: 18px; color: var(--text); font-variant-numeric: tabular-nums; }
-.desk-zoom-level:hover { background: var(--hover-bg); }
-/* Замок: открытый стол (как он начинается) — обычный тихий круг, закреплённый — чёрный (выбранное в «Минимале» —
-   чернилами): видно, что раскладка сейчас закреплена, и открыть её — там же. Поле тащится и у закреплённого (посмотреть),
-   поэтому курсор у фона — «рука» всегда. */
-.desk-lock[aria-pressed='true'] { background: var(--ink-bg); border-color: var(--ink-bg); color: var(--ink-fg); }
-.desk-lock[aria-pressed='true']:hover { background: var(--ink-hi); border-color: var(--ink-hi); }
-.desk-zoom-btn:disabled,
-.desk-zoom-level:disabled { opacity: 0.45; cursor: default; }
-.desk-zoom-btn:disabled:hover { background: linear-gradient(var(--strong-bg), var(--strong-bg)), var(--bg); }
-.desk-zoom-level:disabled:hover { background: none; }
-.desk-map { position: relative; width: 132px; height: 84px; border-radius: 12px; background: linear-gradient(var(--strong-bg), var(--strong-bg)), var(--bg); border: 1px solid var(--glass-border); overflow: hidden; cursor: pointer; display: block; }
-.desk-map-item { position: absolute; border-radius: 2px; background: #e4e0db; }
-html[data-theme='dark'] .desk-map-item { background: #3a3734; }
-.desk-map-item.is-scene { border-radius: 50%; }
-.desk-map-item.is-add { background: transparent; border: 1px dashed #d6d1cb; }
-.desk-map-view { position: absolute; border: 1.5px solid var(--text); border-radius: 6px; }
-/* Где ряд налез бы на док (desk-canvas.tsx меряет: у помощника «+» — док 623, зазор 12 и круг 52 посередине — до ~1160
-   точек), `is-raised` ставит его над доком. Ряд меряется целиком, со спрятанными кнопками, — замок не прыгает и тут. */
-.desk-tools.is-raised { bottom: calc(var(--dock-gap) + var(--dock-h) + 20px + env(safe-area-inset-bottom)); }
-/* На 1280 точках и уже мини-карты нет. */
-@media (max-width: 1280px) {
-    .desk-map { display: none; }
-}
 
 /* ─── Окно колонки у помощника (shell/station-window.tsx) ──────── */
 
@@ -469,28 +581,16 @@ html[data-theme='dark'] .desk-map-item { background: #3a3734; }
 .first-run { display: flex; flex-direction: column; gap: 12px; }
 /* Под колонкой у помощника — этот компьютер (макет SpaceHelper). */
 /* ─── Сцена: второе тело — Турбо (решение владельца 16.11, доски DuoDesk, DuoAsleep, SpeakerDesk, MicDesk) ─────────
-   Шлюз светлый, Турбо — тёмный блок рядом: на свободном столе справа от колонки (desk-canvas отводит ему место), в
-   ленте и столбце — под ней. Связь — короткая линия: сплошная — дома, пунктир — через интернет, серая — уснул. */
+   Шлюз светлый, Турбо — тёмный блок рядом: на сетке стола — карточкой над ним у правого края (.desk-float), в ленте и
+   столбце — под колонкой. Связь — короткая линия: сплошная — дома, пунктир — через интернет, серая — уснул. */
 .dash-pair { display: flex; flex-direction: column; align-items: center; gap: 0; }
 .dash-pair > .dash-stage { align-self: stretch; }
-.desk-scene-spot .dash-pair.has-side { flex-direction: row; align-items: center; }
-.desk-scene-spot .dash-pair.has-side > .dash-stage { flex: none; width: 560px; align-self: auto; }
 .turbo-side { position: relative; display: flex; flex-direction: column; align-items: center; width: 100%; max-width: 340px; }
-.desk-scene-spot .dash-pair.has-side > .turbo-side { flex-direction: row; align-items: center; width: auto; max-width: none; flex: 1 1 auto; min-width: 0; margin-top: 60px; }
 .turbo-link { position: relative; flex: none; width: 2px; height: 22px; background: var(--bar-agent); }
 .turbo-link.is-net { background: none; border-left: 2px dashed var(--bar-agent); width: 0; }
 .turbo-link.is-off, .turbo-link.is-empty { background: none; border-left: 2px dashed var(--bar-off); width: 0; }
 .turbo-link.is-same { background: none; border-left: 2px dotted var(--bar-agent); width: 0; }
 .turbo-link > span { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); font-size: 11px; line-height: 14px; color: var(--sub); white-space: nowrap; }
-.desk-scene-spot .has-side .turbo-link { width: 56px; height: 2px; border-left: 0; }
-.desk-scene-spot .has-side .turbo-link.is-net,
-.desk-scene-spot .has-side .turbo-link.is-off,
-.desk-scene-spot .has-side .turbo-link.is-empty,
-.desk-scene-spot .has-side .turbo-link.is-same { height: 0; width: 56px; border-left: 0; border-top: 2px dashed var(--bar-agent); }
-.desk-scene-spot .has-side .turbo-link.is-off,
-.desk-scene-spot .has-side .turbo-link.is-empty { border-top-color: var(--bar-off); }
-.desk-scene-spot .has-side .turbo-link.is-same { border-top-style: dotted; }
-.desk-scene-spot .has-side .turbo-link > span { left: 50%; top: auto; bottom: 6px; transform: translateX(-50%); font-size: 10px; background: var(--bg); padding: 0 3px; border-radius: 4px; }
 .turbo-body {
     display: flex;
     flex-direction: column;
@@ -548,7 +648,6 @@ html[data-theme='dark'] .desk-map-item { background: #3a3734; }
 .turbo-asleep { width: max-content; max-width: 100%; margin: 0 auto 12px; padding: 8px 14px; border-radius: 999px; background: var(--pill-yandex-bg); color: var(--pill-yandex-fg); font-size: 13px; line-height: 18px; text-align: center; }
 
 /* Стол пульта Турбо (доска HelperDesk): его Турбо, шлюзы, которым помогает, «Здесь не разговаривают», не засыпать. */
-.desk-scene-spot .turbo-desk { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; padding-top: 40px; }
 .turbo-desk .turbo-link { display: none; }
 .turbo-desk .turbo-side { max-width: none; }
 .turbo-gw.is-off { opacity: 0.7; }
@@ -563,8 +662,7 @@ html[data-theme='dark'] .desk-map-item { background: #3a3734; }
 .widget-agent-said { margin: 0; display: flex; gap: 8px; padding: 10px 12px; border-radius: 14px; background: var(--glass-bg); border: 1px solid var(--glass-border); font-size: 13px; line-height: 18px; white-space: pre-wrap; }
 .widget-agent-said > svg { flex: none; margin-top: 2px; color: var(--sub); }
 .widget-agent-preview { display: flex; flex-direction: column; gap: 10px; }
-.widget-agent-preview > .widget,
-.widget-agent-preview > .widget-bare { width: 300px; max-width: 100%; align-self: center; box-shadow: 0 0 0 1px var(--glass-border), 0 10px 30px rgba(0, 0, 0, 0.08); }
+.widget-agent-preview > .widget { width: 300px; max-width: 100%; align-self: center; box-shadow: 0 0 0 1px var(--glass-border), 0 10px 30px rgba(0, 0, 0, 0.08); }
 
 /* ─── Подсветка кода в Мастерской (ui/code-editor.tsx) ─────────── */
 /* Прозрачное поле поверх раскрашенного текста; цвета — из макета, не цвета исполнителей. */
@@ -745,8 +843,6 @@ html.own-held .own-page-body { position: fixed; left: var(--own-left); top: var(
    метка «на примерке»; настоящим листом плитка станет только на столе, после «да». Лайм — у «Сказать» и одного главного
    действия, янтарь — то, что уходит из дома. Движение одно авторское (комета, контур, посадка), остальное — быстрая
    отдача; при prefers-reduced-motion контур просто появляется. */
-.desk-add-tile.is-small { min-height: 56px; flex-direction: row; gap: 8px; }
-.desk-add-spot { display: flex; flex-direction: column; gap: 16px; }
 .draft-place { position: relative; display: flex; flex-direction: column; gap: 10px; }
 .draft-tile {
     position: relative;
@@ -834,27 +930,24 @@ html[data-theme='dark'] .draft-outline-line { stroke: #3a3734; }
     pointer-events: none;
 }
 
-/* Новый лист на столе: метка «новый» сутки (shell/widgets.ts, DeskLayout.fresh) и мягкий отклик при посадке. */
+/* Новый лист на столе: метка «новый» сутки (shell/widgets.ts, DeskLayout.fresh) и мягкий отклик при посадке. A lime
+   pill by the name, a lime ring around the frame; a widget with its own top line has the pill over its top edge. */
+.widget.is-fresh { outline: 2px solid var(--bar-own); outline-offset: 3px; }
 .widget-fresh {
-    position: absolute;
-    left: 14px;
-    top: -13px;
-    z-index: 2;
-    box-shadow: 0 0 0 1px var(--glass-border);
-    background: linear-gradient(var(--strong-bg), var(--strong-bg)), var(--bg);
+    flex: none;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    height: 24px;
-    padding: 0 10px 0 8px;
+    height: 18px;
+    padding: 0 7px;
     border-radius: 999px;
-    font-size: 12px;
-    line-height: 16px;
-    font-weight: 500;
-    color: var(--text);
+    background: var(--bar-own);
+    color: #1b2a06;
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 700;
     white-space: nowrap;
 }
-.widget-fresh::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--bar-own); }
+.widget-fresh.is-corner { position: absolute; left: 14px; top: -10px; z-index: 4; }
 .desk-slot.is-landing > .widget { animation: draft-settle 0.7s cubic-bezier(0.16, 1, 0.3, 1); }
 
 /* Полоса голоса над доком: пилюля (voice/pill.tsx, ui/pill.css). */
@@ -882,7 +975,7 @@ html[data-theme='dark'] .draft-outline-line { stroke: #3a3734; }
 /* Набор не скачать (22.11): в тоне предупреждения, причина — по нажатию. */
 .waiting-pill.is-problem { border-color: var(--out-fg, #d97706); color: var(--out-fg, #d97706); }
 /* Вверху у поиска (владелец, 20.11): в рост кнопок шапки; длинный ход установки обрезается, а не теснит поиск. */
-.waiting-pill-top { min-height: 32px; height: 32px; display: inline-flex; align-items: center; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+.waiting-pill-top { min-height: 40px; height: 40px; padding: 0 16px; display: inline-flex; align-items: center; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
 .waiting-pill-count { display: none; }
 @media (max-width: 640px) {
             .waiting-pill-top { height: 28px; min-height: 28px; padding: 0 10px; font-size: 12px; max-width: 34vw; }
@@ -1081,39 +1174,34 @@ span.waiting-pill:hover { border-color: var(--glass-border); }
     background: var(--bg);
     box-shadow: 0 0 0 1px var(--glass-border), 0 14px 40px rgba(0, 0, 0, 0.18);
 }
-.desk-scene-spot .home-notes-pop .home-strip { margin: 0; }
+.hub-widget .home-notes-pop .home-strip { margin: 0; }
+/* The large hub (the owner's variant Б, 21.12): «Поток запросов» as a round sign of its three dots in the top left
+   corner, opposite «⋯», so the ring has the whole box; its words in a hint and aloud. It opens down to the right. */
+.hub-widget .home-notes { position: absolute; top: 0; left: 0; z-index: 3; margin: 0; }
+.hub-widget .home-notes-chip { width: 32px; height: 32px; padding: 0; justify-content: center; }
+.hub-widget .home-notes-words { display: none; }
+.hub-widget .home-notes-pop { left: 0; transform: none; max-width: min(720px, calc(100vw - 48px)); }
 .home-notes-pop .turbo-fall { margin: 0 auto; }
 .home-notes-keep { font-size: 12px; font-weight: 500; color: var(--sub); }
-/* Витрина под сценой заходит на её низ на 16 точек (UNDER_WIDE_OVERLAP, screens/desk-canvas.tsx) — на пустой низ кольца.
-   Полоса дома и значок «Поток запросов» стоят под кольцом: отступ снизу, чтобы витрина не ложилась на них. */
-.desk-scene-spot .home-strip,
-.desk-scene-spot .home-notes { margin-bottom: 16px; }
 
 
 /* ─── A project's desk (screens/desk-switch.tsx, desk-system.tsx; docs/plans/widgets-apps.md, stage 2) ──────────
-   Over the desk, top and centre: the switch of desks and, on a project's desk, its top line. On the free desk they
-   stand in the banner's box (.desk-canvas-banner); in the list, first. */
+   Over the desk: the switch of desks and, on a project's desk, its top line. On the grid they stand in the desk's top
+   line, at its left; in the list, first. */
 .desk-head { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; width: 100%; }
 .desk-head:empty { display: none; }
-.desk-switch { display: flex; align-items: center; justify-content: center; gap: 6px; max-width: 100%; min-width: 0; }
-.desk-switch > .k-seg { min-width: 0; max-width: 100%; overflow: hidden; }
-.desk-switch .k-seg-item { min-width: 0; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.desk-top-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px; width: 100%; min-width: 0; }
-.desk-top-title { margin: 0; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; line-height: 24px; font-weight: 600; color: var(--text); }
-.desk-top-count { font-size: 13px; line-height: 18px; color: var(--sub); white-space: nowrap; }
-.desk-top-count.is-yours { color: var(--text); font-weight: 500; }
+.desk-grid-head > .desk-head { align-items: flex-start; width: auto; flex: 1 1 auto; }
 .desk-top-lines { width: 100%; padding-bottom: 0; }
 .desk-empty-hint { margin: 0; font-size: 13px; line-height: 18px; color: var(--sub); text-align: center; }
 .desk-missing { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 64px 16px; text-align: center; }
 .desk-too-big { margin: 0; padding: 10px 14px; font-size: 13px; line-height: 18px; }
-/* A widget across the whole row: no resize corner, its width is the columns'. */
-.desk-placed.is-full .desk-resize { display: none; }
 
-/* «Вернуть как было»: for 10 seconds after «Расставить заново», bottom and centre, above the dock. */
+/* «Вернуть как было» for 10 seconds after «Расставить заново», and a line the desk says («Здесь занято.»): over the
+   desk, top and centre, in its top line, as in the sketch. Below, the mic stands over the dock. */
 .desk-undo {
     position: absolute;
     left: 50%;
-    bottom: calc(var(--dock-gap) + var(--dock-h) + 16px + env(safe-area-inset-bottom));
+    top: calc(var(--k-top-h, var(--top-h)) + 8px);
     z-index: 8;
     transform: translateX(-50%);
     animation: desk-undo-in 0.2s ease-out;
@@ -1135,7 +1223,7 @@ span.waiting-pill:hover { border-color: var(--glass-border); }
 .desk-undo-btn:hover { background: var(--ink-hi); }
 .desk-undo-btn:focus-visible { outline: 2px solid var(--bar-agent); outline-offset: 2px; }
 @keyframes desk-undo-in {
-    from { opacity: 0; transform: translate(-50%, 8px); }
+    from { opacity: 0; transform: translate(-50%, -8px); }
     to { opacity: 1; transform: translate(-50%, 0); }
 }
 @media (prefers-reduced-motion: reduce) {

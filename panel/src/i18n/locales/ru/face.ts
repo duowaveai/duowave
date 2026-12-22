@@ -41,7 +41,7 @@ export default {
     voiceCancel: 'Отменить',
     voiceAdminOnly: 'Ответить может администратор.',
     // «Доступ»
-    canConnections: 'Сервисы и программы, которыми он пользуется',
+    canConnections: 'Сервисы и программы, которыми пользуется персонаж',
     canMemory: 'Что он помнит о вас и о доме',
     canPrivacy: 'Что уходит из дома и сколько хранится разговор',
     agentTitle: 'Агент',
@@ -67,7 +67,7 @@ export default {
     start: 'Начать работу',
     newWork: 'Новая работа в папке',
     newWorkSub: 'Агент сделает её в рабочей папке на этом компьютере.',
-    giveAgent: 'Поручить агенту',
+    giveAgent: 'Поручить задачу',
     giveTo: (title: string) => `Поручить «${title}»`,
     giveSub: 'Задание уйдёт агенту так, как вы его напишете.',
     foldersSub: 'Папки, в которых агент делает работы',
@@ -101,4 +101,12 @@ export default {
     thinkApplied: 'Готово. Так он думает со следующего вопроса.',
     modelSub: 'Аккаунты ИИ и запасная модель',
     allSettings: 'Все настройки персонажа, памяти и слова',
+    // Быстрые настройки под пилюлей ДиВи (docs/plans/simpler-hub.md, H4).
+    quickTitle: (name: string) => `Быстрые настройки: ${name}`,
+    quickPersona: 'Персонаж',
+    quickThinking: 'Мышление',
+    quickLanguage: 'Язык',
+    quickHistory: 'История разговора',
+    quickCan: (name: string) => `Что может ${name}`,
+    quickAll: (name: string) => `Все настройки: ${name}`,
 };

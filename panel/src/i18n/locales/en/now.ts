@@ -18,7 +18,7 @@ const en: Translation<typeof ru> = {
               : 'Nothing is going on now.',
     all: 'The whole list',
     hintsLead: 'Say, for example:',
-    toolsHint: 'Connect your AI tools and their works show up here. That is in Apps, on the Connections tab.',
+    toolsHint: 'Connect your AI tools and their works show up here. That is in “Mine”, behind the cube at the top right.',
     toolsOpen: 'Connect',
 };
 

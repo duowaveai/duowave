@@ -4,9 +4,6 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/fitting';
 
 const vi: PartialTranslation<typeof ru> = {
-    widthNarrow: 'Hẹp',
-    widthNormal: 'Thường',
-    widthWide: 'Rộng',
 
     // willBe
     willWidget: 'một tiện ích trên Màn hình chính',
@@ -38,17 +35,16 @@ const vi: PartialTranslation<typeof ru> = {
     draftNothingInstalled: 'bản nháp · chưa cài gì',
     agentStillWorking: 'Agent vẫn đang làm',
     openCode: 'Mở mã',
-    widthLabel: 'Độ rộng tiện ích',
     standWindow: 'cửa sổ ứng dụng, với dữ liệu mẫu',
     standWidget: 'nó sẽ nằm như thế này trên Màn hình chính',
+    standSizes: 'sẽ nằm trong kích thước đã đánh dấu',
+    sizeLabel: 'Kích thước tiện ích',
+    landsInSize: 'nó sẽ nằm như thế này',
+    orLikeSize: '“làm cho nó to ra”',
     standSample: 'dữ liệu mẫu',
     collapse: 'Thu gọn',
     expand: 'Mở rộng',
-    // Two looks of a card and “Another look” of a window (docs/plans/widgets-apps.md)
-    standLooks: 'hai giao diện, chọn một',
-    looksLabel: 'Giao diện thẻ',
-    lookPlain: 'Đơn giản, theo giao diện',
-    lookDressy: 'Trang trí',
+    // “Another look” of a window (docs/plans/widgets-apps.md)
     otherLook: 'Giao diện khác',
     otherLookBusy: 'Agent đang làm giao diện khác…',
     otherLookAsk: 'Làm cho cửa sổ này một giao diện khác, không giống giao diện hiện tại. Giữ nguyên dữ liệu và những gì cửa sổ làm.',
@@ -99,12 +95,12 @@ const vi: PartialTranslation<typeof ru> = {
     keyByHandBold: 'dán bằng tay',
     orLike: 'Hoặc như thế này: ',
     orLikeSay: (title: string) => `“${title} — …”`,
-    orLikeWider: '“làm rộng hơn”',
     redoEllipsis: 'Làm lại…',
     toDrafts: 'Vào bản nháp',
     pasteKey: 'Dán Khóa API',
     onlyPhrases: 'Chỉ câu lệnh',
     toDesk: 'Lên Màn hình chính',
+    toScreen: 'Ra Màn hình nền',
     enable: 'Bật',
     tryOnSpeaker: 'Thử trên Loa…',
     tryOnVoice: 'Thử…',
@@ -112,17 +108,17 @@ const vi: PartialTranslation<typeof ru> = {
     /** What is said to the buttons here (docs/plans/voice-creation.md, principle 2). Other languages go to «Чутьё» (widgets-apps.md, §4). */
     voice: {
         toDesk: ['lên màn hình chính', 'đặt lên'],
+        toScreen: ['ra màn hình nền'],
         park: ['vào bản nháp'],
         redo: ['làm lại', 'lại đi'],
         onlyPhrases: ['chỉ câu lệnh'],
         tryIt: ['thử đi', 'thử'],
-        narrow: ['hẹp', 'làm hẹp hơn'],
-        normal: ['thường'],
-        wide: ['rộng', 'làm rộng hơn'],
+        sizeSmall: ['nhỏ', 'làm cho nó nhỏ đi'],
+        sizeWide: ['rộng', 'làm cho nó rộng ra'],
+        sizeTall: ['cao', 'làm cho nó cao lên'],
+        sizeLarge: ['to', 'làm cho nó to ra'],
         cancel: ['hủy'],
         otherLook: ['giao diện khác'],
-        plain: ['đơn giản', 'theo giao diện', 'đơn giản hơn'],
-        dressy: ['trang trí', 'trang trí hơn'],
     },
 };
 

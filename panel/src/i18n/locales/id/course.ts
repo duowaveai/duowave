@@ -52,6 +52,7 @@ const words: PartialTranslation<typeof ru> = {
         'work.due': 'Waktunya tiba',
         'work.state': 'Pekerjaan',
         'work.plan': 'Rencana',
+        'work.placed': 'Dimasukkan ke rencana',
         'work.made': 'Dibuat',
         'work.rule': 'Aturan tugas',
         'work.question': 'Pertanyaan',

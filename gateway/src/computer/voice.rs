@@ -106,6 +106,7 @@ pub fn attach(app: &Arc<App>) {
             let talks = app.pc.phone_talks.clone();
             Arc::new(move |person| talks.took_on_computer(person.as_deref()))
         },
+        turn_model: turn_model(app),
     });
     if app.pc.voice.set(channel.clone()).is_err() {
         return;
@@ -134,6 +135,40 @@ pub fn attach(app: &Arc<App>) {
             Err(error) => tracing::warn!(target: "talk", "the ear's sound for the word did not open its port: {error}"),
         }
     });
+}
+
+/// Smart Turn in shadow for the computer's and the phones' ears (docs/plans/continuous-talk-b9.md, «Along the way»):
+/// loaded once, when its model file is there (`TURN_MODEL_PATH`); None — the ears go on without it.
+pub(super) fn turn_model(app: &App) -> Option<crate::channel::TurnModel> {
+    #[cfg(feature = "silero")]
+    {
+        static MODEL: std::sync::OnceLock<Option<crate::channel::TurnModel>> = std::sync::OnceLock::new();
+        MODEL
+            .get_or_init(|| {
+                let path = &app.config.speech.vad.turn_model_path;
+                if !path.exists() {
+                    tracing::info!(target: "talk", "Smart Turn is not here ({}): the ears go on without it", path.display());
+                    return None;
+                }
+                match duowave_voice::speech::turn::smart_turn::SmartTurn::load(path) {
+                    Ok(model) => {
+                        tracing::info!(target: "talk", "Smart Turn reads the pauses in shadow");
+                        let model = Arc::new(model);
+                        Some(Arc::new(move |audio: &[f32]| model.whole(audio)) as crate::channel::TurnModel)
+                    }
+                    Err(error) => {
+                        tracing::warn!(target: "talk", "Smart Turn did not load: {error:#}");
+                        None
+                    }
+                }
+            })
+            .clone()
+    }
+    #[cfg(not(feature = "silero"))]
+    {
+        let _ = app;
+        None
+    }
 }
 
 /// Whether a work's notice is said: the screen's own «Отвечать голосом» for its works (docs/plans/continuous-talk.md,
@@ -345,7 +380,7 @@ impl HubWorks {
             Delivery::Cut | Delivery::Later | Delivery::Shown => {
                 *lock(&self.unsaid) = Some((hub.to_string(), work.to_string()));
             }
-            Delivery::Dropped | Delivery::Other => {}
+            Delivery::Dropped | Delivery::Stopped | Delivery::Other => {}
         }
     }
 

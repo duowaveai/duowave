@@ -9,7 +9,10 @@
     z-index: 35;
     display: flex;
     flex-direction: column;
-    background: var(--bg);
+    /* The panel's own ground: the glass theme's light behind it too (ui/glass.css, body). */
+    background-color: var(--k-ground);
+    background-image: var(--aurora, none);
+    background-attachment: fixed;
     color: var(--text);
     font: 400 15px/22px var(--font-ui);
     -webkit-font-smoothing: antialiased;
@@ -32,9 +35,12 @@
 }
 .onb .ob-brand { display: flex; align-items: center; gap: 9px; font: 500 15px/1 var(--font-ui); letter-spacing: -0.01em; }
 .onb .ob-where { margin-left: 8px; color: var(--sub); font-size: 13px; }
-.onb .ob-lang { margin-left: auto; display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--radius-pill); background: var(--track); }
-.onb .ob-lang button { height: 26px; padding: 0 11px; display: inline-flex; align-items: center; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--sub); font: 500 12px/1 var(--font-ui); cursor: pointer; }
-.onb .ob-lang button[aria-pressed='true'] { background: var(--paper); color: var(--text); box-shadow: var(--shadow-tab); }
+/* The language: one pill with the name and a chevron, the system's list under it (owner, 19.12). */
+.onb .ob-lang { margin-left: auto; position: relative; display: inline-flex; align-items: center; flex: none; border-radius: var(--radius-pill); background: var(--track); color: var(--text); }
+.onb .ob-lang select { -webkit-appearance: none; appearance: none; height: 32px; max-width: 200px; padding: 0 32px 0 14px; border: 0; border-radius: inherit; background: transparent; color: inherit; font: 500 13px/1 var(--font-ui); text-overflow: ellipsis; cursor: pointer; }
+.onb .ob-lang select:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
+.onb .ob-lang .ico { position: absolute; right: 11px; color: var(--sub); pointer-events: none; }
+.onb .ob-lang:hover .ico { color: var(--text); }
 .onb .onb-x { margin-left: 6px; cursor: pointer; color: var(--sub); }
 .onb .onb-x:hover { color: var(--text); }
 
@@ -83,8 +89,7 @@
     gap: 16px;
     padding: 12px 40px;
     padding-bottom: calc(12px + env(safe-area-inset-bottom));
-    border-top: 1px solid var(--line);
-    background: var(--paper);
+    border-top: 1px solid var(--line-soft);
 }
 .onb-foot .steps { min-width: 0; flex-wrap: nowrap; overflow: hidden; }
 .onb-step-wrap { display: inline-flex; align-items: center; gap: 4px; }

@@ -19,7 +19,7 @@ const tl: PartialTranslation<typeof ru> = {
     queued: 'Nakapila',
     open: 'Buksan',
     details: 'Detalye',
-    toDesk: 'Punta sa Desktop',
+    toDesk: 'Puntang Desk',
     fit: 'Subukan',
     ranSeconds: 'wala pang isang minuto',
     ranMinutes: (n: number) => `${n} min`,
@@ -96,6 +96,13 @@ const tl: PartialTranslation<typeof ru> = {
     thinkApplied: 'Tapos na. Ganito ito mag-isip simula sa susunod na tanong.',
     modelSub: 'Mga AI account at ang backup na Model',
     allSettings: 'Lahat ng setting ng character, Alaala at Wake word',
+    quickTitle: (name: string) => `Mga quick setting: ${name}`,
+    quickPersona: 'Character',
+    quickThinking: 'Pag-iisip',
+    quickLanguage: 'Wika',
+    quickHistory: 'History ng usapan',
+    quickCan: (name: string) => `Anong pwede gawin ni ${name}`,
+    quickAll: (name: string) => `Lahat ng setting: ${name}`,
 };
 
 export default tl;

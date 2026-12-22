@@ -8,10 +8,8 @@ const id: PartialTranslation<typeof ru> = {
     address: 'Alamat agen',
     key: 'Kunci',
     whereTitle: 'Cara mendapatkan alamat dan kunci',
-    whereHermes:
-        'Di Hermes, aktifkan server API: API_SERVER_ENABLED=true dan kunci minimal 16 karakter di API_SERVER_KEY. Lalu jalankan hermes gateway. Alamat di komputer ini adalah http://127.0.0.1:8642.',
-    whereOpenclaw:
-        'Di OpenClaw, aktifkan masukan untuk tugas dengan pengaturan gateway.http.endpoints.chatCompletions.enabled. Kuncinya adalah token gateway OpenClaw.',
+    whereHermes: 'Nyalakan server API dan atur kunci minimal 16 karakter, lalu jalankan hermes gateway. Alamat di komputer ini adalah http://127.0.0.1:8642.',
+    whereOpenclaw: 'Nyalakan entri untuk tugas. Kuncinya adalah token gateway OpenClaw.',
     connect: 'Periksa dan hubungkan',
     checking: 'Memeriksa…',
     speakTitle: 'Supaya agen juga bisa bicara duluan',
@@ -51,8 +49,8 @@ const id: PartialTranslation<typeof ru> = {
     },
     boxes: {
         title: 'Mesin yang mana',
-        hermes: 'Hermes',
-        hermesSub: 'Agen lengkap dengan browser. Perintah berbahaya hanya dijalankan setelah Anda mengizinkan.',
+        hermes: 'Agen lengkap',
+        hermesSub: 'Dengan browser. Perintah berisiko hanya dijalankan setelah Anda mengizinkan.',
         light: 'Agen ringan',
         lightSub: 'Memakai lebih sedikit penyimpanan dan memori. Bekerja hanya lewat perintah.',
         ram: (size: string) => `RAM ${size}`,

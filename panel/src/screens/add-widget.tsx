@@ -58,7 +58,7 @@ export function AddWidgetPanel({ onClose, children }: { onClose: () => void; chi
                     </Button>
                 </WinRow>
             </WinSection>
-            <p class="k-small">{t.dragHint}</p>
+            <p class="k-small">{t.gridHint}</p>
         </Sheet>
     );
 }

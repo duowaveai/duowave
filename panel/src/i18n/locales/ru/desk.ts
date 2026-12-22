@@ -1,4 +1,4 @@
-// Тексты: screens/desk.tsx, desk-widgets.tsx, desk-canvas.tsx.
+// Тексты: screens/desk.tsx, desk-widgets.tsx, desk-grid.tsx.
 import { plural } from '../../format';
 
 export default {
@@ -12,17 +12,18 @@ export default {
     shortcutOnDesk: 'Ярлык на столе',
     shortcutOnDeskAbout: 'открывать в одно нажатие с главной',
     quoted: (text: string) => `«${text}»`,
-    // desk-canvas.tsx
-    lockDesk: 'Закрепить стол',
-    unlockDesk: 'Открепить стол',
+    // desk-grid.tsx
     rearrange: 'Расставить заново',
+    editGrid: 'Изменить',
+    hubTitle: 'Хаб',
+    addWidget: 'Виджет',
+    gridLabel: 'Виджеты на столе',
+    cellsTaken: 'Здесь занято.',
+    noRoom: 'Не помещается: рядом занято.',
+    narrowOrder: 'Окно узкое, поэтому виджеты стоят по порядку. Расширьте его, чтобы двигать их.',
+    editDone: 'Готово',
     turboShow: 'Показать карточку Турбо',
     turboHide: 'Скрыть карточку Турбо — вернуть её можно точкой у колонки',
-    smaller: 'Мельче',
-    zoomReset: 'Масштаб 100 %',
-    bigger: 'Крупнее',
-    mapHidden: 'Карта стола: виджеты есть и за краем. Нажмите, куда перейти',
-    map: 'Карта стола',
     // desk-widgets.tsx
     historyAdminOnly: 'Историю колонки видит администратор.',
     askStation: 'Скажите что-нибудь колонке — вопросы появятся здесь.',
@@ -125,6 +126,8 @@ export default {
     teamEmpty: 'Агенты и системы здесь ещё ничего не делали.',
     rulesEmpty: 'Правил пока нет.',
     filesEmpty: 'Файлов пока нет.',
+    askingEmpty: 'Никто не ждёт ответа.',
+    goingEmpty: 'Сейчас ничего не идёт.',
     allFiles: 'Все файлы',
     ruleSwitch: (title: string) => `Правило «${title}»`,
     awayShares: (parts: string) => `Доли ответов: ${parts}`,
@@ -142,4 +145,17 @@ export default {
     howCountedProject: 'На столе проекта считаются только ответы для этого проекта: в его чате и в его работах.',
     // An agent's card pinned on a desk (screens/pinned-card.tsx), before its title is read.
     pinnedTitle: 'Карточка агента',
+    // The empty desk with no speaker (screens/desk-start.tsx, owner 19.12): two ways to talk in one row.
+    start: {
+        title: 'Как вы будете говорить',
+        lead: 'Выберите одно. Второе можно добавить потом.',
+        micTitle: 'Микрофон этого компьютера',
+        micText: 'Колонка не нужна. Нажмите «Сказать» и спросите, ответ прозвучит голосом компьютера.',
+        micButton: 'Говорить микрофоном',
+        speakerTitle: 'Яндекс Станция',
+        speakerBefore: 'Нужна станция с root и SSH, как в ',
+        speakerWiki: 'вики hackalice',
+        speakerAfter: '. Мастер покажет, что поменяет, и спросит. Вернуть как было можно одной кнопкой.',
+        speakerButton: 'Подключить колонку',
+    },
 };

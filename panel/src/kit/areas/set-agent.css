@@ -180,3 +180,6 @@ html[data-theme='light'] .k-set-agent-card-mark { color: var(--k-card-light, cur
     align-items: center;
     gap: 6px;
 }
+
+/* «Где взять адрес и ключ»: a setting to write, on its own line, in mono, kept whole. */
+.k-set-agent-code { display: block; margin-top: 6px; padding: 6px 8px; border-radius: var(--k-r-btn-sm); background: var(--k-chip); color: var(--k-text); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 18px; }

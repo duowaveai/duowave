@@ -1,14 +1,16 @@
 // The drafting model as every drafting script asks it (scripts/packs/draft-speech.mjs, scripts/i18n/draft-panel.mjs):
 // an OpenAI-style endpoint (DRAFT_API=openai, the default, OpenRouter) or an Anthropic-style one (DRAFT_API=anthropic,
-// Z.ai's for GLM), streamed. DRAFT_BASE_URL, DRAFT_MODEL, DRAFT_API_KEY, DRAFT_MAX_TOKENS (32000), DRAFT_THINKING (off).
+// Z.ai's for GLM), streamed. DRAFT_BASE_URL, DRAFT_MODEL, DRAFT_API_KEY, DRAFT_MAX_TOKENS (32000), DRAFT_THINKING (off: «low»).
 // Without DRAFT_API_KEY the key comes from ~/.config/duowave/glm-key (one line, a file only its owner reads), and GLM
 // at Z.ai is the model: importing this module fills the variables before a script checks them.
-import { existsSync, readFileSync } from 'node:fs';
+// DRAFT_API=hand: the replies come from files in DRAFT_HAND_DIR, written by hand (see byHand below).
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 const keyFile = path.join(os.homedir(), '.config', 'duowave', 'glm-key');
-if (!process.env.DRAFT_API_KEY && existsSync(keyFile)) {
+if (process.env.DRAFT_API !== 'hand' && !process.env.DRAFT_API_KEY && existsSync(keyFile)) {
     process.env.DRAFT_API_KEY = readFileSync(keyFile, 'utf8').trim();
     process.env.DRAFT_API ??= 'anthropic';
     process.env.DRAFT_BASE_URL ??= 'https://api.z.ai/api/anthropic';
@@ -35,6 +37,7 @@ async function* events(body) {
 /** The model's reply to the messages; a dropped connection, a busy server or a limit of the moment is asked again,
  * up to three times, after a pause. */
 export async function ask(messages, options = {}) {
+    if (process.env.DRAFT_API === 'hand') return byHand(messages);
     for (let attempt = 1; ; attempt++) {
         try {
             return await askOnce(messages, options);
@@ -45,6 +48,21 @@ export async function ask(messages, options = {}) {
             await new Promise((resolve) => setTimeout(resolve, attempt * 15_000));
         }
     }
+}
+
+/** DRAFT_API=hand: the reply is written by a person or an agent, not asked of an endpoint. A request goes to
+ * DRAFT_HAND_DIR as <hash>.prompt.md; the reply is read from <hash>.answer.md beside it. Without the reply the request
+ * stops with an error, and a second run, once the replies are there, takes them through the same checks. */
+function byHand(messages) {
+    const dir = process.env.DRAFT_HAND_DIR;
+    if (!dir) throw new Error('DRAFT_API=hand needs DRAFT_HAND_DIR, the folder of the requests and their replies');
+    const hash = createHash('sha256').update(JSON.stringify(messages)).digest('hex').slice(0, 16);
+    const answer = path.join(dir, `${hash}.answer.md`);
+    if (existsSync(answer)) return readFileSync(answer, 'utf8');
+    mkdirSync(dir, { recursive: true });
+    const said = messages.map((message) => `<!-- ${message.role} -->\n${message.content}`).join('\n\n');
+    writeFileSync(path.join(dir, `${hash}.prompt.md`), said);
+    throw new Error(`waiting for the reply by hand: ${answer}`);
 }
 
 /** An error worth asking again for. */
@@ -73,8 +91,9 @@ async function askOnce(messages, { think = false } = {}) {
             max_tokens: Number(process.env.DRAFT_MAX_TOKENS ?? 32000),
             stream: true,
             // A model that thinks by default (GLM through Z.ai) spent a whole 64000-token reply thinking about a
-            // commands pack: two packs to follow need no thinking. DRAFT_THINKING lets it think.
-            ...(anthropic && !process.env.DRAFT_THINKING && !think ? { thinking: { type: 'disabled' } } : {}),
+            // commands pack: two packs to follow need little thinking. The least it takes is «low»: since 22.12 Z.ai
+            // refuses thinking turned off (HTTP 400, code 1210). DRAFT_THINKING lets it think as much as it likes.
+            ...(anthropic && !process.env.DRAFT_THINKING && !think ? { output_config: { effort: 'low' } } : {}),
         }),
     });
     if (!response.ok) {

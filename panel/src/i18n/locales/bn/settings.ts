@@ -18,10 +18,9 @@ const bn: PartialTranslation<typeof ru> = {
     title: 'সেটিংস',
     tabAccess: 'অ্যাক্সেস',
     tabLook: 'চেহারা',
-
-    deskTitle: 'ডেস্কটপ',
+    deskTitle: 'ডেস্ক',
     shortcutsBar: 'শর্টকাট বার',
-    shortcutsBarAbout: 'ডেস্কটপে অ্যাপের আইকন, এক ট্যাপে খুলুন',
+    shortcutsBarAbout: 'ডেস্কে অ্যাপের আইকন, এক ট্যাপে খোলে',
     shortcutsBarOnPhrase: 'শর্টকাট দেখাও',
     shortcutsBarOffPhrase: 'শর্টকাট লুকাও',
 
@@ -140,6 +139,13 @@ const bn: PartialTranslation<typeof ru> = {
     changeAction: 'পাসওয়ার্ড বদলান',
     signOut: 'সাইন আউট করুন',
     signOutEverywhere: 'সব জায়গায় সাইন আউট করুন',
+    tabPeople: 'মানুষ',
+    tabOutside: 'বাইরে',
+    tabPermissions: 'অনুমতি',
+    permissionsMissing: (n: number) => `অনুমোদিত নয়: ${n}`,
+    passwordTitle: 'পাসওয়ার্ড',
+    signOutTitle: 'আপনি কোথায় সাইন ইন করে আছেন',
+    signOutAbout: 'আপনার অন্য ডিভাইসেও প্যানেল খোলা থাকতে পারে। “সব জায়গায় সাইন আউট করুন” সবগুলোতে একসাথে বন্ধ করে দেয়।',
     // «Home networks» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'বাড়ির নেটওয়ার্ক',
     homeNetworksAbout:

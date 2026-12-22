@@ -514,6 +514,20 @@ impl WorkSystem for ClaudeByHand {
         Some(Outcome { summary: Some(summary), more, ..Outcome::default() })
     }
 
+    /// «Открыть в «Claude Code»» (owner 19.12): the session in a new terminal window, `claude --resume` in its folder.
+    /// A session still open where it began is not opened twice: two copies would write it at once.
+    async fn show(&self, work: &str) -> Result<(), Refusal> {
+        let program = (self.program)().ok_or_else(|| Refusal::because(crate::tr!(works::claude_code_is)))?;
+        let listed = self.listed().await;
+        if listed.iter().any(|session| session.get("sessionId").and_then(Value::as_str) == Some(work)) {
+            return Err(Refusal::because(crate::tr!(works::claude_session_is_open)));
+        }
+        let cwd = locked(&self.sessions).get(work).and_then(|known| known.cwd.clone());
+        crate::platform::terminal::run_in_terminal(cwd.as_deref(), &program, &["--resume", work])
+            .await
+            .map_err(|error| Refusal::because(crate::tr!(works::no_terminal, error = error)))
+    }
+
     fn open(&self, work: &str) -> Option<OpenIn> {
         let cwd = locked(&self.sessions).get(work).and_then(|known| known.cwd.clone());
         let resume = format!("claude --resume {work}");

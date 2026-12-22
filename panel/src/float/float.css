@@ -1,0 +1,41 @@
+html.is-float,
+html.is-float body,
+html.is-float #root {
+    background: transparent !important;
+    height: 100%;
+    overflow: hidden;
+}
+
+/* A widget on the screen: the same frame as on the desk, the box of its size on the desk, the window's whole box
+   (float/floats.ts). Under it the system's own glass, cut to the frame's 22 px corner (desktop/src-tauri/src/floats.rs):
+   it blurs what is under the window. The page's own blur (glass material) has nothing under it in a see-through window
+   and drew a square, so it is off here, and the frame's sheet is only a tint over the glass. No shadow, the window would
+   cut it. Painted cards (their own `look`) stay as on the desk. */
+html.is-float #root {
+    height: auto;
+}
+.float-page {
+    padding: 0;
+}
+.float-page > .widget {
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    box-shadow: none !important;
+    margin: 0;
+    border-radius: 22px;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+/* Its content fills the box and stays inside it, as in the desk's cell. */
+.float-page > .widget > .widget-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+}
+.float-page > .widget:not(.widget-painted) {
+    background: color-mix(in srgb, var(--widget-bg) 40%, transparent) !important;
+}
+.float-page:not(.is-locked) :is(.widget-name, .widget-grab) {
+    cursor: grab;
+}

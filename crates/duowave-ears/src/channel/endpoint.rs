@@ -63,6 +63,17 @@ pub enum Ending {
     Nobody,
 }
 
+impl Ending {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Ending::Silence => "silence",
+            Ending::Short => "short",
+            Ending::Cap => "cap",
+            Ending::Nobody => "nobody",
+        }
+    }
+}
+
 /// The level of a window, in dB of full scale.
 fn level(window: &[i16]) -> f64 {
     if window.is_empty() {
@@ -99,6 +110,8 @@ pub struct Endpoint {
     window: Vec<i16>,
     piece: Vec<i16>,
     over: bool,
+    /// A piece of the thought had words.
+    worded: bool,
     /// Who ends the thought: the pauses (`Free`), or the key (Handy's logic, the owner 27.11). 27.11, the trial of
     /// main: «Сделай виджет, чтобы… [2 s] …показывал курс доллара» went at the pause with the key still down.
     keyed: Keyed,
@@ -135,6 +148,7 @@ impl Endpoint {
             window: Vec::with_capacity(WINDOW),
             piece: Vec::new(),
             over: false,
+            worded: false,
             keyed: Keyed::Free,
         }
     }
@@ -277,6 +291,15 @@ impl Endpoint {
         endpoint.noise = self.noise.clone();
         endpoint.speech_at = Some(0);
         endpoint.pieces = 1;
+        endpoint.worded = true;
+        endpoint
+    }
+
+    /// Listened to afresh after a piece that came to nothing (fillers while the hub thinks): the room's noise as it was
+    /// measured, nothing deaf, nobody waited for.
+    pub fn afresh(&self) -> Endpoint {
+        let mut endpoint = Endpoint::new(0, u64::MAX / 4);
+        endpoint.noise = self.noise.clone();
         endpoint
     }
 
@@ -295,9 +318,13 @@ impl Endpoint {
     pub fn judged(&mut self, thought: Option<&Thought>) -> Vec<Step> {
         self.pending = self.pending.saturating_sub(1);
         if let Some(thought) = thought {
+            self.worded = true;
             self.wait_ms = thought.wait_ms;
             self.end = thought.end;
             self.max_ms = self.ceiling.unwrap_or(thought.max_ms);
+        } else if !self.worded && !self.over && self.pending == 0 && self.piece_at.is_none() {
+            // A click, a breath, our own tone, and nothing said yet: nobody spoke, the ear waits for them on.
+            self.speech_at = None;
         }
         if !self.over && self.keyed == Keyed::Free && self.end == End::Short && self.piece_at.is_none() {
             self.over = true;
@@ -384,6 +411,26 @@ mod tests {
         assert!(ear.judged(Some(&thought(End::Plain, PLAIN_MS))).is_empty());
         let steps = run(&mut ear, &silence(PLAIN_MS));
         assert_eq!(kinds(&steps), ["over Silence"]);
+    }
+
+    /// Finding 52 of docs/plans/continuous-talk-b9-fixes.md: a click right after the tone was a piece with no words, and
+    /// the silence after it closed the ear before the person began. Nobody spoke yet: the ear waits for them on, as
+    /// long as it would have; the first piece with words is a thought as any.
+    #[test]
+    fn a_sound_with_no_words_before_the_first_ones_leaves_the_ear_waiting() {
+        let mut ear = Endpoint::new(200, START_WAIT_MS);
+        let steps = run(&mut ear, &[silence(400), voice(60, -20.0), silence(500)].concat());
+        assert_eq!(kinds(&steps), ["speech", "piece 1"]);
+        assert!(ear.judged(None).is_empty() && !ear.spoke());
+        let steps = run(&mut ear, &[silence(2500), voice(1000, -20.0), silence(500)].concat());
+        assert_eq!(kinds(&steps), ["speech", "piece 2"]);
+        assert!(ear.judged(Some(&thought(End::Plain, PLAIN_MS))).is_empty());
+        assert_eq!(kinds(&run(&mut ear, &silence(PLAIN_MS))), ["over Silence"]);
+
+        let mut ear = Endpoint::new(200, START_WAIT_MS);
+        run(&mut ear, &[silence(400), voice(60, -20.0), silence(500)].concat());
+        assert!(ear.judged(None).is_empty());
+        assert_eq!(kinds(&run(&mut ear, &silence(START_WAIT_MS))), ["over Nobody"]);
     }
 
     /// 27.11, the trial of main: with the key down, «Сделай виджет, чтобы… [2 s] …показывал курс доллара» went at the

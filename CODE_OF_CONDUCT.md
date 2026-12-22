@@ -1,13 +1,13 @@
-# Как мы общаемся
+# How we talk here
 
-Здесь собираются люди, которые чинят свои колонки, — с разным опытом и на разных языках. Правила простые:
+People come here to fix their own speakers, with different experience and in different languages. The rules are simple:
 
-- **Уважайте собеседника.** Спорьте о коде и решениях, не о людях. Без оскорблений, травли, угроз и намёков на
-  личное.
-- **Помогайте новичкам.** Вопрос «как получить root» здесь нормален: отвечайте по существу или ссылкой на вики.
-- **Берегите чужие данные.** Не публикуйте чужие адреса, идентификаторы колонок, записи голоса, переписку — даже если
-  они попали к вам в журнал или в issue.
-- **Не вредите чужим колонкам.** Никаких инструкций, как зайти на колонку без согласия её владельца.
+- **Respect the other person.** Argue about code and decisions, not about people. No insults, harassment, threats or
+  personal hints.
+- **Help newcomers.** A question like "how do I get root" is fine here: answer to the point or with a link to the wiki.
+- **Protect other people's data.** Do not publish other people's addresses, speaker IDs, voice recordings or messages,
+  even if they ended up in your log or in an issue.
+- **Do not harm other people's speakers.** No instructions for getting into a speaker without its owner's consent.
 
-Нарушения разбирает мейнтейнер: от предупреждения до бана в репозитории. Сообщить о нарушении можно закрыто —
-hello@duowave.ai.
+The maintainer handles violations, from a warning up to a ban from the repository. You can report a violation
+privately: hello@duowave.ai.

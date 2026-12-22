@@ -231,6 +231,7 @@ impl Executor for BackgroundThinking {
                             cancel: stop.clone(),
                             ear: None,
                             origin: Some(origin.clone()),
+                            told: Default::default(),
                         };
                         match (contribution.run)(call.input.clone(), context).await {
                             Ok(content) => (crate::inbox::cut(&content, READ_LIMIT), false),

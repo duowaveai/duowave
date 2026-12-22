@@ -35,6 +35,8 @@
   "whole_answer": "Ang buong sagot",
   "panel_shows_this": "Buong ipinapakita ng Panel ang card na ito.",
   "time_s_up": "Tapos na ang oras",
+  "not_finished": "Hindi pa tapos",
+  "on_hold": "Naka-pause",
   "paused_left_left": "Naka-pause, {left} na natitira",
   "name_timer": "Timer na “{name}”",
   "timer_for_duration": "Timer sa {duration}",
@@ -63,6 +65,8 @@
   "run_command": "magpatakbo ng command",
   "allowed_without_asking": "Pinapayagan nang walang tanong: {what}",
   "not_allowed_by": "Hindi pinapayagan ng “Ano ang pwede niyang gawin”: {what}",
+  "allowed_without_asking_plain": "Pinapayagan nang hindi nagtatanong.",
+  "not_allowed_by_plain": "Hindi pinapayagan ng “Ano ang pwede niyang gawin”.",
   "agent_was_disconnected": "Nadiskonekta ang Agent.",
   "agent_took_more": "Mahigit tatlong oras bago sumagot ang Agent.",
   "agent_does_not": "Hindi sumasagot ang Agent sa address nito.",
@@ -153,7 +157,7 @@
   "work_request_or": "Kailangan ng Trabaho, request o folder.",
   "only_home_s": "Admin lang ng Home ang nakakakita sa course na ito.",
   "there_is_no_such_chat": "Walang ganitong Chat.",
-  "to_desk": "Punta sa Desktop",
+  "to_desk": "Punta sa Desk",
   "turn_on": "I-on",
   "apply": "I-apply",
   "try_it_on": "Subukan",
@@ -340,5 +344,8 @@
   "dangerous_git_or": "Delikadong command ng git o rm",
   "sends_files_out": "Nagpapadala ng files palabas",
   "same_command_fails": "Ang parehong command ay bigo nang mahigit limang beses na sunud-sunod",
-  "there_is_no_such_rule": "Walang ganyang rule."
+  "there_is_no_such_rule": "Walang ganyang rule.",
+  "system_cannot": "Hindi kayang gawin ng system na 'yan.",
+  "claude_session_is_open": "Bukas pa rin ang session kung saan ito sinimulan. Ipagpatuloy mo doon.",
+  "no_terminal": "Hindi nabuksan ang terminal: {error}"
 }

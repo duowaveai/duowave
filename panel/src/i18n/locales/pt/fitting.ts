@@ -4,9 +4,6 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/fitting';
 
 const pt: PartialTranslation<typeof ru> = {
-    widthNarrow: 'Estreito',
-    widthNormal: 'Normal',
-    widthWide: 'Largo',
 
     // willBe
     willWidget: 'um widget no início',
@@ -38,17 +35,16 @@ const pt: PartialTranslation<typeof ru> = {
     draftNothingInstalled: 'rascunho · nada instalado',
     agentStillWorking: 'o agente ainda está trabalhando',
     openCode: 'Abrir o código',
-    widthLabel: 'Largura do widget',
     standWindow: 'janela do app, com dados de exemplo',
     standWidget: 'é assim que ele ficará no início',
+    standSizes: 'fica no tamanho marcado',
+    sizeLabel: 'Tamanho do widget',
+    landsInSize: 'fica assim',
+    orLikeSize: '“deixe grande”',
     standSample: 'dados de exemplo',
     collapse: 'Recolher',
     expand: 'Expandir',
-    // Two looks of a card and “Another look” of a window (docs/plans/widgets-apps.md)
-    standLooks: 'dois aspectos, escolha um',
-    looksLabel: 'Aspecto do cartão',
-    lookPlain: 'Simples, no tema',
-    lookDressy: 'Caprichado',
+    // “Another look” of a window (docs/plans/widgets-apps.md)
     otherLook: 'Outro aspecto',
     otherLookBusy: 'O agente está criando outro aspecto…',
     otherLookAsk: 'Dê a esta janela outro aspecto, diferente do atual. Mantenha os dados e o que a janela faz como estão.',
@@ -99,12 +95,12 @@ const pt: PartialTranslation<typeof ru> = {
     keyByHandBold: 'cole-a à mão',
     orLike: 'Ou assim: ',
     orLikeSay: (title: string) => `“${title} — …”`,
-    orLikeWider: '“deixe mais largo”',
     redoEllipsis: 'Refazer…',
     toDrafts: 'Para os rascunhos',
     pasteKey: 'Colar uma chave',
     onlyPhrases: 'Só frases',
     toDesk: 'Para o início',
+    toScreen: 'Para a área de trabalho',
     enable: 'Ativar',
     tryOnSpeaker: 'Testar no alto-falante…',
     tryOnVoice: 'Testar…',
@@ -112,17 +108,17 @@ const pt: PartialTranslation<typeof ru> = {
     /** What is said to the buttons here (docs/plans/voice-creation.md, principle 2). Other languages go to «Чутьё» (widgets-apps.md, §4). */
     voice: {
         toDesk: ['para o início', 'coloque'],
+        toScreen: ['para a área de trabalho'],
         park: ['para os rascunhos'],
         redo: ['refazer', 'faça de novo'],
         onlyPhrases: ['só frases'],
         tryIt: ['experimentar', 'testar'],
-        narrow: ['estreito', 'deixe mais estreito'],
-        normal: ['normal'],
-        wide: ['largo', 'deixe mais largo'],
+        sizeSmall: ['pequeno', 'deixe pequeno'],
+        sizeWide: ['largo', 'deixe largo'],
+        sizeTall: ['alto', 'deixe alto'],
+        sizeLarge: ['grande', 'deixe grande'],
         cancel: ['cancelar'],
         otherLook: ['outro aspecto'],
-        plain: ['simples', 'no tema', 'mais simples'],
-        dressy: ['caprichado', 'mais caprichado'],
     },
 };
 

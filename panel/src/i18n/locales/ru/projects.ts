@@ -35,6 +35,7 @@ export default {
     entryWorking: 'идёт…',
     entryWaits: 'ждёт вас',
     entrySkipped: 'пропущено',
+    entryYours: 'от вас',
     stepOf: (done: number, total: number) => `${done} из ${total}`,
     openWork: 'Открыть работу',
     steps: 'Шаги',
@@ -83,7 +84,7 @@ export default {
     taskCap: 'Задача',
     taskEmpty: 'Нет истории чата.',
     // Поля проекта.
-    sub: 'Строка под названием',
+    sub: 'Описание',
     subPlaceholder: '14–18 мая · двое',
     makeShared: 'Сделать общим',
     makeOwn: 'Сделать своим',

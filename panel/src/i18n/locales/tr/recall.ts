@@ -83,15 +83,14 @@ const words: PartialTranslation<typeof ru> = {
     statHome: 'Ev',
     statHomeAbout: 'İnsanlar, evcil hayvanlar, odalar ve alışkanlıklar.',
     statPersonal: 'Karakterlerin kendi notları',
-    statPersonalAbout: 'Görüşler ve izlenimler. Günlük bir sonraki aşamada gelecek.',
+    statPersonalAbout: 'Görüşler, izlenimler ve günlük.',
     statTalks: 'Sohbetler',
     statTalksAbout: '7 gün boyunca kelimesi kelimesine saklanır, sonra yalnızca özü kalır.',
     usedTitle: 'Alan',
     usedOf: (used: string, limit: string) => `${used} / ${limit}`,
     usedPercent: (share: string) => `%${share} dolu`,
     outTitle: 'Evden dışarı ne gidiyor',
-    outText:
-        'Hafızanın kendisi dışarı hiçbir şey göndermez. Kayıtlar sizin evinizde saklanır, sohbet ise her zaman gittiği yere, yanıt Modeline gider. Sohbetlerin gözden geçirilmesi, anlama göre arama ve tefekkür sonraki aşamalarda gelecek ve burada kime ne verdiklerini göreceksiniz.',
+    outText: 'Hafızanın kendisi dışarıya hiçbir şey göndermez. Kayıtlar sizin Evinizde saklanır. Sohbet her zaman olduğu gibi cevapların Modeline gider, gece çalışması ise hafıza Modeline. Onu «Ayarlar» sekmesinde siz seçersiniz.',
 
     newTitle: 'Yeni',
     wholeHouse: 'Evin tamamı',
@@ -105,7 +104,7 @@ const words: PartialTranslation<typeof ru> = {
     undo: 'Geri al',
 
     eyesTitle: 'Karakterin gözünden',
-    eyesAbout: 'Bu, şu anda yanıt verenin isteminde her zaman durur. Bunu kesin bilir, gerisini soruya göre bulur.',
+    eyesAbout: 'Bu, şu an cevap veren herkesin istimde her zaman bulunur. Karakter bunu kesin bilir, gerisini sorulunca bulur.',
     eyesEmpty: 'Şimdilik boş. İstime hiçbir şey gitmiyor.',
     eyesPercent: (share: number) => `İstim %${share} dolu`,
     eyesCount: (items: number, maxItems: number, tokens: number, maxTokens: number) =>

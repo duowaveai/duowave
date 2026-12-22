@@ -10,9 +10,9 @@ const runs = (n: number) => plural(n, { one: 'tourne', many: 'tournent', other: 
 const fr: PartialTranslation<typeof ru> = {
     faceLabel: (name: string, waiting: number, running: number) => {
         const parts: string[] = [];
-        if (waiting > 0) parts.push(`${things(waiting)} ${waits(waiting)} votre retour`);
-        if (running > 0) parts.push(`${waiting > 0 ? (running === 1 ? 'une' : running) : things(running)} ${runs(running)}`);
-        return parts.length ? `${name}. ${parts.join(', ')}. Ouvrir les travaux` : `${name}. Ouvrir les travaux`;
+        if (waiting > 0) parts.push(`${things(waiting)} ${waiting === 1 ? 'attend' : 'attendent'} votre retour`);
+        if (running > 0) parts.push(`${waiting > 0 ? (running === 1 ? 'une' : running) : things(running)} ${running === 1 ? 'tourne' : 'tournent'}`);
+        return parts.length ? `${name}. ${parts.join(', ')}. Réglages rapides` : `${name}. Réglages rapides`;
     },
     waitingWord: (n: number) => `${waits(n)} votre retour`,
     runningWords: (n: number) => `${n} en cours`,
@@ -52,7 +52,7 @@ const fr: PartialTranslation<typeof ru> = {
             { text: 'Une table pour le premier soir', state: 'pending' as const },
             { text: 'Réserver et payer', state: 'pending' as const },
         ],
-        boardLead: 'DiVi',
+        boardLead: 'Deevi',
         boardPerson: 'Léna',
         windows: 'Fenêtres',
         openWindow: 'Ouvrir une fenêtre',
@@ -64,8 +64,8 @@ const fr: PartialTranslation<typeof ru> = {
         confirmTitle: 'Déconnecter Telegram ?',
         confirmText: 'DuoWave cessera de vous écrire et de prendre des tâches là-bas. Vous pourrez le reconnecter à tout moment.',
         chips: ['Habituel', 'Plus court', 'Plus de détails', 'Avec de l’humour', 'Plus strict'],
-        segments: ['Bureau', 'Liste', 'Catalogue'],
-        filters: ['Tous', 'Sur le bureau', 'Faits par vous'],
+        segments: ['Desk', 'Liste', 'Catalogue'],
+        filters: ['Toutes', 'Sur le Desk', 'Faites par vous'],
         chip: 'widget',
     },
 };

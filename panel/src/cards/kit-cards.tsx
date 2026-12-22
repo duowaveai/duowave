@@ -13,7 +13,7 @@ import { Button, ChipButton, Chips, IconButton, Section, Segments } from '../kit
 import { FileThumb } from '../kit/file-thumb';
 import { PanelContext, type PanelState } from '../shell/context';
 import { useTheme } from '../shell/theme';
-import { inkOf, LookLayers, lookOf } from './look';
+import { deskLookOf, DeskLookLayers, lookOf } from './look';
 import { fitsInline, PeekParts, PlacedParts, ResultLine, TimerLine, TimerTapContext, type ChatTimerCard } from './line-card';
 import { CardMediaContext, CardParts, type CardData, type CardMedia, type PictureRef } from './parts';
 import { inPlace } from './place-words';
@@ -178,9 +178,12 @@ function More() {
     return <IconButton label={tr.cards.kit.more} icon={KDots} kind="plain" size={16} class="k-kitc-more" />;
 }
 
-/** The desk: the card's own drawing, painted with its `look` when it has one. */
+/**
+ * The desk: the card's own drawing, painted when its `look` means something there, a sky or a picture
+ * (docs/plans/desk-widgets.md, decision 7); its colours and a decorative scene are not drawn on the desk.
+ */
 function DeskCell({ card }: { card: CardData }) {
-    const look = lookOf(card.look);
+    const look = deskLookOf(lookOf(card.look));
     if (!look) {
         return (
             <div class="k-card k-kitc-desk">
@@ -190,10 +193,10 @@ function DeskCell({ card }: { card: CardData }) {
     }
     const { look: _look, ...parts } = card;
     return (
-        <div class="k-cards-painted k-kitc-desk">
-            <LookLayers app="kit" look={look} />
+        <div class="k-cards-painted is-desk k-kitc-desk">
+            <DeskLookLayers app="kit" look={look} />
             <div class="k-cards-painted-body">
-                <CardParts card={parts} tap={noTap} ink={inkOf(look).ink} />
+                <CardParts card={parts} tap={noTap} ink="light" />
             </div>
         </div>
     );

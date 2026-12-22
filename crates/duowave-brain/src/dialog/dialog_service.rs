@@ -5,7 +5,7 @@
 //! it); `with_error_phrase` turns a failure before any phrase into the spoken error phrase.
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -28,8 +28,9 @@ use super::llm::{
     SpokenFailure, ToolCall, ToolCallCut, ToolChoice, ToolResult,
 };
 use super::persona_service::PersonaService;
-use super::phrase_splitter::PhraseSplitter;
+use super::phrase_splitter::{Cut, PhraseSplitter};
 use super::system_prompt::time_context;
+use super::voice_part::{Aloud, VoiceGate};
 use crate::characters::catchphrases::{Catchphrases, PhraseAt, Picker};
 use crate::config::{DialogConfig, DialogProvider, ModelProfile};
 use crate::router::policy::Ask;
@@ -176,6 +177,11 @@ pub struct ToolOutcome {
     /// has no way for. The model reads `content` as before; the turn's receipt of the call is `err` (stage 6 of
     /// docs/plans/agent-first-decisions.md).
     pub refused: bool,
+    /// The act's own short line in the person's language («Таймер на 10 минут.»): what was done, as its receipt
+    /// tells it (fix 4 of docs/plans/continuous-talk-b9-fixes.md). The answer says it as it came; the model reads that
+    /// it was said and never tells an act in words of its own. None: the call has no such line — a lookup, whose
+    /// result the model puts into words.
+    pub told: Option<String>,
 }
 
 /// A window of an MCP server's tool call (MCP Apps, docs/plans/mcp-apps.md, stage 1): the view the panel opens it by
@@ -202,9 +208,9 @@ struct Outside {
 }
 
 /// How long a window's phrase marks the person's next answer: the panel says it right after.
-const OUTSIDE_PHRASE_WAIT: Duration = Duration::from_secs(60);
+const OUTSIDE_PHRASE_WAIT: Duration = crate::talk::windows::OUTSIDE_PHRASE_WAIT;
 /// How long a window's context waits for the person's next answer.
-const OUTSIDE_NOTE_WAIT: Duration = Duration::from_secs(30 * 60);
+const OUTSIDE_NOTE_WAIT: Duration = crate::talk::windows::OUTSIDE_NOTE_WAIT;
 
 impl ToolOutcome {
     pub fn error(content: impl Into<String>) -> ToolOutcome {
@@ -222,6 +228,13 @@ impl ToolOutcome {
     /// Words for the model of a call that did nothing (`refused`).
     pub fn refused(content: impl Into<String>) -> ToolOutcome {
         ToolOutcome { content: content.into(), refused: true, ..ToolOutcome::default() }
+    }
+
+    /// The same with the act's own line (`told`); an empty line is none.
+    pub fn telling(self, line: impl Into<String>) -> ToolOutcome {
+        let line = line.into();
+        let told = Some(line.trim().to_string()).filter(|line| !line.is_empty());
+        ToolOutcome { told, ..self }
     }
 }
 
@@ -391,6 +404,8 @@ pub struct Called {
     pub failed: Option<&'static str>,
     /// What the model read of it: the result, or why not.
     pub result: String,
+    /// The act's own line the answer said of it (`ToolOutcome::told`).
+    pub told: Option<String>,
 }
 
 impl Called {
@@ -402,7 +417,13 @@ impl Called {
         } else {
             None
         };
-        Called { name: call.name.clone(), input: call.input.clone(), failed, result: ran.result.content.clone() }
+        Called {
+            name: call.name.clone(),
+            input: call.input.clone(),
+            failed,
+            result: ran.result.content.clone(),
+            told: ran.told.clone(),
+        }
     }
 
     /// A call of a round that had to end in words: it never ran.
@@ -412,12 +433,31 @@ impl Called {
             input: call.input.clone(),
             failed: Some("not_run"),
             result: NOT_RUN_LAST.into(),
+            told: None,
         }
     }
 }
 
 /// Why a call of the last round, words only, did nothing.
 const NOT_RUN_LAST: &str = "not run: the answer had to end in words";
+
+/// How acts are told (fix 4 of docs/plans/continuous-talk-b9-fixes.md): by their receipts' own lines, never in the
+/// model's words. In the stable instructions of every answer offered tools.
+pub const ACTS_TOLD: &str = "What your tools do is told to the person by DuoWave itself: a call that acts brings back \
+its own short line, and that line is said as it came. Never say in your own words that something was done, set, sent, \
+saved, started or found just now. A result marked as said to the person was said already: do not say it again. When \
+a call's result has no such line, tell only what the result itself says. Add only what the person still needs to \
+hear, and nothing when there is nothing to add.";
+
+/// What the model reads of a call whose own line was said (`ToolOutcome::told`): its result, marked as said.
+fn told_note(content: &str, line: &str) -> String {
+    let said = format!("(said to the person already, by DuoWave: «{line}»)");
+    if content.trim().is_empty() || content.trim() == line.trim() {
+        said
+    } else {
+        format!("{content}\n{said}")
+    }
+}
 /// Who decides before a round whether it is the last.
 pub type BeforeBy = Arc<dyn Fn(&Before) -> bool + Send + Sync>;
 /// Who hears that a round's calls run long, by their names, and whether anything was said.
@@ -566,6 +606,120 @@ pub struct DialogContext {
     /// The message's pictures (docs/plans/chat-attach.md, section 8): they go with the question only to a model that
     /// sees them; a blind one gets `Pictures::blind` in place of the question.
     pub pictures: Option<Pictures>,
+    /// Where the answer's phrases leave the model's text each was cut from (`AsWritten`): a talk that shows the answer
+    /// on a screen puts it together as written, line breaks and Markdown kept. None — the phrases only.
+    pub written: Option<AsWritten>,
+    /// How much of the answer is said aloud (dialog/voice_part.rs): all of it by default; on a screen, its first part
+    /// (the rest is only shown), or all of it retold when the person asked. Only with `written`: the talk that reads
+    /// it tells said pieces from shown ones.
+    pub aloud: Aloud,
+    /// The language of the person's phrase, as it was decided where the phrase came in (layer 6 of
+    /// docs/plans/continuous-talk-b9-fixes.md): the answer is asked in it by name. None — in the language of the
+    /// person's last message.
+    pub language: Option<String>,
+}
+
+/// The model's text behind each phrase of an answer (`Cut`), in the order the phrases are said: the phrases stay
+/// cleaned for a voice, and a screen gets the answer as the model wrote it (`Writing`). Shared by the answer's stream
+/// and the talk that reads it; two contexts are equal when they share one.
+#[derive(Clone, Default)]
+pub struct AsWritten(Arc<Mutex<VecDeque<Cut>>>);
+
+impl AsWritten {
+    pub fn new() -> AsWritten {
+        AsWritten::default()
+    }
+
+    fn put(&self, cut: Cut) {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push_back(cut);
+    }
+
+    /// The piece of the phrase `spoken`, when the next one waiting is it; none for a phrase said apart from the
+    /// model's text (a catchphrase, a failure's words), which leaves the queue as it is.
+    pub fn take(&self, spoken: &str) -> Option<Cut> {
+        let mut cuts = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if cuts.front().is_some_and(|cut| cut.spoken == spoken) {
+            return cuts.pop_front();
+        }
+        None
+    }
+}
+
+impl PartialEq for AsWritten {
+    fn eq(&self, other: &AsWritten) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for AsWritten {}
+
+impl std::fmt::Debug for AsWritten {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AsWritten")
+    }
+}
+
+/// A piece of an answer as a talk tells it: the model's text it shows, and what the voice says of it — none for a
+/// piece only shown (a screen's details, dialog/voice_part.rs).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Piece {
+    pub written: String,
+    pub voice: Option<String>,
+}
+
+/// An answer put together as the model wrote it, phrase by phrase (`AsWritten`): what a screen shows and the chat keeps
+/// (`text`), and apart from it what the voice says (`voice`).
+#[derive(Debug, Default)]
+pub struct Writing {
+    written: Option<AsWritten>,
+    text: String,
+    voice: Vec<String>,
+}
+
+impl Writing {
+    pub fn new(written: Option<AsWritten>) -> Writing {
+        Writing { written, text: String::new(), voice: Vec::new() }
+    }
+
+    /// The piece of the phrase `spoken`, now part of the answer: the model's own text and what of it is said, or else
+    /// the phrase itself after a space, said.
+    pub fn piece(&mut self, spoken: &str) -> Piece {
+        let own = self.written.as_ref().and_then(|written| written.take(spoken));
+        let piece = match own {
+            Some(cut) => Piece { voice: cut.aloud.then_some(cut.spoken), written: cut.written },
+            None => {
+                let written = if self.text.is_empty() || self.text.ends_with(char::is_whitespace) {
+                    spoken.to_string()
+                } else {
+                    format!(" {spoken}")
+                };
+                Piece { written, voice: Some(spoken.to_string()) }
+            }
+        };
+        self.text.push_str(&piece.written);
+        if let Some(voice) = &piece.voice {
+            self.voice.push(voice.clone());
+        }
+        piece
+    }
+
+    /// A piece already written (it came with its phrase from elsewhere), and what of it was said.
+    pub fn add(&mut self, piece: &str, voice: Option<&str>) {
+        self.text.push_str(piece);
+        if let Some(voice) = voice.filter(|voice| !voice.is_empty()) {
+            self.voice.push(voice.to_string());
+        }
+    }
+
+    /// The answer so far, as written.
+    pub fn text(&self) -> &str {
+        self.text.trim()
+    }
+
+    /// What the voice has said of it so far.
+    pub fn voice(&self) -> String {
+        self.voice.join(" ")
+    }
 }
 
 /// A question's pictures, and the question as a model that does not see them gets it (their names and places only).
@@ -627,6 +781,8 @@ struct Ran {
     opens: Vec<LlmTool>,
     /// It did nothing (`ToolOutcome::refused`).
     refused: bool,
+    /// The act's own line, when it went through (`ToolOutcome::told`).
+    told: Option<String>,
 }
 
 /// Phrases of an answer: cut as the text comes, said through the stream, kept for the history — a ready phrase as
@@ -634,6 +790,12 @@ struct Ran {
 struct Speaker<'a> {
     yielder: &'a Yielder<anyhow::Result<String>>,
     splitter: PhraseSplitter,
+    /// Where each phrase's written text goes (`DialogContext::written`).
+    written: Option<AsWritten>,
+    /// What is said and what only shown (`DialogContext::aloud`), with `written` only.
+    gate: Option<VoiceGate>,
+    /// A round ended (its text flushed): the next round's text starts a paragraph of its own when it would run on.
+    round_ended: bool,
     said: Vec<String>,
     kept: Vec<String>,
     /// A catchphrase said just before the first phrase of the answer — never alone: an answer that fails before its
@@ -643,7 +805,22 @@ struct Speaker<'a> {
 
 impl<'a> Speaker<'a> {
     fn new(yielder: &'a Yielder<anyhow::Result<String>>) -> Speaker<'a> {
-        Speaker { yielder, splitter: PhraseSplitter::new(), said: Vec::new(), kept: Vec::new(), opening: None }
+        Speaker {
+            yielder,
+            splitter: PhraseSplitter::new(),
+            written: None,
+            gate: None,
+            round_ended: false,
+            said: Vec::new(),
+            kept: Vec::new(),
+            opening: None,
+        }
+    }
+
+    /// The same, leaving each phrase's written text where the context says, said or only shown as it says.
+    fn writing(yielder: &'a Yielder<anyhow::Result<String>>, context: &DialogContext) -> Speaker<'a> {
+        let gate = context.written.as_ref().map(|_| VoiceGate::new(context.aloud));
+        Speaker { written: context.written.clone(), gate, ..Speaker::new(yielder) }
     }
 
     /// The history keeps `fact` in place of what was said since `from` (a length of `kept`).
@@ -653,15 +830,48 @@ impl<'a> Speaker<'a> {
     }
 
     async fn push(&mut self, text: &str) {
-        for phrase in self.splitter.push(text) {
-            self.say(phrase).await;
+        for cut in self.splitter.push_cuts(text) {
+            self.say_cut(cut).await;
         }
     }
 
     async fn flush(&mut self) {
-        for phrase in self.splitter.flush() {
-            self.say(phrase).await;
+        for cut in self.splitter.flush_cuts() {
+            self.say_cut(cut).await;
         }
+        self.round_ended = true;
+    }
+
+    /// A phrase with its written text: the text goes where the talk reads it, then the phrase is said — or, a piece
+    /// only shown, handed on for the talk to show.
+    async fn say_cut(&mut self, mut cut: Cut) {
+        let Some(written) = self.written.clone() else { return self.say(cut.spoken).await };
+        if std::mem::take(&mut self.round_ended)
+            && !self.said.is_empty()
+            && !cut.written.starts_with(char::is_whitespace)
+        {
+            cut.written.insert_str(0, "\n\n");
+        }
+        let cuts = match self.gate.as_mut() {
+            Some(gate) => gate.pass(cut),
+            None => vec![cut],
+        };
+        for cut in cuts {
+            let spoken = cut.spoken.clone();
+            written.put(cut);
+            self.say(spoken).await;
+        }
+    }
+
+    /// The answer is over: the voice says its details are in the chat when it left some out. Said, and not the
+    /// model's: the history keeps the answer without it.
+    async fn finish(&mut self) {
+        let Some(cut) = self.gate.as_mut().and_then(VoiceGate::end) else { return };
+        let Some(written) = self.written.clone() else { return };
+        let spoken = cut.spoken.clone();
+        written.put(cut);
+        self.said.push(spoken.clone());
+        self.yielder.send(Ok(spoken)).await;
     }
 
     async fn say(&mut self, phrase: String) {
@@ -761,12 +971,15 @@ fn run_tool(
             kept: None,
             opens: Vec::new(),
             refused: false,
+            told: None,
         };
         if let Some(content) = refused {
             return failed(id, content);
         }
         match tokio::spawn(run(call, cancel)).await {
             Ok(Ok(outcome)) => Ran {
+                // A line tells an act done: a call that failed or did nothing has none.
+                told: outcome.told.filter(|_| !outcome.is_error && !outcome.refused && !outcome.spoken),
                 result: ToolResult { id, content: outcome.content, is_error: outcome.is_error },
                 tainted: outcome.tainted,
                 spoken: outcome.spoken && !outcome.is_error,
@@ -821,6 +1034,19 @@ pub type CatchphraseSource = Arc<dyn Fn() -> Option<Catchphrases> + Send + Sync>
 const ANSWER_LANGUAGE: &str = "Answer in the language of the person's last message, whatever the language of your \
      character and of earlier messages.";
 
+/// `ANSWER_LANGUAGE` with the phrase's language by name: a short phrase among Russian history, Russian work titles and
+/// a Russian character pulled the model to Russian (the owner's check 83 of 20.12: «Thank you.» got a Russian answer).
+fn answer_language(language: Option<&str>) -> String {
+    match language.and_then(crate::locale::normalize) {
+        Some(code) => format!(
+            "Answer in {}, the language of the person's last message, whatever the language of your character and \
+             of earlier messages.",
+            crate::locale::english_name(&code)
+        ),
+        None => ANSWER_LANGUAGE.to_string(),
+    }
+}
+
 /// Whether a catchphrase is in the letters of the question: a Russian one is not said after a Hindi or an English
 /// answer (07.12). Letters that are neither Cyrillic nor Latin count as one kind.
 fn same_letters(catchphrase: &str, question: &str) -> bool {
@@ -842,6 +1068,8 @@ pub type UsageSink = crate::router::UsageSink;
 /// A spoken answer's output limit (docs/plans/audio-interface.md, the owner's decision 14): a few sentences fit
 /// easily, a runaway does not.
 pub const SPEECH_MAX_TOKENS: u32 = 600;
+/// An answer a screen shows, its first part said (dialog/voice_part.rs): room for its details.
+pub const SCREEN_MAX_TOKENS: u32 = 1500;
 
 /// What a conversation's model hears when its turn ran out of the spoken answer's limit in a tool call (a long wish
 /// in `work_start`): the call did not run, the model tries again shorter.
@@ -1188,6 +1416,13 @@ impl DialogService {
     /// «Чутьё»'s setting, asked as it is. None: the seat «Чутьё», where the fast model stands until the router's table
     /// names another (R2). The deal goes under `key` (`sense:<kind>`), so «Расход» shows what the judge and
     /// «Распределитель» cost.
+    /// The model «Чутьё»'s seat stands on now: the fast profile's (a router table that names others for the seat is
+    /// not read). A check of the seat is of this model (`sense_models::check_seat`). None: no model is chosen.
+    pub fn sense_seat(&self) -> Option<crate::settings::definitions::BrainPick> {
+        let slot = self.brain.slot(ModelProfile::Fast)?;
+        Some(crate::settings::definitions::BrainPick { provider: slot.provider, model: slot.model })
+    }
+
     pub async fn sense(
         &self,
         small: Option<&crate::settings::definitions::BrainPick>,
@@ -1636,7 +1871,7 @@ impl DialogService {
         steer: &Steer,
         y: &Yielder<anyhow::Result<String>>,
     ) -> anyhow::Result<()> {
-        let mut speaker = Speaker::new(y);
+        let mut speaker = Speaker::writing(y, context);
         // The character's catchphrase now and then, word for word: at the start — just before the first phrase; at
         // the end — after the last, once the answer is whole. Never told to the model.
         let catchphrase = self.catchphrase(context).filter(|(text, _)| same_letters(text, question));
@@ -2021,6 +2256,22 @@ impl DialogService {
                 }
                 break;
             }
+            // Acts are told by their receipts' own lines (fix 4 of docs/plans/continuous-talk-b9-fixes.md): each said
+            // as it came, once, in the calls' order; the model reads that it was said, the history keeps it marked as
+            // ours, not the model's words.
+            let mut outcomes = outcomes;
+            let mut told: Vec<String> = Vec::new();
+            for outcome in outcomes.iter_mut() {
+                let Some(line) = outcome.told.take() else { continue };
+                if !told.contains(&line) {
+                    let from = speaker.kept.len();
+                    speaker.push(&line).await;
+                    speaker.flush().await;
+                    speaker.keep_instead(from, &format!("({line})"));
+                    told.push(line.clone());
+                }
+                outcome.result.content = told_note(&outcome.result.content, &line);
+            }
             let tainted = outcomes.iter().any(|outcome| outcome.tainted);
             // What the calls opened is offered from the next round on.
             for opened in outcomes.iter().flat_map(|outcome| outcome.opens.iter()) {
@@ -2036,6 +2287,7 @@ impl DialogService {
             take_inbox(&mut messages, &mut rounds, &mut deadline);
         }
         speaker.flush().await;
+        speaker.finish().await;
         if let Some((text, PhraseAt::End)) = catchphrase {
             if !speaker.said.is_empty() {
                 speaker.say(text).await;
@@ -2136,7 +2388,7 @@ impl DialogService {
         let service = self.clone();
         generate(move |y| async move {
             let request = service.request(&slot, &key, &messages, &context, offer.as_ref());
-            let mut speaker = Speaker::new(&y);
+            let mut speaker = Speaker::writing(&y, &context);
             tally.asking();
             let mut events = service.round(&slot, request, cancel.clone(), Until::Phrase);
             while let Some(event) = events.next().await {
@@ -2151,6 +2403,7 @@ impl DialogService {
                 }
             }
             speaker.flush().await;
+            speaker.finish().await;
             tally.end(Outcome::Ok);
             service.remember_turn(&key, &question, &speaker.answer(), None);
         })
@@ -2212,9 +2465,16 @@ impl DialogService {
         let desk = context.desk.clone().filter(|desk| !desk.is_empty() && !own_system);
         // A character's text in one language and a phrase in another: the model kept the character's (an English
         // phrase to a Russian character got a Russian answer, 07.12). Not for an instruction of its own.
-        let language = (!own_system).then(|| ANSWER_LANGUAGE.to_string());
+        let language = (!own_system).then(|| answer_language(context.language.as_deref()));
+        // How much of it is said aloud: a screen's answer puts its speech first and marks its details.
+        let aloud = match context.aloud {
+            Aloud::First if context.written.is_some() && !own_system => Some(super::voice_part::SCREEN_ANSWER),
+            Aloud::Retold if context.written.is_some() && !own_system => Some(super::voice_part::RETOLD_ANSWER),
+            _ => None,
+        }
+        .map(str::to_string);
         let tail: Vec<String> =
-            [Some(time_context(Utc::now(), context.timezone.as_deref())), now, recent, desk, facts, language]
+            [Some(time_context(Utc::now(), context.timezone.as_deref())), now, recent, desk, facts, language, aloud]
                 .into_iter()
                 .flatten()
                 .collect();
@@ -2224,6 +2484,13 @@ impl DialogService {
         let system = match offer.and_then(|offer| offer.instructions.as_deref()).filter(|text| !text.is_empty()) {
             Some(instructions) => format!("{base}\n\n{instructions}"),
             None => base,
+        };
+        // An answer offered tools: acts are told by their receipts' lines, never in its words. Not for an instruction
+        // of its own (the workshop's).
+        let system = if offer.is_some_and(|offer| !offer.tools.is_empty()) && !own_system {
+            format!("{system}\n\n{ACTS_TOLD}")
+        } else {
+            system
         };
         // The memory's wake-up and how to use its tools: in the stable part, so a provider caches it with the
         // character. Not for an instruction of its own (the workshop's).
@@ -2672,7 +2939,7 @@ pub mod tests {
     /// An OpenAI-compatible chat: streams `reply` in small deltas after `delay_ms` (or calls the tools) and records
     /// the requests.
     #[derive(Clone, Default)]
-    struct Chat {
+    pub(crate) struct Chat {
         requests: Arc<Mutex<Vec<Value>>>,
         reply: Arc<Mutex<String>>,
         delay_ms: Arc<AtomicU64>,
@@ -2681,11 +2948,11 @@ pub mod tests {
         calls: Arc<Mutex<Vec<(String, Value)>>>,
         /// Call the tools on every request that offers them and allows calls, not only the first.
         always: Arc<AtomicBool>,
-        url: String,
+        pub(crate) url: String,
     }
 
     impl Chat {
-        fn reply(&self, text: &str) {
+        pub(crate) fn reply(&self, text: &str) {
             *self.reply.lock().unwrap() = text.into();
         }
 
@@ -2694,7 +2961,7 @@ pub mod tests {
                 calls.iter().map(|(name, arguments)| (name.to_string(), arguments.clone())).collect();
         }
 
-        fn last(&self) -> Value {
+        pub(crate) fn last(&self) -> Value {
             self.requests.lock().unwrap().last().cloned().unwrap()
         }
 
@@ -2733,7 +3000,7 @@ pub mod tests {
         ([("content-type", "text/event-stream")], out).into_response()
     }
 
-    async fn chat() -> Chat {
+    pub(crate) async fn chat() -> Chat {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let chat = Chat { url: format!("http://{}/v1", listener.local_addr().unwrap()), ..Chat::default() };
         let app = axum::Router::new().route("/v1/chat/completions", post(completions)).with_state(chat.clone());
@@ -2741,7 +3008,7 @@ pub mod tests {
         chat
     }
 
-    fn config(url: Option<&str>) -> DialogConfig {
+    pub(crate) fn config(url: Option<&str>) -> DialogConfig {
         let mut config =
             Config::for_tests(&Env::from_pairs([("DIALOG_PROVIDER", "openai"), ("LLM_MODEL", "test-llm")])).dialog;
         config.base_url = url.map(str::to_string);
@@ -2760,7 +3027,7 @@ pub mod tests {
         Arc::new(PersonaService::new(&config(None), db, settings, events).unwrap())
     }
 
-    fn dialog(config: DialogConfig) -> Arc<DialogService> {
+    pub(crate) fn dialog(config: DialogConfig) -> Arc<DialogService> {
         Arc::new(DialogService::new(config, personas(), None))
     }
 
@@ -3021,6 +3288,22 @@ pub mod tests {
         assert!(!service.instructions("device-7", &workshop, &[], None).1.contains(note));
     }
 
+    /// Layer 6 of docs/plans/continuous-talk-b9-fixes.md (the owner's check 83 of 20.12: «Thank you.» got a Russian
+    /// answer among Russian history and a Russian character): the phrase's language is named in the instructions'
+    /// changing part; with none known, the rule says «the language of the person's last message».
+    #[test]
+    fn the_phrase_s_language_is_named_for_the_answer() {
+        let service = dialog(config(None));
+        let english = DialogContext { language: Some("en".into()), ..DialogContext::default() };
+        let (system, tail) = service.instructions("device-7", &english, &[], None);
+        assert!(tail.contains("Answer in English, the language of the person's last message"), "{tail}");
+        assert!(!system.contains("Answer in English"), "the cached part stays the same");
+        let (_, tail) = service.instructions("device-7", &DialogContext::default(), &[], None);
+        assert!(tail.contains(ANSWER_LANGUAGE), "{tail}");
+        let workshop = DialogContext { system: Some("Пиши код.".into()), ..english };
+        assert!(!service.instructions("device-7", &workshop, &[], None).1.contains("Answer in"), "its own rules");
+    }
+
     /// A phrase in another language than the character's: the model is told to answer in the phrase's, and a
     /// catchphrase in other letters is not said after it (07.12: English and Hindi phrases to a Russian character).
     #[tokio::test]
@@ -3088,10 +3371,8 @@ pub mod tests {
         assert_eq!(
             messages,
             [
-                json!({"role": "user", "content": "три варианта ужина на пятницу"}),
-                json!({"role": "assistant", "content": format!(
-                    "Паста с курицей, запечённый лосось или ризотто с грибами.\n\n{games}"
-                )}),
+                json!({"role": "user", "content": format!("три варианта ужина на пятницу\n\n{games}")}),
+                json!({"role": "assistant", "content": "Паста с курицей, запечённый лосось или ризотто с грибами."}),
                 json!({"role": "user", "content": "расскажи подробнее о второй"}),
             ]
         );
@@ -3457,6 +3738,12 @@ pub mod tests {
                 backup: None,
                 first_word_ms: self.first_word_ms,
             })
+        }
+
+        /// A provider's model by name, as «Чутьё»'s small model asks one: the same script answers.
+        fn slot_of(&self, provider: &str, model: &str) -> Option<ModelSlot> {
+            let slot = self.slot(ModelProfile::Fast)?;
+            Some(ModelSlot { provider: provider.to_string(), model: model.to_string(), ..slot })
         }
 
         fn description(&self) -> String {
@@ -4265,6 +4552,67 @@ pub mod tests {
         );
     }
 
+    /// Fix 4 of docs/plans/continuous-talk-b9-fixes.md: an act is told by its receipt's own line, said as it came and
+    /// once; the model reads that it was said and its words come after; the instructions forbid claiming acts; the
+    /// history keeps the line marked as ours. A call that failed tells no line.
+    #[tokio::test]
+    async fn an_act_is_told_by_its_own_line_and_the_model_reads_that_it_was_said() {
+        let call = |id: &str, name: &str| ToolCall {
+            id: id.into(),
+            name: name.into(),
+            input: Map::new(),
+            error: None,
+            written: None,
+        };
+        let first = vec![call("c1", "set_timer"), call("c2", "set_timer"), call("c3", "send")];
+        let (llm, service) = scripted(Box::new(move |n, _| match n {
+            0 => vec![Ok(LlmEvent::Turn(AssistantTurn { tool_calls: first.clone(), ..AssistantTurn::default() }))],
+            _ => words("Скажу, когда прозвенит."),
+        }));
+        let toolbox = ToolBox::new(vec![tool("set_timer"), tool("send")], |call, _| async move {
+            Ok(match call.name.as_str() {
+                "send" => ToolOutcome { is_error: true, ..ToolOutcome::from("error: no mail") }.telling("Отправлено."),
+                _ => ToolOutcome::from("timer t1 set for 600 s").telling("Таймер на 10 минут."),
+            })
+        });
+        let said = collect(service.answer(
+            "device-42",
+            "Поставь таймер на десять минут и отправь письмо",
+            DialogContext::default(),
+            CancellationToken::new(),
+            Some(toolbox),
+        ))
+        .await;
+        assert_eq!(said, vec!["Таймер на 10 минут.", "Скажу, когда прозвенит."], "once, and none of the failed call");
+        let requests = llm.requests.lock().unwrap().clone();
+        assert!(requests[0].system.contains(ACTS_TOLD), "the rule is in the instructions of an answer with tools");
+        let results = requests[1]
+            .messages
+            .iter()
+            .find_map(|message| match message {
+                LlmMessage::Tool(results) => Some(results.clone()),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(
+            results[0].content,
+            "timer t1 set for 600 s\n(said to the person already, by DuoWave: «Таймер на 10 минут.»)"
+        );
+        assert_eq!(results[1].content, results[0].content);
+        assert_eq!(results[2].content, "error: no mail");
+
+        collect(service.answer("device-42", "Как там?", DialogContext::default(), CancellationToken::new(), None))
+            .await;
+        let requests = llm.requests.lock().unwrap();
+        assert!(!requests[2].system.contains(ACTS_TOLD), "no tools, no rule");
+        let messages = &requests[2].messages;
+        assert!(
+            messages.iter().any(|message| matches!(message, LlmMessage::Assistant(turn)
+                if turn.content == "(Таймер на 10 минут.) Скажу, когда прозвенит.")),
+            "the history keeps the line marked as ours: {messages:?}"
+        );
+    }
+
     /// Stage 6 of docs/plans/agent-first-decisions.md: the watcher hears each call of the turn with what came of it —
     /// through, an error, a refusal, or not run on the round that had to end in words — and whether the model wrote.
     #[tokio::test]
@@ -4563,6 +4911,76 @@ pub mod tests {
 
     fn answer_with(service: &Arc<DialogService>, toolbox: ToolBox) -> PhraseStream {
         service.answer("device-34", "Сделай игру", DialogContext::default(), CancellationToken::new(), Some(toolbox))
+    }
+
+    #[tokio::test]
+    async fn an_answer_s_phrases_are_cleaned_for_the_voice_and_its_written_text_keeps_the_model_s_lines() {
+        // The model writes Markdown in small deltas; the voice gets cleaned phrases, the screen the text as written.
+        let text = "**Суббота, 19 декабря**\n\n- Погода: +33, морось.\n- Ужин в **19:00**.\n\nСпокойного дня!";
+        let (_, service) = scripted(Box::new(move |_, _| {
+            let chars: Vec<char> = text.chars().collect();
+            let mut events: Vec<anyhow::Result<LlmEvent>> =
+                chars.chunks(5).map(|piece| Ok(LlmEvent::Text(piece.iter().collect()))).collect();
+            events.push(Ok(LlmEvent::Turn(AssistantTurn { content: text.into(), ..AssistantTurn::default() })));
+            events
+        }));
+        let written = AsWritten::new();
+        let context = DialogContext { written: Some(written.clone()), ..DialogContext::default() };
+        let said = collect(service.answer("device-35", "Что сегодня?", context, CancellationToken::new(), None)).await;
+        assert!(said.iter().all(|phrase| !phrase.contains('*') && !phrase.contains('\n')), "{said:?}");
+        let mut writing = Writing::new(Some(written));
+        let pieces: Vec<String> = said.iter().map(|phrase| writing.piece(phrase).written).collect();
+        assert_eq!(writing.text(), text, "the pieces join into the text as written: {pieces:?}");
+
+        // A phrase with no text behind it (a catchphrase, a failure's words) joins with a space; a context without a
+        // place for the written text answers as before.
+        writing.piece("Ну вот.");
+        assert!(writing.text().ends_with("Спокойного дня! Ну вот."), "{}", writing.text());
+        let plain = collect(service.answer(
+            "device-36",
+            "Что сегодня?",
+            DialogContext::default(),
+            CancellationToken::new(),
+            None,
+        ))
+        .await;
+        assert_eq!(plain, said);
+    }
+
+    /// The owner's decision of 19.12 (variant В, dialog/voice_part.rs): on a screen the voice says the answer's first
+    /// part and that its details are in the chat; the details are only shown, the marker line is gone, and the model
+    /// was told how to write it. With no screen everything is said, as before, and the model is told nothing new.
+    #[tokio::test]
+    async fn on_a_screen_the_voice_says_the_first_part_and_the_details_are_only_shown() {
+        let text =
+            "Нашла три рейса, дешевле всего во вторник.\n\n[details]\n\n- **Вт**, 8:10 — 4 200 ₽\n- Ср, 9:30 — 5 100 ₽";
+        let (llm, service) = scripted(Box::new(move |_, _| {
+            let chars: Vec<char> = text.chars().collect();
+            let mut events: Vec<anyhow::Result<LlmEvent>> =
+                chars.chunks(6).map(|piece| Ok(LlmEvent::Text(piece.iter().collect()))).collect();
+            events.push(Ok(LlmEvent::Turn(AssistantTurn { content: text.into(), ..AssistantTurn::default() })));
+            events
+        }));
+        let written = AsWritten::new();
+        let context = DialogContext { written: Some(written.clone()), aloud: Aloud::First, ..DialogContext::default() };
+        let phrases =
+            collect(service.answer("device-37", "Найди рейсы", context, CancellationToken::new(), None)).await;
+        let mut writing = Writing::new(Some(written));
+        let pieces: Vec<Piece> = phrases.iter().map(|phrase| writing.piece(phrase)).collect();
+        assert_eq!(writing.voice(), "Нашла три рейса, дешевле всего во вторник. Подробности в чате.", "{pieces:?}");
+        assert_eq!(writing.text(), text.replace("[details]\n", ""), "{pieces:?}");
+        assert!(pieces.iter().any(|piece| piece.voice.is_none() && piece.written.contains("8:10")), "{pieces:?}");
+        let asked = format!("{:?}", llm.requests.lock().unwrap()[0]);
+        assert!(asked.contains("[details]"), "the model is told how a screen's answer goes");
+
+        let written = AsWritten::new();
+        let context = DialogContext { written: Some(written.clone()), ..DialogContext::default() };
+        let phrases =
+            collect(service.answer("device-38", "Найди рейсы", context, CancellationToken::new(), None)).await;
+        let mut writing = Writing::new(Some(written));
+        assert!(phrases.iter().map(|phrase| writing.piece(phrase)).all(|piece| piece.voice.is_some()));
+        assert!(writing.voice().contains("8:10") && !writing.voice().contains("чате"), "{}", writing.voice());
+        assert!(!format!("{:?}", llm.requests.lock().unwrap()[1]).contains("[details]"));
     }
 
     #[tokio::test(start_paused = true)]

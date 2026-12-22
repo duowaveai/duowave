@@ -4,9 +4,6 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/fitting';
 
 const uk: PartialTranslation<typeof ru> = {
-    widthNarrow: 'Вузький',
-    widthNormal: 'Звичайний',
-    widthWide: 'Широкий',
 
     // willBe
     willWidget: 'віджет на головному екрані',
@@ -38,17 +35,16 @@ const uk: PartialTranslation<typeof ru> = {
     draftNothingInstalled: 'чернетка · нічого не встановлено',
     agentStillWorking: 'агент ще працює',
     openCode: 'Відкрити код',
-    widthLabel: 'Ширина віджета',
     standWindow: 'вікно додатка, на прикладі',
     standWidget: 'так він розташується на головному екрані',
+    standSizes: 'встане у позначеному розмірі',
+    sizeLabel: 'Розмір віджета',
+    landsInSize: 'встане так',
+    orLikeSize: '«зроби великим»',
     standSample: 'приклад даних',
     collapse: 'Згорнути',
     expand: 'Розгорнути',
-    // Two looks of a card and "Another look" of a window (docs/plans/widgets-apps.md)
-    standLooks: 'два вигляди, виберіть один',
-    looksLabel: 'Вигляд картки',
-    lookPlain: 'Просто, в темі',
-    lookDressy: 'Вишукано',
+    // "Another look" of a window (docs/plans/widgets-apps.md)
     otherLook: 'Інший вигляд',
     otherLookBusy: 'Агент робить інший вигляд…',
     otherLookAsk: 'Зроби цьому вікну інший вигляд, не схожий на теперішній. Дані й те, що робить вікно, залиш як є.',
@@ -99,12 +95,12 @@ const uk: PartialTranslation<typeof ru> = {
     keyByHandBold: 'вставте його вручну',
     orLike: 'Або так: ',
     orLikeSay: (title: string) => `«${title} — …»`,
-    orLikeWider: '«зроби ширше»',
     redoEllipsis: 'Переробити…',
     toDrafts: 'До чернеток',
     pasteKey: 'Вставити ключ',
     onlyPhrases: 'Лише фрази',
     toDesk: 'На головний екран',
+    toScreen: 'На робочий стіл',
     enable: 'Увімкнути',
     tryOnSpeaker: 'Проба на колонці…',
     tryOnVoice: 'Проба…',
@@ -112,17 +108,17 @@ const uk: PartialTranslation<typeof ru> = {
     /** What is said to the buttons here (docs/plans/voice-creation.md, principle 2). Other languages go to «Чуття» (widgets-apps.md, §4). */
     voice: {
         toDesk: ['на головний екран', 'постав'],
+        toScreen: ['на робочий стіл'],
         park: ['до чернеток'],
         redo: ['перероби', 'переробити'],
         onlyPhrases: ['лише фрази'],
         tryIt: ['спробуй', 'спробувати'],
-        narrow: ['вузький', 'зроби вже'],
-        normal: ['звичайний'],
-        wide: ['широкий', 'зроби ширше'],
+        sizeSmall: ['маленький', 'зроби маленьким'],
+        sizeWide: ['широкий', 'зроби широким'],
+        sizeTall: ['високий', 'зроби високим'],
+        sizeLarge: ['великий', 'зроби великим'],
         cancel: ['скасувати'],
         otherLook: ['інший вигляд'],
-        plain: ['просто в темі', 'в темі', 'простіше'],
-        dressy: ['вишукано', 'вишуканіше'],
     },
 };
 

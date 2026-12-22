@@ -39,9 +39,61 @@ pub fn follow(app: &AppHandle) {
             let port = gateway.status().port;
             let Some(core) = core else {
                 show_on_main(&app, Vec::new(), port);
+                floats_on_main(&app, Vec::new(), port, false);
                 continue;
             };
             core.screen.set_available(true);
+            // Desk widgets on the screen (floats.rs): the list this computer kept goes back to the gateway, without the
+            // agents' cards deleted meanwhile, then the same watch as the windows', a list of their own.
+            let kept = duowave::panel::desk::still_there(&core.db, crate::floats::saved(&app));
+            core.screen.restore_floats(kept);
+            let mut floats = core.screen.subscribe_floats();
+            {
+                let (app, generation) = (app.clone(), generation.clone());
+                tauri::async_runtime::spawn(async move {
+                    let first = floats.borrow_and_update().clone();
+                    floats_on_main(&app, first, port, true);
+                    while floats.changed().await.is_ok() {
+                        if generation.load(Ordering::SeqCst) != mine {
+                            return;
+                        }
+                        let list = floats.borrow_and_update().clone();
+                        floats_on_main(&app, list, port, true);
+                    }
+                });
+            }
+            // A widget's «···» or right click: the system's menu at its window (floats.rs).
+            let mut menus = core.screen.subscribe_menu();
+            menus.mark_unchanged();
+            {
+                let (app, generation) = (app.clone(), generation.clone());
+                tauri::async_runtime::spawn(async move {
+                    while menus.changed().await.is_ok() {
+                        if generation.load(Ordering::SeqCst) != mine {
+                            return;
+                        }
+                        let asked = menus.borrow_and_update().1.clone();
+                        let handle = app.clone();
+                        let _ = app.run_on_main_thread(move || crate::floats::menu(&handle, &asked));
+                    }
+                });
+            }
+            // A widget on the screen opens a place of the panel: the main window shows it (floats.rs).
+            let mut asked = core.screen.subscribe_go();
+            asked.mark_unchanged();
+            {
+                let (app, generation) = (app.clone(), generation.clone());
+                tauri::async_runtime::spawn(async move {
+                    while asked.changed().await.is_ok() {
+                        if generation.load(Ordering::SeqCst) != mine {
+                            return;
+                        }
+                        let place = asked.borrow_and_update().1.clone();
+                        let handle = app.clone();
+                        let _ = app.run_on_main_thread(move || crate::floats::go(&handle, &place));
+                    }
+                });
+            }
             let mut changes = core.screen.subscribe();
             let (app, generation) = (app.clone(), generation.clone());
             tauri::async_runtime::spawn(async move {
@@ -65,6 +117,12 @@ pub fn follow(app: &AppHandle) {
 fn show_on_main(app: &AppHandle, windows: Vec<Window>, port: u16) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || show(&handle, &windows, port));
+}
+
+/// The widgets' windows on the main thread, as `show_on_main`; `keep` writes the gateway's list down (floats.rs).
+fn floats_on_main(app: &AppHandle, list: Vec<duowave::screen::floats::Float>, port: u16, keep: bool) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || crate::floats::show(&handle, &list, port, keep));
 }
 
 /// The app's windows as the list says: the ones it lost close, new ones open, cascaded.

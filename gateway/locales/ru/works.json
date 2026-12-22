@@ -35,6 +35,8 @@
   "whole_answer": "Весь ответ",
   "panel_shows_this": "Эту карточку целиком показывает пульт.",
   "time_s_up": "Время вышло",
+  "not_finished": "Не доделано",
+  "on_hold": "На паузе",
   "paused_left_left": "На паузе, осталось {left}",
   "name_timer": "Таймер «{name}»",
   "timer_for_duration": "Таймер на {duration}",
@@ -63,6 +65,8 @@
   "run_command": "выполнить команду",
   "allowed_without_asking": "Разрешено без вопроса: {what}",
   "not_allowed_by": "Не разрешено настройкой «Что ему можно»: {what}",
+  "allowed_without_asking_plain": "Разрешено без вопроса.",
+  "not_allowed_by_plain": "Не разрешено настройкой «Что ему можно».",
   "agent_was_disconnected": "Агента отключили.",
   "agent_took_more": "Агент отвечал дольше трёх часов.",
   "agent_does_not": "Агент не отвечает по своему адресу.",
@@ -340,5 +344,8 @@
   "dangerous_git_or": "Опасная команда git или rm",
   "sends_files_out": "Отправляет файлы наружу",
   "same_command_fails": "Одна и та же команда падает больше пяти раз подряд",
-  "there_is_no_such_rule": "Такого правила нет."
+  "there_is_no_such_rule": "Такого правила нет.",
+  "system_cannot": "Эта система так не умеет.",
+  "claude_session_is_open": "Сессия ещё открыта там, где её начали. Продолжите её там.",
+  "no_terminal": "Не удалось открыть терминал: {error}"
 }

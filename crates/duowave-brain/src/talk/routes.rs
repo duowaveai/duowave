@@ -5,9 +5,9 @@
 //! - `POST /api/v1/talk {text, via?, heard?, voice?, fresh?}` — a phrase into the talk. With
 //!   `Accept: text/event-stream` the answer is a stream of events (`start`, `phrase`, `tool`, `done`, `error`), and
 //!   closing it cancels the answer; without it — `{said, by}` once the answer is whole. `via` is what opened the
-//!   phrase (`button`, `answer`, `text`); `heard` says where it was recognized (`home`, `cloud`, or
-//!   `{by, ms?, what?}`); `voice` — the computer will say the answer aloud; `fresh` — the talk starts over. The right
-//!   is the one a conversation by voice needs (`use:chat`).
+//!   phrase (`button`, `answer`, `text`, or `call`: a call in the panel); `heard` says where it was recognized (`home`,
+//!   `cloud`, or `{by, ms?, what?}`); `voice` — the computer will say the answer aloud; `fresh` — the talk starts
+//!   over. The right is the one a conversation by voice needs (`use:chat`).
 //! - `POST /api/v1/talk/speech {text, voice?}` → `audio/wav`, 16-bit mono: one phrase of the answer in the household's
 //!   own voice, for the computer's speakers. Alice's voice cannot speak here — 409 in words; so does a voice server
 //!   that is not up yet. A phrase of up to 600 characters; the same right. `voice` asks another voice for the phrase
@@ -96,6 +96,7 @@ pub fn routes<S: super::RouteNeeds>() -> Router<S> {
         .route("/api/v1/agent-first", get(agent_first))
         .route("/api/v1/agent-first/check", post(agent_first_check))
         .route("/api/v1/agent-first/small", axum::routing::put(set_agent_first_small))
+        .route("/api/v1/agent-first/aim", axum::routing::put(set_agent_first_aim))
 }
 
 /// `GET /api/v1/agents` → `{agents}`: «Кто берёт задачи» (docs/plans/agent-first.md, §4), first first.
@@ -155,9 +156,19 @@ fn agent_first_view(settings: &SettingsService) -> Value {
             (by, ms[ms.len() / 2])
         })
         .collect();
-    let small = crate::dialog::sense_models::SenseModels::of(settings).small.map(|small| {
+    let models = crate::dialog::sense_models::SenseModels::of(settings);
+    // `act` of the small model (docs/plans/continuous-talk-b9.md, step 2; `aim` of Б5 before it): its mode now, and its
+    // own check. The panel reads it as `aim`, the switch «Фразы при задачах».
+    let aim = models.mode(crate::sense::By::Small, crate::sense::Kind::Act);
+    let small = models.small.map(|small| {
         let check = small.check.clone().filter(|check| check.of(&small));
-        serde_json::json!({ "provider": small.provider, "model": small.model, "check": check })
+        let aim_check = small.act_check.clone().filter(|check| check.of(&small));
+        serde_json::json!({
+            "provider": small.provider,
+            "model": small.model,
+            "check": check,
+            "aim": { "mode": aim, "check": aim_check },
+        })
     });
     serde_json::json!({
         "numbers": { "asked": rows.len(), "picks": picks, "acted": acted, "outcomes": outcomes, "ms": medians },
@@ -194,20 +205,73 @@ async fn set_agent_first_small(
     let mut models = SenseModels::of(&settings);
     models.small = match (text("provider"), text("model")) {
         (Some(provider), Some(model)) => {
-            let kinds = models
+            let mut kinds = models
                 .small
                 .as_ref()
                 .filter(|small| small.provider == provider && small.model == model)
                 .map(|small| small.kinds.clone())
                 .unwrap_or_default();
+            // `act` put on for the model before is in shadow for a new one (Б5): its check is that model's.
+            let act = crate::sense::Kind::Act.as_str();
+            let act_was = models.small.as_ref().and_then(Small::act_mode);
+            if !kinds.contains_key(act) && matches!(act_was, Some(crate::sense::Mode::On | crate::sense::Mode::Shadow))
+            {
+                kinds.insert(act.to_string(), crate::sense::Mode::Shadow);
+            }
             let check = models.small.as_ref().and_then(|small| small.check.clone());
-            Some(Small { provider: provider.to_string(), model: model.to_string(), kinds, check })
+            let act_check = models.small.as_ref().and_then(|small| small.act_check.clone());
+            Some(Small { provider: provider.to_string(), model: model.to_string(), kinds, check, act_check })
         }
         _ => None,
     };
     settings.set(&SENSE_MODELS, &models, caller.actor()).map_err(|error| ApiError::internal(error.to_string()))?;
     tracing::info!(target: "first", "the small model of «Чутьё» is now {:?}", models.small.as_ref().map(|small| &small.model));
     crate::first::check_when_new(&parts.dialog, &settings, talk.works().db().cloned());
+    Ok(ok(agent_first_view(&settings)))
+}
+
+/// `PUT /api/v1/agent-first/aim {mode}`: the small model on `act` (docs/plans/continuous-talk-b9.md, step 2; the switch
+/// «Фразы при задачах», `aim` of Б5 before it) — `off`, `shadow` or `on`. On only once its check for `act` passed for
+/// this model: with none, the check runs now (at most a minute), and a model that does not pass stays as it was, the
+/// check's numbers in the refusal's words. A home language with no check phrases of its own is refused too: there
+/// `act` stays in shadow.
+async fn set_agent_first_aim(
+    Uses(parts): Uses<Parts>,
+    Uses(talk): Uses<Arc<TalkLayer>>,
+    Uses(settings): Uses<Arc<SettingsService>>,
+    caller: Caller,
+    Body(body): Body<Value>,
+) -> ApiResult<Value> {
+    use crate::dialog::sense_models::{SenseModels, SENSE_MODELS};
+    use crate::sense::Mode;
+    caller.permitted(SETTINGS_EDIT)?;
+    let mode: Mode = body
+        .get("mode")
+        .and_then(|mode| serde_json::from_value(mode.clone()).ok())
+        .ok_or_else(|| ApiError::bad_request("mode: off, shadow or on"))?;
+    let small =
+        SenseModels::of(&settings).small.ok_or_else(|| ApiError::not_found(crate::tr!(always_on::no_small_model)))?;
+    if mode == Mode::On && !small.act_passed() {
+        let checked = crate::first::check_act_and_write(&parts.dialog, &settings, talk.works().db())
+            .await
+            .ok_or_else(|| ApiError::not_found(crate::tr!(always_on::no_small_model)))?;
+        if checked.total == 0 {
+            return Err(ApiError::conflict(crate::tr!(always_on::aim_no_phrases)));
+        }
+        if !checked.passed {
+            return Err(ApiError::conflict(crate::tr!(
+                always_on::aim_not_passed,
+                right = checked.right.to_string(),
+                total = checked.total.to_string()
+            )));
+        }
+    }
+    let mut models = SenseModels::of(&settings);
+    let now = models.small.as_mut().ok_or_else(|| ApiError::not_found(crate::tr!(always_on::no_small_model)))?;
+    now.kinds.remove(crate::sense::Kind::Aim.as_str());
+    now.kinds.insert(crate::sense::Kind::Act.as_str().to_string(), mode);
+    settings.set(&SENSE_MODELS, &models, caller.actor()).map_err(|error| ApiError::internal(error.to_string()))?;
+    tracing::info!(target: "first", "the small model on `act` is now {mode:?}");
     Ok(ok(agent_first_view(&settings)))
 }
 
@@ -335,7 +399,9 @@ async fn work_do(
         };
         return Ok(ok(WorkSaid { said, saved: None, name: None }));
     }
-    let said = talk.act(&typed(&caller), action, Some(&id)).await.unwrap_or_else(|refusal| refusal.for_person(pack));
+    let origin = typed(&caller);
+    // «Стоп» of the panel ends the work: its act is a cancel by the button (docs/plans/continuous-talk-b9.md, rule 4).
+    let said = talk.act_by_button(&origin, action, &id).await.unwrap_or_else(|refusal| refusal.for_person(pack));
     Ok(ok(WorkSaid { said, saved: None, name: None }))
 }
 
@@ -795,6 +861,9 @@ async fn set_voice_input(
 #[derive(Debug, Serialize)]
 struct Said {
     said: String,
+    /// The answer as written, the text a screen shows, when it is not just `said` (dialog/voice_part.rs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    written: Option<String>,
     by: &'static str,
     /// The panel's action «Чутьё» `command` picked among the phrases on its screen.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -864,6 +933,8 @@ fn turn_of(body: &Value) -> Result<Turn, ApiError> {
         origin,
         heard,
         voice: body.get("voice").and_then(Value::as_bool) == Some(true),
+        // The panel shows its answer: its voice says the first part.
+        screen: true,
         fresh: body.get("fresh").and_then(Value::as_bool) == Some(true),
         tools: crate::skills::tools::ToolsKind::Conversation,
         files: Vec::new(),
@@ -915,7 +986,7 @@ async fn talk(
         .flatten()
         .and_then(|name| own.thinking(&name).map(|thinking| (name, thinking)));
     let mut talk = if let Some((name, part)) = part {
-        crate::thinking::panel::to_part(&name, part, &principal, &turn)
+        crate::thinking::panel::to_part(&name, part, &principal, &turn, &parts.journal)
     } else if ours {
         crate::thinking::panel::talk(&thinking, &principal, &turn)
     } else {
@@ -935,8 +1006,9 @@ async fn talk(
             }
             match event {
                 TalkEvent::Action { id } => action = Some(id),
-                TalkEvent::Done { said, by, work, asks, remind, dropped, .. } => {
-                    return Ok(ok(Said { said, by, action, work, asks, remind, dropped }).into_response())
+                TalkEvent::Done { said, written, by, work, asks, remind, dropped, .. } => {
+                    let written = written.filter(|written| *written != said);
+                    return Ok(ok(Said { said, written, by, action, work, asks, remind, dropped }).into_response());
                 }
                 TalkEvent::Error { message, .. } => return Err(ApiError::bad_gateway(message)),
                 _ => {}
@@ -989,6 +1061,11 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!((answer.origin.activator, answer.origin.device.as_str()), (Activator::Answer, "computer"));
         assert_eq!(answer.heard, Some(Heard { by: Place::Own, ms: Some(420), what: Some("gigaam-v3".into()) }));
+
+        // A phrase of a call in the panel (docs/plans/simpler-hub.md, stage 1): its own activator, by voice.
+        let called = turn_of(&json!({ "text": "А завтра?", "via": "call", "heard": "cloud" })).unwrap();
+        assert_eq!((called.origin.activator, called.origin.via), (Activator::Call, Via::Voice));
+        assert_eq!(called.origin.why, None);
 
         assert_eq!(turn_of(&json!({ "text": "Да", "heard": "the moon", "via": "word" })).unwrap().heard, None);
         assert_eq!(turn_of(&json!({ "text": "я".repeat(1500) })).unwrap().text.chars().count(), MAX_TEXT);

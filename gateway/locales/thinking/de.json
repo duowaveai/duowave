@@ -1,6 +1,6 @@
 {
   "language": "de",
-  "version": 1,
+  "version": 2,
   "format": 1,
   "status": "draft",
   "not_that": [
@@ -21,6 +21,14 @@
     "refused": "Gut, ich lasse es.",
     "no_answer": "Das Gerät hat nicht geantwortet.",
     "no_device": "Hier gibt es kein solches Gerät."
+  },
+  "told": {
+    "remembered": "Gemerkt.",
+    "forgotten": "Vergessen.",
+    "come_back": "Ich komme {when} darauf zurück.",
+    "watching": "Ich behalte es im Auge. Die erste Prüfung ist {when}.",
+    "every": "Ich mache das regelmäßig. Das erste Mal ist {when}.",
+    "cancelled": "Abgebrochen."
   },
   "tools": {
     "weather": "Wetter",

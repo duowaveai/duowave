@@ -140,6 +140,13 @@ const tr: PartialTranslation<typeof ru> = {
     changeAction: 'Şifreyi değiştir',
     signOut: 'Çıkış yap',
     signOutEverywhere: 'Her yerde çıkış yap',
+    tabPeople: 'Kişiler',
+    tabOutside: 'Dışarıdan',
+    tabPermissions: 'İzinler',
+    permissionsMissing: (n: number) => `İzinli değil: ${n}`,
+    passwordTitle: 'Şifre',
+    signOutTitle: 'Giriş yaptığınız yerler',
+    signOutAbout: 'Panel, diğer cihazlarınızda da açık olabilir. “Her yerde çıkış yap” hepsinde birden kapatır.',
     // «Home networks» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'Ev ağları',
     homeNetworksAbout:

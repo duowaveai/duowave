@@ -4,6 +4,7 @@ import type { JSX } from 'preact';
 import { ApiError, SignInStart, api, problemOf } from '../api';
 import { Button, Input } from '../kit/parts';
 import { tr } from '../i18n';
+import { pageOnPress } from './open-page';
 import '../kit/areas/windows.css';
 
 /** Как часто пульт спрашивает шлюз, вошёл ли человек. */
@@ -87,24 +88,16 @@ export function useSignIn(onDone: (target: string, title: string, note?: string)
         setText('');
         setError(null);
         setStarting(true);
-        // Окно открывается сейчас, по нажатию: открытое после ответа шлюза браузер сочтёт всплывающим. В приложении
-        // окна нет — страницу откроет ссылка ниже, в браузере.
-        const page = window.open('about:blank', '_blank');
-        if (page) page.opener = null;
+        // Окно берётся сейчас, по нажатию; в приложении страницу откроет системный браузер (ui/open-page.ts). Не вышло —
+        // её откроет ссылка ниже.
+        const page = pageOnPress();
         begin()
             .then((fresh) => {
                 setStarted(fresh);
-                try {
-                    if (page && !page.closed) {
-                        page.location.href = fresh.url;
-                        setOpened(true);
-                    }
-                } catch {
-                    // Окно закрыли, пока шлюз отвечал: страницу откроет ссылка.
-                }
+                if (page.open(fresh.url)) setOpened(true);
             })
             .catch((e) => {
-                page?.close();
+                page.close();
                 setError(problemOf(e));
             })
             .finally(() => setStarting(false));

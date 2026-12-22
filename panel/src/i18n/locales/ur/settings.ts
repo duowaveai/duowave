@@ -140,6 +140,13 @@ const ur: PartialTranslation<typeof ru> = {
     changeAction: 'پاس ورڈ بدلیں',
     signOut: 'سائن آؤٹ کریں',
     signOutEverywhere: 'ہر جگہ سائن آؤٹ کریں',
+    tabPeople: 'لوگ',
+    tabOutside: 'باہر',
+    tabPermissions: 'اجازتیں',
+    permissionsMissing: (n: number) => `اجازت نہیں: ${n}`,
+    passwordTitle: 'پاس ورڈ',
+    signOutTitle: 'جہاں آپ سائن ان ہیں',
+    signOutAbout: 'پینل آپ کے دیگر آلات پر بھی کھلا ہو سکتا ہے۔ ”ہر جگہ سائن آؤٹ کریں“ سب پر ایک ساتھ بند کر دیتا ہے۔',
     // «Home networks» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'گھر کے نیٹ ورک',
     homeNetworksAbout:

@@ -6,21 +6,24 @@
 // «На стол» (лайм — только у микрофона); пустой обязательный ключ — вместо неё «Вставить ключ». Первую установку и новые права одобряют рукой:
 // янтарная плашка «Станет: …» и «Одобрить и поставить · Enter» (голос можно подделать). Без новых прав «На стол» ставит
 // сразу. Поставили — плитка садится на своё место настоящим листом с меткой «новый», и только теперь в ней ваши данные.
-// A card with its own look stands twice, «Просто, в теме» and «Нарядно», and one tap picks; a window gets one look and
-// «Другой вид», asked of the workshop's agent (docs/plans/widgets-apps.md, «Two looks in «Примерка»»).
+// A card stands as the desk will draw it, its look only a sky or a picture (docs/plans/desk-widgets.md, decisions 7 and
+// 8: the pick of two looks went away); a window gets one look and «Другой вид», asked of the workshop's agent.
+// A widget stands in the sizes it takes (question 8 Б, «Примерка»): a card in all of them at once, a self-drawn tile one
+// at a time with the sizes as buttons. The size it lands in is marked, the app's own else wide; a click marks another,
+// and «Поставить на стол» lands it in the marked one.
 
 import type { ComponentChildren, VNode } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { DraftTrying, DraftView, InstallPlan, InstallReport, PhraseReport, api, can, problemOf, workshopChat } from '../api';
-import { KCheck, KLock, KMicOff, KPlay } from '../kit/icons';
-import { Button, Chip, ChipButton, Chips, IconButton, Input, Kbd, Note, PageHead, Section, Segments, StatusDot } from '../kit/parts';
+import { KLock, KMicOff, KPlay } from '../kit/icons';
+import { Button, Chip, Chips, IconButton, Input, Kbd, Note, PageHead, Section, Segments, StatusDot } from '../kit/parts';
 import { usePanel } from '../shell/context';
 import { registerPlugin, unregisterPlugin } from '../shell/registry';
 import type { SlotContribution } from '../shell/slot';
 import { currentTheme, setTheme, useTheme } from '../shell/theme';
 import { draftTheme, takeDraftTheme } from '../shell/theme-apply';
-import { deskActions, deskOfDraft, shownDesk, useWidgets } from '../shell/widgets';
+import { deskActions, deskOfDraft, useWidgets, type DeskWidget, type WidgetSize } from '../shell/widgets';
 import { ask } from '../ui/confirm';
 import { PermissionLines } from '../ui/rights-lines';
 import { SettingInput } from '../ui/settings-fields';
@@ -28,20 +31,22 @@ import { announceLanded, askToMake, failed, missingKey, needsYes } from '../voic
 import { onWorkshopChange, useAgentPlace } from '../voice/drafts';
 import { useMicHold, useVoiceAction } from '../voice/phrases';
 import { hideStrip, stripNow } from '../voice/strip';
-import { placeOnCanvas } from './desk-canvas';
+import { putOnScreen, useScreenWidgets } from '../float/floats';
 import { DraftWidgetPreview, madeByVoice, mayRunDraft, trustOwnDraft, trustedCode, windowFileOf } from './draft-preview';
-import { type CardData, plainCard } from '../cards/card';
+import { plainCard } from '../cards/card';
+import { CardSizeContext } from '../cards/parts';
+import { boxOf } from './desk-cells';
+import { SizePicture, sizeWord, WidgetFrame, WidgetSkeleton } from '../ui/widget';
 import { DraftCardBox, useDraftCard } from '../cards/draft-card';
-import { lookOf } from '../cards/look';
 import { faceWord } from './draft-tile';
 import { formatList, tr } from '../i18n';
 import { byMode } from '../words';
 import '../kit/areas/apps.css';
+import '../kit/areas/fitting.css';
 
-/** Ширина плитки на столе: так она встанет. */
-const WIDTHS = { narrow: 240, normal: 300, wide: 420 } as const;
-type Width = keyof typeof WIDTHS;
-const widthWords = (): Record<Width, string> => ({ narrow: tr.fitting.widthNarrow, normal: tr.fitting.widthNormal, wide: tr.fitting.widthWide });
+/** A card takes all four sizes; a tile what its manifest says, else these. */
+const CARD_SIZES: WidgetSize[] = ['small', 'wide', 'tall', 'large'];
+const TILE_SIZES: WidgetSize[] = ['small', 'wide', 'large'];
 /** Тема на примерке — своя запись в реестре пульта, как у мастерской. */
 const THEME_TRY = 'fitting.theme';
 
@@ -68,11 +73,14 @@ export function FittingSection() {
     const id = panel.link.section === 'fitting' ? panel.link.tab : undefined;
     if (!can('plugins.manage')) return <Note>{tr.fitting.needManage}</Note>;
     if (!id) return <Note>{tr.fitting.nothingToTry}</Note>;
-    return <Fitting key={id} id={id} yes={'yes' in panel.link.query} redo={'redo' in panel.link.query} />;
+    return <Fitting key={id} id={id} yes={'yes' in panel.link.query} redo={'redo' in panel.link.query} screen={'screen' in panel.link.query} />;
 }
 
-function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean }) {
+function Fitting({ id, yes, redo, screen }: { id: string; yes: boolean; redo: boolean; screen: boolean }) {
     const panel = usePanel();
+    const onScreen = useScreenWidgets();
+    /** «На рабочий стол»: put on the desk, then on the computer's desktop too (the strip's «на рабочий стол» came here). */
+    const alsoScreen = useRef(screen);
     const role = panel.role.role;
     const deskWidgets = useWidgets(role, panel.health);
     const cloud = useAgentPlace();
@@ -85,7 +93,8 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
     const [consent, setConsent] = useState(false);
     const [busy, setBusy] = useState<string | null>(null);
     const [trouble, setTrouble] = useState<string | null>(null);
-    const [width, setWidth] = useState<Width>('normal');
+    /** The size it lands in, picked here; none, the app's own (`marked`). */
+    const [mark, setMark] = useState<WidgetSize | null>(null);
     // У приложения есть окно (раздел): «Развернуть» показывает его на том же примере (docs/plans/midi.md).
     const [hasWindow, setHasWindow] = useState(false);
     const [asWindow, setAsWindow] = useState(false);
@@ -98,10 +107,6 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
     /** Примеренная тема: её временный id и тема до неё — для уборки, когда окно закрывают. */
     const trial = useRef<{ id: string; before: string } | null>(null);
     const [version, setVersion] = useState(0);
-    // A card with its own look stands twice: the look picked here (before the manifest is read again), and whether
-    // the stand shows two looks now.
-    const [lookPick, setLookPick] = useState<LookPick | null>(null);
-    const [looks, setLooks] = useState(false);
     const keyField = useRef<HTMLDivElement>(null);
     const askedYes = useRef(false);
     // Личное — только руками: пока поле ключа открыто, пульт не слушает.
@@ -158,6 +163,10 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
     const keyMissing = draft ? missingKey(draft, values) : false;
     const title = draft?.title?.trim() || id;
     const word = draft ? faceWord(draft) : tr.fitting.thing;
+    // The sizes the made widget takes, and the one it lands in: picked here, else the app's own, else wide.
+    const sizes: WidgetSize[] = widget?.sizes?.length ? widget.sizes : widget?.id.startsWith('card.') ? CARD_SIZES : TILE_SIZES;
+    const marked: WidgetSize =
+        mark && sizes.includes(mark) ? mark : widget?.size && sizes.includes(widget.size) ? widget.size : sizes.includes('wide') ? 'wide' : sizes[0];
 
     const act = async (name: string, run: () => Promise<unknown>) => {
         setBusy(name);
@@ -172,29 +181,37 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
     };
 
     /**
-     * Посадка: на стол на место плитки, метка «новый»; полоса — что колонка теперь знает. Made in a project's chat: on
-     * that project's desk, at the tile only when that desk is the one on screen.
+     * Посадка: на стол, метка «новый»; полоса — что колонка теперь знает. Made in a project's chat: on that project's
+     * desk. The grid gives it the cells its dashed tile stood in (screens/desk-grid.tsx, `landingSpot`).
      */
     const land = (report: InstallReport) => {
         if (!draft || !plan) return;
         const desk = deskOfDraft(draft, role);
+        let screenKey: string | null = null;
         if (draft.meta.kind === 'widget') {
             // Ключ той плитки, которую стол рисует (п. 47): примерка её знает — её; нет — плитка пакета на столе; ещё нет
             // и её — `main`, и стол переведёт запись на настоящую плитку, когда она появится (shell/widgets.ts repairedLayout).
-            const key = widget
-                ? `package.${id}.${widget.id}`
-                : (deskWidgets.find((entry) => entry.key.startsWith(`package.${id}.`))?.key ?? `package.${id}.main`);
-            const spot = shownDesk() === desk ? placeOnCanvas(document.querySelector('.draft-tile, .draft-slot')) : null;
-            deskActions(desk).land(key, spot ? { ...spot, w: WIDTHS[width] } : undefined);
+            const found = widget ? `package.${id}.${widget.id}` : deskWidgets.find((entry) => entry.key.startsWith(`package.${id}.`))?.key;
+            const key = found ?? `package.${id}.main`;
+            deskActions(desk).land(key, marked);
+            // The desktop's window needs the widget's real key, not `main`, which only holds a place on the desk.
+            if (found && desktopToo) screenKey = found;
         }
-        announceLanded(title, plan.phrases.map(shown), {
-            remove: () => void api.removePackage(id).catch(() => undefined),
-            redo: () => panel.go('skills', 'workshop', id),
-            again: () => panel.openAdd(),
-        });
+        const onScreenKey = screenKey;
+        announceLanded(
+            title,
+            plan.phrases.map(shown),
+            {
+                remove: () => void api.removePackage(id).catch(() => undefined),
+                redo: () => panel.go('skills', 'workshop', id),
+                again: () => panel.openAdd(),
+            },
+            onScreenKey ? { put: () => putOnScreen(onScreenKey, title, marked), chosen: alsoScreen.current } : undefined,
+        );
         void report;
+        // To the desk where the tile landed (owner 19.12: «Дом» is the hub's page now, not the desk).
         if (draft.project && desk !== role) panel.go('apps', 'desk', draft.project);
-        else panel.go('home');
+        else panel.go('desk');
     };
 
     /** Поставить: настройки — с установкой, до первого запуска; новые права — только с `approve` (нажатие). */
@@ -215,6 +232,20 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
             }
             land(report);
         });
+
+    /**
+     * «На рабочий стол» — the computer's desktop too: a widget of the home's own desk (a project's desk has no desktop
+     * windows), where the DuoWave app can put it there (Mac, Windows, Linux).
+     */
+    const desktopToo = onScreen.available && draft?.meta.kind === 'widget' && !draft.project;
+    const toScreen = () => {
+        alsoScreen.current = true;
+        toDesk();
+    };
+    const onlyDesk = () => {
+        alsoScreen.current = false;
+        toDesk();
+    };
 
     /** «На стол»: нет ключа — к полю ключа; нужно «да» — плашка «Станет…»; иначе — сразу. */
     const toDesk = () => {
@@ -245,25 +276,25 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [consent, busy, values, width, widget]);
+    }, [consent, busy, values, marked, widget]);
 
     const tryPhrase = (template: string) =>
         act(`phrase:${template}`, async () => {
             const report = await api.tryDraftPhrase(id, sample(template), { example: true, settings: plainValues });
             setTried((before) => ({ ...before, [template]: report }));
         });
-    const park = () => act('park', () => api.parkDraft(id).then(() => panel.go('home')));
+    const park = () => act('park', () => api.parkDraft(id).then(() => panel.go('desk')));
     const again = (words: string) =>
         act('redo', async () => {
             await askToMake(words.trim() || tr.fitting.redoDefault, cloud, id);
             setRedoOpen(false);
             setRedoWords('');
-            panel.go('home');
+            panel.go('desk');
         });
     const dropDraft = () =>
         void ask({ title: tr.fitting.dropTitle, text: tr.fitting.dropText(title), ok: tr.fitting.dropOk, danger: true }).then(
             (sure) => {
-                if (sure) void act('drop', () => api.deleteDraft(id).then(() => panel.go('home')));
+                if (sure) void act('drop', () => api.deleteDraft(id).then(() => panel.go('desk')));
             },
         );
     const tryTheme = () =>
@@ -284,24 +315,6 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
         setThemeBefore(null);
         trial.current = null;
     };
-    /**
-     * One tap picks a card's look (docs/plans/widgets-apps.md, «Two looks in «Примерка»»): the gateway marks the
-     * draft's cards `plain` or not and keeps the pick for the home's taste. The same pick twice is asked once.
-     */
-    const pickLook = (pick: LookPick) => {
-        if (pick === lookPick || busy !== null) return;
-        const before = lookPick;
-        setLookPick(pick);
-        void act('look', async () => {
-            try {
-                setDraft(await api.pickDraftLook(id, pick));
-                setVersion((n) => n + 1);
-            } catch (e) {
-                setLookPick(before);
-                throw e;
-            }
-        });
-    };
     /** «Другой вид» of a window: the agent makes its look again and keeps its data and what it does. */
     const otherLook = () =>
         act('other-look', async () => {
@@ -318,14 +331,18 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
 
     // Что на кнопках — то и говорите. «Одобрить и поставить» и поле ключа голосу недоступны.
     const ready = !!draft && !!plan && !consent;
-    useVoiceAction(ready && !keyMissing ? tr.fitting.voice.toDesk : [], toDesk);
+    useVoiceAction(ready && !keyMissing ? tr.fitting.voice.toDesk : [], onlyDesk);
+    useVoiceAction(ready && !keyMissing && desktopToo ? tr.fitting.voice.toScreen : [], toScreen);
     useVoiceAction(ready ? tr.fitting.voice.park : [], () => void park());
     useVoiceAction(ready ? tr.fitting.voice.redo : [], (rest) => (rest ? void again(rest) : setRedoOpen(true)));
     useVoiceAction(ready && !keyMissing ? tr.fitting.voice.onlyPhrases : [], () => (plan && needsYes(plan) ? setConsent(true) : void install(false, true)));
     useVoiceAction(ready ? tr.fitting.voice.tryIt : [], () => plan?.phrases[0] && void tryPhrase(plan.phrases[0]));
-    useVoiceAction(ready ? tr.fitting.voice.narrow : [], () => setWidth('narrow'), false);
-    useVoiceAction(ready ? tr.fitting.voice.normal : [], () => setWidth('normal'), false);
-    useVoiceAction(ready ? tr.fitting.voice.wide : [], () => setWidth('wide'), false);
+    // «маленький», «широкий», «высокий», «большой»: the size it lands in, when it takes it.
+    const sized = ready && draft?.meta.kind === 'widget';
+    useVoiceAction(sized && sizes.includes('small') ? tr.fitting.voice.sizeSmall : [], () => setMark('small'), false);
+    useVoiceAction(sized && sizes.includes('wide') ? tr.fitting.voice.sizeWide : [], () => setMark('wide'), false);
+    useVoiceAction(sized && sizes.includes('tall') ? tr.fitting.voice.sizeTall : [], () => setMark('tall'), false);
+    useVoiceAction(sized && sizes.includes('large') ? tr.fitting.voice.sizeLarge : [], () => setMark('large'), false);
     useVoiceAction(consent ? tr.fitting.voice.cancel : [], () => setConsent(false));
     const windowed = !!draft && draft.meta.kind !== 'theme' && windowFile !== null;
     useVoiceAction(ready && windowed ? tr.fitting.voice.otherLook : [], () => void otherLook());
@@ -353,10 +370,14 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
     const asked = draft.meta.by === 'voice' ? byMode(tr.fitting.askedSpeaker, tr.fitting.askedVoice) : null;
     const seconds = draft.meta.stage === 'ready' ? null : draft.meta.stage;
     const tile = (body: ComponentChildren) => (
-        <div class="k-apps-fit-tile" style={{ width: asWindow ? '100%' : `${face === 'widget' ? WIDTHS[width] : 340}px` }}>
+        <div class="k-apps-fit-tile" style={{ width: asWindow ? '100%' : '340px' }}>
             {body}
         </div>
     );
+    // A tile in the marked size's box, as the desk's grid will hold it; expanded, as a window.
+    const boxed = (body: ComponentChildren) => (asWindow ? tile(body) : <SizeBox size={marked}>{body}</SizeBox>);
+    // A card stands in all its sizes; a tile one at a time, its sizes as buttons.
+    const isCard = !code && !windowFile;
 
     return (
         <div class="k-apps-fitting">
@@ -370,27 +391,42 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
                     <Chip>{tr.fitting.draftNothingInstalled}</Chip>
                     {seconds && <Chip>{seconds === 'working' ? tr.fitting.agentStillWorking : seconds}</Chip>}
                 </Chips>
-                <Button size="sm" onClick={() => panel.go('skills', 'workshop', id)}>
-                    {tr.fitting.openCode}
-                </Button>
+                {/* The quiet ways out stand at the top with «Открыть код» (owner 19.12), not under the bar of actions. */}
+                <div class="k-apps-fit-more">
+                    <Button size="sm" kind="ghost" onClick={dropDraft}>
+                        {tr.fitting.dropDraft}
+                    </Button>
+                    <Button size="sm" kind="ghost" onClick={() => panel.go('skills', 'workshop', id)}>
+                        {byMode(tr.fitting.tryOnSpeaker, tr.fitting.tryOnVoice)}
+                    </Button>
+                    <Button size="sm" onClick={() => panel.go('skills', 'workshop', id)}>
+                        {tr.fitting.openCode}
+                    </Button>
+                </div>
             </div>
             <div class="k-apps-fit">
                 <div class="k-apps-fit-col">
                     <PageHead title={title} lead={draft.meta.note ?? `${word[0].toUpperCase()}${word.slice(1)}: ${draft.meta.asked}`} />
                     <div class="k-apps-stand">
                         <div class="k-apps-stand-top">
-                            {face === 'widget' && (
-                                <Segments<Width>
+                            {face === 'widget' && !isCard && !asWindow && sizes.length > 1 && (
+                                <Segments<WidgetSize>
                                     role="group"
                                     size="sm"
-                                    label={tr.fitting.widthLabel}
-                                    value={width}
-                                    onChange={setWidth}
-                                    items={(Object.keys(WIDTHS) as Width[]).map((entry) => ({ id: entry, label: widthWords()[entry] }))}
+                                    label={tr.fitting.sizeLabel}
+                                    value={marked}
+                                    onChange={setMark}
+                                    items={sizes.map((size) => ({ id: size, label: sizeWord(size) }))}
                                 />
                             )}
                             <span class="k-small k-apps-stand-say">
-                                {asWindow ? tr.fitting.standWindow : looks ? tr.fitting.standLooks : face === 'widget' ? tr.fitting.standWidget : tr.fitting.standSample}
+                                {asWindow
+                                    ? tr.fitting.standWindow
+                                    : face === 'widget'
+                                      ? isCard
+                                          ? tr.fitting.standSizes
+                                          : tr.fitting.standWidget
+                                      : tr.fitting.standSample}
                             </span>
                             {windowed && (
                                 <Button size="sm" busy={busy === 'other-look'} disabled={busy !== null} onClick={() => void otherLook()}>
@@ -419,7 +455,7 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
                                 </div>,
                             )
                         ) : code ? (
-                            tile(
+                            boxed(
                                 <DraftWidgetPreview
                                     id={id}
                                     nonce={draft.meta.updated + version}
@@ -428,6 +464,7 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
                                     onWidget={setWidget}
                                     window={asWindow}
                                     onWindow={setHasWindow}
+                                    size={asWindow ? undefined : marked}
                                 />,
                             )
                         ) : windowFile ? (
@@ -444,16 +481,14 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
                         ) : (
                             <FittingCard
                                 id={id}
+                                title={title}
                                 nonce={draft.meta.updated + version}
                                 trying={{ example: true, settings: plainValues }}
                                 onWidget={setWidget}
                                 fallback={<p class="k-small">{(draft.meta.kind === 'theme' ? tr.fitting.noWidgetTheme : tr.fitting.noWidgetThing)(byMode(tr.fitting.onlyPhrasesSpeaker, tr.fitting.onlyPhrasesVoice))}</p>}
                                 tile={tile}
-                                picked={lookPick}
-                                onPick={pickLook}
-                                onLooks={setLooks}
-                                disabled={busy !== null}
-                                voice={ready}
+                                mark={marked}
+                                onMark={setMark}
                             />
                         )}
                         <span class="k-small k-apps-stand-note">{tr.fitting.sampleNote}</span>
@@ -545,169 +580,184 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
                             <PermissionLines plan={plan} needs={draft.needs} />
                         </div>
                     </Section>
-                </div>
-            </div>
-            {redoOpen && !consent && (
-                <form
-                    class="k-apps-inline-form"
-                    onSubmit={(event) => {
-                        event.preventDefault();
-                        void again(redoWords);
-                    }}
-                >
-                    <Input value={redoWords} placeholder={tr.fitting.redoPlaceholder} aria-label={tr.fitting.redoLabel} onInput={(event) => setRedoWords((event.target as HTMLInputElement).value)} />
-                    <Button type="submit" busy={busy === 'redo'} disabled={busy !== null}>
-                        {busy === 'redo' ? tr.fitting.handingToAgent : tr.fitting.redo}
-                    </Button>
-                </form>
-            )}
-            <footer class="k-apps-foot">
-                {consent ? (
-                    <div class="k-apps-will" role="group" aria-label={tr.fitting.approvalLabel}>
-                        <p>
-                            <b>{tr.fitting.willBeLabel}</b> {willBe(draft, plan)}
-                            {tr.fitting.approveByHand}
-                        </p>
-                        <Button disabled={busy !== null} onClick={() => setConsent(false)}>
-                            {tr.fitting.cancel}
-                        </Button>
-                        <Button kind="dark" busy={busy === 'install'} disabled={busy !== null} autoFocus onClick={() => void install(true)}>
-                            {busy === 'install' ? tr.fitting.installing : tr.fitting.approveAndInstall}
-                            <Kbd>Enter</Kbd>
-                        </Button>
-                    </div>
-                ) : privateOpen ? (
-                    <div class="k-apps-foot-say">
-                        <KMicOff size={18} />
-                        <p>
-                            <b>{tr.fitting.micOffBold}</b>
-                            {tr.fitting.keyByHand}
-                        </p>
-                        <Button
-                            kind="dark"
-                            // Нажатие не уводит фокус раньше времени: кнопка сама закрывает поле.
-                            onMouseDown={(event) => event.preventDefault()}
-                            onClick={() => (document.activeElement as HTMLElement | null)?.blur()}
+                    {/* The decision at the end of the right column (owner 19.12): it never floats over the phrases. */}
+                    {redoOpen && !consent && (
+                        <form
+                            class="k-apps-inline-form"
+                            onSubmit={(event) => {
+                                event.preventDefault();
+                                void again(redoWords);
+                            }}
                         >
-                            {tr.fitting.done}
-                        </Button>
-                    </div>
-                ) : (
-                    <>
-                        <div class="k-apps-foot-say">
-                            <p>
-                                {tr.fitting.sayButtons}{' '}
-                                {keyMissing ? (
-                                    <>
-                                        {tr.fitting.keyNotAloud}
-                                        <b>{tr.fitting.keyByHandBold}</b>.
-                                    </>
-                                ) : plain.length > 0 ? (
-                                    <>
-                                        {tr.fitting.orLike}
-                                        <b>{tr.fitting.orLikeSay(plain[0].title.toLowerCase())}</b>, <b>{tr.fitting.orLikeWider}</b>.
-                                    </>
-                                ) : null}
-                            </p>
-                        </div>
-                        <Button disabled={busy !== null} onClick={() => setRedoOpen(!redoOpen)}>
-                            {tr.fitting.redoEllipsis}
-                        </Button>
-                        <Button disabled={busy !== null} onClick={() => void park()}>
-                            {tr.fitting.toDrafts}
-                        </Button>
-                        {keyMissing ? (
-                            <Button kind="dark" onClick={toDesk}>
-                                {tr.fitting.pasteKey}
+                            <Input value={redoWords} placeholder={tr.fitting.redoPlaceholder} aria-label={tr.fitting.redoLabel} onInput={(event) => setRedoWords((event.target as HTMLInputElement).value)} />
+                            <Button type="submit" busy={busy === 'redo'} disabled={busy !== null}>
+                                {busy === 'redo' ? tr.fitting.handingToAgent : tr.fitting.redo}
                             </Button>
+                        </form>
+                    )}
+                    <footer class="k-apps-foot">
+                        {consent ? (
+                            <div class="k-apps-will" role="group" aria-label={tr.fitting.approvalLabel}>
+                                <p>
+                                    <b>{tr.fitting.willBeLabel}</b> {willBe(draft, plan)}
+                                    {tr.fitting.approveByHand}
+                                </p>
+                                <Button disabled={busy !== null} onClick={() => setConsent(false)}>
+                                    {tr.fitting.cancel}
+                                </Button>
+                                <Button kind="dark" busy={busy === 'install'} disabled={busy !== null} autoFocus onClick={() => void install(true)}>
+                                    {busy === 'install' ? tr.fitting.installing : tr.fitting.approveAndInstall}
+                                    <Kbd>Enter</Kbd>
+                                </Button>
+                            </div>
+                        ) : privateOpen ? (
+                            <div class="k-apps-foot-say">
+                                <KMicOff size={18} />
+                                <p>
+                                    <b>{tr.fitting.micOffBold}</b>
+                                    {tr.fitting.keyByHand}
+                                </p>
+                                <Button
+                                    kind="dark"
+                                    // Нажатие не уводит фокус раньше времени: кнопка сама закрывает поле.
+                                    onMouseDown={(event) => event.preventDefault()}
+                                    onClick={() => (document.activeElement as HTMLElement | null)?.blur()}
+                                >
+                                    {tr.fitting.done}
+                                </Button>
+                            </div>
                         ) : (
                             <>
-                                {face === 'widget' && plan.phrases.length > 0 && (
-                                    <Button disabled={busy !== null} onClick={() => (needsYes(plan) ? setConsent(true) : void install(false, true))}>
-                                        {tr.fitting.onlyPhrases}
-                                    </Button>
-                                )}
-                                <Button kind="dark" busy={busy === 'install'} disabled={busy !== null} onClick={toDesk}>
-                                    {busy === 'install' ? tr.fitting.installing : face === 'widget' ? tr.fitting.toDesk : tr.fitting.enable}
+                                <div class="k-apps-foot-say">
+                                    <p>
+                                        {tr.fitting.sayButtons}{' '}
+                                        {keyMissing ? (
+                                            <>
+                                                {tr.fitting.keyNotAloud}
+                                                <b>{tr.fitting.keyByHandBold}</b>.
+                                            </>
+                                        ) : plain.length > 0 ? (
+                                            <>
+                                                {tr.fitting.orLike}
+                                                <b>{tr.fitting.orLikeSay(plain[0].title.toLowerCase())}</b>
+                                                {face === 'widget' && (
+                                                    <>
+                                                        , <b>{tr.fitting.orLikeSize}</b>
+                                                    </>
+                                                )}
+                                                .
+                                            </>
+                                        ) : null}
+                                    </p>
+                                </div>
+                                <Button disabled={busy !== null} onClick={() => setRedoOpen(!redoOpen)}>
+                                    {tr.fitting.redoEllipsis}
                                 </Button>
+                                <Button disabled={busy !== null} onClick={() => void park()}>
+                                    {tr.fitting.toDrafts}
+                                </Button>
+                                {keyMissing ? (
+                                    <Button kind="dark" onClick={toDesk}>
+                                        {tr.fitting.pasteKey}
+                                    </Button>
+                                ) : (
+                                    <>
+                                        {face === 'widget' && plan.phrases.length > 0 && (
+                                            <Button disabled={busy !== null} onClick={() => (needsYes(plan) ? setConsent(true) : void install(false, true))}>
+                                                {tr.fitting.onlyPhrases}
+                                            </Button>
+                                        )}
+                                        {desktopToo && (
+                                            <Button disabled={busy !== null} onClick={toScreen}>
+                                                {tr.fitting.toScreen}
+                                            </Button>
+                                        )}
+                                        <Button kind="dark" busy={busy === 'install'} disabled={busy !== null} onClick={onlyDesk}>
+                                            {busy === 'install' ? tr.fitting.installing : face === 'widget' ? tr.fitting.toDesk : tr.fitting.enable}
+                                        </Button>
+                                    </>
+                                )}
                             </>
                         )}
-                    </>
-                )}
-            </footer>
-            <div class="k-apps-fit-more">
-                <Button size="sm" kind="ghost" onClick={() => panel.go('skills', 'workshop', id)}>
-                    {byMode(tr.fitting.tryOnSpeaker, tr.fitting.tryOnVoice)}
-                </Button>
-                <Button size="sm" kind="ghost" onClick={dropDraft}>
-                    {tr.fitting.dropDraft}
-                </Button>
+                    </footer>
+                </div>
             </div>
             {trouble && <Note tone="danger">{trouble}</Note>}
         </div>
     );
 }
 
-type LookPick = 'plain' | 'dressy';
-
 /**
- * The draft's card on the stand (cards/draft-card.tsx). A card with its own `look` stands twice (docs/plans/
- * widgets-apps.md, «Two looks in «Примерка»»): «Просто, в теме» without the look and «Нарядно» as it was made, the same
- * data and taps in both. A tap on a look's chip picks it. Before any pick the card stands as its manifest says: dressy,
- * or plain when its spec has `plain`. `picked`: the pick just made, before the manifest is read again.
+ * The draft's card on the stand (cards/draft-card.tsx) in all four sizes, as each will stand on the desk: its look only
+ * when it means something there, a sky or a picture (docs/plans/desk-widgets.md, decision 7). One look: the pick of two
+ * went away (decision 8). A card with `plain` in its spec stands without its look. The marked size is the one it lands
+ * in; a click on another marks it (its buttons still work, on the example).
  */
 function FittingCard({
     id,
+    title,
     nonce,
     trying,
     onWidget,
     fallback,
     tile,
-    picked,
-    onPick,
-    onLooks,
-    disabled,
-    voice,
+    mark,
+    onMark,
 }: {
     id: string;
+    title: string;
     nonce: number;
     trying: DraftTrying;
     onWidget: (contribution: SlotContribution) => void;
     fallback: ComponentChildren;
     tile: (body: ComponentChildren) => VNode;
-    picked: LookPick | null;
-    onPick: (pick: LookPick) => void;
-    onLooks: (two: boolean) => void;
-    disabled: boolean;
-    voice: boolean;
+    mark: WidgetSize;
+    onMark: (size: WidgetSize) => void;
 }) {
     const { spec, card, error, busy, tap } = useDraftCard(id, nonce, trying, onWidget);
-    // Two looks only when the card's look paints something: an empty or broken one would stand twice the same.
-    const two = !!spec && !!card && lookOf(card.look) !== null;
-    useEffect(() => {
-        onLooks(two);
-        return () => onLooks(false);
-    }, [two]);
-    useVoiceAction(two && voice ? tr.fitting.voice.plain : [], () => onPick('plain'));
-    useVoiceAction(two && voice ? tr.fitting.voice.dressy : [], () => onPick('dressy'));
-    if (spec === undefined) return tile(<p class="k-small">{tr.cards.loadingCard}</p>);
     if (spec === null) return tile(fallback);
-    if (!two || !card) return tile(<DraftCardBox id={id} card={card && spec.plain ? plainCard(card) : card} error={error} busy={busy} tap={tap} />);
-    const now: LookPick = picked ?? (spec.plain ? 'plain' : 'dressy');
-    const looks: Array<{ pick: LookPick; label: string; card: CardData }> = [
-        { pick: 'plain', label: tr.fitting.lookPlain, card: plainCard(card) },
-        { pick: 'dressy', label: tr.fitting.lookDressy, card },
-    ];
+    const shown = card && spec?.plain ? plainCard(card) : card;
+    const sample: DeskWidget = {
+        id: `card.${spec?.id ?? 'main'}`,
+        key: `preview.${id}`,
+        plugin: `package.${id}`,
+        title: spec?.title ?? title,
+        size: mark,
+        sizes: CARD_SIZES,
+        initial: true,
+        Component: () => null,
+    };
     return (
-        <div class="k-apps-looks" role="group" aria-label={tr.fitting.looksLabel}>
-            {looks.map((look) => (
-                <div key={look.pick} class={`k-apps-look${now === look.pick ? ' is-picked' : ''}`}>
-                    <ChipButton selected={now === look.pick} icon={now === look.pick ? <KCheck size={14} /> : undefined} disabled={disabled} onClick={() => onPick(look.pick)}>
-                        {look.label}
-                    </ChipButton>
-                    {tile(<DraftCardBox id={id} card={look.card} error={error} busy={busy} tap={tap} />)}
+        <div class="k-apps-sizes" role="radiogroup" aria-label={tr.fitting.sizeLabel}>
+            {CARD_SIZES.map((size) => (
+                <div key={size} class={`k-apps-size${size === mark ? ' is-marked' : ''}`}>
+                    {/* A click anywhere on it marks it; its own buttons still do what they do. */}
+                    <div onClickCapture={() => onMark(size)}>
+                        <SizeBox size={size}>
+                            <WidgetFrame widget={sample} size={size} placed>
+                                <CardSizeContext.Provider value={size}>
+                                    {spec === undefined ? <WidgetSkeleton /> : <DraftCardBox id={id} card={shown} error={error} busy={busy} tap={tap} desk />}
+                                </CardSizeContext.Provider>
+                            </WidgetFrame>
+                        </SizeBox>
+                    </div>
+                    <button type="button" class="k-apps-size-name" role="radio" aria-checked={size === mark} onClick={() => onMark(size)}>
+                        <SizePicture size={size} />
+                        {sizeWord(size)}
+                        {size === mark && <span class="k-apps-size-lands">{tr.fitting.landsInSize}</span>}
+                    </button>
                 </div>
             ))}
+        </div>
+    );
+}
+
+/** A size's box, as the desk's grid gives it: 168 or 352 points a side. */
+function SizeBox({ size, children }: { size: WidgetSize; children: ComponentChildren }) {
+    const box = boxOf(size);
+    return (
+        <div class="desk-cell k-apps-size-box" style={{ width: `${box.w}px`, height: `${box.h}px` }}>
+            {children}
         </div>
     );
 }

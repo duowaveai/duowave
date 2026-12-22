@@ -1029,5 +1029,12 @@
   "paste_app_s": "Pega el Client ID de la app.",
   "this_service_also": "Este servicio también necesita el Client Secret de la app.",
   "this_does_not_look_like_directory": "Esto no parece un directorio: pega el Directory (tenant) ID o el dominio de la organización.",
-  "go_back_to": "Vuelve a la ventana de DuoWave."
+  "go_back_to": "Vuelve a la ventana de DuoWave.",
+  "meeting_notes_are_off": "Las «notas de reuniones» están desactivadas. Actívalas en los ajustes.",
+  "setup_field_is_wrong": "Primeros pasos: el campo «{field}» no es válido.",
+  "setup_is_for_people": "Los primeros pasos los hace una persona, no una clave.",
+  "linux_firewall_none": "Ningún firewall bloquea este equipo, no hay nada que abrir.",
+  "linux_firewall_declined": "Se cerró la ventana de contraseña. El firewall no cambió.",
+  "linux_firewall_failed": "El firewall no aceptó la regla: {said}",
+  "linux_firewall_no_pkexec": "No se abrió la ventana de contraseña (pkexec): {error}"
 }

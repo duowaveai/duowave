@@ -334,7 +334,7 @@ mod tests {
                     HeardWord { word: word.to_string(), start: at, end: at + step * 0.9 }
                 })
                 .collect();
-            Ok(Heard { text: text.into(), language: Some("en".into()), words })
+            Ok(Heard { text: text.into(), language: Some("en".into()), language_by: None, words })
         }
 
         fn ready(&self) -> bool {

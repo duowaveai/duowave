@@ -33,6 +33,8 @@ const es: PartialTranslation<typeof ru> = {
     keyPressSub: 'Pulsa Esc para cancelar.',
     keyCancel: 'Cancelar',
     keyDefault: (label: string) => `Volver a ${label}`,
+    keyTalk: 'Esta es la tecla de conversar. Elige otra.',
+    keyMoved: (talk: string, key: string) => `${talk} es la tecla de conversar, así que el dictado escucha ${key}.`,
     keyTypes: (mac: boolean) =>
         mac
             ? 'Añade ⌃, ⌥ o ⌘ a la tecla: si no, escribiría en el campo.'
@@ -52,6 +54,8 @@ const es: PartialTranslation<typeof ru> = {
     languageHome: (name: string) => `Como en el hogar (${name})`,
     languageHomeUnknown: 'Como en el hogar',
     hearingTitle: 'Qué reconoce',
+    hearingTalk: 'Como en la conversación',
+    hearingTalkSub: (cloud: boolean): string => (cloud ? 'Ahora reconoce la nube, como cuando hablas con Deevi.' : 'Ahora reconoce este equipo, como cuando hablas con Deevi.'),
     hearingHome: 'Este equipo, sin internet',
     hearingCloud: 'La nube',
     hearingCloudChip: 'Por internet',
@@ -61,7 +65,7 @@ const es: PartialTranslation<typeof ru> = {
     whyNotReady: 'El modelo de reconocimiento aún se está descargando o cargando.',
     whyNoCloud: 'No hay ninguna nube configurada para el reconocimiento.',
     setUpCloud: 'Configurar la nube',
-    openHearing: 'Abrir «Voz y escucha»',
+    openHearing: 'Abrir «Conversación y reconocimiento»',
     neverFallsBack: 'Si la opción elegida no oye, el dictado lo dice y nunca va a la nube por su cuenta.',
 
     micTitle: 'Micrófono',

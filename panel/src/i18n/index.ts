@@ -210,7 +210,30 @@ export async function initLanguage(): Promise<string> {
     const code = readChoice() ?? (isSupported(household) ? household : null) ?? detectLanguage();
     if (code !== language()) apply(code, await dictionary(code));
     else if (typeof document !== 'undefined') document.documentElement.lang = code;
+    // The home's or the system's language whose pack the gateway had not named yet (a first start: the packs come from
+    // our server a moment later): the panel opens in English and turns to it once the pack is here. A German computer
+    // stayed in English for good when the gateway was slower than 1.5 s (22.12).
+    const wanted = readChoice() ? null : (household ?? systemLanguage());
+    if (wanted && wanted !== code && languageInfo(wanted) && !languageInfo(wanted)?.hidden) void setLanguage(wanted, false);
     return code;
+}
+
+/** The system's main language if it is one of DuoWave's (`LANGUAGES`, a hidden one too), else null. */
+function systemLanguage(
+    preferred: readonly string[] = typeof navigator !== 'undefined' ? (navigator.languages?.length ? navigator.languages : [navigator.language]) : [],
+): string | null {
+    const main = baseOf(preferred[0]);
+    return main && languageInfo(main) ? main : null;
+}
+
+/**
+ * The language to keep as the home's when the panel sets it (the first setup, «This computer»): the one chosen on this
+ * device; with no choice, the system's when DuoWave speaks it, though its pack has not come yet or its panel is not
+ * shown (Urdu), else the panel's own. The panel's English of a first start is not the home's language.
+ */
+export function homeLanguage(): string {
+    if (readChoice()) return language();
+    return systemLanguage() ?? language();
 }
 
 // A choice made in another window of the app (the island over every program, a device's window) reaches this one: the

@@ -1,6 +1,6 @@
 {
   "language": "tl",
-  "version": 1,
+  "version": 2,
   "format": 1,
   "status": "draft",
   "not_that": [
@@ -19,6 +19,14 @@
     "refused": "Sige, hindi ko na gagawin.",
     "no_answer": "Walang sagot ang device.",
     "no_device": "Walang ganyang device dito."
+  },
+  "told": {
+    "remembered": "Naalala na.",
+    "forgotten": "Nakalimutan na.",
+    "come_back": "Babalikan ko ito {when}.",
+    "watching": "Babantayan ko. Ang unang check ay {when}.",
+    "every": "Gagawin ko ito nang regular. Ang unang beses ay {when}.",
+    "cancelled": "Kinansela na."
   },
   "tools": {
     "weather": "panahon",

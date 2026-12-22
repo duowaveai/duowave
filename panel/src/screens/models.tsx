@@ -459,13 +459,11 @@ function PendingVoice({ m, pending, title }: { m: Models; pending: TtsPending; t
  * choice. Without a helper computer the choice is there when a cloud voice is set up (docs/plans/speaker-alone.md). An
  * older gateway does not know the route: then there is no row.
  */
-export function HomeVoiceChoice({ revision = 0 }: { revision?: number }) {
-    const t = tr.models;
+/** `titled: false` in a window whose title already asks «Чей голос отвечает» (owner 19.12): the row says only what
+ * sounds now, framed as a group. */
+/** The speaker's voice as the gateway says it, read again every 30 s and when `revision` changes. */
+function useHomeVoice(revision: number): [HomeVoice | null, (state: HomeVoice) => void] {
     const [state, setState] = useState<HomeVoice | null>(null);
-    const [busy, setBusy] = useState<HomeVoice['chosen'] | null>(null);
-    const [error, setError] = useState<string | null>(null);
-    const isAdmin = can('models.manage');
-
     useEffect(() => {
         let alive = true;
         const read = () =>
@@ -480,6 +478,39 @@ export function HomeVoiceChoice({ revision = 0 }: { revision?: number }) {
             clearInterval(id);
         };
     }, [revision]);
+    return [state, setState];
+}
+
+/**
+ * In «Разговор и слух»: one row with what the speaker says in, leading to the speaker's window where it is chosen (owner
+ * 19.12: the choice stays in one place). Without a speaker there is no Alice and no choice: no row.
+ */
+export function HomeVoiceRow({ name, onOpen }: { name: string; onOpen: () => void }) {
+    const t = tr.models;
+    const [state] = useHomeVoice(0);
+    if (!state?.offered && !state?.cloud) return null;
+    const value = state.chosen === 'alice' ? t.alice : state.chosen === 'cloud' ? t.cloudVoice : (state.voice ?? t.computerVoiceShort);
+    return (
+        <Row
+            icon={
+                <Tile>
+                    <KSound size={16} />
+                </Tile>
+            }
+            title={name}
+            sub={t.whoseVoice}
+            value={value}
+            onClick={onOpen}
+        />
+    );
+}
+
+export function HomeVoiceChoice({ revision = 0, titled = true }: { revision?: number; titled?: boolean }) {
+    const t = tr.models;
+    const [state, setState] = useHomeVoice(revision);
+    const [busy, setBusy] = useState<HomeVoice['chosen'] | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const isAdmin = can('models.manage');
 
     if (!state?.offered && !state?.cloud) return null;
     const pick = async (voice: HomeVoice['chosen']) => {
@@ -505,19 +536,25 @@ export function HomeVoiceChoice({ revision = 0 }: { revision?: number }) {
                       ? t.computerNoVoiceHere
                       : t.computerDown
                   : state.provider === 'own'
-                    ? t.allByComputer
-                    : t.ourByComputer
+                    ? t.allByComputer(state.voice)
+                    : t.ourByComputer(state.voice)
               : t.aliceAnswers;
     const ours: HomeVoice['chosen'] = state.offered ? 'computer' : 'cloud';
     return (
-        <div>
+        <div class={titled ? undefined : 'k-group'}>
             <div class="k-row k-set-voice-wrap is-seg">
                 <Tile>
                     <KSound size={16} />
                 </Tile>
                 <span class="k-row-main">
-                    <span class="k-row-t">{t.whoseVoice}</span>
-                    <span class="k-row-s">{said}</span>
+                    {titled ? (
+                        <>
+                            <span class="k-row-t">{t.whoseVoice}</span>
+                            <span class="k-row-s">{said}</span>
+                        </>
+                    ) : (
+                        <span class="k-row-t is-plain">{said}</span>
+                    )}
                 </span>
                 <span class="k-row-end">
                     <Segments<HomeVoice['chosen']>
@@ -591,7 +628,7 @@ export function HearingList({ m }: { m: Models }) {
     if (m.absent) return <LocalModelsAbsent kind="recognition" page />;
     if (!view) return m.loadError ? <Note tone="danger">{m.loadError}</Note> : <SkeletonRows rows={3} label={t.readingCatalog} />;
     const local = view.localAsr;
-    // GigaAM v4 is advised (v3 on a computer, while v4 has no GGUF). A gateway without the mark: at least the badge.
+    // GigaAM v4 is advised (on a computer its RNNT; v3 CTC stays, v4 CTC has no GGUF). A gateway without the mark: at least the badge.
     const advised = (card: AsrCard): boolean => card.recommended ?? card.badge === 'рекомендуем';
     // The mode «Микрофон»: Yandex's hearing is the speaker with Yandex, it is not here (an older base could keep it).
     const asrCards = onComputer() ? view.asr.filter((card) => card.id !== 'yandex') : view.asr;
@@ -720,7 +757,9 @@ function VoiceRow({ m, card }: { m: Models; card: TtsCard }) {
     const download = view.downloads.find((entry) => entry.id === card.id);
     const note = m.notes[card.id];
     const downloading = download?.state === 'downloading';
-    const value = card.active ? <Chip tone="ok">{card.engine === 'yandex' ? t.pillAliceVoice : t.speakingNow}</Chip> : <VoiceStateChip voice={card} />;
+    // A download is shown once: the bar under the row with its share and «Отмена» at the right, no chip and no
+    // second share on the button.
+    const value = card.active ? <Chip tone="ok">{card.engine === 'yandex' ? t.pillAliceVoice : t.speakingNow}</Chip> : downloading ? null : <VoiceStateChip voice={card} />;
     // Size and license: a person should see what they take (Piper's voices differ in both).
     const meta = [card.size, card.license].filter(Boolean).join(' · ');
     let end: preact.ComponentChildren = null;
@@ -739,9 +778,11 @@ function VoiceRow({ m, card }: { m: Models; card: TtsCard }) {
     } else if (!card.installed) {
         end = m.isAdmin && (
             <>
-                <Button size="sm" busy={downloading} onClick={() => void m.install(card.id)}>
-                    {downloading ? t.percent(Math.round((download.bytes / Math.max(download.total, 1)) * 100)) : card.downloadable ? t.download : t.manualFile}
-                </Button>
+                {!downloading && (
+                    <Button size="sm" onClick={() => void m.install(card.id)}>
+                        {card.downloadable ? t.download : t.manualFile}
+                    </Button>
+                )}
                 {downloading && (
                     <Button size="sm" kind="ghost" onClick={() => void m.cancel(card.id)}>
                         {t.cancel}

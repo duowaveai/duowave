@@ -21,12 +21,27 @@ export interface SlotContribution {
     /** Для слотов-вкладок (house.tabs) и виджетов стола (desk.widgets): подпись и значок. */
     title?: string;
     icon?: Icon;
-    /** Виджет стола: маленький (в ряд по два на телефоне) или большой (во всю ширину). По умолчанию маленький. */
-    size?: 'small' | 'large';
-    /** A desk widget whose height a person drags (an app's window): its place keeps the height (`WidgetPlace.tall`). */
+    /**
+     * Виджет стола: the size it stands in when nothing says otherwise, small 2×2, wide 4×2, tall 2×4 or large 4×4 cells
+     * (docs/plans/desk-widgets.md, «Grid and sizes»). По умолчанию маленький.
+     */
+    size?: 'small' | 'wide' | 'tall' | 'large';
+    /** Виджет стола: the sizes it takes; none, all four. `size` is one of them. */
+    sizes?: Array<'small' | 'wide' | 'tall' | 'large'>;
+    /** A desk widget whose height a person dragged on the old canvas (an app's window). The grid gives every widget its box. */
     tall?: boolean;
-    /** Виджет стола: подпись источника в его шапке — «колонка», «журнал», «плагин»… */
+    /** Виджет стола: откуда он — «колонка», «журнал», «приложение»… (the frame does not show it since the desk's new frame). */
     source?: string;
+    /**
+     * A desk widget's warning, said small by its name in the frame (docs/plans/desk-widgets.md): «ждёт ключ», «ключ
+     * отказал».
+     */
+    alert?: string;
+    /**
+     * A desk widget that draws its own top line (the music's cover and title, the showcase, an app's tile): the frame
+     * shows no name over it (docs/plans/desk-widgets.md, «The look»).
+     */
+    ownHead?: boolean;
     /**
      * Виджет стола: стоял сразу на прежнем стартовом столе (до docs/plans/start-desk.md). Так он и стоит у столов, которые
      * человек менял раньше: убранное там не появляется, стоявшее не пропадает. Без него — только из «+».
@@ -39,14 +54,17 @@ export interface SlotContribution {
     start?: boolean;
     /** Виджет стола: для каких ролей пульта ('gateway', 'helper'); без него — для обеих. */
     roles?: Array<'gateway' | 'helper'>;
-    /** Виджет стола рисует свою рамку сам (карточку плагина, сцену). */
+    /**
+     * Виджет стола рисовал свою рамку сам. Not honoured on the desk any more (docs/plans/desk-widgets.md, decision 6):
+     * every widget stands in the desk's frame. Kept for the apps that still say it.
+     */
     bare?: boolean;
     /**
-     * Виджет стола стоит прямо под сценой — колонкой или ДиВи — во всю её ширину, пока человек его не передвинул: так
-     * главное приложение дома («Лента») видно сразу, без поисков. На телефоне — первым после сцены.
+     * Виджет стола стоит прямо под сценой — колонкой или ДиВи: так главное приложение дома («Лента») видно сразу, без
+     * поисков. На телефоне — первым после сцены. The grid gives it its cells like any other.
      */
     under?: boolean;
-    /** Виджет под сценой шире сцены — во всю ширину витрины (docs/plans/start-desk.md). */
+    /** Виджет под сценой шире сцены — во всю ширину витрины (docs/plans/start-desk.md); the solo desk only. */
     wide?: boolean;
     /** Виджет стола: есть ли ему что показать сейчас (по /health); нет — его нет ни на столе, ни в «+». */
     available?: (health: Health | null) => boolean;

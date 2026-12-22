@@ -1,0 +1,102 @@
+/* «Как это работает» (screens/how-example.tsx): a small dark screen as ScreenWave's (set-voice.css), an 8 s loop of
+   three steps. Only opacity, transform and one clip move. */
+.k-how { --how: 8s; --how-own: #b6f36a; position: relative; margin: 0; overflow: hidden; height: 148px; border-radius: var(--k-r-card); background: linear-gradient(160deg, #1f2430, #12151c); color: #f5f3f1; font-size: 12px; line-height: 16px; }
+.k-how.is-memory { background: linear-gradient(160deg, #262338, #14131f); }
+.k-how.is-dictation { background: linear-gradient(160deg, #1b2a2b, #10181a); }
+.k-how.is-meetings { background: linear-gradient(160deg, #2c2430, #17131b); }
+.k-how.is-agent { background: linear-gradient(160deg, #1f2a22, #111813); }
+.k-how-stage { position: absolute; inset: 0; width: min(520px, 100%); margin: 0 auto; }
+.k-how-stage > * { position: absolute; box-sizing: border-box; }
+.k-how-label { position: absolute; left: 12px; bottom: 8px; font-size: 11px; line-height: 14px; color: rgba(255, 255, 255, 0.5); }
+
+.k-how-bubble { max-width: 210px; padding: 6px 11px; border-radius: 13px; background: rgba(255, 255, 255, 0.14); }
+.k-how-bubble.is-you, .k-how-bubble.is-ask { border-bottom-right-radius: 4px; background: #f5f3f1; color: #14161b; }
+.k-how-bubble.is-divi { display: inline-flex; align-items: center; gap: 7px; border-bottom-left-radius: 4px; }
+.k-how-bubble.is-divi > * { flex: none; }
+.k-how-win { border-radius: 9px; background: rgba(255, 255, 255, 0.94); color: #14161b; }
+.k-how-win-dots { position: absolute; left: 9px; top: 8px; width: 5px; height: 5px; border-radius: 50%; background: #d5d7dd; box-shadow: 8px 0 #d5d7dd, 16px 0 #d5d7dd; }
+
+/* The steps: in at their moment, out together at the loop's end. */
+.k-how .at-0 { animation: k-how-0 var(--how) infinite both; }
+.k-how .at-1 { animation: k-how-1 var(--how) infinite both; }
+.k-how .at-2 { animation: k-how-2 var(--how) infinite both; }
+.k-how .at-3 { animation: k-how-3 var(--how) infinite both; }
+.k-how .at-3.is-late { animation-name: k-how-4; }
+@keyframes k-how-0 { 0% { opacity: 0; transform: translateY(6px); } 4%, 95% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes k-how-1 { 0%, 3% { opacity: 0; transform: translateY(6px); } 8%, 95% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes k-how-2 { 0%, 24% { opacity: 0; transform: translateY(6px) scale(0.94); } 30%, 95% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes k-how-3 { 0%, 50% { opacity: 0; transform: translateY(6px); } 56%, 95% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes k-how-4 { 0%, 66% { opacity: 0; transform: translateY(6px); } 72%, 95% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+
+/* Memory */
+.k-how.is-memory .is-you { left: 5%; top: 18px; }
+.k-how-note { left: 5%; top: 64px; display: inline-flex; align-items: center; gap: 7px; max-width: 220px; padding: 7px 11px; border-radius: 10px; background: rgba(167, 139, 250, 0.22); box-shadow: inset 0 0 0 1px rgba(167, 139, 250, 0.55); }
+.k-how-note > svg { flex: none; color: #c4b5fd; }
+.k-how.is-memory .is-ask { right: 5%; top: 18px; }
+.k-how.is-memory .is-divi { right: 5%; top: 64px; }
+
+/* Dictation */
+.k-how-win.is-letter { left: 50%; top: 18px; width: min(330px, 84%); height: 74px; margin-left: calc(min(330px, 84%) / -2); padding: 24px 14px 0; display: flex; flex-direction: column; gap: 8px; }
+.k-how-gray { width: 34%; height: 6px; border-radius: 3px; background: #e2e4ea; }
+.k-how-typed { position: relative; align-self: flex-start; max-width: 100%; font-size: 13px; line-height: 18px; white-space: nowrap; }
+.k-how-typed-words { display: block; overflow: hidden; text-overflow: ellipsis; animation: k-how-type var(--how) linear infinite both; }
+.k-how-typed::after { content: ''; position: absolute; left: 0; top: 1px; width: 2px; height: 16px; background: #14161b; animation: k-how-caret 1s steps(1) infinite, k-how-caret-go var(--how) linear infinite both; }
+.k-how-typed { container-type: normal; }
+.k-how-capsule { left: 50%; bottom: 14px; translate: -50% 0; display: inline-flex; align-items: center; gap: 9px; height: 30px; padding: 0 14px 0 11px; border-radius: 15px; background: #000; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12); animation: k-how-press var(--how) infinite both; }
+.k-how-capsule > svg { color: var(--how-own); }
+.k-how-bars { display: inline-flex; align-items: center; gap: 3px; height: 16px; }
+.k-how-bars > i { width: 2.5px; height: 100%; border-radius: 2px; background: #f5f3f1; transform: scaleY(0.2); animation: k-how-bar 0.72s ease-in-out infinite alternate; }
+@keyframes k-how-type { 0%, 12% { clip-path: inset(0 100% 0 0); } 62%, 95% { clip-path: inset(0 0 0 0); } 100% { clip-path: inset(0 0 0 0); opacity: 0; } }
+@keyframes k-how-caret { 50% { opacity: 0; } }
+@keyframes k-how-caret-go { 0%, 12% { left: 0; } 62%, 100% { left: 100%; } }
+@keyframes k-how-press { 0%, 4% { opacity: 0; transform: translateY(8px); } 9%, 66% { opacity: 1; transform: none; } 72%, 100% { opacity: 0; transform: translateY(8px); } }
+@keyframes k-how-bar { from { transform: scaleY(0.18); } to { transform: scaleY(1); } }
+
+/* Meetings */
+.k-how-win.is-call { left: 5%; top: 22px; width: 126px; height: 88px; background: rgba(255, 255, 255, 0.12); }
+.k-how-win.is-call .k-how-win-dots { background: rgba(255, 255, 255, 0.35); box-shadow: 8px 0 rgba(255, 255, 255, 0.35), 16px 0 rgba(255, 255, 255, 0.35); }
+.k-how-rec { position: absolute; right: 9px; top: 7px; width: 7px; height: 7px; border-radius: 50%; background: #ff5a4f; animation: k-how-rec 1.4s ease-in-out infinite; }
+.k-how-face { position: absolute; top: 32px; width: 38px; height: 38px; border-radius: 50%; }
+.k-how-face.is-a { left: 20px; background: #f5a97f; animation: k-how-talk-a var(--how) infinite; }
+.k-how-face.is-b { right: 20px; background: #8bb8f8; animation: k-how-talk-b var(--how) infinite; }
+.k-how-lines { left: calc(5% + 142px); top: 26px; right: calc(5% + 156px); display: flex; flex-direction: column; gap: 9px; color: rgba(245, 243, 241, 0.86); }
+.k-how-lines > span { display: flex; align-items: baseline; gap: 7px; }
+.k-how-lines b { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #f5a97f; }
+.k-how-lines b.is-b { background: #8bb8f8; }
+.k-how-paper { right: 5%; top: 22px; width: 144px; min-height: 88px; padding: 11px 12px; border-radius: 9px; background: #fdfcf9; color: #14161b; display: flex; flex-direction: column; gap: 7px; }
+.k-how-paper > strong { font-size: 12px; font-weight: 650; }
+.k-how-paper > span { display: flex; gap: 6px; }
+.k-how-paper svg { flex: none; margin-top: 2px; color: #4d8b1a; }
+@keyframes k-how-rec { 50% { opacity: 0.35; } }
+@keyframes k-how-talk-a { 0%, 3%, 24%, 100% { box-shadow: 0 0 0 0 transparent; } 8%, 18% { box-shadow: 0 0 0 4px rgba(245, 169, 127, 0.4); } }
+@keyframes k-how-talk-b { 0%, 25%, 50%, 100% { box-shadow: 0 0 0 0 transparent; } 30%, 44% { box-shadow: 0 0 0 4px rgba(139, 184, 248, 0.4); } }
+
+/* Agent */
+.k-how.is-agent .is-you { left: 5%; top: 18px; max-width: 150px; }
+.k-how-win.is-machine { left: 50%; top: 18px; width: 164px; height: 96px; margin-left: -68px; padding: 24px 12px 0; display: flex; flex-direction: column; gap: 5px; background: rgba(255, 255, 255, 0.1); color: rgba(245, 243, 241, 0.9); }
+.k-how-win.is-machine .k-how-win-dots { background: rgba(255, 255, 255, 0.35); box-shadow: 8px 0 rgba(255, 255, 255, 0.35), 16px 0 rgba(255, 255, 255, 0.35); }
+.k-how-step { display: flex; align-items: center; gap: 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: k-how-1 var(--how) infinite both; }
+.k-how-step.is-2 { animation-name: k-how-2; }
+.k-how-step.is-3 { animation-name: k-how-5; }
+.k-how-step > i { flex: none; width: 14px; height: 14px; border-radius: 50%; display: grid; place-items: center; background: var(--how-own); color: #14161b; }
+.k-how.is-agent .is-divi { right: 5%; bottom: 30px; max-width: 130px; }
+@keyframes k-how-5 { 0%, 42% { opacity: 0; transform: translateY(6px); } 48%, 95% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+
+/* A narrow page: the picture keeps its middle; what stands at the sides comes closer. */
+@media (max-width: 560px) {
+    .k-how-bubble { max-width: 44%; padding: 5px 9px; }
+    .k-how-note { max-width: 44%; }
+    .k-how-win.is-call { width: 92px; }
+    .k-how-face { width: 28px; height: 28px; top: 36px; }
+    .k-how-face.is-a { left: 12px; }
+    .k-how-face.is-b { right: 12px; }
+    .k-how-lines { left: calc(5% + 102px); right: 5%; }
+    .k-how-paper { right: 5%; top: auto; bottom: 10px; width: calc(90% - 102px); min-height: 0; }
+    .k-how-win.is-machine { left: auto; right: 5%; margin: 0; width: 46%; }
+    .k-how.is-agent .is-divi { right: auto; left: 5%; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .k-how *, .k-how *::after { animation: none !important; }
+    .k-how-bars > i { transform: scaleY(0.6); }
+    .k-how-typed::after { left: 100%; }
+}

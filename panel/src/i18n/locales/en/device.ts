@@ -234,7 +234,7 @@ const device: Translation<typeof ru> = {
     happenedLead: 'The speaker tells about itself even when DuoWave on it does not answer.',
     retry: 'Try again',
     voiceSection: 'Whose voice answers',
-    voiceLead: 'The voice the speaker answers with in its room. It is one for the whole home.',
+    voiceLead: 'The voice this speaker answers with in its room.',
     waitsLead: 'The speaker asks to join the home. Let it in or refuse.',
 
     asksTitle: 'Asks to join',

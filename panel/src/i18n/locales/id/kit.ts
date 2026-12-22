@@ -10,7 +10,7 @@ const id: PartialTranslation<typeof ru> = {
         const parts: string[] = [];
         if (waiting > 0) parts.push(`${things(waiting)} menunggu Anda`);
         if (running > 0) parts.push(`${waiting > 0 ? (running === 1 ? 'satu' : running) : things(running)} berjalan`);
-        return parts.length ? `${name}. ${parts.join(', ')}. Buka pekerjaan` : `${name}. Buka pekerjaan`;
+        return parts.length ? `${name}. ${parts.join(', ')}. Pengaturan cepat` : `${name}. Pengaturan cepat`;
     },
     waitingWord: (n: number) => (n === 1 ? 'menunggu Anda' : 'menunggu Anda'),
     runningWords: (n: number) => `${n} berjalan`,
@@ -50,7 +50,7 @@ const id: PartialTranslation<typeof ru> = {
             { text: 'Meja untuk malam pertama', state: 'pending' as const },
             { text: 'Pesan dan bayar', state: 'pending' as const },
         ],
-        boardLead: 'DiVi',
+        boardLead: 'Deevi',
         boardPerson: 'Lena',
         windows: 'Jendela',
         openWindow: 'Buka jendela',

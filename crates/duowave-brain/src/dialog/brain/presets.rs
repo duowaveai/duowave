@@ -256,7 +256,8 @@ pub const PROVIDER_PRESETS: &[ProviderPreset] = &[
         description: "Модели GPT напрямую у OpenAI.",
         base_url: Some("https://api.openai.com/v1"),
         key_url: Some("https://platform.openai.com/api-keys"),
-        fast: &["gpt-5-mini", "gpt-5-nano", "gpt-4.1-mini", "gpt-4o-mini"],
+        // gpt-5-mini and gpt-5-nano are retired (404 «deprecated», 12.2026).
+        fast: &["gpt-5.4-mini", "gpt-5.4-nano", "gpt-4.1-mini", "gpt-4o-mini"],
         brand: Some("openai"),
         order: 2,
         usage_url: Some("https://platform.openai.com/usage"),

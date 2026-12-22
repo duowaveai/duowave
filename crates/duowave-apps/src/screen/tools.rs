@@ -183,6 +183,7 @@ mod tests {
             cancel: tokio_util::sync::CancellationToken::new(),
             ear: None,
             origin: None,
+            told: Default::default(),
         };
         let keep = tools.iter().find(|tool| tool.tool.name == "screen_keep").unwrap();
         let input = json!({ "window": "море" }).as_object().cloned().unwrap();

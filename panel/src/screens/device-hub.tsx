@@ -20,7 +20,8 @@ import { onComputer } from '../voice-input';
 import { PhoneLine } from './connect';
 import { DevSection, DevState, DevStateButton, DevSub, DevWindow, deviceName, roleChip, useSub } from './device-parts';
 import { Plugged } from './device-plugged';
-import { HubNameWindow, TalkWindow, giverOf, useKeepAwake } from './helpers';
+import { HubNameWindow, TalkWindow, giverOf } from './helpers';
+import { useKeepAwake, useLaunchAtLogin } from './this-computer';
 import { ComputerModels, OtherHomesWindow } from './device-this';
 import { DialHubsWindow } from './dial';
 import { useHomeStatus } from './home-status';
@@ -28,33 +29,6 @@ import { Updates } from './house';
 import { useTalkChoiceHere } from './voice-input';
 
 type Sub = 'models' | 'phone' | 'version' | 'plugged' | 'homes' | 'name' | 'talk' | 'dials';
-
-/** «Запускать при входе» (stage 10 of the first plan): the DuoWave app manages it; in a browser there is none. */
-function useLaunchAtLogin(): { shown: boolean; on: boolean; busy: boolean; set: (on: boolean) => void } {
-    const [state, setState] = useState<{ managed: boolean; autostart?: boolean } | null>(null);
-    const [busy, setBusy] = useState(false);
-    useEffect(() => {
-        let alive = true;
-        api.desktopAutostart().then(
-            (fresh) => alive && setState(fresh),
-            () => alive && setState({ managed: false }),
-        );
-        return () => {
-            alive = false;
-        };
-    }, []);
-    return {
-        shown: !!state?.managed,
-        on: state?.autostart === true,
-        busy,
-        set: (on) => {
-            setBusy(true);
-            api.setDesktopAutostart(on)
-                .then(setState, () => undefined)
-                .finally(() => setBusy(false));
-        },
-    };
-}
 
 /** The first problem of the home's state (`GET /api/v1/home/status`) and where its fix is. */
 function firstProblem(rows: HomeStatusRow[] | undefined): HomeStatusRow | undefined {

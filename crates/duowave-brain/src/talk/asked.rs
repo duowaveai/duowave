@@ -25,17 +25,17 @@ use serde::{Deserialize, Serialize};
 
 /// A phrase without the wake word belongs to the question this long after it was asked: the station listens some
 /// five seconds after the line, and the line takes a few to say.
-pub const ANSWER_FOR: Duration = Duration::from_secs(20);
+pub const ANSWER_FOR: Duration = super::windows::ANSWER_FOR;
 /// On the computer the panel itself closes its window six seconds after it finished saying the question — and it may
 /// say a long answer first: the gateway only lets go of a question forgotten.
-pub const COMPUTER_ANSWER_FOR: Duration = Duration::from_secs(60);
+pub const COMPUTER_ANSWER_FOR: Duration = super::windows::COMPUTER_ANSWER_FOR;
 
 /// The face's offer waits this long for its yes on a speaker (stage 5 of docs/plans/agent-first-decisions.md).
-pub const OFFER_FOR: Duration = Duration::from_secs(2 * 60);
+pub const OFFER_FOR: Duration = super::windows::OFFER_FOR;
 /// The same on the computer: the person reads the answer and thinks it over.
-pub const COMPUTER_OFFER_FOR: Duration = Duration::from_secs(10 * 60);
+pub const COMPUTER_OFFER_FOR: Duration = super::windows::COMPUTER_OFFER_FOR;
 /// An offer past its time is kept this long after it was made, for the picture's «no longer open».
-pub const OFFER_KEPT: Duration = Duration::from_secs(60 * 60);
+pub const OFFER_KEPT: Duration = super::windows::OFFER_KEPT;
 
 /// How long the face's offer on a device waits for its yes.
 pub fn offer_for(device: &str) -> Duration {

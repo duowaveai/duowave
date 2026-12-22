@@ -535,5 +535,16 @@
   "without_speaker_s": "Without the speaker's own assistant. No radio, stories, reminders or skills yet.",
   "mode_relay_gateway": "mode: relay, gateway or own",
   "not_network_networks": "Not a network: {networks}. Write it like this: 100.64.0.0/10.",
-  "too_wide_network": "Too wide a network: {networks}. That is a piece of the internet, not a network of your own."
+  "too_wide_network": "Too wide a network: {networks}. That is a piece of the internet, not a network of your own.",
+  "no_screen_here": "There is no screen here: the DuoWave app on a computer opens these windows.",
+  "which_widget": "Which widget?",
+  "screen_full_of_widgets": "There are already {most} widgets on the desktop. Remove one.",
+  "no_such_widget_on_screen": "This widget is no longer on the desktop.",
+  "widget_cant_do": "A widget can't do “{other}”.",
+  "no_such_place_in_panel": "There is no such place in the panel.",
+  "float_menu_on_desktop": "On the desktop (under windows)",
+  "float_menu_over_windows": "Over all windows",
+  "float_menu_lock": "Lock in place",
+  "float_menu_open": "Open in DuoWave",
+  "float_menu_off": "Remove from desktop"
 }

@@ -39,10 +39,13 @@ pub struct Recognition {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub restarted: bool,
     pub latency_ms: u64,
-    /// The language the recognizer heard, when it tells one (docs/plans/multilingual-speech.md, the language of a
-    /// phrase); it is held in this home from now on (`locale::packs`).
+    /// The language the recognizer heard, when it detected one (docs/plans/multilingual-speech.md, the language of a
+    /// phrase); it is held in this home from now on (`locale::packs`). A language it was told is not heard.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// The language of a recognition model that knows one only: it writes in it, whatever was said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_language: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -136,6 +139,12 @@ impl SpeechService {
         self
     }
 
+    /// The model that tells a voice from any other sound (Silero). None: only levels are read here, and a breath or a
+    /// tone passes them as a voice does.
+    pub fn voice_check(&self) -> Option<Arc<dyn VadEngine>> {
+        (self.engine.name() == "silero").then(|| self.engine.clone())
+    }
+
     /// The gain a request without the wake word starts from when its session has heard no wake word: the median
     /// of the station's last ones. None before the station's first.
     pub fn wake_word_gain(&self, device: &str) -> Option<f64> {
@@ -209,8 +218,9 @@ impl SpeechService {
         let heard = recognizer.recognize_spoken(&audio.pcm, SPEECH_SAMPLE_RATE, cancel).await?;
         let wake_words: Vec<String> = self.config.asr.wake_words.iter().chain(extra_wake_words).cloned().collect();
         let Transcript { text, restarted } = read_transcript(&heard.text, &wake_words);
-        let language = heard.language.as_deref().and_then(crate::locale::normalize);
-        if let Some(language) = &language {
+        let language = heard.detected().and_then(crate::locale::normalize);
+        let model_language = heard.model_language().and_then(crate::locale::normalize);
+        if let Some(language) = language.as_ref().or(model_language.as_ref()) {
             crate::locale::packs::hold(language);
         }
         Ok(Recognition {
@@ -219,6 +229,7 @@ impl SpeechService {
             restarted,
             latency_ms: js_round(started.elapsed().as_secs_f64() * 1000.0) as u64,
             language,
+            model_language,
         })
     }
 

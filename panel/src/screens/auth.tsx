@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { ApiError, PanelUser, api, deviceMark, problemOf, sessionStore } from '../api';
 import { Mascot } from '../ui/mascot';
-import { language, panelLanguages, setLanguage, tr, useLanguage, usePendingLanguage } from '../i18n';
+import { homeLanguage, language, panelLanguages, setLanguage, tr, useLanguage, usePendingLanguage } from '../i18n';
 import { Button, Field, Input, Segments, Select } from '../kit/parts';
 import '../kit/areas/windows.css';
 
@@ -88,7 +88,7 @@ export function AuthScreen({
     const finish = (session: { token: string; user: PanelUser }): void => {
         sessionStore.set({ token: session.token, name: session.user.name, role: session.user.role });
         // Первая настройка: язык, выбранный здесь, становится языком дома — на нём говорят приложения и уведомления.
-        if (mode === 'setup') void api.setLanguage(language()).catch(() => undefined);
+        if (mode === 'setup') void api.setLanguage(homeLanguage()).catch(() => undefined);
         onDone();
     };
 

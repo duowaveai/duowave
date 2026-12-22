@@ -1,6 +1,6 @@
 {
   "language": "fr",
-  "version": 2,
+  "version": 6,
   "format": 1,
   "status": "draft",
   "fold": {
@@ -152,7 +152,7 @@
     ]
   },
   "steer": {
-    "stop": ["stop", "arrête", "arrête-toi", "arrête ça", "annule", "annuler", "ça suffit", "assez", "halte", "stop stop"],
+    "stop": ["stop", "arrête", "arrête-toi", "arrête ça", "annule", "annuler", "ça suffit", "assez", "halte", "stop stop", "arrête un peu", "stoope", "arrête de chercher", "c'est bon arrête", "non arrête", "ça suffit là", "stop tout de suite", "stop stop stop", "arrête ça maintenant", "oublie ça", "laisse tomber", "abandonne"],
     "status": [
       "qu'est-ce que tu fais",
       "tu fais quoi",
@@ -161,8 +161,44 @@
       "combien de temps encore",
       "où en es-tu",
       "t'en es où",
-      "ça avance"
+      "ça avance",
+      "comment ça avance",
+      "tu fais quoi là",
+      "combien de temps",
+      "encore combien de temps",
+      "ça va prendre combien de temps",
+      "t'es à quelle étape",
+      "statut",
+      "c'est quoi le statut",
+      "t'en es où dans tout ça",
+      "c'est fini ou pas",
+      "c'est bientôt fini",
+      "ça avance comment",
+      "il se passe quoi",
+      "t'as fini",
+      "t'as fini ou pas",
+      "il en est où",
+      "c'est où le statut",
+      "t'as trouvé quelque chose là",
+      "ça donne quoi"
     ],
-    "next": ["ensuite", "puis", "après ça", "après cela", "et ensuite", "et puis", "quand tu auras fini", "une fois fini"]
+    "next": ["ensuite", "puis", "après ça", "après cela", "et ensuite", "et puis", "quand tu auras fini", "une fois fini"],
+    "filler": ["euh", "heu", "hum", "bah", "ben", "bon", "alors", "donc", "voilà", "ok", "okay", "s'il te plaît", "s'il vous plaît", "maintenant", "euhhh", "euuuh", "euhm", "heuum", "mm", "hmm", "hmmm", "humm", "hé", "oh", "hein", "là", "genre"],
+    "nod": ["oui", "ouais", "d'accord", "ok", "okay", "ah", "mhm", "voilà", "exact", "je vois", "bien sûr", "c'est vrai", "intéressant", "compris", "ouaip", "ouep", "exactement", "bien", "ça marche", "super"],
+    "cancel": [
+      "annule", "annuler", "annule ça", "annule-le", "annule la tâche", "annule tout", "annule le travail",
+      "abandonne la tâche", "annule complètement", "tue ça", "vire ça", "on annule", "non annule", "non annule-le",
+      "non annule-le complètement", "annule c'est tout", "annule-le c'est tout", "allez on annule"
+    ],
+    "resume": [
+      "continue", "continuer", "continue la tâche", "tu peux continuer", "reprends", "reprends la tâche",
+      "reprends là où tu t'es arrêté", "poursuis", "on continue", "vas-y continue", "termine la tâche",
+      "remets-toi au travail", "vas-y", "continue comme ça", "retourne-y", "termine-le", "continue à travailler",
+      "continue où tu t'étais arrêté", "continue avec ça", "continue juste", "reprends-le"
+    ],
+    "quiet": [
+      "tais-toi", "chut", "silence", "arrête de parler", "ne parle pas", "ne parle plus", "la ferme", "assez parlé",
+      "parle pas", "taisez-vous", "ta gueule", "ferme-la", "baisse d'un ton", "chuuut", "pas de bavardage"
+    ]
   }
 }

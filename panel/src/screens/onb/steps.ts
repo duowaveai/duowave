@@ -1,67 +1,72 @@
-// Какие шаги у какого пути (docs/plans/onboarding-computer.md, часть A). Без DOM и текстов: порядок шагов проверяет
-// scripts/panel-check.ts.
+// One onboarding (docs/plans/simpler-hub.md, decisions 21–28, stage 6f): five steps and «Готово» on every branch, the
+// second step and the content of the others by where the hub lives. No DOM and no texts: scripts/panel-check.ts reads
+// the order.
 //
-// Две двери первого экрана. «Начать» — компьютер без колонки: микрофон, ваш ИИ, первая фраза, инструменты (на Mac со
-// встроенным агентом перед ними — «Агент»), без пароля и поиска колонки. «У меня есть колонка или дом DuoWave» —
-// сегодняшние шаги колонки. Карточка «Хаб — этот компьютер» на шаге «Где работает» ведёт в шаги компьютера, так что
-// пути сходятся в обе стороны.
+// - `computer`: the DuoWave app on the hub's own computer. «Доступы» second, «Агент» after «Мышление и голос».
+// - `speaker`: a hub on a speaker. «Колонка» second: who answers on it and how to call it.
+// - `server`: everything else (Docker, DuoWave's cloud, a hub opened from a browser elsewhere). «Вход» second.
 
-import type { Choice } from './nav';
+import type { MachineView } from '../../api';
 
-export type StepId =
-    | 'allow'
-    | 'where'
-    | 'brain'
-    | 'speaker'
-    | 'answer'
-    | 'character'
-    | 'try'
-    | 'store'
-    | 'status'
-    | 'mic'
-    | 'ai'
-    | 'hello'
-    | 'agent'
-    | 'tools'
-    | 'password';
+export type Branch = 'computer' | 'speaker' | 'server';
 
-/** Какой дверью вошли: `start` — «Начать», `speaker` — «У меня есть колонка или дом DuoWave». Нет — первый экран. */
-export type Door = 'start' | 'speaker';
+export type StepId = 'hi' | 'access' | 'speaker' | 'entry' | 'mind' | 'agent' | 'first' | 'more' | 'done';
 
-/** Шаги компьютера без колонки. */
-export const COMPUTER_STEPS: StepId[] = ['mic', 'ai', 'hello', 'tools'];
-
-/**
- * Шаги компьютера; `agent` — с шагом «Агент» (docs/plans/own-agent/home-agent.md, этап 1): на Mac, где шлюз запускает
- * встроенного агента. Он перед «Инструментами»: после первой фразы модель слуха уже скачана, и машина агента качается
- * в фоне одна.
- */
-export function computerSteps(agent = false): StepId[] {
-    return agent ? COMPUTER_STEPS.flatMap((id): StepId[] => (id === 'tools' ? ['agent', id] : [id])) : [...COMPUTER_STEPS];
+/** The steps of a branch, in order. */
+export function stepsOf(branch: Branch): StepId[] {
+    const second: StepId = branch === 'computer' ? 'access' : branch === 'speaker' ? 'speaker' : 'entry';
+    // This computer has «Агент» after «Мышление и голос» (owner, 19.12): who does the work, its own step.
+    return branch === 'computer' ? ['hi', second, 'mind', 'agent', 'first', 'more', 'done'] : ['hi', second, 'mind', 'first', 'more', 'done'];
 }
 
 /**
- * Шаги по выбору и двери. Шлюз на самой колонке (пульт открыт на ней): где жить — уже решено, поиска нет, разрешать
- * нечего. `allow` — шаг «Разрешения» перед поиском колонки (docs/plans/permissions.md): только на пути колонки и только
- * когда системе этого компьютера есть что разрешить. `agent` — шаг «Агент» на пути компьютера (`computerSteps`).
+ * The branch, picked by itself (decision 28): a speaker when the hub's build is a speaker's; this computer when the panel
+ * runs in the DuoWave app on the hub's own computer; a server in every other case. `machine` null: an older gateway
+ * without `GET /api/v1/machine`, read by what the panel knows.
  */
-export function stepsOf(choice: Choice, onStation: boolean, allow = false, door: Door = 'speaker', password = false, agent = false): StepId[] {
-    // «Ваш дом» (этап 4 плана home-setup-flow) — последним на каждом пути колонки.
-    if (onStation) return ['character', 'try', 'store', 'status'];
-    if (door === 'start') return computerSteps(agent);
-    // Путь колонки начинается с пароля (решение 1 плана onboarding-computer): у компьютера, вошедшего окном
-    // приложения без пароля, это шаг первых шагов.
-    const first: StepId[] = [...(password ? (['password'] as StepId[]) : []), ...(allow ? (['allow', 'where'] as StepId[]) : ['where' as StepId])];
-    if (choice === 'computer') return [...first, ...computerSteps(agent)];
-    return [...first, 'speaker', 'answer', 'character', 'try', 'store', 'status'];
+export function branchOf(machine: MachineView | null, onStation: boolean, appHere: boolean): Branch {
+    if (onStation || machine?.kind === 'station') return 'speaker';
+    if (appHere && (!machine || machine.app)) return 'computer';
+    return 'server';
 }
 
-/** Ищет ли путь колонки в сети: только за второй дверью и не на самой колонке. */
-export function scansOf(door: Door | undefined, onStation: boolean): boolean {
-    return !onStation && door === 'speaker';
+/** The steps of the onboarding before the simpler hub, and the new step each of them is part of now. */
+const FORMER: Record<string, StepId> = {
+    password: 'access',
+    allow: 'access',
+    where: 'hi',
+    mic: 'access',
+    ai: 'mind',
+    brain: 'mind',
+    hello: 'first',
+    try: 'first',
+    character: 'speaker',
+    answer: 'speaker',
+    speaker: 'speaker',
+    agent: 'more',
+    tools: 'more',
+    store: 'more',
+    status: 'done',
+};
+
+/** A step of a record, old or new, as a step of this list; unknown — none. */
+export function stepNamed(step: string | undefined, steps: StepId[]): StepId | undefined {
+    if (!step) return undefined;
+    const named = (steps as string[]).includes(step) ? (step as StepId) : FORMER[step];
+    // `speaker` was the speaker's own connection on a computer: on a branch without «Колонка» it is the first step.
+    return named && steps.includes(named) ? named : named === 'speaker' ? steps[1] : undefined;
 }
 
-/** Пароль в полосе шагов: на пути колонки он первый (владелец 28.11), у компьютера без колонки его нет. */
-export function passwordStep(door: Door | undefined, onStation: boolean): boolean {
-    return onStation || door !== 'start';
+/**
+ * Where a record goes on (stage 6f): a new record at its step; an old one half way through at the first new step that
+ * none of its finished steps covers.
+ */
+export function resumeAt(steps: StepId[], record: { step?: string; done?: string[] } | undefined): StepId {
+    if (!record) return steps[0];
+    const at = stepNamed(record.step, steps);
+    if (at && (steps as string[]).includes(record.step ?? '')) return at;
+    const done = new Set((record.done ?? []).map((step) => stepNamed(step, steps)).filter(Boolean));
+    // An old record with steps done passed its first screen (the doors): «Привет» counts as done.
+    if (done.size > 0) done.add(steps[0]);
+    return steps.find((step) => !done.has(step)) ?? steps[steps.length - 1];
 }

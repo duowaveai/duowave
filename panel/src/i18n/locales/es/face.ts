@@ -96,6 +96,13 @@ const es: PartialTranslation<typeof ru> = {
     thinkApplied: 'Listo. Piensa así a partir de la siguiente pregunta.',
     modelSub: 'Cuentas de IA y el modelo de respaldo',
     allSettings: 'Todos los ajustes del personaje, la memoria y la palabra de activación',
+    quickTitle: (name: string) => `Ajustes rápidos: ${name}`,
+    quickPersona: 'Personaje',
+    quickThinking: 'Pensamiento',
+    quickLanguage: 'Idioma',
+    quickHistory: 'Historial de la conversación',
+    quickCan: (name: string) => `Lo que puede hacer ${name}`,
+    quickAll: (name: string) => `Todos los ajustes: ${name}`,
 };
 
 export default es;

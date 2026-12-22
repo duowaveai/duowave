@@ -477,6 +477,8 @@ pub struct Scheduler {
     edit: Mutex<()>,
     /// The plugins that were on at the last tick: one back on counts its rhythms from now.
     active: Mutex<HashSet<String>>,
+    /// The zone the rhythms' next runs were counted in, as the last tick saw it.
+    counted: Mutex<Option<Tz>>,
     ticking: AtomicBool,
     /// A tick before its time: an app came into force (`soon`), its first data rhythm should not wait.
     soon: Arc<tokio::sync::Notify>,
@@ -537,6 +539,7 @@ impl Scheduler {
             sets: Mutex::new(HashMap::new()),
             edit: Mutex::new(()),
             active: Mutex::new(HashSet::new()),
+            counted: Mutex::new(None),
             ticking: AtomicBool::new(false),
             soon: Arc::new(tokio::sync::Notify::new()),
             stop: CancellationToken::new(),
@@ -803,10 +806,10 @@ impl Scheduler {
         matches!(change, "installed" | "enabled" | "reloaded")
     }
 
-    /// The home's zone: a computer's own clock's, else the station's as it says it now, else the last it said, else
-    /// the gateway's default.
+    /// The home's zone: the one chosen, else a computer's own clock's, else the station's as it says it now, else the
+    /// last it said, else the gateway's default.
     fn zone_now(&self) -> Tz {
-        let own = if cfg!(test) { None } else { crate::dialog::llm::limits::system_zone() };
+        let own = if cfg!(test) { None } else { crate::dialog::llm::limits::own_zone() };
         if let Some(zone) = own.and_then(|zone| zone.parse().ok()) {
             return zone;
         }
@@ -875,6 +878,8 @@ impl Scheduler {
                 self.jobs.set(&plugin, Vec::new());
             }
         }
+        // Another zone of the home: «07:30» is 07:30 there. A run due already goes as it is.
+        let zone_moved = locked(&self.counted).replace(zone).is_some_and(|before| before != zone);
         let mut active = locked(&self.active);
         let mut now_active = HashSet::new();
         for plugin in installed {
@@ -903,7 +908,7 @@ impl Scheduler {
                 if job.warm {
                     // Its first run is now, whatever its window: the app's data, as soon as it is in force.
                     job.next_ms.get_or_insert(now);
-                } else if job.time_moved(&setting) || woke || job.next_ms.is_none() {
+                } else if job.time_moved(&setting) || woke || job.next_ms.is_none_or(|next| zone_moved && next > now) {
                     job.count(now, zone, &setting);
                 }
             }
@@ -1561,6 +1566,14 @@ mod tests {
         let waiting = job(&scheduler, "offer").next_ms;
         scheduler.reconcile(now, zone);
         assert_eq!(job(&scheduler, "offer").next_ms, waiting);
+        // Another zone of the home: a run due already goes, the next ones are counted there.
+        let there: Tz = "Asia/Tokyo".parse().unwrap();
+        scheduler.reconcile(now, there);
+        assert_eq!(job(&scheduler, "offer").next_ms, waiting);
+        set("21:35");
+        scheduler.reconcile(now, there);
+        scheduler.reconcile(now, zone);
+        assert_eq!(job(&scheduler, "offer").next_ms, at_time("21:35"));
     }
 
     #[test]

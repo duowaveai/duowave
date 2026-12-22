@@ -4,12 +4,8 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/fitting';
 
 const tl: PartialTranslation<typeof ru> = {
-    widthNarrow: 'Makitid',
-    widthNormal: 'Normal',
-    widthWide: 'Malawak',
-
     // willBe
-    willWidget: 'isang Widget sa Desktop',
+    willWidget: 'isang Widget sa Desk',
     willTheme: 'isang theme sa “Itsura ng Panel”',
     willGameSpeaker: 'isang laro sa Speaker',
     willGameVoice: 'isang laro sa pamamagitan ng Boses',
@@ -22,7 +18,7 @@ const tl: PartialTranslation<typeof ru> = {
 
     // FittingSection
     needManage: 'Ang “Try-on” ay para sa mga gumagamit ng workshop.',
-    nothingToTry: 'Walang matry-on: lalabas ang draft bilang tile sa Desktop kapag nagawa na ito ng Agent.',
+    nothingToTry: 'Walang matry-on: lalabas ang draft sa Desk bilang tile pag nagawa na ito ng Agent.',
 
     thing: 'bagay',
     redoDefault: 'I-redo',
@@ -38,17 +34,16 @@ const tl: PartialTranslation<typeof ru> = {
     draftNothingInstalled: 'draft · walang naka-install',
     agentStillWorking: 'gumagawa pa ang Agent',
     openCode: 'Buksan ang code',
-    widthLabel: 'Lapad ng Widget',
     standWindow: 'window ng App, may sample data',
-    standWidget: 'ganyan ito lalagay sa Desktop',
+    standWidget: 'ganyan ito kalalagay sa Desk',
+    standSizes: 'lalagay ito sa naka-markang size',
+    sizeLabel: 'Laki ng Widget',
+    landsInSize: 'ganyan ito kalalagay',
+    orLikeSize: '“gawin mong malaki”',
     standSample: 'sample data',
     collapse: 'I-collapse',
     expand: 'I-expand',
-    // Two looks of a card and “Another look” of a window (docs/plans/widgets-apps.md)
-    standLooks: 'dalawang itsura, pumili ng isa',
-    looksLabel: 'Itsura ng card',
-    lookPlain: 'Simple, nasa theme',
-    lookDressy: 'Makulay',
+    // “Another look” of a window (docs/plans/widgets-apps.md)
     otherLook: 'Ibang itsura',
     otherLookBusy: 'Gumagawa ang Agent ng ibang itsura…',
     otherLookAsk: 'Bigyan mo itong window ng ibang itsura, na hindi katulad ng kasalukuyan. Panatilihin ang data at ang ginagawa ng window.',
@@ -99,30 +94,30 @@ const tl: PartialTranslation<typeof ru> = {
     keyByHandBold: 'i-paste ito sa kamay',
     orLike: 'O kaya ganito: ',
     orLikeSay: (title: string) => `“${title} — …”`,
-    orLikeWider: '“palakihin mo”',
     redoEllipsis: 'I-redo…',
     toDrafts: 'Sa mga draft',
     pasteKey: 'I-paste ang Key',
     onlyPhrases: 'Mga phrase lang',
-    toDesk: 'Sa Desktop',
+    toDesk: 'Sa Desk',
+    toScreen: 'Sa Desktop',
     enable: 'I-on',
     tryOnSpeaker: 'I-test sa Speaker…',
     tryOnVoice: 'I-test…',
     dropDraft: 'Burahin ang draft',
     /** What is said to the buttons here (docs/plans/voice-creation.md, principle 2). Other languages go to «Чутьё» (widgets-apps.md, §4). */
     voice: {
-        toDesk: ['sa desktop', 'ilagay mo'],
+        toDesk: ['sa desk', 'ilagay mo'],
+        toScreen: ['sa desktop'],
         park: ['sa mga draft'],
         redo: ['i-redo', 'gawin muli'],
         onlyPhrases: ['mga phrase lang'],
         tryIt: ['subukan', 'subukin'],
-        narrow: ['makitid', 'pakitidin mo'],
-        normal: ['normal'],
-        wide: ['malawak', 'palakihin mo'],
+        sizeSmall: ['maliit', 'gawin mong maliit'],
+        sizeWide: ['malapad', 'gawin mong malapad'],
+        sizeTall: ['matangkad', 'gawin mong matangkad'],
+        sizeLarge: ['malaki', 'gawin mong malaki'],
         cancel: ['kanselahin'],
         otherLook: ['ibang itsura'],
-        plain: ['simple sa theme', 'sa theme', 'mas simple'],
-        dressy: ['makulay', 'mas makulay'],
     },
 };
 

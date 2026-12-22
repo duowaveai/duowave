@@ -54,7 +54,6 @@ const pt: PartialTranslation<typeof ru> = {
     handing: 'Enviando…',
     redo: 'Refazer',
     newWidget: 'Novo widget',
-    newWidgetCap: 'diga o que mostrar, e eu desenho',
 
     // draft-preview
     callFailed: (fn: string) => `${fn} falhou`,

@@ -1,6 +1,6 @@
 [package]
 name = "duowave-desktop"
-version = "0.39.0"
+version = "0.40.0"
 description = "The voice gateway in the tray: runs the gateway (the Rust engine, crate duowave, inside the app) and shows its panel"
 edition = "2021"
 publish = false
@@ -45,14 +45,19 @@ cpal = "0.18.2"
 [dev-dependencies]
 tempfile = "3"
 
+# The user's locale on Windows, which has no LANG (src/lang.rs): the home's first language.
+[target.'cfg(windows)'.dependencies]
+sys-locale = "0.3"
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 # Silero VAD (silero: ONNX Runtime through ort, a ready library downloaded at build time, linked in; the model is
 # assets/silero_vad.onnx in the app's resources, tauri.conf.json): the end of a phrase heard by a model, not by the
-# level. Every system the app ships for but a Mac on Intel, for which ort has no ready library, and Linux on x86_64,
-# whose ready library needs glibc 2.38 and a newer libstdc++ than the Ubuntu 22.04 the app is built on (CI 03.12.2026:
-# __isoc23_strtol undefined): there the energy VAD.
+# level. Smart Turn on the same runtime (assets/smart-turn-v3.2-cpu.onnx, in the resources too): in shadow, whether
+# the person finished. Every system the app ships for but a Mac on Intel, for which ort has no ready library, and
+# Linux on x86_64, whose ready library needs glibc 2.38 and a newer libstdc++ than the Ubuntu 22.04 the app is built
+# on (CI 03.12.2026: __isoc23_strtol undefined): there the energy VAD and no Smart Turn.
 [target.'cfg(not(any(all(target_os = "macos", target_arch = "x86_64"), all(target_os = "linux", target_arch = "x86_64"))))'.dependencies]
 duowave = { path = "../../gateway", features = ["local-asr", "midi", "silero"] }
 
@@ -68,6 +73,8 @@ objc2-avf-audio = { version = "0.3", features = ["objc2-audio-toolbox"] }
 objc2-core-audio = "0.3"
 objc2-core-audio-types = "0.3"
 block2 = "0.6"
+# «Уведомления» in «Разрешения»: the app's state and the system's question (permissions.rs).
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "bitflags", "block2", "UNUserNotificationCenter", "UNNotificationSettings"] }
 # The guide window beside System Settings (src/guide.rs): the window server's list of windows. Both are in the tree
 # already (Tauri's).
 # «highsierra»: the wheel event of instant commands (src/hands.rs).

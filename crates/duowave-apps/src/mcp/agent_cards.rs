@@ -213,6 +213,33 @@ fn text_of(value: &Value, at: &str, max: usize) -> Result<Option<String>, String
     Ok(Some(text).filter(|text| !text.is_empty()))
 }
 
+/// A card's words with the built-in agent's paths named where the person has them (fix 17 of
+/// docs/plans/continuous-talk-b9-fixes.md, `agent_media::person_paths`): every text but a picture's, a file's path and
+/// a link, which the card takes from the machine's place or the web.
+pub fn words_with_paths(args: &Map<String, Value>, home: &str) -> Map<String, Value> {
+    const KEPT: [&str; 3] = ["picture", "path", "link"];
+    fn shown(value: &Value, home: &str) -> Value {
+        match value {
+            Value::String(text) => Value::String(super::agent_media::person_paths(text, home)),
+            Value::Array(items) => Value::Array(items.iter().map(|item| shown(item, home)).collect()),
+            Value::Object(fields) => Value::Object(
+                fields
+                    .iter()
+                    .map(|(name, value)| {
+                        let value = if KEPT.contains(&name.as_str()) { value.clone() } else { shown(value, home) };
+                        (name.clone(), value)
+                    })
+                    .collect(),
+            ),
+            other => other.clone(),
+        }
+    }
+    match shown(&Value::Object(args.clone()), home) {
+        Value::Object(fields) => fields,
+        _ => args.clone(),
+    }
+}
+
 /// A server's window at a work (agent_servers.rs): the card is the window, its title the server and the tool, and
 /// the tool's words go with it for the search and for after the window is gone.
 pub fn of_view(title: &str, view: &str, text: &str, at: u64) -> WorkCard {
@@ -752,6 +779,29 @@ mod tests {
         assert!(has("«colour»") && has("«layout»"), "{problems:?}");
         assert!(has("buttons"), "{problems:?}");
         assert!(shape(&args(json!({ "task": "dw-1", "say": "Привет" })), false).is_err(), "a card shows something");
+    }
+
+    /// Fix 17 of the Б9 recheck: a card's words name the person's path; its picture and file keep the machine's.
+    #[test]
+    fn a_cards_words_name_the_persons_paths_and_its_files_the_machines() {
+        let given = args(json!({
+            "task": "dw-1",
+            "say": "Список в /opt/data/DuoWave/Projects/подарки/идеи.md",
+            "items": [{ "title": "Идеи", "sub": "/opt/data/DuoWave/Agent/идеи.md",
+                "picture": "/opt/data/DuoWave/Agent/a.png", "link": "https://example.com/opt/data/DuoWave/Agent" }],
+            "file": { "path": "/opt/data/DuoWave/Projects/подарки/идеи.md", "title": "Идеи" }
+        }));
+        let shown = words_with_paths(&given, "~/DuoWave");
+        assert_eq!(shown["say"], "Список в ~/DuoWave/Projects/подарки/идеи.md");
+        assert_eq!(shown["items"][0]["sub"], "~/DuoWave/Agent/идеи.md");
+        assert_eq!(shown["items"][0]["picture"], "/opt/data/DuoWave/Agent/a.png");
+        assert_eq!(shown["items"][0]["link"], "https://example.com/opt/data/DuoWave/Agent");
+        assert_eq!(shown["file"]["path"], "/opt/data/DuoWave/Projects/подарки/идеи.md");
+        let shaped = shape(&shown, true).unwrap();
+        assert!(
+            matches!(shaped.file, Some((Source::Path(ref path), _)) if path.starts_with("/opt/data/")),
+            "the card takes the file"
+        );
     }
 
     #[test]

@@ -66,6 +66,7 @@ fn deps(app: &Arc<App>, at: PhoneAt) -> Deps {
         own: Some(at.own),
         // The talk moved here when it opened (`PhoneTalks::open`).
         took: Arc::new(|_| {}),
+        turn_model: super::voice::turn_model(app),
     }
 }
 

@@ -1005,8 +1005,11 @@ pub async fn check(folder: &Path, id: &str, handle: Option<tokio::runtime::Handl
         if !crate::plugins::manifest::identifier(name) {
             report.manifest.push(crate::tr!(plugins::label_id_latin, label = label));
         }
-        if spec.get("size").and_then(Value::as_str).is_some_and(|size| !matches!(size, "small" | "large")) {
-            report.warnings.push(crate::tr!(plugins::label_size_small, label = label));
+        if spec
+            .get("size")
+            .is_some_and(|size| size.as_str().and_then(crate::plugins::manifest::TileSize::parse).is_none())
+        {
+            report.warnings.push(crate::tr!(plugins::label_size_one_of, label = label));
         }
         // «Просто, в теме» picked in «Примерка»: the panel draws the card without its `look`.
         if spec.get("plain").is_some_and(|plain| !plain.is_boolean()) {
@@ -1213,6 +1216,45 @@ fn could_be_card(panel: &str) -> Option<String> {
         return None;
     }
     Some(crate::tr!(plugins::panel_js_only))
+}
+
+/// The desk's rule for new work (docs/plans/desk-widgets.md, decision 7 and «The look»): a desk card's background is a
+/// sky or a picture of its content, never colours of its own or a decorative scene, and a tile stands in the desk's
+/// frame, never with one of its own (`bare`). What breaks it, each in words for the builder to fix. The Workshop's
+/// «Проверить» refuses with these (workshop/mod.rs, `Workshop::check`); `check` here does not, so the installed apps,
+/// the built-in ones and an install keep their old values, which the desk just does not draw. A card drawn in the theme
+/// (`plain`) has no look here and nothing to break.
+pub fn desk_rule(folder: &Path, looks: &[CardLook]) -> Vec<String> {
+    let mut refused = Vec::new();
+    for CardLook { card, look } in looks {
+        let Some(look) = look else { continue };
+        let label = crate::tr!(plugins::card_name, name = card);
+        let decoration = look.get("scene").and_then(Value::as_str).filter(|scene| !crate::bus::cards::is_sky(scene));
+        if let Some(scene) = decoration {
+            let skies = crate::bus::cards::SKIES.join(", ");
+            refused.push(crate::tr!(plugins::desk_scene_not_drawn, label = label, scene = scene, skies = skies));
+        }
+        if look.get("colors").is_some() {
+            refused.push(crate::tr!(plugins::desk_colors_not_drawn, label = label));
+        }
+    }
+    if std::fs::read_to_string(folder.join("panel.js")).is_ok_and(|panel| bare_tile(&panel)) {
+        refused.push(crate::tr!(plugins::desk_tile_bare));
+    }
+    refused
+}
+
+/// A widget of the desk declared with a frame of its own: `bare: true` in a `panel.js` with `desk.widgets`, read by its
+/// words outside comments.
+fn bare_tile(panel: &str) -> bool {
+    if !panel.contains("desk.widgets") {
+        return false;
+    }
+    let pattern = regex::Regex::new(r#"(?:^|[^\w$.])["']?bare["']?\s*:\s*true\b"#).expect("the pattern compiles");
+    panel.lines().any(|line| {
+        let trimmed = line.trim_start();
+        !(trimmed.starts_with("//") || trimmed.starts_with('*') || trimmed.starts_with("/*")) && pattern.is_match(line)
+    })
 }
 
 pub async fn run(
@@ -1765,6 +1807,51 @@ mod tests {
         std::fs::write(folder.join("manifest.json"), manifest.to_string()).unwrap();
         let warned = check(&folder, "uchitel", None).await;
         assert!(warned.warnings.iter().any(|warning| warning.contains("listen:device/midi")), "{warned:?}");
+    }
+
+    /// docs/plans/desk-widgets.md, decision 7: new work's desk cards wear a sky, a picture of their content or nothing,
+    /// and its tiles stand in the desk's frame.
+    #[test]
+    fn the_desk_refuses_colours_decorations_and_a_frame_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let look = |card: &str, look: Option<Value>| CardLook { card: card.into(), look };
+        let fine = [
+            look("now", Some(json!({ "scene": "rain", "ink": "light" }))),
+            look("album", Some(json!({ "picture": { "name": "cover.jpg" } }))),
+            look("plain", None),
+        ];
+        assert!(desk_rule(dir.path(), &fine).is_empty());
+        let refused =
+            desk_rule(dir.path(), &[look("rate", Some(json!({ "scene": "sparkles", "colors": ["#112233"] })))]);
+        assert_eq!(
+            refused,
+            [
+                "карточка «rate»: сцену sparkles стол не рисует. Фон карточки на столе бывает только небом (sun, clouds, \
+                 rain, storm, snow, fog, stars), когда она про погоду или время суток, или картинкой её содержимого \
+                 (look.picture). Уберите сцену или возьмите небо.",
+                "карточка «rate»: look.colors стол не рисует. Своего цвета фона у карточки на столе нет. Цвет даёт \
+                 только небо (look.scene) или картинка содержимого (look.picture), а рост и падение показывает tone у \
+                 чисел. Уберите colors.",
+            ]
+        );
+
+        let panel = |code: &str| {
+            std::fs::write(dir.path().join("panel.js"), code).unwrap();
+            desk_rule(dir.path(), &[])
+        };
+        let bare = "panel.js: bare: true стол больше не принимает. Плитка стоит в рамке стола (стекло в «Стекле», \
+                    сплошная в «Минимале») и не рисует свою рамку, фон и свечение. Уберите bare и свой фон плитки.";
+        assert_eq!(panel(r#"slots: { "desk.widgets": [{ id: "board", bare: true, Component: Board }] }"#), [bare]);
+        assert_eq!(panel("slots: { \"desk.widgets\": [{\n  id: \"board\",\n  \"bare\": true,\n}] }"), [bare]);
+        let fine = [
+            "slots: { \"desk.widgets\": [{ id: \"board\", Component: Board }] }\n// bare: true was the old way",
+            "slots: { \"desk.widgets\": [{ id: \"board\", bare: false, Component: Board }] }",
+            "slots: { \"desk.widgets\": [{ id: \"board\", Component: Board }] }; const notbare = { notbare: true };",
+            "const style = { bare: true }; export default definePlugin({ slots: { \"home.cards\": [] } });",
+        ];
+        for code in fine {
+            assert!(panel(code).is_empty(), "{code}");
+        }
     }
 
     #[test]

@@ -6,6 +6,11 @@
 // --force, as a newer version. ru and en are written by hand and built in: never drafted.
 //
 //   DRAFT_API_KEY=… DRAFT_MODEL=… node scripts/packs/draft-speech.mjs [--force] [--kind=talk,sense] [language …]
+//   node scripts/packs/draft-speech.mjs --missing [--under=screen] --kind=talk [language …]
+//
+// `--missing`: a drafted pack keeps all it has and gets only the texts it lacks, the English pack's keys it has not
+// (under `--under`'s part when given), as a newer version; a checked pack is kept. The plural forms a language leaves
+// out stay out. Used when the talk takes new lines (21.12: ScreenWave's pause, docs/plans/screenwave-look.md).
 //
 // The model is any OpenAI-compatible chat endpoint: DRAFT_BASE_URL (OpenRouter by default), DRAFT_MODEL its model id,
 // DRAFT_API_KEY its key, from the environment only; DRAFT_MAX_TOKENS the longest reply (32000 by default, a talk pack
@@ -65,6 +70,9 @@ phrases as people say them, lower case.`,
 
 const args = process.argv.slice(2);
 const force = args.includes('--force');
+const missingOnly = args.includes('--missing');
+const underArg = args.find((arg) => arg.startsWith('--under='));
+const under = underArg ? underArg.slice('--under='.length).split('.').filter(Boolean) : [];
 const kindArg = args.find((arg) => arg.startsWith('--kind='));
 const kinds = kindArg ? kindArg.slice('--kind='.length).split(',') : KINDS;
 const unknown = kinds.filter((kind) => !KINDS.includes(kind));
@@ -413,6 +421,88 @@ async function draft(kind, code, version) {
     return `${format(pack)}\n`;
 }
 
+/** The plural categories of CLDR: an object of these is a text's forms, and a language may leave some out. */
+const PLURAL = ['zero', 'one', 'two', 'few', 'many', 'other'];
+const isObject = (item) => item !== null && typeof item === 'object' && !Array.isArray(item);
+
+/** The English texts a pack lacks, by their dotted paths, with the Russian ones beside them. */
+function lacking(english, russian, pack, at = []) {
+    const out = {};
+    for (const [key, value] of Object.entries(english)) {
+        if (!at.length && HEADER.includes(key)) continue;
+        const here = [...at, key];
+        if (under.length && !under.every((part, index) => index >= here.length || here[index] === part)) continue;
+        if (isObject(value) && Object.keys(value).every((form) => PLURAL.includes(form))) {
+            if (!(key in pack)) out[here.join('.')] = { en: value, ru: russian?.[key] };
+            continue;
+        }
+        if (!(key in pack)) {
+            if (here.length >= under.length) out[here.join('.')] = { en: value, ru: russian?.[key] };
+            continue;
+        }
+        if (isObject(value) && isObject(pack[key])) Object.assign(out, lacking(value, russian?.[key] ?? {}, pack[key], here));
+    }
+    return out;
+}
+
+/** A pack with a text set at a dotted path. */
+function placed(pack, dotted, value) {
+    const keys = dotted.split('.');
+    let at = pack;
+    for (const key of keys.slice(0, -1)) {
+        if (!isObject(at[key])) at[key] = {};
+        at = at[key];
+    }
+    at[keys[keys.length - 1]] = value;
+}
+
+/** `--missing`: the pack's text with the lines it lacked, or null when it lacks none. */
+async function filled(kind, code, text) {
+    const english = JSON.parse(readFileSync(path.join(LOCALES, kind, 'en.json'), 'utf8'));
+    const russian = JSON.parse(readFileSync(path.join(LOCALES, kind, 'ru.json'), 'utf8'));
+    let pack = JSON.parse(text);
+    const lack = lacking(english, russian, pack);
+    if (!Object.keys(lack).length) return null;
+    const top = Object.keys(lack)[0].split('.')[0];
+    const task = {
+        role: 'user',
+        content: `A "${kind}" language pack of a voice assistant for ${nameOf(code)} (BCP 47 tag "${code}") lacks the lines
+below, added to the talk after it was drafted.
+${NOTES[kind]}
+Each key is the line's dotted path in the pack, with its English and Russian texts. Answer with a JSON object of the
+same dotted paths, each with its ${nameOf(code)} text as a native speaker says it, in the language's usual script, every
+{slot} of the English text kept, the same shape as the English value (a list for a list). Answer with the JSON alone.
+
+${JSON.stringify(lack, null, 2)}
+
+The pack's own "${top}" part now, for its words and tone:
+${JSON.stringify(pack[top] ?? {}, null, 2)}`,
+    };
+    let notes = [];
+    for (let attempt = 1; attempt <= TRIES; attempt++) {
+        const messages = notes.length ? [task, { role: 'user', content: `Refused:\n${notes.join('\n')}\nAnswer again, all the lines.` }] : [task];
+        let reply;
+        try {
+            reply = jsonOf(await ask(messages));
+        } catch (error) {
+            notes = [`your answer was no JSON object (${error.message})`];
+            continue;
+        }
+        const probe = structuredClone(pack);
+        const left = Object.keys(lack).filter((dotted) => !(dotted in reply));
+        for (const [dotted, value] of Object.entries(reply)) if (dotted in lack) placed(probe, dotted, value);
+        const found = left.length ? left.map((dotted) => `${dotted}: missing`) : faults(kind, code, ordered(english, probe));
+        if (!found.length) {
+            pack = ordered(english, probe);
+            pack.version = (pack.version ?? 0) + 1;
+            return `${format(pack)}\n`;
+        }
+        console.log(`${kind}/${code}: try ${attempt} of ${TRIES} refused: ${found.join('; ')}`);
+        notes = found;
+    }
+    throw new Error('the lines it lacks were refused every time');
+}
+
 if (!process.env.DRAFT_API_KEY || !process.env.DRAFT_MODEL) {
     console.error(
         'DRAFT_API_KEY and DRAFT_MODEL are needed (DRAFT_BASE_URL: an OpenAI-compatible endpoint, OpenRouter by default; ' +
@@ -427,6 +517,22 @@ for (const language of languages) {
     for (const kind of kinds) {
         const file = path.join(LOCALES, kind, `${language}.json`);
         let version = 1;
+        if (missingOnly) {
+            const header = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+            if (!header || header.status === 'checked') {
+                console.log(`${kind}/${language}: ${header ? 'checked, kept' : 'no pack, nothing to add to'}`);
+                continue;
+            }
+            try {
+                const text = await filled(kind, language, readFileSync(file, 'utf8'));
+                if (text) writeFileSync(file, text);
+                console.log(`${kind}/${language}: ${text ? `the lines it lacked added, version ${header.version + 1}` : 'lacks nothing'}`);
+            } catch (error) {
+                failed++;
+                console.error(`${kind}/${language}: ${error.message}`);
+            }
+            continue;
+        }
         if (existsSync(file)) {
             const header = JSON.parse(readFileSync(file, 'utf8'));
             if (header.status === 'checked' || !force) {

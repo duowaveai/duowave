@@ -21,7 +21,7 @@ const SALT = 6;
 const OPS = 38;
 const MEM = 46;
 const SECRET = 54;
-// minisign's own limits, for a key that had no encryption at all.
+// minisign's default limits, used when the key had no encryption before.
 const OPSLIMIT = 1048576n;
 const MEMLIMIT = 1073741824n;
 

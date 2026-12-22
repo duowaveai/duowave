@@ -84,6 +84,8 @@ pub struct TalkLayer {
     /// The work a device's phrase acted on last (began, added to, asked about, put on the desk), and when: the history
     /// keeps its line in place of the layer's phrase (`fact_since`).
     acted: std::sync::Mutex<std::collections::HashMap<String, (String, u64)>>,
+    /// What each device talked about and when: the focus's marks (talk/focus.rs).
+    pub(super) talked_about: super::focus::TalkedAbout,
     /// Reads a phrase about the works before the talk (reader.rs), once the dialog stands.
     reader: OnceLock<Arc<super::reader::Reader>>,
     /// The works whose thing goes on the desk once it is ready: «на стол» was said while it was being made, and
@@ -120,6 +122,8 @@ pub struct TalkLayer {
     /// The home's devices as Thinking knows them: the computer's picture says which speaker does what it cannot
     /// (stage 6 of docs/plans/agent-first-decisions.md).
     devices: OnceLock<Arc<dyn crate::door::Devices>>,
+    /// The seat's checks, run as their kinds are first asked (`first::seat_checks`).
+    seat_checks: OnceLock<crate::first::SeatChecks>,
     /// Where each device's last phrase went, and when (address.rs): a correction soon after that sends the words
     /// elsewhere is `pick.moved` (stage 7 of docs/plans/agent-first-decisions.md).
     pub(super) picks: std::sync::Mutex<std::collections::HashMap<String, super::address::Picked>>,
@@ -129,7 +133,28 @@ pub struct TalkLayer {
     /// The works whose question's answer is in the course already: its asking ended with the person's reply on it. The
     /// question taken off after that tells «answered» again, and that is no second answer (`course_event`).
     answered: std::sync::Mutex<std::collections::HashSet<String>>,
+    /// «Разговор» asked for in words on a device during its turn (docs/plans/continuous-talk-b.md, Б2): on or off, sent
+    /// as the door's `talk` before the turn's end (`take_talk`).
+    talks: std::sync::Mutex<std::collections::HashMap<String, bool>>,
+    /// The devices whose talk session stands now (the door's `Told::Talk`, docs/plans/continuous-talk-b.md, Б3): a
+    /// work's question is said there when it comes.
+    talking: std::sync::Mutex<std::collections::HashSet<String>>,
+    /// «Чутьё»'s `aim` passed a phrase to the face on a device (docs/plans/continuous-talk-b.md, Б5): the turn's ref,
+    /// and whether the face's work tools wrote what was done with it (`aim_acted`).
+    aims: std::sync::Mutex<std::collections::HashMap<String, (String, bool)>>,
+    /// The works that got a phrase passed by `aim` (`add`), with the phrase's ref and when: stopped within
+    /// `STOPPED_SOON_MS`, the row's outcome is `stopped_soon`.
+    aim_added: std::sync::Mutex<std::collections::HashMap<String, (String, u64)>>,
+    /// The works' news by device and the word said last at once (docs/plans/continuous-talk-b9.md, step 5).
+    pub(super) news: super::news::News,
+    /// One phrase, one act (М1 of docs/plans/continuous-talk-b9-fixes.md, fix 14): the turn each device's last act was
+    /// done for, and by whom (`acts.rs`, `claim`).
+    pub(super) claims: std::sync::Mutex<std::collections::HashMap<String, (String, &'static str)>>,
 }
+
+/// A work that got words and is stopped within this long: the words were likely not for it (Б5, `stopped_soon`;
+/// `windows.rs`).
+const STOPPED_SOON_MS: u64 = super::windows::STOPPED_SOON;
 
 /// «Чутьё»'s answer on the phrase a device said last (docs/plans/agent-first.md, §3, «One gate»). Thinking's first
 /// word and each tool of the face wait for it.
@@ -163,8 +188,8 @@ pub enum AgentReach {
     Permission,
 }
 
-/// A device's conversation is remembered this long after its work last changed.
-pub const REMEMBERED_MS: u64 = 30 * 60_000;
+/// A device's conversation is remembered this long after its work last changed (`windows.rs`).
+pub const REMEMBERED_MS: u64 = super::windows::REMEMBERED;
 
 /// A work going in its record and untouched this long, its executor at nothing on it, is settled as interrupted: the
 /// time a run takes to show itself after its work began, with room to spare.
@@ -195,6 +220,7 @@ impl TalkLayer {
             hold: OnceLock::new(),
             touched: std::sync::Mutex::new(std::collections::HashMap::new()),
             acted: std::sync::Mutex::new(std::collections::HashMap::new()),
+            talked_about: std::sync::Mutex::new(std::collections::HashMap::new()),
             reader: OnceLock::new(),
             planned: std::sync::Mutex::new(std::collections::HashMap::new()),
             hinted: std::sync::Mutex::new(std::collections::HashMap::new()),
@@ -210,9 +236,16 @@ impl TalkLayer {
             skills: OnceLock::new(),
             handovers: super::handover::Handovers::default(),
             devices: OnceLock::new(),
+            seat_checks: OnceLock::new(),
             picks: std::sync::Mutex::new(std::collections::HashMap::new()),
             ends: std::sync::Mutex::new(std::collections::HashMap::new()),
             answered: std::sync::Mutex::new(std::collections::HashSet::new()),
+            talks: std::sync::Mutex::new(std::collections::HashMap::new()),
+            talking: std::sync::Mutex::new(std::collections::HashSet::new()),
+            aims: std::sync::Mutex::new(std::collections::HashMap::new()),
+            aim_added: std::sync::Mutex::new(std::collections::HashMap::new()),
+            news: super::news::News::default(),
+            claims: std::sync::Mutex::new(std::collections::HashMap::new()),
         });
         // A question nobody answered in its time ends silent: the work's question says so, and waits.
         let me = Arc::downgrade(&layer);
@@ -234,9 +267,167 @@ impl TalkLayer {
         let _ = self.outbox.set(Arc::downgrade(outbox));
     }
 
+    /// A device's talk session began or ended (the door's `Told::Talk`, docs/plans/continuous-talk-b.md, Б3).
+    pub fn talk_stands(&self, device: &str, on: bool) {
+        let mut talking = self.talking.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if on {
+            talking.insert(device.to_string());
+        } else {
+            talking.remove(device);
+        }
+    }
+
+    /// A talk session stands on the device now: a work's question is said there when it comes.
+    pub fn talks_on(&self, device: &str) -> bool {
+        self.talking.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).contains(device)
+    }
+
+    /// A work's question was said in full on a device as a notice (`ask:<work>`, Б3): it waits for its answer there,
+    /// as a said «Готово»'s does. None — the work is gone, or asks nothing now.
+    pub fn question_said_on(&self, id: &str, device: &str) {
+        if let Some(work) = self.works.get(id).filter(|work| work.going() && work.question.is_some()) {
+            self.ask_aloud(&work, device, false);
+        }
+    }
+
+    /// A work's label as the face and «Чутьё» read it: «р3».
+    pub fn label_of(&self, device: &str, work: &Work) -> String {
+        format!("{}{}", pack::of(self.lang(device)).work.label, work.id)
+    }
+
+    /// A work stopped or asked after by «Чутьё»'s `aim` with no model (docs/plans/continuous-talk-b.md, Б4): the event
+    /// `work.steered`.
+    pub fn steered(&self, work: &Work, pick: &str, text: &str, origin: &crate::core::origin::Origin) {
+        use crate::course::{self, kinds, Event, How};
+        let Some(db) = self.works.db() else { return };
+        let who = origin.who.as_deref().map(course::person).unwrap_or_else(|| course::HOUSEHOLD.into());
+        let event = Event::new(course::NONE, kinds::WORK_STEERED, who, How::Said)
+            .text(text.to_string())
+            .data(serde_json::json!({ "pick": pick, "by": "words", "device": origin.device }));
+        let event =
+            Event { course: work.course.clone().unwrap_or_else(|| course::NONE.into()), ..event }.work(work.id.clone());
+        db.course().write(event);
+    }
+
+    /// «Чутьё»'s `act` (Б9; `aim` of Б5 before it) passed the phrase of turn `about` to the face on a device: what the
+    /// face's work tools do with it goes to that row (`aim_acted`), and nothing — `home` (`aim_done`).
+    pub fn aim_passed(&self, device: &str, about: &str) {
+        let mut aims = self.aims.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        aims.insert(device.to_string(), (about.to_string(), false));
+    }
+
+    /// The words of `act` act on the phrase of turn `about` themselves (Б4, Б9): the device's phrase is this one, and the
+    /// work tool they call writes nothing more of it.
+    pub fn aim_by_words(&self, device: &str, about: &str) {
+        let mut aims = self.aims.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        aims.insert(device.to_string(), (about.to_string(), true));
+    }
+
+    /// What the face did with a phrase `act` passed it, by its work tools (Б5, Б9): `add`, `pause`, `resume`, `cancel`,
+    /// `status` with the work's label, `new`. The first tool's stands. Nothing passed on the device: nothing is written.
+    pub fn aim_acted(&self, device: &str, pick: &str, work: Option<&Work>) {
+        let about = {
+            let mut aims = self.aims.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some((about, acted)) = aims.get_mut(device).filter(|(_, acted)| !*acted) else { return };
+            *acted = true;
+            about.clone()
+        };
+        let acted = match work {
+            Some(work) => format!("{pick}:{}", self.label_of(device, work)),
+            None => pick.to_string(),
+        };
+        if let Some(journal) = crate::sense::home().journal() {
+            journal.acted(crate::sense::Kind::Act, &about, &acted);
+        }
+        if let (Some(work), "add") = (work, pick) {
+            let mut added = self.aim_added.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            added.retain(|_, (_, at)| now_ms().saturating_sub(*at) < STOPPED_SOON_MS);
+            added.insert(work.id.clone(), (about, now_ms()));
+        }
+    }
+
+    /// The face asked «какую?» of a phrase `act` passed it (Б5): the row's outcome `asked`.
+    pub fn aim_asked(&self, device: &str) {
+        let about = self
+            .aims
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(device)
+            .map(|(about, _)| about.clone());
+        if let (Some(about), Some(journal)) = (about, crate::sense::home().journal()) {
+            journal.outcome(crate::sense::Kind::Act, &about, "asked");
+        }
+    }
+
+    /// The turn `about` on the device is over (Б5): a phrase `act` passed that no work tool took was the face's own —
+    /// `home`. A newer phrase on the device keeps its own.
+    pub fn aim_done(&self, device: &str, about: &str) {
+        let passed = {
+            let mut aims = self.aims.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            match aims.get(device) {
+                Some((now, _)) if now == about => aims.remove(device),
+                _ => None,
+            }
+        };
+        if let (Some((about, false)), Some(journal)) = (passed, crate::sense::home().journal()) {
+            journal.acted(crate::sense::Kind::Act, &about, "home");
+        }
+    }
+
+    /// A work stopped or held: one that got a phrase `act` passed within `STOPPED_SOON_MS` marks that phrase's row
+    /// (Б5; a hold since Б9).
+    fn aim_stopped(&self, work: &str) {
+        let added = self.aim_added.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(work);
+        let Some((about, _)) = added.filter(|(_, at)| now_ms().saturating_sub(*at) <= STOPPED_SOON_MS) else { return };
+        if let Some(journal) = crate::sense::home().journal() {
+            journal.outcome(crate::sense::Kind::Act, &about, "stopped_soon");
+        }
+    }
+
+    /// «Разговор» on the device asked for in words (the face's `talk_mode`, the words `talk.begin`): its turn's end
+    /// sends it to the device (docs/plans/continuous-talk-b.md, Б2).
+    pub fn want_talk(&self, device: &str, on: bool) {
+        self.talks.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(device.to_string(), on);
+    }
+
+    /// The face's `talk_mode` (docs/plans/continuous-talk-b.md, Б2): «Разговор» on or off where a voice talk of ours is —
+    /// the computer, a Турбо, a phone —, said by voice. Its line is the pack's.
+    pub fn talk_mode(
+        &self,
+        origin: &crate::core::origin::Origin,
+        on: bool,
+    ) -> Result<String, super::work_tools::Refusal> {
+        let device = origin.device.as_str();
+        // A Турбо's device among the home's is `turbo:<entry>`.
+        let ours = device == super::COMPUTER || crate::core::origin::is_phone(device) || device.starts_with("turbo:");
+        if !ours || origin.via != crate::core::origin::Via::Voice {
+            return Err(super::work_tools::Refusal::ForModel(super::work_tools::NO_TALK_HERE.to_string()));
+        }
+        self.want_talk(device, on);
+        let words = super::pack::of(self.lang(device)).talk;
+        Ok(if on { words.on } else { words.off }.to_string())
+    }
+
+    /// «Разговор» asked for on the device in this turn, taken: on, off, or nothing asked.
+    pub fn take_talk(&self, device: &str) -> Option<bool> {
+        self.talks.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(device)
+    }
+
     /// The home's devices, once they are known: the computer's picture points to the speaker that can.
     pub fn set_devices(&self, devices: Arc<dyn crate::door::Devices>) {
         let _ = self.devices.set(devices);
+    }
+
+    /// The seat's checks, given by the gateway (`first::seat_checks`).
+    pub fn set_seat_checks(&self, checks: crate::first::SeatChecks) {
+        let _ = self.seat_checks.set(checks);
+    }
+
+    /// A kind of «Чутьё» is asked of the seat: its check of the seat's model runs if there is none (once).
+    pub fn seat_check(&self, kind: crate::sense::Kind) {
+        if let Some(checks) = self.seat_checks.get() {
+            checks(kind);
+        }
     }
 
     /// The home's devices as Thinking knows them; none known yet — none.
@@ -811,6 +1002,8 @@ impl TalkLayer {
     }
 
     pub fn settle_at(&self, now: u64) {
+        // A hold not taken back ends by itself (talk/pause.rs).
+        self.expire_held(now);
         for work in self.works.all(None, None) {
             if !work.going() || now.saturating_sub(work.updated_at) < SETTLE_AFTER_MS {
                 continue;
@@ -849,12 +1042,16 @@ impl TalkLayer {
     pub(super) fn touch(&self, device: &str, work: &str) {
         let mut touched = self.touched.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         touched.insert(device.to_string(), (work.to_string(), now_ms()));
+        drop(touched);
+        self.talked(device, work);
     }
 
     /// A device's phrase acted on a work now: the history keeps that work's line for the phrase (`fact_since`).
     pub(super) fn acted_on(&self, device: &str, work: &str) {
         let mut acted = self.acted.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         acted.insert(device.to_string(), (work.to_string(), now_ms()));
+        drop(acted);
+        self.talked(device, work);
     }
 
     /// What the history keeps of the layer's phrase said on a device since `since` (ms since the epoch): the line of the
@@ -1028,12 +1225,22 @@ impl TalkLayer {
     /// The panel hears a work change: `started`, `working`, `ready`, `failed`, `decided`… The device's conversation is
     /// remembered while the work goes on and half an hour after its last change.
     pub(super) fn told(&self, work: &Work, change: &str) {
+        if change == "stopped" || change == "paused" {
+            self.aim_stopped(&work.id);
+        }
         // A stop of «Ответить быстро», whichever way it came: the work ends given back, not stopped (finding 15).
         let given_back = (change == "stopped").then(|| self.end_given_back(work)).flatten();
         let work = given_back.as_ref().unwrap_or(work);
         if !self.first_end(work, change) {
             tracing::info!(target: "talk", "work {}: its end ({change}) was told already", work.id);
             return;
+        }
+        // A question and the end go first: the work's news not said yet is let go (step 5 of Б9).
+        if change == "asks" || !work.going() {
+            self.news_gone(&work.id);
+        }
+        if work.ended() {
+            self.news.take_marks(&work.id);
         }
         if let Some(hold) = self.hold.get() {
             hold(work.device(), if work.going() { u64::MAX } else { now_ms() + REMEMBERED_MS });
@@ -1154,9 +1361,16 @@ impl TalkLayer {
                             .map(|result| result.summary.clone().unwrap_or_else(|| result.line.clone()))
                             .unwrap_or_default(),
                     )
-                    .data(match result.and_then(|result| result.end) {
-                        Some(end) => serde_json::json!({ "outcome": state, "end": end }),
-                        None => serde_json::json!({ "outcome": state }),
+                    .data({
+                        let mut data = match result.and_then(|result| result.end) {
+                            Some(end) => serde_json::json!({ "outcome": state, "end": end }),
+                            None => serde_json::json!({ "outcome": state }),
+                        };
+                        // What became of the person's words on the way (step 4 of docs/plans/continuous-talk-b9.md).
+                        if let Some(yours) = super::plans::yours_of(work) {
+                            data["yours"] = yours;
+                        }
+                        data
                     })
             }
             // The work's plan, whole (docs/plans/projects-board.md, §2): the entry that became current in words.
@@ -1204,6 +1418,19 @@ impl TalkLayer {
             event = event.folder(folder);
         }
         db.course().write(event);
+    }
+
+    /// A work named only by its task's words takes the short name its doer gives it, once (finding 53 of
+    /// docs/plans/continuous-talk-b9-fixes.md: «На паузе: …» said the whole command for 7 s).
+    pub fn name_work(&self, work: &str, name: &str) {
+        let name = super::folder::cut_between_words(name.trim().trim_end_matches('.'), super::folder::TITLE_MAX);
+        let words = |work: &Work| super::folder::titled_by_words(work) && work.title != name;
+        if name.is_empty() || !self.works.get(work).is_some_and(|work| words(&work)) {
+            return;
+        }
+        if let Some(work) = self.works.update(work, |work| work.title = name.clone()) {
+            self.told(&work, "title");
+        }
     }
 
     /// An agent's card of a work (docs/plans/own-agent/result-cards.md, «Where the card shows»): kept with the work and
@@ -1319,11 +1546,18 @@ impl TalkLayer {
             Report::Read { target } => {
                 let Some(work) = self.works.going_on(executor, &target) else { return };
                 let now = now_ms();
+                let unread = work.notes.iter().any(|note| note.read_at.is_none());
                 let changed = self.works.update(&work.id, |work| {
                     for note in work.notes.iter_mut().filter(|note| note.read_at.is_none()) {
                         note.read_at = Some(now);
                     }
                 });
+                // Its doer took the person's words: what its next plan adds is theirs, and what that plan leaves out
+                // the home puts at its end (step 4 of docs/plans/continuous-talk-b9.md; every executor since layer 3
+                // of docs/plans/continuous-talk-b9-fixes.md, a folder work's alone before).
+                if unread {
+                    self.plan_taking(&work.id);
+                }
                 if let Some(work) = changed {
                     self.told(&work, "note-read");
                 }
@@ -1650,8 +1884,13 @@ impl TalkLayer {
                 .systems()
                 .map(|systems| systems.listed_agents().into_iter().map(|agent| agent.title).collect())
                 .unwrap_or_default(),
+            talks: self.talked_on(device),
         };
-        super::recent::block(reader, &sources)
+        // The modes on here and their acts (М2 of docs/plans/continuous-talk-b9-fixes.md): the face and «Чутьё» read
+        // «можешь больше не слушать» by its sense and do the act, never say it done with nothing done.
+        let mut text = super::recent::block(reader, &sources);
+        text.push_str(&super::modes::told(&self.modes_on(device)));
+        text.trim_start().to_string()
     }
 
     /// The works the device's picture names (`recent::ids`), for the course's `pick`.
@@ -1678,6 +1917,7 @@ impl TalkLayer {
             quick: None,
             ear: None,
             agents: Vec::new(),
+            talks: self.talked_on(device),
         };
         super::recent::ids(&sources)
     }

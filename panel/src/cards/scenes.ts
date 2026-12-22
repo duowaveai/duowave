@@ -34,6 +34,29 @@ export const SCENE_COLORS: Record<SceneName, string[]> = {
 
 export const SCENES = Object.keys(SCENE_COLORS) as SceneName[];
 
+/**
+ * The scenes that are a sky (docs/plans/desk-widgets.md, decision 7: colour by meaning). Only these are drawn on the
+ * desk, in the panel's own sky colours below; the other scenes are decoration and stay in the chat.
+ */
+export const SKIES = ['sun', 'clouds', 'rain', 'storm', 'snow', 'fog', 'stars'] as const;
+export type SkyName = (typeof SKIES)[number];
+
+export const isSky = (name: SceneName): name is SkyName => (SKIES as readonly string[]).includes(name);
+
+/**
+ * The panel's sky behind a widget on the desk, top to bottom, by day and by night: calm and dark enough for white
+ * text, the same for every app.
+ */
+export const SKY_COLORS: Record<SkyName, { day: [string, string]; night: [string, string] }> = {
+    sun: { day: ['#2f78cf', '#1b56ad'], night: ['#1b2550', '#0b1230'] },
+    clouds: { day: ['#66768d', '#47556a'], night: ['#2a3247', '#141a2b'] },
+    rain: { day: ['#4b5768', '#2e3846'], night: ['#232b3a', '#10151f'] },
+    storm: { day: ['#3b4352', '#1d232d'], night: ['#1c212c', '#0a0d13'] },
+    snow: { day: ['#6a7c94', '#55667d'], night: ['#2f3b52', '#1a2234'] },
+    fog: { day: ['#7a8592', '#5a6470'], night: ['#363d49', '#1f242c'] },
+    stars: { day: ['#1b2550', '#0b1230'], night: ['#1b2550', '#0b1230'] },
+};
+
 type Rng = () => number;
 
 /** Повторяемый случай: у одной сцены одни и те же облака после перерисовки. */
@@ -487,6 +510,8 @@ interface Running {
     drawn: boolean;
     /** Предел плотности точек холста: карточке — 2, фону во весь экран — 1, чтобы не грел компьютер. */
     maxDpr: number;
+    /** One frame and no more (a sky on the desk): drawn again only when its size changes. */
+    still: boolean;
 }
 
 const running = new Set<Running>();
@@ -500,7 +525,7 @@ function paint(entry: Running, now: number): void {
     if (!ctx) return;
     const dpr = Math.min(entry.maxDpr, window.devicePixelRatio || 1);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const moving = !still();
+    const moving = !entry.still && !still();
     const dt = moving && entry.drawn ? Math.min(0.1, (now - entry.last) / 1000) : 0;
     entry.last = now;
     entry.drawn = true;
@@ -517,9 +542,12 @@ function tick(now: number): void {
     if (running.size > 0) frame = requestAnimationFrame(tick);
 }
 
-/** Сцена на холсте, пока он в документе; вернёт, как её остановить. `maxDpr` — предел плотности точек (2). */
-export function runScene(canvas: HTMLCanvasElement, name: SceneName, seed: number, maxDpr = 2): () => void {
-    const entry: Running = { canvas, state: sceneState(name, 1, 1, seed), visible: true, started: performance.now(), last: 0, drawn: false, maxDpr };
+/**
+ * Сцена на холсте, пока он в документе; вернёт, как её остановить. `maxDpr` — предел плотности точек (2). `once`: one
+ * frame, as with less motion (a sky on the desk, docs/plans/desk-widgets.md).
+ */
+export function runScene(canvas: HTMLCanvasElement, name: SceneName, seed: number, maxDpr = 2, once = false): () => void {
+    const entry: Running = { canvas, state: sceneState(name, 1, 1, seed), visible: true, started: performance.now(), last: 0, drawn: false, maxDpr, still: once };
     const size = (): void => {
         const rect = canvas.getBoundingClientRect();
         const w = Math.max(1, Math.round(rect.width));
@@ -543,8 +571,8 @@ export function runScene(canvas: HTMLCanvasElement, name: SceneName, seed: numbe
             : null;
     seen?.observe(canvas);
     size();
-    running.add(entry);
-    if (!frame) frame = requestAnimationFrame(tick);
+    if (!once) running.add(entry);
+    if (!once && !frame) frame = requestAnimationFrame(tick);
     return () => {
         running.delete(entry);
         resize?.disconnect();

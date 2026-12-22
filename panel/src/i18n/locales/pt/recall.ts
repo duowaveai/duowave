@@ -83,15 +83,14 @@ const pt: PartialTranslation<typeof ru> = {
     statHome: 'Casa',
     statHomeAbout: 'Pessoas, bichos, cômodos e hábitos.',
     statPersonal: 'Próprio dos personagens',
-    statPersonalAbout: 'Opiniões e impressões. O diário vem na próxima etapa.',
+    statPersonalAbout: 'Opiniões, impressões e o diário.',
     statTalks: 'Conversas',
     statTalksAbout: 'Guardadas palavra por palavra por 7 dias, depois fica só a essência.',
     usedTitle: 'Espaço',
     usedOf: (used: string, limit: string) => `${used} de ${limit}`,
     usedPercent: (share: string) => `${share} % usados`,
     outTitle: 'O que sai da casa',
-    outText:
-        'A memória em si não envia nada para fora. Os registros ficam na sua casa, e a conversa vai para onde sempre vai, para o modelo das respostas. Revisão de conversas, busca por sentido e a reflexão vêm nas próximas etapas, e aqui você verá o que elas dão a quem.',
+    outText: 'A memória em si não manda nada para fora. Os registros ficam na sua casa. A conversa vai para o modelo das respostas, como sempre, e o trabalho da noite para o modelo de memória. Você o escolhe na aba «Configurações».',
 
     newTitle: 'Novo',
     wholeHouse: 'A casa toda',
@@ -105,7 +104,7 @@ const pt: PartialTranslation<typeof ru> = {
     undo: 'Desfazer',
 
     eyesTitle: 'Pelos olhos do personagem',
-    eyesAbout: 'Isto fica sempre no prompt de quem responde agora. Disso ele tem certeza, o resto ele encontra pela pergunta.',
+    eyesAbout: 'Isto está sempre no prompt de quem responde agora. O personagem sabe isso com certeza e encontra o resto quando perguntado.',
     eyesEmpty: 'Vazio por enquanto. Nada vai para o prompt.',
     eyesPercent: (share: number) => `O prompt está ${share} % cheio`,
     eyesCount: (items: number, maxItems: number, tokens: number, maxTokens: number) =>

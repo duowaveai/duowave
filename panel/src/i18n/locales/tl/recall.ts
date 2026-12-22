@@ -83,15 +83,14 @@ const tl: PartialTranslation<typeof ru> = {
     statHome: 'Home',
     statHomeAbout: 'Mga tao, alagang hayop, kwarto at gawi.',
     statPersonal: 'Sarili ng mga tauhan',
-    statPersonalAbout: 'Mga opinyon at impresyon. Darating ang diary sa susunod na stage.',
+    statPersonalAbout: 'Mga opinyon, impression at ang diary.',
     statTalks: 'Mga usapan',
     statTalksAbout: 'Guardado nang word for word sa loob ng 7 araw, tapos ang gist na lang ang natitira.',
     usedTitle: 'Espasyo',
     usedOf: (used: string, limit: string) => `${used} sa ${limit}`,
     usedPercent: (share: string) => `${share} % ang gagamitin`,
     outTitle: 'Ano ang lumalabas sa home',
-    outText:
-        'Walang ipinapadala palabas ang Alaala mismo. Nasa home mo ang mga entry, at ang usapan ay pupunta kung saan ito lagi pupunta, sa Model ng mga sagot. Ang pag-rebyu ng mga usapan, paghahanap ayon sa kahulugan at ang reflection ay darating sa mga susunod na stage, at dito makikita mo kung sino ang tumatanggap ng ano.',
+    outText: 'Walang inilalabas ang Alaala mismo. Naka-save ang mga entry sa home mo. Tulad ng lagi, ang usapan ay pumupunta sa Model ng mga sagot, at ang Trabaho sa gabi sa Model ng Alaala. Pinipili ito sa tab na “Mga Setting”.',
 
     newTitle: 'Bago',
     wholeHouse: 'Ang buong home',
@@ -105,7 +104,7 @@ const tl: PartialTranslation<typeof ru> = {
     undo: 'I-undo',
 
     eyesTitle: 'Sa mata ng tauhan',
-    eyesAbout: 'Laging nasa prompt ito ng kasagot ngayon. Ito ang sigurado niyang alam, ang iba ay hinahanap niya ayon sa tanong.',
+    eyesAbout: 'Laging nasa prompt ito ng kung sino ang sumasagot ngayon. Sigurado ang alam ng tauhan dito, at hinahanap niya ang iba kapag tinanong.',
     eyesEmpty: 'Wala pa. Walang pumapasok sa prompt.',
     eyesPercent: (share: number) => `${share} % ang puno ng prompt`,
     eyesCount: (items: number, maxItems: number, tokens: number, maxTokens: number) =>

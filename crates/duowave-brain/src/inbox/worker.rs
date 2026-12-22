@@ -77,8 +77,8 @@ impl Turn {
         self.events
             .iter()
             .map(|event| {
-                let at = chrono::DateTime::from_timestamp_millis(event.created_at as i64)
-                    .map(|at| at.with_timezone(&chrono::Local).format("%H:%M").to_string())
+                let at = crate::talk::chat::at_home(event.created_at)
+                    .map(|at| at.format("%H:%M").to_string())
                     .unwrap_or_default();
                 let from = event.from().map(|from| format!(", {from}")).unwrap_or_default();
                 format!("[{at}, {}{from}] {}", event.source, event.text())

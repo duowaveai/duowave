@@ -10,7 +10,7 @@ const vi: PartialTranslation<typeof ru> = {
         const parts: string[] = [];
         if (waiting > 0) parts.push(`${things(waiting)} đang chờ bạn`);
         if (running > 0) parts.push(`${waiting > 0 ? (running === 1 ? 'một' : running) : things(running)} đang chạy`);
-        return parts.length ? `${name}. ${parts.join(', ')}. Mở các công việc` : `${name}. Mở các công việc`;
+        return parts.length ? `${name}. ${parts.join(', ')}. Cài đặt nhanh` : `${name}. Cài đặt nhanh`;
     },
     waitingWord: (n: number) => (n === 1 ? 'đang chờ bạn' : 'đang chờ bạn'),
     runningWords: (n: number) => `${n} đang chạy`,
@@ -50,7 +50,7 @@ const vi: PartialTranslation<typeof ru> = {
             { text: 'Đặt bàn cho buổi tối đầu tiên', state: 'pending' as const },
             { text: 'Đặt và thanh toán', state: 'pending' as const },
         ],
-        boardLead: 'DiVi',
+        boardLead: 'Deevi',
         boardPerson: 'Lena',
         windows: 'Các cửa sổ',
         openWindow: 'Mở một cửa sổ',

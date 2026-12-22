@@ -29,14 +29,16 @@ use tauri::{AppHandle, LogicalPosition, Manager, Url, WebviewUrl, WebviewWindowB
 use crate::engine::Gateway;
 
 const LABEL: &str = "permission-guide";
-/// The guide's size, in points.
-const SIZE: (f64, f64) = (300.0, 136.0);
+/// The guide's size, in points: the section, a copy of the row to find and one line (owner 19.12, a livelier guide).
+const SIZE: (f64, f64) = (340.0, 160.0);
 /// Between the System Settings window and the guide, in points.
 const GAP: f64 = 12.0;
 /// How often the System Settings window is looked for.
 const LOOK_EVERY: Duration = Duration::from_millis(100);
 /// System Settings opens: the guide waits this long for its window, then gives up.
 const FIRST_WAIT: Duration = Duration::from_secs(5);
+/// After the system's own question the person reads it first and opens System Settings from its button.
+const ASK_WAIT: Duration = Duration::from_secs(60);
 /// Gone this long (closed, minimized, another desktop): the guide closes. A pane switch hides it for a moment.
 const GONE_AFTER: Duration = Duration::from_millis(1500);
 
@@ -50,17 +52,29 @@ fn name_of(item: Item) -> &'static str {
         Item::Microphone => "microphone",
         Item::Firewall => "firewall",
         Item::NetworkProfile => "networkProfile",
+        Item::Notifications => "notifications",
+        Item::Accessibility => "accessibility",
+        Item::ScreenRecording => "screenRecording",
     }
 }
 
 /// Shows the guide for an item, or closes it — only if it is that item's (the gateway closes every allowed item's).
 pub fn set(app: &AppHandle, item: Item, show: bool) {
+    show_or_close(app, item, show, FIRST_WAIT);
+}
+
+/// Shows the guide once System Settings comes up from the system's own question, within a minute.
+pub fn set_after_ask(app: &AppHandle, item: Item) {
+    show_or_close(app, item, true, ASK_WAIT);
+}
+
+fn show_or_close(app: &AppHandle, item: Item, show: bool, wait: Duration) {
     let mut shown = SHOWN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if show {
         *shown = Some(item);
         let turn = TURN.fetch_add(1, Ordering::SeqCst) + 1;
         let port = app.state::<Arc<Gateway>>().status().port;
-        follow(app.clone(), item, port, turn);
+        follow(app.clone(), item, port, turn, wait);
     } else if *shown == Some(item) {
         *shown = None;
         TURN.fetch_add(1, Ordering::SeqCst);
@@ -78,7 +92,7 @@ fn close(app: &AppHandle) {
 }
 
 /// Looks for the System Settings window ten times a second and keeps the guide at its side, until a new turn.
-fn follow(app: AppHandle, item: Item, port: u16, turn: usize) {
+fn follow(app: AppHandle, item: Item, port: u16, turn: usize, wait: Duration) {
     std::thread::spawn(move || {
         let started = Instant::now();
         let mut seen: Option<Instant> = None;
@@ -97,7 +111,7 @@ fn follow(app: AppHandle, item: Item, port: u16, turn: usize) {
                 None => {
                     let gone = match seen {
                         Some(at) => at.elapsed() > GONE_AFTER,
-                        None => started.elapsed() > FIRST_WAIT,
+                        None => started.elapsed() > wait,
                     };
                     if gone {
                         let mut shown = SHOWN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -164,7 +178,8 @@ fn place(app: &AppHandle, item: Item, port: u16, frame: &CGRect) {
     front_without_focus(&window);
 }
 
-/// The guide's window, made the first time: no frame, over the others, not in the Dock's list, not taking the focus.
+/// The guide's window, made the first time: no frame, see-through around its rounded card, over the others, not in the
+/// Dock's list, not taking the focus.
 fn window(app: &AppHandle, item: Item, port: u16) -> Option<tauri::WebviewWindow> {
     let address = format!("http://127.0.0.1:{port}/panel/#/guide/{}", name_of(item));
     if let Some(open) = app.get_webview_window(LABEL) {
@@ -178,6 +193,8 @@ fn window(app: &AppHandle, item: Item, port: u16) -> Option<tauri::WebviewWindow
     let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(url))
         .title("DuoWave")
         .decorations(false)
+        // See-through, so the page's card draws the rounded corners (ui/guide.css); macOS shades the card's shape.
+        .transparent(true)
         .always_on_top(true)
         .skip_taskbar(true)
         .focused(false)

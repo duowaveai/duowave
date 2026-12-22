@@ -146,6 +146,9 @@ async fn write_notes(
 #[derive(Debug, Deserialize)]
 struct CommandInput {
     text: String,
+    /// The window of first steps' try: an instant command made on the app behind DuoWave, which steps aside for it.
+    #[serde(default)]
+    aside: bool,
 }
 
 /// A command's start: what DuoWave says, and the work.
@@ -166,6 +169,10 @@ async fn command(
     let mut origin = crate::talk::Origin::computer(crate::talk::Activator::Text).by(person);
     // Typed, it is answered in its own language, as the chat answers a typed phrase.
     origin.language = Some(crate::locale::of_phrase(None, None, &input.text));
+    if input.aside {
+        service.setup_try(origin, &input.text).await.map_err(ApiError::conflict)?;
+        return Ok(ok(Begun { said: String::new(), work: String::new() }));
+    }
     let (said, work) = service.command(origin, &input.text).await.map_err(ApiError::conflict)?;
     Ok(ok(Begun { said, work }))
 }
@@ -186,7 +193,8 @@ async fn try_command(
 
 async fn stop(caller: Caller, Uses(service): Uses<Arc<TouchService>>) -> ApiResult<TouchView> {
     here(&caller)?;
-    service.stop_acting();
+    // The island's «Стоп» and the page's: a button (fix 27).
+    service.stop_acting(crate::talk::acts::ActBy::Button);
     Ok(ok(service.view().await))
 }
 

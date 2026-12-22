@@ -56,6 +56,7 @@ export default {
         'work.due': 'Время пришло',
         'work.state': 'Работа',
         'work.plan': 'План',
+        'work.placed': 'Учтено в плане',
         'work.made': 'Сделано',
         'work.rule': 'Правило задачи',
         'work.question': 'Вопрос',
@@ -107,10 +108,10 @@ export default {
         'timer.stopped': 'Таймер остановлен',
         'timer.cancelled': 'Таймер отменён',
         'timer.missed': 'Таймер пропущен',
-        'touch.step': 'Управление экраном: шаг',
-        'touch.instant': 'Управление экраном: мгновенная команда',
-        'touch.held': 'Управление экраном: нажатие задержано',
-        'touch.added': 'Управление экраном: добавлено в работу',
+        'touch.step': 'ScreenWave: шаг',
+        'touch.instant': 'ScreenWave: мгновенная команда',
+        'touch.held': 'ScreenWave: нажатие задержано',
+        'touch.added': 'ScreenWave: добавлено в работу',
     } as Record<string, string>,
     // A work's state in words (`WorkState` in crates/duowave-brain/src/talk/works.rs): its end and `work.state`'s `to`;
     // the panel check holds a word for every state.

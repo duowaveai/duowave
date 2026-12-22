@@ -1,9 +1,10 @@
 //! The recognition models a program runs on the computer itself, and each language's first and better model: data,
-//! not code (`catalog/models.json`). The models are GigaAM v3, Parakeet TDT v3 and Whisper as GGUF for
+//! not code (`catalog/models.json`). The models are GigaAM v4 and v3, Parakeet TDT v3 and Whisper as GGUF for
 //! transcribe.cpp: the files Handy publishes (`handy-computer/*-gguf` on Hugging Face) at pinned revisions, each with
 //! its size and SHA-256, in the quantization Handy picks (Q8_0). They are keyed by the names asr-server and DuoWave's
-//! panel already use (`v3_e2e_rnnt`, `parakeet-0.6b-v3`, …), so a choice made for the Python server means the same
-//! model here. GigaAM's older generations and the multilingual GigaAM have no GGUF: they stay with a recognition server.
+//! panel already use (`v4_rnnt`, `v3_e2e_rnnt`, `parakeet-0.6b-v3`, …), so a choice made for the Python server means
+//! the same model here. GigaAM v4 CTC, GigaAM's older generations and the multilingual GigaAM have no GGUF here: they
+//! stay with a recognition server.
 //!
 //! The catalog in use is the built-in one until a newer one comes, signed by the program's keys ([`take`]): from the
 //! program's server, or from the copy kept since ([`crate::signed`]). A new model or language needs no code, only a
@@ -23,7 +24,7 @@ use serde::Deserialize;
 pub const BUILT_IN: &str = include_str!("../../catalog/models.json");
 
 /// The transcribe.cpp line the core runs (Cargo.toml): a model whose file needs a newer one is left out.
-pub const ENGINE: (u32, u32) = (0, 5);
+pub const ENGINE: (u32, u32) = (0, 6);
 
 /// One model file: where it comes from and how to know it arrived whole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -267,13 +268,34 @@ impl Catalog {
         edition: Option<&crate::edition::Edition>,
         here: impl Fn(&GgufModel) -> bool,
     ) -> Option<Pick> {
+        self.pick_with(asked, language, edition, false, here)
+    }
+
+    /// [`Catalog::pick`] for a computer that can carry more: `better` — a fresh computer that is not weak fetches the
+    /// language's better model in place of its first (the first when the language has nothing better). Everything
+    /// else is as [`Catalog::pick`] has it: a person's choice and a model that is here serve first.
+    pub fn pick_with(
+        &self,
+        asked: Option<&str>,
+        language: Option<&str>,
+        edition: Option<&crate::edition::Edition>,
+        better: bool,
+        here: impl Fn(&GgufModel) -> bool,
+    ) -> Option<Pick> {
         let chosen = match asked.and_then(|asked| self.find(asked)) {
             Some(asked) => asked,
             None => match self.models.iter().find(|entry| here(entry)) {
                 Some(present) => present,
                 None => {
-                    return language
-                        .map(|language| Pick { model: self.first_for(language, edition).model, needs: None })
+                    return language.map(|language| {
+                        let first = self.first_for(language, edition);
+                        let model = if better {
+                            self.better_for(language, edition).filter(|entry| entry.knows(language)).unwrap_or(first)
+                        } else {
+                            first
+                        };
+                        Pick { model: model.model, needs: None }
+                    })
                 }
             },
         };
@@ -348,7 +370,7 @@ pub fn default_for(language: &str) -> Option<&'static GgufModel> {
     current().better_for(language, crate::edition::current())
 }
 
-/// The model a fresh computer fetches first, once the language is known: GigaAM v3 for Russian and Whisper small for
+/// The model a fresh computer fetches first, once the language is known: GigaAM v4 for Russian and Whisper small for
 /// every other language in the built-in catalog (Whisper hears a language no model lists by itself, too).
 pub fn first_for(language: &str) -> &'static GgufModel {
     current().first_for(language, crate::edition::current())
@@ -357,6 +379,16 @@ pub fn first_for(language: &str) -> &'static GgufModel {
 /// [`Catalog::pick`] in the catalog in use, with the program's edition.
 pub fn pick(asked: Option<&str>, language: Option<&str>, here: impl Fn(&GgufModel) -> bool) -> Option<Pick> {
     current().pick(asked, language, crate::edition::current(), here)
+}
+
+/// [`Catalog::pick_with`] in the catalog in use, with the program's edition.
+pub fn pick_with(
+    asked: Option<&str>,
+    language: Option<&str>,
+    better: bool,
+    here: impl Fn(&GgufModel) -> bool,
+) -> Option<Pick> {
+    current().pick_with(asked, language, crate::edition::current(), better, here)
 }
 
 impl GgufModel {
@@ -437,7 +469,7 @@ mod tests {
     #[test]
     fn the_built_in_catalog_reads_and_every_model_is_one_file_with_a_hash_and_a_size() {
         let catalog = built_in();
-        assert_eq!(catalog.models().len(), 11);
+        assert_eq!(catalog.models().len(), 12);
         for entry in catalog.models() {
             assert_eq!(entry.sha256.len(), 64, "{}", entry.model);
             assert_eq!(entry.revision.len(), 40, "{}", entry.model);
@@ -463,7 +495,8 @@ mod tests {
     fn the_first_and_the_better_model_of_a_language_are_the_table_s() {
         let catalog = built_in();
         let choice = |language| catalog.choice(language, None);
-        assert_eq!(choice("ru"), Choice { first: "v3_e2e_rnnt", better: Some("v3_e2e_rnnt") });
+        // GigaAM v4 for Russian (owner 21.12); every other language as before.
+        assert_eq!(choice("ru"), Choice { first: "v4_rnnt", better: Some("v4_rnnt") });
         assert_eq!(choice("en"), Choice { first: "whisper-small", better: Some("parakeet-0.6b-v3") });
         assert_eq!(choice("de"), Choice { first: "whisper-small", better: Some("parakeet-0.6b-v3") });
         assert_eq!(choice("ja"), Choice { first: "whisper-small", better: Some("whisper-large-v3-turbo") });
@@ -478,6 +511,13 @@ mod tests {
         let gigaam = catalog.find("v3_e2e_rnnt").unwrap();
         assert_eq!(gigaam.hint(None), Some("ru"));
         assert_eq!(gigaam.hint(Some("en")), Some("ru"));
+        // GigaAM v4 knows Russian and English, as its file says (`general.languages`): told the wanted one of them.
+        let v4 = catalog.find("v4_rnnt").unwrap();
+        assert_eq!(v4.languages, ["ru", "en"]);
+        assert_eq!(v4.hint(Some("ru")), Some("ru"));
+        assert_eq!(v4.hint(Some("en")), Some("en"));
+        assert_eq!(v4.hint(Some("de")), None);
+        assert_eq!(catalog.find("v4_ctc"), None, "v4 CTC has no GGUF");
         let parakeet = catalog.find("parakeet-0.6b-v3").unwrap();
         assert!(!parakeet.writes_told_language);
         assert_eq!(parakeet.hint(None), None);
@@ -497,12 +537,12 @@ mod tests {
     fn the_choice_serves_when_it_knows_the_language() {
         let catalog = built_in();
         let pick = |asked, language| catalog.pick(asked, language, None, |_: &GgufModel| false);
-        assert_eq!(pick(None, Some("ru")), Some(Pick { model: "v3_e2e_rnnt", needs: None }));
+        assert_eq!(pick(None, Some("ru")), Some(Pick { model: "v4_rnnt", needs: None }));
         assert_eq!(pick(Some("v3_ctc"), Some("ru")), Some(Pick { model: "v3_ctc", needs: None }));
         // Chosen and not here yet: fetched, the person chose it.
         assert_eq!(pick(Some("whisper-small"), Some("en")), Some(Pick { model: "whisper-small", needs: None }));
         // A server's model is not ours: the language's first model serves.
-        assert_eq!(pick(Some("multilingual_ctc"), Some("ru")), Some(Pick { model: "v3_e2e_rnnt", needs: None }));
+        assert_eq!(pick(Some("multilingual_ctc"), Some("ru")), Some(Pick { model: "v4_rnnt", needs: None }));
     }
 
     #[test]
@@ -511,7 +551,7 @@ mod tests {
         let nothing = |_: &GgufModel| false;
         let pick = |language| catalog.pick(None, language, None, nothing);
         assert_eq!(pick(None), None, "no language yet: nothing is fetched");
-        assert_eq!(pick(Some("ru")), Some(Pick { model: "v3_e2e_rnnt", needs: None }));
+        assert_eq!(pick(Some("ru")), Some(Pick { model: "v4_rnnt", needs: None }));
         assert_eq!(pick(Some("en")), Some(Pick { model: "whisper-small", needs: None }));
         assert_eq!(pick(Some("de")), Some(Pick { model: "whisper-small", needs: None }));
         assert_eq!(pick(Some("ja")), Some(Pick { model: "whisper-small", needs: None }));
@@ -521,6 +561,32 @@ mod tests {
         let small = |entry: &GgufModel| entry.model == "whisper-small";
         assert_eq!(catalog.pick(None, None, None, small), Some(Pick { model: "whisper-small", needs: None }));
         assert_eq!(catalog.pick(None, Some("en"), None, small), Some(Pick { model: "whisper-small", needs: None }));
+    }
+
+    #[test]
+    fn a_computer_that_is_not_weak_fetches_the_better_model_first_and_nothing_else_changes() {
+        let catalog = built_in();
+        let nothing = |_: &GgufModel| false;
+        let fresh = |language, better| catalog.pick_with(None, language, None, better, nothing).map(|pick| pick.model);
+        assert_eq!(fresh(None, true), None, "no language yet: nothing is fetched");
+        assert_eq!(fresh(Some("en"), true), Some("parakeet-0.6b-v3"));
+        assert_eq!(fresh(Some("en"), false), Some("whisper-small"));
+        assert_eq!(fresh(Some("hi"), true), Some("whisper-large-v3-turbo"));
+        assert_eq!(fresh(Some("ru"), true), Some("v4_rnnt"));
+        assert_eq!(fresh(Some("ru"), false), Some("v4_rnnt"));
+        // A language with nothing better than its first: the first.
+        assert_eq!(fresh(Some("xx"), true), Some("whisper-small"));
+        // What is here serves, and a person's choice stays theirs.
+        let small = |entry: &GgufModel| entry.model == "whisper-small";
+        assert_eq!(catalog.pick_with(None, Some("en"), None, true, small).unwrap().model, "whisper-small");
+        assert_eq!(
+            catalog.pick_with(Some("whisper-small"), Some("en"), None, true, nothing).unwrap().model,
+            "whisper-small"
+        );
+        assert_eq!(
+            catalog.pick(None, Some("en"), None, nothing),
+            catalog.pick_with(None, Some("en"), None, false, nothing)
+        );
     }
 
     #[test]
@@ -546,6 +612,16 @@ mod tests {
         assert_eq!(
             catalog.pick(None, Some("en"), None, here(&["whisper-tiny", "parakeet-0.6b-v3"])),
             Some(Pick { model: "parakeet-0.6b-v3", needs: None })
+        );
+        // GigaAM v4 knows English: chosen, it serves an English home itself.
+        assert_eq!(
+            catalog.pick(Some("v4_rnnt"), Some("en"), None, here(&["v4_rnnt", "whisper-small"])),
+            Some(Pick { model: "v4_rnnt", needs: None })
+        );
+        // A computer that has v3 keeps it: nothing fetches v4 by itself.
+        assert_eq!(
+            catalog.pick(None, Some("ru"), None, here(&["v3_e2e_rnnt"])),
+            Some(Pick { model: "v3_e2e_rnnt", needs: None })
         );
         // Russian again: GigaAM, chosen, comes back.
         assert_eq!(
@@ -602,22 +678,28 @@ mod tests {
         assert!(matches!(Catalog::parse("{"), Err(CatalogError::Unreadable(_))));
         assert!(with(&|c| c["models"][0]["sha256"] = "00".into()).is_err());
         assert!(with(&|c| c["models"][0]["file"] = "../../etc/passwd".into()).is_err());
-        assert!(with(&|c| c["models"][1]["model"] = "v3_e2e_rnnt".into()).is_err(), "a name twice");
+        assert!(with(&|c| c["models"][2]["model"] = "v3_e2e_rnnt".into()).is_err(), "a name twice");
         assert!(with(&|c| c["languages"]["en"]["first"] = "no-such-model".into()).is_err());
-        assert!(with(&|c| c["languages"]["en"]["first"] = "v3_e2e_rnnt".into()).is_err(), "GigaAM knows no English");
+        assert!(with(&|c| c["languages"]["en"]["first"] = "v3_e2e_rnnt".into()).is_err(), "GigaAM v3 knows no English");
         assert!(with(&|c| {
             c["languages"].as_object_mut().unwrap().remove("*");
         })
         .is_err());
         // Whisper small for a newer engine: left out, and the languages whose first it was get the fallback's —
         // which is whisper-small too, so this catalog cannot stand.
-        assert!(with(&|c| c["models"][8]["engine"] = "9.0".into()).is_err());
+        assert!(with(&|c| c["models"][9]["engine"] = "9.0".into()).is_err());
         // Whisper turbo for a newer engine: left out, and the better model of Japanese with it.
-        let newer = with(&|c| c["models"][5]["engine"] = "9.1".into()).unwrap();
+        let newer = with(&|c| c["models"][6]["engine"] = "9.1".into()).unwrap();
         assert_eq!(newer.find("whisper-large-v3-turbo"), None);
         assert_eq!(newer.choice("ja", None), Choice { first: "whisper-small", better: None });
-        let same = with(&|c| c["models"][5]["engine"] = "0.5".into()).unwrap();
+        let same = with(&|c| c["models"][6]["engine"] = "0.6".into()).unwrap();
         assert!(same.find("whisper-large-v3-turbo").is_some());
+        // GigaAM v4 needs transcribe.cpp 0.6: the engine runs it. An engine older than its file leaves it out, and
+        // Russian gets the fallback's first (what an older program makes of this catalog).
+        assert_eq!(built_in().find("v4_rnnt").map(|entry| entry.model), Some("v4_rnnt"));
+        let older = with(&|c| c["models"][0]["engine"] = "9.0".into()).unwrap();
+        assert_eq!(older.find("v4_rnnt"), None);
+        assert_eq!(older.choice("ru", None), Choice { first: "whisper-small", better: None });
     }
 
     #[test]

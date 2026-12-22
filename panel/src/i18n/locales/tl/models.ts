@@ -36,8 +36,9 @@ const tl: PartialTranslation<typeof ru> = {
     computerVoiceShort: 'Boses ng computer',
     whoseVoice: 'Kaninong boses ang sumasagot',
     computerDown: 'Offline ang computer. Hanggang bumalik ito, boses ng Speaker ang sumasagot.',
-    allByComputer: 'Lahat ng sagot ay boses ng computer.',
-    ourByComputer: 'Ang aming mga sagot ay boses ng computer, at ang sariling mga sagot ng Speaker ay boses ng Speaker.',
+    allByComputer: (voice?: string) => (voice ? `Lahat ng sagot ay tumutunog sa boses ng computer na “${voice}”.` : 'Lahat ng sagot ay tumutunog sa boses ng computer.'),
+    ourByComputer: (voice?: string) =>
+        voice ? `Ang aming mga sagot ay tumutunog sa boses ng computer na “${voice}”, at ang mga sagot ng cloud ng Speaker ay sa boses ng Speaker.` : 'Ang aming mga sagot ay tumutunog sa boses ng computer, at ang mga sagot ng cloud ng Speaker ay sa boses ng Speaker.',
     aliceAnswers: 'Boses ng Speaker ang sumasagot.',
     alice: 'Speaker',
     cloudVoice: 'Boses ng cloud',

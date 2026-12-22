@@ -38,8 +38,7 @@ answer in words or a file. A tool with screens of its own, like a till or a book
 
 ## The look
 
-- Plain cards in the theme suit a working desk best. A dressy look stays calm: deep tones of the theme's accent, no
-  moving scene.
+- Cards in the theme suit a working desk best, with no `look`: the desk draws them in its own frame.
 - Colour means something only through `tone`: a gain is `up`, a loss is `down`. A growing count of refunds is
   `down`.
 - The tiles of one desk speak one language of numbers: the same unit, the same rounding, the same base of change.

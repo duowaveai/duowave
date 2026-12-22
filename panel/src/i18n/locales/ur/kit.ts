@@ -11,8 +11,8 @@ const words: PartialTranslation<typeof ru> = {
     faceLabel: (name: string, waiting: number, running: number) => {
         const parts: string[] = [];
         if (waiting > 0) parts.push(`${things(waiting)} ${waits(waiting)}`);
-        if (running > 0) parts.push(`${waiting > 0 ? (running === 1 ? 'ایک' : running) : `${running === 1 ? 'ایک' : running} کام`} ${runs(running)}`);
-        return parts.length ? `${name}۔ ${parts.join('، ')}۔ کام کھولیں` : `${name}۔ کام کھولیں`;
+        if (running > 0) parts.push(`${waiting > 0 ? (running === 1 ? 'ایک' : running) : things(running)} ${runs(running)}`);
+        return parts.length ? `${name}۔ ${parts.join('، ')}۔ فوری ترتیبات` : `${name}۔ فوری ترتیبات`;
     },
     waitingWord: (n: number) => `${waits(n)} آپ کا انتظار`,
     runningWords: (n: number) => `${n} کام ${runs(n)}`,
@@ -52,7 +52,7 @@ const words: PartialTranslation<typeof ru> = {
             { text: 'پہلی شام کے لیے میز', state: 'pending' as const },
             { text: 'بک کریں اور ادائیگی کریں', state: 'pending' as const },
         ],
-        boardLead: 'DiVi',
+        boardLead: 'Deevi',
         boardPerson: 'لینا',
         windows: 'ونڈوز',
         openWindow: 'ونڈو کھولیں',

@@ -201,6 +201,7 @@ mod tests {
         let heard = Heard {
             text: " Договор подпишем в пятницу. ".into(),
             language: Some("ru-RU".into()),
+            language_by: None,
             words: vec![
                 word("Договор", 0.31, 0.74),
                 word("подпишем", 0.8, 1.3),
@@ -221,7 +222,7 @@ mod tests {
 
     #[test]
     fn without_times_a_segment_spans_its_piece_and_nothing_said_is_no_segment() {
-        let heard = Heard { text: "Hello.".into(), language: None, words: Vec::new() };
+        let heard = Heard { text: "Hello.".into(), language: None, language_by: None, words: Vec::new() };
         let segment = Segment::from_heard(0, Who::You, 1_000, 2_500, heard, Some("en-GB")).unwrap();
         assert_eq!((segment.start_ms, segment.end_ms), (1_000, 2_500));
         assert_eq!(segment.language.as_deref(), Some("en"), "the meeting's language when the recognizer says none");

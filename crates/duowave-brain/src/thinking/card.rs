@@ -259,6 +259,13 @@ pub fn start_card(all: &[LlmTool], sources: &Sources, input: &Input<'_>) -> Star
     if desk_shows_cards(input.parts, &input.origin) {
         push(find(DESK_CARD_TOOL), &mut tools);
     }
+    // A mode on here brings the tools of its acts (talk/modes.rs, М2 of docs/plans/continuous-talk-b9-fixes.md): the face
+    // ends «Разговор» with them whatever its words, never says it ended with nothing done.
+    for mode in input.parts.talk.modes_of(&input.origin) {
+        for name in mode.face {
+            push(find(name), &mut tools);
+        }
+    }
     let fixed = tools.len();
     // The groups the phrase's words pick: the home's own.
     let mut picked: Vec<String> = Vec::new();

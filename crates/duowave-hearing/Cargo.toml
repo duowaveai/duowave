@@ -35,12 +35,12 @@ tokio-util.workspace = true
 tracing.workspace = true
 # Recognition in the worker (feature local): the processor everywhere, Metal on a Mac with Apple Silicon (the target
 # table below). Pinned: the engine is young (0.x), a new one is taken knowingly.
-transcribe-cpp = { version = "=0.5.2", default-features = false, optional = true }
+transcribe-cpp = { version = "=0.6.0", default-features = false, optional = true }
 
 # Metal on Apple Silicon. An Intel Mac stays on its processor: ggml's Metal shaders hang there on some AMD cards
 # (as Handy found), and Metal buys little at these models' sizes.
 [target."cfg(all(target_os = \"macos\", target_arch = \"aarch64\"))".dependencies]
-transcribe-cpp = { version = "=0.5.2", default-features = false, features = ["metal"], optional = true }
+transcribe-cpp = { version = "=0.6.0", default-features = false, features = ["metal"], optional = true }
 
 # The free space on a Windows disk (local/disk.rs).
 [target."cfg(windows)".dependencies]

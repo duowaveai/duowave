@@ -6,6 +6,7 @@ import type { OrbitKey } from './dash-model';
 // Подписи и круги узлов всегда одного размера, чтобы читались; под высоту экрана меняются орбита и колонка в ней.
 // Сцена занимает то, что остаётся до панели вкладок, пока страница вверху. Ниже RY_MIN орбита не сжимается —
 // тогда остаток просто прокручивается. Уже 390 точек сцена уменьшается целиком, как раньше.
+// In a box of its own (the large hub on the desk) nothing scrolls: past RY_MIN the whole scene gets smaller instead.
 
 /** Подпись узла: две строки и поля. */
 const LABEL_H = 42;
@@ -72,11 +73,20 @@ const r = (value: number): number => Math.round(value * 10) / 10;
  * Сцена под ширину экрана и высоту, что есть до панели вкладок (`room`; бесконечность — пока не измерили).
  * Сначала орбита: по ширине — сколько позволяют подписи слуха и голоса, по высоте — круг, если влезает. Потом
  * колонка с карточкой ответа: карточка — между подписями слуха и голоса, а если там тесно (узкий экран) — под ними.
+ * `boxed`: the room is a box that never grows (the hub's cells), the scene always fits it.
  */
-export function sceneOf(screenWidth: number, room: number): Scene {
+export function sceneOf(screenWidth: number, room: number, boxed = false): Scene {
     const scale = Math.min(1, screenWidth / MIN_W);
     const width = Math.min(MAX_W, Math.max(MIN_W, screenWidth));
-    const tall = room / scale;
+    const scene = sceneAt(width, scale, room / scale);
+    // A box of its own (the large hub on the desk, docs/plans/desk-widgets.md, decision 9): rather than its bottom cut,
+    // the whole scene a little smaller once the orbit is at RY_MIN. On a screen the rest scrolls, as before.
+    if (!boxed || scene.height * scale <= room) return scene;
+    return { ...scene, scale: room / scene.height };
+}
+
+/** The scene in `width` points of layout and `tall` points of height, shown `scale` times its size. */
+function sceneAt(width: number, scale: number, tall: number): Scene {
     const cx = width / 2;
     const rx = Math.min(RX_MAX, cx - EDGE);
     const captionW = CAPTION_W;
@@ -85,7 +95,11 @@ export function sceneOf(screenWidth: number, room: number): Scene {
     // Орбита — круг, когда хватает высоты. Если карточка ляжет под подписи, орбита вытягивается вниз ровно настолько,
     // чтобы капсула осталась на её низу, под карточкой.
     const want = between ? rx : Math.max(rx, UNDER + 4 + CAPTION_H + 6 + LINKS_H / 2);
-    const byRoom = (tall - TOP - LINKS_H / 2) / 2;
+    // The room holds the capsule: at the orbit's bottom, or under the card when the card lies under the captions and the
+    // orbit is lower than `want` (the hub in its cells, 21.12: the capsule went past the box by 26 points).
+    const byOrbit = (tall - TOP - LINKS_H / 2) / 2;
+    const byCard = tall - TOP - UNDER - 4 - CAPTION_H - 6 - LINKS_H;
+    const byRoom = between ? byOrbit : Math.min(byOrbit, byCard);
     const ry = Math.max(RY_MIN, Math.min(RY_MAX, want, byRoom));
     const cy = TOP + ry;
     const bottom = TOP + 2 * ry;

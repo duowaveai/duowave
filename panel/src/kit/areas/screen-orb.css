@@ -1,0 +1,103 @@
+/* ScreenWave's live mark (kit/screen-orb.tsx): a round drop, colours turning slowly inside, a soft light on its top.
+   Only a transform moves, over a picture blurred once, so it costs nothing while it stands. */
+.k-orb {
+    --orb-hue: var(--orb, rgb(92, 120, 255));
+    position: relative;
+    isolation: isolate;
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: var(--orb-size, 20px);
+    height: var(--orb-size, 20px);
+    border-radius: 50%;
+    overflow: hidden;
+    background: var(--orb-hue);
+    color: #fff;
+}
+.k-orb.is-icon { margin: -1px; }
+.k-orb-light {
+    position: absolute;
+    inset: -30%;
+    z-index: -1;
+    border-radius: 50%;
+    background:
+        radial-gradient(circle at 34% 30%, color-mix(in srgb, var(--orb-hue) 30%, #fff) 0, transparent 34%),
+        conic-gradient(
+            from 40deg,
+            color-mix(in srgb, var(--orb-hue) 88%, #000),
+            color-mix(in oklch, var(--orb-hue) 62%, #22d3ee),
+            var(--orb-hue),
+            color-mix(in oklch, var(--orb-hue) 55%, #c084fc),
+            color-mix(in srgb, var(--orb-hue) 88%, #000)
+        );
+    filter: blur(calc(var(--orb-size, 20px) * 0.09));
+    animation: k-orb-turn 7s linear infinite;
+}
+.k-orb::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: radial-gradient(ellipse 62% 40% at 50% 10%, rgba(255, 255, 255, 0.5), transparent);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+.k-orb > svg { width: 62%; height: 62%; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.25)); }
+.k-orb.is-big > svg { width: 46%; height: 46%; }
+
+/* The button at the foot of the ☰ list: the drop breathes a soft glow; while ScreenWave listens or acts, rings leave it. */
+.k-orb-btn {
+    position: absolute;
+    right: 14px;
+    bottom: calc(100% + 14px);
+    z-index: 1;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    line-height: 0;
+    cursor: pointer;
+    transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.k-orb-btn::before,
+.k-orb-btn::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    pointer-events: none;
+}
+.k-orb-btn::before { box-shadow: 0 6px 20px -2px rgba(92, 120, 255, 0.55), 0 0 0 1px rgba(92, 120, 255, 0.2); animation: k-orb-breathe 4s ease-in-out infinite; }
+.k-orb-btn:hover { transform: scale(1.06); }
+.k-orb-btn:hover .k-orb-light { animation-duration: 2.6s; }
+.k-orb-btn:active { transform: scale(0.96); }
+.k-orb-btn:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 3px; }
+.k-orb-btn.is-on .k-orb-light { animation-duration: 2.2s; }
+.k-orb-btn.is-on::after { border: 2px solid rgb(92, 120, 255); animation: k-orb-ring 1.8s ease-out infinite; }
+.k-orb-btn[data-tip]:is(:hover, :focus-visible) > .k-orb-tip { opacity: 1; transform: none; }
+.k-orb-tip {
+    position: absolute;
+    right: calc(100% + 10px);
+    top: 50%;
+    margin-top: -14px;
+    padding: 5px 10px;
+    border-radius: 9px;
+    background: var(--k-ink);
+    color: var(--k-on-ink);
+    font: 500 12px/18px var(--k-font);
+    white-space: nowrap;
+    opacity: 0;
+    transform: translateX(6px);
+    transition: opacity 0.15s ease, transform 0.15s ease;
+    pointer-events: none;
+}
+/* The list scrolls out from under the button. */
+.k-side-foot { position: relative; }
+.k-side:has(.k-orb-btn) .k-side-scroll { padding-bottom: 76px; }
+
+@keyframes k-orb-turn { to { transform: rotate(1turn); } }
+@keyframes k-orb-breathe { 50% { opacity: 0.55; } }
+@keyframes k-orb-ring { from { opacity: 0.9; transform: scale(1); } to { opacity: 0; transform: scale(1.45); } }
+@media (prefers-reduced-motion: reduce) {
+    .k-orb-light, .k-orb-btn::before, .k-orb-btn.is-on::after { animation: none; }
+    .k-orb-btn, .k-orb-tip { transition: none; }
+}

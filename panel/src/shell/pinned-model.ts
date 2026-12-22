@@ -38,21 +38,37 @@ export function pinDeskOf(project?: string | null): PinDesk {
 }
 
 /**
- * The layout without a key: not put, not hidden, no place, no order, no «новый» mark. A pinned card taken off the desk
- * or gone (404) leaves nothing behind: it cannot come back from «+», and its place is free for the next widget.
+ * The layout without a key: not put, not hidden, no place, no cells, no order, no «новый» mark. A pinned card taken off
+ * the desk or gone (404) leaves nothing behind: it cannot come back from «+», and its cells are free for the next widget.
  */
 export function withoutKey(layout: DeskLayout, key: string): DeskLayout {
     const used =
-        layout.added.includes(key) || layout.hidden.includes(key) || layout.order.includes(key) || key in layout.places || key in (layout.fresh ?? {});
+        layout.added.includes(key) ||
+        layout.hidden.includes(key) ||
+        layout.order.includes(key) ||
+        key in layout.places ||
+        key in (layout.fresh ?? {}) ||
+        key in (layout.cells ?? {}) ||
+        !!layout.phone?.order?.includes(key) ||
+        key in (layout.phone?.sizes ?? {});
     if (!used) return layout;
-    const fresh = layout.fresh && Object.fromEntries(Object.entries(layout.fresh).filter(([entry]) => entry !== key));
+    const drop = <T,>(record: Record<string, T> | undefined): Record<string, T> | undefined => {
+        const kept = record && Object.fromEntries(Object.entries(record).filter(([entry]) => entry !== key));
+        return kept && Object.keys(kept).length ? kept : undefined;
+    };
+    const phone = layout.phone && {
+        ...(layout.phone.order ? { order: layout.phone.order.filter((entry) => entry !== key) } : {}),
+        ...(drop(layout.phone.sizes) ? { sizes: drop(layout.phone.sizes) } : {}),
+    };
     return {
         ...layout,
         added: layout.added.filter((entry) => entry !== key),
         hidden: layout.hidden.filter((entry) => entry !== key),
         order: layout.order.filter((entry) => entry !== key),
         places: Object.fromEntries(Object.entries(layout.places).filter(([entry]) => entry !== key)),
-        fresh: fresh && Object.keys(fresh).length ? fresh : undefined,
+        fresh: drop(layout.fresh),
+        cells: drop(layout.cells),
+        phone: phone && Object.keys(phone).length ? phone : undefined,
     };
 }
 

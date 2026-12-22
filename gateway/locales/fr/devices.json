@@ -30,7 +30,7 @@
   "computer_has_no": "L'ordinateur n'a pas sa propre voix : choisissez-en une dans « Voix ».",
   "checking_whether_i": "Je vérifie si je m'entends. Un, deux, trois.",
   "microphone_gave_no": "Le micro n'a donné aucun son pendant le test : vérifiez l'accès au micro et réessayez.",
-  "i_could_not": "Je n'ai pas pu répondre. Les détails sont dans le tableau de bord.",
+  "i_could_not": "Je n'ai pas pu répondre. Les détails sont dans la discussion.",
   "speaker": "l'enceinte",
   "this_gateway_has": "Cette passerelle n'a pas d'oreille : l'ordinateur entend et parle lui-même dans l'application DuoWave sur Mac.",
   "there_is_no_such": "Cette façon de tenir la touche n'existe pas.",
@@ -98,5 +98,6 @@
   "no_such_ability": "Cette capacité n'existe pas : {what}",
   "this_computer_no": "Cet ordinateur ne donne plus son clavier à la maison.",
   "midi_file_is": "Le fichier MIDI est trop volumineux.",
-  "computer_s_ear": "le son d'oreille de l'ordinateur n'est pas encore prêt : réessayez dans une seconde"
+  "computer_s_ear": "le son d'oreille de l'ordinateur n'est pas encore prêt : réessayez dans une seconde",
+  "no_talk_session": "Aucune conversation n'est en cours."
 }

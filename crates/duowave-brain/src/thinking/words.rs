@@ -45,6 +45,10 @@ pub struct Words {
     /// What the hands say (hands.rs).
     #[serde(default)]
     pub hands: HandsWords,
+    /// The acts' own lines of the face's tools, said as they come (fix 4 of docs/plans/continuous-talk-b9-fixes.md).
+    /// A line the pack lacks is none: the model tells what the result says.
+    #[serde(default)]
+    pub told: ToldWords,
     /// The face's tools by a short name for people, the one «Смотрю: …» says while a tool works (the hand check of
     /// 11.12, finding 20): by the id of the tool's built-in group (groups.json), or by its own name for a tool on
     /// every card (`recall`). A tool with no name here has none: the screen says a plain «Смотрю…».
@@ -65,6 +69,30 @@ pub struct HandsWords {
     pub no_answer: String,
     #[serde(default)]
     pub no_device: String,
+}
+
+/// The acts' own lines (`ToolOutcome::told`), impersonal: the character may be of any gender. `{when}`: a moment as
+/// the home's clock says it («в 18:52», «завтра в 09:00»).
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ToldWords {
+    /// A fact kept in the memory (`remember`).
+    #[serde(default)]
+    pub remembered: String,
+    /// A fact closed (`forget`).
+    #[serde(default)]
+    pub forgotten: String,
+    /// Thinking comes back to the talk later (`follow_up`): `{when}`.
+    #[serde(default)]
+    pub come_back: String,
+    /// A page watched (`watch`): `{when}`, the first look.
+    #[serde(default)]
+    pub watching: String,
+    /// A task done regularly (`every`): `{when}`, the first time.
+    #[serde(default)]
+    pub every: String,
+    /// A timer of Thinking's taken away (`cancel_timer`).
+    #[serde(default)]
+    pub cancelled: String,
 }
 
 /// A reply to a yes-or-no question.

@@ -76,7 +76,7 @@ export default {
     inNetwork: 'on the network',
     otherTitle: 'On other devices of the home',
     otherLead: 'One list: what is installed on the home’s Turbo. For now they are installed and updated on the devices themselves.',
-    placeAway: (name: string, why: string) => `${name} — ${why}: its apps show here once it is online.`,
+    placeAway: (_name: string, why: string) => `${why.charAt(0).toLocaleUpperCase()}${why.slice(1)}. Its apps show here once it is online.`,
     roomWho: 'Who answers here',
     roomWhoHome: (name: string) => `As in the whole home — ${name}`,
     roomWhoHomePlain: 'As in the whole home',

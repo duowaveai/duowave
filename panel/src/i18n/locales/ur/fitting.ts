@@ -4,9 +4,6 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/fitting';
 
 const ur: PartialTranslation<typeof ru> = {
-    widthNarrow: 'تنگ',
-    widthNormal: 'عام',
-    widthWide: 'چوڑا',
 
     // willBe
     willWidget: 'ڈیسک پر ایک ویجیٹ',
@@ -38,17 +35,16 @@ const ur: PartialTranslation<typeof ru> = {
     draftNothingInstalled: 'ڈرافٹ · کچھ انسٹال نہیں',
     agentStillWorking: 'ایجنٹ ابھی کام کر رہا ہے',
     openCode: 'کوڈ کھولیں',
-    widthLabel: 'ویجیٹ کی چوڑائی',
     standWindow: 'ایپ کی ونڈو، نمونہ ڈیٹا کے ساتھ',
     standWidget: 'ڈیسک پر ایسے بیٹھے گا',
+    standSizes: 'نشان شدہ سائز میں بیٹھے گا',
+    sizeLabel: 'ویجیٹ کا سائز',
+    landsInSize: 'ایسے بیٹھے گا',
+    orLikeSize: '”بڑا کر دیں“',
     standSample: 'نمونہ ڈیٹا',
     collapse: 'چھوٹا کریں',
     expand: 'بڑا کریں',
-    // Two looks of a card and “Another look” of a window (docs/plans/widgets-apps.md)
-    standLooks: 'دو شکلیں، ایک چنیں',
-    looksLabel: 'کارڈ کی شکل',
-    lookPlain: 'سادہ، تھیم میں',
-    lookDressy: 'سجیلا',
+    // “Another look” of a window (docs/plans/widgets-apps.md)
     otherLook: 'دوسری شکل',
     otherLookBusy: 'ایجنٹ دوسری شکل بنا رہا ہے…',
     otherLookAsk: 'اس ونڈو کو موجودہ سے مختلف شکل دیں۔ ڈیٹا اور ونڈو کا کام جیسے ہیں ویسے رہنے دیں۔',
@@ -99,12 +95,12 @@ const ur: PartialTranslation<typeof ru> = {
     keyByHandBold: 'اسے ہاتھ سے پیسٹ کریں',
     orLike: 'یا ایسے: ',
     orLikeSay: (title: string) => `”${title} — …“`,
-    orLikeWider: '”چوڑا کریں“',
     redoEllipsis: 'دوبارہ بنائیں…',
     toDrafts: 'ڈرافٹس میں',
     pasteKey: 'کلید پیسٹ کریں',
     onlyPhrases: 'صرف فقرے',
     toDesk: 'ڈیسک پر',
+    toScreen: 'ڈیسک ٹاپ پر',
     enable: 'آن کریں',
     tryOnSpeaker: 'اسپیکر پر آزمائیں…',
     tryOnVoice: 'آزمائیں…',
@@ -112,17 +108,17 @@ const ur: PartialTranslation<typeof ru> = {
     /** What is said to the buttons here (docs/plans/voice-creation.md, principle 2). Other languages go to «Чутьё» (widgets-apps.md, §4). */
     voice: {
         toDesk: ['ڈیسک پر', 'لگا دیں'],
+        toScreen: ['ڈیسک ٹاپ پر'],
         park: ['ڈرافٹس میں'],
         redo: ['دوبارہ بنائیں', 'پھر بنائیں'],
         onlyPhrases: ['صرف فقرے'],
         tryIt: ['آزمائیں', 'آزما کر دیکھیں'],
-        narrow: ['تنگ', 'اور تنگ کریں'],
-        normal: ['عام'],
-        wide: ['چوڑا', 'چوڑا کریں'],
+        sizeSmall: ['چھوٹا', 'چھوٹا کر دیں'],
+        sizeWide: ['چوڑا', 'چوڑا کر دیں'],
+        sizeTall: ['لمبا', 'لمبا کر دیں'],
+        sizeLarge: ['بڑا', 'بڑا کر دیں'],
         cancel: ['منسوخ کریں'],
         otherLook: ['دوسری شکل'],
-        plain: ['سادہ', 'تھیم میں', 'اور سادہ'],
-        dressy: ['سجیلا', 'اور سجیلا'],
     },
 };
 

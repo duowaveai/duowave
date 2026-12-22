@@ -9,9 +9,13 @@
 //! | the whole first piece is a short word: «да», «стоп» | `short` | none — over as soon as it is heard |
 //! | a plain phrase | `plain` | `PLAIN_MS` |
 //! | it ends with «и», «чтобы», «который» | `hanging` | `HANGING_MS` |
+//! | the same with a question or an exclamation mark after it: «Ты чё, как?» | `plain` | `PLAIN_MS` |
+//! | the same, and its sound says the turn is whole (Smart Turn, `by_sound`) | `plain` | `PLAIN_MS` |
 //! | it ends with «подожди», «дай подумать» | `wait` | `WAIT_MS` |
 //!
 //! The words «подожди» are not part of the wish: they are taken off the piece's text, at its end and at its start.
+//! The marks and the sound (layer 7 of docs/plans/continuous-talk-b9-fixes.md) decide where the words are unsure: they
+//! never make a wait longer.
 
 use serde::Serialize;
 
@@ -27,6 +31,15 @@ pub const WAIT_MS: u64 = 20_000;
 pub const THOUGHT_MAX_MS: u64 = 60_000;
 /// A thought left hanging waits this long for the next phrase to finish it.
 pub const PARK_MS: u64 = 120_000;
+/// Smart Turn's chance that the person's turn is whole, from which a piece the words leave hanging ends after the plain
+/// wait (`Thought::by_sound`): 0.85 to begin, to be tuned from `talk.endpoint`.
+pub const TURN_WHOLE: f32 = 0.85;
+
+/// The marks that end a question or an exclamation, as Unicode gives them in every script: `?` and `!` with their
+/// full-width and small forms, the Arabic and Urdu `؟`, the Greek `;`, the Armenian `՞` and `՜`, the Ethiopic `፧`, the
+/// N'Ko `߹`, the interrobang and its kin. Marks, not words: a piece that ends with one is over.
+const ASKING: &[char] =
+    &['?', '!', '？', '！', '﹖', '﹗', '︖', '︕', '؟', '\u{037E}', '՞', '՜', '፧', '߹', '‽', '⁇', '⁈', '⁉'];
 
 /// How a piece ends its thought.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -36,6 +49,17 @@ pub enum End {
     Plain,
     Hanging,
     Wait,
+}
+
+impl End {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            End::Short => "short",
+            End::Plain => "plain",
+            End::Hanging => "hanging",
+            End::Wait => "wait",
+        }
+    }
 }
 
 /// A piece judged: how it ends the thought, how long to wait for more, the text to add to the thought, and the
@@ -52,6 +76,16 @@ pub struct Thought {
 }
 
 impl Thought {
+    /// The thought with the sound's word where the words are unsure (layer 7 of docs/plans/continuous-talk-b9-fixes.md):
+    /// a piece left hanging whose sound says the turn is whole (`TURN_WHOLE` or more) ends after the plain wait. The
+    /// sound makes no wait longer, and changes nothing else.
+    pub fn by_sound(self, chance: Option<f32>) -> Thought {
+        if self.end == End::Hanging && chance.is_some_and(|chance| chance >= TURN_WHOLE) {
+            return Thought { end: End::Plain, wait_ms: PLAIN_MS, ..self };
+        }
+        self
+    }
+
     fn new(end: End, text: String) -> Thought {
         let wait_ms = match end {
             End::Short => 0,
@@ -61,6 +95,16 @@ impl Thought {
         };
         Thought { end, wait_ms, text, max_ms: THOUGHT_MAX_MS, park_ms: PARK_MS }
     }
+}
+
+/// The marks that may stand after a question or an exclamation mark: quotes of every kind (a quote mark at the end
+/// closes: «…», „…“, “…”, 「…」), brackets, and dots («как?..»).
+const CLOSING: &[char] = &['"', '\'', '«', '»', '‹', '›', '“', '”', '‘', '’', '„', ')', ']', '}', '」', '』', '.', '…'];
+
+/// Whether a text ends with a question or an exclamation mark (`ASKING`), past the marks that close it (`CLOSING`).
+fn ends_asking(text: &str) -> bool {
+    let closing = |c: char| c.is_whitespace() || CLOSING.contains(&c);
+    text.trim_end_matches(closing).chars().next_back().is_some_and(|c| ASKING.contains(&c))
 }
 
 /// The text's whitespace tokens from `from` to `to` (not including), joined back.
@@ -93,7 +137,8 @@ pub fn judge(text: &str, words: &Words, first: bool) -> Thought {
     if first && count > 0 && words.is_short(&all) {
         return Thought::new(End::Short, text);
     }
-    if Words::tail(words.hanging(), &all) > 0 {
+    // A question or an exclamation mark ends it, whatever word it ends on (layer 7): «Ты чё, как?», «…или что?».
+    if Words::tail(words.hanging(), &all) > 0 && !ends_asking(&text) {
         return Thought::new(End::Hanging, text);
     }
     Thought::new(End::Plain, text)
@@ -160,6 +205,41 @@ mod tests {
         );
         assert_eq!(ends("Hold on", "en", true), (End::Wait, WAIT_MS, String::new()));
         assert_eq!(ends("let me think. make a game", "en", true), (End::Plain, PLAIN_MS, "make a game".into()));
+    }
+
+    /// Layer 7 of docs/plans/continuous-talk-b9-fixes.md (the hand check 70 of 20.12: «Ты чё, как?» waited 18 s): a
+    /// question or an exclamation mark of any script ends a piece whatever its last word; without one the word decides.
+    #[test]
+    fn a_question_or_an_exclamation_mark_ends_the_thought_whatever_its_last_word() {
+        assert_eq!(ends("Ты чё, как?", "ru", false), (End::Plain, PLAIN_MS, "Ты чё, как?".into()));
+        assert_eq!(ends("…или что?", "ru", false).0, End::Plain);
+        assert_eq!(ends("Ну и как?..", "ru", true).0, End::Plain, "the dots after the mark");
+        assert_eq!(ends("Давай, но так, чтобы!", "ru", true).0, End::Plain);
+        assert_eq!(ends("Ты чё, как", "ru", false).0, End::Hanging, "no mark: the word decides");
+        assert_eq!(ends("Is this the one you meant, or?", "en", true).0, End::Plain);
+        let urdu = Words::read(r#"{"thought": {"hanging": ["یا"]}, "window": {}}"#).unwrap();
+        assert_eq!(judge("آپ چائے پئیں گے یا؟", &urdu, true).end, End::Plain, "the Urdu mark");
+        assert_eq!(judge("آپ چائے پئیں گے یا", &urdu, true).end, End::Hanging);
+        let german = Words::read(r#"{"thought": {"hanging": ["was"]}, "window": {}}"#).unwrap();
+        assert_eq!(judge("Weißt du, was?", &german, true).end, End::Plain);
+        assert_eq!(judge("„Weißt du, was?“", &german, true).end, End::Plain, "past the German closing quote");
+        assert_eq!(judge("„Weißt du, was“", &german, true).end, End::Hanging);
+    }
+
+    /// Smart Turn where the words are unsure (layer 7): a hanging piece whose sound says the turn is whole waits the
+    /// plain time; a chance under `TURN_WHOLE`, or none, leaves it hanging; a plain or short piece stays as it is.
+    #[test]
+    fn the_sound_ends_a_hanging_piece_only_when_it_is_sure_and_makes_no_wait_longer() {
+        let hanging = judge("сделай виджет чтобы", words::of("ru"), true);
+        assert_eq!(hanging.end, End::Hanging);
+        let ended = hanging.clone().by_sound(Some(0.9));
+        assert_eq!((ended.end, ended.wait_ms, ended.text.as_str()), (End::Plain, PLAIN_MS, "сделай виджет чтобы"));
+        assert_eq!(hanging.clone().by_sound(Some(0.6)), hanging, "unsure");
+        assert_eq!(hanging.clone().by_sound(None), hanging, "no model");
+        let plain = judge("сделай виджет с курсом", words::of("ru"), true);
+        assert_eq!(plain.clone().by_sound(Some(0.05)), plain, "no wait made longer");
+        let short = judge("стоп", words::of("ru"), true);
+        assert_eq!(short.clone().by_sound(Some(0.99)), short);
     }
 
     #[test]

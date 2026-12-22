@@ -207,12 +207,18 @@ pub enum LiveMessage {
         /// The part whose session stands (`touch`, docs/plans/touch-voice.md).
         #[serde(skip_serializing_if = "Option::is_none")]
         session: Option<String>,
+        /// The part the phrase heard or answered now is said to, in a session or by its key held.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        part: Option<String>,
         /// Where the session's last phrase went: `added`, `queued`, `stopped` (docs/plans/continuous-talk.md, А4).
         #[serde(skip_serializing_if = "Option::is_none")]
         went: Option<String>,
         /// The answer's lines shown and not said (А5); only to those who read the journal.
         #[serde(skip_serializing_if = "Option::is_none")]
         shown: Option<String>,
+        /// The session stands with its microphone off (the call's «Выключить микрофон», docs/plans/simpler-hub.md).
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        muted: bool,
     },
 }
 
@@ -540,8 +546,10 @@ impl LiveHub {
                 language,
                 timers,
                 session,
+                part,
                 went,
                 shown,
+                muted,
             } => {
                 deliver(&mut listeners, &|listener| LiveMessage::Voice {
                     device: device.clone(),
@@ -557,8 +565,10 @@ impl LiveHub {
                     language: language.clone(),
                     timers: if listener.words { timers.clone() } else { nameless(timers) },
                     session: session.clone(),
+                    part: part.clone(),
                     went: went.clone(),
                     shown: if listener.words { shown.clone() } else { None },
+                    muted: *muted,
                 });
             }
             other if RELAYED.contains(&other.name()) => {

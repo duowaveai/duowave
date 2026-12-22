@@ -27,7 +27,8 @@ pub fn is_phone(device: &str) -> bool {
 pub const STATION_WORD: &str = "Алиса";
 
 /// What opened the phrase: the device's wake word, the panel's «Сказать» (or its key), the answer to a question the
-/// assistant asked (the microphone listened by itself), a typed text.
+/// assistant asked (the microphone listened by itself), a typed text, or a call in the panel (the chat's lime button,
+/// docs/plans/simpler-hub.md, stage 1): the panel listens again after each answer, and each of its phrases says so.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Activator {
@@ -35,6 +36,7 @@ pub enum Activator {
     Button,
     Answer,
     Text,
+    Call,
 }
 
 impl Activator {
@@ -44,6 +46,7 @@ impl Activator {
             "button" => Some(Activator::Button),
             "answer" => Some(Activator::Answer),
             "text" => Some(Activator::Text),
+            "call" => Some(Activator::Call),
             _ => None,
         }
     }
@@ -54,6 +57,7 @@ impl Activator {
             Activator::Button => "button",
             Activator::Answer => "answer",
             Activator::Text => "text",
+            Activator::Call => "call",
         }
     }
 }
@@ -255,6 +259,17 @@ mod tests {
             serde_json::json!({"activator": "answer", "device": "computer", "via": "voice"})
         );
         assert_eq!(Activator::parse("word"), None, "the computer has no wake word yet");
+    }
+
+    #[test]
+    fn a_call_in_the_panel_is_its_own_activator_by_voice() {
+        assert_eq!(Activator::parse("call"), Some(Activator::Call));
+        assert_eq!(Activator::Call.as_str(), "call");
+        assert_eq!(Origin::computer(Activator::Call).via, Via::Voice);
+        let read: Origin =
+            serde_json::from_value(serde_json::json!({"activator": "call", "device": "computer", "via": "voice"}))
+                .unwrap();
+        assert_eq!(read.activator, Activator::Call);
     }
 
     #[test]

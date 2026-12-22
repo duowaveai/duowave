@@ -1,22 +1,23 @@
-// Опрос без наложений (docs/plans/desk-after-station.md, А). Виджеты стола читают колонку раз в несколько секунд, и
-// раньше `setInterval` не ждал прежнего ответа, а каждая перемена в пульте (panel.version) запускала опрос заново: проход
-// к колонке ждал до 20 с, и запросы копились, занимая те немногие соединения, что браузер даёт адресу. Здесь:
-// - новый запрос не начинается, пока идёт прежний;
-// - уход со стола и смена того, что читается (`deps`), обрывают идущий запрос;
-// - перемена пульта перечитывает не чаще раза в `settle` мс и таймер опроса не перезапускает.
+// Polling without overlaps (docs/plans/desk-after-station.md, A). Desk widgets read the station every few seconds, and
+// before, `setInterval` did not wait for the previous answer, while every change in the panel (panel.version) restarted
+// the polling: the way through to the station waited up to 20 s, and requests piled up, taking the few connections a
+// browser gives one address. Here:
+// - a new request does not start while the previous one is running;
+// - leaving the desk or changing what is read (`deps`) aborts the running request;
+// - a panel change reloads at most once per `settle` ms and does not restart the polling timer.
 
 import { useEffect, useRef } from 'preact/hooks';
 
-/** Перечитывать по перемене пульта не чаще. */
+/** Reload on a panel change no more often than this. */
 export const SETTLE_MS = 3000;
 
-/** Чтение: `signal` обрывает его; ответ после обрыва не нужен — проверяйте `signal.aborted`. */
+/** A read: `signal` aborts it; an answer after the abort is not needed, so check `signal.aborted`. */
 export type Read = (signal: AbortSignal) => Promise<unknown>;
 
 interface Runner {
-    /** Прочитать сейчас; идёт чтение — `queue` просит ещё одно после него, без него — пропустить. */
+    /** Read now; while a read is running, `queue` asks for one more after it, without it the call is skipped. */
     run: (queue: boolean) => void;
-    /** Прочитать, но не раньше `settle` мс от прошлого начала. */
+    /** Read, but not sooner than `settle` ms after the last start. */
     soon: () => void;
     stop: () => void;
 }
@@ -63,18 +64,18 @@ function runner(read: Read, settle: number): Runner {
 
 export interface Poll {
     read: Read;
-    /** Выключен — не читать вовсе. */
+    /** When off, do not read at all. */
     on?: boolean;
-    /** Что читается (колонка, устройство): сменилось — идущее обрывается, читается сразу. */
+    /** What is read (station, device): when it changes, the running read is aborted and a new one starts at once. */
     deps?: unknown[];
-    /** Раз в столько мс; 0 — только по переменам. */
+    /** Every this many ms; 0 means only on changes. */
     every?: number;
-    /** Номер перемены (panel.version): вырос — перечитать, не чаще раза в `settle`. */
+    /** The change counter (panel.version): when it grows, reload, at most once per `settle`. */
     version?: number;
     settle?: number;
 }
 
-/** Читать сразу, раз в `every` и по переменам — без наложений. Возвращает «прочитать сейчас» (после своего действия). */
+/** Read at once, every `every` ms and on changes, without overlaps. Returns "read now" (for after your own action). */
 export function usePoll({ read, on = true, deps = [], every = 0, version = 0, settle = SETTLE_MS }: Poll): () => void {
     const latest = useRef(read);
     latest.current = read;

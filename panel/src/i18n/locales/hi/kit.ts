@@ -10,7 +10,7 @@ const hi: PartialTranslation<typeof ru> = {
         const parts: string[] = [];
         if (waiting > 0) parts.push(`${things(waiting)} आपका ${waiting === 1 ? 'इंतज़ार है' : 'इंतज़ार हैं'}`);
         if (running > 0) parts.push(`${waiting > 0 ? (running === 1 ? 'एक' : running) : things(running)} चल ${running === 1 ? 'रहा है' : 'रहे हैं'}`);
-        return parts.length ? `${name}. ${parts.join(', ')}. काम खोलें` : `${name}. काम खोलें`;
+        return parts.length ? `${name}. ${parts.join(', ')}. क्विक सेटिंग्स` : `${name}. क्विक सेटिंग्स`;
     },
     waitingWord: (n: number) => (n === 1 ? 'आपका इंतज़ार है' : 'आपका इंतज़ार हैं'),
     runningWords: (n: number) => `${n} चल रहे हैं`,
@@ -50,7 +50,7 @@ const hi: PartialTranslation<typeof ru> = {
             { text: 'पहली शाम के लिए टेबल', state: 'pending' as const },
             { text: 'बुक और पे करें', state: 'pending' as const },
         ],
-        boardLead: 'DiVi',
+        boardLead: 'Deevi',
         boardPerson: 'लीना',
         windows: 'विंडो',
         openWindow: 'विंडो खोलें',

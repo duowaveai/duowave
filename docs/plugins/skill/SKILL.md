@@ -101,33 +101,38 @@ you decide, by the request.
 **The look comes from the task and from the home.** The task first: what the person looks at, how often, and what
 decision they make from it. That goes first and large, and one card answers one question. Then the home: the
 Workshop gives in the task the panel's theme (glass or flat, three colors each for light and dark), the neighbors on
-the desk and the looks they wear, the looks of the home's latest things, the home's taste ("here they like fancy home
-widgets and plain work ones") and the recipe, when one is chosen; a builder at the bench reads the same from `docs`
-«home», and it comes with a new draft. What is worn most here is no reason to wear it again. Light or dark is up to the device, so the thing must read in both. Decoration only where it helps
-reading (rain behind a rain forecast, a photo of the dish by a recipe) or sets a mood the task asks for; remove the
-rest. The meaning of the data is `tone` (`up` is good, `down` is bad, `flat` is level), not color: the panel takes the
-colors of charts and shares from the theme. The person's words ("strict", "bright", "like a newspaper") matter more
-than all of this. In detail: `docs` «principles». Things by kind: `docs` «recipes/work-panel», «recipes/tracker»,
+the desk and the looks they wear, the looks of the home's latest things and the recipe, when one is chosen; a builder
+at the bench reads the same from `docs` «home», and it comes with a new draft. What is worn most here is no reason to
+wear it again. Light or dark is up to the device, so the thing must read in both. On the desk a background has a colour
+only when the colour says something: a sky (the weather, the time of day) or a picture of the content (a cover, a photo
+of the dish by a recipe, a poster, a map); everything else stands in the desk's own frame and material, with no
+colours or decorative scenes of its own (below, "On the desk"). The meaning of the data is `tone` (`up` is good, `down`
+is bad, `flat` is level), not color: the panel takes the colors of charts and shares from the theme. The person's words
+("strict", "bright", "like a newspaper") shape what the thing shows and in what order; the desk's frame stays. In
+detail: `docs` «principles». Things by kind: `docs` «recipes/work-panel», «recipes/tracker»,
 «recipes/study», «recipes/home», «recipes/game» and «recipes/teacher» (a work panel, a tracker, study, home, a game, a
 teacher).
-**Two looks in the Try-on.** Give the card a fancy `look`: a live panel scene, background colors or a photo as the
-background. The Try-on shows it next to the plain one, without `look`, in the theme, and the person picks with one tap.
-Build the fancy look from the theme first: its accent deeper or lighter, or a color that means something in the task.
-A scene only when what it draws is the task's own (rain behind a forecast of rain) or the person asked for it; a scene
-is never the default of a fancy look (`docs` «cards»). The data, the order and the taps are
-the same in both looks. "Make it prettier", "make it in the theme", "another look": change the look, do not touch the
-data and the logic; "in the theme" means the theme's own colors or a card without `look`. Asked for "simple" or
-"strict": a card without `look`. A window has one look; the person asks for another with the "Another look" button
-(«Другой вид»). Text must read on all of a look's colors: a light background needs `ink: "dark"`, a gradient needs
-colors of close brightness; "Check" («Проверить») will say where it does not read.
+**On the desk: one frame, four sizes.** Every widget stands in the desk's own frame (glass in «Стекло», solid in
+«Минимал»): a card or a tile draws no frame, background, shadow or glow of its own, and `bare` is not honoured on the
+desk any more. A widget takes one of four sizes on a grid of 76-point cells with 16-point gaps: small 2×2 (168 × 168
+points on a computer), wide 4×2 (352 × 168), tall 2×4 (168 × 352), large 4×4 (352 × 352). A card takes all four and
+the panel shows what fits: small the head and the first part, wide the first two parts side by side, tall the first
+part and a list under it, large all of them; so the most important part goes first. A tile says the size it lands in
+(`size`) and may say the sizes it takes (`sizes`); it is told its size and its box, the box does not grow, and what is
+taller scrolls inside. The Try-on («Примерка») shows the widget in every size it takes. A card's `look` on the desk is
+a sky (`scene`: sun, clouds, rain, storm, snow, fog, stars) for the weather or the time of day, or a picture of the
+content (`picture`); "Check" («Проверить») refuses `look.colors` and the decorative scenes in a desk card, and
+`bare: true` on a desk tile (`docs` «cards»). "Make it prettier", "another look": change how the content reads, never
+the data and the logic. Asked for "simple", "strict" or "in the theme": a card without `look`. A window has one look;
+the person asks for another with the "Another look" button («Другой вид»).
 **No part: a window.** Do not invent card fields of your own: the panel will not draw them. If no part of the set fits
 (a funnel, a map, a grid of days over a year), make a window and tell the person why, in one sentence: "The card has
 no part for a funnel, I'll make a window." The gateway remembers which parts were asked for, and the set grows by
 those requests.
-**The panel theme (light, dark or "auto") changes on the fly.** The colors of your own styling (a window, a tile with
-its own frame) are either all from the theme's tokens (`var(--text)`, `var(--sub)`, `var(--bg)`, `var(--strong-bg)`,
-`var(--accent)`, `var(--on-accent)`…), and then everything switches with the theme; or all your own: background, text,
-buttons and button text, independent of the theme. Do not mix them: your own background with the theme's text color
+**The panel theme (light, dark or "auto") changes on the fly.** The colors of your own styling (a window, what a tile
+draws inside the desk's frame) are either all from the theme's tokens (`var(--text)`, `var(--sub)`, `var(--bg)`,
+`var(--strong-bg)`, `var(--accent)`, `var(--on-accent)`…), and then everything switches with the theme; or all your
+own: background, text, buttons and button text, independent of the theme. Do not mix them: your own background with the theme's text color
 (or a theme button on your own background) breaks in one of the themes. Check both themes in the Try-on.
 **A window** (`window.html`, below "A window in HTML", or `panel.js`) only if the answer to one of these is "yes": its
 own drawing (a canvas, a game)? input finer than a field and buttons (dragging, on-screen keys, MIDI)? movement more
@@ -137,11 +142,12 @@ The set's parts exist in a window too: `Parts` draws a whole card from parts, an
 draw one part each (series over time, a ring of shares, rows, a feed); taps come to `onTap` (`docs` «panel»). Draw
 what they can do with them: the window will be in one style with the desk.
 Make games and live graphics that surprise. An example of how it is built: the built-in Neon snake (`docs` «game», its
-whole code): a desk tile with its own frame (`bare`) on which something already moves, the game in a section behind
-the "Play" button («Играть»), 3D and effects in its own code on canvas, arrows, swipes and on-screen buttons, sound.
-Neon is the snake's own look, not a rule: choose your game's look by its subject and the person's words (above, "The
-look"), and apply it to everything too (background, text, buttons), so the game is the same in the light and the dark
-theme. Write a big `panel.js` in pieces (`write_file`, then `append_file`).
+whole code): a desk tile in the desk's frame on which something already moves, drawn for each size it takes, the game
+in a section behind the "Play" button («Играть»), 3D and effects in its own code on canvas, arrows, swipes and
+on-screen buttons, sound. Neon is the snake's own look, not a rule: choose your game's look by its subject and the
+person's words (above, "The look"), and apply it to everything inside the game (its field, text, buttons), so the game
+is the same in the light and the dark theme; the tile's frame and background stay the desk's. Write a big `panel.js`
+in pieces (`write_file`, then `append_file`).
 A card's function only reads (every write to `kv` re-reads the widgets); a tap's function writes.
 
 ## A window in HTML
@@ -149,7 +155,9 @@ A card's function only reads (every write to `kv` re-reads the widgets); a tap's
 Make a window with its own markup as the page `window.html` at the draft's root; `panel.js` only for what the panel
 SDK gives (the set's parts as components, MIDI, 3D, sound, long tasks).
 - Manifest: `"contributes": {"panel": {"calls": ["list", "add"], "window": {"icon": "list", "screen": true,
-  "tile": {"size": "large", "initial": false}}}}`. `"window": true`: its own screen without a tile.
+  "tile": {"size": "wide", "sizes": ["small", "wide", "large"], "initial": false}}}}`. `"window": true`: its own
+  screen without a tile. A tile's `size` is one of small, wide, tall and large (without it, large) and is among its
+  `sizes` (without them, small, wide and large); on the desk the page gets that size's box and scrolls inside.
 - No network: no `fetch`, no `<script src>`, no links to fonts and pictures. Everything inline; data through the app's
   function: `const data = await duowave.call("list", {})` (the name is in `calls`; the answer is what the function
   returned).

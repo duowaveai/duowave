@@ -30,8 +30,8 @@ macro_rules! kinds {
 
 kinds! {
     PHRASE = "phrase", Shown => "A person's phrase or message came in at a door of the hub (station, panel, Telegram, API). \
-        how=said, who=person-…, text: the phrase, data: device, kind, via, activator (word, button, answer, text: what \
-        opened it), why (what opened the window, for an answer), thread, language; ref requests:<id>.";
+        how=said, who=person-…, text: the phrase, data: device, kind, via, activator (word, button, answer, text, call: \
+        what opened it; call — a phrase of a call in the panel), why (what opened the window, for an answer), thread, language; ref requests:<id>.";
     ANSWER = "answer", Shown => "The hub's answer to a phrase. how=seen, who=duowave, text: the answer's start, data: request.";
     REQUEST_END = "request.end", Shown => "A request ended. how=seen, data: status, ms, kind; ref requests:<id>.";
     ROUTE = "route", Shown => "«Распределитель» chose who takes a task (the hands, Thinking, an agent, a work system), or \
@@ -83,13 +83,16 @@ kinds! {
     WORK_OUTCOME = "work.outcome", Shown => "How a sheet before an action ended (docs/plans/landing-chat-tasks.md §7): the \
         hub's first word, or the agent's tail. how=seen (the hub's word, who=duowave) or told (the tail, who=the \
         system), work, data: ask, word (allowed, done, failed, declined, none, opened, saved), error, or tail.";
-    WORK_ANSWER = "work.answer", Shown => "A person answered a work's question or added words to it. how=said, work, \
+    WORK_ANSWER = "work.answer", Shown => "A person answered a work's question or added words to it (any work, by the \
+        layer's one way in since 20.12.2026: docs/plans/continuous-talk-b9-fixes.md, layer 3). how=said, work, \
         text: the words; an answer once per question, as the person gave it (the hand check of 11.12, N40): text the \
         option picked or their words, none for a yes or a no, data change answered, reply (yes, no, choice, words); \
         «Не сейчас» to a gate (docs/plans/projects-board.md, §4): data change later.";
     WORK_END = "work.end", Shown => "A work ended. how=told, work, data: outcome (done, failed, unfinished, stopped, \
         handed), end when a person ended it (handback: given back by «Ответить быстро», a quick answer, not a stop; \
-        a thing's desk, fitting, parked, declined, removed), text: the result's start.";
+        a thing's desk, fitting, parked, declined, removed), yours when a person added words on the way \
+        (docs/plans/continuous-talk-b9.md, step 4: added, placed, done, skipped, open — the words and the «от вас» \
+        entries of its plan), text: the result's start.";
     HANDOFF = "handoff", Shown => "A work was handed to another system or resumed. how=seen, work: the one left, \
         data: to_work, to_system, way (resume, brief, bench), bytes.";
     STEP_BEGIN = "step.begin", Shown => "A run of a work began. how=seen, work, system, data: run, model.";
@@ -125,13 +128,19 @@ kinds! {
         the home's things look like, read by the next build so a new one is not their copy. how=seen, who=duowave, \
         work when a work builds it, text: the title and the look in words, data: draft, app (its title), card, look \
         (the card's `look`, null in the theme).";
-    LOOK_PICKED = "look.picked", Shown => "A person picked one of a draft's two looks in «Примерка». how=said, \
+    LOOK_PICKED = "look.picked", Shown => "A person picked one of a draft's two looks in «Примерка»; the panel no \
+        longer offers the pick (docs/plans/desk-widgets.md, decision 8) and the old events stay. how=said, \
         who=person-…, work when a work built it, text: the pick and the app's title, data: app (its title), draft \
         (its id), pick (plain, dressy), use (work: made in a project's chat; home).";
-    DESK_CHANGE = "desk.change", Shown => "A desk changed: a widget added, landed, removed, moved, made full width or \
-        normal again; an agent's card pinned or unpinned; the desk locked, unlocked, laid out again or put back. \
-        how=said (by hand) or seen (landed), who=person-… or household, data: desk (gateway, helper or \
-        project:<thread>), what, widget; agent for a pin.";
+    DESK_CHANGE = "desk.change", Shown => "A desk changed: a widget added, landed, removed, moved, resized (its size on \
+        the grid changed by hand), made full width or normal again; an agent's card pinned or unpinned; the desk \
+        locked, unlocked, laid out again, put back, or laid on the grid once from its old canvas (what grid, \
+        docs/plans/desk-widgets.md). how=said (by hand) or seen (landed, laid on the grid), who=person-… or household, \
+        data: desk (gateway, helper or project:<thread>), what, widget; size (small, wide, tall, large) for resized; \
+        phone: true for a move in the phone's own order or a size of the phone's own; agent for a pin. A desk widget \
+        put on the computer's screen or taken off it, moved under the windows or pinned in place there \
+        (crates/duowave-apps/src/screen/floats.rs): desk screen, what (screen, off_screen, layer, lock), widget, via, \
+        layer, locked, size (its desk size, its window's box); text: the widget's title.";
     CARD_UPDATED = "card.updated", Shown => "An agent updated its card pinned to a desk (`card_update` on /mcp/home). \
         how=told, who=agent-…, data: card (its id), desk (its row); never the card.";
     HOME_CALL = "home.call", Shown => "An agent called a tool of the home line (/mcp/home) outside a task. how=seen, \
@@ -141,8 +150,10 @@ kinds! {
         list (docs/plans/agent-first.md, §4). how=seen, who=duowave, data: agent, ready (true, false) and why; or \
         takes (true, false) when the person changed «Брать задачи».";
     SENSE_CHECK = "sense.check", Hidden => "A small model was checked for «Чутьё»'s question `agent` (docs/plans/agent-first.md, \
-        decision 14). how=seen, who=duowave, data: provider, model, lang, right, total, sure_wrong, agent_wrong, \
-        passed, ms.";
+        decision 14), or for `aim` and `act` (docs/plans/continuous-talk-b.md, Б5: data kind aim or act, agent_wrong \
+        then its wrong stops); or the seat for `line` (layer 4 of docs/plans/continuous-talk-b9-fixes.md: data kind \
+        line, by model, agent_wrong then its pieces of a result said as news). how=seen, who=duowave, data: provider, \
+        model, lang, right, total, sure_wrong, agent_wrong, passed, ms.";
     SKILL_CHANGE = "skill.change", Shown => "A skill of the home changed: written, removed, put back, switched on or off \
         (docs/plans/agent-first.md, §8). how=said, who=agent-… or person, data: skill, what (saved, removed, restored, \
         on, off), origin.";
@@ -172,10 +183,11 @@ kinds! {
         kept), kind, by (the connection's title).";
     APP_OFFER = "app.offer", Shown => "The night offered to fix, restyle or remove a home-made app. how=guessed, \
         who=duowave, data: app, what (fix, look, remove), why, night.";
-    LINE_DROPPED = "line.dropped", Shown => "A work's line for a station, not said in time (busy, no callback, cut), was not \
-        said late either (docs/plans/agent-first-decisions.md, stage 1). how=seen, who=duowave, work, system, text: \
-        the line, data: device, reason (old, newer_work, newer_line, changed, unsaid_again, busy), missed (why it was \
-        not said in time).";
+    LINE_DROPPED = "line.dropped", Shown => "A work's line for a station or the computer's door, not said in time (busy, no \
+        callback, cut, waiting in the computer's queue), was not said late either (docs/plans/agent-first-decisions.md, \
+        stage 1; layer 5 of docs/plans/continuous-talk-b9-fixes.md). how=seen, who=duowave, work, system, text: the \
+        line, data: device, reason (old, newer_work, newer_line, changed, unsaid_again, busy), missed (why it was not \
+        said in time).";
     WINDOW_TAKEN = "window.taken", Shown => "The open window took a phrase heard without the wake word or the button \
         (docs/plans/agent-first-decisions.md, stage 4). how=seen (a rule, a word, the brain's question) or guessed (the \
         reader with the device's picture), who=person-…, work: the work whose result was said last there, text: the \
@@ -188,7 +200,9 @@ kinds! {
         rule), who=person-…, work: the work the words went to, or the one a new task began, text: the phrase, data: by \
         (sense, face, reader, rules), to (new, a work's id, none), work (the work a new task began), p when a model \
         gave one, ids (the works the device's picture showed), why (cut, no_work, unknown_work, no_words, \
-        nothing_open, continues), device.";
+        nothing_open, continues; М1 and М2 of docs/plans/continuous-talk-b9-fixes.md: which — «какую?» asked by the \
+        code with the act waiting, acted — the phrase's one act was taken by another decider, offer — a yes to the \
+        face's offer run in code, mode_end — the act model ended the mode on, talk/modes.rs), device.";
     PICK_MOVED = "pick.moved", Shown => "A phrase's words went to another address soon after: the person corrected where they \
         went («нет, это к …») and the face or the reader sent them there (docs/plans/agent-first-decisions.md, stage \
         7). how=said, who=person-…, work: the work they went to now, text: the phrase first picked, data: device, from \
@@ -270,18 +284,83 @@ kinds! {
         text: the button's name, data: app, role, why (risky, never, key).";
     TOUCH_ADDED = "touch.added", Shown => "A phrase said while a work of «Управление экраном» (touch) acted went into \
         it (docs/plans/continuous-talk.md, А3): «нет, второе письмо». how=said, who=person-… or household, work, text: \
-        the words, data: lang, thinking_cut (the planner was thinking and thought again with them).";
+        the words, data: lang, thinking_cut (the planner was thinking and thought again with them). Written until \
+        20.12.2026: the screen's words go through the layer's one way in now, as `work.answer` (layer 3 of \
+        docs/plans/continuous-talk-b9-fixes.md).";
     TALK_SESSION = "talk.session", Hidden => "A part's session on this computer's voice began or ended \
         (docs/plans/continuous-talk.md, А1): the microphone listens again after each phrase. how=seen, who=duowave, \
         data: part (touch; talk — the talk's own session of a phone, docs/plans/phone-ear.md, stage 2), phase (began, \
-        ended), why (began: button, command; ended: quiet, closing, busy, button, key, stop, microphone, silent, \
-        moved), ms (how long it stood, at its end), device (a phone's, turbo:<entry>; none — this computer's).";
+        ended), why (began: button, command, phrase — asked for in words, answer — «Разговор после ответа», \
+        docs/plans/continuous-talk-b.md, Б2; ended: quiet, closing, busy, button, key, stop, microphone, silent, \
+        moved, muted — the call's microphone left off for half an hour, phrase — ended in words), ms (how long it stood, at its end), device (a phone's, turbo:<entry>; none — this computer's).";
+    TALK_JOINED = "talk.joined", Hidden => "A phrase said while the hub thought, in a session (docs/plans/\
+        continuous-talk-b.md, Б1): the turn was stopped. how=seen, who=duowave, data: over (the stopped turn), turn (the new one), how \
+        (joined — sent as one with the stopped turn's phrase; alone — that turn had begun a work or said a line; \
+        stopped — a stop word, nothing went), device (a phone's; none — this computer's).";
+    TALK_ENDPOINT = "talk.endpoint", Hidden => "Where a thought said to this computer or a phone's ear ended, with Smart \
+        Turn (docs/plans/continuous-talk-b9.md, «Along the way»): the model's chance at each pause that the turn was \
+        whole, beside «Чутьё»'s verdict on the piece's words. It decides only where the words leave a piece hanging: a \
+        chance of 0.85 or more ends it after the plain wait (docs/plans/continuous-talk-b9-fixes.md, layer 7). \
+        how=seen, who=duowave, data: pieces ([{n, ms — when the piece was cut, in the thought's sound; chance — 0–1, \
+        none when the model failed; end — «Чутьё»'s: short, plain, hanging, wait; sound — true when the sound ended a \
+        piece the words left hanging}]), ending (silence, short, cap), request (the thought's), device (a phone's; none \
+        — this computer's).";
+    WORK_STEERED = "work.steered", Hidden => "A phrase said by voice while one work acted on its device stopped it or \
+        asked after it, done by the layer from «Чутьё»'s `aim` with no model (docs/plans/continuous-talk-b.md, Б4). \
+        how=said, who=person-… or household, work, text: the words, data: pick (stop, status), by (words), device.";
+    WORK_PLACED = "work.placed", Shown => "A person's words placed in a work's plan by its doer \
+        (docs/plans/continuous-talk-b9.md, step 4): an entry «от вас» put in after one, at the end, in place of one, \
+        or one taken out. how=told (the doer's place or task_place) or seen (the entries new in a work's plan after its \
+        doer read the words; or, none new, the words put at the plan's end by the home, data by: home; \
+        docs/plans/continuous-talk-b9-fixes.md, layer 3), work, system, text: the entry's words, data: n (its number), \
+        way (after, end, change, remove), by (home, when the home placed them).";
+    WORK_ACTED = "work.acted", Hidden => "An act on a work done through «записи работ» (docs/plans/continuous-talk-b9.md, \
+        step 1): held, gone on, cancelled, asked after, words added or a step corrected — by «Чутьё»'s words or small \
+        model, the face's works tools, the work's doer, the person's mouse or a button. The mouse taken from a screen \
+        work holds it as a «стоп» does (ScreenWave, docs/plans/screenwave-look.md, decision 2): act pause, by mouse; \
+        Dexter's session over with no sign of the mouse holds it by session. Every end of a screen work names its \
+        cause (docs/plans/continuous-talk-b9-fixes.md, fix 27): the island's «Стоп» by button, Escape twice by escape, \
+        its limit of acts or minutes by limit (text: what the person was told). how=said (seen for the doer, the \
+        mouse, the limit and the session), who=person-… or household, work, text: the person's words, data: act, \
+        from and to (the work's state), by (words, small, face, doer, mouse, button, escape, limit, session, reader — the act \
+        model, М1 of docs/plans/continuous-talk-b9-fixes.md), device, lang.";
+    WORK_LATE = "work.late", Hidden => "What a work's doer sent after the work stopped taking it was not taken \
+        (docs/plans/continuous-talk-b9-fixes.md, layer 1): a plan, a step, a question or a thing made for a work held \
+        or ended. how=seen, who=duowave, work, system, data: what (the event or the tool), state (the work's).";
+    TALK_NEWS = "talk.news", Hidden => "A work's news or receipt where its person listens (layer 4 of \
+        docs/plans/continuous-talk-b9-fixes.md): a step of its plan done, the person's words placed in it, or its own \
+        line as «Чутьё»'s `line` read it — sent to the door, said, shown, or let go, and why. how=seen, who=duowave, \
+        work, system, text: the news, data: tell (news, receipt), from (plan, line), what (sent, said, shown, let_go), \
+        why (let go: newer — a newer one took its place; ended — its work asks, holds or ended; away — nobody listens \
+        there now; late — the door did not say it in time; cut; last — the plan's last step, which the work's end \
+        tells: fix 19 of docs/plans/continuous-talk-b9-fixes.md), device.";
+    TALK_LINE = "talk.line", Hidden => "A line the voice of this computer or a phone said, written at its end (fix 19 \
+        of docs/plans/continuous-talk-b9-fixes.md): an answer's, a notice's (a work's «Готово», question or news), a \
+        timer's or the channel's own; said to its end or cut, and by what. Lines go one after another: a line never \
+        cuts another, only the person or the channel's stop does. how=seen, who=duowave, work (a notice's), text: the \
+        line, data: what (answer; a notice's why: work_ready, work_question, work_step, reminder, schedule, app, \
+        other; ring; own; check), end (said, cut), by (cut: over — the person spoke over it; key; word — an app's \
+        word; session — a part's session began; stop, moved and the other ends of a session; ring — the timer's \
+        ring stopped; timeout; gone — the channel closed; voice — the voice did not play it to its end), began \
+        (ms since the epoch), ms (how long it sounded), request (an answer's), device (a phone's; none — this \
+        computer's).";
+    TALK_RETOLD = "talk.retold", Hidden => "A line from outside a work in another language than the work's (layer 6 of \
+        docs/plans/continuous-talk-b9-fixes.md): a step of its plan, a receipt, its end, its question, why it failed, or \
+        «Чутьё»'s news — said again by the fast model in the work's language, or left out; the card and the journal \
+        keep the original. A question is never left out: its work waits for the answer. how=seen, who=duowave, work, \
+        system, text: the line as it came, data: what (step, receipt, end, ask, why, line), from (the line's \
+        language), to (the work's), said (the line said again; none — left out, or a question said as it came), why \
+        (not said again: no_model, late, failed, other — the answer was not a line in the work's language).";
     TALK_MOVED = "talk.moved", Hidden => "A person's talk moved from one device to another (docs/plans/phone-ear.md, \
         decision 1): their phone's talk opened and silenced the computer or another phone, or the computer's key took \
         it back. how=seen, who=person-…, data: from, to (computer, or a phone's turbo:<entry>).";
     TOUCH_SERVER = "touch.server", Hidden => "The model server of «Управление экраном» (touch) on this Mac started, \
         fell or went to sleep. how=seen, who=duowave, data: phase (running, failed, asleep), ms (how long the start \
         took), why (a fall's last line), paused (three falls in five minutes: it waits for «Повторить»).";
+    SETUP_DONE = "setup.done", Hidden => "The first steps ended, finished or skipped (docs/plans/simpler-hub.md, \
+        6e). how=said, who=person-… or household, data: branch (computer, speaker, server), outcome (finished, \
+        skipped), at (the panel's time), lang, picks (what: hearing, voice, brain, agent, wake, sleep, phone, speaker, \
+        tools, turbo; advised and picked: ids), tier, os, laptop (a computer's; none on a station).";
     LOG_DROPPED = "log.dropped", Hidden => "The writer's queue was full and dropped events (step events first). \
         how=seen, who=duowave, data: count.";
 }

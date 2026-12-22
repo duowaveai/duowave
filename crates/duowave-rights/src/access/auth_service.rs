@@ -166,7 +166,8 @@ impl AuthService {
             String::new()
         } else {
             let code = format!("{}-{}", rand::random_range(1000..10000), rand::random_range(1000..10000));
-            tracing::warn!("первая настройка пульта: с этого компьютера — без кода, с другого устройства — код {code}");
+            // In English for every home: the panel's hint in every language names this line (`first_code::LOG_MARK`).
+            tracing::warn!("first panel setup: from this computer no code, from another device the code {code}");
             code
         };
         Ok(AuthService {

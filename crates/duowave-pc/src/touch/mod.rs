@@ -46,6 +46,7 @@ use crate::core::settings::{SettingDefinition, SettingScope};
 use crate::dialog::DialogService;
 use crate::platform::http::ApiError;
 use crate::settings::SettingsService;
+use crate::talk::acts::ActBy;
 use crate::talk::layer::TalkLayer;
 use crate::talk::origin::Origin;
 use install::Step;
@@ -68,6 +69,10 @@ pub const TOUCH_SETTINGS: SettingDefinition<TouchSettings> = SettingDefinition {
 pub const KEY_DEFAULT: &str = "Ctrl+Alt+Space";
 /// How often the server's quiet is checked.
 const QUIET_CHECK: Duration = Duration::from_secs(30);
+/// The setup window's try: how long the app behind DuoWave takes to come in front, and how long the person sees the
+/// command done before DuoWave comes back.
+const ASIDE_SETTLES: Duration = Duration::from_millis(500);
+const ASIDE_SEEN: Duration = Duration::from_millis(1500);
 
 fn key_default() -> String {
     KEY_DEFAULT.to_string()
@@ -206,6 +211,30 @@ pub struct Sizes {
     pub to_come: u64,
 }
 
+/// A step of ScreenWave's first enabling (docs/plans/screenwave-look.md, decision 5): the window of steps shows them in
+/// this order, each done or not. `try` is never done here: the window marks it when its try went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupStep {
+    /// `model`, `screen`, `access`, `key`, `try`.
+    pub id: &'static str,
+    pub done: bool,
+}
+
+/// The steps of the first enabling on this system: a Mac has the two permissions, Windows and Linux have none (three
+/// steps). The key is done when it is watched.
+pub fn setup_steps(os: &str, installed: bool, permissions: port::Permissions, key_watched: bool) -> Vec<SetupStep> {
+    let mac = os == "mac";
+    let mut steps = vec![SetupStep { id: "model", done: installed }];
+    if mac {
+        steps.push(SetupStep { id: "screen", done: permissions.screen_recording });
+        steps.push(SetupStep { id: "access", done: permissions.accessibility });
+    }
+    steps.push(SetupStep { id: "key", done: key_watched });
+    steps.push(SetupStep { id: "try", done: false });
+    steps
+}
+
 /// `GET /api/v1/touch`.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -237,6 +266,11 @@ pub struct TouchView {
     pub ready: bool,
     /// An older Dexter's install is on disk (`install::outdated`): «Скачать» reads «Обновить», the model stays.
     pub outdated: bool,
+    /// The steps of the first enabling, for the window of steps (`setup_steps`).
+    pub setup: Vec<SetupStep>,
+    /// The window's try, an instant command in the page's language that needs no model: the talk pack's first
+    /// «прокрути вниз».
+    pub try_command: String,
 }
 
 fn os() -> &'static str {
@@ -312,7 +346,7 @@ impl TouchService {
     pub async fn shutdown(&self) {
         self.stop.cancel();
         if let Some(executor) = self.executor.get() {
-            executor.stop_all();
+            executor.stop_all(None);
         }
         if let Some(installing) = &locked(&self.state).installing {
             installing.cancel.cancel();
@@ -429,8 +463,9 @@ impl TouchService {
         }
         self.settings.set(&TOUCH_SETTINGS, &next, actor)?;
         if !next.on {
+            // The switch is turned off: a work that acts stops, by that button (fix 27).
             if let Some(executor) = self.executor.get() {
-                executor.stop_all();
+                executor.stop_all(Some(ActBy::Button));
             }
         }
         self.watch_key();
@@ -501,6 +536,19 @@ impl TouchService {
                 to_come: install::bytes_to_come(&self.dir),
             },
             permissions: port::permissions(),
+            setup: setup_steps(
+                os(),
+                installed,
+                port::permissions(),
+                port::port().is_some_and(|port| port.key_problem().is_none()),
+            ),
+            try_command: crate::talk::pack::of(&page_lang())
+                .screen
+                .instant
+                .scroll_down
+                .first()
+                .map(|words| words.to_string())
+                .unwrap_or_default(),
             thinking,
             key_problem: port::port().and_then(|port| port.key_problem()),
             acting: acting.map(|(target, line, steps)| ActingView {
@@ -594,9 +642,9 @@ impl TouchService {
         Ok(())
     }
 
-    /// «Стоп»: the work that acts stops.
-    pub fn stop_acting(&self) -> bool {
-        self.executor.get().is_some_and(|executor| executor.stop_all())
+    /// «Стоп»: the work that acts stops; its end writes the act by `by` (fix 27).
+    pub fn stop_acting(&self, by: ActBy) -> bool {
+        self.executor.get().is_some_and(|executor| executor.stop_all(Some(by)))
     }
 
     /// Whether a work may act now; why not, in the words of `lang` (the talk pack's `screen`).
@@ -636,10 +684,31 @@ impl TouchService {
         };
         let lang = executor.lang_of(&origin);
         if let Some(done) = self.instant(text, lang).await {
-            return done.map(|()| (String::new(), String::new()));
+            return done.map(|said| (said, String::new()));
         }
         self.ready_to_act(lang)?;
         executor.begin(origin, text, lang)
+    }
+
+    /// The try of the window of first steps (docs/plans/screenwave-look.md, decision 5): an instant command, made on
+    /// the app behind DuoWave's window. DuoWave steps aside for it — ScreenWave never acts in DuoWave itself — and
+    /// comes back once the person has seen it done. No model and no Screen Recording: an instant command needs neither.
+    pub async fn setup_try(&self, origin: Origin, text: &str) -> Result<(), String> {
+        let lang = origin.language.as_deref().unwrap_or(crate::locale::SOURCE);
+        let words = crate::talk::pack::of(lang).screen;
+        let Some(executor) = self.executor.get() else { return Err(words.unavailable.into()) };
+        let lang = executor.lang_of(&origin);
+        let words = crate::talk::pack::of(lang).screen;
+        if instant::of_packs().parse(text).is_none() {
+            return Err(words.unavailable.into());
+        }
+        let Some(port) = port::port() else { return Err(words.app_only.into()) };
+        port.step_aside(true);
+        tokio::time::sleep(ASIDE_SETTLES).await;
+        let done = self.instant(text, lang).await.map(|done| done.map(|_| ()));
+        tokio::time::sleep(ASIDE_SEEN).await;
+        port.step_aside(false);
+        done.unwrap_or_else(|| Err(words.unavailable.into()))
     }
 
     /// «Попробовать без нажатий» (docs/plans/touch-ux.md, item 9): one planning round on the real screen, its presses
@@ -657,7 +726,7 @@ impl TouchService {
     /// An instant command (docs/plans/touch-ux.md, item 6): done at once with no model and no Dexter, by the same
     /// rights as a work's step. None — it is not one, or it needs what only a work has (a question, a browser in front,
     /// the mouse a work holds): the planner has it.
-    async fn instant(&self, text: &str, lang: &str) -> Option<Result<(), String>> {
+    async fn instant(&self, text: &str, lang: &str) -> Option<Result<String, String>> {
         let command = instant::of_packs().parse(text)?;
         let executor = self.executor.get()?;
         if executor.acting().is_some() {
@@ -674,6 +743,7 @@ impl TouchService {
         let command = locked(&self.state).last.resolve(command, std::time::Instant::now())?;
         let rights = self.rights();
         let started = std::time::Instant::now();
+        let opened = matches!(command, instant::Command::Open(_));
         let (app, done) = match command {
             instant::Command::Open(name) => {
                 let app = front::resolve(&name).await?;
@@ -710,7 +780,16 @@ impl TouchService {
             }
         };
         executor.instant_done(text, app.as_ref(), done.is_err(), started.elapsed());
-        Some(done)
+        // Its short answer in the phrase's language (fix 12 of docs/plans/continuous-talk-b9-fixes.md): the app opened,
+        // or done.
+        let said = match (opened, &app) {
+            (true, Some(app)) => words
+                .instant_opened
+                .map(|line| crate::talk::pack::fill(line, &[("app", &app.name)]))
+                .unwrap_or_default(),
+            _ => words.instant_done.unwrap_or_default().to_string(),
+        };
+        Some(done.map(|()| said))
     }
 }
 
@@ -729,8 +808,8 @@ impl crate::talk::touch::TouchSocket for TouchService {
         Box::pin(self.command(origin, text))
     }
 
-    fn stop(&self) -> bool {
-        self.stop_acting()
+    fn stop(&self, by: ActBy) -> bool {
+        self.stop_acting(by)
     }
 
     fn stations(&self) -> bool {
@@ -747,8 +826,8 @@ impl crate::talk::touch::TouchSocket for TouchService {
         self.executor.get()?.acting_now()
     }
 
-    fn add(&self, origin: &Origin, text: &str) -> bool {
-        self.executor.get().is_some_and(|executor| executor.add_to_acting(origin, text))
+    fn held(&self) -> Option<crate::talk::touch::Acting> {
+        self.executor.get()?.held_now()
     }
 
     fn listen_on(&self) {
@@ -772,6 +851,17 @@ impl crate::talk::touch::TouchSocket for TouchService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mac_has_five_steps_of_enabling_and_other_systems_three() {
+        let none = port::Permissions { accessibility: false, screen_recording: false };
+        let ids = |steps: Vec<SetupStep>| steps.into_iter().map(|step| step.id).collect::<Vec<_>>();
+        assert_eq!(ids(setup_steps("mac", false, none, false)), ["model", "screen", "access", "key", "try"]);
+        assert_eq!(ids(setup_steps("windows", false, none, false)), ["model", "key", "try"]);
+        let mac = setup_steps("mac", true, port::Permissions { accessibility: true, screen_recording: false }, true);
+        let done: Vec<bool> = mac.iter().map(|step| step.done).collect();
+        assert_eq!(done, [true, false, true, true, false], "the try is the window's own");
+    }
 
     #[test]
     fn stored_settings_without_new_fields_read_with_their_defaults() {

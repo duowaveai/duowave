@@ -1,18 +1,18 @@
 // Urdu: a draft by scripts/i18n/draft-panel.mjs from en/brain.ts (a person who checked it writes «// checked» here).
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/brain';
 
 const ur: PartialTranslation<typeof ru> = {
     // Sections of the page (board SetModel)
     accounts: 'AI اکاؤنٹس',
-    which: 'کون سی ماڈل',
+    which: 'کون سوچتا ہے',
     where: 'کہاں چلتی ہے',
     tryTitle: 'آزمائیں',
     reading: 'AI اکاؤنٹس پڑھے جا رہے ہیں',
+    modelsCount: (n: number) => `${n} ${plural(n, { one: 'ماڈل', other: 'ماڈلیں' })}`,
 
     // Accounts
-    inUse: 'استعمال میں',
-    inUseSub: (what: string) => `استعمال میں۔ ${what}`,
     signedInWord: 'سائن ان ہے',
     keySavedWord: 'کلید محفوظ ہے',
     worksHomeWord: 'گھر میں چلتی ہے',
@@ -32,8 +32,13 @@ const ur: PartialTranslation<typeof ru> = {
     envSub: (title: string, fast: string, smart: string) => (smart && smart !== fast ? `${title}، تیز ${fast}، سمجھدار ${smart}` : `${title}، ${fast}`),
     envAnswers: 'جواب دیتی ہے',
     envBackup: 'بیک اپ',
+    addFirst: 'AI جوڑیں',
     noProviders: 'ابھی کوئی اکاؤنٹ نہیں۔ OpenRouter میں سائن ان کریں، اپنی کلید سے سروس شامل کریں یا اس کمپیوٹر پر ماڈل جوڑیں۔',
     noProvidersEnv: 'ابھی کوئی اکاؤنٹ نہیں، لانچ کی ترتیبات کی ماڈل جواب دیتی ہے۔ OpenRouter میں سائن ان کریں، اپنی کلید سے سروس شامل کریں یا اس کمپیوٹر پر ماڈل جوڑیں۔',
+    one: 'ماڈل',
+    oneAutoSub: 'DuoWave چنتا ہے',
+    oneSplitSub: 'آسان سوال پہلی کو جاتے ہیں، مشکل دوسری کو',
+    and: ' اور ',
 
     // Which model
     fast: 'تیز',
@@ -55,6 +60,24 @@ const ur: PartialTranslation<typeof ru> = {
     adminChooses: 'ماڈلیں صرف ایڈمن چن سکتا ہے۔',
     applied: 'محفوظ ہو گیا۔ یہ اگلے سوال سے چلے گا۔',
     smartNeedsFast: 'پہلے تیز ماڈل چنیں',
+    oneTitle: 'ماڈل',
+    hintFast: 'تیز',
+    hintSmart: 'سمجھدار',
+    hintHome: 'گھر میں، انٹرنیٹ کے بغیر',
+    hintCloud: 'کلاؤڈ میں',
+    modelAbout: 'Deevi کے لیے کون سوچتا ہے۔',
+    whoAnswers: 'کون جواب دیتا ہے',
+    autoHint: 'جب تک DuoWave چنتا ہے، فہرستیں بند ہیں۔ خود چننے کے لیے اسے بند کریں۔',
+    oneForAllHint: 'سب کے لیے ایک ماڈل: سمجھدار والی میں ”تیز جیسی“ چنیں۔',
+    combo: {
+        search: 'ماڈل تلاش کریں',
+        more: (n: number) => `${n} مزید`,
+        none: 'نہیں چنی',
+        nothing: 'ایسی ماڈل نہیں ہے۔',
+        home: 'گھر میں',
+        advised: 'ہمارا مشورہ',
+        oneForAll: 'سب کے لیے ایک ماڈل',
+    },
 
     // Choice windows
     fastTitle: 'تیز ماڈل',
@@ -64,8 +87,8 @@ const ur: PartialTranslation<typeof ru> = {
     backupTitle: 'بیک اپ ماڈل',
     backupAbout: 'جواب دیتی ہے جب مین نہ دے۔',
     depthAbout: 'صرف Claude ماڈلز کے لیے۔',
-    optAuto: 'خود چنے',
-    optAutoSub: 'DuoWave کام کرنے والے اکاؤنٹ کی ماڈل لیتا ہے',
+    optAuto: 'DuoWave چنتا ہے',
+    optAutoSub: 'جو اکاؤنٹ چل رہا ہو اس کی ماڈل لیتی ہے',
     optAutoNow: (model: string) => `ابھی ${model}`,
     autoNow: (model: string) => `خود: ${model}`,
     optNotChosen: 'نہیں چنی',
@@ -120,6 +143,7 @@ const ur: PartialTranslation<typeof ru> = {
     stateWorks: 'چلتی ہے',
     stateNotChecked: 'ابھی جانچا نہیں',
     stateBackup: 'بیک اپ',
+    stateMain: 'مین',
     checkSection: 'جانچ',
     check: 'جانچیں',
     notChecked: 'ابھی جانچا نہیں',

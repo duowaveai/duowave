@@ -57,6 +57,8 @@ ISC, Zlib, Unicode-3.0, а корни сертификатов webpki-roots — 
 ## В репозитории
 
 - `assets/silero_vad.onnx` — Silero VAD, MIT, © Silero Team (`assets/SILERO_VAD_LICENSE`).
+- `assets/smart-turn-v3.2-cpu.onnx` — Smart Turn v3.2, BSD-2-Clause, © 2024–2025 Daily (`assets/SMART_TURN_LICENSE`),
+  из [pipecat-ai/smart-turn-v3](https://huggingface.co/pipecat-ai/smart-turn-v3), коммит `f766f81d`.
 - Ничего от Яндекса: ни звуков, ни анимаций подсветки, ни прошивки, ни схем protobuf. Анимации каждый шлюз снимает у
   себя, из ответов Яндекса в журнале сессий; протокол колонки описан нами (`crates/duowave-ears/proto/station-protocol.proto`).
 - `crates/duowave-pc/src/touch/dexter_guide.md` — навык Dexter «Plan and execute desktop actions with Dexter-1» из
@@ -184,7 +186,7 @@ SOFTWARE.
 
 Распознавание на компьютере (приложение, `ASR_PROVIDER=local`) берёт те же модели в формате GGUF — файлы, которые
 публикует Handy (`handy-computer/*-gguf` на Hugging Face, ревизии и SHA-256 закреплены в
-`gateway/src/speech/asr/local/catalog.rs`): GigaAM v3 — MIT, Parakeet TDT v3 — CC BY 4.0, Whisper — у файлов GGUF
+`crates/duowave-hearing/catalog/models.json`): GigaAM v4 и v3 — MIT, Parakeet TDT v3 — CC BY 4.0, Whisper — у файлов GGUF
 Apache-2.0, исходные веса — MIT. Приложение их не несёт: модель скачивается при первом запуске.
 
 | Модель | Лицензия | Дома, некоммерчески | За деньги, в облаке |

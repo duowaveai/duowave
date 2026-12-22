@@ -1,0 +1,107 @@
+/* «Примерка» in the look of the hub's sketch (owner 19.12): a column of a set width, quiet marks and ways out on top,
+   the name, the stand with the tile, captions small and grey over framed groups, small buttons, the bar of actions
+   at the bottom with air under the last part so it never covers it. */
+
+.k-apps-fitting { width: 100%; max-width: 1080px; margin: 0 auto; box-sizing: border-box; padding: 12px 24px 24px; gap: 16px; }
+.k-apps-fit-chips { min-height: 32px; }
+.k-apps-fit-chips .k-chip { height: 24px; padding: 0 8px; border-radius: 7px; font-size: 12px; background: var(--k-chip); box-shadow: none; color: var(--k-sub); gap: 6px; }
+.k-apps-fit-chips > .k-apps-fit-more { gap: 4px; }
+.k-apps-fit-chips .k-btn { height: 30px; min-height: 30px; padding: 0 10px; font-size: 13px; border-radius: var(--k-r-btn-sm); }
+.k-apps-fit-chips .k-btn-ghost { color: var(--k-sub); }
+.k-apps-fit-chips .k-btn-ghost:hover { color: var(--k-text); }
+
+.k-apps-fitting .k-page-head .k-h1, .k-apps-fitting .k-page-head h1 { font-size: 24px; line-height: 30px; }
+.k-apps-fitting .k-page-head .k-lead { font-size: 14px; line-height: 20px; color: var(--k-sub); }
+
+/* The stand: its size switch small, the notes quiet. */
+.k-apps-stand .k-seg.is-sm { height: 32px; padding: 3px; border-radius: 10px; }
+.k-apps-stand .k-seg.is-sm .k-seg-item { height: 26px; min-height: 26px; padding: 0 10px; font-size: 12.5px; border-radius: 7px; }
+
+/* Captions as on «Задачи». */
+.k-apps-fitting .k-section { gap: 6px; }
+.k-apps-fitting .k-section-head { margin: 0 6px; }
+.k-apps-fitting .k-section-title { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--k-sub); }
+.k-apps-fitting .k-apps-block { gap: 10px; padding: 12px 14px; }
+html .k-apps-fitting .k-apps-block > .k-group.k-group { box-shadow: none; background: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.k-apps-fitting .k-apps-block > .k-group > .k-row { padding-left: 0; padding-right: 0; }
+.k-apps-fitting .k-field-label { font-size: 12.5px; color: var(--k-sub); }
+
+/* The decision: the last block of the right column, which stays in sight while the page scrolls (owner 19.12: the bar
+   floated over the phrases and melted into them). The words to say on top, the quiet buttons in a row, «На стол»
+   the whole width under them. */
+.k-apps-fit > .k-apps-fit-col:last-child { position: sticky; top: 12px; }
+html .k-apps-fit-col > .k-apps-foot.k-apps-foot {
+    position: static;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 12px;
+    border-radius: var(--k-r-card);
+    background: var(--k-surface);
+    box-shadow: var(--k-ring);
+}
+.k-apps-fit-col > .k-apps-foot > .k-apps-foot-say,
+.k-apps-fit-col > .k-apps-foot > .k-apps-will { flex: 1 0 100%; margin: 0 0 4px; }
+.k-apps-fit-col > .k-apps-foot > .k-apps-foot-say { padding: 0 2px; }
+.k-apps-fit-col > .k-apps-foot > .k-btn { flex: 1 1 auto; height: 34px; min-height: 34px; padding: 0 12px; font-size: 13px; border-radius: var(--k-r-btn-sm); }
+.k-apps-fit-col > .k-apps-foot > .k-btn-dark { flex: 1 0 100%; order: 10; height: 40px; min-height: 40px; font-size: 14px; border-radius: var(--k-r-btn); }
+.k-apps-fit-col > .k-apps-inline-form { display: flex; gap: 6px; }
+
+@media (max-width: 760px) {
+    .k-apps-fit > .k-apps-fit-col:last-child { position: static; }
+    .k-apps-fitting { padding: 14px 12px 20px; }
+    .k-apps-fit-chips { align-items: flex-start; }
+}
+
+/* «Примерка» as a window over the place (owner 19.12): the frame of «Мастерская», the fitting scrolling inside; the
+   right column keeps to the window's top while it scrolls. */
+.k-setwin.k-fit-win { max-width: 1160px; height: auto; max-height: calc(100dvh - 48px); }
+.k-fit-win-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.k-fit-win-body > .k-apps-fitting { max-width: none; padding: 16px 24px 24px; }
+.k-fit-win-body .k-apps-fit > .k-apps-fit-col:last-child { top: 0; }
+@media (max-width: 760px) {
+    .k-setwin.k-fit-win { max-height: none; height: calc(100dvh - 24px); }
+    .k-fit-win-body > .k-apps-fitting { padding: 12px 12px 20px; }
+}
+
+/* The yes by hand (owner 19.12): the whole decision block turns amber, «Станет: …» over the whole width, «Отменить»
+   and the dark «Одобрить и поставить» in one row under it, the dark one taking the room. */
+html .k-apps-fit-col > .k-apps-foot.k-apps-foot:has(> .k-apps-will) {
+    background: color-mix(in srgb, var(--k-mark-warn, #e0a030) 14%, var(--k-surface));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--k-mark-warn, #e0a030) 40%, transparent);
+}
+.k-apps-fit-col > .k-apps-foot > .k-apps-will { margin: 0; padding: 0; background: none; border-radius: 0; gap: 8px; }
+.k-apps-fit-col > .k-apps-foot > .k-apps-will > p { flex: 1 0 100%; margin: 0 2px 4px; font-size: 13px; line-height: 19px; }
+.k-apps-fit-col > .k-apps-foot > .k-apps-will > p > b { font-weight: 600; color: var(--k-mark-warn, var(--k-text)); }
+.k-apps-fit-col > .k-apps-foot > .k-apps-will > .k-btn { height: 40px; min-height: 40px; padding: 0 14px; font-size: 13.5px; border-radius: var(--k-r-btn); }
+.k-apps-fit-col > .k-apps-foot > .k-apps-will > .k-btn-dark { flex: 1 1 auto; }
+.k-apps-fit-col > .k-apps-foot > .k-apps-will .k-kbd { height: 18px; padding: 0 5px; font-size: 11px; opacity: 0.6; }
+
+/* The made widget in its sizes (docs/plans/desk-widgets.md, «Примерка»): each box as the desk's grid gives it, two to a
+   row on the stand, the marked one ringed, its name under it with «встанет так». A tile stands in the marked size
+   alone, the sizes as buttons above. */
+.k-apps-sizes { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; gap: 20px 16px; max-width: 100%; }
+.k-apps-size { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.k-apps-size-box { flex: none; }
+.k-apps-sizes .k-apps-size-box > .widget { cursor: pointer; transition: box-shadow 0.2s ease; }
+.k-apps-size.is-marked .k-apps-size-box > .widget { box-shadow: var(--widget-shadow), var(--k-ring-strong); }
+.k-apps-size-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: var(--k-sub);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+.k-apps-size-name > .widget-menu-size { margin-left: 0; }
+.k-apps-size-name[aria-checked='true'] { color: var(--k-text); background: var(--k-chip); }
+.k-apps-size-name:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+.k-apps-size-lands { color: var(--k-sub); }
+.k-apps-size-lands::before { content: '·'; margin-right: 6px; }
+@media (prefers-reduced-motion: reduce) { .k-apps-sizes .k-apps-size-box > .widget { transition: none; } }

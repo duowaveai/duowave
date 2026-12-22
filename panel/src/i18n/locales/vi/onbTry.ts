@@ -3,9 +3,10 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/onbTry';
 
 const words: PartialTranslation<typeof ru> = {
-    title: 'Thử nói',
-    howComputer: 'Bạn tự nói hoặc chạm vào một dòng — tôi sẽ cho bạn xem nó trông thế nào. Trong lúc DuoWave làm việc, bạn vẫn có thể nói tiếp.',
-    howStation: 'Nói với Loa — kết quả sẽ hiện ở đây, trên Màn hình chính. Chạm vào một dòng để xem nó trông thế nào.',
+    title: 'Thử ngay xem nào',
+    howComputer: 'Chạm vào một câu để xem chuyện gì xảy ra. Đây chỉ là minh họa: chẳng có gì được làm thật.',
+    howStation: 'Nói với Loa, kết quả sẽ hiện trên Màn hình chính. Chạm vào một câu để xem nó trông thế nào.',
+    count: (n: number, total: number) => `${n} trên ${total}`,
     wake: { station: 'từ của Loa', computer: 'Deevi' },
     readyTitle: 'Vẫn chưa sẵn sàng hết',
     setupInstalling: (title: string, done: number, total: number) => `${title} vẫn đang cài: xong ${done} trên ${total}.`,
@@ -15,25 +16,23 @@ const words: PartialTranslation<typeof ru> = {
     setupVoiceAway: (name: string) => `Giọng nói của “${name}” chỉ phát từ máy tính Turbo. Chưa có máy nào thì câu trả lời dùng giọng của Loa.`,
     ask: (name: string, text: string) => `“${name}, ${text}”`,
 
-    keyAlt: '⌥',
-    keySpace: 'Phím cách',
-    keyBody: 'Giữ và nói, thả ra thì DuoWave suy nghĩ. Hoặc dùng nút màu chanh trong thanh dock.',
-    stationChip: (name: string) => `“${name}, …”`,
-    stationBody: 'Nói với Loa như bình thường. Việc gì xong sẽ hiện ở đây, trên Màn hình chính.',
-
     stageLabel: 'Diễn ra thế nào',
     again: 'Lần nữa',
 
     demos: {
-        widget: { phrase: 'làm một tiện ích theo tỷ giá đô la', kind: 'tiện ích trong một phút — sau đó trò chuyện với nó' },
-        game: { phrase: 'làm một trò chơi — rắn neon', kind: 'trò chơi theo mô tả — mở trong cửa sổ' },
-        search: { phrase: 'tìm xem rạp đang chiếu gì', kind: 'tìm trên web — trả lời bằng giọng nói và thẻ' },
-        memory: { phrase: 'nhớ giúp: Mia bị dị ứng hạt', kind: 'bộ nhớ — dùng chung cho mọi nhân vật' },
-        links: { phrase: 'bạn nhớ gì về Mia?', kind: 'liên kết — ai là gì của ai' },
+        widget: { phrase: 'làm một tiện ích theo tỷ giá đô la',
+        kind: 'Một tiện ích sẵn sàng chỉ trong một phút. Sau đó bạn có thể trò chuyện với nó.', },
+        game: { phrase: 'làm một trò chơi rắn neon', kind: 'Một trò chơi từ mô tả. Nó mở trong một cửa sổ.' },
+        search: { phrase: 'tìm xem rạp đang chiếu gì',
+        kind: 'Tìm kiếm trên web. Câu trả lời đến bằng giọng nói và một thẻ.', },
+        memory: { phrase: 'nhớ giúp: Mia bị dị ứng hạt',
+        kind: 'Bộ nhớ dùng chung cho mọi nhân vật.', },
+        links: { phrase: 'bạn nhớ gì về Mia?',
+        kind: 'Liên kết: ai là gì của ai.', },
         sleep: {
             phrase: 'bạn hiểu ra điều gì trong đêm?',
             phraseStation: 'bạn hiểu ra điều gì trong đêm?',
-            kind: 'ngủ — ban đêm DuoWave dọn dẹp',
+            kind: 'Ban đêm DuoWave dọn dẹp Bộ nhớ.',
         },
     },
 
@@ -112,10 +111,9 @@ const words: PartialTranslation<typeof ru> = {
         undo: 'Hoàn tác',
         ask: 'tối nay nấu gì đây?',
         reply: '“Mì Ý với rau và phô mai — không có hạt, Mia ăn được. Gửi công thức nhé?”',
-        homeTitle: 'Bộ nhớ nằm ngay trong Ngôi nhà của bạn',
-        homeBody:
-            'Nó được lưu và sắp xếp trên Loa hoặc máy tính, chứ không phải trên đám mây của ai khác. Mô hình đám mây chỉ nhận những gì cần cho câu trả lời — bạn xem được trong cửa sổ Bộ nhớ. Để không gửi gì cả, hãy chọn mô hình trên máy tính.',
-        homeNote: 'Bộ nhớ dùng chung cho mọi nhân vật trong nhà. Bất kỳ mục nào cũng có thể xóa — “quên vụ hạt đi”.',
+        homeTitle: 'Bộ nhớ luôn ở trong Ngôi nhà của bạn',
+        homeBody: 'Bộ nhớ nằm trên máy tính của bạn, không phải trong đám mây của ai khác. Mô hình trên mạng chỉ nhận những gì cần cho câu trả lời.',
+        homeNote: 'Muốn xóa thì chỉ cần nói “quên chuyện hạt đi”.',
     },
 
     links: {
@@ -165,7 +163,7 @@ const words: PartialTranslation<typeof ru> = {
         memory: {
             title: 'Đã nhớ',
             body: 'Sau đó, “tối nay nấu gì đây?” sẽ nhận câu trả lời không có hạt.',
-            grey: 'Bộ nhớ nằm trong nhà, trên Loa hoặc máy tính. Mô hình đám mây chỉ nhận những gì cần cho câu trả lời.',
+            grey: 'Bộ nhớ nằm ở nhà, trên Loa hoặc máy tính. Mô hình đám mây chỉ nhận những gì cần cho câu trả lời.',
         },
         links: {
             title: 'Mia — con gái',

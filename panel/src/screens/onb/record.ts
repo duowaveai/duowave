@@ -44,6 +44,29 @@ export interface OnbRecord {
     joined?: { key: string; name: string; status?: boolean };
     /** Дверь первого экрана (docs/plans/onboarding-computer.md): `start` — «Начать», `speaker` — путь колонки. */
     door?: string;
+    /** The branch of the one onboarding (docs/plans/simpler-hub.md, stage 6f): computer, speaker or server. */
+    branch?: string;
+    /** The choices made, each with what was advised: they go to `setup.done` at the end. */
+    picks?: SetupPick[];
+    /**
+     * The window of a card of «Ещё можно» that is open (owner 19.12): the first password, set in the phone's window,
+     * restarts the hub, and the steps come back with that window open, not on the bare cards.
+     */
+    window?: string;
+}
+
+/** One choice of the onboarding, for `POST /api/v1/setup/done`. */
+export interface SetupPick {
+    what: 'hearing' | 'voice' | 'brain' | 'agent' | 'wake' | 'sleep' | 'phone' | 'speaker' | 'tools' | 'turbo';
+    advised?: string;
+    picked?: string;
+}
+
+/** Note a choice: the last one of its kind stays. */
+export function notePick(pick: SetupPick): void {
+    const now = readRecord();
+    if (!now) return;
+    patchRecord({ picks: [...(now.picks ?? []).filter((entry) => entry.what !== pick.what), pick] });
 }
 
 /** Запись сейчас; нет — шаги не открыты. */

@@ -19,7 +19,7 @@ const fr: PartialTranslation<typeof ru> = {
     queued: 'En file d’attente',
     open: 'Ouvrir',
     details: 'Détails',
-    toDesk: 'Vers le bureau',
+    toDesk: 'Vers le Desk',
     fit: 'Essayer',
     ranSeconds: 'moins d’une minute',
     ranMinutes: (n: number) => `${n} min`,
@@ -96,6 +96,13 @@ const fr: PartialTranslation<typeof ru> = {
     thinkApplied: 'C’est fait. Il réfléchit ainsi à partir de la prochaine question.',
     modelSub: 'Comptes IA et modèle de secours',
     allSettings: 'Tous les paramètres du personnage, de la mémoire et du mot',
+    quickTitle: (name: string) => `Réglages rapides : ${name}`,
+    quickPersona: 'Personnage',
+    quickThinking: 'Réflexion',
+    quickLanguage: 'Langue',
+    quickHistory: 'Historique de la conversation',
+    quickCan: (name: string) => `Ce que ${name} peut faire`,
+    quickAll: (name: string) => `Tous les paramètres : ${name}`,
 };
 
 export default fr;

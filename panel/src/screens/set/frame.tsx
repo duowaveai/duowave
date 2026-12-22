@@ -12,12 +12,30 @@ import { usePanel } from '../../shell/context';
 import { tapDev } from '../../shell/dev';
 import { useOfferedVersion } from '../../updates';
 import { useVoiceAttention } from '../../voice/pending-voice';
-import { useDictationShown } from '../../voice/dictation';
-import { useMeetingsShown } from '../../voice/meetings';
-import { useTouchShown } from '../../voice/touch';
+import { useDictation, useDictationShown } from '../../voice/dictation';
+import { useMeetings, useMeetingsShown } from '../../voice/meetings';
+import { useTouch, useTouchShown } from '../../voice/touch';
 import { useStationOffer } from '../desk-widgets';
 import { Boundary } from '../../shell/slot';
-import { SET_PAGES, groupTitle, isDeeper, isSetPage } from './pages';
+import { pageTitle } from './page';
+import { SET_PAGES, groupTitle, isDeeper, isSetPage, type SetPageId } from './pages';
+import { KExternal, KLogout, KSliders } from '../../kit/icons';
+import { SearchField, Toggle } from '../../kit/parts';
+import { openCube } from '../../shell/cube';
+import { useFineMode, setFineMode } from '../../shell/dev';
+import { ask } from '../../ui/confirm';
+
+/** A page matches what is asked: its title, its lead or its words (`tr.hub.settingWords`), case and «ё» aside. */
+function matches(id: SetPageId, asked: string): boolean {
+    const plain = (text: string) => text.toLocaleLowerCase().replace(/ё/g, 'е');
+    const page = tr.one.pages[id];
+    // A page with a name of its own (ScreenWave) is found by it and by its plain words.
+    const words = `${pageTitle(id)} ${page.title} ${page.lead} ${tr.hub.settingWords[id] ?? ''}`;
+    return plain(asked)
+        .split(/\s+/)
+        .filter(Boolean)
+        .every((part) => plain(words).includes(part));
+}
 
 
 export function SettingsPlace() {
@@ -31,8 +49,25 @@ export function SettingsPlace() {
     useDictationShown();
     useMeetingsShown();
     useTouchShown();
+    // A page of a feature says at its row whether the feature is on (owner 18.12, as in the sketch).
+    const dictation = useDictation();
+    const meetings = useMeetings();
+    const touch = useTouch();
+    const onOf: Partial<Record<SetPageId, boolean | undefined>> = {
+        dictation: dictation?.settings.on,
+        meetings: meetings ? meetings.settings.on !== false : undefined,
+        touch: touch?.settings.on,
+    };
     const [devLeft, setDevLeft] = useState<number | null>(null);
-    const pages = SET_PAGES.filter((page) => page.shown());
+    const [find, setFind] = useState('');
+    const fine = useFineMode();
+    const shown = SET_PAGES.filter((page) => page.shown());
+    // A page the address names opens even when its row is not in the list («Чутьё» from «Агент», a fine page by link).
+    const pages = shown.filter((page) => !page.link);
+    const asked_ = find.trim();
+    const listed = asked_
+        ? shown.filter((page) => matches(page.id, asked_))
+        : shown.filter((page) => !page.unlisted && (page.group !== 'fine' || fine));
     // On a phone the address names the page: `#/settings` is the list, even when a page was open before.
     const addressed = /^#\/settings\/([^/?]+)/.exec(location.hash)?.[1];
     const asked = small ? addressed : panel.link.tab;
@@ -42,33 +77,75 @@ export function SettingsPlace() {
         if (asked && !isSetPage(asked) && !small) panel.openItem('settings', pages[0].id, null, {}, true);
     }, [asked]);
     const open = (id: string) => {
+        const link = SET_PAGES.find((page) => page.id === id)?.link;
+        if (link === 'mine') return openCube('mine');
+        if (link === 'home') return panel.go('home');
         if (id === 'developer') {
             const left = tapDev();
             setDevLeft(left !== null && left <= 4 ? left : null);
         }
         panel.openItem('settings', id, null, {});
     };
-    const entries: FrameNavEntry[] = pages.map((page, at) => {
-        const group = page.group && page.group !== pages[at - 1]?.group ? groupTitle(page.group) : undefined;
-        const dot = (page.id === 'updates' && offered) || (page.id === 'voice' && voiceAsks);
-        const dotSaid = page.id === 'voice' ? tr.voiceHome.waitDot : tr.places.newVersion;
+    const entries: FrameNavEntry[] = listed.map((page, at) => {
+        const group = page.group !== listed[at - 1]?.group ? groupTitle(page.group) : undefined;
+        const dot = (page.id === 'updates' && offered) || (page.id === 'persona' && voiceAsks);
+        const dotSaid = page.id === 'persona' ? tr.voiceHome.waitDot : tr.places.newVersion;
+        const on = onOf[page.id];
+        // A row that leads out of the settings says so with its mark and its hint (owner 18.12).
+        const away = page.link === 'mine' ? tr.hub.mine : page.link === 'home' ? tr.hub.home : null;
         return {
             id: page.id,
-            title: tr.one.pages[page.id].title,
+            title: pageTitle(page.id),
             icon: page.icon,
             group,
-            said: dot ? dotSaid : undefined,
-            end:
+            said: dot ? dotSaid : away ? tr.hub.leadsAway(away) : on !== undefined ? (on ? tr.hub.on : tr.hub.off) : undefined,
+            hint: away ? tr.hub.leadsAway(away) : undefined,
+            accent: page.id === 'updates' && offered,
+            end: away ? (
+                <KExternal size={15} class="k-nav-away" />
+            ) : on !== undefined && !dot ? (
+                <span class={`k-nav-state${on ? ' is-on' : ''}`}>{on ? tr.hub.on : tr.hub.off}</span>
+            ) :
                 page.id === 'developer' && devLeft !== null ? (
                     <span class="k-small" role="status">
                         {devLeft === 0 ? tr.places.hiddenOpened : tr.places.hiddenTapsLeft(devLeft)}
                     </span>
                 ) : dot ? (
-                    <Badge dot label={dotSaid} />
+                    <Badge dot accent={page.id === 'updates'} label={dotSaid} />
                 ) : undefined,
         };
     });
-    const nav = <FrameNav entries={entries} current={current?.id ?? ''} onPick={open} label={tr.one.settingsList} />;
+    const top = (
+        <>
+            {/* The window's name at the top of the list, which runs from top to bottom (owner 18.12). The person's row
+                that stood under it went to «Люди и доступ», tab «Мой вход» (decision 39). */}
+            {!small && <h2 class="k-nav-head">{tr.one.settings}</h2>}
+            {/* «Найти настройку» (H3): the pages by their titles and words, the fine ones too. */}
+            <div class="k-nav-find">
+                <SearchField value={find} onInput={setFind} placeholder={tr.hub.findSetting} label={tr.hub.findSetting} />
+            </div>
+            {asked_ && listed.length === 0 && <p class="k-sub k-nav-none">{tr.hub.findNothing}</p>}
+        </>
+    );
+    const bottom = (
+        <div class="k-nav-block k-nav-foot">
+            <div class="k-nav-set">
+                <label class="k-nav-item k-nav-fine" title={tr.hub.fineSub}>
+                    <KSliders size={18} />
+                    <span class="k-nav-title">{tr.hub.fine}</span>
+                    <Toggle checked={fine} label={tr.hub.fine} onChange={setFineMode} />
+                </label>
+                <button type="button" class="k-nav-item k-nav-out" onClick={() => void leave()}>
+                    <KLogout size={18} />
+                    <span class="k-nav-title">{tr.hub.signOut}</span>
+                </button>
+            </div>
+        </div>
+    );
+    const leave = async (): Promise<void> => {
+        if (await ask({ title: tr.hub.signOutAsk, ok: tr.hub.signOut })) panel.signOut();
+    };
+    const nav = <FrameNav entries={entries} current={asked_ ? '' : (current?.id ?? '')} onPick={open} label={tr.one.settingsList} top={top} bottom={bottom} />;
     if (small && !current)
         return (
             <Frame>
@@ -83,13 +160,13 @@ export function SettingsPlace() {
                 <div>
                     {/* A page of its own inside a page (the spend inside «Модель»): «‹» leads back to that page. */}
                     {panel.link.item && isDeeper(current!, panel.link.item) ? (
-                        <Back label={tr.one.pages[current!.id].title} onClick={() => panel.openItem('settings', current!.id, null, {})} />
+                        <Back label={pageTitle(current!.id)} onClick={() => panel.openItem('settings', current!.id, null, {})} />
                     ) : (
                         <Back label={tr.one.settings} onClick={() => panel.openItem('settings', '', null, {})} />
                     )}
                 </div>
             )}
-            <Boundary key={current!.id} name={`настройки ${current!.id}`} fallback={<p class="k-sub">{tr.core.sectionFailed(tr.one.pages[current!.id].title)}</p>}>
+            <Boundary key={current!.id} name={`настройки ${current!.id}`} fallback={<p class="k-sub">{tr.core.sectionFailed(pageTitle(current!.id))}</p>}>
                 <Page />
             </Boundary>
         </Frame>

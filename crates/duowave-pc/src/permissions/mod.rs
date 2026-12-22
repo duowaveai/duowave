@@ -2,9 +2,12 @@
 //! live, and the way to its switch.
 //!
 //! - macOS: «Локальная сеть» (macOS 15 and later: the station search and the home's announcement are mDNS sends the
-//!   system lets out only once the person allowed them) and «Микрофон» (the app's port reads and asks it).
+//!   system lets out only once the person allowed them) and «Микрофон» (the app's port reads and asks it), then
+//!   «Уведомления» (the app's port), «Универсальный доступ» (the dictation's trust) and «Запись экрана» (screen
+//!   control's; only where the app has it) — docs/plans/simpler-hub.md, 6d.
 //! - Windows: the microphone switch for desktop programs (the registry, windows_mic.rs), the firewall and a
-//!   «Общедоступная» network (platform/windows_net.rs).
+//!   «Общедоступная» network (platform/windows_net.rs), then notifications: allowed unless the system turned them
+//!   off (the registry's `ToastEnabled`).
 //! - Linux, a server, Docker, the station: nothing to allow — the list is empty and the panel shows no step.
 //!
 //! The items exist only in the desktop app (`DUOWAVE_MANAGED=desktop`): a gateway without it has no person at its screen
@@ -31,6 +34,9 @@ pub enum Item {
     Microphone,
     Firewall,
     NetworkProfile,
+    Notifications,
+    Accessibility,
+    ScreenRecording,
 }
 
 impl Item {
@@ -40,6 +46,9 @@ impl Item {
             "microphone" => Some(Item::Microphone),
             "firewall" => Some(Item::Firewall),
             "networkProfile" => Some(Item::NetworkProfile),
+            "notifications" => Some(Item::Notifications),
+            "accessibility" => Some(Item::Accessibility),
+            "screenRecording" => Some(Item::ScreenRecording),
             _ => None,
         }
     }
@@ -65,7 +74,8 @@ pub enum Action {
     Ask,
     /// The system's settings page, where the person turns the switch.
     Open,
-    /// The firewall's allowance: one UAC window (platform/windows_net.rs).
+    /// The firewall's allowance: one UAC window on Windows (platform/windows_net.rs), one password window (pkexec) on
+    /// Linux (platform/linux_net.rs).
     AllowFirewall,
 }
 
@@ -106,6 +116,19 @@ pub trait SystemPort: Send + Sync {
     fn ask_microphone(&self) -> Asked;
     /// The small window beside System Settings that says which switch to turn: shown or closed.
     fn guide(&self, item: Item, show: bool);
+    /// The guide after the system's own question (Accessibility, Screen Recording): the person reads it and opens
+    /// System Settings from it, so the guide waits longer for that window to come up.
+    fn guide_after_ask(&self, item: Item) {
+        self.guide(item, true);
+    }
+    /// The app's notifications as the system allows them (macOS); `Unknown` where the app cannot tell.
+    fn notifications(&self) -> Asked {
+        Box::pin(async { State::Unknown })
+    }
+    /// The system's question about notifications; its answer.
+    fn ask_notifications(&self) -> Asked {
+        Box::pin(async { State::Unknown })
+    }
 }
 
 static PORT: OnceLock<Arc<dyn SystemPort>> = OnceLock::new();
@@ -280,6 +303,17 @@ pub async fn rows(desktop: bool) -> Vec<Row> {
             action: action_of(Item::Microphone, state),
             networks: Vec::new(),
         });
+        let notifications = match port() {
+            Some(port) => port.notifications().await,
+            None => State::Unknown,
+        };
+        rows.push(row(Item::Notifications, notifications));
+        // The system tells only allowed or not: not allowed is asked first, and the system's own question comes once.
+        let trusted = crate::dictation::port::port().map(|port| port.trusted());
+        rows.push(row(Item::Accessibility, allowed(trusted)));
+        if let Some(touch) = crate::touch::port::port() {
+            rows.push(row(Item::ScreenRecording, allowed(Some(touch.screen_recording()))));
+        }
     } else if cfg!(windows) {
         let state = windows_mic::state().await;
         rows.push(Row {
@@ -309,8 +343,55 @@ pub async fn rows(desktop: bool) -> Vec<Row> {
             action: action_of(Item::NetworkProfile, profile),
             networks: public,
         });
+        rows.push(row(Item::Notifications, windows_notifications().await));
+    } else if cfg!(target_os = "linux") {
+        // Linux asks no program about the microphone, the notifications or the home network: only a firewall turned on
+        // keeps the speaker, the phone and the hub away (platform/linux_net.rs). No firewall, no row.
+        if let Some(firewall) = crate::platform::linux_net::look().await {
+            rows.push(row(Item::Firewall, if firewall.open { State::Granted } else { State::Denied }));
+        }
     }
     rows
+}
+
+fn row(item: Item, state: State) -> Row {
+    Row { item, state, action: action_of(item, state), networks: Vec::new() }
+}
+
+/// A yes-or-no of the system's as a state: no means not asked yet (the button asks; the system asks only once, then
+/// its settings); no port — not known.
+fn allowed(yes: Option<bool>) -> State {
+    match yes {
+        Some(true) => State::Granted,
+        Some(false) => State::NotAsked,
+        None => State::Unknown,
+    }
+}
+
+/// Windows' notifications: allowed unless the system's switch for them all is off (`ToastEnabled` 0).
+async fn windows_notifications() -> State {
+    let asked = tokio::process::Command::new("reg")
+        .args(["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\PushNotifications", "/v", "ToastEnabled"])
+        .kill_on_drop(true)
+        .output();
+    match tokio::time::timeout(Duration::from_secs(5), asked).await {
+        Ok(Ok(out)) => toast_state(out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())),
+        _ => State::Unknown,
+    }
+}
+
+/// `reg query`'s answer about `ToastEnabled`: 0x0 — turned off; anything else, or no such value — allowed.
+fn toast_state(answer: Option<String>) -> State {
+    let off = answer.is_some_and(|answer| {
+        answer.lines().any(|line| {
+            line.contains("ToastEnabled") && line.split_whitespace().last().is_some_and(|value| value == "0x0")
+        })
+    });
+    if off {
+        State::Denied
+    } else {
+        State::Granted
+    }
 }
 
 /// What the button does for an item in a state: the system's question while it was never asked (on a Mac), its
@@ -320,7 +401,10 @@ pub fn action_of(item: Item, state: State) -> Option<Action> {
         (_, State::Granted) => None,
         (Item::Firewall, State::Denied) => Some(Action::AllowFirewall),
         (Item::Firewall, _) => None,
-        (Item::LocalNetwork | Item::Microphone, State::NotAsked) if cfg!(target_os = "macos") => Some(Action::Ask),
+        (
+            Item::LocalNetwork | Item::Microphone | Item::Notifications | Item::Accessibility | Item::ScreenRecording,
+            State::NotAsked,
+        ) if cfg!(target_os = "macos") => Some(Action::Ask),
         (_, State::Unknown) if !cfg!(target_os = "macos") => None,
         _ => Some(Action::Open),
     }
@@ -340,12 +424,16 @@ pub fn settings_url(item: Item) -> Option<&'static str> {
             Item::LocalNetwork => {
                 Some("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_LocalNetwork")
             }
+            Item::Notifications => Some("x-apple.systempreferences:com.apple.Notifications-Settings.extension"),
+            Item::Accessibility => Some(crate::touch::port::settings_url(false)),
+            Item::ScreenRecording => Some(crate::touch::port::settings_url(true)),
             _ => None,
         }
     } else if cfg!(windows) {
         match item {
             Item::Microphone => Some("ms-settings:privacy-microphone"),
             Item::NetworkProfile => Some("ms-settings:network-status"),
+            Item::Notifications => Some("ms-settings:notifications"),
             _ => None,
         }
     } else {
@@ -386,6 +474,10 @@ mod tests {
         assert_eq!(action_of(Item::NetworkProfile, State::Denied), Some(Action::Open));
         if cfg!(target_os = "macos") {
             assert_eq!(action_of(Item::LocalNetwork, State::NotAsked), Some(Action::Ask));
+            assert_eq!(action_of(Item::Notifications, State::NotAsked), Some(Action::Ask));
+            assert_eq!(action_of(Item::Accessibility, State::NotAsked), Some(Action::Ask));
+            assert_eq!(action_of(Item::ScreenRecording, State::Denied), Some(Action::Open));
+            assert!(settings_url(Item::Notifications).is_some() && settings_url(Item::ScreenRecording).is_some());
             assert_eq!(action_of(Item::Microphone, State::Denied), Some(Action::Open));
             assert_eq!(action_of(Item::Microphone, State::Unknown), Some(Action::Open));
         }
@@ -393,11 +485,36 @@ mod tests {
 
     #[test]
     fn items_read_from_their_names() {
-        for item in [Item::LocalNetwork, Item::Microphone, Item::Firewall, Item::NetworkProfile] {
+        let items = [
+            Item::LocalNetwork,
+            Item::Microphone,
+            Item::Firewall,
+            Item::NetworkProfile,
+            Item::Notifications,
+            Item::Accessibility,
+            Item::ScreenRecording,
+        ];
+        for item in items {
             let name = serde_json::to_value(item).unwrap();
             assert_eq!(Item::parse(name.as_str().unwrap()), Some(item));
         }
+        assert_eq!(serde_json::to_value(Item::ScreenRecording).unwrap(), "screenRecording");
         assert_eq!(Item::parse("camera"), None);
+    }
+
+    #[test]
+    fn windows_notifications_are_allowed_unless_the_system_turned_them_off() {
+        let answer = |value: &str| {
+            Some(format!(
+                "\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\PushNotifications\r\n    \
+                 ToastEnabled    REG_DWORD    {value}\r\n\r\n"
+            ))
+        };
+        assert_eq!(toast_state(answer("0x0")), State::Denied);
+        assert_eq!(toast_state(answer("0x1")), State::Granted);
+        assert_eq!(toast_state(None), State::Granted, "no such value: never turned off");
+        assert_eq!(allowed(Some(false)), State::NotAsked);
+        assert_eq!(allowed(None), State::Unknown);
     }
 
     #[tokio::test]

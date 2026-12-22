@@ -52,7 +52,7 @@ pub const PHONE: &str = "phone";
 /// How many requests said on a phone are remembered until they end.
 const PHONES_KEPT: usize = 64;
 /// How long the panel's open project stays in focus for the computer's own ear without the panel saying it again.
-pub const FOCUS_MS: u64 = 10 * 60_000;
+pub const FOCUS_MS: u64 = super::windows::PROJECT_FOCUS;
 /// How many words a phrase may have before the words that put it into a project.
 const INTO_WITHIN: usize = 6;
 /// The projects' folder in DuoWave's home folder (bus address `files/project/<name>`).
@@ -281,6 +281,11 @@ pub fn home_zone() -> Tz {
         .and_then(|zone| zone.parse().ok())
         .or_else(|| crate::skills::own::alarms_skill::DEFAULT_TIMEZONE.parse().ok())
         .unwrap_or(Tz::UTC)
+}
+
+/// A moment on the home's clock, as it is told to a person or a system.
+pub fn at_home(at: u64) -> Option<chrono::DateTime<Tz>> {
+    home_zone().timestamp_millis_opt(at as i64).single()
 }
 
 /// A request's start in ms: its ISO time, else now.
@@ -1433,6 +1438,18 @@ impl Chat {
         } else {
             answer
         };
+        // What the voice said of it, apart from the text the chat shows (dialog/voice_part.rs): in the line's meta, so
+        // the chat's view gives it as `voice` beside `text`.
+        let voice =
+            view.voice.as_deref().map(str::trim).filter(|voice| !voice.is_empty() && kept && !answer.is_empty());
+        let meta = match (thought, voice) {
+            (Some(Value::Object(mut meta)), Some(voice)) => {
+                meta.insert("voice".into(), json!(voice));
+                Some(Value::Object(meta))
+            }
+            (None, Some(voice)) => Some(json!({ "voice": voice })),
+            (thought, _) => thought,
+        };
         let wrote_answer = (!answer.is_empty() || card.is_some())
             && self.keep(NewMessage {
                 thread: thread.id.clone(),
@@ -1443,7 +1460,7 @@ impl Chat {
                 channel: Some(channel),
                 device: Some(view.device.clone()),
                 request: Some(view.id.clone()),
-                meta: thought,
+                meta,
                 ..NewMessage::default()
             });
         wrote_phrase || wrote_answer
@@ -1514,6 +1531,12 @@ impl Chat {
         if change == "started" {
             self.folder_before(id);
             self.alone_for_a_while(id);
+            return;
+        }
+        // The marks of the person's words said into it follow its plan (docs/plans/continuous-talk-b9.md, step 5):
+        // their threads are drawn anew.
+        if change == "plan" {
+            self.marks_changed(id);
             return;
         }
         if !line_of_change(change) {
@@ -1870,6 +1893,19 @@ impl Chat {
         self.events.emit(GatewayEvent::TalkChanged { thread: thread.to_string() });
     }
 
+    /// The threads where the person's words said into a work stand, told to draw their marks anew.
+    pub(super) fn marks_changed(&self, work: &str) {
+        let Some(work) = self.talk.works().get(work) else { return };
+        let mut told: Vec<String> = Vec::new();
+        for note in work.notes.iter().filter(|note| note.request.is_some()) {
+            let Some(thread) = self.thread_of(&note.origin) else { continue };
+            if !told.contains(&thread.id) {
+                self.changed(&thread.id);
+                told.push(thread.id);
+            }
+        }
+    }
+
     /// The general chats' days older than 7 days fold into a line a day: the memory's summary of the day, or the
     /// titles of its works.
     pub fn fold_old_days(&self, now: u64, zone: Tz) {
@@ -2003,7 +2039,7 @@ fn cut_off(view: &RequestView) -> bool {
 }
 
 /// The words of a work's change: its question, or its end. A finished work says its summary: the line of its end is
-/// made to be said aloud («…: готово. {summary} Подробности в пульте. Рассказать подробнее?»), and in the chat its card
+/// made to be said aloud («…: готово. {summary} Подробности в чате. Рассказать подробнее?»), and in the chat its card
 /// is right under it (hand check 46).
 fn line_of(work: &Work, change: &str) -> String {
     if change == "asks" {
@@ -2011,6 +2047,8 @@ fn line_of(work: &Work, change: &str) -> String {
             return cut(&question.text);
         }
     }
+    // The title as a piece of the line: one full stop, not two (finding 53 of docs/plans/continuous-talk-b9-fixes.md).
+    let titled = |line: String| super::pack::fill(&line, &[("title", &work.title)]);
     // An agent's answer with no card of its own is its words: the chat shows them whole, as any answer in a chat. The
     // summary is made to be said aloud — the first sentences — and the rest was only behind «Открыть работу» (the
     // re-check of 11.12, N41: the person read «Карточка уже не показывается…» and not the answer under it). A card
@@ -2030,12 +2068,12 @@ fn line_of(work: &Work, change: &str) -> String {
         _ if work.state == WorkState::Done && summary.is_some_and(|summary| !summary.is_empty()) => {
             cut(summary.unwrap_or_default())
         }
-        _ if work.state == WorkState::Done => crate::tr!(works::done_title, title = work.title),
+        _ if work.state == WorkState::Done => titled(crate::tr!(works::done_title, title = "{title}")),
         Some(result) if !result.line.trim().is_empty() => cut(&result.line),
         _ => match work.state {
-            WorkState::Failed | WorkState::Interrupted => crate::tr!(works::did_not_work, title = work.title),
-            WorkState::Stopped => crate::tr!(works::stopped_title, title = work.title),
-            _ => crate::tr!(works::done_title, title = work.title),
+            WorkState::Failed | WorkState::Interrupted => titled(crate::tr!(works::did_not_work, title = "{title}")),
+            WorkState::Stopped => titled(crate::tr!(works::stopped_title, title = "{title}")),
+            _ => titled(crate::tr!(works::done_title, title = "{title}")),
         },
     }
 }
@@ -2087,6 +2125,7 @@ mod tests {
             text: Some(text.into()),
             partial: None,
             answer: Some(answer.into()),
+            voice: None,
             capability: None,
             executor: Some("model".into()),
             steps: Vec::new(),

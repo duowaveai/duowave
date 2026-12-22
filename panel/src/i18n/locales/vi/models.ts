@@ -36,8 +36,9 @@ const words: PartialTranslation<typeof ru> = {
     computerVoiceShort: 'Giọng máy tính',
     whoseVoice: 'Giọng nào trả lời',
     computerDown: 'Máy tính đang ngoại tuyến. Cho tới khi nó trở lại, Loa sẽ trả lời bằng giọng của mình.',
-    allByComputer: 'Mọi câu trả lời đều phát bằng giọng máy tính.',
-    ourByComputer: 'Câu trả lời của chúng ta phát bằng giọng máy tính, câu trả lời riêng của Loa phát bằng giọng của Loa.',
+    allByComputer: (voice?: string) => (voice ? `Mọi câu trả lời đều phát bằng giọng máy tính “${voice}”.` : 'Mọi câu trả lời đều phát bằng giọng máy tính.'),
+    ourByComputer: (voice?: string) =>
+        voice ? `Câu trả lời của chúng ta phát bằng giọng máy tính “${voice}”, câu trả lời của Yandex phát bằng giọng của Loa.` : 'Câu trả lời của chúng ta phát bằng giọng máy tính, câu trả lời của Yandex phát bằng giọng của Loa.',
     aliceAnswers: 'Loa trả lời bằng giọng của mình.',
     alice: 'Loa',
     cloudVoice: 'Giọng đám mây',

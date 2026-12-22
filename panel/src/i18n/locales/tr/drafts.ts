@@ -54,7 +54,6 @@ const tr: PartialTranslation<typeof ru> = {
     handing: 'Gönderiliyor…',
     redo: 'Yeniden yap',
     newWidget: 'Yeni Widget',
-    newWidgetCap: 'ne gösterileceğini söyleyin, çizeyim',
 
     // draft-preview
     callFailed: (fn: string) => `${fn} başarısız oldu`,

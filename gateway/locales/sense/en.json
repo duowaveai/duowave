@@ -1,6 +1,6 @@
 {
   "language": "en",
-  "version": 2,
+  "version": 7,
   "format": 1,
   "status": "checked",
   "fold": { "’": "'" },
@@ -15,7 +15,7 @@
       "that", "which", "who", "whose", "where", "when", "while", "because", "since", "if", "unless",
       "with", "for", "to", "of", "in", "on", "at", "about", "from", "by", "into", "onto", "without", "instead of",
       "the", "a", "an", "my", "your", "some", "such as", "for example",
-      "um", "uh", "er", "erm", "hmm"
+      "um", "uh", "er", "erm", "hmm", "uhh", "umm", "uhm", "mm", "hm", "ah"
     ],
     "wait": [
       "wait", "hold on", "hang on", "one sec", "one second", "just a sec", "just a second", "a moment",
@@ -29,14 +29,40 @@
     ]
   },
   "steer": {
-    "stop": ["stop", "stop it", "stop that", "stop stop", "cancel", "cancel it", "enough", "that's enough", "halt", "abort"],
+    "stop": [
+      "stop", "stop it", "stop that", "stop stop", "cancel", "cancel it", "enough", "that's enough", "halt", "abort",
+      "quit it", "cut it out", "knock it off", "drop it", "forget it", "never mind", "nevermind", "stop right there",
+      "enough already", "no stop", "no no stop", "stahp", "stop searching", "don't bother", "dont bother", "hold it",
+      "that's it stop", "scrap that", "kill it", "stop now"
+    ],
     "status": [
       "what are you doing", "what are you doing now", "what's going on", "how long", "how long will it take",
-      "how much longer", "where are you", "how is it going", "how's it going", "what step are you on"
+      "how much longer", "where are you", "how is it going", "how's it going", "what step are you on", "status",
+      "what's the status", "how far along are you", "are you done", "are you done yet", "is it done yet",
+      "how's it coming", "how is it coming along", "almost done", "found anything", "found anything yet",
+      "anything yet", "how's it looking", "how is it looking"
     ],
     "next": [
       "then", "and then", "after that", "afterwards", "after this", "when you're done", "when you are done",
       "once you're done", "once you are done"
+    ],
+    "filler": [
+      "uh", "um", "uhm", "er", "erm", "hmm", "so", "well", "okay", "ok", "please", "just", "now", "like", "alright",
+      "hey", "oh", "already", "huh", "uhh", "umm", "mm", "hm", "ah"
+    ],
+    "nod": ["yes", "yeah", "yep", "yup", "uh huh", "mhm", "mm hmm", "right", "okay", "ok", "sure", "got it", "i see", "cool", "nice", "true", "exactly", "alright", "oh", "ah", "interesting", "fine", "good", "okay then", "alright then"],
+    "cancel": [
+      "cancel", "cancel it", "cancel that", "cancel this", "cancel the task", "cancel the job", "cancel everything",
+      "abort", "abort it", "abort that", "scrap that", "scrap it", "kill it", "call it off"
+    ],
+    "resume": [
+      "continue", "go on", "keep going", "carry on", "resume", "go ahead", "proceed", "keep at it", "you can continue",
+      "pick it up again", "go back to it", "back to it", "finish it", "keep working", "continue where you stopped",
+      "continue where you left off", "carry on with it"
+    ],
+    "quiet": [
+      "be quiet", "quiet", "shut up", "stop talking", "hush", "silence", "no talking", "enough talking", "don't talk",
+      "dont talk", "stop speaking", "zip it", "shh", "shush", "pipe down"
     ]
   }
 }

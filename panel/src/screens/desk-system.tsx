@@ -60,7 +60,9 @@ export function ProjectAskingCard() {
     const { thread, works, reread } = useProjectWorks();
     const asking = (works ?? []).filter((work) => work.group === 'asking');
     useWidgetEmpty(asking.length === 0);
-    if (!thread || asking.length === 0) return null;
+    if (!thread) return null;
+    // On the grid it stays once it stood: it says it is empty (docs/plans/desk-widgets.md, «Loading, empty, error»).
+    if (asking.length === 0) return <p class="w-cap m-0">{tr.desk.askingEmpty}</p>;
     return (
         <div class="w-rows">
             {asking.map((work) => (
@@ -127,7 +129,8 @@ export function ProjectGoingCard() {
     const { thread, works } = useProjectWorks();
     const going = (works ?? []).filter((work) => work.group === 'going' || work.group === 'queued');
     useWidgetEmpty(going.length === 0);
-    if (!thread || going.length === 0) return null;
+    if (!thread) return null;
+    if (going.length === 0) return <p class="w-cap m-0">{tr.desk.goingEmpty}</p>;
     return <WorkRows thread={thread} works={going} note={(work) => progressLine(work) || kindWord(work.kind)} />;
 }
 

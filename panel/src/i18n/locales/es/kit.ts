@@ -10,9 +10,9 @@ const runs = (n: number) => (n === 1 ? 'en curso' : 'en curso');
 const words: PartialTranslation<typeof ru> = {
     faceLabel: (name: string, waiting: number, running: number) => {
         const parts: string[] = [];
-        if (waiting > 0) parts.push(`${things(waiting)} ${waits(waiting)}`);
-        if (running > 0) parts.push(`${waiting > 0 ? (running === 1 ? 'una' : running) : things(running)} ${runs(running)}`);
-        return parts.length ? `${name}. ${parts.join(', ')}. Abrir las tareas` : `${name}. Abrir las tareas`;
+        if (waiting > 0) parts.push(`${things(waiting)} ${waiting === 1 ? 'te espera' : 'te esperan'}`);
+        if (running > 0) parts.push(`${waiting > 0 ? (running === 1 ? 'una' : running) : things(running)} ${running === 1 ? 'en curso' : 'en curso'}`);
+        return parts.length ? `${name}. ${parts.join(', ')}. Ajustes rápidos` : `${name}. Ajustes rápidos`;
     },
     waitingWord: (n: number) => (n === 1 ? 'te espera' : 'te esperan'),
     runningWords: (n: number) => `${n} en curso`,

@@ -31,9 +31,10 @@
 .k-dev-more-t { font-size: 15px; line-height: 22px; font-weight: 500; color: var(--k-text); }
 .k-dev-more-s { font-size: 13px; line-height: 19px; color: var(--k-sub); }
 
-/* The face on top with the line about a device under it: the top bar grows by the line. */
-.k-face-box { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.k-shell:has(.k-dev-line) { --k-top-h: 88px; }
+/* The face on top with a device's dot beside it, in one row (owner 18.12, variant А): the top bar does not grow for it.
+   The dot hangs at the face's left as «ждёт вас» hangs at its right, so the face stays in the middle. */
+.k-face-box { position: relative; display: flex; align-items: center; }
+.k-face-box > .k-dev-line { position: absolute; right: calc(100% + 2px); top: 50%; translate: 0 -50%; }
 .k-dev-line {
     display: inline-flex;
     align-items: center;
@@ -54,6 +55,8 @@
 .k-dev-line:focus-visible { outline: none; box-shadow: var(--k-ring-strong); }
 .k-dev-line > .k-dot { width: 7px; height: 7px; }
 .k-dev-line-act { font-weight: 500; color: var(--k-text); }
+/* Only the dot, on every screen (owner 18.12): its words are the button's tip and its name. */
+.k-dev-line.k-dev-line { font-size: 0; gap: 0; min-width: 28px; min-height: 28px; padding: 0; justify-content: center; }
 
 /* The marks of a row in the list: «хаб», «Турбо», «слышит» and the state. */
 .k-dev-marks { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
@@ -104,7 +107,6 @@
 .k-speaker-foot { padding: 12px 16px 24px; text-align: center; font-size: 12px; line-height: 18px; color: var(--k-sub); }
 
 @media (max-width: 759px) {
-    .k-shell:has(.k-dev-line) { --k-top-h: calc(84px + env(safe-area-inset-top)); }
     .k-input.k-dev-digit { flex-basis: 40px; width: 40px; height: 52px; }
     .k-dev-mark { padding: 0 12px; }
     .k-dev-mark-name { display: none; }

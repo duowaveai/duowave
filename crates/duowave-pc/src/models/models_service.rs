@@ -27,8 +27,8 @@ use crate::config::{Config, TtsProvider, UniproxyMode};
 use crate::core::events::{Actor, EventBus, GatewayEvent};
 use crate::platform::http::ApiError;
 use crate::settings::definitions::{
-    MemoryTight, PanelMode, PendingWait, VoicePending, VoiceRecipe, ASR_MODEL, COMPUTER_SPEECH, LANGUAGE, MODE,
-    VOICE_CHOICE, VOICE_INPUT, VOICE_PENDING, VOICE_PROVIDER,
+    Dictation, DictationHearing, MemoryTight, PanelMode, PendingWait, VoicePending, VoiceRecipe, ASR_MODEL,
+    COMPUTER_SPEECH, DICTATION, LANGUAGE, MODE, VOICE_CHOICE, VOICE_INPUT, VOICE_PENDING, VOICE_PROVIDER,
 };
 use crate::settings::SettingsService;
 use crate::speech::asr::local::catalog as local_catalog;
@@ -158,10 +158,40 @@ pub trait Voice: Send + Sync {
 }
 
 /// The voice a computer speaks with in its household's language until its person picks one
-/// (docs/plans/onboarding-computer.md, part E, owner decision 11): Piper, for its light kit, and the voices of stage 0
-/// whose licence is CC0. The owner picks the defaults by listening; this is where they change.
-pub const DEFAULT_VOICES: &[(&str, &str, &str)] =
-    &[("ru", "piper-denis", "ru_RU-denis-medium"), ("en", "piper-en_US-mike-medium", "en_US-mike-medium")];
+/// (docs/plans/onboarding-computer.md, part E, owner decision 11; docs/plans/simpler-hub.md, 6c): Piper, for its light
+/// kit — a medium voice of the language and its country (60–100 MB, on the processor), the same on every computer.
+/// Russian Ирина and English Alba by the owner's word; Ukrainian Тетяна in high quality (109 MB). A language with no
+/// Piper voice speaks with Alba ([`FALLBACK_VOICE`]; today Filipino). The registry's ids
+/// (`piper-<locale>-<name>-<quality>`, rhasspy/piper-voices voices.json); Russian's is the showcase's card. The owner
+/// listens to the others before the release: this is where they change. A home that has its voice keeps it
+/// (`default_voice`): the table is read only when a computer has none yet.
+pub const DEFAULT_VOICES: &[(&str, &str, &str)] = &[
+    ("ru", "piper-irina", "ru_RU-irina-medium"),
+    ("en", "piper-en_GB-alba-medium", "en_GB-alba-medium"),
+    ("uk", "piper-uk_UA-tetiana-high", "uk_UA-tetiana-high"),
+    ("de", "piper-de_DE-thorsten-medium", "de_DE-thorsten-medium"),
+    ("es", "piper-es_ES-davefx-medium", "es_ES-davefx-medium"),
+    ("fr", "piper-fr_FR-siwis-medium", "fr_FR-siwis-medium"),
+    ("pt", "piper-pt_BR-faber-medium", "pt_BR-faber-medium"),
+    ("bn", "piper-bn_BD-google-medium", "bn_BD-google-medium"),
+    ("hi", "piper-hi_IN-priyamvada-medium", "hi_IN-priyamvada-medium"),
+    ("id", "piper-id_ID-news_tts-medium", "id_ID-news_tts-medium"),
+    ("tl", FALLBACK_VOICE.0, FALLBACK_VOICE.1),
+    ("tr", "piper-tr_TR-dfki-medium", "tr_TR-dfki-medium"),
+    ("ur", "piper-ur_PK-aegis_female-medium", "ur_PK-aegis_female-medium"),
+    ("vi", "piper-vi_VN-vais1000-medium", "vi_VN-vais1000-medium"),
+];
+
+/// The voice of a language that has no Piper voice of its own: Alba (en_GB).
+pub const FALLBACK_VOICE: (&str, &str) = ("piper-en_GB-alba-medium", "en_GB-alba-medium");
+
+/// A household language's default voice (model id, voice): its own from [`DEFAULT_VOICES`], else Alba.
+pub fn default_voice_for(language: &str) -> (&'static str, &'static str) {
+    DEFAULT_VOICES
+        .iter()
+        .find(|(code, ..)| *code == language)
+        .map_or(FALLBACK_VOICE, |(_, model_id, voice)| (*model_id, *voice))
+}
 
 /// One of the owner's own voices as its card needs it (the voice lab's voicesForCards).
 #[derive(Debug, Clone, PartialEq)]
@@ -900,7 +930,7 @@ impl ModelsService {
         self.events.on("computer-speech", move |event| {
             let GatewayEvent::SettingsChanged { key, user_id: None, .. } = &*event else { return };
             let Some(shop) = me.upgrade() else { return };
-            if key == COMPUTER_SPEECH.key {
+            if key == COMPUTER_SPEECH.key || key == DICTATION.key {
                 shop.apply_sides();
             } else if key == LANGUAGE.key || key == VOICE_INPUT.key {
                 tokio::spawn(async move { shop.default_voice().await });
@@ -913,12 +943,14 @@ impl ModelsService {
     }
 
     /// Where this computer hears and speaks (`computer_speech`): hearing through the internet rests the computer's
-    /// model out of memory, a voice through the internet gives the own voice's server its memory back. At the start
-    /// and on every change of the setting.
+    /// model out of memory, a voice through the internet gives the own voice's server its memory back. Dictation that
+    /// hears on this computer keeps the model in (the owner's dictation, 19.12: talk in the cloud put it to rest and
+    /// dictation said «not ready»). At the start and on every change of either setting.
     fn apply_sides(&self) {
         let sides = ComputerSpeech::read(&self.settings);
         if let Some(local) = &self.links.local_asr {
-            local.rest(sides.hearing == Side::Cloud);
+            let dictation: Dictation = self.settings.get(&DICTATION, None).unwrap_or_default();
+            local.rest(rests(sides.hearing, &dictation));
         }
         if let Some(tts) = &self.links.managed_tts {
             let cloud = self.links.voice.as_ref().is_some_and(|voice| voice.cloud_speaks());
@@ -957,10 +989,7 @@ impl ModelsService {
         {
             return;
         }
-        let Some((_, model_id, voice)) = DEFAULT_VOICES.iter().find(|(code, ..)| *code == language) else {
-            tracing::info!("tts: no default voice for {language}; the person picks one");
-            return;
-        };
+        let (model_id, voice) = default_voice_for(&language);
         // A voice of another language than Russian is the open registry's: read once, from where its file comes too.
         if let Err(error) = self.voice_models().await {
             tracing::warn!("tts: the voice catalog is not read: {}", error.message);
@@ -2711,6 +2740,35 @@ impl crate::speech::voice_service::VoiceCatalog for ModelsService {
 }
 
 #[cfg(test)]
+mod default_voices_tests {
+    use super::{default_voice_for, DEFAULT_VOICES, FALLBACK_VOICE};
+
+    /// The app's 14 languages (crates/duowave-base/src/locale): each has its default voice.
+    const LANGUAGES: [&str; 14] = ["ru", "en", "uk", "de", "es", "fr", "pt", "bn", "hi", "id", "tl", "tr", "ur", "vi"];
+
+    #[test]
+    fn every_language_of_the_app_has_a_voice_and_one_without_its_own_speaks_with_alba() {
+        assert_eq!(DEFAULT_VOICES.len(), LANGUAGES.len());
+        for language in LANGUAGES {
+            let (model_id, voice) = default_voice_for(language);
+            assert!(DEFAULT_VOICES.iter().any(|(code, ..)| *code == language), "{language}");
+            assert!(crate::models::model_files::safe_name(model_id), "{model_id}");
+            // A registry card's id is its file's name with «piper-» before it; Russian's is the showcase's.
+            if model_id != "piper-irina" {
+                assert_eq!(model_id, format!("piper-{voice}"), "{language}");
+            }
+            let quality = if language == "uk" { "-high" } else { "-medium" };
+            assert!(voice.ends_with(quality), "{language}: {voice}");
+        }
+        assert_eq!(default_voice_for("ru"), ("piper-irina", "ru_RU-irina-medium"));
+        assert_eq!(default_voice_for("uk"), ("piper-uk_UA-tetiana-high", "uk_UA-tetiana-high"));
+        assert_eq!(default_voice_for("en"), FALLBACK_VOICE);
+        assert_eq!(default_voice_for("tl"), FALLBACK_VOICE, "no Filipino voice: Alba");
+        assert_eq!(default_voice_for("ja"), FALLBACK_VOICE);
+    }
+}
+
+#[cfg(test)]
 mod tests {
     #[test]
     fn an_own_voice_offers_a_retake_for_every_other_model_here_and_says_why_when_it_cannot() {
@@ -2793,11 +2851,13 @@ mod tests {
         };
         // A recognition server runs GigaAM v4: it takes v3's place.
         assert_eq!(advised_ids(false, None), ["gigaam-v4", "gigaam-v4-ctc", "gigaam-multilingual-v2"]);
-        // This computer has no GGUF of v4 yet: v3 stays, and a model it cannot run is never advised.
-        let gigaam = ["gigaam-v3-e2e", "gigaam-v3-e2e-ctc", "gigaam-v3-rnnt", "gigaam-v3-ctc"];
+        // This computer runs v4 RNNT (a GGUF): it takes the RNNT v3s' place. v4 CTC has no GGUF: the CTC v3s stay, and
+        // a model it cannot run is never advised.
+        let gigaam = ["gigaam-v4", "gigaam-v3-e2e-ctc", "gigaam-v3-ctc"];
         assert_eq!(advised_ids(true, None), gigaam);
         assert_eq!(advised_ids(true, Some("ru")), gigaam);
-        assert_eq!(advised_ids(true, Some("en")), ["parakeet-v3"]);
+        // v4 knows English too: offered beside English's own model.
+        assert_eq!(advised_ids(true, Some("en")), ["gigaam-v4", "parakeet-v3"]);
         assert_eq!(advised_ids(true, Some("ja")), ["whisper-large-v3-turbo"]);
     }
 
@@ -3963,5 +4023,27 @@ mod tests {
         );
         assert_eq!(next_page(""), None);
         assert_eq!(day_and_month("not a date"), "Invalid Date");
+    }
+}
+
+/// Whether this computer's recognition model rests out of memory: talk hears through the internet, and dictation is
+/// off or hears through the internet too («Как в разговоре» does then).
+fn rests(talk: Side, dictation: &Dictation) -> bool {
+    let dictation_here = crate::dictation::hearing::resolve(dictation.hearing, talk) == DictationHearing::Home;
+    talk == Side::Cloud && !(dictation.on && dictation_here)
+}
+
+#[cfg(test)]
+mod rest_tests {
+    use super::*;
+
+    #[test]
+    fn the_model_rests_only_when_neither_talk_nor_dictation_hears_on_this_computer() {
+        let dictation = |on, hearing| Dictation { on, hearing, ..Dictation::default() };
+        assert!(rests(Side::Cloud, &dictation(false, DictationHearing::Home)));
+        assert!(rests(Side::Cloud, &dictation(true, DictationHearing::Cloud)));
+        assert!(!rests(Side::Cloud, &dictation(true, DictationHearing::Home)), "dictation here keeps it in");
+        assert!(!rests(Side::Here, &dictation(false, DictationHearing::Cloud)));
+        assert!(rests(Side::Cloud, &dictation(true, DictationHearing::Talk)), "as in talk hears in the cloud too");
     }
 }

@@ -18,10 +18,9 @@ const tl: PartialTranslation<typeof ru> = {
     title: 'Mga Setting',
     tabAccess: 'Access',
     tabLook: 'Itsura',
-
-    deskTitle: 'Desktop',
+    deskTitle: 'Desk',
     shortcutsBar: 'Shortcuts bar',
-    shortcutsBarAbout: 'mga icon ng app sa desktop, buksan sa isang tap',
+    shortcutsBarAbout: 'mga icon ng app sa Desk, bubksan sa isang tap',
     shortcutsBarOnPhrase: 'ipakita ang shortcuts',
     shortcutsBarOffPhrase: 'itago ang shortcuts',
 
@@ -140,6 +139,13 @@ const tl: PartialTranslation<typeof ru> = {
     changeAction: 'Palitan ang password',
     signOut: 'Mag-sign out',
     signOutEverywhere: 'Mag-sign out sa lahat',
+    tabPeople: 'Mga Tao',
+    tabOutside: 'Labas',
+    tabPermissions: 'Mga Pahintulot',
+    permissionsMissing: (n: number) => `Hindi allowed: ${n}`,
+    passwordTitle: 'Password',
+    signOutTitle: 'Saan ka nakalog-in',
+    signOutAbout: 'Maaaring nakabukas din ang Panel sa iba mong device. Ang “Mag-sign out sa lahat” ay magsasara nito sa lahat nang sabay-sabay.',
     // «Home networks» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'Mga network ng home',
     homeNetworksAbout:

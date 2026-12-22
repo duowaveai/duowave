@@ -33,6 +33,8 @@ const vi: PartialTranslation<typeof ru> = {
     keyPressSub: 'Nhấn Esc để hủy.',
     keyCancel: 'Hủy',
     keyDefault: (label: string) => `Về ${label}`,
+    keyTalk: 'Đây là phím để nói chuyện. Hãy chọn phím khác.',
+    keyMoved: (talk: string, key: string) => `${talk} đã là phím để nói chuyện, nên nhập bằng giọng nói sẽ nghe ${key}.`,
     keyTypes: (mac: boolean) =>
         mac
             ? 'Cần thêm ⌃, ⌥ hoặc ⌘ vào phím: nếu không nó sẽ gõ vào ô.'
@@ -52,6 +54,8 @@ const vi: PartialTranslation<typeof ru> = {
     languageHome: (name: string) => `Như ở Ngôi nhà (${name})`,
     languageHomeUnknown: 'Như ở Ngôi nhà',
     hearingTitle: 'Nhận bằng gì',
+    hearingTalk: 'Như khi nói chuyện',
+    hearingTalkSub: (cloud: boolean): string => (cloud ? 'Bây giờ đám mây nhận dạng, như khi bạn nói chuyện với Deevi.' : 'Bây giờ máy tính này nhận dạng, như khi bạn nói chuyện với Deevi.'),
     hearingHome: 'Trên máy tính này, không cần internet',
     hearingCloud: 'Đám mây',
     hearingCloudChip: 'Qua internet',
@@ -61,7 +65,7 @@ const vi: PartialTranslation<typeof ru> = {
     whyNotReady: 'Mô hình nhận dạng vẫn đang tải xuống hoặc đang mở.',
     whyNoCloud: 'Chưa thiết lập đám mây để nhận dạng.',
     setUpCloud: 'Thiết lập đám mây',
-    openHearing: 'Mở “Giọng nói và thính giác”',
+    openHearing: 'Mở “Nói chuyện và nhận dạng”',
     neverFallsBack: 'Nếu lựa chọn không nghe được, nhập bằng giọng nói sẽ báo và không bao giờ tự chuyển sang đám mây.',
 
     micTitle: 'Micrô',

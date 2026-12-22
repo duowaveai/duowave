@@ -52,10 +52,33 @@ pub type People = Arc<dyn Fn(Option<&str>) -> Principal + Send + Sync>;
 /// them by where the person talks now.
 pub type Ears = Arc<dyn Fn(&Origin) -> bool + Send + Sync>;
 
-/// The changes of a work after which its line is said (the panel's `SAID_ON`).
-const SAID_ON: &[&str] = &["ready", "unfinished", "failed", "done"];
+/// The changes of a work after which its line is said (the panel's `SAID_ON`). Every Thinking reads this one list: the
+/// computer's own had a copy without `held`, and the mouse's pause was never said there (finding 35 of
+/// docs/plans/continuous-talk-b9-fixes.md).
+pub const SAID_ON: &[&str] = &["ready", "unfinished", "failed", "done", "held"];
 /// The changes after which a waiting notice is no longer needed.
-const WITHDRAWN_ON: &[&str] = &["said", "decided", "stopped", "answered", "declined", "removed"];
+pub const WITHDRAWN_ON: &[&str] = &["said", "decided", "stopped", "answered", "declined", "removed", "resumed"];
+/// The changes after which a work's question waiting as a notice (`ask:<work>`, docs/plans/continuous-talk-b.md, Б3)
+/// is no longer to be said: it was answered or said, or the work ended, stopped or was put aside.
+pub const QUESTION_GONE_ON: &[&str] = &[
+    "answered",
+    "replied",
+    "later",
+    "declined",
+    "decided",
+    "said",
+    "reminded",
+    "stopped",
+    "interrupted",
+    "paused",
+    "ready",
+    "unfinished",
+    "failed",
+    "done",
+    "removed",
+    "closed",
+    "handed",
+];
 
 /// The talk layer behind the door.
 pub struct TalkThinking {
@@ -107,6 +130,15 @@ fn speaker(personas: &PersonaService) -> Option<String> {
     personas.chosen().and_then(|persona| persona.preset_id)
 }
 
+/// The phrase's language as it came through the door, decided once where it came in (layer 6 of
+/// docs/plans/continuous-talk-b9-fixes.md); a phrase that came with none is read by its text, once, here.
+pub fn language_of(phrase: &Phrase) -> String {
+    match phrase.lang.as_deref().and_then(crate::locale::normalize) {
+        Some(code) => code,
+        None => crate::locale::phrase::decide(None, None, None, &phrase.text).code,
+    }
+}
+
 /// The phrase as the talk layer takes it.
 pub fn turn_of(phrase: &Phrase) -> Turn {
     let activator = match phrase.opened {
@@ -136,7 +168,7 @@ pub fn turn_of(phrase: &Phrase) -> Turn {
         why,
         // The chat it was said in (a project's): the phrase's context carries it through the door.
         thread: phrase.context.thread.clone(),
-        language: Some(crate::locale::of_phrase(None, phrase.lang.as_deref(), &phrase.text)),
+        language: Some(language_of(phrase)),
         timer: None,
         role: None,
         household: false,
@@ -153,6 +185,8 @@ pub fn turn_of(phrase: &Phrase) -> Turn {
         origin,
         heard,
         voice: phrase.budget.voice,
+        // A phone as an ear and a station have no screen to look at: they hear the whole answer.
+        screen: phrase.place.kind == door::Kind::Computer && phrase.place.screen,
         fresh: phrase.context.fresh,
         tools: tools_kind(phrase.place.kind, &phrase.hands),
         files: Vec::new(),
@@ -185,7 +219,11 @@ fn work_of(parts: &Parts, id: &str) -> What {
 fn door_of(parts: &Parts, device: &str, event: TalkEvent) -> Vec<What> {
     match event {
         TalkEvent::Start { request, by } => vec![What::Begun { request, by: by.to_string() }],
-        TalkEvent::Phrase { text } => vec![What::say(text)],
+        TalkEvent::Phrase { text, written } => vec![What::say_written(text, written)],
+        TalkEvent::Details { written } => {
+            let text = crate::dialog::phrase_splitter::clean_for_speech(&written);
+            vec![What::Say { text, aloud: false, written: Some(written) }]
+        }
         TalkEvent::Tool { name } => vec![What::Wait { why: WaitWhy::Tool, expect_ms: None, name }],
         TalkEvent::Action { .. } => Vec::new(),
         TalkEvent::Done { said, ms, work, asks, remind, dropped, .. } => {
@@ -193,6 +231,8 @@ fn door_of(parts: &Parts, device: &str, event: TalkEvent) -> Vec<What> {
             if let Some(id) = &work {
                 whats.push(work_of(parts, id));
             }
+            // «Разговор» asked for in the turn (docs/plans/continuous-talk-b.md, Б2): before its end.
+            whats.extend(parts.talk.take_talk(device).map(|on| What::Talk { on }));
             if dropped {
                 whats.push(What::End { outcome: Outcome::Dropped, reason: None, said, ms, error: None });
                 return whats;
@@ -245,6 +285,47 @@ fn by_the_ear(work: &Work, ears: &Ears) -> bool {
     last.is_some_and(|(origin, _)| origin.name.is_some() && ears(origin))
 }
 
+/// The device of a work's last phrase: where a talk hears its question (docs/plans/continuous-talk-b.md, Б3).
+pub fn last_device(work: &Work) -> &str {
+    last_origin(work).device.as_str()
+}
+
+/// Where and how a work's last phrase came: its start, or the newest note.
+pub fn last_origin(work: &Work) -> &Origin {
+    work.notes
+        .iter()
+        .map(|note| (&note.origin, note.at))
+        .chain([(&work.origin, work.started_at)])
+        .max_by_key(|(_, at)| *at)
+        .map_or(&work.origin, |(origin, _)| origin)
+}
+
+/// A work's question asked while it acts, as a notice for the device where a talk stands (docs/plans/continuous-talk-b.md,
+/// Б3): `ask:<work>`, said when the device is free; said in full, it becomes the device's open question and the window
+/// opens for the answer (`ready`: a work's question). None — it asks nothing now, it was answered or said aloud
+/// already, or the work is over.
+pub fn question_notice(work: &Work, device: &str, speaker: Option<String>, expects: Expects) -> Option<Notice> {
+    let question = work
+        .question
+        .as_ref()
+        .filter(|question| question.kind.is_some() && question.outcome.is_none() && question.asked_at.is_none())?;
+    if work.ended() || question.text.trim().is_empty() {
+        return None;
+    }
+    Some(Notice {
+        notice: format!("ask:{}", work.id),
+        text: question.text.clone(),
+        speaker,
+        why: NoticeWhy::WorkQuestion,
+        work: Some(work.id.clone()),
+        question: Some(Why::Ready.as_str().to_string()),
+        urgency: Urgency::Now,
+        to: Some(door::Hint { device: Some(device.to_string()), ..door::Hint::default() }),
+        until: Some(question.until).filter(|until| *until > 0),
+        expects,
+    })
+}
+
 /// A work's «Готово» as a notice.
 fn notice_of(work: &Work, speaker: Option<String>) -> Option<Notice> {
     let line = work.result.as_ref().map(|result| result.line.clone()).filter(|line| !line.is_empty())?;
@@ -275,6 +356,37 @@ impl Inner {
             return;
         }
         let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
+        // The works' news where the person listens (docs/plans/continuous-talk-b9.md, step 5), by the ear whose
+        // phrase the work heard last, as its «Готово».
+        let me = Arc::downgrade(self);
+        let mut news = self.parts.talk.news_listen();
+        handle.spawn(async move {
+            use super::news::{notice_id, notice_of, NewsOut};
+            loop {
+                let out = match news.recv().await {
+                    Ok(out) => out,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+                };
+                let Some(inner) = me.upgrade() else { return };
+                match out {
+                    // Said by the ear that heard the phrase it answers (fix 18: a receipt answers the words placed, not
+                    // the work's last phrase).
+                    NewsOut::Say { device, work, text, to } => {
+                        if inner.parts.talk.works.get(&work).is_none() {
+                            continue;
+                        }
+                        if to.name.is_some() && (inner.ears)(&to) && to.device == device {
+                            let notice = notice_of(&device, &work, &text, speaker(&inner.personas));
+                            inner.send(Outside::new(Unasked::Notice(notice)));
+                        }
+                    }
+                    NewsOut::Withdraw { device } => {
+                        inner.send(Outside::new(Unasked::Withdraw { notice: notice_id(&device) }));
+                    }
+                }
+            }
+        });
         let me = Arc::downgrade(self);
         let mut changes = self.parts.talk.events.subscribe();
         handle.spawn(async move {
@@ -288,6 +400,16 @@ impl Inner {
                 // Which ear says a work's line is its last phrase's (`by_the_ear`), not the device it began on: a
                 // work begun on the computer is told on the person's phone while they talk there.
                 let GatewayEvent::WorkChanged { work, change, .. } = event.as_ref() else { continue };
+                if QUESTION_GONE_ON.contains(&change.as_str()) {
+                    inner.send(Outside::new(Unasked::Withdraw { notice: format!("ask:{work}") }));
+                }
+                // A work's question, where a talk stands (Б3): said when it comes.
+                if change == "asks" {
+                    if let Some(notice) = inner.question_of(work) {
+                        inner.send(Outside::new(Unasked::Notice(notice)));
+                    }
+                    continue;
+                }
                 if WITHDRAWN_ON.contains(&change.as_str()) {
                     inner.send(Outside::new(Unasked::Withdraw { notice: format!("work:{work}") }));
                     continue;
@@ -299,14 +421,28 @@ impl Inner {
                 if found.said_at.is_some() || !by_the_ear(&found, &inner.ears) {
                     continue;
                 }
-                if let Some(notice) = notice_of(&found, speaker(&inner.personas)) {
-                    // Through the outbox: its rules decide whether the window says it (always-on.md, section 5).
-                    if inner.parts.talk.door_says(&found, &notice.text, notice.question.is_some()) {
+                if let Some(mut notice) = notice_of(&found, speaker(&inner.personas)) {
+                    // Through the outbox: its rules decide whether the window says it (always-on.md, section 5); kept on
+                    // the work with its age, the station's (layer 5 of docs/plans/continuous-talk-b9-fixes.md).
+                    let (talk, device) = (&inner.parts.talk, last_device(&found));
+                    if let Some(until) = talk.door_line(&found, device, &notice.text, notice.question.is_some()) {
+                        notice.until = Some(until);
                         inner.send(Outside::new(Unasked::Notice(notice)));
                     }
                 }
             }
         });
+    }
+
+    /// A work's question as a notice, when its last phrase was this ear's and a talk stands there (Б3). The person
+    /// talks with it now: the outbox's quiet does not hold it back (at night the channel shows it instead).
+    fn question_of(&self, id: &str) -> Option<Notice> {
+        let work = self.parts.talk.works.get(id)?;
+        let device = last_device(&work);
+        if !by_the_ear(&work, &self.ears) || !self.parts.talk.talks_on(device) {
+            return None;
+        }
+        question_notice(&work, device, speaker(&self.personas), Expects::Free)
     }
 
     /// A turn on a device ended: the line it did not say comes once more.
@@ -317,9 +453,12 @@ impl Inner {
         if self.parts.talk.hushed() {
             return;
         }
-        if let Some(notice) = notice_of(&work, speaker(&self.personas)) {
-            self.send(Outside::new(Unasked::Notice(notice)));
-        }
+        let Some(mut notice) = notice_of(&work, speaker(&self.personas)) else { return };
+        // Said once more while it is not too old (layer 5): counted from when it was first meant.
+        let asks = notice.question.is_some();
+        let Some(until) = self.parts.talk.door_line(&work, device, &notice.text, asks) else { return };
+        notice.until = Some(until);
+        self.send(Outside::new(Unasked::Notice(notice)));
     }
 }
 
@@ -384,10 +523,21 @@ impl door::Thinking for TalkThinking {
                     cancel.cancel();
                 }
             }
+            // A work's question said in full in a talk (Б3): it waits for its answer there.
+            Told::Delivered { notice: Some(notice), outcome, device, .. } if notice.starts_with("ask:") => {
+                if outcome == Delivery::Said {
+                    inner.parts.talk.question_said_on(&notice["ask:".len()..], &device);
+                }
+            }
+            // What became of the works' news there (`talk.news`, layer 4).
+            Told::Delivered { notice: Some(notice), outcome, device, .. } if notice.starts_with("news:") => {
+                inner.parts.talk.news_told(&device, outcome);
+            }
             Told::Delivered { notice: Some(notice), outcome, device, .. } => {
                 let Some(id) = notice.strip_prefix("work:") else { return };
                 match outcome {
                     Delivery::Said => {
+                        inner.parts.talk.door_told(id, &device, super::ready::DoorTold::Said);
                         let _ = inner.parts.talk.said_on(id, &device);
                     }
                     Delivery::Cut | Delivery::Later | Delivery::Shown => {
@@ -397,12 +547,17 @@ impl door::Thinking for TalkThinking {
                             .unwrap_or_else(|poisoned| poisoned.into_inner())
                             .insert(device, id.to_string());
                     }
-                    Delivery::Dropped | Delivery::Other => {}
+                    // Stopped by hand: the line is over, whatever was heard of it (finding 43).
+                    Delivery::Stopped => inner.parts.talk.door_told(id, &device, super::ready::DoorTold::Said),
+                    // It waited past its age (layer 5): let go, its words stay in the chat.
+                    Delivery::Dropped => inner.parts.talk.door_told(id, &device, super::ready::DoorTold::Late),
+                    Delivery::Other => {}
                 }
             }
             Told::NoAnswer { question } => {
                 tracing::debug!(target: "talk", "the window for «{question}» closed with no answer");
             }
+            Told::Talk { device, on } => inner.parts.talk.talk_stands(&device, on),
             Told::HandsDone { .. } | Told::Delivered { .. } | Told::Said { .. } | Told::Unknown => {}
         }
     }
@@ -819,6 +974,7 @@ mod tests {
             turn: "t-1".into(),
             text: "и ещё юань".into(),
             lang: None,
+            lang_from: None,
             alts: Vec::new(),
             who: Who::default(),
             to: To { agent: Some("butler:otto".into()), by: By::Word, name: Some("Отто".into()), part: None },

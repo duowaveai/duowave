@@ -35,6 +35,8 @@
   "whole_answer": "La réponse complète",
   "panel_shows_this": "Le tableau de bord affiche cette carte en entier.",
   "time_s_up": "Le temps est écoulé",
+  "not_finished": "Pas terminé",
+  "on_hold": "En pause",
   "paused_left_left": "En pause, {left} restantes",
   "name_timer": "Le minuteur « {name} »",
   "timer_for_duration": "Minuteur de {duration}",
@@ -63,6 +65,8 @@
   "run_command": "exécuter une commande",
   "allowed_without_asking": "Autorisé sans demander : {what}",
   "not_allowed_by": "Non autorisé par « Ce qu'il peut faire » : {what}",
+  "allowed_without_asking_plain": "Autorisé sans demander.",
+  "not_allowed_by_plain": "Non autorisé par « Ce qu'il peut faire ».",
   "agent_was_disconnected": "L'agent a été déconnecté.",
   "agent_took_more": "L'agent a mis plus de trois heures à répondre.",
   "agent_does_not": "L'agent ne répond pas à son adresse.",
@@ -153,7 +157,7 @@
   "work_request_or": "Un travail, une requête ou un dossier est requis.",
   "only_home_s": "Seul l'administrateur de la maison peut voir ce parcours.",
   "there_is_no_such_chat": "Cette discussion n'existe pas.",
-  "to_desk": "Vers le bureau",
+  "to_desk": "Vers le Desk",
   "turn_on": "Activer",
   "apply": "Appliquer",
   "try_it_on": "Essayer",
@@ -340,5 +344,8 @@
   "dangerous_git_or": "Une commande git ou rm dangereuse",
   "sends_files_out": "Envoie des fichiers à l'extérieur",
   "same_command_fails": "La même commande échoue plus de cinq fois de suite",
-  "there_is_no_such_rule": "Cette règle n'existe pas."
+  "there_is_no_such_rule": "Cette règle n'existe pas.",
+  "system_cannot": "Ce système ne sait pas faire cela.",
+  "claude_session_is_open": "La session est toujours ouverte là où elle a commencé. Continuez-la là-bas.",
+  "no_terminal": "Impossible d'ouvrir le terminal : {error}"
 }

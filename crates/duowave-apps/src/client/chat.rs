@@ -180,6 +180,14 @@ pub struct LineView {
     /// lines and a work's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thought: Option<Value>,
+    /// What the voice said of the character's answer, apart from `text`, which the chat shows: a screen's answer says
+    /// only its first part (dialog/voice_part.rs). None on old lines, a station's and a typed question's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voice: Option<String>,
+    /// What became of a person's words said into a work (docs/plans/continuous-talk-b9.md, step 5): `accepted`,
+    /// `placed` (a step of its plan), `done`. None — words for no work, or an old line.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub went: Option<&'static str>,
     /// The request of a phrase or its answer: «Шаги ответа» read its steps, «Все шаги» its course.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub request: Option<String>,
@@ -604,6 +612,10 @@ fn draw(
     };
     let me = principal.name.clone();
     let titled = |app: &str| app_title(workshop.host(), app);
+    // What became of the person's words said into a work (docs/plans/continuous-talk-b9.md, step 5), by request.
+    let requests: std::collections::HashSet<String> =
+        found.iter().filter(|line| line.who == Who::Person).filter_map(|line| line.request.clone()).collect();
+    let went = talk.went_of(&requests);
     found
         .iter()
         .map(|line| {
@@ -679,7 +691,7 @@ fn draw(
                 .then(|| line.device.as_deref().and_then(|device| stations.find(device)).map(|station| station.name))
                 .flatten();
             let by = line.said_by.clone().filter(|by| line.who == Who::Person && *by != me);
-            let (via, thought) = meta_of(&titled, line);
+            let (via, thought, voice) = meta_of(&titled, line);
             LineView {
                 id: line.id,
                 at: line.at,
@@ -691,6 +703,13 @@ fn draw(
                 card,
                 via,
                 thought,
+                voice,
+                went: line
+                    .request
+                    .as_ref()
+                    .filter(|_| line.who == Who::Person)
+                    .and_then(|request| went.get(request))
+                    .map(|went| went.as_str()),
                 request: line.request.clone(),
             }
         })
@@ -704,12 +723,18 @@ fn app_title(plugins: &PluginHost, app: &str) -> Option<String> {
 }
 
 /// What a line keeps of how it came and who thought it (docs/plans/landing-chat-tasks.md, §1): a person's `via`, the
-/// character's `thought`, an app's id turned into its title now. A line with none has neither.
-fn meta_of(titled: &dyn Fn(&str) -> Option<String>, line: &Message) -> (Option<String>, Option<Value>) {
-    let Some(meta) = line.meta.as_ref() else { return (None, None) };
+/// character's `thought`, an app's id turned into its title now, and what the voice said of the answer. A line with
+/// none has none of them.
+fn meta_of(titled: &dyn Fn(&str) -> Option<String>, line: &Message) -> (Option<String>, Option<Value>, Option<String>) {
+    let Some(meta) = line.meta.as_ref() else { return (None, None, None) };
     let via = meta.get("via").and_then(Value::as_str).filter(|_| line.who == Who::Person).map(str::to_string);
-    let thought = meta.get("by").filter(|_| line.who == Who::Character).map(|_| {
+    let character = line.who == Who::Character;
+    let voice = meta.get("voice").and_then(Value::as_str).filter(|_| character).map(str::to_string);
+    let thought = meta.get("by").filter(|_| character).map(|_| {
         let mut thought = meta.clone();
+        if let Some(fields) = thought.as_object_mut() {
+            fields.remove("voice");
+        }
         if thought.get("kind").and_then(Value::as_str) == Some("app") {
             let app = thought.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
             if let Some(title) = titled(&app) {
@@ -718,7 +743,7 @@ fn meta_of(titled: &dyn Fn(&str) -> Option<String>, line: &Message) -> (Option<S
         }
         thought
     });
-    (via, thought)
+    (via, thought, voice)
 }
 
 /// A card under an answer as this client draws it (docs/architecture/cards.md): its parts, an app's title and place
@@ -1270,13 +1295,23 @@ mod tests {
     fn a_line_gives_its_said_mark_and_who_thought_it() {
         let plugins = |_: &str| -> Option<String> { None };
         let said = line_with(Who::Person, None, Some(json!({ "via": "voice" })));
-        assert_eq!(meta_of(&plugins, &said), (Some("voice".into()), None));
+        assert_eq!(meta_of(&plugins, &said), (Some("voice".into()), None, None));
         let thought = json!({ "by": "cloud", "kind": "model", "name": "claude-haiku-5-5" });
         let answer = line_with(Who::Character, None, Some(thought.clone()));
-        assert_eq!(meta_of(&plugins, &answer), (None, Some(thought)));
+        assert_eq!(meta_of(&plugins, &answer), (None, Some(thought.clone()), None));
         let app = json!({ "by": "own", "kind": "app", "name": "not-installed" });
         assert_eq!(meta_of(&plugins, &line_with(Who::Character, None, Some(app.clone()))).1, Some(app), "the id stays");
-        assert_eq!(meta_of(&plugins, &line_with(Who::Character, None, None)), (None, None));
+        assert_eq!(meta_of(&plugins, &line_with(Who::Character, None, None)), (None, None, None));
+        // What the voice said of an answer (dialog/voice_part.rs) is a field of its own, out of `thought`.
+        let mut voiced = thought.clone();
+        voiced["voice"] = json!("Нашла три рейса. Подробности в чате.");
+        let answer = line_with(Who::Character, None, Some(voiced));
+        assert_eq!(
+            meta_of(&plugins, &answer),
+            (None, Some(thought), Some("Нашла три рейса. Подробности в чате.".into()))
+        );
+        let only = line_with(Who::Character, None, Some(json!({ "voice": "Готово." })));
+        assert_eq!(meta_of(&plugins, &only), (None, None, Some("Готово.".into())));
     }
 
     /// docs/plans/mcp-apps.md, stage 2: a window's line opens its view while it is open; once it is gone (closed, an

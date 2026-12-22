@@ -71,16 +71,14 @@ impl TalkLayer {
             ],
             "yes": "allow",
         });
-        let mut plan = work.plan.clone().unwrap_or_else(|| Plan {
-            entries: Vec::new(),
-            sub: None,
-            from: PlanFrom::Hub,
-            done: 0,
-            total: 0,
-            at: 0,
-        });
+        let mut plan = work.plan.clone().unwrap_or_else(|| Plan::empty(PlanFrom::Hub, 0));
         if !plan.entries.iter().any(|known| known.hub) {
-            plan.entries.push(PlanEntry { text: entry.clone(), state: EntryState::Pending, hub: true });
+            let n = plan.next_n();
+            plan.entries.push(PlanEntry {
+                hub: true,
+                n: Some(n),
+                ..PlanEntry::new(entry.clone(), EntryState::Pending)
+            });
             plan.total += 1;
         }
         plan.at = now_ms();

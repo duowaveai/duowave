@@ -204,8 +204,10 @@ events! {
         #[serde(default, skip_serializing_if = "Option::is_none")] language: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")] timers: Vec<serde_json::Value>,
         #[serde(default, skip_serializing_if = "Option::is_none")] session: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] part: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] went: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] shown: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")] muted: bool,
     }
     WorkChanged = "work.changed" {
         work: String,

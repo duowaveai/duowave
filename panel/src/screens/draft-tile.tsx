@@ -93,7 +93,7 @@ function Outline({ drawing, working }: { drawing: boolean; working: boolean }) {
 
 /** Внутри готовой плитки — пример: виджет черновика на примере данных; черновик колонки — после вопроса. */
 /** Пример черновика, как он встанет на стол: и в плитке стола, и в карточке чата (screens/chat.tsx). */
-export function Example({ draft }: { draft: DraftView }) {
+export function Example({ draft, onLarge }: { draft: DraftView; onLarge?: (large: boolean) => void }) {
     const [code, setCode] = useState<string | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const voice = madeByVoice(draft.id) || draft.meta.by === 'voice';
@@ -112,7 +112,16 @@ export function Example({ draft }: { draft: DraftView }) {
             .catch((e) => setProblem(problemOf(e)));
     }, [draft.id, draft.version, draft.meta.updated, file]);
     // Без окошка — карточка, если она есть (её рисует пульт), иначе фразы навыка.
-    if (!hasPanel) return <DraftCardPreview id={draft.id} nonce={draft.meta.updated} trying={{ example: true }} fallback={<Phrases draft={draft} />} />;
+    if (!hasPanel)
+        return (
+            <DraftCardPreview
+                id={draft.id}
+                nonce={draft.meta.updated}
+                trying={{ example: true }}
+                onWidget={onLarge && ((widget) => onLarge(widget.size === 'large'))}
+                fallback={<Phrases draft={draft} />}
+            />
+        );
     if (problem) return <p class="w-cap m-0">{problem}</p>;
     if (!code) return <p class="w-cap m-0">{voice ? byMode(tr.drafts.askedSpeakerLoading, tr.drafts.askedVoiceLoading) : tr.drafts.loadingExample}</p>;
     return <DraftWidgetPreview id={draft.id} nonce={draft.meta.updated} code={code} trying={{ example: true }} bare />;
@@ -349,19 +358,5 @@ export function DraftTile({ draft, more }: { draft: DraftView; more: number }) {
                 </p>
             )}
         </div>
-    );
-}
-
-/** «Новый виджет» — пунктирная плитка: открывает «+». Рядом с черновиком — меньше: она сдвигается дальше. */
-export function AddTile({ onAdd, small }: { onAdd: () => void; small?: boolean }) {
-    useVoiceAction(tr.drafts.voice.newWidget, onAdd);
-    return (
-        <button class={`desk-add-tile${small ? ' is-small' : ''}`} onClick={onAdd}>
-            <span class="flex items-center gap-6">
-                <IconPlus size={16} />
-                {tr.drafts.newWidget}
-            </span>
-            {!small && <span class="w-cap">{tr.drafts.newWidgetCap}</span>}
-        </button>
     );
 }

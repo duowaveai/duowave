@@ -15,7 +15,7 @@ const uk: PartialTranslation<typeof ru> = {
     setupCode: 'Код налаштування',
     setupCodeHint: 'Знайдіть рядок «перша настройка панелі» в журналі DuoWave. На Mac він лежить у logs/duowave.log, у Docker його показує docker compose logs gateway.',
     setupCodeHintStation: (address: string) =>
-        `Його показав установник наприкінці встановлення на колонку. Якщо код втрачено, виконайте в Терміналі комп’ютера: ssh -p 2222 root@${address} "grep 'первая настройка' /data/opt/duowave/gateway/gateway.log | tail -n 1"`,
+        `Його показав установник наприкінці встановлення на колонку. Якщо код втрачено, виконайте в Терміналі комп’ютера: ssh -p 2222 root@${address} "grep 'first panel setup' /data/opt/duowave/gateway/gateway.log | tail -n 1"`,
     name: 'Ім’я',
     adminPassword: 'Пароль адміністратора',
     password: 'Пароль',

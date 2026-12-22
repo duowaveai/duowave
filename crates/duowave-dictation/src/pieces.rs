@@ -171,6 +171,15 @@ impl Cutter {
     }
 }
 
+/// A piece of sound cut elsewhere (the talk's ear cuts by level), from a short lead-in before its first speech on. None:
+/// no speech in it — a click, a breath, a tone. A recognition model given such a sound makes words up.
+pub fn voiced(vad: &dyn VadEngine, pcm: &[i16]) -> Option<Vec<i16>> {
+    let whole = Cutting { pause: Duration::MAX, longest: Duration::MAX, ..Cutting::default() };
+    let mut cutter = Cutter::new(vad, whole);
+    cutter.push(pcm);
+    cutter.finish().map(|piece| piece.pcm)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -188,6 +197,82 @@ pub(crate) mod tests {
 
     pub(crate) fn energy() -> EnergyVadEngine {
         EnergyVadEngine::new(-45.0)
+    }
+
+    #[test]
+    fn a_piece_cut_elsewhere_begins_with_its_voice_and_one_without_is_none() {
+        let lead = samples(Cutting::default().lead_in);
+        let piece = voiced(&energy(), &[silence(1500), tone(800), silence(400)].concat()).expect("a voice");
+        let kept = piece.len() - samples(Duration::from_millis(1200));
+        assert!(kept <= lead + 1024 && kept + 1024 >= lead, "a short lead-in before it: {kept}");
+        assert_eq!(voiced(&energy(), &silence(900)), None);
+        assert_eq!(voiced(&energy(), &[silence(500), tone(40), silence(400)].concat()), None, "a click");
+    }
+
+    /// Finding 52 of docs/plans/continuous-talk-b9-fixes.md: GigaAM v4 reads our «слушаю» tone as «Да.», a click and a
+    /// breath as «Okay.». Silero hears no voice in any of them.
+    #[cfg(feature = "silero")]
+    #[test]
+    fn silero_hears_no_voice_in_our_tone_a_click_or_a_breath() {
+        let silero = silero();
+        let wav = include_bytes!("../sounds/marimba_start.wav");
+        let data = wav.windows(4).position(|at| at == b"data").expect("its data") + 8;
+        let channels = usize::from(u16::from_le_bytes([wav[22], wav[23]]));
+        let rate = u32::from_le_bytes([wav[24], wav[25], wav[26], wav[27]]) as f64;
+        let sound: Vec<i16> =
+            wav[data..].chunks_exact(2 * channels).map(|frame| i16::from_le_bytes([frame[0], frame[1]])).collect();
+        let at = |i: usize| sound.get((i as f64 * rate / 16_000.0) as usize).copied().unwrap_or(0);
+        // A hiss, the same each time (a linear congruential generator).
+        let mut seed = 1u32;
+        let mut hiss = |loud: f64| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (f64::from(seed as i32) / f64::from(i32::MAX) * loud * 32_767.0) as i16
+        };
+        let room = 0.0015;
+        for quieter in [1, 3, 10] {
+            let tone: Vec<i16> = (0..19_200).map(|i| (at(i) / quieter).saturating_add(hiss(room))).collect();
+            assert_eq!(voiced(&silero, &tone).map(|voice| voice.len()), None, "our tone / {quieter}");
+        }
+        let click: Vec<i16> = (0..19_200)
+            .map(|i| {
+                hiss(if (11_200..12_800).contains(&i) { 0.2 * (-f64::from(i - 11_200) / 200.0).exp() } else { room })
+            })
+            .collect();
+        assert_eq!(voiced(&silero, &click).map(|voice| voice.len()), None, "a click");
+        let breath: Vec<i16> = (0..19_200)
+            .map(|i| match i {
+                8_000..14_400 => hiss(0.03 * (std::f64::consts::PI * f64::from(i - 8_000) / 6_400.0).sin()),
+                _ => hiss(room),
+            })
+            .collect();
+        assert_eq!(voiced(&silero, &breath).map(|voice| voice.len()), None, "a breath");
+    }
+
+    #[cfg(feature = "silero")]
+    fn silero() -> duowave_hearing::vad::silero_vad::SileroVadEngine {
+        let model = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/silero_vad.onnx");
+        duowave_hearing::vad::silero_vad::SileroVadEngine::load(&model).expect("the model in assets/ loads")
+    }
+
+    /// A hand check on real speech: how much of each WAV file named in VOICED_WAVS (paths split by `:`) is kept.
+    ///
+    /// VOICED_WAVS=a.wav:b.wav cargo test -p duowave-dictation --features silero --lib voiced -- --ignored --nocapture
+    #[cfg(feature = "silero")]
+    #[test]
+    #[ignore = "a hand check: VOICED_WAVS names 16 kHz mono 16-bit WAV files"]
+    fn voiced_of_the_wav_files_named() {
+        let silero = silero();
+        let paths = std::env::var("VOICED_WAVS").expect("VOICED_WAVS names the files");
+        for path in paths.split(':').filter(|path| !path.is_empty()) {
+            let wav = std::fs::read(path).expect("the file");
+            let data = wav.windows(4).position(|at| at == b"data").expect("its data") + 8;
+            let pcm: Vec<i16> = wav[data..].chunks_exact(2).map(|at| i16::from_le_bytes([at[0], at[1]])).collect();
+            for quieter in [1, 4, 16, 40] {
+                let pcm: Vec<i16> = pcm.iter().map(|sample| sample / quieter).collect();
+                let kept = voiced(&silero, &pcm).map(|voice| voice.len() / 16);
+                println!("{path} / {quieter}: {} ms, kept {kept:?}", pcm.len() / 16);
+            }
+        }
     }
 
     fn cut_all(cutter: &mut Cutter, parts: &[Vec<i16>]) -> Vec<Piece> {

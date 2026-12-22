@@ -54,7 +54,6 @@ const id: PartialTranslation<typeof ru> = {
     handing: 'Mengirim…',
     redo: 'Ulangi',
     newWidget: 'Widget baru',
-    newWidgetCap: 'katakan apa yang mau ditampilkan, nanti saya gambar',
 
     // draft-preview
     callFailed: (fn: string) => `${fn} gagal`,

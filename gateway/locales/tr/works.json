@@ -35,6 +35,8 @@
   "whole_answer": "Cevabın tamamı",
   "panel_shows_this": "Bu kartı Panel tam olarak gösterir.",
   "time_s_up": "Süre doldu",
+  "not_finished": "Tamamlanmadı",
+  "on_hold": "Beklemede",
   "paused_left_left": "Duraklatıldı, {left} kaldı",
   "name_timer": "«{name}» zamanlayıcısı",
   "timer_for_duration": "{duration} için zamanlayıcı",
@@ -63,6 +65,8 @@
   "run_command": "komut çalıştır",
   "allowed_without_asking": "Sormadan izinli: {what}",
   "not_allowed_by": "“Neler yapabilir” ayarıyla izinli değil: {what}",
+  "allowed_without_asking_plain": "Sormadan izinli.",
+  "not_allowed_by_plain": "“Neler yapabilir” ayarıyla izinli değil.",
   "agent_was_disconnected": "Ajanın bağlantısı kesildi.",
   "agent_took_more": "Ajan cevap vermek için üç saatten fazla bekletti.",
   "agent_does_not": "Ajan kendi adresinde cevap vermiyor.",
@@ -340,5 +344,8 @@
   "dangerous_git_or": "Tehlikeli bir git veya rm komutu",
   "sends_files_out": "Dosyaları dışarı gönderiyor",
   "same_command_fails": "Aynı komut art arda beşten fazla kez başarısız oluyor",
-  "there_is_no_such_rule": "Böyle bir kural yok."
+  "there_is_no_such_rule": "Böyle bir kural yok.",
+  "system_cannot": "Bu sistem bunu yapamaz.",
+  "claude_session_is_open": "Oturum başladığı yerde hâlâ açık. Orada devam edin.",
+  "no_terminal": "Terminal açılamadı: {error}"
 }

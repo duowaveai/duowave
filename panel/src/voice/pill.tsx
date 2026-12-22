@@ -18,6 +18,8 @@ import { KCloud, KHome } from '../kit/icons';
 import { useMediaUrl } from '../ui/media';
 import { type Notch, islandTop, lineBox, rowKeys, shoulderOf } from './pill-model';
 import { ISLAND_SPRINGS, POP, type Spring, SpringValue, springKeyframes } from './spring';
+import { ScreenOrb } from '../kit/screen-orb';
+import { SCREEN_NAME } from './touch';
 import '../ui/pill.css';
 
 export type { Notch } from './pill-model';
@@ -39,8 +41,8 @@ const MARK_STATE: Record<PillFace, DiviState> = {
 
 export interface PillButton {
     label: string;
-    /** lime — главное действие (одно на пилюлю), dark — остальные, stop — «Стоп» с квадратиком. */
-    tone?: 'lime' | 'dark' | 'stop';
+    /** lime — главное действие (одно на пилюлю), dark — остальные, stop — «Стоп» с квадратиком, screen — синяя ScreenWave. */
+    tone?: 'lime' | 'dark' | 'stop' | 'screen';
     act?: () => void;
     disabled?: boolean;
 }
@@ -94,7 +96,12 @@ export interface PillView {
     note?: string;
     /** Кружок состояния работы справа (16.12, «Управление экраном»): синий идёт, янтарный ждёт, зелёный готово,
      * красный сбой. */
-    status?: 'acting' | 'waiting' | 'held' | 'done' | 'failed';
+    status?: 'acting' | 'waiting' | 'paused' | 'held' | 'done' | 'failed';
+    /**
+     * ScreenWave's own look (docs/plans/screenwave-look.md, decision 2): a blue edge and its mark in place of ДиВи;
+     * amber while a «да» waits, grey on a pause, the lime check when done.
+     */
+    screen?: 'listen' | 'act' | 'wait' | 'pause' | 'done';
     close?: () => void;
     rows: PillRow[];
     /** Нажатие на ДиВи или на текст без кнопок: окно DuoWave. */
@@ -207,6 +214,16 @@ function Face({ face, ring, open, quiet }: { face: PillFace; ring?: number; open
     );
 }
 
+/** ScreenWave's mark and name, on the left of the island while the mode works. */
+function ScreenMark() {
+    return (
+        <span class="vpill-agent is-screen">
+            <ScreenOrb size={20} class="vpill-screen-mark" />
+            <span class="vpill-agent-name">{SCREEN_NAME}</span>
+        </span>
+    );
+}
+
 function AgentMark({ agent }: { agent: PillAgent }) {
     return (
         <span class="vpill-agent">
@@ -264,6 +281,7 @@ function Buttons({ items, note }: { items: PillButton[]; note?: string }) {
                     }}
                 >
                     {item.tone === 'stop' && <span class="vpill-stop" aria-hidden="true" />}
+                    {item.tone === 'screen' && <ScreenOrb size={16} />}
                     {item.label}
                 </button>
             ))}
@@ -535,18 +553,21 @@ export function Pill({
     // pieces beside the island, outside it, since it clips what crosses its edge; useShape sizes and places them. Both
     // are the right one, its black side against the island; the left one is mirrored (useShape), so that each starts
     // at the island's edge (see useShape).
+    // ScreenWave's edge goes on along their curve, as the island's runs down its sides and round its corners
+    // (fix 10 of docs/plans/continuous-talk-b9-fixes.md): one outline of what is seen, in its colour.
+    const screenEdge = !leaving && shown?.screen ? ` is-screen is-screen-${shown.screen}` : '';
+    const shoulder = (ref: typeof shoulderLeft) => (
+        <span ref={ref} class={`vpill-shoulder${screenEdge}`} aria-hidden="true">
+            <svg viewBox="0 0 10 10" preserveAspectRatio="none">
+                <path d="M10 0H0V10A10 10 0 0 1 10 0Z" />
+                {screenEdge && <path class="vpill-shoulder-edge" d="M0 10A10 10 0 0 1 10 0" />}
+            </svg>
+        </span>
+    );
     const shoulders = atNotch && (
         <>
-            <span ref={shoulderLeft} class="vpill-shoulder" aria-hidden="true">
-                <svg viewBox="0 0 10 10" preserveAspectRatio="none">
-                    <path d="M10 0H0V10A10 10 0 0 1 10 0Z" />
-                </svg>
-            </span>
-            <span ref={shoulderRight} class="vpill-shoulder" aria-hidden="true">
-                <svg viewBox="0 0 10 10" preserveAspectRatio="none">
-                    <path d="M10 0H0V10A10 10 0 0 1 10 0Z" />
-                </svg>
-            </span>
+            {shoulder(shoulderLeft)}
+            {shoulder(shoulderRight)}
         </>
     );
     const box = {
@@ -649,14 +670,14 @@ export function Pill({
         </span>
     );
 
-    const left = shown.agent ? <AgentMark agent={shown.agent} /> : shown.face ? <Face face={shown.face} ring={shown.ring} open={shown.open} /> : <span />;
+    const left = shown.screen ? <ScreenMark /> : shown.agent ? <AgentMark agent={shown.agent} /> : shown.face ? <Face face={shown.face} ring={shown.ring} open={shown.open} /> : <span />;
 
     const more = atNotch && shown.more && shown.more.count > 0 ? shown.more : null;
     return (
         <>
             <section
                 ref={section}
-                class={`vpill is-${place}${shape}${motion}${leaving ? ' is-line' : expanded ? ' is-open' : ''}`}
+                class={`vpill is-${place}${shape}${motion}${leaving ? ' is-line' : expanded ? ' is-open' : ''}${shown.screen ? ` is-screen is-screen-${shown.screen}` : ''}`}
                 style={box}
                 aria-live="polite"
                 {...hover}
@@ -790,6 +811,8 @@ function useShape(
                     const seen = Math.max(0, 1 - off / 3);
                     const size = shoulderOf(height);
                     const half = Math.max(1, width) / 2;
+                    // ScreenWave's edge leaves the island's side where the shoulder's curve takes it (ui/pill.css).
+                    element.style.setProperty('--shoulder', `${(size * seen).toFixed(2)}px`);
                     // Each piece starts at the island's edge and goes outwards; the left one by a mirror. WebKit draws
                     // a small SVG from where it starts and cuts its width to whole pixels: the left piece, drawn
                     // from its outer side, ended a pixel short of the island and a light line stood between them

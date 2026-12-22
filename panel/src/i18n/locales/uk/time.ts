@@ -1,0 +1,37 @@
+// Ukrainian: a draft by scripts/i18n/draft-panel.mjs from en/time.ts (a person who checked it writes «// checked» here).
+import type { PartialTranslation } from '../../types';
+import type ru from '../ru/time';
+
+const words: PartialTranslation<typeof ru> = {
+    picture: 'День удома з тихими годинами',
+    night: 'Тихо',
+    day: 'DuoWave може заговорити першим',
+    dayAll: 'Тихих годин немає',
+    fromChip: 'З',
+    toChip: 'До',
+    fromLabel: 'Початок тихих годин',
+    toLabel: 'Кінець тихих годин',
+    now: (time: string) => `Зараз ${time}`,
+    quiet: 'Тихі години',
+    quietAbout: 'У цей час DuoWave та агенти самі не говорять, лише відповідають. Новини зачекають до ранку.',
+    quietOff: 'Вимкнено: DuoWave та агенти можуть заговорити будь-коли.',
+    when: 'Коли тихо',
+    until: 'до',
+    zone: 'Часовий пояс',
+    zoneAbout: 'За ним ідуть тихі години, розклади, нічна робота та час у відповідях.',
+    zoneOwn: 'Як на цьому комп’ютері',
+    zoneOwnStation: 'Як на колонці',
+    zoneNone: 'Не вибрано',
+    zoneNoneAbout: 'Цей комп’ютер не повідомив свого поясу. Виберіть місто чи країну, де ваш дім.',
+    zonePick: 'Вибрати часовий пояс',
+    zoneSearch: 'Місто або країна',
+    zoneNotFound: 'Нічого не знайдено. Спробуйте країну або більше місто.',
+    zoneMore: (n: number) => `Показано перші ${n}. Уточніть пошук.`,
+    nightWork: 'Нічна робота',
+    nightAbout: 'ДіВі впорядковує пам’ять і уроки, поки ви спите.',
+    schedule: 'Розклад',
+    toTime: 'Тихі години та розклад',
+    toTimeSub: 'Коли агент мовчить, його стеження, нагадування та завдання за часом',
+};
+
+export default words;

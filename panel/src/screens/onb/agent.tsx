@@ -1,116 +1,139 @@
-// Первые шаги компьютера → «Агент» (docs/plans/own-agent/home-agent.md, этап 1, решение 12): только на Mac, где шлюз
-// запускает встроенного агента; иначе шага нет (screens/onb/steps.ts, `computerSteps`). Машины две
-// (docs/plans/own-agent/light-box-build.md, этап 6): Hermes уже выбран, лёгкий агент — по выбору, и под ним четыре
-// пункта до кнопки. Повторное нажатие снимает выбор. «Дальше» выбирает машину, включает агента и сразу идёт дальше:
-// машина скачивается в фоне, её не ждём. «Позже» — дальше без агента. Шлюз постарше машин не называет: тогда один
-// вариант «Включить агента», как раньше. Сменить машину потом можно на странице «Агент» (screens/set/agent.tsx).
+// One onboarding → «Ещё можно» → the agent's window (docs/plans/simpler-hub.md, decisions 26 and 37). It opens over the
+// onboarding from the agent's card. The simple agent is built into the hub and is always on as the backup. On a Mac in
+// the app the light agent and Hermes stand under it, each with its RAM; nothing downloads until «Установить», which
+// runs today's `ownAgentChoose` and `ownAgentOn`, and the steps go on while it downloads. The advice comes from the
+// machine's tier and the chosen thinking: on a strong computer Hermes, on the others the light agent, which needs
+// little RAM and a strong thinking model. An agent that already runs elsewhere is connected in the window of
+// screens/agent-connect.tsx, stacked over this one.
 
 import { useState } from 'preact/hooks';
 
-import { api } from '../../api';
+import { type AgentLinkView, type MachineView, type OwnAgentBox, api, problemOf } from '../../api';
 import { tr } from '../../i18n';
-import { Progress, sizeText } from '../../ui/needs';
-import { ownAgentLine, ownAgentNeeds, useOwnAgent } from '../agent-connect';
-import { boxName, boxSize, boxSub, boxesOf, chosenBox, lightPoints, useSmartModel } from '../agent-boxes';
-import { ownAgentPercent } from '../own-agent-model';
-import { useOnboarding, useStepNav } from './nav';
-import '../../ui/onboarding-canvas.css';
-import '../../ui/onb-computer.css';
+import { KAgent, KPlug, KSparkle } from '../../kit/icons';
+import { Button, Chip, Note, Progress, Row, Section, State, Tile } from '../../kit/parts';
+import { sizeText } from '../../ui/needs';
+import { Sheet } from '../../ui/sheet';
+import { AgentConnectSheet, type OwnAgentRead, ownAgentLine } from '../agent-connect';
+import { boxName, boxSub, boxesOf, chosenBox, useSmartModel } from '../agent-boxes';
+import { connectedApart, ownAgentPercent } from '../own-agent-model';
+import { notePick } from './record';
 
-export function AgentStep() {
-    const t = tr.onbComputer.agent;
-    const own = tr.agentConnect.own;
-    const onboarding = useOnboarding();
-    const status = useOwnAgent().status;
-    const boxes = boxesOf(status);
-    // null — агента не включать; иначе id машины. Сначала — та, что уже выбрана в шлюзе (Hermes по умолчанию).
-    const [picked, setPicked] = useState<string | null>(null);
-    const [touched, setTouched] = useState(false);
-    const chosen = touched ? picked : chosenBox(status);
-    const smart = useSmartModel(boxes.some((box) => box.needsStrongModel));
-    // «Пройти заново», а агент уже включён: шаг говорит, где он, и «Дальше» просто идёт дальше.
-    const already = !!status?.on;
-    const pick = (id: string) => {
-        setTouched(true);
-        setPicked(chosen === id ? null : id);
-    };
-    useStepNav(
-        {
-            secondary: already ? undefined : { label: t.later, onClick: onboarding.next },
-            // Ответ шлюза приходит сразу: он только запоминает выбор и «включён» и будит агента. Отказ — словами над
-            // кнопками.
-            onNext: async () => {
-                if (!chosen || already) return;
-                if (boxes.length > 0 && chosen !== chosenBox(status)) await api.ownAgentChoose(chosen);
-                await api.ownAgentOn();
-            },
-        },
-        [chosen, already, status?.box, boxes.length],
-    );
-    const size = status?.diskMb ? sizeText(status.diskMb) : null;
-    const needs = status ? ownAgentNeeds(status) : null;
+/** The machine advised here: Hermes on a strong computer, the light agent on the others, when it is out. */
+export function advisedBox(boxes: OwnAgentBox[], tier: 'strong' | 'normal' | 'weak' | null): string | null {
+    const out = boxes.filter((box) => box.available);
+    if (out.length === 0) return null;
+    const light = out.find((box) => box.id === 'light');
+    const hermes = out.find((box) => box.id === 'hermes');
+    if (tier === 'strong' && hermes) return hermes.id;
+    return (light ?? hermes ?? out[0]).id;
+}
+
+/** The agent's card is done: an own machine is on, or an agent that runs elsewhere is connected. */
+export function agentDone(own: OwnAgentRead, links: AgentLinkView[] | null): boolean {
+    return !!own.status?.on || connectedApart(links ?? [], own.status).length > 0;
+}
+
+export function AgentWindow({ machine, own, onLinked, onClose }: { machine: MachineView | null; own: OwnAgentRead; onLinked: () => void; onClose: () => void }) {
+    const t = tr.onbHub.more;
+    const { status, set } = own;
+    const boxes = status?.supported ? boxesOf(status).filter((box) => box.available) : [];
+    const tier = machine?.kind === 'computer' ? machine.tier : null;
+    const advised = advisedBox(boxes, tier);
+    const smart = useSmartModel(advised === 'light');
+    const [busy, setBusy] = useState<string | null>(null);
+    const [problem, setProblem] = useState<string | null>(null);
+    const [connecting, setConnecting] = useState(false);
+    const current = status?.on ? chosenBox(status) : null;
     const percent = status ? ownAgentPercent(status) : null;
+    const install = async (chosen: string) => {
+        setBusy(chosen);
+        setProblem(null);
+        try {
+            if (status && chosen !== chosenBox(status)) await api.ownAgentChoose(chosen);
+            set(await api.ownAgentOn());
+            notePick({ what: 'agent', advised: advised ?? undefined, picked: chosen });
+        } catch (error) {
+            setProblem(problemOf(error));
+        } finally {
+            setBusy(null);
+        }
+    };
+    const advice = advised === 'light' ? (smart ? t.lightAdvice(smart.model) : t.lightAdviceNone) : advised === 'hermes' ? t.hermesAdvice : null;
     return (
-        <div class="onb-split">
-            <section class="onb-col oc-col">
-                <h1 class="h2">{t.title}</h1>
-                <p class="lead">{t.lead}</p>
-                {already && status ? (
-                    <div class="card card-tight oc-agent" role="status">
-                        <span class="h3">{t.already}</span>
-                        <span class="small">{ownAgentLine(status)}</span>
-                        {percent !== null && <Progress percent={percent} label={own.progressLabel} />}
-                    </div>
-                ) : boxes.length > 0 ? (
-                    <>
-                        <p class="small oc-note">{t.choose}</p>
-                        <div class="onb-opts">
-                            {boxes.map((box) => (
-                                <button
-                                    key={box.id}
-                                    type="button"
-                                    class={`opt${chosen === box.id ? ' on' : ''}${box.available ? '' : ' off'}`}
-                                    aria-pressed={chosen === box.id}
-                                    disabled={!box.available}
-                                    onClick={() => pick(box.id)}
-                                >
-                                    <span class="radio" />
-                                    <span class="opt-body">
-                                        <span class="opt-title">
-                                            {boxName(box.id)}
-                                            <span class="chip">{box.available ? boxSize(box) : tr.agentConnect.boxes.notReleased}</span>
-                                        </span>
-                                        <span class="opt-sub">{boxSub(box.id)}</span>
-                                    </span>
-                                </button>
-                            ))}
-                        </div>
-                        {boxes.some((box) => box.id === chosen && box.needsStrongModel) && (
-                            <ul class="oc-box-points">
-                                {lightPoints(smart).map((point) => (
-                                    <li key={point}>{point}</li>
-                                ))}
-                            </ul>
-                        )}
-                    </>
-                ) : (
-                    <div class="onb-opts">
-                        <button type="button" class={`opt${chosen ? ' on' : ''}`} aria-pressed={!!chosen} onClick={() => pick(chosenBox(status))}>
-                            <span class="radio" />
-                            <span class="opt-body">
-                                <span class="opt-title">
-                                    {t.option}
-                                    {size && <span class="chip">{size}</span>}
-                                </span>
-                                <span class="opt-sub">{t.optionSub}</span>
-                            </span>
-                        </button>
-                    </div>
-                )}
-                <p class="small oc-note">{own.inVm}</p>
-                {needs && !already && boxes.length === 0 && <p class="small oc-note">{needs}</p>}
-                <p class="small oc-note">{t.changeLater}</p>
-            </section>
-        </div>
+        <>
+            <Sheet
+                title={t.agentTitle}
+                about={t.agentLead}
+                icon={<KAgent size={20} />}
+                onClose={onClose}
+                footer={
+                    <Button kind="dark" onClick={onClose}>
+                        {t.done}
+                    </Button>
+                }
+            >
+                <Section group>
+                    <Row
+                        icon={
+                            <Tile>
+                                <KSparkle size={16} />
+                            </Tile>
+                        }
+                        title={t.simple}
+                        sub={t.simpleSub}
+                        end={<State tone="ok">{t.installed}</State>}
+                    />
+                    {boxes.map((box) => (
+                        <Row
+                            key={box.id}
+                            icon={
+                                <Tile>
+                                    <KAgent size={16} />
+                                </Tile>
+                            }
+                            title={
+                                <>
+                                    {boxName(box.id)} {box.id === advised && <Chip tone="ok">{t.advised}</Chip>}
+                                </>
+                            }
+                            sub={`${boxSub(box.id)} ${t.ramTakes(sizeText(box.ramMb))}.`}
+                            end={
+                                current === box.id ? (
+                                    <State tone="ok">{status?.phase === 'running' ? t.installed : ownAgentLine(status!)}</State>
+                                ) : (
+                                    <Button size="sm" kind={box.id === advised && !current ? 'dark' : 'plain'} busy={busy === box.id} disabled={busy !== null} onClick={() => void install(box.id)}>
+                                        {t.install}
+                                    </Button>
+                                )
+                            }
+                        />
+                    ))}
+                </Section>
+                {percent !== null && <Progress value={percent} label={tr.agentConnect.own.progressLabel} />}
+                {advice && !current && <Note>{advice}</Note>}
+                {problem && <Note tone="danger">{problem}</Note>}
+                <Section group>
+                    <Row
+                        icon={
+                            <Tile>
+                                <KPlug size={16} />
+                            </Tile>
+                        }
+                        title={t.agentConnect}
+                        onClick={() => setConnecting(true)}
+                    />
+                </Section>
+            </Sheet>
+            {connecting && (
+                <AgentConnectSheet
+                    onClose={() => setConnecting(false)}
+                    onConnected={() => {
+                        notePick({ what: 'agent', picked: 'connected' });
+                        onLinked();
+                    }}
+                />
+            )}
+        </>
     );
 }

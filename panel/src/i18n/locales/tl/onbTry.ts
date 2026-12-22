@@ -3,9 +3,10 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/onbTry';
 
 const tl: PartialTranslation<typeof ru> = {
-    title: 'Subukan mong sabihin',
-    howComputer: 'Sabihin mo mismo o i-tap ang isang linya — ipapakita ko kung ano ang itsura niya. Habang gumagawa ang DuoWave, pwede ka pa ring magsalita.',
-    howStation: 'Sabihin mo sa Speaker — lalabas dito ang resulta, sa Desktop. I-tap ang isang linya para makita kung ano ang itsura niya.',
+    title: 'Subukan mo mismo',
+    howComputer: 'I-tap ang isang phrase para makita ang mangyayari. Pagpapakita lamang ito: walang tunay na ginagawa.',
+    howStation: 'Sabihin mo ito sa Speaker, at lalabas ang resulta sa Desk. I-tap ang isang phrase para makita ang itsura niya.',
+    count: (n: number, total: number) => `${n} sa ${total}`,
     wake: { station: 'ang wake word ng Speaker', computer: 'Deevi' },
     readyTitle: 'Hindi pa lahat ay handa',
     setupInstalling: (title: string, done: number, total: number) => `Ini-install pa ang ${title}: ${done} sa ${total} ang tapos.`,
@@ -15,25 +16,23 @@ const tl: PartialTranslation<typeof ru> = {
     setupVoiceAway: (name: string) => `Ang Boses ng “${name}” ay tumutugtog lang mula sa Turbo computer. Hanggang wala pa niyan, Boses ng Speaker ang gamit sa sagot.`,
     ask: (name: string, text: string) => `“${name}, ${text}”`,
 
-    keyAlt: '⌥',
-    keySpace: 'Space',
-    keyBody: 'Pindutin mo nang matagal at magsalita, bitawan mo at iisipin na ng DuoWave. O gamitin ang lime na button sa dock.',
-    stationChip: (name: string) => `“${name}, …”`,
-    stationBody: 'Kausapin mo ang Speaker gaya ng dati. Ang natapos ay lalabas dito, sa Desktop.',
-
     stageLabel: 'Paano ito nangyayari',
     again: 'Ulitin',
 
     demos: {
-        widget: { phrase: 'gumawa ng Widget ng dollar rate', kind: 'isang Widget sa isang minuto — pagkatapos ay kausapin mo ito' },
-        game: { phrase: 'gumawa ng laro — isang neon snake', kind: 'isang laro mula sa description — bubuksan sa window' },
-        search: { phrase: 'hanapin kung ano ang pinalalabas sa sinehan', kind: 'web search — sinasagot sa Boses at card' },
-        memory: { phrase: 'tandaan: allergic si Mia sa nuts', kind: 'Alaala — shared sa lahat ng characters' },
-        links: { phrase: 'ano ang tatandaan mo tungkol kay Mia?', kind: 'mga link — kung sino ang kaano-ano ng bawat isa' },
+        widget: { phrase: 'gumawa ng Widget ng dollar rate',
+        kind: 'Handa na ang Widget sa loob ng isang minuto. Pagkatapos ay pwede mo na itong kausapin.', },
+        game: { phrase: 'gumawa ng larong neon snake', kind: 'Laro mula sa description. Magbubukas ito sa isang window.' },
+        search: { phrase: 'hanapin kung ano ang pinalalabas sa sinehan',
+        kind: 'Web search. Dumadating ang sagot sa Boses at bilang card.', },
+        memory: { phrase: 'tandaan: allergic si Mia sa nuts',
+        kind: 'Shared ang Alaala sa lahat ng characters.', },
+        links: { phrase: 'ano ang tatandaan mo tungkol kay Mia?',
+        kind: 'Mga link: kung sino ang kaano-ano ng bawat isa.', },
         sleep: {
             phrase: 'ano ang naisip mo overnight?',
             phraseStation: 'ano ang naisip mo overnight?',
-            kind: 'sleep — sa gabi, naglilinis ang DuoWave',
+            kind: 'Sa gabi, nag-aayos ng Alaala ang DuoWave.',
         },
     },
 
@@ -57,17 +56,17 @@ const tl: PartialTranslation<typeof ru> = {
         euroPrice: '99.80 ₽',
         euroChange: '▼ 0.1%',
         making: 'Ginagawa ang Widget na “Dollar rate”…',
-        ready: 'Tapos na. Ilagay sa Desktop?',
-        toDesk: 'Sa Desktop',
+        ready: 'Tapos na. Ilagay sa Desk?',
+        toDesk: 'Sa Desk',
         tryOn: 'Subukan',
-        landed: 'Nasa Desktop na ang Widget. Ngayon ay pwede mo na itong kausapin.',
+        landed: 'Nasa Desk na ang Widget. Pwede mo na itong kausapin.',
         talk: 'dagdagan ng euro at sabihin mo kung aabot sa 95 ang dollar',
         watch: 'Idinagdag ang euro. Binabantayan: sasabihin ko sa iyo kung aabot sa 95 ₽ ang dollar',
         helpTitle: 'Pwede mong kausapin ang Widget',
         help1: 'ano ang rate ngayon?',
         help1Tail: ' — sinasagot sa Boses gamit ang bagong data',
         help2: 'pakilaki',
-        help2Tail: ' — ginagawa muli ang Widget: makakarating sa Desktop ang bagong version sa loob ng humigit-kumulang isang minuto',
+        help2Tail: ' — ginagawang muli ang Widget: ang bagong version ay lalabas sa Desk sa loob ng humigit-kumulang isang minuto',
         help3: 'ibalik sa dati',
         help3Tail: ' — ibinabalik ang dati na version',
         helpNote: 'Ina-update mismo ang rate; ang sagot sa Boses ay gumagamit ng bagong data.',
@@ -112,10 +111,9 @@ const tl: PartialTranslation<typeof ru> = {
         undo: 'I-undo',
         ask: 'ano ang lulutuin para sa hapunan?',
         reply: '“Pasta na may gulay at keso — walang nuts, pwede kay Mia. Ipadala ang recipe?”',
-        homeTitle: 'Nakatira sa Home mo ang Alaala',
-        homeBody:
-            'Iniingatan at inaayos ito sa Speaker o sa computer, hindi sa cloud ng iba. Ang cloud Model ay nakakakuha lang ng kailangan para sa sagot — makikita mo ito sa window ng Alaala. Para walang matanggap kahit ano, pumili ng Model sa computer.',
-        homeNote: 'Shared ang Alaala sa lahat ng characters sa Home. Kahit aling entry ay pwedeng burahin — “kalimutan mo na ang nuts”.',
+        homeTitle: 'Nasa Home mo ang Alaala',
+        homeBody: 'Nasa computer mo ito, hindi sa cloud ng iba. Nakakakuha lang ang Model sa internet ng kailangan para sa sagot.',
+        homeNote: 'Pwede itong burahin: sabihin mo ang “kalimutan mo na ang nuts”.',
     },
 
     links: {
@@ -148,7 +146,7 @@ const tl: PartialTranslation<typeof ru> = {
 
     phone: {
         widget: {
-            title: 'Nasa Desktop ang Widget na “Dollar rate”',
+            title: 'Nasa Desk ang Widget na “Dollar rate”',
             body: 'Pagkatapos ay kausapin mo ito: “ano ang rate ngayon?”, “dagdagan ng euro”, “pakilaki”.',
             grey: '',
         },
@@ -165,7 +163,7 @@ const tl: PartialTranslation<typeof ru> = {
         memory: {
             title: 'Natandaan',
             body: 'Pagkatapos, ang “ano ang lulutuin para sa hapunan?” ay makakakuha ng sagot na walang nuts.',
-            grey: 'Nakatira sa Home ang Alaala, sa Speaker o computer. Ang cloud Model ay nakakakuha lang ng kailangan para sa sagot.',
+            grey: 'Nasa Home ang Alaala, sa Speaker o sa computer. Nakakakuha lang ang cloud Model ng kailangan para sa sagot.',
         },
         links: {
             title: 'Mia — anak na babae',

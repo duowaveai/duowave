@@ -31,6 +31,10 @@ pub enum Press {
     /// Keys: the combo as `cmd+shift+d`, `return`, `cmd+backspace` (modifiers first, in this order: cmd, ctrl, alt,
     /// shift), the focused element, and the app in front.
     Keys { combo: String, focused: Option<Element>, app: String },
+    /// A mouse button goes down where one of DuoWave's own windows takes the mouse: the island's «Стоп», a card of
+    /// «Покажи» (ScreenWave, docs/plans/screenwave-look.md, decision 4). Never: the work does not stop itself or close
+    /// what it shows.
+    OwnWindow,
 }
 
 /// Why the guard holds a press.
@@ -141,6 +145,7 @@ impl Words {
 pub fn verdict(press: &Press, words: &Words, open: bool) -> Option<Held> {
     let never = |bundle: &str| NEVER_APPS.contains(&bundle).then(|| Held::Never { bundle: bundle.to_string() });
     match press {
+        Press::OwnWindow => Some(Held::Never { bundle: NEVER_APPS[0].to_string() }),
         Press::Mouse(None) => None,
         Press::Mouse(Some(element)) => never(&element.bundle).or_else(|| {
             (!open && PRESSED_ROLES.contains(&element.role.as_str()) && words.risky(&element.name)).then(|| {
@@ -189,6 +194,12 @@ fn holds(name: &[String], phrase: &[String]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_press_on_duowaves_own_window_is_never_let_through() {
+        let held = verdict(&Press::OwnWindow, &words(), true);
+        assert_eq!(held, Some(Held::Never { bundle: "app.duowave.desktop".into() }));
+    }
 
     fn words() -> Words {
         Words::new(

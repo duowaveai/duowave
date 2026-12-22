@@ -3,8 +3,10 @@
    токены пульта: светлая и тёмная тема, «Минимал» и остальные. Доска игры — тёмная в любой теме: это экран игры. */
 
 .sc { display: flex; flex-direction: column; gap: 10px; width: 100%; container: sc / inline-size; }
-.widget-bare:has(.sc) > .widget-bare-menu { display: none; }
-.widget-bare:has(.sc) > .widget-bare-grip { z-index: 0; }
+.widget:has(> .widget-body .sc) > .widget-tools { display: none; }
+.widget:has(> .widget-body .sc) > .widget-grab { z-index: 0; }
+/* The desk's edit mode: «⋯» shows on the showcase too, for its size and «Убрать со стола». */
+.is-editing .widget:has(> .widget-body .sc) > .widget-tools { display: block; }
 
 /* Шапка выше грипа (он — полоса во всю ширину поверх тела виджета): пустая часть шапки пропускает нажатие к
    грипу и остаётся ручкой перетаскивания, а кнопки вроде «Скрыть витрину» ловят клик сами. */

@@ -365,9 +365,10 @@ impl MemoryService {
     /// The built-in character's name: the talk without a station gives its own while the computer's microphone is
     /// chosen (src/talk); a card of before or one's own text keeps answering as her.
     fn built_in_name(&self) -> String {
-        if crate::talk::input::on_computer(&self.settings) {
-            // In the household's language: Deevi in an English home (28.11).
-            crate::talk::pack::of(crate::dialog::system_prompt::computer_lang(&self.settings)).name.to_string()
+        let lang = crate::dialog::system_prompt::computer_lang(&self.settings);
+        if crate::talk::input::on_computer(&self.settings) || lang != crate::memory::text::Lang::Ru {
+            // In the household's language: Deevi in an English home (28.11), on a server hub too.
+            crate::talk::pack::of(lang).name.to_string()
         } else {
             "Алиса".to_string()
         }

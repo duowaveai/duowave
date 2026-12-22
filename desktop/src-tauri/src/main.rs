@@ -14,6 +14,7 @@ mod border;
 mod dictation;
 mod engine;
 mod envfile;
+mod floats;
 // The guide window beside System Settings («Разрешения», docs/plans/permissions.md).
 #[cfg(target_os = "macos")]
 mod guide;
@@ -36,6 +37,7 @@ mod pill;
 mod place;
 mod player;
 mod screen;
+mod spot;
 // The strip over the windows while a talk goes on («К8»).
 mod strip;
 // «Управление экраном»: «Запись экрана», the strip while a work acts, its own key (docs/plans/touch.md).
@@ -107,6 +109,11 @@ fn main() {
         std::env::set_var("DATA_DIR", data);
     }
     std::env::set_var(engine::MANAGED_ENV, "desktop");
+    // The system's language: a new home takes it for its first language before any window opens (the gateway's
+    // `locale::seed_first`), so nothing it says before the panel's first sign-in comes in another language.
+    if let Some(language) = lang::system_language() {
+        std::env::set_var(duowave::locale::SYSTEM_LANGUAGE_ENV, language);
+    }
     // uv beside the app's own program (bundle.externalBin): the gateway sets up Python with it for the own voice and
     // the voice lab, so a new computer needs nothing installed by hand.
     if let Some(uv) = bundled_uv() {
@@ -155,6 +162,15 @@ fn main() {
             let first_env = envfile::ensure(&paths.data.join(".env"))?;
             let keep_awake = awake::load_setting(&paths.data);
             let gateway = Arc::new(Gateway::new(paths, keep_awake));
+            // The gateway's own notifications (a speaker away, its pairing key refused) come from DuoWave itself: its
+            // name, its icon and its permission, not Script Editor's (`osascript`), on every system.
+            let notifier = handle.clone();
+            duowave::operations::station_watch::set_system_notifier(Box::new(move |title: &str, body: &str| {
+                let (app, title, body) = (notifier.clone(), title.to_string(), body.to_string());
+                let _ = notifier.run_on_main_thread(move || {
+                    let _ = app.notification().builder().title(title).body(body).show();
+                });
+            }));
             if let Err(error) = working {
                 gateway.note(&format!("the working folder stayed where it was: {error}"));
             }
@@ -185,6 +201,8 @@ fn main() {
             duowave::placement::login::set_port(Arc::new(AppLogin(handle.clone())));
             // The computer's screen: a window of its own for each photo, video or sound the gateway shows.
             screen::follow(&handle);
+            floats::listen(&handle);
+            floats::watch_screens(&handle);
             // The computer's own player: the radio, music and tales asked of the computer sound in a hidden window.
             player::follow(&handle);
             // The computer's own ear and voice: the gateway's voice channel stands on this port (audio_port.rs).

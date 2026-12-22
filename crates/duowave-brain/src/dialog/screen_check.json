@@ -1,0 +1,50 @@
+{
+  "ru": {
+    "phrases": [
+      {"text": "На экране ответь на последнее письмо в Почте.", "pick": "screen"},
+      {"text": "Ответь на последнее письмо в Почте, что я буду в пятницу.", "pick": "screen"},
+      {"text": "Открой Safari и найди расписание поездов в Порту.", "pick": "screen"},
+      {"text": "Напиши в Заметках список покупок: молоко, хлеб, яйца.", "pick": "screen"},
+      {"text": "Закрой все окна браузера.", "pick": "screen"},
+      {"text": "Нажми «Отправить» в Telegram.", "pick": "screen"},
+      {"text": "Найди в Finder файл «смета» и открой его.", "pick": "screen"},
+      {"text": "Открой калькулятор и посчитай пятнадцать процентов от 2400.", "pick": "screen"},
+      {"text": "Прокрути страницу вниз.", "pick": "screen"},
+      {"text": "Включи тёмную тему в настройках Мака.", "pick": "screen"},
+      {"text": "Какая погода завтра в Лиссабоне?", "pick": "other"},
+      {"text": "Найди и сравни отели в Праге на выходные.", "pick": "other"},
+      {"text": "Напиши подробный план поездки в Порту на три дня.", "pick": "other"},
+      {"text": "Поставь таймер на десять минут.", "pick": "other"},
+      {"text": "Включи музыку.", "pick": "other"},
+      {"text": "Расскажи анекдот.", "pick": "other"},
+      {"text": "Сделай виджет курса биткоина на рабочий стол.", "pick": "other"},
+      {"text": "Открой проекты.", "pick": "other"},
+      {"text": "Что у меня сегодня в календаре?", "pick": "other"},
+      {"text": "Спасибо.", "pick": "other"}
+    ]
+  },
+  "en": {
+    "phrases": [
+      {"text": "On screen reply to the last mail in Mail.", "pick": "screen"},
+      {"text": "Reply to the last email in Mail that I'll be there on Friday.", "pick": "screen"},
+      {"text": "Open Safari and look up the train times to Porto.", "pick": "screen"},
+      {"text": "Write a shopping list in Notes: milk, bread, eggs.", "pick": "screen"},
+      {"text": "Close all the browser windows.", "pick": "screen"},
+      {"text": "Click Send in Telegram.", "pick": "screen"},
+      {"text": "Find the file called estimate in Finder and open it.", "pick": "screen"},
+      {"text": "Open the calculator and work out fifteen percent of 2400.", "pick": "screen"},
+      {"text": "Scroll the page down.", "pick": "screen"},
+      {"text": "Turn on dark mode in the Mac's settings.", "pick": "screen"},
+      {"text": "What's the weather tomorrow in Lisbon?", "pick": "other"},
+      {"text": "Find and compare hotels in Prague for the weekend.", "pick": "other"},
+      {"text": "Write a detailed three-day trip plan for Porto.", "pick": "other"},
+      {"text": "Set a timer for ten minutes.", "pick": "other"},
+      {"text": "Play some music.", "pick": "other"},
+      {"text": "Tell me a joke.", "pick": "other"},
+      {"text": "Make a bitcoin price widget for my desk.", "pick": "other"},
+      {"text": "Open projects.", "pick": "other"},
+      {"text": "What's on my calendar today?", "pick": "other"},
+      {"text": "Thank you.", "pick": "other"}
+    ]
+  }
+}

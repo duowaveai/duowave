@@ -33,6 +33,8 @@ const en: Translation<typeof ru> = {
     keyPressSub: 'Press Esc to cancel.',
     keyCancel: 'Cancel',
     keyDefault: (label: string) => `Back to ${label}`,
+    keyTalk: 'This is the talk key. Choose another one.',
+    keyMoved: (talk: string, key: string) => `${talk} is the talk key, so dictation listens to ${key}.`,
     keyTypes: (mac: boolean) =>
         mac
             ? 'Add ⌃, ⌥ or ⌘ to the key: otherwise it would type in the field.'
@@ -52,6 +54,8 @@ const en: Translation<typeof ru> = {
     languageHome: (name: string) => `As at home (${name})`,
     languageHomeUnknown: 'As at home',
     hearingTitle: 'What recognises',
+    hearingTalk: 'As in talk',
+    hearingTalkSub: (cloud: boolean): string => (cloud ? 'The cloud hears now, as when you talk to Deevi.' : 'This computer hears now, as when you talk to Deevi.'),
     hearingHome: 'This computer, without the internet',
     hearingCloud: 'The cloud',
     hearingCloudChip: 'Over the internet',
@@ -61,7 +65,7 @@ const en: Translation<typeof ru> = {
     whyNotReady: 'The recognition model is still downloading or loading.',
     whyNoCloud: 'No cloud is set up for recognition.',
     setUpCloud: 'Set up the cloud',
-    openHearing: 'Open “Voice and hearing”',
+    openHearing: 'Open “Talk and hearing”',
     neverFallsBack: 'If the choice cannot hear, dictation says so and never goes to the cloud by itself.',
 
     micTitle: 'Microphone',

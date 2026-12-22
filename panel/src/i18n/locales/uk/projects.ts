@@ -34,6 +34,7 @@ const uk: PartialTranslation<typeof ru> = {
     entryWorking: 'йде…',
     entryWaits: 'жде на вас',
     entrySkipped: 'пропущено',
+    entryYours: 'від вас',
     stepOf: (done: number, total: number) => `${done} із ${total}`,
     openWork: 'Відкрити роботу',
     steps: 'Кроки',

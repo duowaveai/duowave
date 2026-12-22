@@ -15,6 +15,10 @@ function tell(): void {
     for (const listener of [...listeners]) listener();
 }
 
+/** Its name, the same in every language (the owner, 21.12): the row of «Настройки», the page's title, the site and the
+ * videos say ScreenWave; the page tells in plain words what it is, and the call words of the talk packs take it too. */
+export const SCREEN_NAME = 'ScreenWave';
+
 /** For the first 1.5 s of a session its «Хватит» does nothing: it stands where the button that began it stood, and the
  * second click of a double click would end what the first began (docs/plans/continuous-talk.md, А1). */
 export const ENOUGH_AFTER_MS = 1500;
@@ -85,4 +89,37 @@ export function useTouchShown(): boolean {
         return () => void listeners.delete(listener);
     }, []);
     return shown;
+}
+
+/** The window of ScreenWave's first steps (screens/touch-setup.tsx) was asked for: by the island while it is not ready
+ * (`settings:touch-setup`, chat/state.ts), by the page's card, by the offer at the end of «Первые шаги». The page opens
+ * it once and forgets the ask. */
+let setupAskedAt = 0;
+/** An ask kept for the page that is not open yet: it opens within this time, else the ask is old and forgotten. */
+const SETUP_ASK_KEPT_MS = 10_000;
+const setupListeners = new Set<() => void>();
+
+export function askTouchSetup(): void {
+    // The page is open: it opens the window now. Else the page that opens next takes the ask.
+    if (setupListeners.size > 0) {
+        setupAskedAt = 0;
+        for (const listener of [...setupListeners]) listener();
+        return;
+    }
+    setupAskedAt = Date.now();
+}
+
+/** The page hears asks for the window while it is open; an ask made just before it opened is taken at once. Returns
+ * the unsubscribe. */
+export function onTouchSetup(listener: () => void): () => void {
+    const asked = setupAskedAt > 0 && Date.now() - setupAskedAt < SETUP_ASK_KEPT_MS;
+    setupAskedAt = 0;
+    setupListeners.add(listener);
+    if (asked) listener();
+    return () => void setupListeners.delete(listener);
+}
+
+/** The steps the window shows that are not done yet: the try is the window's own, never counted here. */
+export function touchStepsLeft(view: TouchView): number {
+    return (view.setup ?? []).filter((step) => step.id !== 'try' && !step.done).length;
 }

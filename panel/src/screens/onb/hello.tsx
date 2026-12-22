@@ -1,62 +1,69 @@
-// Первые шаги компьютера → «Первая фраза» (docs/plans/onboarding-computer.md, часть G): настоящий разговор — клавиша
-// человека или «Сказать», ответ голосом, — и под ним три строки из журнала этого запроса: что услышал, о чём подумал,
-// что сказал, у каждой время и где это было. Над строками — быстрый выбор варианта (screens/variants.tsx): сменил,
-// сказал ещё раз, сравнил. Голоса языка — в одно нажатие: голос ставится и повторяет последний ответ.
+// Step 4 «Первая фраза» (docs/plans/simpler-hub.md, decision 36), on every branch. At the left a real talk: the
+// person's key or «Сказать», the answer out loud, and under it three lines from the log of this request (what was
+// heard, what was thought, what was said), each with its time and where it ran. Then one quiet line with the voice of
+// the answers. At the right «Попробуйте сами» (try.tsx): a show of what one can say, nothing done for real.
+// The choice of where hearing, thinking and voice run is on step 3 now.
 
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 
 import { api, type Place, type RequestStep, type RequestView } from '../../api';
 import { tr } from '../../i18n';
+import { KMic } from '../../kit/icons';
+import { Button, Card, Chip, Kbd } from '../../kit/parts';
 import { usePoll } from '../../poll';
 import { micOn, onMic, toggleListening } from '../../voice/mic';
-import { sayAloud } from '../../voice/speak';
-import { KeyPicker } from './key-picker';
-import { VariantChoice, VoiceChips, useVariants } from '../variants';
+import { keyLabel, useTalkKeyChoice } from '../../voice/talk-key';
+import { useVariants } from '../variants';
 import { useOnboarding, useStepNav } from './nav';
-import '../../ui/onboarding-canvas.css';
-import '../../ui/onb-computer.css';
+import { pendingOf } from './trip';
+import { TryStep } from './try';
+import '../../ui/onb-first.css';
 
-/** Журнал читается так часто, пока человек на шаге: ответ виден сразу после разговора. */
+/** The log is read this often while the step is open: the answer shows right after the talk. */
 const TRACE_MS = 1_500;
 
-/** Шаг пути вопроса по фазе. */
+/** The step of the request's way by its phase. */
 function stepOf(request: RequestView, phase: RequestStep['phase']): RequestStep | undefined {
     return request.steps.find((step) => step.phase === phase);
 }
 
-/** Где сделан шаг: на этом компьютере или через интернет. */
-function placeWords(by: Place | undefined): string | null {
-    const t = tr.variants.side;
-    if (by === 'own') return t.here;
-    if (by === 'cloud' || by === 'agent') return t.cloud;
+/** Where a step ran: on this computer or through the internet. */
+function placeOf(by: Place | undefined): 'here' | 'cloud' | null {
+    if (by === 'own') return 'here';
+    if (by === 'cloud' || by === 'agent') return 'cloud';
     return null;
 }
 
-/** Одна строка разговора: что, чем, сколько и где. */
-function TraceLine({ label, text, step }: { label: string; text?: string; step?: RequestStep }) {
+/** The read while a talk goes on: the answer's steps show as they come. */
+const TRACE_LIVE_MS = 400;
+
+/** One line of the talk: what, by what, how long and where; the line under way shows a spinner and what goes on. */
+function TraceLine({ label, text, step, pending }: { label: string; text?: string; step?: RequestStep; pending?: string }) {
     const t = tr.onbComputer.hello;
-    const where = placeWords(step?.by);
+    const where = placeOf(step?.by);
     return (
-        <li class="oc-trace-line">
-            <span class="oc-trace-label">{label}</span>
-            <span class="oc-trace-body">
-                {text && <span class="oc-trace-text">«{text}»</span>}
-                {step?.what && <span class="small oc-trace-what">{step.what}</span>}
+        <li class={`of-line${pending ? ' is-pending' : ''}`} aria-busy={pending ? true : undefined}>
+            <span class="of-line-top">
+                <span class="of-label">{label}</span>
+                {pending && <span class="k-spinner of-spin" aria-hidden="true" />}
+                {!pending && step?.ms != null && <span class="of-ms">{t.seconds(step.ms)}</span>}
+                {where && <Chip tone={where === 'here' ? 'ok' : 'outline'}>{tr.variants.side[where]}</Chip>}
             </span>
-            <span class="oc-trace-end">
-                {step?.ms != null && <span class="small">{t.seconds(step.ms)}</span>}
-                {where && <span class={`vr-side vr-side-${step?.by === 'own' ? 'here' : 'cloud'}`}>{where}</span>}
-            </span>
+            {text && <span class="of-text">«{text}»</span>}
+            {pending && <span class="of-what">{pending}</span>}
+            {!pending && step?.what && <span class="of-what">{step.what}</span>}
         </li>
     );
 }
 
-/** Последний запрос с тех пор, как шаг открыли: ход этого разговора. */
-function useLastTrip(): RequestView | null {
+/** The last request since the step was opened: the way of this talk. */
+function useLastTrip(listening: boolean): RequestView | null {
     const [since] = useState(() => Date.now());
     const [trip, setTrip] = useState<RequestView | null>(null);
+    // Read often while the person talks or the answer is on its way, so each step shows when it comes.
+    const live = listening || trip?.status === 'active';
     usePoll({
-        every: TRACE_MS,
+        every: live ? TRACE_LIVE_MS : TRACE_MS,
         read: (signal) =>
             api
                 .requests({ limit: 3 })
@@ -74,70 +81,72 @@ export function HelloStep() {
     const t = tr.onbComputer.hello;
     const onboarding = useOnboarding();
     const variants = useVariants();
-    const trip = useLastTrip();
+    const key = useTalkKeyChoice();
     const [listening, setListening] = useState(micOn());
     useEffect(() => onMic(setListening), []);
+    const trip = useLastTrip(listening);
+    const pending = pendingOf(trip, listening);
+    // A new talk starts with empty lines: the last one's answer does not stay under «Слушаю…».
+    const shown = pending === 'listen' ? null : trip;
     useStepNav({}, []);
-    const voices = useRef<HTMLDivElement>(null);
     const view = variants.view;
     const allReady = !!view && view.hearing.state === 'ready' && view.thinking.state === 'ready' && view.voice.state === 'ready';
-    const speak = stepOf(trip ?? ({ steps: [] } as unknown as RequestView), 'speak');
+    const speak = trip ? stepOf(trip, 'speak') : undefined;
     const answered = !!trip && (trip.status === 'answered' || !!trip.answer);
+    const voiced = !!view && view.voice.side !== 'none' && view.voice.state !== 'missing';
     return (
-        <div class="oc-hello">
-            <section class="oc-hello-head">
-                <h1 class="h2">{t.title}</h1>
+        <div class="of">
+            <section class="of-talk" aria-labelledby="of-title">
+                <h1 id="of-title" class="h2">
+                    {t.title}
+                </h1>
                 <p class="lead">{t.lead}</p>
-                <KeyPicker>
-                    <span class="small">{t.or}</span>
-                    <button type="button" class={`dw-btn dw-btn-lg ${listening ? 'dw-btn-dark' : 'dw-btn-accent'}`} aria-pressed={listening} onClick={() => toggleListening()}>
+                <div class="of-say">
+                    <Button kind={listening ? 'dark' : 'accent'} icon={<KMic />} aria-pressed={listening} onClick={() => toggleListening()} class={listening ? 'of-live' : undefined}>
                         {listening ? t.listening : t.say}
-                    </button>
-                </KeyPicker>
-            </section>
+                    </Button>
+                    <span class="of-or">{t.or}</span>
+                    <Kbd>{keyLabel(key)}</Kbd>
+                </div>
 
-            <section class="card card-tight oc-trace" aria-live="polite">
-                {trip ? (
-                    <ul class="oc-trace-lines">
-                        <TraceLine label={t.heard} text={trip.text} step={stepOf(trip, 'recognize')} />
-                        <TraceLine label={t.thought} step={stepOf(trip, 'think')} />
-                        <TraceLine label={t.said} text={trip.answer} step={speak} />
-                    </ul>
-                ) : (
-                    <p class="small oc-trace-wait">{t.waiting}</p>
-                )}
-                {trip?.error && (
-                    <p class="small onb-problem" role="alert">
-                        {trip.error}
+                <Card class="of-trace">
+                    <div aria-live="polite">
+                        {shown || pending ? (
+                            <ul class="of-lines">
+                                <TraceLine
+                                    label={t.heard}
+                                    text={shown?.text}
+                                    step={shown ? stepOf(shown, 'recognize') : undefined}
+                                    pending={pending === 'listen' ? t.listening : pending === 'heard' ? t.pendingHeard : undefined}
+                                />
+                                <TraceLine label={t.thought} step={shown ? stepOf(shown, 'think') : undefined} pending={pending === 'thought' ? t.pendingThought : undefined} />
+                                <TraceLine label={t.said} text={shown?.answer} step={shown ? speak : undefined} pending={pending === 'said' ? t.pendingSaid : undefined} />
+                            </ul>
+                        ) : (
+                            <p class="of-wait">{t.waiting}</p>
+                        )}
+                        {shown?.error && (
+                            <p class="onb-problem of-problem" role="alert">
+                                {shown.error}
+                            </p>
+                        )}
+                        {answered && <p class="of-note">{speak ? (allReady ? t.allGood : t.notReady) : t.textOnly}</p>}
+                    </div>
+                </Card>
+
+                {view && (
+                    <p class="of-voice">
+                        <span>{voiced ? t.voice(view.voice.title) : t.voiceNone}</span>
+                        {onboarding.goTo && (
+                            <Button kind="ghost" size="sm" onClick={() => onboarding.goTo?.('mind')}>
+                                {t.voiceChange}
+                            </Button>
+                        )}
                     </p>
                 )}
-                {answered && <p class="small oc-trace-note">{speak ? (allReady ? t.allGood : t.notReady) : t.textOnly}</p>}
             </section>
 
-            {view && (
-                <>
-                    <VariantChoice
-                        view={view}
-                        onView={variants.set}
-                        reread={variants.reread}
-                        onThinking={() => onboarding.goTo?.('ai')}
-                        onFix={(fix) => {
-                            if (fix === 'voice') voices.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                        }}
-                    />
-                    <div ref={voices}>
-                        <VoiceChips
-                            view={view}
-                            onChanged={variants.reread}
-                            onPicked={() => {
-                                // Новый голос повторяет последний ответ: сравнить на слух.
-                                if (trip?.answer) void sayAloud(trip.answer);
-                            }}
-                        />
-                        {answered && <p class="small oc-note">{t.repeat}</p>}
-                    </div>
-                </>
-            )}
+            <TryStep />
         </div>
     );
 }

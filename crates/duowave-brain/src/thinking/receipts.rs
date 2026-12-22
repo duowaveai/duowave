@@ -141,7 +141,7 @@ fn short(text: &str, most: usize) -> String {
     format!("{}…", line.chars().take(most).collect::<String>())
 }
 
-/// The receipts as lines: a call, its arguments, ok or err with why.
+/// The receipts as lines: a call, its arguments, ok or err with why, and the line the answer said of its act.
 pub fn lines(calls: &[Called]) -> String {
     if calls.is_empty() {
         return "- none: no tool was called in this turn".to_string();
@@ -150,8 +150,9 @@ pub fn lines(calls: &[Called]) -> String {
         .iter()
         .map(|call| {
             let input = short(&Value::Object(call.input.clone()).to_string(), SHOWN);
+            let told = call.told.as_deref().map(|line| format!("; said: «{}»", short(line, SHOWN))).unwrap_or_default();
             match call.failed {
-                None => format!("- {} {input}: ok, {}", call.name, short(&call.result, SHOWN)),
+                None => format!("- {} {input}: ok, {}{told}", call.name, short(&call.result, SHOWN)),
                 Some(how) => format!("- {} {input}: err ({how}), {}", call.name, short(&call.result, SHOWN)),
             }
         })
@@ -409,7 +410,7 @@ mod tests {
     fn called(name: &str, failed: Option<&'static str>, result: &str) -> Called {
         let mut input = Map::new();
         input.insert("time".into(), json!("07:00"));
-        Called { name: name.into(), input, failed, result: result.into() }
+        Called { name: name.into(), input, failed, result: result.into(), told: None }
     }
 
     #[test]
@@ -442,6 +443,9 @@ mod tests {
             "{asked}"
         );
         assert!(asked.contains("- get_weather {\"time\":\"07:00\"}: ok, +5, облачно"), "{asked}");
+        // Fix 4: the line the answer said of an act is on its receipt.
+        let timer = Called { told: Some("Таймер на 10 минут.".into()), ..called("set_timer", None, "t1") };
+        assert!(lines(&[timer]).ends_with(": ok, t1; said: «Таймер на 10 минут.»"));
         assert!(prompt("привет", "Привет!", "", &[]).ends_with("- none: no tool was called in this turn"));
         // The hand check of 11.12, finding 10: the works the face was shown, with their state and result, are in the
         // question, so a retelling is told from a claim and a claim against a state is seen.

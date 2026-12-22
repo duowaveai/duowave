@@ -40,6 +40,9 @@ struct Kept {
     tool: Option<String>,
 }
 
+/// What a turn sends right before its `end`, asked at that moment.
+pub type BeforeEnd = Arc<dyn Fn() -> Vec<What> + Send + Sync>;
+
 /// The door's side of one turn.
 #[derive(Clone)]
 pub struct Out {
@@ -50,6 +53,8 @@ pub struct Out {
     kept: Arc<Mutex<Kept>>,
     /// Cancelled when the audio side drops the answer: nobody listens any more.
     gone: CancellationToken,
+    /// Sent before `end`: «Разговор» asked for during the turn (`talk_asked`).
+    before_end: Option<BeforeEnd>,
 }
 
 impl Out {
@@ -66,7 +71,14 @@ impl Out {
             started: Instant::now(),
             kept: Arc::new(Mutex::new(Kept::default())),
             gone,
+            before_end: None,
         }
+    }
+
+    /// The same, sending what `before` gives right before its `end`.
+    pub fn before_end(mut self, before: BeforeEnd) -> Out {
+        self.before_end = Some(before);
+        self
     }
 
     fn kept(&self) -> std::sync::MutexGuard<'_, Kept> {
@@ -90,6 +102,11 @@ impl Out {
     pub fn send(&self, what: What) -> bool {
         if self.kept().ended {
             return false;
+        }
+        if let (What::End { .. }, Some(before)) = (&what, self.before_end.as_ref()) {
+            for what in before() {
+                self.send(what);
+            }
         }
         match what {
             What::End { .. } => self.kept().ended = true,
@@ -117,6 +134,11 @@ impl Out {
     }
 
     pub fn say(&self, text: &str) {
+        self.say_written(text, None);
+    }
+
+    /// A phrase said, with the model's text it was cut from (`What::Say::written`).
+    pub fn say_written(&self, text: &str, written: Option<String>) {
         {
             let mut kept = self.kept();
             if kept.first_word_ms.is_none() {
@@ -124,7 +146,13 @@ impl Out {
             }
             kept.said.push(text.to_string());
         }
-        self.send(What::say(text.to_string()));
+        self.send(What::say_written(text.to_string(), written));
+    }
+
+    /// A piece of the answer only shown, not said (a screen's details): `text` cleaned for a peer that shows only
+    /// that, `written` as the model wrote it. Not among the turn's said words.
+    pub fn show_written(&self, text: &str, written: String) {
+        self.send(What::Say { text: text.to_string(), aloud: false, written: Some(written) });
     }
 
     pub fn wait(&self, why: WaitWhy, expect_ms: Option<u64>, name: Option<String>) {
@@ -209,6 +237,13 @@ pub fn ask_and_end(out: &Out, why: Option<Why>, expects: Expects, said: String) 
     }
 }
 
+/// «Разговор» asked for on the device during the turn — the face's `talk_mode`, the words `talk.begin`
+/// (docs/plans/continuous-talk-b.md, Б2): the door's `talk`, before the turn's end.
+pub fn talk_asked(parts: &Parts, device: &str) -> BeforeEnd {
+    let (layer, device) = (parts.talk.clone(), device.to_string());
+    Arc::new(move || layer.take_talk(&device).map(|on| What::Talk { on }).into_iter().collect())
+}
+
 /// The work's title and state, for the door's `work`.
 pub fn work_of(parts: &Parts, id: &str) -> What {
     let work = parts.talk.works.get(id);
@@ -239,7 +274,10 @@ pub async fn forward(parts: &Parts, device: &str, mut talk: Talk, out: &Out, can
         };
         match next {
             TalkEvent::Start { request, by } => out.begun(&request, by),
-            TalkEvent::Phrase { text } => out.say(&text),
+            TalkEvent::Phrase { text, written } => out.say_written(&text, written),
+            TalkEvent::Details { written } => {
+                out.show_written(&crate::dialog::phrase_splitter::clean_for_speech(&written), written)
+            }
             TalkEvent::Tool { name } => out.tool(name),
             TalkEvent::Action { .. } => {}
             TalkEvent::Done { said, work, asks, remind, dropped, .. } => {

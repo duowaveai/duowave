@@ -127,6 +127,7 @@ mod tests {
             turn: turn.into(),
             text: text.into(),
             lang: None,
+            lang_from: None,
             alts: Vec::new(),
             who: Who::default(),
             to: To::default(),

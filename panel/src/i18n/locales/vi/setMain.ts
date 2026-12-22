@@ -5,6 +5,11 @@ import type ru from '../ru/setMain';
 const vi: PartialTranslation<typeof ru> = {
     attention: 'Nên xem lại',
     hearing: 'Thính giác',
+    whereHere: 'ở đây',
+    whereHelper: 'Máy hỗ trợ',
+    whereCloud: 'đám mây',
+    whereYandex: 'Yandex',
+    whereAlice: 'Alice',
     voice: 'Giọng nói',
     and: 'và',
     // The state on the right

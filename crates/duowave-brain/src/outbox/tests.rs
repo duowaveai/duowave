@@ -353,6 +353,22 @@ fn a_line_the_door_says_itself_is_decided_at_once_and_written_down() {
     assert_eq!(chat.said_by(offer(3), Channel::Chat, "chat:card"), Err(Reason::Fuse));
 }
 
+/// Layer 5 of docs/plans/continuous-talk-b9-fixes.md: a line the door took to say and then let go as too old is
+/// written as dropped with its reason; another line of the same work is an item of its own.
+#[test]
+fn a_door_line_let_go_is_written_as_dropped() {
+    let door = |text: &str, idem: &str| {
+        NewItem::new("work-w1", "work-w1", Why::Asked, Urgency::Now, text).device(Some("computer")).idem(idem).no_chat()
+    };
+    let (day, _) = outbox(false);
+    assert!(day.said_by(door("Готово: заметка", "door:1"), Channel::Aloud, "door:computer").is_ok());
+    day.let_go("work-w1", "door:1", Reason::Late);
+    let journal = day.journal(None, 10);
+    assert_eq!((journal[0].state.as_str(), journal[0].reason.as_deref()), (states::DROPPED, Some("late")));
+    assert!(day.said_by(door("Готово: вторая заметка", "door:2"), Channel::Aloud, "door:computer").is_ok());
+    assert_eq!(day.journal(None, 10).len(), 2);
+}
+
 /// A judge that answers by a word in the item's text, and keeps what it read and what it was told after.
 #[derive(Default)]
 struct Told {

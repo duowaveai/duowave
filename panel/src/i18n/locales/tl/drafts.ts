@@ -43,7 +43,7 @@ const tl: PartialTranslation<typeof ru> = {
     noteWaiting: 'Babasahin ng Agent sa susunod na hakbang',
     andMore: (n: number) => `at ${n} pa`,
     tryOn: 'Subukan',
-    toDesk: 'Sa Desktop',
+    toDesk: 'Sa Desk',
     enable: 'I-on',
     orSayIt: 'o sabihin ito',
     redoEllipsis: 'Gawing muli…',
@@ -54,7 +54,6 @@ const tl: PartialTranslation<typeof ru> = {
     handing: 'Ipinapadala…',
     redo: 'Gawing muli',
     newWidget: 'Bagong widget',
-    newWidgetCap: 'sabihin kung ano ang ipapakita, at igingguhit ko ito',
 
     // draft-preview
     callFailed: (fn: string) => `Nabigo ang ${fn}`,
@@ -71,11 +70,11 @@ const tl: PartialTranslation<typeof ru> = {
     askLabel: 'Anong ipapakita sa widget',
     handingToAgent: 'Ipinapasa sa Agent…',
     draw: 'Iguhit',
-    appearsAsTile: 'Lalabas ito sa Desktop bilang tile — mapapanood mo habang ginagawa ito ng Agent, kasama ang halimbawang data.',
+    appearsAsTile: 'Lalabas ito sa Desk bilang tile. Makikita mong gawin ito ng Agent, na may halimbawang data.',
     /** What is said to the buttons here (docs/plans/voice-creation.md, principle 2). Other languages go to «Чутьё» (widgets-apps.md, §4). */
     voice: {
         fit: ['subukan', 'ipakita'],
-        put: ['sa desktop', 'ilagay', 'i-on'],
+        put: ['sa desk', 'ilagay', 'i-on'],
         redo: ['gawing muli', 'ulitin'],
         park: ['sa mga draft'],
         newWidget: ['bagong widget'],

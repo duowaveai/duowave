@@ -4,12 +4,8 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/fitting';
 
 const fr: PartialTranslation<typeof ru> = {
-    widthNarrow: 'Étroit',
-    widthNormal: 'Normal',
-    widthWide: 'Large',
-
     // willBe
-    willWidget: 'un widget sur le bureau',
+    willWidget: 'un widget sur le Desk',
     willTheme: 'un thème dans « Apparence du tableau de bord »',
     willGameSpeaker: 'un jeu sur l’enceinte',
     willGameVoice: 'un jeu à la voix',
@@ -22,7 +18,7 @@ const fr: PartialTranslation<typeof ru> = {
 
     // FittingSection
     needManage: '« Essai » est réservé à ceux qui peuvent utiliser l’atelier.',
-    nothingToTry: 'Rien à essayer : un brouillon apparaîtra sur le bureau sous forme de vignette dès que l’agent l’aura créé.',
+    nothingToTry: 'Rien à essayer : un brouillon apparaîtra sur le Desk sous forme de tuile une fois que l’agent l’aura fait.',
 
     thing: 'chose',
     redoDefault: 'Refais-le',
@@ -38,17 +34,16 @@ const fr: PartialTranslation<typeof ru> = {
     draftNothingInstalled: 'brouillon · rien d’installé',
     agentStillWorking: 'l’agent travaille encore',
     openCode: 'Ouvrir le code',
-    widthLabel: 'Largeur du widget',
     standWindow: 'fenêtre de l’application, avec des données d’exemple',
-    standWidget: 'voici comment il se placera sur le bureau',
+    standWidget: 'voici comment il se placera sur le Desk',
+    standSizes: 'se placera dans la taille marquée',
+    sizeLabel: 'Taille du widget',
+    landsInSize: 'se placera ainsi',
+    orLikeSize: '« mets-le en grand »',
     standSample: 'données d’exemple',
     collapse: 'Réduire',
     expand: 'Agrandir',
-    // Two looks of a card and “Another look” of a window (docs/plans/widgets-apps.md)
-    standLooks: 'deux aspects, choisissez-en un',
-    looksLabel: 'Aspect de la carte',
-    lookPlain: 'Sobre, dans le thème',
-    lookDressy: 'Habillé',
+    // “Another look” of a window (docs/plans/widgets-apps.md)
     otherLook: 'Autre aspect',
     otherLookBusy: 'L’agent crée un autre aspect…',
     otherLookAsk: 'Donne à cette fenêtre un autre aspect, différent de l’actuel. Garde les données et le rôle de la fenêtre tels quels.',
@@ -99,30 +94,30 @@ const fr: PartialTranslation<typeof ru> = {
     keyByHandBold: 'collez-la à la main',
     orLike: 'Ou comme ceci : ',
     orLikeSay: (title: string) => `« ${title} — … »`,
-    orLikeWider: '« fais-le plus large »',
     redoEllipsis: 'Refaire…',
     toDrafts: 'Vers les brouillons',
     pasteKey: 'Coller une clé',
     onlyPhrases: 'Phrases seulement',
-    toDesk: 'Sur le bureau',
+    toDesk: 'Vers le Desk',
+    toScreen: 'Vers le bureau',
     enable: 'Activer',
     tryOnSpeaker: 'Essai sur l’enceinte…',
     tryOnVoice: 'Essai…',
     dropDraft: 'Supprimer le brouillon',
     /** What is said to the buttons here (docs/plans/voice-creation.md, principle 2). Other languages go to «Чутьё» (widgets-apps.md, §4). */
     voice: {
-        toDesk: ['sur le bureau', 'mets-le'],
+        toDesk: ['vers le Desk', 'mets-le'],
+        toScreen: ['vers le bureau'],
         park: ['vers les brouillons'],
         redo: ['refais', 'refaire'],
         onlyPhrases: ['phrases seulement'],
         tryIt: ['essaie', 'essayer'],
-        narrow: ['étroit', 'fais-le plus étroit'],
-        normal: ['normal'],
-        wide: ['large', 'fais-le plus large'],
+        sizeSmall: ['petit', 'mets-le en petit'],
+        sizeWide: ['large', 'mets-le en large'],
+        sizeTall: ['haut', 'mets-le en haut'],
+        sizeLarge: ['grand', 'mets-le en grand'],
         cancel: ['annuler'],
         otherLook: ['autre aspect'],
-        plain: ['sobre', 'dans le thème', 'plus simple'],
-        dressy: ['habillé', 'plus habillé'],
     },
 };
 

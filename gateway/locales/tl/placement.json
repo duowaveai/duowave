@@ -535,5 +535,16 @@
   "without_speaker_s": "Walang sariling Katulong ng Speaker. Walang radio, kwento, reminder o Kakayahan pa.",
   "mode_relay_gateway": "mode: relay, gateway o own",
   "not_network_networks": "Hindi ito network: {networks}. Isulat ito nang ganito: 100.64.0.0/10.",
-  "too_wide_network": "Masyadong malawak na network: {networks}. Piraso ito ng internet, hindi network mo."
+  "too_wide_network": "Masyadong malawak na network: {networks}. Piraso ito ng internet, hindi network mo.",
+  "no_screen_here": "Walang screen dito: ang mga window na ito ay binubuksan ng DuoWave app sa computer.",
+  "which_widget": "Aling Widget?",
+  "screen_full_of_widgets": "May {most} Widget na sa Desktop. Alisin ang isa.",
+  "no_such_widget_on_screen": "Wala na ang Widget na ito sa Desktop.",
+  "widget_cant_do": "Hindi kayang gawin ng Widget ang “{other}”.",
+  "no_such_place_in_panel": "Walang ganyang lugar sa Panel.",
+  "float_menu_on_desktop": "Sa Desktop (ilalim ng mga window)",
+  "float_menu_over_windows": "Sa ibabaw ng lahat ng window",
+  "float_menu_lock": "I-lock sa lugar",
+  "float_menu_open": "Buksan sa DuoWave",
+  "float_menu_off": "Alisin sa Desktop"
 }

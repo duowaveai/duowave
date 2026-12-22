@@ -123,6 +123,22 @@ pub fn insert(text: &str, target: &Target, options: &Options) -> Outcome {
     let now = Target::now();
     let plan = crate::field::plan(target.field, now.field, target.same(&now), trusted());
     tracing::debug!(target: "dictation", at_start = ?target.field, now = ?now.field, ?plan, "insertion");
+    // Why the text stayed in the clipboard, in the gateway's log (the owner, 19.12: «Мы как-то это трекаем?»): what the
+    // field read at the key and now, Accessibility, and on a Mac the program in front.
+    if let Plan::Clipboard(outcome) = plan {
+        #[cfg(target_os = "macos")]
+        let front = system::front_name();
+        #[cfg(not(target_os = "macos"))]
+        let front: Option<String> = None;
+        tracing::info!(
+            target: "dictation",
+            "text left in the clipboard: {outcome:?}, field at the key {:?}, now {:?}, accessibility {}, in front {}",
+            target.field,
+            now.field,
+            trusted(),
+            front.as_deref().unwrap_or("unknown"),
+        );
+    }
     match plan {
         Plan::Clipboard(outcome) => to_clipboard(text, outcome),
         Plan::Paste { keep } => {

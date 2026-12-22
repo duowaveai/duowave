@@ -535,5 +535,16 @@
   "without_speaker_s": "Без Яндекса. Радио, сказки, напоминания и навыки пока не умеем.",
   "mode_relay_gateway": "mode: relay, gateway или own",
   "not_network_networks": "Это не сеть: {networks}. Пишите так: 100.64.0.0/10.",
-  "too_wide_network": "Слишком широкая сеть: {networks}. Это часть интернета, а не своя сеть."
+  "too_wide_network": "Слишком широкая сеть: {networks}. Это часть интернета, а не своя сеть.",
+  "no_screen_here": "Здесь нет экрана: окна открывает приложение DuoWave на компьютере.",
+  "which_widget": "Какой виджет?",
+  "screen_full_of_widgets": "На рабочем столе уже {most} виджетов. Уберите один.",
+  "no_such_widget_on_screen": "Этого виджета на рабочем столе уже нет.",
+  "widget_cant_do": "Виджет не умеет «{other}».",
+  "no_such_place_in_panel": "Такого места в пульте нет.",
+  "float_menu_on_desktop": "На рабочий стол (под окнами)",
+  "float_menu_over_windows": "Поверх окон",
+  "float_menu_lock": "Закрепить",
+  "float_menu_open": "Открыть в DuoWave",
+  "float_menu_off": "Убрать с рабочего стола"
 }

@@ -18,6 +18,7 @@ export default {
     listenMore: (seconds: number) => `слушаю ещё ${seconds} с`,
     chipFit: 'примерить',
     chipDesk: 'на стол',
+    chipScreen: 'на рабочий стол',
     chipEnable: 'включить',
     chipApply: 'применить',
     chipRedo: 'переделай…',
@@ -29,6 +30,8 @@ export default {
     knowComputer: (phrase: string) => ` Голосом теперь тоже можно: «${phrase}».`,
     done: 'Готово',
     onDesk: (title: string, know: string) => `«${title}» на столе.${know}`,
+    onDeskAndScreen: (title: string, know: string) => `«${title}» на столе и на рабочем столе.${know}`,
+    notOnScreen: 'На рабочий стол не встал',
     chipRemove: 'убери',
     chipAgain: 'сделай ещё…',
 
@@ -129,11 +132,17 @@ export default {
     pillTalk: 'Говорить',
     pillSpeakNow: 'Говорите, я слушаю.',
     // «Управление экраном» голосом (docs/plans/touch-voice.md): кнопка острова и сессия, где каждая фраза — команда.
-    pillScreen: 'Экран',
     pillScreenNote: 'управление экраном',
     pillScreenStep: (step: number, of: number) => `шаг ${step} из ${of}`,
+    // Счётчик ScreenWave по плану работы (решение владельца 21.12): на паузе — сделанное, у края предела — что осталось.
+    pillScreenDone: (done: number, of: number) => `сделано ${done} из ${of}`,
+    // Надпись и число после неё: без форм по числу (словарь читается и без format.ts, panel-check).
+    pillScreenLeft: (left: number) => `осталось действий: ${left}`,
     pillScreenSay: 'Говорите команду для экрана.',
     pillScreenEnough: 'Хватит',
+    pillScreenSteps: 'Шаги',
+    // «Разговор» (docs/plans/continuous-talk-b.md, Б2): the talk session's name over the island.
+    pillTalkNote: 'разговор',
     // Where a phrase of the session went while a work acted (docs/plans/continuous-talk.md, А4).
     pillWentAdded: (you: string) => (you ? `В работу: ${you}` : 'Добавлено в работу'),
     pillWentQueued: (you: string) => (you ? `В очередь: ${you}` : 'Поставлено в очередь'),

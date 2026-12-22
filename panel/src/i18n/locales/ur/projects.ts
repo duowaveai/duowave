@@ -32,6 +32,7 @@ const ur: PartialTranslation<typeof ru> = {
     entryWorking: 'چل رہا ہے…',
     entryWaits: 'آپ کا انتظار',
     entrySkipped: 'چھوڑا گیا',
+    entryYours: 'آپ کی طرف سے',
     stepOf: (done: number, total: number) => `${done}/${total}`,
     openWork: 'کام کھولیں',
     steps: 'مراحل',

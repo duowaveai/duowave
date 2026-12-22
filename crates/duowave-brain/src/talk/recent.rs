@@ -31,7 +31,7 @@ use crate::core::capabilities::CAPABILITY_NAMES;
 /// The block at most this long, in tokens, the hot result apart.
 pub const BUDGET: usize = 320;
 /// The result said last on a device is given whole this long after it was said.
-pub const HOT_MS: u64 = 10 * 60_000;
+pub const HOT_MS: u64 = super::windows::HOT;
 /// What the hot result keeps of a work, in characters.
 const HOT_CHARS: usize = 2400;
 /// What `work_open` gives of a work, in characters.
@@ -39,9 +39,9 @@ pub const OPEN_CHARS: usize = 8000;
 /// Results said or shown on the device the block names at most.
 const SAID: usize = 3;
 /// A result said this long ago is still «lately».
-pub const SAID_MS: u64 = 2 * 60 * 60_000;
+pub const SAID_MS: u64 = super::windows::SAID;
 /// A phrase of the device this old is still named with what it began.
-const PHRASE_MS: u64 = 10 * 60_000;
+const PHRASE_MS: u64 = super::windows::RECENT_PHRASE;
 /// Items of a result named at most.
 const ITEMS: usize = 6;
 /// Items of a result the history keeps after an answer, at most: as many as a card has.
@@ -123,6 +123,10 @@ pub struct Sources<'a> {
     /// The home's agents by their names, for a phrase heard by ear to be read against: the rest of the home's names
     /// (apps, widgets, projects) stand in «Сейчас» and the tools already.
     pub agents: Vec<String>,
+    /// The works of the device's context and when it last talked about each (talk/focus.rs, layer 2 of
+    /// docs/plans/continuous-talk-b9-fixes.md): its held works are named with their age, and every work with when it
+    /// was talked about here, so a work held now is told from one held long ago.
+    pub talks: Vec<(String, u64)>,
 }
 
 /// The home's speakers that can do what `device` cannot (`group`: the hands' group asked for; none — any of a
@@ -349,6 +353,7 @@ pub fn block(reader: Reader, sources: &Sources) -> String {
     let device = sources.device;
     let now = sources.now;
     let label = |work: &Work| format!("[{}{}]", sources.label, work.id);
+    let talked = |work: &Work| sources.talks.iter().find(|(id, _)| *id == work.id).map(|(_, at)| *at);
     let mut lines: Vec<Line> = Vec::new();
 
     // The works going on, each in one short line whatever it has (the hand check of 11.12, finding 10): its title and
@@ -390,8 +395,31 @@ pub fn block(reader: Reader, sources: &Sources) -> String {
         if let Some(first) = result_first(work) {
             text.push_str(&format!("; result: «{first}»"));
         }
+        if let Some(at) = talked(work) {
+            text.push_str(&format!("; talked about here {}", ago(now.saturating_sub(at))));
+        }
         text.push('.');
         lines.push(Line { text, rank: rank_of_going(n) });
+    }
+
+    // The works held here, with how long they have been held and when they were talked about: «продолжай» is about one
+    // of these (the owner's checks 84 and 85 of 20.12: a model picked a work held hours before).
+    let mut held: Vec<(&Work, u64)> = sources
+        .works
+        .iter()
+        .filter(|work| work.state.paused())
+        .filter_map(|work| Some((work, talked(work)?)))
+        .collect();
+    held.sort_by_key(|(_, at)| std::cmp::Reverse(*at));
+    for (work, at) in held {
+        let text = format!(
+            "- Held: {} «{}», held {}; talked about here {}.",
+            label(work),
+            short(&work.title, TITLE),
+            ago(now.saturating_sub(work.updated_at)),
+            ago(now.saturating_sub(at))
+        );
+        lines.push(Line { text, rank: 3 });
     }
 
     // What was said or shown here lately, the newest first: its state, its result's first phrase, the names of its
@@ -669,6 +697,11 @@ pub fn ids(sources: &Sources) -> Vec<String> {
     for work in going {
         add(&work.id);
     }
+    for (id, _) in &sources.talks {
+        if sources.works.iter().any(|work| work.id == *id && work.state.paused()) {
+            add(id);
+        }
+    }
     let mut said: Vec<(&Work, u64)> = sources
         .works
         .iter()
@@ -808,6 +841,7 @@ mod tests {
             quick: None,
             ear: None,
             agents: Vec::new(),
+            talks: Vec::new(),
         }
     }
 

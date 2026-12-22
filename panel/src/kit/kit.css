@@ -60,8 +60,10 @@
     --k-tint-ok: color-mix(in srgb, var(--k-mark-ok) 16%, transparent);
     --k-tint-warn: color-mix(in srgb, var(--k-mark-warn) 13%, transparent);
     --k-tint-danger: color-mix(in srgb, var(--k-mark-danger) 14%, transparent);
-    /* Radii */
+    /* Radii. Buttons are stricter than pills (owner 18.12, as in the sketch); the dock keeps its own. */
     --k-r-pill: 999px;
+    --k-r-btn: 12px;
+    --k-r-btn-sm: 10px;
     --k-r-card: 16px;
     --k-r-inner: 12px;
     --k-r-seg: 9px;
@@ -133,7 +135,7 @@ html[data-theme='dark'] {
     box-sizing: border-box;
     padding: 0 18px;
     border: 0;
-    border-radius: var(--k-r-pill);
+    border-radius: var(--k-r-btn);
     font-family: inherit;
     font-size: 14px;
     line-height: 20px;
@@ -152,10 +154,13 @@ html[data-theme='dark'] {
 .k-btn-outline:hover { background: var(--k-hover); }
 .k-btn-danger { padding: 0 20px; background: var(--k-danger); color: #ffffff; }
 .k-btn-danger:hover { background: color-mix(in srgb, var(--k-danger) 88%, #000000); }
+/* The theme's colour: «Обновить» when a new version waits (owner 19.12). */
+.k-btn-accent { padding: 0 20px; background: var(--k-accent); color: var(--k-on-accent); }
+.k-btn-accent:hover { background: color-mix(in srgb, var(--k-accent) 88%, var(--k-text)); }
 .k-btn-ghost { background: transparent; }
 .k-btn-ghost:hover { background: var(--k-chip); }
 .k-btn-wide { width: 100%; }
-.k-btn-sm { height: 36px; padding: 0 14px; font-size: 13px; }
+.k-btn-sm { height: 36px; padding: 0 14px; font-size: 13px; border-radius: var(--k-r-btn-sm); }
 .k-btn:disabled, .k-btn[aria-disabled='true'] { opacity: 0.4; cursor: default; pointer-events: none; }
 .k-btn[aria-busy='true']:disabled { opacity: 1; }
 .k-btn > svg { flex: none; }
@@ -167,7 +172,7 @@ html[data-theme='dark'] {
     box-sizing: border-box;
     padding: 0;
     border: 0;
-    border-radius: var(--k-r-pill);
+    border-radius: var(--k-r-btn);
     background: var(--k-chip);
     color: var(--k-text);
     display: inline-flex;
@@ -233,6 +238,13 @@ html[data-theme='dark'] {
 }
 .k-badge.is-dot { min-width: 8px; width: 8px; height: 8px; padding: 0; }
 .k-badge.is-corner { position: absolute; top: 2px; right: 2px; }
+.k-badge.is-accent { background: var(--k-accent); color: var(--k-on-accent); }
+/* On a light ground lime alone hardly shows: the dot takes a deeper green of the same family, the count a thin edge. */
+html[data-theme='light'] .k-badge.is-accent.is-dot { background: color-mix(in srgb, var(--k-accent) 45%, var(--k-accent-text)); }
+html[data-theme='light'] .k-badge.is-accent:not(.is-dot) { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k-accent-text) 45%, transparent); }
+/* Only the edge in the theme's colour: the number of apps with an update, quieter than a filled mark (owner 19.12). */
+.k-badge.is-ring { background: transparent; color: var(--k-text); box-shadow: inset 0 0 0 1.5px var(--k-accent); }
+html[data-theme='light'] .k-badge.is-ring { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--k-accent) 45%, var(--k-accent-text)); }
 
 .k-chip {
     display: inline-flex;
@@ -393,10 +405,11 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
     width: 100%;
     min-width: 0;
     box-sizing: border-box;
-    height: 48px;
-    padding: 0 16px;
+    height: 40px;
+    padding: 0 14px;
     border: 0;
-    border-radius: var(--k-r-card);
+    /* A field has a button's corner, not a card's (owner 19.12). */
+    border-radius: var(--k-r-btn);
     background: var(--k-surface);
     box-shadow: var(--k-ring);
     color: var(--k-text);
@@ -404,12 +417,17 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
     font-size: 15px;
     outline: none;
 }
-.k-textarea { height: auto; min-height: 96px; padding: 12px 16px; line-height: 22px; resize: vertical; }
-.k-select { appearance: none; padding-right: 40px; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: calc(100% - 22px) 21px, calc(100% - 17px) 21px; background-size: 5px 5px; background-repeat: no-repeat; }
+.k-textarea { height: auto; min-height: 88px; padding: 10px 14px; line-height: 21px; resize: vertical; }
+.k-select { appearance: none; padding-right: 40px; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: calc(100% - 22px) 17px, calc(100% - 17px) 17px; background-size: 5px 5px; background-repeat: no-repeat; }
 .k-input:focus, .k-textarea:focus, .k-select:focus { box-shadow: var(--k-ring-strong); }
 .k-input::placeholder, .k-textarea::placeholder { color: var(--k-sub); }
 .k-input.is-mono, .k-input.k-mono, .k-textarea.k-mono { font-family: var(--k-font-mono); font-size: 13px; }
 .k-input[aria-invalid='true'] { box-shadow: 0 0 0 2px var(--k-danger); }
+/* WebKit's own Caps Lock mark (the macOS app window) is `align-self: stretch` with only its width held: in a field with no
+   padding above and below it stretched to the field's whole height (owner 19.12). Its own size, in the middle, in every
+   field of the panel; its black is lightened on a dark theme. */
+input::-webkit-caps-lock-indicator { align-self: center; width: 17px; height: 17px; margin-inline-start: 8px; }
+:root[data-theme='dark'] input::-webkit-caps-lock-indicator { filter: invert(1); }
 
 .k-search {
     display: flex;
@@ -615,8 +633,26 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
     border-right-color: transparent;
     animation: k-spin 1s linear infinite;
 }
-@media (prefers-reduced-motion: reduce) { .k-face-turn { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .k-face-turn, .k-face-line .k-face-run { animation: none; } }
 .k-face[aria-expanded='true'] + .k-face-line { box-shadow: var(--k-ring-strong); }
+/* The face stays put in the middle (owner 18.12: nothing jumps): the pill hangs at its right, a device's dot at its left.
+   The narrower the bar (the list pinned), the less the pill says, so it never runs under the buttons at the right:
+   «ждёт вас» without «идёт», then the count alone and the face without its name. */
+.k-shell > .k-top { container: k-top / inline-size; }
+.k-face-step { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; }
+/* The dot hangs into the left column: a long name ends before it. */
+.k-top:has(.k-face-box > .k-dev-line) > .k-top-start { padding-right: 30px; box-sizing: border-box; }
+@media (min-width: 761px) {
+    @container k-top (max-width: 780px) {
+        .k-top .k-face-line:has(.k-face-wait) :is(.k-face-sep, .k-face-run) { display: none; }
+        .k-top .k-face-step { max-width: 12ch; }
+    }
+    @container k-top (max-width: 640px) {
+        .k-top .k-face-name { display: none; }
+        .k-top .k-face-wait, .k-top .k-face-step { display: none; }
+        .k-top .k-face-line { padding: 0 8px; }
+    }
+}
 /* The kit's own page shows two faces at once: the pill hangs right of the name, so they stand one under another. */
 .k-kit-faces { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
 
@@ -627,14 +663,14 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: center;
     gap: 16px;
-    padding: calc(10px + env(safe-area-inset-top)) 20px 0;
+    padding: calc(6px + env(safe-area-inset-top)) 20px 0;
     position: relative;
     z-index: 20;
 }
 .k-top-start { justify-self: start; display: flex; align-items: center; gap: 10px; min-height: 44px; min-width: 0; }
 .k-top-title { margin: 0; font-size: 15px; line-height: 22px; font-weight: 500; color: var(--k-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* A page's head lent the bar's left (`OnTopBar`): it takes the whole left column up to the face, and its words shorten. */
-.k-top-lent { display: contents; }
+.k-top-lent, .k-top-lent-end { display: contents; }
 .k-top-start.is-lent { justify-self: stretch; }
 .k-top-end { justify-self: end; display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .k-top-mid { display: flex; justify-content: center; }
@@ -642,7 +678,7 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
 .k-phone-only { display: none; }
 
 /* ─── Conversation line ────────────────────────────────────────── */
-.k-line-wrap { flex: none; width: 100%; max-width: 760px; margin: 0 auto; box-sizing: border-box; padding: 8px 24px 0; }
+.k-line-wrap { flex: none; width: 100%; max-width: 720px; margin: 0 auto; box-sizing: border-box; padding: 6px 24px 0; }
 .k-line {
     box-sizing: border-box;
     display: flex;
@@ -669,22 +705,23 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
     outline: none;
     resize: none;
 }
-.k-line-input::placeholder { color: var(--k-sub); }
+/* The hint stays one line: cut with dots where a language says it longer (owner 19.12). */
+.k-line-input::placeholder { color: var(--k-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .k-line-files { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 6px 6px; }
 .k-line-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 6px 8px; }
 .k-line-wrap.is-drop .k-line { outline: 2px dashed var(--k-line); outline-offset: 2px; }
 /* The pill of the chat (docs/plans/landing-chat-tasks.md, §8): «+», the field, a round lime send. A capsule for one
    line, the dock's corners once the words wrap. The focus ring is the own colour, outside the shadow. */
-.k-line.is-pill { align-items: flex-end; gap: 4px; padding: 6px 6px 6px 8px; border-radius: var(--k-r-pill); }
+.k-line.is-pill { align-items: flex-end; gap: 2px; padding: 4px; border-radius: var(--k-r-pill); }
 .k-line.is-pill.is-tall { border-radius: var(--k-r-dock); }
 .k-line.is-pill:focus-within { box-shadow: 0 0 0 2px var(--k-own), var(--k-shadow-dock); }
-.k-line.is-pill > .k-icon-btn { flex: none; align-self: flex-end; }
-.k-line.is-pill .k-line-input { min-height: 40px; padding: 9px 4px; }
-/* The send of the line: 40, the accent, at 40% while there is nothing to send. */
+.k-line.is-pill > .k-icon-btn { flex: none; align-self: flex-end; width: 36px; height: 36px; border-radius: 50%; }
+.k-line.is-pill .k-line-input { min-height: 36px; padding: 7px 4px; }
+/* The send of the line: the accent, at 40% while there is nothing to send. */
 .k-send {
     flex: none;
-    width: 40px;
-    height: 40px;
+    width: 36px;
+    height: 36px;
     padding: 0;
     border: 0;
     border-radius: 50%;
@@ -697,6 +734,24 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
 }
 .k-send[aria-disabled='true'] { opacity: 0.4; cursor: default; }
 .k-send:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+/* The round lime call while the field is empty (docs/plans/simpler-hub.md, stage 1); the dictation card and the call
+   itself: kit/areas/line-voice.css. */
+.k-call-start {
+    flex: none;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--k-accent);
+    color: var(--k-on-accent);
+    cursor: pointer;
+}
+.k-call-start svg { fill: currentColor; stroke: none; }
+.k-call-start:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
 
 /* A file: the thumbnail, the name, the size (kit/file-thumb.tsx). */
 .k-file {
@@ -742,14 +797,46 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
     pointer-events: none;
 }
 .k-dock-wrap > * { pointer-events: auto; }
+/* The dock and the round «Дом» beside it (docs/plans/simpler-hub.md, decision 1). */
+.k-dock-row { display: flex; align-items: center; gap: 8px; max-width: 100%; }
+.k-dock-round {
+    position: relative;
+    flex: none;
+    width: var(--dock-h);
+    height: var(--dock-h);
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: var(--k-surface);
+    box-shadow: var(--k-shadow-dock);
+    color: var(--k-text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+.k-dock-round:hover { background-image: linear-gradient(var(--k-hover), var(--k-hover)); }
+.k-dock-round[aria-current='page'] { box-shadow: var(--k-shadow-dock), inset 0 0 0 2px var(--k-ink); }
+.k-dock-round:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+.k-dock-round > .k-badge { position: absolute; top: 8px; right: 8px; }
+/* The desk's voice button (decision 12): in the middle, right above the dock; the voice pill goes above it. */
+.k-voice-btn-wrap {
+    position: absolute;
+    left: 50%;
+    translate: -50% 0;
+    bottom: calc(var(--dock-gap) + var(--dock-h) + 12px + env(safe-area-inset-bottom));
+    z-index: 18;
+}
+.k-voice-btn-wrap .k-mic { width: 52px; height: 52px; margin: 0; }
+.k-shell:has(.k-voice-btn-wrap) .vpill.is-dock { bottom: calc(var(--dock-gap) + var(--dock-h) + 76px + env(safe-area-inset-bottom)); }
 .k-dock {
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 2px;
     height: var(--dock-h);
-    padding: 6px;
-    border-radius: var(--k-r-dock);
+    padding: 4px;
+    border-radius: 18px;
     background: var(--k-surface);
     box-shadow: var(--k-shadow-dock);
     max-width: 100%;
@@ -763,13 +850,13 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
     justify-content: center;
     gap: 2px;
     /* One width for every cell: the bold label of the current page does not widen the dock, so it does not move. */
-    width: 96px;
-    min-height: 48px;
+    width: 88px;
+    height: 100%;
     white-space: nowrap;
     box-sizing: border-box;
-    padding: 4px 10px;
+    padding: 2px 8px;
     border: 0;
-    border-radius: var(--k-r-card);
+    border-radius: 14px;
     background: transparent;
     color: var(--k-text);
     font-family: inherit;
@@ -822,11 +909,11 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
    free is --k-top-h on top and --k-dock-zone at the bottom. The dock stands at the same spot on every page. The desk
    keeps its own fixed canvas: the shell tells it the height of the top bar and of the dock through its variables. */
 .k-shell {
-    --k-top-h: 64px;
+    --k-top-h: 56px;
     --top-h: var(--k-top-h);
-    --dock-h: 60px;
-    --dock-gap: 12px;
-    --k-dock-zone: calc(var(--dock-gap) + var(--dock-h) + 12px + env(safe-area-inset-bottom));
+    --dock-h: 52px;
+    --dock-gap: 10px;
+    --k-dock-zone: calc(var(--dock-gap) + var(--dock-h) + 10px + env(safe-area-inset-bottom));
     position: relative;
     height: 100dvh;
     overflow: hidden;
@@ -840,12 +927,6 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
 html[data-backdrop='on'] .k-shell { background: transparent; }
 .k-shell > .k-top { position: absolute; top: 0; left: 0; right: 0; height: var(--k-top-h); box-sizing: border-box; pointer-events: none; }
 .k-shell > .k-top :is(.k-top-start, .k-top-mid, .k-top-end) > * { pointer-events: auto; }
-/* The desk: its field runs under the top bar, with no band of ground over it (owner 01.12). The bar floats over the
-   field and lets a drag through between its buttons; the field's centre stays where it was, under the bar's height. */
-.k-shell:has(.desk-canvas) .desk-canvas { top: env(safe-area-inset-top); }
-.k-shell:has(.desk-canvas) .desk-plane { top: calc(50% + var(--k-top-h) / 2); }
-.k-shell:has(.desk-canvas) .desk-canvas-banner { top: calc(var(--k-top-h) + 16px); }
-.k-shell:has(.desk-canvas) .desk-float { top: calc(var(--k-top-h) + 16px); }
 .k-phone-title { display: none; }
 .k-shell-body {
     flex: 1 1 auto;
@@ -915,6 +996,11 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
 }
 @supports not (scrollbar-gutter: stable) { .k-drawer { overflow-y: scroll; } }
 @keyframes k-drawer-in { from { opacity: 0; transform: translateX(28px); } }
+/* The ☰ list slides in from the left (docs/plans/simpler-hub.md, decision 2). */
+/* It stands under the top bar: the bar's ☰ closes it again. */
+.k-drawer.is-left { top: calc(64px + env(safe-area-inset-top)); right: auto; left: 12px; width: 320px; animation-name: k-drawer-in-left; }
+@keyframes k-drawer-in-left { from { opacity: 0; transform: translateX(-28px); } }
+.k-drawer.is-left > .k-chat-list { padding: 4px 0 12px; }
 @media (prefers-reduced-motion: reduce) { .k-drawer { animation: none; } }
 
 /* ─── Settings frame ───────────────────────────────────────────── */
@@ -952,7 +1038,7 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
     padding: 0 12px;
     box-sizing: border-box;
     border: 0;
-    border-radius: var(--k-r-inner);
+    border-radius: 10px;
     background: transparent;
     color: var(--k-text);
     font-family: inherit;
@@ -964,13 +1050,28 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
     position: relative;
 }
 .k-nav-item:hover { background: var(--k-hover); }
-.k-nav-item[aria-current='page'] { background: var(--k-chip); font-weight: 500; }
+.k-nav-item[aria-current='page'] { background: color-mix(in srgb, var(--k-text) 12%, transparent); font-weight: 500; }
 .k-nav-item > svg { flex: none; }
+/* A row that asks to be opened (a new version waits): its picture in the theme's colour (owner 19.12). */
+.k-nav-item.is-accent > svg:first-child { color: var(--k-accent-text); }
 .k-nav-item .k-nav-end { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
 .k-nav-group { display: block; margin: 14px 12px 4px; font-size: 12px; line-height: 18px; color: var(--k-sub); }
 .k-nav-block, .k-nav-set { display: contents; }
 .k-nav-title { flex: 1 1 auto; min-width: 0; }
 .k-nav-chev { display: none; flex: none; color: var(--k-sub); }
+/* The settings list of the simpler hub (docs/plans/simpler-hub.md, H2, H3): the person on top, «Найти настройку», and
+   «Тонкие настройки» with «Выйти» at the bottom. */
+.k-nav-me .k-nav-title, .k-nav-fine .k-nav-title { display: flex; flex-direction: column; min-width: 0; }
+.k-nav-me { min-height: 52px; }
+.k-nav-me-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-nav-me-role { font-size: 12px; line-height: 16px; color: var(--k-sub); font-weight: 400; }
+.k-nav-find { margin: 8px 0 2px; }
+.k-nav-none { margin: 8px 12px; }
+.k-nav-item, .k-nav-find, .k-nav-group { flex-shrink: 0; }
+.k-nav-foot .k-nav-fine { margin-top: 14px; }
+.k-nav-fine { cursor: pointer; min-height: 52px; padding-top: 8px; padding-bottom: 8px; }
+.k-nav-fine > .k-toggle, .k-nav-fine > [role='switch'] { flex: none; margin-left: auto; }
+.k-nav-out { color: var(--k-sub); }
 .k-back {
     display: inline-flex;
     align-items: center;
@@ -1015,7 +1116,8 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
     max-height: calc(100dvh - 48px);
     box-sizing: border-box;
     border-radius: var(--k-r-card);
-    background: var(--k-surface);
+    /* The same ground as «Настройки» (owner 19.12): a group in a window is the same shade as on a settings page. */
+    background: var(--k-ground);
     box-shadow: var(--k-shadow-window);
     display: flex;
     flex-direction: column;
@@ -1083,6 +1185,8 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
 }
 .k-menu-item:hover, .k-menu-item:focus-visible { background: var(--k-chip); outline: none; }
 .k-menu-item.is-danger { color: var(--k-danger); }
+.k-menu-words { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.k-menu-item.is-current { font-weight: 500; }
 .k-menu-item:disabled { opacity: 0.4; cursor: default; }
 .k-menu-line { height: 1px; margin: 4px 6px; background: var(--k-line-soft); }
 .k-menu-label { padding: 8px 12px 4px; font-size: 12px; line-height: 16px; color: var(--k-sub); }
@@ -1092,21 +1196,40 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
     .k-desk-only { display: none; }
     .k-phone-only { display: contents; }
     .k-top-lent { display: none; }
-    .k-top { padding: calc(8px + env(safe-area-inset-top)) 12px 0; gap: 8px; grid-template-columns: 44px auto 44px; justify-content: space-between; }
+    .k-top { padding: calc(8px + env(safe-area-inset-top)) 12px 0; gap: 8px; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+    .k-top-end { gap: 2px; }
     .k-face { padding: 0 4px; gap: 6px; }
     .k-face .k-mark { width: 28px; height: 28px; }
     .k-face-name { font-size: 13px; line-height: 18px; }
-    /* No room right of the name on a phone: the pill hangs under the face. */
-    .k-face-line { left: 50%; top: calc(100% + 2px); translate: -50% 0; height: 24px; padding: 0 10px 0 6px; gap: 6px; }
+    /* A phone (owner 19.12: shorter at the top): the pill stays right of the face and says only the number that waits,
+       or turns while works go; the name gives it its room. The whole sentence is the pill's name. */
+    .k-face-line { height: 24px; padding: 0 6px; gap: 6px; }
+    .k-face-wrap:has(.k-face-line:not(.is-empty)) .k-face-name { display: none; }
+    .k-face-line :is(.k-face-wait, .k-face-step, .k-face-sep) { display: none; }
+    .k-face-line:has(.k-badge) .k-face-run { display: none; }
+    .k-face-line .k-face-run {
+        width: 10px;
+        height: 10px;
+        box-sizing: border-box;
+        border-radius: 999px;
+        border: 2px solid var(--k-own);
+        border-right-color: transparent;
+        font-size: 0;
+        animation: k-spin 1s linear infinite;
+    }
     .k-top-end { gap: 6px; }
     .k-phone-title { display: block; padding: 4px 4px 8px; font-size: 28px; }
     .k-line-wrap { padding: 6px 12px 0; }
+    .k-line.is-pill { padding: 5px; }
+    .k-line.is-pill > .k-icon-btn, .k-send, .k-call-start { width: 40px; height: 40px; }
+    .k-line.is-pill .k-line-input { min-height: 40px; padding: 9px 4px; }
     .k-dock-wrap { padding: 0 8px calc(var(--dock-gap) + env(safe-area-inset-bottom)); }
-    .k-dock { gap: 2px; padding: 6px; width: 100%; justify-content: space-between; }
+    .k-dock-row { align-self: stretch; gap: 8px; }
+    .k-dock { gap: 2px; padding: 6px; flex: 1 1 auto; min-width: 0; justify-content: space-between; }
     .k-dock-cell { width: auto; min-width: 0; flex: 1 1 0; padding: 4px 2px; font-size: 11px; }
     .k-mic { width: 48px; height: 48px; margin: 0 4px; }
     .k-with-aside { padding: 10px 12px 0; gap: 12px; }
-    .k-shell { --k-top-h: calc(60px + env(safe-area-inset-top)); --dock-h: 60px; --dock-gap: 8px; }
+    .k-shell { --k-top-h: calc(60px + env(safe-area-inset-top)); --dock-h: 56px; --dock-gap: 8px; }
     .k-place { padding: 12px; gap: 16px; }
     .k-with-aside > .k-aside { display: none; }
     /* On a phone the panel stands between the face and the dock, as before; it rises instead of sliding. */
@@ -1195,6 +1318,16 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
 .k-banner.is-warn { box-shadow: 0 0 0 1px color-mix(in srgb, var(--k-warn) 45%, var(--k-line)); }
 .k-banner.is-danger { box-shadow: 0 0 0 1px color-mix(in srgb, var(--k-danger) 45%, var(--k-line)); }
 .k-banner.is-danger .k-row-t { color: var(--k-danger); }
+.k-banner-short { display: none; }
+/* A phone (owner 19.12): a banner with a short title is one line, the title, its button and the cross. */
+@media (max-width: 760px) {
+    .k-banner.has-short { flex-wrap: nowrap; min-height: 0; gap: 8px; padding: 6px 4px 6px 14px; }
+    .k-banner.has-short > .k-tile, .k-banner.has-short .k-row-s, .k-banner.has-short .k-row-t:not(.k-banner-short) { display: none; }
+    .k-banner.has-short .k-banner-short { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .k-banner.has-short > .k-row-main { flex: 1 1 auto; min-width: 0; }
+    .k-banner.has-short > .k-row-end { flex-wrap: nowrap; }
+    .k-banner.has-short .k-btn { height: 36px; padding: 0 14px; font-size: 14px; border-radius: var(--k-r-btn-sm); }
+}
 
 /* Our own time of day (kit/time-field.tsx): hours, minutes and, in a 12-hour language, AM or PM, side by side. */
 .k-time-field { display: inline-flex; align-items: center; gap: 4px; flex: none; }
@@ -1224,6 +1357,8 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
 .k-plan-mark { width: 20px; height: 20px; box-sizing: border-box; border-radius: 50%; display: grid; place-items: center; border: 1.5px solid var(--k-mark-ring); color: var(--k-mark-ok); }
 .k-plan-text { min-width: 0; overflow-wrap: anywhere; }
 .k-plan-side { font-size: 12px; line-height: 20px; color: var(--k-sub); white-space: nowrap; }
+/* An entry the person's words put there: «от вас» after its words, a thin ring (the going row is on the chip already). */
+.k-plan-yours { display: inline-flex; align-items: center; height: 18px; margin-left: 6px; padding: 0 6px; box-sizing: border-box; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--k-mark-ring); color: var(--k-sub); font-size: 11px; line-height: 1; white-space: nowrap; vertical-align: 1px; }
 .k-plan-under { grid-column: 2 / -1; min-width: 0; display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
 .k-plan-entry.is-done .k-plan-mark { border: 0; background: var(--k-tint-ok); }
 .k-plan-entry.is-done .k-plan-text { color: var(--k-sub); }
@@ -1250,3 +1385,105 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
 .k-thumb.is-icon { color: var(--k-text); padding-bottom: 8px; }
 .k-thumb.is-icon > .k-thumb-tag { position: absolute; left: 0; right: 0; bottom: 5px; font-size: 9px; line-height: 10px; font-weight: 600; text-align: center; color: var(--k-sub); }
 .k-kit-board { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+
+/* ─── Quick settings under DiVi's pill (docs/plans/simpler-hub.md, H4) ─────────────── */
+.k-face-box { position: relative; }
+.k-quick {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 50%;
+    translate: -50% 0;
+    z-index: 30;
+    width: 320px;
+    max-width: calc(100vw - 24px);
+    box-sizing: border-box;
+    padding: 8px;
+    border-radius: var(--k-r-card);
+    /* Its groups as on a settings page (owner 19.12): the panel stands on the same ground as the windows. */
+    background: var(--k-ground);
+    box-shadow: var(--k-shadow-window);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    animation: k-quick-in 0.16s ease-out;
+}
+@keyframes k-quick-in { from { opacity: 0; transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { .k-quick { animation: none; } }
+.k-quick-links { display: flex; flex-direction: column; padding: 2px 0; }
+.k-quick-link {
+    min-height: 38px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--k-r-inner);
+    background: none;
+    color: var(--k-text);
+    font: inherit;
+    font-size: 14px;
+    text-align: left;
+    cursor: pointer;
+}
+.k-quick-link:hover { background: var(--k-hover); }
+.k-quick-link:focus-visible { outline: 2px solid var(--k-ink); outline-offset: -2px; }
+
+/* ─── «Задачи» (decision 4) ─────────────── */
+.k-tasks { width: 100%; max-width: 760px; margin: 0 auto; box-sizing: border-box; padding: 16px 24px 24px; display: flex; flex-direction: column; gap: 20px; }
+@media (max-width: 760px) { .k-tasks { padding: 12px 12px 24px; gap: 16px; } }
+
+/* A link in a section's head: words, not a button (owner 18.12). */
+.k-text-link { padding: 0; border: 0; background: none; color: var(--k-text); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--k-line); min-height: 28px; }
+.k-text-link:hover { text-decoration-color: currentColor; }
+
+/* Windows over a place (owner 19.12), as «Настройки» and «Мои и каталог»: the cross a plain icon, the title firmer,
+   captions small and grey over framed groups, buttons in rows small. */
+html .k-win > .k-win-head .k-win-tools > .k-icon-btn { width: 34px; height: 34px; border-radius: 10px; background: transparent; box-shadow: none; }
+html .k-win > .k-win-head .k-win-tools > .k-icon-btn:hover { background: var(--k-hover); }
+.k-win-title { font-weight: 600; }
+.k-win-body .k-section { gap: 6px; }
+.k-win-body .k-section-head { margin: 0 6px; }
+.k-win-body .k-section-title { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--k-sub); }
+.k-win-body .k-row > .k-btn,
+.k-win-body .k-row-end > .k-btn { height: 32px; min-height: 32px; padding: 0 12px; font-size: 13px; border-radius: var(--k-r-btn-sm); }
+
+/* «Новый виджет» (screens/add-widget.tsx): what to draw in a framed field with its small lime button, then the ready ones. */
+.k-win .widget-agent { gap: 6px; padding-bottom: 0; border-bottom: 0; }
+.k-win .widget-agent > .add-sub { margin: 0 6px; font-weight: 600; color: var(--k-sub); }
+.k-win .widget-agent-ask { gap: 10px; padding: 12px; border-radius: var(--k-r-card); background: var(--k-surface); box-shadow: var(--k-ring); }
+.k-win .widget-agent-ask > textarea.field { min-height: 64px; padding: 2px 4px; border: 0; border-radius: 0; background: transparent; box-shadow: none; font-size: 14px; line-height: 20px; resize: none; }
+.k-win .widget-agent-ask > textarea.field:focus { outline: none; box-shadow: none; }
+.k-win .widget-agent .w-btn { height: 32px; min-height: 32px; padding: 0 14px; font-size: 13px; border-radius: var(--k-r-btn-sm); }
+.k-win .widget-agent > .w-cap { margin: 0 6px; }
+/* A window with a way back (a package's card from the list or the catalog): the back a quiet link on its own line over
+   the name, the cross at the right of it; the marks small, as on a work's page. */
+.k-win-head.is-back { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'back tools' 'main main'; row-gap: 2px; align-items: center; padding-top: 12px; }
+html .k-win-head.is-back > .k-back.k-back { grid-area: back; justify-self: start; height: 30px; min-height: 30px; margin-left: -6px; padding: 0 8px 0 4px; border-radius: var(--k-r-btn-sm); background: none; box-shadow: none; color: var(--k-sub); font-size: 13px; }
+html .k-win-head.is-back > .k-back.k-back:hover { background: var(--k-hover); color: var(--k-text); }
+.k-win-head.is-back > .k-win-head-main { grid-area: main; }
+.k-win-head.is-back > .k-win-tools { grid-area: tools; }
+.k-win-meta { gap: 6px; margin-top: 6px; }
+.k-win-meta > .k-chip { height: 22px; padding: 0 8px; border-radius: 7px; font-size: 12px; }
+
+/* Small windows (owner 19.12, «Установить…»): picks in chips are 30 px, the foot's buttons 36 px with a button's
+   corner, the group of «Что даёт» with a little air. */
+html .k-win > .k-win-body .k-chip-btn { height: 30px; min-height: 30px; padding: 0 12px; font-size: 13px; border-radius: var(--k-r-btn-sm); }
+html .k-win > .k-win-foot { gap: 6px; padding-top: 12px; padding-bottom: 14px; }
+html .k-win > .k-win-foot > .k-btn { height: 36px; min-height: 36px; padding: 0 14px; font-size: 13.5px; border-radius: var(--k-r-btn-sm); }
+html .k-win > .k-win-body .k-chips > .k-sub:first-child { margin-right: 2px; }
+
+/* Switches in small windows (owner 19.12, a device's «Кто отвечает», «Язык пульта»): 32 px parts with a small
+   corner, as the windows' other buttons. */
+html .k-win > .k-win-body .k-seg:not(.is-sm) { padding: 3px; border-radius: 10px; }
+html .k-win > .k-win-body .k-seg:not(.is-sm) .k-seg-item { height: 30px; min-height: 30px; padding: 0 12px; font-size: 13px; border-radius: 7px; }
+.k-row-t.is-plain { font-size: 13.5px; line-height: 19px; font-weight: 400; }
+
+/* «‹ Назад» on every page is a quiet link, as «‹ Задачи» on a work's page (owner 19.12): grey words, a light
+   ground only under the pointer. */
+html .k-page .k-back, html .k-place .k-back {
+    height: 32px;
+    margin-left: -6px;
+    padding: 0 8px 0 4px;
+    border-radius: var(--k-r-btn-sm);
+    background: none;
+    box-shadow: none;
+    color: var(--k-sub);
+}
+html .k-page .k-back:hover, html .k-place .k-back:hover { background: var(--k-hover); color: var(--k-text); }

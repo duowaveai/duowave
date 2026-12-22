@@ -1029,5 +1029,12 @@
   "paste_app_s": "Dán Client ID của Ứng dụng.",
   "this_service_also": "Dịch vụ này cũng cần Client Secret của Ứng dụng.",
   "this_does_not_look_like_directory": "Không giống thư mục: dán Directory (tenant) ID hoặc tên miền của tổ chức.",
-  "go_back_to": "Quay lại cửa sổ DuoWave."
+  "go_back_to": "Quay lại cửa sổ DuoWave.",
+  "meeting_notes_are_off": "Ghi chú cuộc họp đang tắt. Bật trong Cài đặt nhé.",
+  "setup_field_is_wrong": "Các bước đầu tiên: trường “{field}” không hợp lệ.",
+  "setup_is_for_people": "Các bước đầu tiên do con người thực hiện, không phải Khóa API.",
+  "linux_firewall_none": "Không có tường lửa nào chặn máy tính này, không cần mở gì cả.",
+  "linux_firewall_declined": "Cửa sổ mật khẩu đã bị đóng. Tường lửa không thay đổi.",
+  "linux_firewall_failed": "Tường lửa không nhận quy tắc: {said}",
+  "linux_firewall_no_pkexec": "Cửa sổ mật khẩu (pkexec) không mở được: {error}"
 }

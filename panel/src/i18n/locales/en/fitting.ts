@@ -4,9 +4,6 @@ import type { Translation } from '../../types';
 import type ru from '../ru/fitting';
 
 const en: Translation<typeof ru> = {
-    widthNarrow: 'Narrow',
-    widthNormal: 'Normal',
-    widthWide: 'Wide',
 
     // willBe
     willWidget: 'a widget on the desk',
@@ -38,17 +35,16 @@ const en: Translation<typeof ru> = {
     draftNothingInstalled: 'draft · nothing installed',
     agentStillWorking: 'the agent is still working',
     openCode: 'Open the code',
-    widthLabel: 'Widget width',
     standWindow: 'app window, with sample data',
     standWidget: 'this is how it will sit on the desk',
+    standSizes: 'lands in the marked size',
+    sizeLabel: 'Widget size',
+    landsInSize: 'lands like this',
+    orLikeSize: '“make it large”',
     standSample: 'sample data',
     collapse: 'Collapse',
     expand: 'Expand',
-    // Two looks of a card and “Another look” of a window (docs/plans/widgets-apps.md)
-    standLooks: 'two looks, pick one',
-    looksLabel: 'Card look',
-    lookPlain: 'Plain, in the theme',
-    lookDressy: 'Dressy',
+    // “Another look” of a window (docs/plans/widgets-apps.md)
     otherLook: 'Another look',
     otherLookBusy: 'The agent is making another look…',
     otherLookAsk: 'Give this window another look, unlike the current one. Keep the data and what the window does as they are.',
@@ -99,12 +95,12 @@ const en: Translation<typeof ru> = {
     keyByHandBold: 'paste it by hand',
     orLike: 'Or like this: ',
     orLikeSay: (title: string) => `“${title} — …”`,
-    orLikeWider: '“make it wider”',
     redoEllipsis: 'Redo…',
     toDrafts: 'To drafts',
     pasteKey: 'Paste a key',
     onlyPhrases: 'Phrases only',
     toDesk: 'To the desk',
+    toScreen: 'To the desktop',
     enable: 'Turn on',
     tryOnSpeaker: 'Test on the speaker…',
     tryOnVoice: 'Test…',
@@ -112,17 +108,17 @@ const en: Translation<typeof ru> = {
     /** What is said to the buttons here (docs/plans/voice-creation.md, principle 2). Other languages go to «Чутьё» (widgets-apps.md, §4). */
     voice: {
         toDesk: ['to the desk', 'put it on'],
+        toScreen: ['to the desktop'],
         park: ['to drafts'],
         redo: ['redo', 'make it again'],
         onlyPhrases: ['phrases only'],
         tryIt: ['try it', 'try'],
-        narrow: ['narrow', 'make it narrower'],
-        normal: ['normal'],
-        wide: ['wide', 'make it wider'],
+        sizeSmall: ['small', 'make it small'],
+        sizeWide: ['wide', 'make it wide'],
+        sizeTall: ['tall', 'make it tall'],
+        sizeLarge: ['large', 'make it large'],
         cancel: ['cancel'],
         otherLook: ['another look'],
-        plain: ['plain', 'in the theme', 'simpler'],
-        dressy: ['dressy', 'fancier'],
     },
 };
 

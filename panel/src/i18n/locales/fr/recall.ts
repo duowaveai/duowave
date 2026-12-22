@@ -83,15 +83,14 @@ const fr: PartialTranslation<typeof ru> = {
     statHome: 'Maison',
     statHomeAbout: 'Personnes, animaux, pièces et habitudes.',
     statPersonal: 'Le propre des personnages',
-    statPersonalAbout: 'Opinions et impressions. Le journal arrive à l’étape suivante.',
+    statPersonalAbout: 'Opinions, impressions et le journal.',
     statTalks: 'Discussions',
     statTalksAbout: 'Gardées mot pour mot pendant 7 jours, puis seule l’essence reste.',
     usedTitle: 'Espace',
     usedOf: (used: string, limit: string) => `${used} sur ${limit}`,
     usedPercent: (share: string) => `${share} % occupés`,
     outTitle: 'Ce qui quitte la maison',
-    outText:
-        'La mémoire n’envoie rien dehors par elle-même. Les entrées restent chez vous, et une discussion va là où elle va toujours, au modèle des réponses. La relecture des discussions, la recherche par le sens et la réflexion arrivent aux étapes suivantes, et vous verrez ici ce qu’elles donnent à qui.',
+    outText: 'La mémoire elle-même n’envoie rien au dehors. Les entrées restent chez vous. Une discussion va au modèle des réponses, comme toujours, et le travail de la nuit au modèle de mémoire. Vous le choisissez dans l’onglet « Paramètres ».',
 
     newTitle: 'Nouveau',
     wholeHouse: 'Toute la maison',
@@ -105,7 +104,7 @@ const fr: PartialTranslation<typeof ru> = {
     undo: 'Annuler',
 
     eyesTitle: 'Par les yeux du personnage',
-    eyesAbout: 'Ceci figure toujours dans l’invite de celui qui répond en ce moment. Cela, il le sait sûrement ; le reste, il le trouve selon la question.',
+    eyesAbout: 'C’est toujours dans l’invite de celui qui répond en ce moment. Le personnage le sait pour sûr et trouve le reste quand on le lui demande.',
     eyesEmpty: 'Vide pour l’instant. Rien ne va dans l’invite.',
     eyesPercent: (share: number) => `L’invite est remplie à ${share} %`,
     eyesCount: (items: number, maxItems: number, tokens: number, maxTokens: number) =>

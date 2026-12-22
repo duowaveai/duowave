@@ -24,34 +24,40 @@ fn code_of(language: &str) -> u8 {
 }
 
 fn system() -> u8 {
-    *SYSTEM.get_or_init(|| {
-        let from_env = ["LC_ALL", "LC_MESSAGES", "LANG"]
-            .iter()
-            .filter_map(|name| std::env::var(name).ok())
-            .find(|value| !value.is_empty() && value != "C" && value != "POSIX");
-        #[cfg(target_os = "macos")]
-        {
-            // The first of the preferred languages ("ru-RU", "en-US"); a program started from the Dock has no LANG.
-            let preferred = std::process::Command::new("defaults")
-                .args(["read", "-g", "AppleLanguages"])
-                .output()
-                .ok()
-                .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
-                .and_then(|text| {
-                    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
-                        .find(|word| !word.is_empty())
-                        .map(str::to_owned)
-                });
-            if let Some(language) = preferred.or(from_env) {
-                return code_of(&language);
-            }
-            EN
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            from_env.map(|language| code_of(&language)).unwrap_or(EN)
-        }
-    })
+    *SYSTEM.get_or_init(|| system_language().map_or(EN, |language| code_of(&language)))
+}
+
+/// The system's first language as it names it ("ru-RU", "de_DE.UTF-8", "pt-BR"), if it says one: the app's own words
+/// take only Russian or English of it, the gateway takes the whole of it for the home's first language.
+pub fn system_language() -> Option<String> {
+    let from_env = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .find(|value| !value.is_empty() && value != "C" && value != "POSIX");
+    #[cfg(target_os = "macos")]
+    {
+        // The first of the preferred languages ("ru-RU", "en-US"); a program started from the Dock has no LANG.
+        let preferred = std::process::Command::new("defaults")
+            .args(["read", "-g", "AppleLanguages"])
+            .output()
+            .ok()
+            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+            .and_then(|text| {
+                text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+                    .find(|word| !word.is_empty())
+                    .map(str::to_owned)
+            });
+        preferred.or(from_env)
+    }
+    // Windows has no LANG: the user's own locale ("de-DE").
+    #[cfg(windows)]
+    {
+        from_env.or_else(sys_locale::get_locale)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        from_env
+    }
 }
 
 /// Tests read the Russian texts.

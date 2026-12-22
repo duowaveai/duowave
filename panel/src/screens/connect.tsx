@@ -312,42 +312,6 @@ export function gatewayPort(address: string, own = 80): number {
 }
 
 /**
- * Главный экран, пока колонок нет: что нужно, что сделает мастер и как вернуть как было — и кнопка, которая его
- * открывает. Без права управлять колонками — только что их подключает администратор.
- */
-export function ConnectFirstCard({ onConnect }: { onConnect: () => void }) {
-    const mayManage = can('stations.manage');
-    return (
-        <section class="card glass flex flex-col gap-12" aria-labelledby="connect-first-h">
-            <h2 id="connect-first-h" class="t-title m-0">
-                {tr.connect.firstTitle}
-            </h2>
-            <p class="t-meta m-0 c-text">
-                {tr.connect.firstIntro}
-            </p>
-            <ol class="t-meta m-0 connect-first-steps">
-                <li>
-                    {tr.connect.firstStep1Before}{' '}
-                    <a href={WIKI_ROOT} target="_blank" rel="noreferrer">
-                        {tr.connect.wikiHackalice}
-                    </a>
-                    {tr.connect.firstStep1After}
-                </li>
-                <li>{tr.connect.firstStep2}</li>
-                <li>{tr.connect.firstStep3}</li>
-            </ol>
-            {mayManage ? (
-                <button class="dash-done" onClick={onConnect}>
-                    {tr.connect.connectSpeaker}
-                </button>
-            ) : (
-                <p class="t-caption m-0">{tr.connect.adminConnects}</p>
-            )}
-        </section>
-    );
-}
-
-/**
  * «Пульт на телефоне»: адрес этого компьютера в домашней сети — открыть на телефоне в той же сети. Пока пароля нет
  * (вошли окном приложения), сначала пароль: без него телефон не войдёт (docs/plans/onboarding-computer.md, часть K).
  * A section of framed rows: it stands the same in the wizard's last window and on the page «Добавить устройство».

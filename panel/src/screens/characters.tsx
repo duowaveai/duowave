@@ -52,6 +52,7 @@ import { diffText } from '../ui/diff';
 import { Avatar, markOf, safeColor, useMediaUrl } from '../ui/media';
 import { useNeedsFlow, voicePill } from '../ui/needs';
 import { Sheet } from '../ui/sheet';
+import { WidgetProblem, WidgetSkeleton } from '../ui/widget';
 import { byMode } from '../words';
 import {
     CatalogEntrySheet,
@@ -1095,19 +1096,23 @@ function OwnSheet({
  */
 export function NowAnsweringCard() {
     const panel = usePanel();
-    const [view, setView] = useState<CharactersView | null>(null);
+    // Undefined while it reads, null when the read failed (docs/plans/desk-widgets.md, «Loading, empty, error»).
+    const [view, setView] = useState<CharactersView | null | undefined>(undefined);
+    const [again, setAgain] = useState(0);
     useEffect(() => {
         let alive = true;
         void api
             .characters()
             .then((fresh) => alive && setView(fresh))
-            .catch(() => alive && setView(null));
+            .catch(() => alive && setView((old) => old ?? null));
         return () => {
             alive = false;
         };
-    }, [panel.version]);
-    const active = view?.active;
-    if (!view || !active) return null;
+    }, [panel.version, again]);
+    if (view === undefined) return <WidgetSkeleton />;
+    if (view === null) return <WidgetProblem retry={() => setAgain((n) => n + 1)} />;
+    const active = view.active;
+    if (!active) return null;
     const character = active.id ? view.characters.find((entry) => entry.id === active.id) : undefined;
     const name = character?.title ?? (active.id ? active.id : tr.characters.ownLowerCase);
     const voice = character ? voicePill(character.voice) : null;

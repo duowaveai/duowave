@@ -53,7 +53,7 @@ const bn: PartialTranslation<typeof ru> = {
     estimate: 'আনুমানিক',
     // Outcomes
     endReady: 'প্রস্তুত',
-    endDesk: 'ডেস্কটপে',
+    endDesk: 'ডেস্কে',
     endFitting: 'ফিট দেখা হচ্ছে',
     endParked: 'খসড়ায়',
     endDeclined: 'মুছে ফেলা হয়েছে',
@@ -141,7 +141,7 @@ const bn: PartialTranslation<typeof ru> = {
     whoTask: 'একটা অ্যাপ, নিজের কাজে',
     whereDraft: 'খসড়া',
     whereDraftDir: 'খসড়ার ফোল্ডার',
-    whereOnDesk: 'ডেস্কটপে',
+    whereOnDesk: 'ডেস্কে',
     whereOnDeskYes: (version: string) => `হ্যাঁ, ভার্সন ${version}`,
     whereOnDeskNo: 'না',
     whereService: 'সার্ভিস ও টুল',

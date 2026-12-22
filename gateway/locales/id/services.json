@@ -1029,5 +1029,12 @@
   "paste_app_s": "Tempel Client ID aplikasi.",
   "this_service_also": "Layanan ini juga membutuhkan Client Secret aplikasi.",
   "this_does_not_look_like_directory": "Ini tidak tampak seperti ID direktori: tempel Directory (tenant) ID atau domain organisasi.",
-  "go_back_to": "Kembali ke jendela DuoWave."
+  "go_back_to": "Kembali ke jendela DuoWave.",
+  "meeting_notes_are_off": "Catatan rapat mati. Nyalakan di pengaturan.",
+  "setup_field_is_wrong": "Langkah pertama: kolom “{field}” tidak cocok.",
+  "setup_is_for_people": "Langkah pertama dilakukan oleh orang, bukan kunci.",
+  "linux_firewall_none": "Tidak ada firewall yang menutup komputer ini, tidak ada yang perlu dibuka.",
+  "linux_firewall_declined": "Jendela kata sandi ditutup. Firewall tidak berubah.",
+  "linux_firewall_failed": "Firewall tidak menerima aturan: {said}",
+  "linux_firewall_no_pkexec": "Jendela kata sandi (pkexec) tidak terbuka: {error}"
 }

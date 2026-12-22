@@ -1,6 +1,6 @@
 {
   "language": "vi",
-  "version": 1,
+  "version": 2,
   "format": 1,
   "status": "draft",
   "not_that": ["không phải", "không phải vậy", "không phải ý tôi", "bạn hiểu sai rồi", "sai rồi", "à không, ý tôi là"],
@@ -12,6 +12,14 @@
     "refused": "Được rồi, tôi sẽ không làm.",
     "no_answer": "Thiết bị không phản hồi.",
     "no_device": "Ở đây không có thiết bị đó."
+  },
+  "told": {
+    "remembered": "Đã ghi nhớ.",
+    "forgotten": "Đã quên.",
+    "come_back": "Tôi sẽ quay lại việc này {when}.",
+    "watching": "Tôi sẽ tiếp tục theo dõi. Lần kiểm tra đầu tiên là {when}.",
+    "every": "Tôi sẽ làm việc này thường xuyên. Lần đầu tiên là {when}.",
+    "cancelled": "Đã hủy."
   },
   "tools": {
     "weather": "thời tiết",

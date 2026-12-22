@@ -3,7 +3,7 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/deskAsk';
 
 const fr: PartialTranslation<typeof ru> = {
-    asked: (title: string, times: number) => `Vous avez demandé ${times === 2 ? 'deux fois' : 'plusieurs fois'} des nouvelles de « ${title} ». Le mettre sur le bureau ?`,
+    asked: (title: string, times: number) => `Vous avez demandé « ${title} » ${times === 2 ? 'deux fois' : 'plusieurs fois'}. Le mettre sur le Desk ?`,
     put: 'Le mettre',
     no: 'Non merci',
 };

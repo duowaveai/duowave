@@ -44,7 +44,7 @@ export function compareVersions(a, b) {
     return 0;
 }
 
-/** The versions critical.txt lists: the first word of each line, # starts a comment. A word that is no version fails. */
+/** The versions critical.txt lists: each line's first word, # starts a comment. A word that is not a version throws. */
 export function criticalVersions(file = fileURLToPath(new URL('critical.txt', import.meta.url))) {
     if (!existsSync(file)) return [];
     return readFileSync(file, 'utf8')

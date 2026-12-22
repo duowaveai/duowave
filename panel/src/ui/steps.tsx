@@ -31,9 +31,11 @@ export function Step({ mark, state, title, sub, top, children, end }: { mark: nu
     );
 }
 
-export function Steps({ title, children }: { title: string; children: ComponentChildren }) {
+/** `row`: the steps side by side, each a column (variant Б of «Добавить устройство», owner 19.12); the title is then
+ * only the list's name for a screen reader. */
+export function Steps({ title, children, row = false }: { title: string; children: ComponentChildren; row?: boolean }) {
     return (
-        <section class="k-set-home-steps" aria-label={title}>
+        <section class={`k-set-home-steps${row ? ' is-row' : ''}`} aria-label={title}>
             <h2 class="k-set-home-steps-title">{title}</h2>
             <ol class="k-set-home-steps-list">{children}</ol>
         </section>

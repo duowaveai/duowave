@@ -140,6 +140,13 @@ const hi: PartialTranslation<typeof ru> = {
     changeAction: 'पासवर्ड बदलें',
     signOut: 'साइन आउट करें',
     signOutEverywhere: 'हर जगह साइन आउट करें',
+    tabPeople: 'लोग',
+    tabOutside: 'बाहर से',
+    tabPermissions: 'अनुमतियाँ',
+    permissionsMissing: (n: number) => `अनुमति नहीं: ${n}`,
+    passwordTitle: 'पासवर्ड',
+    signOutTitle: 'जहाँ आप साइन इन हैं',
+    signOutAbout: 'पैनल आपके दूसरे डिवाइस पर भी खुला हो सकता है। “हर जगह साइन आउट करें” उसे सब पर एक साथ बंद कर देता है।',
     // «Home networks» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'घर के नेटवर्क',
     homeNetworksAbout:

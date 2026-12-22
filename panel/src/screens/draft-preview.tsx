@@ -11,11 +11,11 @@ import { useEffect, useState } from 'preact/hooks';
 import { DraftTrying as Trying, PanelWindow, api, problemOf } from '../api';
 import { AppFrame, probeShape, probeState } from '../frame/host';
 import { AppWindow } from '../mcp-view/app-window';
-import { WINDOW_TILE, windowOfManifest } from '../mcp-view/app-window-model';
+import { WINDOW_TILE, tileSize, tileSizes, windowOfManifest } from '../mcp-view/app-window-model';
 import type { FrameShape, FrameSlotEntry } from '../frame/protocol';
 import type { SlotContribution } from '../shell/slot';
-import type { DeskWidget } from '../shell/widgets';
-import { WidgetFrame } from '../ui/widget';
+import type { DeskWidget, WidgetSize } from '../shell/widgets';
+import { WidgetFrame, WidgetSkeleton } from '../ui/widget';
 import { tr } from '../i18n';
 import { gw } from '../via';
 
@@ -74,10 +74,11 @@ function contributionOf(entry: FrameSlotEntry, Component: SlotContribution['Comp
         id: entry.id,
         title: entry.title,
         size: entry.size,
+        sizes: entry.sizes,
         source: entry.source,
         initial: entry.initial,
         roles: entry.roles,
-        bare: entry.bare,
+        ownHead: entry.bare,
         order: entry.order,
         Component,
     };
@@ -100,6 +101,7 @@ export function DraftWidgetPreview({
     onWidget,
     window: asWindow,
     onWindow,
+    size,
 }: {
     id: string;
     nonce: number;
@@ -109,6 +111,8 @@ export function DraftWidgetPreview({
     onWidget?: (contribution: SlotContribution) => void;
     window?: boolean;
     onWindow?: (has: boolean) => void;
+    /** Drawn in this size's box, as on the desk's grid («Примерка», docs/plans/desk-widgets.md); none, as it draws. */
+    size?: WidgetSize;
 }) {
     const [found, setFound] = useState<{ module: string; styles: string | null; shape: FrameShape; widget: FrameSlotEntry } | null>(null);
     const [page, setPage] = useState<DraftPage | null>(null);
@@ -137,7 +141,8 @@ export function DraftWidgetPreview({
                     onWidget?.({
                         id: WINDOW_TILE,
                         title: next.title,
-                        size: tile?.size ?? 'large',
+                        size: tileSize(tile?.size),
+                        sizes: tileSizes(tile?.size, tile?.sizes),
                         initial: tile?.initial ?? false,
                         Component: () => <DraftAppWindow id={id} page={next} mode="tile" trying={trying} />,
                     });
@@ -181,17 +186,19 @@ export function DraftWidgetPreview({
             Component: () => body,
             plugin: `package.${id}`,
             key: `preview.${id}`,
-            size: page.window.tile?.size ?? 'large',
+            size: tileSize(page.window.tile?.size),
+            sizes: tileSizes(page.window.tile?.size, page.window.tile?.sizes),
             initial: true,
         };
         return (
             <div class="widget-agent-preview">
-                <WidgetFrame widget={widget} menu={{ hide: () => setHidden(true) }}>
+                <WidgetFrame widget={widget} menu={size ? undefined : { hide: () => setHidden(true) }} size={size} placed={!!size}>
                     {body}
                 </WidgetFrame>
             </div>
         );
     }
+    if (!found && size) return <WidgetSkeleton />;
     if (!found || hidden) return found ? null : <p class="t-caption m-0">{tr.drafts.loadingWidget}</p>;
     const section = found.shape.sections[0];
     if (asWindow && section) {
@@ -208,11 +215,12 @@ export function DraftWidgetPreview({
         plugin: `package.${id}`,
         key: `preview.${id}`,
         size: found.widget.size ?? 'small',
+        sizes: found.widget.sizes ?? ['small', 'wide', 'large'],
         initial: true,
     };
     return (
         <div class="widget-agent-preview">
-            <WidgetFrame widget={widget} menu={{ hide: () => setHidden(true) }}>
+            <WidgetFrame widget={widget} menu={size ? undefined : { hide: () => setHidden(true) }} size={size} placed={!!size}>
                 {body}
             </WidgetFrame>
         </div>

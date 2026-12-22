@@ -10,6 +10,8 @@
 //! workshop.rs) and tells the brain what goes on (now.rs).
 
 pub mod actions;
+// The one path of an act on a work (docs/plans/continuous-talk-b9.md, step 1).
+pub mod acts;
 // Where the words go: an address for every phrase (docs/plans/agent-first-decisions.md, stage 5).
 pub mod address;
 /// Events for an agent of its own: its timers become tasks of its system (docs/plans/always-on.md).
@@ -34,6 +36,8 @@ pub mod desks;
 /// A work with a time: it waits and starts when due (docs/plans/agent-first-decisions.md, stage 2).
 pub mod due;
 pub mod executor;
+/// Which work a phrase that names none means (docs/plans/continuous-talk-b9-fixes.md, layer 2).
+pub mod focus;
 pub mod folder;
 /// The hub's card of a folder work and its branch among the things made (docs/plans/projects-board.md, §8).
 pub mod folder_card;
@@ -69,6 +73,11 @@ pub mod layer;
 pub mod listen;
 /// A contact's messages from Telegram through the inbox (docs/plans/always-on.md, stage 1).
 pub mod messages;
+/// The home's modes and their acts (М2 of docs/plans/continuous-talk-b9-fixes.md).
+pub mod modes;
+/// Answers by events: a word at once, a work's news where the person listens, the marks of their words
+/// (docs/plans/continuous-talk-b9.md, step 5).
+pub mod news;
 pub mod now;
 pub mod offers;
 /// Where a phrase came from is the base floor's (core/origin.rs): the request journal keeps it.
@@ -77,6 +86,7 @@ pub mod pack;
 pub mod reader;
 pub mod ready;
 pub mod recent;
+mod retold;
 pub mod routes;
 pub mod rules;
 /// The works and the chat in the home's search, and the model's `find` and `open` (docs/architecture/search.md).
@@ -98,6 +108,8 @@ pub mod tools;
 /// (docs/plans/touch.md).
 pub mod touch;
 pub mod window;
+/// How far the home listens: every window of the talk in one table (docs/plans/continuous-talk-b9-fixes.md, layer 2).
+pub mod windows;
 pub mod work_tools;
 pub mod works;
 
@@ -205,6 +217,9 @@ pub struct Turn {
     pub heard: Option<Heard>,
     /// The answer will be said aloud by the computer: the journal gets the voice's step.
     pub voice: bool,
+    /// The answer is shown on a screen (the panel, the computer's own ear): the voice says its first part, the rest
+    /// is only shown (dialog/voice_part.rs). False — a device with no screen, which hears all of it.
+    pub screen: bool,
     /// Start the talk over.
     pub fresh: bool,
     /// Which tools the brain is offered: what can be done where the phrase was said (the door's `hands`). A phrase
@@ -221,8 +236,16 @@ pub struct Turn {
 pub enum TalkEvent {
     /// The request of the journal, and where the brain thinks: `home` or `cloud`.
     Start { request: String, by: &'static str },
-    /// A phrase ready to be said.
-    Phrase { text: String },
+    /// A phrase ready to be said. `written`: the model's text it was cut from, as written — line breaks, spaces and
+    /// Markdown kept; a screen joins the pieces as they are (a panel before it joins `text` with spaces).
+    Phrase {
+        text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        written: Option<String>,
+    },
+    /// A piece of the answer only shown, not said: a screen's details (dialog/voice_part.rs), as the model wrote them.
+    /// A panel before it ignores it, and the chat's line brings the whole answer.
+    Details { written: String },
     /// A tool works: its short name for people in the talk's language (thinking/words.rs `tool`, an app's or a
     /// connection's own title); none when it has none, and the screen says a plain «Смотрю…» (the hand check of
     /// 11.12, finding 20). Never the tool's id.
@@ -232,6 +255,10 @@ pub enum TalkEvent {
     },
     Done {
         said: String,
+        /// The answer as the model wrote it, when its phrases carried `written`: what a screen shows in place of
+        /// `said`, which stays the spoken words.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        written: Option<String>,
         by: &'static str,
         ms: u64,
         /// The work the phrase began or added to, when it did (docs/plans/audio-interface.md, «Пульт»).
@@ -254,7 +281,7 @@ pub enum TalkEvent {
     Error {
         message: String,
         /// The failure's own words, when it has them (`SpokenFailure`: no model on the line, the plan's limit): said
-        /// in place of «Не получилось ответить. Подробности в пульте.» (owner's hand check 01.12).
+        /// in place of «Не получилось ответить. Подробности в чате.» (owner's hand check 01.12).
         #[serde(skip_serializing_if = "Option::is_none")]
         spoken: Option<String>,
     },
@@ -427,7 +454,19 @@ pub(crate) fn answer(parts: &Parts, principal: &Principal, turn: Turn, read: boo
     });
     // In a project's chat: what its desk shows, by the apps' ids (docs/plans/widgets-apps.md, stage 2).
     let desk = turn.origin.thread.as_deref().and_then(|thread| parts.talk.chat()?.desk_note(thread, None));
-    let context = DialogContext { desk, ..answer_context() };
+    // The answer as the model writes it goes to the screen and the chat; its phrases, cleaned, to the voice.
+    let written = crate::dialog::AsWritten::new();
+    // On a screen the voice says the answer's first part, the rest is only shown (dialog/voice_part.rs).
+    let aloud = crate::dialog::Aloud::of(turn.screen, &turn.text);
+    let max_tokens = if aloud == crate::dialog::Aloud::All { None } else { Some(crate::dialog::SCREEN_MAX_TOKENS) };
+    let context = DialogContext {
+        desk,
+        written: Some(written.clone()),
+        aloud,
+        language: turn.origin.language.clone(),
+        ..answer_context()
+    };
+    let context = DialogContext { max_tokens: max_tokens.or(context.max_tokens), ..context };
     // The message's pictures go to the model only when it sees them (docs/plans/chat-attach.md, section 8).
     let pictured = turn.files.iter().any(|file| file.content == attach::Content::Picture);
     let sees = pictured && parts.dialog.sees_pictures(&context);
@@ -453,12 +492,13 @@ pub(crate) fn answer(parts: &Parts, principal: &Principal, turn: Turn, read: boo
                 }
                 trip.answered(&read.said);
                 trip.finish_unclaimed(RequestStatus::Answered, None);
-                let _ = events.send(TalkEvent::Phrase { text: read.said.clone() });
+                let _ = events.send(TalkEvent::Phrase { text: read.said.clone(), written: None });
                 let ms = started.elapsed().as_millis() as u64;
                 let work = parts.talk.touched_since(&turn.origin.device, since);
                 let (asks, remind) = closing(&parts, &turn.origin.device, &read.said, turn.voice, false);
                 let _ = events.send(TalkEvent::Done {
                     said: read.said,
+                    written: None,
                     by: brain.place(),
                     ms,
                     work,
@@ -486,6 +526,7 @@ pub(crate) fn answer(parts: &Parts, principal: &Principal, turn: Turn, read: boo
         };
         let mut phrases = parts.dialog.answer(&key, &to_model, context, answering.clone(), toolbox);
         let mut said: Vec<String> = Vec::new();
+        let mut writing = crate::dialog::Writing::new(Some(written));
         loop {
             let next = tokio::select! {
                 _ = answering.cancelled() => {
@@ -496,13 +537,21 @@ pub(crate) fn answer(parts: &Parts, principal: &Principal, turn: Turn, read: boo
             };
             match next {
                 Some(Ok(text)) => {
+                    // The journal and the chat keep the answer as written: its paragraphs, lists and code; and what
+                    // the voice said of it, apart.
+                    let piece = writing.piece(&text);
+                    trip.answered(writing.text());
+                    trip.voiced(&writing.voice());
+                    let Some(voice) = piece.voice else {
+                        let _ = events.send(TalkEvent::Details { written: piece.written });
+                        continue;
+                    };
                     if said.is_empty() && turn.voice {
                         let voice = parts.voice.own_choice().map(|choice| choice.voice);
                         trip.step(RequestPhase::Speak, Some(Place::Own), voice.as_deref());
                     }
-                    said.push(text.clone());
-                    trip.answered(&said.join(" "));
-                    let _ = events.send(TalkEvent::Phrase { text });
+                    said.push(voice.clone());
+                    let _ = events.send(TalkEvent::Phrase { text: voice, written: Some(piece.written) });
                 }
                 Some(Err(error)) => {
                     if answering.is_cancelled() {
@@ -516,15 +565,18 @@ pub(crate) fn answer(parts: &Parts, principal: &Principal, turn: Turn, read: boo
                     return;
                 }
                 None => {
-                    let status = if said.is_empty() { RequestStatus::Silent } else { RequestStatus::Answered };
+                    let silent = said.is_empty() && writing.text().is_empty();
+                    let status = if silent { RequestStatus::Silent } else { RequestStatus::Answered };
                     trip.finish_unclaimed(status, None);
                     let ms = started.elapsed().as_millis() as u64;
                     let work = parts.talk.touched_since(&turn.origin.device, since);
                     let said = said.join(" ");
                     // A work's line («Делаю: … Что-то ещё добавить?») is the layer's question, not the brain's.
                     let (asks, remind) = closing(&parts, &turn.origin.device, &said, turn.voice, work.is_none());
+                    let written = Some(writing.text().to_string()).filter(|text| !text.is_empty());
                     let _ = events.send(TalkEvent::Done {
                         said,
+                        written,
                         by: brain.place(),
                         ms,
                         work,
@@ -626,13 +678,14 @@ pub(crate) fn by_heard(
             let remembered = kept.as_deref().unwrap_or(&said);
             parts.dialog.remember(&key, &text, remembered, crate::dialog::AnsweredBy::Skill, None);
             spoken(&parts, &trip, voice, &said);
-            let _ = events.send(TalkEvent::Phrase { text: said.clone() });
+            let _ = events.send(TalkEvent::Phrase { text: said.clone(), written: None });
         }
         let work = parts.talk.touched_since(&device, since);
         let ms = started.elapsed().as_millis() as u64;
         let (asks, remind) =
             if said.is_empty() { (false, None) } else { closing(&parts, &device, &said, voice, false) };
-        let _ = events.send(TalkEvent::Done { said, by: "home", ms, work, asks, remind, dropped: false });
+        let _ =
+            events.send(TalkEvent::Done { said, written: None, by: "home", ms, work, asks, remind, dropped: false });
     });
     Talk { events: receiver, cancel }
 }
@@ -696,6 +749,7 @@ mod ear_tests {
             origin,
             heard,
             voice: false,
+            screen: true,
             fresh: false,
             tools: crate::skills::tools::ToolsKind::Conversation,
             files: Vec::new(),

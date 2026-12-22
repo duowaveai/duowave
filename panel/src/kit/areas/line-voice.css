@@ -1,0 +1,128 @@
+/* The voice of the chat's line, as on the phone (owner, 22.12): the dictation card in the field's place
+   (screens/line-voice.tsx) and the call with DiVi and her waves (screens/call-panel.tsx, kit/voice-wave.tsx). */
+
+/* ─── Dictation: the words on top, under them the wave with its buttons ─── */
+.k-line.is-pill:has(> .k-dict) { padding: 12px 8px 8px 16px; border-radius: 24px; }
+.k-dict { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 8px; animation: k-dict-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.k-dict-text { margin: 0; padding-right: 8px; min-height: 22px; max-height: calc(50dvh - 72px); overflow-y: auto; font-size: 15px; line-height: 22px; color: var(--k-text); overflow-wrap: anywhere; white-space: pre-wrap; }
+.k-dict-text.is-hint { color: var(--k-sub); }
+.k-dict.is-failed .k-dict-text { color: var(--k-danger); }
+.k-dict-more { display: inline-block; width: 18px; height: 4px; margin-left: 6px; vertical-align: 4px; border-radius: 2px; background: radial-gradient(circle, var(--k-sub) 2px, transparent 2.4px) 0 0 / 7px 4px; animation: k-dict-more 1.1s ease-in-out infinite; }
+.k-dict-row { display: flex; align-items: center; gap: 8px; margin-left: -8px; }
+.k-dict-wave { flex: 1 1 0; min-width: 0; height: 28px; color: var(--k-text); }
+.k-dict-said { flex: 1 1 0; min-width: 0; padding: 0 4px; font-size: 13px; line-height: 18px; color: var(--k-sub); }
+.k-dict-btn {
+    flex: none;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--k-text) 7%, transparent);
+    color: var(--k-text);
+    cursor: pointer;
+    transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+.k-dict-btn:hover { background: color-mix(in srgb, var(--k-text) 13%, transparent); }
+.k-dict-btn.is-ink { background: var(--k-ink); color: var(--k-on-ink); }
+.k-dict-btn.is-ink:hover { background: var(--k-ink-hi); }
+.k-dict-btn.is-stop svg { fill: currentColor; }
+.k-dict-btn:disabled { opacity: 0.45; cursor: default; }
+.k-dict-btn:focus-visible, .k-talk-btn:focus-visible, .k-talk-line:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+
+/* ─── The call: DiVi between her waves, one line under her ─── */
+.k-talk { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; position: relative; }
+.k-talk-face {
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    height: 72px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 36px;
+    background: transparent;
+    color: var(--k-text);
+    cursor: pointer;
+}
+.k-talk-face:focus-visible { outline: 2px solid var(--k-ink); outline-offset: -2px; }
+.k-talk-divi { --loud: 0; flex: none; width: 56px; height: 56px; animation: k-talk-down 0.42s cubic-bezier(0.3, 1.45, 0.5, 1); }
+.k-talk-divi.is-picture > img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; transform: scale(calc(1 + var(--loud) * 0.1)); }
+.k-talk-who { flex: none; position: relative; display: inline-flex; }
+/* What this is: the handset is a call, the walkie-talkie one phrase. */
+.k-talk-mark { position: absolute; right: -6px; bottom: -4px; width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--k-ink); color: var(--k-on-ink); box-shadow: 0 0 0 2px var(--k-surface); }
+.k-talk-after { margin: 0; padding: 0 16px; font-size: 12px; line-height: 16px; text-align: center; color: var(--k-sub); }
+.k-talk-gap { flex: none; width: 44px; }
+.k-talk-dots { flex: none; height: 26px; }
+.k-talk-line { max-width: min(560px, 100%); min-height: 18px; margin: 0; padding: 0 16px; box-sizing: border-box; border: 0; border-radius: 8px; background: transparent; font: inherit; text-align: center; cursor: inherit; }
+button.k-talk-line { cursor: pointer; }
+.k-talk-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 14px; line-height: 19px; color: var(--k-text); overflow-wrap: anywhere; }
+.k-talk-words.is-quiet { color: var(--k-sub); }
+button.k-talk-line:hover .k-talk-words { color: var(--k-text); }
+.k-talk-btn {
+    flex: none;
+    width: var(--talk-btn, 44px);
+    height: var(--talk-btn, 44px);
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--k-surface);
+    box-shadow: var(--k-shadow-dock);
+    color: var(--k-text);
+    cursor: pointer;
+    animation: k-dict-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.k-talk-btn:hover { background-image: linear-gradient(var(--k-hover), var(--k-hover)); }
+.k-talk-btn.is-off { background: var(--k-ink); color: var(--k-on-ink); }
+/* The cross ends the talk: red in every theme (the owner, 22.12). */
+.k-talk-btn.is-end, .k-talk-panel > .k-talk-btn.is-end { background: #dc2626; color: #fff; }
+.k-talk-btn.is-end:hover, .k-talk-panel > .k-talk-btn.is-end:hover { background: #b91c1c; }
+
+/* In the chat: DiVi over the line, the buttons beside it. */
+.k-line-over { display: flex; justify-content: center; padding-bottom: 8px; }
+.k-line-row { display: flex; align-items: flex-end; gap: 8px; }
+.k-line-row > .k-line { flex: 1 1 auto; min-width: 0; }
+
+/* On every other place: the same over the dock. */
+/* Solid in every theme: a dark theme's surface lets the desk's words through. */
+.k-talk-panel {
+    position: absolute;
+    left: 50%;
+    translate: -50% 0;
+    bottom: calc(var(--dock-gap) + var(--dock-h) + 10px + env(safe-area-inset-bottom));
+    z-index: 18;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: min(420px, calc(100% - 24px));
+    box-sizing: border-box;
+    padding: 6px 12px 12px;
+    border-radius: 28px;
+    background: linear-gradient(var(--k-surface), var(--k-surface)), var(--k-ground);
+    box-shadow: var(--k-shadow-dock);
+    animation: k-dict-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.k-talk-panel > .k-talk { flex: 1 1 auto; }
+.k-talk-panel > .k-talk-btn { background: color-mix(in srgb, var(--k-text) 7%, transparent); box-shadow: none; }
+.k-talk-panel > .k-talk-btn:hover { background: color-mix(in srgb, var(--k-text) 13%, transparent); }
+.k-talk-panel > .k-talk-btn.is-off { background: var(--k-ink); }
+/* A page scrolls out from under the panel; a pill (a timer, a work) stands over it, and over the chat's line. */
+.k-shell:has(> .k-talk-panel) > .k-shell-body:not(.is-own-scroll) { padding-bottom: calc(var(--k-dock-zone) + 128px); }
+.k-shell:has(> .k-talk-panel) > .vpill.is-dock { bottom: calc(var(--dock-gap) + var(--dock-h) + 142px + env(safe-area-inset-bottom)); }
+
+@keyframes k-dict-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes k-dict-more { 50% { opacity: 0.35; } }
+@keyframes k-talk-down { from { opacity: 0; transform: translateY(-34px) scale(0.6); } }
+@media (max-width: 760px) {
+    .k-dict-btn { width: 42px; height: 42px; }
+    .k-talk-btn { --talk-btn: 48px; }
+    .k-talk-face { gap: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .k-dict, .k-dict-more, .k-talk-divi, .k-talk-btn, .k-talk-panel { animation: none; }
+}

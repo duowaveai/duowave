@@ -551,7 +551,8 @@ impl Ear {
     fn read(&mut self, n: u32, recognized: Recognized) {
         let text = recognized.text.trim().to_string();
         let thought = (!text.is_empty()).then(|| {
-            let lang = locale::of_phrase(None, recognized.language.as_deref(), &text);
+            let lang =
+                locale::phrase::decide(None, recognized.language.as_deref(), recognized.model.as_deref(), &text).code;
             sense::home().finished(&text, Some(&lang), n == 1)
         });
         if !text.is_empty() {

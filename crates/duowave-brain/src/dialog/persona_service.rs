@@ -166,6 +166,13 @@ impl PersonaService {
         crate::talk::input::on_computer(&self.settings)
     }
 
+    /// Whether the built-in character is shown as the talk without a station gives it, in the household's language: on
+    /// a computer, and in every home whose language is not Russian (a server hub, a home that talks by text). Only a
+    /// Russian home on a station keeps the station's «Алиса».
+    fn ours(&self) -> bool {
+        self.on_computer() || self.lang() != Lang::Ru
+    }
+
     /// The built-in character's language on a computer: the household's (`system_prompt::computer_lang`).
     fn lang(&self) -> Lang {
         computer_lang(&self.settings)
@@ -173,7 +180,7 @@ impl PersonaService {
 
     /// The built-in character's regulators as the panel shows them: in the household's language on a computer.
     pub fn builtin_tones(&self) -> Vec<crate::characters::Tone> {
-        if self.on_computer() {
+        if self.ours() {
             computer_tones(self.lang())
         } else {
             alice_tones()
@@ -183,7 +190,7 @@ impl PersonaService {
     /// A card as the panel shows it now: the built-in one under the name of the talk without a station while the
     /// microphone is chosen.
     pub fn shown(&self, preset: PersonaPreset) -> PersonaPreset {
-        if preset.id == ALICE && self.on_computer() {
+        if preset.id == ALICE && self.ours() {
             computer_preset(self.lang())
         } else {
             preset
@@ -254,7 +261,7 @@ impl PersonaService {
     pub fn view(&self) -> Result<PersonaView, ApiError> {
         let stored = self.stored(None);
         let presets: Vec<PersonaPreset> = self.characters()?.into_iter().map(|preset| self.shown(preset)).collect();
-        let on_computer = self.on_computer();
+        let on_computer = self.ours();
         let file = match (&stored, &self.system_prompt_file) {
             (None, Some(file)) => Some(load_system_prompt(Some(file))).filter(|prompt| prompt.problem.is_none()),
             _ => None,

@@ -4,9 +4,6 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/fitting';
 
 const hi: PartialTranslation<typeof ru> = {
-    widthNarrow: 'पतला',
-    widthNormal: 'सामान्य',
-    widthWide: 'चौड़ा',
 
     // willBe
     willWidget: 'होम स्क्रीन पर विजेट',
@@ -38,17 +35,16 @@ const hi: PartialTranslation<typeof ru> = {
     draftNothingInstalled: 'ड्राफ़्ट · कुछ इंस्टॉल नहीं हुआ',
     agentStillWorking: 'एजेंट अभी भी काम कर रहा है',
     openCode: 'कोड खोलें',
-    widthLabel: 'विजेट की चौड़ाई',
     standWindow: 'ऐप की विंडो, सैंपल डेटा के साथ',
     standWidget: 'होम स्क्रीन पर यूँ दिखेगा',
+    standSizes: 'निशान वाले साइज़ में जगह लेगा',
+    sizeLabel: 'विजेट का साइज़',
+    landsInSize: 'ऐसे जगह लेगा',
+    orLikeSize: '“इसे बड़ा कर दो”',
     standSample: 'सैंपल डेटा',
     collapse: 'छोटा करें',
     expand: 'बड़ा करें',
-    // Two looks of a card and “Another look” of a window (docs/plans/widgets-apps.md)
-    standLooks: 'दो लुक, एक चुनें',
-    looksLabel: 'कार्ड का लुक',
-    lookPlain: 'सादा, थीम में',
-    lookDressy: 'सजावटी',
+    // “Another look” of a window (docs/plans/widgets-apps.md)
     otherLook: 'दूसरा लुक',
     otherLookBusy: 'एजेंट दूसरा लुक बना रहा है…',
     otherLookAsk: 'इस विंडो को अभी वाले से अलग दूसरा लुक दें। डेटा और विंडो का काम वैसे ही रहने दें।',
@@ -99,12 +95,12 @@ const hi: PartialTranslation<typeof ru> = {
     keyByHandBold: 'इसे हाथ से पेस्ट करें',
     orLike: 'या ऐसे: ',
     orLikeSay: (title: string) => `“${title} — …”`,
-    orLikeWider: '“चौड़ा करो”',
     redoEllipsis: 'दोबारा बनाएँ…',
     toDrafts: 'ड्राफ़्ट में',
     pasteKey: 'कुंजी पेस्ट करें',
     onlyPhrases: 'सिर्फ़ फ्रेज़',
     toDesk: 'होम स्क्रीन पर',
+    toScreen: 'डेस्कटॉप पर',
     enable: 'चालू करें',
     tryOnSpeaker: 'स्पीकर पर टेस्ट…',
     tryOnVoice: 'टेस्ट…',
@@ -112,17 +108,17 @@ const hi: PartialTranslation<typeof ru> = {
     /** What is said to the buttons here (docs/plans/voice-creation.md, principle 2). Other languages go to «Чутьё» (widgets-apps.md, §4). */
     voice: {
         toDesk: ['होम स्क्रीन पर', 'लगा दो'],
+        toScreen: ['डेस्कटॉप पर'],
         park: ['ड्राफ़्ट में'],
         redo: ['दोबारा बनाओ', 'फिर से बनाओ'],
         onlyPhrases: ['सिर्फ़ फ्रेज़'],
         tryIt: ['ट्राय करो', 'ट्राय'],
-        narrow: ['पतला', 'और पतला करो'],
-        normal: ['सामान्य'],
-        wide: ['चौड़ा', 'चौड़ा करो'],
+        sizeSmall: ['छोटा', 'इसे छोटा कर दो'],
+        sizeWide: ['चौड़ा', 'इसे चौड़ा कर दो'],
+        sizeTall: ['लंबा', 'इसे लंबा कर दो'],
+        sizeLarge: ['बड़ा', 'इसे बड़ा कर दो'],
         cancel: ['रद्द करो'],
         otherLook: ['दूसरा लुक'],
-        plain: ['सादा', 'थीम में', 'और सादा'],
-        dressy: ['सजावटी', 'और सजावटी'],
     },
 };
 

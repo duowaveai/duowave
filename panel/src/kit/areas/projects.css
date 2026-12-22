@@ -68,7 +68,9 @@
 .k-proj-side .k-section-head { align-items: center; min-height: 36px; margin-right: 0; }
 .k-proj-side-rows { display: flex; flex-direction: column; gap: 6px; }
 /* A phone: «‹», the name over its line, «⋯». */
-.k-proj-phone-head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 52px; margin: 0 12px; padding: 18px 0 8px; border-bottom: 1px solid var(--k-line); }
+/* One line on a phone (owner 19.12): the project's name, its menu and its files; what it is about opens from the menu («Описание»). */
+.k-proj-phone-head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 44px; margin: 0 12px; padding: 6px 0 4px; border-bottom: 1px solid var(--k-line); }
+.k-proj-phone-head .k-proj-sub { display: none; }
 .k-proj-phone-head > .k-icon-btn:first-child { margin-left: -8px; }
 .k-proj-phone-head .k-proj-words { flex: 1 1 auto; flex-direction: column; align-items: flex-start; gap: 0; }
 .k-proj-phone-head .k-proj-title { max-width: 100%; font-size: 16px; }
@@ -85,7 +87,11 @@
     flex: none;
     display: flex;
     flex-direction: column;
-    margin: 12px 24px 4px;
+    /* The chat's column (owner 18.12): as wide as the talk's lines and the input under them, not the whole page. */
+    width: calc(100% - 48px);
+    max-width: 712px;
+    box-sizing: border-box;
+    margin: 10px auto 4px;
     border-radius: var(--k-r-inner);
     background-color: var(--k-surface);
     box-shadow: var(--k-ring);
@@ -93,7 +99,7 @@
 }
 /* Folded, a question waits: the strip on the amber tint. */
 .k-board-work.is-asking:not(.is-open) { background-image: linear-gradient(var(--k-tint-warn), var(--k-tint-warn)); }
-.k-board-work-head { display: flex; align-items: center; gap: 6px; min-height: 48px; padding: 4px 6px 4px 14px; }
+.k-board-work-head { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 2px 4px 2px 14px; }
 .k-board-work-sum {
     flex: 1 1 0;
     min-width: 0;
@@ -134,7 +140,7 @@
 .k-board-more-tag { flex: none; display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: var(--k-r-pill); background: var(--k-chip); font-size: 12px; line-height: 16px; color: var(--k-text); }
 
 /* Unfolded: the card takes the talk's place, the line to write stays under it; the head stays, the body scrolls. */
-.k-board-work.is-open { flex: 1 1 auto; min-height: 0; overflow: hidden; margin-bottom: 12px; border-radius: var(--k-r-card); }
+.k-board-work.is-open { flex: 1 1 auto; margin-top: 10px; min-height: 0; overflow: hidden; margin-bottom: 12px; border-radius: var(--k-r-card); }
 .k-board-work.is-open > .k-board-work-head { padding: 10px 10px 2px 20px; }
 .k-board-work.is-open .k-board-state { font-size: 15px; line-height: 22px; }
 .k-board-work.is-open > .k-progress { margin: 6px 20px 4px; }
@@ -248,13 +254,84 @@ html[data-material='glass'] .k-board-work.is-open { background-color: var(--stro
 
 /* ─── Narrow and phone ─── */
 @media (max-width: 760px) {
-    .k-board-work { margin: 10px 12px 2px; }
+    .k-board-work { width: calc(100% - 24px); margin: 8px auto 2px; }
     .k-board-work-head { padding: 4px 4px 4px 12px; }
     .k-board-work > .k-progress { margin: 0 12px 10px; }
-    .k-board-work.is-open { margin: 10px 12px 10px; }
+    .k-board-work.is-open { margin: 8px auto 10px; }
     .k-board-work.is-open > .k-board-work-head { padding: 8px 6px 2px 14px; }
     .k-board-work.is-open > .k-progress { margin: 6px 14px 4px; }
     .k-board-work-body { padding: 4px 14px 10px; }
     .k-board-chips .k-chip-btn { height: 40px; }
 }
 
+
+/* ─── The ☰ list (docs/plans/simpler-hub.md, decision 2) ─── */
+.k-proj-cap-acts { display: flex; align-items: center; gap: 2px; }
+.k-chats-find {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    margin-bottom: 6px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--k-r-inner);
+    background: var(--k-chip);
+    color: var(--k-sub);
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+}
+.k-chats-find > span { flex: 1 1 auto; text-align: left; }
+.k-chats-find:hover { color: var(--k-text); }
+.k-chats-find:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+.k-chats-key { font: inherit; font-size: 12px; color: var(--k-sub); }
+.k-proj-row.is-general { min-height: 48px; }
+.k-chats-general-mark { width: 26px; height: 26px; border-radius: 999px; background: var(--k-chip); display: inline-flex; align-items: center; justify-content: center; }
+.k-chat-projects.is-three > .k-chat-list.is-pinned { justify-self: start; }
+
+/* ─── A page's name is its menu (decision 5) ─── */
+.k-menu-face {
+    min-width: 0;
+    /* Its own words' width, else less. The -10px margin below makes its box 10px narrower than it: the cap adds them. */
+    width: max-content;
+    max-width: calc(100% + 10px);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 40px;
+    padding: 0 10px;
+    margin-left: -10px;
+    border: 0;
+    border-radius: var(--k-r-pill);
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.k-menu-face:hover { background: var(--k-chat-btn); }
+/* The name's button keeps the buttons' corner on hover, not a pill (owner 18.12); the desk's switch is the same button.
+   In the top bar it keeps air from the list's button at its left, hovered too. */
+.k-menu-face { border-radius: var(--k-r-btn-sm); }
+.k-top .k-menu-face { margin-left: 2px; max-width: 100%; }
+.k-menu-face:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+.k-proj-top .k-menu-box,
+.k-proj-phone-head .k-menu-box { min-width: 0; display: flex; }
+.k-proj-top .k-menu,
+.k-proj-phone-head .k-menu { left: 0; right: auto; }
+.k-proj-chev { flex: none; align-self: center; color: var(--k-sub); }
+/* On a phone the name stands over its line, and the arrow right after them. */
+.k-proj-phone-head .k-menu-face .k-proj-words { flex: 0 1 auto; }
+.k-proj-phone-head .k-menu-box { flex: 0 1 auto; }
+
+/* ─── «План и результаты» at the top bar's right (decision 5) ─── */
+.k-plan-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border: 0; border-radius: var(--k-r-pill); background: none; color: var(--k-text); font: inherit; font-size: 13px; cursor: pointer; }
+.k-plan-btn:hover { background: var(--k-chat-btn); }
+.k-plan-btn[aria-pressed='true'] { background: var(--k-chip); }
+.k-plan-btn > .k-num { color: var(--k-sub); }
+.k-plan-btn:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+@media (max-width: 760px) { .k-plan-btn-words { display: none; } .k-plan-btn { padding: 0 10px; margin-left: auto; } }
+/* A phone has no keyboard for «⌘ K». */
+@media (hover: none), (max-width: 760px) { .k-chats-key { display: none; } }

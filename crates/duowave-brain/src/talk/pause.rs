@@ -22,6 +22,9 @@ pub const QUEUED: &str = "queued";
 pub const WORKING: &str = "working";
 /// The mark of a work its project's pause paused.
 pub const BY_PROJECT: &str = ":project";
+/// How long a hold not taken back stands before the work ends by itself: as long as a device's talk is remembered
+/// (`REMEMBERED_MS`; the table of windows, docs/plans/continuous-talk-b9-fixes.md, layer 2).
+pub const HELD_FOR: u64 = super::windows::REMEMBERED;
 
 impl TalkLayer {
     /// Whether a work can be paused now: it waits in the queue, or it goes on with an executor that keeps its session.
@@ -94,6 +97,9 @@ impl TalkLayer {
             let going = self.works.update(id, |work| {
                 work.state = WorkState::Working;
                 work.paused_from = None;
+                // A going work has no result yet: a line its hold said (the doer's, Б9) is not its end.
+                work.result = None;
+                work.said_at = None;
             });
             let went_on = match text {
                 Some(text) => executor.go_on_saying(&work, text),
@@ -127,7 +133,70 @@ impl TalkLayer {
         self.run_queue();
         self.state_said(&resumed, who, "resumed", &from);
         self.told(&resumed, "resumed");
+        self.tell_kept_marks(&resumed);
         Ok(resumed)
+    }
+
+    /// A work whose run ended asking the person (layer 1's waiting) goes on with their answer: a new turn of the same
+    /// work in its talk, never a new work beside it. `words`: what its agent reads. One still going takes them as words
+    /// added. The work as it goes now; why not, in words.
+    pub fn go_on_answered(&self, id: &str, who: &str, words: &str) -> Result<Work, String> {
+        let work = self.works.get(id).ok_or_else(|| crate::tr!(services::there_is_no_such))?;
+        let executor = self.executor(&work.executor).ok_or_else(|| crate::tr!(works::this_work_has))?;
+        if work.going() {
+            return if executor.add(&work, words) { Ok(work) } else { Err("its run takes no words now".into()) };
+        }
+        if !executor.goes_on_after(&work) {
+            return Err("it does not go on after its end".into());
+        }
+        let before = work.clone();
+        // Going before its new turn begins, as a resume is: the turn's events find a work that takes them.
+        self.works.update(id, |work| {
+            work.state = WorkState::Working;
+            work.result = None;
+            work.said_at = None;
+            work.ended_at = None;
+        });
+        if let Err(why) = executor.go_on_saying(&work, words) {
+            self.works.update(id, |work| {
+                work.state = before.state;
+                work.result = before.result.clone();
+                work.said_at = before.said_at;
+                work.ended_at = before.ended_at;
+            });
+            return Err(why);
+        }
+        let going = self.works.get(id).ok_or_else(|| crate::tr!(services::there_is_no_such))?;
+        self.state_said(&going, who, "answered", before.state.as_str());
+        self.told(&going, "resumed");
+        Ok(going)
+    }
+
+    /// A work that waits for the person's answer after its run ended, untouched for `HELD_FOR`, ends done, quietly:
+    /// its question is dropped, its result kept. Named later, it goes on as a follow-up (layer 1).
+    fn expire_waiting(&self, now: u64) {
+        for work in self.works.all(None, None) {
+            let asks = work
+                .question
+                .as_ref()
+                .is_some_and(|question| question.kind == Some(super::asked::Kind::Question) && question.waits());
+            let ended = work.state == WorkState::Ready && work.ended_at.is_some();
+            if !asks || !ended || now.saturating_sub(work.updated_at) < HELD_FOR {
+                continue;
+            }
+            let mut ended = false;
+            let changed = self.works.update(&work.id, |work| {
+                if work.state == WorkState::Ready {
+                    work.state = WorkState::Done;
+                    work.question = None;
+                    ended = true;
+                }
+            });
+            let Some(done) = changed.filter(|_| ended) else { continue };
+            tracing::info!(target: "talk", "work {}: waited {} min for an answer, ended", work.id, HELD_FOR / 60_000);
+            self.state_said(&done, course::DUOWAVE, "waited too long", WorkState::Ready.as_str());
+            self.told(&done, "done");
+        }
     }
 
     /// The works of a project its pause holds: those under way that can pause.
@@ -157,7 +226,54 @@ impl TalkLayer {
     }
 
     /// `work.state`, said by the person who paused or went on.
-    fn state_said(&self, work: &Work, who: &str, change: &str, from: &str) {
+    /// A hold not taken back ends by itself (variant А of 20.12, docs/plans/continuous-talk-b9-fixes.md, layer 1): a
+    /// work held and untouched for `HELD_FOR` ends stopped, quietly, its steps and results kept. Named later, it
+    /// begins again as a follow-up. A project's pause is the project's to take back: its works stay held.
+    pub fn expire_held(&self, now: u64) {
+        self.expire_waiting(now);
+        for work in self.works.all(None, None) {
+            let by_project = work.paused_from.as_deref().is_some_and(|from| from.ends_with(BY_PROJECT));
+            if !work.state.paused() || by_project || now.saturating_sub(work.updated_at) < HELD_FOR {
+                continue;
+            }
+            let from = work.paused_from.clone().unwrap_or_default();
+            let mut ended = false;
+            let changed = self.works.update(&work.id, |work| {
+                if work.state.paused() {
+                    work.state = WorkState::Stopped;
+                    work.paused_from = None;
+                    ended = true;
+                }
+            });
+            let Some(stopped) = changed.filter(|_| ended) else { continue };
+            tracing::info!(target: "talk", "work {}: held untouched for {} min, ended", work.id, HELD_FOR / 60_000);
+            if let Some(executor) = self.executor(&work.executor) {
+                executor.stop(&work);
+            }
+            self.state_said(&stopped, course::DUOWAVE, "held too long", &from);
+            self.told(&stopped, "stopped");
+        }
+    }
+
+    /// What a work's doer sent after the work stopped taking it (`WorkState::takes_news`) is not taken: the event
+    /// `work.late`, `what` the event or the tool (docs/plans/continuous-talk-b9-fixes.md, layer 1).
+    pub fn late(&self, work: &Work, what: &str) {
+        let Some(db) = self.works.db() else { return };
+        let mut event = Event::new(
+            work.course.clone().unwrap_or_else(|| course::NONE.into()),
+            kinds::WORK_LATE,
+            course::DUOWAVE.to_string(),
+            How::Seen,
+        )
+        .work(work.id.clone())
+        .data(serde_json::json!({ "what": what, "state": work.state.as_str() }));
+        if let Some(system) = &work.system {
+            event = event.system(system.clone());
+        }
+        db.course().write(event);
+    }
+
+    pub(super) fn state_said(&self, work: &Work, who: &str, change: &str, from: &str) {
         let Some(db) = self.works.db() else { return };
         let mut event = Event::new(
             work.course.clone().unwrap_or_else(|| course::NONE.into()),

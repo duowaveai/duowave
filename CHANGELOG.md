@@ -3,6 +3,119 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.40.0 — 22.12.2026
+
+- **One talk.** A talk with the computer is now one conversation. While the hub thinks it still listens: "no, to
+  Lisbon" said over a question still being answered is taken with it and gets one answer, "stop" stops the turn, and
+  "uh-huh" over an answer lets it go on. "Let's talk", in any words, begins Talk, and "that's enough" or a minute of
+  quiet ends it; the island says Talk while it is on. With "Keep talking after an answer" in Talk and hearing the
+  computer listens on after each answer, without the key. In a talk a work's question is said when it comes, and the
+  answer goes to the work. A line cut by "stop" is not said again.
+- **Works are steered by voice or in the chat.** While a work goes, "stop" holds it where it is, "go on" goes on from
+  the same step, "cancel" ends it and "how is it going?" tells its step; with two works going DuoWave asks which.
+  Words said to a work go into its plan: a short "OK" at once, "Noted: …" when the work has placed them, and the chat
+  marks the message as accepted, placed and done. "Stop… no, not this one" is taken as one phrase. Typed words act as
+  said ones, the same in every language. Step news in Talk and hearing says each step done; in a talk it is always on.
+- **The talk key: a tap is a call, a hold is a walkie-talkie.** In Hold or tap a short press begins a call and the
+  next one ends it; held, the key sends one phrase, and a call that stands goes on. Both show the character over the
+  chat's line, with a handset's or a walkie-talkie's mark, and ScreenWave's key works the same way. What is heard and
+  answered no longer goes to the black strip. The cross that ends a call is red.
+- **Dictation and a call in the chat's line, as on the phone.** The microphone turns the line itself into the
+  recording: the wave, the words as they come, Cancel, Done and Send. The lime call brings the character over the line
+  (over the dock on the other pages) with the words, Turn the microphone off and End the talk; one press ends the
+  talk, its answer and the microphone. Away from the chat a pill brings the call back.
+- **ScreenWave.** Screen control is now ScreenWave in the menu and the settings, the same in every language, with a
+  Beta mark; its round mark stands at the bottom of the side list. "ScreenWave …" is a call word beside "On the
+  computer …" and the others. Its page begins with a card that has one button for each state and a small moving
+  example, and Turn on opens a window of first steps: the model's download, the two permissions, the key and a try
+  that needs no model. While it acts, the island is blue with the command, the step ("step 2 of 4") and Stop always
+  at its right end: amber while it waits for a "yes", grey when held, a lime check and Steps when done. The screen's
+  edge glows in place of the thin line, a blue ring follows the pointer and flashes on each press, and Show marks
+  places with cards that close with ×. A tap of ⌃⌥ Space opens its session, where every phrase is a command until
+  "that's enough" or the key again; held, it is one command. Escape stops a work only when pressed twice within a
+  second.
+- **ScreenWave holds a work instead of dropping it.** Moving the mouse during a work holds it: the edge turns grey and
+  the island shows Resume and Stop; after a minute it folds into a pill with Pause. "Go on", the island's Resume or
+  the work's buttons go on from the next step; "cancel", Stop or 30 minutes untouched end it, and "let go of the
+  screen" holds it and stops listening. The limit counts real acts (clicks, typing, keys), not looks: the setting is
+  Actions per command, and the island says how many acts are left from three left. Every end says why. ScreenWave's
+  own questions are said aloud and wait for the answer; a nod, a "thanks" or a noise in its session begins nothing,
+  and "stop" with no work going says so.
+- **A simpler hub.** A dock at the bottom has Chat · Tasks · Desk and a round Home beside it. Chats and projects are
+  one list behind ☰, which can be pinned at the side; a project's name opens its menu, and Plan and results stands at
+  the top right. Tasks lists every agent's work, with a filter by project and Give a task. Apps, widgets,
+  connections and sets are behind the cube, in Mine and Catalog; a connection has a card of its own with its sign-in,
+  Agents may use it, Sign in again and Disconnect. Home is one screen: the hub, a summary, this computer, the agents
+  and the devices. The character's pill opens quick settings. Old links lead to the new places.
+- **Settings in six groups.** A list at the left and the page at the right: Deevi, Talk, Features, Agent, Home, App.
+  Fine settings at the bottom adds Models by role, Journal, For developers and Sense. Voice and hearing is now Talk
+  and hearing, the voice is in Character and voice, and Model is Thinking. Each page of Features begins with its
+  switch and says how much disk and RAM it takes; Meeting notes gets a switch (off records nothing and keeps the notes
+  made). People and access has the tabs People, Outside, Permissions and My sign-in, and a gear in the top bar opens
+  the settings. Find a setting finds a page by its words.
+- **Time and schedule.** A new page of the settings: the quiet hours on a picture of the day with two handles, the
+  home's time zone, and everything planned by time in one list. The zone is as on the computer until another is
+  chosen, and the quiet hours, the schedules, the night's work and the time in answers go by it.
+- **One onboarding for everyone.** Five steps, Hello, Access, Thinking and voice, First phrase and More, then Done
+  with what was set. It picks its content by itself: for this computer, for a hub on a speaker or on a server.
+  Hearing and voice download while you read. Access fits one screen with a drawing of each system window, keeps the
+  talk key and the dictation key apart, and has Sound: the microphone with its level and the speakers with Listen.
+  Thinking and voice offers As we advise, All through the internet (one key, its service recognised) and All on this
+  computer. More has cards for the agent, the laptop's sleep, a phone, a speaker, a Turbo and the call word, each
+  opening its own window. Already have a DuoWave home? joins a home by its six digits.
+- **How it works.** Memory, Dictation, Meeting notes and Agent open with a small moving example.
+- **The desk on a grid.** Widgets stand in cells in four sizes (small, wide, tall, large) and stay where they were
+  put; they move only in Edit. The title My desk ▾ picks the desk or a project's. The hub with the character is a
+  widget in three sizes: Remove from desk takes it away, + brings it back. + stays in the desk's top line, and a
+  widget being made shows as a dashed tile where it will land. Loading, empty and error show inside the widget's
+  frame, so nothing around it jumps. Every widget has one frame, glass in Glass and solid in Minimal, and colour only
+  where it means something (the weather's sky, a cover). Try-on shows a made widget in every size it takes. On a
+  phone widgets have smaller sizes and an order of their own, and the phone app shows the desk alone.
+- **Widgets on the computer's desktop.** Put on desktop in a widget's ⋯ puts it on the computer's desktop, under the
+  windows by default or Over windows. ⋯ or a right click there opens the system's menu with Pin, Open in DuoWave and
+  Remove from desktop. Up to six widgets; each keeps its place on its screen after a restart, and on a Mac it stands
+  on the system's glass. A widget just made is offered for the desktop too. On the desktop in the desk's top line
+  names each and takes it off. A window there is never empty: when its app is off or its card is deleted it says so
+  and has Remove. Only on a computer with the DuoWave app.
+- **Answers in the chat as they were written.** On a computer the voice says the first part of an answer, and the
+  chat shows all of it: lists, tables and code are for the eye, "more in the chat" ends what is said, and "read it
+  all" reads it all. The chat draws Markdown (bold, lists, headings, links, quotes), and code stands in a framed block
+  with a copy button. Answers type out at an even pace, the talk stays at its end while you read there, and a round ↓
+  shows what came while you scrolled up. A work's result is pointed to in the chat, and "show yesterday's recipes"
+  finds a past work. Answers, titles and a work's lines come in the language you spoke.
+- **Choosing models.** Model in Thinking is one window: DuoWave chooses, then Fast and Smart, each a drop-down list
+  with a search, and Backup last. A connected service's list of models is asked again once a day, so new models show
+  up. A home with no working account shows the note in the warning colour with Connect an AI. An OpenAI account out
+  of money is told as such, not as "too many requests", and Voice → Change lists OpenAI's voices when the hub has the
+  key. An agent on Claude no longer fails a step after an earlier part of its talk changed.
+- **Better hearing on the computer.** The app on a computer runs GigaAM v4 RNNT itself (255 MB, once): Russian and
+  English, punctuation and capitals, noticeably more accurate than v3. A fresh computer that is not weak fetches the
+  language's better model first: GigaAM v4 for Russian, Parakeet TDT v3 for English and other European languages,
+  Whisper Large v3 Turbo for the rest; Recommended in Models shows the same. A computer that already has a model
+  keeps it: the new one is fetched from Models when wanted. Recognition on the computer runs on transcribe.cpp 0.6.0.
+- **Voices and dictation.** Each of the 14 languages has a default Piper voice of its own, and English where a
+  language has none; a home keeps the voice it has. A click, a breath or the computer's own tone no longer becomes a
+  "Yes." or "Okay.". Dictation gets As in talk, the default: it hears on this computer or in the cloud as Talk and
+  hearing does. Dictation in the cloud works with OpenAI's transcribe models, and dictation on the computer is ready
+  while the talk hears in the cloud.
+- **Devices and the home network.** Add a device begins with a second computer and a phone, in compact cards with
+  pictures: a phone joins by a QR with its key in step 2, a server has its own steps up to Make it the hub. Where a
+  speaker, a phone or a hub is looked for, the panel shows what keeps the home network out: macOS's local network
+  permission, Windows' firewall, and on Linux a running firewall, which one press opens for the home networks only. A
+  fresh home no longer asks for the local network at its start. A phone is never taken for a Turbo.
+- **Smaller changes.** The assistant is Deevi in every language, written in its own script in Russian and Ukrainian.
+  DuoWave's notifications come with its icon and name on every system. Open in Claude Code opens a terminal with the
+  session. The workshop shows the open draft on top and the other drafts behind one button; a widget's ⋯ and an app's
+  page have Open in the workshop or Make your own copy.
+- **English first, or the computer's own language.** A new home starts in the language of the computer it is set up
+  on when DuoWave speaks it, and in English otherwise, from its very first word: the desktop app tells the hub the
+  system's language before any window opens, on Windows too. The panel keeps that language as the home's even when the
+  language's pack is still on its way, and turns to it when the pack comes. Deevi, its name and its settings follow the
+  home's language on a server or a text-only home too, not only on a computer, and the night's memory notes are
+  written in the language of the talk. The first-run code's line in the log is now "first panel setup" (the installer
+  still finds the old line), and the terminal commands speak English when the system names no language.
+- **The new words in all 14 languages.**
+
 ## 0.39.0 — 18.12.2026
 
 - **A talk from the phone.** The phone app can talk with the hub, not only send it words: the hub answers, and the

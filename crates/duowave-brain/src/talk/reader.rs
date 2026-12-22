@@ -36,8 +36,8 @@ use crate::dialog::llm::{LlmTool, ToolCall};
 use crate::dialog::{AnsweredBy, DialogContext, DialogService};
 use crate::utils::time::now_ms;
 
-/// A work talked about this long ago keeps the device's phrases read first.
-pub const READ_WINDOW_MS: u64 = 10 * 60_000;
+/// A work talked about this long ago keeps the device's phrases read first (`windows.rs`).
+pub const READ_WINDOW_MS: u64 = super::windows::READ_WINDOW;
 /// The reader's tool.
 pub const READ: &str = "read";
 
@@ -51,9 +51,13 @@ pub enum Act {
     Desk,
     Details,
     Stop,
+    Resume,
+    Cancel,
     Answer,
     Noise,
     Talk,
+    /// End the mode on (talk/modes.rs, М2 of docs/plans/continuous-talk-b9-fixes.md): offered only while one is.
+    End,
 }
 
 /// A phrase as the model read it.
@@ -70,10 +74,28 @@ pub struct Reading {
     /// language (the hand check of 11.12, V2).
     #[serde(default)]
     pub guess: Option<String>,
+    /// `show` of a past work: the day the phrase names it by, «YYYY-MM-DD» in the home's time zone (fix 21 of the
+    /// recheck of 21.12: «Покажи вчерашние рецепты»).
+    #[serde(default)]
+    pub day: Option<String>,
+    /// `stop` or `cancel` said with the end of the mode on too («отпусти экран»): offered only in a mode whose acts
+    /// touch its work (talk/modes.rs, fix 37 of docs/plans/continuous-talk-b9-fixes.md).
+    #[serde(default)]
+    pub leave: bool,
 }
 
 pub fn read_tool() -> LlmTool {
-    LlmTool {
+    read_tool_in(&[])
+}
+
+/// The same with the acts of the modes on (talk/modes.rs): `end` is a choice only while a mode is on.
+pub fn read_tool_in(modes: &[&super::modes::Mode]) -> LlmTool {
+    let mut acts =
+        vec!["add", "status", "show", "desk", "details", "stop", "resume", "cancel", "answer", "noise", "talk"];
+    if !modes.is_empty() {
+        acts.push(super::modes::END);
+    }
+    let mut tool = LlmTool {
         name: READ.into(),
         description: "Read the person's last phrase before anything is said: what it asks of the home's things being \
                       made — widgets for the desk, skills, games, themes; «Сейчас» lists them — or that it is plain \
@@ -82,19 +104,21 @@ pub fn read_tool() -> LlmTool {
         parameters: json!({
             "type": "object",
             "properties": {
-                "act": {
-                    "type": "string",
-                    "enum": ["add", "status", "show", "desk", "details", "stop", "answer", "noise", "talk"]
-                },
-                "thing": { "type": "string", "description": "The thing it is about, by its id as «Сейчас» or the picture shows it: a work's label ([р3]) or the id of an app that is on ([weather]); its name only when it has neither. add always names it: words for no thing you can name are talk." },
+                "act": { "type": "string", "enum": acts },
+                "thing": { "type": "string", "description": "The thing the phrase names, by its id as «Сейчас» or the picture shows it: a work's label ([р3]) or the id of an app that is on ([weather]); its name only when it has neither. Only a thing the phrase itself names — by its words, its label, or by going on with what was just said of it; a phrase that names none («стоп», «как там?») leaves it empty: the home takes the work talked about just now or asks which, never you." },
                 "text": { "type": "string", "description": "add: what to add or change." },
+                "day": { "type": "string", "description": "show: the day the phrase names a past work by, YYYY-MM-DD (today's date is given below)." },
                 "guess": { "type": "string", "description": "noise: when it may be a request heard wrong, your best guess of what was meant, as a short question back in the person's language; none when it means nothing." },
                 "answer": { "type": "string", "enum": ["yes", "fit", "no", "park", "details", "redo", "drop", "new", "edit", "first", "second", "third", "last", "wait", "stop", "raise"], "description": "answer: the person's answer to the question waiting; to «change it, or make a new one?» — edit or new; to «which one?» — first, second, third or last as they were named; to «wait or stop?» — wait or stop; to «the budget is used up: add more or stop?» — raise or stop." }
             },
             "required": ["act"],
             "additionalProperties": false
         }),
+    };
+    if modes.iter().any(|mode| mode.leaves()) {
+        tool.parameters["properties"]["leave"] = json!({ "type": "boolean", "description": super::modes::LEAVE_ASKED });
     }
+    tool
 }
 
 /// What the reader is told before it reads.
@@ -105,11 +129,15 @@ into that same work; a thing that is ready or already on the desk gets a new ver
 for is not add, whatever goes on — a new thing built from a work's result too: that is new talk, which the \
 conversation starts as a new work that continues the old one.
 - status — how a thing goes, whether it is ready («как там виджет?», «делаешь?»). show — open it to try on. desk — put \
-it on the desk. details — what was done, what it found, how it ended, its result. stop — stop its work: only when they ask in so many words to stop, cancel or not make it («останови», «отмени», «не делай»); a «нет» or «не надо» alone is never stop.
+it on the desk. details — what was done, what it found, how it ended, its result. stop — stop its work: only when they ask in so many words to stop or not make it («останови», «не делай»); a «нет» or «не надо» alone is never stop. cancel — end it for good, never to go on («отмени», «брось это совсем»). resume — go on with a work that is held («продолжай», «давай дальше с отелями»).
+- thing: only the thing the phrase names. Of several works never choose one yourself: a phrase that names none \
+leaves thing empty, and the home picks the work talked about just now or asks which.
+- show — also a past work named by its words, with its day when the phrase says one («покажи вчерашние рецепты»: \
+thing рецепты, day yesterday's date): the home finds it among the works done and kept.
 - answer — the answer to the question waiting for one (below), in `answer`.
 - noise — a scrap of speech, a lone word or a sound that says nothing to do («Ос», «Виджут»). A phrase heard by ear \
 may be a request misheard: read it against the names of the home's things first; still unclear, it is noise with \
-`guess`.
+`guess` — the request of the home's own you think was meant, never the person's words turned into a question.
 - talk — anything else: a question, chat, thanks, a command for the home or its memory, a watch or a check on a \
 schedule. A question about something done or said before that «Сейчас» does not list (yesterday's search, an agent's \
 work that ended) is talk too: the conversation looks in the home's past.
@@ -149,6 +177,11 @@ impl Reader {
         Arc::new(Reader { layer: Arc::downgrade(layer), dialog: Arc::downgrade(dialog), rules: TalkRules::new(layer) })
     }
 
+    /// The dialog, while it stands: the gate for outside text says a line again on the seat «Чутьё» (retold.rs).
+    pub(super) fn dialog(&self) -> Option<Arc<DialogService>> {
+        self.dialog.upgrade()
+    }
+
     /// Whether a model can read: one is chosen and it calls tools.
     pub fn ready(&self) -> bool {
         self.dialog.upgrade().is_some_and(|dialog| dialog.enabled() && dialog.tools_enabled())
@@ -175,6 +208,39 @@ impl Reader {
         }
     }
 
+    /// The act model alone (М1 of docs/plans/continuous-talk-b9-fixes.md): what a phrase asks, read with the same
+    /// instructions and «Сейчас», and done by nobody here — the caller does it to the work the pick gives it (the
+    /// screen's session, talk/touch.rs, to its own work), with what the caller adds (`Aside`). None — no model that
+    /// reads, it failed, or it read nothing.
+    pub async fn reading(
+        &self,
+        key: &str,
+        origin: &Origin,
+        text: &str,
+        context: DialogContext,
+        cancel: CancellationToken,
+        aside: Aside<'_>,
+    ) -> Option<Reading> {
+        if !self.ready() {
+            return None;
+        }
+        let (layer, dialog) = (self.layer.upgrade()?, self.dialog.upgrade()?);
+        let mut instructions = layer.reading_instructions(&origin.device);
+        instructions.push_str(aside.told);
+        let mut context = context;
+        context.seat = Some(crate::router::Seat::Sense);
+        context.model = None;
+        let tool = read_tool_in(aside.modes);
+        let choice = match dialog.decide(key, text, context, cancel, vec![tool], Some(instructions)).await {
+            Ok(choice) => choice,
+            Err(error) => {
+                tracing::warn!(target: "talk", "the reader could not read a phrase on {}: {error:#}", origin.device);
+                return None;
+            }
+        };
+        reading_of(&choice.text, &choice.calls)
+    }
+
     /// The same, for a phrase of the open window (`window`, stage 4 of docs/plans/agent-first-decisions.md): the
     /// model is told the phrase came without the wake word and decides with the device's picture (talk/recent.rs, in
     /// the prompt beside «Сейчас») whether it is said to the home — an act on a work, or the conversation's (the face
@@ -190,16 +256,29 @@ impl Reader {
     ) -> Verdict {
         let (Some(layer), Some(dialog)) = (self.layer.upgrade(), self.dialog.upgrade()) else { return Verdict::Unread };
         let device = origin.device.clone();
+        // The work talked about here just now that takes words (the focus, talk/focus.rs): words named by none go on
+        // with it, and in the window it is never let go as noise (the owner's check 65 of 20.12).
+        let near = layer.near_work(&device, super::windows::Channel::of(&origin));
+        let near_label = near.as_ref().map(|work| format!("{}{}", pack::of(layer.lang(&device)).work.label, work.id));
         let mut instructions = layer.reading_instructions(&device);
+        // The modes on here offer their acts (М2): the device's picture in the prompt says which and what each is.
+        let modes = layer.modes_of(&origin);
+        if !modes.is_empty() {
+            instructions.push_str(super::modes::READER_END);
+        }
         if window {
             instructions.push_str(&window_part(&layer));
+            if let (Some(work), Some(label)) = (&near, &near_label) {
+                instructions.push_str(&near_part(label, &work.title));
+            }
         }
         // On the seat «Чутьё» (docs/plans/works-context.md, 05.12): the model the person put there — in the cloud, or
         // a local one with no internet — and not the chat's own choice; its deals show as «Чутьё»'s.
         let mut context = context;
         context.seat = Some(crate::router::Seat::Sense);
         context.model = None;
-        let choice = match dialog.decide(key, text, context, cancel, vec![read_tool()], Some(instructions)).await {
+        let tool = read_tool_in(&modes);
+        let choice = match dialog.decide(key, text, context, cancel, vec![tool], Some(instructions)).await {
             Ok(choice) => choice,
             Err(error) => {
                 tracing::warn!(target: "talk", "the reader could not read a phrase on {device}: {error:#}");
@@ -211,9 +290,34 @@ impl Reader {
             return Verdict::Unread;
         };
         tracing::info!(target: "talk", "read on {device}: {:?}", reading.act);
-        // In the window `noise` is a phrase not said to the home: nobody answers it, nothing keeps it.
+        let mut reading = reading;
+        // In the window `noise` is a phrase not said to the home: nobody answers it, nothing keeps it — unless a work
+        // was talked about here just now: then it is more of that wish.
         if window && reading.act == Act::Noise {
-            return Verdict::Noise;
+            let Some(label) = &near_label else { return Verdict::Noise };
+            tracing::info!(target: "talk", "read on {device}: noise, but {label} was talked about just now: words for it");
+            reading = Reading {
+                act: Act::Add,
+                thing: Some(label.clone()),
+                text: None,
+                answer: None,
+                guess: None,
+                day: None,
+                leave: false,
+            };
+        }
+        // One decider of the work a phrase means (М1): the work the model named stands only as the pick lets it.
+        let channel = super::windows::Channel::of(&origin);
+        reading.thing = layer.named_thing(&device, channel, text, reading.act, reading.thing.take());
+        // A past work named with its day: the one of that day (fix 21).
+        if let (Act::Show, Some(day)) = (reading.act, reading.day.as_deref()) {
+            reading.thing = layer.of_day(&device, reading.thing.take(), day);
+        }
+        // Words named by none: the question waiting here names their work (`heard_of`), else the work talked about
+        // just now.
+        let asks = layer.asked.open(&device).is_some_and(|question| !question.work.is_empty());
+        if reading.act == Act::Add && reading.thing.as_deref().is_none_or(|thing| thing.trim().is_empty()) && !asks {
+            reading.thing = near_label.clone();
         }
         let act = reading.act;
         let Some(heard) = layer.heard_of(&device, text, reading) else { return Verdict::Talk };
@@ -225,7 +329,12 @@ impl Reader {
             return Verdict::Talk;
         }
         let since = now_ms();
+        let ends = matches!(heard, Heard::End);
         let Some(said) = self.rules.act(heard, origin.clone()).await else { return Verdict::Talk };
+        // A mode ended by the act model's reading (М2): the course says who read it.
+        if ends {
+            layer.picked(&origin, text, super::address::Pick::nowhere("reader", "mode_end"));
+        }
         // Where its words went (stage 5 of docs/plans/agent-first-decisions.md): the work the addition touched.
         if let Some(work) = layer.touched_since(&device, since).filter(|_| adds) {
             layer.picked(&origin, text, super::address::Pick::work("reader", &work));
@@ -237,6 +346,14 @@ impl Reader {
         let listen = said.trim_end().ends_with('?');
         Verdict::Did(Read { said, listen, act })
     }
+}
+
+/// What the caller of `Reader::reading` adds: its words to the instructions, and the modes on whose acts it does itself
+/// (talk/modes.rs, М2).
+#[derive(Debug, Clone, Copy)]
+pub struct Aside<'a> {
+    pub told: &'a str,
+    pub modes: &'a [&'a super::modes::Mode],
 }
 
 /// What the reader made of a phrase.
@@ -260,6 +377,23 @@ whether it is said to the home. Said to the home — the answer to the question 
 what was just said here or its items, words for a work going — read it as any other: talk for a question the \
 conversation answers (it has the result said last whole). Not said to the home, a scrap, or a new wish with no tie to \
 what was just said (new things begin with the wake word or the button): noise.";
+
+/// What the reader is told of the work talked about on the device just now, in the open window.
+fn near_part(label: &str, title: &str) -> String {
+    format!(
+        "\nJust now the person talked here about the work [{label}] «{title}»: a phrase that goes on with it — more \
+of the wish, a correction, a detail — is words for it (add, thing {label}), never noise."
+    )
+}
+
+/// The home's day of a moment (ms since the epoch), «YYYY-MM-DD» in its time zone, else this machine's.
+pub(super) fn home_day(at_ms: u64) -> String {
+    let at = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(at_ms as i64).unwrap_or_default();
+    match crate::dialog::llm::limits::home_timezone().and_then(|zone| zone.parse::<chrono_tz::Tz>().ok()) {
+        Some(zone) => at.with_timezone(&zone).date_naive().to_string(),
+        None => at.with_timezone(&chrono::Local).date_naive().to_string(),
+    }
+}
 
 /// What the open window adds to the reader's instructions: how to read a phrase heard in it, and this home's phrases
 /// it read as noise and the person then said again (stage 7 of docs/plans/agent-first-decisions.md) — only those
@@ -292,6 +426,8 @@ impl TalkLayer {
             Heard::Show { thing }
             | Heard::Desk { thing }
             | Heard::Stop { thing }
+            | Heard::Resume { thing }
+            | Heard::Cancel { thing }
             | Heard::Watch { thing }
             | Heard::Unwatch { thing } => (thing.as_deref(), false),
             Heard::Status { thing: Some(thing) } => (Some(thing.as_str()), false),
@@ -300,6 +436,15 @@ impl TalkLayer {
         };
         match self.find(device, thing) {
             Found::None => true,
+            // Several works of the past alike by their names' words, none by the name itself: the conversation chooses,
+            // which reads what each came to and searches the home's past («Покажи план поездки в Лиссабон» offered two
+            // plans for Porto, and the work about Lisbon still had its first name: finding 46 of
+            // docs/plans/continuous-talk-b9-fixes.md). Works going now, or one called just so, are asked about here.
+            Found::Many(works) if matches!(heard, Heard::Show { thing: Some(_) }) => {
+                let called = |name: &str| crate::memory::text::normalize(name);
+                let name = called(thing.unwrap_or_default());
+                !works.iter().any(|work| work.going() || called(&work.title) == name)
+            }
             Found::Thing(..) => !a_thing_will_do,
             // Words for a work that takes none (a session its system only watches) are no act on it: the phrase goes
             // where it would without that work, to the conversation (the re-check of 11.12, N44: «составь список …»
@@ -351,6 +496,7 @@ impl TalkLayer {
     /// The reader's instructions for a device: the acts, and what waits there — a question.
     fn reading_instructions(&self, device: &str) -> String {
         let mut text = INSTRUCTIONS.to_string();
+        text.push_str(&format!("\nToday is {}.", home_day(now_ms())));
         // An app with tools of its own does its wish in the conversation: «сделай 3D-модель кружки» is the app
         // «3D-модели», not a new widget (the hand check of 03.12 — the workshop got two drafts of it).
         let apps = self.apps_with_tools();
@@ -393,6 +539,65 @@ impl TalkLayer {
         text
     }
 
+    /// The thing a reading names, as the one pick rule lets it stand (М1 of docs/plans/continuous-talk-b9-fixes.md, fix
+    /// 15 of the recheck of 21.12: «Stop.» with two works being made held the one the reader chose, with no «какую?»).
+    /// What a phrase names is the model's; which work a phrase that names none means is the pick's (`sense::pick`: the
+    /// work talked about just now, the only one the act fits, else «какую?»). So a work the reader named stands when it
+    /// is the pick's own, when the question waiting is about it, or when the phrase has words beyond the reflexes (it can
+    /// name a work); a phrase of reflex words alone («стоп», «как там?») names none, and the work the model chose goes —
+    /// the pick decides (`find_by` with none named). Things other than works (an app, a draft by its name) are no pick.
+    pub(super) fn named_thing(
+        &self,
+        device: &str,
+        channel: super::windows::Channel,
+        phrase: &str,
+        act: Act,
+        thing: Option<String>,
+    ) -> Option<String> {
+        let named = thing.filter(|thing| !thing.trim().is_empty())?;
+        let Found::One(work) = self.find(device, Some(&named)) else { return Some(named) };
+        let fits = match act {
+            Act::Stop => Some(crate::sense::Act::Pause),
+            Act::Resume => Some(crate::sense::Act::Resume),
+            Act::Cancel => Some(crate::sense::Act::Cancel),
+            Act::Status => Some(crate::sense::Act::Status),
+            Act::Add => Some(crate::sense::Act::Add),
+            _ => None,
+        };
+        let picked = match self.meant(device, channel, fits) {
+            crate::sense::Pick::Near(meant) | crate::sense::Pick::Only(meant) => meant.id == work.id,
+            _ => false,
+        };
+        let asked = self.asked.open(device).is_some_and(|question| question.work == work.id);
+        let lang = pack::of(self.lang(device)).language;
+        if picked || asked || !crate::sense::home().reflex_only(phrase, Some(lang)) {
+            return Some(named);
+        }
+        tracing::info!(target: "talk", "«{phrase}» on {device}: the reader chose work {}, the phrase names none: the pick decides", work.id);
+        None
+    }
+
+    /// A past work named by its words and its day (fix 21 of the recheck of 21.12): of the works alike by name, the one
+    /// begun that day in the home's time zone, by its label. Several that day, or none: the name as it was, and `find`
+    /// tells namesakes apart or asks which.
+    pub(super) fn of_day(&self, device: &str, thing: Option<String>, day: &str) -> Option<String> {
+        let named = thing.filter(|thing| !thing.trim().is_empty())?;
+        let wanted = stems(&named);
+        if wanted.is_empty() {
+            return Some(named);
+        }
+        let that_day: Vec<_> = self
+            .home_works(device)
+            .into_iter()
+            .filter(|work| !work.removed() && alike(&stems(&work.title), &wanted))
+            .filter(|work| home_day(work.started_at) == day.trim())
+            .collect();
+        match that_day.as_slice() {
+            [work] => Some(self.label_of(device, work)),
+            _ => Some(named),
+        }
+    }
+
     /// What the layer hears in a reading: None — conversation, or an answer when nothing is asked.
     pub(super) fn heard_of(&self, device: &str, phrase: &str, reading: Reading) -> Option<Heard> {
         let filled =
@@ -423,6 +628,9 @@ impl TalkLayer {
             Act::Desk => Heard::Desk { thing },
             Act::Details => Heard::Details,
             Act::Stop => Heard::Stop { thing },
+            Act::Resume => Heard::Resume { thing },
+            Act::Cancel => Heard::Cancel { thing },
+            Act::End => Heard::End,
             Act::Noise => Heard::Noise { guess: filled(reading.guess) },
             Act::Answer => {
                 let question = self.asked.open(device)?;
@@ -488,11 +696,78 @@ mod tests {
                 text: Some("слова покрупнее".into()),
                 answer: None,
                 guess: None,
+                day: None,
+                leave: false,
             })
         );
         assert_eq!(choice("Вот: {\"act\": \"stop\"}", None).map(|reading| reading.act), Some(Act::Stop));
         assert_eq!(choice("Готово: слова теперь крупнее.", None), None, "words are no reading");
         assert_eq!(choice("", Some(json!({ "act": "dance" }))), None, "an act it does not know");
+    }
+
+    /// М1, fix 15 of the recheck of 21.12: «Stop.» with two works being made held the one the reader chose. The work
+    /// the reader names stands only when the phrase can name one, or it is the pick's own; else the pick decides.
+    #[test]
+    fn the_work_the_reader_chose_stands_only_as_the_pick_lets_it() {
+        use crate::talk::acts::tests::{going, layer};
+        use crate::talk::windows::Channel;
+        let (layer, _keeper) = layer();
+        let _hotels = going(&layer, "Отели в Сочи");
+        let dinner = going(&layer, "Рецепты ужина");
+        let label = layer.label_of(COMPUTER, &dinner);
+        let named = |phrase: &str, thing: &str| {
+            layer.named_thing(COMPUTER, Channel::Voice, phrase, Act::Stop, Some(thing.into()))
+        };
+        assert_eq!(named("Stop.", &label), None, "a bare stop names none: the pick asks which");
+        assert_eq!(named("Стоп", &label), None);
+        assert_eq!(named("останови рецепты", &label), Some(label.clone()), "named by its words");
+        assert_eq!(named("Стоп", "weather"), Some("weather".into()), "an app is no pick");
+        // One work being made: the pick's own.
+        let (layer, _keeper) = crate::talk::acts::tests::layer();
+        let only = going(&layer, "Рецепты ужина");
+        let label = layer.label_of(COMPUTER, &only);
+        assert_eq!(layer.named_thing(COMPUTER, Channel::Voice, "Стоп", Act::Stop, Some(label.clone())), Some(label));
+    }
+
+    /// Fix 21 of the recheck of 21.12: «Покажи вчерашние рецепты» was read as noise and asked back. The reader names a
+    /// past work by its words and its day; of the works alike by name, the one of that day.
+    #[test]
+    fn a_past_work_is_found_by_its_name_and_its_day() {
+        use crate::talk::acts::tests::{going, layer};
+        let (layer, _keeper) = layer();
+        let old = going(&layer, "Рецепты ужина");
+        let day = 24 * 60 * 60 * 1000;
+        layer.works.rewrite(&old.id, |work| work.started_at = now_ms() - day);
+        let _new = going(&layer, "Рецепты ужина");
+        let yesterday = home_day(now_ms() - day);
+        assert_eq!(layer.of_day(COMPUTER, Some("рецепты".into()), &yesterday), Some(layer.label_of(COMPUTER, &old)));
+        let today = home_day(now_ms());
+        assert_ne!(layer.of_day(COMPUTER, Some("рецепты".into()), &today), Some(layer.label_of(COMPUTER, &old)));
+        assert_eq!(layer.of_day(COMPUTER, Some("отели".into()), &yesterday), Some("отели".into()), "none: as named");
+        assert!(read_tool().parameters["properties"]["day"].is_object());
+        assert!(layer.reading_instructions(COMPUTER).contains(&format!("Today is {today}.")));
+    }
+
+    /// Finding 46 of docs/plans/continuous-talk-b9-fixes.md: «Покажи план поездки в Лиссабон» offered two plans for
+    /// another town by the words «план поездки». Past works alike by their names' words are the conversation's to
+    /// choose from; with one called just so, or going now, the home asks which.
+    #[test]
+    fn a_past_work_alike_by_common_words_is_the_conversation_s_to_choose() {
+        use crate::talk::acts::tests::{going, layer};
+        let (layer, _keeper) = layer();
+        let ended = |title: &str| {
+            let work = going(&layer, title);
+            layer.works.rewrite(&work.id, |work| work.state = crate::talk::works::WorkState::Done);
+            work
+        };
+        ended("План поездки в Порту");
+        ended("План поездки в Порту на три дня");
+        let show = |thing: &str| Heard::Show { thing: Some(thing.into()) };
+        assert!(layer.misses_its_work(COMPUTER, &show("план поездки в Лиссабон")));
+        assert!(!layer.misses_its_work(COMPUTER, &show("план поездки в Порту")), "called just so");
+        going(&layer, "План поездки в Прагу");
+        going(&layer, "План поездки в Прагу на три дня");
+        assert!(!layer.misses_its_work(COMPUTER, &show("план поездки в Лиссабон")), "asked which of those going");
     }
 
     fn work(layer: &TalkLayer, title: &str) -> String {
@@ -624,7 +899,8 @@ mod tests {
     #[test]
     fn a_reading_is_what_the_rules_hear_and_conversation_is_none() {
         let layer = TalkLayer::new(None, EventBus::new());
-        let read = |act: Act| Reading { act, thing: None, text: None, answer: None, guess: None };
+        let read =
+            |act: Act| Reading { act, thing: None, text: None, answer: None, guess: None, day: None, leave: false };
         let add =
             Reading { thing: Some("р1".into()), text: Some("слова покрупнее".into()), ..read(Act::Add) };
         assert_eq!(

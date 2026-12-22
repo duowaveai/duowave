@@ -112,16 +112,25 @@ pub fn with_key(layout: Option<Value>, key: &str) -> Value {
     layout
 }
 
-/// A layout without `key` anywhere: not added, not hidden, no place, out of the order and the fresh marks.
+/// A layout without `key` anywhere: not added, not hidden, no place, out of the order and the fresh marks, no cells on
+/// the grid and nothing of it in the phone's own order and sizes (docs/plans/desk-widgets.md).
 pub fn without_key(mut layout: Value, key: &str) -> Value {
     for field in ["added", "hidden", "order"] {
         if let Some(list) = layout.get_mut(field).and_then(Value::as_array_mut) {
             list.retain(|entry| entry.as_str() != Some(key));
         }
     }
-    for field in ["places", "fresh"] {
+    for field in ["places", "fresh", "cells"] {
         if let Some(map) = layout.get_mut(field).and_then(Value::as_object_mut) {
             map.remove(key);
+        }
+    }
+    if let Some(phone) = layout.get_mut("phone") {
+        if let Some(order) = phone.get_mut("order").and_then(Value::as_array_mut) {
+            order.retain(|entry| entry.as_str() != Some(key));
+        }
+        if let Some(sizes) = phone.get_mut("sizes").and_then(Value::as_object_mut) {
+            sizes.remove(key);
         }
     }
     layout
@@ -300,5 +309,13 @@ mod tests {
         let without = without_key(placed, "pinned.pc-1");
         assert_eq!(without["added"], json!(["core.notes"]));
         assert_eq!((without["places"].clone(), without["order"].clone()), (json!({}), json!(["core.notes"])));
+        // On the grid: its cells and the phone's own order and size go too, the rest stays.
+        let grid = json!({ "v": 1, "added": ["pinned.pc-1"], "grid": 1,
+            "cells": { "pinned.pc-1": { "col": 0, "row": 0, "size": "wide" }, "core.hub": { "col": 4, "row": 0, "size": "large" } },
+            "phone": { "order": ["core.hub", "pinned.pc-1"], "sizes": { "pinned.pc-1": "small" } } });
+        let without = without_key(grid, "pinned.pc-1");
+        assert_eq!(without["cells"], json!({ "core.hub": { "col": 4, "row": 0, "size": "large" } }));
+        assert_eq!(without["phone"], json!({ "order": ["core.hub"], "sizes": {} }));
+        assert_eq!(without["grid"], json!(1));
     }
 }

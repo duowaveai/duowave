@@ -30,7 +30,7 @@ struct Scripted(Mutex<VecDeque<&'static str>>);
 impl Recognizer for Scripted {
     async fn recognize(&self, _: &[i16], _: u32, _: bool, _: &CancellationToken) -> anyhow::Result<Heard> {
         let text = self.0.lock().unwrap().pop_front().unwrap_or("").to_string();
-        Ok(Heard { text, language: Some("ru".into()), words: Vec::new() })
+        Ok(Heard { text, language: Some("ru".into()), language_by: None, words: Vec::new() })
     }
 
     fn ready(&self) -> bool {

@@ -6,10 +6,8 @@ export default {
     address: 'Адрес агента',
     key: 'Ключ',
     whereTitle: 'Где взять адрес и ключ',
-    whereHermes:
-        'В Hermes включите API-сервер: API_SERVER_ENABLED=true и ключ не короче 16 знаков в API_SERVER_KEY. Потом запустите hermes gateway. Адрес на этом компьютере: http://127.0.0.1:8642.',
-    whereOpenclaw:
-        'В OpenClaw включите вход для заданий настройкой gateway.http.endpoints.chatCompletions.enabled. Ключом служит токен шлюза OpenClaw.',
+    whereHermes: 'Включите API-сервер и задайте ключ не короче 16 знаков, потом запустите hermes gateway. Адрес на этом компьютере: http://127.0.0.1:8642.',
+    whereOpenclaw: 'Включите вход для заданий. Ключом служит токен шлюза OpenClaw.',
     connect: 'Проверить и подключить',
     checking: 'Проверяю…',
     // Агент подключён
@@ -54,8 +52,8 @@ export default {
     // Какая машина у встроенного агента (screens/agent-boxes.tsx; docs/plans/own-agent/light-box-build.md).
     boxes: {
         title: 'Какая машина',
-        hermes: 'Hermes',
-        hermesSub: 'Полный агент с браузером. Опасные команды выполняет только после вашего «да».',
+        hermes: 'Полный агент',
+        hermesSub: 'С браузером. Опасные команды выполняет только после вашего «да».',
         light: 'Лёгкий агент',
         lightSub: 'Занимает меньше памяти и ОЗУ. Работает только командами.',
         ram: (size: string) => `ОЗУ ${size}`,

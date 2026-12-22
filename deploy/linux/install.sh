@@ -10,7 +10,7 @@
 # /opt/duowave/duowave, owned by the service's user: the gateway replaces it there when it updates itself (the
 # one before stays as duowave.previous). Data and settings: /var/lib/duowave (DATA_DIR) — the database,
 # journals, voices, and a .env for what the panel does not set. The service runs as the user who installs it, in
-# this checkout: its .env is read after DATA_DIR's, the Silero model is its assets/silero_vad.onnx.
+# this checkout: its .env is read after DATA_DIR's, the models are its assets/ (Silero VAD, Smart Turn).
 set -eu
 DIR=$(cd "$(dirname "$0")/../.." && pwd)
 PROGRAM=${DUOWAVE:-}

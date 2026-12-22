@@ -1,18 +1,18 @@
 // Vietnamese: a draft by scripts/i18n/draft-panel.mjs from en/brain.ts (a person who checked it writes «// checked» here).
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/brain';
 
 const vi: PartialTranslation<typeof ru> = {
     // Sections of the page (board SetModel)
     accounts: 'Tài khoản AI',
-    which: 'Mô hình nào',
+    which: 'Ai suy nghĩ',
     where: 'Chạy ở đâu',
     tryTitle: 'Thử ngay',
     reading: 'Đang đọc các tài khoản AI',
+    modelsCount: (n: number) => `${n} ${plural(n, { one: 'mô hình', other: 'mô hình' })}`,
 
     // Accounts
-    inUse: 'Đang dùng',
-    inUseSub: (what: string) => `Đang dùng. ${what}`,
     signedInWord: 'Đã đăng nhập',
     keySavedWord: 'Đã lưu khóa',
     worksHomeWord: 'Chạy ở nhà',
@@ -32,8 +32,13 @@ const vi: PartialTranslation<typeof ru> = {
     envSub: (title: string, fast: string, smart: string) => (smart && smart !== fast ? `${title}, nhanh ${fast}, thông minh ${smart}` : `${title}, ${fast}`),
     envAnswers: 'trả lời',
     envBackup: 'dự phòng',
+    addFirst: 'Kết nối AI',
     noProviders: 'Chưa có tài khoản nào. Đăng nhập vào OpenRouter, thêm dịch vụ bằng khóa của riêng bạn hoặc kết nối một mô hình trên máy tính này.',
     noProvidersEnv: 'Chưa có tài khoản nào, mô hình từ cài đặt khởi chạy đang trả lời. Đăng nhập vào OpenRouter, thêm dịch vụ bằng khóa của riêng bạn hoặc kết nối một mô hình trên máy tính này.',
+    one: 'Mô hình',
+    oneAutoSub: 'DuoWave tự chọn',
+    oneSplitSub: 'Câu hỏi đơn giản đến mô hình thứ nhất, câu khó đến mô hình thứ hai',
+    and: ' và ',
 
     // Which model
     fast: 'Nhanh',
@@ -55,6 +60,24 @@ const vi: PartialTranslation<typeof ru> = {
     adminChooses: 'Chỉ quản trị viên mới được chọn mô hình.',
     applied: 'Đã lưu. Có hiệu lực từ câu hỏi tiếp theo.',
     smartNeedsFast: 'Hãy chọn mô hình nhanh trước',
+    oneTitle: 'Mô hình',
+    hintFast: 'nhanh',
+    hintSmart: 'thông minh',
+    hintHome: 'ở nhà, không cần internet',
+    hintCloud: 'trên đám mây',
+    modelAbout: 'Ai suy nghĩ cho Deevi.',
+    whoAnswers: 'Ai trả lời',
+    autoHint: 'Khi DuoWave tự chọn, các danh sách bị khóa. Tắt nó đi để tự chọn.',
+    oneForAllHint: 'Một mô hình cho tất cả: hãy chọn “Giống mô hình nhanh” cho mô hình thông minh.',
+    combo: {
+        search: 'Tìm mô hình',
+        more: (n: number) => `Thêm ${n}`,
+        none: 'Chưa chọn',
+        nothing: 'Không có mô hình như vậy.',
+        home: 'ở nhà',
+        advised: 'khuyên dùng',
+        oneForAll: 'một mô hình cho tất cả',
+    },
 
     // Choice windows
     fastTitle: 'Mô hình nhanh',
@@ -64,8 +87,8 @@ const vi: PartialTranslation<typeof ru> = {
     backupTitle: 'Mô hình dự phòng',
     backupAbout: 'Trả lời khi mô hình chính không trả lời.',
     depthAbout: 'Chỉ dành cho các mô hình Claude.',
-    optAuto: 'Tự chọn',
-    optAutoSub: 'DuoWave lấy mô hình của một tài khoản đang hoạt động',
+    optAuto: 'DuoWave tự chọn',
+    optAutoSub: 'Lấy mô hình của một tài khoản đang hoạt động',
     optAutoNow: (model: string) => `Hiện là ${model}`,
     autoNow: (model: string) => `tự chọn: ${model}`,
     optNotChosen: 'Chưa chọn',
@@ -120,6 +143,7 @@ const vi: PartialTranslation<typeof ru> = {
     stateWorks: 'hoạt động',
     stateNotChecked: 'chưa kiểm tra',
     stateBackup: 'dự phòng',
+    stateMain: 'chính',
     checkSection: 'Kiểm tra',
     check: 'Kiểm tra',
     notChecked: 'Chưa kiểm tra',

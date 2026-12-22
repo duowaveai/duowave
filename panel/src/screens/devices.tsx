@@ -16,11 +16,10 @@ import { centreOf, deviceStateWords, deviceTitle, readHomeDevices, useHomeDevice
 import { formatList, tr } from '../i18n';
 import { Back } from '../kit/frame';
 import { KComputer, KExternal, KGlobe, KPhone, KPlus } from '../kit/icons';
-import { KHomeIcon, KOwnDevice, KSpeakerPill } from '../kit/areas/set-home';
+import { KHomeIcon, KindArt, KOwnDevice, KSpeakerPill } from '../kit/areas/set-home';
 import { Button, Chip, Field, Input, Note, PageHead, Row, Section, SkeletonRows, State, Tile } from '../kit/parts';
 import { forgetPlace, forgetPlaceSoon, rememberPlaceForRestart } from '../return-to';
 import { useLinkedItem, usePanel } from '../shell/context';
-import { useHiddenDevOptions } from '../shell/dev';
 import { clock } from '../time';
 import { useWindowOnly } from '../ui/first-password';
 import { Sheet } from '../ui/sheet';
@@ -44,7 +43,7 @@ function speakerTitle(station: Station): string {
     const name = displayName(station, drawingOf(station.look, station.deviceModel));
     return name === tr.stations.speaker ? name : tr.devices.stationNamed(name);
 }
-type AddKind = 'computer' | 'station' | 'phone';
+type AddKind = 'computer' | 'server' | 'station' | 'phone';
 
 export { deviceName, helperOfDevice };
 
@@ -159,24 +158,23 @@ function DeviceList({ view, head, onOpen, onAdd }: { view: HomeDevices; head?: C
             <Section title={t.inHome} group>
                 {view.devices.map((device) => {
                     const chip = several ? roleChip(device) : null;
+                    const tone = deviceTone(device);
+                    // The state stands at the left as a dot (owner 18.12, as in the sketch); away, its words lead the line.
+                    const does = doesLine(device, helpers, several);
                     return (
                         <Row
                             key={device.id}
                             icon={
-                                <Tile>
-                                    <DeviceIcon device={device} mine={mine?.id === device.id} size={16} />
-                                </Tile>
-                            }
-                            title={deviceName(device, mine?.id === device.id)}
-                            sub={doesLine(device, helpers, several)}
-                            end={
-                                <span class="k-dev-marks">
-                                    {chip && <Chip>{chip}</Chip>}
-                                    <State tone={deviceTone(device)}>
-                                        <span class="k-set-home-narrow-hide">{deviceStateWords(device)}</span>
-                                    </State>
+                                <span class="k-dev-lead">
+                                    <span class={`k-dot is-${tone}`} role="img" aria-label={deviceStateWords(device)} title={deviceStateWords(device)} />
+                                    <Tile>
+                                        <DeviceIcon device={device} mine={mine?.id === device.id} size={16} />
+                                    </Tile>
                                 </span>
                             }
+                            title={deviceName(device, mine?.id === device.id)}
+                            sub={tone === 'ok' ? does : [deviceStateWords(device), does].filter(Boolean).join(' · ')}
+                            end={chip ? <span class="k-dev-role">{chip}</span> : undefined}
                             onClick={() => onOpen(device)}
                         />
                     );
@@ -195,15 +193,25 @@ function DeviceList({ view, head, onOpen, onAdd }: { view: HomeDevices; head?: C
                         onClick={() => openDevice(`station:${station.device}`)}
                     />
                 ))}
+                {/* Adding one is the list's last row, like the rows above (owner 19.12); its tile stands where theirs do. */}
+                {(may.station || may.computer || may.phone) && (
+                    <Row
+                        icon={
+                            <span class="k-dev-lead">
+                                <span class="k-dot is-blank" aria-hidden="true" />
+                                <Tile>
+                                    <KPlus size={16} />
+                                </Tile>
+                            </span>
+                        }
+                        title={t.addDevice}
+                        sub={t.addDeviceRowSub}
+                        chevron={false}
+                        onClick={onAdd}
+                    />
+                )}
             </Section>
             {may.station && <FoundRows view={view} onAdd={(key) => setAdding(key)} />}
-            {(may.station || may.computer || may.phone) && (
-                <div>
-                    <Button kind="dark" icon={<KPlus size={16} />} onClick={onAdd}>
-                        {t.addDevice}
-                    </Button>
-                </div>
-            )}
             {((several && centre) || can('connectors.view')) && (
                 <Section title={t.homeSection} group>
                     {several && centre && (
@@ -349,55 +357,66 @@ function MainWindow({ view, mine, onClose }: { view: HomeDevices; mine: HomeDevi
 function AddDevicePage({ view, onBack }: { view?: HomeDevices; onBack: () => void }) {
     const panel = usePanel();
     const t = tr.setHome;
+    const own = tr.onbHub.more;
     const may = addable();
     const { windowOnly, reread } = useWindowOnly();
     const asked = panel.link.query.kind as AddKind | undefined;
-    const kinds: AddKind[] = [...(may.computer ? (['computer'] as const) : []), ...(may.station ? (['station'] as const) : []), ...(may.phone ? (['phone'] as const) : [])];
+    const kinds: AddKind[] = [...(may.computer ? (['computer'] as const) : []), ...(may.phone ? (['phone'] as const) : []), ...(may.computer ? (['server'] as const) : []), ...(may.station ? (['station'] as const) : [])];
     const kind: AddKind | undefined = asked && kinds.includes(asked) ? asked : kinds[0];
     useEffect(() => {
         if (windowOnly === false) void api.askPermission('localNetwork').catch(() => undefined);
     }, [windowOnly]);
     const pick = (next: AddKind): void => panel.openItem('settings', 'devices', ADD, { kind: next }, true);
-    const cards: Array<{ id: AddKind; title: string; sub: string; icon: ComponentChildren }> = [
-        { id: 'computer', title: t.kindComputer, sub: t.kindComputerSub, icon: <KComputer size={18} /> },
-        { id: 'station', title: t.kindStation, sub: t.kindStationSub, icon: <KSpeakerPill size={18} /> },
-        { id: 'phone', title: t.kindPhone, sub: t.kindPhoneSub, icon: <KPhone size={18} /> },
+    // What most people have comes first (owner 22.12): a computer, a phone, then a server and a speaker.
+    const cards: Array<{ id: AddKind; title: string; sub: string }> = [
+        { id: 'computer', title: t.kindComputer, sub: t.kindComputerSub },
+        { id: 'phone', title: t.kindPhone, sub: t.kindPhoneSub },
+        { id: 'server', title: t.kindServer, sub: t.kindServerSub },
+        { id: 'station', title: t.kindStation, sub: t.kindStationSub },
     ];
+    // Variant Б (owner 19.12): the kind as a card with its picture (the owner kept cards over a switch), the main way's
+    // steps at once, the other ways right under them. The password shows only while there is none.
     return (
-        <div class="k-page">
+        <div class="k-page k-set-home-add">
             <div>
                 <Back label={tr.devices.pageTitle} onClick={onBack} />
             </div>
             <PageHead title={t.addDevice} lead={t.addLead} />
-            <div class="k-set-home-kinds" role="group" aria-label={t.kindsLabel}>
+            <div class="k-set-home-kinds has-art" role="group" aria-label={t.kindsLabel}>
                 {cards
                     .filter((card) => kinds.includes(card.id))
                     .map((card) => (
                         <button key={card.id} type="button" class="k-set-home-kind" aria-pressed={kind === card.id} onClick={() => pick(card.id)}>
-                            <Tile>{card.icon}</Tile>
+                            <span class="k-set-home-kind-pic">
+                                <KindArt kind={card.id} />
+                            </span>
                             <span class="k-set-home-kind-t">{card.title}</span>
                             <span class="k-set-home-kind-s">{card.sub}</span>
                         </button>
                     ))}
-                <button type="button" class="k-set-home-kind" disabled aria-pressed={false}>
-                    <span class="k-set-home-kind-top">
-                        <Tile>
-                            <KOwnDevice size={18} />
-                        </Tile>
-                        <Chip>{t.kindPlanned}</Chip>
-                    </span>
-                    <span class="k-set-home-kind-t">{t.kindOwn}</span>
-                    <span class="k-set-home-kind-s">{t.kindOwnSub}</span>
-                </button>
             </div>
             {kind === 'computer' && <ComputerSteps view={view} windowOnly={windowOnly} onPassword={reread} />}
+            {kind === 'server' && <ServerSteps windowOnly={windowOnly} onPassword={reread} />}
             {kind === 'station' && <StationSteps view={view} windowOnly={windowOnly} onPassword={reread} />}
             {kind === 'phone' && <PhoneSteps windowOnly={windowOnly} onPassword={reread} />}
+            {/* DuoWave's own device, not out yet: the picture and the words of the onboarding's card (onb/more.tsx),
+                nothing to press. */}
+            <section class="k-set-home-soon" aria-label={own.deviceTitle}>
+                <span class="k-set-home-kind-pic">
+                    <KindArt kind="own" />
+                </span>
+                <div>
+                    <h3 class="k-set-home-soon-t">
+                        {own.deviceTitle}
+                        <Chip>{own.soon}</Chip>
+                    </h3>
+                    <p class="k-set-home-soon-s">{own.deviceLead}</p>
+                </div>
+            </section>
             <div class="k-set-home-actions">
                 <Button kind="dark" onClick={onBack}>
                     {t.done}
                 </Button>
-                <Button onClick={onBack}>{t.cancel}</Button>
             </div>
         </div>
     );
@@ -406,11 +425,22 @@ function AddDevicePage({ view, onBack }: { view?: HomeDevices; onBack: () => voi
 /** The first password, step one of every kind: done once a password is set. */
 function PasswordStep({ windowOnly, onDone, mark = 1 }: { windowOnly: boolean | null; onDone: () => void; mark?: number }) {
     const t = tr.setHome;
-    if (windowOnly === null) return <Step mark={mark} state="next" title={t.stepPassword} sub={t.stepPasswordSub} />;
+    // A password already made is not a step any more (variant Б, owner 19.12): the step shows only while there is none.
+    if (windowOnly !== true) return null;
     return (
-        <Step mark={mark} state={windowOnly ? 'now' : 'done'} title={t.stepPassword} sub={t.stepPasswordSub} top={windowOnly}>
-            {windowOnly && <PasswordForm onDone={onDone} />}
+        <Step mark={mark} state="now" title={t.stepPassword} sub={t.stepPasswordSub} top>
+            <PasswordForm onDone={onDone} />
         </Step>
+    );
+}
+
+/** The other ways of a kind, right under its main steps: small buttons after «Другие способы». */
+function OtherWays({ children }: { children: ComponentChildren }) {
+    return (
+        <div class="k-set-home-other" role="group" aria-label={tr.setHome.otherWays}>
+            <span class="k-set-home-other-t">{tr.setHome.otherWays}</span>
+            {children}
+        </div>
     );
 }
 
@@ -500,22 +530,25 @@ function ComputerSteps({ view, windowOnly, onPassword }: { view?: HomeDevices; w
         }
     };
     const turbo = joined ? view?.devices.find((device) => device.roles.includes('turbo') && device.name === joined) : undefined;
+    const base = windowOnly === true ? 1 : 0;
+    const byKey = can('connectors.manage') && !!helpers;
+    const away = can('users.manage');
     return (
         <>
-            <Steps title={t.stepsComputer}>
+            <Steps title={t.stepsComputer} row={windowOnly === false}>
                 <PasswordStep windowOnly={windowOnly} onDone={onPassword} />
                 <Step
-                    mark={2}
+                    mark={base + 1}
                     state={password && !request && !joined ? 'now' : password ? 'done' : 'next'}
                     title={t.stepInstall}
                     end={
-                        <Button href={INSTALL_URL} target="_blank" icon={<KExternal size={16} />}>
+                        <Button size="sm" href={INSTALL_URL} target="_blank" icon={<KExternal size={16} />}>
                             {t.stepInstallButton}
                         </Button>
                     }
                 />
                 <Step
-                    mark={3}
+                    mark={base + 2}
                     state={joined ? 'done' : request ? 'now' : 'next'}
                     title={t.stepCode}
                     sub={request ? t.stepCodeFrom(request.name) : joined ? undefined : t.stepCodeWait}
@@ -551,7 +584,7 @@ function ComputerSteps({ view, windowOnly, onPassword }: { view?: HomeDevices; w
                     {error && <Note tone="danger">{error}</Note>}
                 </Step>
                 <Step
-                    mark={4}
+                    mark={base + 3}
                     state={joined ? 'now' : 'next'}
                     title={t.stepChoose}
                     sub={t.stepChooseSub}
@@ -562,15 +595,73 @@ function ComputerSteps({ view, windowOnly, onPassword }: { view?: HomeDevices; w
                     }
                 />
             </Steps>
-            {((can('connectors.manage') && helpers) || can('users.manage')) && (
-                <Section group>
-                    {can('connectors.manage') && helpers && <Row icon={<Tile><KPlus size={16} /></Tile>} title={t.byKey} sub={t.byKeySub} onClick={() => setAdding(true)} />}
+            {(byKey || away) && (
+                <OtherWays>
                     {/* A computer away from home calls the hub through the relay (docs/plans/self-host-stage3.md, 2.7). */}
-                    {can('users.manage') && <Row icon={<Tile><KGlobe size={16} /></Tile>} title={tr.dial.addRow} sub={tr.dial.addRowSub} onClick={() => setDialing(true)} />}
-                </Section>
+                    {away && (
+                        <Button size="sm" icon={<KGlobe size={16} />} title={tr.dial.addRowSub} onClick={() => setDialing(true)}>
+                            {t.awayWay}
+                        </Button>
+                    )}
+                    {byKey && (
+                        <Button size="sm" icon={<KPlus size={16} />} title={t.byKeySub} onClick={() => setAdding(true)}>
+                            {t.byKeyWay}
+                        </Button>
+                    )}
+                </OtherWays>
             )}
             {adding && helpers && <AddHelperSheet listed={helpers.helpers} onClose={() => setAdding(false)} onDone={() => setAdding(false)} />}
             {dialing && <DialSheet onClose={() => setDialing(false)} />}
+        </>
+    );
+}
+
+/** Where the server's image and its private-network recipes are told: deploy/server of the public repository. */
+const SERVER_URL = 'https://github.com/duowaveai/duowave/tree/main/deploy/server';
+
+/**
+ * A server (owner 19.12: a card of its own): a computer with no screen that keeps the home round the clock. It runs the
+ * image, joins the home's private network, and its own panel, opened by its address there, gives the address and the
+ * key («Ключ подключения» → «Подключить дом»): they go in here. Then, if the home is to live there, «Сделать хабом»
+ * in its window moves the whole home (docs/plans/self-host.md, stages 1 and 2).
+ */
+function ServerSteps({ windowOnly, onPassword }: { windowOnly: boolean | null; onPassword: () => void }) {
+    const t = tr.setHome;
+    const helpers = useHelpers().view;
+    const [adding, setAdding] = useState(false);
+    const base = windowOnly === true ? 1 : 0;
+    const ready = windowOnly === false;
+    return (
+        <>
+            <Steps title={t.stepsServer} row={ready}>
+                <PasswordStep windowOnly={windowOnly} onDone={onPassword} />
+                <Step
+                    mark={base + 1}
+                    state={ready ? 'now' : 'next'}
+                    title={t.serverRun}
+                    sub={t.serverRunSub}
+                    end={
+                        <Button size="sm" href={SERVER_URL} target="_blank" icon={<KExternal size={16} />}>
+                            {t.serverRunButton}
+                        </Button>
+                    }
+                />
+                <Step mark={base + 2} state="next" title={t.serverKey} sub={t.serverKeySub} />
+                <Step
+                    mark={base + 3}
+                    state="next"
+                    title={t.serverAdd}
+                    end={
+                        helpers ? (
+                            <Button size="sm" kind={ready ? 'dark' : 'plain'} disabled={!ready} icon={<KPlus size={16} />} onClick={() => setAdding(true)}>
+                                {t.serverAddButton}
+                            </Button>
+                        ) : undefined
+                    }
+                />
+                <Step mark={base + 4} state="next" title={t.serverHub} sub={t.serverHubSub} />
+            </Steps>
+            {adding && helpers && <AddHelperSheet listed={helpers.helpers} onClose={() => setAdding(false)} onDone={() => setAdding(false)} />}
         </>
     );
 }
@@ -590,7 +681,7 @@ function StationSteps({ view, windowOnly, onPassword }: { view?: HomeDevices; wi
             <Steps title={t.stepsStation}>
                 <PasswordStep windowOnly={windowOnly} onDone={onPassword} />
                 <Step
-                    mark={2}
+                    mark={windowOnly === true ? 2 : 1}
                     state={password ? 'now' : 'next'}
                     title={t.stepFind}
                     sub={t.stepFindSub}
@@ -608,27 +699,47 @@ function StationSteps({ view, windowOnly, onPassword }: { view?: HomeDevices; wi
 }
 
 /**
- * A phone: the password, then the address of this panel in the home network. Below, for an admin: the DuoWave app on a
- * phone, which calls the hub through the relay as the person the admin picks (docs/plans/self-host-phone-spec.md, 10.2).
+ * A phone (owner 19.12): the DuoWave app by a QR is the main way. It finds the hub straight at home and through the
+ * relay away (docs/plans/self-host-phone-spec.md, 10.2), acting as the person the admin picks in the QR's window. The
+ * panel in the phone's browser by the home address is the other way. One who may not add people sees only the address.
  */
 function PhoneSteps({ windowOnly, onPassword }: { windowOnly: boolean | null; onPassword: () => void }) {
     const t = tr.setHome;
     const [dialing, setDialing] = useState(false);
-    // The phone app is not out yet: its row shows only with the hidden developer options, eight taps on «Для
-    // разработчиков» (owner 15.12).
-    const hidden = useHiddenDevOptions();
-    return (
-        <>
+    const [web, setWeb] = useState(false);
+    const admin = can('users.manage');
+    if (windowOnly === true)
+        return (
             <Steps title={t.stepsPhone}>
                 <PasswordStep windowOnly={windowOnly} onDone={onPassword} />
-                <Step mark={2} state={windowOnly === false ? 'now' : 'next'} title={t.stepPhone} sub={t.stepPhoneSub} />
+                <Step mark={2} state="next" title={admin ? t.phoneAppStep : t.stepPhone} sub={admin ? undefined : t.stepPhoneSub} />
             </Steps>
-            {windowOnly === false && <PhoneLine />}
-            {can('users.manage') && hidden && (
-                <Section group>
-                    <Row icon={<Tile><KPhone size={16} /></Tile>} title={tr.dial.phoneRow} sub={tr.dial.phoneRowSub} onClick={() => setDialing(true)} />
-                </Section>
-            )}
+        );
+    if (windowOnly !== false) return null;
+    if (!admin) return <PhoneLine />;
+    return (
+        <>
+            <Steps title={t.stepsPhoneApp} row>
+                <Step mark={1} state="next" title={t.phoneAppInstall} sub={t.phoneAppInstallSub} />
+                <Step
+                    mark={2}
+                    state="now"
+                    title={t.phoneAppQr}
+                    sub={t.phoneAppQrSub}
+                    end={
+                        <Button size="sm" kind="dark" onClick={() => setDialing(true)}>
+                            {t.phoneAppQrButton}
+                        </Button>
+                    }
+                />
+                <Step mark={3} state="next" title={t.phoneAppScan} sub={t.phoneAppScanSub} />
+            </Steps>
+            <OtherWays>
+                <Button size="sm" icon={<KGlobe size={16} />} aria-pressed={web} onClick={() => setWeb(!web)}>
+                    {t.phoneWebWay}
+                </Button>
+            </OtherWays>
+            {web && <PhoneLine />}
             {dialing && <DialSheet phone onClose={() => setDialing(false)} />}
         </>
     );

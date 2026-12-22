@@ -17,6 +17,7 @@ const words: PartialTranslation<typeof ru> = {
     notAFile: 'не файл',
     asks: (id: string, title: string) => `«${id}» питає: ${title}`,
     didNotOpen: 'Вікно не відкрилося:',
+    tileFailed: 'Не відкрилося',
 };
 
 export default words;

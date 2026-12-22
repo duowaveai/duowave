@@ -12,41 +12,90 @@ import { KIND_TITLES, MODE_HINTS, MODE_TITLES, OUTCOME_TITLES, rootWord } from '
 import { isBuiltIn, languageInfo, panelLanguages, refreshLanguages, setLanguage, tr, useLanguage, usePendingLanguage } from '../i18n';
 import { Done } from '../kit/areas/set-home';
 import { KKey, KPlus } from '../kit/icons';
-import { Button, ChipButton, Chips, Field, Input, Note, Row, Section, Segments, Select, SkeletonRows, Tile, Toggle } from '../kit/parts';
+import { Badge, Button, ChipButton, Chips, Field, Input, Note, Row, Section, Segments, Select, SkeletonRows, Tile, Toggle } from '../kit/parts';
+import { useNarrow } from '../chat/state';
 import { usePanel } from '../shell/context';
 import { ThemeCard } from '../shell/theme-picker';
 import { useDeskLayout } from '../shell/widgets';
 import { timeAgo } from '../time';
 import { ask } from '../ui/confirm';
-import { PermissionRows, usePermissions } from '../ui/permissions';
+import { PermissionRows, needs, usePermissions, type Permissions as PermissionsState } from '../ui/permissions';
 import { MoreMenu, Sheet, WinSection } from '../ui/sheet';
 import { VIA } from '../via';
 import { useVoiceAction } from '../voice/phrases';
 import { byMode } from '../words';
 import { openOnboarding } from './onboarding';
 import { CodesSection, OutsideSection } from './outside-access';
+import '../kit/areas/set-access.css';
 
-/** «Люди и доступ»: the parts of the page, each for whoever has the right to it. */
+/** The tabs of «Люди и доступ» (docs/plans/simpler-hub.md, decision 39); the address names one: `#/settings/access/<tab>`. */
+export type AccessTab = 'people' | 'outside' | 'permissions' | 'me';
+export const ACCESS_TABS: AccessTab[] = ['people', 'outside', 'permissions', 'me'];
+
+/**
+ * «Люди и доступ» (decision 39, variant Б): one page with the tabs «Люди», «Снаружи», «Разрешения», «Мой вход». Each
+ * part is for whoever has the right to it, and a tab with nothing in it is not shown. «Разрешения» carries the number
+ * of what the system does not allow yet.
+ */
 export function AccessSections() {
     const panel = usePanel();
+    const small = useNarrow();
+    const t = tr.settings;
     // «Настроить внешний пульт» changes «Снаружи» and «Вход с кодами» both: after it they are read again.
     const [round, setRound] = useState(0);
+    // The speaker's panel through a computer: the permissions are this computer's, not the speaker's.
+    const perms = usePermissions(!VIA);
+    const permsShown = !VIA && !!perms.view?.app && perms.view.items.length > 0;
+    const missing = permsShown ? perms.view!.items.filter(needs).length : 0;
+    const relay = can('users.manage') && !VIA && !panel.health?.build?.station;
+    const shown: Record<AccessTab, boolean> = {
+        people: can('users.manage') || can('plugins.manage') || can('audit.view'),
+        // The codes are everyone's own and stay everywhere but through a computer: PANEL_REMOTE needs them too.
+        outside: !VIA,
+        permissions: permsShown,
+        me: true,
+    };
+    const tabs = ACCESS_TABS.filter((id) => shown[id]);
+    const asked = panel.link.item;
+    const tab: AccessTab = tabs.find((id) => id === asked) ?? tabs[0];
+    const titles: Record<AccessTab, string> = { people: t.tabPeople, outside: t.tabOutside, permissions: t.tabPermissions, me: t.myAccount };
     return (
-        <>
-            {can('users.manage') && <People catalog={panel.catalog} />}
-            {can('users.manage') && <Keys catalog={panel.catalog} />}
-            {can('plugins.manage') && <AppLinks />}
-            {/* The networks of this computer: in the speaker's panel through a computer they would be the speaker's. */}
-            {can('settings.edit') && !VIA && <HomeNetworks />}
-            {/* The panel from outside through the home's relay (docs/plans/self-host-stage3.md, 2.5): the hub's own. A hub on
-                a station refuses the relay (2.1), so it has none. The codes stay everywhere: PANEL_REMOTE needs them too. */}
-            {can('users.manage') && !VIA && !panel.health?.build?.station && <OutsideSection key={`outside-${round}`} onGuideClosed={() => setRound((n) => n + 1)} />}
-            <Account onSignOut={panel.signOut} />
-            {!VIA && <CodesSection key={`codes-${round}`} />}
-            {/* The speaker's panel through a computer: the permissions are this computer's, not the speaker's. */}
-            {!VIA && <Permissions />}
-            {can('audit.view') && <History />}
-        </>
+        <div class="k-access">
+            {tabs.length > 1 && (
+                <Segments<AccessTab>
+                    fill={small}
+                    label={tr.one.pages.access.title}
+                    value={tab}
+                    onChange={(id) => panel.openItem('settings', 'access', id === tabs[0] ? null : id, {}, true)}
+                    items={tabs.map((id) => ({
+                        id,
+                        label: titles[id],
+                        aria: id === 'permissions' && missing ? `${titles[id]}. ${t.permissionsMissing(missing)}` : undefined,
+                        badge: id === 'permissions' && missing ? <Badge count={missing} label={t.permissionsMissing(missing)} /> : undefined,
+                    }))}
+                />
+            )}
+            {tab === 'people' && (
+                <>
+                    {can('users.manage') && <People catalog={panel.catalog} />}
+                    {can('users.manage') && <Keys catalog={panel.catalog} />}
+                    {can('plugins.manage') && <AppLinks />}
+                    {can('audit.view') && <History />}
+                </>
+            )}
+            {tab === 'outside' && (
+                <>
+                    {/* The panel from outside through the home's relay (docs/plans/self-host-stage3.md, 2.5): the hub's own. A
+                        hub on a station refuses the relay (2.1), so it has none. */}
+                    {relay && <OutsideSection key={`outside-${round}`} onGuideClosed={() => setRound((n) => n + 1)} />}
+                    <CodesSection key={`codes-${round}`} />
+                    {/* The networks of this computer: in the speaker's panel through a computer they would be the speaker's. */}
+                    {can('settings.edit') && <HomeNetworks />}
+                </>
+            )}
+            {tab === 'permissions' && <Permissions perms={perms} />}
+            {tab === 'me' && <Account onSignOut={panel.signOut} />}
+        </div>
     );
 }
 
@@ -54,7 +103,6 @@ export function AccessSections() {
 export function LookSections() {
     return (
         <>
-            <Language />
             <ThemeCard />
             <Desk />
             {/* The first steps open only in the gateway's own panel (app.tsx): in the speaker's panel through a
@@ -83,7 +131,9 @@ function translationReport(code: string): string {
     return `https://github.com/duowaveai/duowave/issues/new?labels=translation&title=${encodeURIComponent(title)}`;
 }
 
-function Language() {
+/** `split`: in the quick window «Язык» (owner 19.12) two parts, «Язык пульта» and «Язык речи дома», with no title of
+ * the whole repeated under the window's own. */
+export function Language({ split = false }: { split?: boolean } = {}) {
     const t = tr.settings;
     const current = useLanguage();
     const mayEdit = can('settings.edit');
@@ -121,8 +171,8 @@ function Language() {
         }
     };
     const choices = household && !speech.some((language) => language.code === household) ? [...speech, { code: household, status: 'checked' as const }] : speech;
-    return (
-        <Section title={t.languageTitle} aside={t.languageWhere}>
+    const panelPart = (
+        <>
             {languages.length > 4 ? (
                 <Select aria-label={t.languageLabel} value={loading ?? current} onChange={(event) => void setLanguage((event.currentTarget as HTMLSelectElement).value)}>
                     {languages.map((language) => (
@@ -151,24 +201,44 @@ function Language() {
                     </>
                 )}
             </p>
+        </>
+    );
+    const speechSelect = (id?: string) => (
+        <Select id={id} aria-label={split ? t.speechLabel : undefined} value={household ?? ''} onChange={(event) => void pickSpeech((event.currentTarget as HTMLSelectElement).value)}>
+            {!household && <option value="">{t.speechUnset}</option>}
+            {choices.map((language) => (
+                <option key={language.code} value={language.code} lang={language.code}>
+                    {ownName(language.code)}
+                </option>
+            ))}
+        </Select>
+    );
+    const speechPart = (
+        <>
             {mayEdit ? (
-                <Field label={t.speechLabel}>
-                    {(id) => (
-                        <Select id={id} value={household ?? ''} onChange={(event) => void pickSpeech((event.currentTarget as HTMLSelectElement).value)}>
-                            {!household && <option value="">{t.speechUnset}</option>}
-                            {choices.map((language) => (
-                                <option key={language.code} value={language.code} lang={language.code}>
-                                    {ownName(language.code)}
-                                </option>
-                            ))}
-                        </Select>
-                    )}
-                </Field>
+                split ? (
+                    speechSelect()
+                ) : (
+                    <Field label={t.speechLabel}>{speechSelect}</Field>
+                )
             ) : (
                 household && <p class="k-sub">{t.speechOnlyAdmin(ownName(household))}</p>
             )}
             <p class="k-sub">{t.speechAbout}</p>
             {problem && <Note tone="danger">{problem}</Note>}
+        </>
+    );
+    if (split)
+        return (
+            <>
+                <Section title={t.languageLabel}>{panelPart}</Section>
+                <Section title={t.speechLabel}>{speechPart}</Section>
+            </>
+        );
+    return (
+        <Section title={t.languageTitle} aside={t.languageWhere}>
+            {panelPart}
+            {speechPart}
         </Section>
     );
 }
@@ -692,8 +762,7 @@ function BusJournal({ titles, onClose }: { titles: Map<string, string>; onClose:
  * «Разрешения этого компьютера» (docs/plans/permissions.md): what the system must allow the DuoWave app, with a button
  * at each row. Only in the app on a computer: a server, a speaker and Docker have none, and there is no part.
  */
-function Permissions() {
-    const perms = usePermissions();
+function Permissions({ perms }: { perms: PermissionsState }) {
     const view = perms.view;
     if (!view?.app || view.items.length === 0) return null;
     return (
@@ -908,38 +977,48 @@ function Account({ onSignOut }: { onSignOut: () => void }) {
             onSignOut();
         }
     };
+    const name = session?.name ?? tr.shell.you;
     return (
-        <Section title={t.myAccount} aside={session?.name}>
-            <form
-                class="k-group"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    if (current && next.length >= 8) void change();
-                }}
-            >
-                <div class="k-set-home-block">
-                    <div class="k-set-home-fields">
-                        <Field label={t.currentPassword}>
-                            {(id) => <Input id={id} type="password" autocomplete="off" value={current} onInput={(event) => setCurrent((event.currentTarget as HTMLInputElement).value)} />}
-                        </Field>
-                        <Field label={t.newPassword} note={t.newPasswordPlaceholder}>
-                            {(id) => <Input id={id} type="password" autocomplete="new-password" value={next} onInput={(event) => setNext((event.currentTarget as HTMLInputElement).value)} />}
-                        </Field>
+        <>
+            {/* Who is signed in here: the person's row that stood on top of the settings list (decision 39). */}
+            <Section group label={t.myAccount}>
+                <Row icon={<Initial name={name} />} title={name} sub={session?.role ? (tr.shell.roleWords[session.role] ?? session.role) : undefined} />
+            </Section>
+            <Section title={t.passwordTitle}>
+                <form
+                    class="k-group"
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        if (current && next.length >= 8) void change();
+                    }}
+                >
+                    <div class="k-set-home-block">
+                        <div class="k-set-home-fields">
+                            <Field label={t.currentPassword}>
+                                {(id) => <Input id={id} type="password" autocomplete="off" value={current} onInput={(event) => setCurrent((event.currentTarget as HTMLInputElement).value)} />}
+                            </Field>
+                            <Field label={t.newPassword} note={t.newPasswordPlaceholder}>
+                                {(id) => <Input id={id} type="password" autocomplete="new-password" value={next} onInput={(event) => setNext((event.currentTarget as HTMLInputElement).value)} />}
+                            </Field>
+                        </div>
+                        <div>
+                            <Button type="submit" disabled={!current || next.length < 8}>
+                                {t.changeAction}
+                            </Button>
+                        </div>
+                        {message && (message.ok ? <Done>{message.text}</Done> : <Note tone="danger">{message.text}</Note>)}
                     </div>
-                    <div>
-                        <Button type="submit" disabled={!current || next.length < 8}>
-                            {t.changeAction}
-                        </Button>
-                    </div>
-                    {message && (message.ok ? <Done>{message.text}</Done> : <Note tone="danger">{message.text}</Note>)}
+                </form>
+            </Section>
+            <Section title={t.signOutTitle}>
+                <p class="k-sub">{t.signOutAbout}</p>
+                <div class="k-set-home-actions">
+                    <Button onClick={onSignOut}>{t.signOut}</Button>
+                    <Button kind="ghost" onClick={() => void everywhere()}>
+                        {t.signOutEverywhere}
+                    </Button>
                 </div>
-            </form>
-            <div class="k-set-home-actions">
-                <Button onClick={onSignOut}>{t.signOut}</Button>
-                <Button kind="ghost" onClick={() => void everywhere()}>
-                    {t.signOutEverywhere}
-                </Button>
-            </div>
-        </Section>
+            </Section>
+        </>
     );
 }

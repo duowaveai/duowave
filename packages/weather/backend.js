@@ -1257,28 +1257,23 @@ function iconOf(code) {
   return "☁";
 }
 
-// Вид карточки по небу (docs/plugins/cards.md, «Вид»): сцена — что за окном, цвета — день или ночь, жара или мороз.
+// The card's look by the sky (docs/plugins/cards.md, «Вид»): only the scene, what is outside, a clear night as stars.
+// The panel paints the sky in its own colours, by day and by night (docs/plans/desk-widgets.md, decision 7).
 function skyLook(now) {
   const code = now.code ?? 3;
-  const day = now.isDay !== false;
-  if (STORM.includes(code)) return { scene: "storm", colors: ["#141a26", "#2c3748", "#46546a"] };
-  if (SNOW.includes(code)) return { scene: "snow", colors: day ? ["#5a86c9", "#93bde9", "#cfe4fa"] : ["#16233f", "#2f4a73"] };
-  if (RAIN.includes(code)) return { scene: "rain", colors: day ? ["#2d3e55", "#4b6987", "#6a8aa9"] : ["#101827", "#24344b"] };
-  if (FOG.includes(code)) return { scene: "fog", colors: day ? ["#66727f", "#9ea9b6"] : ["#272e38", "#46505d"] };
-  if (!day) return code <= 1 ? { scene: "stars", colors: ["#060a26", "#1c1950", "#3a2a73"] } : { scene: "clouds", colors: ["#0d152e", "#27314e"] };
-  if (code <= 1) {
-    if (now.temperature >= 28) return { scene: "sun", colors: ["#f08a4b", "#f4b860", "#8cc8f0"] };
-    if (now.temperature <= -10) return { scene: "sun", colors: ["#3f6fbf", "#8dbbea", "#e3f0fd"] };
-    return { scene: "sun", colors: ["#1f6fd6", "#58aef5", "#a6d8ff"] };
-  }
-  return { scene: "clouds", colors: code === 2 ? ["#3a74c4", "#7aaee4"] : ["#56687d", "#8c9fb4"] };
+  if (STORM.includes(code)) return { scene: "storm" };
+  if (SNOW.includes(code)) return { scene: "snow" };
+  if (RAIN.includes(code)) return { scene: "rain" };
+  if (FOG.includes(code)) return { scene: "fog" };
+  if (code <= 1) return { scene: now.isDay === false ? "stars" : "sun" };
+  return { scene: "clouds" };
 }
 
 // Карточка на столе пульта (docs/plugins/cards.md): сейчас крупно, три дня плитками со значками, фон — живое небо
 // за окном. Рисует пульт.
 export async function weatherCard() {
   // Без прогноза — спокойное облачное небо.
-  const quiet = { scene: "clouds", colors: ["#3a74c4", "#7aaee4"] };
+  const quiet = { scene: "clouds" };
   let data;
   try {
     data = await panelData();
@@ -1295,7 +1290,7 @@ export async function weatherCard() {
     big: imperial ? `${now.temperature}°F` : `${signed(now.temperature)}°`,
     cap: line,
     tiles: data.days.map((day, index) => ({ label: index === 0 ? t("tomorrow") : t(`d${weekdayOf(day.date)}`), value: `${iconOf(day.code)} ${shown(day.max)}` })),
-    look: skyLook(imperial ? { ...now, temperature: ((now.temperature - 32) * 5) / 9 } : now),
+    look: skyLook(now),
     say: `${data.place}: ${imperial ? `${now.temperature}°F` : `${signed(now.temperature)}°`}, ${now.text}.`,
   };
 }

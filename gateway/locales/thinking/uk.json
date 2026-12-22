@@ -1,6 +1,6 @@
 {
   "language": "uk",
-  "version": 1,
+  "version": 2,
   "format": 1,
   "status": "draft",
   "not_that": [
@@ -52,6 +52,14 @@
     "refused": "Гаразд, не буду.",
     "no_answer": "Пристрій не відповів.",
     "no_device": "Тут такого пристрою немає."
+  },
+  "told": {
+    "remembered": "Запам'ятовано.",
+    "forgotten": "Забуто.",
+    "come_back": "Я повернуся до цього {when}.",
+    "watching": "Я стежитиму. Перша перевірка {when}.",
+    "every": "Я робитиму це регулярно. Перший раз {when}.",
+    "cancelled": "Скасовано."
   },
   "tools": {
     "weather": "погода",

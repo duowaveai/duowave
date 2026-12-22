@@ -8,10 +8,8 @@ const uk: PartialTranslation<typeof ru> = {
     address: 'Адреса агента',
     key: 'Ключ',
     whereTitle: 'Де взяти адресу й ключ',
-    whereHermes:
-        'У Hermes увімкніть API-сервер: API_SERVER_ENABLED=true і ключ щонайменше з 16 знаків у API_SERVER_KEY. Потім запустіть hermes gateway. Адреса на цьому комп’ютері: http://127.0.0.1:8642.',
-    whereOpenclaw:
-        'У OpenClaw увімкніть вхід для завдань настройкою gateway.http.endpoints.chatCompletions.enabled. Ключ — це токен шлюзу OpenClaw.',
+    whereHermes: 'Увімкніть API-сервер і задайте ключ щонайменше з 16 знаків, потім запустіть hermes gateway. Адреса на цьому комп’ютері: http://127.0.0.1:8642.',
+    whereOpenclaw: 'Увімкніть вхід для завдань. Ключ — це токен шлюзу OpenClaw.',
     connect: 'Перевірити й підключити',
     checking: 'Перевіряю…',
     speakTitle: 'Щоб агент міг і сам заговорити',
@@ -51,8 +49,8 @@ const uk: PartialTranslation<typeof ru> = {
     },
     boxes: {
         title: 'Яка машина',
-        hermes: 'Hermes',
-        hermesSub: 'Повний агент із браузером. Небезпечні команди виконує лише після вашого «так».',
+        hermes: 'Повний агент',
+        hermesSub: 'З браузером. Небезпечні команди виконує лише після вашого «так».',
         light: 'Легкий агент',
         lightSub: 'Займає менше пам’яті й ОЗП. Працює лише командами.',
         ram: (size: string) => `ОЗП ${size}`,

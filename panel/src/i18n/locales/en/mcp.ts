@@ -37,7 +37,7 @@ const en: Translation<typeof ru> = {
     whereToGet: 'Where to get it',
     haSetup:
         'In Home Assistant, once, open “Settings”, “Devices & services”, “Add” and “Model Context Protocol Server”. In its settings turn on sign-in with a long-lived token. The model will see only the devices exposed to voice assistants.',
-    oauthNote: 'After “Connect”, press “Sign in” in the server’s window. The service’s page opens, and you sign in there yourself.',
+    oauthNote: 'After “Connect”, press “Sign in” in the connection’s window. The service’s page opens, and you sign in there yourself.',
     firstRunDownload: (pkg: string, runner: string) => `The first run downloads ${pkg} through ${runner} once, a few megabytes.`,
     modelNoteField: 'Hint for the model: why this server is in the home',
     secretsNote: 'Keys are stored encrypted. You turn on the tools that change data yourself.',

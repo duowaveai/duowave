@@ -18,6 +18,7 @@ const en: Translation<typeof ru> = {
     notAFile: 'not a file',
     asks: (id: string, title: string) => `“${id}” asks: ${title}`,
     didNotOpen: 'The window did not open:',
+    tileFailed: 'Didn’t open',
 };
 
 export default en;

@@ -9,6 +9,7 @@
 //! - [`sources`], [`signed`]: the catalog and the packs refreshed from the program's server, signed by its keys;
 //! - [`vad`]: voice activity detection, Silero on ONNX Runtime (feature `silero`) or the energy VAD;
 //! - [`endpoint`]: where speech ends;
+//! - [`turn`]: whether a person finished their turn, read from the sound (Smart Turn, feature `silero`);
 //! - [`audio`]: the sound the core works with (16 kHz mono);
 //! - [`level`]: how loud a sound is;
 //! - [`heard`]: what a recognizer heard, the text with its language and each word's time;
@@ -35,6 +36,7 @@ pub mod recognizer;
 pub mod says;
 pub mod signed;
 pub mod sources;
+pub mod turn;
 pub mod vad;
 
 pub use audio::SAMPLE_RATE;

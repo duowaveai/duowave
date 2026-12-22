@@ -17,6 +17,7 @@
 pub mod country;
 pub mod packs;
 pub mod panel;
+pub mod phrase;
 pub mod text;
 
 /// The keys of the gateway's words, a module per area, and the built-in catalogs (written by build.rs from
@@ -57,38 +58,44 @@ pub fn normalize(tag: &str) -> Option<String> {
     ((2..=3).contains(&base.len()) && base.chars().all(|c| c.is_ascii_lowercase())).then_some(base)
 }
 
-/// A language's name in English, for the rules DuoWave writes for agents in English («Answer in Russian»): the
-/// languages of the packs and a few more; another code — the code itself.
+/// The languages we name: the packs' and a few more, by code, with the name in English and the detector's code
+/// (ISO 639-3, `locale/phrase.rs`), where it has one. Russian and English first: of the languages of a script, the
+/// first is taken when the text says no more (`phrase::of_text`).
+pub const LANGUAGES: [(&str, &str, Option<&str>); 24] = [
+    ("ru", "Russian", Some("rus")),
+    ("en", "English", Some("eng")),
+    ("ar", "Arabic", Some("ara")),
+    ("bn", "Bengali", Some("ben")),
+    ("de", "German", Some("deu")),
+    ("es", "Spanish", Some("spa")),
+    ("fr", "French", Some("fra")),
+    ("hi", "Hindi", Some("hin")),
+    ("id", "Indonesian", Some("ind")),
+    ("it", "Italian", Some("ita")),
+    ("ja", "Japanese", Some("jpn")),
+    ("kk", "Kazakh", None),
+    ("ko", "Korean", Some("kor")),
+    ("nl", "Dutch", Some("nld")),
+    ("pl", "Polish", Some("pol")),
+    ("pt", "Portuguese", Some("por")),
+    ("th", "Thai", Some("tha")),
+    ("tl", "Tagalog", Some("tgl")),
+    ("tr", "Turkish", Some("tur")),
+    ("uk", "Ukrainian", Some("ukr")),
+    ("ur", "Urdu", Some("urd")),
+    ("uz", "Uzbek", Some("uzb")),
+    ("vi", "Vietnamese", Some("vie")),
+    ("zh", "Chinese", Some("cmn")),
+];
+
+/// A language's name in English, for the rules DuoWave writes for models in English («Answer in Russian»): the
+/// languages of `LANGUAGES`; another code — the code itself.
 pub fn english_name(code: &str) -> String {
     let Some(code) = normalize(code) else { return code.trim().to_string() };
-    let name = match code.as_str() {
-        "ar" => "Arabic",
-        "bn" => "Bengali",
-        "de" => "German",
-        "en" => "English",
-        "es" => "Spanish",
-        "fr" => "French",
-        "hi" => "Hindi",
-        "id" => "Indonesian",
-        "it" => "Italian",
-        "ja" => "Japanese",
-        "kk" => "Kazakh",
-        "ko" => "Korean",
-        "nl" => "Dutch",
-        "pl" => "Polish",
-        "pt" => "Portuguese",
-        "ru" => "Russian",
-        "th" => "Thai",
-        "tl" => "Tagalog",
-        "tr" => "Turkish",
-        "uk" => "Ukrainian",
-        "ur" => "Urdu",
-        "uz" => "Uzbek",
-        "vi" => "Vietnamese",
-        "zh" => "Chinese",
-        _ => return code,
-    };
-    name.to_string()
+    match LANGUAGES.iter().find(|(known, ..)| *known == code) {
+        Some((_, name, _)) => name.to_string(),
+        None => code,
+    }
 }
 
 /// A character of a word: a letter, a digit, or a mark on a letter. `char::is_alphanumeric` leaves out the marks that
@@ -129,6 +136,50 @@ pub async fn request_language(request: Request, next: Next) -> Response {
 /// Work started by a request and run on its own task (a move to the station): the request's language goes with it.
 pub async fn with_language<F: std::future::Future>(language: Option<String>, work: F) -> F::Output {
     REQUEST.scope(language, work).await
+}
+
+/// The languages DuoWave speaks: Russian and English in the build, the other twelve as packs from our server.
+pub const PRODUCT: [&str; 14] = ["ru", "en", "bn", "de", "es", "fr", "hi", "id", "pt", "tl", "tr", "uk", "ur", "vi"];
+
+/// The system's language as the desktop app found it ("de-DE", "pt_BR.UTF-8"), for a new home's first language.
+pub const SYSTEM_LANGUAGE_ENV: &str = "DUOWAVE_SYSTEM_LANGUAGE";
+
+/// The first language of a new home (`fresh`: nobody signed up yet, no language set): the system's, when the desktop
+/// app named one this gateway speaks, else English. A home that has people or a language keeps what it has; a server
+/// with no system language named waits for the panel's first setup, which sets the browser's. Returns what was set.
+pub fn seed_first(settings: &SettingsService, fresh: bool) -> Option<String> {
+    if !fresh || household(settings).is_some() {
+        return None;
+    }
+    let named = std::env::var(SYSTEM_LANGUAGE_ENV).ok().filter(|value| !value.trim().is_empty())?;
+    let code = first_language(&named);
+    settings.set(&LANGUAGE, &code, None).ok()?;
+    Some(code)
+}
+
+/// A system's language as a new home's first: one of DuoWave's (`PRODUCT`), else English. The product's list, not the
+/// packs here: on a first start the packs of the twelve are still on our server.
+pub fn first_language(named: &str) -> String {
+    of_locale(named).filter(|code| PRODUCT.contains(&code.as_str())).unwrap_or_else(|| FALLBACK.to_string())
+}
+
+/// The language of a terminal command's words, as the system names it: the first of LC_ALL, LC_MESSAGES, LANG that is
+/// set (`ru_RU.UTF-8` → `ru`). «C», «POSIX» and none set are English, the language of last resort.
+pub fn of_terminal() -> String {
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .find_map(|name| std::env::var(name).ok().filter(|value| !value.trim().is_empty()))
+        .and_then(|locale| of_locale(&locale))
+        .unwrap_or_else(|| FALLBACK.to_string())
+}
+
+/// A locale as the system names it (`ru_RU.UTF-8`, `en`, `C`) → the language of the words; «C» and «POSIX» are English.
+pub fn of_locale(locale: &str) -> Option<String> {
+    let base = locale.split(['.', '@']).next().unwrap_or("");
+    if base == "C" || base == "POSIX" {
+        return Some(FALLBACK.to_string());
+    }
+    normalize(base)
 }
 
 /// The language of the request being answered, if it said one.
@@ -203,28 +254,11 @@ async fn set(
     Ok(ok(language_view(Some(code))))
 }
 
-/// The language of a phrase said to the home (docs/plans/multilingual-speech.md, «The language of a phrase»), the
-/// first that applies: the pack whose rule took the phrase; the language the recognizer reported for it; in a home
-/// whose language is Russian or English, the letters — Cyrillic or Latin; the household's; none set — Russian, as for
-/// every home from before the setting.
-///
-/// In a Russian home a phrase with a Cyrillic word is Russian: the Latin words beside it are names («Открой Clodie
-/// code», «Открой Safari»: 17.12, the computer's ear counted the letters of a name and answered in English). An
-/// English home keeps the count.
+/// The language of a phrase said to the home (docs/plans/multilingual-speech.md, «The language of a phrase»): the
+/// pack whose rule took it, the language the recognizer heard, then its text and the household's, as
+/// `phrase::decide` says. Where the phrase comes in, `phrase::decide` is asked once and its answer travels with it.
 pub fn of_phrase(matched: Option<&str>, heard: Option<&str>, text: &str) -> String {
-    if let Some(code) = matched.and_then(normalize).or_else(|| heard.and_then(normalize)) {
-        return code;
-    }
-    let household = text::household_now().and_then(|code| normalize(&code)).unwrap_or_else(|| SOURCE.to_string());
-    if household == "ru" && text.chars().any(cyrillic) {
-        return household;
-    }
-    if matches!(household.as_str(), "ru" | "en") {
-        if let Some(code) = letters(text) {
-            return code.to_string();
-        }
-    }
-    household
+    phrase::decide(matched, heard, None, text).code
 }
 
 /// A letter of the Cyrillic block.
@@ -282,6 +316,13 @@ mod tests {
         assert_eq!(english_name("ru"), "Russian");
         assert_eq!(english_name("en-GB"), "English");
         assert_eq!(english_name("tl"), "Tagalog");
+        // A new home's first language (owner 22.12): the system's when DuoWave speaks it, else English.
+        assert_eq!(first_language("de-DE"), "de");
+        assert_eq!(first_language("pt_BR.UTF-8"), "pt");
+        assert_eq!(first_language("ru-RU"), "ru");
+        assert_eq!(first_language("ja-JP"), "en", "a language DuoWave does not speak");
+        assert_eq!(first_language("C"), "en");
+        assert_eq!(first_language(""), "en");
         assert_eq!(english_name("xx"), "xx", "an unknown code stays itself");
     }
 

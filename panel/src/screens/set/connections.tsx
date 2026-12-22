@@ -26,8 +26,10 @@ import { KPlus } from '../../kit/icons';
 import { Button, Empty, Note, Row, SearchField, Section, Segments, SkeletonRows, State, Tile, type Tone } from '../../kit/parts';
 import { usePoll } from '../../poll';
 import { usePanel } from '../../shell/context';
+import { openCube } from '../../shell/cube';
 import { onComputer } from '../../voice-input';
 import { AgentConnectSheet, ownAgentLine, useAgentLinks, useOwnAgent } from '../agent-connect';
+import { ConnectionCard } from '../connection-card';
 import {
     AgentLinkWindow,
     ConnectionTile,
@@ -190,11 +192,22 @@ function join({ connectors, mcp, harnesses, links, own, systems }: Sources): Ite
     return items;
 }
 
+/** The cube's item that names a connection (`#/cube/mine/connection:<key>`). */
+export const LINKED = 'connection:';
+
+/** A connected MCP server opens its card first; anything else its window. */
+const cardOr = (key: string): string => (key.startsWith('mcp:') ? `card:${key}` : key);
+
 /** Words for the search: lower case, «ё» as «е». */
 const plain = (text: string): string => text.toLocaleLowerCase().replace(/ё/g, 'е');
 
-/** The list of «Подключения» with its windows: the settings page and the former «Приложения» of a Turbo's panel. */
-export function ConnectionsList() {
+/**
+ * The list of «Подключения» with its windows: the former «Приложения» of a Turbo's panel, and (`mine`) the group
+ * «Подключения» of «Мои» (docs/plans/simpler-hub.md, decision 10): only what is connected, and «Добавить подключение»
+ * to the catalog's shelf. A connected MCP server opens its card (screens/connection-card.tsx), the card «Подробнее» its
+ * window. `#/cube/mine/connection:<key>` opens one by address.
+ */
+export function ConnectionsList({ mine = false, agents: onlyAgents = false }: { mine?: boolean; agents?: boolean } = {}) {
     const t = tr.setAgent;
     const panel = usePanel();
     const mayManage = can('connectors.manage');
@@ -254,10 +267,16 @@ export function ConnectionsList() {
     // A link (`#/settings/connections/telegram`, a card of the desk) opens its window at once.
     useEffect(() => {
         const asked = panel.openConnector;
-        if (!asked) return;
-        if (mayManage || asked.startsWith('mcp:')) setOpen(asked);
+        // «Агенты» of «Дом» stand beside the cube's «Подключения»: the cube's list answers a link.
+        if (!asked || onlyAgents) return;
+        if (mayManage || asked.startsWith('mcp:')) setOpen(cardOr(asked));
         panel.connectorOpened();
     }, [panel.openConnector]);
+    // In «Мои» the cube's address names it: `#/cube/mine/connection:<key>` (shell/links.ts leads the old one here).
+    const linkedItem = mine && !onlyAgents && panel.link.section === 'cube' && panel.link.item?.startsWith(LINKED) ? panel.link.item.slice(LINKED.length) : null;
+    useEffect(() => {
+        if (linkedItem && (mayManage || linkedItem.startsWith('mcp:'))) setOpen(cardOr(linkedItem));
+    }, [linkedItem]);
 
     const items = join({ connectors, mcp, harnesses: tools.harnesses, links: agents.links, own: own.status, systems: systems.systems });
     // Both main routes answered: the half shown first is chosen once, and it does not jump while the rest comes.
@@ -307,7 +326,7 @@ export function ConnectionsList() {
                     title={item.title}
                     sub={withFrom(item.sub, item.from)}
                     value={item.state && <State tone={item.state.tone}>{item.state.word}</State>}
-                    onClick={item.opens ? () => setOpen(item.key) : undefined}
+                    onClick={item.opens ? () => setOpen(cardOr(item.key)) : undefined}
                 />
             );
         const dark = item.opens && !item.soon && firstConnect;
@@ -339,6 +358,79 @@ export function ConnectionsList() {
     // cards the gateway offers that search the web (their `webSearch`), in the cards' order; a tap opens one.
     const memoryOnly = mcp !== null && takers !== null ? offWeb(takers, mcp.servers.some((server) => server.search)) : [];
     const searches = mayManage && mcp !== null && !words && memoryOnly.length > 0 ? mcp.presets.filter((card) => card.webSearch) : [];
+
+    const windows = (
+        <Windows
+            open={open}
+            onOpen={setOpen}
+            items={items}
+            connectors={connectors}
+            mcp={mcp}
+            added={added}
+            onAdded={onAdded}
+            onServer={serverChanged}
+            harnesses={tools.harnesses}
+            links={agents.links}
+            systems={systems}
+            onChanged={reread}
+            onHarness={tools.set}
+        />
+    );
+    if (onlyAgents) {
+        // «Агенты» of «Дом» (docs/plans/simpler-hub.md, stage 4): the agents and AI tools at work, adding one, and «Агент».
+        const tools = items.filter((item) => item.connected && item.group === 'tools');
+        return (
+            // «Агент» first, the connected ones, and adding one last, as a row like the others (owner 19.12: a link in the head
+            // was easy to miss, and «Подключить» says it is for an agent already at work, Hermes or OpenClaw).
+            <Section title={tr.hub.agents} group>
+                {can('settings.edit') && <Row title={tr.one.pages.agent.title} sub={tr.hub.agentsPage} onClick={() => panel.go('settings', 'agent')} />}
+                {!loaded ? <SkeletonRows rows={1} icon label={t.reading} /> : tools.map(row)}
+                {mayManage && (
+                    <Row
+                        icon={
+                            <Tile>
+                                <KPlus size={16} />
+                            </Tile>
+                        }
+                        title={tr.hub.agentsAdd}
+                        sub={tr.hub.agentsAddSub}
+                        chevron={false}
+                        onClick={() => setOpen('connect-agent')}
+                    />
+                )}
+                {windows}
+            </Section>
+        );
+    }
+    if (mine) {
+        const connected = items.filter((item) => item.connected);
+        return (
+            <Section title={tr.hub.mineConnections} group>
+                {!loaded ? (
+                    <SkeletonRows rows={2} icon label={t.reading} />
+                ) : connected.length === 0 ? (
+                    <Row title={tr.hub.connectionsNone} />
+                ) : (
+                    connected.map(row)
+                )}
+                {mayManage && (
+                    <Row
+                        icon={
+                            <Tile>
+                                <KPlus size={16} />
+                            </Tile>
+                        }
+                        title={tr.hub.connectionsAdd}
+                        sub={tr.hub.connectionsAddSub}
+                        onClick={() => openCube('catalog', undefined, { shelf: 'connections' })}
+                    />
+                )}
+                {connectorsError && <Note tone="danger">{connectorsError}</Note>}
+                {mcpError && <Note tone="danger">{mcpError}</Note>}
+                {windows}
+            </Section>
+        );
+    }
 
     return (
         <>
@@ -451,21 +543,7 @@ export function ConnectionsList() {
                 ) : (
                     <Empty title={t.noneAvailable} />
                 ))}
-            <Windows
-                open={open}
-                onOpen={setOpen}
-                items={items}
-                connectors={connectors}
-                mcp={mcp}
-                added={added}
-                onAdded={onAdded}
-                onServer={serverChanged}
-                harnesses={tools.harnesses}
-                links={agents.links}
-                systems={systems}
-                onChanged={reread}
-                onHarness={tools.set}
-            />
+            {windows}
         </>
     );
 }
@@ -502,10 +580,14 @@ function Windows({
 }) {
     const panel = usePanel();
     const close = () => onOpen(null);
-    // `add-mcp` and `connect-agent` add a thing; `<kind>:<id>` is a thing of a kind; a plain id is a connector's.
+    // `add-mcp` and `connect-agent` add a thing; `<kind>:<id>` is a thing of a kind; a plain id is a connector's;
+    // `card:mcp:<id>` is a server's card (screens/connection-card.tsx), its «Подробнее» the window.
+    const card = !!open?.startsWith('card:mcp:');
     const [kind, id] = !open
         ? [null, '']
-        : open === 'add-mcp' || open === 'connect-agent'
+        : card
+          ? ['mcp', open.slice('card:mcp:'.length)]
+          : open === 'add-mcp' || open === 'connect-agent'
           ? [open, '']
           : open.includes(':')
             ? [open.slice(0, open.indexOf(':')), open.slice(open.indexOf(':') + 1)]
@@ -527,6 +609,16 @@ function Windows({
         if (gone) onOpen(null);
     }, [gone]);
     if (!open || gone) return null;
+    if (card && server)
+        return (
+            <ConnectionCard
+                server={server}
+                card={server.card ?? (server.preset ? mcp?.presets.find((entry) => entry.id === server.preset) : undefined)}
+                onMore={() => onOpen(`mcp:${server.id}`)}
+                onClose={close}
+                onChanged={onServer}
+            />
+        );
     if (open === 'connect-agent') return <AgentConnectSheet onClose={close} onConnected={onChanged} />;
     if (open === 'add-mcp') return mcp ? <AddMcpWindows presets={mcp.presets} callback={mcp.callback} onClose={close} onAdded={onAdded} /> : null;
     if (kind === 'connector') {

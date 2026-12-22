@@ -12,7 +12,7 @@ const pt: PartialTranslation<typeof ru> = {
         const parts: string[] = [];
         if (waiting > 0) parts.push(`${things(waiting)} ${waits(waiting)} por você`);
         if (running > 0) parts.push(`${waiting > 0 ? (running === 1 ? 'uma' : running) : things(running)} ${runs(running)}`);
-        return parts.length ? `${name}. ${parts.join(', ')}. Abrir as tarefas` : `${name}. Abrir as tarefas`;
+        return parts.length ? `${name}. ${parts.join(', ')}. Configurações rápidas` : `${name}. Configurações rápidas`;
     },
     waitingWord: (n: number) => `${waits(n)} por você`,
     runningWords: (n: number) => `${n} ${runs(n)}`,

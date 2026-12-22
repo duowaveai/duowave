@@ -129,7 +129,7 @@ check('doors past the host stop a package: fetch, sockets, eval, import()', () =
 });
 
 check('the panel may take from the SDK only what the web host gives', () => {
-    const shared = SNAKE.panel.replace('useApi, usePanelState, useT }', 'useApi, usePanelState, useT, share }');
+    const shared = SNAKE.panel.replace('useApi, usePanelState, useT, useTileBox }', 'useApi, usePanelState, useT, useTileBox, share }');
     expect(shared !== SNAKE.panel, 'the import line moved');
     const checked = checkPackage({ ...SNAKE, panel: shared });
     expect(!checked.ok && checked.problems.some((p) => p.includes('«share»')), checked.problems.join('; '));

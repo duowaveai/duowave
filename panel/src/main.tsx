@@ -46,6 +46,7 @@ import { DictationPillPage } from './voice/dictation-pill';
 import { ScreenLayerPage } from './screens/screen-layer';
 import { GuidePage } from './screens/guide';
 import type { PermissionItem } from './api';
+import { FLOAT } from './via';
 
 // Встроенное — тем же путём, что плагины: разделы, слоты и темы приходят в реестр, тема применяется до первой отрисовки.
 registerPlugin(core);
@@ -64,7 +65,9 @@ const dictationPill = /^#\/dictation-pill/.test(location.hash);
 const screenLayer = /^#\/screen-layer/.test(location.hash);
 // Окно-подсказка рядом с «Системными настройками» Mac (screens/guide.tsx): своё окно приложения, пока человек включает
 // разрешение.
-const guide = /^#\/guide\/(localNetwork|microphone)\b/.exec(location.hash);
+// A desk widget on the computer's screen (float/page.tsx): the page is see-through, only the widget shows.
+if (FLOAT) document.documentElement.classList.add('is-float');
+const guide = /^#\/guide\/(localNetwork|microphone|notifications|accessibility|screenRecording)\b/.exec(location.hash);
 
 /**
  * Корень пульта по языку (docs/plans/i18n.md): смена языка пересоздаёт его — каждый текст читается из словаря нового
@@ -78,6 +81,8 @@ function Root() {
     if (dictationPill) return <DictationPillPage key={language} />;
     if (screenLayer) return <ScreenLayerPage key={language} />;
     if (guide) return <GuidePage key={language} item={guide[1] as PermissionItem} />;
+    // A widget on the screen: the panel without the scene's backdrop, the confirm windows and the viewer — App draws it only.
+    if (FLOAT) return <App key={language} />;
     return screen ? (
         <ScreenPage key={language} id={decodeURIComponent(screen[1])} />
     ) : (

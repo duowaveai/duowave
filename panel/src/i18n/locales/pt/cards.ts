@@ -126,7 +126,7 @@ const pt: PartialTranslation<typeof ru> = {
         noneHere: 'Não aparece aqui',
         sourcesTitle: 'Um cartão de cada fonte',
         sources: {
-            own: 'Cartão próprio do DiVi: uma habilidade ou Pensamento. Sem linha de fonte.',
+            own: 'Cartão próprio do Deevi: uma habilidade ou Pensamento. Sem linha de fonte.',
             station: 'Uma habilidade: o timer do alto-falante. O anel é verde em qualquer lugar.',
             stationPast: 'Um timer do alto-falante depois da hora. O hub não o vê tocar.',
             app: 'Um app. O hub assina o cartão e adiciona “Abrir” e “Colocar no início”.',

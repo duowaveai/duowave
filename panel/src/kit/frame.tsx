@@ -119,7 +119,7 @@ export function Face({
 // The left of the top bar may be lent to a page (docs/plans/projects-board-look.md, «The head»): an open project's
 // name and its small buttons stand there in place of the place's name, and the talk under it gains the head's room
 // (owner 11.12, variant Б). One shell lends its bar; a page takes it with `OnTopBar` while it is shown.
-const lent = { place: null as HTMLElement | null, takers: 0, seen: new Set<() => void>() };
+const lent = { place: null as HTMLElement | null, end: null as HTMLElement | null, takers: 0, seen: new Set<() => void>() };
 
 function tellLent() {
     for (const told of lent.seen) told();
@@ -129,6 +129,13 @@ function tellLent() {
 function placeLent(element: HTMLDivElement | null) {
     if (lent.place === element) return;
     lent.place = element;
+    tellLent();
+}
+
+/** The bar's right, before its own buttons: a page's button stands there (a project's «План и результаты»). */
+function endLent(element: HTMLDivElement | null) {
+    if (lent.end === element) return;
+    lent.end = element;
     tellLent();
 }
 
@@ -156,6 +163,12 @@ export function OnTopBar({ children }: { children: ComponentChildren }) {
     return place ? createPortal(children as VNode, place) : null;
 }
 
+/** A page's own button at the right of the top bar, before the cube and the person (docs/plans/simpler-hub.md, decision 5). */
+export function OnTopBarEnd({ children }: { children: ComponentChildren }) {
+    const { end } = useLent();
+    return end ? createPortal(children as VNode, end) : null;
+}
+
 /**
  * Top bar: the place on the left (its name or a switch), the face in the centre, search and account on the right.
  * `lend`: the shell's own bar, whose left a page may take (`OnTopBar`).
@@ -169,7 +182,10 @@ export function TopBar({ start, center, end, lend }: { start?: ComponentChildren
                 {lend && <div class="k-top-lent" ref={placeLent} />}
             </div>
             <div class="k-top-mid">{center}</div>
-            <div class="k-top-end">{end}</div>
+            <div class="k-top-end">
+                {lend && <div class="k-top-lent-end" ref={endLent} />}
+                {end}
+            </div>
         </header>
     );
 }
@@ -218,42 +234,57 @@ function Cell({ item }: { item: DockItem }) {
 }
 
 /**
- * The dock: «Чат · Проекты · [микрофон] · Приложения · Настройки» on every screen (the owner's decision 1). The first
- * two cells stand left of the microphone, the rest right of it.
+ * The dock (docs/plans/simpler-hub.md, decision 1): «Чат · Задачи · Стол» on every screen, and beside it the round
+ * «Дом». The microphone left the dock: the chat's line has dictation and the call, the desk its own voice button.
  */
-export function Dock({ items, mic, hint, label }: { items: DockItem[]; mic: DockMic; hint?: string; label: string }) {
-    const left = items.slice(0, 2);
-    const right = items.slice(2);
-    const off = mic.unavailable || mic.held;
+export function Dock({ items, round, label }: { items: DockItem[]; round: DockItem; label: string }) {
+    const { icon: Round } = round;
     return (
         <div class="k-dock-wrap">
-            <nav class="k-dock" aria-label={label} data-dock="bottom">
-                {left.map((item) => (
-                    <Cell key={item.id} item={item} />
-                ))}
+            <div class="k-dock-row">
+                <nav class="k-dock" aria-label={label} data-dock="bottom">
+                    {items.map((item) => (
+                        <Cell key={item.id} item={item} />
+                    ))}
+                </nav>
                 <button
                     type="button"
-                    class={`k-mic${mic.listening ? ' is-listening' : ''}${off ? ' is-off' : ''}`}
-                    aria-label={mic.label}
-                    aria-pressed={mic.listening}
-                    // «Держите ⌥ L в любой программе…» is the microphone's tooltip: a line under the dock took its height
-                    // from every page (owner 05.12).
-                    title={mic.hint ?? hint}
-                    disabled={mic.disabled}
-                    onClick={mic.onClick}
+                    class="k-dock-round"
+                    aria-label={round.badgeLabel ? `${round.title}. ${round.badgeLabel}` : round.title}
+                    title={round.title}
+                    aria-current={round.current ? 'page' : undefined}
+                    onClick={round.onClick}
                 >
-                    {off ? <KMicOff size={22} /> : <KMic size={22} />}
+                    <Round size={22} />
+                    <Badge count={round.count} dot={round.dot && !round.count} label={round.badgeLabel} />
                 </button>
-                {right.map((item) => (
-                    <Cell key={item.id} item={item} />
-                ))}
-            </nav>
+            </div>
         </div>
     );
 }
 
-/** One line of words in the pill is 52 tall (6 + 40 + 6): taller, and the words wrapped. */
-const PILL_ONE_LINE = 60;
+/** The desk's voice button (decision 12): in the middle above the dock, the panel's microphone as the dock had it. */
+export function VoiceButton({ mic }: { mic: DockMic }) {
+    const off = mic.unavailable || mic.held;
+    return (
+        <div class="k-voice-btn-wrap">
+            <button
+                type="button"
+                class={`k-mic${mic.listening ? ' is-listening' : ''}${off ? ' is-off' : ''}`}
+                aria-label={mic.label}
+                aria-pressed={mic.listening}
+                title={mic.hint}
+                disabled={mic.disabled}
+                onClick={mic.onClick}
+            >
+                {off ? <KMicOff size={22} /> : <KMic size={22} />}
+            </button>
+        </div>
+    );
+}
+
+/** One line of words in the pill is 44 tall (4 + 36 + 4; 50 on a phone): taller, and the words wrapped. */
+const PILL_ONE_LINE = 56;
 
 /**
  * The conversation line: «Напишите или скажите…» above the dock in the chat and in a project. `pill` (the chat's line,
@@ -265,11 +296,17 @@ export function Line({
     label,
     files,
     chips,
+    over: above,
+    beside,
     onDropFiles,
     shape,
 }: {
     children: ComponentChildren;
     label: string;
+    /** Over the line and its files: DiVi of a call that goes on. */
+    over?: ComponentChildren;
+    /** Beside the line: the buttons of a call that goes on. */
+    beside?: ComponentChildren;
     /** Under the line: its note. */
     files?: ComponentChildren;
     /** Over the line: the files added to the message (docs/plans/chat-attach.md, 3.1). */
@@ -308,9 +345,13 @@ export function Line({
                 if (dropped.length > 0) onDropFiles?.(dropped);
             }}
         >
+            {above && <div class="k-line-over">{above}</div>}
             {chips && <div class="k-line-chips">{chips}</div>}
-            <div ref={box} class={`k-line${shape === 'pill' ? ' is-pill' : ''}${tall ? ' is-tall' : ''}`} role="group" aria-label={label}>
-                {children}
+            <div class="k-line-row">
+                <div ref={box} class={`k-line${shape === 'pill' ? ' is-pill' : ''}${tall ? ' is-tall' : ''}`} role="group" aria-label={label}>
+                    {children}
+                </div>
+                {beside}
             </div>
             {files && <div class="k-line-files">{files}</div>}
         </div>
@@ -380,13 +421,33 @@ export interface FrameNavEntry {
     end?: ComponentChildren;
     /** What `end` says, for the entry's name: «новая версия» of a dot. */
     said?: string;
+    /** A hint under the pointer: where a row that leads away goes. */
+    hint?: string;
+    /** Asks to be opened (a new version waits): its picture in the theme's colour (owner 19.12). */
+    accent?: boolean;
 }
 
 /**
  * The list of the settings on the left of the frame, with its groups (board `Settings`). On a phone each group is a
  * framed set of rows with chevrons (board `PhSettings`).
  */
-export function FrameNav({ entries, current, onPick, label }: { entries: FrameNavEntry[]; current: string; onPick: (id: string) => void; label: string }) {
+export function FrameNav({
+    entries,
+    current,
+    onPick,
+    label,
+    top,
+    bottom,
+}: {
+    entries: FrameNavEntry[];
+    current: string;
+    onPick: (id: string) => void;
+    label: string;
+    /** Above the groups: the person and «Найти настройку» (docs/plans/simpler-hub.md, H2 and H3). */
+    top?: ComponentChildren;
+    /** Below them: «Тонкие настройки» and «Выйти». */
+    bottom?: ComponentChildren;
+}) {
     const sets: FrameNavEntry[][] = [];
     for (const entry of entries) {
         if (entry.group || sets.length === 0) sets.push([]);
@@ -394,6 +455,7 @@ export function FrameNav({ entries, current, onPick, label }: { entries: FrameNa
     }
     return (
         <nav class="k-frame-nav" aria-label={label}>
+            {top}
             {sets.map((set) => (
                 <div key={set[0].id} class="k-nav-block">
                     {set[0].group && <span class="k-nav-group">{set[0].group}</span>}
@@ -404,11 +466,12 @@ export function FrameNav({ entries, current, onPick, label }: { entries: FrameNa
                                 <button
                                     key={entry.id}
                                     type="button"
-                                    class="k-nav-item"
+                                    class={`k-nav-item${entry.accent ? ' is-accent' : ''}`}
                                     // Its name is its page's title, said whole (the hand check of 11.12: read_page saw
                                     // the settings' list as bare buttons).
                                     aria-label={entry.said ? `${entry.title}, ${entry.said}` : entry.title}
                                     aria-current={entry.id === current ? 'page' : undefined}
+                                    title={entry.hint}
                                     onClick={() => onPick(entry.id)}
                                 >
                                     <Icon size={18} />
@@ -421,6 +484,7 @@ export function FrameNav({ entries, current, onPick, label }: { entries: FrameNa
                     </div>
                 </div>
             ))}
+            {bottom}
         </nav>
     );
 }
@@ -469,12 +533,12 @@ export function Aside({ children, label }: { children: ComponentChildren; label:
  * not push the chat aside). On a phone it stands between the face and the dock. A tap on the dimmed part, Esc and the
  * panel's own cross close it; the focus goes in and comes back to where it was opened from.
  */
-export function Drawer({ children, label, onClose }: { children: ComponentChildren; label: string; onClose: () => void }) {
+export function Drawer({ children, label, onClose, side = 'right' }: { children: ComponentChildren; label: string; onClose: () => void; side?: 'left' | 'right' }) {
     const box = useRef<HTMLElement>(null);
     useDialogFocus(box, onClose);
     return (
         <Overlay scrim="is-drawer" onDismiss={onClose}>
-            <aside ref={box} class="k-aside k-drawer" role="dialog" aria-modal="true" aria-label={label}>
+            <aside ref={box} class={`k-aside k-drawer${side === 'left' ? ' is-left' : ''}`} role="dialog" aria-modal="true" aria-label={label}>
                 {children}
             </aside>
         </Overlay>

@@ -8,10 +8,8 @@ const bn: PartialTranslation<typeof ru> = {
     address: 'এজেন্টের ঠিকানা',
     key: 'কী',
     whereTitle: 'ঠিকানা আর কী কোথায় পাবেন',
-    whereHermes:
-        'Hermes-এ API সার্ভার চালু করুন: API_SERVER_ENABLED=true এবং API_SERVER_KEY-তে কমপক্ষে ১৬ অক্ষরের একটি কী। তারপর hermes gateway চালান। এই কম্পিউটারে ঠিকানা হলো http://127.0.0.1:8642।',
-    whereOpenclaw:
-        'OpenClaw-এ gateway.http.endpoints.chatCompletions.enabled সেটিং দিয়ে কাজের এন্ট্রি চালু করুন। কী হলো OpenClaw গেটওয়ের টোকেন।',
+    whereHermes: 'API সার্ভার চালু করে অন্তত ১৬ অক্ষরের একটি কী বসান, তারপর hermes gateway চালান। এই কম্পিউটারে ঠিকানা: http://127.0.0.1:8642।',
+    whereOpenclaw: 'কাজের জন্য এন্ট্রি চালু করুন। কী হলো OpenClaw গেটওয়ের টোকেন।',
     connect: 'পরীক্ষা করে কানেক্ট করুন',
     checking: 'পরীক্ষা করা হচ্ছে…',
     speakTitle: 'যাতে এজেন্ট নিজেও আগে কথা বলতে পারে',
@@ -51,8 +49,8 @@ const bn: PartialTranslation<typeof ru> = {
     },
     boxes: {
         title: 'কোন মেশিন',
-        hermes: 'Hermes',
-        hermesSub: 'ব্রাউজারসহ পূর্ণ এজেন্ট। বিপজ্জনক কমান্ড আপনার “হ্যাঁ”-এর পরেই চালায়।',
+        hermes: 'পূর্ণ এজেন্ট',
+        hermesSub: 'ব্রাউজার সহ। ঝুঁকিপূর্ণ কমান্ড শুধু আপনার “হ্যাঁ”-র পরেই চলে।',
         light: 'হালকা এজেন্ট',
         lightSub: 'কম স্টোরেজ আর মেমোরি নেয়। শুধু কমান্ডে কাজ করে।',
         ram: (size: string) => `RAM ${size}`,

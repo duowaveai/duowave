@@ -22,6 +22,18 @@ export interface FrameState {
     draft: boolean;
     /** Язык пульта (docs/plans/i18n.md): код BCP 47 — `ru`, `en`… Окошко говорит на нём (`useLocale`, `useT`). */
     locale: string;
+    /**
+     * A tile on the desk's grid or on the computer's screen (docs/plans/desk-widgets.md, stage 3): its size and the box
+     * it draws in, in points. The box never grows: what is taller scrolls inside. None outside a box.
+     */
+    box?: TileBox;
+}
+
+/** A tile's size on the desk and the box it draws in. */
+export interface TileBox {
+    size: 'small' | 'wide' | 'tall' | 'large';
+    width: number;
+    height: number;
 }
 
 /** Раздел или вклад, как окошко его описывает пульту: без кода, только слова и значок по имени. */
@@ -40,7 +52,10 @@ export interface FrameSlotEntry {
     icon?: string;
     order?: number;
     permission?: string;
-    size?: 'small' | 'large';
+    /** On the desk: small 2×2, wide 4×2, tall 2×4 or large 4×4 cells (docs/plans/desk-widgets.md). */
+    size?: 'small' | 'wide' | 'tall' | 'large';
+    /** The sizes it takes; none, small, wide and large. */
+    sizes?: Array<'small' | 'wide' | 'tall' | 'large'>;
     source?: string;
     initial?: boolean;
     roles?: Array<'gateway' | 'helper'>;

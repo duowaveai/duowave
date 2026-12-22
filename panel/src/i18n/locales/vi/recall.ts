@@ -83,15 +83,14 @@ const words: PartialTranslation<typeof ru> = {
     statHome: 'Ngôi nhà',
     statHomeAbout: 'Người, thú cưng, phòng và thói quen.',
     statPersonal: 'Riêng của nhân vật',
-    statPersonalAbout: 'Ý kiến và cảm nhận. Nhật ký sẽ có ở giai đoạn sau.',
+    statPersonalAbout: 'Ý kiến, cảm nhận và nhật ký.',
     statTalks: 'Đoạn trò chuyện',
     statTalksAbout: 'Giữ nguyên văn trong 7 ngày, sau đó chỉ còn ý chính.',
     usedTitle: 'Dung lượng',
     usedOf: (used: string, limit: string) => `${used} trên ${limit}`,
     usedPercent: (share: string) => `Đã dùng ${share} %`,
     outTitle: 'Cái gì rời khỏi Ngôi nhà',
-    outText:
-        'Bản thân Bộ nhớ không gửi gì ra ngoài. Các mục được giữ tại nhà bạn, còn đoạn trò chuyện đi như mọi khi, tới Mô hình trả lời. Xem lại đoạn trò chuyện, tìm theo ý nghĩa và sự chiêm nghiệm sẽ có ở các giai đoạn sau, và ở đây bạn sẽ thấy chúng đưa cái gì cho ai.',
+    outText: 'Bản thân Bộ nhớ không gửi gì ra ngoài. Các mục được lưu trong Ngôi nhà của bạn. Đoạn trò chuyện vẫn đi tới Mô hình trả lời như mọi khi, còn Công việc ban đêm đi tới mô hình Bộ nhớ. Bạn chọn nó ở phần “Cài đặt”.',
 
     newTitle: 'Mới',
     wholeHouse: 'Cả Ngôi nhà',
@@ -105,7 +104,7 @@ const words: PartialTranslation<typeof ru> = {
     undo: 'Hoàn tác',
 
     eyesTitle: 'Qua mắt nhân vật',
-    eyesAbout: 'Phần này luôn nằm trong lời gợi ý của người đang trả lời. Đây là điều họ biết chắc, phần còn lại họ tìm theo câu hỏi.',
+    eyesAbout: 'Phần này luôn nằm trong lời gợi ý của người đang trả lời. Nhân vật biết nó chắc chắn, còn lại sẽ tìm khi được hỏi.',
     eyesEmpty: 'Hiện đang trống. Không có gì đi vào lời gợi ý.',
     eyesPercent: (share: number) => `Lời gợi ý đã đầy ${share} %`,
     eyesCount: (items: number, maxItems: number, tokens: number, maxTokens: number) =>

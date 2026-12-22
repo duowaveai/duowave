@@ -106,10 +106,10 @@ async fn the_check_chat_asks_the_gateways_own_dialog() {
     assert_eq!(kinds, ["start", "text", "done"], "{text}");
     // The memory's remember, forget and recall: the check chat may remember too, as the person signed in; the
     // search's find and open_found (talk/search_sources.rs); a site's read_page (connectors/page.rs); the works'
-    // work_start, work_add, work_do and work_open (src/talk/work_tools.rs); and the clock's follow_up, watch, every,
-    // timers and cancel_timer (clock/connector.rs); Thinking's show_card (crates/duowave-apps/src/mcp/thinking_card.rs);
-    // and the places' open_place and open_project (talk/places.rs).
-    assert_eq!(events[0]["tools"], 18);
+    // work_start, work_add, work_do and work_open, and «Разговор»'s talk_mode (src/talk/work_tools.rs); and the clock's
+    // follow_up, watch, every, timers and cancel_timer (clock/connector.rs); Thinking's show_card
+    // (crates/duowave-apps/src/mcp/thinking_card.rs); and the places' open_place and open_project (talk/places.rs).
+    assert_eq!(events[0]["tools"], 19);
     assert_eq!(events[0]["provider"], "Эхо");
     assert_eq!(events[1]["text"], "Вы сказали: Ты здесь?");
     gateway.stop().await;

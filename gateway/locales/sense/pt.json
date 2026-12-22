@@ -1,6 +1,6 @@
 {
   "language": "pt",
-  "version": 2,
+  "version": 6,
   "format": 1,
   "status": "draft",
   "fold": {
@@ -138,7 +138,7 @@
     ]
   },
   "steer": {
-    "stop": ["para", "pare", "parar", "chega", "basta", "já chega", "cancela", "cancele", "cancelar", "stop", "para para"],
+    "stop": ["para", "pare", "parar", "chega", "basta", "já chega", "cancela", "cancele", "cancelar", "stop", "para para", "para com isso", "deixa isso", "corta isso", "para aí mesmo", "para agora", "para logo", "para já", "esquece isso", "descarta isso", "chega disso", "deixa disso", "largar isso", "esquece", "deixa pra lá", "para de procurar", "não se incomoda", "não incomoda", "peraí", "peraí agora", "espera", "larga isso logo", "já chega já"],
     "status": [
       "o que você está fazendo",
       "o que está fazendo",
@@ -147,8 +147,59 @@
       "quanto tempo falta",
       "ainda demora",
       "onde você está",
-      "como está indo"
+      "como está indo",
+      "como é que tá",
+      "o que você tá fazendo",
+      "o que você tá fazendo agora",
+      "quanto tempo",
+      "quanto tempo ainda",
+      "quanto tempo vai demorar",
+      "cadê você",
+      "em que etapa você tá",
+      "qual é o status",
+      "quanto já foi feito",
+      "você terminou",
+      "você já terminou",
+      "já terminou",
+      "como é que tá indo",
+      "o que tá acontecendo",
+      "o que está acontecendo agora",
+      "como está indo agora",
+      "cadê você agora",
+      "você já terminou agora",
+      "como é que vai",
+      "como é que está",
+      "como é que está indo",
+      "qual é o estado",
+      "status",
+      "qual é o status agora",
+      "como é que está indo hein",
+      "quanto tempo agora",
+      "quanto tempo vai demorar agora",
+      "já vais em que ponto",
+      "o que estás a fazer",
+      "falta muito",
+      "já encontraste alguma coisa"
     ],
-    "next": ["depois", "depois disso", "em seguida", "e depois", "quando terminar", "assim que terminar"]
+    "next": ["depois", "depois disso", "em seguida", "e depois", "quando terminar", "assim que terminar"],
+    "filler": ["é", "eh", "hum", "tipo", "então", "bom", "pois", "ok", "okay", "por favor", "aí", "né", "já", "hãã", "hãm", "uum", "uumm", "ér", "mm", "hmm", "hmmm", "ahm", "ah", "bem", "éér", "ãh", "ahn", "er", "uhhh", "umm"],
+    "nod": ["sim", "é", "aham", "uhum", "tá", "ok", "certo", "entendi", "claro", "beleza", "exato", "interessante", "percebi", "ahã", "legal", "verdade", "exatamente", "saquei", "fixe", "está bem", "então está bem", "que legal"],
+    "cancel": [
+      "cancela", "cancelar", "cancela isso", "cancela a tarefa", "cancela tudo", "cancela o trabalho", "anula",
+      "anula isso", "aborta", "aborta isso", "mata isso", "cancela isto", "vamos cancelar", "esquece cancela",
+      "só cancela isso"
+    ],
+    "resume": [
+      "continua", "continue", "continuar", "pode continuar", "continua a tarefa", "segue em frente", "retoma",
+      "retoma a tarefa", "continua de onde parou", "continua o que estava fazendo", "volta pra tarefa", "termina isso",
+      "segue", "continua assim", "prossegue", "pode ir", "pode prosseguir", "podes continuar", "volta a isso",
+      "retoma isso", "só continua", "vamos continuar", "continua a trabalhar", "prossegue com isso",
+      "continua de onde deixaste", "podes ir"
+    ],
+    "quiet": [
+      "fica quieto", "fica quieta", "quieto", "cala a boca", "para de falar", "silêncio", "não fala", "não fale",
+      "chega de falar", "menos conversa", "psiu", "xiu", "cala essa boca", "abaixa o tom", "chega de conversa",
+      "sem falar", "tá quieto", "shhh"
+    ]
   }
 }

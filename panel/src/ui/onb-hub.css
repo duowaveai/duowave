@@ -1,0 +1,43 @@
+/* One onboarding (docs/plans/simpler-hub.md, stage 6): «Привет», «Доступы», «Мышление и голос», «Ещё можно», «Готово»
+   (screens/onb/hi.tsx, access.tsx, mind.tsx, more.tsx, agent.tsx, word.tsx, done.tsx), under .onb
+   (onboarding-canvas.css). */
+
+.onb .oh-hi-title { margin: 0; font: 600 40px/44px var(--font-display); letter-spacing: -0.02em; }
+@media (max-width: 640px) {
+    .onb .oh-hi-title { font-size: 32px; line-height: 36px; }
+}
+.onb .oh-stack { width: 100%; max-width: 1152px; display: flex; flex-direction: column; align-items: center; gap: 18px; }
+.onb .oh-stack > .note { width: 100%; max-width: 1120px; box-sizing: border-box; }
+.onb .oh-start { align-self: flex-start; }
+.onb .oh-sub { margin: 8px 0 0; }
+.onb .oh-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.onb .oh-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.onb .card.oh-row { flex-wrap: nowrap; }
+
+/* The advice under «Кто думает» and the speaker's call words. */
+.onb .oh-advice { width: calc(100% - 32px); max-width: 1120px; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; }
+.onb .oh-advice .h3 { margin: 0; }
+.onb .oh-why { display: block; color: var(--sub); }
+.onb .oh-others { display: flex; flex-direction: column; gap: 14px; }
+
+/* «Ещё можно»: cards in two columns, one on a phone. */
+.onb .oh-more { width: 100%; max-width: 960px; gap: 16px; }
+.onb .oh-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+@media (max-width: 720px) {
+    .onb .oh-cards { grid-template-columns: 1fr; }
+}
+.onb .oh-card { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; min-width: 0; }
+.onb .oh-card .h3 { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.onb .oh-card .small { margin: 0; }
+.onb .oh-card-body { display: flex; flex-direction: column; gap: 8px; }
+.onb .oh-card-note { margin: 0; color: var(--sub); }
+.onb .oh-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.onb .oh-chips .chip { cursor: pointer; border: 0; font: inherit; }
+.onb .oh-mark { font-weight: 500; color: var(--sub); }
+
+/* The hub's address on «Привет»: not `.field`, which the glass theme draws as an input. */
+.onb .oh-field { display: flex; flex-direction: column; gap: 6px; }
+.onb .oh-field label { font: 500 13px/18px var(--font-ui); color: var(--sub); }
+@media (max-width: 640px) {
+    .onb .oh-advice { width: 100%; }
+}

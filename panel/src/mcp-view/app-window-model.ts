@@ -19,12 +19,35 @@ export interface WindowSection {
     nav: 'link';
 }
 
+type TileSize = 'small' | 'wide' | 'tall' | 'large';
+
 export interface WindowTile {
     id: string;
     title: string;
     icon?: string;
-    size: 'small' | 'large';
+    /** The size it lands in (docs/plans/desk-widgets.md, «Grid and sizes»). */
+    size: TileSize;
+    /** The sizes it takes. */
+    sizes: TileSize[];
     initial: boolean;
+}
+
+const TILE_SIZES: readonly string[] = ['small', 'wide', 'tall', 'large'];
+
+/** A tile's size as the manifest says it: one of the four, else large (the old default). */
+export function tileSize(size: unknown): TileSize {
+    return typeof size === 'string' && TILE_SIZES.includes(size) ? (size as TileSize) : 'large';
+}
+
+/**
+ * The sizes a tile takes: its manifest's list, else the old three (small, wide and large: an old tile scrolls inside a
+ * wide box, it was never drawn tall). Its own size is always one of them.
+ */
+export function tileSizes(size: unknown, sizes: unknown): TileSize[] {
+    const own = tileSize(size);
+    const listed = Array.isArray(sizes) ? [...new Set(sizes.filter((entry): entry is TileSize => typeof entry === 'string' && TILE_SIZES.includes(entry)))] : [];
+    const list = listed.length ? listed : (['small', 'wide', 'large'] as TileSize[]);
+    return list.includes(own) ? list : [own, ...list];
 }
 
 /** A tool's answer as MCP gives it. */
@@ -42,7 +65,7 @@ export function windowContributions(part: Pick<PanelPart, 'id' | 'title' | 'wind
     return {
         ...(window.screen ? { section: { id: `app-${part.id}`, title: part.title, icon, nav: 'link' as const } } : {}),
         ...(window.tile
-            ? { tile: { id: WINDOW_TILE, title: part.title, icon, size: window.tile.size === 'small' ? ('small' as const) : ('large' as const), initial: !!window.tile.initial } }
+            ? { tile: { id: WINDOW_TILE, title: part.title, icon, size: tileSize(window.tile.size), sizes: tileSizes(window.tile.size, window.tile.sizes), initial: !!window.tile.initial } }
             : {}),
     };
 }
@@ -71,13 +94,13 @@ export function refusal(text: string): ToolResult {
 export function windowOfManifest(field: unknown, app: string, page: string): PanelWindow | null {
     if (field !== true && (field === null || typeof field !== 'object' || Array.isArray(field))) return null;
     const spec = (field === true ? {} : field) as { icon?: unknown; screen?: unknown; tile?: unknown; prefersBorder?: unknown };
-    const tile = spec.tile && typeof spec.tile === 'object' ? (spec.tile as { size?: unknown; initial?: unknown }) : null;
+    const tile = spec.tile && typeof spec.tile === 'object' ? (spec.tile as { size?: unknown; sizes?: unknown; initial?: unknown }) : null;
     return {
         uri: `ui://${app}/window.html`,
         page,
         ...(typeof spec.icon === 'string' && spec.icon ? { icon: spec.icon } : {}),
         screen: spec.screen !== false,
-        ...(tile ? { tile: { size: tile.size === 'small' ? 'small' : 'large', initial: tile.initial === true } } : {}),
+        ...(tile ? { tile: { size: tileSize(tile.size), sizes: tileSizes(tile.size, tile.sizes), initial: tile.initial === true } } : {}),
         ...(typeof spec.prefersBorder === 'boolean' ? { prefersBorder: spec.prefersBorder } : {}),
     };
 }

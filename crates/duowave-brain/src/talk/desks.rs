@@ -6,11 +6,15 @@
 //! This module is the one owner of the row's shape: the gateway's routes (gateway/src/panel/desk.rs), a project's
 //! deletion (threads.rs) and Thinking in a project's chat (chat.rs, `desk_note`) read through it. It also tells what
 //! changed between two layouts, for the event log's `desk.change` (rule 4).
+//!
+//! A desk on the grid (docs/plans/desk-widgets.md, «Desks and apps that already exist») is still `v: 1`, with new fields
+//! beside the old ones: `cells` (widget → `{col, row, size}` on a computer), `phone` (`{order?, sizes?}`, the phone's
+//! own order and sizes) and the mark `grid: 1`. A desk without them reads as before.
 
 use std::collections::BTreeSet;
 
 use rusqlite::{params, Connection, OptionalExtension};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use crate::course::How;
 use crate::storage::Db;
@@ -23,6 +27,8 @@ pub const CHANGES_MAX: usize = 20;
 pub const APPS_MAX: usize = 12;
 /// What a project's desk key begins with (`project:<thread>`).
 pub const PROJECT: &str = "project:";
+/// A widget's sizes on the grid, as the panel writes them: small 2×2 cells, wide 4×2, tall 2×4, large 4×4.
+pub const SIZES: [&str; 4] = ["small", "wide", "tall", "large"];
 
 /// The row of a project's desk.
 pub fn project_row(thread: &str) -> String {
@@ -86,13 +92,16 @@ pub fn forget_project(c: &Connection, thread: &str) -> rusqlite::Result<usize> {
     c.execute("DELETE FROM state WHERE kind = ?1 AND device = ?2", params![KIND, project_row(thread)])
 }
 
-/// Why the panel wrote its desk, as it says (`?why=`): a widget moved by hand, the desk laid out again («Расставить
-/// заново»), or put back («Вернуть как было»).
+/// Why the panel wrote its desk, as it says (`?why=`): a widget moved by hand, a widget's size changed by hand, the
+/// desk laid out again («Расставить заново»), put back («Вернуть как было»), or laid on the grid, once, from the canvas
+/// it had (docs/plans/desk-widgets.md).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Why {
     Move,
+    Size,
     Reset,
     Restore,
+    Grid,
 }
 
 impl Why {
@@ -100,25 +109,61 @@ impl Why {
     pub fn parse(word: &str) -> Option<Why> {
         match word {
             "move" => Some(Why::Move),
+            "size" => Some(Why::Size),
             "reset" => Some(Why::Reset),
             "restore" => Some(Why::Restore),
+            "grid" => Some(Why::Grid),
             _ => None,
         }
+    }
+
+    /// Whether the panel names the widgets it wrote for (`&widget=a,b`): the ones a person moved or sized.
+    pub fn names_widgets(self) -> bool {
+        matches!(self, Why::Move | Why::Size)
     }
 }
 
 /// One change of a desk, for its `desk.change` event: what (`add`, `land`, `remove`, `full`, `normal`, `lock`,
-/// `unlock`, `move`, `reset`, `restore`), of which widget, and how it is known.
+/// `unlock`, `move`, `resized`, `reset`, `restore`, `grid`), of which widget, the size a resized one took, whether the
+/// change was the phone's own (its order or its sizes), and how it is known.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeskChange {
     pub what: &'static str,
     pub widget: Option<String>,
+    pub size: Option<&'static str>,
+    pub phone: bool,
     pub how: How,
 }
 
 impl DeskChange {
     fn of(what: &'static str, widget: Option<&str>, how: How) -> DeskChange {
-        DeskChange { what, widget: widget.map(str::to_string), how }
+        DeskChange { what, widget: widget.map(str::to_string), size: None, phone: false, how }
+    }
+
+    fn sized(mut self, size: &'static str) -> DeskChange {
+        self.size = Some(size);
+        self
+    }
+
+    fn on_phone(mut self) -> DeskChange {
+        self.phone = true;
+        self
+    }
+
+    /// Its event's data: the desk as the panel names it, what, and the widget, its size and `phone: true` when there
+    /// are.
+    pub fn data(&self, desk: &str) -> Value {
+        let mut data = json!({ "desk": desk, "what": self.what });
+        if let Some(widget) = &self.widget {
+            data["widget"] = json!(widget);
+        }
+        if let Some(size) = self.size {
+            data["size"] = json!(size);
+        }
+        if self.phone {
+            data["phone"] = json!(true);
+        }
+        data
     }
 }
 
@@ -161,12 +206,55 @@ fn moved_place(old: Option<&Value>, new: &Value) -> bool {
     ["x", "y", "w"].iter().any(|field| old.get(field) != new.get(field))
 }
 
+/// A layout's cells on the grid: widget → `{col, row, size}`.
+fn cells(layout: Option<&Value>) -> Map<String, Value> {
+    layout.and_then(|layout| layout.get("cells")).and_then(Value::as_object).cloned().unwrap_or_default()
+}
+
+/// Whether a cell moved: its column or its row.
+fn moved_cell(old: Option<&Value>, new: &Value) -> bool {
+    let Some(old) = old else { return true };
+    ["col", "row"].iter().any(|field| old.get(field) != new.get(field))
+}
+
+/// A size of the grid's, as the panel wrote it; any other word is none.
+fn size_of(value: Option<&Value>) -> Option<&'static str> {
+    let word = value?.as_str()?;
+    SIZES.into_iter().find(|size| *size == word)
+}
+
+/// The phone's own part of a layout: its field `order` (a list) or `sizes` (widget → size).
+fn phone(layout: Option<&Value>, field: &str) -> Option<Value> {
+    layout.and_then(|layout| layout.get("phone")).and_then(|phone| phone.get(field)).cloned()
+}
+
+/// Whether a desk is laid on the grid (`grid: 1`).
+fn on_grid(layout: Option<&Value>) -> bool {
+    layout.and_then(|layout| layout.get("grid")).and_then(Value::as_u64).is_some_and(|grid| grid >= 1)
+}
+
+/// The widgets in a layout's cells in reading order, rows top to bottom, then left to right.
+pub fn reading_order(layout: &Value) -> Vec<String> {
+    let number = |cell: &Value, field: &str| cell.get(field).and_then(Value::as_u64).unwrap_or(u64::MAX);
+    let mut placed: Vec<(u64, u64, String)> =
+        cells(Some(layout)).into_iter().map(|(key, cell)| (number(&cell, "row"), number(&cell, "col"), key)).collect();
+    placed.sort();
+    placed.into_iter().map(|(_, _, key)| key).collect()
+}
+
 /// What changed on a desk from `old` to `new` (none: no layout), as people did it: a widget added or landed from
-/// «Примерка», removed, made full width or normal again, moved by hand (only the widgets the panel names with
-/// `why=move`: the places the desk gives itself are not a person's), the desk locked or unlocked, laid out again or put
-/// back (one event each, its places' changes inside it). Zoom, the view, the order and the shortcuts are no change.
-/// At most [`CHANGES_MAX`].
-pub fn changes(old: Option<&Value>, new: Option<&Value>, why: Option<Why>, moved: &[String]) -> Vec<DeskChange> {
+/// «Примерка», removed, made full width or normal again, moved or sized by hand (`move`, `resized`: only the widgets
+/// the panel names with `why=move` or `why=size`, one event each, its size before its place; the places the desk gives
+/// itself are not a person's), the desk locked or unlocked, laid out again or put back (one event each, its places'
+/// changes inside it). On the grid a move is a new column or row of the widget's cells, or a new place in the phone's
+/// own order, and a size is its cells' size or the phone's own size (`phone`). The desk laid on the grid, once
+/// (`why=grid`, or the mark `grid` new on a desk kept before), is one `grid` event, all it moved and sized inside it.
+/// Zoom, the view, the order and the shortcuts are no change. At most [`CHANGES_MAX`].
+pub fn changes(old: Option<&Value>, new: Option<&Value>, why: Option<Why>, named: &[String]) -> Vec<DeskChange> {
+    let converted = old.is_some() && !on_grid(old) && on_grid(new);
+    if why == Some(Why::Grid) || (converted && !matches!(why, Some(Why::Reset | Why::Restore))) {
+        return vec![DeskChange::of("grid", None, How::Seen)];
+    }
     let mut out = Vec::new();
     match why {
         Some(Why::Reset) => out.push(DeskChange::of("reset", None, How::Said)),
@@ -202,12 +290,37 @@ pub fn changes(old: Option<&Value>, new: Option<&Value>, why: Option<Why>, moved
                 _ => {}
             }
         }
-        if why == Some(Why::Move) {
-            for key in moved {
-                if let Some(place) = new_places.get(key) {
-                    if moved_place(old_places.get(key), place) {
-                        out.push(DeskChange::of("move", Some(key), How::Said));
-                    }
+        // Changes by hand, of the widgets the panel names: one event a widget, its size before its place (a widget
+        // made bigger may be shifted to fit). The panel sends a move and a size made together as `size`.
+        if why.is_some_and(Why::names_widgets) {
+            let (old_cells, new_cells) = (cells(old), cells(new));
+            let (old_order, new_order) = (phone(old, "order"), phone(new, "order"));
+            let (old_sizes, new_sizes) = (phone(old, "sizes"), phone(new, "sizes"));
+            let sized =
+                |cells: &Map<String, Value>, key: &str| cells.get(key).and_then(|cell| size_of(cell.get("size")));
+            let phone_size =
+                |sizes: &Option<Value>, key: &str| size_of(sizes.as_ref().and_then(|sizes| sizes.get(key)));
+            let position = |order: &Option<Value>, key: &str| {
+                order.as_ref().and_then(Value::as_array)?.iter().position(|entry| entry.as_str() == Some(key))
+            };
+            for key in named {
+                let size = sized(&new_cells, key)
+                    .filter(|size| old_cells.contains_key(key) && Some(*size) != sized(&old_cells, key));
+                let phone_sized = phone_size(&new_sizes, key).filter(|size| Some(*size) != phone_size(&old_sizes, key));
+                let moved = match new_cells.get(key) {
+                    Some(cell) => moved_cell(old_cells.get(key), cell),
+                    None => new_places.get(key).is_some_and(|place| moved_place(old_places.get(key), place)),
+                };
+                let at = position(&new_order, key);
+                let change = DeskChange::of("move", Some(key), How::Said);
+                if let Some(size) = size {
+                    out.push(DeskChange { what: "resized", ..change }.sized(size));
+                } else if let Some(size) = phone_sized {
+                    out.push(DeskChange { what: "resized", ..change }.sized(size).on_phone());
+                } else if moved {
+                    out.push(change);
+                } else if at.is_some() && at != position(&old_order, key) {
+                    out.push(change.on_phone());
                 }
             }
         }
@@ -228,12 +341,18 @@ pub struct DeskApp {
     pub card: Option<String>,
 }
 
-/// The apps a desk shows: the keys added to it and not taken away; one entry an app (its card when it shows one), at
-/// most [`APPS_MAX`]. The panel's own widgets are not apps.
+/// The apps a desk shows: the keys in its cells (in reading order) and the keys added to it, not taken away; one entry
+/// an app (its card when it shows one), at most [`APPS_MAX`]. The panel's own widgets are not apps.
 pub fn apps_on(layout: &Value) -> Vec<DeskApp> {
     let hidden = keys(Some(layout), "hidden");
+    let mut on = reading_order(layout);
+    for key in listed(Some(layout), "added") {
+        if !on.contains(&key) {
+            on.push(key);
+        }
+    }
     let mut apps: Vec<DeskApp> = Vec::new();
-    for key in listed(Some(layout), "added").iter().filter(|key| !hidden.contains(*key)) {
+    for key in on.iter().filter(|key| !hidden.contains(*key)) {
         let Some((app, rest)) = key.strip_prefix("package.").and_then(|rest| rest.split_once('.')) else { continue };
         if app.is_empty() || rest.is_empty() {
             continue;
@@ -314,6 +433,79 @@ mod tests {
         assert_eq!(changes(Some(&json!({})), Some(&json!({ "added": many })), None, &[]).len(), CHANGES_MAX);
     }
 
+    /// docs/plans/desk-widgets.md: on the grid a move is a new cell or a new place in the phone's order, a size by hand
+    /// is `resized` with the size (the phone's own with `phone`), only for the widgets the panel names; the conversion
+    /// is one `grid` event, whatever it moved.
+    #[test]
+    fn on_the_grid_moves_sizes_and_the_conversion_are_told_once_each() {
+        let canvas = json!({ "v": 1, "added": ["core.notes", "package.p-0123456789ab.card.sales"], "hidden": [],
+            "places": { "core.notes": { "x": 0, "y": 0 } } });
+        let card = "package.p-0123456789ab.card.sales";
+        let grid = json!({ "v": 1, "added": ["core.notes", card], "hidden": [], "places": canvas["places"].clone(),
+            "grid": 1, "cells": {
+                "core.hub": { "col": 0, "row": 0, "size": "large" },
+                "core.notes": { "col": 4, "row": 0, "size": "small" },
+                card: { "col": 6, "row": 0, "size": "wide" } },
+            "phone": { "order": ["core.hub", "core.notes", card] } });
+        // The conversion: one event, by the panel's word or by the mark that came; never twice for a grid desk.
+        let converted = changes(Some(&canvas), Some(&grid), Some(Why::Grid), &[]);
+        assert_eq!((whats(&converted), converted[0].how), (vec!["grid".to_string()], How::Seen));
+        assert_eq!(whats(&changes(Some(&canvas), Some(&grid), None, &[])), ["grid"], "the mark came");
+        assert_eq!(converted[0].data("gateway"), json!({ "desk": "gateway", "what": "grid" }));
+        assert!(changes(Some(&grid), Some(&grid), None, &[]).is_empty());
+        assert_eq!(
+            whats(&changes(None, Some(&grid), None, &[])),
+            ["add:core.notes".to_string(), format!("add:{card}")]
+        );
+        // A move by hand: the named widget's cell; another's cell the desk gave itself is none.
+        let mut moved = grid.clone();
+        moved["cells"]["core.notes"] = json!({ "col": 4, "row": 2, "size": "small" });
+        moved["cells"][card] = json!({ "col": 8, "row": 0, "size": "wide" });
+        assert!(changes(Some(&grid), Some(&moved), None, &[]).is_empty(), "no word, no move");
+        assert_eq!(
+            whats(&changes(Some(&grid), Some(&moved), Some(Why::Move), &["core.notes".into()])),
+            ["move:core.notes"]
+        );
+        // Reordered on the phone: a move of the phone's own.
+        let mut reordered = grid.clone();
+        reordered["phone"]["order"] = json!([card, "core.hub", "core.notes"]);
+        let phone_move = changes(Some(&grid), Some(&reordered), Some(Why::Move), &[card.into()]);
+        assert_eq!((whats(&phone_move), phone_move[0].phone), (vec![format!("move:{card}")], true));
+        // A size by hand on the computer, and the phone's own size.
+        let mut sized = grid.clone();
+        sized["cells"][card]["size"] = json!("large");
+        sized["cells"]["core.notes"]["size"] = json!("tall");
+        let resized = changes(Some(&grid), Some(&sized), Some(Why::Size), &[card.into()]);
+        assert_eq!(whats(&resized), [format!("resized:{card}")], "only the named widget");
+        assert_eq!(
+            resized[0].data("gateway"),
+            json!({ "desk": "gateway", "what": "resized", "widget": card, "size": "large" })
+        );
+        let mut small_on_phone = grid.clone();
+        small_on_phone["phone"]["sizes"] = json!({ card: "small" });
+        let on_phone = changes(Some(&grid), Some(&small_on_phone), Some(Why::Size), &[card.into()]);
+        assert_eq!(
+            on_phone[0].data("gateway"),
+            json!({ "desk": "gateway", "what": "resized", "widget": card, "size": "small", "phone": true })
+        );
+        // A size the grid does not have, or the same size again, is no change.
+        let mut odd = grid.clone();
+        odd["cells"][card]["size"] = json!("huge");
+        assert!(changes(Some(&grid), Some(&odd), Some(Why::Size), &[card.into()]).is_empty());
+        assert!(changes(Some(&grid), Some(&grid), Some(Why::Size), &[card.into()]).is_empty());
+        // A move and a size made together come as `size`: each widget is told once, its size before its place.
+        let mut both = grid.clone();
+        both["cells"]["core.notes"] = json!({ "col": 4, "row": 2, "size": "small" });
+        both["cells"][card] = json!({ "col": 4, "row": 0, "size": "large" });
+        assert_eq!(
+            whats(&changes(Some(&grid), Some(&both), Some(Why::Size), &[card.into(), "core.notes".into()])),
+            [format!("resized:{card}"), "move:core.notes".to_string()]
+        );
+        // The words of the panel.
+        assert_eq!((Why::parse("size"), Why::parse("grid")), (Some(Why::Size), Some(Why::Grid)));
+        assert!(Why::Size.names_widgets() && Why::Move.names_widgets() && !Why::Grid.names_widgets());
+    }
+
     #[test]
     fn a_desk_s_apps_are_its_cards_and_windows_once_each() {
         let layout = json!({ "added": [
@@ -335,6 +527,24 @@ mod tests {
         let many: Vec<String> = (0..20).map(|n| format!("package.p-{n:012}.card.c")).collect();
         assert_eq!(apps_on(&json!({ "added": many })).len(), APPS_MAX);
         assert!(apps_on(&json!({})).is_empty());
+        // On the grid: what stands in the cells counts too, in reading order, then what was added.
+        let grid = json!({ "added": ["package.p-0123456789ab.card.sales"], "hidden": ["package.p-aaaaaaaaaaaa.window"],
+            "cells": {
+                "package.p-ba9876543210.card.stock": { "col": 0, "row": 2, "size": "wide" },
+                "package.p-cccccccccccc.window": { "col": 4, "row": 0, "size": "small" },
+                "package.p-aaaaaaaaaaaa.window": { "col": 8, "row": 0, "size": "small" },
+                "core.hub": { "col": 0, "row": 0, "size": "large" } } });
+        let apps: Vec<String> = apps_on(&grid).into_iter().map(|on| on.app).collect();
+        assert_eq!(apps, ["p-cccccccccccc", "p-ba9876543210", "p-0123456789ab"]);
+        assert_eq!(
+            reading_order(&grid),
+            [
+                "core.hub",
+                "package.p-cccccccccccc.window",
+                "package.p-aaaaaaaaaaaa.window",
+                "package.p-ba9876543210.card.stock"
+            ]
+        );
     }
 
     #[test]

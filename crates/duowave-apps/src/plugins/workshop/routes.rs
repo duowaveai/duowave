@@ -958,6 +958,33 @@ mod tests {
         assert_eq!(home[0].1, Some(json!({ "scene": "snow" })), "{home:?}");
     }
 
+    /// docs/plans/desk-widgets.md, decision 7: the Workshop's check holds new work to the desk's rule (a sky or a
+    /// picture, never colours of its own or a decoration); the sandbox's own check, which an install runs, does not.
+    #[tokio::test]
+    async fn the_workshop_refuses_a_desk_card_in_colours_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let workshop = workshop(dir.path());
+        let id = workshop.new_draft_id(None).unwrap();
+        workshop.create(&id, Some("plugin"), Some("Курс"), None).unwrap();
+        let manifest = json!({
+            "schema": 1, "id": id, "version": "0.1.0", "title": "Курс", "api": "^2", "runs": ["pc", "station"],
+            "contributes": { "panel": { "calls": ["card"],
+                "cards": [{ "id": "card", "title": "Курс", "function": "card" }] } }
+        });
+        workshop.write(&id, "manifest.json", &manifest.to_string()).unwrap();
+        let code = |look: &str| format!("export function card() {{ return {{ big: \"92\", look: {look} }}; }}");
+        workshop.write(&id, "backend.js", &code("{ scene: \"aurora\", colors: [\"#203040\"] }")).unwrap();
+        let report = workshop.check(&id).await.unwrap();
+        assert!(!report.ok, "{report:?}");
+        assert!(report.manifest.iter().any(|problem| problem.contains("сцену aurora стол не рисует")), "{report:?}");
+        assert!(report.manifest.iter().any(|problem| problem.contains("look.colors стол не рисует")), "{report:?}");
+        let folder = workshop.existing(&id).unwrap();
+        assert!(super::super::sandbox::check(&folder, &id, None).await.ok, "an install is not held to it");
+        workshop.write(&id, "backend.js", &code("{ scene: \"clouds\" }")).unwrap();
+        let report = workshop.check(&id).await.unwrap();
+        assert!(report.ok && report.manifest.is_empty(), "{report:?}");
+    }
+
     /// The hand check of 13.12: a new app built beside an old one that gives the same tool was put in, never turned
     /// on, and the chat called it «on the desk». Now the check names the other app by its title and id (the tool keeps
     /// the new one off: a fault; the same title: a warning), and an install says it is off and why.

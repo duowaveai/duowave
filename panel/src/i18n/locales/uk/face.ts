@@ -96,6 +96,13 @@ const uk: PartialTranslation<typeof ru> = {
     thinkApplied: 'Готово. Так він думає з наступного питання.',
     modelSub: 'Облікові записи ШІ і запасна модель',
     allSettings: 'Усі налаштування персонажа, пам’яті й слова',
+    quickTitle: (name: string) => `Швидкі налаштування: ${name}`,
+    quickPersona: 'Персонаж',
+    quickThinking: 'Мислення',
+    quickLanguage: 'Мова',
+    quickHistory: 'Історія розмови',
+    quickCan: (name: string) => `Що може ${name}`,
+    quickAll: (name: string) => `Усі налаштування: ${name}`,
 };
 
 export default uk;

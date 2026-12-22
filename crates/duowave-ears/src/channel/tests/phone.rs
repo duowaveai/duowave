@@ -49,6 +49,7 @@ fn hub(script: Script, heard: &[&str]) -> Hub {
             place: Place { device: at.device, room: None, kind: Kind::Phone, screen: true, speaker: true },
             own: Some(at.own),
             took: Arc::new(|_| {}),
+            turn_model: None,
         })
     }));
     let written = course.clone();
@@ -211,6 +212,31 @@ async fn on_a_phone_only_words_stop_the_answer_and_the_phrase_over_it_is_heard_t
     assert_eq!(hub.script.phrases()[1].text, "а кто такая баба");
     assert!(!phone.seen.iter().any(|event| event.get("pause").is_some()), "nothing paused: {:?}", phone.seen);
     assert!(phone.seen.iter().any(|event| event.get("hush").is_some()), "the words stopped it: {:?}", phone.seen);
+}
+
+/// Stage Б (docs/plans/continuous-talk-b.md, Б1): a phone's talk is a session, so it hears while the hub thinks too;
+/// «нет, в Пхукет» stops the turn and goes as one with the phrase it stopped.
+#[tokio::test(start_paused = true)]
+async fn a_phone_talk_hears_while_the_hub_thinks_and_the_phrase_joins_the_one_it_stops() {
+    let script = Script::answering(|phrase| {
+        if phrase.context.over.is_some() {
+            vec![Does::say("Нашла в Пхукет."), Does::end(Outcome::Answered)]
+        } else {
+            vec![Does::Pause(Duration::from_secs(8)), Does::say("Нашла в Бангкок."), Does::end(Outcome::Answered)]
+        }
+    });
+    let hub = hub(script, &["найди билеты в бангкок", "нет в пхукет"]);
+    let mut phone = Phone::open(&hub, "u-1", "phone:p1").await;
+    phone.until("it listens", |event| event["state"] == "listening").await;
+    phone.say(&said(1_200));
+    phone.until("it thinks", |event| event["state"] == "thinking").await;
+    phone.say_in_time(&[silence(1_200), voice(900), silence(2_500)].concat()).await;
+    until("the joined phrase reaches Thinking", || hub.script.phrases().len() == 2).await;
+    let phrases = hub.script.phrases();
+    assert_eq!(phrases[1].text, "найди билеты в бангкок нет в пхукет");
+    assert_eq!(phrases[1].context.over.as_deref(), Some(phrases[0].turn.as_str()));
+    phone.until("the answer's line", |event| event["line"] == "Нашла в Пхукет.").await;
+    assert!(!phone.seen.iter().any(|event| event["line"] == "Нашла в Бангкок."), "the stopped turn says nothing");
 }
 
 #[tokio::test(start_paused = true)]

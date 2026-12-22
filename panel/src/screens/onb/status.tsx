@@ -9,7 +9,20 @@ import { useOnboarding } from './nav';
 import '../../ui/onboarding-canvas.css';
 
 /** `centre` — колонка-центр, когда компьютер только что вошёл в дом Турбо; `onDone` — своя кнопка «На стол» (путь Турбо). */
-export function StatusStep({ centre, onDone }: { centre?: string; onDone?: () => void }) {
+export function StatusStep({
+    centre,
+    onDone,
+    title,
+    lead,
+    children,
+}: {
+    centre?: string;
+    onDone?: () => void;
+    /** «Готово» of the one onboarding (docs/plans/simpler-hub.md, stage 6f) says its own words, with lines under the rows. */
+    title?: string;
+    lead?: string;
+    children?: preact.ComponentChildren;
+}) {
     const t = tr.onboarding;
     const panel = usePanel();
     const onboarding = useOnboarding();
@@ -21,9 +34,9 @@ export function StatusStep({ centre, onDone }: { centre?: string; onDone?: () =>
     return (
         <div class="onb-split">
             <section class="onb-col" style={{ maxWidth: '640px', gap: '16px' }}>
-                <h1 class="h2">{t.statusTitle}</h1>
+                <h1 class="h2">{title ?? t.statusTitle}</h1>
                 <p class="lead" style={{ fontSize: '15px', lineHeight: 1.55 }}>
-                    {t.statusAbout}
+                    {lead ?? t.statusAbout}
                 </p>
                 <div class="card card-tight" style={{ padding: '6px 18px' }}>
                     {view ? (
@@ -39,6 +52,7 @@ export function StatusStep({ centre, onDone }: { centre?: string; onDone?: () =>
                         {t.statusGreen}
                     </p>
                 )}
+                {children}
                 {onDone && (
                     <div class="onb-row-between">
                         <span />

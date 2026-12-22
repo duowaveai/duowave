@@ -1,6 +1,6 @@
 {
   "language": "id",
-  "version": 1,
+  "version": 2,
   "format": 1,
   "status": "draft",
   "not_that": [
@@ -20,6 +20,14 @@
     "refused": "Baiklah, tidak jadi.",
     "no_answer": "Perangkat tidak menjawab.",
     "no_device": "Tidak ada perangkat seperti itu di sini."
+  },
+  "told": {
+    "remembered": "Sudah diingat.",
+    "forgotten": "Sudah dilupakan.",
+    "come_back": "Saya akan kembali ke hal ini {when}.",
+    "watching": "Saya akan terus memantau. Pemeriksaan pertama {when}.",
+    "every": "Saya akan melakukannya secara teratur. Yang pertama {when}.",
+    "cancelled": "Dibatalkan."
   },
   "tools": {
     "weather": "cuaca",

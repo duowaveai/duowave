@@ -59,8 +59,11 @@ pub fn options(
     language: Option<String>,
     gpu: bool,
 ) -> supervisor::LocalAsrOptions {
+    let room = dir.clone();
     let mut options = supervisor::LocalAsrOptions::new(dir, mirror, language, gpu, crate::utils::http::client());
     options.wording = Arc::new(words::DuoWaveWords);
+    // A computer that is not weak fetches the language's better model first (docs/plans/simpler-hub.md, 6c).
+    options.better = Arc::new(move || crate::machine::tier_now(&room).takes_better());
     options
 }
 

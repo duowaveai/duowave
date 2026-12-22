@@ -1,18 +1,18 @@
 // Turkish: a draft by scripts/i18n/draft-panel.mjs from en/brain.ts (a person who checked it writes «// checked» here).
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/brain';
 
 const tr: PartialTranslation<typeof ru> = {
     // Sections of the page (board SetModel)
     accounts: 'Yapay zekâ hesapları',
-    which: 'Hangi model',
+    which: 'Kim düşünüyor',
     where: 'Nerede çalışır',
     tryTitle: 'Deneyin',
     reading: 'Yapay zekâ hesapları okunuyor',
+    modelsCount: (n: number) => `${n} ${plural(n, { one: 'model', other: 'model' })}`,
 
     // Accounts
-    inUse: 'Kullanımda',
-    inUseSub: (what: string) => `Kullanımda. ${what}`,
     signedInWord: 'Giriş yapıldı',
     keySavedWord: 'Anahtar kaydedildi',
     worksHomeWord: 'Evde çalışıyor',
@@ -32,8 +32,13 @@ const tr: PartialTranslation<typeof ru> = {
     envSub: (title: string, fast: string, smart: string) => (smart && smart !== fast ? `${title}, hızlı ${fast}, akıllı ${smart}` : `${title}, ${fast}`),
     envAnswers: 'yanıtlıyor',
     envBackup: 'yedek',
+    addFirst: 'Yapay zekâ bağla',
     noProviders: 'Henüz hesap yok. OpenRouter’a giriş yapın, kendi anahtarınızla bir hizmet ekleyin veya bu bilgisayarda bir model bağlayın.',
     noProvidersEnv: 'Henüz hesap yok, başlatma ayarlarındaki model yanıtlıyor. OpenRouter’a giriş yapın, kendi anahtarınızla bir hizmet ekleyin veya bu bilgisayarda bir model bağlayın.',
+    one: 'Model',
+    oneAutoSub: 'DuoWave seçiyor',
+    oneSplitSub: 'Basit sorulara ilki, zorlara ikincisi yanıt verir',
+    and: ' ve ',
 
     // Which model
     fast: 'Hızlı',
@@ -55,6 +60,24 @@ const tr: PartialTranslation<typeof ru> = {
     adminChooses: 'Modelleri yalnızca yönetici seçebilir.',
     applied: 'Kaydedildi. Bir sonraki sorudan itibaren geçerli.',
     smartNeedsFast: 'Önce hızlı olanı seçin',
+    oneTitle: 'Model',
+    hintFast: 'hızlı',
+    hintSmart: 'akıllı',
+    hintHome: 'evde, internetsiz',
+    hintCloud: 'bulutta',
+    modelAbout: 'Deevi için kim düşünüyor.',
+    whoAnswers: 'Kim yanıtlıyor',
+    autoHint: 'DuoWave seçerken listeler kapalı. Kendiniz seçmek için kapatın.',
+    oneForAllHint: 'Her şey için bir model: akıllıya “Hızlı ile aynı” seçeneğini seçin.',
+    combo: {
+        search: 'Model bul',
+        more: (n: number) => `${n} tane daha`,
+        none: 'Seçilmedi',
+        nothing: 'Böyle bir model yok.',
+        home: 'evde',
+        advised: 'önerilen',
+        oneForAll: 'her şey için tek model',
+    },
 
     // Choice windows
     fastTitle: 'Hızlı model',
@@ -64,8 +87,8 @@ const tr: PartialTranslation<typeof ru> = {
     backupTitle: 'Yedek model',
     backupAbout: 'Ana model yanıt vermediğinde yanıtlar.',
     depthAbout: 'Yalnızca Claude modellerinde.',
-    optAuto: 'Kendisi seçsin',
-    optAutoSub: 'DuoWave çalışan bir hesabın modelini alır',
+    optAuto: 'DuoWave seçiyor',
+    optAutoSub: 'Çalışan bir hesabın modelini alır',
     optAutoNow: (model: string) => `Şu an ${model}`,
     autoNow: (model: string) => `kendisi: ${model}`,
     optNotChosen: 'Seçilmedi',
@@ -120,6 +143,7 @@ const tr: PartialTranslation<typeof ru> = {
     stateWorks: 'çalışıyor',
     stateNotChecked: 'henüz denetlenmedi',
     stateBackup: 'yedek',
+    stateMain: 'ana',
     checkSection: 'Denetim',
     check: 'Denetle',
     notChecked: 'Henüz denetlenmedi',

@@ -1,6 +1,6 @@
 {
   "language": "id",
-  "version": 8,
+  "version": 17,
   "format": 2,
   "status": "draft",
   "name": "Deevi",
@@ -35,6 +35,7 @@
     "asked": " Diminta: {asks}.",
     "ask": "\"{text}\"",
     "added": "+ ",
+    "ack": ["Baik.", "Oke.", "Siap.", "Dicatat.", "Mengerti.", "Sip.", "Baik, saya tambahkan."],
     "awaiting": "- Menunggu jawaban [{label}]: {face} \"{title}\" — siap {ago} yang lalu, {said}.",
     "unfinished": "- Belum selesai [{label}]: {face} \"{title}\" — {ago} yang lalu, {said}; ditanya apakah dilanjutkan.",
     "interrupted": "- Terputus [{label}]: {face} \"{title}\" — {ago} yang lalu DuoWave dimulai ulang; bisa dilanjutkan kalau diminta.",
@@ -77,6 +78,10 @@
       "started": "Membuatnya: {title}. Kira-kira satu menit. Ada yang mau ditambahkan?",
       "started_first": "Membuatnya: {title}. Kira-kira satu menit. Kamu bisa menambah detail sambil jalan. Ada yang mau ditambahkan?",
       "noted": "Akan kutambahkan ke «{title}».",
+      "noted_after": "Akan kutambahkan ke \"{title}\". {system} membacanya setelah menjawab.",
+      "placed": "Masuk ke rencana: {entry}.",
+      "taken_out": "Dikeluarkan dari rencana: {entry}.",
+      "step_done": "Selesai: {entry}.",
       "extra_what": "Apa yang mau ditambahkan?",
       "going_on": "Baik, kulanjutkan.",
       "again": "Memperbaiki \"{title}\": versi {version}. Kuberitahu kalau sudah siap.",
@@ -84,11 +89,18 @@
       "ready": "{title}: siap.",
       "nothing": "Sekarang tidak ada yang sedang dikerjakan.",
       "stopped": "Dihentikan: {title}.",
+      "held": "Ditahan: {title}.",
+      "held_at": "{title}: ditahan, {done} dari {total} selesai.",
+      "cut": "{title}: pekerjaan terputus.",
       "not_going": "{title}: sudah tidak dikerjakan lagi.",
+      "resumed": "Melanjutkan {title}.",
+      "cancelled": "Dibatalkan: {title}.",
+      "going_already": "{title} sudah berjalan.",
       "shown": "Terbuka di panel.",
       "tile_waits": "Ubinya menunggu di meja.",
       "opened_in": "Kubuka di {system}.",
       "no_open": "{system} tidak bisa menampilkan hasil kerjanya dari sini. Bukalah sendiri.",
+      "result": "{title}: {result}",
       "parked": "Drafnya menunggu di bengkel.",
       "approve_open": "Setujui di panel — jendelanya terbuka.",
       "approve_tile": "Setujui di panel: ubinnya menunggu di meja.",
@@ -130,8 +142,8 @@
       "unfinished_line": "{title}: belum selesai. Dilanjutkan?",
       "cut_line": "{title}: kerjanya terputus. Dilanjutkan?",
       "overthought_line": "{title}: belum selesai. Modelnya mikir terlalu lama dan tidak sempat menulis kode. Dilanjutkan?",
-      "failed_line": "{title}: gagal. Rinciannya di panel.",
-      "failed_why_line": "{title}: gagal — {why}. Rinciannya di panel.",
+      "failed_line": "{title}: tidak berhasil. Detailnya ada di obrolan.",
+      "failed_why_line": "{title}: tidak berhasil — {why}. Detailnya ada di obrolan.",
       "why_money": "uang di kunci Thinking habis",
       "why_rate": "Thinking kena batas permintaan, coba sebentar lagi",
       "why_key": "kunci di Thinking ditolak",
@@ -161,12 +173,15 @@
       ],
       "units": {
         "seconds": {
+          "one": "{n} detik",
           "other": "{n} detik"
         },
         "minutes": {
+          "one": "{n} menit",
           "other": "{n} menit"
         },
         "hours": {
+          "one": "{n} jam",
           "other": "{n} jam"
         }
       }
@@ -183,10 +198,10 @@
       "waiting_answer": "Menunggu layanan menjawab.",
       "done": "{title}: siap.",
       "done_plain": "Sudah siap.",
-      "in_panel": "Rinciannya di panel.",
-      "failed": "{title}: gagal — {why}. Rinciannya di panel.",
+      "in_panel": "Detailnya ada di obrolan.",
+      "failed": "{title}: tidak berhasil — {why}. Detailnya ada di obrolan.",
       "more_q": "Mau kuceritakan lebih detail?",
-      "no_more": "Tidak ada lagi yang bisa diceritakan: semuanya di panel.",
+      "no_more": "Tidak ada lagi yang perlu diceritakan: semuanya ada di obrolan.",
       "no_add": "Yang ini sudah berjalan dan tidak bisa diubah. Ucapkan lagi kalau mau yang berbeda.",
       "summary_prompt": "Ceritakan ulang hasil pekerjaan \"{title}\" untuk manusia: intinya dulu, dua kalimat, tidak lebih dari tiga puluh kata, hanya yang ada di data, tanpa tautan atau alamat. Kalau pekerjaannya belum selesai atau tidak ada data, katakan begitu dalam satu kalimat. Bahasa: {lang}.",
       "follow_prompt": "Kamu menuntaskan pekerjaan latar \"{title}\". Di bawah ini hasil panggilan pertamanya. Kalau layanannya masih bekerja, periksa kemajuannya dengan alat baca dan tunggu dengan alat wait, lalu ambil datanya. Jangan pernah memulai apa pun lagi. Kalau datanya sudah ada atau menunggu sia-sia, jawab dengan kata-kata tanpa alat.",
@@ -255,7 +270,7 @@
       "not_fetched": "cabangnya tidak sampai ke folder: {why}",
       "ready": "{title}: siap. {summary}",
       "unfinished": "{title}: belum selesai — {why}. {summary}",
-      "failed": "{title}: gagal — {why}. Rinciannya di panel.",
+      "failed": "{title}: tidak berhasil — {why}. Detailnya ada di obrolan.",
       "why_auth": "{agent} belum masuk",
       "why_billing": "uang di kunci habis",
       "why_budget": "mencapai batas budget",
@@ -279,7 +294,7 @@
       "no_computer": "Kerja di folder butuh komputer.",
       "no_again": "Pekerjaan ini tidak bisa dilanjutkan: foldernya sudah tidak ada.",
       "more_q": "Mau kuceritakan apa yang ditulis agen?",
-      "in_panel": "Rinciannya di panel.",
+      "in_panel": "Detailnya ada di obrolan.",
       "only_admin": "Hanya admin rumah yang bisa memulai kerja di folder.",
       "no_folders": "Belum ada folder kerja. Tambahkan di panel, di «Folder kerja» pada halaman «Kerja».",
       "which_folder": "Di folder mana: {folders}?",
@@ -509,6 +524,7 @@
       "go_on": "Lanjutkan tugasnya. Jangan ulangi yang sudah selesai. Periksa dulu keadaan file-filenya.",
       "resume_since": "{ago} berlalu sejak langkah terakhir.",
       "resume_added": "Orangnya menambahkan: {text}",
+      "resume_tools": "Alat DuoWave untuk tugas ini bisa dipakai lagi: rencana, langkah, dan kartunya.",
       "left": "Diserahkan ke {system}, kerja {id}.",
       "resumed": "Melanjutkan «{title}» di {system}. Kuberitahu kalau sudah selesai.",
       "offer": "Serahkan ke {system}?",
@@ -573,6 +589,7 @@
       "catalog_off": "Katalognya mati, jadi tidak ada sumber untuk memasang. Nyalakan di panel, di MagicPlace.",
       "and": " dan ",
       "megabytes": {
+        "one": "{n} megabita",
         "other": "{n} megabyte"
       },
       "quotes": ["\"", "\""]
@@ -594,9 +611,7 @@
       ["projects", "^(?:(?:buka|tampilkan|masuk ke|kembali ke|pergi ke) )?(?:proyek|project|proyekku|proyek saya)$"],
       ["desk", "^(?:(?:buka|tampilkan|masuk ke|kembali ke|pergi ke) )?(?:meja|mejaku|meja saya)$"]
     ],
-    "desk": [
-      "^(?:(?:buka|tampilkan|masuk ke|kembali ke|pergi ke) )?meja (?:proyek )?(?P<name>.+)$"
-    ],
+    "desk": ["^(?:(?:buka|tampilkan|masuk ke|kembali ke|pergi ke) )?meja (?:proyek )?(?P<name>.+)$"],
     "say": {
       "created": "Proyek «{title}» dibuat: chat sendiri, folder, dan tugas rutin.",
       "exists": "Proyek «{title}» sudah ada.",
@@ -634,13 +649,33 @@
     "units": ["KB", "MB", ","]
   },
   "screen": {
-    "calls": ["di komputer", "di komputerku", "di komputer saya", "di mac", "di macku", "di mac saya", "di macbook", "di macbook saya", "di laptop", "di laptopku", "di laptop saya", "di layar", "di layarku", "di layar saya", "di pc", "di pc saya"],
-    "title": "Kontrol layar",
+    "calls": [
+      "di komputer",
+      "di komputerku",
+      "di komputer saya",
+      "di mac",
+      "di macku",
+      "di mac saya",
+      "di macbook",
+      "di macbook saya",
+      "di laptop",
+      "di laptopku",
+      "di laptop saya",
+      "di layar",
+      "di layarku",
+      "di layar saya",
+      "di pc",
+      "di pc saya"
+    ],
+    "title": "ScreenWave",
     "yes": "Ya",
     "no": "Tidak",
     "always": "Selalu",
     "stopped": "Dihentikan.",
+    "busy": "Ada perintah lain di layar sekarang. Katakan “lanjutkan” setelah selesai.",
     "from_station": "Kontrol layar tidak bisa dipakai dari speaker. Admin bisa mengizinkannya di «Settings» → «Screen control» → «Who may call it by voice».",
+    "from_phone": "Kontrol layar tidak bisa digunakan dari ponsel. Admin bisa mengizinkannya di “Pengaturan” → “Kontrol layar” → “Ponsel”.",
+    "by_phone": "Dari ponsel",
     "elsewhere": "Kontrol layar hanya bekerja di komputer ini.",
     "off": "Kontrol layar mati: nyalakan di «Settings» → «Screen control».",
     "app_only": "Kontrol layar bekerja di aplikasi DuoWave pada Mac.",
@@ -655,8 +690,8 @@
     "empty": "Tidak ada yang perlu dilakukan di layar: perintahnya kosong.",
     "started": "Saya kerjakan di layar.",
     "queued": "Saya kerjakan di layar setelah perintah yang sekarang.",
-    "added": "Baik.",
-    "added_more": ["Oke.", "Siap.", "Dicatat.", "Mengerti.", "Sip.", "Baik, saya tambahkan."],
+    "instant_opened": "Membuka \"{app}\".",
+    "instant_done": "Selesai.",
     "doing": "Sekarang: {line}.",
     "starting": "Menjalankan model lokal, pertama kali hingga satu menit",
     "thinking": "Memikirkan langkah",
@@ -670,7 +705,6 @@
     "ask_open": "Buka «{app}»?",
     "ask_step": "Lakukan di layar: {line}?",
     "not_shown": "Baik, layar tidak ditunjukkan.",
-    "mouse_taken": "Kamu memegang mouse: kontrol layar dihentikan.",
     "online_never": "Thinking berjalan lewat internet, dan menunjukkan layar ke sana dilarang di «What is allowed on the screen».",
     "no_thinking": "Thinking tidak tersedia.",
     "no_model": "Belum ada model yang dipilih untuk Thinking.",
@@ -683,7 +717,7 @@
     "no_answer": "Dexter tidak menjawab: {error}",
     "thinking_failed": "Thinking tidak menjawab: {error}",
     "out_of_time": "Perintahnya tidak muat dalam {minutes} menit: itu batas di «What is allowed on the screen».",
-    "out_of_steps": "Perintahnya mencapai batas {steps} langkah dari «What is allowed on the screen».",
+    "out_of_steps": "Perintah mencapai batas tindakan per perintah di \"Apa yang boleh di layar\": {acts}.",
     "gone": "Kontrol layar dihentikan.",
     "done_before": "Ini sudah dikerjakan di layar: ucapkan perintah baru.",
     "heard": "Permintaan: «{text}»",
@@ -697,6 +731,7 @@
     "badge_done": "Selesai",
     "badge_failed": "Gagal",
     "badge_held": "Perlu persetujuanmu",
+    "badge_paused": "Dijeda",
     "risky": [
       "kirim",
       "kirim sekarang",
@@ -755,7 +790,12 @@
     "would_press": "Klik di sini",
     "would_type": "Akan diketik: {text}"
   },
-  "failed": "Aku tidak bisa menjawab. Rinciannya di panel.",
+  "talk": {
+    "begin": ["ayo ngobrol", "ayo bicara", "mari bicara", "bicara denganku", "dengarkan aku", "terus dengarkan", "jangan dimatikan", "aku belum selesai", "mode percakapan", "ngomong sama aku", "ngobrol sama aku", "dengerin aku", "terus dengerin", "terus dengerin aku", "jangan berhenti dengerin", "aku masih mau ngomong", "mulai percakapan", "ayo ngobrol bentar", "ayo ngobrol aja", "aku mau ngobrol", "tunggu aku belum selesai", "boleh aku ngomong lagi", "ayo ngobrol aku ada pertanyaan", "lanjut aku masih ngomong", "tetap nyala", "jangan dimatiin", "dengerin baik-baik", "boleh aku ngomong lagi dong", "ngomong sama aku dong", "jangan berhenti dengerin dong", "lanjut aku masih ngomong dong", "jangan dimatiin dong"],
+    "on": "Saya mendengarkan.",
+    "off": "Baik, saya berhenti mendengarkan."
+  },
+  "failed": "Tidak berhasil menjawab. Detailnya ada di obrolan.",
   "examples": {
     "chat.create": ["buat proyek pindahan", "mulai proyek baru renovasi dapur"],
     "chat.what": ["apa di proyek pindahan", "bagaimana dengan proyek pindahan"],

@@ -79,7 +79,7 @@ export default {
     inNetwork: 'в сети',
     otherTitle: 'На других устройствах дома',
     otherLead: 'Одним списком: что стоит у Турбо дома. Ставить и обновлять их пока — на самих устройствах.',
-    placeAway: (name: string, why: string) => `${name} — ${why}: его приложения появятся здесь, когда он будет на связи.`,
+    placeAway: (_name: string, why: string) => `${why.charAt(0).toLocaleUpperCase()}${why.slice(1)}. Приложения появятся здесь, когда устройство будет на связи.`,
     roomWho: 'Кто отвечает здесь',
     roomWhoHome: (name: string) => `Как во всём доме — ${name}`,
     roomWhoHomePlain: 'Как во всём доме',

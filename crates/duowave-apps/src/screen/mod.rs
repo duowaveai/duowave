@@ -8,6 +8,7 @@
 //! (the engine's key by the folders' `media`, `/media/v/<key>`): the screen shows nothing else, no page of the internet.
 
 pub mod device;
+pub mod floats;
 pub mod routes;
 pub mod tools;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -106,6 +107,9 @@ pub struct Window {
 /// Whether a token is a link the gateway made.
 pub type Known = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
+/// The one event log (rule 4): what the person did with desk widgets on the screen goes there as `desk.change`.
+pub type Course = Arc<dyn Fn(crate::course::Event) + Send + Sync>;
+
 pub struct Screen {
     windows: Mutex<Vec<Window>>,
     next: AtomicU64,
@@ -114,6 +118,14 @@ pub struct Screen {
     events: Option<EventBus>,
     changes: watch::Sender<Vec<Window>>,
     known: OnceLock<Known>,
+    course: OnceLock<Course>,
+    /// Desk widgets on the screen (floats.rs).
+    floats: Mutex<Vec<floats::Float>>,
+    float_changes: watch::Sender<Vec<floats::Float>>,
+    /// A place of the panel a widget on the screen asked to open in the app's main window (floats.rs `go`).
+    float_go: watch::Sender<(u64, String)>,
+    /// A widget's window whose «···» or right click asked for the system's menu (floats.rs `ask_menu`).
+    float_menu: watch::Sender<(u64, floats::MenuAsked)>,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -142,6 +154,9 @@ fn token_like(file: &str) -> bool {
 impl Screen {
     pub fn new(events: Option<EventBus>) -> Arc<Screen> {
         let (changes, _) = watch::channel(Vec::new());
+        let (float_changes, _) = watch::channel(Vec::new());
+        let (float_go, _) = watch::channel((0, String::new()));
+        let (float_menu, _) = watch::channel((0, floats::MenuAsked::default()));
         Arc::new(Screen {
             windows: Mutex::new(Vec::new()),
             next: AtomicU64::new(1),
@@ -149,6 +164,11 @@ impl Screen {
             events,
             changes,
             known: OnceLock::new(),
+            course: OnceLock::new(),
+            floats: Mutex::new(Vec::new()),
+            float_changes,
+            float_go,
+            float_menu,
         })
     }
 
@@ -163,6 +183,17 @@ impl Screen {
 
     pub fn available(&self) -> bool {
         self.available.load(Ordering::SeqCst)
+    }
+
+    /// Where the screen writes its events: the database's course log.
+    pub fn set_course(&self, course: Course) {
+        let _ = self.course.set(course);
+    }
+
+    fn write(&self, event: crate::course::Event) {
+        if let Some(course) = self.course.get() {
+            course(event);
+        }
     }
 
     /// How a token is checked: Files knows the links it made.
@@ -186,6 +217,11 @@ impl Screen {
     fn told(&self, what: &str) {
         let list = self.windows();
         self.changes.send_replace(list);
+        self.announce(what);
+    }
+
+    /// `screen.changed` to the panels: a window's page, the desk's «На экран».
+    fn announce(&self, what: &str) {
         if let Some(events) = &self.events {
             events.emit(GatewayEvent::ScreenChanged { what: what.into() });
         }

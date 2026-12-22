@@ -1,18 +1,18 @@
 // Texts: the «Модель» page and its windows (screens/brain.tsx), DuoWave's access (screens/brain-connect.ts).
+import { plural } from '../../format';
 import type { Translation } from '../../types';
 import type ru from '../ru/brain';
 
 const en: Translation<typeof ru> = {
     // Sections of the page (board SetModel)
     accounts: 'AI accounts',
-    which: 'Which model',
+    which: 'Who thinks',
     where: 'Where it runs',
     tryTitle: 'Try it',
     reading: 'Reading the AI accounts',
 
     // Accounts
-    inUse: 'In use',
-    inUseSub: (what: string) => `In use. ${what}`,
+    modelsCount: (n: number) => `${n} ${plural(n, { one: 'model', other: 'models' })}`,
     signedInWord: 'Signed in',
     keySavedWord: 'Key saved',
     worksHomeWord: 'Runs at home',
@@ -32,10 +32,16 @@ const en: Translation<typeof ru> = {
     envSub: (title: string, fast: string, smart: string) => (smart && smart !== fast ? `${title}, fast ${fast}, smart ${smart}` : `${title}, ${fast}`),
     envAnswers: 'answers',
     envBackup: 'backup',
+    // The lime button on «Добавить» while no account answers (screens/brain.tsx, owner 20.12).
+    addFirst: 'Connect an AI',
     noProviders: 'No accounts yet. Sign in to OpenRouter, add a service with your own key or connect a model on this computer.',
     noProvidersEnv: 'No accounts yet, the model from the launch settings answers. Sign in to OpenRouter, add a service with your own key or connect a model on this computer.',
 
     // Which model
+    one: 'Model',
+    oneAutoSub: 'DuoWave chooses',
+    oneSplitSub: 'Simple questions go to the first, hard ones to the second',
+    and: ' and ',
     fast: 'Fast',
     smart: 'Smart',
     backup: 'Backup',
@@ -57,6 +63,24 @@ const en: Translation<typeof ru> = {
     smartNeedsFast: 'Choose the fast one first',
 
     // Choice windows
+    oneTitle: 'Model',
+    hintFast: 'fast',
+    hintSmart: 'smart',
+    hintHome: 'at home, no internet',
+    hintCloud: 'in the cloud',
+    modelAbout: 'Who thinks for Deevi.',
+    whoAnswers: 'Who answers',
+    autoHint: 'While DuoWave chooses, the lists are shut. Turn it off to choose yourself.',
+    oneForAllHint: 'One model for everything: pick “Same as fast” for the smart one.',
+    combo: {
+        search: 'Find a model',
+        more: (n: number) => `${n} more`,
+        none: 'Not chosen',
+        nothing: 'No such model.',
+        home: 'at home',
+        advised: 'advised',
+        oneForAll: 'one model for all',
+    },
     fastTitle: 'Fast model',
     fastAbout: 'Answers in conversation and to commands.',
     smartTitle: 'Smart model',
@@ -64,8 +88,8 @@ const en: Translation<typeof ru> = {
     backupTitle: 'Backup model',
     backupAbout: 'Answers when the main one did not.',
     depthAbout: 'Claude models only.',
-    optAuto: 'Choose by itself',
-    optAutoSub: 'DuoWave takes a model of an account that works',
+    optAuto: 'DuoWave chooses',
+    optAutoSub: 'Takes a model of an account that works',
     optAutoNow: (model: string) => `Now ${model}`,
     autoNow: (model: string) => `by itself: ${model}`,
     optNotChosen: 'Not chosen',
@@ -120,6 +144,7 @@ const en: Translation<typeof ru> = {
     stateWorks: 'works',
     stateNotChecked: 'not checked yet',
     stateBackup: 'backup',
+    stateMain: 'main',
     checkSection: 'Check',
     check: 'Check',
     notChecked: 'Not checked yet',

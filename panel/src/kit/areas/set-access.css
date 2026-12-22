@@ -1,0 +1,10 @@
+/* «Люди и доступ» in tabs (docs/plans/simpler-hub.md, decision 39). The wrapper adds nothing to the page's layout; the
+   number on «Разрешения» is amber, as something the system does not allow yet, and reads on the chosen tab too. */
+
+.k-access { display: contents; }
+.k-access .k-seg-item .k-badge {
+    margin-left: 6px;
+    background: color-mix(in srgb, var(--k-warn) 18%, transparent);
+    color: inherit;
+    box-shadow: inset 0 0 0 1.5px var(--k-warn);
+}

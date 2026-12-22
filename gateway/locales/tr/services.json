@@ -1029,5 +1029,12 @@
   "paste_app_s": "Uygulamanın Client ID değerini yapıştırın.",
   "this_service_also": "Bu hizmet ayrıca uygulamanın Client Secret değerini istiyor.",
   "this_does_not_look_like_directory": "Bu bir dizine benzemiyor: Directory (tenant) ID veya kuruluşun alan adını yapıştırın.",
-  "go_back_to": "DuoWave penceresine geri dönün."
+  "go_back_to": "DuoWave penceresine geri dönün.",
+  "meeting_notes_are_off": "«Toplantı notları» kapalı. Ayarlar'dan açabilirsiniz.",
+  "setup_field_is_wrong": "İlk adımlar: «{field}» alanı uygun değil.",
+  "setup_is_for_people": "İlk adımları bir anahtar değil, bir kişi atar.",
+  "linux_firewall_none": "Bu bilgisayarı kapatan bir güvenlik duvarı yok, açılacak bir şey yok.",
+  "linux_firewall_declined": "Parola penceresi kapatıldı. Güvenlik duvarı değişmedi.",
+  "linux_firewall_failed": "Güvenlik duvarı kuralı kabul etmedi: {said}",
+  "linux_firewall_no_pkexec": "Parola penceresi (pkexec) açılmadı: {error}"
 }

@@ -3,8 +3,8 @@
    attribute the panel is exactly as before: «Минимал» and the voice themes made before keep their look.
    Colors are the theme's tokens (shell/themes.ts, theme-colors.ts). Here is only what a token cannot say: where blur
    goes, which surfaces are cards and which float, the ink capsule of what is selected, the headings.
-   One rule: a surface is see-through only together with blur. The widgets on the desk, the stage that shows a widget
-   and the windows of apps keep an opaque sheet. Loaded after minimal.css, desk.css and the kit (main.tsx). */
+   One rule: a surface is see-through only together with blur. The stage that shows a widget and the windows of apps
+   keep an opaque sheet; the desk's widgets are frosted. Loaded after minimal.css, desk.css and the kit (main.tsx). */
 
 /* Headings: Inter 700. Only this weight, from the panel's own files: the panel works without the internet. */
 @font-face {
@@ -43,9 +43,10 @@
 
 html[data-material='glass'] {
     --k-font-head: 'Inter Head', 'Inter', system-ui, sans-serif;
-    /* Radii of the canvas: cards 22, inner 16, the dock 32 */
-    --k-r-card: 22px;
-    --k-r-inner: 16px;
+    /* Radii of the canvas: cards 16 and inner 12, as in the hub's sketch (owner 19.12: «скругления приведи в норму»);
+       the dock keeps its 32 */
+    --k-r-card: 16px;
+    --k-r-inner: 12px;
     --k-r-dock: 32px;
     --k-line: var(--divider);
     --k-shadow-dock: 0 0 0 1px var(--strong-border), var(--strong-shadow);
@@ -67,7 +68,7 @@ html[data-material='glass'] body {
 html[data-material='glass'] :is(.k-shell, .k-speaker-page, .k-win-x-auth, .station-window) { background: transparent; }
 
 /* The desk keeps its dots over the gradient; only its own fill goes (owner 06.12: the desk stays with dots). */
-html[data-material='glass'] :is(.desk-canvas, .k-apps-desk-scroll) {
+html[data-material='glass'] :is(.desk-grid-page, .k-apps-desk-scroll) {
     background-color: transparent;
     background-image: radial-gradient(circle, var(--desk-dot) 1px, transparent 1.4px);
 }
@@ -123,28 +124,44 @@ html[data-material='glass'] .k-chat-starter {
     backdrop-filter: var(--glass-card);
     -webkit-backdrop-filter: var(--glass-card);
 }
+/* The desk's widgets (docs/plans/desk-widgets.md, decision 6): every widget's frame is frosted as the cards are and
+   takes the backdrop's colour, an app's as our own (owner 19.12 began it with our own, variant Б). A widget painted by
+   its look keeps its sky or picture. The showcase's cards are frosted too. */
+html[data-material='glass'] :is(.widget:not(.widget-painted), .sc-card) {
+    background: var(--glass-bg);
+    border-color: var(--glass-border);
+    box-shadow: var(--glass-shadow);
+    backdrop-filter: var(--glass-card);
+    -webkit-backdrop-filter: var(--glass-card);
+}
+/* The showcase's answer bubble stood on the widget's opaque grey: on glass, a step off the glass, as the chat's. */
+html[data-material='glass'] .sc-bub.is-ai { background: var(--k-chat-in); }
+
 /* The old panel's cards (ui/glass.css): «Минимал» takes their blur away, glass gives it back. */
 html[data-material='glass'] .glass {
     box-shadow: inset 0 1px 0 var(--glass-hi), var(--glass-shadow);
     backdrop-filter: var(--glass-card);
     -webkit-backdrop-filter: var(--glass-card);
 }
-html[data-material='glass'] .desk-canvas-banner .card.glass { background: var(--glass-bg); }
 
 /* ─── What floats: dock, menus, windows, sheets, desk tools ───── */
 /* In «Минимал» they are painted opaque over the page (ui/desk.css), because without blur a see-through sheet would let
    the desk show through. Here the blur does that job, so they are see-through. */
 html[data-material='glass'] :is(
-    .k-dock, .k-aside, .k-win, .k-palette,
-    .dock, .desk-zoom-btn, .desk-map, .draft-flag, .widget-fresh, .waiting-pill
+    .k-dock, .k-aside, .k-palette,
+    .dock, .desk-grid-btn, .draft-flag, .widget-fresh, .waiting-pill
 ) {
     background: var(--float-bg);
     backdrop-filter: var(--glass-float);
     -webkit-backdrop-filter: var(--glass-float);
 }
-html[data-material='glass'] :is(.dock, .desk-zoom-btn, .desk-map) { border-color: var(--strong-border); }
+/* A window is painted as «Настройки» is (kit/areas/set-window.css), not as a float (owner 19.12): its groups were a
+   shade lighter than the same groups on a settings page. */
+html[data-material='glass'] .k-win { background: var(--k-ground); }
+html[data-material='glass'] .k-quick { background: color-mix(in srgb, var(--k-ground) 94%, transparent); backdrop-filter: var(--glass-float); -webkit-backdrop-filter: var(--glass-float); }
+html[data-backdrop='on'] .k-win { background: color-mix(in srgb, var(--k-ground) 92%, transparent); backdrop-filter: blur(30px); -webkit-backdrop-filter: blur(30px); }
+html[data-material='glass'] :is(.dock, .desk-grid-btn) { border-color: var(--strong-border); }
 html[data-material='glass'] .dock { border-radius: var(--r-bar); }
-html[data-material='glass'] .desk-zoom-btn:disabled:hover { background: var(--float-bg); }
 /* Lists that drop down: denser, so the text under them does not read through. */
 html[data-material='glass'] :is(.k-menu, .menu) {
     background: var(--menu-bg);
@@ -160,7 +177,8 @@ html[data-material='glass'] .k-win:has(.app-frame) {
 
 /* ─── Selected: an ink capsule ─────────────────────────────────── */
 /* Black with white text in the light mode, light with dark text in the dark one (`seg-on-*`). */
-html[data-material='glass'] :is(.k-dock-cell, .k-nav-item)[aria-current='page'],
+/* The settings' list marks its page quietly, as in the sketch (owner 18.12): not here. */
+html[data-material='glass'] .k-dock-cell[aria-current='page'],
 html[data-material='glass'] .k-seg-item.is-on,
 html[data-material='glass'] .k-chip-btn[aria-pressed='true'] {
     background: var(--seg-on-bg);

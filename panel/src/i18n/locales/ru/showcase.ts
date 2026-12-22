@@ -6,9 +6,9 @@ export default {
     hide: 'Скрыть витрину',
     hideShort: 'Скрыть',
 
-    headStation: 'Сделайте Алису умнее — и попробуйте',
-    headComputer: 'Подключите ИИ — и попробуйте',
-    headSwitch: 'Пусть отвечает ваш ИИ — и попробуйте',
+    headStation: 'Сделайте Алису умнее и попробуйте',
+    headComputer: 'Подключите ИИ и попробуйте',
+    headSwitch: 'Дайте ответить вашему ИИ и попробуйте',
     headTry: 'С чего начать',
     headDone: (done: number, all: number) => `С чего начать · ${done} из ${all} готово`,
     headOf: (at: number, all: number) => `${at} из ${all}`,

@@ -5,7 +5,7 @@
   "hub": "hub",
   "panel": "tableau de bord",
   "speaker": "enceinte",
-  "desk": "bureau",
+  "desk": "Desk",
   "widget": "widget",
   "app": "application",
   "home": "maison",
@@ -25,5 +25,7 @@
   "connection": "connexion",
   "skill": "compétence",
   "memory": "mémoire",
-  "set (of skills)": "ensemble"
+  "set (of skills)": "ensemble",
+  "Deevi": "Deevi",
+  "desktop": "bureau"
 }

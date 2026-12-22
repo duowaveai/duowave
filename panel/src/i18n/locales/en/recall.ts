@@ -83,15 +83,14 @@ const en: Translation<typeof ru> = {
     statHome: 'Home',
     statHomeAbout: 'People, pets, rooms and habits.',
     statPersonal: 'The characters’ own',
-    statPersonalAbout: 'Opinions and impressions. The diary comes with the next stage.',
+    statPersonalAbout: 'Opinions, impressions and the diary.',
     statTalks: 'Talks',
     statTalksAbout: 'Kept word for word for 7 days, then only the gist stays.',
     usedTitle: 'Space',
     usedOf: (used: string, limit: string) => `${used} of ${limit}`,
     usedPercent: (share: string) => `${share} % taken`,
     outTitle: 'What leaves the home',
-    outText:
-        'Memory itself sends nothing out. The records are kept at your home, and a talk goes where it always goes, to the model of the answers. Going over talks, search by meaning and the reflection come with the next stages, and here you will see what they give to whom.',
+    outText: 'Memory itself sends nothing out. The records are kept at your home. A talk goes to the model of the answers, as always, and the night work to the memory model. You pick it on the «Settings» tab.',
 
     newTitle: 'New',
     wholeHouse: 'The whole home',
@@ -105,7 +104,7 @@ const en: Translation<typeof ru> = {
     undo: 'Undo',
 
     eyesTitle: 'Through the character’s eyes',
-    eyesAbout: 'This always stands in the prompt of the one who answers now. This it knows for sure, the rest it finds by the question.',
+    eyesAbout: 'This is always in the prompt of whoever answers now. The character knows it for sure and finds the rest when asked.',
     eyesEmpty: 'Empty for now. Nothing goes into the prompt.',
     eyesPercent: (share: number) => `The prompt is ${share} % full`,
     eyesCount: (items: number, maxItems: number, tokens: number, maxTokens: number) =>

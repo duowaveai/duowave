@@ -111,6 +111,7 @@ mod tests {
                 Ok(Heard {
                     text: "привет мир".into(),
                     language: language.map(str::to_string),
+                    language_by: None,
                     words: vec![
                         crate::speech::asr::HeardWord { word: "привет".into(), start: 0.1, end: length / 2.0 },
                         crate::speech::asr::HeardWord {

@@ -30,7 +30,7 @@
   "computer_has_no": "Máy tính chưa có giọng nói riêng: hãy chọn một giọng trong «Giọng nói».",
   "checking_whether_i": "Đang kiểm tra xem tôi có nghe thấy mình không. Một, hai, ba.",
   "microphone_gave_no": "Micrô không có âm thanh trong lúc kiểm tra: hãy kiểm tra quyền truy cập micrô rồi thử lại.",
-  "i_could_not": "Tôi không thể trả lời. Chi tiết có trong Bảng điều khiển.",
+  "i_could_not": "Tôi không trả lời được. Chi tiết nằm trong Đoạn chat.",
   "speaker": "loa",
   "this_gateway_has": "Cổng này không có tai: máy tính tự nghe và tự nói trong Ứng dụng DuoWave trên Mac.",
   "there_is_no_such": "Không có cách giữ phím như vậy.",
@@ -98,5 +98,6 @@
   "no_such_ability": "Không có khả năng này: {what}",
   "this_computer_no": "Máy tính này không còn cho Ngôi nhà bàn phím nữa.",
   "midi_file_is": "Tệp MIDI quá lớn.",
-  "computer_s_ear": "âm thanh tai của máy tính chưa sẵn sàng: hãy thử lại sau một giây"
+  "computer_s_ear": "âm thanh tai của máy tính chưa sẵn sàng: hãy thử lại sau một giây",
+  "no_talk_session": "Hiện không có cuộc trò chuyện nào đang diễn ra."
 }

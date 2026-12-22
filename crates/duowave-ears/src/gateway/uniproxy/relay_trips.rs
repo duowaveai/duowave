@@ -293,6 +293,7 @@ mod tests {
                 text: start.text,
                 partial: None,
                 answer: None,
+                voice: None,
                 capability: None,
                 executor: None,
                 steps: Vec::new(),

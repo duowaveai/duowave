@@ -6,6 +6,7 @@
 // «Ход работы» показывает, что агент делает с черновиком сейчас и делал раньше — и по просьбе голосом у колонки.
 // Поставленный виджет стола встаёт и на стол.
 
+import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import {
@@ -37,10 +38,11 @@ import { PanelPlugin, onRegistryChange, registerPlugin, registeredPlugins, unreg
 import { currentTheme, setTheme, useTheme } from '../shell/theme';
 // Поставили примеренную тему — выбор переходит на неё (слушает перемены мастерской).
 import '../shell/theme-apply';
+import '../kit/areas/workshop.css';
 import { Theme, normalizeTheme } from '../shell/themes';
 import { deskActions } from '../shell/widgets';
 import { timeAgo } from '../time';
-import { KPlus } from '../kit/icons';
+import { KBackIcon, KPlus } from '../kit/icons';
 import {
     Badge,
     Button,
@@ -57,19 +59,20 @@ import {
     Row,
     RowGroup,
     Section,
-    Segments,
     Select,
     StatusDot,
     TextArea,
 } from '../kit/parts';
 import { Sheet, SkeletonRows, WinSection } from '../ui/sheet';
 import { locale, tr } from '../i18n';
+import { modelName } from './model-name';
 import { VIA } from '../via';
 import { RightsLines } from '../ui/rights-lines';
 import { ask as confirmAsk } from '../ui/confirm';
 import { pushDraft, stationInstall, stationPlan, stationTrial, stationVersion } from './to-station';
 import { DraftWidgetPreview, mayRunDraft } from './widget-agent';
 import { DraftCardPreview } from '../cards/draft-card';
+import { DraftPicker, DraftRows, draftStage } from './workshop-drafts';
 import { HistoryCard, HistoryRoomLine } from './history';
 import { CodeEditor } from '../ui/code-editor';
 import { byMode, device, examplePhrase } from '../words';
@@ -110,7 +113,7 @@ function takeTeaching(draft: string): string {
 }
 
 /** Черновики и новый черновик. */
-function DraftList({ drafts, onOpen, onMade }: { drafts: DraftView[]; onOpen: (id: string) => void; onMade: (draft: DraftView) => void }) {
+function DraftList({ drafts, onOpen, onMade, rows = true }: { drafts: DraftView[]; onOpen: (id: string) => void; onMade: (draft: DraftView) => void; rows?: boolean }) {
     const linked = useLinkedItem('skills', 'workshop');
     const theme = useTheme();
     // «Вид пульта» → «Сделать свою тему»: форма темы сразу, на основе выбранной.
@@ -150,34 +153,51 @@ function DraftList({ drafts, onOpen, onMade }: { drafts: DraftView[]; onOpen: (i
             setBusy(false);
         }
     };
-    const kindWord = (draft: DraftView): string => (draft.kind === 'theme' ? tr.workshop.kindTheme : tr.workshop.kindPlugin);
+    const faceWord = (draft: DraftView): string => {
+        if (draft.kind === 'theme' || draft.meta.kind === 'theme') return tr.drafts.faceTheme;
+        if (draft.meta.kind === 'game') return tr.drafts.faceGame;
+        if (draft.meta.kind === 'skill') return tr.drafts.faceSkill;
+        if (draft.meta.kind === 'widget') return tr.drafts.faceWidget;
+        return tr.workshop.kindPlugin;
+    };
     // The list of drafts with the kit (docs/plans/one-interface.md, stage 9): the page's title and line, framed rows that
     // open a draft, the new draft's buttons under them; the form of a new draft in a frame of its own.
     return (
         <>
             <PageHead title={tr.workshop.title} lead={tr.workshop.draftsAbout} />
-            <Section title={tr.workshop.drafts} aside={drafts.length > 0 ? String(drafts.length) : undefined}>
-                {drafts.length === 0 ? (
+            <Section title={rows ? tr.workshop.drafts : tr.workshop.ideNew} aside={rows && drafts.length > 0 ? String(drafts.length) : undefined}>
+                {!rows ? null : drafts.length === 0 ? (
                     <p class="k-sub">{tr.workshop.draftsEmpty}</p>
                 ) : (
                     <RowGroup>
-                        {drafts.map((draft) => (
-                            <Row
-                                key={draft.id}
-                                title={
-                                    <span class="k-win-x-item-title">
-                                        {draft.title ?? draft.id}
-                                        <Chip>{kindWord(draft)}</Chip>
-                                        {draft.trial && <span class="k-chip k-win-x-chip-agent">{tr.workshop.pillTrial}</span>}
-                                        {draft.problems.length > 0 && <span class="k-chip k-win-x-chip-danger">{tr.workshop.manifestBroken}</span>}
-                                    </span>
-                                }
-                                sub={[draft.id, draft.version && tr.workshop.draftVersion(draft.version), draft.installed ? tr.workshop.installedVersion(draft.installed) : tr.workshop.notInstalledShort]
-                                    .filter(Boolean)
-                                    .join(' · ')}
-                                onClick={() => onOpen(draft.id)}
-                            />
-                        ))}
+                        {drafts.map((draft) => {
+                            // What was asked and where the draft is now (owner 19.12): the words, not the id.
+                            const stage = draftStage(draft);
+                            const version = [draft.version && tr.workshop.draftVersion(draft.version), draft.installed ? tr.workshop.installedVersion(draft.installed) : tr.workshop.notInstalledShort]
+                                .filter(Boolean)
+                                .join(' · ');
+                            return (
+                                <Row
+                                    key={draft.id}
+                                    title={
+                                        <span class="k-win-x-item-title">
+                                            {draft.title ?? draft.id}
+                                            <Chip>{faceWord(draft)}</Chip>
+                                            {draft.trial && <span class="k-chip k-win-x-chip-agent">{tr.workshop.pillTrial}</span>}
+                                            {draft.problems.length > 0 && <span class="k-chip k-win-x-chip-danger">{tr.workshop.manifestBroken}</span>}
+                                        </span>
+                                    }
+                                    sub={draft.meta.asked ? <span class="k-workshop-asked" title={version}>{draft.meta.asked}</span> : version}
+                                    value={
+                                        <span class={`k-workshop-stage is-${stage.tone}`}>
+                                            <i aria-hidden="true" />
+                                            {stage.word}
+                                        </span>
+                                    }
+                                    onClick={() => onOpen(draft.id)}
+                                />
+                            );
+                        })}
                     </RowGroup>
                 )}
                 {making ? (
@@ -220,12 +240,12 @@ function DraftList({ drafts, onOpen, onMade }: { drafts: DraftView[]; onOpen: (i
                     </div>
                 ) : (
                     <div class="k-win-x-actions">
-                        <Button kind="dark" icon={<KPlus size={16} />} onClick={() => setMaking('plugin')}>
+                        <Button size="sm" kind="dark" icon={<KPlus size={16} />} onClick={() => setMaking('plugin')}>
                             {tr.workshop.newPlugin}
                         </Button>
-                        <Button onClick={() => setMaking('quiz')}>{tr.workshop.quizButton}</Button>
-                        <Button onClick={() => setMaking('theme')}>{tr.workshop.newThemeButton}</Button>
-                        <Button onClick={() => setMaking('openapi')}>{tr.workshop.fromApiButton}</Button>
+                        <Button size="sm" onClick={() => setMaking('quiz')}>{tr.workshop.quizButton}</Button>
+                        <Button size="sm" onClick={() => setMaking('theme')}>{tr.workshop.newThemeButton}</Button>
+                        <Button size="sm" onClick={() => setMaking('openapi')}>{tr.workshop.fromApiButton}</Button>
                     </div>
                 )}
                 {error && (
@@ -858,7 +878,7 @@ function AgentModelSheet({ current, onSaved, onClose }: { current: WorkshopAgent
         <Sheet title={tr.workshop.modelSheetTitle} about={tr.workshop.modelSheetAbout} onClose={onClose} footer={buttons}>
             <p class="k-lead">{tr.workshop.modelHint}</p>
             <Choices label={tr.workshop.modelGroupLabel}>
-                <ChoiceCard selected={!own} onClick={() => setOwn(false)} title={tr.workshop.likeBrain} sub={smart ? tr.workshop.smartProfileWith(smart.model, smart.title) : tr.workshop.smartProfile} />
+                <ChoiceCard selected={!own} onClick={() => setOwn(false)} title={tr.workshop.likeBrain} sub={smart ? tr.workshop.smartProfileWith(modelName(smart.model), smart.title) : tr.workshop.smartProfile} />
                 <ChoiceCard
                     selected={own}
                     disabled={ownLocked}
@@ -1244,7 +1264,7 @@ function AgentChat({ draft, onChanged }: { draft: string; onChanged: () => void 
                     <RowGroup>
                         <Row
                             compact
-                            title={answers ? `${answers.model} · ${answers.title}` : tr.workshop.modelNotChosen}
+                            title={answers ? `${modelName(answers.model)} · ${answers.title}` : tr.workshop.modelNotChosen}
                             sub={model.choice ? tr.workshop.modelOwn : tr.workshop.modelLikeBrain}
                             end={
                                 <Button size="sm" disabled={busy} onClick={() => setPicking(true)}>
@@ -1294,8 +1314,10 @@ function AgentChat({ draft, onChanged }: { draft: string; onChanged: () => void 
 }
 
 /** Черновик открыт: что с ним, файлы, песочница, версии, журнал, агент. */
-function Workbench({ id, onClose, onListChanged }: { id: string; onClose: () => void; onListChanged: () => void }) {
+function Workbench({ id, list, onClose, onListChanged }: { id: string; list: (rest: ComponentChildren) => ComponentChildren; onClose: () => void; onListChanged: () => void }) {
     const panel = usePanel();
+    /** The tab at the right: the agent at first; «Проверить» and «Показать виджет» turn to their own. */
+    const [side, setSide] = useState<IdeTab>('agent');
     // Перемены шлюза — не чаще раза в 0,4 с: каждый шаг агента — перемена, а перечитывать черновик — четыре запроса.
     const version = useSettledVersion();
     const theme = useTheme();
@@ -1576,169 +1598,51 @@ function Workbench({ id, onClose, onListChanged }: { id: string; onClose: () => 
         label: name,
         badge: name === path && dirty ? <Badge dot label={tr.workshop.unsavedLabel} /> : undefined,
     }));
-    // The draft with the kit (docs/plans/one-interface.md, stage 9): the title and its state as a page head, the actions
-    // as buttons (the dark one installs), then sections with grey captions. The code editor stays as it is. «Удалить
-    // черновик» is a red row under «Опасное» at the end, as on the boards.
+    // The draft as in an editor (owner 19.12): at the left the drafts and this one's files, in the middle the toolbar,
+    // the file's tab, the code and a status line, at the right the agent, the sandbox, the check, the history and the
+    // log as tabs. «Удалить черновик» stays at the bottom of the left column.
+    const tabs: Array<{ id: IdeTab; label: string }> = [
+        { id: 'agent', label: tr.workshop.ideAgent },
+        ...(plugin || widgetShown > 0 ? [{ id: 'sandbox' as IdeTab, label: tr.workshop.sandbox }] : []),
+        { id: 'check', label: tr.workshop.ideCheck },
+        { id: 'history', label: tr.workshop.ideHistory },
+        ...(draft?.installed && plugin ? [{ id: 'journal' as IdeTab, label: tr.workshop.ideJournal }] : []),
+    ];
+    const shownTab = tabs.some((tab) => tab.id === side) ? side : 'agent';
+    const lineCount = content.split('\n').length;
     return (
         <>
-            <div class="k-win-x-head">
-                <PageHead title={draft?.title ?? id} lead={status} />
-                <Button kind="ghost" onClick={() => void mayLeave().then((ok) => ok && onClose())}>
-                    {tr.workshop.toDrafts}
-                </Button>
-            </div>
-            {helperStation && plugin && <p class="k-sub">{tr.workshop.writtenHere}</p>}
-            {draft?.problems.map((problem) => (
-                <p key={problem} class="k-win-x-line is-error">
-                    {problem}
-                </p>
-            ))}
-            {draft?.trial && <TrialBanner draft={draft} busy={busy} onEnd={(keep) => void endTrial(keep)} />}
-            <div class="k-win-x-actions">
-                {helperStation && plugin ? (
+            <aside class="k-ide-side">
+                {list(
                     <>
-                        <Button kind="dark" busy={busy === 'ask'} disabled={!!busy && busy !== 'ask'} onClick={() => void askStation(false)}>
-                            {tr.workshop.installOnSpeaker}
-                        </Button>
-                        <Button busy={busy === 'ask-trial'} disabled={!!busy && busy !== 'ask-trial'} onClick={() => void askStation(true)}>
-                            {tr.workshop.trialOnSpeaker}
-                        </Button>
-                        <Button disabled={!!busy} onClick={() => void ask(false)}>
-                            {tr.workshop.installOnComputer}
-                        </Button>
-                    </>
-                ) : (
-                    <>
-                        <Button kind="dark" busy={busy === 'ask'} disabled={!!busy && busy !== 'ask'} onClick={() => void ask(false)}>
-                            {tr.workshop.installEllipsis}
-                        </Button>
-                        {plugin && !draft?.trial && (
-                            <Button busy={busy === 'ask-trial'} disabled={!!busy && busy !== 'ask-trial'} onClick={() => void ask(true)}>
-                                {byMode(tr.workshop.trialEllipsisSpeaker, tr.workshop.trialEllipsisVoice)}
-                            </Button>
-                        )}
-                    </>
-                )}
-                <Button busy={busy === 'check'} disabled={!!busy && busy !== 'check'} onClick={() => void act('check', async () => (await saveNow(), setCheck(await api.checkDraft(id))))}>
-                    {tr.workshop.check}
-                </Button>
-                {!plugin &&
-                    (previewing ? (
-                        <Button onClick={endPreview}>{tr.workshop.untryTheme}</Button>
-                    ) : (
-                        <Button busy={busy === 'preview'} disabled={!!busy && busy !== 'preview'} onClick={() => void preview()}>
-                            {tr.workshop.tryTheme}
-                        </Button>
+                <div class="k-ide-files">
+                    <div class="k-ide-cap">{tr.workshop.filesTitle}</div>
+                    {fileItems.map((item) => (
+                        <button
+                            key={item.id}
+                            type="button"
+                            class={`k-ide-file${item.id === path ? ' is-on' : ''}`}
+                            aria-current={item.id === path ? 'true' : undefined}
+                            onClick={() => item.id !== path && void pickFile(item.id)}
+                        >
+                            <i class={`k-ide-ext is-${extOf(item.id)}`} aria-hidden="true" />
+                            <span>{item.id}</span>
+                            {item.id === path && dirty && <b class="k-ide-dirty" title={tr.workshop.unsavedLabel} />}
+                        </button>
                     ))}
-                {plugin && (
-                    <Button
-                        disabled={!!busy}
-                        onClick={() =>
-                            void act('widget', async () => {
-                                await saveNow();
-                                // panel.js работает в своём окошке, без прав пульта; карточку рисует сам пульт.
-                                if (hasPanel) {
-                                    const code = await mayRunDraft(id);
-                                    if (code === null) return;
-                                    setApproved(code);
-                                }
-                                setWidgetShown((n) => n + 1);
-                            })
-                        }
-                    >
-                        {widgetShown ? tr.workshop.showAgain : tr.workshop.showWidget}
-                    </Button>
-                )}
-            </div>
-            {widgetShown > 0 &&
-                (hasPanel ? (
-                    <DraftWidgetPreview id={id} nonce={widgetShown} code={approved} />
-                ) : (
-                    <DraftCardPreview id={id} nonce={widgetShown} trying={{ example: false }} fallback={<p class="k-sub">{tr.workshop.noCardNoWindow}</p>} />
-                ))}
-            {check && <CheckLines report={check} />}
-            {note && (
-                <p class={`k-win-x-line ${note.ok ? 'is-text' : 'is-error'}`} role="status">
-                    {note.ok && <StatusDot tone="ok" />}
-                    {note.text}
-                </p>
-            )}
-            {error && (
-                <Note tone="danger">
-                    <span role="alert">{error}</span>
-                </Note>
-            )}
-
-            <AgentLog key={id} id={id} title={draft?.title ?? id} />
-
-            <Section title={tr.workshop.filesTitle} aside={dirty ? tr.workshop.unsaved : tr.workshop.savedState}>
-                <div class="k-win-x-files">
-                    <Segments<string> role="group" size="sm" label={tr.workshop.filesLabel} value={path} onChange={(file) => file !== path && void pickFile(file)} items={fileItems} />
                     {plugin &&
                         ['backend.js', 'panel.js']
                             .filter((file) => file !== path && !files.some((entry) => entry.path === file))
                             .map((file) => (
-                                <Button key={file} kind="ghost" size="sm" icon={<KPlus size={16} />} onClick={() => void pickFile(file, true)}>
-                                    {file}
-                                </Button>
+                                <button key={file} type="button" class="k-ide-file is-new" onClick={() => void pickFile(file, true)}>
+                                    <KPlus size={14} />
+                                    <span>{file}</span>
+                                </button>
                             ))}
                 </div>
-                <CodeEditor
-                    value={content}
-                    path={path}
-                    rows={rows}
-                    onInput={setContent}
-                    onKeyDown={(e) => {
-                        if (e.key === 's' && (e.metaKey || e.ctrlKey)) {
-                            e.preventDefault();
-                            if (!busy && dirty) void save();
-                        }
-                    }}
-                />
-                <div class="k-win-x-actions">
-                    <Button kind="dark" busy={busy === 'save'} disabled={(!!busy && busy !== 'save') || !dirty} onClick={() => void save()}>
-                        {tr.workshop.savePath(path)}
-                    </Button>
-                    {dirty && (
-                        <Button disabled={!!busy} onClick={() => setContent(saved)}>
-                            {tr.workshop.revert}
-                        </Button>
-                    )}
-                </div>
-            </Section>
-
-            {plugin && <Sandbox id={id} manifest={manifest} exports={exports} />}
-
-            {installed && draft?.trial && <VersionsCard entry={installed} busy={busy} trial onRollback={rollback} />}
-
-            <HistoryCard
-                id={id}
-                mode="draft"
-                onChanged={() => {
-                    void readDraft();
-                    void readJournal();
-                    onListChanged();
-                }}
-            />
-
-            {draft?.installed && plugin && (
-                <Section
-                    title={tr.workshop.journalTitle}
-                    aside={
-                        <Button kind="ghost" size="sm" onClick={() => void readJournal()}>
-                            {tr.workshop.refresh}
-                        </Button>
-                    }
-                >
-                    {journal.length === 0 ? <p class="k-sub">{tr.workshop.journalQuiet}</p> : <LogLines lines={journal} />}
-                    {journal.length > 0 && <p class="k-small">{tr.workshop.journalLast(timeAgo(journal[journal.length - 1].at))}</p>}
-                </Section>
-            )}
-
-            <AgentChat draft={id} onChanged={() => void readDraft().then(() => (content === saved ? readFile(path) : readManifestFile()))} />
-
-            <Section title={tr.ui.danger} group>
-                <DangerRow
+                <button
+                    type="button"
+                    class="k-ide-delete"
                     disabled={!!busy}
                     onClick={async () =>
                         (await confirmAsk({ title: tr.workshop.deleteTitle, text: tr.workshop.deleteText, ok: tr.workshop.deleteOk, danger: true })) &&
@@ -1750,15 +1654,210 @@ function Workbench({ id, onClose, onListChanged }: { id: string; onClose: () => 
                     }
                 >
                     {tr.workshop.deleteDraft}
-                </DangerRow>
-            </Section>
+                </button>
+                    </>,
+                )}
+            </aside>
+
+            <main class="k-ide-main">
+                <div class="k-ide-bar">
+                    <div class="k-ide-name">
+                        <b>{draft?.title ?? id}</b>
+                        <span>{status}</span>
+                    </div>
+                    <div class="k-ide-acts">
+                        <Button size="sm" busy={busy === 'check'} disabled={!!busy && busy !== 'check'} onClick={() => void act('check', async () => (await saveNow(), setCheck(await api.checkDraft(id)), setSide('check')))}>
+                            {tr.workshop.check}
+                        </Button>
+                        {!plugin &&
+                            (previewing ? (
+                                <Button size="sm" onClick={endPreview}>{tr.workshop.untryTheme}</Button>
+                            ) : (
+                                <Button size="sm" busy={busy === 'preview'} disabled={!!busy && busy !== 'preview'} onClick={() => void preview()}>
+                                    {tr.workshop.tryTheme}
+                                </Button>
+                            ))}
+                        {plugin && (
+                            <Button
+                                size="sm"
+                                disabled={!!busy}
+                                onClick={() =>
+                                    void act('widget', async () => {
+                                        await saveNow();
+                                        // panel.js работает в своём окошке, без прав пульта; карточку рисует сам пульт.
+                                        if (hasPanel) {
+                                            const code = await mayRunDraft(id);
+                                            if (code === null) return;
+                                            setApproved(code);
+                                        }
+                                        setWidgetShown((n) => n + 1);
+                                        setSide('sandbox');
+                                    })
+                                }
+                            >
+                                {widgetShown ? tr.workshop.showAgain : tr.workshop.showWidget}
+                            </Button>
+                        )}
+                        {helperStation && plugin ? (
+                            <>
+                                <Button size="sm" disabled={!!busy} onClick={() => void ask(false)}>
+                                    {tr.workshop.installOnComputer}
+                                </Button>
+                                <Button size="sm" busy={busy === 'ask-trial'} disabled={!!busy && busy !== 'ask-trial'} onClick={() => void askStation(true)}>
+                                    {tr.workshop.trialOnSpeaker}
+                                </Button>
+                                <Button size="sm" kind="dark" busy={busy === 'ask'} disabled={!!busy && busy !== 'ask'} onClick={() => void askStation(false)}>
+                                    {tr.workshop.installOnSpeaker}
+                                </Button>
+                            </>
+                        ) : (
+                            <>
+                                {plugin && !draft?.trial && (
+                                    <Button size="sm" busy={busy === 'ask-trial'} disabled={!!busy && busy !== 'ask-trial'} onClick={() => void ask(true)}>
+                                        {byMode(tr.workshop.trialEllipsisSpeaker, tr.workshop.trialEllipsisVoice)}
+                                    </Button>
+                                )}
+                                <Button size="sm" kind="dark" busy={busy === 'ask'} disabled={!!busy && busy !== 'ask'} onClick={() => void ask(false)}>
+                                    {tr.workshop.installEllipsis}
+                                </Button>
+                            </>
+                        )}
+                    </div>
+                </div>
+                {(helperStation && plugin) || draft?.trial || (draft?.problems.length ?? 0) > 0 || note || error ? (
+                    <div class="k-ide-notes">
+                        {helperStation && plugin && <p class="k-sub">{tr.workshop.writtenHere}</p>}
+                        {draft?.problems.map((problem) => (
+                            <p key={problem} class="k-win-x-line is-error">
+                                {problem}
+                            </p>
+                        ))}
+                        {draft?.trial && <TrialBanner draft={draft} busy={busy} onEnd={(keep) => void endTrial(keep)} />}
+                        {note && (
+                            <p class={`k-win-x-line ${note.ok ? 'is-text' : 'is-error'}`} role="status">
+                                {note.ok && <StatusDot tone="ok" />}
+                                {note.text}
+                            </p>
+                        )}
+                        {error && (
+                            <Note tone="danger">
+                                <span role="alert">{error}</span>
+                            </Note>
+                        )}
+                    </div>
+                ) : null}
+                <div class="k-ide-tabs" role="tablist" aria-label={tr.workshop.filesLabel}>
+                    <span class="k-ide-tab is-on" role="tab" aria-selected="true">
+                        <i class={`k-ide-ext is-${extOf(path)}`} aria-hidden="true" />
+                        {path}
+                        {dirty && <b class="k-ide-dirty" title={tr.workshop.unsavedLabel} />}
+                    </span>
+                </div>
+                <div class="k-ide-code">
+                    <CodeEditor
+                        numbers
+                        value={content}
+                        path={path}
+                        rows={rows}
+                        onInput={setContent}
+                        onKeyDown={(e) => {
+                            if (e.key === 's' && (e.metaKey || e.ctrlKey)) {
+                                e.preventDefault();
+                                if (!busy && dirty) void save();
+                            }
+                        }}
+                    />
+                </div>
+                <div class="k-ide-status">
+                    <span class={dirty ? 'is-dirty' : undefined}>{dirty ? tr.workshop.unsaved : tr.workshop.savedState}</span>
+                    <span>{tr.workshop.ideLines(lineCount)}</span>
+                    <span class="k-ide-key">{tr.workshop.ideSaveKey}</span>
+                    <span class="k-ide-grow" />
+                    {dirty && (
+                        <Button size="sm" kind="ghost" disabled={!!busy} onClick={() => setContent(saved)}>
+                            {tr.workshop.revert}
+                        </Button>
+                    )}
+                    <Button size="sm" kind="dark" busy={busy === 'save'} disabled={(!!busy && busy !== 'save') || !dirty} onClick={() => void save()}>
+                        {tr.workshop.save}
+                    </Button>
+                </div>
+            </main>
+
+            <aside class="k-ide-panel">
+                <div class="k-ide-ptabs" role="tablist">
+                    {tabs.map((tab) => (
+                        <button key={tab.id} type="button" role="tab" aria-selected={tab.id === shownTab} class={`k-ide-ptab${tab.id === shownTab ? ' is-on' : ''}`} onClick={() => setSide(tab.id)}>
+                            {tab.label}
+                        </button>
+                    ))}
+                </div>
+                <div class="k-ide-pbody">
+                    {shownTab === 'agent' && (
+                        <>
+                            <AgentLog key={id} id={id} title={draft?.title ?? id} />
+                            <AgentChat draft={id} onChanged={() => void readDraft().then(() => (content === saved ? readFile(path) : readManifestFile()))} />
+                        </>
+                    )}
+                    {shownTab === 'sandbox' && (
+                        <>
+                            {widgetShown > 0 &&
+                                (hasPanel ? (
+                                    <DraftWidgetPreview id={id} nonce={widgetShown} code={approved} />
+                                ) : (
+                                    <DraftCardPreview id={id} nonce={widgetShown} trying={{ example: false }} fallback={<p class="k-sub">{tr.workshop.noCardNoWindow}</p>} />
+                                ))}
+                            {plugin && <Sandbox id={id} manifest={manifest} exports={exports} />}
+                        </>
+                    )}
+                    {shownTab === 'check' && (check ? <CheckLines report={check} /> : <p class="k-sub">{tr.workshop.ideCheckEmpty}</p>)}
+                    {shownTab === 'history' && (
+                        <>
+                            {installed && draft?.trial && <VersionsCard entry={installed} busy={busy} trial onRollback={rollback} />}
+                            <HistoryCard
+                                id={id}
+                                mode="draft"
+                                onChanged={() => {
+                                    void readDraft();
+                                    void readJournal();
+                                    onListChanged();
+                                }}
+                            />
+                        </>
+                    )}
+                    {shownTab === 'journal' && (
+                        <>
+                            <div class="k-ide-prow">
+                                <span class="k-small">{journal.length > 0 ? tr.workshop.journalLast(timeAgo(journal[journal.length - 1].at)) : tr.workshop.journalQuiet}</span>
+                                <Button kind="ghost" size="sm" onClick={() => void readJournal()}>
+                                    {tr.workshop.refresh}
+                                </Button>
+                            </div>
+                            {journal.length > 0 && <LogLines lines={journal} />}
+                        </>
+                    )}
+                </div>
+            </aside>
 
             {plan && <InstallSheet plan={plan.plan} trial={plan.trial} busy={busy} onInstall={() => void doInstall()} onTrial={(minutes) => void doTrial(minutes)} onClose={() => setPlan(null)} />}
         </>
     );
 }
 
-/** Вкладка «Мастерская» раздела «Плагины». */
+type IdeTab = 'agent' | 'sandbox' | 'check' | 'history' | 'journal';
+
+/** The kind of a file by its name, for its small colour mark in the tree. */
+function extOf(path: string): string {
+    if (path.endsWith('.json')) return 'json';
+    if (path.endsWith('.js') || path.endsWith('.ts')) return 'js';
+    if (path.endsWith('.md')) return 'md';
+    if (path.endsWith('.css')) return 'css';
+    if (path.endsWith('.html')) return 'html';
+    return 'other';
+}
+
+/** «Мастерская»: an editor's window (owner 19.12). The drafts at the left; an open draft fills the rest, without one the
+ * middle tells how to start a new one and where the apps' history is. */
 export function WorkshopScreen() {
     const version = useSettledVersion();
     const linked = useLinkedItem('skills', 'workshop');
@@ -1776,24 +1875,38 @@ export function WorkshopScreen() {
         if (isAdmin()) void read();
     }, [version]);
     if (!isAdmin()) return <Note>{tr.workshop.adminOnly}</Note>;
+    const pick = (id: string) => id !== linked.item && void mayLeave().then((ok) => ok && linked.open(id));
+    const fresh = () => void mayLeave().then((ok) => ok && linked.close());
+    // Variant Б of 19.12: with a draft open, the draft on top and the list behind it; without one, the list itself.
+    const list = (rest: ComponentChildren) => (
+        <DraftPicker drafts={drafts ?? []} open={linked.item ?? ''} onOpen={pick} onNew={fresh}>
+            {rest}
+        </DraftPicker>
+    );
     return (
-        <>
-            {error && (
-                <Note tone="danger">
-                    <span role="alert">{error}</span>
-                </Note>
-            )}
+        <div class={`k-ide${linked.item ? '' : ' is-empty'}`}>
             {linked.item ? (
-                <Workbench id={linked.item} onClose={linked.close} onListChanged={() => void read()} />
+                <Workbench key={linked.item} id={linked.item} list={list} onClose={linked.close} onListChanged={() => void read()} />
             ) : (
                 <>
-                    <DraftList drafts={drafts ?? []} onOpen={(id) => linked.open(id)} onMade={(draft) => (void read(), linked.open(draft.id))} />
-                    <Section title={tr.workshop.historyTitle}>
-                        <p class="k-sub">{tr.workshop.historyAbout}</p>
-                        <HistoryRoomLine titled />
-                    </Section>
+                    <aside class="k-ide-side">
+                        <DraftRows drafts={drafts ?? []} open={null} onOpen={pick} onNew={fresh} />
+                    </aside>
+                    <main class="k-ide-main k-ide-welcome">
+                        {error && (
+                            <Note tone="danger">
+                                <span role="alert">{error}</span>
+                            </Note>
+                        )}
+                        <DraftList rows={false} drafts={drafts ?? []} onOpen={(id) => linked.open(id)} onMade={(draft) => (void read(), linked.open(draft.id))} />
+                        {(drafts?.length ?? 0) > 0 && <p class="k-sub k-ide-pick">{tr.workshop.idePick}</p>}
+                        <Section title={tr.workshop.historyTitle}>
+                            <p class="k-sub">{tr.workshop.historyAbout}</p>
+                            <HistoryRoomLine titled />
+                        </Section>
+                    </main>
                 </>
             )}
-        </>
+        </div>
     );
 }

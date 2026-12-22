@@ -17,6 +17,7 @@ const es: PartialTranslation<typeof ru> = {
     notAFile: 'no es un archivo',
     asks: (id: string, title: string) => `«${id}» pregunta: ${title}`,
     didNotOpen: 'La ventana no se abrió:',
+    tileFailed: 'No se abrió',
 };
 
 export default es;

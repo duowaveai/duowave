@@ -1,6 +1,6 @@
 {
   "language": "tr",
-  "version": 2,
+  "version": 6,
   "format": 1,
   "status": "draft",
   "fold": {
@@ -131,7 +131,7 @@
     ]
   },
   "steer": {
-    "stop": ["dur", "durdur", "yeter", "bu kadar yeter", "iptal", "iptal et", "vazgeç", "kes", "stop", "dur dur"],
+    "stop": ["dur", "durdur", "yeter", "bu kadar yeter", "iptal", "iptal et", "vazgeç", "kes", "stop", "dur dur", "dur ya", "şunu durdur", "dur bakalım", "kes şunu", "orada dur", "hayır dur", "duur", "aramayı durdur", "şimdi dur", "dur artık", "bu kadar dur", "vazgeç kaldıralım", "bırak", "bırak onu", "bırak artık", "bırak artık lütfen", "bırak lütfen", "boş ver", "uğraşma", "uğraşma artık", "yeter artık", "dur dur dur artık", "dur dur dur lütfen", "bu kadar yeter lütfen", "neyse dur", "neyse uğraşma"],
     "status": [
       "ne yapıyorsun",
       "şu an ne yapıyorsun",
@@ -139,8 +139,53 @@
       "ne kadar kaldı",
       "neredesin",
       "nasıl gidiyor",
-      "hangi adımdasın"
+      "hangi adımdasın",
+      "ne kadar sürer",
+      "ne kadar sürecek",
+      "durum",
+      "durum ne",
+      "ne kadar ilerledin",
+      "bittin mi",
+      "nasıl ilerliyor",
+      "neler oluyor",
+      "bitti mi",
+      "neredeyse bitti mi",
+      "nasıl gidiyor şimdi",
+      "neler oluyor şimdi",
+      "ne kadar",
+      "bitti daha mı",
+      "bitti mi şimdi",
+      "bitti daha mı şimdi",
+      "bitti mi ha",
+      "ne kadar ha",
+      "ne kadar şimdi",
+      "ne kadar sürecek şimdi",
+      "şimdi neredesin",
+      "durum ne şimdi",
+      "nasıl gidiyor ha",
+      "nasıl görünüyor bakalım",
+      "bi şey buldun mu",
+      "şu an ne yapıyorsun ha"
     ],
-    "next": ["sonra", "ondan sonra", "bundan sonra", "daha sonra", "sonrasında", "bitince", "bitirince"]
+    "next": ["ondan sonra", "bundan sonra", "daha sonra", "sonrasında", "bitince", "bitirince"],
+    "filler": ["ee", "hmm", "şey", "yani", "hani", "tamam", "lütfen", "artık", "bak", "ıııı", "ımm", "ııhm", "ımmm", "uuuu", "ahh", "oh", "aa", "hey", "of", "e", "hımmm", "hı", "işte"],
+    "nod": ["evet", "he", "hı hı", "tamam", "anladım", "peki", "doğru", "okey", "aynen", "ilginç", "tabii", "tabi", "güzel", "hoş", "kesinlikle", "iyi", "peki o zaman"],
+    "cancel": [
+      "iptal", "iptal et", "iptal et bunu", "iptal et görevi", "iptal et işi", "hepsini iptal et", "iptal edelim",
+      "iptal ediyorum", "dur iptal", "bu işi iptal et", "şunu iptal et", "tamamen iptal et", "onları iptal et",
+      "öldür şunu", "iptal et onu", "görevi iptal et", "bunu iptal et", "komple iptal et", "hayır iptal et",
+      "sadece iptal", "sadece iptal et", "her şeyi iptal et", "onu iptal et", "hayır komple iptal et"
+    ],
+    "resume": [
+      "devam et", "devam", "devam edelim", "devam et kaldığın yerden", "kaldığın yerden devam et", "devam edebilirsin",
+      "bitir bunu", "işe devam et", "geri dön göreve", "devam et işe", "sürdür", "devam etmeye devam et",
+      "devam eder misin", "ilerle", "böyle devam et", "çalışmaya devam et", "onu sürdür", "sadece devam et",
+      "ona geri dön", "göreve devam et", "geri dönelim", "tekrar başla"
+    ],
+    "quiet": [
+      "sus", "sus artık", "sessiz ol", "konuşma", "artık konuşma", "yeter artık konuşma", "bırak konuşmayı", "sessiz",
+      "şşş", "hadi sus", "sus diyorum", "konuşmayı bırak", "sesini kes", "kapa çeneni", "hışşt", "şşt", "çeneni kapa",
+      "konuşmak yok"
+    ]
   }
 }

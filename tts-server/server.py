@@ -368,10 +368,21 @@ class Engines:
         return out
 
 
+# Piper command lines given that were not there, each said in the log once: a rescan asks again and again.
+GONE_PIPERS: set[str] = set()
+
+
 def find_piper(given: str | None) -> str | None:
-    """Piper's command line: the one given, else the environment next to this file (.venv-piper), else PATH."""
+    """Piper's command line: the one given, else this server's own: the environment next to this file (.venv-piper),
+    else PATH. A given one that is gone (its folder removed) falls back to the server's own, so one missing part does
+    not take every Piper voice down (the voice kit, docs/plans/continuous-talk-b9-fixes.md, fix 10)."""
     if given:
-        return shutil.which(given)
+        found = shutil.which(given)
+        if found:
+            return found
+        if given not in GONE_PIPERS:
+            GONE_PIPERS.add(given)
+            log.warning("the Piper given is not there (%s): this server's own is looked for", given)
     for path in (os.path.join(HERE, ".venv-piper", "bin", "piper"), os.path.join(HERE, ".venv-piper", "Scripts", "piper.exe")):
         if os.path.isfile(path):
             return path

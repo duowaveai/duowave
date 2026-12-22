@@ -9,7 +9,7 @@ use axum::Router;
 use tokio::net::TcpListener;
 
 pub use duowave_pc::{
-    calls, capabilities, characters, dictation, helpers, home, home_server, mcp, meetings, models, own_agent,
+    calls, capabilities, characters, dictation, helpers, home, home_server, machine, mcp, meetings, models, own_agent,
     permissions, placement, platform, settings, speech, stations, touch, voice_lab, works,
 };
 
@@ -76,6 +76,17 @@ pub fn own_networks() -> Vec<crate::operations::networks::OwnAddress> {
 /// Whether the gateway runs in a container: its adapters are then the container's, not the machine's.
 pub fn in_container() -> bool {
     stations::connect::station_connect::in_container()
+}
+
+/// This computer's facts for `GET /api/v1/machine` (docs/plans/simpler-hub.md, 6a): the voice lab's reading of it,
+/// the RAM, the free disk where the data is, the battery, the tier, and who installs its updates (`managedBy`).
+pub async fn machine(app: &App) -> Option<serde_json::Value> {
+    let platform = app.pc.voice_lab.platform(false).await;
+    let data_dir = app.config.data_dir.clone().unwrap_or_else(|| std::path::PathBuf::from("data"));
+    let facts = machine::read(&platform, &data_dir).await;
+    let mut value = serde_json::to_value(facts).ok()?;
+    value["managedBy"] = app.updates.status().managed_by.into();
+    Some(value)
 }
 
 /// The computer's services in the gateway.
@@ -730,6 +741,8 @@ impl Computer {
     /// network — a centre, a Turbo, an ear — so another computer finds its home on any port. Never by a pretend
     /// gateway: the home network does not hear of it (docs/plans/pretend-stations.md).
     pub fn announce(&self, app: &App) {
+        // The mark of the ports a Linux firewall was told to let in sits in the state folder.
+        platform::linux_net::set_mark_dir(app.config.skills.state_dir.as_deref());
         if app.config.placement.pretend.is_none() {
             home::announce::start(Provides::provide(app), self.home.clone());
         }
@@ -836,6 +849,8 @@ impl Computer {
     /// inside it.
     pub fn listening(&self, port: u16) {
         self.voice_lab.set_local_port(port);
+        // A Linux firewall is checked for this port (platform/linux_net.rs).
+        platform::linux_net::listening(port);
     }
 }
 
@@ -994,12 +1009,29 @@ pub fn routes(routes: Router<Arc<App>>) -> Router<Arc<App>> {
 
 /// The computer's own parts behind the door of Thinking (thinking/switch.rs): «Управление экраном» hears the phrases
 /// said by its own key (docs/plans/touch.md), and, while it is on, those that begin with «На компьютере …»
-/// (docs/plans/touch-voice.md).
+/// (docs/plans/touch-voice.md) and those «Чутьё»'s `screen` gives it by their meaning (layer 6 of
+/// docs/plans/continuous-talk-b9-fixes.md). The seat is checked for `screen` once it is first on, when it has no check
+/// of the model it stands on.
 fn thinking_parts(app: &App) -> Vec<(&'static str, crate::thinking::Part)> {
     let touch = app.pc.touch.clone();
     let thinking = Arc::new(crate::talk::touch::TouchThinking::new(touch.clone(), &app.talk));
-    let called = Arc::new(move |text: &str| touch.settings().on && crate::talk::touch::called(text).is_some());
-    vec![(crate::talk::touch::PART, crate::thinking::Part { thinking, called: Some(called) })]
+    let called = {
+        let touch = touch.clone();
+        Arc::new(move |text: &str| touch.settings().on && crate::talk::touch::called(text).is_some())
+    };
+    let meant = {
+        // Weak, as the part's thinking holds the layer.
+        let talk = Arc::downgrade(&app.talk);
+        Arc::new(move || {
+            let on = touch.settings().on;
+            if let Some(talk) = talk.upgrade().filter(|_| on) {
+                // The seat's check of `screen`, once the part is on (`first::seat_checks`).
+                talk.seat_check(duowave_brain::sense::Kind::Screen);
+            }
+            on
+        })
+    };
+    vec![(crate::talk::touch::PART, crate::thinking::Part { thinking, called: Some(called), meant: Some(meant) })]
 }
 
 /// Outermost: the link's door for a proxy on this computer (a plain upgrade to /home/v1/link) — the proxy passes the

@@ -143,7 +143,8 @@ fn recognize(session: &mut Session, pcm: &[f32], language: Option<String>, words
             } else {
                 Vec::new()
             },
-            language: if words { transcript.language.clone() } else { None },
+            // The language the model detected: none when it was told one (the engine does not echo a hint back).
+            language: transcript.language.clone().filter(|language| !language.trim().is_empty()),
         },
         // Too short to hear anything (the keep-warm's half second of silence on some models): nothing heard.
         Err(error) if error.kind() == ErrorKind::InputTooShort => {

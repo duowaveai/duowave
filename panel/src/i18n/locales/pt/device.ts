@@ -234,7 +234,7 @@ const device: PartialTranslation<typeof ru> = {
     happenedLead: 'O alto-falante conta de si mesmo mesmo quando o DuoWave nele não responde.',
     retry: 'Tentar de novo',
     voiceSection: 'De quem é a voz que responde',
-    voiceLead: 'A voz com que o alto-falante responde no seu cômodo. Ela é uma só para toda a casa.',
+    voiceLead: 'A voz com que este alto-falante responde no cômodo dele.',
     waitsLead: 'O alto-falante pede para entrar na casa. Deixe-o entrar ou recuse.',
 
     asksTitle: 'Pede para entrar',

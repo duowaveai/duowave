@@ -10,7 +10,7 @@ const tl: PartialTranslation<typeof ru> = {
         const parts: string[] = [];
         if (waiting > 0) parts.push(`${things(waiting)} ${waiting === 1 ? 'naghihintay' : 'naghihintay'} sa iyo`);
         if (running > 0) parts.push(`${waiting > 0 ? (running === 1 ? 'isa' : running) : things(running)} ${running === 1 ? 'tumatakbo' : 'tumatakbo'}`);
-        return parts.length ? `${name}. ${parts.join(', ')}. Buksan ang mga trabaho` : `${name}. Buksan ang mga trabaho`;
+        return parts.length ? `${name}. ${parts.join(', ')}. Mga mabilis na setting` : `${name}. Mga mabilis na setting`;
     },
     waitingWord: (n: number) => (n === 1 ? 'naghihintay sa iyo' : 'naghihintay sa iyo'),
     runningWords: (n: number) => `${n} tumatakbo`,
@@ -50,7 +50,7 @@ const tl: PartialTranslation<typeof ru> = {
             { text: 'Mesa para sa unang gabi', state: 'pending' as const },
             { text: 'Mag-book at magbayad', state: 'pending' as const },
         ],
-        boardLead: 'DiVi',
+        boardLead: 'Deevi',
         boardPerson: 'Lena',
         windows: 'Mga window',
         openWindow: 'Magbukas ng window',
@@ -62,8 +62,8 @@ const tl: PartialTranslation<typeof ru> = {
         confirmTitle: 'Idiskonekta ang Telegram?',
         confirmText: 'Hindi na magsusulat sa iyo ang DuoWave at hindi na kukuha ng mga gawain mula doon. Maaari mo itong ikonekta ulit anumang oras.',
         chips: ['Normal', 'Mas maikli', 'Mas detalyado', 'May biro', 'Mas istrikto'],
-        segments: ['Desktop', 'List', 'Catalog'],
-        filters: ['Lahat', 'Sa desktop', 'Gawa mo'],
+        segments: ['Desk', 'List', 'Catalog'],
+        filters: ['Lahat', 'Nasa Desk', 'Gawa mo'],
         chip: 'widget',
     },
 };

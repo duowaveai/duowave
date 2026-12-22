@@ -1,0 +1,41 @@
+{
+  "ru": {
+    "lines": [
+      {"work": "Отели в Лиссабоне на выходные", "line": "Отели в Лиссабоне собраны: 120 вариантов, 15 отобраны, ищу перелёты.", "pick": "say"},
+      {"work": "Отели в Порту на три ночи", "line": "Нашёл 14 отелей в Порту на 3–5 марта, собираю карточку.", "pick": "say"},
+      {"work": "Виджет погоды для рабочего стола", "line": "Проверка прошла, убираю два замечания.", "pick": "say"},
+      {"work": "Расписание фестиваля по дням", "line": "Расписание второго дня готово, время переведено в местное.", "pick": "say"},
+      {"work": "Цены на билеты в Прагу", "line": "Нашёл цены на апрель.", "pick": "say"},
+      {"work": "Карточка с курсами валют", "line": "Карточка готова, проверка пройдена.", "pick": "say"},
+      {"work": "Снимок дня из космоса", "line": "Der Entwurf ist fertig, die Prüfung lief durch.", "pick": "say"},
+      {"work": "Отели в Лиссабоне на выходные", "line": "Отели с завтраком (14–16.03, 2 гостя):", "pick": "none"},
+      {"work": "Спортзалы рядом", "line": "City Gym — Rua Augusta 21, в центре, дневной абонемент 12 €.", "pick": "none"},
+      {"work": "Рецепт супа", "line": "Обжарьте лук и морковь 3 минуты, добавьте бульон и варите 15 минут.", "pick": "none"},
+      {"work": "Цены на билеты в Прагу", "line": "Ищу цены на перелёт в Прагу на середину апреля.", "pick": "none"},
+      {"work": "Виджет погоды для рабочего стола", "line": "Теперь пишу манифест.", "pick": "none"},
+      {"work": "Отели в Порту на три ночи", "line": "Уточните, нужен ли вам завтрак, — пересчитаю цены.", "pick": "none"},
+      {"work": "Виджет календаря", "line": "Аргументы функции перепутал местами; исправляю.", "pick": "none"},
+      {"work": "Виджет календаря", "line": "Не разрешено настройкой «Что ему можно»: запуск скрипта.", "pick": "none"},
+      {"work": "Наушники подешевле", "line": "Наушники SoundPro — около 1 200 ₽ в официальном магазине, есть доставка.", "pick": "none"},
+      {"work": "Сравнение тарифов связи", "line": "Коротко, как выбрать тариф:", "pick": "none"}
+    ]
+  },
+  "en": {
+    "lines": [
+      {"work": "Hotels in Lisbon for the weekend", "line": "Collected the hotels in Lisbon: 120 found, 15 shortlisted, now looking at flights.", "pick": "say"},
+      {"work": "Gym prices nearby", "line": "Found the prices of five gyms, putting the card together.", "pick": "say"},
+      {"work": "Weather widget for the desk", "line": "The check passed; fixing two small notes.", "pick": "say"},
+      {"work": "Festival schedule by day", "line": "Day two's schedule is ready, the times set to local.", "pick": "say"},
+      {"work": "Flights to Prague", "line": "Found the April fares.", "pick": "say"},
+      {"work": "Picture of the day from space", "line": "Черновик готов, проверка прошла.", "pick": "say"},
+      {"work": "Hotels in Lisbon for the weekend", "line": "Hotels with breakfast (Mar 14–16, 2 guests):", "pick": "none"},
+      {"work": "Gym prices nearby", "line": "City Gym — 21 Augusta St, downtown, a day pass €12.", "pick": "none"},
+      {"work": "Soup recipe", "line": "Fry the onion and the carrot for 3 minutes, add the stock and simmer for 15.", "pick": "none"},
+      {"work": "Flights to Prague", "line": "Let me search the fares for mid-April.", "pick": "none"},
+      {"work": "Weather widget for the desk", "line": "Now writing the manifest.", "pick": "none"},
+      {"work": "Hotels in Porto for three nights", "line": "Tell me if you need breakfast and I'll count the prices again.", "pick": "none"},
+      {"work": "Calendar widget", "line": "I swapped the function's arguments; fixing it.", "pick": "none"},
+      {"work": "Cheaper headphones", "line": "SoundPro headphones, about $15 at the official store, with delivery.", "pick": "none"}
+    ]
+  }
+}

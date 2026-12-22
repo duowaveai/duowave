@@ -1097,10 +1097,6 @@ export function radioCard() {
         ? host.i18n.t(T, "idleLast", { last: data.last })
         : host.i18n.t(T, "hint"),
     rows,
-    // Играет — волны звука, молчит — тихое сияние (docs/plugins/cards.md, «Вид»).
-    look: now
-      ? { scene: "waves", colors: ["#3d1a78", "#7b2ff7", "#e0479e"] }
-      : { scene: "aurora", colors: ["#0b1030", "#24124d"] },
     say: now ? host.i18n.t(T, "sayPlaying", { title: now.title }) : host.i18n.t(T, "sayIdle"),
   };
 }

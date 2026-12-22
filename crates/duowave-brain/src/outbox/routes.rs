@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use super::{reason_words, state_words, Freedom, Item, JudgeMode, Outbox, Outcome, AGENT_FREEDOM, OUTBOX_JUDGE};
 use crate::core::identity::permissions::{JOURNAL_VIEW, SETTINGS_EDIT};
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses};
-use crate::settings::definitions::{QuietHours, QUIET_HOURS};
+use crate::settings::definitions::{QuietHours, HOME_ZONE, QUIET_HOURS};
 
 crate::route_needs!(Arc<Outbox>);
 
@@ -85,6 +85,16 @@ struct SettingsView {
     freedom: BTreeMap<String, Freedom>,
     /// The home's quiet hours, minutes after midnight: nothing speaks first then, news wait for their end.
     quiet: QuietHours,
+    zone: ZoneView,
+}
+
+/// The home's time zone. `chosen` — by the person; none — the home keeps to `own`: this computer's, on a station hub
+/// the station's; none of it — the gateway knows no zone by itself.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ZoneView {
+    chosen: Option<String>,
+    own: Option<String>,
 }
 
 fn view(outbox: &Outbox) -> SettingsView {
@@ -92,6 +102,10 @@ fn view(outbox: &Outbox) -> SettingsView {
         judge: outbox.judge_mode(),
         freedom: outbox.settings().get(&AGENT_FREEDOM, None).unwrap_or_default(),
         quiet: outbox.settings().get(&QUIET_HOURS, None).unwrap_or_default(),
+        zone: ZoneView {
+            chosen: outbox.settings().get(&HOME_ZONE, None).filter(|zone| !zone.is_empty()),
+            own: crate::dialog::llm::limits::unchosen_zone(),
+        },
     }
 }
 
@@ -109,6 +123,8 @@ struct SettingsChange {
     freedom: Option<Freedom>,
     /// The quiet hours: `{"from": 1380, "to": 480}`; from = to — none.
     quiet: Option<QuietHours>,
+    /// The home's zone by its IANA name, «Europe/Lisbon»; empty — as on this computer.
+    zone: Option<String>,
 }
 
 async fn set_settings(
@@ -130,6 +146,13 @@ async fn set_settings(
             return Err(ApiError::bad_request(crate::tr!(always_on::quiet_hours_time)));
         }
         outbox.settings().set(&QUIET_HOURS, &quiet, caller.actor())?;
+    }
+    if let Some(zone) = change.zone {
+        let zone = zone.trim();
+        if !zone.is_empty() && zone.parse::<chrono_tz::Tz>().is_err() {
+            return Err(ApiError::bad_request(crate::tr!(always_on::home_zone_unknown, zone = zone)));
+        }
+        outbox.settings().set(&HOME_ZONE, &zone.to_string(), caller.actor())?;
     }
     Ok(ok(view(&outbox)))
 }

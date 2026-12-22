@@ -1,6 +1,6 @@
 {
   "language": "ur",
-  "version": 1,
+  "version": 2,
   "format": 1,
   "status": "draft",
   "not_that": [
@@ -20,6 +20,14 @@
     "refused": "ٹھیک ہے، نہیں کروں گا۔",
     "no_answer": "آلے نے جواب نہیں دیا۔",
     "no_device": "یہاں ایسا کوئی آلہ نہیں ہے۔"
+  },
+  "told": {
+    "remembered": "یاد رکھ لیا۔",
+    "forgotten": "بھولا دیا۔",
+    "come_back": "میں اس پر {when} واپس آؤں گا۔",
+    "watching": "میں نظر رکھوں گا۔ پہلی جانچ {when} ہو گی۔",
+    "every": "میں یہ باقاعدہ کروں گا۔ پہلی بار {when}۔",
+    "cancelled": "منسوخ کر دیا۔"
   },
   "tools": {
     "weather": "موسم",

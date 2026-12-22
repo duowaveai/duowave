@@ -109,13 +109,13 @@ export function FoldedNotes({ children }: { children: ComponentChildren }) {
     }, [open]);
     return (
         <div ref={box} class={`home-notes${open ? ' is-open' : ''}`}>
-            <button type="button" class="home-notes-chip" aria-expanded={open} aria-label={open ? t.notesHide : t.notesShow} onClick={() => setOpen(!open)}>
+            <button type="button" class="home-notes-chip" aria-expanded={open} aria-label={open ? t.notesHide : t.notesShow} title={t.notes} onClick={() => setOpen(!open)}>
                 <span class="home-notes-dots" aria-hidden="true">
                     <i class="is-centre" />
                     <i class="is-turbo" />
                     <i class="is-out" />
                 </span>
-                {t.notes}
+                <span class="home-notes-words">{t.notes}</span>
             </button>
             {open && (
                 <div class="home-notes-pop">

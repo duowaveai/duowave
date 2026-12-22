@@ -28,7 +28,7 @@ import {
     type VariantsView,
 } from '../api';
 import { useAudio } from '../audio';
-import { closeFace, closePersona } from '../face/state';
+import { closePersona } from '../face/state';
 import { tr } from '../i18n';
 import { Mark } from '../kit/frame';
 import { KMic, KPlay, KPlus } from '../kit/icons';
@@ -46,24 +46,31 @@ const TONE_IDS = MANNER_TONES;
 const mannerName = (id: MannerId): string => mannerTitle(id);
 
 /** The window of the short setup: the character's mark and name, one line, the setup. */
-export function PersonaQuick() {
+export function PersonaQuick({ part }: { part?: PersonaPart }) {
     const panel = usePanel();
     const [name, setName] = useState<string | null>(null);
+    const title = part === 'voice' ? tr.face.voice : part === 'think' ? tr.face.think : (name ?? tr.one.tabPersona);
     return (
-        <Sheet title={name ?? tr.one.tabPersona} about={tr.face.personaAbout} icon={<Mark size={36} />} onClose={closePersona}>
-            <PersonaSetup onName={setName} />
-            {/* The page shape keeps «Все настройки …» last: it leaves the window for «Настройки». */}
-            <button
-                type="button"
-                class="k-face-quiet"
-                onClick={() => {
-                    closePersona();
-                    closeFace();
-                    panel.go('settings', 'character');
-                }}
-            >
-                {tr.face.allSettings}
-            </button>
+        <Sheet
+            title={title}
+            about={part ? undefined : tr.face.personaAbout}
+            icon={<Mark size={36} />}
+            onClose={closePersona}
+            footer={
+                // «Все настройки …» in the window's foot (owner 19.12): it leaves the window for «Настройки».
+                <button
+                    type="button"
+                    class="k-face-quiet k-face-all"
+                    onClick={() => {
+                        closePersona();
+                        panel.go('settings', 'character');
+                    }}
+                >
+                    {tr.face.allSettings}
+                </button>
+            }
+        >
+            <PersonaSetup onName={setName} part={part} />
         </Sheet>
     );
 }
@@ -124,7 +131,10 @@ function Who({ character }: { character: CharacterView }) {
  * The setup itself: «Персонаж», «Характер», «Голос», «Как думает». Changes take effect at once, without a save button:
  * a chosen chip is the choice. `inline` — inside the character's panel: two characters in a row, not four.
  */
-export function PersonaSetup({ inline, onName }: { inline?: boolean; onName?: (name: string) => void }) {
+/** One part of the setup, opened from a row of the quick settings (docs/plans/simpler-hub.md, H4); none — all of it. */
+export type PersonaPart = 'persona' | 'voice' | 'think';
+
+export function PersonaSetup({ inline, onName, part }: { inline?: boolean; onName?: (name: string) => void; part?: PersonaPart }) {
     const t = tr.face;
     const panel = usePanel();
     const audio = useAudio();
@@ -145,7 +155,6 @@ export function PersonaSetup({ inline, onName }: { inline?: boolean; onName?: (n
     // A page of its own takes the screen: the window and the panel close.
     const go = (page: string, item?: string, query?: Record<string, string>) => {
         closePersona();
-        closeFace();
         panel.go(page === 'catalog' ? 'apps' : 'settings', page === 'catalog' ? 'catalog' : page, item, query ?? {});
     };
 
@@ -272,13 +281,20 @@ export function PersonaSetup({ inline, onName }: { inline?: boolean; onName?: (n
     if (!data.characters && data.problem) return <Note tone="warn">{data.problem}</Note>;
     if (!data.characters) return <SkeletonRows rows={4} label={tr.ui.loading} />;
     const list = data.characters.characters.filter((entry) => !entry.problem);
-    // The one who answers comes first.
-    const sorted = [...list.filter((entry) => entry.id === active?.id), ...list.filter((entry) => entry.id !== active?.id)];
+    // The order stays as the hub gives it: a pick moves only the ring (owner 19.12), the strip scrolls to the one picked.
+    const sorted = list;
 
     return (
         <div class={`k-face-setup${inline ? ' is-inline' : ''}`}>
+            {(!part || part === 'persona') && (
+            <>
             <Section title={tr.one.tabPersona}>
-                <div class="k-face-who" role="group" aria-label={tr.one.tabPersona}>
+                <div
+                    class="k-face-who"
+                    role="group"
+                    aria-label={tr.one.tabPersona}
+                    ref={(strip) => strip?.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })}
+                >
                     {sorted.map((character) => (
                         <ChoiceCard
                             key={character.id}
@@ -300,7 +316,14 @@ export function PersonaSetup({ inline, onName }: { inline?: boolean; onName?: (n
                 {tight && <p class="k-small">{t.chooseAnyway}</p>}
             </Section>
 
-            <Section title={t.manner}>
+            <Section
+                title={t.manner}
+                aside={
+                    <button type="button" class="k-face-quiet" onClick={() => go('character')}>
+                        {t.fineTuning}
+                    </button>
+                }
+            >
                 {regulated ? (
                     <Chips label={t.manner}>
                         {MANNERS.map((entry) => (
@@ -308,23 +331,19 @@ export function PersonaSetup({ inline, onName }: { inline?: boolean; onName?: (n
                                 {mannerName(entry.id)}
                             </ChipButton>
                         ))}
-                        <button type="button" class="k-face-quiet" onClick={() => go('character')}>
-                            {t.fineTuning}
-                        </button>
                     </Chips>
                 ) : (
                     <div class="k-chips">
                         <p class="k-sub">{t.mannerOwn}</p>
-                        <button type="button" class="k-face-quiet" onClick={() => go('character')}>
-                            {t.fineTuning}
-                        </button>
                     </div>
                 )}
                 <p class="k-field-note">{regulated && !manner ? t.mannerCustom : t.fromNext}</p>
             </Section>
+            </>
+            )}
 
-            {voices && voices.voices.length > 0 && (
-                <Section title={t.voice}>
+            {(!part || part === 'voice') && voices && voices.voices.length > 0 && (
+                <Section title={part ? undefined : t.voice} label={t.voice}>
                     <Chips label={t.voice}>
                         {ownVoice && (
                             <ChipButton
@@ -362,8 +381,8 @@ export function PersonaSetup({ inline, onName }: { inline?: boolean; onName?: (n
                 </Section>
             )}
 
-            {(brain || can('station.view')) && (
-                <Section title={t.think}>
+            {(!part || part === 'think') && (brain || can('station.view')) && (
+                <Section title={part ? undefined : t.think} label={t.think}>
                     <RowGroup>
                         {effort !== undefined && (
                             <Row

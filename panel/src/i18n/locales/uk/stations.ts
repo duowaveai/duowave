@@ -7,8 +7,8 @@ const uk: PartialTranslation<typeof ru> = {
     offline: 'не в мережі',
     offlineDivi: 'не на зв\'язку',
     artLabel: (title: string, time: string | null, state: string) => `${title}${time ? `, на годиннику ${time}` : ''}, ${state}`,
-    diviLabel: (state: string) => `Діві ${state}`,
-    divi: 'Діві',
+    diviLabel: (state: string) => `ДіВі ${state}`,
+    divi: 'ДіВі',
     speaker: 'Колонка',
     colorName: {
         azure: 'синя',

@@ -3,9 +3,10 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/onbTry';
 
 const tr: PartialTranslation<typeof ru> = {
-    title: 'Söylemeyi deneyin',
-    howComputer: 'Kendiniz söyleyin ya da bir satıra dokunun — nasıl göründüğünü gösteririm. DuoWave çalışırken siz konuşmaya devam edebilirsiniz.',
-    howStation: 'Hoparlöre söyleyin — sonuç burada, Ana ekranda görünür. Nasıl göründüğünü görmek için bir satıra dokunun.',
+    title: 'Siz de deneyin',
+    howComputer: 'Ne olacağını görmek için bir cümleye dokunun. Bu yalnızca bir gösteri: gerçekte hiçbir şey yapılmıyor.',
+    howStation: 'Hoparlöre söyleyin, sonuç Ana ekranda görünür. Nasıl göründüğüne bakmak için bir cümleye dokunun.',
+    count: (n: number, total: number) => `${total} içinde ${n}`,
     wake: { station: 'hoparlörün kelimesi', computer: 'Deevi' },
     readyTitle: 'Her şey henüz hazır değil',
     setupInstalling: (title: string, done: number, total: number) => `${title} hâlâ kuruluyor: ${total} içinde ${done} tamam.`,
@@ -15,25 +16,23 @@ const tr: PartialTranslation<typeof ru> = {
     setupVoiceAway: (name: string) => `“${name}” karakterinin sesi yalnızca bir Turbo bilgisayardan çıkar. O olana kadar cevaplar hoparlörün sesiyle verilir.`,
     ask: (name: string, text: string) => `“${name}, ${text}”`,
 
-    keyAlt: '⌥',
-    keySpace: 'Boşluk',
-    keyBody: 'Basılı tutup konuşun, bırakınca DuoWave düşünsün. Ya da dock’taki limon yeşili düğmeyi kullanın.',
-    stationChip: (name: string) => `“${name}, …”`,
-    stationBody: 'Hoparlörle her zamanki gibi konuşun. Yapılan her şey burada, Ana ekranda görünür.',
-
     stageLabel: 'Nasıl oluyor',
     again: 'Bir daha',
 
     demos: {
-        widget: { phrase: 'dolar kuruyla bir widget yap', kind: 'bir dakikada widget — sonra onunla konuşulur' },
-        game: { phrase: 'bir oyun yap — neon yılan', kind: 'açıklamadan oyun — pencerede açılır' },
-        search: { phrase: 'sinemada ne var bul', kind: 'web araması — sesli cevap ve bir kart' },
-        memory: { phrase: 'hatırla: Mia’nın fındığa alerjisi var', kind: 'hafıza — tüm karakterler için ortak' },
-        links: { phrase: 'Mia hakkında ne hatırlıyorsun?', kind: 'bağlantılar — kimin kim olduğu' },
+        widget: { phrase: 'dolar kuruyla bir widget yap',
+        kind: 'Widget bir dakikada hazır. Sonra onunla konuşabilirsiniz.', },
+        game: { phrase: 'neon yılan oyunu yap', kind: 'Bir açıklamadan oyun. Bir pencerede açılır.' },
+        search: { phrase: 'sinemada ne var bul',
+        kind: 'Web araması. Cevap sesle ve kart olarak gelir.', },
+        memory: { phrase: 'hatırla: Mia’nın fındığa alerjisi var',
+        kind: 'Hafıza tüm karakterler için ortaktır.', },
+        links: { phrase: 'Mia hakkında ne hatırlıyorsun?',
+        kind: 'Bağlantılar: kimin kim olduğu.', },
         sleep: {
             phrase: 'gece boyunca ne anladın?',
             phraseStation: 'gece boyunca ne anladın?',
-            kind: 'uyku — gece DuoWave toparlar',
+            kind: 'Gece DuoWave hafızayı düzenler.',
         },
     },
 
@@ -112,10 +111,9 @@ const tr: PartialTranslation<typeof ru> = {
         undo: 'Geri al',
         ask: 'akşam yemeğine ne pişirsem?',
         reply: '“Sebze ve peynirli makarna — fındıksız, Mia yiyebilir. Tarifi göndereyim mi?”',
-        homeTitle: 'Hafıza sizin evinizde yaşar',
-        homeBody:
-            'Başkasının bulutunda değil, hoparlörde ya da bilgisayarda saklanır ve düzenlenir. Bulut modeline yalnızca cevap için gereken gider — bunu Hafıza penceresinde görebilirsiniz. Hiçbir şey gitmesin istiyorsanız bilgisayarda bir model seçin.',
-        homeNote: 'Hafıza evdeki tüm karakterler için ortaktır. Her kayıt silinebilir — “fındığı unut”.',
+        homeTitle: 'Hafıza Evinizde kalır',
+        homeBody: 'Bilgisayarınızda kalır, birinin bulutunda değil. İnternetteki Modele yalnızca cevap için gereken gider.',
+        homeNote: 'Silmek için “fındığı unut” deyin.',
     },
 
     links: {
@@ -165,7 +163,7 @@ const tr: PartialTranslation<typeof ru> = {
         memory: {
             title: 'Hatırladı',
             body: 'Sonra “akşam yemeğine ne pişirsem?” sorusuna fındıksız bir cevap gelir.',
-            grey: 'Hafıza evde yaşar, hoparlörde ya da bilgisayarda. Bulut modeline yalnızca cevap için gereken gider.',
+            grey: 'Hafıza evde, hoparlörde ya da bilgisayarda kalır. Bulut modeline yalnızca cevap için gereken gider.',
         },
         links: {
             title: 'Mia — kız',

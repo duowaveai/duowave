@@ -43,7 +43,7 @@ const bn: PartialTranslation<typeof ru> = {
     noteWaiting: 'এজেন্ট পরের ধাপে পড়বে',
     andMore: (n: number) => `আর ${n}টি`,
     tryOn: 'পরে দেখুন',
-    toDesk: 'ডেস্কটপে',
+    toDesk: 'ডেস্কে',
     enable: 'চালু করুন',
     orSayIt: 'বা মুখে বলুন',
     redoEllipsis: 'আবার করুন…',
@@ -54,12 +54,11 @@ const bn: PartialTranslation<typeof ru> = {
     handing: 'পাঠানো হচ্ছে…',
     redo: 'আবার করুন',
     newWidget: 'নতুন উইজেট',
-    newWidgetCap: 'বলুন কী দেখাবে, আমি এঁকে দেব',
 
     // draft-preview
     callFailed: (fn: string) => `${fn} ব্যর্থ`,
     codeChanged: 'হাব উত্তর দিতে থাকাকালে panel.js বদলে গেছে — “আবার দেখান” চাপুন।',
-    noDeskWidget: 'খসড়ায় ডেস্কটপ উইজেট নেই (desk.widgets স্লট)।',
+    noDeskWidget: 'খসড়ায় ডেস্ক উইজেট নেই (desk.widgets স্লট)।',
     loadingWidget: 'উইজেট লোড হচ্ছে…',
 
     // widget-agent
@@ -71,11 +70,11 @@ const bn: PartialTranslation<typeof ru> = {
     askLabel: 'উইজেটে কী দেখাবে',
     handingToAgent: 'এজেন্টকে দেওয়া হচ্ছে…',
     draw: 'এঁকে দিন',
-    appearsAsTile: 'জিনিসটি ডেস্কটপে টাইল হিসেবে আসবে — সেখানে দেখবেন এজেন্ট কীভাবে বানায়, নমুনা ডেটাসহ।',
+    appearsAsTile: 'জিনিসটি ডেস্কে টাইল হিসেবে আসবে। এজেন্ট যেভাবে বানায় আর নমুনা ডেটা — সব দেখা যাবে।',
     /** What is said to the buttons here (docs/plans/voice-creation.md, principle 2). Other languages go to «Чутьё» (widgets-apps.md, §4). */
     voice: {
         fit: ['পরে দেখুন', 'দেখান'],
-        put: ['ডেস্কটপে', 'বসান', 'চালু করুন'],
+        put: ['ডেস্কে', 'বসান', 'চালু করুন'],
         redo: ['আবার করুন', 'আবার বানান'],
         park: ['খসড়ায়'],
         newWidget: ['নতুন উইজেট'],

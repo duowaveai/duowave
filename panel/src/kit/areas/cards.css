@@ -251,9 +251,11 @@
 .k-cards-row-acts { display: flex; gap: 6px; flex: none; margin-inline-start: auto; }
 .k-cards-act.k-btn-sm { height: 32px; padding: 0 12px; font-size: 13px; }
 .k-cards-act.is-danger { color: var(--k-danger); }
-.k-cards-row-text { flex: 1 1 0; min-width: 0; font-size: 14px; line-height: 20px; color: var(--k-text); overflow-wrap: break-word; }
+/* The text keeps room for a word: a long value goes onto more lines rather than squeezing the name letter by letter
+   (the owner's check of 19.12). */
+.k-cards-row-text { flex: 1 1 0; min-width: min(40%, 8em); font-size: 14px; line-height: 20px; color: var(--k-text); overflow-wrap: break-word; }
 .k-cards-row-time { font-size: 12px; color: var(--k-sub); }
-.k-cards-row-value { flex: none; font-size: 14px; line-height: 20px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--k-text); }
+.k-cards-row-value { flex: 0 1 auto; min-width: 0; text-align: end; font-size: 14px; line-height: 20px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--k-text); }
 .k-cards-mark { width: 8px; height: 8px; flex: none; box-sizing: border-box; border-radius: 999px; background: var(--k-ok); }
 .k-cards-mark[data-mark='off'] { background: var(--k-off); }
 .k-cards-mark[data-mark='warn'] { background: var(--k-warn); }
@@ -282,6 +284,14 @@
 /* An edge of the gradient that fights the words (white on light, dark on dark) is dimmed evenly: the words read. */
 .k-cards-look-shade[data-ink='light'][data-shade='strong'] { background: linear-gradient(180deg, rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0.22) 50%, rgba(0, 0, 0, 0.36)); }
 .k-cards-look-shade[data-ink='dark'][data-shade='strong'] { background: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.38)); }
+/* A look on the desk (cards/look.tsx, `DeskLookLayers`): the panel's sky with a soft veil at the edges, or a picture of
+   the content under a veil dark enough for light words anywhere on it. */
+.k-cards-look.is-desk { background-color: #1c1f26; }
+.k-cards-look-veil { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0) 40%, rgba(0, 0, 0, 0.14)); }
+.k-cards-look.has-picture > .k-cards-look-veil { background: linear-gradient(180deg, rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0.24) 45%, rgba(0, 0, 0, 0.55)); }
+/* A soft picture (the music's cover): blurred to colour, its sharp copy stands in the widget. */
+.k-cards-look.is-soft > .k-cards-look-picture { filter: blur(26px) saturate(1.35); transform: scale(1.3); }
+.k-cards-look.is-soft > .k-cards-look-veil { background: linear-gradient(180deg, rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0.42)); }
 
 /* The words of a painted card: light on a dark look, dark on a light one, whatever the panel's theme. The kit's parts
    inside (buttons, fields, switches) take these values too. */
@@ -495,3 +505,21 @@
 .k-cards-at { min-width: 0; }
 .k-cards-placed { display: flex; flex-direction: column; gap: 8px; }
 .k-cards-peek { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+
+/* ─── On the desk's grid (docs/plans/desk-widgets.md, stage 3): the parts a size shows (cards/by-size.ts), fitted to
+   its box. Small and wide are 168 points high: a smaller number, a lower chart, the caption on one line. ────────── */
+.k-cards-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.k-cards-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.k-cards:is(.is-small, .is-wide) { gap: 8px; }
+.k-cards:is(.is-small, .is-wide) .k-cards-big { font-size: 28px; line-height: 32px; }
+.k-cards:is(.is-small, .is-wide) .k-cards-chart { height: 40px; }
+.k-cards:is(.is-small, .is-wide) :is(.k-cards-head + .k-sub, .k-cards-col > .k-sub) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.k-cards:is(.is-small, .is-wide) .k-cards-picture > img { max-height: 96px; }
+.k-cards.is-tall .k-cards-picture > img { max-height: 150px; }
+.k-cards:is(.is-small, .is-wide) .k-cards-donut-ring { width: 84px; height: 84px; }
+.k-cards.is-small .k-cards-donut-legend { display: none; }
+/* A narrow box (small, tall: 168 points wide): a row's value goes under its words when they do not fit beside, and
+   words never break inside. */
+.k-cards:is(.is-small, .is-tall) .k-cards-row-body { flex-wrap: wrap; gap: 0 10px; flex-basis: 100%; }
+.k-cards:is(.is-small, .is-tall) .k-cards-row-text { flex: 1 0 auto; max-width: 100%; overflow-wrap: normal; word-break: normal; }
+.k-cards:is(.is-small, .is-tall) .k-cards-row-value { flex: 0 1 auto; min-width: 0; margin-inline-start: auto; }

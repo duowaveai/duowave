@@ -16,7 +16,7 @@ const en: Translation<typeof ru> = {
     setupCode: 'Setup code',
     setupCodeHint: 'Find the “first panel setup” line in the DuoWave log. On a Mac it is in logs/duowave.log, in Docker docker compose logs gateway shows it.',
     setupCodeHintStation: (address: string) =>
-        `The installer showed it at the end of installing on the speaker. If the code is lost, run this in the computer's Terminal: ssh -p 2222 root@${address} "grep 'первая настройка' /data/opt/duowave/gateway/gateway.log | tail -n 1"`,
+        `The installer showed it at the end of installing on the speaker. If the code is lost, run this in the computer's Terminal: ssh -p 2222 root@${address} "grep 'first panel setup' /data/opt/duowave/gateway/gateway.log | tail -n 1"`,
     name: 'Name',
     adminPassword: 'Administrator password',
     password: 'Password',

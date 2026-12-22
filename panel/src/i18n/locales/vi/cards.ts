@@ -126,7 +126,7 @@ const vi: PartialTranslation<typeof ru> = {
         noneHere: 'Không hiển thị ở đây',
         sourcesTitle: 'Thẻ từ mỗi nguồn',
         sources: {
-            own: 'Thẻ riêng của DiVi: Kỹ năng hoặc Suy nghĩ. Không có dòng nguồn.',
+            own: 'Thẻ riêng của Deevi: Kỹ năng hoặc Suy nghĩ. Không có dòng nguồn.',
             station: 'Kỹ năng: hẹn giờ của Loa. Vòng tròn màu xanh lá ở mọi vị trí.',
             stationPast: 'Hẹn giờ của Loa đã quá giờ. Hub không thấy nó báo.',
             app: 'Ứng dụng. Hub ký vào thẻ và thêm “Mở” cùng “Đặt lên Màn hình chính”.',

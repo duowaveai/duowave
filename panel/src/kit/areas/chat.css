@@ -131,6 +131,96 @@
 .k-chat-bub.is-error { box-shadow: 0 0 0 1px color-mix(in srgb, var(--k-danger) 45%, var(--k-line)); }
 .k-chat-bub.is-error > .k-chat-words { color: var(--k-danger); }
 .k-chat-words { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+/* An answer's Markdown (chat/markdown-view.tsx): paragraphs, headings, lists, quotes and code at the bubble's size, a
+   line apart; breaks inside a paragraph are <br>, so the words wrap as text. */
+.k-md { display: flex; flex-direction: column; gap: 8px; min-width: 0; white-space: normal; }
+.k-md :is(p, ul, ol, blockquote, pre, hr) { margin: 0; }
+.k-md :is(strong, .k-md-h) { font-weight: 600; }
+.k-md .k-md-h { font-family: var(--k-font-head); color: var(--k-text); }
+.k-md .k-md-h.is-h1 { font-size: 17px; line-height: 24px; }
+.k-md .k-md-h.is-h2 { font-size: 16px; line-height: 22px; }
+.k-md .k-md-h.is-h3 { font-size: 15px; line-height: 21px; }
+.k-md .k-md-h.is-h4 { font-size: 14px; line-height: 20px; }
+.k-md :is(ul, ol) { display: flex; flex-direction: column; gap: 4px; padding-left: 22px; }
+.k-md li { padding-left: 2px; }
+.k-md li::marker { color: var(--k-sub); }
+.k-md ol > li::marker { font-variant-numeric: tabular-nums; }
+.k-md li > :is(p, ul, ol, blockquote, pre) + * { margin-top: 4px; }
+.k-md blockquote { padding: 6px 10px; border-radius: var(--k-r-inner); background: color-mix(in srgb, var(--k-text) 5%, transparent); color: var(--k-sub); }
+.k-md blockquote > * + * { margin-top: 6px; }
+.k-md code { padding: 1px 5px; border-radius: 5px; background: var(--k-chip); font-family: var(--k-font-mono); font-size: 0.9em; overflow-wrap: anywhere; }
+.k-md pre { box-sizing: border-box; max-width: 100%; padding: 8px 10px; border-radius: var(--k-r-inner); background: var(--k-chip); overflow-x: auto; }
+/* A fenced block: framed, «Копировать» at its top right corner. */
+.k-md .k-md-code { position: relative; min-width: 0; }
+.k-md .k-md-code > pre { padding-right: 40px; box-shadow: inset 0 0 0 1px var(--k-line-soft); }
+.k-md-copy {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--k-r-btn-sm);
+    background: transparent;
+    color: var(--k-sub);
+    cursor: pointer;
+}
+.k-md-copy:hover { background: var(--k-hover); color: var(--k-text); }
+.k-md-copy:focus-visible { outline: 2px solid var(--k-accent); outline-offset: 1px; }
+.k-md pre > code { padding: 0; background: none; font-size: 12.5px; line-height: 18px; white-space: pre; overflow-wrap: normal; }
+.k-md hr { border: 0; border-top: 1px solid var(--k-line-soft); }
+.k-md a.k-link { overflow-wrap: anywhere; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
+.k-md a.k-link:hover { text-decoration-color: currentColor; }
+/* An answer typing (chat/reveal.ts): a soft caret at the end of what is shown, at the last paragraph or list item. */
+.k-md.is-typing > :is(p, .k-md-h):last-child::after,
+.k-md.is-typing > :is(ul, ol):last-child > li:last-child > :last-child::after,
+.k-md.is-typing > blockquote:last-child > :last-child::after {
+    content: '';
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-left: 4px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0.55;
+    vertical-align: 0.1em;
+    animation: k-md-caret 1s ease-in-out infinite;
+}
+@keyframes k-md-caret { 50% { opacity: 0.15; } }
+/* What came while the chat is open and is not typed (a card, a picture, a work's row) fades in. */
+.k-chat-msg.is-fresh :is(.k-card, .k-cards-at, .k-cards-inline, .k-chat-work, .k-chat-folded, img) { animation: k-chat-fade-in 0.24s ease-out both; }
+@keyframes k-chat-fade-in { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) {
+    .k-md.is-typing *::after { animation: none; }
+    .k-chat-msg.is-fresh :is(.k-card, .k-cards-at, .k-cards-inline, .k-chat-work, .k-chat-folded, img) { animation: none; }
+}
+
+/* «↓» to the end: it stands over the talk's bottom while the person reads higher up (chat.tsx `Conversation`). */
+.k-chat-down-at { position: sticky; bottom: 0; z-index: 2; height: 0; display: flex; justify-content: center; pointer-events: none; }
+.k-chat-down {
+    position: relative;
+    bottom: 52px;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--k-surface);
+    box-shadow: var(--k-ring), var(--k-shadow-tab);
+    color: var(--k-text);
+    cursor: pointer;
+    pointer-events: auto;
+    animation: k-chat-fade-in 0.18s ease-out both;
+}
+.k-chat-down:hover { background: var(--k-hover); }
+.k-chat-down:focus-visible { outline: 2px solid var(--k-accent); outline-offset: 2px; }
+.k-chat-down-dot { position: absolute; top: 1px; right: 1px; width: 9px; height: 9px; border-radius: 50%; background: var(--k-accent); box-shadow: 0 0 0 2px var(--k-surface); }
+@media (prefers-reduced-motion: reduce) { .k-chat-down { animation: none; } }
 /* The bubble's blocks stand on the inset: a short card, a work's row. With something under it the bubble takes the
    body's widest, as the card under it does. */
 .k-chat-bub > :is(.k-card, .k-chat-folded, .k-cards-at, .k-cards-inline, .k-chat-work) { align-self: stretch; }
@@ -142,6 +232,10 @@
 /* How a phrase came in: a mark at the end of its words, a room beside it (the owner's choice of 16.12). */
 .k-chat-said-tag { display: inline-flex; align-items: center; gap: 3px; margin-inline-start: 6px; vertical-align: -1px; font-size: 11px; line-height: 14px; white-space: nowrap; opacity: 0.55; }
 .k-chat-said-tag > svg { flex: none; }
+/* What became of words said into a work (docs/plans/continuous-talk-b9.md, step 5): a tick, a list, a green tick. */
+.k-chat-went { display: inline-flex; align-items: center; margin-inline-start: 6px; vertical-align: -1px; opacity: 0.55; }
+.k-chat-went > svg { flex: none; }
+.k-chat-went.is-done { color: var(--k-ok); opacity: 1; }
 .k-chat-stamp { font-size: 12px; line-height: 16px; color: var(--k-sub); font-variant-numeric: tabular-nums; }
 
 /* The line under an answer: who thought it and when, «⋯» at its end. */
@@ -483,6 +577,7 @@
     flex-direction: column;
     gap: 8px;
 }
+.k-chat-widget.is-large { width: 532px; }
 .k-chat-preview { padding: 12px; border-radius: var(--k-chat-r-in); background: var(--k-chat-in); }
 .k-chat-under > .k-stage { border-radius: var(--k-chat-r-in); }
 
@@ -659,6 +754,8 @@
     /* The line's words at 16 points on a phone, as on `PhChat`: a phone does not zoom into the field. */
     .k-chat-talk .k-line-input,
     .k-chat-project .k-line-input { font-size: 16px; }
+    /* The hint a step smaller, so «Напишите или скажите…» fits beside the «+», the microphone and the call. */
+    .k-line-input::placeholder { font-size: 15px; }
     .k-chat-list { padding: 10px 12px; }
     .k-chat-projects:not(.is-three) > .k-chat-project { padding-top: 10px; }
 }

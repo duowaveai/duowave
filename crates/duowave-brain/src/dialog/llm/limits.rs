@@ -478,6 +478,7 @@ pub fn limit_of(words: ErrorWords, status: u16, headers: &HeaderMap, body: &str,
     let error = parsed.get("error").unwrap_or(&parsed);
     let code = error.get("code").and_then(Value::as_str).unwrap_or_default().to_lowercase();
     let message = error.get("message").and_then(Value::as_str).unwrap_or_default().to_lowercase();
+    let kind = error.get("type").and_then(Value::as_str).unwrap_or_default().to_lowercase();
     let wait = super::llm_client::retry_after_secs(headers).map(|after| after.as_secs());
     let after = wait.map(|seconds| now + Duration::seconds(seconds as i64));
     let header_time = |name: &str| headers.get(name).and_then(|value| value.to_str().ok()).and_then(parse_time);
@@ -509,8 +510,11 @@ pub fn limit_of(words: ErrorWords, status: u16, headers: &HeaderMap, body: &str,
         return limit(LimitReason::Plan, told.or(after));
     }
     match status {
-        // OpenAI's money ran out: a 429 with its own code.
-        _ if code == "insufficient_quota" => limit(LimitReason::Credits, None),
+        // OpenAI's money ran out: a 429 with its own code, or (since 12.2026) the code «credit_balance_exhausted» with
+        // the type «insufficient_quota»; read as «too many requests» it told the person to wait instead of to top up.
+        _ if code == "insufficient_quota" || kind == "insufficient_quota" || code == "credit_balance_exhausted" => {
+            limit(LimitReason::Credits, None)
+        }
         402 => limit(LimitReason::Credits, None),
         // Claude's money: a 400 that says so.
         400 if message.contains("credit balance") => limit(LimitReason::Credits, None),
@@ -543,9 +547,39 @@ pub fn code_of(body: &str) -> String {
         .to_string()
 }
 
-// The station's time zone.
+// The home's time zone: one answer for everything that has a clock (the quiet hours, the schedules, the night, answers).
 
+/// The zone the station last named.
 static TIMEZONE: RwLock<Option<String>> = RwLock::new(None);
+/// The zone the person chose for the home (`HOME_ZONE`).
+static CHOSEN: RwLock<Option<String>> = RwLock::new(None);
+
+/// The home keeps to the zone chosen in the settings, now and at each change of it.
+pub fn follow_zone(settings: &Arc<crate::settings::SettingsService>, events: &crate::core::events::EventBus) {
+    let read = |settings: &crate::settings::SettingsService| {
+        choose_zone(settings.get(&crate::settings::definitions::HOME_ZONE, None).as_deref());
+    };
+    read(settings);
+    let settings = Arc::downgrade(settings);
+    events.on("home-zone", move |event| {
+        if let crate::core::events::GatewayEvent::SettingsChanged { key, user_id: None, .. } = &*event {
+            if key == crate::settings::definitions::HOME_ZONE.key {
+                if let Some(settings) = settings.upgrade() {
+                    read(&settings);
+                }
+            }
+        }
+    });
+}
+
+fn choose_zone(zone: Option<&str>) {
+    let zone = zone.filter(|zone| zone.parse::<chrono_tz::Tz>().is_ok()).map(str::to_string);
+    *CHOSEN.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = zone;
+}
+
+fn chosen_zone() -> Option<String> {
+    CHOSEN.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+}
 
 /// The time zone the station last named (an answer's context): the limits' times are said in it.
 pub fn set_timezone(timezone: Option<&str>) {
@@ -563,8 +597,24 @@ fn timezone() -> Option<String> {
 /// The home's time zone for a phrase with none of its own (the computer's channel, the panel): the one the station
 /// last named. 27.11, the trial of main: on a station hub «Который час?» from its Турбо was answered by the station's
 /// own clock, UTC — «9» at 16:00 in the home. None — the computer's own clock is the home's (the computer is the hub).
+/// The one chosen in the settings goes before both.
 pub fn home_timezone() -> Option<String> {
+    chosen_zone().or_else(unchosen_zone)
+}
+
+/// The home's zone while none is chosen: what «As on this computer» means.
+pub fn unchosen_zone() -> Option<String> {
     system_zone().or_else(timezone)
+}
+
+/// The zone this hub knows by itself, without a station: the chosen one, else its own clock's.
+pub fn own_zone() -> Option<String> {
+    chosen_zone().or_else(system_zone)
+}
+
+/// The zone of a phrase said at a device: the chosen one, else the device's (a station names it), else the home's.
+pub fn zone_at(device: Option<String>) -> Option<String> {
+    chosen_zone().or(device).or_else(unchosen_zone)
 }
 
 /// The zone this machine's own clock is set to, when it knows one: a computer's. A station's system says none (UTC),
@@ -849,6 +899,8 @@ mod tests {
             limit_of(ErrorWords::Plain, status, &headers, body, now).map(|limit| limit.reason)
         };
         assert_eq!(plain(429, &body("insufficient_quota"), None), Some(LimitReason::Credits), "OpenAI's money");
+        let no_credits = r#"{"error":{"message":"You have no credits remaining.","type":"insufficient_quota","code":"credit_balance_exhausted"}}"#;
+        assert_eq!(plain(429, no_credits, None), Some(LimitReason::Credits), "OpenAI's money, the newer code");
         assert_eq!(plain(429, &body("rate_limit_exceeded"), Some("20")), Some(LimitReason::Busy));
         assert_eq!(
             plain(429, r#"{"error":{"message":"free models per day"}}"#, Some("40000")),

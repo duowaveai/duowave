@@ -234,7 +234,7 @@ const device: PartialTranslation<typeof ru> = {
     happenedLead: 'Speaker bercerita tentang dirinya meski DuoWave di sana tidak menjawab.',
     retry: 'Coba lagi',
     voiceSection: 'Suara siapa yang menjawab',
-    voiceLead: 'Suara yang dipakai speaker menjawab di kamarnya. Suaranya satu untuk seluruh rumah.',
+    voiceLead: 'Suara yang dipakai speaker ini untuk menjawab di kamarnya.',
     waitsLead: 'Speaker minta bergabung ke rumah. Izinkan atau tolak.',
 
     asksTitle: 'Minta bergabung',

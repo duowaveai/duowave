@@ -113,6 +113,9 @@ pub enum Shown {
 /// Why a meeting does not start, stop, or get its notes.
 #[derive(Debug, thiserror::Error)]
 pub enum Problem {
+    /// «Заметки встреч» is switched off (docs/plans/simpler-hub.md, H8).
+    #[error("call notes are off")]
+    Off,
     #[error("no app")]
     NoApp,
     #[error("no data folder")]
@@ -319,9 +322,12 @@ impl MeetingsService {
     /// «Записать встречу»: the microphone and, when chosen and possible, what the computer plays, recognised while the
     /// meeting goes. `owner` is whose it is in the home's search: the person at the page, or the home.
     pub fn begin(&self, owner: Option<&str>) -> Result<Recorder, Problem> {
+        let settings = self.settings();
+        if !settings.on {
+            return Err(Problem::Off);
+        }
         let port = self.port().ok_or(Problem::NoApp)?;
         let library = self.library().ok_or(Problem::NoFolder)?;
-        let settings = self.settings();
         let chosen = self.hearings().choose(settings.hearing).map_err(Problem::Deaf)?;
         let mut current = lock(&self.current);
         if current.is_some() {

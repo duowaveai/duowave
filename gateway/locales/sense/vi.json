@@ -1,6 +1,6 @@
 {
   "language": "vi",
-  "version": 2,
+  "version": 6,
   "format": 1,
   "status": "draft",
   "fold": {},
@@ -127,8 +127,28 @@
     ]
   },
   "steer": {
-    "stop": ["dừng", "dừng lại", "thôi", "thôi đi", "đủ rồi", "hủy", "hủy bỏ", "ngừng", "ngừng lại", "stop"],
-    "status": ["đang làm gì", "bạn đang làm gì", "còn lâu không", "còn bao lâu", "đến đâu rồi", "tới đâu rồi", "thế nào rồi"],
-    "next": ["sau đó", "rồi", "tiếp theo", "và sau đó", "khi xong", "làm xong thì"]
+    "stop": ["dừng", "dừng lại", "thôi", "thôi đi", "đủ rồi", "hủy", "hủy bỏ", "ngừng", "ngừng lại", "stop", "dừnnn", "đủ rồi đấy", "đủ rồi đó", "dừng việc đó lại", "dừng việc đó đi", "dừng ngay", "dừng ngay đó", "dừng đi thôi", "dừng dừng", "dừng dừng dừng làm ơn", "làm ơn dừng", "được rồi dừng", "bỏ cái đó đi", "bỏ xó nó đi", "bỏ xó cái đó", "thôi khỏi làm nữa", "bỏ đi", "thôi bỏ", "không cần nữa", "không cần bận tâm", "thôi vậy dừng", "được rồi bỏ đi thôi", "dừng dừng làm ơn", "đủ rồi đó đủ rồi", "được rồi thôi bỏ", "thôi vậy dừng làm ơn", "dừng lại làm ơn", "đủ rồi làm ơn", "được rồi dừng làm ơn", "thôi đi làm ơn", "khỏi bận tâm"],
+    "status": ["đang làm gì", "bạn đang làm gì", "còn lâu không", "còn bao lâu", "đến đâu rồi", "tới đâu rồi", "thế nào rồi", "thế nào rồi á", "đang làm gì vậy", "giờ đang làm gì", "còn bao lâu nữa", "mất bao lâu", "đang ở đâu", "đang làm đến bước nào rồi", "tình hình", "tình hình thế nào", "làm đến đâu rồi", "xong chưa", "xong chưa vậy", "xong chưa này", "đang thế nào", "đang tiến triển thế nào rồi", "gần xong rồi hả", "gần xong chưa", "có gì đang xảy ra vậy", "tiến triển thế nào rồi", "bao lâu nữa", "giờ xong chưa", "còn bao lâu hả", "giờ đang ở đâu", "thế tình hình thế nào", "giờ mất bao lâu nữa", "thế xong chưa hả", "giờ xong chưa vậy", "giờ tiến triển thế nào rồi", "giờ đang làm gì hả", "xong chưa hả", "giờ có gì đang xảy ra", "đang thế nào hả", "bao lâu", "thế giờ tình hình thế nào", "giờ đang thế nào rồi", "đang thế nào rồi", "bạn làm tới đâu rồi", "bạn đang làm gì thế", "bạn đang ở đâu rồi"],
+    "next": ["sau đó", "rồi", "tiếp theo", "và sau đó", "khi xong", "làm xong thì"],
+    "filler": ["ờ", "ừm", "à", "ừ", "thì", "là", "ơi", "nhé", "nha", "đi", "ok", "ừừừ", "ừừừừ", "ờm", "ừmm", "ừmmm", "ừ hm", "ừm hm", "ừ hmm", "ừm hmm", "ừ hmmm", "ừm hmmm", "ừ ờm", "ừm ờm", "ừmờ", "ừờ", "ừm mm", "ôi", "ồ"],
+    "nod": ["vâng", "dạ", "ừ", "ừm", "ok", "đúng", "đúng rồi", "hiểu rồi", "được", "thú vị", "biết rồi", "được rồi", "ừ hừ", "ừm hừ", "mình hiểu rồi", "đúng vậy", "chính xác", "chắc chắn", "oke", "oke rồi", "hay đấy", "thú vị đấy", "tốt", "tốt phết", "ra vậy", "ổn rồi"],
+    "cancel": [
+      "hủy", "hủy bỏ", "hủy đi", "hủy nó đi", "hủy việc đó", "hủy hết", "hủy toàn bộ", "hủy tác vụ", "hủy công việc",
+      "dừng lại và hủy", "hủy lệnh", "tắt nó đi", "hủy cái đó đi", "hủy hết tất cả", "chỉ cần hủy nó thôi",
+      "làm ơn hủy đi", "hủy cái này", "mình hủy nhé", "hủy hẳn luôn", "hủy bây giờ", "chỉ hủy thôi", "được rồi hủy",
+      "được rồi hủy tác vụ đi"
+    ],
+    "resume": [
+      "tiếp tục", "tiếp tục đi", "cứ tiếp tục", "tiếp tục công việc", "làm tiếp", "làm tiếp đi", "đi tiếp",
+      "tiếp tục làm", "tiếp tục từ lúc nãy", "tiếp tục từ chỗ đang làm", "hoàn thành đi", "làm nốt đi", "tiếp đi",
+      "tiến hành đi", "tiến hành nhé", "bạn cứ tiếp tục", "làm ơn tiếp tục", "cứ làm đi", "quay lại việc đó",
+      "làm xong nó đi", "cứ làm việc đi", "làm tiếp nó đi", "cứ tiếp tục thôi", "mình tiếp tục nhé", "nhặt lại việc đó",
+      "làm tiếp từ lúc nãy", "thế thì cứ tiếp tục", "thôi thì làm tiếp đi"
+    ],
+    "quiet": [
+      "im lặng", "hãy im lặng", "đừng nói", "thôi đừng nói nữa", "ngừng nói", "câm đi", "đừng nói chuyện",
+      "giữ im lặng", "im đi", "cậu im đi", "câm mồm", "đừng nói nữa", "yên lặng", "suỵt", "suỵt suỵt", "nói đủ rồi đấy",
+      "làm ơn im giúp", "im giúp nhé", "im giúp", "đừng nói gì", "được rồi đủ rồi"
+    ]
   }
 }

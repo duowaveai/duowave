@@ -41,6 +41,7 @@ import {
 } from '../voice/pill';
 import {
     type CardButton,
+    type StripShown,
     PROBLEM_FOR_MS,
     READY_FOR_MS,
     cardButtons,
@@ -58,7 +59,7 @@ import {
 } from '../voice/pill-model';
 import { useStripSpeaker } from '../voice/strip-speaker';
 import { keyLabel, talkKey } from '../voice/talk-key';
-import { ENOUGH_AFTER_MS, readTouch, touchReady, touchShown, useTouch } from '../voice/touch';
+import { ENOUGH_AFTER_MS, SCREEN_NAME, readTouch, touchReady, touchShown, useTouch } from '../voice/touch';
 import '../ui/voice-strip.css';
 
 /** Полоса для хаба: её детали — без поля (фокуса нет) и без картинок; остальное хаб заменит кнопкой «в пульте». */
@@ -267,14 +268,19 @@ export function VoiceStripPage() {
     // Звучащие фразы копятся; разговор кончился — его ответ остаётся дочитать.
     const before = useRef<Voice['state']>('quiet');
     const lastTurn = useRef<{ you: string; answer: string; request?: string }>({ you: '', answer: '' });
+    // A notice said by itself (a work's «Готово», its news) has no request: no phrase of the person's goes with it, and
+    // its words begin a line of their own (layer 5 of docs/plans/continuous-talk-b9-fixes.md: the pill showed an older
+    // phrase over a notice).
+    const notice = voice.state === 'speaking' && !voice.request;
     useEffect(() => {
+        if (notice && (before.current !== 'speaking' || lastTurn.current.request)) spoken.current = [];
         if (voice.state === 'speaking' && voice.saying && spoken.current[spoken.current.length - 1] !== voice.saying) {
             spoken.current = [...spoken.current, voice.saying];
         }
         // An answer shown and not said («Отвечать голосом» off) is read as one that sounded.
         const answer = request?.answer?.trim() || spoken.current.join(' ') || voice.shown || '';
         if (voice.state === 'thinking' || voice.state === 'speaking') {
-            lastTurn.current = { you: request?.text ?? lastTurn.current.you, answer, request: voice.request };
+            lastTurn.current = { you: notice ? '' : (request?.text ?? lastTurn.current.you), answer, request: voice.request };
         }
         if (voice.state === 'window' && before.current !== 'window') ring.current = Math.max(1, voice.wait ?? 6);
         const was = before.current;
@@ -307,7 +313,7 @@ export function VoiceStripPage() {
             }
             spoken.current = [];
         }
-    }, [voice, request?.answer, request?.text]);
+    }, [voice, notice, request?.answer, request?.text]);
 
     // Работы ленты «Сейчас»: что ждёт ответа и что кончилось.
     useEffect(() => {
@@ -423,6 +429,9 @@ export function VoiceStripPage() {
     }, [voice.session]);
     const enough = () => {
         if (Date.now() - sessionSince.current < ENOUGH_AFTER_MS) return;
+        // «Разговор» ends whole in one press: the answer being thought or said stops with it, as the call's own end
+        // (voice/call.ts). ScreenWave's session ends alone: what was said to it goes on.
+        if (voice.session === 'talk') return stop();
         void api.touchListenStop().catch(() => undefined);
     };
     // Not set up yet (off, the model, a permission): «Настройки» → «Управление экраном» in DuoWave's window.
@@ -430,6 +439,33 @@ export function VoiceStripPage() {
         setReadyUntil(0);
         setTappedUntil(0);
         void api.voicePanel({ place: 'settings:touch' }).catch(() => undefined);
+    };
+    // «Шаги» of a finished ScreenWave work: its card in the chat, where its steps are; no work known — its page.
+    const screenSteps = (work?: string | null) => {
+        if (!work) return screenSettings();
+        setReadyUntil(0);
+        setTappedUntil(0);
+        void api.voicePanel({ work }).catch(() => undefined);
+    };
+    // «Стоп» of the island while ScreenWave acts: the work stops (`POST /api/v1/touch/stop`).
+    const stopScreen = () => void api.stopTouch().catch(() => undefined);
+    // «Продолжить» and «Стоп» of a held ScreenWave work: the works' own acts, by the button (continuous-talk-b9.md, rule
+    // 4); what DuoWave says to them stands on the island for a while, as `stopWork`'s does.
+    const actOnHeld = (work: string, action: 'resume' | 'stop') => {
+        setBusy(true);
+        api.workDo(work, action)
+            .then((done) => setSaid({ text: done.said, until: Date.now() + SAID_FOR_MS }))
+            .catch(() => undefined)
+            .finally(() => {
+                setBusy(false);
+                setVersion((n) => n + 1);
+            });
+    };
+    // ScreenWave while it is not ready: its window of first steps in DuoWave's window (screenwave-look.md, decision 5).
+    const screenSetup = () => {
+        setReadyUntil(0);
+        setTappedUntil(0);
+        void api.voicePanel({ place: 'settings:touch-setup' }).catch(() => undefined);
     };
     // «Открыть DuoWave»: the island folds at once, DuoWave's window shows the talk; before, it stayed open over the
     // window for the 8 seconds of «готов слушать».
@@ -478,12 +514,28 @@ export function VoiceStripPage() {
 
     const more = (count: number) => (count > 0 ? { count, next: () => setIndex((n) => n + 1) } : undefined);
 
+    // ScreenWave's work goes (it acts, asks, or a press of it is held): its island stands with «Стоп» over the voice's,
+    // and the session's listening or a phrase by the key shows as its dots only (fixes 9 and 28 of
+    // docs/plans/continuous-talk-b9-fixes.md: the island jumped between the question's amber and the session's blue, and
+    // the session's «Хватит» stood where «Стоп» stands). Its question keeps its amber card.
+    const screenGoes = !!screenWork && ['acting', 'waiting', 'held'].includes(screenWork.tone);
+    const screenAsking =
+        screenGoes && screenWork?.tone === 'waiting' ? cards.asking.find((card) => card.from.kind === 'work' && card.from.id === screenWork.work) : undefined;
+    // Held, it stands over its own session's listening too (fix 30: the blue island hid «Продолжить» and «Стоп»); not over
+    // «Разговор» or a phrase by the key, a work may stay held for hours.
+    const screenPaused = screenWork?.tone === 'paused' && !!voice.session && voice.session !== 'talk';
+    const voiceUnder = (screenGoes || screenPaused) && shown.kind === 'voice';
+    const look: StripShown = voiceUnder ? (screenAsking ? { kind: 'question', id: screenAsking.id, more: 0 } : { kind: 'line' }) : shown;
+    // Held, its grey edge gone (work.rs, `GREY_FOR`): the island folds into the pill with the pause's word, and opens
+    // again with «Продолжить» and «Стоп» under the mouse (fix 29).
+    const screenFolded = look.kind === 'line' && !!screenWork && screenWork.tone === 'paused' && !!screenWork.folded && !voiceUnder;
+
     let view: PillView | null = null;
-    if (said && said.until > now && shown.kind !== 'voice') {
+    if (said && said.until > now && look.kind !== 'voice') {
         view = { agent: said.agent, face: said.agent ? undefined : 'success', check: tr.voice.pillDone, rows: [{ t: 'sub', text: said.text }] };
-    } else if (shown.kind === 'voice') {
+    } else if (look.kind === 'voice') {
         const talking = voice.state === 'quiet' ? { ...voice, state: 'listening' as const, level: 0 } : voice;
-        view = voiceView(talking, request?.text ?? lastTurn.current.you, request?.answer?.trim() || spoken.current.join(' '), request?.steps, {
+        view = voiceView(talking, notice ? '' : (request?.text ?? lastTurn.current.you), request?.answer?.trim() || spoken.current.join(' '), request?.steps, {
             key,
             ring: ring.current,
             lastAnswer: lastTurn.current.answer,
@@ -494,7 +546,7 @@ export function VoiceStripPage() {
             window: windowOf(voice.request),
             enough,
         });
-    } else if (shown.kind === 'ringing' && ringingTimer) {
+    } else if (look.kind === 'ringing' && ringingTimer) {
         view = {
             face: 'surprise',
             note: tr.voice.pillTimerRings,
@@ -504,7 +556,7 @@ export function VoiceStripPage() {
                 { t: 'buttons', items: [{ label: tr.voice.pillStop, tone: 'stop', act: stopTimers, disabled: stoppingTimers }] },
             ],
         };
-    } else if (shown.kind === 'answered' && answered) {
+    } else if (look.kind === 'answered' && answered) {
         const rows: PillRow[] = [];
         if (answered.you) rows.push({ t: 'you', text: answered.you, language: voice.language });
         rows.push({ t: 'text', text: answered.text });
@@ -516,11 +568,11 @@ export function VoiceStripPage() {
         }
         if (buttons.length) rows.push({ t: 'buttons', items: buttons });
         view = { face: 'success', rows, open: openThere ?? openDuoWave };
-    } else if (shown.kind === 'problem' && problem) {
+    } else if (look.kind === 'problem' && problem) {
         view = problemView(problem.code, () => setProblem(null));
-    } else if (shown.kind === 'ready') {
+    } else if (look.kind === 'ready') {
         const items: PillButton[] = [{ label: tr.voice.pillTalk, tone: 'lime', act: talk }];
-        if (touchHas) items.push({ label: tr.voice.pillScreen, tone: 'dark', act: touchOn ? screen : screenSettings });
+        if (touchHas) items.push({ label: SCREEN_NAME, tone: 'screen', act: touchOn ? screen : screenSetup });
         items.push({ label: tr.voice.pillOpen, tone: 'dark', act: openDuoWave });
         view = {
             face: 'idle',
@@ -531,7 +583,7 @@ export function VoiceStripPage() {
             keycap: key,
             open: openDuoWave,
         };
-    } else if (shown.kind === 'parked' && voice.parked) {
+    } else if (look.kind === 'parked' && voice.parked) {
         view = {
             face: 'tender',
             rows: [
@@ -541,8 +593,8 @@ export function VoiceStripPage() {
             open: openPanel,
             close: stop,
         };
-    } else if (shown.kind === 'question') {
-        const card = cards.asking.find((one) => one.id === shown.id);
+    } else if (look.kind === 'question') {
+        const card = cards.asking.find((one) => one.id === look.id);
         if (card) {
             const { buttons, moreChoices } = cardButtons(card.card);
             const question = typeof card.card.cap === 'string' ? card.card.cap : card.title;
@@ -556,19 +608,24 @@ export function VoiceStripPage() {
                 disabled: busy,
             }));
             if (moreChoices) items.push({ label: tr.voice.pillMoreInPanel, tone: 'dark', act: openPanel, disabled: false });
+            // A question of ScreenWave's work (that work waits on it): amber, its own mark. A held work asks nothing: its
+            // pause stands on the island's line, below.
+            const screenAsks = card.from.kind === 'work' && screenWork && screenWork.work === card.from.id && ['waiting', 'held'].includes(screenWork.tone) ? screenWork : null;
             if (card.from.kind === 'work') items.push({ label: tr.voice.pillStop, tone: 'stop', act: () => stopWork(card), disabled: busy });
             if (items.length) rows.push({ t: 'buttons', items });
             const agent = agentOf(card, systems);
             view = {
                 agent,
                 face: agent ? undefined : 'surprise',
+                screen: screenAsks ? 'wait' : undefined,
+                status: screenAsks?.tone,
                 note: tr.voice.pillWaits,
                 rows,
                 close: () => setDotted((all) => new Set(all).add(card.id)),
-                more: more(shown.more),
+                more: more(look.more),
             };
         }
-    } else if (shown.kind === 'result' && resultCard) {
+    } else if (look.kind === 'result' && resultCard) {
         const failed = resultCard.state === 'failed';
         const summary = resultCard.from.kind === 'work' ? summaries[resultCard.from.id] : null;
         const rows: PillRow[] = [{ t: 'title', text: resultCard.title }];
@@ -590,22 +647,48 @@ export function VoiceStripPage() {
             note: failed ? tr.voice.pillFailed : undefined,
             rows,
             close: () => setClosed((all) => new Set(all).add(resultCard.id)),
-            more: more(shown.more),
+            more: more(look.more),
         };
     }
 
-    // «Управление экраном» acts (strip.rs, `duowave-touch`): what it does now, the step of how many and the work's dot,
-    // as the app's own works show them (16.12, the owner). Only a look: the island takes no mouse while it acts, Escape
-    // stops the work.
-    if (shown.kind === 'line' && screenWork) {
-        const step = screenWork.step && screenWork.of ? tr.voice.pillScreenStep(screenWork.step, screenWork.of) : tr.voice.pillScreenNote;
+    // ScreenWave acts (strip.rs, `duowave-touch`; docs/plans/screenwave-look.md, decision 2): its mark and the step on
+    // top, the command and what is being done below, «Стоп» at the right end, the only place the island takes the mouse
+    // while the work acts (strip.rs, `STOP_ROOM`); Escape twice stops it too. Done: the lime check and «Шаги». Held —
+    // by a «стоп», the planner or the person's mouse, one pause (work.rs, `idle_look`) —: grey, «Продолжить» goes on
+    // from its next step and «Стоп» ends it, as the works' own buttons do.
+    if (look.kind === 'line' && screenWork && !(screenFolded && !hover)) {
+        const ended = screenWork.tone === 'done' || screenWork.tone === 'failed';
+        const held = screenWork.tone === 'paused' && screenWork.work ? screenWork.work : null;
+        // How far it is by its plan (the owner's choice of 21.12): «шаг 2 из 4», held «сделано 2 из 4» as the voice says
+        // it; the limit only at its edge, «осталось шагов: 3».
+        const { done, of, left } = screenWork;
+        const planned = done != null && of ? (held ? tr.voice.pillScreenDone(done, of) : tr.voice.pillScreenStep(Math.min(done + 1, of), of)) : undefined;
+        const edge = left && !held ? tr.voice.pillScreenLeft(left) : undefined;
+        const step = [planned, edge].filter(Boolean).join(' · ') || undefined;
+        const rows: PillRow[] = [];
+        if (screenWork.command) rows.push({ t: 'title', text: screenWork.command });
+        if (screenWork.line) rows.push({ t: 'sub', text: screenWork.line });
+        rows.push({
+            t: 'buttons',
+            items: ended
+                ? [{ label: tr.voice.pillScreenSteps, tone: 'dark', act: () => screenSteps(screenWork.work) }]
+                : held
+                  ? [
+                        { label: tr.hub.resume, tone: 'lime', act: () => actOnHeld(held, 'resume'), disabled: busy },
+                        { label: tr.voice.pillStop, tone: 'stop', act: () => actOnHeld(held, 'stop'), disabled: busy },
+                    ]
+                  : [{ label: tr.voice.pillStop, tone: 'stop', act: stopScreen }],
+        });
         view = {
-            face: screenWork.tone === 'failed' ? 'sad' : screenWork.tone === 'done' ? 'success' : 'think',
-            note: step,
-            status: screenWork.tone,
-            rows: screenWork.line ? [{ t: 'sub', text: screenWork.line }] : [],
+            screen: screenWork.tone === 'done' ? 'done' : screenWork.tone === 'paused' ? 'pause' : ['waiting', 'held'].includes(screenWork.tone) ? 'wait' : 'act',
+            alert: screenWork.tone === 'failed',
+            check: screenWork.tone === 'done' ? tr.voice.pillDone : undefined,
+            note: ended ? undefined : step,
+            status: ended ? undefined : screenWork.tone,
+            rows,
         };
     }
+    if (view && voiceUnder) view = { ...view, dots: true };
 
     // A speaker of the home hears (the setting «Показывать, что слышит колонка», off by default): while the computer's
     // own ear is quiet and nothing of its own is open, the island shows the speaker's words and answer. Only a look: no
@@ -667,8 +750,10 @@ export function VoiceStripPage() {
         window.addEventListener('resize', resized);
         return () => window.removeEventListener('resize', resized);
     }, []);
-    // The count stands in the capsule's right wing while no work's light takes it.
-    const lineCount = waiting ? undefined : count;
+    // The count stands in the capsule's right wing while no work's light takes it; a timer's first, then a folded
+    // pause's word.
+    const pauseMark = screenFolded ? screenWork?.line || undefined : undefined;
+    const lineCount = waiting ? undefined : (count ?? pauseMark);
     const restBox = lineBox(notch, !!waiting, hover, key, lineCount);
     const room = {
         width: viewport.width - 2 * LINE_SHADOW.side - (view?.more ? 2 * PILL_MORE_ROOM : 0),
@@ -759,7 +844,7 @@ export function VoiceStripPage() {
                     face: foldedFace,
                     hint: key,
                     count: lineCount,
-                    countLabel: lineCount ? tr.voice.pillTimerLeft(lineCount) : undefined,
+                    countLabel: count ? tr.voice.pillTimerLeft(count) : pauseMark,
                     tap: tapLine,
                 }}
                 hovered={hover}
@@ -818,9 +903,10 @@ function voiceView(
 ): PillView {
     const openPanel = ctx.open;
     const words = (text: string): PillRow => ({ t: 'words', text, language: voice.language });
-    // A session of «Управление экраном» (docs/plans/touch-voice.md): its name over the island, and while it listens a
-    // line for the command and its «Хватит».
+    // A session of «Управление экраном» (docs/plans/touch-voice.md) or «Разговор» (the channel's `talk`,
+    // docs/plans/continuous-talk-b.md, Б2): its name over the island, and while it listens a line and its «Хватит».
     if (voice.session) {
+        const talk = voice.session === 'talk';
         const listens = voice.state === 'listening' || (voice.state === 'window' && voice.why === 'session');
         // Between phrases: where the last one went (continuous-talk.md, А4) and the answer shown, not said (А5).
         const went =
@@ -839,13 +925,18 @@ function voiceView(
                   face: 'listen',
                   level: voice.level,
                   rows: [
-                      ...(voice.heard ? [words(voice.heard)] : before.length ? before : [{ t: 'sub' as const, text: tr.voice.pillScreenSay }]),
+                      ...(voice.heard
+                          ? [words(voice.heard)]
+                          : before.length
+                            ? before
+                            : [{ t: 'sub' as const, text: talk ? tr.voice.pillSpeakNow : tr.voice.pillScreenSay }]),
                       { t: 'buttons', items: [{ label: tr.voice.pillScreenEnough, tone: 'stop', act: ctx.enough }] },
                   ],
                   open: openPanel,
               }
             : voiceView({ ...voice, session: undefined }, you, answer, steps, ctx);
-        return { ...view, note: tr.voice.pillScreenNote };
+        // «Разговор» keeps the voice's own look; ScreenWave's session listens in its blue (screenwave-look.md, decision 2).
+        return { ...view, screen: talk ? undefined : 'listen', note: talk ? tr.voice.pillTalkNote : tr.voice.pillScreenNote };
     }
     switch (voice.state) {
         case 'listening': {
@@ -919,10 +1010,19 @@ function problemView(problem: NonNullable<Voice['problem']>, dismiss: () => void
 
 /** What «Управление экраном» does now, as the app tells the page (strip.rs, `touch_status`). */
 interface ScreenWork {
-    tone: 'acting' | 'waiting' | 'held' | 'done' | 'failed';
+    /** The work's command as it was said (ScreenWave's second line). */
+    command?: string | null;
+    /** The work's id: «Шаги» opens its card. */
+    work?: string | null;
+    tone: 'acting' | 'waiting' | 'paused' | 'held' | 'done' | 'failed';
     line: string;
-    step: number | null;
+    /** Its plan's entries done and all of them, two or more (work.rs, `Count`); none — no number. */
+    done: number | null;
     of: number | null;
+    /** The acts left at its limit's edge, three or fewer. */
+    left: number | null;
+    /** Held, its grey edge gone (work.rs, `GREY_FOR`): the island folds into the pill until the mouse points at it. */
+    folded?: boolean;
 }
 
 declare global {

@@ -9,11 +9,12 @@ import { KCheck, KChevron, KClose, KSearch, type KIcon } from './icons';
 
 type ButtonAttrs = Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, 'icon' | 'size' | 'label'>;
 
-export type ButtonKind = 'plain' | 'dark' | 'outline' | 'danger' | 'ghost';
+export type ButtonKind = 'plain' | 'dark' | 'outline' | 'danger' | 'ghost' | 'accent';
 
 /**
  * Button, 44 points tall. `dark` is the main action of a screen or a window (one per place), `plain` the usual one,
- * `outline` a quiet third, `danger` the red one of a confirm. Lime is the microphone's alone.
+ * `outline` a quiet third, `danger` the red one of a confirm. `accent`, the theme's colour, is the microphone's and
+ * «Обновить» when a new version waits (owner 19.12): nothing else asks with it.
  */
 export function Button({
     kind = 'plain',
@@ -205,11 +206,14 @@ export function State({ tone = 'off', children }: { tone?: Tone; children: Compo
     );
 }
 
-/** Small dark count or dot on an icon or a dock cell. */
-export function Badge({ count, dot, label, corner }: { count?: number; dot?: boolean; label?: string; corner?: boolean }) {
+/**
+ * Small dark count or dot on an icon or a dock cell. `accent` fills it with the theme's colour (a dot that asks to be
+ * updated), `ring` draws only its edge in that colour (how many apps have an update, owner 19.12).
+ */
+export function Badge({ count, dot, label, corner, accent }: { count?: number; dot?: boolean; label?: string; corner?: boolean; accent?: boolean | 'ring' }) {
     if (!dot && !count) return null;
     return (
-        <span class={`k-badge${dot ? ' is-dot' : ''}${corner ? ' is-corner' : ''}`} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : 'true'}>
+        <span class={`k-badge${dot ? ' is-dot' : ''}${corner ? ' is-corner' : ''}${accent === 'ring' ? ' is-ring' : accent ? ' is-accent' : ''}`} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : 'true'}>
             {dot ? null : count! > 99 ? '99+' : count}
         </span>
     );
@@ -403,9 +407,24 @@ export function Select({ class: cls, children, ...rest }: JSX.SelectHTMLAttribut
 }
 
 /** Title of a page: big light heading, one line under it, and, if needed, buttons on the right. */
-export function PageHead({ title, lead, end, id }: { title: ComponentChildren; lead?: ComponentChildren; end?: ComponentChildren; id?: string }) {
+/** A page's big title and the line under it. `kicker`: a small line above the title, what a page with a name of its own
+ * is (ScreenWave: «Управление экраном»). */
+export function PageHead({
+    title,
+    kicker,
+    lead,
+    end,
+    id,
+}: {
+    title: ComponentChildren;
+    kicker?: ComponentChildren;
+    lead?: ComponentChildren;
+    end?: ComponentChildren;
+    id?: string;
+}) {
     const head = (
         <div class="k-page-head">
+            {kicker && <p class="k-small">{kicker}</p>}
             <h1 class="k-h1" id={id}>
                 {title}
             </h1>
@@ -610,6 +629,7 @@ export function Banner({
     tone,
     label,
     role,
+    short,
 }: {
     icon?: ComponentChildren;
     title: ComponentChildren;
@@ -620,12 +640,15 @@ export function Banner({
     tone?: 'warn' | 'danger';
     label?: string;
     role?: 'status' | 'alert';
+    /** On a phone: one line, this short title, no picture and no text under it (owner 19.12). */
+    short?: ComponentChildren;
 }) {
     return (
-        <section class={`k-banner${tone ? ` is-${tone}` : ''}`} aria-label={label} role={role}>
+        <section class={`k-banner${tone ? ` is-${tone}` : ''}${short ? ' has-short' : ''}`} aria-label={label} role={role}>
             {icon && <Tile>{icon}</Tile>}
             <div class="k-row-main">
                 <span class="k-row-t">{title}</span>
+                {short && <span class="k-row-t k-banner-short">{short}</span>}
                 {text && <span class="k-row-s">{text}</span>}
             </div>
             {actions && <div class="k-row-end">{actions}</div>}
@@ -642,13 +665,16 @@ export function Banner({
 export interface PlanItem {
     text: string;
     state: 'pending' | 'working' | 'done' | 'skipped';
+    /** The person's words put it there (docs/plans/continuous-talk-b9.md, step 4). */
+    yours?: boolean;
 }
 
 /**
  * A work's plan: its entries in order, each with its mark: done (a tick), working (a ring that turns, «идёт…» at the
  * right), pending (a thin ring), skipped (a dashed ring, struck out, «пропущено»). `waits` is the entry the work's
  * question holds: its row on the amber tint, and `under` (the question's sheet) under its words. The entries are the
- * agent's words: plain text, never a person's to tick. The look: kit.css, «A work's plan».
+ * agent's words: plain text, never a person's to tick; one the person's words put there has «от вас» after its words
+ * (`words.yours`). The look: kit.css, «A work's plan».
  */
 export function Plan({
     entries,
@@ -660,7 +686,7 @@ export function Plan({
     entries: PlanItem[];
     waits?: number;
     under?: ComponentChildren;
-    words: { working: string; waits: string; skipped: string };
+    words: { working: string; waits: string; skipped: string; yours?: string };
     label: string;
 }) {
     return (
@@ -676,6 +702,7 @@ export function Plan({
                         </span>
                         <span class="k-plan-text">
                             {entry.text}
+                            {entry.yours && words.yours && <span class="k-plan-yours">{words.yours}</span>}
                             {held && <span class="k-hide">{`, ${words.waits}`}</span>}
                         </span>
                         {side && <span class="k-plan-side">{side}</span>}

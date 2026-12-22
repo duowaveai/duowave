@@ -50,13 +50,18 @@ export function SetsSection({ onRead }: { onRead?: (sets: SetView[]) => void }) 
     useEffect(() => {
         void reread();
     }, [panel.version]);
-    // `#/settings/agent/set:<id>` opens a set's window: the install wizard's «Открыть набор».
+    // `#/settings/agent/set:<id>` opens a set's window: the install wizard's «Открыть набор». Since the simpler hub the
+    // sets are a group of «Мои», and that address leads to `#/cube/mine/set:<id>`.
     useEffect(() => {
         const asked = panel.openConnector;
         if (!asked?.startsWith('set:')) return;
         setWanted(asked.slice(4));
         panel.connectorOpened();
     }, [panel.openConnector]);
+    const linkedSet = panel.link.section === 'cube' && panel.link.item?.startsWith('set:') ? panel.link.item.slice(4) : null;
+    useEffect(() => {
+        if (linkedSet) setWanted(linkedSet);
+    }, [linkedSet]);
     useEffect(() => {
         if (sets) onRead?.(sets);
     }, [sets]);
@@ -218,9 +223,6 @@ function SetWindow({ set, onClose, onChanged, onRemoved }: { set: SetView; onClo
     const where = set.imported;
     // The set's connections (the scheme's screen 6): the ones it brought, then the ones of its categories there before it.
     const broughtLinks = members.filter((line) => line.kind === 'connection');
-    const beforeLinks = set.worksWith
-        .flatMap((works) => works.connected)
-        .filter((one, at, all) => all.findIndex((other) => other.id === one.id) === at && !broughtLinks.some((line) => line.id === one.id));
 
     return (
         <>
@@ -324,7 +326,7 @@ function SetWindow({ set, onClose, onChanged, onRemoved }: { set: SetView; onClo
                     </WinSection>
                 )}
 
-                {(set.apps.length > 0 || fresh.length > 0 || broughtLinks.length > 0 || beforeLinks.length > 0) && (
+                {(set.apps.length > 0 || fresh.length > 0 || broughtLinks.length > 0) && (
                     <WinSection title={t.appsTitle} aside={t.appsAside}>
                         {fresh.length > 0 && entry && (
                             <Note>
@@ -372,14 +374,6 @@ function SetWindow({ set, onClose, onChanged, onRemoved }: { set: SetView; onClo
                             {broughtLinks.map((line) => (
                                 <Row key={line.id} icon={<MemberTile line={line} servers={servers} catalog={[]} />} title={line.title} sub={`${t.connection} · ${t.appBrought}`} />
                             ))}
-                            {beforeLinks.map((one) => (
-                                <Row
-                                    key={one.id}
-                                    icon={<MemberTile line={{ kind: 'connection', id: one.id, title: one.title }} servers={servers} catalog={[]} />}
-                                    title={one.title}
-                                    sub={`${t.connection} · ${t.appBefore}`}
-                                />
-                            ))}
                         </div>
                     </WinSection>
                 )}
@@ -390,7 +384,6 @@ function SetWindow({ set, onClose, onChanged, onRemoved }: { set: SetView; onClo
                             <Row key={skill.name} title={skill.name} sub={skill.description || undefined} value={skill.on ? undefined : t.off} />
                         ))}
                     </div>
-                    <p class="k-small">{t.skillsNote}</p>
                 </WinSection>
 
                 {where && (

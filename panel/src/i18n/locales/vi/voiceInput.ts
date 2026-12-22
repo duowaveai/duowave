@@ -77,10 +77,7 @@ const vi: PartialTranslation<typeof ru> = {
     keyIsSearch: 'Tổ hợp này mở tìm kiếm. Hãy chọn tổ hợp khác.',
     keySpace: 'Phím cách',
 
-    micFirstTitle: 'Hoặc nói bằng micrô của máy tính này',
-    micFirstText: 'Không cần Loa: nhấn “Nói” và hỏi, DuoWave trả lời bằng giọng của máy tính. Bộ nhớ, ứng dụng và tính cách giữ nguyên.',
     enabling: 'Đang bật…',
-    talkWithMic: 'Nói bằng micrô',
 
     // The computer's voice: the DuoWave app's ear and voice on this Mac (AppVoiceCard).
     appCardTitle: 'Giọng của máy tính',
@@ -100,6 +97,10 @@ const vi: PartialTranslation<typeof ru> = {
     bargeText: 'Trong khi máy tính nói, hãy nói “thôi” hoặc một câu hỏi mới.',
     aloudTitle: 'Trả lời thành tiếng',
     aloudText: 'Máy tính nói to các câu trả lời. Khi tắt, câu trả lời hiện trên hòn đảo, và một thông báo cho biết khi một việc xong.',
+    afterAnswerTitle: 'Tiếp tục trò chuyện sau câu trả lời',
+    afterAnswerText: 'Sau khi trả lời, máy tính tiếp tục nghe mà không cần phím. Cuộc trò chuyện kết thúc sau một phút im lặng hoặc khi bạn nói “đủ rồi”.',
+    stepNewsTitle: 'Tin từng bước',
+    stepNewsText: 'Trong khi Công việc đang chạy, máy tính nói bước nào đã xong và lời nào của bạn đã vào kế hoạch. Trong Đoạn chat, máy tính luôn làm vậy.',
     bargeNeedsCheck: 'Bật sau khi kiểm tra tiếng vang.',
     stripTitle: 'Hòn đảo ở đầu màn hình',
     stripText: 'Khi bật, một đường mảnh nằm ở đầu màn hình và mở ra khi máy tính lắng nghe, suy nghĩ hoặc trả lời. Khi tắt, không có gì hiện ở đó.',
@@ -111,6 +112,7 @@ const vi: PartialTranslation<typeof ru> = {
     wordExperimental: 'Tính năng thử nghiệm',
     keyEverywhere: (key: string) => `${key} hoạt động trong mọi ứng dụng: nhấn và nói, hoặc giữ nó như bộ đàm.`,
     keyTaken: 'Ứng dụng khác đang dùng phím này. Hãy chọn phím khác.',
+    keyDictation: 'Nhập bằng giọng nói đã dùng phím này rồi. Hãy chọn phím khác.',
     keyNotGlobal: 'Phím này không hoạt động trong mọi ứng dụng. Hãy dùng tổ hợp với ⌥, ⌃, ⇧ hoặc ⌘ và một chữ cái, chữ số hoặc Phím cách.',
     activationTitle: 'Phím hoạt động thế nào',
     activationHoldOrToggle: 'Giữ hoặc nhấn',

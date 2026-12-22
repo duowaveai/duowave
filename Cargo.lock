@@ -1382,7 +1382,7 @@ checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 
 [[package]]
 name = "duowave"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1432,7 +1432,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-apps"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1491,7 +1491,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-base"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -1531,12 +1531,13 @@ dependencies = [
  "url",
  "uuid",
  "webpki-roots 1.0.11",
+ "whatlang",
  "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "duowave-brain"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1575,7 +1576,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-capture"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "cpal",
  "libc",
@@ -1591,7 +1592,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-dictation"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -1618,7 +1619,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-door"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "futures",
  "serde",
@@ -1628,7 +1629,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-ears"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1676,7 +1677,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-hearing"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1701,7 +1702,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-home"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -1748,7 +1749,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-meetings"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1769,7 +1770,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-pc"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1833,7 +1834,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-rights"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1862,7 +1863,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-search"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "charabia",
  "duowave-base",
@@ -1874,7 +1875,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-sense"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "async-trait",
  "duowave-base",
@@ -1887,7 +1888,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-voice"
-version = "0.39.0"
+version = "0.40.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -6781,9 +6782,9 @@ dependencies = [
 
 [[package]]
 name = "transcribe-cpp"
-version = "0.5.2"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "82b6ffc3aa664b29053c48ff14a52585c257d92f560a204563dd3d85fae6e666"
+checksum = "ed958c9cb5e615db6d234747d45c02d20dafd7f61a67a89fde9c4cba4523ebba"
 dependencies = [
  "log",
  "thiserror 2.0.21",
@@ -6793,9 +6794,9 @@ dependencies = [
 
 [[package]]
 name = "transcribe-cpp-sys"
-version = "0.5.2"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b6d94c272d5610ec0cc79ada0ad4c18ec7d265196eedd8f811781bb101e8dc7b"
+checksum = "7f20aca77f01e07a7080ee850286b03518e65514b7478348287d2c7a7c69473e"
 dependencies = [
  "cmake",
  "serde_json",
@@ -6803,9 +6804,9 @@ dependencies = [
 
 [[package]]
 name = "transcribe-cpp-types"
-version = "0.5.2"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "557f183a92e9f6467bef5722bfdf16cd03a759e3f7b0392c085daa393d5c7318"
+checksum = "7e7f97482b15eaef61f3233de7ddbf6b0fcef437e87df2f714408c4b79112d91"
 
 [[package]]
 name = "tree_magic_mini"

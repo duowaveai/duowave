@@ -535,5 +535,16 @@
   "without_speaker_s": "Tanpa pembantu bawaan speaker. Radio, cerita, pengingat, dan keahlian belum didukung.",
   "mode_relay_gateway": "mode: relay, gateway atau own",
   "not_network_networks": "Ini bukan jaringan: {networks}. Tulis seperti ini: 100.64.0.0/10.",
-  "too_wide_network": "Jaringan terlalu luas: {networks}. Itu bagian dari internet, bukan jaringan Anda sendiri."
+  "too_wide_network": "Jaringan terlalu luas: {networks}. Itu bagian dari internet, bukan jaringan Anda sendiri.",
+  "no_screen_here": "Di sini tidak ada layar: jendela-jendela ini dibuka oleh aplikasi DuoWave di komputer.",
+  "which_widget": "Widget yang mana?",
+  "screen_full_of_widgets": "Di desktop sudah ada {most} widget. Hapus satu.",
+  "no_such_widget_on_screen": "Widget ini sudah tidak ada di desktop.",
+  "widget_cant_do": "Widget tidak bisa “{other}”.",
+  "no_such_place_in_panel": "Tempat seperti itu tidak ada di panel.",
+  "float_menu_on_desktop": "Di desktop (di bawah jendela)",
+  "float_menu_over_windows": "Di atas semua jendela",
+  "float_menu_lock": "Kunci di tempat",
+  "float_menu_open": "Buka di DuoWave",
+  "float_menu_off": "Hapus dari desktop"
 }

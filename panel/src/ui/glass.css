@@ -668,5 +668,3 @@ textarea.field {
 /* «Колонка подключена»: кто отвечает сейчас и что дальше — карточками с примером фразы. */
 .connect-now .pill { flex: none; }
 
-/* «Подключите колонку» на главном, пока колонок нет (screens/connect.tsx, ConnectFirstCard) */
-.connect-first-steps { display: flex; flex-direction: column; gap: 6px; padding-left: 20px; }

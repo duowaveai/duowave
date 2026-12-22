@@ -1029,5 +1029,12 @@
   "paste_app_s": "Fügen Sie die Client-ID der App ein.",
   "this_service_also": "Dieser Dienst braucht auch das Client Secret der App.",
   "this_does_not_look_like_directory": "Das sieht nicht nach einem Verzeichnis aus: Fügen Sie die Directory-(tenant)-ID oder die Domäne der Organisation ein.",
-  "go_back_to": "Kehren Sie zum DuoWave-Fenster zurück."
+  "go_back_to": "Kehren Sie zum DuoWave-Fenster zurück.",
+  "meeting_notes_are_off": "„Besprechungsnotizen“ sind aus. Schalten Sie sie in den Einstellungen ein.",
+  "setup_field_is_wrong": "Erste Schritte: Das Feld „{field}“ passt nicht.",
+  "setup_is_for_people": "Die ersten Schritte macht ein Mensch, nicht ein Schlüssel.",
+  "linux_firewall_none": "Keine Firewall schützt diesen Computer, es gibt nichts zu öffnen.",
+  "linux_firewall_declined": "Das Passwortfenster wurde geschlossen. Die Firewall ist unverändert.",
+  "linux_firewall_failed": "Die Firewall hat die Regel nicht übernommen: {said}",
+  "linux_firewall_no_pkexec": "Das Passwortfenster (pkexec) hat sich nicht geöffnet: {error}"
 }

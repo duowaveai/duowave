@@ -11,7 +11,8 @@
 //! 408, 409, 429, 5xx, or what `x-should-retry` says; after `retry-after(-ms)` or half a second), ten minutes for the
 //! response to start. Not sent: the SDK's telemetry headers (`X-Stainless-*`, its User-Agent).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail};
@@ -38,6 +39,12 @@ pub const ANTHROPIC_VERSION: &str = "2026-10-21";
 /// The beta that lets the API answer a declined request with the fallback model.
 const FALLBACK_BETA: &str = "server-side-fallback-2026-07-01";
 
+/// The beta that lets a request say what to do with thinking whose earlier talk changed.
+const BINDING_BETA: &str = "thinking-binding-controls-2026-08-01";
+
+/// Its refusal's words that stay (Anthropic: match on these alone, the error has no code of its own).
+const OTHER_TALK: &str = "The block is bound to a different conversation";
+
 /// Below this many characters of tools and instructions the prefix is not marked for the cache: Anthropic caches
 /// only long prefixes, and a write costs more than a plain read. MCP tools make the prefix long.
 const CACHE_MIN_CHARS: usize = 6000;
@@ -51,12 +58,18 @@ const RESPONSE_TIMEOUT: Duration = Duration::from_secs(600);
 pub struct AnthropicLlm {
     settings: LlmSettings,
     description: String,
+    bound: Bound,
 }
+
+/// The models that refused thinking after a talk that changed: asked from then on to leave out what no longer fits, so
+/// a caller that cuts its earlier messages at each step (ScreenWave keeps only the newest frame) pays one refusal, not
+/// one a step (fix 39 of docs/plans/continuous-talk-b9-fixes.md).
+type Bound = Arc<Mutex<HashSet<String>>>;
 
 impl AnthropicLlm {
     pub fn new(settings: LlmSettings) -> AnthropicLlm {
         let description = format!("{} via Anthropic, effort {}", describe_models(&settings.models), settings.effort);
-        AnthropicLlm { settings, description }
+        AnthropicLlm { settings, description, bound: Bound::default() }
     }
 }
 
@@ -71,10 +84,11 @@ impl LlmClient for AnthropicLlm {
 
     fn stream(&self, request: LlmRequest, cancel: CancellationToken) -> LlmStream {
         let settings = self.settings.clone();
+        let bound = self.bound.clone();
         generate(move |y| async move {
             let limits = settings.limits.clone();
             let result = match super::llm_client::claim(limits.as_ref()) {
-                Ok(_) => run(&settings, &request, &cancel, &y).await,
+                Ok(_) => run(&settings, &bound, &request, &cancel, &y).await,
                 Err(paused) => Err(paused),
             };
             super::llm_client::settle(limits.as_ref(), &result);
@@ -87,6 +101,7 @@ impl LlmClient for AnthropicLlm {
 
 async fn run(
     settings: &LlmSettings,
+    bound: &Bound,
     request: &LlmRequest,
     cancel: &CancellationToken,
     y: &Yielder<anyhow::Result<LlmEvent>>,
@@ -94,10 +109,25 @@ async fn run(
     let key = credentials(settings).await?;
     let model = request.model.clone().filter(|model| !model.is_empty()).unwrap_or_else(|| settings.model.clone());
     let haiku = model.contains("haiku");
-    let body = body_of(settings, request, &model, haiku);
-    let headers = headers_of(settings, &key, haiku)?;
+    let mut body = body_of(settings, request, &model, haiku);
+    let mut headers = headers_of(settings, &key, haiku)?;
     let url = messages_url(settings.base_url.as_deref().filter(|url| !url.is_empty()).unwrap_or(ANTHROPIC_BASE_URL));
-    let response = open(&url, headers, body.to_string(), cancel, settings.limits.as_ref()).await?;
+    let limits = settings.limits.as_ref();
+    let known = bound.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).contains(&model);
+    if known && has_thinking(&body) {
+        drop_what_changed(&mut body, &mut headers, haiku)?;
+    }
+    let response = match open(&url, headers.clone(), body.to_string(), cancel, limits).await {
+        // Thinking after a talk that changed: once more, the API leaving out what no longer fits (fix 34 of
+        // docs/plans/continuous-talk-b9-fixes.md). The answer matters more than the thinking of earlier turns.
+        Err(error) if error.to_string().contains(OTHER_TALK) => {
+            tracing::warn!(target: "llm", "{model}: thinking of a changed talk is left out: {error}");
+            bound.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(model.clone());
+            drop_what_changed(&mut body, &mut headers, haiku)?;
+            open(&url, headers, body.to_string(), cancel, limits).await?
+        }
+        opened => opened?,
+    };
 
     let mut message = Message::default();
     let mut text = String::new();
@@ -131,6 +161,26 @@ async fn run(
     }
     y.send(Ok(LlmEvent::Turn(turn))).await;
     Ok(())
+}
+
+/// Asks the API to leave out the thinking whose earlier talk changed, in place of a refusal.
+fn drop_what_changed(body: &mut Value, headers: &mut HeaderMap, haiku: bool) -> anyhow::Result<()> {
+    body["thinking"] = json!({
+        "type": "adaptive",
+        "block_binding": { "prefix_mismatch_behavior": "drop_block" },
+    });
+    let betas = if haiku { BINDING_BETA.to_string() } else { format!("{FALLBACK_BETA},{BINDING_BETA}") };
+    headers.insert("anthropic-beta", HeaderValue::from_str(&betas)?);
+    Ok(())
+}
+
+/// Whether the request sends back thinking of earlier turns.
+fn has_thinking(body: &Value) -> bool {
+    let messages = body["messages"].as_array().into_iter().flatten();
+    messages
+        .filter_map(|message| message["content"].as_array())
+        .flatten()
+        .any(|block| matches!(block["type"].as_str(), Some("thinking" | "redacted_thinking")))
 }
 
 /// The key. From .env: LLM_API_KEY, else ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN (LlmSettings::from_dialog). A
@@ -1133,6 +1183,59 @@ mod tests {
         assert_eq!(body_of(&settings, &usual, "claude-opus-5-5", false)["max_tokens"], json!(300));
         let longer = LlmRequest { max_tokens: Some(16_000), ..usual };
         assert_eq!(body_of(&settings, &longer, "claude-opus-5-5", false)["max_tokens"], json!(16_000));
+    }
+
+    /// Thinking whose earlier talk changed (fix 34 of docs/plans/continuous-talk-b9-fixes.md): the refusal is asked
+    /// once more with that thinking left out, and the answer comes; another refusal is not.
+    #[tokio::test]
+    async fn asks_once_more_without_the_thinking_of_a_changed_talk() {
+        for (refusal, asked) in [(OTHER_TALK, 2), ("prompt is too long", 1)] {
+            let seen: Recorded = Arc::default();
+            let kept = seen.clone();
+            let app = axum::Router::new().route(
+                "/v1/messages",
+                post(move |headers: Headers, body: String| {
+                    let kept = kept.clone();
+                    async move {
+                        let body: Value = serde_json::from_str(&body).unwrap();
+                        let dropped = body["thinking"]["block_binding"]["prefix_mismatch_behavior"] == "drop_block";
+                        kept.lock().unwrap().push((body, headers));
+                        if dropped {
+                            return ([(CONTENT_TYPE, "text/event-stream")], hello()).into_response();
+                        }
+                        let error = json!({"type": "error", "error": {"type": "invalid_request_error",
+                            "message": format!("messages.3.content.0: Invalid `signature` in `thinking` block. {refusal}.")}});
+                        (axum::http::StatusCode::BAD_REQUEST, error.to_string()).into_response()
+                    }
+                }),
+            );
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            tokio::spawn(async move { axum::serve(listener, app).await });
+            let model = Some("claude-sonnet-5-6".to_string());
+            let llm = AnthropicLlm::new(settings(&url, true, Some("k")));
+            let thought = AssistantTurn {
+                native: Some(json!([{ "type": "thinking", "thinking": "…", "signature": "s" }])),
+                ..AssistantTurn::default()
+            };
+            let messages = [ask("q"), vec![LlmMessage::Assistant(thought)], ask("more")].concat();
+            let request = LlmRequest { messages, model, ..LlmRequest::default() };
+            let answer = events(&llm, request.clone()).await;
+            assert_eq!(answer.is_ok(), asked == 2, "{answer:?}");
+            if asked == 2 {
+                // Known of the model now: the next step asks so at once; one with no thinking goes as ever (fix 39).
+                events(&llm, request.clone()).await.unwrap();
+                assert_eq!(seen.lock().unwrap().len(), 3, "no second refusal");
+                events(&llm, LlmRequest { messages: ask("q"), ..request }).await.unwrap();
+                assert!(seen.lock().unwrap()[3].0.get("thinking").is_none());
+            }
+            let seen = seen.lock().unwrap();
+            assert!(asked == 2 || seen.len() == 1, "another refusal is not asked again");
+            assert!(seen[0].0.get("thinking").is_none(), "nothing asked of it before the refusal");
+            if let Some((_, headers)) = seen.get(1) {
+                assert_eq!(headers["anthropic-beta"], format!("{FALLBACK_BETA},{BINDING_BETA}"));
+            }
+        }
     }
 
     #[tokio::test]

@@ -3,9 +3,10 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/onbTry';
 
 const de: PartialTranslation<typeof ru> = {
-    title: 'Sagen Sie mal',
-    howComputer: 'Sagen Sie es selbst oder tippen Sie auf eine Zeile — ich zeige, wie es aussieht. Während DuoWave arbeitet, können Sie weiterreden.',
-    howStation: 'Sagen Sie es dem Lautsprecher — das Ergebnis erscheint hier, auf dem Startbildschirm. Tippen Sie auf eine Zeile, um zu sehen, wie es aussieht.',
+    title: 'Probieren Sie es selbst',
+    howComputer: 'Tippen Sie auf einen Satz, um zu sehen, was passiert. Das ist nur eine Vorführung: Wirklich gemacht wird nichts.',
+    howStation: 'Sagen Sie es dem Lautsprecher, und das Ergebnis erscheint auf dem Startbildschirm. Tippen Sie auf einen Satz, um zu sehen, wie es aussieht.',
+    count: (n: number, total: number) => `${n} von ${total}`,
     wake: { station: 'das Wort des Lautsprechers', computer: 'Deevi' },
     readyTitle: 'Noch ist nicht alles bereit',
     setupInstalling: (title: string, done: number, total: number) => `${title} wird noch installiert: ${done} von ${total} fertig.`,
@@ -15,25 +16,23 @@ const de: PartialTranslation<typeof ru> = {
     setupVoiceAway: (name: string) => `Die Stimme von „${name}“ kommt nur von einem Turbo-Computer. Solange es keinen gibt, antwortet die Stimme des Lautsprechers.`,
     ask: (name: string, text: string) => `„${name}, ${text}“`,
 
-    keyAlt: '⌥',
-    keySpace: 'Leertaste',
-    keyBody: 'Gedrückt halten und reden, loslassen — DuoWave denkt. Oder die Limette-Taste im Dock.',
-    stationChip: (name: string) => `„${name}, …“`,
-    stationBody: 'Reden Sie wie gewohnt mit dem Lautsprecher. Was erledigt wird, erscheint hier, auf dem Startbildschirm.',
-
     stageLabel: 'Wie es abläuft',
     again: 'Noch mal',
 
     demos: {
-        widget: { phrase: 'mach ein Widget mit dem Dollar Kurs', kind: 'ein Widget in einer Minute — danach reden Sie mit ihm' },
-        game: { phrase: 'mach ein Spiel — eine Neon-Schlange', kind: 'ein Spiel aus einer Beschreibung — öffnet in einem Fenster' },
-        search: { phrase: 'finde, was im Kino läuft', kind: 'Websuche — geantwortet wird per Stimme und Karte' },
-        memory: { phrase: 'merk dir: Mia ist allergisch gegen Nüsse', kind: 'Gedächtnis — gemeinsam für alle Figuren' },
-        links: { phrase: 'was weißt du über Mia?', kind: 'Verknüpfungen — wer ist wem was' },
+        widget: { phrase: 'mach ein Widget mit dem Dollar Kurs',
+        kind: 'Ein Widget ist in einer Minute fertig. Danach können Sie mit ihm reden.', },
+        game: { phrase: 'mach ein Spiel mit einer Neon-Schlange', kind: 'Ein Spiel nach Beschreibung. Es öffnet sich in einem Fenster.' },
+        search: { phrase: 'finde, was im Kino läuft',
+        kind: 'Eine Websuche. Die Antwort kommt als Stimme und als Karte.', },
+        memory: { phrase: 'merk dir: Mia ist allergisch gegen Nüsse',
+        kind: 'Das Gedächtnis ist gemeinsam für alle Figuren.', },
+        links: { phrase: 'was weißt du über Mia?',
+        kind: 'Verknüpfungen: wer ist wem was.', },
         sleep: {
             phrase: 'was hast du über Nacht herausgefunden?',
             phraseStation: 'was hast du über Nacht herausgefunden?',
-            kind: 'Schlaf — nachts räumt DuoWave auf',
+            kind: 'Nachts räumt DuoWave das Gedächtnis auf.',
         },
     },
 
@@ -112,10 +111,9 @@ const de: PartialTranslation<typeof ru> = {
         undo: 'Rückgängig',
         ask: 'was koche ich zum Abendessen?',
         reply: '„Nudeln mit Gemüse und Käse — ohne Nüsse, das kann Mia essen. Soll ich das Rezept schicken?“',
-        homeTitle: 'Das Gedächtnis lebt in Ihrem Zuhause',
-        homeBody:
-            'Es wird auf dem Lautsprecher oder dem Computer gespeichert und sortiert, nicht in der Cloud von jemand anderem. Ein Cloud-Modell bekommt nur, was es für die Antwort braucht — das sehen Sie im Gedächtnis-Fenster. Damit gar nichts rausgeht, wählen Sie ein Modell auf dem Computer.',
-        homeNote: 'Das Gedächtnis ist gemeinsam für alle Figuren im Zuhause. Jeder Eintrag lässt sich löschen — „vergiss die Nüsse“.',
+        homeTitle: 'Das Gedächtnis bleibt in Ihrem Zuhause',
+        homeBody: 'Es bleibt auf Ihrem Computer, nicht in der Cloud von jemand anderem. Ein Modell im Internet bekommt nur, was die Antwort braucht.',
+        homeNote: 'Löschen geht mit Worten: „vergiss die Nüsse“.',
     },
 
     links: {
@@ -165,7 +163,7 @@ const de: PartialTranslation<typeof ru> = {
         memory: {
             title: 'Gemerkt',
             body: 'Später bekommt „was koche ich zum Abendessen?“ eine Antwort ohne Nüsse.',
-            grey: 'Das Gedächtnis lebt im Zuhause, auf dem Lautsprecher oder dem Computer. Ein Cloud-Modell bekommt nur, was die Antwort braucht.',
+            grey: 'Das Gedächtnis bleibt zu Hause, auf dem Lautsprecher oder dem Computer. Ein Cloud-Modell bekommt nur, was die Antwort braucht.',
         },
         links: {
             title: 'Mia — Tochter',

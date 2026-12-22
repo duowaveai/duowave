@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { type TouchNotes, type TouchRights, type TouchRightsView, type TouchView, api, problemOf } from '../api';
 import { tr } from '../i18n';
 import { KMic, KShield, type KIcon, type KIconProps } from '../kit/icons';
-import { Banner, Button, Chip, DangerRow, Field, Input, Note, Progress, Row, Section, Select, SkeletonRows, State, TextArea, Tile, Toggle } from '../kit/parts';
+import { Button, Chip, DangerRow, Field, Input, Note, Progress, Row, Section, Select, SkeletonRows, State, TextArea, Tile, Toggle } from '../kit/parts';
 import { usePanel } from '../shell/context';
 import { ask } from '../ui/confirm';
 import { sizeText } from '../ui/needs';
@@ -19,8 +19,10 @@ import { dictationKeyLabel } from '../voice/dictation';
 import { keyFromPress, keyParts, sameKey } from '../voice/dictation-model';
 import { setChoosingTalkKey } from '../voice/talk-key';
 import { useAppVoice } from '../voice/app-voice';
-import { ENOUGH_AFTER_MS, readTouch, setTouchView, useTouch } from '../voice/touch';
+import { ENOUGH_AFTER_MS, SCREEN_NAME, onTouchSetup, readTouch, setTouchView, touchStepsLeft, useTouch } from '../voice/touch';
+import { TouchSetupWindow } from './touch-setup';
 import { SetPage } from './set/page';
+import { ScreenOrb } from '../kit/screen-orb';
 import { RightRow } from './set/agent-machine';
 import { KKeyboard } from './voice-icons';
 import '../kit/areas/set-voice.css';
@@ -91,6 +93,9 @@ export function TouchSetPage() {
     const [busy, setBusy] = useState<string | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const [open, setOpen] = useState<'rights' | 'notes' | 'key' | null>(null);
+    // The window of first steps: asked for by the island, the offer of «Первые шаги» or the card.
+    const [setup, setSetup] = useState(false);
+    useEffect(() => onTouchSetup(() => setSetup(true)), []);
     const [asked, setAsked] = useState(false);
     const [command, setCommand] = useState('');
     const [said, setSaid] = useState<string | null>(null);
@@ -213,58 +218,96 @@ export function TouchSetPage() {
         return <State tone={state.tone}>{state.text}</State>;
     })();
 
-    // The switch, off by default: the key, the download and the works exist only with it on.
-    const onSection = (
-        <Section group label={t.onTitle}>
-            <Row
-                icon={
-                    <Tile>
-                        <KTouch size={16} />
-                    </Tile>
-                }
-                title={t.onTitle}
-                sub={
-                    <>
-                        {t.onSub}
-                        <span class="k-row-note">{t.experimental}</span>
-                    </>
-                }
-                end={
-                    <Toggle
-                        checked={view.settings.on}
-                        label={t.onTitle}
-                        busy={busy === 'on'}
-                        onChange={(on) => void run('on', () => api.setTouch({ on }))}
-                    />
-                }
-            />
-        </Section>
+    const key = dictationKeyLabel(view.settings.key, 'mac');
+    const left = touchStepsLeft(view);
+    // The card on top (docs/plans/screenwave-look.md, decision 6): one button for the state it is in. Off: «Включить»
+    // turns it on and opens the window of first steps. Steps left: «Продолжить» opens the window on the first of them.
+    // Ready: «Начать», as the key's tap. A work acts: its line and «Стоп».
+    const enable = async (): Promise<void> => {
+        await run('on', () => api.setTouch({ on: true }));
+        setSetup(true);
+    };
+    const cardState = !view.settings.on ? 'off' : view.acting ? 'working' : left > 0 || !view.ready ? 'left' : 'ready';
+    const card = (
+        <section class={`k-touch-card is-${cardState}`} aria-label={SCREEN_NAME}>
+            <TouchExample />
+            <div class="k-touch-card-main">
+                <h2 class="k-touch-card-title">
+                    <ScreenOrb size={28} />
+                    {SCREEN_NAME}
+                    <Chip>{t.cardTrial}</Chip>
+                </h2>
+                <p class="k-touch-card-sub">
+                    {cardState === 'off'
+                        ? t.cardOffSub
+                        : cardState === 'working'
+                          ? `${t.actingLine(view.acting?.line ?? t.actingStarted, view.acting?.steps ?? 0)}. ${t.escapeHint}`
+                          : cardState === 'left'
+                            ? t.cardLeft(Math.max(left, 1))
+                            : session
+                              ? t.listeningSub
+                              : t.cardReadySub(key)}
+                </p>
+                <span class="k-touch-card-actions">
+                    {cardState === 'off' && (
+                        <Button kind="dark" busy={busy === 'on'} onClick={() => void enable()}>
+                            {t.cardEnable}
+                        </Button>
+                    )}
+                    {cardState === 'left' && (
+                        <Button kind="dark" onClick={() => setSetup(true)}>
+                            {t.cardContinue}
+                        </Button>
+                    )}
+                    {cardState === 'ready' &&
+                        (session ? (
+                            <Button busy={busy === 'listen'} onClick={() => void listen(false)}>
+                                {t.listenStop}
+                            </Button>
+                        ) : (
+                            <Button kind="dark" busy={busy === 'listen'} disabled={busy !== null} onClick={() => void listen(true)}>
+                                {t.cardStart}
+                            </Button>
+                        ))}
+                    {cardState === 'working' && (
+                        <Button kind="dark" busy={busy === 'stop'} onClick={() => void run('stop', api.stopTouch)}>
+                            {t.stop}
+                        </Button>
+                    )}
+                    {cardState !== 'off' && (
+                        <Button kind="ghost" size="sm" busy={busy === 'on'} disabled={!!view.acting} onClick={() => void run('on', () => api.setTouch({ on: false }))}>
+                            {t.cardOff}
+                        </Button>
+                    )}
+                </span>
+            </div>
+        </section>
+    );
+    const windows = (
+        <>
+            {setup && (
+                <TouchSetupWindow
+                    view={view}
+                    onClose={() => setSetup(false)}
+                    onKey={() => setOpen('key')}
+                />
+            )}
+            {open === 'key' && <TouchKeyWindow view={view} onClose={() => setOpen(null)} />}
+        </>
     );
     if (!view.settings.on) {
         return (
             <SetPage id="touch">
-                {onSection}
+                {card}
                 {problem && <Note tone="danger">{problem}</Note>}
+                {windows}
             </SetPage>
         );
     }
 
     return (
         <SetPage id="touch">
-            {onSection}
-
-            {view.acting && (
-                <Banner
-                    icon={<KTouch size={16} />}
-                    title={t.actingTitle}
-                    text={`${t.actingLine(view.acting.line ?? t.actingStarted, view.acting.steps)}. ${t.escapeHint}`}
-                    actions={
-                        <Button kind="dark" busy={busy === 'stop'} onClick={() => void run('stop', api.stopTouch)}>
-                            {t.stop}
-                        </Button>
-                    }
-                />
-            )}
+            {card}
             {view.acting && view.acting.trail.length > 0 && (
                 <ol class="k-set-voice-note k-touch-trail" aria-label={t.trailTitle}>
                     {view.acting.trail.map((line, index) => (
@@ -272,286 +315,299 @@ export function TouchSetPage() {
                     ))}
                 </ol>
             )}
+            {problem && <Note tone="danger">{problem}</Note>}
+            {view.error && <Note tone="danger">{view.error}</Note>}
+            {/* Permissions live in the window of steps; here only when one is missing. */}
+            {!permitted && (
+                <>
+                    <Section title={t.permissionsSection} group>
+                        <Row
+                            title={t.accessibility}
+                            sub={t.accessibilitySub}
+                            end={
+                                view.permissions.accessibility ? (
+                                    <State tone="ok">{t.allowed}</State>
+                                ) : (
+                                    <Button size="sm" busy={busy === 'access'} onClick={() => permission(false)}>
+                                        {t.allow}
+                                    </Button>
+                                )
+                            }
+                        />
+                        <Row
+                            title={t.screen}
+                            sub={t.screenSub}
+                            end={
+                                view.permissions.screenRecording ? (
+                                    <State tone="ok">{t.allowed}</State>
+                                ) : (
+                                    <Button size="sm" busy={busy === 'screen'} onClick={() => permission(true)}>
+                                        {t.allow}
+                                    </Button>
+                                )
+                            }
+                        />
+                    </Section>
+                    {asked && !permitted && <p class="k-set-voice-note">{t.permissionHint}</p>}
+                </>
+            )}
 
-            <Section title={t.modelSection} group>
-                <Row
-                    icon={
-                        <Tile>
-                            <KTouch size={16} />
-                        </Tile>
-                    }
-                    title={t.modelTitle}
-                    sub={
-                        installing
-                            ? installing.line
-                            : view.phase === 'missing' || view.phase === 'failed' || view.paused
-                              ? state.text
-                              : t.onDisk(sizeOf(view.sizes.model + view.sizes.environments))
-                    }
-                    end={modelEnd}
-                />
-                {installing && (
-                    <div class="k-row">
-                        <span class="k-row-main">
-                            <Progress value={installing.share} busy={installing.share === undefined} label={installing.line} />
-                        </span>
-                    </div>
-                )}
-                {installed && (
+            <details class="k-touch-fold" open>
+                <summary>{t.safetySection}</summary>
+                <Section group>
                     <Row
-                        title={t.sleepTitle}
-                        sub={view.settings.sleepMinutes === 0 ? t.sleepNeverSub : t.sleepSub}
+                        icon={
+                            <Tile>
+                                <KShield size={16} />
+                            </Tile>
+                        }
+                        title={t.mayTitle}
+                        sub={t.maySub}
+                        onClick={() => setOpen('rights')}
+                    />
+                    <Row title={t.notesTitle} sub={t.notesSub} onClick={() => setOpen('notes')} />
+                    <Row
+                        title={t.whoTitle}
+                        sub={view.settings.stations ? t.whoStationsSub : t.whoSub}
                         end={
                             <Select
-                                aria-label={t.sleepTitle}
-                                value={String(view.settings.sleepMinutes)}
+                                aria-label={t.whoTitle}
+                                value={view.settings.stations ? 'stations' : 'you'}
                                 disabled={busy !== null}
                                 onChange={(event) => {
-                                    const sleepMinutes = Number((event.currentTarget as HTMLSelectElement).value);
-                                    void run('sleep', () => api.setTouch({ sleepMinutes }));
+                                    const stations = (event.currentTarget as HTMLSelectElement).value === 'stations';
+                                    void run('who', () => api.setTouch({ stations }));
                                 }}
                             >
-                                {sleepChoices(view.settings.sleepMinutes).map((minutes) => (
-                                    <option key={minutes} value={String(minutes)}>
-                                        {minutes === 0 ? t.sleepNever : t.sleepAfter(minutes)}
-                                    </option>
-                                ))}
+                                <option value="you">{t.whoValue}</option>
+                                <option value="stations">{t.whoStations}</option>
                             </Select>
                         }
                     />
-                )}
-                <Row
-                    title={t.machine(machine.chip ?? t.machineChip, machine.memoryGb ?? 0)}
-                    end={
-                        <Button size="sm" busy={busy === 'check'} disabled={busy !== null} onClick={() => void run('check', api.checkTouch)}>
-                            {t.checkAgain}
-                        </Button>
-                    }
-                />
-            </Section>
-            {!installed && (
-                <p class="k-set-voice-note">
-                    {view.outdated
-                        ? t.updateNote(sizeOf(view.sizes.environments))
-                        : t.downloadNote(sizeOf(view.sizes.model + view.sizes.environments))}
-                </p>
-            )}
-            {machine.fit === 'notHere' && <Note tone="danger">{t.notThisMac}</Note>}
-            {machine.fit === 'lowMemory' && <Note tone="danger">{t.lowMemory}</Note>}
-            {machine.fit === 'tight' && (
-                <Section group>
                     <Row
-                        title={t.tightOn}
-                        sub={t.tightText(machine.memoryGb ?? 0)}
+                        title={t.phonesTitle}
+                        sub={t.phonesSub}
                         end={
                             <Toggle
-                                checked={view.settings.tightOk}
-                                label={t.tightOn}
-                                busy={busy === 'tight'}
-                                onChange={(tightOk) => void run('tight', () => api.setTouch({ tightOk }))}
+                                checked={view.settings.phones === true}
+                                label={t.phonesTitle}
+                                busy={busy === 'phones'}
+                                disabled={busy !== null}
+                                onChange={(phones) => void run('phones', () => api.setTouch({ phones }))}
                             />
                         }
                     />
                 </Section>
-            )}
-            {view.paused && !view.error && <Note tone="warn">{t.paused}</Note>}
-            {view.error && <Note tone="danger">{view.error}</Note>}
-
-            <Section title={t.permissionsSection} group>
-                <Row
-                    title={t.accessibility}
-                    sub={t.accessibilitySub}
-                    end={
-                        view.permissions.accessibility ? (
-                            <State tone="ok">{t.allowed}</State>
-                        ) : (
-                            <Button size="sm" busy={busy === 'access'} onClick={() => permission(false)}>
-                                {t.allow}
-                            </Button>
-                        )
-                    }
-                />
-                <Row
-                    title={t.screen}
-                    sub={t.screenSub}
-                    end={
-                        view.permissions.screenRecording ? (
-                            <State tone="ok">{t.allowed}</State>
-                        ) : (
-                            <Button size="sm" busy={busy === 'screen'} onClick={() => permission(true)}>
-                                {t.allow}
-                            </Button>
-                        )
-                    }
-                />
-            </Section>
-            {asked && !permitted && <p class="k-set-voice-note">{t.permissionHint}</p>}
-
-            <Section title={t.sharedSection} group>
-                <Row
-                    title={t.thinkingTitle}
-                    sub={
-                        thinking ? (
-                            <span class="k-set-voice-pair">
-                                {thinking.title} {thinking.cloud && <Chip tone="warn">{t.online}</Chip>} · {thinking.recipient}
-                            </span>
-                        ) : (
-                            t.thinkingNone
-                        )
-                    }
-                    end={<Button size="sm" onClick={() => panel.go('settings', 'model')}>{t.open}</Button>}
-                />
-                <Row
-                    title={t.hearingVoice}
-                    sub={t.hearingVoiceSub}
-                    end={<Button size="sm" onClick={() => panel.go('settings', 'voice')}>{t.open}</Button>}
-                />
-            </Section>
-            {thinking && !thinking.pictures && <Note tone="warn">{t.noPictures}</Note>}
-
-            <Section title={t.callSection} group>
-                <div class="k-row k-set-voice-wrap">
-                    <Tile>
-                        <KKeyboard size={16} />
-                    </Tile>
-                    <span class="k-row-main">
-                        <span class="k-row-t">{t.keyTitle}</span>
-                        <span class="k-row-s">{t.keySub}</span>
-                    </span>
-                    <span class="k-row-end">
-                        <kbd class="k-set-voice-key">{dictationKeyLabel(view.settings.key, 'mac')}</kbd>
-                        <Button onClick={() => setOpen('key')}>{t.keyChange}</Button>
-                    </span>
-                </div>
-                <Row
-                    icon={
+                {view.settings.stations && <Note tone="warn">{t.whoStationsWarn}</Note>}
+            </details>
+            <details class="k-touch-fold">
+                <summary>{t.callSection}</summary>
+                <Section group>
+                    <div class="k-row k-set-voice-wrap">
                         <Tile>
-                            <KMic size={16} />
+                            <KKeyboard size={16} />
                         </Tile>
-                    }
-                    title={session ? t.listeningTitle : t.voiceTitle}
-                    sub={session ? t.listeningSub : t.voiceSub}
-                    end={
-                        session ? (
-                            <Button busy={busy === 'listen'} onClick={() => void listen(false)}>
-                                {t.listenStop}
-                            </Button>
-                        ) : (
-                            <Button kind="dark" busy={busy === 'listen'} disabled={busy !== null} onClick={() => void listen(true)}>
-                                {t.listen}
-                            </Button>
-                        )
-                    }
-                />
-                <Row
-                    title={t.listenOnTitle}
-                    sub={t.listenOnSub}
-                    end={
-                        <Toggle
-                            checked={view.settings.listenOn !== false}
-                            label={t.listenOnTitle}
-                            busy={busy === 'listenOn'}
-                            disabled={busy !== null}
-                            onChange={(listenOn) => void run('listenOn', () => api.setTouch({ listenOn }))}
-                        />
-                    }
-                />
-                <Row
-                    title={t.aloudTitle}
-                    sub={t.aloudSub}
-                    end={
-                        <Toggle
-                            checked={view.settings.aloud !== false}
-                            label={t.aloudTitle}
-                            busy={busy === 'aloud'}
-                            disabled={busy !== null}
-                            onChange={(aloud) => void run('aloud', () => api.setTouch({ aloud }))}
-                        />
-                    }
-                />
-                <form
-                    class="k-row k-set-voice-wrap"
-                    onSubmit={(event) => {
-                        event.preventDefault();
-                        void send();
-                    }}
-                >
-                    <span class="k-row-main">
+                        <span class="k-row-main">
+                            <span class="k-row-t">{t.keyTitle}</span>
+                            <span class="k-row-s">{t.keySub}</span>
+                        </span>
+                        <span class="k-row-end">
+                            <kbd class="k-set-voice-key">{dictationKeyLabel(view.settings.key, 'mac')}</kbd>
+                            <Button onClick={() => setOpen('key')}>{t.keyChange}</Button>
+                        </span>
+                    </div>
+                    <Row
+                        icon={
+                            <Tile>
+                                <KMic size={16} />
+                            </Tile>
+                        }
+                        title={session ? t.listeningTitle : t.voiceTitle}
+                        sub={session ? t.listeningSub : t.voiceSub}
+                        end={
+                            session ? (
+                                <Button busy={busy === 'listen'} onClick={() => void listen(false)}>
+                                    {t.listenStop}
+                                </Button>
+                            ) : (
+                                <Button kind="dark" busy={busy === 'listen'} disabled={busy !== null} onClick={() => void listen(true)}>
+                                    {t.listen}
+                                </Button>
+                            )
+                        }
+                    />
+                    <Row
+                        title={t.listenOnTitle}
+                        sub={t.listenOnSub}
+                        end={
+                            <Toggle
+                                checked={view.settings.listenOn !== false}
+                                label={t.listenOnTitle}
+                                busy={busy === 'listenOn'}
+                                disabled={busy !== null}
+                                onChange={(listenOn) => void run('listenOn', () => api.setTouch({ listenOn }))}
+                            />
+                        }
+                    />
+                    <Row
+                        title={t.aloudTitle}
+                        sub={t.aloudSub}
+                        end={
+                            <Toggle
+                                checked={view.settings.aloud !== false}
+                                label={t.aloudTitle}
+                                busy={busy === 'aloud'}
+                                disabled={busy !== null}
+                                onChange={(aloud) => void run('aloud', () => api.setTouch({ aloud }))}
+                            />
+                        }
+                    />
+                    {/* «Или напишите» (owner, 19.12): the field on its own line, the two buttons of one height under it on the
+                        right. Nothing moves while typing or while a button waits (set-voice.css). */}
+                    <form
+                        class="k-row k-set-command"
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            void send();
+                        }}
+                    >
                         <span class="k-row-t">{t.commandTitle}</span>
                         <Input
                             value={command}
                             placeholder={t.commandPlaceholder}
+                            title={t.commandPlaceholder}
                             aria-label={t.commandTitle}
                             disabled={busy === 'command' || busy === 'try'}
                             onInput={(event) => setCommand((event.currentTarget as HTMLInputElement).value)}
                         />
-                    </span>
-                    <span class="k-row-end">
-                        <Button
-                            size="sm"
-                            busy={busy === 'try'}
-                            disabled={!command.trim() || !!view.acting || busy !== null}
-                            title={t.commandTryHint}
-                            onClick={() => void send(true)}
-                        >
-                            {t.commandTry}
-                        </Button>
-                        <Button kind="dark" type="submit" busy={busy === 'command'} disabled={!command.trim() || !!view.acting}>
-                            {t.commandGo}
-                        </Button>
-                    </span>
-                </form>
-            </Section>
-            {view.keyProblem && <Note tone="danger">{view.keyProblem === 'taken' ? t.keyTaken : t.keyUnreadable}</Note>}
-            {said && <p class="k-set-voice-note">{said}</p>}
-
-            <Section title={t.safetySection} group>
-                <Row
-                    icon={
-                        <Tile>
-                            <KShield size={16} />
-                        </Tile>
-                    }
-                    title={t.mayTitle}
-                    sub={t.maySub}
-                    onClick={() => setOpen('rights')}
-                />
-                <Row title={t.notesTitle} sub={t.notesSub} onClick={() => setOpen('notes')} />
-                <Row
-                    title={t.whoTitle}
-                    sub={view.settings.stations ? t.whoStationsSub : t.whoSub}
-                    end={
-                        <Select
-                            aria-label={t.whoTitle}
-                            value={view.settings.stations ? 'stations' : 'you'}
-                            disabled={busy !== null}
-                            onChange={(event) => {
-                                const stations = (event.currentTarget as HTMLSelectElement).value === 'stations';
-                                void run('who', () => api.setTouch({ stations }));
-                            }}
-                        >
-                            <option value="you">{t.whoValue}</option>
-                            <option value="stations">{t.whoStations}</option>
-                        </Select>
-                    }
-                />
-                <Row
-                    title={t.phonesTitle}
-                    sub={t.phonesSub}
-                    end={
-                        <Toggle
-                            checked={view.settings.phones === true}
-                            label={t.phonesTitle}
-                            busy={busy === 'phones'}
-                            disabled={busy !== null}
-                            onChange={(phones) => void run('phones', () => api.setTouch({ phones }))}
+                        <span class="k-set-command-end">
+                            <Button
+                                size="sm"
+                                busy={busy === 'try'}
+                                disabled={!command.trim() || !!view.acting || busy !== null}
+                                title={t.commandTryHint}
+                                onClick={() => void send(true)}
+                            >
+                                {t.commandTry}
+                            </Button>
+                            <Button size="sm" kind="dark" type="submit" busy={busy === 'command'} disabled={!command.trim() || !!view.acting}>
+                                {t.commandGo}
+                            </Button>
+                        </span>
+                    </form>
+                </Section>
+                {view.keyProblem && <Note tone="danger">{view.keyProblem === 'taken' ? t.keyTaken : t.keyUnreadable}</Note>}
+                {said && <p class="k-set-voice-note">{said}</p>}
+            </details>
+            <details class="k-touch-fold">
+                <summary>{t.modelSection}</summary>
+                <Section group>
+                    <Row
+                        icon={
+                            <Tile>
+                                <KTouch size={16} />
+                            </Tile>
+                        }
+                        title={t.modelTitle}
+                        sub={
+                            installing
+                                ? installing.line
+                                : view.phase === 'missing' || view.phase === 'failed' || view.paused
+                                  ? state.text
+                                  : t.onDisk(sizeOf(view.sizes.model + view.sizes.environments))
+                        }
+                        end={modelEnd}
+                    />
+                    {installing && (
+                        <div class="k-row">
+                            <span class="k-row-main">
+                                <Progress value={installing.share} busy={installing.share === undefined} label={installing.line} />
+                            </span>
+                        </div>
+                    )}
+                    {installed && (
+                        <Row
+                            title={t.sleepTitle}
+                            sub={view.settings.sleepMinutes === 0 ? t.sleepNeverSub : t.sleepSub}
+                            end={
+                                <Select
+                                    aria-label={t.sleepTitle}
+                                    value={String(view.settings.sleepMinutes)}
+                                    disabled={busy !== null}
+                                    onChange={(event) => {
+                                        const sleepMinutes = Number((event.currentTarget as HTMLSelectElement).value);
+                                        void run('sleep', () => api.setTouch({ sleepMinutes }));
+                                    }}
+                                >
+                                    {sleepChoices(view.settings.sleepMinutes).map((minutes) => (
+                                        <option key={minutes} value={String(minutes)}>
+                                            {minutes === 0 ? t.sleepNever : t.sleepAfter(minutes)}
+                                        </option>
+                                    ))}
+                                </Select>
+                            }
                         />
-                    }
-                />
-            </Section>
-            {view.settings.stations && <Note tone="warn">{t.whoStationsWarn}</Note>}
-
-            {problem && <Note tone="danger">{problem}</Note>}
+                    )}
+                    <Row
+                        title={t.machine(machine.chip ?? t.machineChip, machine.memoryGb ?? 0)}
+                        end={
+                            <Button size="sm" busy={busy === 'check'} disabled={busy !== null} onClick={() => void run('check', api.checkTouch)}>
+                                {t.checkAgain}
+                            </Button>
+                        }
+                    />
+                </Section>
+                {!installed && (
+                    <p class="k-set-voice-note">
+                        {view.outdated
+                            ? t.updateNote(sizeOf(view.sizes.environments))
+                            : t.downloadNote(sizeOf(view.sizes.model + view.sizes.environments))}
+                    </p>
+                )}
+                {machine.fit === 'notHere' && <Note tone="danger">{t.notThisMac}</Note>}
+                {machine.fit === 'lowMemory' && <Note tone="danger">{t.lowMemory}</Note>}
+                {machine.fit === 'tight' && (
+                    <Section group>
+                        <Row
+                            title={t.tightOn}
+                            sub={t.tightText(machine.memoryGb ?? 0)}
+                            end={
+                                <Toggle
+                                    checked={view.settings.tightOk}
+                                    label={t.tightOn}
+                                    busy={busy === 'tight'}
+                                    onChange={(tightOk) => void run('tight', () => api.setTouch({ tightOk }))}
+                                />
+                            }
+                        />
+                    </Section>
+                )}
+                {view.paused && !view.error && <Note tone="warn">{t.paused}</Note>}
+            </details>
+            <details class="k-touch-fold">
+                <summary>{t.sharedSection}</summary>
+                <Section group>
+                    <Row
+                        title={t.thinkingTitle}
+                        sub={
+                            thinking ? (
+                                <span class="k-set-voice-pair">
+                                    {thinking.title} {thinking.cloud && <Chip tone="warn">{t.online}</Chip>} · {thinking.recipient}
+                                </span>
+                            ) : (
+                                t.thinkingNone
+                            )
+                        }
+                        end={<Button size="sm" onClick={() => panel.go('settings', 'model')}>{t.open}</Button>}
+                    />
+                    <Row
+                        title={t.hearingVoice}
+                        sub={t.hearingVoiceSub}
+                        end={<Button size="sm" onClick={() => panel.go('settings', 'voice')}>{t.open}</Button>}
+                    />
+                </Section>
+                {thinking && !thinking.pictures && <Note tone="warn">{t.noPictures}</Note>}
+            </details>
 
             {installed && (
                 <Section group>
@@ -563,7 +619,7 @@ export function TouchSetPage() {
 
             {open === 'rights' && <TouchRightsSheet onClose={() => setOpen(null)} />}
             {open === 'notes' && <TouchNotesSheet onClose={() => setOpen(null)} />}
-            {open === 'key' && <TouchKeyWindow view={view} onClose={() => setOpen(null)} />}
+            {windows}
         </SetPage>
     );
 }
@@ -894,5 +950,36 @@ function TouchKeyWindow({ view, onClose }: { view: TouchView; onClose: () => voi
             {problem && <Note tone="danger">{problem}</Note>}
             {view.keyProblem && <Note tone="danger">{view.keyProblem === 'taken' ? t.keyTaken : t.keyUnreadable}</Note>}
         </Sheet>
+    );
+}
+
+/**
+ * A small example over the card (docs/plans/screenwave-look.md, decision 6): two steps in a loop. The island writes the
+ * step, the ring goes from the Dock to a button and flashes. It stands still under «Уменьшить движение» (set-voice.css).
+ */
+function TouchExample() {
+    const t = tr.touch;
+    return (
+        <div class="k-touch-example" role="img" aria-label={`${t.exampleLabel}: ${t.exampleCommand}. ${t.exampleStep1}, ${t.exampleStep2}.`}>
+            <span class="k-touch-example-island" aria-hidden="true">
+                <ScreenOrb size={16} />
+                <span class="k-touch-example-name">{SCREEN_NAME}</span>
+                <span class="k-touch-example-steps">
+                    <span class="is-first">{t.exampleStep1}</span>
+                    <span class="is-second">{t.exampleStep2}</span>
+                </span>
+            </span>
+            <span class="k-touch-example-window" aria-hidden="true">
+                <span class="k-touch-example-button" />
+            </span>
+            <span class="k-touch-example-dock" aria-hidden="true">
+                <span />
+                <span class="is-mail" />
+                <span />
+                <span />
+            </span>
+            <span class="k-touch-example-ring" aria-hidden="true" />
+            <span class="k-touch-example-label">{t.exampleLabel}</span>
+        </div>
     );
 }

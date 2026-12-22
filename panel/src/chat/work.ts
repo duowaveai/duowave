@@ -27,7 +27,7 @@ export const ENDS: WorkEnd[] = ['desk', 'fitting', 'parked', 'declined', 'remove
  * - on an earlier line, what the work was then: `handed`, `asked` (the line was its question to the person), `old` (a
  *   thing's former look), `done`, `failed`, `stopped`, and `gone` (no work any more).
  */
-export type WorkSaid = 'asking' | 'going' | 'queued' | 'done' | 'failed' | 'stopped' | WorkEnd | 'thingGone' | 'offDesk' | 'notOn' | 'handed' | 'asked' | 'old' | 'gone';
+export type WorkSaid = 'asking' | 'going' | 'queued' | 'paused' | 'done' | 'unfinished' | 'failed' | 'stopped' | WorkEnd | 'thingGone' | 'offDesk' | 'notOn' | 'handed' | 'asked' | 'old' | 'gone';
 
 /** The mark of a state: the kit's tones. None: a neutral state, its words alone. */
 export type WorkTone = 'ok' | 'warn' | 'danger' | 'off' | 'run';
@@ -36,7 +36,11 @@ const TONES: Record<WorkSaid, WorkTone | null> = {
     asking: 'warn',
     going: 'run',
     queued: 'off',
+    // Held by a person: it goes on by «Продолжить» (docs/plans/continuous-talk-b9-fixes.md, layer 1).
+    paused: 'off',
     done: 'ok',
+    // Its run ended before the task did: never «готово».
+    unfinished: 'warn',
     failed: 'danger',
     stopped: 'off',
     desk: 'ok',
@@ -152,6 +156,10 @@ function thenOf(card: WorkCardView): WorkSaid {
             return 'failed';
         case 'stopped':
             return 'stopped';
+        case 'paused':
+            return 'paused';
+        case 'unfinished':
+            return 'unfinished';
         default:
             return 'done';
     }
@@ -183,6 +191,8 @@ export function workLookOf(card: WorkCardView, line: string, drawable: (parts: C
     const state = item.state;
     const going = state === 'going' || state === 'queued';
     const asking = state === 'asking';
+    // A held work says where it stands («На паузе · 1 из 3») and keeps its stop beside «Продолжить».
+    const held = state === 'paused';
     const draft = !!card.draft && card.draft.stage !== 'working';
     // The thing as it is now, not as the work left it: deleted, or taken off the desk (07.12, variant А).
     if (card.placed === 'gone' && !going) return { head: headOf('thingGone', title), body: null, more: still };
@@ -190,11 +200,11 @@ export function workLookOf(card: WorkCardView, line: string, drawable: (parts: C
     if (card.placed === 'draft' && state === 'done') return { head: headOf('offDesk', title), body: { ...NOTHING, offDesk: true }, more: { ...still, fix: draft } };
     const end = going || asking ? undefined : ENDS.find((one) => one === item.end);
     const stateSaid: WorkSaid = end ?? state;
-    const step = going && typeof parts.cap === 'string' && parts.cap.trim() ? parts.cap.trim() : null;
+    const step = (going || held) && typeof parts.cap === 'string' && parts.cap.trim() ? parts.cap.trim() : null;
     // A `panel` tap opens the work's page: in the chat «⋯» does that («Открыть работу», the owner's notes of 11.12).
     const verbs = (parts.buttons ?? []).filter((button) => isObject(button) && typeof button.text === 'string' && typeof button.tap === 'string' && button.tap !== 'panel');
     // The hub's stop of the work is the round one at the row's end (D3): «Отменить» and «Остановить» are one button.
-    const stop = going || asking ? (verbs.find((button) => STOPS.includes(button.tap)) ?? 'work') : null;
+    const stop = going || asking || held ? (verbs.find((button) => STOPS.includes(button.tap)) ?? 'work') : null;
     const head: WorkHead = {
         title,
         says: step ? { step } : { state: stateSaid },
@@ -213,7 +223,7 @@ export function workLookOf(card: WorkCardView, line: string, drawable: (parts: C
     // A work's text rows are its brief while it goes (the person's own words, said just above) and its end once it
     // ended. Only an end of its own says more than the state does: a stopped work, whoever stopped it, has the words
     // of its state alone.
-    const ended = state === 'done' || state === 'failed';
+    const ended = state === 'done' || state === 'failed' || state === 'unfinished';
     const texts = ended && plainRows(parts.rows) ? parts.rows!.map((row) => row.text).filter((text): text is string => typeof text === 'string' && !repeats(text, said)) : [];
     const shown = item.shown;
     const body: WorkBody = {

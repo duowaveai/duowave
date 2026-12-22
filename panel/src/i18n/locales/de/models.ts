@@ -36,8 +36,9 @@ const de: PartialTranslation<typeof ru> = {
     computerVoiceShort: 'Computerstimme',
     whoseVoice: 'Wessen Stimme antwortet',
     computerDown: 'Der Computer ist offline. Bis er zurück ist, antwortet die Stimme des Lautsprechers.',
-    allByComputer: 'Alle Antworten klingen in der Computerstimme.',
-    ourByComputer: 'Unsere Antworten klingen in der Computerstimme, die eigenen Antworten des Lautsprechers klingen in seiner Stimme.',
+    allByComputer: (voice?: string) => (voice ? `Alle Antworten klingen in der Stimme „${voice}“.` : 'Alle Antworten klingen in der Stimme des Computers.'),
+    ourByComputer: (voice?: string) =>
+        voice ? `Unsere Antworten klingen in der Stimme „${voice}“, die von Yandex in der Stimme des Lautsprechers.` : 'Unsere Antworten klingen in der Stimme des Computers, die von Yandex in der Stimme des Lautsprechers.',
     aliceAnswers: 'Die Stimme des Lautsprechers antwortet.',
     alice: 'Lautsprecher',
     cloudVoice: 'Cloud-Stimme',

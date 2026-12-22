@@ -11,9 +11,9 @@ export default {
     loginNamed: 'Введите имя и пароль, под которыми вас записал администратор.',
     loginPassword: 'Введите пароль администратора.',
     setupCode: 'Код настройки',
-    setupCodeHint: 'Найдите строку «первая настройка пульта» в журнале DuoWave. На Mac он лежит в logs/duowave.log, в Docker его показывает docker compose logs gateway.',
+    setupCodeHint: 'Найдите строку «first panel setup» в журнале DuoWave. На Mac он лежит в logs/duowave.log, в Docker его показывает docker compose logs gateway.',
     setupCodeHintStation: (address: string) =>
-        `Его показал установщик в конце установки на колонку. Если код потерян, выполните в Терминале компьютера: ssh -p 2222 root@${address} "grep 'первая настройка' /data/opt/duowave/gateway/gateway.log | tail -n 1"`,
+        `Его показал установщик в конце установки на колонку. Если код потерян, выполните в Терминале компьютера: ssh -p 2222 root@${address} "grep 'first panel setup' /data/opt/duowave/gateway/gateway.log | tail -n 1"`,
     name: 'Имя',
     adminPassword: 'Пароль администратора',
     password: 'Пароль',

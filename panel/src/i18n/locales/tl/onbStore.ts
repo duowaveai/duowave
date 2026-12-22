@@ -19,7 +19,7 @@ const tl: PartialTranslation<typeof ru> = {
         manners: 'Mga Personalidad',
     },
     abouts: {
-        apps: 'Ang mga App ay mga Widget sa Desktop, mga Kakayahan sa Boses at mga window. Bawat isa ay nagpapakita kung saan tumatakbo: sa Speaker, sa computer o online.',
+        apps: 'Mga Widget sa Desk, mga Kakayahan sa boses at mga window. Bawat isa ay nagpapakita kung saan ito tumatakbo: sa Speaker, sa computer o online.',
         chars: 'Ang character ay personalidad at Boses nang magkasama. Kapag pinalitan mo ito, agad na siya sasagot; nananatiling magkasama ang Alaala ng Home.',
         voices: 'Ang mga Boses ay pwedeng i-install nang mag-isa at ibigay kahit kaninong character. I-tap para makinig.',
         manners: 'Ang personalidad ay kung paano nagsasalita ang character: ang manner, haba ng sagot, at kung ano ang naaalala. Mga halimbawa sa ibaba para may idea ka.',

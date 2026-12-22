@@ -96,7 +96,7 @@ impl Hear for ToneHear {
             if fails {
                 return Err("no answer".into());
             }
-            Ok(Recognized { text: words_in(&pcm), language: Some("ru".into()) })
+            Ok(Recognized { text: words_in(&pcm), language: Some("ru".into()), model: None })
         })
     }
 }

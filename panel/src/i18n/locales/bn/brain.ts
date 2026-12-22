@@ -1,18 +1,18 @@
 // Bengali: a draft by scripts/i18n/draft-panel.mjs from en/brain.ts (a person who checked it writes «// checked» here).
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/brain';
 
 const bn: PartialTranslation<typeof ru> = {
     // Sections of the page (board SetModel)
     accounts: 'AI অ্যাকাউন্ট',
-    which: 'কোন মডেল',
+    which: 'কে ভাবে',
     where: 'কোথায় চলে',
     tryTitle: 'পরীক্ষা করুন',
     reading: 'AI অ্যাকাউন্ট পড়া হচ্ছে',
+    modelsCount: (n: number) => `${n} ${plural(n, { one: 'মডেল', other: 'মডেল' })}`,
 
     // Accounts
-    inUse: 'ব্যবহৃত হচ্ছে',
-    inUseSub: (what: string) => `ব্যবহৃত হচ্ছে। ${what}`,
     signedInWord: 'সাইন ইন হয়েছে',
     keySavedWord: 'কী সংরক্ষিত',
     worksHomeWord: 'বাড়িতে চলে',
@@ -32,8 +32,13 @@ const bn: PartialTranslation<typeof ru> = {
     envSub: (title: string, fast: string, smart: string) => (smart && smart !== fast ? `${title}, দ্রুত ${fast}, স্মার্ট ${smart}` : `${title}, ${fast}`),
     envAnswers: 'উত্তর দেয়',
     envBackup: 'ব্যাকআপ',
+    addFirst: 'একটি AI সংযোগ করুন',
     noProviders: 'এখনো কোনো অ্যাকাউন্ট নেই। OpenRouter-এ সাইন ইন করুন, নিজের কী দিয়ে একটি সার্ভিস যোগ করুন বা এই কম্পিউটারে একটি মডেল সংযোগ করুন।',
     noProvidersEnv: 'এখনো কোনো অ্যাকাউন্ট নেই, লঞ্চ সেটিংসের মডেল উত্তর দেয়। OpenRouter-এ সাইন ইন করুন, নিজের কী দিয়ে একটি সার্ভিস যোগ করুন বা এই কম্পিউটারে একটি মডেল সংযোগ করুন।',
+    one: 'মডেল',
+    oneAutoSub: 'DuoWave বেছে নেয়',
+    oneSplitSub: 'সহজ প্রশ্ন যায় প্রথমটিতে, কঠিন প্রশ্ন দ্বিতীয়টিতে',
+    and: ' এবং ',
 
     // Which model
     fast: 'দ্রুত',
@@ -55,6 +60,24 @@ const bn: PartialTranslation<typeof ru> = {
     adminChooses: 'শুধু অ্যাডমিনই মডেল বেছে নিতে পারেন।',
     applied: 'সংরক্ষিত। পরের প্রশ্ন থেকে কাজ করবে।',
     smartNeedsFast: 'আগে দ্রুত মডেলটি বেছে নিন',
+    oneTitle: 'মডেল',
+    hintFast: 'দ্রুত',
+    hintSmart: 'স্মার্ট',
+    hintHome: 'বাড়িতে, ইন্টারনেট ছাড়া',
+    hintCloud: 'ক্লাউডে',
+    modelAbout: 'Deevi-এর জন্য কে ভাবে।',
+    whoAnswers: 'কে উত্তর দেয়',
+    autoHint: 'DuoWave বেছে নেওয়া পর্যন্ত তালিকাগুলো বন্ধ থাকে। নিজে বাছতে এটি বন্ধ করুন।',
+    oneForAllHint: 'সব কিছুর জন্য একটি মডেল: স্মার্ট মডেলের ঘরে “দ্রুতের মতো” বাছুন।',
+    combo: {
+        search: 'মডেল খুঁজুন',
+        more: (n: number) => `আরও ${n}`,
+        none: 'বাছা হয়নি',
+        nothing: 'এমন মডেল নেই।',
+        home: 'বাড়িতে',
+        advised: 'পরামর্শ দেওয়া হয়',
+        oneForAll: 'সব কিছুর জন্য একটি মডেল',
+    },
 
     // Choice windows
     fastTitle: 'দ্রুত মডেল',
@@ -64,8 +87,8 @@ const bn: PartialTranslation<typeof ru> = {
     backupTitle: 'ব্যাকআপ মডেল',
     backupAbout: 'মূল মডেল উত্তর না দিলে উত্তর দেয়।',
     depthAbout: 'শুধু Claude মডেলে।',
-    optAuto: 'নিজে বেছে নিন',
-    optAutoSub: 'DuoWave এমন অ্যাকাউন্টের মডেল নেয় যা কাজ করছে',
+    optAuto: 'DuoWave বেছে নেয়',
+    optAutoSub: 'যে অ্যাকাউন্ট কাজ করে, তার মডেল নেয়',
     optAutoNow: (model: string) => `এখন ${model}`,
     autoNow: (model: string) => `নিজে: ${model}`,
     optNotChosen: 'বাছা হয়নি',
@@ -111,7 +134,7 @@ const bn: PartialTranslation<typeof ru> = {
     nowRefresh: 'রিফ্রেশ করুন',
     nowReading: 'পড়া হচ্ছে…',
     nowEmpty: 'এখন কিছু হচ্ছে না। এই লেখা খালি আর প্রশ্নে যায় না।',
-    nowAbout: 'এই কম্পিউটারে প্রতিটি প্রশ্নের সাথে মডেল এই লেখা পায়: কী হচ্ছে, কী উত্তরের অপেক্ষায়, ডেস্কটপে কী আছে। ক্লাউডের মডেল হলে এটি ক্লাউডে যায়।',
+    nowAbout: 'এই কম্পিউটারের প্রতিটি প্রশ্নের সাথে মডেল এই লেখা পায়: কী হচ্ছে, কী উত্তরের অপেক্ষায়, ডেস্কে কী আছে। মডেল ক্লাউডে থাকলে এটি ক্লাউডে যায়।',
 
     // The account's window
     aboutCloud: 'ক্লাউডে চলে, প্রশ্নগুলো ইন্টারনেটে যায়',
@@ -120,6 +143,7 @@ const bn: PartialTranslation<typeof ru> = {
     stateWorks: 'কাজ করছে',
     stateNotChecked: 'এখনো পরীক্ষা হয়নি',
     stateBackup: 'ব্যাকআপ',
+    stateMain: 'মূল',
     checkSection: 'পরীক্ষা',
     check: 'পরীক্ষা করুন',
     notChecked: 'এখনো পরীক্ষা হয়নি',

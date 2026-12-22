@@ -122,6 +122,11 @@ pub struct RequestView {
     /// What was answered, as far as it is said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<String>,
+    /// What the voice said of the answer, apart from `answer` (the text a screen shows): a screen's answer says only
+    /// its first part (docs: crates/duowave-brain/src/dialog/voice_part.rs). Not in the journal's table: the chat's
+    /// line and the event log keep it. None — a station's, an older one's, or nothing said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capability: Option<String>,
     /// Who answered: our skill (own), the model, Yandex, nobody yet (unsupported).
@@ -249,7 +254,7 @@ fn clip(text: &str) -> String {
 
 /// The words of a request are what people said: whoever may not read the journal sees the trip without them.
 pub fn without_words(view: &RequestView) -> RequestView {
-    RequestView { text: None, partial: None, answer: None, error: None, ..view.clone() }
+    RequestView { text: None, partial: None, answer: None, voice: None, error: None, ..view.clone() }
 }
 
 pub trait RequestHooks: Send + Sync {
@@ -494,6 +499,18 @@ impl RequestHandle {
         });
     }
 
+    /// What the voice has said of the answer so far (`RequestView::voice`).
+    pub fn voiced(&self, text: &str) {
+        let trimmed = text.trim();
+        self.change(|state, _| {
+            if trimmed.is_empty() || state.view.voice.as_deref() == Some(trimmed) {
+                return false;
+            }
+            state.view.voice = Some(clip(trimmed));
+            true
+        });
+    }
+
     /// The answer's text as far as it is said.
     pub fn answered(&self, text: &str) {
         let trimmed = text.trim();
@@ -632,6 +649,7 @@ mod tests {
             text: text.map(str::to_string),
             partial: None,
             answer: None,
+            voice: None,
             capability: None,
             executor: None,
             steps: vec![],

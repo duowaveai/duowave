@@ -1,0 +1,178 @@
+/* «Мастерская»'s left column, variant Б (screens/workshop-drafts.tsx): the open draft as a button, all the drafts under
+   it when pressed. Rows as kit/areas/workshop.css draws the files; only the panel's colours (--k-*). */
+
+/* The picker leaves the column's own layout (its gap, «Удалить черновик» at the bottom) to the column. */
+.wd {
+    display: contents;
+}
+
+.wd-pick {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 52px;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--k-chip);
+    color: var(--k-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.wd-pick:hover,
+.wd-pick.is-open {
+    background: var(--k-hover);
+    box-shadow: inset 0 0 0 1px var(--k-line);
+}
+.wd-pick:focus-visible {
+    outline: 2px solid var(--k-accent);
+    outline-offset: 2px;
+}
+.wd-pick > .k-workshop-stage {
+    width: 10px;
+    justify-content: center;
+    flex: none;
+}
+.wd-pick-t {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+}
+.wd-pick-t b {
+    font-size: 14px;
+    line-height: 19px;
+    font-weight: 600;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.wd-pick-t small {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--k-sub);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.wd-pick > svg {
+    flex: none;
+    color: var(--k-sub);
+    transition: transform 0.15s;
+}
+.wd-pick.is-open > svg {
+    transform: rotate(180deg);
+}
+
+.wd-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.wd-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 34px;
+    margin-bottom: 4px;
+    padding: 0 10px;
+    border-radius: 9px;
+    background: var(--k-surface);
+    box-shadow: inset 0 0 0 1px var(--k-line);
+    color: var(--k-sub);
+}
+.wd-search:focus-within {
+    box-shadow: inset 0 0 0 1px var(--k-accent);
+}
+.wd-search > svg {
+    flex: none;
+}
+.wd-search input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    background: none;
+    outline: none;
+    color: var(--k-text);
+    font: inherit;
+    font-size: 13px;
+}
+.wd-search input::-webkit-search-cancel-button {
+    display: none;
+}
+
+.wd-new,
+.wd-row,
+.wd-more {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    min-height: 30px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--k-text);
+    font: inherit;
+    font-size: 13.5px;
+    text-align: left;
+    cursor: pointer;
+}
+.wd-new:hover,
+.wd-row:hover,
+.wd-more:hover {
+    background: var(--k-hover);
+}
+.wd-new {
+    color: var(--k-accent-text);
+    font-weight: 500;
+}
+.wd-new > svg {
+    flex: none;
+}
+.wd-row.is-on {
+    background: var(--k-chip);
+    font-weight: 500;
+}
+.wd-row > .k-workshop-stage {
+    width: 10px;
+    justify-content: center;
+    flex: none;
+}
+.wd-t {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.wd-when {
+    flex: none;
+    font-size: 11.5px;
+    color: var(--k-sub);
+    font-weight: 400;
+}
+.wd-more {
+    color: var(--k-sub);
+    font-size: 13px;
+}
+.wd-group {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    margin-top: 8px;
+}
+.wd-count {
+    margin-left: 4px;
+    font-weight: 500;
+    letter-spacing: 0;
+    opacity: 0.7;
+}
+.wd-nothing {
+    margin: 6px 8px;
+    font-size: 13px;
+    color: var(--k-sub);
+}

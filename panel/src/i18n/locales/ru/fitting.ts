@@ -2,9 +2,6 @@
 import { plural } from '../../format';
 
 export default {
-    widthNarrow: 'Узкий',
-    widthNormal: 'Обычный',
-    widthWide: 'Широкий',
 
     // willBe
     willWidget: 'виджет на столе',
@@ -36,17 +33,16 @@ export default {
     draftNothingInstalled: 'черновик · ничего не установлено',
     agentStillWorking: 'агент ещё работает',
     openCode: 'Открыть код',
-    widthLabel: 'Ширина виджета',
     standWindow: 'окно приложения, на примере',
     standWidget: 'так он встанет на стол',
+    standSizes: 'встанет в отмеченном размере',
+    sizeLabel: 'Размер виджета',
+    landsInSize: 'встанет так',
+    orLikeSize: '«сделай большим»',
     standSample: 'пример данных',
     collapse: 'Свернуть',
     expand: 'Развернуть',
-    // Two looks of a card and «Другой вид» of a window (docs/plans/widgets-apps.md)
-    standLooks: 'два вида, выберите один',
-    looksLabel: 'Вид карточки',
-    lookPlain: 'Просто, в теме',
-    lookDressy: 'Нарядно',
+    // «Другой вид» of a window (docs/plans/widgets-apps.md)
     otherLook: 'Другой вид',
     otherLookBusy: 'Агент делает другой вид…',
     otherLookAsk: 'Сделай этому окну другой вид, не похожий на нынешний. Данные и то, что окно делает, оставь как есть.',
@@ -97,12 +93,12 @@ export default {
     keyByHandBold: 'вставьте его руками',
     orLike: 'Или так: ',
     orLikeSay: (title: string) => `«${title} — …»`,
-    orLikeWider: '«сделай шире»',
     redoEllipsis: 'Переделать…',
     toDrafts: 'В черновики',
     pasteKey: 'Вставить ключ',
     onlyPhrases: 'Только фразы',
     toDesk: 'На стол',
+    toScreen: 'На рабочий стол',
     enable: 'Включить',
     tryOnSpeaker: 'Проба на колонке…',
     tryOnVoice: 'Проба…',
@@ -110,16 +106,16 @@ export default {
     /** Что говорят кнопкам здесь (docs/plans/voice-creation.md, принцип 2). Другие языки ловит «Чутьё» (widgets-apps.md, §4). */
     voice: {
         toDesk: ['на стол', 'поставь'],
+        toScreen: ['на рабочий стол'],
         park: ['в черновики'],
         redo: ['переделай', 'переделать'],
         onlyPhrases: ['только фразы'],
         tryIt: ['попробуй', 'попробовать'],
-        narrow: ['узкий', 'сделай уже'],
-        normal: ['обычный'],
-        wide: ['широкий', 'сделай шире'],
+        sizeSmall: ['маленький', 'сделай маленьким'],
+        sizeWide: ['широкий', 'сделай широким'],
+        sizeTall: ['высокий', 'сделай высоким'],
+        sizeLarge: ['большой', 'сделай большим'],
         cancel: ['отменить', 'отмена'],
         otherLook: ['другой вид'],
-        plain: ['просто в теме', 'в теме', 'попроще'],
-        dressy: ['нарядно', 'понаряднее'],
     },
 };

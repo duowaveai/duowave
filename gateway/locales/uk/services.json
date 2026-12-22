@@ -1029,5 +1029,12 @@
   "paste_app_s": "Вставте Client ID додатка.",
   "this_service_also": "Цьому сервісу потрібен також Client Secret додатка.",
   "this_does_not_look_like_directory": "Це не схоже на каталог: вставте Directory (tenant) ID або домен організації.",
-  "go_back_to": "Поверніться до вікна DuoWave."
+  "go_back_to": "Поверніться до вікна DuoWave.",
+  "meeting_notes_are_off": "Нотатки зустрічей вимкнено. Увімкніть їх у налаштуваннях.",
+  "setup_field_is_wrong": "Перші кроки: поле “{field}” не підходить.",
+  "setup_is_for_people": "Перші кроки проходить людина, а не ключ.",
+  "linux_firewall_none": "Брандмауер не закриває цей комп'ютер, відкривати нічого.",
+  "linux_firewall_declined": "Вікно пароля закрили. Брандмауер не змінено.",
+  "linux_firewall_failed": "Брандмауер не прийняв правило: {said}",
+  "linux_firewall_no_pkexec": "Не відкрилося вікно пароля (pkexec): {error}"
 }

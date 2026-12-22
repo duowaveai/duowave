@@ -66,15 +66,24 @@ declare module "@duowave/panel-sdk" {
         /** Для house.tabs и desk.widgets: подпись и значок. */
         title?: string;
         icon?: Icon;
-        /** desk.widgets: маленький (на телефоне по два в ряд) или большой (во всю ширину); по умолчанию маленький. */
-        size?: "small" | "large";
+        /**
+         * desk.widgets: размер, в котором виджет встаёт на сетку стола (клетка 76 точек, зазор 16): small 2×2 клетки
+         * (168 × 168 точек на компьютере), wide 4×2 (352 × 168), tall 2×4 (168 × 352), large 4×4 (352 × 352). По
+         * умолчанию small. Стол говорит виджету его размер и коробку: коробка не растёт, что выше, листается внутри.
+         */
+        size?: "small" | "wide" | "tall" | "large";
+        /** desk.widgets: какие размеры виджет берёт, `size` среди них; без него small, wide и large. */
+        sizes?: Array<"small" | "wide" | "tall" | "large">;
         /** desk.widgets: подпись источника в шапке — «плагин», «колонка»… */
         source?: string;
         /** desk.widgets: стоит на столе сразу; без него — его ставят из «+». */
         initial?: boolean;
         /** desk.widgets: для каких ролей пульта; без него — для обеих. */
         roles?: Array<"gateway" | "helper">;
-        /** desk.widgets: виджет рисует свою рамку сам (класс `widget` на корне). */
+        /**
+         * desk.widgets: раньше виджет рисовал свою рамку сам. Стол его больше не слушает: каждый виджет стоит в рамке
+         * стола и не рисует своей рамки, фона и свечения, а «Проверить» в мастерской отказывает новой работе с ним.
+         */
         bare?: boolean;
         /**
          * desk.widgets: стоит прямо под колонкой (сценой стола), во всю её ширину, пока человек его не передвинет; на
@@ -274,6 +283,12 @@ declare module "@duowave/panel-sdk" {
         requests: RequestView[];
         presence: Record<string, { device: string; state: "voice" | "alive" | "reconnecting" | "offline"; since: string }>;
     };
+
+    /**
+     * Плитка на сетке стола или на экране компьютера: её размер и коробка в точках. Коробка не растёт: что выше,
+     * листается внутри. Вне коробки — null. Пример: в маленькой — одно число, в большой — число и список.
+     */
+    export function useTileBox(): { size: "small" | "wide" | "tall" | "large"; width: number; height: number } | null;
 
     /** Выбранная колонка, только чтение: устройство, имя, на связи ли, режим и роль пульта. */
     export function useStation(): {

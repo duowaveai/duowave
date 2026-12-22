@@ -618,6 +618,7 @@ pub async fn bind(
             let local = listener.local_addr().ok();
             let bound = local.map(|address| address.port()).unwrap_or(port);
             server.set_port(bound);
+            crate::platform::linux_net::listening(bound);
             tracing::info!("link: listening on port {bound} (TLS)");
             let listening = LinkListener::new(listener, tls, server.connections.clone());
             // The devices' direct entry beside the link (direct.rs), once the gateway gave its door.

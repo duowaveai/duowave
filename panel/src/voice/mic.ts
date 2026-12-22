@@ -55,6 +55,8 @@ interface Session {
     answer: boolean;
     /** Слушаем ответ на вопрос работы («На стол или примерить?»): он идёт слою, мимо кнопок на экране. */
     work: boolean;
+    /** A phrase of a call (voice/call.ts): it goes as the call's, and silence ends the call. */
+    call: boolean;
     /** Почему микрофон открылся сам: фраза — закрытого окна (docs/plans/audio-interface-2.md, «К2»). */
     why?: WindowWhy;
     /** До этого времени звучит «слушаю»: звук не считается ни шумом, ни речью. */
@@ -81,7 +83,26 @@ interface Session {
 }
 
 let session: Session | null = null;
+/** How loud it is now, 0…1: the call's face and waves follow it. */
+let loud = 0;
 const listeners = new Set<(on: boolean) => void>();
+
+/**
+ * The call that listens through this microphone (voice/call.ts): told when nobody spoke for the whole wait, or with
+ * the reason when the microphone cannot listen (then the call ends instead of trying again and again).
+ */
+let callQuiet: ((problem?: string) => void) | null = null;
+
+/** voice/call.ts: a call in a browser runs on this microphone; null when the call ends. */
+export function setCallQuiet(quiet: ((problem?: string) => void) | null): void {
+    callQuiet = quiet;
+}
+
+/** A call listens again after each answer, `ms` at most: nobody speaks — the call ends (voice/call.ts). */
+export function listenInCall(ms: number): void {
+    if (session) return;
+    void listen(true, ms, undefined, true);
+}
 
 /** Недосказанная мысль ждёт продолжения: следующая «Сказать» склеится с ней. */
 let parked: { text: string; until: number; message: StripMessage } | null = null;
@@ -95,6 +116,11 @@ export function micOn(): boolean {
     return !!session;
 }
 
+/** How loud the microphone hears now, 0…1; 0 while it is closed. */
+export function micLevel(): number {
+    return session ? loud : 0;
+}
+
 /** Слушать, открыт ли микрофон (док и полоса). */
 export function onMic(listener: (on: boolean) => void): () => void {
     listeners.add(listener);
@@ -106,6 +132,11 @@ function held(): boolean {
     if (!micHeld()) return false;
     showStrip({ kind: 'hold', head: tr.voice.micOff, text: tr.voice.micOffText }, 4000);
     return true;
+}
+
+/** The call's face tapped while it listens: the thought ends now and goes. */
+export function finishNow(): void {
+    if (session) void finish(session, 'button');
 }
 
 /** «Сказать» в доке: начать слушать, а если уже слушаем — закончить мысль сейчас. */
@@ -141,8 +172,8 @@ onStripClosed(() => {
     if (parked && stripNow() === parked.message) parked = null;
 });
 
-async function listen(answer: boolean, wait: number, why?: WindowWhy): Promise<void> {
-    if (held()) return;
+async function listen(answer: boolean, wait: number, why?: WindowWhy, call = false): Promise<void> {
+    if (held()) return void (call && callQuiet?.(tr.voice.micOffText));
     // Новое «Сказать» обрывает ответ: пока пульт говорит, он себя не слушает.
     if (!answer) stopAnswer();
     const support = recordingSupport();
@@ -150,6 +181,7 @@ async function listen(answer: boolean, wait: number, why?: WindowWhy): Promise<v
         // Пульт открыт по сети (телефон, http://колонка): микрофона браузер не даст — сказать, где говорить, и подольше
         // (было «не работает» — тест 21.11).
         const text = window.isSecureContext ? support.reason : tr.voice.micOnlyOnComputer;
+        if (call) callQuiet?.(text);
         showStrip({ kind: 'note', head: tr.voice.noMic, text }, window.isSecureContext ? 8000 : 15000);
         return;
     }
@@ -164,6 +196,7 @@ async function listen(answer: boolean, wait: number, why?: WindowWhy): Promise<v
         ended: false,
         answer,
         work: why === 'ready' || why === 'work',
+        call,
         why,
         quietUntil: now + LISTEN_TONE_MS + 30,
         pieceAt: null,
@@ -188,6 +221,7 @@ async function listen(answer: boolean, wait: number, why?: WindowWhy): Promise<v
         if (current.ended) current.recorder.cancel();
     } catch (error) {
         if (session === current) session = null;
+        if (call) callQuiet?.(error instanceof Error ? error.message : String(error));
         tell();
         showStrip({ kind: 'note', head: tr.voice.micFailed, text: error instanceof Error ? error.message : String(error) }, 8000);
     }
@@ -239,10 +273,12 @@ function level(current: Session, db: number): void {
         }
         current.lastSpeech = now;
     }
-    updateStrip('listen', { level: Math.max(0, Math.min(1, (db - FLOOR_DB) / 45)) });
+    loud = Math.max(0, Math.min(1, (db - FLOOR_DB) / 45));
+    updateStrip('listen', { level: loud });
     const nobody = current.speechAt === null && now > current.startBy;
     if (nobody) {
         cancelListening();
+        if (current.call) return void callQuiet?.();
         if (current.answer) return;
         showStrip({ kind: 'note', head: tr.voice.notHeard, text: tr.voice.notHeardText }, 4000);
         return;
@@ -314,6 +350,8 @@ async function finish(current: Session, ending: Ending): Promise<void> {
     if (current.pending) showStrip({ kind: 'listen', head: tr.voice.recognizing, chip: { text: tr.voice.heardHere, tone: 'own' }, caps: parkedCaps() });
     await current.queue;
     recorder.cancel();
+    // The call ended while its last phrase was being recognized: the phrase does not go, nothing answers after the end.
+    if (current.call && !callQuiet) return void hideStrip();
     if (current.failure && !current.texts.length) {
         showStrip({ kind: 'note', head: tr.voice.notRecognized, text: current.failure }, 6000);
         return;
@@ -337,6 +375,7 @@ async function finish(current: Session, ending: Ending): Promise<void> {
     playTone('heard');
     // Фраза окна (без нажатия) не показывается, пока шлюз её не принял.
     showStrip({ kind: 'listen', head: tr.voice.heard, chip, caps: current.answer ? undefined : text }, 4000);
+    if (current.call) return void answerTo({ text, via: 'call', heard: { by: current.by, ms: current.ms, what: current.what } }, undefined, true);
     act(text, { by: current.by, ms: current.ms, what: current.what }, current.answer ? (current.why ?? 'question') : undefined);
 }
 

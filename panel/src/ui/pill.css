@@ -830,3 +830,58 @@
         transition: none !important;
     }
 }
+
+/* ScreenWave (21.12, docs/plans/screenwave-look.md, decisions 2 and 10): the mode's own look on the same island. A
+   blue edge and its blue mark in place of ДиВи; amber while a «да» waits, grey on a pause, lime when done. «Стоп» stands
+   at the right end, where the app lets the mouse through while a work acts (strip.rs, `STOP_ROOM`). */
+.vpill,
+.vpill-shoulder {
+    --pill-screen: rgb(92, 120, 255);
+    --pill-wait: rgb(255, 179, 41);
+    --pill-pause: rgb(158, 163, 173);
+    --pill-done: #b6f36a;
+}
+/* The edge follows what is seen, in every colour (fix 10 of docs/plans/continuous-talk-b9-fixes.md): down the sides and
+   round the rounded corners (a border of the island's own radius, `inherit` takes what useShape sets), and at the notch
+   along the shoulders' curve into the top edge, with no line along the screen's top (it was a square frame there). */
+.vpill.is-screen,
+.vpill-shoulder.is-screen { --screen-edge: var(--pill-screen); }
+.vpill.is-screen-wait,
+.vpill-shoulder.is-screen-wait { --screen-edge: var(--pill-wait); }
+.vpill.is-screen-pause,
+.vpill-shoulder.is-screen-pause { --screen-edge: var(--pill-pause); }
+.vpill.is-screen-done,
+.vpill-shoulder.is-screen-done { --screen-edge: var(--pill-done); }
+.vpill.is-screen { box-shadow: 0 0 18px -6px var(--screen-edge); }
+.vpill.is-screen::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border: 1.5px solid var(--screen-edge);
+    border-radius: inherit;
+    pointer-events: none;
+}
+/* At the notch the edge leaves the sides where the shoulders' curve begins (`--shoulder`, set by useShape). */
+.vpill.is-notch.is-screen::after {
+    top: var(--shoulder, 0px);
+    border-top-width: 0;
+}
+/* The curve's line lies on the shoulder's edge: shown whole (not half cut by the shoulder's box), it meets the sides'. */
+.vpill-shoulder.is-screen svg { overflow: visible; }
+.vpill-shoulder-edge {
+    fill: none;
+    stroke: var(--screen-edge);
+    stroke-width: 1.5px;
+    stroke-linecap: square;
+    vector-effect: non-scaling-stroke;
+}
+.vpill-screen-mark { --orb: var(--screen-edge, var(--pill-screen)); }
+.vpill.is-screen .vpill-buttons:has(> .vpill-button.is-stop:last-child) { justify-content: flex-end; }
+.vpill-button.is-screen {
+    background: var(--pill-screen);
+    color: #ffffff;
+}
+.vpill-button.is-screen:hover:not(:disabled) {
+    background: rgb(112, 138, 255);
+}
+.vpill-status.is-paused { background: var(--pill-pause); }

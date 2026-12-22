@@ -1,21 +1,26 @@
 // Вид карточки (`look`, gateway/src/bus/cards.rs): цвета фона градиентом, своя картинка фоном и живая сцена пульта —
-// дождь, снег, солнце, звёзды, волны (scenes.ts). Красит весь виджет вместе с шапкой: рамка стола даёт карточке
-// контекст `WidgetPaint`; где рамки нет (черновик, чат), карточка красит свою коробку сама.
-// The layers are the kit's (kit/areas/cards.css). The desk's widget frame (ui/widget.tsx) keeps the paint of its own
-// head in cards.css until the desk is drawn (docs/plans/one-interface.md, decision 5).
+// дождь, снег, солнце, звёзды, волны (scenes.ts). Красит весь виджет: рамка стола даёт карточке контекст `WidgetPaint`;
+// где рамки нет (черновик, чат), карточка красит свою коробку сама.
+// On the desk only what means something is drawn (docs/plans/desk-widgets.md, decision 7): a sky in the panel's own
+// colours, still, or a picture of the content under a veil (`deskLookOf`, `DeskLookLayers`). The chat keeps the whole
+// look. The layers are the kit's (kit/areas/cards.css).
 
 import { createContext } from 'preact';
 import { useContext, useEffect, useRef } from 'preact/hooks';
 
 import { useMediaSrc } from '../media/links';
-import { runScene, SCENE_COLORS, SCENES, SceneName } from './scenes';
+import { isSky, runScene, SCENE_COLORS, SCENES, SceneName, SKY_COLORS, SkyName } from './scenes';
 import '../kit/areas/cards.css';
 import './cards.css';
 
 export interface CardLook {
     scene?: SceneName;
     colors?: string[];
-    picture?: { name?: string; address?: string };
+    /**
+     * `name` of the app's folder or `address` of the home's. `src` and `soft` are the panel's own, never read from an
+     * app (`lookOf`): the station's music paints its frame with its cover, soft (docs/plans/desk-widgets.md).
+     */
+    picture?: { name?: string; address?: string; src?: string; soft?: boolean };
     /** Цвет текста: light — светлый (по умолчанию), dark — тёмный на светлом фоне. */
     ink?: 'light' | 'dark';
 }
@@ -39,9 +44,15 @@ export function lookOf(raw: unknown): CardLook | null {
     return look.scene || look.colors || look.picture ? look : null;
 }
 
-/** Цвета фона вида: свои, иначе цвета сцены, иначе спокойный тёмный. */
+/**
+ * The look's background colours: its own, else the scene's, else a calm dark. A sky with no colours of its own (the
+ * weather gives none) is dark by night, as on the desk.
+ */
 function colorsOf(look: CardLook): string[] {
-    return look.colors ?? (look.scene ? SCENE_COLORS[look.scene] : ['#2b2f3a', '#454b59']);
+    if (look.colors) return look.colors;
+    if (!look.scene) return ['#2b2f3a', '#454b59'];
+    if (isSky(look.scene) && nightOf(look)) return SKY_COLORS[look.scene].night;
+    return SCENE_COLORS[look.scene];
 }
 
 /** Фон вида градиентом. */
@@ -81,21 +92,22 @@ function seedOf(text: string): number {
     return hash >>> 0;
 }
 
-function SceneCanvas({ scene, seed }: { scene: SceneName; seed: number }) {
+function SceneCanvas({ scene, seed, still = false }: { scene: SceneName; seed: number; still?: boolean }) {
     const canvas = useRef<HTMLCanvasElement>(null);
     useEffect(() => {
         if (!canvas.current) return undefined;
-        return runScene(canvas.current, scene, seed);
-    }, [scene, seed]);
+        return runScene(canvas.current, scene, seed, 2, still);
+    }, [scene, seed, still]);
     return <canvas ref={canvas} class="k-cards-look-scene" />;
 }
 
 function Backdrop({ app, picture }: { app: string; picture: NonNullable<CardLook['picture']> }) {
     // The media engine's key (gateway/media), as the app for whoever looks: a home folder's photo made small, the app's
-    // own picture as it is.
-    const target = picture.address ?? (picture.name ? `files/app/${app}/${picture.name}` : null);
+    // own picture as it is. A picture the panel already has (`src`) is drawn as it is.
+    const target = picture.src ? null : (picture.address ?? (picture.name ? `files/app/${app}/${picture.name}` : null));
     const { src, retry } = useMediaSrc(target, { app, size: picture.address ? 960 : undefined });
-    return src ? <img class="k-cards-look-picture" src={src} alt="" onError={retry} /> : null;
+    const shown = picture.src ?? src;
+    return shown ? <img class="k-cards-look-picture" src={shown} alt="" onError={picture.src ? undefined : retry} /> : null;
 }
 
 /** Слои вида за содержимым: градиент, фото, сцена, тень для текста. */
@@ -106,6 +118,46 @@ export function LookLayers({ app, look }: { app: string; look: CardLook }) {
             {look.picture && <Backdrop app={app} picture={look.picture} />}
             {look.scene && <SceneCanvas scene={look.scene} seed={seedOf(`${app}:${look.scene}`)} />}
             <div class="k-cards-look-shade" data-ink={ink} data-shade={shade} />
+        </div>
+    );
+}
+
+/**
+ * A look as the desk draws it (docs/plans/desk-widgets.md, decision 7, colour by meaning): a sky, or a picture of the
+ * content. The app's own colours and the decorative scenes are not drawn there; they only tell day from night.
+ */
+export interface DeskLook {
+    sky: SkyName | null;
+    night: boolean;
+    picture: NonNullable<CardLook['picture']> | null;
+}
+
+/** Night by the colours an app gave, else by the scene (a clear night is stars), else by this computer's clock. */
+function nightOf(look: CardLook): boolean {
+    if (look.scene === 'stars') return true;
+    if (look.colors) return look.colors.map(luminance).reduce((sum, level) => sum + level, 0) / look.colors.length < 0.1;
+    const hour = new Date().getHours();
+    return hour < 6 || hour >= 19;
+}
+
+/** What the desk draws of a look; null — nothing, the widget keeps the desk's own material. */
+export function deskLookOf(look: CardLook | null): DeskLook | null {
+    if (!look) return null;
+    const sky = look.scene && isSky(look.scene) ? look.scene : null;
+    if (!sky && !look.picture) return null;
+    const night = nightOf(look);
+    // The sun is not drawn by night: a clear night is stars.
+    return { sky: sky === 'sun' && night ? 'stars' : sky, night, picture: look.picture ?? null };
+}
+
+/** The layers of a desk look: the panel's sky, still, or the picture under a veil; text over them is light. */
+export function DeskLookLayers({ app, look }: { app: string; look: DeskLook }) {
+    const colors = look.sky ? SKY_COLORS[look.sky][look.night ? 'night' : 'day'] : ['#30343d', '#1c1f26'];
+    return (
+        <div class={`k-cards-look is-desk${look.picture ? ' has-picture' : ''}${look.picture?.soft ? ' is-soft' : ''}`} aria-hidden="true" style={{ background: `linear-gradient(180deg, ${colors[0]}, ${colors[1]})` }}>
+            {look.picture && <Backdrop app={app} picture={look.picture} />}
+            {look.sky && !look.picture && <SceneCanvas scene={look.sky} seed={seedOf(`${app}:${look.sky}`)} still />}
+            <div class="k-cards-look-veil" />
         </div>
     );
 }

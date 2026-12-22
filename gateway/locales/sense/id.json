@@ -1,6 +1,6 @@
 {
   "language": "id",
-  "version": 2,
+  "version": 6,
   "format": 1,
   "status": "draft",
   "fold": {},
@@ -151,7 +151,7 @@
     ]
   },
   "steer": {
-    "stop": ["stop", "berhenti", "berhentilah", "hentikan", "batal", "batalkan", "cukup", "sudah cukup", "stop stop"],
+    "stop": ["stop", "berhenti", "berhentilah", "hentikan", "batalkan", "cukup", "sudah cukup", "stop stop", "berhenti itu", "sudah-sudah", "berhenti di situ", "sudah cukup tau", "berhenti mencari", "berhenti sekarang", "cukup sudah", "cukup ya", "berhenti sudah", "berhenti berhenti", "buang aja", "buang aja deh", "sudahlah", "tinggalkan", "lupakan", "tidak jadi", "jangan usah", "tahan", "tahan dulu", "sudah", "oke tinggalkan", "oke berhenti", "nggak usah"],
     "status": [
       "sedang apa",
       "kamu sedang apa",
@@ -159,8 +159,54 @@
       "berapa lama lagi",
       "masih lama",
       "sudah sampai mana",
-      "bagaimana progresnya"
+      "bagaimana progresnya",
+      "lagi ngapain sekarang",
+      "berapa lama",
+      "berapa lama sekarang",
+      "berapa lama lagi sekarang",
+      "masih berapa lama",
+      "lagi di langkah yang mana",
+      "apa statusnya",
+      "statusnya",
+      "sudah selesai belum",
+      "sudah beres belum",
+      "udah selesai belum",
+      "gimana perkembangannya",
+      "gimana progresnya",
+      "gimana progresnya sekarang",
+      "sudah selesai",
+      "hampir selesai",
+      "hampir selesai sekarang",
+      "udah selesai",
+      "gimana progressnya",
+      "terus statusnya gimana",
+      "sudah sampe mana",
+      "udah nemu sesuatu belum",
+      "udah di mana",
+      "gimana kelihatannya",
+      "udah selesai sekarang",
+      "apa statusnya sekarang",
+      "gimana perkembangannya sekarang",
+      "udah selesai belum sekarang"
     ],
-    "next": ["lalu", "kemudian", "setelah itu", "habis itu", "selanjutnya", "kalau sudah selesai", "setelah selesai"]
+    "next": ["lalu", "kemudian", "setelah itu", "habis itu", "selanjutnya", "kalau sudah selesai", "setelah selesai"],
+    "filler": ["eh", "em", "hmm", "anu", "nah", "jadi", "ya", "oke", "tolong", "dong", "sih", "deh", "aja", "ehhh", "yah", "ah", "erm", "ehm", "uhh", "uhhh", "uuhhh", "euhhh", "mm", "hm", "emmm"],
+    "nod": ["ya", "iya", "oke", "ok", "oh", "oh gitu", "betul", "benar", "mhm", "sip", "menarik", "oke ngerti", "begitu ya", "iyap", "mantap", "bagus", "benar juga", "tepat sekali", "oh begitu", "ngerti", "iya ngerti", "oke mantap", "ya udah"],
+    "cancel": [
+      "batalkan", "batalkan ini", "batalkan itu", "batalkan tugasnya", "batalkan semuanya", "hentikan dan batalkan",
+      "batal", "oh batal", "batalkan saja", "batalin deh", "yuk batalkan", "matikan"
+    ],
+    "resume": [
+      "lanjutkan", "lanjut", "lanjutkan lagi", "teruskan", "lanjutkan kerjaannya", "silakan lanjutkan",
+      "silakan lanjut", "lanjutkan dari tadi", "lanjutkan pekerjaannya", "lanjut terus", "lanjutkan saja",
+      "kamu boleh lanjutkan", "tetap lanjut", "balik lagi ke itu", "balik lagi ke situ", "selesaikan",
+      "lanjut kerjanya", "lanjut dari yang tadi", "lanjutkan itu", "lanjutkan tugasnya", "yaudah lanjutkan",
+      "lanjut saja", "ayo lanjut", "ambil lagi dari tadi", "yoi teruskan"
+    ],
+    "quiet": [
+      "diam", "diam saja", "jangan bicara", "jangan ngomong", "berhenti bicara", "berhenti ngomong",
+      "sudah jangan bicara", "hening", "diam kamu", "sst", "ssst", "senyap", "cukup ngomongnya", "tutup mulut",
+      "diam sedikit", "syuh"
+    ]
   }
 }

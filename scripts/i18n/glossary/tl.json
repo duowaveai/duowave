@@ -5,7 +5,7 @@
   "hub": "Hub",
   "panel": "Panel",
   "speaker": "Speaker",
-  "desk": "Desktop",
+  "desk": "Desk",
   "widget": "Widget",
   "app": "App",
   "home": "Home",
@@ -25,5 +25,7 @@
   "connection": "Koneksyon",
   "skill": "Kakayahan",
   "memory": "Alaala",
-  "set (of skills)": "set"
+  "set (of skills)": "set",
+  "Deevi": "Deevi",
+  "desktop": "Desktop"
 }

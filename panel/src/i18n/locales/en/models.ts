@@ -36,8 +36,9 @@ const en: Translation<typeof ru> = {
     computerVoiceShort: 'Computer voice',
     whoseVoice: 'Whose voice answers',
     computerDown: 'The computer is offline. Until it is back, the speaker’s voice answers.',
-    allByComputer: 'All answers sound in the computer’s voice.',
-    ourByComputer: 'Our answers sound in the computer’s voice, and the speaker’s own answers sound in the speaker’s voice.',
+    allByComputer: (voice?: string) => (voice ? `All answers sound in the computer’s voice «${voice}».` : 'All answers sound in the computer’s voice.'),
+    ourByComputer: (voice?: string) =>
+        voice ? `Our answers sound in the computer’s voice «${voice}», Yandex’s in Alice’s voice.` : 'Our answers sound in the computer’s voice, Yandex’s in Alice’s voice.',
     aliceAnswers: 'The speaker’s voice answers.',
     alice: 'Speaker',
     cloudVoice: 'Cloud voice',

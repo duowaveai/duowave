@@ -1,0 +1,56 @@
+/* «Мышление» → «Модель» as one window (screens/brain.tsx, owner 19.12, sketch variant Б): the fast and the smart one as
+   two rows, each with its drop-down list (ui/model-combo.css). Only the panel's colours (--k-*). */
+
+.bm-picks {
+    display: flex;
+    flex-direction: column;
+}
+.bm-pick {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px 14px;
+    padding: 12px 14px 12px 16px;
+    border-bottom: 1px solid var(--k-line);
+}
+.bm-pick:last-child {
+    border-bottom: 0;
+}
+.bm-pick-t {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 150px;
+    flex: 1;
+    padding-top: 7px;
+}
+.bm-pick-t b {
+    font-size: 15.5px;
+    line-height: 20px;
+    font-weight: 600;
+}
+.bm-pick-t span {
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--k-sub);
+}
+.bm-pick > .mc {
+    flex: 0 1 auto;
+    max-width: 100%;
+}
+.bm-picks.is-dim .bm-pick-t {
+    opacity: 0.55;
+}
+.bm-hint {
+    margin: 8px 4px 0;
+}
+@media (max-width: 560px) {
+    .bm-pick > .mc {
+        width: 100%;
+        align-items: stretch;
+    }
+    .bm-pick .mc-button {
+        justify-content: space-between;
+    }
+}

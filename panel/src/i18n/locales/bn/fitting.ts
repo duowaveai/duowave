@@ -4,12 +4,8 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/fitting';
 
 const bn: PartialTranslation<typeof ru> = {
-    widthNarrow: 'সরু',
-    widthNormal: 'সাধারণ',
-    widthWide: 'চওড়া',
-
     // willBe
-    willWidget: 'ডেস্কটপে একটি উইজেট',
+    willWidget: 'ডেস্কে একটি উইজেট',
     willTheme: '“প্যানেলের চেহারা”-য় একটি থিম',
     willGameSpeaker: 'স্পিকারে একটি গেম',
     willGameVoice: 'ভয়েস দিয়ে একটি গেম',
@@ -22,7 +18,7 @@ const bn: PartialTranslation<typeof ru> = {
 
     // FittingSection
     needManage: '“পরীক্ষা” শুধু তারাই করতে পারবেন, যারা ওয়ার্কশপ ব্যবহার করতে পারেন।',
-    nothingToTry: 'পরীক্ষা করার কিছু নেই: এজেন্ট খসড়া বানালে তা ডেস্কটপে টাইল হিসেবে আসবে।',
+    nothingToTry: 'পরীক্ষা করার কিছু নেই: এজেন্ট বানালে খসড়া ডেস্কে টাইল হিসেবে আসবে।',
 
     thing: 'জিনিস',
     redoDefault: 'আবার বানান',
@@ -38,17 +34,16 @@ const bn: PartialTranslation<typeof ru> = {
     draftNothingInstalled: 'খসড়া · কিছু ইনস্টল হয়নি',
     agentStillWorking: 'এজেন্ট এখনও কাজ করছে',
     openCode: 'কোড খুলুন',
-    widthLabel: 'উইজেটের প্রস্থ',
     standWindow: 'অ্যাপের উইন্ডো, নমুনা ডেটা সহ',
-    standWidget: 'ডেস্কটপে এভাবেই বসবে',
+    standWidget: 'ডেস্কে এভাবেই বসবে',
+    standSizes: 'চিহ্নিত সাইজে বসবে',
+    sizeLabel: 'উইজেটের সাইজ',
+    landsInSize: 'এভাবে বসবে',
+    orLikeSize: '“বড় করো”',
     standSample: 'নমুনা ডেটা',
     collapse: 'গুটান',
     expand: 'খুলুন',
-    // Two looks of a card and “Another look” of a window (docs/plans/widgets-apps.md)
-    standLooks: 'দুই রকম চেহারা, একটি বেছে নিন',
-    looksLabel: 'কার্ডের চেহারা',
-    lookPlain: 'সাদামাটা, থিম অনুযায়ী',
-    lookDressy: 'সাজানো',
+    // “Another look” of a window (docs/plans/widgets-apps.md)
     otherLook: 'অন্য চেহারা',
     otherLookBusy: 'এজেন্ট অন্য চেহারা বানাচ্ছে…',
     otherLookAsk: 'এই উইন্ডোকে বর্তমানটির থেকে আলাদা একটি চেহারা দিন। ডেটা আর উইন্ডো যা করে, তা আগের মতোই রাখুন।',
@@ -99,30 +94,30 @@ const bn: PartialTranslation<typeof ru> = {
     keyByHandBold: 'হাতে পেস্ট করুন',
     orLike: 'বা এভাবে: ',
     orLikeSay: (title: string) => `“${title} — …”`,
-    orLikeWider: '“আরও চওড়া করো”',
     redoEllipsis: 'আবার বানান…',
     toDrafts: 'খসড়ায়',
     pasteKey: 'কী পেস্ট করুন',
     onlyPhrases: 'শুধু ফ্রেজ',
-    toDesk: 'ডেস্কটপে',
+    toDesk: 'ডেস্কে',
+    toScreen: 'ডেস্কটপে',
     enable: 'চালু করুন',
     tryOnSpeaker: 'স্পিকারে পরীক্ষা…',
     tryOnVoice: 'পরীক্ষা…',
     dropDraft: 'খসড়া মুছুন',
     /** What is said to the buttons here (docs/plans/voice-creation.md, principle 2). Other languages go to «Чутьё» (widgets-apps.md, §4). */
     voice: {
-        toDesk: ['ডেস্কটপে', 'বসাও'],
+        toDesk: ['ডেস্কে', 'রাখো'],
+        toScreen: ['ডেস্কটপে'],
         park: ['খসড়ায়'],
         redo: ['আবার বানাও', 'আবার করো'],
         onlyPhrases: ['শুধু ফ্রেজ'],
         tryIt: ['পরীক্ষা করো', 'পরীক্ষা'],
-        narrow: ['সরু', 'আরও সরু করো'],
-        normal: ['সাধারণ'],
-        wide: ['চওড়া', 'আরও চওড়া করো'],
+        sizeSmall: ['ছোট', 'ছোট করো'],
+        sizeWide: ['চওড়া', 'চওড়া করো'],
+        sizeTall: ['লম্বা', 'লম্বা করো'],
+        sizeLarge: ['বড়', 'বড় করো'],
         cancel: ['বাতিল'],
         otherLook: ['অন্য চেহারা'],
-        plain: ['সাদামাটা', 'থিম অনুযায়ী', 'আরও সহজ'],
-        dressy: ['সাজানো', 'আরও সাজানো'],
     },
 };
 

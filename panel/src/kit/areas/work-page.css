@@ -1,0 +1,75 @@
+/* A work's page in the sketch's look (owner 18.12): the column of «Задачи», a quiet link back, the name with its state
+   under it, small actions, captions over framed groups as on «Задачи». */
+
+.k-work-page { width: 100%; max-width: 760px; margin: 0 auto; box-sizing: border-box; padding: 12px 24px 32px; gap: 16px; }
+.k-work-back {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 32px;
+    margin-left: -6px;
+    padding: 0 8px 0 4px;
+    border: 0;
+    border-radius: var(--k-r-btn-sm);
+    background: none;
+    color: var(--k-sub);
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+}
+.k-work-back:hover { background: var(--k-hover); color: var(--k-text); }
+
+/* The head: the name, the state line, who and the model as quiet words, then small actions. */
+.k-work-page .k-face-work-head { display: flex; flex-direction: column; gap: 10px; }
+.k-work-page .k-page-head .k-h1, .k-work-page .k-page-head h1 { font-size: 24px; line-height: 30px; }
+.k-work-page .k-face-work-head > .k-chips { gap: 6px; }
+.k-work-page .k-face-work-head > .k-chips .k-chip { height: 24px; padding: 0 8px; border-radius: 7px; font-size: 12px; background: var(--k-chip); box-shadow: none; color: var(--k-sub); }
+.k-work-page .k-face-work-head > .k-card-actions { gap: 8px; }
+
+/* The tabs: a small track at the left, not the page's width. */
+.k-work-page > .k-seg { align-self: flex-start; }
+
+/* Sections: a small grey caption over a framed group, as «Ждёт вас», «Идёт», «Готово» on «Задачи». */
+.k-work-page .k-section { gap: 6px; }
+.k-work-page .k-section-head { margin: 0 6px; }
+.k-work-page .k-section-title { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--k-sub); }
+.k-work-page .k-section-aside { font-size: 13px; color: var(--k-sub); }
+.k-work-page .k-section > .k-card,
+.k-work-page .k-section > .k-group { border-radius: var(--k-r-card); background: var(--k-surface); box-shadow: var(--k-ring); padding: 14px 16px; }
+.k-work-page .k-section > .k-group { padding: 0; }
+.k-work-page .k-section > .k-card > .k-plan { margin: 0; }
+.k-work-page .k-face-work-head > .k-card { border-radius: var(--k-r-card); padding: 14px 16px; }
+/* The question waiting: an amber ring before its words and an amber edge, as «Ждёт вас» on «Задачи». */
+html .k-work-page .k-face-work-head > .k-card.k-card { box-shadow: 0 0 0 1px color-mix(in srgb, var(--k-mark-warn) 45%, transparent); background-image: linear-gradient(var(--k-tint-warn), var(--k-tint-warn)); }
+.k-work-page .k-face-work-head > .k-card > .k-text:first-child { display: flex; gap: 10px; align-items: baseline; margin: 0; font-weight: 500; }
+.k-work-page .k-face-work-head > .k-card > .k-text:first-child::before { content: ''; flex: none; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; border: 2.5px solid var(--k-mark-warn); translate: 0 1px; }
+
+@media (max-width: 760px) {
+    .k-work-page { padding: 22px 12px 24px; }
+    .k-work-page .k-page-head .k-h1, .k-work-page .k-page-head h1 { font-size: 22px; line-height: 28px; }
+}
+
+/* «Сделки»: what it all came to, four small tiles on top. */
+.k-work-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.k-work-stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 12px 14px; border-radius: var(--k-r-card); background: var(--k-surface); box-shadow: var(--k-ring); }
+.k-work-stat > b { font-size: 18px; line-height: 24px; font-weight: 600; color: var(--k-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.k-work-stat > small { font-size: 12px; line-height: 16px; color: var(--k-sub); }
+.k-work-about { margin: 2px 6px 0; color: var(--k-sub); }
+.k-work-page .k-face-money { align-items: flex-end; }
+
+/* «Где»: a sheet of facts, the name at the left, the value at the right; paths and commands in mono with a copy. */
+.k-work-facts { margin: 0; border-radius: var(--k-r-card); background: var(--k-surface); box-shadow: var(--k-ring); overflow: hidden; }
+.k-work-fact { display: grid; grid-template-columns: minmax(120px, 34%) minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 11px 16px; }
+.k-work-fact + .k-work-fact { border-top: 1px solid var(--k-line-soft); }
+.k-work-fact > dt { font-size: 13px; line-height: 20px; color: var(--k-sub); }
+.k-work-fact > dd { margin: 0; display: flex; align-items: baseline; justify-content: flex-end; gap: 6px; min-width: 0; font-size: 14px; line-height: 20px; color: var(--k-text); text-align: right; overflow-wrap: anywhere; }
+.k-work-fact.is-code > dd > code { font-size: 12.5px; line-height: 20px; color: var(--k-text); }
+.k-work-copy { flex: none; align-self: center; display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--k-sub); cursor: pointer; }
+.k-work-copy:hover { background: var(--k-hover); color: var(--k-text); }
+
+@media (max-width: 760px) {
+    .k-work-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .k-work-fact { grid-template-columns: 1fr; gap: 2px; }
+    .k-work-fact > dd { justify-content: flex-start; text-align: left; }
+}

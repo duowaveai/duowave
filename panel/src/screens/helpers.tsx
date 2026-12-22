@@ -92,36 +92,6 @@ export function giverOf(row: WhereRow | undefined, ability: Ability, view: Helpe
 
 // ─── The hub's own things ────────────────────────────────────────
 
-/** «Не давать засыпать»: a setting of the DuoWave app; in a browser outside it there is none. */
-export function useKeepAwake(own = false): { shown: boolean; on: boolean; busy: boolean; set: (on: boolean) => void } {
-    const src = own ? ownApi : api;
-    const [state, setState] = useState<{ managed: boolean; keepAwake?: boolean } | null>(null);
-    const [busy, setBusy] = useState(false);
-    useEffect(() => {
-        let alive = true;
-        void src
-            .desktopAwake()
-            .then((fresh) => alive && setState(fresh))
-            .catch(() => alive && setState({ managed: false }));
-        return () => {
-            alive = false;
-        };
-    }, []);
-    return {
-        shown: !!state?.managed,
-        on: state?.keepAwake !== false,
-        busy,
-        set: (on) => {
-            setBusy(true);
-            void src
-                .setDesktopAwake(on)
-                .then(setState)
-                .catch(() => undefined)
-                .finally(() => setBusy(false));
-        },
-    };
-}
-
 /** «Как говорить с DuoWave»: through the speaker or with this computer's microphone; asked before the change. */
 export function TalkWindow({ onClose }: { onClose: () => void }) {
     const t = tr.voiceInput;

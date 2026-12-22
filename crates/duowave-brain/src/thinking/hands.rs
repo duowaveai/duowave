@@ -326,8 +326,7 @@ impl Place {
             self.dialogs.follow(&self.phrase.place.device, capability, continuation.ttl_ms);
             self.out.send(What::Follow { capability: capability.to_string(), ttl_ms: continuation.ttl_ms });
         }
-        let content = outcome.data.or(outcome.speech).unwrap_or_else(|| "done".into());
-        Some(ToolOutcome::from(content))
+        Some(outcome.into_tool(intent.capability))
     }
 
     /// A lookup the router gives to the device's own assistant (the news, a question of Yandex's): the device asks it
@@ -391,7 +390,14 @@ impl Place {
             return ToolOutcome::refused(words.hands.ask_first.clone());
         }
         let done = self.send(&device, &hand.hand, Value::Object(args)).await;
-        outcome_of(&done, words)
+        // A device's act done is told by its receipt's line (fix 4 of docs/plans/continuous-talk-b9-fixes.md); what the
+        // device noted is the model's to read.
+        let outcome = outcome_of(&done, words);
+        if outcome.is_error {
+            outcome
+        } else {
+            outcome.telling(words.hands.done.clone())
+        }
     }
 }
 
@@ -485,7 +491,7 @@ pub fn context_on(
         media_base_url: known.media_base_url,
         cancel: cancel.clone(),
         speaker: Some(principal.clone()),
-        language: crate::locale::of_phrase(None, phrase.lang.as_deref(), &phrase.text),
+        language: crate::talk::thinking::language_of(phrase),
         ..crate::skills::skill::ExecutionContext::new(device, chrono::Utc::now())
     }
 }
@@ -690,11 +696,8 @@ pub async fn skill_turn(
             facts: Some(data),
             spoken: true,
             channel: super::turn::channel(phrase.place.kind),
-            timezone: parts
-                .skills
-                .device_context(&phrase.place.device)
-                .timezone
-                .or_else(crate::dialog::llm::limits::home_timezone),
+            language: Some(crate::talk::thinking::language_of(phrase)),
+            timezone: crate::dialog::llm::limits::zone_at(parts.skills.device_context(&phrase.place.device).timezone),
             device: Some(phrase.place.device.clone()),
             profile: Some(crate::config::ModelProfile::Fast),
             max_tokens: Some(crate::dialog::SPEECH_MAX_TOKENS),

@@ -1,11 +1,13 @@
 //! What the builder is told of the home it builds for (docs/plans/widgets-apps.md, §2): the theme of whoever asked,
-//! the neighbours on their desk with the looks they wear, the looks the home's latest things wear, the home's themes
-//! when it makes one, and the home's taste from the looks picked in «Примерка». Quick and short: the panel's state and
-//! the desks are rows the gateway reads (`HomeLook`), the looks and the taste reads of the event log by their kinds
-//! (`look.made`, `look.picked`). A builder at the bench gets it with its new draft and from `docs` «home» (agent.rs):
-//! the owner's word of 12.12 — «почему бекграунд постоянно одинаковый … все время около одинаковые делаются».
-
-use std::collections::HashMap;
+//! the neighbours on their desk with the looks they wear, the looks the home's latest things wear, and the home's
+//! themes when it makes one. Quick and short: the panel's state and the desks are rows the gateway reads (`HomeLook`),
+//! the looks a read of the event log by its kind (`look.made`). A builder at the bench gets it with its new draft and
+//! from `docs` «home» (agent.rs): the owner's word of 12.12 — «почему бекграунд постоянно одинаковый … все время около
+//! одинаковые делаются».
+//!
+//! The home's taste, once read from the two looks picked in «Примерка» (`look.picked`), is no longer said: «Примерка»
+//! shows a widget at every size instead of two looks (docs/plans/desk-widgets.md, decision 8), and a desk card's colour
+//! comes from its meaning, a sky or a picture of its content (decision 7). The old picks stay in the log.
 
 use serde_json::Value;
 
@@ -27,11 +29,9 @@ pub trait HomeLook: Send + Sync {
 const NEIGHBOURS: usize = 12;
 /// A neighbour's title at most this long.
 const TITLE_MOST: usize = 40;
-/// The taste is read from the newest picks, this many at most, and said from this many drafts on.
-const PICKS_READ: usize = 200;
-const PICKS_TO_SAY: usize = 3;
 
-/// The pick of «Примерка»: the card in the theme, without its own look.
+/// The pick of «Примерка»'s two looks, as `look.picked` keeps it (workshop/mod.rs, `pick_look`): the card in the
+/// theme, without its own look.
 pub const PLAIN: &str = "plain";
 /// The pick of «Примерка»: the card as it is, with its own look.
 pub const DRESSY: &str = "dressy";
@@ -51,7 +51,7 @@ const APPS_NAMED: usize = 24;
 const ABOUT_MOST: usize = 90;
 
 /// The «Дом» part of the builder's instructions: the theme, the neighbours and their looks, the home's latest looks,
-/// its themes when the draft is one, the taste.
+/// its themes when the draft is one.
 pub fn section(workshop: &Workshop, draft: &str, who: Option<&str>) -> String {
     let look = workshop.home_look();
     let mut lines = vec![theme_line(look.as_ref().and_then(|look| look.theme(who)).as_ref())];
@@ -70,9 +70,6 @@ pub fn section(workshop: &Workshop, draft: &str, who: Option<&str>) -> String {
         lines.extend(themes_line(workshop, draft));
     } else {
         lines.extend(looks_line(&made, draft));
-    }
-    if let Some(taste) = taste(workshop.host().db()) {
-        lines.push(taste);
     }
     lines.join("\n")
 }
@@ -380,49 +377,6 @@ fn short(title: &str) -> String {
     line.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(TITLE_MOST).collect()
 }
 
-/// The home's taste in one line, from the looks picked in «Примерка» (`look.picked`): each draft's last pick, by
-/// where it is used. None under three drafts, and none for a use whose picks split evenly.
-pub fn taste(db: &Db) -> Option<String> {
-    let filter =
-        Filter { kinds: vec![kinds::LOOK_PICKED.into()], limit: PICKS_READ, newest: true, ..Filter::default() };
-    let events = course::read(db, &filter).ok()?;
-    // The events come oldest first: a later pick of the same draft wins.
-    let mut last: HashMap<String, (String, String)> = HashMap::new();
-    for stored in &events {
-        let event = &stored.event;
-        let (Some(draft), Some(pick)) = (event.field("draft"), event.field("pick")) else { continue };
-        let used = event.field("use").unwrap_or(AT_HOME);
-        last.insert(draft.to_string(), (pick.to_string(), used.to_string()));
-    }
-    if last.len() < PICKS_TO_SAY {
-        return None;
-    }
-    let lean = |used: &str| {
-        let picks = last.values().filter(|(_, at)| at == used);
-        let (plain, dressy) = picks.fold((0, 0), |(plain, dressy), (pick, _)| match pick.as_str() {
-            PLAIN => (plain + 1, dressy),
-            DRESSY => (plain, dressy + 1),
-            _ => (plain, dressy),
-        });
-        match plain.cmp(&dressy) {
-            std::cmp::Ordering::Greater => Some("plain"),
-            std::cmp::Ordering::Less => Some("dressy"),
-            std::cmp::Ordering::Equal => None,
-        }
-    };
-    let liked = match (lean(AT_HOME), lean(AT_WORK)) {
-        (Some(home), Some(work)) => format!("{home} widgets at home and {work} ones at work"),
-        (Some(home), None) => format!("{home} widgets at home"),
-        (None, Some(work)) => format!("{work} widgets at work"),
-        (None, None) => return None,
-    };
-    Some(format!(
-        "The home's taste from the looks picked in Try-on («Примерка»): people here like {liked}. Plain is in the \
-home's theme, with no look of its own; dressy has its own look (`look`). It is a taste, not a rule: the person's words \
-come first."
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -457,28 +411,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_taste_is_each_drafts_last_pick_by_its_use_from_three_drafts() {
-        let db = Db::memory();
-        let pick = |draft: &str, pick: &str, used: &str| {
-            let event = Event::new(course::NONE, kinds::LOOK_PICKED, course::person("u-1"), How::Said)
-                .data(json!({ "app": "Выручка", "draft": draft, "pick": pick, "use": used }));
-            db.course().write(event);
-        };
-        pick("p-000000000001", DRESSY, AT_HOME);
-        pick("p-000000000001", PLAIN, AT_HOME);
-        pick("p-000000000001", DRESSY, AT_HOME);
-        assert_eq!(taste(&db), None, "one draft, picked three times, is one pick");
-        pick("p-000000000002", PLAIN, AT_WORK);
-        assert_eq!(taste(&db), None, "two drafts");
-        pick("p-000000000003", DRESSY, AT_HOME);
-        let line = taste(&db).unwrap();
-        assert!(line.contains("people here like dressy widgets at home and plain ones at work"), "{line}");
-        pick("p-000000000004", PLAIN, AT_HOME);
-        pick("p-000000000005", PLAIN, AT_HOME);
-        let line = taste(&db).unwrap();
-        assert!(line.contains("people here like plain widgets at work"), "home splits evenly: {line}");
-    }
     #[test]
     fn the_home_s_latest_looks_are_each_draft_s_last_counted_from_three_things() {
         let db = Db::memory();

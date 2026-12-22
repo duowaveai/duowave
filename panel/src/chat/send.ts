@@ -6,6 +6,7 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { problemOf, talk, type TalkTurn } from '../api';
 import { letGoShown, type Taken } from './attach';
+import { doneAnswer, withPhrase } from './joined';
 import { noteTalkChange, onPhone } from './state';
 
 export interface Pending {
@@ -59,12 +60,14 @@ export function sendLine(text: string, thread?: string, taken?: Taken, again?: b
     // In the hub's window on a second computer the line goes to the hub alone (`hubOnly`, api.ts `homeFetch`).
     const turn: TalkTurn = { text, via: 'text', thread, from: onPhone() ? 'phone' : undefined, files: files?.files, given: files?.given.length ? files.given : undefined };
     talk(turn, (event) => {
-        if (event.type === 'phrase') change((item) => (item.answer = item.answer ? `${item.answer} ${event.text}` : event.text));
+        if (event.type === 'phrase') change((item) => (item.answer = withPhrase(item.answer, event.text, event.written)));
+        // The answer's details: shown, not said (the voice says its first part).
+        if (event.type === 'details') change((item) => (item.answer = withPhrase(item.answer, '', event.written)));
         if (event.type === 'tool') change((item) => (item.tool = { name: event.name }));
         if (event.type === 'done') {
             change((item) => {
                 item.state = 'done';
-                if (event.said) item.answer = event.said;
+                item.answer = doneAnswer(item.answer, event.said, event.written);
             });
             noteTalkChange('talk.changed');
             window.setTimeout(() => drop(item), KEEP_MS);

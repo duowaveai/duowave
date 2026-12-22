@@ -13,7 +13,7 @@ import { useSettledVersion } from '../shell/agent-plaque';
 import { usePanel } from '../shell/context';
 import { stationOfferOf, stationUpdateStep } from '../station-update';
 import { timeAgo } from '../time';
-import { useWidgetEmpty } from '../ui/widget';
+import { useRowsFor, useWidgetEmpty, WidgetProblem, WidgetSkeleton } from '../ui/widget';
 import { VIA } from '../via';
 import { AllocPanel, ModeCard } from './home';
 import { readStationRequests } from './station-widgets';
@@ -73,6 +73,8 @@ function refusedByStation(error: ApiError): boolean {
  */
 export function RecentWidget() {
     const panel = usePanel();
+    // As many as its size holds on the grid (docs/plans/desk-widgets.md, stage 3).
+    const most = useRowsFor(4, { wide: 3, tall: 7, large: 8 });
     const device = panel.current?.device;
     const station = panel.role.role === 'helper' ? panel.role.station?.key : undefined;
     const [stationList, setStationList] = useState<RequestView[] | null>(null);
@@ -97,8 +99,8 @@ export function RecentWidget() {
                 }),
     });
     const list = station
-        ? (stationList ?? []).slice(0, 4)
-        : panel.feed.requests.filter((request) => !device || request.device === device).slice(0, 4);
+        ? (stationList ?? []).slice(0, most)
+        : panel.feed.requests.filter((request) => !device || request.device === device).slice(0, most);
     // Вопросов ещё не было — виджета не видно (hideWhileEmpty): «спросите что-нибудь» уже сказано под колонкой. Отказ
     // колонки показать журнал — не пустота: виджет так и говорит.
     useWidgetEmpty(list.length === 0 && !(station && refused));
@@ -131,13 +133,14 @@ export function AllocWidget() {
 /** «Пока не умеем»: что спросили, а ответить было некому. */
 export function UnsupportedWidget() {
     const panel = usePanel();
+    const most = useRowsFor(3, { wide: 2, tall: 5, large: 6 });
     const list = panel.debug.unsupported;
     // Живой виджет (docs/plans/start-desk.md): появляется, когда есть вопросы без ответа.
     useWidgetEmpty(list.length === 0);
     if (list.length === 0) return <p class="w-cap m-0">{tr.desk.allSupported}</p>;
     return (
         <div class="w-rows">
-            {list.slice(0, 3).map((entry) => (
+            {list.slice(0, most).map((entry) => (
                 <button key={entry.at + entry.text} class="w-row w-row-btn w-row-col" onClick={() => panel.go('settings', 'history')}>
                     <span class="w-text">{tr.desk.quoted(entry.text)}</span>
                     <span class="w-cap">
@@ -377,6 +380,7 @@ export function Watch({ onOpen, opened = false }: { onOpen?: () => void; opened?
 /** «Мастерская»: последний черновик — что это, какая версия, что на колонке; «Открыть» — окно мастерской. */
 export function WorkshopWidget() {
     const panel = usePanel();
+    const most = useRowsFor(2, { wide: 1, tall: 4, large: 5 });
     // Каждый шаг агента — перемена (workshop.changed): список черновиков — раз на пачку перемен.
     const version = useSettledVersion();
     const [drafts, setDrafts] = useState<DraftView[] | null>(null);
@@ -390,7 +394,7 @@ export function WorkshopWidget() {
                 .catch(() => !signal.aborted && setDrafts([])),
     });
     const open = (id?: string) => panel.go('skills', 'workshop', id);
-    if (!drafts) return <p class="w-cap m-0">{tr.desk.reading}</p>;
+    if (!drafts) return <WidgetSkeleton parts={['rows']} />;
     const draft = drafts[0];
     if (!draft)
         return (
@@ -406,7 +410,7 @@ export function WorkshopWidget() {
     return (
         <div class="flex flex-col gap-8">
             <div class="w-rows">
-                {drafts.slice(0, 2).map((entry) => (
+                {drafts.slice(0, most).map((entry) => (
                     <button key={entry.id} class="w-row w-row-btn w-row-col" onClick={() => open(entry.id)}>
                         <span class="w-text">
                             {entry.title ?? entry.id} <span class="w-cap">{entry.version ?? ''}</span>
@@ -439,6 +443,7 @@ export function WorkshopWidget() {
  */
 export function WorksWidget() {
     const panel = usePanel();
+    const most = useRowsFor(4, { wide: 2, tall: 6, large: 7 });
     const { works, problem } = useWorks(['going', 'queued', 'asking']);
     const [last, setLast] = useState<WorkView | null>(null);
     const idle = !!works && works.length === 0;
@@ -465,7 +470,7 @@ export function WorksWidget() {
             </button>
         </div>
     );
-    if (!works) return <p class={`w-cap m-0${problem ? ' c-dot-offline' : ''}`}>{problem ?? tr.desk.reading}</p>;
+    if (!works) return problem ? <WidgetProblem reason={problem} /> : <WidgetSkeleton parts={['rows']} />;
     if (works.length === 0)
         return (
             <div class="flex flex-col gap-8">
@@ -483,7 +488,7 @@ export function WorksWidget() {
     const queued = works.filter((work) => work.group === 'queued');
     const asking = works.filter((work) => work.group === 'asking');
     const rows = [...going, ...asking, ...queued];
-    const shown = rows.slice(0, 4);
+    const shown = rows.slice(0, most);
     const note = (work: WorkView): string =>
         work.group === 'going' ? progressLine(work) || kindWord(work.kind) : work.group === 'asking' ? tr.router.widgetAsking : tr.router.widgetQueuedRow;
     return (

@@ -288,7 +288,7 @@ export function SpeakerWindow({ device, devices, centre, sub, onClose }: { devic
             {open === 'wordList' && <WordWindow onClose={() => setOpen('word')} />}
             {open === 'voice' && (
                 <DevSub title={t.voiceSection} about={t.voiceLead} onClose={() => setOpen(null)}>
-                    <HomeVoiceChoice />
+                    <HomeVoiceChoice titled={false} />
                 </DevSub>
             )}
             {open === 'away' && (

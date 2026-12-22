@@ -17,10 +17,9 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { AppTaskLog, ApiError, DraftView, FolderWorkView, ModelDeal, WorkTaker, WorkView, api, problemOf } from '../api';
-import { openFace, takeWorkFrom } from '../face/state';
 import { formatDate, tr } from '../i18n';
-import { Back } from '../kit/frame';
-import { Button, Card, CardHead, Chip, Chips, Note, PageHead, Row, RowGroup, Section, Segments, SkeletonRows, StatusDot, TextArea, type SegmentItem } from '../kit/parts';
+import { KBackIcon, KCheck, KCopy } from '../kit/icons';
+import { Button, Card, CardHead, Chip, Chips, Note, PageHead, Plan, Row, RowGroup, Section, Segments, SkeletonRows, StatusDot, TextArea, type SegmentItem } from '../kit/parts';
 import { Answers, useWorkCard } from '../cards/answers';
 import { answerOf, answerable, answersOf } from '../cards/answers-model';
 import { usePoll } from '../poll';
@@ -34,6 +33,7 @@ import { Journal, useFolderRuns } from './work-journal';
 import {
     ModelChip,
     WORKS_POLL_MS,
+    dollars,
     endWord,
     gatewayNow,
     kindWord,
@@ -48,6 +48,7 @@ import {
     waitLine,
 } from './works';
 import '../kit/areas/face.css';
+import '../kit/areas/work-page.css';
 
 /** Вкладки работы: у работы в рабочей папке между «Ходом» и «Сделками» — «Журнал» её запусков. */
 type WorkTab = 'progress' | 'journal' | 'deals' | 'where';
@@ -64,21 +65,10 @@ function dayAt(ms: number, skew: number): string {
     return formatDate(ms - skew, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
-/**
- * «‹ Работы»: back to the character's panel at the tab the page was opened from; opened by a link — the chat with the
- * panel at «История». The former shell goes to its own page of the works.
- */
+/** «‹ Задачи»: back to the list of «Задачи» (docs/plans/simpler-hub.md, decision 4). */
 function useBack(): () => void {
     const panel = usePanel();
-    return () => {
-        const from = takeWorkFrom();
-        if (from && history.length > 1) {
-            history.back();
-            return openFace(from);
-        }
-        panel.go('chat');
-        openFace('history');
-    };
+    return () => panel.go('tasks', '');
 }
 
 export function WorkPage({ id }: { id: string }) {
@@ -110,14 +100,16 @@ export function WorkPage({ id }: { id: string }) {
                     else setProblem(problemOf(e));
                 }),
     });
+    // «‹ Задачи»: a quiet link back where it came from (owner 18.12), not a pill.
     const backButton = (
-        <div>
-            <Back label={tr.router.title} onClick={back} />
-        </div>
+        <button type="button" class="k-work-back" onClick={back}>
+            <KBackIcon size={16} />
+            {tr.hub.tasks}
+        </button>
     );
     if (!work)
         return (
-            <div class="k-page">
+            <div class="k-page k-work-page">
                 {backButton}
                 {missing ? <Note>{tr.router.notFound}</Note> : problem ? <Note tone="warn">{problem}</Note> : <SkeletonRows rows={4} label={tr.router.reading} />}
             </div>
@@ -126,10 +118,10 @@ export function WorkPage({ id }: { id: string }) {
         entry === 'progress' ? tr.router.tabProgress : entry === 'journal' ? tr.router.tabJournal : entry === 'deals' ? tr.router.tabDeals : tr.router.tabWhere;
     const items: Array<SegmentItem<WorkTab>> = tabs.map((entry) => ({ id: entry, label: label(entry) }));
     return (
-        <div class="k-page">
+        <div class="k-page k-work-page">
             {backButton}
             <Head work={work} onChanged={reread} />
-            <Segments<WorkTab> items={items} value={tab} label={tr.router.tabsLabel} onChange={(next) => panel.openItem('works', id, next === 'progress' ? null : next, {}, true)} />
+            <Segments<WorkTab> size="sm" items={items} value={tab} label={tr.router.tabsLabel} onChange={(next) => panel.openItem('works', id, next === 'progress' ? null : next, {}, true)} />
             {tab === 'progress' && <Progress work={work} />}
             {tab === 'journal' && <Journal work={work} />}
             {tab === 'deals' && <Deals work={work} />}
@@ -278,27 +270,27 @@ function Head({ work, onChanged }: { work: WorkView; onChanged: () => void }) {
             {(going || queued || mayAdd || mayGoOn || openIn || mayHand) && !noteOpen && !handOpen && (
                 <div class="k-card-actions">
                     {mayGoOn && (
-                        <Button kind="dark" busy={busy === 'goOn'} disabled={busy !== null} onClick={() => act('goOn', () => goOn(work, (id) => panel.go('works', id)))}>
+                        <Button size="sm" kind="dark" busy={busy === 'goOn'} disabled={busy !== null} onClick={() => act('goOn', () => goOn(work, (id) => panel.go('works', id)))}>
                             {tr.router.goOn}
                         </Button>
                     )}
                     {(going || queued) && (
-                        <Button busy={busy === 'stop'} disabled={busy !== null} onClick={() => void stop()}>
+                        <Button size="sm" busy={busy === 'stop'} disabled={busy !== null} onClick={() => void stop()}>
                             {tr.router.stop}
                         </Button>
                     )}
                     {openIn && (
-                        <Button busy={busy === 'show'} disabled={busy !== null} onClick={() => act('show', () => api.workDo(work.id, 'show'))}>
+                        <Button size="sm" busy={busy === 'show'} disabled={busy !== null} onClick={() => act('show', () => api.workDo(work.id, 'show'))}>
                             {tr.router.openIn(openIn)}
                         </Button>
                     )}
                     {mayAdd && (
-                        <Button kind="outline" disabled={busy !== null} onClick={() => setNoteOpen(true)}>
+                        <Button size="sm" kind="outline" disabled={busy !== null} onClick={() => setNoteOpen(true)}>
                             {tr.router.addNote}
                         </Button>
                     )}
                     {mayHand && (
-                        <Button kind="outline" disabled={busy !== null} onClick={() => setHandOpen(true)}>
+                        <Button size="sm" kind="outline" disabled={busy !== null} onClick={() => setHandOpen(true)}>
                             {tr.router.hand}
                         </Button>
                     )}
@@ -425,8 +417,22 @@ function Progress({ work }: { work: WorkView }) {
     const panel = usePanel();
     const skew = panel.feed.skew;
     const how = work.origin.activator === 'text' ? tr.router.howText : work.origin.via === 'voice' ? tr.router.howVoice : tr.router.howButton;
+    const plan = work.plan;
     return (
         <>
+            {plan && plan.entries.length > 0 && (
+                // The agent's plan, as on the project's card: where the work is, at a glance (owner 18.12).
+                <Section title={tr.hub.workPlan} aside={plan.total ? `${plan.done} / ${plan.total}` : undefined}>
+                    <Card>
+                        <Plan
+                            entries={plan.entries}
+                            waits={work.group === 'asking' ? work.question?.entry : undefined}
+                            label={tr.hub.workPlan}
+                            words={{ working: tr.projects.entryWorking, waits: tr.projects.entryWaits, skipped: tr.projects.entrySkipped, yours: tr.projects.entryYours }}
+                        />
+                    </Card>
+                </Section>
+            )}
             <Section title={tr.router.asked}>
                 <Card>
                     {/* У приложения мастерской заявка — всё желание; у фонового дела — его название, а `brief` — сервис и
@@ -621,9 +627,32 @@ function Deals({ work }: { work: WorkView }) {
                 .catch((e) => !signal.aborted && setProblem(problemOf(e))),
     });
     const skew = panel.feed.skew;
+    // On top, what it all came to (owner 18.12): how many answers, what they cost, the tokens, how many at home.
+    const sum = deals && deals.length > 0 ? deals.reduce((all, deal) => all + deal.tokens.input + deal.tokens.output, 0) : 0;
+    const home = deals ? deals.filter((deal) => deal.billing === 'local' || deal.place === 'home').length : 0;
+    const usd = deals ? deals.reduce((all, deal) => all + (deal.usdMicro ?? 0), 0) : 0;
     return (
-        <Section title={tr.router.tabDeals} aside={deals && deals.length > 0 ? `${tr.router.dealsTotal(deals.length)} · ${dealsMoney(deals)}` : undefined}>
-            <p class="k-sub k-face-under">{tr.router.dealsAbout}</p>
+        <Section label={tr.router.tabDeals}>
+            {deals && deals.length > 0 && (
+                <div class="k-work-stats">
+                    <span class="k-work-stat">
+                        <b class="k-num">{deals.length}</b>
+                        <small>{tr.router.tabDeals}</small>
+                    </span>
+                    <span class="k-work-stat" title={dealsMoney(deals)}>
+                        <b class="k-num">{usd === 0 ? tr.router.moneyFree : dollars(usd)}</b>
+                        <small>{tr.hub.workCost}</small>
+                    </span>
+                    <span class="k-work-stat">
+                        <b class="k-num">{tokensShort(sum)}</b>
+                        <small>{tr.hub.workTokens}</small>
+                    </span>
+                    <span class="k-work-stat">
+                        <b class="k-num">{`${home} / ${deals.length}`}</b>
+                        <small>{tr.hub.workAtHome}</small>
+                    </span>
+                </div>
+            )}
             {problem && <Note tone="warn">{problem}</Note>}
             {!deals ? (
                 !problem && <SkeletonRows rows={3} label={tr.router.reading} />
@@ -636,6 +665,7 @@ function Deals({ work }: { work: WorkView }) {
                     ))}
                 </RowGroup>
             )}
+            <p class="k-small k-work-about">{tr.router.dealsAbout}</p>
         </Section>
     );
 }
@@ -657,6 +687,24 @@ export function CopyButton({ text }: { text: string }) {
         <Button size="sm" onClick={copy}>
             {done ? tr.router.copied : tr.router.copy}
         </Button>
+    );
+}
+
+/** A small copy button beside a path or a command: a tick for a moment once copied. */
+function CopyIcon({ text, name }: { text: string; name: string }) {
+    const [done, setDone] = useState(false);
+    const copy = () =>
+        void navigator.clipboard
+            ?.writeText(text)
+            .then(() => {
+                setDone(true);
+                window.setTimeout(() => setDone(false), 1500);
+            })
+            .catch(() => undefined);
+    return (
+        <button type="button" class="k-work-copy" aria-label={tr.hub.workCopy(name)} title={done ? tr.router.copied : tr.router.copy} onClick={copy}>
+            {done ? <KCheck size={14} /> : <KCopy size={14} />}
+        </button>
     );
 }
 
@@ -726,13 +774,20 @@ function Where({ work }: { work: WorkView }) {
     const place = placeWord(work.model?.place);
     if (place) rows.push([tr.router.wherePlace, place]);
     return (
-        <Section title={tr.router.tabWhere}>
-            {work.kind === 'folder' && folder?.resumeCommand && <p class="k-sub k-face-under">{tr.router.whereResumeHint}</p>}
-            <RowGroup>
+        <Section label={tr.router.tabWhere}>
+            {/* Name at the left, value at the right, as a sheet of facts (owner 18.12); a path or a command copies. */}
+            <dl class="k-work-facts">
                 {rows.map(([name, value, code]) => (
-                    <Row key={name} compact title={name} sub={code ? <code class="k-mono">{value}</code> : value} end={code && <CopyButton text={value} />} />
+                    <div key={name} class={`k-work-fact${code ? ' is-code' : ''}`}>
+                        <dt>{name}</dt>
+                        <dd>
+                            {code ? <code class="k-mono">{value}</code> : value}
+                            {code && <CopyIcon text={value} name={name} />}
+                        </dd>
+                    </div>
                 ))}
-            </RowGroup>
+            </dl>
+            {work.kind === 'folder' && folder?.resumeCommand && <p class="k-small k-work-about">{tr.router.whereResumeHint}</p>}
         </Section>
     );
 }

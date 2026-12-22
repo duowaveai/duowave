@@ -1,6 +1,6 @@
 {
   "language": "ru",
-  "version": 1,
+  "version": 2,
   "format": 1,
   "status": "checked",
   "not_that": [
@@ -44,6 +44,14 @@
     "refused": "Хорошо, не буду.",
     "no_answer": "Устройство не ответило.",
     "no_device": "Здесь такого устройства нет."
+  },
+  "told": {
+    "remembered": "Запомнено.",
+    "forgotten": "Забыто.",
+    "come_back": "Вернусь к этому {when}.",
+    "watching": "Буду следить. Первая проверка {when}.",
+    "every": "Буду делать это регулярно. Первый раз {when}.",
+    "cancelled": "Отменено."
   },
   "tools": {
     "weather": "погода",

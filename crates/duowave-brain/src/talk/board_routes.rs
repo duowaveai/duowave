@@ -460,9 +460,15 @@ async fn board_do(
             Found::Project(thread)
         }
         ("pause", Found::Task(work)) => {
-            Found::Task(talk.pause_work(&work.id, &who, false).map_err(ApiError::conflict)?)
+            let paused = talk.pause_work(&work.id, &who, false).map_err(ApiError::conflict)?;
+            talk.button_acted(&super::routes::typed(&caller), &work, crate::sense::Act::Pause);
+            Found::Task(paused)
         }
-        ("resume", Found::Task(work)) => Found::Task(talk.resume_work(&work.id, &who).map_err(ApiError::conflict)?),
+        ("resume", Found::Task(work)) => {
+            let resumed = talk.resume_work(&work.id, &who).map_err(ApiError::conflict)?;
+            talk.button_acted(&super::routes::typed(&caller), &work, crate::sense::Act::Resume);
+            Found::Task(resumed)
+        }
         ("lead", found) => lead(&talk, &chat, &caller, &principal, found, current.as_ref(), &body).await?,
         ("rule", found) if body.get("rule").and_then(Value::as_str) == Some(TIMER_RULE) => {
             own_timer(&talk, &chat, &clock, &principal, found, current.as_ref(), &body)?

@@ -15,14 +15,14 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { ApiError, CardSpec, problemOf } from '../api';
 import { tr } from '../i18n';
 import { usePluginVersion } from '../plugins/versions';
-import { noteCardParts } from '../shell/desk-order';
+import { cardParts, noteCardParts } from '../shell/desk-order';
 import { useApi } from '../sdk';
-import { useWidgetRefused } from '../ui/widget';
+import { useWidgetRefused, useWidgetSize, useWidgetStale, WidgetProblem, WidgetSkeleton } from '../ui/widget';
 import { useOnComputer } from '../voice-input';
 import { addressed } from '../words';
-import { inkOf, LookLayers, lookOf, usePaint } from './look';
+import { deskLookOf, DeskLookLayers, inkOf, LookLayers, lookOf, usePaint } from './look';
 import { panelMedia } from './media';
-import { CardData, CardMediaContext, CardParts, Tap, cardOf } from './parts';
+import { CardData, CardMediaContext, CardParts, CardSizeContext, Tap, cardOf } from './parts';
 
 export { cardOf, drawable, type CardData, type Tap } from './parts';
 
@@ -43,20 +43,34 @@ function addressedCard(card: CardData): CardData {
 
 const KEEP = ['tap', 'with', 'submit', 'id', 'picture', 'model3d', 'look', 'link', 'file', 'tone', 'kind'];
 
-/** Карточка по её данным; `tap` — нажатие кнопки, строки, поля, выбора, переключателя. */
-export function CardView({ app, card, tap, busy = false }: { app: string; card: CardData; tap: Tap; busy?: boolean }) {
+/**
+ * Карточка по её данным; `tap` — нажатие кнопки, строки, поля, выбора, переключателя. `desk`: drawn as on the desk
+ * outside its frame («Примерка»): only a sky or a picture of its look (docs/plans/desk-widgets.md, decision 7).
+ */
+export function CardView({ app, card, tap, busy = false, desk = false }: { app: string; card: CardData; tap: Tap; busy?: boolean; desk?: boolean }) {
     const lookKey = JSON.stringify(card.look ?? null);
     const look = useMemo(() => lookOf(card.look), [lookKey]);
     // В рамке стола вид красит весь виджет; без рамки (черновик, чат) — свою коробку.
     const framed = usePaint(app, look);
-    // A painted card writes light or dark whatever the panel's theme, framed or not.
-    const ink = look ? inkOf(look).ink : null;
+    const drawn = framed || desk ? deskLookOf(look) : null;
+    // A painted card writes light or dark whatever the panel's theme, framed or not. On the desk a sky or a picture
+    // always takes light words, and a look the desk does not draw leaves the theme's.
+    const ink = framed || desk ? (drawn ? 'light' : null) : look ? inkOf(look).ink : null;
     const content = (
         <CardMediaContext.Provider value={panelMedia(app)}>
             <CardParts card={card} tap={tap} busy={busy} ink={ink} />
         </CardMediaContext.Provider>
     );
     if (!look || framed) return content;
+    if (desk)
+        return drawn ? (
+            <div class="k-cards-painted is-desk">
+                <DeskLookLayers app={app} look={drawn} />
+                <div class="k-cards-painted-body">{content}</div>
+            </div>
+        ) : (
+            content
+        );
     return (
         <div class="k-cards-painted">
             <LookLayers app={app} look={look} />
@@ -75,12 +89,22 @@ export function plainCard(card: CardData): CardData {
 /** Не чаще: перечитывать карточку по своему таймеру. */
 const MIN_REFRESH_S = 10;
 
-/** Карточка приложения на столе: зовёт его функцию за данными, перечитывает с переменами его пакета и по таймеру. */
+/**
+ * Карточка приложения на столе: зовёт его функцию за данными, перечитывает с переменами его пакета и по таймеру. Its
+ * states stay in its box (docs/plans/desk-widgets.md, «Loading, empty, error»): a skeleton by the parts it last drew
+ * while it loads, «Не обновилось» with «Повторить» when the first read fails, and when a later read fails the old card
+ * stays with an orange dot by its name. An update never blinks: the old card stays until the new one comes.
+ */
 export function AppCard({ app, spec }: { app: string; spec: CardSpec }) {
     const { call } = useApi(app);
     const version = usePluginVersion(app);
+    const key = `package.${app}.card.${spec.id}`;
+    const size = useWidgetSize();
     const [card, setCard] = useState<CardData | null>(null);
     const [error, setError] = useState<string | null>(null);
+    const [cameAt, setCameAt] = useState<number | undefined>(undefined);
+    // A button's call that failed: said under the card, which stays as it is.
+    const [tapError, setTapError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [nonce, setNonce] = useState(0);
     // Refused to this person (403, docs/plans/widgets-apps.md, §8): outside the app's audience. Nothing is drawn, no
@@ -103,8 +127,9 @@ export function AppCard({ app, spec }: { app: string; spec: CardSpec }) {
                 setRefused(false);
                 setCard(next);
                 setError(next ? null : tr.cards.notACard(spec.function));
-                // Its kind for «Расставить заново» (shell/desk-order.ts): by the parts it draws, no extra request.
-                if (next) noteCardParts(`package.${app}.card.${spec.id}`, Object.keys(next));
+                if (next) setCameAt(Date.now());
+                // Its kind for «Расставить заново» (shell/desk-order.ts) and its skeleton: by the parts it draws.
+                if (next) noteCardParts(key, Object.keys(next));
             })
             .catch((e) => {
                 if (!alive) return;
@@ -126,29 +151,41 @@ export function AppCard({ app, spec }: { app: string; spec: CardSpec }) {
     const tap = useMemo<Tap>(
         () => (fn, input = {}) => {
             setBusy(true);
-            setError(null);
+            setTapError(null);
             call(fn, input)
                 .then((answer) => {
                     const next = cardOf(answer);
-                    if (next) setCard(next);
-                    else setNonce((n) => n + 1);
+                    if (next) {
+                        setCard(next);
+                        setCameAt(Date.now());
+                    } else setNonce((n) => n + 1);
                 })
                 .catch((e) => {
                     if (e instanceof ApiError && e.status === 403) setRefused(true);
-                    else setError(problemOf(e));
+                    else setTapError(problemOf(e));
                 })
                 .finally(() => setBusy(false));
         },
         [call],
     );
+    const retry = () => {
+        setError(null);
+        setNonce((n) => n + 1);
+    };
+    // A later read failed: the old card stays, the frame marks it.
+    useWidgetStale(card && error ? { at: cameAt, retry } : null);
     if (refused) return null;
-    if (!card && !error) return <p class="k-small">{tr.cards.loading}</p>;
+    if (!card && !error) return <WidgetSkeleton parts={cardParts(key)} />;
+    if (!shown) return <WidgetProblem reason={error} retry={retry} />;
+    // The card is the widget: it draws for the widget's size. Cards inside other widgets' rows («Сейчас») draw whole.
     return (
         <div class="k-cards-app">
-            {shown && <CardView app={app} card={shown} tap={tap} busy={busy} />}
-            {error && (
+            <CardSizeContext.Provider value={size}>
+                <CardView app={app} card={shown} tap={tap} busy={busy} />
+            </CardSizeContext.Provider>
+            {tapError && (
                 <p class="k-small k-cards-error" role="alert">
-                    {error}
+                    {tapError}
                 </p>
             )}
         </div>

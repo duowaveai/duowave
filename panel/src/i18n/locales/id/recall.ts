@@ -83,15 +83,14 @@ const id: PartialTranslation<typeof ru> = {
     statHome: 'Rumah',
     statHomeAbout: 'Orang, hewan peliharaan, ruangan dan kebiasaan.',
     statPersonal: 'Milik karakter',
-    statPersonalAbout: 'Pendapat dan kesan. Jurnal datang di tahap berikutnya.',
+    statPersonalAbout: 'Pendapat, kesan dan buku harian.',
     statTalks: 'Obrolan',
     statTalksAbout: 'Disimpan kata demi kata selama 7 hari, lalu hanya intinya yang tersisa.',
     usedTitle: 'Ruang',
     usedOf: (used: string, limit: string) => `${used} dari ${limit}`,
     usedPercent: (share: string) => `Terpakai ${share} %`,
     outTitle: 'Apa yang keluar dari rumah',
-    outText:
-        'Ingatan sendiri tidak mengirim apa pun keluar. Entri disimpan di rumah Anda, dan obrolan pergi ke tempat yang biasa, ke model jawaban. Telaah obrolan, pencarian makna dan refleksi datang di tahap berikutnya, dan di sini Anda akan melihat apa yang mereka berikan kepada siapa.',
+    outText: 'Ingatan sendiri tidak mengirim apa pun keluar. Entri disimpan di rumah Anda. Obrolan tetap pergi ke model jawaban seperti biasa, dan pekerjaan malam ke model ingatan. Anda memilihnya di tab «Pengaturan».',
 
     newTitle: 'Baru',
     wholeHouse: 'Seluruh rumah',
@@ -105,7 +104,7 @@ const id: PartialTranslation<typeof ru> = {
     undo: 'Urungkan',
 
     eyesTitle: 'Melalui mata karakter',
-    eyesAbout: 'Ini selalu ada di prompt dari yang menjawab sekarang. Ini ia tahu pasti; sisanya ia cari berdasarkan pertanyaan.',
+    eyesAbout: 'Ini selalu ada di prompt siapa pun yang menjawab sekarang. Karakter tahu pasti bagian ini dan mencari sisanya saat ditanya.',
     eyesEmpty: 'Kosong untuk sementara. Tidak ada yang masuk prompt.',
     eyesPercent: (share: number) => `Prompt terisi ${share} %`,
     eyesCount: (items: number, maxItems: number, tokens: number, maxTokens: number) =>

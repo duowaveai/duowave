@@ -14,7 +14,8 @@ import { locale, tr } from '../i18n';
 import { usePoll } from '../poll';
 import { usePanel } from '../shell/context';
 import { useMediaUrl } from '../ui/media';
-import { useWidgetEmpty } from '../ui/widget';
+import { useRowsFor, useWidgetEmpty, WidgetSkeleton } from '../ui/widget';
+import { usePaint } from '../cards/look';
 
 /**
  * Перечитать: раз в `every` мс, с каждым законченным вопросом колонки и по переменам на шлюзе — не чаще раза в
@@ -94,12 +95,13 @@ export function clockOf(seconds: number): string {
  */
 export function TimersWidget() {
     const panel = usePanel();
+    const most = useRowsFor(3, { small: 1, wide: 2, tall: 5 });
     const [view, , copyAt] = useStationRead(readTimers, 15_000);
     const timers = view?.timers ?? [];
     useTick(timers.length > 0 && copyAt === null);
     // Живой виджет (docs/plans/start-desk.md): на столе, пока идёт таймер, — потом уходит сам.
     useWidgetEmpty(timers.length === 0);
-    if (!view) return <p class="w-cap m-0">{tr.stationWidgets.reading}</p>;
+    if (!view) return <WidgetSkeleton parts={['rows']} />;
     if (timers.length === 0)
         return (
             <p class="w-cap m-0">
@@ -111,7 +113,7 @@ export function TimersWidget() {
     return (
         <div class="flex flex-col gap-12">
             {copyAt !== null && <p class="w-cap m-0">{tr.stationWidgets.copyOffline(copyLine(copyAt))}</p>}
-            {timers.slice(0, 3).map((timer: TimerView) => {
+            {timers.slice(0, most).map((timer: TimerView) => {
                 const left = timer.paused || !Number.isFinite(timer.endsAt) ? timer.left : Math.max(0, (timer.endsAt - at) / 1000);
                 const done = timer.seconds > 0 ? Math.min(100, Math.max(0, ((timer.seconds - left) / timer.seconds) * 100)) : 0;
                 return (
@@ -134,8 +136,7 @@ export function TimersWidget() {
     );
 }
 
-/** Мягкий тон под обложку: от названия, чтобы у дорожки был свой и он не прыгал. */
-const TONES = ['#ECF5F3', '#F3EEF8', '#F6F1E7', '#EEF2F8', '#F5EEEE', '#EEF5EA'];
+/** A cover of its own when the track has none: by its name, so it does not jump. */
 const GRADIENTS = [
     'linear-gradient(140deg,#3FE0C5 0%,#7C6CF0 100%)',
     'linear-gradient(140deg,#FFB547 0%,#F0617C 100%)',
@@ -216,6 +217,8 @@ export function MusicWidget() {
         return () => window.clearTimeout(timer);
     }, [note]);
     const cover = useCover(now?.imageUrl, station);
+    // Colour by meaning (docs/plans/desk-widgets.md, decision 7): the cover, soft, paints the whole frame.
+    usePaint('core', cover && broken !== cover ? { picture: { src: cover, soft: true } } : null);
     const read = useMemo(() => Date.now(), [now]);
     const playing = now?.state === 'playing';
     // Копия не идёт: что играло на её время.
@@ -271,7 +274,7 @@ export function MusicWidget() {
     const play = playing ? (onAir ? 'stop' : 'pause') : 'resume';
     const playLabel = playing ? (onAir ? tr.stationWidgets.stop : tr.stationWidgets.pause) : tr.stationWidgets.play;
     return (
-        <section class="widget music" aria-label={tr.stationWidgets.musicLabel(playing, title)} style={{ '--music-tone': TONES[hash % TONES.length] }}>
+        <section class="widget music" aria-label={tr.stationWidgets.musicLabel(playing, title)}>
             <div class="flex gap-12 items-center">
                 <span class="music-cover" aria-hidden="true" style={{ background: GRADIENTS[hash % GRADIENTS.length] }}>
                     {cover && broken !== cover ? <img src={cover} alt="" onError={() => setBroken(cover)} /> : <span class="music-cover-sun" />}
@@ -291,7 +294,7 @@ export function MusicWidget() {
                 )}
             </div>
             {radio ? (
-                <p class="w-cap m-0">
+                <p class="w-cap m-0 music-air">
                     {now.source === 'app'
                         ? tr.stationWidgets.appPlays
                         : !onAir && now.positionMs !== undefined
@@ -303,7 +306,7 @@ export function MusicWidget() {
                             : tr.stationWidgets.onAirNow}
                 </p>
             ) : (
-                <div>
+                <div class="music-progress">
                     <div class="music-wave" role="img" aria-label={tr.stationWidgets.listened(clockOf(position / 1000), clockOf(length / 1000))}>
                         {bars.map((height, index) => (
                             <span key={index} class={index < played ? 'on' : ''} style={{ height: `${height}px` }} />

@@ -1,38 +1,78 @@
-/* Шаг «Попробуйте сказать» (screens/onb/try.tsx): только то, чего нет в onboarding-canvas.css, — раскладка шага и
-   места на сцене. Сцена холста — 744×620; здесь она рисуется в этом размере и сжимается под ширину (--ot-k).
-   Правила — под .onb .ot: на ступень сильнее классов холста, чтобы перекрывать их без оглядки на порядок файлов. */
+/* «Попробуйте сами» (screens/onb/try.tsx), the right half of step 4 «Первая фраза» (onb-first.css). The layout and the
+   phrase cards use the kit's colours (--k-*). The scene itself is the canvas's (onboarding-canvas.css): it is drawn at
+   744×620 and scaled to the width of its frame (--ot-k). Rules under .onb .ot: one step stronger than the canvas's
+   classes, so they win whatever the order of the files. */
 
-.onb .ot { display: flex; gap: 32px; align-items: stretch; width: 100%; color: var(--text); font: 400 15px/22px var(--font-ui); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+.onb .ot { min-width: 0; display: flex; flex-direction: column; gap: 8px; color: var(--k-text); font-variant-numeric: tabular-nums; }
 .onb .ot * { box-sizing: border-box; }
 
-/* Левая колонка: заголовок, фразы, подсказка */
-.onb .ot .ot-side { width: 392px; flex: none; display: flex; flex-direction: column; gap: 10px; }
-.onb .ot .ot-how { margin: 0; font-size: 14px; line-height: 20px; }
-.onb .ot .ot-not-ready { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; }
-.onb .ot .ot-rows { display: flex; flex-direction: column; gap: 2px; }
-.onb .ot .ot-rowt { display: flex; flex-direction: column; min-width: 0; }
-.onb .ot .ot-kind { font-size: 12px; line-height: 16px; }
-.onb .ot .ot-key { margin-top: auto; display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
-.onb .ot .ot-kchips { display: inline-flex; gap: 4px; }
-.onb .ot .ot-kchip { font-family: var(--font-mono); color: var(--text); background: var(--paper); box-shadow: var(--shadow-ring); }
+/* Head: the title, which example of how many, one line of how */
+.onb .ot .ot-head { display: flex; align-items: baseline; gap: 12px; }
+.onb .ot .ot-title { flex: 1; margin: 0; font: 600 20px/26px var(--k-font-head); letter-spacing: -0.01em; }
+.onb .ot .ot-count { color: var(--k-sub); font-size: 13px; line-height: 18px; }
+.onb .ot .ot-how { margin: 0 0 6px; color: var(--k-sub); font-size: 14px; line-height: 20px; }
+.onb .ot .ot-ready-line { display: block; }
 
-/* Сцена: рамка с сеткой держит пропорцию, внутри — холст 744×620, сжатый под ширину */
-.onb .ot .ot-box.stage { flex: 1; min-width: 0; height: auto; align-self: flex-start; aspect-ratio: 744 / 620; }
-/* Сцена не выше середины рамки (окно минус шапка 56, низ 84 и отступы): широкое окно растило её по ширине выше экрана, и
-   шаг прокручивался, хотя всё влезало (замечание 16 теста 19.11). Масштаб сцены идёт за шириной (try.tsx). */
-.onb .ot:not(.narrow) .ot-box.stage { max-width: calc((100dvh - 56px - 84px - 48px) * 744 / 620); }
+/* The phrases beside the scene */
+.onb .ot .ot-body { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 16px; align-items: start; }
+.onb .ot .ot-rows { display: flex; flex-direction: column; gap: 6px; }
+.onb .ot .ot-try {
+    width: 100%;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 9px 12px 9px 9px;
+    border: 0;
+    border-radius: var(--k-r-inner);
+    background: var(--k-surface);
+    box-shadow: var(--k-ring);
+    color: var(--k-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.15s ease-out, box-shadow 0.15s ease-out;
+}
+.onb .ot .ot-try:hover { background: var(--k-hover); }
+.onb .ot .ot-try:focus-visible { outline: none; box-shadow: var(--k-ring-strong); }
+.onb .ot .ot-try.is-on { box-shadow: var(--k-ring-strong); }
+.onb .ot .ot-try-ico {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border-radius: 8px;
+    background: var(--k-chip);
+    color: var(--k-sub);
+    transition: background-color 0.15s ease-out, color 0.15s ease-out;
+}
+.onb .ot .ot-try.is-on .ot-try-ico { background: var(--k-accent); color: var(--k-on-accent); }
+.onb .ot .ot-try-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; padding-top: 4px; }
+.onb .ot .ot-try-phrase { font-size: 14px; line-height: 19px; }
+.onb .ot .ot-try-kind { color: var(--k-sub); font-size: 12px; line-height: 16px; animation: onb-rise 0.3s ease-out both; }
+
+/* The scene: the frame keeps the canvas's proportion; it is never taller than the step leaves room for (the window
+   minus the head 56, the foot 84, the padding and the title over it) */
+.onb .ot .ot-box.stage { width: 100%; height: auto; aspect-ratio: 744 / 620; }
+.onb .ot:not(.narrow) .ot-box.stage { max-width: calc((100dvh - 56px - 84px - 64px - 64px) * 744 / 620); }
 .onb .ot .ot-c { position: absolute; left: 0; top: 0; width: 744px; height: 620px; transform-origin: 0 0; transform: scale(var(--ot-k, 1)); }
 
-/* Узко (телефон): фразы сверху, сцена меньше, под ней — то же словами */
-.onb .ot.narrow { flex-direction: column; gap: 12px; }
-.onb .ot.narrow .ot-side { width: auto; }
-.onb .ot.narrow .h2 { font-size: 28px; }
-.onb .ot.narrow .row-btn { padding: 8px 10px; }
-.onb .ot.narrow .ot-box.stage { align-self: stretch; }
-.onb .ot.narrow .ot-key { margin-top: 0; }
-.onb .ot .ot-phone { padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
-.onb .ot .ot-phone .h3 { font-size: 15px; }
-.onb .ot .ot-grey { font-size: 12px; line-height: 16px; padding-top: 6px; border-top: 1px solid var(--line-soft); }
+/* Narrow (a phone): the phrases are a strip of pills, the scene under them, then the same in words */
+.onb .ot.narrow .ot-body { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.onb .ot.narrow .ot-rows { flex-direction: row; gap: 6px; overflow-x: auto; margin: 0 -16px; padding: 2px 16px 4px; scrollbar-width: none; }
+.onb .ot.narrow .ot-rows::-webkit-scrollbar { display: none; }
+.onb .ot.narrow .ot-try { flex: none; width: auto; max-width: 260px; align-items: center; padding: 5px 12px 5px 5px; border-radius: var(--k-r-pill); }
+.onb .ot.narrow .ot-try-ico { border-radius: 50%; }
+.onb .ot.narrow .ot-try-text { padding-top: 0; }
+.onb .ot.narrow .ot-try-phrase { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.onb .ot.narrow .ot-try-kind { display: none; }
+.onb .ot .ot-phone { gap: 6px; padding: 14px 16px; font-size: 14px; line-height: 20px; color: var(--k-text); }
+.onb .ot .ot-phone-title { font-size: 15px; line-height: 22px; font-weight: 500; }
+.onb .ot .ot-grey { padding-top: 6px; border-top: 1px solid var(--k-line-soft); color: var(--k-sub); font-size: 12px; line-height: 16px; }
+
+@media (prefers-reduced-motion: reduce) {
+    .onb .ot .ot-try-kind { animation: none; }
+}
 
 /* Общее на сцене */
 .onb .ot .ot-h3s { font-size: 14px; line-height: 20px; }
@@ -40,23 +80,23 @@
 .onb .ot .ot-rise { animation: onb-rise .35s ease-out both; }
 .onb .ot .ot-still { animation: none; }
 .onb .ot .ot-br { right: 24px; bottom: 24px; }
-.onb .ot .ot-rule { padding-top: 10px; border-top: 1px solid var(--line-soft); }
+.onb .ot .ot-rule { padding-top: 10px; border-top: 1px solid var(--k-line-soft); }
 .onb .ot .ot-say1 { right: 24px; top: 22px; }
 .onb .ot .ot-again { position: absolute; left: 20px; top: 16px; height: 32px; }
 
 /* 1. Виджет */
 .onb .ot .ot-comet { left: 190px; top: 84px; width: 330px; height: 196px; }
-.onb .ot .ot-agent { color: var(--agent-fg); }
+.onb .ot .ot-agent { color: var(--k-agent); }
 .onb .ot .ot-sk1 { width: 46%; }
 .onb .ot .ot-sk2 { width: 70%; height: 30px; }
 .onb .ot .ot-sk3 { width: 88%; height: 44px; }
 .onb .ot .ot-wcard { left: 190px; top: 84px; width: 330px; }
 .onb .ot .ot-wrow { display: flex; align-items: flex-end; justify-content: space-between; margin-top: 10px; }
-.onb .ot .ot-up { color: var(--up); }
-.onb .ot .ot-dn { color: var(--dn); }
+.onb .ot .ot-up { color: var(--k-tone-up); }
+.onb .ot .ot-dn { color: var(--k-tone-down); }
 .onb .ot .ot-eur { margin-top: 6px; font-size: 15px; }
 .onb .ot .ot-eur b { font-weight: 500; }
-.onb .ot .ot-spark { fill: none; stroke: var(--up); stroke-width: 2px; stroke-linejoin: round; stroke-linecap: round; }
+.onb .ot .ot-spark { fill: none; stroke: var(--k-tone-up); stroke-width: 2px; stroke-linejoin: round; stroke-linecap: round; }
 .onb .ot .ot-landed { right: 24px; bottom: 30px; }
 .onb .ot .ot-sayw { right: 24px; top: 270px; }
 .onb .ot .ot-watch { right: 24px; top: 346px; }
@@ -67,7 +107,7 @@
 /* 2. Игра */
 .onb .ot .ot-codewin { left: 96px; top: 84px; width: 520px; }
 .onb .ot .ot-game { left: 150px; top: 92px; width: 420px; }
-.onb .ot .ot-score { margin-left: auto; color: var(--text); }
+.onb .ot .ot-score { margin-left: auto; color: var(--k-text); }
 .onb .ot .ot-keys { text-align: center; padding: 0 0 12px; }
 
 /* 3. Поиск */
@@ -92,7 +132,7 @@
 /* 5. Связи */
 .onb .ot .ot-graph { position: absolute; left: 0; top: 0; }
 .onb .ot .ot-g0 { left: 280px; top: 220px; }
-.onb .ot .ot-g1 { left: 110px; top: 124px; animation-delay: .15s; background: var(--mem-bg); color: var(--mem-fg); }
+.onb .ot .ot-g1 { left: 110px; top: 124px; animation-delay: .15s; background: var(--k-tint-ok); color: var(--k-tone-up); }
 .onb .ot .ot-g2 { left: 470px; top: 124px; animation-delay: .3s; }
 .onb .ot .ot-g3 { left: 520px; top: 234px; animation-delay: .45s; }
 .onb .ot .ot-g4 { left: 110px; top: 324px; animation-delay: .6s; }
@@ -115,12 +155,3 @@
 .onb .ot .ot-divi { width: 64px; height: 64px; }
 .onb .ot .ot-speaker { width: 48px; height: 64px; border-radius: 24px; padding-top: 9px; }
 .onb .ot .ot-speaker i { width: 26px; height: 5px; }
-
-/* Телефон: фразы — лентой капсул над сценой (листается вбок), чтобы показ был сразу под пальцем, а не за краем. */
-.onb .ot.narrow .ot-rows { flex-direction: row; gap: 6px; overflow-x: auto; margin: 0 -16px; padding: 0 16px 4px; scrollbar-width: none; }
-.onb .ot.narrow .ot-rows::-webkit-scrollbar { display: none; }
-.onb .ot.narrow .row-btn { flex: none; width: auto; max-width: 260px; padding: 5px 12px 5px 5px; border: 1px solid var(--line); border-radius: var(--radius-pill); }
-.onb .ot.narrow .row-btn.on { border-color: var(--ink); }
-.onb .ot.narrow .row-btn .n { width: 26px; height: 26px; border-radius: 50%; }
-.onb .ot.narrow .ot-rowt > :first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.onb .ot.narrow .ot-kind { display: none; }

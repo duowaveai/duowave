@@ -118,11 +118,11 @@ async fn answers_the_check_chat_as_a_stream_of_events() {
     let types: Vec<&str> = events.iter().map(|event| event["type"].as_str().unwrap()).collect();
     assert_eq!(types, ["start", "text", "done"]);
     // No connectors here: the tools are the memory's own — remember, forget, recall (src/memory/tools.rs) —, the
-    // search's — find, open_found (talk/search_sources.rs) —, the works' — work_start, work_add, work_do
-    // (src/talk/work_tools.rs) —, the clock's — follow_up, watch, every, timers, cancel_timer (src/clock/connector.rs) —
+    // search's — find, open_found (talk/search_sources.rs) —, the works' — work_start, work_add, work_do, work_open and
+    // «Разговор»'s talk_mode (src/talk/work_tools.rs) —, the clock's — follow_up, watch, every, timers, cancel_timer (src/clock/connector.rs) —
     // read_page (connectors/page.rs), Thinking's show_card (crates/duowave-apps/src/mcp/thinking_card.rs) and the
     // places' open_place, open_project (talk/places.rs).
-    assert_eq!(events[0], json!({ "type": "start", "model": "home-small", "provider": "Дома", "tools": 18 }));
+    assert_eq!(events[0], json!({ "type": "start", "model": "home-small", "provider": "Дома", "tools": 19 }));
     assert_eq!(events[1]["text"], json!("Да."));
     assert_eq!(model.forgotten.lock().unwrap().as_slice(), ["panel:u2"], "its own history per person");
 }
@@ -168,8 +168,8 @@ async fn shows_every_tool_call_with_what_it_returned() {
     assert_eq!(types, ["start", "tool", "result", "text", "text", "done"]);
     assert_eq!(
         events[0]["tools"],
-        json!(19),
-        "the fixture's echo, the memory's three, the search's two, the works' four, the clock's five, read_page, show_card, \
+        json!(20),
+        "the fixture's echo, the memory's three, the search's two, the works' five, the clock's five, read_page, show_card, \
          open_place, open_project"
     );
     assert_eq!(

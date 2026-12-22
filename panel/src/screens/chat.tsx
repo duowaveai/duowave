@@ -34,6 +34,8 @@ import {
     sessionStore,
 } from '../api';
 import { Answers, useCardTap } from '../cards/answers';
+import { FreshLines, Words, useFresh } from '../chat/markdown-view';
+import { reducedMotion } from '../chat/reveal';
 import { SettingsFields } from '../ui/settings-fields';
 import { answerOf, type CardButton } from '../cards/answers-model';
 import { CardView, drawable, type CardData } from '../cards/card';
@@ -47,10 +49,9 @@ import { workLookOf, workPlacesOf, type WorkBody, type WorkCardView, type WorkLo
 import { Pending, sendLine, usePending } from '../chat/send';
 import { addDropped, addFiles, answerChip, chipsReady, onDropped, removeChip, takeChips, useChips, waiting, type Chip as FileChipView } from '../chat/attach';
 import { FileThumb } from '../kit/file-thumb';
-import { closeFace } from '../face/state';
 import { locale, tr } from '../i18n';
 import { Aside, Line, LineInput } from '../kit/frame';
-import { KAgent, KCheck, KClock, KClose, KCloud, KCode, KDots, KEdit, KExternal, KHistory, KHome, KList, KMic, KPhone, KPin, KPlus, KSend, KStop, KWarn, type KIcon, type KIconProps } from '../kit/icons';
+import { KAgent, KCheck, KClock, KClose, KCloud, KCode, KDots, KDown, KEdit, KExternal, KHistory, KHome, KList, KMic, KPause, KPhone, KPin, KPlus, KSend, KStop, KWarn, type KIcon, type KIconProps } from '../kit/icons';
 import { Button, CardActions, CardHead, Card, Chip, IconButton, Input, Note, Stage } from '../kit/parts';
 import { usePoll } from '../poll';
 import { recordingSupport } from '../recorder';
@@ -62,7 +63,12 @@ import { deskActions } from '../shell/widgets';
 import { dayTitle } from '../time';
 import { Overlay, Sheet, useDialogFocus } from '../ui/sheet';
 import { micOn, onMic, toggleListening } from '../voice/mic';
+import { useTalk } from '../voice/phrase';
 import { useMicHold } from '../voice/phrases';
+import { CallEnd, CallMute, CallStage, useCallInLine } from './call-panel';
+import { DictationCard, LineVoiceButtons } from './line-voice';
+import { useCall } from '../voice/call';
+import { type FieldDictationState, cancelFieldDictation, finishFieldDictation, startFieldDictation } from '../voice/field-dictation';
 import { AskSheet } from './ask-sheet';
 import { Example, faceWord } from './draft-tile';
 import { CharacterMark } from '../face/mark';
@@ -116,51 +122,6 @@ export function useThreads(): { main: ThreadView | null; projects: ThreadView[] 
     return { main, projects, problem, reread };
 }
 
-/**
- * The place «Чат»: the talk and the line under it. On the right, when open, the try-on of a widget. The character's
- * panel slides in over it (the shell draws it).
- */
-export function ChatPlace() {
-    const { main, problem, reread } = useThreads();
-    const wide = useWide();
-    const [fitting, setFitting] = useState<Fitting | null>(null);
-    const pane = wide ? fitting : null;
-    const fit = (next: Fitting) => {
-        closeFace();
-        setFitting(next);
-    };
-    const talk = (
-        <div class="k-chat-talk">
-            {main ? (
-                <Conversation thread={main.id} onFit={wide ? fit : undefined} />
-            ) : problem ? (
-                <Problem text={problem} onRetry={reread} />
-            ) : (
-                <p class="k-chat-quiet k-sub">{tr.chat.loading}</p>
-            )}
-            <TalkLine />
-        </div>
-    );
-    return (
-        <Beside on={!!pane} pane={pane && <FittingPane fitting={pane} onClose={() => setFitting(null)} />}>
-            {talk}
-        </Beside>
-    );
-}
-
-/**
- * A place with a pane on the right (the kit's `.k-with-aside`): the try-on of a widget. The talk keeps its
- * place in the tree when the pane comes and goes: it is not read again and keeps its scroll.
- */
-export function Beside({ on, pane, children }: { on: boolean; pane: ComponentChildren; children: ComponentChildren }) {
-    return (
-        <div class={on ? 'k-with-aside' : 'k-chat-place'}>
-            <div class={on ? 'k-with-aside-main' : 'k-chat-main'}>{children}</div>
-            {on && pane}
-        </div>
-    );
-}
-
 export function Problem({ text, onRetry }: { text: string; onRetry: () => void }) {
     return (
         <div class="k-chat-quiet" role="alert">
@@ -212,6 +173,13 @@ export function Conversation({ thread, work, empty, onFit }: { thread: string; w
     const [problem, setProblem] = useState<string | null>(null);
     const scroller = useRef<HTMLDivElement>(null);
     const atBottom = useRef(true);
+    // Away from the end: a round «↓» takes the talk there, with a dot when something came meanwhile.
+    const [away, setAway] = useState(false);
+    const [news, setNews] = useState(false);
+    // The newest line the chat opened with: lines after it came while it is open, and only they are typed.
+    const openedWith = useRef<number | null>(null);
+    // The talk is drawn: opening lands at the end at once, later lines glide there.
+    const landed = useRef(false);
     const going = !!page?.lines.some((line) => line.card?.kind === 'work' && !line.card.folded && (line.card.card?.state === 'going' || line.card.card?.state === 'queued'));
     const read = (before?: number, signal?: AbortSignal) => (work ? api.talkWorkLines(thread, work, before, signal) : api.talkLines(thread, before, signal));
     useEffect(() => {
@@ -219,6 +187,10 @@ export function Conversation({ thread, work, empty, onFit }: { thread: string; w
         setOlder([]);
         setMore(false);
         atBottom.current = true;
+        openedWith.current = null;
+        landed.current = false;
+        setAway(false);
+        setNews(false);
     }, [thread, work]);
     const reread = usePoll({
         version,
@@ -229,6 +201,7 @@ export function Conversation({ thread, work, empty, onFit }: { thread: string; w
             read(undefined, signal)
                 .then((next) => {
                     if (signal.aborted) return;
+                    if (openedWith.current === null) openedWith.current = Math.max(0, ...next.lines.map((line) => line.id));
                     setPage(next);
                     setMore((known) => (older.length > 0 ? known : next.more));
                     setProblem(null);
@@ -259,13 +232,38 @@ export function Conversation({ thread, work, empty, onFit }: { thread: string; w
     const cards = lines.flatMap((line) => (line.card?.kind === 'work' && !line.card.folded ? [line.card.work] : [])).join();
     useEffect(() => noteWorksShown(me.current, cards ? cards.split(',') : []), [cards]);
     useEffect(() => () => noteWorksShown(me.current, null), []);
-    // К низу — когда читали низ, и всегда после своей фразы.
+    // To the end (stick to bottom, as chat apps do): a glide, or a jump on opening and when less motion is asked.
+    const toEnd = (glide: boolean) => {
+        const box = scroller.current;
+        if (!box) return;
+        atBottom.current = true;
+        setAway(false);
+        setNews(false);
+        box.scrollTo({ top: box.scrollHeight, behavior: glide && !reducedMotion() ? 'smooth' : 'auto' });
+        // A glide that did not get there (a background tab, an answer that grew meanwhile) ends with a jump.
+        if (glide)
+            window.setTimeout(() => {
+                if (atBottom.current && box.scrollHeight - box.scrollTop - box.clientHeight > 2) box.scrollTop = box.scrollHeight;
+            }, 600);
+    };
+    // К низу — когда читали низ, и всегда после своей фразы. Read higher up: nothing pulls the talk, the «↓» gets a dot.
+    const count = lines.length + shown.length;
+    const counted = useRef(0);
     useLayoutEffect(() => {
         const box = scroller.current;
-        if (box && atBottom.current) box.scrollTop = box.scrollHeight;
-    }, [lines.length, shown.length, shown.map((item) => item.answer.length).join()]);
+        if (!box || !page) return;
+        const grew = count > counted.current;
+        counted.current = count;
+        if (!landed.current) {
+            landed.current = true;
+            toEnd(false);
+        } else if (atBottom.current) toEnd(grew);
+        else if (grew) setNews(true);
+    }, [count, page !== null]);
+    const sent = useRef(pending.length);
     useEffect(() => {
-        if (pending.length > 0) atBottom.current = true;
+        if (pending.length > sent.current) toEnd(true);
+        sent.current = pending.length;
     }, [pending.length]);
     // Карточка растёт и после прихода строк (живой виджет догружается): разговор, который читали внизу, остаётся у низа.
     const content = useRef<HTMLDivElement>(null);
@@ -288,6 +286,8 @@ export function Conversation({ thread, work, empty, onFit }: { thread: string; w
         if (box.scrollHeight - box.scrollTop - box.clientHeight < 80) atBottom.current = true;
         else if (box.scrollTop < lastTop.current) atBottom.current = false;
         lastTop.current = box.scrollTop;
+        setAway(!atBottom.current);
+        if (atBottom.current) setNews(false);
     };
     // The top bar's chip asked for a work's row or its sheet (§9): the talk goes to it once it is drawn.
     const sought = useSought();
@@ -302,6 +302,7 @@ export function Conversation({ thread, work, empty, onFit }: { thread: string; w
         // A jump, not a glide: a smooth scroll that starts at the bottom is taken for reading the bottom, and the next
         // card that grows would pull the talk back down.
         atBottom.current = false;
+        setAway(true);
         node.scrollIntoView({ block: 'center' });
         foundInChat();
     });
@@ -313,8 +314,10 @@ export function Conversation({ thread, work, empty, onFit }: { thread: string; w
         lines.filter((line) => line !== pinned),
         (card) => fitsInline(card.parts),
     );
+    const opened = openedWith.current;
+    const fresh = (id: number) => opened !== null && id > opened;
     return (
-        <>
+        <FreshLines.Provider value={fresh}>
             <div class="k-chat-scroll" ref={scroller} onScroll={onScroll}>
                 <div class="k-chat-lines is-bubbles" role="log" aria-live="polite" ref={content}>
                     {more && (
@@ -341,13 +344,21 @@ export function Conversation({ thread, work, empty, onFit }: { thread: string; w
                         <PendingLines key={`p${item.key}`} item={item} />
                     ))}
                 </div>
+                {away && (
+                    <div class="k-chat-down-at">
+                        <button type="button" class="k-chat-down" aria-label={news ? t.toEndNew : t.toEnd} title={news ? t.toEndNew : t.toEnd} onClick={() => toEnd(true)}>
+                            <KDown size={18} />
+                            {news && <i class="k-chat-down-dot" aria-hidden="true" />}
+                        </button>
+                    </div>
+                )}
             </div>
             {pinned?.card?.kind === 'sheet' && (
                 <div class="k-chat-pinned" data-work={pinned.card.work} data-sheet="">
                     <AskSheet card={pinned.card} pinned />
                 </div>
             )}
-        </>
+        </FreshLines.Provider>
     );
 }
 
@@ -416,10 +427,26 @@ function SaidTag({ said }: { said: SaidMark }) {
 }
 
 /**
+ * What became of words said into a work (docs/plans/continuous-talk-b9.md, step 5), as a mark at the end of the words:
+ * a tick when it took them, a list when they became a step of its plan, the tick in green when done. The words are for
+ * a hover and a screen reader only, as the said mark's.
+ */
+function WentTag({ went }: { went: NonNullable<ChatLineView['went']> }) {
+    const t = tr.chat;
+    const words = went === 'done' ? t.wentDone : went === 'placed' ? t.wentPlaced : t.wentAccepted;
+    return (
+        <span class={`k-chat-went is-${went}`} title={words}>
+            {went === 'placed' ? <KList size={12} /> : <KCheck size={12} />}
+            <span class="k-hide">{words}</span>
+        </span>
+    );
+}
+
+/**
  * The person's phrase: a dark bubble on the right, how it came in at its head, the message's files under it, its time
  * only when no answer followed.
  */
-function Person({ text, said, by, pending, files, time }: { text: string; said: SaidMark | null; by?: string; pending?: boolean; files?: ComponentChildren; time?: string }) {
+function Person({ text, said, by, pending, files, time, went }: { text: string; said: SaidMark | null; by?: string; pending?: boolean; files?: ComponentChildren; time?: string; went?: ChatLineView['went'] }) {
     return (
         <div class={`k-chat-msg is-person${pending ? ' is-pending' : ''}`}>
             <div class="k-chat-msg-body is-end">
@@ -430,6 +457,7 @@ function Person({ text, said, by, pending, files, time }: { text: string; said: 
                             <p class="k-chat-words">
                                 {text}
                                 {said && <SaidTag said={said} />}
+                                {went && <WentTag went={went} />}
                             </p>
                         )}
                     </div>
@@ -445,13 +473,19 @@ function Person({ text, said, by, pending, files, time }: { text: string; said: 
  * The character's side: its mark at the foot, then the body, a bubble and what stands under it. `wide` gives the body
  * the bubble's widest, so a card under it takes that width; `full` the column's (a server's window).
  */
-function CharMsg({ live, wide, full, work, sheet, children }: { live?: boolean; wide?: boolean; full?: boolean; work?: string; sheet?: boolean; children: ComponentChildren }) {
+function CharMsg({ live, wide, full, work, sheet, fresh, children }: { live?: boolean; wide?: boolean; full?: boolean; work?: string; sheet?: boolean; fresh?: boolean; children: ComponentChildren }) {
+    // `fresh`: it came while the chat is open; its cards and pictures fade in (kit/areas/chat.css).
     return (
-        <div class={`k-chat-msg is-char${full ? ' is-full' : ''}`} data-work={work} data-sheet={sheet ? '' : undefined}>
+        <div class={`k-chat-msg is-char${full ? ' is-full' : ''}${fresh ? ' is-fresh' : ''}`} data-work={work} data-sheet={sheet ? '' : undefined}>
             <CharacterMark size={26} live={live} />
             <div class={`k-chat-msg-body${wide ? ' is-wide' : ''}`}>{children}</div>
         </div>
     );
+}
+
+/** A line's words, typed out when the line came while the chat is open. */
+function FreshWords({ id, text }: { id: number; text: string }) {
+    return <Words text={text} reveal={useFresh(id) ? 'new' : undefined} />;
 }
 
 /** A bubble of the character; a tone gives its ring: quiet, a failure. `wide`: it takes the body's widest (a work's card). */
@@ -752,6 +786,7 @@ function Answer({ group, where }: { group: AnswerGroup; where: Where }) {
     const [said, setSaid] = useState<string | null>(null);
     const [pinned, setPinned] = useState(false);
     const line = group.line;
+    const fresh = useFresh(line.id);
     const request = requestOf(group);
     const work = line.card?.kind === 'work' ? line.card : undefined;
     const alone = group.inline === line || group.under.includes(line);
@@ -806,10 +841,10 @@ function Answer({ group, where }: { group: AnswerGroup; where: Where }) {
     const bubble = !!words || !!inline || !!row || (!!work && !!body && hasInside(work, body));
     const wide = under.length > 0 || holdsUnder || !!opened;
     return (
-        <CharMsg wide={wide} work={work?.work}>
+        <CharMsg wide={wide} work={work?.work} fresh={fresh}>
             {bubble && (
                 <Bubble wide={wide}>
-                    {words && <p class="k-chat-words">{words}</p>}
+                    {words && <Words text={words} reveal={fresh ? 'new' : undefined} />}
                     {inline && <ResultLine card={inline} place="inline" />}
                     {row && rowCard && <WorkRow card={rowCard} look={row} thread={where.thread} />}
                     {work && body && <WorkHolds card={work} body={body} place="inside" where={where} />}
@@ -820,7 +855,7 @@ function Answer({ group, where }: { group: AnswerGroup; where: Where }) {
             {group.correction && (
                 <Bubble wide={wide}>
                     <span class="k-chat-said">{t.correctionMark}</span>
-                    <p class="k-chat-words">{group.correction.text}</p>
+                    <Words text={group.correction.text} />
                     {meta}
                     {opened}
                 </Bubble>
@@ -863,6 +898,7 @@ function Said({ line, where, answered }: { line: ChatLineView; where: Where; ans
             <Person
                 text={line.text}
                 said={saidOf(line)}
+                went={line.went}
                 by={line.by}
                 files={line.card?.kind === 'files' && line.card.files.length > 0 && <SentFiles files={line.card.files} />}
                 time={answered ? undefined : timeOf(line.at)}
@@ -888,7 +924,7 @@ function Said({ line, where, answered }: { line: ChatLineView; where: Where; ans
         return (
             <CharMsg>
                 <Bubble tone={card.quiet ? 'quiet' : undefined}>
-                    <p class="k-chat-words">{outboxText(card, line.text)}</p>
+                    <FreshWords id={line.id} text={outboxText(card, line.text)} />
                     {marked && <OutboxMarks card={card} />}
                     <Meta line={line} at={line.at} named={where.named?.has(line.id)} />
                 </Bubble>
@@ -901,7 +937,7 @@ function Said({ line, where, answered }: { line: ChatLineView; where: Where; ans
             <CharMsg wide>
                 {!card.answer && line.text && (
                     <Bubble>
-                        <p class="k-chat-words">{line.text}</p>
+                        <Words text={line.text} />
                     </Bubble>
                 )}
                 <OffersCard line={line} card={card} />
@@ -911,7 +947,7 @@ function Said({ line, where, answered }: { line: ChatLineView; where: Where; ans
     return (
         <CharMsg>
             <Bubble>
-                {line.text && <p class="k-chat-words">{line.text}</p>}
+                {line.text && <FreshWords id={line.id} text={line.text} />}
                 <Meta line={line} at={line.at} named={where.named?.has(line.id)} />
             </Bubble>
         </CharMsg>
@@ -974,7 +1010,7 @@ function PendingLines({ item }: { item: Pending }) {
                     </Bubble>
                 ) : item.answer ? (
                     <Bubble>
-                        <p class="k-chat-words">{item.answer}</p>
+                        <Words text={item.answer} live={item.state === 'going'} reveal="stream" />
                     </Bubble>
                 ) : (
                     <div class="k-chat-bub is-typing" role="status" aria-label={item.tool ? tr.voice.looking(item.tool.name) : t.typing}>
@@ -1197,6 +1233,10 @@ function saidWords(said: WorkSaid): string {
             return t.stateGoing;
         case 'queued':
             return t.stateQueued;
+        case 'paused':
+            return t.statePaused;
+        case 'unfinished':
+            return t.stateUnfinished;
         case 'failed':
             return t.stateFailed;
         case 'stopped':
@@ -1237,7 +1277,7 @@ function saidWords(said: WorkSaid): string {
  * are the hover's and the row's label. «Ждёт вас» keeps its words, as it asks for you; how a work ended («На столе»,
  * «Отложено») keeps them too, as no mark says it.
  */
-const STATE_MARK: Partial<Record<WorkSaid, KIcon>> = { done: KCheck, queued: KClock, failed: KWarn, stopped: KStop };
+const STATE_MARK: Partial<Record<WorkSaid, KIcon>> = { done: KCheck, queued: KClock, paused: KPause, failed: KWarn, stopped: KStop };
 
 /** A line under a title starts with a capital: «Готово», «Ждёт вас». */
 const upFirst = (text: string): string => text.charAt(0).toLocaleUpperCase(locale()) + text.slice(1);
@@ -1403,7 +1443,9 @@ function WorkHolds({ card, body, place, where }: { card: WorkCardView; body: Wor
         return (
             <div class="k-chat-under">
                 {big && shown && <ShownCard shown={shown} tap={cardTap} busy={busy !== null} project={where.project} />}
-                {stage && <DraftStage draft={card.draft!} title={item.title} />}
+                {/* The card shown is the thing itself, with its real data: its example on the stage under it would be a
+                    second, different one (the owner's check of 19.12). */}
+                {stage && !big && <DraftStage draft={card.draft!} title={item.title} />}
                 {stage && answers}
                 {note}
             </div>
@@ -1517,6 +1559,9 @@ function PutBack({ work }: { work: string }) {
 function DraftStage({ draft, title, framed }: { draft: ChatDraft; title: string; framed?: boolean }) {
     const small = useNarrow();
     const [view, setView] = useState<DraftView | null>(null);
+    // A large card stands as wide as on the desk, two columns: at a small one's width its rows broke letter by letter
+    // (the owner's check of 19.12).
+    const [large, setLarge] = useState(false);
     useEffect(() => {
         let alive = true;
         api.workshopDraft(draft.id)
@@ -1535,8 +1580,8 @@ function DraftStage({ draft, title, framed }: { draft: ChatDraft; title: string;
         );
     return (
         <Stage>
-            <div class="k-chat-widget" role="group" aria-label={`${view.title?.trim() || title} · ${faceWord(view)}`}>
-                <Example draft={view} />
+            <div class={`k-chat-widget${large ? ' is-large' : ''}`} role="group" aria-label={`${view.title?.trim() || title} · ${faceWord(view)}`}>
+                <Example draft={view} onLarge={setLarge} />
             </div>
         </Stage>
     );
@@ -1675,6 +1720,38 @@ export function TalkLine({ thread, title }: { thread?: string; title?: string; f
     const input = useRef<HTMLTextAreaElement>(null);
     const picker = useRef<HTMLInputElement>(null);
     const chips = useChips(thread);
+    const call = useCall();
+    const talk = useTalk();
+    useCallInLine();
+    // A call that could not listen says why under the line.
+    useEffect(() => {
+        if (!call.on && call.problem) setNote(call.problem);
+    }, [call.on, call.problem]);
+    // Dictation into the field (simpler-hub.md, decision 8): the card stands where the field was.
+    const [dictation, setDictation] = useState<FieldDictationState | null>(null);
+    const [finishing, setFinishing] = useState(false);
+    useEffect(() => () => cancelFieldDictation(), []);
+    const dictate = () => {
+        setFinishing(false);
+        setDictation({ phase: 'starting', level: 0, text: '', pending: 0 });
+        void startFieldDictation(setDictation);
+    };
+    const dropDictation = () => {
+        cancelFieldDictation();
+        setDictation(null);
+        input.current?.focus();
+    };
+    /** «Готово» puts the words into the field after what is there; «Отправить» sends field and words at once. */
+    const endDictation = async (sendNow: boolean) => {
+        setFinishing(true);
+        const said = await finishFieldDictation();
+        setDictation(null);
+        setFinishing(false);
+        const value = [text.trim(), said].filter(Boolean).join(' ');
+        if (sendNow && value) return send(value);
+        setText(value);
+        input.current?.focus();
+    };
     const add = (files: File[]) => setNote(addFiles(thread, files));
     useEffect(() => {
         onDropped((ids) => {
@@ -1709,8 +1786,8 @@ export function TalkLine({ thread, title }: { thread?: string; title?: string; f
     }, [text]);
     const held = chips.filter((chip) => chip.held);
     const ready = (text.trim().length > 0 || held.length > 0) && chipsReady(thread);
-    const send = () => {
-        const value = text.trim();
+    const send = (words?: string) => {
+        const value = (words ?? text).trim();
         if (!ready) {
             if (chips.some(waiting)) setNote(chips.some((chip) => chip.part !== undefined) ? t.filesGoing : t.filesAsk);
             return;
@@ -1727,11 +1804,21 @@ export function TalkLine({ thread, title }: { thread?: string; title?: string; f
         sendLine(value, thread ?? talkThread(), takeChips(thread));
     };
     const cloud = held.some((chip) => chip.held!.cloud);
+    const empty = text.trim().length === 0 && held.length === 0;
     return (
         <Line
             shape="pill"
             label={title ? t.lineProjectLabel(title) : t.lineLabel}
             onDropFiles={add}
+            over={talk.on && <CallStage call={talk} />}
+            beside={
+                talk.on && (
+                    <>
+                        {!talk.phrase && <CallMute call={talk} />}
+                        <CallEnd call={talk} />
+                    </>
+                )
+            }
             chips={
                 chips.length > 0 && (
                     <>
@@ -1750,30 +1837,40 @@ export function TalkLine({ thread, title }: { thread?: string; title?: string; f
                 )
             }
         >
-            <IconButton label={t.attach} icon={KPlus} kind="plain" onClick={() => picker.current?.click()} />
-            <input
-                ref={picker}
-                type="file"
-                multiple
-                hidden
-                onChange={(event) => {
-                    const node = event.currentTarget;
-                    add([...(node.files ?? [])]);
-                    node.value = '';
-                }}
-            />
-            <LineInput
-                inputRef={input}
-                value={text}
-                onInput={setText}
-                onEnter={send}
-                onPasteFiles={add}
-                placeholder={hint ?? (title && !small ? t.projectPlaceholder : t.placeholder)}
-                label={title ? t.projectMessage(title) : t.message}
-            />
-            <button type="button" class="k-send" aria-label={t.send} aria-disabled={!ready || undefined} onClick={send}>
-                <KSend size={18} />
-            </button>
+            {dictation ? (
+                <DictationCard before={text} state={dictation} finishing={finishing} onCancel={dropDictation} onDone={() => void endDictation(false)} onSend={() => void endDictation(true)} />
+            ) : (
+                <>
+                    <IconButton label={t.attach} icon={KPlus} kind="plain" onClick={() => picker.current?.click()} />
+                    <input
+                        ref={picker}
+                        type="file"
+                        multiple
+                        hidden
+                        onChange={(event) => {
+                            const node = event.currentTarget;
+                            add([...(node.files ?? [])]);
+                            node.value = '';
+                        }}
+                    />
+                    <LineInput
+                        inputRef={input}
+                        value={text}
+                        onInput={setText}
+                        onEnter={() => send()}
+                        onPasteFiles={add}
+                        placeholder={hint ?? (title && !small ? t.projectPlaceholder : t.placeholder)}
+                        label={title ? t.projectMessage(title) : t.message}
+                    />
+                    {/* While a call goes on its microphone is the only one: the line stays for typing. */}
+                    {!call.on && <LineVoiceButtons empty={empty} onDictate={dictate} thread={thread} />}
+                    {!empty && (
+                        <button type="button" class="k-send" aria-label={t.send} aria-disabled={!ready || undefined} onClick={() => send()}>
+                            <KSend size={18} />
+                        </button>
+                    )}
+                </>
+            )}
         </Line>
     );
 }

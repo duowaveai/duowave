@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 
 use futures::future::BoxFuture;
+use serde_json::{json, Value};
 
 use super::*;
 use crate::core::events::EventBus;
@@ -47,7 +48,7 @@ impl Hear for FakeHear {
 
     fn recognize(&self, _pcm: Vec<i16>) -> BoxFuture<'static, Result<Recognized, String>> {
         let (text, language) = self.0.lock().unwrap().pop_front().unwrap_or_default();
-        Box::pin(async move { Ok(Recognized { text, language }) })
+        Box::pin(async move { Ok(Recognized { text, language, model: None }) })
     }
 }
 
@@ -119,6 +120,51 @@ struct Rig {
 }
 
 impl Rig {
+    /// The `talk.joined` events written so far: how each phrase said while the hub thought went.
+    /// The `talk.endpoint` events written.
+    fn endpoints(&self) -> Vec<Value> {
+        let course = self.course.lock().unwrap();
+        course
+            .iter()
+            .filter(|event| event.kind == crate::course::kinds::TALK_ENDPOINT)
+            .filter_map(|event| event.data.clone())
+            .collect()
+    }
+
+    fn joined(&self) -> Vec<String> {
+        let course = self.course.lock().unwrap();
+        course
+            .iter()
+            .filter(|event| event.kind == crate::course::kinds::TALK_JOINED)
+            .map(|event| event.field("how").unwrap_or_default().to_string())
+            .collect()
+    }
+
+    /// The person speaks `sound` in time: frames of 0.1 s, as a microphone gives them (speaking over is measured by the
+    /// clock).
+    async fn say_in_time(&self, sound: Vec<i16>) {
+        for frame in sound.chunks(1_600) {
+            self.port.hear(frame);
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
+    /// The `talk.line` events written so far: (what, end, by).
+    fn lines(&self) -> Vec<(String, String, Option<String>)> {
+        let course = self.course.lock().unwrap();
+        course
+            .iter()
+            .filter(|event| event.kind == crate::course::kinds::TALK_LINE)
+            .map(|event| {
+                (
+                    event.field("what").unwrap_or_default().to_string(),
+                    event.field("end").unwrap_or_default().to_string(),
+                    event.field("by").map(str::to_string),
+                )
+            })
+            .collect()
+    }
+
     /// The `talk.session` events written so far: (phase, why).
     fn sessions(&self) -> Vec<(String, String)> {
         let course = self.course.lock().unwrap();
@@ -136,6 +182,11 @@ impl Rig {
 }
 
 fn rig(script: Script, heard: &[&str]) -> Rig {
+    rig_with(script, heard, None)
+}
+
+/// A rig whose ear has a turn model (Smart Turn in shadow).
+fn rig_with(script: Script, heard: &[&str], turn_model: Option<TurnModel>) -> Rig {
     let port = Arc::new(FakePort::default());
     let script = Arc::new(script);
     let hear = FakeHear::of(heard);
@@ -170,6 +221,7 @@ fn rig(script: Script, heard: &[&str]) -> Rig {
         place: computer_place(),
         own: None,
         took: Arc::new(|_| {}),
+        turn_model,
     });
     Rig { port, script, hear, speak, settings, channel, trips, course }
 }
@@ -206,12 +258,12 @@ async fn until_in(rig: &Rig, what: &str, done: impl Fn() -> bool) {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     panic!(
-        "never: {what}; the channel {:?}, capturing {:?}, played {}, said {:?}, phrases {}, news {:?}",
+        "never: {what}; the channel {:?}, capturing {:?}, played {}, said {:?}, phrases {:?}, news {:?}",
         rig.channel.view(),
         rig.port.capturing(),
         rig.port.played().len(),
         spoken(rig),
-        rig.script.phrases().len(),
+        rig.script.phrases().iter().map(|phrase| phrase.text.clone()).collect::<Vec<_>>(),
         rig.script.news()
     );
 }
@@ -433,21 +485,66 @@ fn with_key(rig: &Rig, activation: KeyActivation, auto_end: bool) {
     rig.settings.set(&TALK_VOICE, &voice_settings, None).unwrap();
 }
 
-/// Handy's «hold or toggle», a tap, our end of speech off: the thought stays on through its pauses until the next press.
+/// The owner, 22.12: a short press of the key is the call, the key again ends it, and no answer sounds after that.
 #[tokio::test(start_paused = true)]
-async fn a_tap_of_the_key_keeps_listening_until_the_next_press() {
-    let rig = rig(Script::saying("Делаю."), &["сделай виджет чтобы", "показывал курс доллара"]);
-    with_key(&rig, KeyActivation::HoldOrToggle, false);
+async fn a_tap_of_the_key_begins_the_talk_and_a_tap_again_ends_it() {
+    let rig = rig(Script::saying("Сейчас пять."), &["который час", "а в Лиссабоне"]);
     rig.channel.press_held();
     until("the microphone opens", || rig.port.capturing().is_some()).await;
     rig.channel.release(120);
-    rig.port.hear(&[silence(400), voice(1200), silence(3500), voice(1000), silence(3500)].concat());
-    tokio::time::sleep(Duration::from_secs(4)).await;
-    assert!(rig.script.phrases().is_empty(), "a tapped thought waits for the key");
-    assert_eq!(rig.channel.view().state, State::Listening);
+    until("the talk stands", || rig.channel.view().session.as_deref() == Some("talk")).await;
+    rig.port.hear(&said(900));
+    until("the first phrase goes by its pause", || rig.script.phrases().len() == 1).await;
+    until_in(&rig, "it listens again by itself", || rig.channel.view().state == State::Window).await;
+    rig.port.hear(&said(900));
+    until("the second phrase goes", || rig.script.phrases().len() == 2).await;
+    until_in(&rig, "it listens again", || rig.channel.view().state == State::Window).await;
     rig.channel.press_held();
-    until_in(&rig, "the next press ends it", || rig.script.phrases().len() == 1).await;
-    assert_eq!(rig.script.phrases()[0].text, "сделай виджет чтобы показывал курс доллара");
+    rig.channel.release(80);
+    until("the talk is over", || {
+        let view = rig.channel.view();
+        view.session.is_none() && view.state == State::Quiet
+    })
+    .await;
+    assert_eq!(rig.sessions(), [("began".to_string(), "button".to_string()), ("ended".to_string(), "key".to_string())]);
+}
+
+/// The key held is the walkie-talkie: one phrase and no talk after it; in a talk the phrase goes and the talk stands.
+#[tokio::test(start_paused = true)]
+async fn a_hold_of_the_key_is_one_phrase_and_leaves_a_talk_as_it_was() {
+    let rig = rig(Script::saying("Сейчас пять."), &["который час", "а в Праге"]);
+    rig.channel.press_held();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(900));
+    tokio::time::sleep(Duration::from_millis(1_200)).await;
+    rig.channel.release(1_500);
+    until("the phrase goes", || rig.script.phrases().len() == 1).await;
+    until("quiet after the answer", || rig.channel.view().state == State::Quiet).await;
+    assert!(rig.sessions().is_empty(), "a hold begins no talk");
+
+    rig.channel.session("talk");
+    until("the talk listens", || rig.channel.view().state == State::Listening).await;
+    rig.port.hear(&silence(300));
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    rig.channel.press_held();
+    rig.port.hear(&said(900));
+    tokio::time::sleep(Duration::from_millis(1_200)).await;
+    rig.channel.release(1_500);
+    until("the phrase goes in the talk", || rig.script.phrases().len() == 2).await;
+    until_in(&rig, "the talk listens on", || rig.channel.view().state == State::Window).await;
+    assert_eq!(rig.channel.view().session.as_deref(), Some("talk"));
+}
+
+/// A setting changed while the key is down is not its release.
+#[tokio::test(start_paused = true)]
+async fn a_setting_changed_while_the_key_is_down_begins_nothing() {
+    let rig = rig(Script::saying("Хорошо."), &["запиши мысль"]);
+    rig.channel.press_held();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.channel.settings_changed();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(rig.channel.view().session, None);
+    assert_eq!(rig.channel.view().state, State::Listening);
 }
 
 /// Handy's «push to talk»: every release ends the thought; a tap with nothing said closes the microphone.
@@ -600,6 +697,41 @@ async fn in_a_call_the_ready_is_a_notification_and_thinking_hears_it_was_shown()
         .any(|news| matches!(&news.what, Told::Delivered { outcome: Delivery::Shown, .. })));
 }
 
+/// A work's news is for the ear only (docs/plans/continuous-talk-b9.md, step 5): in a call it is let go, never a
+/// notification; said when the computer is free.
+#[tokio::test(start_paused = true)]
+async fn a_work_s_news_in_a_call_is_let_go_not_a_notification() {
+    let news = |text: &str| {
+        Outside::new(Unasked::Notice(Notice {
+            notice: "news:computer".into(),
+            text: text.into(),
+            speaker: None,
+            why: NoticeWhy::WorkStep,
+            work: Some("w-1".into()),
+            question: None,
+            urgency: Urgency::Now,
+            to: None,
+            until: None,
+            expects: Expects::Free,
+        }))
+    };
+    let rig = rig(Script::saying("—"), &[]);
+    rig.port.set_busy(true);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    rig.script.notice(news("Сделано: составить список."));
+    until("let go", || {
+        rig.script.news().iter().any(|news| matches!(&news.what, Told::Delivered { outcome: Delivery::Dropped, .. }))
+    })
+    .await;
+    assert!(rig.port.notified().is_empty(), "no notification");
+    assert!(spoken(&rig).is_empty(), "the call is not spoken over");
+
+    rig.port.set_busy(false);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    rig.script.notice(news("Учтено: купить хлеб."));
+    until("said", || spoken(&rig).iter().any(|said| said.contains("купить хлеб"))).await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn speaking_over_the_answer_cuts_it_once_the_echo_check_passed() {
     let script = Script::answering(|phrase| {
@@ -630,7 +762,55 @@ async fn speaking_over_the_answer_cuts_it_once_the_echo_check_passed() {
     assert_eq!(over.opened, Opened::Window);
     assert!(over.context.over.is_some(), "said over our speech");
     assert!(rig.script.news().iter().any(|news| matches!(news.what, Told::Stop { why: StopWhy::Over, .. })));
+    let cut = ("answer".to_string(), "cut".to_string(), Some("over".to_string()));
+    assert_eq!(rig.lines().first(), Some(&cut), "the log says the person cut it");
     let _ = &rig.hear;
+}
+
+/// Fix 19 of docs/plans/continuous-talk-b9-fixes.md (recheck 100 of 21.12): lines go one after another — a work's
+/// «Готово» that comes while its news is said waits for that line's end, never cuts it —, and each line's end is
+/// written with what cut it (`talk.line`): the key here.
+#[tokio::test(start_paused = true)]
+async fn a_line_waits_for_the_one_said_and_each_end_is_written() {
+    let notice = |notice: &str, why: NoticeWhy, text: &str| {
+        Outside::new(Unasked::Notice(Notice {
+            notice: notice.into(),
+            text: text.into(),
+            speaker: None,
+            why,
+            work: Some("w-1".into()),
+            question: None,
+            urgency: Urgency::Now,
+            to: None,
+            until: None,
+            expects: Expects::Free,
+        }))
+    };
+    let rig = rig(Script::saying("—"), &[]);
+    // Each line sounds for 2.5 s: within the mouth's wait for a line's end (its length and 3 s).
+    *rig.port.speed.lock().unwrap() = 25.0;
+    until("the channel listens to notices", || rig.channel.view().state == State::Quiet).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    rig.script.notice(notice("news:computer", NoticeWhy::WorkStep, "Сделано: проверить цены."));
+    until("the news is said", || spoken(&rig).len() == 1).await;
+    rig.script.notice(notice("work:w-1", NoticeWhy::WorkReady, "Три дня в Порту: готово."));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(spoken(&rig).len(), 1, "«Готово» waits for the news' end");
+    assert!(rig.lines().is_empty(), "the news still sounds");
+    until("«Готово» is said after it", || spoken(&rig).len() == 2).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    rig.channel.press();
+    until("its end is written", || rig.lines().len() == 2).await;
+    assert_eq!(
+        rig.lines(),
+        [
+            ("work_step".to_string(), "said".to_string(), None),
+            ("work_ready".to_string(), "cut".to_string(), Some("key".to_string()))
+        ]
+    );
+    let course = rig.course.lock().unwrap();
+    let news = course.iter().find(|event| event.kind == crate::course::kinds::TALK_LINE).unwrap();
+    assert_eq!((news.text.as_deref(), news.work.as_deref()), (Some("Сделано: проверить цены."), Some("w-1")));
 }
 
 /// The phone session's note of 18.12: «Что ты говорил?» over the answer was answered as «Что».
@@ -683,6 +863,25 @@ async fn its_own_echo_does_not_cut_the_answer() {
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(!rig.script.news().iter().any(|news| matches!(news.what, Told::Stop { .. })), "the echo is ours");
     assert_eq!(rig.script.phrases().len(), 1);
+    rig.hear.more("");
+}
+
+/// A listener's nod over the answer — «ага, понятно» — lets it go on, said to its end (the owner's check 69 of 19.12).
+#[tokio::test(start_paused = true)]
+async fn a_listener_s_nod_over_the_answer_lets_it_go_on() {
+    let rig = rig(Script::saying("Солнце — звезда."), &["что такое солнце", "ага понятно"]);
+    let voice_settings = TalkVoice { echo: Some(EchoCheck { ok: true, at: 1 }), ..TalkVoice::default() };
+    rig.settings.set(&TALK_VOICE, &voice_settings, None).unwrap();
+    *rig.port.speed.lock().unwrap() = 100.0;
+    rig.channel.press();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(900));
+    until_in(&rig, "it speaks", || rig.channel.view().state == State::Speaking && rig.port.capturing() == Some(true))
+        .await;
+    rig.port.hear(&[silence(1_200), voice(800), silence(600)].concat());
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!rig.script.news().iter().any(|news| matches!(news.what, Told::Stop { .. })), "a nod stops nothing");
+    assert_eq!(rig.script.phrases().len(), 1, "and goes nowhere");
     rig.hear.more("");
 }
 
@@ -959,6 +1158,52 @@ async fn a_shown_answer_opens_the_window_after_it_without_a_second_sound() {
     assert_eq!(count(&rig, &listen), 1, "«слушаю» only at the session's start");
 }
 
+/// ScreenWave's key tapped (docs/plans/screenwave-look.md, decision 7): its mode, every phrase a command to the part,
+/// until the key again ends it.
+#[tokio::test(start_paused = true)]
+async fn a_tap_of_the_parts_key_begins_its_session_and_the_key_again_ends_it() {
+    let rig = rig(Script::saying("Делаю."), &["открой заметки", "создай заметку"]);
+    rig.channel.press_held_for("touch");
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.channel.release(120);
+    until("the session stands", || rig.channel.view().session.as_deref() == Some("touch")).await;
+    rig.port.hear(&said(900));
+    until("the first phrase reaches Thinking", || rig.script.phrases().len() == 1).await;
+    until_in(&rig, "it listens again by itself", || rig.channel.view().state == State::Window).await;
+    rig.port.hear(&said(900));
+    until("the second phrase reaches Thinking", || rig.script.phrases().len() == 2).await;
+    until_in(&rig, "it listens again", || rig.channel.view().state == State::Window).await;
+    rig.channel.press_held_for("touch");
+    rig.channel.release(80);
+    until_in(&rig, "the session is over", || {
+        let view = rig.channel.view();
+        view.session.is_none() && view.state == State::Quiet
+    })
+    .await;
+    let phrases = rig.script.phrases();
+    assert!(phrases.iter().all(|phrase| phrase.to.part.as_deref() == Some("touch")), "every phrase is the part's");
+    // The first one too is the session's: the tap opened a mode (the owner's choice А2 of 21.12).
+    assert!(phrases.iter().all(|phrase| phrase.context.session), "every phrase is said in the session");
+    assert_eq!(rig.sessions(), [("began".to_string(), "button".to_string()), ("ended".to_string(), "key".to_string())]);
+}
+
+/// ScreenWave's key held while speaking: one command to the part, and no session after it.
+#[tokio::test(start_paused = true)]
+async fn the_parts_key_held_says_one_command_and_begins_no_session() {
+    let rig = rig(Script::saying("Делаю."), &["открой заметки"]);
+    rig.channel.press_held_for("touch");
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(900));
+    tokio::time::sleep(Duration::from_millis(1_200)).await;
+    rig.channel.release(1_500);
+    until("the phrase reaches Thinking", || rig.script.phrases().len() == 1).await;
+    assert_eq!(rig.script.phrases()[0].to.part.as_deref(), Some("touch"));
+    assert_eq!(rig.channel.view().part.as_deref(), Some("touch"), "the view says whom it is said to");
+    assert!(!rig.script.phrases()[0].context.session, "a hold is not said in a session");
+    assert_eq!(rig.channel.view().session, None, "a hold is one command");
+    assert!(rig.sessions().is_empty());
+}
+
 /// The usual key in a session: the talk as usual from now on, and its phrase goes home.
 #[tokio::test(start_paused = true)]
 async fn the_usual_key_ends_the_session_and_its_phrase_goes_home() {
@@ -1018,6 +1263,48 @@ fn a_work_begins(phrase: &Phrase) -> Vec<Does> {
     steps
 }
 
+/// «Спасибо» or a noise like it over the screen's question does not close its session: the question is asked again and
+/// the answer is heard (finding 42 of docs/plans/continuous-talk-b9-fixes.md). Once answered, the closing words end it.
+#[tokio::test(start_paused = true)]
+async fn thanks_over_the_part_s_question_leaves_its_session_open() {
+    let rig = rig(Script::saying("Хорошо."), &["спасибо", "да", "спасибо"]);
+    rig.channel.session("touch");
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    let Unasked::Notice(notice) = ready_notice().what else { unreachable!() };
+    let asked = Notice { notice: "ask:w-1".into(), question: None, ..notice };
+    rig.script.notice(Outside::new(Unasked::Notice(asked)));
+    until("the question is said", || spoken(&rig).iter().any(|line| line.starts_with("Курс валют"))).await;
+    for at in 1..=3 {
+        if at == 3 {
+            // «Да» answered it: the hub takes the question back.
+            rig.script.notice(Outside::new(Unasked::Withdraw { notice: "ask:w-1".into() }));
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        until_in(&rig, "the session listens", || rig.channel.view().why.as_deref() == Some("session")).await;
+        rig.port.hear(&said(700));
+        until_in(&rig, "the phrase reaches the part", || rig.script.phrases().len() == at).await;
+        until_in(&rig, "it is answered", || spoken(&rig).iter().filter(|line| *line == "Хорошо.").count() == at).await;
+    }
+    until_in(&rig, "the thanks after the answer end the session", || rig.channel.view().session.is_none()).await;
+}
+
+/// A work's line stopped by the person's button is over (finding 43): it is told as stopped, not as cut.
+#[tokio::test(start_paused = true)]
+async fn a_notice_stopped_by_hand_is_told_as_stopped() {
+    let rig = rig(Script::saying("Хорошо."), &[]);
+    *rig.port.speed.lock().unwrap() = 100.0;
+    until("the channel listens to notices", || rig.channel.view().state == State::Quiet).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    rig.script.notice(ready_notice());
+    until("the line sounds", || rig.channel.view().state == State::Speaking).await;
+    rig.channel.hush();
+    until("it is told", || {
+        rig.script.news().iter().any(|news| matches!(&news.what, Told::Delivered { outcome: Delivery::Stopped, .. }))
+    })
+    .await;
+    assert!(!rig.script.news().iter().any(|news| matches!(&news.what, Told::Delivered { outcome: Delivery::Cut, .. })));
+}
+
 /// A command said to the screen by voice listens on (docs/plans/continuous-talk.md, А2): the part's session begins
 /// while the command's own turn goes on, the turn is not stopped, and the session listens once its line is said.
 #[tokio::test(start_paused = true)]
@@ -1045,11 +1332,80 @@ async fn a_command_said_to_the_part_listens_on_without_stopping_its_turn() {
     );
 }
 
-/// While a work of the session acts, «спасибо» goes into it and the session listens on; «стоп» ends the session once
-/// the part answered (docs/plans/continuous-talk.md, А3: the window's closing words are not a stop).
+/// Layer 5 of docs/plans/continuous-talk-b9-fixes.md (the owner's check 97 of 20.12: a screen command said in
+/// «Разговор» ended the talk as by a key, and «Учтено» was never said): a command said in a talk begins its part's
+/// session inside the talk — Thinking hears no end of the talk, which ends with the session by the same why. The
+/// part's own button, pressed in a talk, ends the talk by the key.
 #[tokio::test(start_paused = true)]
-async fn while_its_work_acts_only_a_stop_ends_the_session() {
-    let rig = rig(Script::answering(a_work_begins), &["создай заметку", "спасибо", "стоп"]);
+async fn a_command_said_in_a_talk_runs_its_session_inside_the_talk() {
+    let rig = rig(Script::answering(a_work_begins), &["создай заметку"]);
+    let talks = |rig: &Rig| -> Vec<bool> {
+        rig.script
+            .news()
+            .iter()
+            .filter_map(|news| match &news.what {
+                Told::Talk { device, on } if device == "computer" => Some(*on),
+                _ => None,
+            })
+            .collect()
+    };
+    let sessions = |rig: &Rig| -> Vec<String> {
+        let course = rig.course.lock().unwrap();
+        course
+            .iter()
+            .filter(|event| event.kind == crate::course::kinds::TALK_SESSION)
+            .map(|event| {
+                let field = |name: &str| event.field(name).unwrap_or_default().to_string();
+                format!("{} {} {}", field("part"), field("phase"), field("why"))
+            })
+            .collect()
+    };
+    rig.channel.session(TALK);
+    until("the talk stands", || talks(&rig) == [true]).await;
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(900));
+    until("the command reaches Thinking", || rig.script.phrases().len() == 1).await;
+    rig.channel.listen_on("touch");
+    until_in(&rig, "the session listens after the line", || rig.channel.view().why.as_deref() == Some("session")).await;
+    assert_eq!(rig.channel.view().session.as_deref(), Some("touch"));
+    assert_eq!(talks(&rig), [true], "the talk stands on");
+    rig.channel.end_session();
+    until("quiet", || rig.channel.view().state == State::Quiet).await;
+    assert_eq!(talks(&rig), [true, false], "the talk ends with the session");
+    assert_eq!(sessions(&rig), ["talk began button", "touch began command", "touch ended button", "talk ended button"]);
+    // The part's own button in a talk: the talk ends by the key.
+    rig.channel.session(TALK);
+    until("the talk stands again", || talks(&rig) == [true, false, true]).await;
+    rig.channel.session("touch");
+    until("the talk is over", || talks(&rig) == [true, false, true, false]).await;
+    assert_eq!(sessions(&rig)[4..], ["talk began button", "talk ended key", "touch began button"]);
+    // The talk's button pressed while a command's session runs inside a talk: both end by the key, and the talk
+    // begins anew.
+    rig.channel.session(TALK);
+    until("a talk again", || talks(&rig) == [true, false, true, false, true]).await;
+    rig.channel.listen_on("touch");
+    until("the command's session", || rig.channel.view().session.as_deref() == Some("touch")).await;
+    rig.channel.session(TALK);
+    until("the talk anew", || talks(&rig) == [true, false, true, false, true, false, true]).await;
+    assert_eq!(
+        sessions(&rig)[7..],
+        [
+            "touch ended key",
+            "talk began button",
+            "touch began command",
+            "touch ended key",
+            "talk ended key",
+            "talk began button"
+        ]
+    );
+}
+
+/// While a work of the session acts, «спасибо» goes into it and the session listens on (docs/plans/continuous-talk.md,
+/// А3: the window's closing words are not a stop). «Стоп» holds the work, and the session listens on for «продолжай» or
+/// «отмени» (docs/plans/continuous-talk-b9.md, rule 2); «отмени» ends it once the part answered.
+#[tokio::test(start_paused = true)]
+async fn while_its_work_acts_a_stop_holds_it_and_the_session_listens_on() {
+    let rig = rig(Script::answering(a_work_begins), &["создай заметку", "спасибо", "стоп", "отмени"]);
     rig.channel.session("touch");
     until("the microphone opens", || rig.port.capturing().is_some()).await;
     rig.port.hear(&said(900));
@@ -1061,6 +1417,10 @@ async fn while_its_work_acts_only_a_stop_ends_the_session() {
     assert_eq!(rig.channel.view().session.as_deref(), Some("touch"));
     rig.port.hear(&said(500));
     until("«стоп» reaches the part", || rig.script.phrases().len() == 3).await;
+    until_in(&rig, "the session listens after the stop", || rig.channel.view().why.as_deref() == Some("session")).await;
+    assert_eq!(rig.channel.view().session.as_deref(), Some("touch"), "the work is held: the session stands");
+    rig.port.hear(&said(500));
+    until("«отмени» reaches the part", || rig.script.phrases().len() == 4).await;
     until_in(&rig, "the session is over", || {
         let view = rig.channel.view();
         view.session.is_none() && view.state == State::Quiet
@@ -1089,8 +1449,10 @@ async fn a_session_ends_when_another_program_takes_the_microphone() {
     );
 }
 
-/// The computer's phrase carries the language «Слух» reported (docs/plans/continuous-talk.md, А1): Thinking decides
-/// the phrase's language by it, not by the letters alone. A recognizer that tells none leaves it to them.
+/// The computer's phrase carries the language «Слух» reported (docs/plans/continuous-talk.md, А1), decided once where
+/// the phrase comes in (layer 6 of docs/plans/continuous-talk-b9-fixes.md), with where it came from. A recognizer
+/// that tells none leaves it to the text, decided here too (a detector sure of it among the languages of its script):
+/// Thinking takes it as it is.
 #[tokio::test(start_paused = true)]
 async fn a_phrase_carries_the_language_the_ear_reported() {
     let rig = rig(Script::saying("Five o'clock."), &[]);
@@ -1105,6 +1467,567 @@ async fn a_phrase_carries_the_language_the_ear_reported() {
         until("quiet", || rig.channel.view().state == State::Quiet).await;
     }
     let phrases = rig.script.phrases();
-    assert_eq!(phrases[0].lang.as_deref(), Some("en"));
-    assert_eq!(phrases[1].lang, None);
+    assert_eq!((phrases[0].lang.as_deref(), phrases[0].lang_from.as_deref()), (Some("en"), Some("detected")));
+    assert_eq!((phrases[1].lang.as_deref(), phrases[1].lang_from.as_deref()), (Some("ru"), Some("detector")));
+}
+
+/// The call in the panel on this computer (docs/plans/simpler-hub.md, stage 1): the talk's own session. «Выключить
+/// микрофон» closes its ear and the quiet does not count; turned on again, it listens, and its phrase goes home.
+/// «Закончить разговор» ends it, and the event log says so both ways.
+#[tokio::test(start_paused = true)]
+async fn the_call_s_microphone_goes_off_and_on_and_the_session_stands() {
+    let rig = rig(Script::saying("Сейчас пять."), &["который час"]);
+    rig.channel.session(TALK);
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    assert_eq!(rig.channel.view().session.as_deref(), Some(TALK));
+    rig.channel.mute_session(true);
+    until_in(&rig, "the ear closes", || {
+        let view = rig.channel.view();
+        view.muted && view.state == State::Quiet && rig.port.capturing().is_none()
+    })
+    .await;
+    // Two minutes with the microphone off: the session's quiet does not count.
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    assert_eq!(rig.channel.view().session.as_deref(), Some(TALK), "the session stands");
+    assert_eq!(rig.port.capturing(), None, "nothing is heard while it is off");
+    rig.channel.mute_session(false);
+    until_in(&rig, "it listens again", || {
+        let view = rig.channel.view();
+        !view.muted && view.state == State::Window && rig.port.capturing().is_some()
+    })
+    .await;
+    assert_eq!(rig.channel.view().why.as_deref(), Some("session"));
+    rig.port.hear(&said(900));
+    until("the phrase reaches Thinking", || rig.script.phrases().len() == 1).await;
+    assert_eq!(rig.script.phrases()[0].to.part, None, "the talk's own session: the phrase goes home");
+    until_in(&rig, "it listens again after the answer", || rig.channel.view().state == State::Window).await;
+    rig.channel.end_session();
+    until("quiet", || rig.channel.view().state == State::Quiet).await;
+    let view = rig.channel.view();
+    assert_eq!((view.session, view.muted, view.over.as_deref()), (None, false, Some("button")));
+    assert_eq!(rig.port.capturing(), None);
+    assert_eq!(
+        rig.sessions(),
+        [("began".to_string(), "button".to_string()), ("ended".to_string(), "button".to_string())]
+    );
+}
+
+/// A call left with its microphone off ends by itself after half an hour, and the log says why.
+#[tokio::test(start_paused = true)]
+async fn a_call_left_with_its_microphone_off_ends_after_half_an_hour() {
+    let rig = rig(Script::saying("Хорошо."), &[]);
+    rig.channel.session(TALK);
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.channel.mute_session(true);
+    until("the ear closes", || rig.channel.view().muted).await;
+    tokio::time::sleep(Duration::from_secs(31 * 60)).await;
+    until_in(&rig, "the session is over", || rig.channel.view().session.is_none()).await;
+    assert_eq!(rig.channel.view().over.as_deref(), Some("muted"));
+    // Without a session the switch does nothing.
+    rig.channel.mute_session(false);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let view = rig.channel.view();
+    assert_eq!((view.state, view.session, view.muted), (State::Quiet, None, false), "no session, nothing opens");
+    assert_eq!(rig.port.capturing(), None);
+    assert_eq!(
+        rig.sessions(),
+        [("began".to_string(), "button".to_string()), ("ended".to_string(), "muted".to_string())]
+    );
+}
+
+// ── stage Б of continuous talk (docs/plans/continuous-talk-b.md, Б1): the hub hears while it thinks ──────────────────
+
+/// A thought that takes long: nothing for a while, then its answer. A phrase over a stopped turn is answered at once.
+fn thinking_long(answer: &'static str) -> Script {
+    Script::answering(move |phrase| {
+        if phrase.context.over.is_some() {
+            vec![Does::say("Нашла в Пхукет."), Does::end(Outcome::Answered)]
+        } else {
+            vec![Does::Pause(Duration::from_secs(8)), Does::say(answer), Does::end(Outcome::Answered)]
+        }
+    })
+}
+
+/// In a session a phrase said while the hub thinks stops the turn and goes as one with the stopped turn's phrase,
+/// which nothing has answered yet: «найди билеты в Бангкок… нет, в Пхукет» is one question.
+#[tokio::test(start_paused = true)]
+async fn in_a_session_a_phrase_said_while_it_thinks_goes_as_one_with_the_one_it_stops() {
+    let rig = rig(thinking_long("Нашла в Бангкок."), &["найди билеты в бангкок", "нет в пхукет"]);
+    rig.channel.session(TALK);
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(1200));
+    until_in(&rig, "it thinks and hears on", || {
+        rig.channel.view().state == State::Thinking && rig.port.capturing() == Some(true)
+    })
+    .await;
+    // After the «heard» tone (the ear is deaf while it sounds), «нет, в Пхукет».
+    rig.say_in_time([silence(1_200), voice(900), silence(2_500)].concat()).await;
+    until_in(&rig, "the joined phrase reaches Thinking", || rig.script.phrases().len() == 2).await;
+    let phrases = rig.script.phrases();
+    assert_eq!(phrases[1].text, "найди билеты в бангкок нет в пхукет");
+    assert_eq!(phrases[1].context.over.as_deref(), Some(phrases[0].turn.as_str()), "over the stopped turn");
+    assert_eq!(phrases[1].opened, phrases[0].opened, "a phrase of the talk, not a window's to be read as noise");
+    assert!(rig.script.news().iter().any(|news| matches!(news.what, Told::Stop { why: StopWhy::Over, .. })));
+    assert_eq!(rig.joined(), ["joined"]);
+    until("the answer is said", || spoken(&rig).iter().any(|line| line.contains("Пхукет"))).await;
+    assert!(!spoken(&rig).iter().any(|line| line.contains("Бангкок")), "the stopped turn says nothing");
+}
+
+/// The turn began a work before the phrase came: the phrase goes alone, over it — the face sees the work in «Сейчас».
+#[tokio::test(start_paused = true)]
+async fn a_phrase_said_after_the_turn_began_a_work_goes_alone() {
+    let script = Script::answering(|phrase| {
+        if phrase.context.over.is_some() {
+            vec![Does::say("Добавила."), Does::end(Outcome::Answered)]
+        } else {
+            vec![
+                Does::Event(What::Work { work: "w-1".into(), title: Some("Билеты".into()), state: None }),
+                Does::Pause(Duration::from_secs(8)),
+                Does::say("Ищу билеты."),
+                Does::end(Outcome::Answered),
+            ]
+        }
+    });
+    let rig = rig(script, &["найди билеты в бангкок", "только прямые"]);
+    rig.channel.session(TALK);
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(1200));
+    until_in(&rig, "it thinks and hears on", || {
+        rig.channel.view().state == State::Thinking && rig.port.capturing() == Some(true)
+    })
+    .await;
+    rig.say_in_time([silence(1_200), voice(900), silence(2_500)].concat()).await;
+    until_in(&rig, "the phrase reaches Thinking", || rig.script.phrases().len() == 2).await;
+    let phrases = rig.script.phrases();
+    assert_eq!(phrases[1].text, "только прямые", "alone");
+    assert_eq!(phrases[1].opened, phrases[0].opened);
+    assert_eq!(phrases[1].context.over.as_deref(), Some(phrases[0].turn.as_str()));
+    assert_eq!(rig.joined(), ["alone"]);
+}
+
+/// A cough or «э-э, ну» while it thinks changes nothing: the turn goes on and is answered.
+#[tokio::test(start_paused = true)]
+async fn a_sound_or_fillers_while_it_thinks_change_nothing() {
+    let rig = rig(thinking_long("Сейчас пять."), &["который час", "", "э-э ну"]);
+    rig.channel.session(TALK);
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(900));
+    until_in(&rig, "it thinks and hears on", || {
+        rig.channel.view().state == State::Thinking && rig.port.capturing() == Some(true)
+    })
+    .await;
+    // After the «heard» tone a cough the ear takes for no words, then «э-э, ну».
+    rig.say_in_time([silence(1_200), voice(700), silence(800)].concat()).await;
+    rig.say_in_time([silence(300), voice(700), silence(800)].concat()).await;
+    until_in(&rig, "the answer is said", || spoken(&rig).iter().any(|line| line == "Сейчас пять.")).await;
+    assert!(rig.hear.0.lock().unwrap().is_empty(), "both were heard");
+    assert_eq!(rig.script.phrases().len(), 1, "nothing more went");
+    assert!(!rig.script.news().iter().any(|news| matches!(news.what, Told::Stop { .. })), "the turn went on");
+    assert!(rig.joined().is_empty());
+}
+
+/// «Ээ, стоп» while it thinks: the turn stops, nothing goes, and the session closes as after «стоп» over an answer.
+#[tokio::test(start_paused = true)]
+async fn a_stop_said_while_it_thinks_stops_the_turn_and_sends_nothing() {
+    let rig = rig(thinking_long("Нашла."), &["найди билеты в бангкок", "ээ стоп"]);
+    rig.channel.session(TALK);
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(1200));
+    until_in(&rig, "it thinks and hears on", || {
+        rig.channel.view().state == State::Thinking && rig.port.capturing() == Some(true)
+    })
+    .await;
+    rig.say_in_time([silence(1_200), voice(800), silence(2_500)].concat()).await;
+    until_in(&rig, "the turn is stopped", || {
+        rig.script.news().iter().any(|news| matches!(news.what, Told::Stop { why: StopWhy::Over, .. }))
+    })
+    .await;
+    until_in(&rig, "the session is over", || rig.channel.view().session.is_none()).await;
+    assert_eq!(rig.script.phrases().len(), 1, "nothing goes");
+    assert_eq!(rig.joined(), ["stopped"]);
+    assert_eq!(rig.channel.view().over.as_deref(), Some("closing"));
+    assert!(spoken(&rig).is_empty(), "the stopped turn says nothing");
+}
+
+/// A stop to a work takes a second look before it acts (docs/plans/continuous-talk-b9.md, «Along the way»): «стоп» said
+/// into it is not a stop of the turn but more of the same words — «стоп… стоп» goes as one phrase.
+#[tokio::test(start_paused = true)]
+async fn a_stop_said_into_a_second_look_goes_as_one_with_it() {
+    let script = Script::answering(|phrase| {
+        if phrase.context.over.is_some() {
+            vec![Does::say("Остановила."), Does::end(Outcome::Answered)]
+        } else {
+            vec![
+                Does::Event(What::Wait { why: door::WaitWhy::Look, expect_ms: Some(800), name: None }),
+                Does::Pause(Duration::from_secs(8)),
+                Does::end(Outcome::Answered),
+            ]
+        }
+    });
+    let rig = rig(script, &["стоп", "стоп"]);
+    rig.channel.session(TALK);
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(700));
+    until_in(&rig, "it looks again and hears on", || {
+        rig.channel.view().state == State::Thinking && rig.port.capturing() == Some(true)
+    })
+    .await;
+    rig.say_in_time([silence(1_200), voice(600), silence(2_500)].concat()).await;
+    until_in(&rig, "the joined phrase reaches Thinking", || rig.script.phrases().len() == 2).await;
+    let phrases = rig.script.phrases();
+    assert_eq!(phrases[1].text, "стоп стоп");
+    assert_eq!(phrases[1].context.over.as_deref(), Some(phrases[0].turn.as_str()), "over the stopped look");
+    assert_eq!(rig.joined(), ["joined"]);
+    assert!(rig.script.news().iter().any(|news| matches!(news.what, Told::Stop { why: StopWhy::Over, .. })));
+}
+
+/// Smart Turn (docs/plans/continuous-talk-b9.md, «Along the way»): the model reads each pause of a thought from the
+/// sound so far, and once the thought is over one `talk.endpoint` holds its chances beside «Чутьё»'s verdicts. Where
+/// the words do not leave a piece hanging it decides nothing: the phrase goes as it would without it.
+#[tokio::test(start_paused = true)]
+async fn a_thought_s_pauses_are_read_in_shadow_and_written_once() {
+    let model: TurnModel = Arc::new(|audio: &[f32]| Ok(if audio.len() > 16_000 * 5 / 2 { 0.9 } else { 0.2 }));
+    let rig = rig_with(Script::saying("Нашла."), &["найди билеты", "в пхукет"], Some(model));
+    rig.channel.press();
+    until("the microphone opens", || rig.port.capturing() == Some(true)).await;
+    rig.say_in_time([silence(400), voice(900), silence(500), voice(900), silence(1_600)].concat()).await;
+    until_in(&rig, "the phrase reaches Thinking", || rig.script.phrases().len() == 1).await;
+    assert_eq!(rig.script.phrases()[0].text, "найди билеты в пхукет", "the shadow changes nothing");
+    until_in(&rig, "the shadow is written", || !rig.endpoints().is_empty()).await;
+    let endpoints = rig.endpoints();
+    assert_eq!(endpoints.len(), 1, "once: {endpoints:?}");
+    let pieces = endpoints[0]["pieces"].as_array().unwrap();
+    assert_eq!(pieces.len(), 2, "{endpoints:?}");
+    assert_eq!((&pieces[0]["n"], &pieces[0]["chance"]), (&json!(1), &json!(0.2)), "read at its own pause");
+    assert_eq!((&pieces[1]["n"], &pieces[1]["chance"]), (&json!(2), &json!(0.9)));
+    assert!(pieces.iter().all(|piece| piece["end"].is_string()), "«Чутьё» judged each piece: {endpoints:?}");
+    assert_eq!(endpoints[0]["ending"], "silence");
+    assert!(endpoints[0]["request"].is_string(), "the thought's request: {endpoints:?}");
+}
+
+/// Smart Turn where the words are unsure (layer 7 of docs/plans/continuous-talk-b9-fixes.md): a piece the words leave
+/// hanging («…чтобы») whose sound says the turn is whole goes after the plain wait, with no «Жду» and nothing parked;
+/// the record says the sound ended it.
+#[tokio::test(start_paused = true)]
+async fn a_hanging_piece_whose_sound_says_the_turn_is_whole_goes_after_the_plain_wait() {
+    let model: TurnModel = Arc::new(|_: &[f32]| Ok(0.95));
+    let rig = rig_with(Script::saying("Делаю."), &["сделай виджет чтобы"], Some(model));
+    rig.channel.press();
+    until("the microphone opens", || rig.port.capturing() == Some(true)).await;
+    rig.say_in_time([silence(400), voice(900), silence(1_600)].concat()).await;
+    until_in(&rig, "the phrase reaches Thinking", || rig.script.phrases().len() == 1).await;
+    assert_eq!(rig.script.phrases()[0].text, "сделай виджет чтобы");
+    assert!(!spoken(&rig).iter().any(|line| line == "Жду."), "not parked: {:?}", spoken(&rig));
+    assert_eq!(rig.channel.view().parked, None);
+    until_in(&rig, "the shadow is written", || !rig.endpoints().is_empty()).await;
+    let piece = &rig.endpoints()[0]["pieces"][0];
+    assert_eq!((&piece["end"], &piece["sound"]), (&json!("hanging"), &json!(true)), "{piece}");
+    // The same piece with a chance under the bar waits for more, as before.
+    let unsure: TurnModel = Arc::new(|_: &[f32]| Ok(0.4));
+    let rig = rig_with(Script::saying("Делаю."), &["сделай виджет чтобы"], Some(unsure));
+    rig.channel.press();
+    until("the microphone opens", || rig.port.capturing() == Some(true)).await;
+    rig.say_in_time([silence(400), voice(900), silence(4_200)].concat()).await;
+    until_in(&rig, "«Жду.»", || spoken(&rig).iter().any(|line| line == "Жду.")).await;
+    assert!(rig.script.phrases().is_empty(), "parked, nothing sent");
+}
+
+/// In a talk a hanging thought whose wait ran out is answered (layer 7; the hand check 70 of 20.12: «Ты чё, как» waited
+/// with «Жду» until the next phrase): only a press's thought waits for the next press.
+#[tokio::test(start_paused = true)]
+async fn a_hanging_thought_in_a_talk_is_answered_when_its_wait_runs_out() {
+    let rig = rig(Script::saying("Нормально."), &["ты чё как"]);
+    rig.channel.session(TALK);
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&[silence(400), voice(900), silence(4_200)].concat());
+    until("the thought reaches Thinking", || rig.script.phrases().len() == 1).await;
+    assert_eq!(rig.script.phrases()[0].text, "ты чё как");
+    assert!(!spoken(&rig).iter().any(|line| line == "Жду."), "{:?}", spoken(&rig));
+    assert_eq!(rig.channel.view().parked, None);
+}
+
+/// Without the model nothing is written.
+#[tokio::test(start_paused = true)]
+async fn without_the_model_no_shadow_is_written() {
+    let rig = rig(Script::saying("Сейчас пять часов."), &["который час"]);
+    rig.channel.press();
+    until("the microphone opens", || rig.port.capturing() == Some(true)).await;
+    assert!(rig.port.hear(&said(900)));
+    until("the answer is said", || spoken(&rig) == ["Сейчас пять часов."]).await;
+    assert!(rig.endpoints().is_empty());
+}
+
+/// A command by the key is one turn, as before: without a session nothing is heard while it thinks.
+#[tokio::test(start_paused = true)]
+async fn without_a_session_nothing_is_heard_while_it_thinks() {
+    let rig = rig(thinking_long("Сейчас пять."), &["который час", "нет в пхукет"]);
+    rig.channel.press();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(900));
+    until_in(&rig, "it thinks", || rig.channel.view().state == State::Thinking).await;
+    assert_ne!(rig.port.capturing(), Some(true), "no ear while it thinks");
+    rig.say_in_time([silence(600), voice(900), silence(1_500)].concat()).await;
+    until_in(&rig, "the answer is said", || spoken(&rig).iter().any(|line| line == "Сейчас пять.")).await;
+    assert_eq!(rig.script.phrases().len(), 1);
+    assert!(!rig.script.news().iter().any(|news| matches!(news.what, Told::Stop { .. })));
+}
+
+/// A notice is listened over as an answer is: spoken over, it is cut and the phrase is heard.
+#[tokio::test(start_paused = true)]
+async fn speaking_over_a_notice_cuts_it_and_the_phrase_is_heard() {
+    let rig = rig(Script::saying("Завтра солнечно."), &["какая погода завтра"]);
+    let voice_settings = TalkVoice { echo: Some(EchoCheck { ok: true, at: 1 }), ..TalkVoice::default() };
+    rig.settings.set(&TALK_VOICE, &voice_settings, None).unwrap();
+    // The notice plays for 10 s.
+    *rig.port.speed.lock().unwrap() = 100.0;
+    until("the channel listens to notices", || rig.channel.view().state == State::Quiet).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    rig.script.notice(ready_notice());
+    until_in(&rig, "the notice is said and listened over", || {
+        rig.channel.view().state == State::Speaking && rig.port.capturing() == Some(true)
+    })
+    .await;
+    rig.say_in_time([silence(1_200), voice(900), silence(2_500)].concat()).await;
+    until_in(&rig, "the phrase over the notice reaches Thinking", || rig.script.phrases().len() == 1).await;
+    assert_eq!(rig.script.phrases()[0].text, "какая погода завтра");
+    assert!(rig.script.news().iter().any(|news| matches!(
+        &news.what,
+        Told::Delivered { notice: Some(notice), outcome: Delivery::Cut, .. } if notice == "work:w-1"
+    )));
+}
+
+/// The rest of an answer after its voice went idle is listened over too: the barge is armed again at its next line.
+#[tokio::test(start_paused = true)]
+async fn the_rest_of_an_answer_after_a_pause_is_listened_over_too() {
+    let script = Script::answering(|phrase| {
+        if phrase.context.over.is_some() {
+            vec![Does::end(Outcome::Dropped)]
+        } else {
+            vec![
+                Does::say("Ищу."),
+                Does::Pause(Duration::from_secs(4)),
+                Does::say("Нашла три рейса, первый в восемь утра."),
+                Does::end(Outcome::Answered),
+            ]
+        }
+    });
+    let rig = rig(script, &["найди рейсы", "а подешевле"]);
+    let voice_settings = TalkVoice { echo: Some(EchoCheck { ok: true, at: 1 }), ..TalkVoice::default() };
+    rig.settings.set(&TALK_VOICE, &voice_settings, None).unwrap();
+    // Each line plays for 10 s.
+    *rig.port.speed.lock().unwrap() = 100.0;
+    rig.channel.press();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(900));
+    until_in(&rig, "the second line sounds", || {
+        rig.channel.view().saying.as_deref().is_some_and(|saying| saying.starts_with("Нашла"))
+    })
+    .await;
+    until_in(&rig, "it listens over the second line", || rig.port.capturing() == Some(true)).await;
+    rig.say_in_time([silence(1_200), voice(900), silence(2_500)].concat()).await;
+    until_in(&rig, "the phrase over the second line reaches Thinking", || rig.script.phrases().len() == 2).await;
+    assert_eq!(rig.script.phrases()[1].text, "а подешевле");
+    assert!(rig.script.phrases()[1].context.over.is_some());
+}
+
+// ── stage Б of continuous talk (docs/plans/continuous-talk-b.md, Б2): «Разговор» asked for in words ───────────────────
+
+/// «Давай поговорим» by the key: Thinking says «Слушаю.» and asks for the talk; the session begins once the answer is
+/// over, listens, and the log says it began by a phrase.
+#[tokio::test(start_paused = true)]
+async fn the_talk_asked_for_in_words_begins_after_the_answer_and_listens() {
+    let script = Script::answering(|phrase| {
+        if phrase.text == "давай поговорим" {
+            vec![Does::say("Слушаю."), Does::Event(What::Talk { on: true }), Does::end(Outcome::Answered)]
+        } else {
+            vec![Does::say("Сейчас пять."), Does::end(Outcome::Answered)]
+        }
+    });
+    let rig = rig(script, &["давай поговорим", "который час"]);
+    rig.channel.press();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(900));
+    until_in(&rig, "the session listens after «Слушаю.»", || {
+        let view = rig.channel.view();
+        view.session.as_deref() == Some(TALK) && view.state == State::Window
+    })
+    .await;
+    assert_eq!(spoken(&rig), ["Слушаю."]);
+    assert_eq!(rig.sessions(), [("began".to_string(), "phrase".to_string())]);
+    // The next phrase with no key.
+    rig.port.hear(&said(900));
+    until("the next phrase reaches Thinking", || rig.script.phrases().len() == 2).await;
+    assert_eq!(rig.script.phrases()[1].text, "который час");
+}
+
+/// «Всё, можешь не слушать» in a session: the answer is said, and the session ends by the phrase.
+#[tokio::test(start_paused = true)]
+async fn the_talk_ended_in_words_ends_the_session_and_the_answer_is_said() {
+    let script = Script::answering(|_| {
+        vec![
+            Does::say("Хорошо, больше не слушаю."),
+            Does::Event(What::Talk { on: false }),
+            Does::end(Outcome::Answered),
+        ]
+    });
+    let rig = rig(script, &["всё можешь не слушать"]);
+    rig.channel.session(TALK);
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(900));
+    until_in(&rig, "the session is over and it is quiet", || {
+        let view = rig.channel.view();
+        view.session.is_none() && view.state == State::Quiet
+    })
+    .await;
+    assert_eq!(spoken(&rig), ["Хорошо, больше не слушаю."]);
+    assert_eq!(rig.channel.view().over.as_deref(), Some("phrase"));
+    assert_eq!(
+        rig.sessions(),
+        [("began".to_string(), "button".to_string()), ("ended".to_string(), "phrase".to_string())]
+    );
+}
+
+/// «Разговор после ответа» on: an answer to the key begins the talk, which listens with no key; off (the default),
+/// the channel goes quiet as before.
+#[tokio::test(start_paused = true)]
+async fn after_an_answer_the_talk_begins_only_with_the_setting_on() {
+    let rig = rig(Script::saying("Сейчас пять."), &["который час", "а завтра"]);
+    rig.channel.press();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(900));
+    until_in(&rig, "quiet after the answer", || {
+        rig.script.phrases().len() == 1 && rig.channel.view().state == State::Quiet && !spoken(&rig).is_empty()
+    })
+    .await;
+    assert_eq!(rig.channel.view().session, None, "off by default");
+    rig.settings.set(&TALK_VOICE, &TalkVoice { after_answer: true, ..TalkVoice::default() }, None).unwrap();
+    rig.channel.press();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(900));
+    until_in(&rig, "the talk listens after the answer", || {
+        let view = rig.channel.view();
+        rig.script.phrases().len() == 2 && view.session.as_deref() == Some(TALK) && view.state == State::Window
+    })
+    .await;
+    assert_eq!(rig.sessions(), [("began".to_string(), "answer".to_string())]);
+}
+
+/// «Разговор после ответа» on, and the talk ended while its last answer is said: that answer does not begin the talk
+/// again (owner, 22.12: a call had to be ended several times).
+#[tokio::test(start_paused = true)]
+async fn an_ended_talk_is_not_begun_again_by_its_last_answer() {
+    let script = Script::answering(|_| {
+        vec![
+            Does::say("Хорошо, больше не слушаю."),
+            Does::Event(What::Talk { on: false }),
+            Does::end(Outcome::Answered),
+        ]
+    });
+    let rig = rig(script, &["всё можешь не слушать"]);
+    rig.settings.set(&TALK_VOICE, &TalkVoice { after_answer: true, ..TalkVoice::default() }, None).unwrap();
+    rig.channel.session(TALK);
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(900));
+    until_in(&rig, "the answer is said and it is quiet", || {
+        rig.channel.view().state == State::Quiet && !spoken(&rig).is_empty()
+    })
+    .await;
+    assert_eq!(rig.channel.view().session, None);
+    assert_eq!(
+        rig.sessions(),
+        [("began".to_string(), "button".to_string()), ("ended".to_string(), "phrase".to_string())]
+    );
+}
+
+// ── stage Б of continuous talk (docs/plans/continuous-talk-b.md, Б3): the voice's order ──────────────────────────────
+
+fn a_notice(id: &str, why: NoticeWhy, text: &str) -> Outside {
+    Outside::new(Unasked::Notice(Notice {
+        notice: id.into(),
+        text: text.into(),
+        speaker: None,
+        why,
+        work: None,
+        question: None,
+        urgency: Urgency::Now,
+        to: None,
+        until: None,
+        expects: Expects::Free,
+    }))
+}
+
+/// The waiting notices go in classes: what waits for the person's answer first, a work's end next, the rest last;
+/// first in, first out within a class. What is said now is not cut.
+#[tokio::test(start_paused = true)]
+async fn the_waiting_notices_go_by_class_a_work_s_question_first() {
+    let rig = rig(Script::saying("—"), &[]);
+    until("the channel listens to notices", || rig.channel.view().state == State::Quiet).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    *rig.port.speed.lock().unwrap() = 100.0;
+    rig.script.notice(a_notice("app:1", NoticeWhy::App, "Напоминание: полить цветы."));
+    until("the first is said", || rig.channel.view().state == State::Speaking).await;
+    rig.script.notice(a_notice("app:2", NoticeWhy::App, "Напоминание: позвонить маме."));
+    rig.script.notice(a_notice("work:r", NoticeWhy::WorkReady, "Отчёт готов."));
+    rig.script.notice(a_notice("ask:w", NoticeWhy::WorkQuestion, "Отели спрашивают: брать с завтраком?"));
+    rig.script.notice(a_notice("work:s", NoticeWhy::WorkReady, "Сводка готова."));
+    until("all five are said", || spoken(&rig).len() == 5).await;
+    assert_eq!(
+        spoken(&rig),
+        [
+            "Напоминание: полить цветы.",
+            "Отели спрашивают: брать с завтраком?",
+            "Отчёт готов.",
+            "Сводка готова.",
+            "Напоминание: позвонить маме.",
+        ]
+    );
+}
+
+/// Thinking hears when a talk stands on the computer and when it is over: a work's question is said there when it
+/// comes.
+#[tokio::test(start_paused = true)]
+async fn thinking_hears_the_talk_begin_and_end() {
+    let rig = rig(Script::saying("—"), &[]);
+    let talks = |rig: &Rig| -> Vec<bool> {
+        rig.script
+            .news()
+            .iter()
+            .filter_map(|news| match &news.what {
+                Told::Talk { device, on } if device == "computer" => Some(*on),
+                _ => None,
+            })
+            .collect()
+    };
+    rig.channel.session(TALK);
+    until("the talk stands", || talks(&rig) == [true]).await;
+    rig.channel.end_session();
+    until("the talk is over", || talks(&rig) == [true, false]).await;
+}
+
+/// A work's question waits as a notice while a turn on that work asks of it itself: once the turn is over, the
+/// question is the turn's own and is not said again.
+#[tokio::test(start_paused = true)]
+async fn a_work_s_question_the_turn_asked_itself_is_not_said_again() {
+    let script = Script::answering(|_| {
+        vec![
+            Does::Event(What::Work {
+                work: "w".into(), title: Some("Отели".into()), state: Some("working".into())
+            }),
+            Does::say("Нашла три отеля. Брать с завтраком?"),
+            Does::Event(What::Ask { question: "question".into(), text: None, expects: Expects::Free }),
+            Does::end(Outcome::Asked),
+        ]
+    });
+    let rig = rig(script, &["как там отели"]);
+    rig.channel.press();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(900));
+    until("the turn speaks", || !spoken(&rig).is_empty()).await;
+    rig.script.notice(a_notice("ask:w", NoticeWhy::WorkQuestion, "Отели спрашивают: брать с завтраком?"));
+    until_in(&rig, "the window opens for the turn's question", || rig.channel.view().state == State::Window).await;
+    assert!(rig.script.news().iter().any(|news| matches!(
+        &news.what,
+        Told::Delivered { notice: Some(notice), outcome: Delivery::Dropped, .. } if notice == "ask:w"
+    )));
+    assert_eq!(spoken(&rig), ["Нашла три отеля. Брать с завтраком?"]);
 }

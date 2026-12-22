@@ -189,7 +189,7 @@ fn fold(app: &AppHandle) {
 }
 
 /// What «Управление экраном» does now, for the island (16.12, the owner: «статус в pill … какой шаг из скольких»): the
-/// step's words, its state for the dot, the step and how many; None — no work on the screen. The page keeps it in
+/// step's words, its state for the dot, how far it is; None — no work on the screen. The page keeps it in
 /// `window.__duowaveTouch` and hears `duowave-touch`.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn touch_status(app: &AppHandle, layer: Option<&duowave::computer::touch::port::Layer>) {
@@ -200,8 +200,15 @@ pub fn touch_status(app: &AppHandle, layer: Option<&duowave::computer::touch::po
         serde_json::json!({
             "tone": layer.tone,
             "line": layer.word,
-            "step": layer.step.map(|step| step.0),
-            "of": layer.step.map(|step| step.1),
+            "command": layer.command,
+            "work": layer.work,
+            // How far it is (the owner's choice of 21.12): its plan's entries done and all of them, and the acts
+            // left at its limit's edge.
+            "done": layer.count.plan.map(|plan| plan.0),
+            "of": layer.count.plan.map(|plan| plan.1),
+            "left": layer.count.left,
+            // Held, its grey edge gone: the island folds into the pill until the mouse points at it (fix 29).
+            "folded": layer.folded,
         })
     });
     let _ = window.eval(format!(
@@ -270,6 +277,42 @@ fn rect_of(screen: Screen, fit: Fit) -> Rect {
 }
 
 /// The mouse is over the island's box (its see-through margin too: the pill's shadow).
+/// The island's «Стоп» while a work acts: the right end of its box, as wide as the page draws it (voice-strip.tsx,
+/// `STOP_ROOM`).
+const STOP_ROOM: f64 = 120.0;
+
+fn stop_of(rect: Rect, screen: Option<Screen>) -> Rect {
+    let scale = screen.map_or(1.0, |screen| f64::from(screen.4) / 100.0);
+    let width = (STOP_ROOM * scale).min(rect.width);
+    Rect {
+        left: rect.left + rect.width - width,
+        width,
+        ..rect
+    }
+}
+
+/// Where the island takes the mouse now, in points of the desktop (left, top, width, height); None — nowhere.
+static TAKES: Mutex<Option<(f64, f64, f64, f64)>> = Mutex::new(None);
+
+fn takes() -> std::sync::MutexGuard<'static, Option<(f64, f64, f64, f64)>> {
+    TAKES.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn in_points(rect: Rect, screen: Screen) -> (f64, f64, f64, f64) {
+    let scale = (f64::from(screen.4) / 100.0).max(0.1);
+    (
+        rect.left / scale,
+        rect.top / scale,
+        rect.width / scale,
+        rect.height / scale,
+    )
+}
+
+/// Whether a point of the desktop, in points, is where the island takes the mouse now.
+pub fn takes_mouse_at(x: f64, y: f64) -> bool {
+    takes().is_some_and(|(left, top, width, height)| x >= left && x < left + width && y >= top && y < top + height)
+}
+
 fn mouse_over(app: &AppHandle, rect: Rect) -> bool {
     let Ok(cursor) = app.cursor_position() else {
         return false;
@@ -608,7 +651,9 @@ fn look(app: &AppHandle, port: u16, state: &mut Looking, tick: Tick) {
         hold_escape(app, open);
         state.escape_held = open;
     }
-    // While «Управление экраном» acts, the island takes no mouse: every click goes to the program under it (touch.rs).
+    // While ScreenWave acts, the island takes the mouse over its «Стоп» only (docs/plans/screenwave-look.md, decision 2):
+    // every other click goes to the program under it (touch.rs). While Dexter presses, «Стоп» lets go of the mouse too,
+    // so a press of the work under it reaches the program there.
     // It folds once as the work begins, quietly: a talk goes on folded, and one the person opens with the key during
     // the work stays open (16.12, check 26.4: the work's own clicks folded it and closed the microphone at once).
     // Between works a click beside folds it as before.
@@ -625,7 +670,18 @@ fn look(app: &AppHandle, port: u16, state: &mut Looking, tick: Tick) {
             fold(app);
         }
     }
-    let over = state.shown && !acting && state.rect.is_some_and(|rect| mouse_over(app, rect));
+    // While Dexter presses, «Стоп» takes no mouse either: what lies under it is the work's to press, and its press is
+    // not taken for one on DuoWave's own window (hands.rs).
+    let area = state
+        .rect
+        .map(|rect| if acting { stop_of(rect, state.placed_on) } else { rect })
+        .filter(|_| !(acting && crate::layer::dexter_acting()));
+    let over = state.shown && area.is_some_and(|rect| mouse_over(app, rect));
+    *takes() = if state.shown {
+        area.zip(state.placed_on).map(|(rect, screen)| in_points(rect, screen))
+    } else {
+        None
+    };
     // The window takes the mouse over the island only; everywhere else it goes through to the windows under it.
     if state.taking != Some(over) {
         if let Some(window) = app.get_webview_window(LABEL) {
@@ -734,7 +790,9 @@ pub fn follow(app: &AppHandle) {
                     let fit = *fits.borrow();
                     let wanted = !only_mouse && fit.shown && {
                         let voice: TalkVoice = settings.get(&TALK_VOICE, None).unwrap_or_default();
-                        voice.strip
+                        // While a screen work acts or asks, its island with «Стоп» shows whatever «Остров вверху
+                        // экрана» says (fix 28 of docs/plans/continuous-talk-b9-fixes.md).
+                        voice.strip || crate::touch::wants_island()
                     };
                     let tick = Tick {
                         only_mouse,

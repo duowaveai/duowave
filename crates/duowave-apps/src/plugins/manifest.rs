@@ -2200,19 +2200,83 @@ pub fn asks(permissions: &[Permission], address: &str, level: crate::bus::Level)
     })
 }
 
-/// A tile's size on the desk.
+/// A tile's size on the desk (docs/plans/desk-widgets.md, «Grid and sizes»): square cells of [`CELL`] points with
+/// [`GAP`]-point gaps on a computer, small 2×2, wide 4×2, tall 2×4, large 4×4. `small` and `large` are the words from
+/// before the grid: a manifest that says them reads as it did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TileSize {
     Small,
+    Wide,
+    Tall,
     Large,
 }
 
-/// An HTML window's tile on the desk: its size, and whether a new desk shows it at once.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A cell of the desk's grid on a computer, in points.
+pub const CELL: u32 = 76;
+/// The gap between two cells, in points.
+pub const GAP: u32 = 16;
+
+impl TileSize {
+    pub const ALL: [TileSize; 4] = [TileSize::Small, TileSize::Wide, TileSize::Tall, TileSize::Large];
+
+    /// The manifest's word; any other is none.
+    pub fn parse(word: &str) -> Option<TileSize> {
+        TileSize::ALL.into_iter().find(|size| size.as_str() == word)
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TileSize::Small => "small",
+            TileSize::Wide => "wide",
+            TileSize::Tall => "tall",
+            TileSize::Large => "large",
+        }
+    }
+
+    /// The cells it takes: columns, rows.
+    pub fn cells(self) -> (u32, u32) {
+        match self {
+            TileSize::Small => (2, 2),
+            TileSize::Wide => (4, 2),
+            TileSize::Tall => (2, 4),
+            TileSize::Large => (4, 4),
+        }
+    }
+
+    /// Its box on a computer's desk, width and height in points: small 168 × 168, wide 352 × 168, tall 168 × 352,
+    /// large 352 × 352.
+    pub fn points(self) -> (u32, u32) {
+        let span = |cells: u32| cells * CELL + (cells - 1) * GAP;
+        let (columns, rows) = self.cells();
+        (span(columns), span(rows))
+    }
+}
+
+/// An HTML window's tile on the desk: the size it lands in (large when the manifest does not say), the sizes it takes
+/// when it says so (its size among them), and whether a new desk shows it at once. Without `sizes` the panel gives an
+/// old tile small, wide and large (docs/plans/desk-widgets.md, «Grid and sizes»): the gateway passes on only what the
+/// manifest says.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WindowTile {
     pub size: TileSize,
+    pub sizes: Option<Vec<TileSize>>,
     pub initial: bool,
+}
+
+/// `tile.sizes`: one or more of the four sizes, each once, kept in the grid's order (small, wide, tall, large); none
+/// when it is anything else.
+fn tile_sizes(value: &Value) -> Option<Vec<TileSize>> {
+    let words = value.as_array().filter(|words| !words.is_empty())?;
+    let mut sizes = Vec::new();
+    for word in words {
+        let size = word.as_str().and_then(TileSize::parse)?;
+        if sizes.contains(&size) {
+            return None;
+        }
+        sizes.push(size);
+    }
+    Some(TileSize::ALL.into_iter().filter(|size| sizes.contains(size)).collect())
 }
 
 /// An app's HTML window (`contributes.panel.window`, docs/plans/widgets-apps.md, stage 6): the page `window.html` at
@@ -2274,17 +2338,26 @@ fn window_of(panel: &Value, problems: &mut Vec<String>) -> Option<WindowSpec> {
     let tile = match fields.get("tile") {
         None => None,
         Some(Value::Object(tile)) => {
-            if tile.keys().any(|key| !matches!(key.as_str(), "size" | "initial")) {
-                problems.push(crate::tr!(plugins::contributes_panel_window_tile));
+            if tile.keys().any(|key| !matches!(key.as_str(), "size" | "sizes" | "initial")) {
+                problems.push(crate::tr!(plugins::contributes_panel_window_tile_fields));
             }
-            let size = match tile.get("size").map(|size| size.as_str()) {
-                None | Some(Some("large")) => TileSize::Large,
-                Some(Some("small")) => TileSize::Small,
-                Some(_) => {
-                    problems.push(crate::tr!(plugins::contributes_panel_window_tile_size));
+            let sizes = tile.get("sizes").map(|sizes| {
+                tile_sizes(sizes).unwrap_or_else(|| {
+                    problems.push(crate::tr!(plugins::contributes_panel_window_tile_sizes_list));
+                    TileSize::ALL.to_vec()
+                })
+            });
+            let size = match tile.get("size") {
+                None => TileSize::Large,
+                Some(size) => size.as_str().and_then(TileSize::parse).unwrap_or_else(|| {
+                    problems.push(crate::tr!(plugins::contributes_panel_window_tile_size_word));
                     TileSize::Large
-                }
+                }),
             };
+            // The size it lands in is one it takes, the unsaid large too: the panel reads it the same way.
+            if sizes.as_ref().is_some_and(|sizes| !sizes.contains(&size)) {
+                problems.push(crate::tr!(plugins::contributes_panel_window_tile_size_among));
+            }
             let initial = match tile.get("initial") {
                 None => false,
                 Some(value) => value.as_bool().unwrap_or_else(|| {
@@ -2292,10 +2365,10 @@ fn window_of(panel: &Value, problems: &mut Vec<String>) -> Option<WindowSpec> {
                     false
                 }),
             };
-            Some(WindowTile { size, initial })
+            Some(WindowTile { size, sizes, initial })
         }
         Some(_) => {
-            problems.push(crate::tr!(plugins::contributes_panel_window_tile_object));
+            problems.push(crate::tr!(plugins::contributes_panel_window_tile_form));
             None
         }
     };
@@ -2664,13 +2737,44 @@ mod tests {
             Some(WindowSpec {
                 icon: Some("list".into()),
                 screen: false,
-                tile: Some(WindowTile { size: TileSize::Small, initial: true }),
+                tile: Some(WindowTile { size: TileSize::Small, sizes: None, initial: true }),
                 prefers_border: Some(false),
             })
         );
         let tile = check(&window(json!({ "tile": {} }))).unwrap().window().unwrap().tile;
-        assert_eq!(tile, Some(WindowTile { size: TileSize::Large, initial: false }));
-        let network = "contributes.panel.window: у окошка нет своей сети. Данные идут через функции приложения (contributes.panel.calls).";
+        assert_eq!(tile, Some(WindowTile { size: TileSize::Large, sizes: None, initial: false }));
+        // The grid's four sizes (docs/plans/desk-widgets.md): wide and tall beside the old two; any other word is told.
+        for size in TileSize::ALL {
+            let tile = check(&window(json!({ "tile": { "size": size.as_str() } }))).unwrap().window().unwrap().tile;
+            assert_eq!(tile, Some(WindowTile { size, sizes: None, initial: false }));
+        }
+        assert_eq!(
+            problems(window(json!({ "tile": { "size": "huge" } }))),
+            ["contributes.panel.window.tile.size: small, wide, tall или large"]
+        );
+        assert_eq!(
+            TileSize::ALL.map(TileSize::points),
+            [(168, 168), (352, 168), (168, 352), (352, 352)],
+            "cells of 76 points with 16-point gaps"
+        );
+        // The sizes a tile takes: each once, in the grid's order; its size, said or the large unsaid, among them.
+        let tile = |tile: Value| check(&window(json!({ "tile": tile }))).unwrap().window().unwrap().tile.unwrap();
+        let taken = tile(json!({ "size": "wide", "sizes": ["wide", "small"] }));
+        assert_eq!((taken.size, taken.sizes), (TileSize::Wide, Some(vec![TileSize::Small, TileSize::Wide])));
+        assert_eq!(tile(json!({ "sizes": ["tall", "large"] })).size, TileSize::Large);
+        let list = "contributes.panel.window.tile.sizes: список размеров из small, wide, tall, large, без повторов";
+        for wrong in [json!([]), json!(["large", "large"]), json!(["huge"]), json!("large")] {
+            assert_eq!(problems(window(json!({ "tile": { "sizes": wrong } }))), [list], "{wrong}");
+        }
+        let among =
+            "contributes.panel.window.tile: size должен быть среди sizes. Без size плитка встаёт в размере large.";
+        assert_eq!(problems(window(json!({ "tile": { "size": "large", "sizes": ["small", "wide"] } }))), [among]);
+        assert_eq!(problems(window(json!({ "tile": { "sizes": ["small", "wide"] } }))), [among]);
+        assert_eq!(
+            problems(window(json!({ "tile": { "width": 2 } }))),
+            ["contributes.panel.window.tile: только size, sizes и initial"]
+        );
+        let network ="contributes.panel.window: у окошка нет своей сети. Данные идут через функции приложения (contributes.panel.calls).";
         assert_eq!(problems(window(json!({ "csp": { "connectDomains": ["https://api.example.com"] } }))), [network]);
         assert_eq!(problems(window(json!({ "connectDomains": ["https://api.example.com"] }))), [network]);
         assert_eq!(

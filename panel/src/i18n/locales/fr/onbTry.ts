@@ -3,9 +3,10 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/onbTry';
 
 const fr: PartialTranslation<typeof ru> = {
-    title: 'Essayez de dire',
-    howComputer: 'Dites-le vous-même ou touchez une ligne — je montrerai ce que ça donne. Pendant que DuoWave travaille, vous pouvez continuer à parler.',
-    howStation: 'Dites-le à l’enceinte — le résultat s’affiche ici, sur le bureau. Touchez une ligne pour voir ce que ça donne.',
+    title: 'Essayez vous-même',
+    howComputer: 'Touchez une phrase pour voir ce qui se passe. Ce n’est qu’une démonstration : rien n’est fait pour de vrai.',
+    howStation: 'Dites-le à l’enceinte, et le résultat apparaît sur le Desk. Touchez une phrase pour voir ce que ça donne.',
+    count: (n: number, total: number) => `${n} sur ${total}`,
     wake: { station: 'le mot de l’enceinte', computer: 'Deevi' },
     readyTitle: 'Tout n’est pas encore prêt',
     setupInstalling: (title: string, done: number, total: number) => `${title} s’installe encore : ${done} sur ${total} prêts.`,
@@ -15,25 +16,23 @@ const fr: PartialTranslation<typeof ru> = {
     setupVoiceAway: (name: string) => `La voix de « ${name} » ne sort que d’un ordinateur Turbo. Tant qu’il n’y en a pas, les réponses utilisent la voix de l’enceinte.`,
     ask: (name: string, text: string) => `« ${name}, ${text} »`,
 
-    keyAlt: '⌥',
-    keySpace: 'Espace',
-    keyBody: 'Maintenez et parlez, relâchez et DuoWave réfléchit. Ou utilisez le bouton vert clair dans le dock.',
-    stationChip: (name: string) => `« ${name}, … »`,
-    stationBody: 'Parlez à l’enceinte comme d’habitude. Ce qui est fait s’affiche ici, sur le bureau.',
-
     stageLabel: 'Comment ça se passe',
     again: 'Encore',
 
     demos: {
-        widget: { phrase: 'fais un widget avec le cours du dollar', kind: 'un widget en une minute — puis on lui parle' },
-        game: { phrase: 'fais un jeu — un serpent néon', kind: 'un jeu à partir d’une description — s’ouvre dans une fenêtre' },
-        search: { phrase: 'cherche ce qui passe au cinéma', kind: 'recherche sur le web — réponse en voix et en carte' },
-        memory: { phrase: 'retiens : Mia est allergique aux noix', kind: 'mémoire — partagée par tous les personnages' },
-        links: { phrase: 'que sais-tu de Mia ?', kind: 'liens — qui est qui pour qui' },
+        widget: { phrase: 'fais un widget avec le cours du dollar',
+        kind: 'Un widget prêt en une minute. Ensuite vous pouvez lui parler.', },
+        game: { phrase: 'fais un jeu de serpent néon', kind: 'Un jeu à partir d’une description. Il s’ouvre dans une fenêtre.' },
+        search: { phrase: 'cherche ce qui passe au cinéma',
+        kind: 'Une recherche sur le web. La réponse arrive en voix et sous forme de carte.', },
+        memory: { phrase: 'retiens : Mia est allergique aux noix',
+        kind: 'La mémoire est partagée par tous les personnages.', },
+        links: { phrase: 'que sais-tu de Mia ?',
+        kind: 'Liens : qui est qui pour qui.', },
         sleep: {
             phrase: 'qu’as-tu compris pendant la nuit ?',
             phraseStation: 'qu’as-tu compris pendant la nuit ?',
-            kind: 'sommeil — la nuit, DuoWave range',
+            kind: 'La nuit, DuoWave range la mémoire.',
         },
     },
 
@@ -57,17 +56,17 @@ const fr: PartialTranslation<typeof ru> = {
         euroPrice: '99,80 ₽',
         euroChange: '▼ 0,1 %',
         making: 'Je crée le widget « Cours du dollar »…',
-        ready: 'Terminé. Le poser sur le bureau ?',
-        toDesk: 'Sur le bureau',
+        ready: 'Terminé. Le mettre sur le Desk ?',
+        toDesk: 'Sur le Desk',
         tryOn: 'Essayer',
-        landed: 'Le widget est sur le bureau. Vous pouvez maintenant lui parler.',
+        landed: 'Le widget est sur le Desk. Vous pouvez maintenant lui parler.',
         talk: 'ajoute l’euro et préviens-moi si le dollar dépasse 95',
         watch: 'Euro ajouté. Je surveille : je vous préviendrai si le dollar dépasse 95 ₽',
         helpTitle: 'Vous pouvez parler au widget',
         help1: 'quel est le cours maintenant ?',
         help1Tail: ' — une réponse en voix avec des données fraîches',
         help2: 'agrandis-le',
-        help2Tail: ' — refait le widget : la nouvelle version arrive sur le bureau en environ une minute',
+        help2Tail: ' — refait le widget : la nouvelle version arrive sur le Desk en environ une minute',
         help3: 'remets comme avant',
         help3Tail: ' — ramène la version précédente',
         helpNote: 'Le cours se met à jour tout seul ; la réponse en voix utilise des données fraîches.',
@@ -112,10 +111,9 @@ const fr: PartialTranslation<typeof ru> = {
         undo: 'Annuler',
         ask: 'que préparer pour le dîner ?',
         reply: '« Des pâtes aux légumes et au fromage — sans noix, Mia peut en manger. Envoyer la recette ? »',
-        homeTitle: 'La mémoire vit chez vous',
-        homeBody:
-            'Elle est conservée et triée sur l’enceinte ou l’ordinateur, pas dans le cloud de quelqu’un d’autre. Un modèle dans le cloud ne reçoit que ce qu’il faut pour répondre — vous pouvez le voir dans la fenêtre Mémoire. Pour ne rien envoyer du tout, choisissez un modèle sur l’ordinateur.',
-        homeNote: 'La mémoire est partagée par tous les personnages de la maison. Toute entrée peut être effacée — « oublie les noix ».',
+        homeTitle: 'La mémoire reste chez vous',
+        homeBody: 'Elle reste sur votre ordinateur, pas dans le cloud de quelqu’un d’autre. Un modèle sur internet ne reçoit que ce qu’il faut pour répondre.',
+        homeNote: 'Effacez-la en disant « oublie les noix ».',
     },
 
     links: {
@@ -148,7 +146,7 @@ const fr: PartialTranslation<typeof ru> = {
 
     phone: {
         widget: {
-            title: 'Le widget « Cours du dollar » est sur le bureau',
+            title: 'Le widget « Cours du dollar » est sur le Desk',
             body: 'Ensuite vous lui parlez : « quel est le cours maintenant ? », « ajoute l’euro », « agrandis-le ».',
             grey: '',
         },
@@ -165,7 +163,7 @@ const fr: PartialTranslation<typeof ru> = {
         memory: {
             title: 'Retenu',
             body: 'Ensuite, « que préparer pour le dîner ? » obtient une réponse sans noix.',
-            grey: 'La mémoire vit chez vous, sur l’enceinte ou l’ordinateur. Un modèle dans le cloud ne reçoit que le nécessaire pour répondre.',
+            grey: 'La mémoire reste à la maison, sur l’enceinte ou l’ordinateur. Un modèle dans le cloud ne reçoit que ce qu’il faut pour répondre.',
         },
         links: {
             title: 'Mia — fille',

@@ -1,0 +1,52 @@
+/* The onboarding's «Доступы» (screens/onb/access.tsx, decision 33): permissions at the left with drawings of the system's
+   windows, keys at the right, without scrolling at 1280 × 800; one column on a phone. The kit's colours (--k-*). */
+
+.oa { width: 100%; max-width: 1152px; display: flex; flex-direction: column; gap: 18px; }
+.oa-head { display: flex; flex-direction: column; gap: 6px; }
+.oa-head .h2, .oa-head .lead { margin: 0; }
+.oa-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; align-items: start; }
+.oa-col { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.oa-cap { margin: 0; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--k-sub); }
+.oa-note { margin: 0; color: var(--k-sub); }
+.oa-done { margin: 0; color: var(--k-accent-text); font-weight: 500; }
+.oa-all { align-self: flex-start; }
+
+/* The permission rows of the step are the kit's cards (PermissionRows with `pictures`). */
+.oa .perm-rows { gap: 10px; }
+.oa .perm-text b { font-weight: 500; }
+.oa .perm-why, .oa .perm-hint { color: var(--k-sub); }
+.oa .perm-ok { color: var(--k-accent-text); }
+
+/* A key card: its head, the keys, and the permission it needs inside it. */
+.oa-card { gap: 12px; }
+.oa-inner .perm-row.k-card { padding: 10px; background: var(--k-chip); box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+
+/* A key the other one holds: greyed, cannot be pressed, whose it is under its name. */
+.onb .oc-keycap.is-other { flex-direction: column; gap: 0; color: var(--k-sub); background: transparent; box-shadow: inset 0 0 0 1px var(--k-line); opacity: 0.6; cursor: not-allowed; }
+.onb .oc-keycap.is-other:hover { background: transparent; }
+.oa-keycap-name { white-space: nowrap; }
+.oa-keycap-at { font-size: 11px; line-height: 13px; font-weight: 500; white-space: nowrap; }
+
+/* The microphone's level check (Linux, or no row to ask). */
+.oa-mic { gap: 12px; }
+.oa-mic-row { display: flex; align-items: center; gap: 12px; }
+.oa-mic-text { flex: 1; min-width: 0; font-size: 14px; line-height: 20px; }
+.oa-mic-bar { position: relative; display: block; height: 6px; border-radius: var(--k-r-pill); background: var(--k-chip); overflow: hidden; }
+/* The level moves the fill with transform, not width: no layout on every frame. */
+.oa-mic-bar i { position: absolute; inset: 0; border-radius: inherit; background: var(--k-accent); transition: transform 0.08s linear; }
+
+/* «Звук» on «Доступы»: two compact rows, the microphone with its level under it and the speakers (owner, 19.12). */
+.oa-cap-next { margin-top: 8px; }
+.oa-sound { gap: 10px; padding: 14px 16px; }
+.oa-sound-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.oa-sound-glyph { display: grid; place-items: center; width: 20px; height: 20px; color: var(--k-sub); }
+.oa-sound-glyph svg { width: 20px; height: 20px; }
+.onb .oa-sound-select { min-width: 0; width: 100%; height: 36px; font-size: 14px; text-overflow: ellipsis; }
+.oa-sound-system { color: var(--k-sub); }
+.oa-sound-btn { min-width: 108px; justify-content: center; }
+.oa-sound .oa-mic-bar { height: 4px; margin-left: 30px; }
+.oa-sound-status { margin: 0; color: var(--k-sub); }
+
+@media (max-width: 860px) {
+    .oa-cols { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+}

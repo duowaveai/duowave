@@ -18,10 +18,9 @@ const fr: PartialTranslation<typeof ru> = {
     title: 'Paramètres',
     tabAccess: 'Accès',
     tabLook: 'Apparence',
-
-    deskTitle: 'Bureau',
+    deskTitle: 'Desk',
     shortcutsBar: 'Barre de raccourcis',
-    shortcutsBarAbout: 'icônes d’applications sur le bureau, à ouvrir en un geste',
+    shortcutsBarAbout: 'icônes d’applications sur le Desk, à ouvrir en un geste',
     shortcutsBarOnPhrase: 'montre les raccourcis',
     shortcutsBarOffPhrase: 'cache les raccourcis',
 
@@ -140,6 +139,13 @@ const fr: PartialTranslation<typeof ru> = {
     changeAction: 'Changer le mot de passe',
     signOut: 'Se déconnecter',
     signOutEverywhere: 'Se déconnecter partout',
+    tabPeople: 'Personnes',
+    tabOutside: 'Extérieur',
+    tabPermissions: 'Autorisations',
+    permissionsMissing: (n: number) => `Non autorisé : ${n}`,
+    passwordTitle: 'Mot de passe',
+    signOutTitle: 'Où vous êtes connecté',
+    signOutAbout: 'Le tableau de bord peut être ouvert sur vos autres appareils aussi. « Se déconnecter partout » le ferme sur tous d’un coup.',
     // «Home networks» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'Réseaux de la maison',
     homeNetworksAbout:

@@ -62,7 +62,9 @@ impl Bell {
 }
 
 /// The face as the test plays it: a timer's phrase gets its tool's call, by its words, and once the tool answered, the
-/// tool's words. «Чутьё»'s check of the answer reads the claim and backs it only with an ok receipt of a timer's call.
+/// tool's words — none when the tool's own line was said already (fix 4 of docs/plans/continuous-talk-b9-fixes.md: an
+/// act is told by its receipt's line, never in the face's words). «Чутьё»'s check of the answer reads the claim and
+/// backs it only with an ok receipt of a timer's call.
 fn face_with_timers(llm: &ChatStub) {
     llm.set_responder(|request| {
         if !offers_timers(request) {
@@ -70,7 +72,9 @@ fn face_with_timers(llm: &ChatStub) {
         }
         let messages = request["messages"].as_array().cloned().unwrap_or_default();
         if let Some(answer) = messages.last().filter(|message| message["role"] == "tool") {
-            return Some(Scripted::reply(answer["content"].as_str().unwrap_or_default()));
+            let content = answer["content"].as_str().unwrap_or_default();
+            let words = if content.contains("(said to the person already") { "" } else { content };
+            return Some(Scripted::reply(words));
         }
         let asked = fakes::agent_asked(request).to_lowercase();
         let call = if asked.contains("сколько осталось") {
@@ -122,8 +126,17 @@ async fn gateway_with_bell(llm: &ChatStub) -> (Gateway, String, Arc<Bell>) {
 }
 
 async fn said(gateway: &Gateway, admin: &str, text: &str) -> String {
-    let answered = message(gateway.post("/api/v1/talk").signed(admin).json(&json!({ "text": text })), StatusCode::OK);
-    answered.await["said"].as_str().unwrap_or_default().to_string()
+    answered(gateway, admin, text).await["said"].as_str().unwrap_or_default().to_string()
+}
+
+/// The answer as the chat shows it: a list stays in it, the voice says only its first line (dialog/voice_part.rs).
+async fn shown(gateway: &Gateway, admin: &str, text: &str) -> String {
+    let answer = answered(gateway, admin, text).await;
+    answer["written"].as_str().or(answer["said"].as_str()).unwrap_or_default().to_string()
+}
+
+async fn answered(gateway: &Gateway, admin: &str, text: &str) -> Value {
+    message(gateway.post("/api/v1/talk").signed(admin).json(&json!({ "text": text })), StatusCode::OK).await
 }
 
 /// «Сейчас»'s cards of the computer's timers, by section.
@@ -163,8 +176,8 @@ fn now_ms() -> u64 {
 }
 
 /// Finding 26 of the hand check of 09.12, the other half: «поставь таймер на три минуты» typed to the computer sets a
-/// timer the gateway keeps — no station is told —, the face says what the tool said, and its claim is backed by the
-/// call's ok receipt, so the check says nothing. «Сейчас» counts it down with «Отменить».
+/// timer the gateway keeps — no station is told —, and the tool's own line is said (fix 4): the face adds no words of
+/// its own, so the check has nothing to read. «Сейчас» counts it down with «Отменить».
 #[tokio::test]
 async fn a_timer_typed_to_the_computer_is_set_with_an_ok_receipt_and_counted_down_in_now() {
     let llm = ChatStub::start().await;
@@ -172,7 +185,7 @@ async fn a_timer_typed_to_the_computer_is_set_with_an_ok_receipt_and_counted_dow
     let (gateway, admin, bell) = gateway_with_bell(&llm).await;
 
     let answer = said(&gateway, &admin, "Поставь таймер на три минуты").await;
-    assert_eq!(answer, "Хорошо. 3 минуты. Отсчёт пошёл.", "the face says the tool's words, nothing taken back");
+    assert_eq!(answer, "Хорошо. 3 минуты. Отсчёт пошёл.", "the tool's own line, nothing taken back");
     let face =
         llm.requests().into_iter().find(|request| request["tools"].as_array().is_some_and(|tools| !tools.is_empty()));
     let face = face.expect("the face's round");
@@ -185,10 +198,8 @@ async fn a_timer_typed_to_the_computer_is_set_with_an_ok_receipt_and_counted_dow
         .collect();
     assert!(offered.iter().any(|name| name == "set_timer") && offered.iter().any(|name| name == "manage_timer"));
     assert!(!offered.iter().any(|name| name == "set_alarm"), "the computer's own hands only: {offered:?}");
-    let checked = llm.checked();
-    assert_eq!(checked.len(), 1, "the answer is checked once");
-    let prompt = checked[0]["messages"].to_string();
-    assert!(prompt.contains("- set_timer") && prompt.contains(": ok,"), "{prompt}");
+    // The act was told by its receipt's line and the face wrote nothing of its own: nothing for the check to read.
+    assert!(llm.checked().is_empty(), "no words of the face's own, no check");
 
     let kept = gateway.app.skills.timers.views(COMPUTER, None, now_ms());
     assert_eq!(kept.len(), 1, "{kept:?}");
@@ -229,7 +240,7 @@ async fn the_face_lists_the_computers_timers_and_cancels_one_by_its_name_and_a_c
     said(&gateway, &admin, "Поставь таймер на десять минут").await;
     assert_eq!(bell.last().len(), 2);
 
-    let left = said(&gateway, &admin, "Сколько осталось на таймере?").await;
+    let left = shown(&gateway, &admin, "Сколько осталось на таймере?").await;
     assert!(
         left.contains("The countdown timers here (2)") && left.contains("«чай»"),
         "the face gets every timer: {left}"

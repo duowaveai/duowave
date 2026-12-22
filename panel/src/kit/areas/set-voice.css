@@ -10,6 +10,12 @@
 .k-set-voice-wrap > .k-row-end { flex-wrap: wrap; }
 .k-set-voice-wrap > .k-row-main + .k-row-value { flex: none; }
 
+/* «Или напишите» of «Управление экраном» (owner, 19.12): the title, the field the whole width on its own line, the
+   buttons under it on the right. The row keeps its height while typing and while a button waits. */
+.k-row.k-set-command { flex-direction: column; align-items: stretch; gap: 8px; padding-top: 12px; padding-bottom: 12px; }
+.k-set-command > .k-input { width: 100%; min-width: 0; box-sizing: border-box; }
+.k-set-command-end { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+
 /* The talk key as the board draws it: a small mono key on the card colour. */
 .k-set-voice-key {
     display: inline-flex;
@@ -89,3 +95,150 @@
 /* A voice chip with its «Послушать» next to it (stage 10, item 4). */
 .k-set-voice-pair { display: inline-flex; align-items: center; gap: 2px; }
 .k-touch-trail { padding-left: 20px; display: grid; gap: 2px; }
+
+/* ScreenWave's page (docs/plans/screenwave-look.md, decision 6): the card on top with a small moving example, then the
+   folded sections, «Что можно на экране» first. Blue is the mode's own colour (decision 10). */
+.k-touch-card {
+    --touch-blue: rgb(92, 120, 255);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    overflow: hidden;
+    border-radius: var(--k-r-card);
+    background: var(--k-card);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--touch-blue) 35%, transparent);
+}
+.k-touch-card-main { display: grid; gap: 8px; padding: 16px 18px 18px; }
+.k-touch-card-title { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 20px; line-height: 26px; font-weight: 650; color: var(--k-text); }
+.k-touch-card-sub { margin: 0; font-size: 14px; line-height: 20px; color: var(--k-sub); }
+.k-touch-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+.k-touch-card-actions .k-btn-ghost { margin-left: auto; }
+
+/* The example: a dark little screen, the island at its top, a window with a button, the Dock, the ring. 6 s a loop:
+   the ring leaves the Dock's Mail, the island says the first step; it reaches the button, flashes, the second step. */
+.k-touch-example {
+    position: relative;
+    height: 132px;
+    overflow: hidden;
+    background: linear-gradient(160deg, #1d2333, #11141c);
+}
+.k-touch-example-island {
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    translate: -50% 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 236px;
+    height: 24px;
+    padding: 0 10px 0 4px;
+    border-radius: 12px;
+    background: #000;
+    box-shadow: inset 0 0 0 1.5px var(--touch-blue);
+    color: #f5f3f1;
+    font-size: 11px;
+    white-space: nowrap;
+}
+.k-touch-example-name { font-weight: 600; }
+.k-touch-example-steps { position: relative; flex: 1; height: 14px; color: rgba(245, 243, 241, 0.7); }
+.k-touch-example-steps > span { position: absolute; inset: 0 auto 0 0; line-height: 14px; animation: k-touch-step 6s infinite; }
+.k-touch-example-steps > .is-second { animation-name: k-touch-step-2; }
+.k-touch-example-window {
+    position: absolute;
+    left: 50%;
+    top: 40px;
+    translate: -50% 0;
+    width: 200px;
+    height: 54px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.92);
+}
+.k-touch-example-button { position: absolute; left: 12px; top: 12px; width: 64px; height: 18px; border-radius: 5px; background: #e4e7ef; }
+.k-touch-example-dock {
+    position: absolute;
+    left: 50%;
+    bottom: 6px;
+    translate: -50% 0;
+    display: flex;
+    gap: 6px;
+    padding: 4px 6px;
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.18);
+}
+.k-touch-example-dock > span { width: 16px; height: 16px; border-radius: 5px; background: rgba(255, 255, 255, 0.55); }
+.k-touch-example-dock > .is-mail { background: #5b9dff; }
+.k-touch-example-ring {
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    margin: -9px 0 0 -9px;
+    border-radius: 50%;
+    border: 2px solid var(--touch-blue);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.8), 0 0 8px var(--touch-blue);
+    left: calc(50% - 14px);
+    top: calc(100% - 22px);
+    animation: k-touch-ring 6s infinite;
+}
+.k-touch-example-label {
+    position: absolute;
+    left: 10px;
+    bottom: 8px;
+    color: rgba(255, 255, 255, 0.55);
+    font-size: 11px;
+}
+@keyframes k-touch-step {
+    0%, 45% { opacity: 1; }
+    50%, 95% { opacity: 0; }
+    100% { opacity: 1; }
+}
+@keyframes k-touch-step-2 {
+    0%, 45% { opacity: 0; }
+    50%, 95% { opacity: 1; }
+    100% { opacity: 0; }
+}
+@keyframes k-touch-ring {
+    0%, 12% { left: calc(50% - 14px); top: calc(100% - 22px); transform: scale(1); }
+    20% { transform: scale(0.75); }
+    26% { transform: scale(1); }
+    48% { left: calc(50% - 68px); top: 61px; transform: scale(1); }
+    52% { transform: scale(0.7); box-shadow: 0 0 0 1px #fff, 0 0 16px 4px var(--touch-blue); }
+    58%, 95% { left: calc(50% - 68px); top: 61px; transform: scale(1); }
+    100% { left: calc(50% - 14px); top: calc(100% - 22px); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .k-touch-example-steps > span, .k-touch-example-ring { animation: none; }
+    .k-touch-example-steps > .is-first { opacity: 0; }
+    .k-touch-example-ring { left: calc(50% - 68px); top: 61px; }
+}
+
+/* The folded sections below the card. */
+.k-touch-fold { display: grid; gap: 8px; }
+.k-touch-fold > summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 2px;
+    cursor: pointer;
+    list-style: none;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--k-text);
+}
+.k-touch-fold > summary::-webkit-details-marker { display: none; }
+.k-touch-fold > summary::before {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-right: 2px solid var(--k-sub);
+    border-bottom: 2px solid var(--k-sub);
+    rotate: -45deg;
+    transition: rotate 0.15s ease;
+}
+.k-touch-fold[open] > summary::before { rotate: 45deg; }
+
+/* The window of first steps (screens/touch-setup.tsx). */
+.k-touch-setup-step { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--k-sub); }
+.k-touch-setup-dots { display: inline-flex; gap: 6px; align-items: center; }
+.k-touch-setup-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--k-line); }
+.k-touch-setup-dot.is-done { background: rgb(92, 120, 255); opacity: 0.55; }
+.k-touch-setup-dot.is-now { background: rgb(92, 120, 255); }

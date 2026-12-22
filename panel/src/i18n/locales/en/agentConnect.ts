@@ -8,10 +8,8 @@ const en: Translation<typeof ru> = {
     address: 'Agent address',
     key: 'Key',
     whereTitle: 'Where to get the address and the key',
-    whereHermes:
-        'In Hermes, turn on the API server: API_SERVER_ENABLED=true and a key of at least 16 characters in API_SERVER_KEY. Then run hermes gateway. The address on this computer is http://127.0.0.1:8642.',
-    whereOpenclaw:
-        'In OpenClaw, turn on the entry for tasks with the setting gateway.http.endpoints.chatCompletions.enabled. The key is the OpenClaw gateway token.',
+    whereHermes: 'Turn on the API server and set a key of at least 16 characters, then run hermes gateway. The address on this computer is http://127.0.0.1:8642.',
+    whereOpenclaw: 'Turn on the entry for tasks. The key is the OpenClaw gateway token.',
     connect: 'Check and connect',
     checking: 'Checking…',
     speakTitle: 'So the agent can speak first too',
@@ -51,8 +49,8 @@ const en: Translation<typeof ru> = {
     },
     boxes: {
         title: 'Which machine',
-        hermes: 'Hermes',
-        hermesSub: 'The full agent with a browser. It runs dangerous commands only after your “yes”.',
+        hermes: 'Full agent',
+        hermesSub: 'With a browser. Risky commands run only after your yes.',
         light: 'Light agent',
         lightSub: 'Takes less storage and memory. Works by commands only.',
         ram: (size: string) => `RAM ${size}`,

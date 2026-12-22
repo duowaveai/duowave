@@ -33,6 +33,8 @@ const tl: PartialTranslation<typeof ru> = {
     keyPressSub: 'Pindutin ang Esc para kanselahin.',
     keyCancel: 'Kanselahin',
     keyDefault: (label: string) => `Bumalik sa ${label}`,
+    keyTalk: 'Ito ang key ng pag-uusap. Pumili ng ibang key.',
+    keyMoved: (talk: string, key: string) => `${talk} na ang key ng pag-uusap, kaya ang ${key} ang nakikinig ng dictation.`,
     keyTypes: (mac: boolean) =>
         mac
             ? 'Magdagdag ng ⌃, ⌥ o ⌘ sa key: kung hindi, magta-type ito sa field.'
@@ -52,6 +54,8 @@ const tl: PartialTranslation<typeof ru> = {
     languageHome: (name: string) => `Tulad sa Home (${name})`,
     languageHomeUnknown: 'Tulad sa Home',
     hearingTitle: 'Anong gumagawa ng recognition',
+    hearingTalk: 'Tulad sa talk',
+    hearingTalkSub: (cloud: boolean): string => (cloud ? 'Ang cloud ang nagre-recognize ngayon, tulad kapag kausap mo ang Deevi.' : 'Ang computer na ito ang nagre-recognize ngayon, tulad kapag kausap mo ang Deevi.'),
     hearingHome: 'Sa computer na ito, walang internet',
     hearingCloud: 'Sa cloud',
     hearingCloudChip: 'Sa internet',
@@ -61,7 +65,7 @@ const tl: PartialTranslation<typeof ru> = {
     whyNotReady: 'Dini-download o nilo-load pa ang Model ng recognition.',
     whyNoCloud: 'Walang naka-set up na cloud para sa recognition.',
     setUpCloud: 'I-set up ang cloud',
-    openHearing: 'Buksan ang “Voice and hearing”',
+    openHearing: 'Buksan ang “Talk at hearing”',
     neverFallsBack: 'Kung hindi marinig ng napili, sasabihin ng dictation iyon at hindi kusa na pupunta sa cloud.',
 
     micTitle: 'Microphone',

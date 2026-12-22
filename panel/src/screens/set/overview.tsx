@@ -4,7 +4,7 @@
 // `/api/v1/home/status`) with the button that fixes it.
 //
 // Hearing comes from the gateway's «Где сейчас» (`/api/v1/helpers` → `now`): the home's status has no hearing row
-// (docs/plans/one-interface-later.md, item 13). «Запускать при входе» is not shown until it has its route (item 3).
+// (docs/plans/one-interface-later.md, item 13). The two switches of this computer moved to «Дом» (screens/this-computer.tsx).
 
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
@@ -27,13 +27,14 @@ import { useHelpers } from '../../helpers';
 import { useHomeDevices, useOwnHealth, useThisDevice } from '../../home-devices';
 import { dotOf } from '../../home-model';
 import { tr } from '../../i18n';
-import { KAgent, KDevices, KMic, KModel, KPlug, KWave } from '../../kit/icons';
+import { openCube } from '../../shell/cube';
+import { KAgent, KCloud, KComputer, KDevices, KMic, KModel, KPlug, KSpeaker, KWave, type KIcon } from '../../kit/icons';
+import { ProviderIcon } from '../brain';
 import { Note, Row, Section, State, Tile, Toggle, type Tone } from '../../kit/parts';
 import { usePoll } from '../../poll';
 import { usePanel } from '../../shell/context';
 import { HomeStatusRows, useHomeStatus } from '../home-status';
 import { useVariants } from '../variants';
-import { SetPage } from './page';
 import '../../kit/areas/set-main.css';
 
 /** The state on the right of a row: a dot and its words, or plain grey words («подключено 3», «одно»). */
@@ -110,7 +111,7 @@ function modelValue(view: BrainView, status: HomeStatusView | null): ComponentCh
 }
 
 /** The built-in agent: in its own machine on this Mac; where it is now, as the gateway says. */
-function agentSaid(agent: OwnAgentStatus): Said {
+export function agentSaid(agent: OwnAgentStatus): Said {
     const t = tr.setMain;
     if (!agent.supported) return { sub: agent.whyNot ?? t.agentElsewhere, value: state('off', t.notHere) };
     const share = agent.total > 0 ? Math.round((agent.bytes / agent.total) * 100) : null;
@@ -143,7 +144,14 @@ function connectedOf(connectors: ConnectorView[] | null, servers: McpServer[] | 
     return names;
 }
 
-export function OverviewPage() {
+const OverviewWrap = ({ children }: { children: ComponentChildren }) => <div class="k-page">{children}</div>;
+const HomeSummaryWrap = ({ children }: { children: ComponentChildren }) => <>{children}</>;
+
+/**
+ * The summary: what needs a look, then hearing, thinking, voice, the agent, the connections and the devices. `place` —
+ * the top of «Дом» (docs/plans/simpler-hub.md, stage 4): without the agent and the devices, which «Дом» shows below.
+ */
+export function OverviewPage({ place = false }: { place?: boolean; children?: ComponentChildren }) {
     const panel = usePanel();
     const t = tr.setMain;
     const p = tr.one.pages;
@@ -161,12 +169,6 @@ export function OverviewPage() {
     const [connectors, setConnectors] = useState<ConnectorView[] | null>(null);
     const [servers, setServers] = useState<McpServer[] | null>(null);
     const [harnesses, setHarnesses] = useState<HarnessView[] | null>(null);
-    const [awake, setAwake] = useState<{ managed: boolean; keepAwake?: boolean } | null>(null);
-    const [awakeBusy, setAwakeBusy] = useState(false);
-    const [awakeError, setAwakeError] = useState<string | null>(null);
-    // «Запускать при входе» (stage 10, item 1): the app's own login item, shown only where the app manages it.
-    const [login, setLogin] = useState<{ managed: boolean; autostart?: boolean } | null>(null);
-    const [loginBusy, setLoginBusy] = useState(false);
 
     usePoll({
         on: seesStation,
@@ -202,10 +204,6 @@ export function OverviewPage() {
                 ),
             ]),
     });
-    // The switch of the desktop app: shown only where the app keeps the computer awake (`managed`).
-    usePoll({ read: () => api.desktopAwake().then(setAwake, () => setAwake({ managed: false })) });
-    // An older gateway has no such route (404): the row is not shown.
-    usePoll({ read: () => api.desktopAutostart().then(setLogin, () => setLogin({ managed: false })) });
 
     const giver = (ability: Ability) => helpers.view?.now.find((row) => row.ability === ability);
     // The gateway's «Где сейчас» is read (or will not be: an older gateway): no grey line for ever.
@@ -273,28 +271,12 @@ export function OverviewPage() {
             : t.count(list.length);
 
     const go = (page: string, item?: string) => () => panel.go('settings', page, item);
-    const toggleAwake = (on: boolean) => {
-        setAwakeBusy(true);
-        setAwakeError(null);
-        void api
-            .setDesktopAwake(on)
-            .then(setAwake)
-            .catch((e) => setAwakeError(problemOf(e)))
-            .finally(() => setAwakeBusy(false));
-    };
-    const toggleLogin = (on: boolean) => {
-        setLoginBusy(true);
-        setAwakeError(null);
-        void api
-            .setDesktopAutostart(on)
-            .then(setLogin)
-            .catch((e) => setAwakeError(problemOf(e)))
-            .finally(() => setLoginBusy(false));
-    };
     const agentNow = agent ? agentSaid(agent) : null;
 
+    // On «Дом» the page has no head of its own, and the agent and the devices have their sections below.
+    const Wrap = place ? HomeSummaryWrap : OverviewWrap;
     return (
-        <SetPage id="overview">
+        <Wrap>
             {home.view && (
                 <HomeStatusRows
                     view={home.view}
@@ -304,6 +286,53 @@ export function OverviewPage() {
                     look="kit"
                 />
             )}
+            {place ? (
+                // «Дом» as in the sketch (owner 18.12): what works, in one quiet line of chips, each with its state's dot.
+                // Owner 19.12: pictures, not lines. Each tile: the part's picture with its state's dot, its name, and where it
+                // works as a small picture and one word; the whole line is the tile's hint.
+                <div class="k-home-health" role="list" aria-label={tr.one.now}>
+                    {seesStation && (
+                        <HealthChip
+                            Icon={KMic}
+                            title={t.hearing}
+                            sub={hearingRow ? partSub(hearingRow, 'hearing', []) : ''}
+                            where={whereOf(hearingRow, 'hearing', station)}
+                            value={partValue(hearingRow, 'hearing', [])}
+                            onClick={go('talk', 'hearing')}
+                        />
+                    )}
+                    {seesStation && (
+                        <HealthChip
+                            Icon={KModel}
+                            title={p.thinking.title}
+                            sub={brain ? modelSub(brain) : ''}
+                            where={brain ? modelWhere(brain) : null}
+                            value={brain ? modelValue(brain, home.view) : undefined}
+                            onClick={go('thinking')}
+                        />
+                    )}
+                    {seesStation && (
+                        <HealthChip
+                            Icon={KWave}
+                            title={t.voice}
+                            sub={voiceRow ? partSub(voiceRow, 'voice', ['voice', 'characterVoice']) : ''}
+                            where={whereOf(voiceRow, 'voice', station)}
+                            value={partValue(voiceRow, 'voice', ['voice', 'characterVoice'])}
+                            onClick={go('persona')}
+                        />
+                    )}
+                    {seesConnectors && (
+                        <HealthChip
+                            Icon={KPlug}
+                            title={p.connections.title}
+                            sub={connectors ? (connected.length ? t.connectedCount(connected.length) : t.connectedZero) : ''}
+                            where={connectors ? { word: String(connected.length) } : null}
+                            value={connectors ? state(connected.length ? 'ok' : 'off', '') : undefined}
+                            onClick={() => openCube('mine')}
+                        />
+                    )}
+                </div>
+            ) : (
             <Section title={tr.one.now} group>
                 {seesStation && (
                     <Row
@@ -315,7 +344,7 @@ export function OverviewPage() {
                         title={t.hearing}
                         sub={hearingRow ? partSub(hearingRow, 'hearing', []) : helpersRead ? '' : waiting}
                         value={partValue(hearingRow, 'hearing', [])}
-                        onClick={go('voice', 'hearing')}
+                        onClick={go('talk', 'hearing')}
                     />
                 )}
                 {seesStation && (
@@ -325,10 +354,10 @@ export function OverviewPage() {
                                 <KModel size={16} />
                             </Tile>
                         }
-                        title={p.model.title}
+                        title={p.thinking.title}
                         sub={brain ? modelSub(brain) : brain === null ? '' : waiting}
                         value={brain ? modelValue(brain, home.view) : undefined}
-                        onClick={go('model')}
+                        onClick={go('thinking')}
                     />
                 )}
                 {seesStation && (
@@ -341,10 +370,10 @@ export function OverviewPage() {
                         title={t.voice}
                         sub={voiceRow ? partSub(voiceRow, 'voice', ['voice', 'characterVoice']) : helpersRead ? '' : waiting}
                         value={partValue(voiceRow, 'voice', ['voice', 'characterVoice'])}
-                        onClick={go('voice')}
+                        onClick={go('persona')}
                     />
                 )}
-                {seesConnectors && (
+                {seesConnectors && !place && (
                     <Row
                         icon={
                             <Tile>
@@ -370,7 +399,8 @@ export function OverviewPage() {
                         onClick={go('connections')}
                     />
                 )}
-                <Row
+                {!place && (
+                    <Row
                     icon={
                         <Tile>
                             <KDevices size={16} />
@@ -381,42 +411,71 @@ export function OverviewPage() {
                     value={devicesValue}
                     onClick={go('devices')}
                 />
+                )}
             </Section>
-            {(awake?.managed || login?.managed) && (
-                <Section title={tr.one.thisComputer} group>
-                    {login?.managed && (
-                        <Row
-                            title={t.launchAtLogin}
-                            sub={t.launchAtLoginSub}
-                            end={
-                                <Toggle
-                                    checked={login.autostart === true}
-                                    label={t.launchAtLogin}
-                                    busy={loginBusy}
-                                    disabled={!can('settings.edit')}
-                                    onChange={toggleLogin}
-                                />
-                            }
-                        />
-                    )}
-                    {awake?.managed && (
-                        <Row
-                            title={t.keepAwake}
-                            sub={t.keepAwakeSub}
-                            end={
-                                <Toggle
-                                    checked={awake.keepAwake !== false}
-                                    label={t.keepAwake}
-                                    busy={awakeBusy}
-                                    disabled={!can('settings.edit')}
-                                    onChange={toggleAwake}
-                                />
-                            }
-                        />
-                    )}
-                </Section>
             )}
-            {awakeError && <Note tone="danger">{awakeError}</Note>}
-        </SetPage>
+        </Wrap>
+    );
+}
+
+/** Where a part works, as a tile of «Дом» shows it: a small picture and one word. */
+interface Where {
+    mark?: ComponentChildren;
+    word: string;
+}
+
+/** Who hears or speaks now in a picture: this computer (or the speaker), a helper by its name, a cloud, Alice. */
+function whereOf(row: WhereRow | undefined, ability: 'hearing' | 'voice', station: boolean): Where | null {
+    const t = tr.setMain;
+    if (!row || row.by === 'none') return null;
+    switch (row.by) {
+        case 'here':
+            return { mark: station ? <KSpeaker size={13} /> : <KComputer size={13} />, word: t.whereHere };
+        case 'helper':
+            return { mark: <KComputer size={13} />, word: row.name ?? t.whereHelper };
+        case 'cloud':
+            return { mark: <KCloud size={13} />, word: row.name ?? t.whereCloud };
+        default:
+            return { mark: <KSpeaker size={13} />, word: ability === 'hearing' ? t.whereYandex : t.whereAlice };
+    }
+}
+
+/** The services the model comes from, as their marks; one service also by its name. */
+function modelWhere(view: BrainView): Where | null {
+    const { choice, providers } = view;
+    const used = [choice.fast, choice.smart ?? choice.fast]
+        .map((pick) => providers.find((provider) => provider.id === pick?.provider))
+        .filter((provider, i, all): provider is NonNullable<typeof provider> => !!provider && all.indexOf(provider) === i);
+    if (used.length === 0) return null;
+    return {
+        mark: (
+            <span class="k-home-chip-marks">
+                {used.map((provider) => (
+                    <ProviderIcon key={provider.id} brand={provider.brand} title={provider.title} />
+                ))}
+            </span>
+        ),
+        word: used.length === 1 ? used[0].title : '',
+    };
+}
+
+/** A tile of «Дом»: the part's picture with its state's dot, its name, where it works; a tap opens its page. */
+function HealthChip({ Icon, title, sub, where, value, onClick }: { Icon: KIcon; title: string; sub: string; where: Where | null; value: ComponentChildren; onClick: () => void }) {
+    return (
+        <button type="button" role="listitem" class="k-home-chip" title={sub ? `${title}: ${sub}` : title} aria-label={sub ? `${title}: ${sub}` : title} onClick={onClick}>
+            <span class="k-home-chip-pic">
+                <Icon size={18} />
+                <span class="k-home-chip-state">{value ?? <span class="k-dot is-off" />}</span>
+            </span>
+            <span class="k-home-chip-main">
+                <b>{title}</b>
+                {where && (
+                    <span class="k-home-chip-where">
+                        {where.mark}
+                        {where.word && <span>{where.word}</span>}
+                    </span>
+                )}
+            </span>
+        </button>
     );
 }

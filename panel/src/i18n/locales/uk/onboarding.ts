@@ -235,7 +235,7 @@ const uk: PartialTranslation<typeof ru> = {
     tryAboutComputer:
         'Затисніть ⌥ Пробіл і говоріть; відпустіть — DuoWave думає. Або салатова кнопка «Сказати» в доці. Торкніться фрази, щоб побачити, як це буде.',
     tryAgain: 'Ще раз',
-    wake: { station: 'слово колонки', computer: 'Deevi' },
+    wake: { station: 'слово колонки', computer: 'ДіВі' },
     demos: {
         widget: { say: 'зроби віджет із курсом долара', kind: 'віджет за хвилину' },
         game: { say: 'зроби гру — неонову змійку', kind: 'гра за описом' },

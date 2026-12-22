@@ -1,4 +1,4 @@
-// Texts: screens/desk.tsx, desk-widgets.tsx, desk-canvas.tsx.
+// Texts: screens/desk.tsx, desk-widgets.tsx, desk-grid.tsx.
 import { plural } from '../../format';
 import type { Translation } from '../../types';
 import type ru from '../ru/desk';
@@ -14,16 +14,17 @@ const en: Translation<typeof ru> = {
     shortcutOnDesk: 'Shortcut on the desk',
     shortcutOnDeskAbout: 'open it in one tap from home',
     quoted: (text) => `“${text}”`,
-    lockDesk: 'Lock the desk',
-    unlockDesk: 'Unlock the desk',
     rearrange: 'Rearrange',
+    editGrid: 'Edit',
+    hubTitle: 'Hub',
+    addWidget: 'Widget',
+    gridLabel: 'Widgets on the desk',
+    cellsTaken: 'These cells are taken.',
+    noRoom: 'Does not fit: the cells next to it are taken.',
+    narrowOrder: 'The window is narrow, so the widgets stand in order. Make it wider to move them.',
+    editDone: 'Done',
     turboShow: 'Show the Turbo card',
     turboHide: 'Hide the Turbo card — the dot by the speaker brings it back',
-    smaller: 'Smaller',
-    zoomReset: 'Zoom 100 %',
-    bigger: 'Bigger',
-    mapHidden: 'Desk map: there are widgets beyond the edge. Press where to go',
-    map: 'Desk map',
     historyAdminOnly: 'Only an administrator can see the speaker’s history.',
     askStation: 'Say something to the speaker — questions will show up here.',
     askDevice: 'Press “Talk” and ask something — questions will show up here.',
@@ -124,6 +125,8 @@ const en: Translation<typeof ru> = {
     teamEmpty: 'Agents and systems have done nothing here yet.',
     rulesEmpty: 'No rules yet.',
     filesEmpty: 'No files yet.',
+    askingEmpty: 'Nobody is waiting for an answer.',
+    goingEmpty: 'Nothing is going on now.',
     allFiles: 'All files',
     ruleSwitch: (title) => `Rule «${title}»`,
     awayShares: (parts) => `Shares of answers: ${parts}`,
@@ -141,6 +144,18 @@ const en: Translation<typeof ru> = {
     howCountedProject: 'A project\'s desk counts only the answers for this project: in its chat and in its works.',
     // An agent's card pinned on a desk (screens/pinned-card.tsx), before its title is read.
     pinnedTitle: 'Agent\'s card',
+    start: {
+        title: 'How you will talk',
+        lead: 'Pick one. You can add the other later.',
+        micTitle: 'This computer’s microphone',
+        micText: 'No speaker needed. Press “Say” and ask, and the answer plays in the computer’s voice.',
+        micButton: 'Talk with the microphone',
+        speakerTitle: 'Yandex Station',
+        speakerBefore: 'You need a station with root and SSH, as in the ',
+        speakerWiki: 'hackalice wiki',
+        speakerAfter: '. The wizard shows what it will change and asks first. Going back takes one button.',
+        speakerButton: 'Connect the speaker',
+    },
 };
 
 export default en;

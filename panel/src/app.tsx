@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { AccessCatalog, ApiError, Health, MovedGateway, SessionSnapshot, Station, UnsupportedEntry, api, can, sessionStore } from './api';
 import { noteAvailability } from './availability';
-import { language, tr } from './i18n';
+import { homeLanguage, language, tr } from './i18n';
 import { settingsPlace } from './builtin';
 import { useLive, useStationLive } from './live';
 import { Reach, isReachable, reachOf } from './presence';
@@ -10,30 +10,36 @@ import { AuthScreen } from './screens/auth';
 import { tripOfHome } from './screens/trip-of-home';
 import { SaySheet } from './screens/say';
 import { ConnectSheet } from './screens/connect';
-import { OPEN_ONBOARDING, Onboarding, onboardingPending } from './screens/onboarding';
+import { OPEN_ONBOARDING, Onboarding, onboardingPending, openOnboarding } from './screens/onboarding';
 import { SetupBanner, SetupSheet, StationsPicker, needsSetup } from './screens/stations';
 import { DebugState, PanelContext, PanelState } from './shell/context';
 import { Place, hashOf, lastPlace, normalizePlace, parsePlace, rememberPlace, writePlace } from './shell/links';
-import { AccountMenu } from './shell/account-menu';
 import { flushPanelMemory, loadPanelMemory } from './shell/memory';
+import { WorkshopEntryButton, pluginOfSection } from './shell/workshop-entry';
 import { SearchPalette, SearchPlace, searchPlaces, useSearchKey, useTalkKey } from './shell/search';
 import { useSections } from './shell/sections';
 import { homeWindowKey, roleOf } from './shell/role';
 import { noteHomeDevicesNews, notePluggedNews } from './home-devices';
 import { noteHomeJoinNews } from './home-join';
 import { JoinRequests } from './screens/home-join';
-import { OneShell, PanelDock, TopFace } from './shell/one-shell';
+import { OneShell, PanelDock, TopEnd, TopFace } from './shell/one-shell';
 import { TopTitle } from './kit/frame';
-import { KSearch } from './kit/icons';
-import { IconButton, Note } from './kit/parts';
-import { closeFace, openFace, useFace } from './face/state';
-import { FacePanel } from './screens/face-panel';
+import { Note } from './kit/parts';
+import { closeQuick, useFace } from './face/state';
 import { PersonaQuick } from './screens/persona-quick';
+import { CanWindow, LanguageWindow } from './screens/quick-settings';
+import { CubeWindow } from './screens/cube';
+import { WorkshopScreen } from './screens/workshop';
+import { FittingWindow, WorkshopWindow } from './screens/workshop-window';
+import { SettingsWindow } from './screens/set/window';
+import { ChatsDrawer } from './screens/projects';
+import { closeCube, openCube, useCube } from './shell/cube';
+import { closeChatsList, openChatsList, useChatsList } from './shell/chats-list';
+import { onSearchOpen } from './shell/search-open';
 import { DeviceWindowHost } from './screens/device-window';
 import { DeviceMark, HubAwayNotice, HubChatPage } from './shell/device-mark';
 import { SpeakerCard, useEarOf } from './screens/speaker-card';
 import { OwnPage } from './screens/helper-pc';
-import { AppsSwitch, appsShowsDesk } from './screens/apps';
 import { Boundary, Slot } from './shell/slot';
 import { useTheme } from './shell/theme';
 import { DIVI_DRAWING, drawingOf } from './stations';
@@ -60,16 +66,20 @@ import { CreationFlow } from './voice/flow';
 import { MagicPlaceFlow, noteMagicPlaceOpen } from './magicplace/open';
 import { STORE_TAB } from './magicplace/section';
 import { noteStoreChange } from './magicplace/state';
-import { micOn, toggleListening } from './voice/mic';
+import { pressTalkKey, releaseTalkKey } from './voice/phrase';
+import { beginCall } from './screens/call-panel';
 import { readAppVoice } from './voice/app-voice';
 import { useVoiceAction } from './voice/phrases';
 import { onTextToStation } from './voice/strip';
 import { ViaRefused } from './shell/station-window';
 import { leaving, mayLeave } from './shell/leave';
-import { ONBOARDING, OWN_PAGE, TOP_VIA, VIA, VIA_LINK, WINDOW } from './via';
+import { FLOAT, ONBOARDING, OWN_PAGE, TOP_VIA, VIA, VIA_LINK, WINDOW } from './via';
+import { noteScreenWidgets } from './float/floats';
+import { FloatPage, FloatWaits } from './float/page';
+import { DeskAlone } from './screens/apps';
 import { noteVoice, noteVoiceInput, useOnComputer } from './voice-input';
 import { noteDropped } from './chat/attach';
-import { goDesk, goPlace, narrow, notePlaceShown, noteTalkChange, noteTalkOpen, noteTalkPlace, onGoAsked, onPlaceAsked, onPlaceRequest } from './chat/state';
+import { goDesk, goPlace, notePlaceShown, noteTalkChange, noteTalkOpen, noteTalkPlace, onGoAsked, onPlaceAsked, onPlaceRequest } from './chat/state';
 import { noteDeskChange } from './shell/widgets';
 import { notePinnedCard } from './screens/pinned-card';
 import { windowKey as appWindowKey } from './window-key';
@@ -82,7 +92,7 @@ import { UpdateWindow } from './ui/update-window';
  */
 function useLeaveWhenNotHelping(): void {
     useEffect(() => {
-        if (!TOP_VIA || !VIA) return;
+        if (!TOP_VIA || !VIA || FLOAT) return;
         const check = async (): Promise<void> => {
             try {
                 const response = await fetch('/health', { headers: { Accept: 'application/json' } });
@@ -132,7 +142,12 @@ const isAdmin = (): boolean => can('plugins.manage') && sessionStore.get()?.role
 
 
 /** Разделы с ячейкой в доке; остальные голос открывает фразой «открой …» (OffDockPhrase). */
-const DOCK = new Set(['home', 'character', 'skills', 'settings']);
+const DOCK = new Set(['chat', 'tasks', 'desk', 'home', 'character', 'skills', 'settings']);
+/**
+ * Places whose tab is exactly what the address names, never a remembered one (docs/plans/simpler-hub.md, stage 2):
+ * `#/chat` is the general chat even after a project was open, `#/desk` the person's own desk.
+ */
+const EXACT = new Set(['chat', 'tasks', 'desk', 'home']);
 
 /** Голос открывает и разделы без ячейки в доке: «папки», «открой MagicPlace», «открой мастерскую». */
 function OffDockPhrase({ title, open }: { title: string; open: () => void }) {
@@ -165,10 +180,20 @@ export function App() {
      * Без ссылки — место, где пульт был в прошлый раз (окно приложения закрыли и открыли снова). Окна разделов и пульт
      * колонки во фрейме открываются своим.
      */
-    const [boot] = useState(() => parsePlace(location.hash) ?? (WINDOW || VIA || OWN_PAGE ? null : lastPlace()));
-    const [section, setSection] = useState(() => boot?.section ?? WINDOW ?? (VIA ? 'apps' : 'chat'));
-    /** The character's panel and its short setup (docs/plans/one-interface.md, stage 4). */
+    const [boot] = useState(() => {
+        const asked = parsePlace(location.hash) ?? (WINDOW || VIA || OWN_PAGE ? null : lastPlace());
+        // The cube is a window, not a place: its address opens it over the desk (shell/cube.ts).
+        if (asked?.section === 'cube') {
+            openCube(asked.tab, asked.item, asked.query);
+            return { section: 'desk', query: {} } as Place;
+        }
+        return asked;
+    });
+    const [section, setSection] = useState(() => boot?.section ?? WINDOW ?? (VIA ? 'desk' : 'chat'));
+    /** DiVi's quick settings and their windows (docs/plans/simpler-hub.md, H4). */
     const faceState = useFace();
+    const cube = useCube();
+    const chatsList = useChatsList();
     /** Вкладки внутри разделов: раздел помнит, где его оставили, а шиты дашборда ведут прямо к нужной. */
     const [tabs, setTabs] = useState<Record<string, string>>(() => (boot?.tab ? { [tabKey(boot.section, boot.query)]: boot.tab } : {}));
     /** Что открыто во вкладке по адресу (лист подключения, карточка персонажа) и параметры ссылки. */
@@ -194,6 +219,12 @@ export function App() {
      * Окно колонки у помощника просит их адресом `?onboarding` (via.ts): тогда они открыты с первой отрисовки.
      */
     const [firstRun, setFirstRun] = useState(false);
+    /**
+     * The panel's memory came from this home's gateway, or could not (shell/memory.ts): only then the first steps open
+     * and read their record. Before it the browser's copy may be another home's (owner, 19.12: a fresh home opened the
+     * steps in the middle).
+     */
+    const [memoryReady, setMemoryReady] = useState(false);
     const [onboardingOpen, setOnboardingOpen] = useState(ONBOARDING);
     const closeOnboarding = (): void => {
         setOnboardingOpen(false);
@@ -205,13 +236,32 @@ export function App() {
         setFirstRun(false);
         if (role.role !== 'helper') setOnboardingOpen(true);
     }, [firstRun, health]);
+    /** Closes the window over the place (settings, the workshop, a fitting); set each drawing, below. */
+    const closeWindowRef = useRef<() => void>(() => undefined);
     useEffect(() => {
-        const open = () => setOnboardingOpen(true);
+        // «Пройти первые шаги» in the settings window (owner, 19.12): the steps open in front, the window goes.
+        const open = () => {
+            setOnboardingOpen(true);
+            closeWindowRef.current();
+        };
         window.addEventListener(OPEN_ONBOARDING, open);
         return () => window.removeEventListener(OPEN_ONBOARDING, open);
     }, []);
     useEffect(() => {
-        if (auth === 'ok' && !VIA && !OWN_PAGE && onboardingPending()) setOnboardingOpen(true);
+        if (!FLOAT && auth === 'ok' && memoryReady && !VIA && !OWN_PAGE && onboardingPending()) setOnboardingOpen(true);
+    }, [auth, memoryReady]);
+    // `#/onboarding` (docs/plans/simpler-hub.md, stage 6f): the first steps again, as «Вид» → «Пройти первые шаги ещё
+    // раз» opens them. The address goes back to the desk underneath.
+    useEffect(() => {
+        if (auth !== 'ok' || VIA || OWN_PAGE || FLOAT) return;
+        const check = () => {
+            if (!/^#\/?onboarding\/?$/.test(location.hash)) return;
+            history.replaceState(history.state, '', `${location.pathname}${location.search}#/home`);
+            if (can('settings.edit')) openOnboarding();
+        };
+        check();
+        window.addEventListener('hashchange', check);
+        return () => window.removeEventListener('hashchange', check);
     }, [auth]);
     /** Колонки, которые ждут шлюз на прежнем порту этого компьютера, и та, что переподключают по «Переподключить». */
     const [moved, setMoved] = useState<MovedGateway[]>([]);
@@ -230,15 +280,20 @@ export function App() {
     const [searchOpen, setSearchOpen] = useState(false);
     useSearchKey(() => setSearchOpen(true));
     // ⌥Пробел — «Сказать»: только вошедшему и не во фрейме страницы компьютера.
-    useTalkKey(() => auth === 'ok' && !OWN_PAGE && toggleListening());
+    // Коротко — звонок, держать — одна фраза, как по рации.
+    const talkKeyHere = auth === 'ok' && !OWN_PAGE && !FLOAT;
+    useTalkKey(
+        () => talkKeyHere && pressTalkKey(),
+        (heldMs) => talkKeyHere && releaseTalkKey(heldMs, beginCall),
+    );
     // Клавиша «Сказать» из любой программы без уха приложения (режим «Колонка»): приложение вызвало окно и зовёт
     // микрофон пульта (desktop/src-tauri/src/hotkey.rs); отпустили после удержания — мысль кончилась.
     useEffect(() => {
         const onKey = (event: Event) => {
             const detail = (event as CustomEvent<{ what?: string; heldMs?: number }>).detail;
-            if (auth !== 'ok' || OWN_PAGE) return;
-            if (detail?.what === 'press') toggleListening();
-            else if (detail?.what === 'release' && (detail.heldMs ?? 0) >= 600 && micOn()) toggleListening();
+            if (auth !== 'ok' || OWN_PAGE || FLOAT) return;
+            if (detail?.what === 'press') pressTalkKey();
+            else if (detail?.what === 'release') releaseTalkKey(detail.heldMs ?? 0, beginCall);
         };
         window.addEventListener('duowave:talk-key', onKey);
         return () => window.removeEventListener('duowave:talk-key', onKey);
@@ -281,6 +336,8 @@ export function App() {
         noteTalkPlace(name, subject);
         // A project's desk written in another panel: read it again (shell/widgets.ts).
         noteDeskChange(name, subject, change);
+        // Desk widgets on this computer's screen: the desk's «Установить на рабочий стол» or «Убрать с рабочего стола» (float/floats.ts).
+        noteScreenWidgets(name);
         // An agent's card pinned on a desk, updated or deleted: read it again (screens/pinned-card.tsx).
         notePinnedCard(name, subject);
         // «Показать» и «Открыть» в пилюле: окно открылось, пульт идёт в чат у карточки дела или туда, где окно инструмента.
@@ -304,7 +361,7 @@ export function App() {
         if (auth !== 'ok' || !can('settings.edit')) return;
         void api
             .language()
-            .then((answer) => (answer.language ? undefined : api.setLanguage(language())))
+            .then((answer) => (answer.language ? undefined : api.setLanguage(homeLanguage())))
             .catch(() => undefined);
     }, [auth]);
     /** Когда пульт последний раз читал, что где доступно: перечитывает при каждой перемене на шлюзе и раз в минуту. */
@@ -389,7 +446,12 @@ export function App() {
     // устройстве что-то поменяли (место в «Папках», слой разработчика).
     useEffect(() => {
         if (auth !== 'ok') return;
-        void loadPanelMemory();
+        // A gateway that does not answer holds nothing up for long: the copy stands in after a few seconds.
+        const late = window.setTimeout(() => setMemoryReady(true), 4000);
+        void loadPanelMemory().finally(() => {
+            window.clearTimeout(late);
+            setMemoryReady(true);
+        });
         const back = () => document.visibilityState === 'visible' && void loadPanelMemory();
         document.addEventListener('visibilitychange', back);
         return () => document.removeEventListener('visibilitychange', back);
@@ -475,6 +537,9 @@ export function App() {
     const sections = useSections();
     // Раздел, которого этому входу не видно (или его плагин выключили), — первый из видных.
     const active = sections.find((entry) => entry.id === section) ?? sections[0];
+    // The place the settings' window stands over: the last one that was not the settings (the home when the settings
+    // were opened first, by their address).
+    const behind = useRef<Place>({ section: 'home', query: {} });
     // Её перемены — на её шине: «добавь молоко», сказанное ей, шина компьютера не услышит. Её канал шлюз компьютера
     // пересказывает по сокету этой страницы (live.ts, gateway/src/placement/relay.rs) — своего потока к колонке у
     // страницы нет, и у окна колонки тоже: прежде их было по два на вкладку, и браузер, давая адресу шесть соединений
@@ -531,10 +596,13 @@ export function App() {
     };
     /** Встать туда, куда ведёт место: раздел, его вкладка, открытое во вкладке. Адрес не трогает. */
     const settle = (place: Place): void => {
+        // The cube's address opens its window over the place where the person is.
+        if (place.section === 'cube') return openCube(place.tab, place.item, place.query);
         const tab = place.tab;
         const key = tabKey(place.section, place.query);
         setSection(place.section);
         if (tab) setTabs((old) => (old[key] === tab ? old : { ...old, [key]: tab }));
+        else if (EXACT.has(place.section)) setTabs((old) => (key in old ? Object.fromEntries(Object.entries(old).filter(([name]) => name !== key)) : old));
         setOpened({ item: tab ? place.item : undefined, query: place.query });
     };
     // Назад и вперёд браузера, ссылка, вставленная в адрес открытого пульта: пульт идёт за адресом.
@@ -554,24 +622,23 @@ export function App() {
     // Где пульт сейчас: с этого места он откроется в следующий раз. Пишется после входа (до него раздел — тот, куда
     // ведёт ссылка); окна разделов и пульт колонки во фрейме своё место не пишут.
     useEffect(() => {
-        if (auth !== 'ok' || WINDOW || VIA || OWN_PAGE) return;
+        if (auth !== 'ok' || WINDOW || VIA || OWN_PAGE || FLOAT) return;
         rememberPlace({ section, tab: tabs[tabKey(section, opened.query)], item: opened.item, query: opened.query });
     }, [auth, section, tabs, opened]);
     /** Перейти и записать адрес: новый шаг истории или замена текущего. */
     const navigate = (raw: Place, replace = false): void => {
         const place = normalizePlace(raw);
         settle(place);
-        writePlace(place, replace);
+        if (place.section !== 'cube') writePlace(place, replace);
     };
     /**
      * В раздел, а если названа вкладка — сразу на неё, а если элемент — сразу к нему. Несохранённое в открытом
      * (мастерская) сначала спрашивает: закрыть окно, выбрать раздел в доке — всё идёт сюда (shell/leave.ts).
      */
     const go = (next: string, tab?: string, item?: string, query: Record<string, string> = {}): void => {
-        // «Работы» without a work: the character's panel over the place where the person is.
-        if (next === 'works' && !tab) return openFace('works');
-        // On a phone the character's panel covers the place: going somewhere closes it.
-        if (narrow()) closeFace();
+        // Going somewhere closes the quick settings, and the ☰ list where it covers the place.
+        closeQuick();
+        closeChatsList();
         // Прежнее имя раздела («Мозг», «Дом», «Журнал») — сразу на его новое место (shell/links.ts).
         const named = normalizePlace({ section: next, tab, item, query });
         // The workshop of this computer in a frame of the home's window (`?own=workshop`) draws no places: a move from
@@ -584,16 +651,26 @@ export function App() {
                 // another origin: the move stays here
             }
         }
+        // A widget on the screen draws no places: the app's main window opens it («Играть» — the game's window).
+        if (FLOAT) {
+            void api.floatGo(hashOf(named)).catch(() => {});
+            return;
+        }
         // Пустая вкладка — раздел как есть, без запомненной (док открывает «Настройки» списком на телефоне).
-        const remembered = tab === '' ? undefined : tabs[tabKey(named.section, query)];
+        const remembered = tab === '' || EXACT.has(named.section) ? undefined : tabs[tabKey(named.section, query)];
         const place: Place = { section: named.section, tab: named.tab ?? remembered, item: named.tab ? named.item : undefined, query };
         // Пустая вкладка и забывает запомненную: иначе раздел строился бы по ней же (link.tab) — «Все работы» открывали
         // последнюю открытую работу, а не список (замечание 6 теста 19.11).
         const key = tabKey(named.section, query);
         const arrive = (): void => {
+            // A place, a page or the workshop from inside the cube's window leaves the cube (owner 19.12: «Сделать
+            // своё» opened the chat behind the window that stayed).
+            closeCube();
             if (tab === '') setTabs((old) => (key in old ? Object.fromEntries(Object.entries(old).filter(([name]) => name !== key)) : old));
             navigate(place);
         };
+        // The cube is a window over the place: nothing to leave.
+        if (named.section === 'cube') return navigate(place);
         if (!leaving()) return arrive();
         void mayLeave().then((ok) => ok && arrive());
     };
@@ -611,12 +688,12 @@ export function App() {
     // Турбо центра-компьютера по связи (этап 7 плана home-setup-flow) — так же, в окно центра, пока связь с ним есть.
     const windowKey = homeWindowKey(role);
     useEffect(() => {
-        if (VIA || OWN_PAGE || auth !== 'ok' || !windowKey) return;
+        if (VIA || OWN_PAGE || FLOAT || auth !== 'ok' || !windowKey || !memoryReady) return;
         if (onboardingOpen || onboardingPending()) return;
         // Сначала память пульта: «шаги пройдены» только что записаны и ещё ждут отправки (shell/memory.ts).
         const station = encodeURIComponent(windowKey);
         void flushPanelMemory().then(() => location.replace(`${location.pathname}?via=${station}${location.hash}`));
-    }, [auth, windowKey, onboardingOpen]);
+    }, [auth, windowKey, onboardingOpen, memoryReady]);
     useLeaveWhenNotHelping();
     // A second computer (docs/plans/one-interface-devices.md, D7): the whole home through the pass, in the same shell.
     const second = !!VIA || role.role === 'helper';
@@ -629,18 +706,23 @@ export function App() {
     const linkTab = tabs[tabKey(section, opened.query)];
     // Where the panel is now: the chat, a project, the desk (chat/state.ts mirrors the address for the voice and cards).
     useEffect(() => {
-        const shown = section === 'chat' ? 'chat' : section === 'projects' ? 'projects' : section === 'apps' && appsShowsDesk(linkTab) ? 'desk' : null;
-        notePlaceShown(shown, section === 'projects' ? (linkTab ?? null) : shown === 'desk' ? (opened.item ?? null) : null);
-    }, [section, linkTab, opened.item]);
+        // A project's chat is `#/chat/<id>`: for the voice and the cards it is still «a project shown».
+        const shown = section === 'chat' ? (linkTab ? 'projects' : 'chat') : section === 'desk' ? 'desk' : null;
+        notePlaceShown(shown, shown === 'chat' ? null : (linkTab ?? null));
+    }, [section, linkTab]);
     // A place asked by a phrase, a card or a button (chat/state.ts): the router moves there.
     const goRef = useRef(go);
     goRef.current = go;
     useEffect(
         () =>
             onPlaceRequest((to, project) => {
-                if (to === 'chat') goRef.current('chat');
-                else if (to === 'projects') goRef.current('projects', project ?? '');
-                else goRef.current('apps', 'desk', project ?? undefined);
+                if (to === 'chat') goRef.current('chat', '');
+                else if (to === 'projects' && project) goRef.current('chat', project);
+                else if (to === 'projects') {
+                    // «Проекты» without one: the general chat with the ☰ list open.
+                    goRef.current('chat', '');
+                    openChatsList();
+                } else goRef.current('desk', project ?? '');
             }),
         [],
     );
@@ -650,20 +732,18 @@ export function App() {
     useEffect(
         () =>
             onGoAsked((section, tab) => {
-                if (section === 'works') goRef.current('works');
+                if (section === 'works') goRef.current('tasks', '');
                 else if (section === 'workshop') goRef.current('apps', 'workshop');
                 else goRef.current('settings', tab);
             }),
         [],
     );
-    // «Работы» without a work (`#/works`): the character's panel over the chat.
-    useEffect(() => {
-        if (section !== 'works' || linkTab) return;
-        openFace('works');
-        navigate({ section: 'chat', query: {} }, true);
-    }, [section, linkTab]);
+    // «Найти» of the ☰ list opens the search's window (H3).
+    useEffect(() => onSearchOpen(() => setSearchOpen(true)), []);
 
     if (auth === 'setup' || auth === 'login') {
+        // A widget's window asks no sign-in: the sign-in is the main window's, and this one shares it.
+        if (FLOAT) return <FloatWaits signIn />;
         // Окно колонки у помощника вход не спрашивает: вход — у пульта компьютера; окно говорит, почему колонка не пустила.
         if (VIA) return <ViaRefused setup={auth === 'setup'} top={TOP_VIA} />;
         return (
@@ -684,10 +764,15 @@ export function App() {
             />
         );
     }
-    if (auth === 'loading') return <div class="screen" />;
-    if (earOf) return <SpeakerCard earOf={earOf} health={health} />;
+    if (auth === 'loading') return FLOAT ? <FloatWaits signIn={false} /> : <div class="screen" />;
+    if (earOf && !FLOAT) return <SpeakerCard earOf={earOf} health={health} />;
 
     const link: Place = { section, tab: tabs[tabKey(section, opened.query)], item: opened.item, query: opened.query };
+    // «Мастерская» is a window over the place, as «Настройки» (owner 19.12); in a frame of the hub it stays a page.
+    const workshopOpen = section === 'apps' && link.tab === 'workshop' && !TOP_VIA && isAdmin();
+    // «Примерка» too (owner 19.12): the built widget is offered over the place, its desk seen around the window.
+    const fittingOpen = section === 'fitting' && !TOP_VIA;
+    if (section !== 'settings' && !workshopOpen && !fittingOpen && sections.some((entry) => entry.id === section)) behind.current = { section, tab: link.tab, item: link.item, query: link.query };
     const panel: PanelState = {
         section,
         go,
@@ -755,10 +840,26 @@ export function App() {
     };
     // The workshop of this computer inside the home's window (`?own=workshop`, docs/plans/desk.md, stage 4): drafts are
     // written here and installed into the home. The one page of this computer still shown in a frame.
+    // A desk widget on the computer's screen (float/page.tsx): only it, without the dock and the top bar.
+    if (FLOAT)
+        return (
+            <PanelContext.Provider value={panel}>
+                <FloatPage widget={FLOAT} />
+            </PanelContext.Provider>
+        );
     if (OWN_PAGE)
         return (
             <PanelContext.Provider value={panel}>
                 <OwnPage page={OWN_PAGE} />
+            </PanelContext.Provider>
+        );
+    // The desk alone (`#/apps/desk?only=desk`, docs/plans/desk-widgets.md, «Desk only»): the phone apps' desk, the grid
+    // only, with no top bar, dock, side list, banners or mic. The mark rides in the address of the place, not of the
+    // page: the apps keep one page and move it by its address, so a link out of a widget opens the whole panel.
+    if (section === 'desk' && opened.query.only === 'desk')
+        return (
+            <PanelContext.Provider value={panel}>
+                <DeskAlone />
             </PanelContext.Provider>
         );
     const places: SearchPlace[] = searchPlaces(role.role === 'helper', health?.placement?.role === 'station');
@@ -789,7 +890,7 @@ export function App() {
             {/* Голос ждёт решения владельца — вопрос с любого экрана (voice/pending-voice.tsx). */}
             {auth === 'ok' && <VoiceWaitingRunner />}
             {auth === 'ok' && <ConsentSheet />}
-            {auth === 'ok' && onboardingOpen && !VIA && !OWN_PAGE && <Onboarding onClose={closeOnboarding} />}
+            {auth === 'ok' && memoryReady && onboardingOpen && !VIA && !OWN_PAGE && <Onboarding onClose={closeOnboarding} />}
             {pickerOpen && (
                 <StationsPicker
                     stations={stations}
@@ -860,40 +961,45 @@ export function App() {
             {isAdmin() && <OffDockPhrase title={tr.core.workshop} open={() => go('skills', 'workshop')} />}
         </>
     );
-    const account = (
-        <AccountMenu
-            onLook={() => go('settings', 'look')}
-            onAccess={() => go('settings', 'access')}
-            onSignOut={signOut}
-        />
-    );
-
+    // «Настройки» are a window over the place where the person was (owner 18.12): that place stays drawn under it, as
+    // it was, and the cross leads back there.
+    const settingsOpen = section === 'settings';
+    const under = settingsOpen || workshopOpen || fittingOpen ? behind.current : null;
+    const place = under?.section ?? section;
+    const placeLink = under ?? link;
+    const placeActive = under ? (sections.find((entry) => entry.id === under.section) ?? sections[0]) : active;
+    const placePanel: PanelState = under ? { ...panel, section: under.section, link: under } : panel;
+    closeWindowRef.current = () => {
+        if (under) go(under.section, under.tab ?? '', under.item, under.query);
+    };
     // The one interface (docs/plans/one-interface.md): the character on top, the place, the dock.
-    const desk = section === 'apps' && appsShowsDesk(link.tab);
-    // On a second computer whose hub's chat does not come through the pass, «Чат» and «Проекты» say that the talk goes on
-    // at the hub (the owner's decision 5).
-    const onHub = second && !hubChat && (section === 'chat' || section === 'projects');
-    const talking = !onHub && (section === 'chat' || section === 'projects');
-    const title =
-        section === 'chat' ? tr.one.generalChat : section === 'settings' ? tr.one.settings : section === 'projects' ? tr.one.projects : (active?.title ?? '');
-    const own = section === 'chat' || section === 'projects' || section === 'apps' || section === 'settings';
+    const desk = place === 'desk';
+    // On a second computer whose hub's chat does not come through the pass, «Чат» says that the talk goes on at the hub
+    // (the owner's decision 5).
+    const onHub = second && !hubChat && place === 'chat';
+    // A task's page in «Задачи» is a talk too: it scrolls itself.
+    const talking = !onHub && (place === 'chat' || (place === 'tasks' && !!placeLink.tab?.startsWith('w-')));
+    const title = place === 'chat' ? tr.one.generalChat : (placeActive?.title ?? '');
+    const own = place === 'chat' || place === 'tasks' || place === 'desk' || place === 'home' || place === 'apps';
     return (
         <PanelContext.Provider value={panel}>
             {phrases}
+            <PanelContext.Provider value={placePanel}>
             <OneShell
-                start={section === 'apps' ? <AppsSwitch /> : <TopTitle>{title}</TopTitle>}
+                start={<TopTitle>{title}</TopTitle>}
                 face={<TopFace />}
                 extras={
                     <>
                         {/* How an install or a voice goes, by the search: a press opens its window again (owner's hand
                             check 01.12, as before the one interface). */}
                         <InstallPill place="top" />
+                        {/* An app's own page: a pencil to its workshop (owner 19.12). */}
+                        {!own && <WorkshopEntryButton plugin={pluginOfSection(placeActive?.id)} />}
                         {second && <DeviceMark />}
                         <Slot name="header.actions" />
                     </>
                 }
-                search={<IconButton label={tr.core.searchLabel} title={tr.core.searchTitle} icon={KSearch} onClick={() => setSearchOpen(true)} />}
-                account={account}
+                end={<TopEnd />}
                 notice={
                     <>
                         {offline && !second && <Note tone="warn">{tr.core.gatewayDown}</Note>}
@@ -904,27 +1010,52 @@ export function App() {
                 }
                 dock={<PanelDock />}
                 ownScroll={talking || desk}
-                // The character's panel slides in over every place, the rest dimmed.
-                floating={faceState.open && <FacePanel />}
+                // The ☰ list slides in from the left over every place, the rest dimmed.
+                floating={chatsList.open && <ChatsDrawer />}
             >
                 {onHub ? (
                     <HubChatPage />
                 ) : (
-                    active &&
+                    placeActive &&
                     (own ? (
-                        <Boundary key={active.id} name={`раздел ${active.id}`} fallback={<SectionFailed title={active.title} />}>
-                            <active.Screen />
+                        <Boundary key={placeActive.id} name={`раздел ${placeActive.id}`} fallback={<SectionFailed title={placeActive.title} />}>
+                            <placeActive.Screen />
                         </Boundary>
                     ) : (
                         <div class="k-place">
-                            <Boundary key={active.id} name={`раздел ${active.id}`} fallback={<SectionFailed title={active.title} />}>
-                                <active.Screen />
+                            <Boundary key={placeActive.id} name={`раздел ${placeActive.id}`} fallback={<SectionFailed title={placeActive.title} />}>
+                                <placeActive.Screen />
                             </Boundary>
                         </div>
                     ))
                 )}
             </OneShell>
-            {faceState.persona && <PersonaQuick />}
+            </PanelContext.Provider>
+            {settingsOpen && under && active && (
+                <SettingsWindow onClose={() => go(under.section, under.tab ?? '', under.item, under.query)}>
+                    <Boundary key={active.id} name={`раздел ${active.id}`} fallback={<SectionFailed title={active.title} />}>
+                        <active.Screen />
+                    </Boundary>
+                </SettingsWindow>
+            )}
+            {workshopOpen && under && (
+                <WorkshopWindow onClose={() => go(under.section, under.tab ?? '', under.item, under.query)}>
+                    <Boundary key="workshop" name="мастерская" fallback={<SectionFailed title={tr.workshop.title} />}>
+                        <WorkshopScreen />
+                    </Boundary>
+                </WorkshopWindow>
+            )}
+            {fittingOpen && under && active && (
+                <FittingWindow onClose={() => go(under.section, under.tab ?? '', under.item, under.query)}>
+                    <Boundary key={`fitting-${link.tab ?? ''}`} name="примерка" fallback={<SectionFailed title={active.title} />}>
+                        <active.Screen />
+                    </Boundary>
+                </FittingWindow>
+            )}
+            {faceState.persona && <PersonaQuick part={faceState.persona === 'all' ? undefined : faceState.persona} />}
+            {faceState.language && <LanguageWindow />}
+            {faceState.can && <CanWindow />}
+            {cube.open && <CubeWindow />}
             {/* A device's window over any place (docs/plans/one-interface-devices.md, D3). */}
             <DeviceWindowHost />
             {/* How an update goes, over everything: what came down, then the install and the restart. */}

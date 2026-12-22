@@ -24,24 +24,47 @@ const TAB_ALIASES: Record<string, Record<string, string>> = {
     mind: { character: 'characters', persona: 'characters' },
 };
 
+/** A connection of «Мои»: the cube, and its card or window when one is named (`#/cube/mine/connection:<key>`). */
+const connection = (item: string | undefined): [string, string | undefined, string | undefined] => ['cube', 'mine', item ? `connection:${item}` : undefined];
+
 /**
- * Moved places (docs/plans/one-interface.md, stage 2). The panel has four places in the dock — «Чат», «Проекты»,
- * «Приложения» (`#/apps/desk`, `#/apps/list`, `#/apps/catalog/<id>`) and «Настройки» (`#/settings/<page>/<item>`) —
- * and link-only sections (`#/works/<id>`, `#/folders`, `#/fitting/<id>`). Every address the panel ever had keeps
- * leading somewhere: the site of the catalog, notices, the search and old bookmarks open the panel by address.
+ * Moved places (docs/plans/simpler-hub.md, stage 2). The dock has «Чат» (`#/chat`, a project's chat `#/chat/<id>`),
+ * «Задачи» (`#/tasks`, a task `#/tasks/w-<work>`, a work `#/tasks/<work>`) and «Стол» (`#/desk`, a project's desk
+ * `#/desk/<id>`); beside it «Дом» (`#/home`). Settings are `#/settings/<page>/<item>`. The cube is a window, not a
+ * place: `#/cube/mine/<id>` and `#/cube/catalog/<id>` open it over the place where the person is (app.tsx). The workshop
+ * and the tabs apps put in stay link-only (`#/apps/workshop/<draft>`, `#/apps/ext/<tab>`), with `#/folders` and
+ * `#/fitting/<id>`. Every address the panel ever had keeps leading somewhere: the site of the catalog, notices, the
+ * search and old bookmarks open the panel by address.
  */
 function moved(section: string, tab: string | undefined, item: string | undefined, query: Record<string, string>): [string, string | undefined, string | undefined] {
     switch (section) {
         case 'home':
+            // «Дом» (stage 4): a device's window is `#/home/devices/<id>`, «Добавить устройство» `#/home/devices/add`.
+            return tab === 'devices' ? ['home', 'devices', item] : ['home', undefined, undefined];
         case 'desk':
-            return ['apps', 'desk', undefined];
+            return ['desk', tab, undefined];
+        case 'apps':
+            // «Приложения» before the cube: the desk is a place of its own, the list and the catalog open the cube.
+            if (!tab || tab === 'desk') return ['desk', tab === 'desk' ? item : undefined, undefined];
+            // «Расписание» was a window of the list until 22.12: it is on «Время и расписание».
+            if (tab === 'list' && 'schedule' in query) return ['settings', 'time', undefined];
+            if (tab === 'list') return ['cube', 'mine', item];
+            if (tab === 'catalog') return ['cube', 'catalog', item];
+            return ['apps', tab, item];
+        case 'projects':
+            // Projects are chats now; a task (`w-<work>`) is a page of «Задачи».
+            if (tab?.startsWith('w-')) return ['tasks', tab, undefined];
+            return ['chat', tab || undefined, undefined];
+        case 'works':
+            // A work's page is in «Задачи»; its tab (`#/works/<id>/journal`) stays the item.
+            return ['tasks', tab || undefined, tab ? item : undefined];
         case 'mind':
             // «Кто отвечает»: the table «Что умеет колонка» stands on the speaker's page.
-            if (tab === 'routes') return ['settings', 'devices', undefined];
+            if (tab === 'routes') return ['home', 'devices', undefined];
             // «Установить в свой шлюз» on the catalog's site (`#/mind/characters/<id>?install`): the catalog, at this character.
-            if (tab === 'characters' && item && 'install' in query) return ['apps', 'catalog', item];
+            if (tab === 'characters' && item && 'install' in query) return ['cube', 'catalog', item];
             if (tab === 'brain') return ['settings', 'model', item];
-            if (tab === 'voice') return ['settings', 'voice', item];
+            if (tab === 'voice') return ['settings', 'persona', item];
             if (tab === 'memory') return ['settings', 'memory', item];
             return ['settings', 'character', tab === 'characters' ? item : undefined];
         case 'models':
@@ -50,31 +73,31 @@ function moved(section: string, tab: string | undefined, item: string | undefine
             return ['settings', 'voice', tab ? item : undefined];
         case 'character':
             if (tab === 'brain') return ['settings', 'model', item];
-            if (tab === 'voice') return ['settings', 'voice', item];
+            if (tab === 'voice') return ['settings', 'persona', item];
             if (tab === 'memory') return ['settings', 'memory', item];
             if (tab === 'characters') return ['settings', 'character', item];
             return ['settings', 'character', undefined];
         case 'house':
-            if (tab === 'catalog' || (tab === 'packages' && 'install' in query)) return ['apps', 'catalog', item];
-            if (tab === 'packages') return ['apps', 'list', item];
-            if (tab === 'gateway') return ['settings', 'devices', undefined];
-            if (!tab || tab === 'connectors') return ['settings', 'connections', tab ? item : undefined];
+            if (tab === 'catalog' || (tab === 'packages' && 'install' in query)) return ['cube', 'catalog', item];
+            if (tab === 'packages') return ['cube', 'mine', item];
+            if (tab === 'gateway') return ['home', 'devices', undefined];
+            if (!tab || tab === 'connectors') return connection(tab ? item : undefined);
             return ['apps', 'ext', tab];
         case 'plugins':
         case 'packages':
-            if (tab === 'catalog') return ['apps', 'catalog', item];
-            return ['apps', 'list', tab ? item : undefined];
+            if (tab === 'catalog') return ['cube', 'catalog', item];
+            return ['cube', 'mine', tab ? item : undefined];
         case 'skills':
-            if (tab === 'catalog') return ['apps', 'catalog', item];
+            if (tab === 'catalog') return ['cube', 'catalog', item];
             if (tab === 'memory') return ['settings', 'memory', item];
-            if (tab === 'connectors' || tab === 'mcp') return ['settings', 'connections', item];
+            if (tab === 'connectors' || tab === 'mcp') return connection(item);
             if (tab === 'workshop') return ['apps', 'workshop', item];
-            if (!tab || tab === 'installed' || tab === 'routes' || tab === 'list') return ['apps', 'list', tab === 'installed' ? item : undefined];
+            if (!tab || tab === 'installed' || tab === 'routes' || tab === 'list') return ['cube', 'mine', tab === 'installed' ? item : undefined];
             // A tab an app put into «Приложения» (slot `house.tabs`).
             return ['apps', 'ext', tab];
         case 'magicplace':
             // `#/magicplace/store/<id>`: the catalog, at this package.
-            return ['apps', 'catalog', tab === 'store' || !tab ? item : (item ?? tab)];
+            return ['cube', 'catalog', tab === 'store' || !tab ? item : (item ?? tab)];
         case 'workshop': {
             // `#/workshop/drafts/<id>` is a draft; `#/workshop/<id>` too.
             const draft = tab === 'drafts' ? item : (tab ?? item);
@@ -90,7 +113,11 @@ function moved(section: string, tab: string | undefined, item: string | undefine
                 case 'helpers':
                 case 'helper':
                 case 'placement':
-                    return ['settings', 'devices', item];
+                case 'devices':
+                    // «Устройства» are a part of «Дом» (docs/plans/simpler-hub.md, stage 4).
+                    return ['home', 'devices', item];
+                case 'overview':
+                    return ['home', undefined, undefined];
                 case 'hearing':
                     return ['settings', 'voice', 'hearing'];
                 case 'away':
@@ -105,9 +132,45 @@ function moved(section: string, tab: string | undefined, item: string | undefine
                     return ['settings', 'model', item];
                 case 'folders':
                     return ['folders', undefined, undefined];
+                // «Подключения» and «Наборы» are groups of «Мои» (docs/plans/simpler-hub.md, stage 3): the cube, at the one named.
+                case 'connections':
+                    return connection(item);
+                case 'agent':
+                    if (item?.startsWith('set:')) return ['cube', 'mine', item];
+                    return ['settings', tab, item];
                 default:
                     return ['settings', tab, item];
             }
+        default:
+            return [section, tab, item];
+    }
+}
+
+/**
+ * The settings' pages of the simpler hub (docs/plans/simpler-hub.md, stage 5), after every former name was led to its
+ * page: «Модель» is «Мышление», «Персонаж» «Персонаж и голос», «Голос и слух» «Разговор и слух», the talk's history
+ * «Журнал»; «Обзор» and «Устройства» are «Дом», «Подключения» «Мои».
+ */
+function settled([section, tab, item]: [string, string | undefined, string | undefined]): [string, string | undefined, string | undefined] {
+    if (section !== 'settings') return [section, tab, item];
+    switch (tab) {
+        case 'model':
+            return ['settings', 'thinking', item];
+        // «Модели по ролям» is part of «Мышление» since 19.12 (variant Б).
+        case 'roles':
+            return ['settings', 'thinking', undefined];
+        case 'character':
+            return ['settings', 'persona', item];
+        case 'voice':
+            return ['settings', 'talk', item];
+        case 'privacy':
+            return item === 'history' ? ['settings', 'journal', undefined] : [section, tab, item];
+        case 'overview':
+            return ['home', undefined, undefined];
+        case 'devices':
+            return ['home', 'devices', item];
+        case 'connections':
+            return connection(item);
         default:
             return [section, tab, item];
     }
@@ -117,7 +180,7 @@ function moved(section: string, tab: string | undefined, item: string | undefine
 export function normalizePlace(place: Place): Place {
     const named = SECTION_ALIASES[place.section] ?? place.section;
     const tab = place.tab ? (TAB_ALIASES[named]?.[place.tab] ?? place.tab) : undefined;
-    const [section, nextTab, item] = moved(named, tab, place.item, place.query);
+    const [section, nextTab, item] = settled(moved(named, tab, place.item, place.query));
     return { ...place, section, tab: nextTab, item };
 }
 
@@ -144,12 +207,12 @@ export function parsePlace(hash: string): Place | null {
     const named = SECTION_ALIASES[parts[0]] ?? parts[0];
     const query: Record<string, string> = {};
     for (const [key, value] of new URLSearchParams(search)) query[key] = value;
-    const [section, tab, item] = moved(
+    const [section, tab, item] = settled(moved(
         named,
         parts[1] ? (TAB_ALIASES[named]?.[parts[1]] ?? parts[1]) : undefined,
         parts.length > 2 ? parts.slice(2).join('/') : undefined,
         query,
-    );
+    ));
     return { section, tab, item, query };
 }
 

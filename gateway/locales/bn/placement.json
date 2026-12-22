@@ -535,5 +535,16 @@
   "without_speaker_s": "স্পিকারের নিজের সহায়ক ছাড়া। রেডিও, গল্প, রিমাইন্ডার বা স্কিল এখনো পারি না।",
   "mode_relay_gateway": "mode: relay, gateway বা own",
   "not_network_networks": "এটি নেটওয়ার্ক নয়: {networks}। এভাবে লিখুন: 100.64.0.0/10।",
-  "too_wide_network": "নেটওয়ার্ক খুব বড়: {networks}। এটি ইন্টারনেটের একটি অংশ, নিজের নেটওয়ার্ক নয়।"
+  "too_wide_network": "নেটওয়ার্ক খুব বড়: {networks}। এটি ইন্টারনেটের একটি অংশ, নিজের নেটওয়ার্ক নয়।",
+  "no_screen_here": "এখানে কোনো স্ক্রিন নেই: কম্পিউটারে DuoWave অ্যাপ এই উইন্ডোগুলো খোলে।",
+  "which_widget": "কোন উইজেট?",
+  "screen_full_of_widgets": "ডেস্কটপে ইতিমধ্যে {most}টি উইজেট আছে। একটি সরান।",
+  "no_such_widget_on_screen": "এই উইজেটটি আর ডেস্কটপে নেই।",
+  "widget_cant_do": "উইজেট “{other}” করতে পারে না।",
+  "no_such_place_in_panel": "প্যানেলে এমন কোনো জায়গা নেই।",
+  "float_menu_on_desktop": "ডেস্কটপে (উইন্ডোর নিচে)",
+  "float_menu_over_windows": "সব উইন্ডোর উপরে",
+  "float_menu_lock": "জায়গায় লক করুন",
+  "float_menu_open": "DuoWave-এ খুলুন",
+  "float_menu_off": "ডেস্কটপ থেকে সরান"
 }

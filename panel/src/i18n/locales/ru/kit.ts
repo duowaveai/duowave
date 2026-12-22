@@ -10,7 +10,7 @@ export default {
         const parts: string[] = [];
         if (waiting > 0) parts.push(`${things(waiting)} ${waits(waiting)} вас`);
         if (running > 0) parts.push(`${waiting > 0 ? (running === 1 ? 'одно' : running) : things(running)} ${runs(running)}`);
-        return parts.length ? `${name}. ${parts.join(', ')}. Открыть работы` : `${name}. Открыть работы`;
+        return parts.length ? `${name}. ${parts.join(', ')}. Быстрые настройки` : `${name}. Быстрые настройки`;
     },
     waitingWord: (n: number) => `${waits(n)} вас`,
     runningWords: (n: number) => `${n} ${runs(n)}`,

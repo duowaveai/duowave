@@ -17,6 +17,7 @@ const tr: PartialTranslation<typeof ru> = {
     notAFile: 'dosya değil',
     asks: (id: string, title: string) => `“${id}” soruyor: ${title}`,
     didNotOpen: 'Pencere açılmadı:',
+    tileFailed: 'Açılmadı',
 };
 
 export default tr;

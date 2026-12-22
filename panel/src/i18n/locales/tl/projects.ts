@@ -32,6 +32,7 @@ const tl: PartialTranslation<typeof ru> = {
     entryWorking: 'ginagawa…',
     entryWaits: 'naghihintay sa iyo',
     entrySkipped: 'nilaktawan',
+    entryYours: 'mula sa iyo',
     stepOf: (done: number, total: number) => `${done}/${total}`,
     openWork: 'Buksan ang Trabaho',
     steps: 'Mga Hakbang',

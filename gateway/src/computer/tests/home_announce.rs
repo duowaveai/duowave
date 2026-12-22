@@ -40,3 +40,16 @@ fn names_become_dns_labels() {
     assert_eq!(label("Mac mini «Кабинет»"), "mac-mini");
     assert_eq!(label("DESKTOP-7Q3"), "desktop-7q3");
 }
+
+/// A fresh home on a computer has only this computer's own built-in helper: no device to talk to on the home network,
+/// so the announcer waits and macOS does not ask at the start (owner, 19.12: the window came at «Gateway is
+/// starting»).
+#[tokio::test]
+async fn a_fresh_home_with_only_its_built_in_helper_has_no_devices() {
+    let (app, _dir) = super::helpers_builtin::computer(&[("ASR_PROVIDER", "none")]);
+    app.identity.ensure().unwrap();
+    app.pc.builtin.start();
+    let parts: crate::home::Parts = crate::platform::http::Provides::provide(&app);
+    assert!(parts.helpers.views().iter().any(|helper| helper.builtin), "the built-in helper is listed");
+    assert!(!home_has_devices(&parts, &app.pc.home), "its own helper is no other computer");
+}

@@ -60,6 +60,8 @@ pub struct PcPort {
     app: AppHandle,
     /// The microphone chosen in «Слух», by name; None — the system's.
     input: Mutex<Option<String>>,
+    /// The speakers or headphones chosen for the voice, by name; None — the system's.
+    output: Mutex<Option<String>>,
     open: Arc<Mutex<Option<Open>>>,
     sink: Sink,
     /// Bumped by every start and stop of the capture: a close planned before a start does not happen.
@@ -76,6 +78,7 @@ impl PcPort {
         Arc::new(PcPort {
             app,
             input: Mutex::new(None),
+            output: Mutex::new(None),
             open: Arc::new(Mutex::new(None)),
             sink: Arc::new(Mutex::new(None)),
             capture_turn: Arc::new(AtomicU64::new(0)),
@@ -150,6 +153,18 @@ impl AudioPort for PcPort {
         *lock(&self.input) = name.map(str::to_string);
     }
 
+    fn outputs(&self) -> Vec<String> {
+        duowave_dictation::sounds::outputs()
+            .into_iter()
+            .map(|device| device.name)
+            .collect()
+    }
+
+    fn set_output(&self, name: Option<&str>) {
+        // Taken at the next sound: each opens its device anew.
+        *lock(&self.output) = name.map(str::to_string);
+    }
+
     fn start_capture(&self, _voice: bool) -> Result<Frames, String> {
         self.capture_turn.fetch_add(1, Ordering::SeqCst);
         let (sender, receiver) = mpsc::unbounded_channel();
@@ -183,6 +198,7 @@ impl AudioPort for PcPort {
         let sound = Sound {
             samples,
             rate,
+            output: lock(&self.output).clone(),
             stops: self.stops.clone(),
             stop: self.stops.load(Ordering::SeqCst),
             paused: self.paused.clone(),
@@ -245,6 +261,8 @@ impl AudioPort for PcPort {
 struct Sound {
     samples: Vec<i16>,
     rate: u32,
+    /// The output chosen by name; None, or one that is gone — the system's.
+    output: Option<String>,
     stops: Arc<AtomicU64>,
     /// `stops` when it began: a bump cuts it.
     stop: u64,
@@ -258,8 +276,20 @@ impl Sound {
 
     /// Opens the default output, plays the sound through and closes it; true — played to the end.
     fn play(self) -> Result<bool, String> {
-        let device = cpal::default_host()
-            .default_output_device()
+        let host = cpal::default_host();
+        let wanted = self.output.as_deref().and_then(|name| {
+            duowave_dictation::sounds::outputs()
+                .into_iter()
+                .find(|device| device.name == name)
+                .map(|device| device.id)
+        });
+        let named = wanted.and_then(|wanted| {
+            host.output_devices()
+                .ok()?
+                .find(|device| device.id().is_ok_and(|id| id.to_string() == wanted))
+        });
+        let device = named
+            .or_else(|| host.default_output_device())
             .ok_or("no speakers or headphones")?;
         let config = device.default_output_config().map_err(|error| error.to_string())?;
         let channels = usize::from(config.channels());

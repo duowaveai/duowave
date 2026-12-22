@@ -537,8 +537,18 @@ impl App {
         if let Some(added) = settings.get(&crate::settings::definitions::HOME_NETWORKS, None) {
             home_networks.set_added(&added);
         }
-        // The household's language for the gateway's own words (src/locale/text.rs).
+        // A new home's first language: the system's, as the desktop app named it (`locale::seed_first`), so nothing is
+        // said in another language before the panel's first sign-in. Then the household's language for the gateway's
+        // own words (src/locale/text.rs).
+        let fresh = db
+            .with(|c| c.query_row("SELECT count(*) FROM users", [], |row| row.get::<_, i64>(0)))
+            .is_ok_and(|n| n == 0);
+        if let Some(code) = crate::locale::seed_first(&settings, fresh) {
+            tracing::info!("a new home: its first language is {code}, the system's");
+        }
         crate::locale::text::remember_household(crate::locale::household(&settings));
+        // The home's time zone, when one is chosen: every clock of the gateway keeps to it.
+        crate::dialog::llm::limits::follow_zone(&settings, &events);
         // Who this gateway is: its home and itself, made when missing — after the other gateway's package, which may
         // bring the home, and before the audit log listens (nobody made them).
         let identity = Arc::new(Identity::new(
@@ -819,6 +829,24 @@ impl App {
                     brain.keep_backup();
                 }
             });
+        }
+        // The services' lists of models follow what they offer: a minute after the start and once a day, looked at every
+        // hour.
+        {
+            let brain = Arc::downgrade(&brain);
+            if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+                runtime.spawn(async move {
+                    // The start itself goes first.
+                    let start = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
+                    let mut hours = tokio::time::interval_at(start, std::time::Duration::from_secs(60 * 60));
+                    hours.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                    loop {
+                        hours.tick().await;
+                        let Some(brain) = brain.upgrade() else { return };
+                        brain.refresh_lists(chrono::Utc::now()).await;
+                    }
+                });
+            }
         }
         // A sign-in's return comes to the address a browser on this computer reaches the gateway at.
         let oauth = Arc::new(OAuthService::new(config.app.public_port.unwrap_or(config.app.port), secrets.clone()));
@@ -1123,6 +1151,14 @@ impl App {
         };
         // The computer's screen: its windows show only links the gateway made (Files' `media`).
         let screen = crate::screen::Screen::new(Some(events.clone()));
+        {
+            let db = Arc::downgrade(&db);
+            screen.set_course(Arc::new(move |event| {
+                if let Some(db) = db.upgrade() {
+                    db.course().write(event);
+                }
+            }));
+        }
         {
             let bus = Arc::downgrade(&bus);
             screen.set_known(Arc::new(move |token| {
@@ -1754,6 +1790,8 @@ impl App {
             let models: Vec<Arc<dyn duowave_brain::sense::ModelStep>> =
                 vec![Arc::new(SenseStep::seat(&dialog, &settings)), Arc::new(SenseStep::small(&dialog, &settings))];
             crate::first::check_when_new(&dialog, &settings, Some(db.clone()));
+            // The seat's checks of `line` and `screen` run as their kinds are first asked, not here.
+            talk.set_seat_checks(crate::first::seat_checks(&dialog, &settings, Some(db.clone())));
             let rows = if profile.station { STATION_ROWS } else { COMPUTER_ROWS };
             Arc::new(
                 crate::thinking::sense::sense(&skills)
@@ -1925,7 +1963,7 @@ impl App {
             // The nights keep to the station's clock.
             let clock = station_sessions.schedule_station();
             sleep.set_zone(Arc::new(move || {
-                crate::dialog::llm::limits::system_zone().or_else(|| crate::ear::ScheduleStation::timezone(&*clock))
+                crate::dialog::llm::limits::own_zone().or_else(|| crate::ear::ScheduleStation::timezone(&*clock))
             }));
         }
         // The station watch alerts through the calls' Telegram bot on a PC; the station's build has no bot.

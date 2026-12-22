@@ -96,6 +96,13 @@ const ur: PartialTranslation<typeof ru> = {
     thinkApplied: 'ہو گیا۔ اگلے سوال سے یہ ایسے ہی سوچے گا۔',
     modelSub: 'AI اکاؤنٹس اور بیک اپ ماڈل',
     allSettings: 'کیرییکٹر، حافظہ اور ویک ورڈ کی تمام ترتیبات',
+    quickTitle: (name: string) => `فوری ترتیبات: ${name}`,
+    quickPersona: 'کیرییکٹر',
+    quickThinking: 'سوچ',
+    quickLanguage: 'زبان',
+    quickHistory: 'بات چیت کی سرگزشت',
+    quickCan: (name: string) => `${name} کیا کر سکتا ہے`,
+    quickAll: (name: string) => `تمام ترتیبات: ${name}`,
 };
 
 export default ur;

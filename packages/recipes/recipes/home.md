@@ -26,11 +26,11 @@ with big words rather than many small ones.
 
 ## The look
 
-- A home card may set a mood, like the calm of the evening or a holiday. A scene that shows the data works best,
-  such as the sky behind the weather.
+- A home card may set a mood through what it shows: the sky behind the weather, the photo of the dish on its recipe.
+  The desk draws only a sky or a picture of the content.
 - Big words and few items: a child reads the card from across the room. An icon goes with a word.
 - A wall tablet is seen by guests too. Health, money and private notes stay off the home's shared cards.
-- At night the wall tablet is dark. A dressy look avoids big bright surfaces that glare.
+- At night the wall tablet is dark. A picture with big bright surfaces glares: choose a calm one.
 
 ## Example card
 

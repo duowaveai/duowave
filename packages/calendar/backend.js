@@ -975,16 +975,6 @@ async function panelData() {
   };
 }
 
-// Вид по времени суток (docs/plugins/cards.md, «Вид»): утро — тёплый рассвет, день — чистое небо, вечер — сияние,
-// ночь — звёзды. Время — шлюза.
-function dayLook() {
-  const hour = new Date().getHours();
-  if (hour >= 5 && hour < 11) return { scene: "sun", colors: ["#e8665c", "#f39a5d", "#f8cd72"] };
-  if (hour >= 11 && hour < 17) return { colors: ["#2563c9", "#3b8fe0", "#6cc0f2"] };
-  if (hour >= 17 && hour < 22) return { scene: "aurora", colors: ["#2a1b54", "#5b2a7a", "#a63d72"] };
-  return { scene: "stars", colors: ["#070b2a", "#1c1a4f"] };
-}
-
 // Speech and card texts. `onDays` — «on <weekday>» as replies say it, Sunday first (Date.getUTCDay order); `week` —
 // a pattern of the words that ask about the week, checked in every language (the voice hears any of them).
 const T = {
@@ -1456,17 +1446,15 @@ const t = (key, params) => host.i18n.t(T, key, params);
 const listOf = (key) => host.i18n.pick(Object.fromEntries(Object.entries(T).map(([code, words]) => [code, words[key]])));
 
 // Карточка на столе пульта (docs/plugins/cards.md): ближайшие события недели. Время — в строке, пульт пишет его
-// по-людски. Рисует пульт.
+// по-людски. Рисует пульт, в материале стола: у событий нет неба и картинки (docs/plans/desk-widgets.md, decision 7).
 export async function eventsCard() {
   const data = await panelData();
-  const look = dayLook();
   if (!data.configured) {
-    return { empty: host.i18n.t(T, "notSet"), look };
+    return { empty: host.i18n.t(T, "notSet") };
   }
-  if (data.error) return { empty: host.i18n.t(T, data._err?.key ?? "unreadable", data._err?.params), look };
-  if (data.events.length === 0) return { empty: host.i18n.t(T, "empty"), look };
+  if (data.error) return { empty: host.i18n.t(T, data._err?.key ?? "unreadable", data._err?.params) };
+  if (data.events.length === 0) return { empty: host.i18n.t(T, "empty") };
   return {
-    look,
     rows: data.events.slice(0, 8).map((event) => ({
       text: event.place ? `${event.title} · ${event.place}` : event.title,
       ...(event.allDay ? { value: host.i18n.t(T, "allDay"), time: `${event.date}T12:00:00` } : { time: new Date(event.start).toISOString() }),

@@ -30,7 +30,7 @@
   "computer_has_no": "The computer has no voice of its own: choose one in «Voice».",
   "checking_whether_i": "Checking whether I hear myself. One, two, three.",
   "microphone_gave_no": "The microphone gave no sound during the check: check the access to the microphone and try again.",
-  "i_could_not": "I could not answer. The details are in the panel.",
+  "i_could_not": "I could not answer. The details are in the chat.",
   "speaker": "the speaker",
   "this_gateway_has": "This gateway has no ear: the computer hears and speaks by itself in the DuoWave app on a Mac.",
   "there_is_no_such": "There is no such way to hold the key.",
@@ -98,5 +98,6 @@
   "no_such_ability": "No such ability: {what}",
   "this_computer_no": "This computer no longer gives the home its keyboard.",
   "midi_file_is": "The MIDI file is too large.",
-  "computer_s_ear": "the computer's ear sound is not ready yet: try again in a second"
+  "computer_s_ear": "the computer's ear sound is not ready yet: try again in a second",
+  "no_talk_session": "No talk is going on now."
 }

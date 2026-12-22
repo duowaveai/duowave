@@ -32,7 +32,7 @@ struct Scripted(Mutex<VecDeque<&'static str>>);
 impl Recognizer for Scripted {
     async fn recognize(&self, _: &[i16], _: u32, _: bool, _: &CancellationToken) -> anyhow::Result<Heard> {
         let text = self.0.lock().unwrap().pop_front().unwrap_or("").to_string();
-        Ok(Heard { text, language: Some("ru".into()), words: Vec::new() })
+        Ok(Heard { text, language: Some("ru".into()), language_by: None, words: Vec::new() })
     }
 
     fn ready(&self) -> bool {
@@ -231,6 +231,31 @@ async fn nothing_is_recorded_without_the_app_and_a_second_start_waits() {
     assert!(matches!(rig.service.begin(None), Err(Problem::Already)));
     rig.service.end().await.expect("it ends");
     assert!(matches!(rig.service.end().await, Err(Problem::NotRecording)));
+}
+
+/// «Заметки встреч» switched off (docs/plans/simpler-hub.md, H8): nothing is recorded, the meetings already kept stay;
+/// a home whose settings were saved before the switch has it on.
+#[tokio::test]
+async fn switched_off_nothing_is_recorded_and_the_notes_made_stay() {
+    let rig = rig(&[]);
+    rig.service.begin(None).expect("a meeting starts");
+    rig.service.end().await.expect("it ends");
+    assert_eq!(rig.service.library().unwrap().list().len(), 1);
+    *rig.ears.frames.lock().unwrap() = None;
+
+    rig.service.save(&Meetings { on: false, ..Meetings::default() }, None).unwrap();
+    assert!(matches!(rig.service.begin(None), Err(Problem::Off)));
+    assert!(rig.ears.frames.lock().unwrap().is_none(), "the microphone stays closed");
+    assert_eq!(rig.service.library().unwrap().list().len(), 1, "the meeting made before stays");
+
+    rig.service.save(&Meetings::default(), None).unwrap();
+    rig.service.begin(None).expect("on again, it records");
+    rig.service.end().await.unwrap();
+
+    let before: Meetings =
+        serde_json::from_value(serde_json::json!({ "systemSound": false, "template": "client_call" }))
+            .expect("settings saved before the switch");
+    assert!(before.on, "a home that had call notes keeps them");
 }
 
 #[tokio::test]

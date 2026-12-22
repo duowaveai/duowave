@@ -1,18 +1,18 @@
 // Ukrainian: a draft by scripts/i18n/draft-panel.mjs from en/brain.ts (a person who checked it writes «// checked» here).
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/brain';
 
 const uk: PartialTranslation<typeof ru> = {
     // Sections of the page (board SetModel)
     accounts: 'Акаунти ШІ',
-    which: 'Яка модель',
+    which: 'Хто думає',
     where: 'Де працює',
     tryTitle: 'Спробувати',
     reading: 'Читаю акаунти ШІ',
+    modelsCount: (n: number) => `${n} ${plural(n, { one: 'модель', few: 'моделі', many: 'моделей', other: 'моделей' })}`,
 
     // Accounts
-    inUse: 'Використовується',
-    inUseSub: (what: string) => `Використовується. ${what}`,
     signedInWord: 'Вхід виконано',
     keySavedWord: 'Ключ збережено',
     worksHomeWord: 'Працює вдома',
@@ -32,8 +32,13 @@ const uk: PartialTranslation<typeof ru> = {
     envSub: (title: string, fast: string, smart: string) => (smart && smart !== fast ? `${title}, швидка ${fast}, розумна ${smart}` : `${title}, ${fast}`),
     envAnswers: 'відповідає',
     envBackup: 'запасна',
+    addFirst: 'Підключити ШІ',
     noProviders: 'Акаунтів поки немає. Увійдіть в OpenRouter, додайте сервіс зі своїм ключем або підключіть модель на цьому комп’ютері.',
     noProvidersEnv: 'Акаунтів поки немає, відповідає модель із налаштувань запуску. Увійдіть в OpenRouter, додайте сервіс зі своїм ключем або підключіть модель на цьому комп’ютері.',
+    one: 'Модель',
+    oneAutoSub: 'вибирає DuoWave',
+    oneSplitSub: 'Прості питання йдуть до першої, складні до другої',
+    and: ' і ',
 
     // Which model
     fast: 'Швидка',
@@ -55,6 +60,24 @@ const uk: PartialTranslation<typeof ru> = {
     adminChooses: 'Обирати моделі може лише адміністратор.',
     applied: 'Збережено. Це працює з наступного питання.',
     smartNeedsFast: 'Спочатку оберіть швидку',
+    oneTitle: 'Модель',
+    hintFast: 'швидка',
+    hintSmart: 'розумна',
+    hintHome: 'вдома, без інтернету',
+    hintCloud: 'у хмарі',
+    modelAbout: 'Хто думає за ДіВі.',
+    whoAnswers: 'Хто відповідає',
+    autoHint: 'Поки вибирає DuoWave, списки закриті. Вимкніть, щоб обрати самостійно.',
+    oneForAllHint: 'Одна модель на все: у «Розумній» оберіть «Як швидка».',
+    combo: {
+        search: 'Знайти модель',
+        more: (n: number) => `Ще ${n}`,
+        none: 'Не обрана',
+        nothing: 'Такої моделі немає.',
+        home: 'вдома',
+        advised: 'радимо',
+        oneForAll: 'одна модель на все',
+    },
 
     // Choice windows
     fastTitle: 'Швидка модель',
@@ -64,8 +87,8 @@ const uk: PartialTranslation<typeof ru> = {
     backupTitle: 'Запасна модель',
     backupAbout: 'Відповідає, коли основна не відповіла.',
     depthAbout: 'Лише в моделей Claude.',
-    optAuto: 'Обирати самому',
-    optAutoSub: 'DuoWave бере модель акаунта, який працює',
+    optAuto: 'Вибирає DuoWave',
+    optAutoSub: 'Бере модель акаунту, який працює',
     optAutoNow: (model: string) => `Зараз ${model}`,
     autoNow: (model: string) => `сам: ${model}`,
     optNotChosen: 'Не обрана',
@@ -120,6 +143,7 @@ const uk: PartialTranslation<typeof ru> = {
     stateWorks: 'працює',
     stateNotChecked: 'ще не перевірено',
     stateBackup: 'запасна',
+    stateMain: 'основна',
     checkSection: 'Перевірка',
     check: 'Перевірити',
     notChecked: 'Ще не перевірено',

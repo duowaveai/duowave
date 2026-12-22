@@ -1,0 +1,65 @@
+/* Step 4 «Первая фраза» (screens/onb/hello.tsx, decision 36): the talk at the left, «Попробуйте сами» (try.tsx,
+   onb-try.css) at the right. Colours and sizes from the kit (--k-*). At 1280×800 the step fits without scrolling. */
+
+.onb .of {
+    width: 100%;
+    max-width: 1152px;
+    display: grid;
+    grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+    gap: 40px;
+    align-items: start;
+}
+
+/* ─── The talk ─────────────────────────────────────────── */
+.onb .of-talk { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.onb .of-talk .h2,
+.onb .of-talk .lead { margin: 0; }
+.onb .of-say { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.onb .of-or { color: var(--k-sub); font-size: 13px; line-height: 18px; }
+/* While it listens, a ring goes out from the button. */
+.onb .of-live { animation: of-ring 1.4s ease-out infinite; }
+@keyframes of-ring {
+    from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--k-ink) 28%, transparent); }
+    to { box-shadow: 0 0 0 12px transparent; }
+}
+
+/* The trace: heard, thought, said */
+.onb .of-trace { gap: 0; padding: 14px 16px; }
+.onb .of-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.onb .of-line { display: flex; flex-direction: column; gap: 2px; padding: 10px 0; min-width: 0; }
+.onb .of-line:first-child { padding-top: 0; }
+.onb .of-line:last-child { padding-bottom: 0; }
+.onb .of-line + .of-line { border-top: 1px solid var(--k-line-soft); }
+.onb .of-line-top { display: flex; align-items: center; gap: 8px; min-height: 22px; }
+.onb .of-label { flex: 1; color: var(--k-sub); font-size: 13px; line-height: 18px; }
+.onb .of-spin { width: 14px; height: 14px; }
+.onb .of-line.is-pending .of-what { color: var(--k-text); }
+.onb .of-ms { color: var(--k-sub); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
+/* A long answer is cut at four lines: the step stays on one screen. */
+.onb .of-text {
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    color: var(--k-text);
+    font-size: 15px;
+    line-height: 22px;
+    overflow-wrap: anywhere;
+}
+.onb .of-what { color: var(--k-sub); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.onb .of-wait,
+.onb .of-note { margin: 0; color: var(--k-sub); font-size: 14px; line-height: 20px; }
+.onb .of-note { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--k-line-soft); }
+.onb .of-problem { max-width: none; margin: 10px 0 0; }
+
+/* The voice of the answers: one quiet line */
+.onb .of-voice { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--k-sub); font-size: 13px; line-height: 18px; }
+
+/* Narrower: the talk over the examples */
+@media (max-width: 980px) {
+    .onb .of { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .onb .of-live { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--k-ink) 28%, transparent); }
+}

@@ -30,6 +30,8 @@
   "call_tool_of": "gọi “{tool}” của máy chủ “{server}” với {request}",
   "app": "Ứng dụng",
   "task_task_has": "Công việc {task} trong DuoWave đã kết thúc, và Công việc {next} tiếp tục cuộc trò chuyện này: hãy gọi công cụ với task “{next}”.",
+  "task_task_held": "Người dùng đã tạm dừng Công việc {task} trong DuoWave: hãy dừng làm việc đó và không gọi công cụ nào cho nó. Khi họ bảo tiếp tục, Công việc sẽ quay lại với bạn ở lượt mới.",
+  "name_the_task": "Nêu tên Công việc: truyền id của nó vào task, như dòng Công việc hiển thị (dw-…) hoặc như id bạn đã đặt trong desk_card.",
   "task_task_no": "Công việc {task} trong DuoWave không còn tiếp diễn: nó đã bị dừng, giao cho Agent khác, hoặc đã kết thúc. Đừng tiếp tục nó và đừng gọi công cụ nào cho nó.",
   "task": "Công việc",
   "name_asks_question": "{name} hỏi: {question}. Cho phép không? Hãy trả lời trong «Công việc».",

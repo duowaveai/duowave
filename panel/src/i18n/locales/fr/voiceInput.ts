@@ -77,10 +77,7 @@ const fr: PartialTranslation<typeof ru> = {
     keyIsSearch: 'Ce raccourci ouvre la recherche. Choisissez-en un autre.',
     keySpace: 'Espace',
 
-    micFirstTitle: 'Ou parlez avec le microphone de cet ordinateur',
-    micFirstText: 'Pas besoin d’enceinte : appuyez sur « Parler » et posez une question, DuoWave répond avec la voix de l’ordinateur. Mémoire, applications et personnage restent les mêmes.',
     enabling: 'Activation…',
-    talkWithMic: 'Parler avec le microphone',
 
     // The computer's voice: the DuoWave app's ear and voice on this Mac (AppVoiceCard).
     appCardTitle: 'Voix de l’ordinateur',
@@ -100,6 +97,10 @@ const fr: PartialTranslation<typeof ru> = {
     bargeText: 'Pendant que l’ordinateur parle, dites « ça suffit » ou une nouvelle question.',
     aloudTitle: 'Répondre à voix haute',
     aloudText: 'L’ordinateur dit ses réponses à voix haute. Désactivé, elles s’affichent sur l’îlot, et une notification indique quand un travail est terminé.',
+    afterAnswerTitle: 'Continuer après la réponse',
+    afterAnswerText: 'Après une réponse, l’ordinateur continue d’écouter, sans touche. La conversation s’arrête après une minute de silence ou si vous dites « ça suffit ».',
+    stepNewsTitle: 'Nouvelles des étapes',
+    stepNewsText: 'Pendant qu’un travail avance, l’ordinateur dit quelle étape est faite et lesquels de vos mots sont entrés dans son plan. Dans une discussion, il le dit toujours.',
     bargeNeedsCheck: 'S’active après la vérification de l’écho.',
     stripTitle: 'Îlot en haut de l’écran',
     stripText: 'Tant qu’il est activé, une fine ligne se trouve en haut de l’écran et s’ouvre quand l’ordinateur écoute, réfléchit ou répond. Désactivé, rien ne s’y affiche.',
@@ -111,6 +112,7 @@ const fr: PartialTranslation<typeof ru> = {
     wordExperimental: 'Fonction expérimentale',
     keyEverywhere: (key: string) => `${key} fonctionne dans n’importe quel programme : appuyez et parlez, ou maintenez comme un talkie-walkie.`,
     keyTaken: 'Une autre programme utilise cette clé. Choisissez-en une autre.',
+    keyDictation: 'La dictée utilise déjà cette clé. Choisissez-en une autre.',
     keyNotGlobal: 'Cette clé ne marche pas dans tous les programmes. Utilisez une combinaison avec ⌥, ⌃, ⇧ ou ⌘ et une lettre, un chiffre ou Espace.',
     activationTitle: 'Comment marche la clé',
     activationHoldOrToggle: 'Maintenir ou tapoter',

@@ -47,8 +47,9 @@ const CHECK_WAIT: Duration = Duration::from_secs(60);
 
 /// Which DuoWave work an agent's bench call is for (the home line knows the agents' tasks).
 pub trait BenchTasks: Send + Sync {
-    /// The work of the task the call names (`dw-…`), or of the agent's only going task when it names none.
-    fn work_of(&self, principal: &Principal, task: Option<&str>) -> Option<String>;
+    /// The work of the task the call names (`dw-…`), or of the agent's only going task when it names none. Err: the
+    /// task's work takes no calls now (held or ended), with the words for the agent.
+    fn work_of(&self, principal: &Principal, task: Option<&str>) -> Result<Option<String>, String>;
 }
 
 /// An agent's work on a draft: the work, and the activity's run the tile and the plaque follow.
@@ -137,7 +138,13 @@ impl Workshop {
     ) -> (String, bool) {
         let mut arguments = arguments.clone();
         let task = take_task(&mut arguments);
-        let work = self.tasks.get().and_then(|tasks| tasks.work_of(principal, task.as_deref()));
+        // A task whose work takes no calls now is refused before anything is made (20.12: a held work's agent went on,
+        // and the app it made was written to the other work going).
+        let work = match self.tasks.get().map(|tasks| tasks.work_of(principal, task.as_deref())) {
+            Some(Err(refused)) => return (refused, true),
+            Some(Ok(work)) => work,
+            None => None,
+        };
         let on_draft = !draft.is_empty() && !matches!(name, "new_draft" | "list_drafts" | "docs");
         // A draft becomes the work's by a change, not by a look (the hand check of 12.12: the agent read an older
         // Hetzner draft for its calls' format; tied to the work, it ended «ничего не поменялось» and the work «Не
@@ -238,7 +245,9 @@ impl Workshop {
     /// The thinking took an agent's whole answer at the end of its task (`task`, its dw-… id): the drafts of that work
     /// end «не доделано», saying why, as the Workshop's own run does (27.11).
     pub fn bench_thought_away(&self, principal: &Principal, task: &str) {
-        let Some(work) = self.tasks.get().and_then(|tasks| tasks.work_of(principal, Some(task))) else { return };
+        let Some(work) = self.tasks.get().and_then(|tasks| tasks.work_of(principal, Some(task)).ok().flatten()) else {
+            return;
+        };
         for agent in self.agent_runs().values().filter(|agent| agent.work == work) {
             agent.run.thought.store(true, std::sync::atomic::Ordering::Relaxed);
             agent.run.limited.store(true, std::sync::atomic::Ordering::Relaxed);

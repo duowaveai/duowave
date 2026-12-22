@@ -54,7 +54,7 @@ const words: PartialTranslation<typeof ru> = {
     estimate: 'estimation',
     // Outcomes
     endReady: 'prêt',
-    endDesk: 'sur le bureau',
+    endDesk: 'sur le Desk',
     endFitting: 'à l’essai',
     endParked: 'dans les brouillons',
     endDeclined: 'supprimé',
@@ -142,7 +142,7 @@ const words: PartialTranslation<typeof ru> = {
     whoTask: 'Une application, par sa propre tâche',
     whereDraft: 'Brouillon',
     whereDraftDir: 'Le dossier du brouillon',
-    whereOnDesk: 'Sur le bureau',
+    whereOnDesk: 'Sur le Desk',
     whereOnDeskYes: (version: string) => `oui, version ${version}`,
     whereOnDeskNo: 'non',
     whereService: 'Service et outil',

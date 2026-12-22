@@ -22,6 +22,9 @@
 //! - Pictures in the person's messages (`image_url` parts with a `data:` address) go on to a model that sees them
 //!   (docs/plans/chat-attach.md, section 8); a model that does not see gets the words only. A picture by a web address,
 //!   sound and files are not passed on.
+//! - A step of a connected agent's going task (agent_link.rs, `AgentLinks::at_step`) takes the person's words said
+//!   while it works, as their message after its talk: the agent reads them at its next step, not after its whole run
+//!   (М3 of docs/plans/continuous-talk-b9-fixes.md).
 
 use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
@@ -38,6 +41,7 @@ use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tokio_util::sync::CancellationToken;
 
+use super::agent_link::AgentLinks;
 use crate::config::{DialogProvider, ModelProfile};
 use crate::core::identity::permissions::AGENT_MODEL;
 use crate::core::identity::Principal;
@@ -84,7 +88,8 @@ where
         + Provides<Arc<DialogService>>
         + Provides<Arc<crate::router::Router>>
         + Provides<Arc<SecretsService>>
-        + Provides<Arc<Outbox>>,
+        + Provides<Arc<Outbox>>
+        + Provides<Arc<AgentLinks>>,
 {
     Router::new().route(COMPLETIONS, post(completions)).route(MODELS, get(models))
 }
@@ -101,6 +106,7 @@ async fn completions(
     Uses(secrets): Uses<Arc<SecretsService>>,
     Uses(router): Uses<Arc<crate::router::Router>>,
     Uses(outbox): Uses<Arc<Outbox>>,
+    Uses(links): Uses<Arc<AgentLinks>>,
     caller: Caller,
     body: axum::body::Body,
 ) -> Response {
@@ -128,11 +134,13 @@ async fn completions(
         return refusal.response();
     };
     let mut request = asked.request;
-    natives().attach(&principal.id, &turn.answering(), &mut request.messages);
+    // The person's words for its going task, at this step (М3): before the provider's parts go back by their calls.
+    links.at_step(&principal.id, &mut request);
+    let before = natives().attach(&principal.id, &turn.answering(), &mut request);
     let cancel = CancellationToken::new();
     let mut events = turn.ask(request, cancel.clone());
     let profile = context.profile.unwrap_or(ModelProfile::Smart);
-    let answer = Answer { turn, dialog, secrets, key: principal.id, profile };
+    let answer = Answer { turn, dialog, secrets, key: principal.id, profile, before };
     let model = if asked.model.is_empty() { SMART.to_string() } else { asked.model };
     if !asked.stream {
         return whole(&answer, events, &model).await;
@@ -420,6 +428,8 @@ struct Answer {
     /// The key that asked: its turns' parts are kept under it.
     key: String,
     profile: ModelProfile,
+    /// What stood before this turn: its parts go back only after the same (`Natives::attach`).
+    before: Before,
 }
 
 impl Answer {
@@ -431,7 +441,7 @@ impl Answer {
 
     /// A turn the model ended: its provider's parts kept for when the agent sends it back.
     fn keep(&self, turn: &AssistantTurn) {
-        natives().keep(&self.key, &self.turn.answering(), turn);
+        natives().keep(&self.key, &self.turn.answering(), turn, &self.before);
     }
 }
 
@@ -786,6 +796,57 @@ struct Kept {
     calls: Vec<String>,
     native: Value,
     bytes: usize,
+    before: Before,
+}
+
+/// What a turn was written after. Claude's thinking is good only after the same instructions, tools and messages, and
+/// after the same thinking before it: else its API refuses the whole request (fix 34 of
+/// docs/plans/continuous-talk-b9-fixes.md; platform.claude.com, «Prefix checks on thinking blocks»).
+#[derive(Clone, Default, PartialEq, Eq)]
+struct Before {
+    /// Prints of the instructions, of the tools, then of each message, its thinking left out.
+    prints: Vec<u64>,
+    /// The turn whose thinking went last before it, by its first call's id.
+    thinking: Option<String>,
+}
+
+impl Before {
+    /// The first thing that is not as it was, for the log.
+    fn changed(&self, now: &[u64]) -> String {
+        match self.prints.iter().zip(now).position(|(was, is)| was != is) {
+            Some(0) => "the instructions".into(),
+            Some(1) => "the tools".into(),
+            Some(n) => format!("message {}", n - 2),
+            None => format!(
+                "{} messages before it, now {}",
+                self.prints.len().saturating_sub(2),
+                now.len().saturating_sub(2)
+            ),
+        }
+    }
+}
+
+fn print_of(value: &Value) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    value.to_string().hash(&mut hasher);
+    hasher.finish()
+}
+
+/// A message's print: what the model reads of it but its thinking, the same whether its own parts are on it or not.
+fn message_print(message: &LlmMessage) -> u64 {
+    print_of(&match message {
+        LlmMessage::User(text) => json!(["user", text]),
+        LlmMessage::UserPictures { text, pictures } => {
+            json!(["user", text, pictures.iter().map(|picture| picture.base64()).collect::<Vec<_>>()])
+        }
+        LlmMessage::Tool(results) => json!(["tool", results]),
+        LlmMessage::Assistant(turn) => {
+            let calls: Vec<Value> =
+                turn.tool_calls.iter().map(|call| json!([call.id, call.name, call.input])).collect();
+            json!(["assistant", turn.content, calls])
+        }
+    })
 }
 
 /// The kept turns, by the key and a call's id; the oldest first in `order`.
@@ -799,7 +860,7 @@ struct Natives {
 impl Natives {
     /// A turn with calls and parts of its provider's, written by `by` for the key `key`. Not one whose calls' ids the
     /// client made up (`call_0`: the provider gave none): the next turn would make up the same.
-    fn keep(&mut self, key: &str, by: &BrainProfile, turn: &AssistantTurn) {
+    fn keep(&mut self, key: &str, by: &BrainProfile, turn: &AssistantTurn, before: &Before) {
         let Some(native) = turn.native.as_ref().filter(|native| !native.is_null()) else {
             if !turn.tool_calls.is_empty() {
                 tracing::info!(target: "mcp", "agent model door: a turn with calls and no parts of its provider for {key}");
@@ -824,6 +885,7 @@ impl Natives {
             calls,
             native: native.clone(),
             bytes,
+            before: before.clone(),
         });
         for id in &kept.calls {
             self.by_call.insert((kept.key.clone(), id.clone()), kept.clone());
@@ -843,9 +905,14 @@ impl Natives {
     }
 
     /// The parts back into the turns the agent sends without them, for the model that wrote them: the same key, the
-    /// same calls in the same order, the same provider and model.
-    fn attach(&self, key: &str, by: &BrainProfile, messages: &mut [LlmMessage]) {
-        for message in messages {
+    /// same calls in the same order, the same provider and model. Claude's go back only while all that stood before
+    /// them is as it was; a turn left without them goes on by its words and calls. Told: what the next turn is
+    /// written after.
+    fn attach(&self, key: &str, by: &BrainProfile, request: &mut LlmRequest) -> Before {
+        let mut prints = vec![print_of(&json!([request.system, request.system_tail])), print_of(&json!(request.tools))];
+        prints.extend(request.messages.iter().map(message_print));
+        let mut thinking: Option<String> = None;
+        for (at, message) in request.messages.iter_mut().enumerate() {
             let LlmMessage::Assistant(turn) = message else { continue };
             let Some(first) = turn.tool_calls.first().filter(|_| turn.native.is_none()) else { continue };
             let Some(kept) = self.by_call.get(&(key.to_string(), first.id.clone())) else {
@@ -857,10 +924,28 @@ impl Natives {
             let same = kept.provider == by.provider
                 && kept.model == by.model
                 && kept.calls.iter().eq(turn.tool_calls.iter().map(|call| &call.id));
-            if same {
-                turn.native = Some(kept.native.clone());
+            if !same {
+                continue;
             }
+            if by.kind == DialogProvider::Anthropic {
+                let now = &prints[..at + 2];
+                if kept.before.prints != now {
+                    tracing::info!(target: "mcp",
+                        "agent model door: the thinking of message {at} of {key} stays here, changed before it: {}",
+                        kept.before.changed(now));
+                    continue;
+                }
+                // The first thinking sent may lack the ones before it; none may be left out in between.
+                if thinking.is_some() && kept.before.thinking != thinking {
+                    tracing::info!(target: "mcp",
+                        "agent model door: the thinking of message {at} of {key} stays here, other thinking before it");
+                    continue;
+                }
+            }
+            thinking = Some(first.id.clone());
+            turn.native = Some(kept.native.clone());
         }
+        Before { prints, thinking }
     }
 }
 
@@ -1020,6 +1105,7 @@ mod tests {
         secrets: Arc<SecretsService>,
         outbox: Arc<Outbox>,
         deals: Arc<Mutex<Vec<Spent>>>,
+        links: Arc<AgentLinks>,
     }
 
     impl Gate for Stand {
@@ -1085,6 +1171,12 @@ mod tests {
         }
     }
 
+    impl Provides<Arc<AgentLinks>> for Stand {
+        fn provide(&self) -> Arc<AgentLinks> {
+            self.links.clone()
+        }
+    }
+
     fn stand(brain: Brain) -> Arc<Stand> {
         let db = Arc::new(Db::memory());
         let events = EventBus::new();
@@ -1097,7 +1189,7 @@ mod tests {
         let model = crate::router::pool::EnvModel { kind: DialogProvider::None, base_url: None };
         let zone = Arc::new(|| -> chrono_tz::Tz { "Europe/Moscow".parse().unwrap() });
         let outbox = Outbox::new(db.clone(), settings.clone(), false, zone, Arc::new(|| None));
-        let router = crate::router::Router::new(db.clone(), settings, events, model);
+        let router = crate::router::Router::new(db.clone(), settings.clone(), events, model);
         dialog.attach_router(router.clone());
         let deals = Arc::new(Mutex::new(Vec::new()));
         let closed = deals.clone();
@@ -1107,7 +1199,15 @@ mod tests {
             }
         }));
         let secrets = Arc::new(SecretsService::new(db, None).unwrap());
-        Arc::new(Stand { dialog, router, secrets, outbox, deals })
+        // No agent is connected: a call asks as it came.
+        let home = super::super::home_line::HomeLine::new(
+            crate::talk::systems::Systems::new(),
+            Arc::new(|_, _| Box::pin(async { true })),
+            Arc::new(|_| Box::pin(async { Ok(()) })),
+            Arc::new(|| false),
+        );
+        let links = AgentLinks::new(home, settings, secrets.clone(), 0);
+        Arc::new(Stand { dialog, router, secrets, outbox, deals, links })
     }
 
     fn brain(fast: Arc<Model>, smart: Arc<Model>) -> Brain {
@@ -1683,6 +1783,81 @@ mod tests {
         chat(&stand, json!({ "model": "home/qwen", "messages": user("Find trains.") })).await;
         chat(&stand, back("home/qwen", "call_0")).await;
         assert_eq!(native_of(home.asked(1)), None, "not by an id the client made up");
+    }
+
+    /// Claude's thinking goes back only while all before it is as it was (fix 34 of
+    /// docs/plans/continuous-talk-b9-fixes.md): a grown talk keeps it; a changed message, instructions or tools leave
+    /// it out from there on; and none is left out between two that go.
+    #[test]
+    fn claudes_thinking_goes_back_only_after_the_same_talk() {
+        let by = |kind| BrainProfile {
+            provider: "claude".into(),
+            kind,
+            title: "Claude".into(),
+            model: "smart-model".into(),
+            cloud: true,
+        };
+        let claude = by(DialogProvider::Anthropic);
+        let turn = |id: &str| AssistantTurn { tool_calls: vec![search(id)], ..AssistantTurn::default() };
+        let tool = |id: &str| {
+            LlmMessage::Tool(vec![ToolResult { id: id.into(), content: format!("found by {id}"), is_error: false }])
+        };
+        let wrote = |id: &str| AssistantTurn {
+            native: Some(json!([{ "type": "thinking", "thinking": "…", "signature": id }])),
+            ..turn(id)
+        };
+        let request =
+            |messages: Vec<LlmMessage>| LlmRequest { system: "Rules.".into(), messages, ..LlmRequest::default() };
+        let sent = |request: &LlmRequest| -> Vec<bool> {
+            let turns = request.messages.iter().filter_map(|message| match message {
+                LlmMessage::Assistant(turn) => Some(turn.native.is_some()),
+                _ => None,
+            });
+            turns.collect()
+        };
+        let ask = || LlmMessage::User("Plan a trip.".into());
+        let mut kept = Natives::default();
+
+        let first = kept.attach("k", &claude, &mut request(vec![ask()]));
+        kept.keep("k", &claude, &wrote("toolu_1"), &first);
+        let one = vec![ask(), LlmMessage::Assistant(turn("toolu_1")), tool("toolu_1")];
+        let mut second = request(one.clone());
+        let before = kept.attach("k", &claude, &mut second);
+        assert_eq!(sent(&second), [true]);
+        kept.keep("k", &claude, &wrote("toolu_2"), &before);
+        let mut two = one.clone();
+        two.extend([
+            LlmMessage::Assistant(turn("toolu_2")),
+            tool("toolu_2"),
+            LlmMessage::User("Phuket, not Sochi.".into()),
+        ]);
+        let mut third = request(two.clone());
+        kept.attach("k", &claude, &mut third);
+        assert_eq!(sent(&third), [true, true], "words at the end change nothing before them");
+
+        // A result folded by the agent after the first turn: the second's thinking no longer fits, the first's does.
+        let mut folded = two.clone();
+        folded[2] = LlmMessage::Tool(vec![ToolResult { id: "toolu_1".into(), content: "cut".into(), is_error: false }]);
+        let mut changed = request(folded.clone());
+        let before = kept.attach("k", &claude, &mut changed);
+        assert_eq!(sent(&changed), [true, false]);
+        // The turn written after that talk goes back with the first, the second still left out.
+        kept.keep("k", &claude, &wrote("toolu_3"), &before);
+        folded.extend([LlmMessage::Assistant(turn("toolu_3")), tool("toolu_3")]);
+        let mut fourth = request(folded);
+        kept.attach("k", &claude, &mut fourth);
+        assert_eq!(sent(&fourth), [true, false, true]);
+
+        let mut ruled = LlmRequest { system: "Other rules.".into(), ..request(two.clone()) };
+        kept.attach("k", &claude, &mut ruled);
+        assert_eq!(sent(&ruled), [false, false]);
+        // A service that wants its reasoning back whatever changed gets it, as before.
+        let other = by(DialogProvider::OpenAi);
+        let nothing = Before::default();
+        kept.keep("o", &other, &wrote("toolu_1"), &nothing);
+        let mut open = request(one);
+        kept.attach("o", &other, &mut open);
+        assert_eq!(sent(&open), [true]);
     }
 
     /// `GET /agent/v1/models`: the two choices, with the context the router's prices know.

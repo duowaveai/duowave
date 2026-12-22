@@ -36,8 +36,9 @@ const tr: PartialTranslation<typeof ru> = {
     computerVoiceShort: 'Bilgisayar sesi',
     whoseVoice: 'Hangi ses yanıtlıyor',
     computerDown: 'Bilgisayar çevrimdışı. Dönene kadar Hoparlörün sesi yanıtlar.',
-    allByComputer: 'Tüm yanıtlar bilgisayarın sesiyle seslenir.',
-    ourByComputer: 'Bizim yanıtlarımız bilgisayarın sesiyle, Hoparlörün kendi yanıtları Hoparlörün sesiyle seslenir.',
+    allByComputer: (voice?: string) => (voice ? `Tüm yanıtlar bilgisayarın “${voice}” sesiyle seslenir.` : 'Tüm yanıtlar bilgisayarın sesiyle seslenir.'),
+    ourByComputer: (voice?: string) =>
+        voice ? `Bizim yanıtlarımız bilgisayarın “${voice}” sesiyle, Hoparlörün kendi yanıtları Hoparlörün sesiyle seslenir.` : 'Bizim yanıtlarımız bilgisayarın sesiyle, Hoparlörün kendi yanıtları Hoparlörün sesiyle seslenir.',
     aliceAnswers: 'Hoparlörün sesi yanıtlar.',
     alice: 'Hoparlör',
     cloudVoice: 'Bulut sesi',

@@ -80,6 +80,17 @@
     background: transparent;
 }
 .now-item.now-row.now-asking { background: var(--chip-bg); }
+/* «Сейчас» wide or tall on the desk's grid: a line each, in a tall one the verb goes under the words. */
+.now-card.is-lines { gap: 8px; }
+.now-summary-all { padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.now-summary-all:hover { color: var(--text); }
+.now-card.is-lines .now-items { gap: 6px; }
+.now-card.is-lines .now-item.now-row { padding: 8px 10px; border-radius: 12px; }
+.now-card.is-wide .now-row-where { display: none; }
+.now-card.is-wide .now-item.now-row { padding: 6px 10px; }
+.now-card.is-wide .now-row .w-btn { min-height: 30px; padding: 0 12px; }
+.now-card.is-tall .now-item.now-row { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
+.now-card.is-tall .now-row .w-btn { min-height: 32px; }
 .now-row-words { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .now-row-words:hover .now-row-title { text-decoration: underline; text-underline-offset: 3px; }
 .now-row-where { font-size: 12px; line-height: 16px; color: var(--sub); }

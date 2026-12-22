@@ -96,6 +96,13 @@ const id: PartialTranslation<typeof ru> = {
     thinkApplied: 'Selesai. Ia berpikir seperti ini mulai pertanyaan berikutnya.',
     modelSub: 'Akun AI dan model cadangan',
     allSettings: 'Semua pengaturan karakter, ingatan, dan kata pengaktif',
+    quickTitle: (name: string) => `Pengaturan cepat: ${name}`,
+    quickPersona: 'Karakter',
+    quickThinking: 'Cara berpikir',
+    quickLanguage: 'Bahasa',
+    quickHistory: 'Riwayat percakapan',
+    quickCan: (name: string) => `Apa yang boleh dilakukan ${name}`,
+    quickAll: (name: string) => `Semua pengaturan: ${name}`,
 };
 
 export default id;

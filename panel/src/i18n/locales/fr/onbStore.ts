@@ -19,7 +19,7 @@ const words: PartialTranslation<typeof ru> = {
         manners: 'Caractères',
     },
     abouts: {
-        apps: 'Les applications sont des widgets sur le bureau, des compétences vocales et des fenêtres. Chacune indique où elle fonctionne : sur l’enceinte, sur l’ordinateur ou en ligne.',
+        apps: 'Des widgets sur le Desk, des compétences vocales et des fenêtres. Chacune indique où il fonctionne : sur l’enceinte, sur l’ordinateur ou en ligne.',
         chars: 'Un personnage, c’est un caractère et une voix ensemble. En changer change tout de suite qui répond ; la mémoire de la maison reste partagée.',
         voices: 'Les voix s’installent seules et se donnent à n’importe quel personnage. Touchez pour écouter.',
         manners: 'Un caractère, c’est la façon de parler d’un personnage : le ton, la longueur des réponses, ce qu’il retient. Des exemples ci-dessous pour vous faire une idée.',

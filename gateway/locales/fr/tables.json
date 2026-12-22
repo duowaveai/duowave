@@ -11,7 +11,7 @@
   "Этот вопрос уже закрыт.": "Cette question est déjà fermée.",
   "Такого вида исполнителей нет.": "Ce type d'exécutant n'existe pas.",
   "Мастерская": "Atelier",
-  "Делает вещи для дома: виджет на стол, стол из нескольких виджетов, приложение с окном, службу по расписанию": "Fabrique des choses pour la maison : un widget sur le bureau, un bureau de plusieurs widgets, une application avec fenêtre, un service programmé",
+  "Делает вещи для дома: виджет на стол, стол из нескольких виджетов, приложение с окном, службу по расписанию": "Fabrique des choses pour la maison : un widget pour le Desk, un Desk de plusieurs widgets, une application avec une fenêtre, un service planifié",
   "мастерская": "atelier",
   "мастерской": "atelier",
   "мастерскую": "atelier",
@@ -405,5 +405,5 @@
   "Потолок запуска — от 0 до 1000 долларов.": "Le plafond d'un lancement va de 0 à 1000 dollars.",
   "Удалить": "Supprimer",
   "Такого ключа этой вещи не нужно.": "Cette chose n'a pas besoin d'une telle clé.",
-  "Делаю {n}: {list}. По одному, каждый встанет на стол, когда готов.": "Je fais {n} : {list}. Un par un, chacun arrive sur le bureau quand il est prêt."
+  "Делаю {n}: {list}. По одному, каждый встанет на стол, когда готов.": "Je fabrique {n} : {list}. Un à la fois, chacun se place sur le Desk quand il est prêt."
 }

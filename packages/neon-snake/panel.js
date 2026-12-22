@@ -1,11 +1,12 @@
 // Неоновая змейка — пример окошка (docs/plugins/AUTHORING.md, «Пульт»; docs/plugins/cards.md, «Карточка или окошко»):
 // то, чего карточка не умеет, — своё рисование на canvas, 60 кадров в секунду, игра стрелками, свайпами и кнопками
 // на экране, звук. Доска в 3D — своя перспектива на canvas 2D, без библиотек: кубики змейки с гранями и светом на доске.
-// Виджет стола рисует свою рамку сам (bare): доска медленно кружится, змейка играет сама, рядом рекорд и «Играть».
+// The desk's tile stands in the desk's frame, on its material, and draws for its size (docs/plans/desk-widgets.md):
+// the board turns slowly, the snake plays by itself, the record and «Играть» beside or under it.
 // Игра — в окне приложения (раздел с nav: "link", его открывает go). Рекорд хранит backend.js.
 import { h } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { definePlugin, icons, t as translate, useApi, usePanelState, useT } from "@duowave/panel-sdk";
+import { definePlugin, icons, t as translate, useApi, usePanelState, useT, useTileBox } from "@duowave/panel-sdk";
 
 const ID = "p-6d9f10977863";
 
@@ -670,23 +671,27 @@ function stars(count) {
 
 const PALETTES = {
   game: ["#2c0f5c", "#130a33", "#05040f"],
-  tile: ["#5a1475", "#1d0b47", "#070418"],
 };
 
 // Кадр: фон со звёздами, доска с сеткой и светящейся кромкой, свет змейки на доске, кубики по глубине, еда, искры.
 function draw(ctx, frame) {
   const { width: W, height: H, dpr, game, now, t, view: base, sky, palette, yaw } = frame;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const [inner, middle, outer] = PALETTES[palette];
-  const back = ctx.createRadialGradient(W * 0.5, H * 0.3, 8, W * 0.5, H * 0.55, Math.max(W, H) * 0.85);
-  back.addColorStop(0, inner);
-  back.addColorStop(0.55, middle);
-  back.addColorStop(1, outer);
-  ctx.fillStyle = back;
-  ctx.fillRect(0, 0, W, H);
-  for (const star of sky) {
-    ctx.fillStyle = `rgba(210, 225, 255, ${0.2 + 0.35 * (0.5 + 0.5 * Math.sin(now / 700 + star.p))})`;
-    ctx.fillRect(star.x * W, star.y * H, star.r, star.r);
+  // The game's own night sky; the desk's tile has none of its own: the board stands on the desk's material.
+  if (palette === "tile") {
+    ctx.clearRect(0, 0, W, H);
+  } else {
+    const [inner, middle, outer] = PALETTES[palette];
+    const back = ctx.createRadialGradient(W * 0.5, H * 0.3, 8, W * 0.5, H * 0.55, Math.max(W, H) * 0.85);
+    back.addColorStop(0, inner);
+    back.addColorStop(0.55, middle);
+    back.addColorStop(1, outer);
+    ctx.fillStyle = back;
+    ctx.fillRect(0, 0, W, H);
+    for (const star of sky) {
+      ctx.fillStyle = `rgba(210, 225, 255, ${0.2 + 0.35 * (0.5 + 0.5 * Math.sin(now / 700 + star.p))})`;
+      ctx.fillRect(star.x * W, star.y * H, star.r, star.r);
+    }
   }
 
   const shake = game.shake * 9;
@@ -898,6 +903,7 @@ function star(ctx, view, X, Z, now, left) {
 
 // ——— Окно: холст по ширине, цикл кадров, звук ———
 
+// No ratio: the canvas is as tall as the place it is given (the desk's tile, in its box).
 function useCanvas(ratio, min, max) {
   const wrap = useRef(null);
   const canvas = useRef(null);
@@ -907,8 +913,8 @@ function useCanvas(ratio, min, max) {
     if (!element) return undefined;
     const measure = () => {
       const width = Math.round(element.clientWidth);
-      if (!width) return;
-      const height = Math.round(Math.max(min, Math.min(max, width * ratio)));
+      const height = ratio === null ? Math.round(element.clientHeight) : Math.round(Math.max(min, Math.min(max, width * ratio)));
+      if (!width || !height) return;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       setSize((was) => (was && was.width === width && was.height === height && was.dpr === dpr ? was : { width, height, dpr }));
     };
@@ -1256,20 +1262,20 @@ function Game() {
   );
 }
 
-// Плитка стола: доска кружится, змейка играет сама; рекорд и «Играть» поверх.
+// The desk's tile: the board turns and the snake plays by itself, as big as the box allows. Small: the board and
+// «Играть»; wide: the record and «Играть» beside the board; tall and large: under it. Its name is the desk frame's.
 function Tile() {
   const tr = useT(T);
   const api = useApi(ID);
   const panel = usePanelState();
-  const { wrap, canvas, size } = useCanvas(0.62, 160, 230);
+  const box = useTileBox();
+  const { wrap, canvas, size } = useCanvas(null);
   const [stats, setStats] = useState(null);
   const game = useRef(null);
   if (!game.current) {
     game.current = newGame(TEASER, performance.now());
     game.current.state = "play";
   }
-  const sky = useRef(null);
-  if (!sky.current) sky.current = stars(40);
   const views = useRef({ key: "", view: null });
   const rest = useRef(0);
 
@@ -1309,7 +1315,7 @@ function Tile() {
       now,
       t,
       view: views.current.view,
-      sky: sky.current,
+      sky: [],
       palette: "tile",
       yaw: now / 7000,
     });
@@ -1317,12 +1323,11 @@ function Tile() {
 
   return h(
     "div",
-    { class: "widget ns-tile", ref: wrap },
-    h("canvas", { ref: canvas, class: "ns-canvas" }),
+    { class: `ns-tile is-${box?.size ?? "small"}`, style: { height: `${box?.height ?? 180}px` } },
+    h("div", { class: "ns-tile-board", ref: wrap }, h("canvas", { ref: canvas, class: "ns-canvas" })),
     h(
       "div",
       { class: "ns-tile-body" },
-      h("div", { class: "ns-tile-title" }, tr("title")),
       h("div", { class: "ns-tile-cap" }, stats?.best ? tr("record", { n: stats.best }) : tr("tileCap")),
       h("button", { type: "button", class: "ns-go ns-go-small", onClick: () => panel.go(ID) }, tr("playTile")),
     ),
@@ -1334,7 +1339,16 @@ export default definePlugin({
   sections: [{ id: ID, title: translate(T, "title"), icon: icons.sparkle, Screen: Game, nav: "link" }],
   slots: {
     "desk.widgets": [
-      { id: "tile", title: translate(T, "title"), icon: icons.sparkle, size: "small", initial: true, source: translate(T, "source"), bare: true, Component: Tile },
+      {
+        id: "tile",
+        title: translate(T, "title"),
+        icon: icons.sparkle,
+        size: "small",
+        sizes: ["small", "wide", "tall", "large"],
+        initial: true,
+        source: translate(T, "source"),
+        Component: Tile,
+      },
     ],
   },
 });

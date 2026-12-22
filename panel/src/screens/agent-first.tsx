@@ -1,10 +1,12 @@
 /**
  * «Сам или агенту» (docs/plans/agent-first.md, stage 4) in the hidden developer options: the numbers of
- * «Чутьё»'s answers for 30 days and the small model's check (decision 14) with «Проверить».
+ * «Чутьё»'s answers for 30 days and the small model's check (decision 14) with «Проверить». Then the small model on
+ * phrases said while works act (`aim`, docs/plans/continuous-talk-b.md, Б5): off, in shadow, on after its own check;
+ * the words say what it costs and where the phrases go.
  */
 
 import { useEffect, useState } from 'preact/hooks';
-import { api, can, problemOf, type AgentFirstView, type ProviderView } from '../api';
+import { api, can, problemOf, type AgentFirstCheck, type AgentFirstView, type ProviderView, type SenseAimMode } from '../api';
 import { tr } from '../i18n';
 import { Button, Note, Row, Section, Select } from '../kit/parts';
 
@@ -16,6 +18,8 @@ export function AgentFirstOptions() {
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
     const [providers, setProviders] = useState<ProviderView[]>([]);
+    // Each try of the aim switch draws it anew, so a refused «Вкл» shows the mode that stands.
+    const [aimTries, setAimTries] = useState(0);
     useEffect(() => {
         if (!seen) return;
         const abort = new AbortController();
@@ -64,6 +68,12 @@ export function AgentFirstOptions() {
         const [provider, model] = value.split('\n');
         change(() => api.setAgentFirstSmall(provider && model ? { provider, model } : null));
     };
+    const checked = (check: AgentFirstCheck | null | undefined) =>
+        !check ? t.firstUnchecked : check.passed ? t.firstPassed(check.right, check.total) : t.firstFailed(check.right, check.total);
+    const aim = (mode: SenseAimMode) => {
+        setAimTries((tries) => tries + 1);
+        change(() => api.setAgentFirstAim(mode));
+    };
     const check = small?.check;
     const checkLine = !check
         ? t.firstUnchecked
@@ -109,6 +119,32 @@ export function AgentFirstOptions() {
                             }
                         />
                     </div>
+                    {small && (
+                        <>
+                            <p class="k-sub">{t.firstAimAbout}</p>
+                            <div class="k-group">
+                                <Row
+                                    title={t.firstAim}
+                                    sub={checked(small.aim.check)}
+                                    end={
+                                        editable ? (
+                                            <Select
+                                                key={`aim-${aimTries}`}
+                                                value={small.aim.mode}
+                                                disabled={busy}
+                                                aria-label={t.firstAim}
+                                                onChange={(e) => aim((e.target as HTMLSelectElement).value as SenseAimMode)}
+                                            >
+                                                <option value="off">{t.firstAimOff}</option>
+                                                <option value="shadow">{t.firstAimShadow}</option>
+                                                <option value="on">{t.firstAimOn}</option>
+                                            </Select>
+                                        ) : undefined
+                                    }
+                                />
+                            </div>
+                        </>
+                    )}
                     {counts(t.firstPicks, view.numbers.picks)}
                     {counts(t.firstActed, view.numbers.acted)}
                     {counts(t.firstOutcomes, view.numbers.outcomes)}

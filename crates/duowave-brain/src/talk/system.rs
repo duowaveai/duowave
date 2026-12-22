@@ -108,6 +108,28 @@ pub struct Can {
     /// «Брать задачи»; a box on a Турбо is (its id has `@`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub takes: bool,
+    /// How «стоп» holds a work of it (docs/plans/continuous-talk-b9-fixes.md, layer 1), said by the system, never
+    /// guessed from the rest. A peer that does not know the field sends none: it cannot hold.
+    #[serde(default, skip_serializing_if = "Hold::cannot")]
+    pub hold: Hold,
+}
+
+/// How a system's work is held.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Hold {
+    /// It cannot be held: «стоп» ends it.
+    #[default]
+    None,
+    /// Its run is cut, and «продолжай» begins a new turn of the same work in the same talk, from the step it stood
+    /// at: an agent that keeps its talk.
+    Cut,
+}
+
+impl Hold {
+    pub fn cannot(&self) -> bool {
+        *self == Hold::None
+    }
 }
 
 /// A system as people and the journal know it: its title, the names it is said by, its plug and the protocol agreed.
@@ -311,9 +333,11 @@ pub struct Refusal {
 }
 
 impl Refusal {
-    /// The system does not do this verb.
-    pub fn cannot(verb: &str) -> Refusal {
-        Refusal { why: format!("the system has no «{verb}»"), cannot: true, away: false }
+    /// The system does not do this verb. The verb names it for the code's reader: the person reads only that this
+    /// system does not do it, in their language (the English «the system has no «open»» showed in a Russian panel,
+    /// 19.12).
+    pub fn cannot(_verb: &str) -> Refusal {
+        Refusal { why: crate::tr!(works::system_cannot), cannot: true, away: false }
     }
 
     pub fn because(why: impl Into<String>) -> Refusal {
@@ -449,6 +473,9 @@ pub enum SystemEvent {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         own: bool,
     },
+    /// It took in the person's words added on the way: every one said so far was read (an agent's turn read them as
+    /// its next message; docs/plans/continuous-talk-b9-fixes.md, layer 3). The work's plan then places them.
+    Read { work: String },
     /// Anything else, as it came: counted, never acted on.
     Unknown { work: Option<String>, raw: String },
 }
@@ -470,6 +497,7 @@ impl SystemEvent {
             | SystemEvent::Left { .. }
             | SystemEvent::Ended { .. }
             | SystemEvent::Settled { .. }
+            | SystemEvent::Read { .. }
             | SystemEvent::Unknown { .. } => false,
         }
     }
@@ -488,6 +516,7 @@ impl SystemEvent {
             SystemEvent::Settled { .. } => "settled",
             SystemEvent::Tail { .. } => "tail",
             SystemEvent::Plan { .. } => "plan",
+            SystemEvent::Read { .. } => "read",
             SystemEvent::Unknown { .. } => "unknown",
         }
     }
@@ -505,7 +534,8 @@ impl SystemEvent {
             | SystemEvent::Ended { work, .. }
             | SystemEvent::Settled { work, .. }
             | SystemEvent::Tail { work, .. }
-            | SystemEvent::Plan { work, .. } => Some(work),
+            | SystemEvent::Plan { work, .. }
+            | SystemEvent::Read { work } => Some(work),
             SystemEvent::Unknown { work, .. } => work.as_deref(),
         }
     }
@@ -556,6 +586,13 @@ pub trait WorkSystem: Send + Sync {
     fn takes_words(&self, _work: &str) -> bool {
         let can = self.can();
         can.tell_now || can.tell_after
+    }
+    /// Whether words told to this going work now reach its doer at its next step (`When::Now`), rather than after
+    /// its turn ends (`When::After`): what `can` says of the system, unless the system knows better of one work (an
+    /// agent that thinks through DuoWave's model door reads them with its next model call, М3 of
+    /// docs/plans/continuous-talk-b9-fixes.md). The person's receipt says which.
+    fn tells_now(&self, _work: &str) -> bool {
+        self.can().tell_now
     }
     async fn stop(&self, _work: &str) -> Result<(), Refusal> {
         Err(Refusal::cannot("stop"))

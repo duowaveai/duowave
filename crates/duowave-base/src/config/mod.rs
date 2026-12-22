@@ -1207,6 +1207,7 @@ fn build(env: &Env) -> Config {
                 engine: if env.get("VAD_ENGINE") == Some("energy") { VadEngine::Energy } else { VadEngine::Silero },
                 model_path: PathBuf::from(env.string("VAD_MODEL_PATH", "assets/silero_vad.onnx")),
                 energy_threshold_dbfs: env.number("VAD_ENERGY_THRESHOLD_DBFS", -40.0),
+                turn_model_path: PathBuf::from(env.string("TURN_MODEL_PATH", "assets/smart-turn-v3.2-cpu.onnx")),
             },
             endpoint: EndpointConfig {
                 threshold,

@@ -10,6 +10,10 @@
 //!   three failures in five minutes pause it until «Повторить»), stopped when another voice speaks.
 //! - It ends with the app: started with a pipe on its stdin (`--exit-with-parent`), it ends when the pipe closes —
 //!   the app's quit or crash alike.
+//! - A part checks itself (the voice kit, fix 10 of docs/plans/continuous-talk-b9-fixes.md): Piper's folder in the
+//!   shared short root carries this app's mark (`piper-1a2b3c4d-5e6f70`), so no app's install takes another's away;
+//!   the kit counts as here only while its Python and Piper with its own Python are in place, and Piper ran at its
+//!   install; a kit that lost a part is put back once by itself, the environment kept when it is whole.
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -117,6 +121,8 @@ struct State {
     starting: bool,
     paused: bool,
     failures: VecDeque<Instant>,
+    /// A kit that lost a part was put back once by itself in this process: a second loss waits for «Повторить».
+    healed: bool,
 }
 
 pub struct ManagedTts {
@@ -136,6 +142,12 @@ impl Drop for ManagedTts {
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// This app's mark in the shared Piper root (the voice kit, fix 10 of docs/plans/continuous-talk-b9-fixes.md): its
+/// data folder, hashed short. Apps with the same pins keep their Piper apart, so an install never takes another app's.
+fn app_mark(dir: &Path) -> String {
+    Sha256::digest(dir.to_string_lossy().as_bytes()).iter().take(3).map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// The environment's programs, where uv puts them on each system.
@@ -237,12 +249,33 @@ impl ManagedTts {
         hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
     }
 
-    /// The kit that is here, for these requirements: ready.json names it and its Python is in place.
-    fn ready_kit(&self) -> Option<Kit> {
+    /// The kit ready.json names, for these very requirements, whether or not its parts are in place.
+    fn named_kit(&self) -> Option<Kit> {
         let ready = self.ready()?;
         let hash = ready.get("requirements").and_then(serde_json::Value::as_str)?;
-        let kit = [Kit::Full, Kit::Piper].into_iter().find(|kit| self.requirements_hash_of(*kit) == hash)?;
-        program(&self.env_dir(), "python").exists().then_some(kit)
+        [Kit::Full, Kit::Piper].into_iter().find(|kit| self.requirements_hash_of(*kit) == hash)
+    }
+
+    /// The kit that is here, for these requirements: ready.json names it and every part of it is in place.
+    fn ready_kit(&self) -> Option<Kit> {
+        self.named_kit().filter(|_| self.env_whole() && self.piper_whole())
+    }
+
+    /// The server's environment is in place. A link into a folder that is gone counts as missing (`exists` follows it).
+    fn env_whole(&self) -> bool {
+        program(&self.env_dir(), "python").exists()
+    }
+
+    /// Piper is in place: its command line and the Python it runs on (the voice kit, fix 10: on 20.12 another app's
+    /// install took this app's Piper folder away, and its voices answered «not loaded» while the kit counted as here).
+    fn piper_whole(&self) -> bool {
+        let piper = self.piper_dir();
+        program(&piper, "piper").exists() && program(&piper, "python").exists()
+    }
+
+    /// The kit this app installed that lost a part since: it is put back (`settle`).
+    fn lost_part(&self) -> Option<Kit> {
+        self.named_kit().filter(|_| !(self.env_whole() && self.piper_whole()))
     }
 
     /// An environment is here, for these requirements: the light one or all of it.
@@ -386,7 +419,21 @@ impl ManagedTts {
             self.lock().running = false;
             return;
         }
-        if installing || paused || self.stop.is_cancelled() || !self.installed() {
+        if installing || paused || self.stop.is_cancelled() {
+            return;
+        }
+        if !self.installed() {
+            // A part of the kit is gone (another app's install, a cleaner, a move): it is put back once by itself, and
+            // the server, which runs on the old paths, starts again on the new ones.
+            if let Some(kit) = self.lost_part().filter(|_| !std::mem::replace(&mut self.lock().healed, true)) {
+                tracing::warn!("own voice server: a part of the {} kit is gone: installing it again", kit.name());
+                if let Some(mut running) = child.take() {
+                    let _ = running.kill().await;
+                }
+                self.lock().running = false;
+                drop(child);
+                self.install_kit(kit);
+            }
             return;
         }
         if let Some(running) = child.as_mut() {
@@ -638,11 +685,21 @@ impl ManagedTts {
             std::fs::read_to_string(&requirements).map_err(|error| format!("{}: {error}", requirements.display()))?;
         let hash = self.requirements_hash_of(kit);
         let tag = &hash[..8];
-        let (env_name, piper_name) = (format!("env-{tag}"), format!("piper-{tag}"));
+        // A kit that lost only Piper gets Piper: the environment of these very requirements stays, whole. Any other
+        // install builds both anew, as a person's «Установить» always did.
+        let kept_env = self.lost_part() == Some(kit) && self.env_whole();
+        let env_name = match self.ready().and_then(|ready| ready["env"].as_str().map(str::to_string)) {
+            Some(env) if kept_env => env,
+            _ => format!("env-{tag}"),
+        };
+        let mark = app_mark(dir);
+        let piper_name = format!("piper-{tag}-{mark}");
         let (env_new, piper_new) = (dir.join(&env_name), self.options.piper_root.join(&piper_name));
-        // A try that stopped halfway leaves its folders: from the start.
-        for old in [&env_new, &piper_new] {
-            let _ = std::fs::remove_dir_all(old);
+        // A try that stopped halfway leaves its folders: from the start. Both are this app's own: the environment
+        // lives in its data folder, and Piper's folder carries its mark.
+        let _ = std::fs::remove_dir_all(&piper_new);
+        if !kept_env {
+            let _ = std::fs::remove_dir_all(&env_new);
         }
         let run = |args: Vec<String>, label: &'static str, percent: u32| {
             let uv = uv.clone();
@@ -652,10 +709,11 @@ impl ManagedTts {
             }
         };
         let path = |p: &Path| p.to_string_lossy().into_owned();
-        run(vec!["venv".into(), "--python".into(), PYTHON.into(), path(&env_new)], "Ставлю Python", 5).await?;
         let python = path(&program(&env_new, "python"));
         match kit {
+            _ if kept_env => {}
             Kit::Full => {
+                run(vec!["venv".into(), "--python".into(), PYTHON.into(), path(&env_new)], "Ставлю Python", 5).await?;
                 if let (Some(index), Some(torch)) = (torch_index(), torch_pin(&pins)) {
                     run(
                         vec![
@@ -680,6 +738,7 @@ impl ManagedTts {
                 .await?;
             }
             Kit::Piper => {
+                run(vec!["venv".into(), "--python".into(), PYTHON.into(), path(&env_new)], "Ставлю Python", 5).await?;
                 let numpy = numpy_pin(&pins).unwrap_or_else(|| "numpy".into());
                 run(
                     vec!["pip".into(), "install".into(), "-p".into(), python.clone(), numpy],
@@ -715,6 +774,24 @@ impl ManagedTts {
             ));
         }
         let torch = String::from_utf8_lossy(&check.stdout).trim().to_string();
+        // Piper itself runs: its package loads in its own Python (the kit counts as here only then).
+        let piper_check = tokio::process::Command::new(program(&piper_new, "python"))
+            .args(["-c", "import piper"])
+            .stdin(Stdio::null())
+            .output()
+            .await
+            .map_err(|error| crate::tr!(services::check_did_not, error = error))?;
+        if !piper_check.status.success() {
+            return Err(crate::tr!(
+                services::voice_libraries_did,
+                why = String::from_utf8_lossy(&piper_check.stderr).lines().last().unwrap_or("")
+            ));
+        }
+        // The Piper this app served before: the only one of the shared root that is ours to take away.
+        let piper_before = std::fs::read_to_string(dir.join("ready.json"))
+            .ok()
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+            .and_then(|ready| ready["piper"].as_str().map(str::to_string));
         let ready = serde_json::json!({
             "requirements": hash,
             "kit": kit.name(),
@@ -729,8 +806,11 @@ impl ManagedTts {
         // The wheels are in the environments now: the download cache only takes the disk. Older environments go —
         // one a running server still holds stays until the next install (Windows does not let it go).
         let _ = std::fs::remove_dir_all(dir.join("cache"));
-        for root in [dir.as_path(), self.options.piper_root.as_path()] {
-            let Ok(entries) = std::fs::read_dir(root) else { continue };
+        // The Piper root is short and shared by every DuoWave on this computer (a trial app beside the installed one):
+        // another app's Piper there is not ours, only the one this app served before goes, and only when it carries
+        // this app's mark (the owner's checks of 19.12 and 20.12: an install of one app took the other's Piper away,
+        // and its voice fell silent). A folder of the time before the marks may be another app's: it stays.
+        if let Ok(entries) = std::fs::read_dir(dir) {
             for entry in entries.flatten() {
                 let name = entry.file_name().to_string_lossy().into_owned();
                 let old = (name.starts_with("env-") && name != env_name)
@@ -739,6 +819,10 @@ impl ManagedTts {
                     let _ = std::fs::remove_dir_all(entry.path());
                 }
             }
+        }
+        let ours = |name: &str| name.starts_with("piper-") && name.ends_with(&format!("-{mark}"));
+        if let Some(before) = piper_before.filter(|before| before != &piper_name && ours(before)) {
+            let _ = std::fs::remove_dir_all(self.options.piper_root.join(before));
         }
         Ok(())
     }
@@ -829,6 +913,14 @@ mod tests {
         assert_eq!(torch_pin("numpy==2.5.4\n"), None);
     }
 
+    /// A kit's parts as an install leaves them: the server's Python, and Piper with its own.
+    fn parts(speech: &Path, env: &str, piper: &Path) {
+        for file in [program(&speech.join(env), "python"), program(piper, "piper"), program(piper, "python")] {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "").unwrap();
+        }
+    }
+
     #[test]
     fn installed_means_ready_json_for_these_very_requirements() {
         let dir = tempfile::tempdir().unwrap();
@@ -836,9 +928,9 @@ mod tests {
         assert!(!tts.installed());
         assert_eq!(tts.status().phase, TtsPhase::Missing);
         let speech = dir.path().join("speech").join("tts");
-        std::fs::create_dir_all(program(&speech.join("env-1a2b3c4d"), "python").parent().unwrap()).unwrap();
-        std::fs::write(program(&speech.join("env-1a2b3c4d"), "python"), "").unwrap();
-        let ready = serde_json::json!({ "requirements": tts.requirements_hash_of(Kit::Full), "env": "env-1a2b3c4d", "piper": "piper-1a2b3c4d" });
+        let piper = dir.path().join("piper").join("piper-1a2b3c4d");
+        parts(&speech, "env-1a2b3c4d", &piper);
+        let ready = serde_json::json!({ "requirements": tts.requirements_hash_of(Kit::Full), "env": "env-1a2b3c4d", "piper": "piper-1a2b3c4d", "piperPath": piper });
         std::fs::write(speech.join("ready.json"), ready.to_string()).unwrap();
         assert!(tts.installed());
         assert_eq!(tts.status().phase, TtsPhase::Idle);
@@ -852,20 +944,49 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let tts = tts(dir.path());
         let speech = dir.path().join("speech").join("tts");
-        std::fs::create_dir_all(program(&speech.join("env-00aa11bb"), "python").parent().unwrap()).unwrap();
-        std::fs::write(program(&speech.join("env-00aa11bb"), "python"), "").unwrap();
-        let light = serde_json::json!({ "requirements": tts.requirements_hash_of(Kit::Piper), "kit": "piper", "env": "env-00aa11bb" });
+        let piper = dir.path().join("piper").join("piper-00aa11bb");
+        parts(&speech, "env-00aa11bb", &piper);
+        let light = serde_json::json!({ "requirements": tts.requirements_hash_of(Kit::Piper), "kit": "piper", "env": "env-00aa11bb", "piperPath": piper });
         std::fs::write(speech.join("ready.json"), light.to_string()).unwrap();
         assert!(tts.installed());
         assert!(tts.installed_for(Kit::Piper));
         assert!(!tts.installed_for(Kit::Full), "a Silero voice needs PyTorch: everything is installed then");
-        let full = serde_json::json!({ "requirements": tts.requirements_hash_of(Kit::Full), "kit": "full", "env": "env-00aa11bb" });
+        let full = serde_json::json!({ "requirements": tts.requirements_hash_of(Kit::Full), "kit": "full", "env": "env-00aa11bb", "piperPath": piper });
         std::fs::write(speech.join("ready.json"), full.to_string()).unwrap();
         assert!(tts.installed_for(Kit::Piper) && tts.installed_for(Kit::Full));
         assert_eq!(Kit::for_engine("piper"), Kit::Piper);
         assert_eq!(Kit::for_engine("silero"), Kit::Full);
         assert!(ManagedTts::sizes_of(Kit::Piper).1 < ManagedTts::sizes_of(Kit::Full).1);
         assert_eq!(numpy_pin("numpy==2.5.4\ntorch==2.15.0\n").as_deref(), Some("numpy==2.5.4"));
+    }
+
+    /// The voice kit (fix 10 of docs/plans/continuous-talk-b9-fixes.md): a kit whose Piper folder is gone — or whose
+    /// Piper's Python is — is not here, and it is the lost part to put back; the environment of these requirements
+    /// is whole and stays. Apps keep their Piper apart by their data folder's mark.
+    #[test]
+    fn a_kit_that_lost_its_piper_is_not_here_and_is_put_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let tts = tts(dir.path());
+        let speech = dir.path().join("speech").join("tts");
+        let piper = dir.path().join("piper").join("piper-00aa11bb-123456");
+        parts(&speech, "env-00aa11bb", &piper);
+        let ready = serde_json::json!({ "requirements": tts.requirements_hash_of(Kit::Piper), "kit": "piper", "env": "env-00aa11bb", "piperPath": piper });
+        std::fs::write(speech.join("ready.json"), ready.to_string()).unwrap();
+        assert!(tts.installed());
+        assert_eq!(tts.lost_part(), None);
+        std::fs::remove_file(program(&piper, "python")).unwrap();
+        assert!(!tts.installed(), "Piper's Python gone: Piper does not run");
+        std::fs::remove_dir_all(&piper).unwrap();
+        assert!(!tts.installed() && !tts.installed_for(Kit::Piper));
+        assert_eq!(tts.lost_part(), Some(Kit::Piper));
+        assert!(tts.env_whole(), "the environment stays");
+        // Other pins since: nothing of this app's to put back, a new install.
+        std::fs::write(dir.path().join("tts-server").join("requirements-piper.txt"), "piper-tts==1.9.0\n").unwrap();
+        assert_eq!(tts.lost_part(), None);
+        let (one, two) = (app_mark(&dir.path().join("a")), app_mark(&dir.path().join("b")));
+        assert_eq!(one.len(), 6);
+        assert_ne!(one, two, "each app its own Piper");
+        assert_eq!(app_mark(&dir.path().join("a")), one);
     }
 
     #[tokio::test]

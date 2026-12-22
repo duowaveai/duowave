@@ -361,7 +361,8 @@ function NightWindow({ id, onClose }: { id: string; onClose: () => void }) {
                 manage && !run.rolledBackAt && run.state !== 'running' && live ? (
                     <>
                         <span class="k-win-grow" />
-                        <Button kind="dark" busy={busy} onClick={() => void rollBack()}>
+                        {/* The window is read, not acted on: taking the whole night back is a quiet button. */}
+                        <Button busy={busy} onClick={() => void rollBack()}>
                             {t.rollBackNight}
                         </Button>
                     </>

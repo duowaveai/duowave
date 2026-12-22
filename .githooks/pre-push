@@ -2,7 +2,7 @@
 # Before a push: nothing private leaves this computer — neither in the tree that goes, nor in the lines of any commit
 # the remote does not have yet, which would stay in its history for good (scripts/release/check-private.mjs, with the
 # household's .private-terms). On once per clone: `pnpm hooks` (git config core.hooksPath .githooks).
-# Past it on purpose, and only knowing why: git push --no-verify.
+# To skip it on purpose, and only knowing why: git push --no-verify.
 set -eu
 ROOT=$(git rev-parse --show-toplevel)
 CHECK="$ROOT/scripts/release/check-private.mjs"

@@ -19,7 +19,7 @@ const bn: PartialTranslation<typeof ru> = {
     queued: 'লাইনে আছে',
     open: 'খুলুন',
     details: 'বিস্তারিত',
-    toDesk: 'ডেস্কটপে যান',
+    toDesk: 'ডেস্কে যান',
     fit: 'পরখ করুন',
     ranSeconds: 'এক মিনিটের কম',
     ranMinutes: (n: number) => `${n} মিনিট`,
@@ -96,6 +96,13 @@ const bn: PartialTranslation<typeof ru> = {
     thinkApplied: 'হয়েছে। পরের প্রশ্ন থেকে এভাবেই চিন্তা করবে।',
     modelSub: 'AI অ্যাকাউন্ট ও ব্যাকআপ মডেল',
     allSettings: 'চরিত্র, স্মৃতি ও ওয়েক ওয়ার্ডের সব সেটিংস',
+    quickTitle: (name: string) => `দ্রুত সেটিংস: ${name}`,
+    quickPersona: 'চরিত্র',
+    quickThinking: 'চিন্তা',
+    quickLanguage: 'ভাষা',
+    quickHistory: 'কথোপকথনের ইতিহাস',
+    quickCan: (name: string) => `${name} কী করতে পারে`,
+    quickAll: (name: string) => `সব সেটিংস: ${name}`,
 };
 
 export default bn;

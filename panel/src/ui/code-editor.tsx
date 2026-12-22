@@ -65,24 +65,37 @@ export function CodeEditor({
     rows,
     onInput,
     onKeyDown,
+    numbers = false,
 }: {
     value: string;
     path: string;
     rows: number;
+    /** Line numbers at the left, as in an editor (the workshop's window). */
+    numbers?: boolean;
     onInput: (value: string) => void;
     onKeyDown?: (event: KeyboardEvent) => void;
 }) {
     const input = useRef<HTMLTextAreaElement>(null);
     const shown = useRef<HTMLPreElement>(null);
+    const gutter = useRef<HTMLDivElement>(null);
     const sync = () => {
         if (!input.current || !shown.current) return;
         shown.current.scrollTop = input.current.scrollTop;
         shown.current.scrollLeft = input.current.scrollLeft;
+        if (gutter.current) gutter.current.scrollTop = input.current.scrollTop;
     };
+    const lines = numbers ? value.split('\n').length : 0;
     // Новый текст (файл открыли, агент поправил) — раскраска встаёт туда же, куда прокручено поле.
     useLayoutEffect(sync, [value]);
     return (
-        <div class="code-editor">
+        <div class={`code-editor${numbers ? ' has-numbers' : ''}`}>
+            {numbers && (
+                <div ref={gutter} class="code-gutter" aria-hidden="true">
+                    {Array.from({ length: lines }, (_, n) => (
+                        <span key={n}>{n + 1}</span>
+                    ))}
+                </div>
+            )}
             <pre ref={shown} class="code-hl font-mono ws-editor" aria-hidden="true">
                 {/* Последний перевод строки — чтобы раскраска не была на строку короче поля. */}
                 <code dangerouslySetInnerHTML={{ __html: `${highlight(value, languageOf(path))}\n` }} />

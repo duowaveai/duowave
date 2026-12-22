@@ -535,5 +535,16 @@
   "without_speaker_s": "Ohne den eigenen Helfer des Lautsprechers. Radio, Geschichten, Erinnerungen und Fähigkeiten gehen noch nicht.",
   "mode_relay_gateway": "Modus: relay, gateway oder own",
   "not_network_networks": "Kein Netzwerk: {networks}. Schreiben Sie es so: 100.64.0.0/10.",
-  "too_wide_network": "Zu breites Netzwerk: {networks}. Das ist ein Stück Internet, kein eigenes Netzwerk."
+  "too_wide_network": "Zu breites Netzwerk: {networks}. Das ist ein Stück Internet, kein eigenes Netzwerk.",
+  "no_screen_here": "Hier gibt es keinen Bildschirm: Diese Fenster öffnet die DuoWave-App auf einem Computer.",
+  "which_widget": "Welches Widget?",
+  "screen_full_of_widgets": "Auf dem Desktop sind schon {most} Widgets. Entfernen Sie eines.",
+  "no_such_widget_on_screen": "Dieses Widget ist nicht mehr auf dem Desktop.",
+  "widget_cant_do": "Ein Widget kann nicht „{other}“.",
+  "no_such_place_in_panel": "Einen solchen Ort gibt es in der Steuerzentrale nicht.",
+  "float_menu_on_desktop": "Auf den Desktop (unter Fenster)",
+  "float_menu_over_windows": "Über allen Fenstern",
+  "float_menu_lock": "An Ort und Stelle festhalten",
+  "float_menu_open": "In DuoWave öffnen",
+  "float_menu_off": "Vom Desktop entfernen"
 }

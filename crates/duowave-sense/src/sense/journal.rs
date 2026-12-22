@@ -11,6 +11,8 @@
 //! - Old rows of the removed kinds (`route`, `shape`, `command`, …) stay until the cap lets them go: nothing reads
 //!   them, since rows are read by a kind that is.
 //! - At most 5000 rows on a computer and 500 on a station: the oldest go.
+//! - A pick of `aim` that names a work is written with it, `stop:р3`, as its `acted` is (docs/plans/continuous-talk-b.md,
+//!   Б5): a step in shadow agrees with what was done only when it named the same work.
 
 use std::sync::Arc;
 
@@ -44,6 +46,16 @@ fn detail_cut(detail: Option<&Value>) -> Value {
         end -= 1;
     }
     Value::String(text[..end].to_string())
+}
+
+/// The pick as the journal keeps it: a pick of `act` (and of `aim` before it) with the work it names (`to`), `pause:р3`.
+fn written_pick(question: &Question, answer: &Answer) -> Option<String> {
+    let pick = answer.pick.clone()?;
+    let to = answer.detail.as_ref().and_then(|detail| detail.get("to")).and_then(Value::as_str);
+    Some(match (question.kind, to) {
+        (Kind::Aim | Kind::Act, Some(to)) if !to.is_empty() => format!("{pick}:{to}"),
+        _ => pick,
+    })
 }
 
 /// A row of the journal.
@@ -88,6 +100,7 @@ impl Journal {
     ) -> Option<i64> {
         let text: String = question.text.chars().take(TEXT_CHARS).collect();
         let asked = json!({"text": text, "options": question.choices()});
+        let pick = written_pick(question, answer);
         let written = self.db.with(|conn| {
             conn.execute(
                 "INSERT INTO sense_journal (at, kind, lang, question, pick, p, by, ms, shadow, acted, ref) \
@@ -97,7 +110,7 @@ impl Journal {
                     question.kind.as_str(),
                     lang,
                     asked.to_string(),
-                    answer.pick,
+                    pick,
                     answer.sureness().map(f64::from),
                     answer.by.as_str(),
                     answer.ms as i64,

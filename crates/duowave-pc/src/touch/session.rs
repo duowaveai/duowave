@@ -14,7 +14,8 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -23,7 +24,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::install;
 use crate::dialog::llm::LlmTool;
-use crate::mcp::mcp_connection::{open_connection, ConnectionAuth, ConnectionSpec, McpConnection};
+use crate::mcp::mcp_connection::{
+    open_connection, CallError, ConnectionAuth, ConnectionEvent, ConnectionSpec, McpConnection,
+};
 use crate::mcp::mcp_presets::TransportKind;
 use crate::mcp::mcp_tools::ToolCallResult;
 
@@ -37,6 +40,12 @@ const ACT_WITHIN: Duration = Duration::from_secs(60);
 /// What Dexter's MCP says when the person took the mouse (the start of `TOOK_CONTROL_TEXT` in dexter_mcp/config.py at
 /// the pinned commit): the session is over, and the work with it.
 const TOOK_CONTROL: &str = "the user took control of the mouse";
+/// What Dexter's MCP adds to every line that ends its session for the person's mouse (`LOST_MOUSE_SUFFIX` in
+/// dexter_mcp/config.py at the pinned commit): the person took it, or Dexter lost sight of it (`TakeoverLost`).
+const MOUSE_ENDED: &str = "Ask the user before you go on";
+/// What Dexter's MCP says to an act after its session ended (`refuse_ended` in dexter_mcp/tools.py at the pinned
+/// commit): the session is over, whatever ended it.
+const SESSION_ENDED: &str = "the session ended (";
 /// The kind of action DuoWave takes out of `act`.
 const TYPE_ACTION: &str = "type";
 /// The MCP's launcher (mcp_launcher.py): DuoWave's process out of the frames, then `python -m dexter_mcp`.
@@ -81,9 +90,14 @@ pub fn jpeg_size(bytes: &[u8]) -> Option<(u32, u32)> {
 }
 
 impl Frame {
-    /// The person took the mouse: Dexter let go and the session ended.
+    /// The person took the mouse, or Dexter lost sight of it: Dexter let go and the session ended.
     pub fn took_control(&self) -> bool {
-        self.text.contains(TOOK_CONTROL)
+        self.text.contains(TOOK_CONTROL) || self.text.contains(MOUSE_ENDED)
+    }
+
+    /// Dexter refused the act: its session had ended (fix 24 of docs/plans/continuous-talk-b9-fixes.md).
+    pub fn session_ended(&self) -> bool {
+        self.text.contains(SESSION_ENDED)
     }
 
     /// Dexter could not leave DuoWave out of its capture: its process has no window ScreenCaptureKit lists.
@@ -124,6 +138,10 @@ impl Effect {
 /// An open Dexter MCP.
 pub struct Session {
     connection: McpConnection,
+    /// The connection's news: `Closed` when Dexter's program ended by itself.
+    events: Mutex<tokio::sync::mpsc::UnboundedReceiver<ConnectionEvent>>,
+    /// Dexter's program ended, or its connection closed, by itself: the session is over.
+    closed: AtomicBool,
     /// The MCP's own instructions, for the planner's prompt.
     pub instructions: String,
     /// `act` as the planner sees it.
@@ -165,7 +183,7 @@ impl Session {
     pub async fn open(dir: &Path, server: &str, hidden: Option<u32>) -> Result<Session, String> {
         let spec = spec_of(dir, server, hidden);
         let log = Arc::new(|line: String| tracing::debug!(target: "touch", "dexter mcp: {line}"));
-        let (connection, _events) = tokio::time::timeout(OPEN_WITHIN, open_connection(&spec, log))
+        let (connection, events) = tokio::time::timeout(OPEN_WITHIN, open_connection(&spec, log))
             .await
             .map_err(|_| "timeout".to_string())?
             .map_err(|error| error.to_string())?;
@@ -193,17 +211,36 @@ impl Session {
             act.description.trim()
         );
         let instructions = connection.instructions().unwrap_or_default();
-        Ok(Session { connection, instructions, act: LlmTool { name: "act".into(), description, parameters } })
+        Ok(Session {
+            connection,
+            events: Mutex::new(events),
+            closed: AtomicBool::new(false),
+            instructions,
+            act: LlmTool { name: "act".into(), description, parameters },
+        })
     }
 
     /// One `act` with the planner's arguments: DuoWave's own fields taken out. Why not: the error's own words.
     pub async fn act(&self, input: &Map<String, Value>, cancel: &CancellationToken) -> Result<Frame, String> {
-        let result = self
-            .connection
-            .call("act", forwarded(input), cancel, ACT_WITHIN)
-            .await
-            .map_err(|error| error.to_string())?;
+        let result = self.connection.call("act", forwarded(input), cancel, ACT_WITHIN).await.map_err(|error| {
+            if error == CallError::Closed {
+                self.closed.store(true, Ordering::Relaxed);
+            }
+            error.to_string()
+        })?;
         Ok(frame_of(&result))
+    }
+
+    /// Whether Dexter's program ended, or its connection closed, by itself: its session is over (fix 24 of
+    /// docs/plans/continuous-talk-b9-fixes.md). Our own `finish` does not count.
+    pub fn over(&self) -> bool {
+        let mut events = self.events.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        while let Ok(event) = events.try_recv() {
+            if matches!(event, ConnectionEvent::Closed) {
+                self.closed.store(true, Ordering::Relaxed);
+            }
+        }
+        self.closed.load(Ordering::Relaxed)
     }
 
     /// Opens Dexter's session: the first `act` takes no actions and brings the first frame.

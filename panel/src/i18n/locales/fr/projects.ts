@@ -32,6 +32,7 @@ const fr: PartialTranslation<typeof ru> = {
     entryWorking: 'en cours…',
     entryWaits: 'vous attend',
     entrySkipped: 'passé',
+    entryYours: 'de vous',
     stepOf: (done: number, total: number) => `${done}/${total}`,
     openWork: 'Ouvrir le travail',
     steps: 'Étapes',

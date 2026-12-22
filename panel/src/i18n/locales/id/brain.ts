@@ -1,18 +1,18 @@
 // Indonesian: a draft by scripts/i18n/draft-panel.mjs from en/brain.ts (a person who checked it writes «// checked» here).
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/brain';
 
 const id: PartialTranslation<typeof ru> = {
     // Sections of the page (board SetModel)
     accounts: 'Akun AI',
-    which: 'Model mana',
+    which: 'Siapa yang berpikir',
     where: 'Di mana berjalan',
     tryTitle: 'Coba',
     reading: 'Membaca akun AI',
+    modelsCount: (n: number) => `${n} ${plural(n, { one: 'model', other: 'model' })}`,
 
     // Accounts
-    inUse: 'Dipakai',
-    inUseSub: (what: string) => `Dipakai. ${what}`,
     signedInWord: 'Sudah masuk',
     keySavedWord: 'Kunci tersimpan',
     worksHomeWord: 'Berjalan di rumah',
@@ -32,8 +32,13 @@ const id: PartialTranslation<typeof ru> = {
     envSub: (title: string, fast: string, smart: string) => (smart && smart !== fast ? `${title}, cepat ${fast}, pintar ${smart}` : `${title}, ${fast}`),
     envAnswers: 'menjawab',
     envBackup: 'cadangan',
+    addFirst: 'Hubungkan AI',
     noProviders: 'Belum ada akun. Masuk ke OpenRouter, tambahkan layanan dengan kunci Anda sendiri atau hubungkan model di komputer ini.',
     noProvidersEnv: 'Belum ada akun, model dari pengaturan peluncuran yang menjawab. Masuk ke OpenRouter, tambahkan layanan dengan kunci Anda sendiri atau hubungkan model di komputer ini.',
+    one: 'Model',
+    oneAutoSub: 'DuoWave memilih',
+    oneSplitSub: 'Pertanyaan mudah dijawab yang pertama, yang sulit oleh yang kedua',
+    and: ' dan ',
 
     // Which model
     fast: 'Cepat',
@@ -55,6 +60,24 @@ const id: PartialTranslation<typeof ru> = {
     adminChooses: 'Hanya administrator yang bisa memilih model.',
     applied: 'Tersimpan. Berlaku mulai pertanyaan berikutnya.',
     smartNeedsFast: 'Pilih dulu model cepatnya',
+    oneTitle: 'Model',
+    hintFast: 'cepat',
+    hintSmart: 'pintar',
+    hintHome: 'di rumah, tanpa internet',
+    hintCloud: 'di cloud',
+    modelAbout: 'Siapa yang berpikir untuk Deevi.',
+    whoAnswers: 'Siapa yang menjawab',
+    autoHint: 'Selama DuoWave memilih, daftar-daftarnya tertutup. Matikan untuk memilih sendiri.',
+    oneForAllHint: 'Satu model untuk semuanya: pilih “Sama dengan cepat” untuk yang pintar.',
+    combo: {
+        search: 'Cari model',
+        more: (n: number) => `${n} lagi`,
+        none: 'Belum dipilih',
+        nothing: 'Model seperti itu tidak ada.',
+        home: 'di rumah',
+        advised: 'disarankan',
+        oneForAll: 'satu model untuk semua',
+    },
 
     // Choice windows
     fastTitle: 'Model cepat',
@@ -64,8 +87,8 @@ const id: PartialTranslation<typeof ru> = {
     backupTitle: 'Model cadangan',
     backupAbout: 'Menjawab saat model utama tidak menjawab.',
     depthAbout: 'Hanya untuk model Claude.',
-    optAuto: 'Pilih sendiri',
-    optAutoSub: 'DuoWave mengambil model dari akun yang bekerja',
+    optAuto: 'DuoWave memilih',
+    optAutoSub: 'Mengambil model dari akun yang bekerja',
     optAutoNow: (model: string) => `Sekarang ${model}`,
     autoNow: (model: string) => `sendiri: ${model}`,
     optNotChosen: 'Belum dipilih',
@@ -120,6 +143,7 @@ const id: PartialTranslation<typeof ru> = {
     stateWorks: 'bekerja',
     stateNotChecked: 'belum diperiksa',
     stateBackup: 'cadangan',
+    stateMain: 'utama',
     checkSection: 'Periksa',
     check: 'Periksa',
     notChecked: 'Belum diperiksa',

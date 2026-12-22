@@ -77,10 +77,7 @@ const words: PartialTranslation<typeof ru> = {
     keyIsSearch: 'Diese Tastenkombination öffnet die Suche. Wählen Sie eine andere.',
     keySpace: 'Leertaste',
 
-    micFirstTitle: 'Oder mit dem Mikrofon dieses Computers sprechen',
-    micFirstText: 'Kein Lautsprecher nötig: Drücken Sie „Sprechen“ und fragen Sie, DuoWave antwortet mit der Computerstimme. Gedächtnis, Apps und Charakter bleiben dieselben.',
     enabling: 'Wird eingeschaltet…',
-    talkWithMic: 'Mit dem Mikrofon sprechen',
 
     // The computer's voice: the DuoWave app's ear and voice on this Mac (AppVoiceCard).
     appCardTitle: 'Computerstimme',
@@ -100,6 +97,10 @@ const words: PartialTranslation<typeof ru> = {
     bargeText: 'Sagen Sie „genug“ oder eine neue Frage, während der Computer spricht.',
     aloudTitle: 'Laut antworten',
     aloudText: 'Der Computer spricht seine Antworten laut. Ausgeschaltet erscheinen sie auf der Insel, und eine Mitteilung sagt Ihnen, wann eine Arbeit fertig ist.',
+    afterAnswerTitle: 'Nach der Antwort weiterreden',
+    afterAnswerText: 'Nach einer Antwort hört der Computer weiter zu, ohne Taste. Das Gespräch endet nach einer Minute Stille oder wenn Sie „genug“ sagen.',
+    stepNewsTitle: 'Schrittnachrichten',
+    stepNewsText: 'Während eine Aufgabe läuft, sagt der Computer, welcher Schritt fertig ist und welche Ihrer Worte in den Plan gegangen sind. Im Gespräch immer.',
     bargeNeedsCheck: 'Geht nach der Echoprüfung an.',
     stripTitle: 'Insel oben am Bildschirm',
     stripText: 'Solange sie an ist, liegt oben am Bildschirm eine dünne Linie, die sich öffnet, wenn der Computer zuhört, nachdenkt oder antwortet. Ausgeschaltet erscheint dort nichts.',
@@ -111,6 +112,7 @@ const words: PartialTranslation<typeof ru> = {
     wordExperimental: 'Experimentelle Funktion',
     keyEverywhere: (key: string) => `${key} funktioniert in jedem Programm: drücken und sprechen oder wie ein Walkie-Talkie halten.`,
     keyTaken: 'Diese Taste nutzt ein anderes Programm. Wählen Sie eine andere.',
+    keyDictation: 'Diese Taste nutzt schon das Diktat. Wählen Sie eine andere.',
     keyNotGlobal: 'Diese Taste funktioniert nicht in allen Programmen. Nutzen Sie eine Kombination mit ⌥, ⌃, ⇧ oder ⌘ und einem Buchstaben, einer Ziffer oder der Leertaste.',
     activationTitle: 'So arbeitet die Taste',
     activationHoldOrToggle: 'Halten oder tippen',

@@ -6,7 +6,7 @@ pub mod speech_recognizer;
 pub mod transcript;
 
 /// What a recognizer heard, with times: the hearing core's (crates/duowave-hearing).
-pub use duowave_hearing::heard::{Heard, HeardWord};
+pub use duowave_hearing::heard::{Heard, HeardWord, LanguageBy};
 
 /// The language to recognise in: ASR_LANGUAGE when the .env sets it (blank — none: the model hears which for itself),
 /// else the household's language (`crate::locale`), else none.

@@ -11,6 +11,7 @@ import { tr } from '../i18n';
 import { usePanel } from '../shell/context';
 import { ask } from '../ui/confirm';
 import { takeDraftTheme } from '../shell/theme-apply';
+import { screenAvailable } from '../float/floats';
 import { announceReady, failed } from './creation';
 import { onWorkshopChange } from './drafts';
 import { listenFor, micOn, onMic } from './mic';
@@ -164,11 +165,14 @@ export function CreationFlow() {
             const view = await api.workshopDraft(draft).catch(() => null);
             if (!view) return false;
             const voice = !quiet && speaksHere(work) && askedHere(work) && !!work.question;
+            // A widget of the home's own desk (a project's desk has no desktop windows): the computer's desktop too.
+            const screen = view.meta.kind === 'widget' && !view.project && (await screenAvailable());
             announceReady(
                 view,
                 {
                     fit: () => go('fitting', draft),
                     desk: () => go('fitting', draft, undefined, { yes: '' }),
+                    screen: screen ? () => go('fitting', draft, undefined, { yes: '', screen: '' }) : undefined,
                     redo: () => go('fitting', draft, undefined, { redo: '' }),
                     park: () => void api.parkDraft(draft).catch((e) => showStrip({ kind: 'note', head: tr.voice.failedHead, text: failed(e) }, 6000)),
                     drop: () =>

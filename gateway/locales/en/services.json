@@ -1029,5 +1029,12 @@
   "paste_app_s": "Paste the app's Client ID.",
   "this_service_also": "This service also needs the app's Client Secret.",
   "this_does_not_look_like_directory": "This does not look like a directory: paste the Directory (tenant) ID or the organization's domain.",
-  "go_back_to": "Go back to the DuoWave window."
+  "go_back_to": "Go back to the DuoWave window.",
+  "meeting_notes_are_off": "Meeting notes are off. Turn them on in the settings.",
+  "setup_field_is_wrong": "First steps: the field «{field}» does not fit.",
+  "setup_is_for_people": "First steps are taken by a person, not a key.",
+  "linux_firewall_none": "No firewall closes this computer, there is nothing to open.",
+  "linux_firewall_declined": "The password window was closed. The firewall is unchanged.",
+  "linux_firewall_failed": "The firewall did not take the rule: {said}",
+  "linux_firewall_no_pkexec": "The password window (pkexec) did not open: {error}"
 }

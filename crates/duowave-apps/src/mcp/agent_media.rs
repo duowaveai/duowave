@@ -816,6 +816,35 @@ pub fn machine_address(path: &str) -> Option<Address> {
     Address::parse(&address).ok()
 }
 
+/// The built-in agent's words as the person reads them (fix 17 of docs/plans/continuous-talk-b9-fixes.md: «Файл:
+/// /opt/data/DuoWave/Projects/подарки/…» named a place of the agent's machine): every path in a folder its machine
+/// shares (`/opt/data/DuoWave/Agent…`, `/opt/data/DuoWave/Projects…`) named where the person has it, under `home`
+/// (`~/DuoWave`). Any other path of the machine stays as it is: the person has no such place.
+pub fn person_paths(text: &str, home: &str) -> String {
+    let home = home.trim_end_matches('/');
+    let mut shown = text.to_string();
+    for folder in SHARED_FOLDERS {
+        let machine = format!("{MACHINE_HOME}/{folder}");
+        let mut out = String::with_capacity(shown.len());
+        let mut rest = shown.as_str();
+        while let Some(at) = rest.find(&machine) {
+            let after = &rest[at + machine.len()..];
+            // The folder's whole name: `/opt/data/DuoWave/Agents` is no path of `Agent`.
+            let whole = after.chars().next().is_none_or(|next| !(next.is_alphanumeric() || next == '_' || next == '-'));
+            out.push_str(&rest[..at]);
+            if whole {
+                out.push_str(&format!("{home}/{folder}"));
+            } else {
+                out.push_str(&machine);
+            }
+            rest = after;
+        }
+        out.push_str(rest);
+        shown = out;
+    }
+    shown
+}
+
 /// The address of a copy in its folder: `files/work/<work>/<name>`, or `files/project/<name>/output/<file>`.
 fn address_in(base: &str, name: &str) -> Result<String, String> {
     Address::parse(&format!("{base}/{name}")).map(|address| address.as_str().to_string())
@@ -1578,6 +1607,20 @@ mod tests {
         ] {
             assert_eq!(at(path), None, "{path}");
         }
+    }
+
+    /// Fix 17 of the Б9 recheck: the agent's «Файл: /opt/data/DuoWave/Projects/подарки/…» is the person's
+    /// «~/DuoWave/Projects/подарки/…»; a place of its machine alone stays as it is.
+    #[test]
+    fn the_machines_shared_paths_are_named_where_the_person_has_them() {
+        let said = "Файл: /opt/data/DuoWave/Projects/подарки/Пять идей.md\nКопия в /opt/data/DuoWave/Agent, \
+                    черновик в /opt/data/notes.md и /opt/data/DuoWave/Agents/x.";
+        assert_eq!(
+            person_paths(said, "~/DuoWave/"),
+            "Файл: ~/DuoWave/Projects/подарки/Пять идей.md\nКопия в ~/DuoWave/Agent, черновик в /opt/data/notes.md \
+             и /opt/data/DuoWave/Agents/x."
+        );
+        assert_eq!(person_paths("нет путей", "~/DuoWave"), "нет путей");
     }
 
     #[tokio::test]

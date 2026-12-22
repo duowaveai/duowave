@@ -1,6 +1,6 @@
-//! What the station says of what our player plays (skills/media/playback.rs, stage 5а of docs/plans/plugins.md), to
-//! whoever hears of it: the journal of the request that started the item («колонка начала играть», «молчит 5 с»),
-//! and the plugin whose item it is (`player.*` events).
+//! What the station says of what our player plays (skills/media/playback.rs, stage 5a of docs/plans/plugins.md), to
+//! whoever hears of it: the journal of the request that started the item ("the station started playing", "silent for
+//! 5 s"), and the plugin whose item it is (`player.*` events).
 
 use std::sync::{Arc, Weak};
 

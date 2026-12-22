@@ -234,7 +234,7 @@ const device: PartialTranslation<typeof ru> = {
     happenedLead: 'Üzerindeki DuoWave cevap vermese bile hoparlör kendini anlatır.',
     retry: 'Yeniden dene',
     voiceSection: 'Kimin sesi cevap veriyor',
-    voiceLead: 'Hoparlörün odasında cevap verdiği ses. Tüm ev için birdir.',
+    voiceLead: 'Bu hoparlörün odasında cevap verdiği ses.',
     waitsLead: 'Hoparlör eve katılmak istiyor. İçeri alın ya da reddedin.',
 
     asksTitle: 'Katılmak istiyor',

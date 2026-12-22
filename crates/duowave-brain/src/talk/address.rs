@@ -35,8 +35,8 @@ pub const NOTHING_OPEN: &str =
     "Nothing done: their bare yes answers nothing, no offer or question of yours waits here \
                                 now. Do not start or add anything; ask briefly what they want.";
 
-/// A correction moves the device's last phrase's words when it comes this soon after them.
-pub const MOVED_MS: u64 = 120_000;
+/// A correction moves the device's last phrase's words when it comes this soon after them (`windows.rs`).
+pub const MOVED_MS: u64 = super::windows::MOVED;
 
 /// Who decided where a phrase's words go, and where.
 #[derive(Debug, Clone, PartialEq)]
@@ -47,7 +47,8 @@ pub struct Pick {
     pub to: String,
     /// How sure the model was, when it said.
     pub p: Option<f32>,
-    /// `cut`, `no_work`, `unknown_work`, `no_words`, `nothing_open`, `continues`.
+    /// `cut`, `no_work`, `unknown_work`, `no_words`, `nothing_open`, `continues`; `which` (the act waits for «какую?»),
+    /// `acted` (the phrase was acted on already: one phrase, one act), `offer` (a yes ran the offer).
     pub why: Option<&'static str>,
     /// The work a new task began.
     pub began: Option<String>,
@@ -212,6 +213,43 @@ impl TalkLayer {
             "age_ms": now.offer.age().as_millis() as u64,
         });
         db.course().write(Event::new(course, kinds::OFFER_ANSWERED, who, How::Said).text(text).data(data));
+    }
+
+    /// A yes to the face's open offer (М1 of docs/plans/continuous-talk-b9-fixes.md, fix 3 of the recheck of 21.12:
+    /// after «Запустить поиск отелей в Сочи?» → «Да.» the face sent «Да.» to the held work twice and started nothing).
+    /// The offer is a pending act, kept with its task and the work it goes on with; the yes runs it here, in code, and
+    /// nobody else reads the phrase: a held work it goes on with is resumed with the task's words, else the task goes to
+    /// the home's agent as offered. The line to say and the work; None — no offer open on the device.
+    pub async fn run_offer(&self, origin: &Origin, text: &str) -> Option<Result<(String, String), Refusal>> {
+        let device = origin.device.as_str();
+        let offer = self.asked.offer_open(device)?;
+        let pending = offer.pending.unwrap_or_default();
+        let task = pending.text.trim().to_string();
+        if task.is_empty() {
+            return None;
+        }
+        let held = pending.thing.as_deref().and_then(|id| self.works().get(id)).filter(|work| work.state.paused());
+        let resumed = held.is_some();
+        let done = match held {
+            Some(work) => {
+                let said =
+                    self.apply(origin, crate::sense::Act::Correct, &work, &task, super::acts::ActBy::Words).await;
+                said.map(|said| (said, work.id.clone()))
+            }
+            None => {
+                let asked = super::works::Asked { continues: pending.thing.clone(), ..Default::default() };
+                let handed =
+                    self.give_to_agent(origin.clone(), &task, None, None, super::handover::Why::Face, None, asked);
+                handed.map(|handed| (handed.said, handed.work.id))
+            }
+        };
+        if let Ok((_, work)) = &done {
+            self.asked.take_offer(device);
+            let pick = if resumed { Pick::work("rules", work) } else { Pick::new_task("rules", None).began(work) };
+            self.picked(origin, text, pick.why("offer"));
+        }
+        tracing::info!(target: "talk", "{device}: a yes ran the offer «{task}»: {:?}", done.as_ref().map(|(_, work)| work));
+        Some(done)
     }
 
     /// The device's offer as the picture shows it.

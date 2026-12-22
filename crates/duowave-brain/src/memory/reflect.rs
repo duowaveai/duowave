@@ -27,7 +27,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::service::{Answering, MemoryService};
 use super::store::{self, Entity, Episode, Fact, NewChange, Note};
-use super::text::{self, Lang};
+use super::text;
 use crate::config::ModelProfile;
 use crate::core::events::Actor;
 use crate::core::identity::principal::Principal;
@@ -436,10 +436,9 @@ impl Reflection {
         })?;
         let said: String = episodes.iter().map(|e| format!("{} {} ", e.question, e.answer)).collect();
         Ok(Some(Input {
-            lang: match text::lang_of(&said) {
-                Lang::En => Lang::En,
-                _ => Lang::Ru,
-            },
+            // The talk's language by the same rule as a phrase's (the packs, then the household's): a Ukrainian or a
+            // Hindi home got its notes in Russian when only Latin letters counted as not Russian.
+            language: crate::locale::english_name(&crate::locale::of_phrase(None, None, &said)),
             today: Utc::now().with_timezone(&zone).format("%Y-%m-%d").to_string(),
             zone,
             episodes,
@@ -676,7 +675,8 @@ impl SleepPart for Reflection {
 
 /// What one pass gives the model.
 struct Input {
-    lang: Lang,
+    /// The language the notes are written in, by its English name («Ukrainian»).
+    language: String,
     today: String,
     zone: Tz,
     episodes: Vec<Episode>,
@@ -835,7 +835,7 @@ impl Tally {
 
 /// The question to the model: the instructions, then the house and the talk.
 fn prompt(input: &Input) -> (String, String) {
-    let language = if input.lang == Lang::En { "English" } else { "Russian" };
+    let language = input.language.as_str();
     let order = if input.order {
         "\"order\" — tidying the records. Leave it empty when nothing needs it; never invent facts.\n\
          - {\"do\":\"merge\",\"keep\":\"F1\",\"drop\":[\"F7\"],\"text\":\"optional: F1 in words that keep what F7 adds\",\"why\":\"…\"} — the same thing written more than once.\n\

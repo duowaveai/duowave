@@ -19,7 +19,7 @@ const tl: PartialTranslation<typeof ru> = {
     peopleAccess: 'Mga tao at access',
     signOut: 'Mag-sign out',
     // A Turbo (stage 7 of the home-setup-flow plan): this computer’s own desk — from here, not instead of the home’s panel.
-    ownDesk: 'Desktop ng computer na ito',
+    ownDesk: 'Desk ng computer na ito',
     homeDesk: 'Panel ng Home',
     // search
     closeSearch: 'Isara ang search',
@@ -30,12 +30,17 @@ const tl: PartialTranslation<typeof ru> = {
     searchNone: 'Walang nahanap. Subukan ang ibang salita.',
     search: {
         chat: { title: 'Chat', path: '', words: 'chat pangkalahatan chat usapan sulat mensahe' },
-        projects: { title: 'Mga Proyekto', path: '', words: 'proyekto proyekto folder paksa usapan ayon sa paksa' },
+        projects: { title: 'Mga Proyekto',
+        path: 'Chat', words: 'proyekto proyekto folder paksa usapan ayon sa paksa' },
         overview: { title: 'Overview', path: 'Mga Setting', words: 'overview gumagana ba lahat estado status ano ang nakakonekta' },
         agent: { title: 'Agent', path: 'Mga Setting', words: 'agent hermes openclaw makina linux sariling agent karapatan gumagana mag-isa' },
         privacy: { title: 'Privacy', path: 'Mga Setting', words: 'privacy ano ang lumalabas ng Home daan patungo sa internet history naka-save' },
-        home: { title: 'Desktop', path: 'Mga App', words: 'desktop speaker widget home pangunahing screen' },
-        newWidget: { title: 'Bagong Widget', path: 'Mga App → Desktop', words: 'magdagdag widget tile plus' },
+        home: {
+        title: 'Desk', path: 'Mga App',
+        words: 'desk widget shortcut main screen', },
+        homePlace: { title: 'Home', path: '', words: 'home device speaker computer hub gumagana ba lahat estado' },
+        newWidget: { title: 'Bagong Widget',
+        path: 'Desk', words: 'magdagdag widget tile plus' },
         sayText: { title: 'Sabihin ang text…', path: 'Mga Setting → Boses at pandinig', words: 'sabihin sa Speaker bigkasin basahin nang malakas i-dictate text sa Speaker gamit ang boses ng character' },
         character: { title: 'Character', path: 'Mga Setting', words: 'character sino ang sumasagot speaker arthur mila sariling character' },
         allCharacters: { title: 'Lahat ng character', path: 'Mga Setting → Character', words: 'pumili ng ibang character catalog ng character' },
@@ -54,7 +59,8 @@ const tl: PartialTranslation<typeof ru> = {
         cantYet: { title: 'Hindi pa supported', path: 'Mga App → List', words: 'turuan hindi kaya hindi naintindihan skill gumawa' },
         connections: { title: 'Mga Koneksyon', path: 'Mga Setting', words: 'connector koneksyon telegram smart home home assistant tawag balita weather' },
         mcp: { title: 'Mga Program (MCP)', path: 'Mga Setting → Mga Koneksyon', words: 'mcp program tool agent server' },
-        shortcuts: { title: 'Mga Shortcut', path: 'Mga Setting → Appearance', words: 'shortcut shortcut bar magdagdag ng shortcut desktop mabilis na buksan i-pin' },
+        shortcuts: { title: 'Mga Shortcut', path: 'Mga Setting → Appearance',
+        words: 'shortcut mga shortcut bar ng shortcut magdagdag ng shortcut desk mabilis na buksan i-pin', },
         works: { title: 'Mga Trabaho', path: 'Panel ng Character', words: 'trabaho ano ang nagaganap progress queue hinihintay nagtatanong background task tool agent workshop model' },
         workFolders: { title: 'Mga folder ng Trabaho', path: 'Mga Trabaho', words: 'folder ng trabaho agent claude code proyekto repository git branch allowed na command mag-sign in subscription key' },
         folders: { title: 'Mga Folder', path: 'Mga App', words: 'folder file larawan video dokumento usb drive folder ng Home' },
@@ -166,7 +172,7 @@ const tl: PartialTranslation<typeof ru> = {
     modeNames: { relay: 'Speaker', gateway: 'Speaker + ang iyong AI', own: 'Ang iyong AI' } as Record<string, string>,
     stationMode: (mode: string) => `mode ng speaker: “${mode}”`,
     // theme-picker, themes
-    viewDeskTitle: 'Desktop at dock',
+    viewDeskTitle: 'Desk at dock',
     viewDeskAbout: 'Speaker sa gitna, mga widget sa paligid, mga section bilang window; feed sa phone',
     viewDeskAboutMic: 'Deevi sa gitna, mga widget sa paligid, mga section bilang window; feed sa phone',
     viewSidebarTitle: 'Sidebar',

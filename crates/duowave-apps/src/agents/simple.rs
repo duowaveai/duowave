@@ -14,6 +14,8 @@
 //!   setting `agents.at_once` (1 on a speaker, 4 on a computer). A task over it waits here for a place.
 //! - **Steps.** Each tool call goes into the stream as `hermes.tool.progress` (`running`), which `LinkedAgent` keeps
 //!   in the work's steps; the work's line is the agent's own words (the hand check of 11.12, finding 20).
+//! - **Words on the way.** The person's words said while a task goes come at its next round, as their message
+//!   (`AgentLinks::words_now`, М3 of docs/plans/continuous-talk-b9-fixes.md), not after its whole turn.
 
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -278,6 +280,7 @@ impl SimpleAgent {
         asked: Asked,
         send: mpsc::Sender<String>,
         cancel: CancellationToken,
+        links: Arc<crate::mcp::agent_link::AgentLinks>,
     ) {
         let line = |data: Value| format!("data: {data}\n\n");
         let chunk = |text: &str| {
@@ -369,6 +372,9 @@ impl SimpleAgent {
         let thought_away = Arc::new(std::sync::atomic::AtomicBool::new(false));
         toolbox.cut_answer_note = Some(crate::plugins::workshop::agent::CUT_ANSWER);
         toolbox.thought_away = Some(thought_away.clone());
+        // The person's words said while it works, at its next round (М3 of docs/plans/continuous-talk-b9-fixes.md).
+        let (inbox_key, inbox_work) = (principal.id.clone(), asked.work.clone());
+        toolbox.inbox = Some(Arc::new(move || links.words_now(&inbox_key, &inbox_work)));
         let mut phrases = self.dialog.answer(&key, &asked.question, context, cancel.clone(), Some(toolbox));
         let mut said = false;
         let mut ended = super::runs::STOPPED;
@@ -543,7 +549,7 @@ async fn completions(
     };
     let (send, receive) = mpsc::channel::<String>(64);
     let cancel = CancellationToken::new();
-    tokio::spawn(agent.clone().run(principal, asked, send, cancel.clone()));
+    tokio::spawn(agent.clone().run(principal, asked, send, cancel.clone(), links.clone()));
     // The client hanging up drops the body, and that stops the task.
     let guard = cancel.drop_guard();
     let body = ReceiverStream::new(receive).map(move |line| {

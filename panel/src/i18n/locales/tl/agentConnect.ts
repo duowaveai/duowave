@@ -8,10 +8,8 @@ const tl: PartialTranslation<typeof ru> = {
     address: 'Address ng Agent',
     key: 'Key',
     whereTitle: 'Saan kukunin ang address at ang Key',
-    whereHermes:
-        'Sa Hermes, i-on ang API server: API_SERVER_ENABLED=true at Key na hindi bababa sa 16 character sa API_SERVER_KEY. Pagkatapos, patakbuhin ang hermes gateway. Ang address sa computer na ito ay http://127.0.0.1:8642.',
-    whereOpenclaw:
-        'Sa OpenClaw, i-on ang entry para sa mga task gamit ang setting na gateway.http.endpoints.chatCompletions.enabled. Ang Key ay ang gateway token ng OpenClaw.',
+    whereHermes: 'I-on ang API server at magtakda ng Key na hindi bababa sa 16 character, pagkatapos i-run ang hermes gateway. Ang address sa computer na ito ay http://127.0.0.1:8642.',
+    whereOpenclaw: 'I-on ang entry para sa mga task. Ang Key ay ang OpenClaw gateway token.',
     connect: 'I-check at i-connect',
     checking: 'Sinusuri...',
     speakTitle: 'Para makapagsalita rin muna ang Agent',
@@ -51,8 +49,8 @@ const tl: PartialTranslation<typeof ru> = {
     },
     boxes: {
         title: 'Aling machine',
-        hermes: 'Hermes',
-        hermesSub: 'Ang buong Agent na may browser. Nagpapatupad lang ito ng mga delikadong command pagkatapos ng iyong "yes".',
+        hermes: 'Full na Agent',
+        hermesSub: 'May browser. Tumatakbo lang ang mga delikadong command pagkatapos ng "oo" mo.',
         light: 'Light na Agent',
         lightSub: 'Kaunti lang ang storage at memory na ginagamit. Command lang ang gamit.',
         ram: (size: string) => `RAM ${size}`,

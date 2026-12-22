@@ -535,5 +535,16 @@
   "without_speaker_s": "Hoparlörün kendi Yardımcısı olmadan. Radyo, masal, hatırlatıcı ve Beceriler henüz yok.",
   "mode_relay_gateway": "kip: relay, gateway veya own",
   "not_network_networks": "Bu bir ağ değil: {networks}. Şöyle yazın: 100.64.0.0/10.",
-  "too_wide_network": "Ağ fazla geniş: {networks}. Bu kendi ağınız değil, internetin bir parçası."
+  "too_wide_network": "Ağ fazla geniş: {networks}. Bu kendi ağınız değil, internetin bir parçası.",
+  "no_screen_here": "Burada ekran yok: bu pencereleri bilgisayardaki DuoWave uygulaması açar.",
+  "which_widget": "Hangi widget?",
+  "screen_full_of_widgets": "Masaüstünde zaten {most} widget var. Birini kaldırın.",
+  "no_such_widget_on_screen": "Bu widget artık masaüstünde değil.",
+  "widget_cant_do": "Widget “{other}” yapamaz.",
+  "no_such_place_in_panel": "Panelde böyle bir yer yok.",
+  "float_menu_on_desktop": "Masaüstüne (pencerelerin altına)",
+  "float_menu_over_windows": "Pencerelerin üstüne",
+  "float_menu_lock": "Yerine sabitle",
+  "float_menu_open": "DuoWave'de aç",
+  "float_menu_off": "Masaüstünden kaldır"
 }

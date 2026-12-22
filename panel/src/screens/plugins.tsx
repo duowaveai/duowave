@@ -10,7 +10,9 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { ClockOffer, ClockSchedule, ClockTimerView, LaterCommandView, PackageOrigin, PackageView, MidiView, PluginFilesView, ScheduleJob, ScheduleSpec, ScheduleView, api, problemOf, sessionStore, can } from '../api';
 import { formatNumber, language, locale, tr } from '../i18n';
-import { Button, Chip, ChipButton, Chips, DangerRow, Note, State, Toggle } from '../kit/parts';
+import { dayTime } from '../kit/day-picture';
+import { KClock, KPlay, KTrash } from '../kit/icons';
+import { Button, Chip, ChipButton, Chips, DangerRow, IconButton, Note, State, Toggle } from '../kit/parts';
 import { usePanel } from '../shell/context';
 import { registeredPlugins } from '../shell/registry';
 import { STARTING_SHORTCUTS, useDeskLayout } from '../shell/widgets';
@@ -248,46 +250,24 @@ export function ScheduleBlock({ id, admin, title }: { id: string; admin: boolean
             setBusy(null);
         }
     };
-    const line = (job: ScheduleJob): string =>
-        [
-            scheduleWords(job.spec),
-            job.source === 'code' ? tr.plugins.fromCode : null,
-            job.say ? tr.plugins.willSay(job.say) : null,
-            job.paused ? tr.plugins.paused : job.next ? tr.plugins.nextAt(stationTime(job.next)) : null,
-            job.last ? tr.plugins.lastTime(job.last.outcome) : null,
-        ]
-            .filter(Boolean)
-            .join(' · ');
     return (
         <WinSection title={heading} aside={!view.on ? tr.plugins.schedulesOff : undefined}>
             <div class="k-group">
                 {view.jobs.map((job) => (
-                    <div key={job.id} class="k-row is-top">
-                        <span class="k-row-main">
-                            <span class="k-row-t">{job.title}</span>
-                            <span class="k-row-s">{line(job)}</span>
-                            {job.problem && (
-                                <span class="k-row-s k-apps-bad" role="alert">
-                                    {job.problem}
-                                </span>
-                            )}
-                            {admin && (
-                                <span class="k-apps-row-actions">
-                                    <Button size="sm" disabled={!!busy} busy={busy === `run:${job.id}`} onClick={() => void act(`run:${job.id}`, () => api.runScheduleJob(id, job.id))}>
-                                        {tr.plugins.runNow}
-                                    </Button>
-                                    <Button size="sm" disabled={!!busy} busy={busy === `pause:${job.id}`} onClick={() => void act(`pause:${job.id}`, () => api.pauseScheduleJob(id, job.id, !job.paused))}>
-                                        {job.paused ? tr.plugins.resume : tr.plugins.pause}
-                                    </Button>
-                                    {job.source === 'code' && (
-                                        <Button size="sm" kind="ghost" disabled={!!busy} busy={busy === `remove:${job.id}`} onClick={() => void act(`remove:${job.id}`, () => api.removeScheduleJob(id, job.id))}>
-                                            {tr.plugins.removeJob}
-                                        </Button>
-                                    )}
-                                </span>
-                            )}
-                        </span>
-                    </div>
+                    <TimedRow
+                        key={job.id}
+                        title={job.title}
+                        next={job.paused ? null : job.next}
+                        rhythm={[scheduleWords(job.spec), job.say ? tr.plugins.willSay(job.say) : null].filter(Boolean).join(' · ')}
+                        about={[job.source === 'code' ? tr.plugins.fromCode : null, job.last ? tr.plugins.lastTime(job.last.outcome) : null].filter(Boolean).join(' · ')}
+                        problem={job.problem}
+                        on={!job.paused}
+                        busy={busy}
+                        id={job.id}
+                        onSwitch={admin ? () => act(`switch:${job.id}`, () => api.pauseScheduleJob(id, job.id, !job.paused)) : undefined}
+                        onRun={admin ? () => act(`run:${job.id}`, () => api.runScheduleJob(id, job.id)) : undefined}
+                        onRemove={admin && job.source === 'code' ? () => act(`remove:${job.id}`, () => api.removeScheduleJob(id, job.id)) : undefined}
+                    />
                 ))}
             </div>
             <SaidLine said={note} />
@@ -403,8 +383,68 @@ const setBy = (by: string): string =>
  *  delayed command by its device. */
 const runsHere = (timer: ClockTimerView): boolean => timer.by !== 'app' && timer.by !== 'device';
 
-/** The clock's own lines: who set it, its rhythm, its next run, its last; «Выключить» and «Удалить». The offered
- *  tasks below them, with «Включить». */
+/** What is done by the clock, one row (owner, 22.12: «все красиво сверстать»): when it comes next as a small calendar
+ *  leaf, its name and rhythm, who set it and how it went, and at the end «Запустить сейчас», «Удалить» and its switch. */
+function TimedRow({
+    id,
+    title,
+    next,
+    rhythm,
+    about,
+    problem,
+    on,
+    busy,
+    onSwitch,
+    onRun,
+    onRemove,
+}: {
+    id: string;
+    title: string;
+    /** `2026-12-04 07:30` or an ISO time on the home's clock; none: it is off or waits for nothing. */
+    next?: string | null;
+    rhythm: string;
+    about: string;
+    problem?: string | null;
+    on: boolean;
+    /** What the list does now, `<action>:<id>`. */
+    busy: string | null;
+    onSwitch?: () => Promise<void>;
+    onRun?: () => Promise<void>;
+    onRemove?: () => Promise<void>;
+}) {
+    const at = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})/.exec(next ?? '');
+    return (
+        <div class={`k-row k-timed${on ? '' : ' is-off'}`}>
+            <span class="k-timed-leaf" aria-label={at ? tr.plugins.nextAt(stationTime(next!)) : undefined} role={at ? 'img' : undefined}>
+                {at ? (
+                    <>
+                        <b>{dayTime(Number(at[2]) * 60 + Number(at[3]))}</b>
+                        <span>{new Date(`${at[1]}T00:00:00Z`).toLocaleDateString(locale(), { day: 'numeric', month: 'short', timeZone: 'UTC' })}</span>
+                    </>
+                ) : (
+                    <KClock size={18} />
+                )}
+            </span>
+            <span class="k-row-main">
+                <span class="k-row-t">{title}</span>
+                <span class="k-row-s">{rhythm}</span>
+                {about && <span class="k-row-note">{about}</span>}
+                {problem && (
+                    <span class="k-row-s k-apps-bad" role="alert">
+                        {problem}
+                    </span>
+                )}
+            </span>
+            <span class="k-row-end">
+                {onRun && <IconButton kind="plain" icon={KPlay} label={`${tr.plugins.runNow}: ${title}`} title={tr.plugins.runNow} disabled={!!busy} aria-busy={busy === `run:${id}`} onClick={() => void onRun()} />}
+                {onRemove && <IconButton kind="plain" icon={KTrash} label={`${tr.plugins.remove}: ${title}`} title={tr.plugins.remove} disabled={!!busy} aria-busy={busy === `remove:${id}`} onClick={() => void onRemove()} />}
+                {onSwitch ? <Toggle checked={on} label={title} disabled={!!busy} busy={busy === `switch:${id}`} onChange={() => void onSwitch()} /> : !on && <State tone="off">{tr.plugins.off}</State>}
+            </span>
+        </div>
+    );
+}
+
+/** The clock's own lines, and the offered tasks below them, with «Включить». */
 export function ClockLines({ clock }: { clock: { lines: ClockTimerView[]; offers: ClockOffer[]; reload: () => Promise<void> } }) {
     const [busy, setBusy] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -421,41 +461,25 @@ export function ClockLines({ clock }: { clock: { lines: ClockTimerView[]; offers
             setBusy(null);
         }
     };
-    const line = (timer: ClockTimerView): string =>
-        [
-            setBy(timer.by),
-            timer.kind === 'watch' ? tr.plugins.watch : null,
-            timer.rhythm,
-            !timer.enabled ? tr.plugins.off : timer.next ? tr.plugins.nextAt(stationTime(timer.next)) : null,
-            timer.last ? tr.plugins.lastTime(timer.last) : null,
-        ]
-            .filter(Boolean)
-            .join(' · ');
     return (
         <>
             {clock.lines.length > 0 && (
                 <WinSection title={tr.plugins.clockTitle}>
                     <div class="k-group">
                         {clock.lines.map((timer) => (
-                            <div key={timer.id} class="k-row is-top">
-                                <span class="k-row-main">
-                                    <span class="k-row-t">{timer.title || timer.task}</span>
-                                    <span class="k-row-s">{line(timer)}</span>
-                                    <span class="k-apps-row-actions">
-                                        {timer.enabled && runsHere(timer) && (
-                                            <Button size="sm" disabled={!!busy} busy={busy === `run:${timer.id}`} onClick={() => void act(`run:${timer.id}`, () => api.runClockTimer(timer.id))}>
-                                                {tr.plugins.runNow}
-                                            </Button>
-                                        )}
-                                        <Button size="sm" disabled={!!busy} busy={busy === `switch:${timer.id}`} onClick={() => void act(`switch:${timer.id}`, () => api.switchClockTimer(timer.id, !timer.enabled))}>
-                                            {timer.enabled ? tr.plugins.turnOff : tr.plugins.turnOn}
-                                        </Button>
-                                        <Button size="sm" kind="ghost" disabled={!!busy} busy={busy === `remove:${timer.id}`} onClick={() => void act(`remove:${timer.id}`, () => api.removeClockTimer(timer.id))}>
-                                            {tr.plugins.remove}
-                                        </Button>
-                                    </span>
-                                </span>
-                            </div>
+                            <TimedRow
+                                key={timer.id}
+                                id={timer.id}
+                                title={timer.title || timer.task}
+                                next={timer.enabled ? timer.next : null}
+                                rhythm={timer.rhythm}
+                                about={[setBy(timer.by), timer.kind === 'watch' ? tr.plugins.watch : null, timer.last ? tr.plugins.lastTime(timer.last) : null].filter(Boolean).join(' · ')}
+                                on={timer.enabled}
+                                busy={busy}
+                                onSwitch={() => act(`switch:${timer.id}`, () => api.switchClockTimer(timer.id, !timer.enabled))}
+                                onRun={timer.enabled && runsHere(timer) ? () => act(`run:${timer.id}`, () => api.runClockTimer(timer.id)) : undefined}
+                                onRemove={() => act(`remove:${timer.id}`, () => api.removeClockTimer(timer.id))}
+                            />
                         ))}
                     </div>
                 </WinSection>
@@ -618,7 +642,7 @@ export function InstalledPackageSheet({
             <>
                 <span class="k-win-grow" />
                 {open && <Button onClick={open}>{tr.magicplace.open}</Button>}
-                <Button kind="dark" busy={update.busy} onClick={update.run}>
+                <Button kind="accent" busy={update.busy} onClick={update.run}>
                     {tr.magicplace.update}
                 </Button>
             </>

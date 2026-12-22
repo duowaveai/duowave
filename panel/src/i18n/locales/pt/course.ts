@@ -52,6 +52,7 @@ const pt: PartialTranslation<typeof ru> = {
         'work.due': 'Chegou a sua hora',
         'work.state': 'Tarefa',
         'work.plan': 'Plano',
+        'work.placed': 'Incluída no plano',
         'work.made': 'Feita',
         'work.rule': 'Regra da tarefa',
         'work.question': 'Pergunta',

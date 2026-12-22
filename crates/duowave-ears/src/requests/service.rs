@@ -244,6 +244,7 @@ impl RequestsService {
             text: some(start.text),
             partial: None,
             answer: None,
+            voice: None,
             capability: None,
             executor: None,
             steps: Vec::new(),
@@ -519,7 +520,8 @@ impl RequestsService {
             log.write(
                 Event::new(&course, kinds::ANSWER, course::DUOWAVE, How::Seen)
                     .text(answer)
-                    .data(serde_json::json!({ "executor": view.executor }))
+                    // What the voice said of it, apart from the text (a screen's answer says its first part).
+                    .data(serde_json::json!({ "executor": view.executor, "voice": view.voice }))
                     .reference(reference.clone()),
             );
         }
@@ -702,6 +704,7 @@ fn view_of(row: &Row<'_>) -> rusqlite::Result<Option<RequestView>> {
         text: text(8)?,
         partial: None,
         answer: text(9)?,
+        voice: None,
         capability: text(10)?,
         executor: text(11)?,
         steps: serde_json::from_str::<Vec<RequestStep>>(&steps).unwrap_or_default(),
@@ -880,6 +883,7 @@ mod tests {
             text: Some(text.into()),
             partial: None,
             answer: Some(answer.into()),
+            voice: None,
             capability: None,
             executor: None,
             steps: Vec::new(),

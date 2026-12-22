@@ -1,14 +1,12 @@
-// «Голос и слух» (docs/plans/one-interface.md, stage 6; board `SetVoice`): one page for the voice. «Микрофон и
-// клавиша», «Слух», «Голос» in the board's order, a voice that waits for the owner on top. Every former screen of the
-// voice and the hearing stays behind its rows as a window. `#/settings/voice/hearing` (the former «Слух», the overview's
-// row) scrolls to the hearing.
+// «Разговор и слух» (docs/plans/simpler-hub.md, decision 16; formerly «Голос и слух», board `SetVoice`): how to talk
+// to DiVi, «Микрофон и клавиша», listening without the key, the sounds and «Слух». The voice moved to «Персонаж и
+// голос». `#/settings/talk/hearing` (the summary's row «Слух») scrolls to the hearing.
 
 import { useEffect, useRef } from 'preact/hooks';
 
 import { can } from '../../api';
 import { usePanel } from '../../shell/context';
-import { WaitingCard } from '../../voice/pending-voice';
-import { HearingParts, VoiceParts } from '../voice-home';
+import { HearingParts } from '../voice-home';
 import { SetPage } from './page';
 
 export function VoiceHearingPage() {
@@ -22,12 +20,10 @@ export function VoiceHearingPage() {
         const timer = window.setTimeout(() => hearing.current?.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' }), 120);
         return () => window.clearTimeout(timer);
     }, [item]);
-    if (!can('station.view')) return <SetPage id="voice">{null}</SetPage>;
+    if (!can('station.view')) return <SetPage id="talk">{null}</SetPage>;
     return (
-        <SetPage id="voice">
-            <WaitingCard />
+        <SetPage id="talk">
             <HearingParts anchor={hearing} />
-            <VoiceParts waiting={false} />
         </SetPage>
     );
 }

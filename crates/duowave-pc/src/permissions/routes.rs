@@ -1,6 +1,7 @@
 //! `GET /api/v1/permissions` — this computer's items now; `POST …/{item}/ask` — the system's own question (macOS);
 //! `POST …/{item}/open` — its settings page, on a Mac with the guide window beside it; `POST …/{item}/guide` — the
-//! guide window shown or closed (its own page closes it once the switch is on).
+//! guide window shown or closed (its own page closes it once the switch is on); `POST …/firewall/allow` — the firewall
+//! let this gateway in: Windows' UAC window, Linux' password window.
 //!
 //! The buttons act on this computer's screen, so they answer only a caller on this computer (loopback): from a phone
 //! the system's windows would come up where nobody looks.
@@ -20,6 +21,7 @@ pub fn routes<S: RouteState>() -> Router<S> {
         .route("/api/v1/permissions/{item}/ask", post(ask))
         .route("/api/v1/permissions/{item}/open", post(open))
         .route("/api/v1/permissions/{item}/guide", post(guide))
+        .route("/api/v1/permissions/{item}/allow", post(allow))
 }
 
 /// The desktop app runs this gateway (`DUOWAVE_MANAGED=desktop`, set by the app before the engine starts).
@@ -51,6 +53,13 @@ fn item_of(name: &str) -> Result<Item, ApiError> {
     Item::parse(name).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such_permission)))
 }
 
+/// The system's question opens System Settings from its own button (owner, 19.12: no guide came up there).
+fn guide_after_ask(item: Item) {
+    if let Some(port) = super::port() {
+        port.guide_after_ask(item);
+    }
+}
+
 /// Only the person at this computer, in its desktop app.
 fn at_this_computer(caller: &Caller) -> Result<(), ApiError> {
     if !desktop() {
@@ -62,8 +71,9 @@ fn at_this_computer(caller: &Caller) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// The system's own question: the home network (one send brings macOS' window, and the waiting announcer goes on) or
-/// the microphone (the app asks; the answer comes later, the panel sees it in the list).
+/// The system's own question: the home network (one send brings macOS' window, and the waiting announcer goes on), the
+/// microphone or the notifications (the app asks; the answer comes later, the panel sees it in the list), the
+/// dictation's trust or screen control's recording (macOS' prompts, once).
 async fn ask(caller: Caller, Path(name): Path<String>) -> ApiResult<View> {
     caller.permitted(SETTINGS_EDIT)?;
     at_this_computer(&caller)?;
@@ -76,7 +86,23 @@ async fn ask(caller: Caller, Path(name): Path<String>) -> ApiResult<View> {
             let port = super::port().ok_or_else(|| ApiError::conflict(crate::tr!(services::app_cannot_ask)))?;
             tokio::spawn(port.ask_microphone());
         }
-        Item::Firewall | Item::NetworkProfile => {
+        Item::Notifications if cfg!(target_os = "macos") => {
+            let port = super::port().ok_or_else(|| ApiError::conflict(crate::tr!(services::app_cannot_ask)))?;
+            tokio::spawn(port.ask_notifications());
+        }
+        Item::Accessibility if cfg!(target_os = "macos") => {
+            let port = crate::dictation::port::port()
+                .ok_or_else(|| ApiError::conflict(crate::tr!(services::app_cannot_ask)))?;
+            port.ask_trust();
+            guide_after_ask(Item::Accessibility);
+        }
+        Item::ScreenRecording if cfg!(target_os = "macos") => {
+            let port =
+                crate::touch::port::port().ok_or_else(|| ApiError::conflict(crate::tr!(services::app_cannot_ask)))?;
+            port.ask_screen_recording();
+            guide_after_ask(Item::ScreenRecording);
+        }
+        Item::Firewall | Item::NetworkProfile | Item::Notifications | Item::Accessibility | Item::ScreenRecording => {
             return Err(ApiError::bad_request(crate::tr!(services::this_permission_is)));
         }
     }
@@ -121,4 +147,20 @@ async fn guide(
         port.guide(item, input.show);
     }
     Ok(ok(serde_json::json!({ "shown": input.show })))
+}
+
+/// The firewall let this gateway in, by the system's own window: UAC on Windows, the password (pkexec) on Linux.
+async fn allow(caller: Caller, Path(name): Path<String>) -> ApiResult<View> {
+    caller.permitted(SETTINGS_EDIT)?;
+    at_this_computer(&caller)?;
+    if item_of(&name)? != Item::Firewall {
+        return Err(ApiError::bad_request(crate::tr!(services::this_permission_is)));
+    }
+    if cfg!(windows) {
+        crate::platform::windows_net::allow_inbound().await.map_err(ApiError::conflict)?;
+        let _ = crate::platform::windows_net::refresh().await;
+    } else {
+        crate::platform::linux_net::allow().await.map_err(ApiError::conflict)?;
+    }
+    Ok(ok(view(&caller).await))
 }

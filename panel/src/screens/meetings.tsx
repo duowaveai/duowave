@@ -19,7 +19,9 @@ import { DICTATION_LANGUAGES } from '../voice/dictation-model';
 import { readMeetings, saveMeetings, setMeetingsView, useMeetingEvents, useMeetings } from '../voice/meetings';
 import { type Live, lengthOf, liveNext, liveOf, minutesOf, notesBlocks, notesBody, strongParts } from '../voice/meetings-model';
 import { CloudSpeechWindow } from './cloud-speech';
+import { HowExample } from './how-example';
 import { languageName } from './local-asr';
+import { FeatureSwitch } from './set/feature';
 import { SetPage } from './set/page';
 import { RadioRows } from './voice-input';
 import '../kit/areas/set-voice.css';
@@ -179,8 +181,13 @@ function MeetingsMain() {
     const missing = !!settings.microphone && !microphones.some((microphone) => microphone.id === settings.microphone);
     const systemSoundWhy = view.os === 'mac' ? t.systemSoundMac : view.os === 'linux' ? t.systemSoundLinux : t.systemSoundNo;
 
+    const on = settings.on !== false;
     return (
         <SetPage id="meetings">
+            {!live && <HowExample kind="meetings" />}
+            {/* The feature's switch first, with what it takes (docs/plans/simpler-hub.md, decision 16 and H8). */}
+            <FeatureSwitch title={tr.one.pages.meetings.title} size={tr.hub.sharedHearing} on={on} busy={busy === 'on'} onChange={(next) => void change({ on: next }, 'on')} />
+            {on && (
             <Section title={t.recordSection}>
                 {live ? (
                     <LiveMeeting live={live} now={now} busy={busy === 'stop'} onStop={() => void stop()} />
@@ -203,6 +210,7 @@ function MeetingsMain() {
                     </RowGroup>
                 )}
             </Section>
+            )}
 
             {problem && <Note tone="danger">{problem}</Note>}
 
@@ -238,6 +246,8 @@ function MeetingsMain() {
                 <p class="k-set-voice-note">{t.kept}</p>
             </Section>
 
+            {on && (
+            <>
             <Section title={t.settingsSection} group>
                 <Row
                     title={t.systemSound}
@@ -371,6 +381,8 @@ function MeetingsMain() {
             <WriterLine writer={view.writer} onOpen={() => panel.go('settings', 'model')} />
 
             {cloudOpen && <CloudSpeechWindow part="hearing" onClose={() => setCloudOpen(false)} onChanged={() => void readMeetings()} />}
+            </>
+            )}
         </SetPage>
     );
 }

@@ -323,7 +323,7 @@ function RelayWindow({
                 onClose={onClose}
             >
                 <DevSection title={t.relaySection}>
-                    <Row title={t.relayOutside} sub={t.relayOutsideSub} onClick={() => panel.go('settings', 'access')} />
+                    <Row title={t.relayOutside} sub={t.relayOutsideSub} onClick={() => panel.openItem('settings', 'access', 'outside')} />
                     {helper.version && <Row title={t.relayVersion} value={`DuoWave ${helper.version}`} />}
                     <Row title={t.link} value={helper.state === 'up' ? placeLine(helper.kind, !!helper.link) : linkState} onClick={() => setOpen('link')} />
                 </DevSection>

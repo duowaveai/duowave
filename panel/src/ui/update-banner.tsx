@@ -30,9 +30,10 @@ export function UpdateBanner({
             tone={critical ? 'danger' : undefined}
             icon={<KSparkle size={16} />}
             title={critical ? tr.ui.updateUrgent(version) : tr.ui.updateAvailable(version)}
+            short={critical ? undefined : tr.ui.updateShort(version)}
             text={!critical ? (computer ? tr.ui.updateForComputer : tr.ui.updateWhatsNew) : auto ? tr.ui.updateAutoSoon : tr.ui.updateInstallSoon}
             actions={
-                <Button kind="dark" onClick={onOpen}>
+                <Button kind={critical ? 'dark' : 'accent'} onClick={onOpen}>
                     {tr.ui.update}
                 </Button>
             }

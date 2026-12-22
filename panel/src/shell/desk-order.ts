@@ -19,15 +19,46 @@ export function kindOfParts(keys: readonly string[]): WidgetKind {
     return 'other';
 }
 
-/** The parts each app card on the desk last drew, by its widget key (`package.<app>.card.<id>`). */
-const parts = new Map<string, string[]>();
+/** Where the parts are kept in the browser, and how many cards at most. */
+const KEPT = 'desk-card-parts';
+const KEPT_MOST = 80;
 
-/** A card was read: its parts, for the kind. */
-export function noteCardParts(key: string, keys: string[]): void {
-    parts.set(key, keys);
+/** The browser's storage; none under node (scripts/panel-check.ts). */
+const store = (): Storage | null => (typeof window === 'undefined' ? null : window.localStorage);
+
+function kept(): Array<[string, string[]]> {
+    try {
+        const raw = store()?.getItem(KEPT) ?? null;
+        const read = raw ? (JSON.parse(raw) as unknown) : null;
+        if (!read || typeof read !== 'object') return [];
+        return Object.entries(read as Record<string, unknown>).filter((entry): entry is [string, string[]] => Array.isArray(entry[1]) && entry[1].every((part) => typeof part === 'string'));
+    } catch {
+        return [];
+    }
 }
 
-/** The parts a card last drew; null when it was not read in this panel. */
+/**
+ * The parts each app card on the desk last drew, by its widget key (`package.<app>.card.<id>`). Kept in the browser
+ * too, so the next open draws a card's skeleton by its parts while it loads (docs/plans/desk-widgets.md, «Loading,
+ * empty, error»).
+ */
+const parts = new Map<string, string[]>(kept());
+
+/** A card was read: its parts, for the kind and the skeleton. */
+export function noteCardParts(key: string, keys: string[]): void {
+    const had = parts.get(key);
+    parts.delete(key);
+    parts.set(key, keys);
+    if (had && had.join() === keys.join()) return;
+    while (parts.size > KEPT_MOST) parts.delete(parts.keys().next().value as string);
+    try {
+        store()?.setItem(KEPT, JSON.stringify(Object.fromEntries(parts)));
+    } catch {
+        // A full or closed storage: the skeleton is by size until the card is read.
+    }
+}
+
+/** The parts a card last drew; null when it was not read in this panel or this browser. */
 export function cardParts(key: string): string[] | null {
     return parts.get(key) ?? null;
 }

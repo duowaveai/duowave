@@ -19,6 +19,7 @@ import { usePoll } from '../poll';
 import { usePanel } from '../shell/context';
 import { sizeText } from '../ui/needs';
 import { Sheet, WinSection } from '../ui/sheet';
+import '../kit/areas/set-agent.css';
 import { CopyBlock, Problem } from './connectors';
 import { ownAgentEvery } from './own-agent-model';
 
@@ -139,6 +140,16 @@ function boxLabel(t: typeof tr.agentConnect, place: string): string {
  * Connected: the agent's answer and, to an agent at home, the lines for its settings with the key, shown once.
  * `onConnected` reads the list of agents again.
  */
+/** A way to find the address and the key: the words, then the settings to write. */
+function WhereLine({ text, code }: { text: string; code: string }) {
+    return (
+        <>
+            <span>{text}</span>
+            <span class="k-set-agent-code k-mono">{code}</span>
+        </>
+    );
+}
+
 export function AgentConnectSheet({ onClose, onConnected }: { onClose: () => void; onConnected: () => void }) {
     const t = tr.agentConnect;
     const formId = useId();
@@ -231,8 +242,9 @@ export function AgentConnectSheet({ onClose, onConnected }: { onClose: () => voi
                 </Field>
             </form>
             <WinSection title={t.whereTitle} group>
-                <Row title="Hermes" sub={t.whereHermes} top />
-                <Row title="OpenClaw" sub={t.whereOpenclaw} top />
+                {/* The settings to write stand apart, in mono: they are copied, not read. */}
+                <Row title="Hermes" sub={<WhereLine text={t.whereHermes} code={'API_SERVER_ENABLED=true\nAPI_SERVER_KEY=…'} />} top />
+                <Row title="OpenClaw" sub={<WhereLine text={t.whereOpenclaw} code="gateway.http.endpoints.chatCompletions.enabled: true" />} top />
             </WinSection>
             <Problem text={error} />
         </Sheet>

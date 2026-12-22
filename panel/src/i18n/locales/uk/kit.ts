@@ -12,7 +12,7 @@ const uk: PartialTranslation<typeof ru> = {
         const parts: string[] = [];
         if (waiting > 0) parts.push(`${things(waiting)} ${waits(waiting)} на вас`);
         if (running > 0) parts.push(`${waiting > 0 ? (running === 1 ? 'одна' : running) : things(running)} ${runs(running)}`);
-        return parts.length ? `${name}. ${parts.join(', ')}. Відкрити роботи` : `${name}. Відкрити роботи`;
+        return parts.length ? `${name}. ${parts.join(', ')}. Швидкі налаштування` : `${name}. Швидкі налаштування`;
     },
     waitingWord: (n: number) => `${waits(n)} на вас`,
     runningWords: (n: number) => `${n} ${runs(n)}`,

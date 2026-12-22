@@ -193,3 +193,52 @@
 .k-group > .k-set-home-person:first-child > .k-row { border-top-left-radius: var(--k-r-card); border-top-right-radius: var(--k-r-card); }
 /* Fields side by side where there is room: the current and the new password. */
 .k-set-home-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+
+/* The picked kind keeps its ring under the glass look, which draws its own frame on these cards (owner 19.12). */
+html[data-material] .k-set-home-kind.k-set-home-kind[aria-pressed='true'] { box-shadow: var(--k-ring-strong); }
+
+/* «Добавить устройство», variant Б (owner 19.12): the kind as a switch, the steps side by side, the other ways right
+   under them, the planned device as a quiet line. */
+.k-set-home-steps.is-row .k-set-home-steps-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.k-set-home-steps.is-row .k-set-home-steps-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.k-set-home-steps.is-row .k-set-home-step { flex-direction: column; align-items: flex-start; flex-wrap: nowrap; gap: 10px; padding: 16px 18px; border-top: 0; border-left: 1px solid var(--k-line-soft); }
+.k-set-home-steps.is-row .k-set-home-step:first-child { border-left: 0; }
+.k-set-home-steps.is-row .k-set-home-step-main { flex: 0 1 auto; width: 100%; }
+.k-set-home-steps.is-row .k-set-home-step-t { font-size: 14px; line-height: 20px; }
+.k-set-home-steps.is-row .k-set-home-step .k-set-home-actions { flex-wrap: wrap; }
+.k-set-home-steps.is-row .k-set-home-code > span { width: 30px; height: 38px; font-size: 18px; }
+@media (max-width: 720px) {
+    .k-set-home-steps.is-row .k-set-home-step { flex-direction: row; flex-wrap: wrap; gap: 12px; padding: 12px 14px; border-left: 0; border-top: 1px solid var(--k-line-soft); }
+    .k-set-home-steps.is-row .k-set-home-step-main { flex: 1 1 200px; width: auto; }
+    .k-set-home-steps.is-row .k-set-home-step > :not(.k-set-home-step-mark):not(.k-set-home-step-main) { margin-left: 40px; }
+    .k-set-home-steps.is-row .k-set-home-step:first-child { border-top: 0; }
+}
+.k-set-home-other { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: -8px; }
+.k-set-home-other-t { font-size: 13px; line-height: 18px; color: var(--k-sub); margin-right: 4px; }
+
+/* The cards' pictures (owner 19.12): drawn in the card's top, the accent detail lights while the card is picked. */
+.k-set-home-kinds.has-art { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.k-set-home-kinds.has-art .k-set-home-kind { padding: 8px 8px 12px; gap: 2px; }
+.k-set-home-kinds.has-art .k-set-home-kind-t, .k-set-home-kinds.has-art .k-set-home-kind-s { padding: 0 6px; }
+.k-set-home-kinds.has-art .k-set-home-kind-t { font-size: 14px; line-height: 20px; }
+.k-set-home-kinds.has-art .k-set-home-kind-s { font-size: 12px; line-height: 17px; }
+.k-set-home-kind-pic { position: relative; display: flex; justify-content: center; margin-bottom: 6px; padding: 6px 0; border-radius: var(--k-r-inner); background: var(--k-hover); }
+.k-set-home-kind-pic > .k-chip { position: absolute; top: 6px; right: 6px; }
+.k-set-home-kind-art { width: 100%; max-width: 124px; height: 58px; }
+.k-set-home-kind-art-hi { stroke: var(--k-sub); transition: stroke 0.2s; }
+.k-set-home-kind-art-qr { fill: var(--k-sub); transition: fill 0.2s; }
+.k-set-home-kind[aria-pressed='true'] .k-set-home-kind-art-hi { stroke: var(--k-accent-text); }
+.k-set-home-kind[aria-pressed='true'] .k-set-home-kind-art-qr { fill: var(--k-accent-text); }
+.k-set-home-kind:disabled .k-set-home-kind-pic { opacity: 0.6; }
+.k-set-home-kind:not(:disabled):hover { background: var(--k-hover); }
+@media (max-width: 720px) {
+    .k-set-home-kinds.has-art { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .k-set-home-kind-art { height: 44px; }
+}
+
+/* «Устройство DuoWave», not out yet: one wide card under the steps, the onboarding's picture and words. */
+.k-set-home-soon { display: flex; align-items: center; gap: 16px; padding: 8px; border-radius: var(--k-r-card); background: var(--k-card); }
+.k-set-home-soon > .k-set-home-kind-pic { flex: none; width: 148px; margin: 0; }
+.k-set-home-soon-t { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--k-text); }
+.k-set-home-soon-s { margin: 0; max-width: 56ch; font-size: 13px; line-height: 18px; color: var(--k-sub); }
+@media (max-width: 720px) { .k-set-home-soon { gap: 12px; } .k-set-home-soon > .k-set-home-kind-pic { width: 104px; } }

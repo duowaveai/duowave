@@ -186,9 +186,85 @@ fn run_of(
                 keys: Vec::new(),
                 data: Value::Null,
             };
-            tools::call(&clock, &asker, &name, &Value::Object(input))
-                .map(|answer| answer.to_string())
-                .map_err(|error| ModelWords(error).into())
+            let answer = tools::call(&clock, &asker, &name, &Value::Object(input)).map_err(ModelWords)?;
+            if let Some(line) = told_of(&clock, &name, &answer, &context) {
+                context.told.say(line);
+            }
+            Ok(answer.to_string())
         })
     })
+}
+
+/// The act's own line of a call that set or took away a timer, in the phrase's language (fix 4 of
+/// docs/plans/continuous-talk-b9-fixes.md): when it comes back first, as the home's clock says it. None: the call reads
+/// only (`timers`), or the pack has no line for it.
+fn told_of(clock: &Clock, name: &str, answer: &Value, context: &ToolContext) -> Option<String> {
+    let lang = context.origin.as_ref().and_then(|origin| origin.language.as_deref());
+    let words = &crate::thinking::words::of_phrase(lang, "").told;
+    let line = match name {
+        tools::FOLLOW_UP => &words.come_back,
+        tools::WATCH => &words.watching,
+        tools::EVERY => &words.every,
+        tools::CANCEL_TIMER => return Some(words.cancelled.clone()).filter(|line| !line.is_empty()),
+        _ => return None,
+    };
+    let id = answer.get("id").and_then(Value::as_str)?;
+    let at = clock.get(id)?.next_at?;
+    let lang = crate::locale::of_phrase(None, lang, "");
+    let when = crate::talk::due::when_words(&lang, at, crate::utils::time::now_ms(), clock.zone());
+    Some(crate::talk::pack::fill(line, &[("when", &when)])).filter(|line| !line.is_empty() && !when.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::origin::Origin;
+    use crate::talk::Activator;
+
+    fn clock() -> Arc<Clock> {
+        let db = Arc::new(crate::storage::Db::memory());
+        let inbox = crate::inbox::Inbox::new(db.clone(), false);
+        Clock::new(db, inbox, Arc::new(|| "Europe/Moscow".parse().unwrap()), Arc::new(|| true))
+    }
+
+    fn context(language: &str) -> ToolContext {
+        let principal =
+            crate::core::identity::principal::user_principal("u1", "Админ", crate::core::identity::Role::Admin, None);
+        let origin = Origin { language: Some(language.into()), ..Origin::computer(Activator::Text) };
+        ToolContext {
+            principal,
+            cancel: tokio_util::sync::CancellationToken::new(),
+            ear: None,
+            origin: Some(origin),
+            told: Default::default(),
+        }
+    }
+
+    /// Fix 4 of docs/plans/continuous-talk-b9-fixes.md: a call that sets or takes away a timer leaves its own line in
+    /// the phrase's language, with when it comes back first; a call that only reads leaves none.
+    #[test]
+    fn a_timer_set_or_cancelled_leaves_its_own_line_and_a_read_none() {
+        let clock = clock();
+        let asker = Asker {
+            owner: "thinking".into(),
+            key: "thread-t1".into(),
+            root: "person-u1".into(),
+            executor: None,
+            keys: Vec::new(),
+            data: Value::Null,
+        };
+        let input = serde_json::json!({ "task": "Напомнить про чай", "when": "30m" });
+        let set = tools::call(&clock, &asker, tools::FOLLOW_UP, &input).unwrap();
+        let ru = told_of(&clock, tools::FOLLOW_UP, &set, &context("ru")).expect("a line");
+        assert!(ru.starts_with("Вернусь к этому ") && ru.len() > "Вернусь к этому .".len(), "{ru}");
+        let en = told_of(&clock, tools::FOLLOW_UP, &set, &context("en")).expect("a line");
+        assert!(en.starts_with("I'll come back to it "), "{en}");
+
+        let listed = tools::call(&clock, &asker, tools::TIMERS, &Value::Null).unwrap();
+        assert_eq!(told_of(&clock, tools::TIMERS, &listed, &context("ru")), None, "a read is no act");
+
+        let id = set["id"].as_str().unwrap();
+        let cancelled = tools::call(&clock, &asker, tools::CANCEL_TIMER, &serde_json::json!({ "id": id })).unwrap();
+        assert_eq!(told_of(&clock, tools::CANCEL_TIMER, &cancelled, &context("ru")).as_deref(), Some("Отменено."));
+    }
 }

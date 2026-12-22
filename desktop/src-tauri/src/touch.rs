@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use duowave::computer::touch::port::{Acting, Border, TouchPort};
+use duowave::talk::acts::ActBy;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
@@ -31,6 +32,11 @@ static KEY_PROBLEM: Mutex<Option<&'static str>> = Mutex::new(None);
 static PRESSED_AT: Mutex<Option<Instant>> = Mutex::new(None);
 /// A key down longer than this without its release is taken as lost.
 const HELD_AT_MOST: Duration = Duration::from_secs(120);
+/// Escape stops a work when pressed twice within this (ScreenWave, docs/plans/screenwave-look.md, decision 8): one
+/// press out of habit, to close a menu, does not.
+const ESCAPE_TWICE: Duration = Duration::from_secs(1);
+/// When Escape went down last while a work acted or asked.
+static ESCAPED_AT: Mutex<Option<Instant>> = Mutex::new(None);
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -52,15 +58,34 @@ pub fn acts() -> bool {
     ACTS.load(Ordering::SeqCst)
 }
 
-/// Escape went down: the work that acts or asks stops. False — none does, the Escape is the strip's or dictation's.
+/// Whether a work acts or asks now: its island with «Стоп» shows whatever the island's setting says (strip.rs; fix 28
+/// of docs/plans/continuous-talk-b9-fixes.md).
+pub fn wants_island() -> bool {
+    locked(&ACTING).is_some()
+}
+
+/// Escape went down: the second press within `ESCAPE_TWICE` stops the work that acts or asks, the first only waits for
+/// it. False — no work acts or asks, the Escape is the strip's or dictation's.
 pub fn escape() -> bool {
-    let acting = locked(&ACTING).clone();
-    match acting {
-        Some(acting) => {
-            (acting.stop)();
-            true
+    // A held work has no run, so nothing here: the person works with their own programs, and Escape is theirs (the
+    // strip's open island folds by it).
+    let Some(acting) = locked(&ACTING).clone() else {
+        return false;
+    };
+    if twice(&mut locked(&ESCAPED_AT), Instant::now()) {
+        (acting.stop)(ActBy::Escape);
+    }
+    true
+}
+
+/// Whether a press at `now` is the second within `ESCAPE_TWICE`; remembers it as the first otherwise.
+fn twice(last: &mut Option<Instant>, now: Instant) -> bool {
+    match last.take() {
+        Some(at) if now.duration_since(at) <= ESCAPE_TWICE => true,
+        _ => {
+            *last = Some(now);
+            false
         }
-        None => false,
     }
 }
 
@@ -85,6 +110,7 @@ impl TouchPort for AppTouch {
     }
 
     fn acting(&self, acting: Option<Acting>) {
+        // Escape is held for the work while it acts or asks; a held work has none (work.rs, `keep_held`).
         let on = acting.is_some();
         // A question keeps Escape but opens the strip: it shows the question and takes the mouse (work.rs, `ask`).
         ACTS.store(acting.as_ref().is_some_and(|acting| acting.folds), Ordering::SeqCst);
@@ -122,8 +148,30 @@ impl TouchPort for AppTouch {
         crate::hands::guard(guard);
     }
 
+    fn dexter_acts(&self, acts: bool) {
+        crate::layer::dexter_acts(acts);
+    }
+
+    fn step_aside(&self, aside: bool) {
+        #[cfg(target_os = "macos")]
+        {
+            let app = self.0.clone();
+            let _ = self.0.run_on_main_thread(move || {
+                // The app hides as a whole (⌘H): the app the person used before comes in front, and its windows are
+                // where they were when DuoWave shows again.
+                let _ = if aside { app.hide() } else { app.show() };
+            });
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = aside;
+    }
+
     fn held(&self) -> Vec<duowave::computer::touch::guard::Held> {
         crate::hands::held()
+    }
+
+    fn pointer_moved(&self) -> bool {
+        crate::hands::pointer_moved()
     }
 
     fn keys_held(&self, keys: &str) -> Option<duowave::computer::touch::guard::Held> {
@@ -207,5 +255,30 @@ pub fn key(app: &AppHandle, state: ShortcutState) {
                 .map_or(0, |at| at.elapsed().as_millis() as u64);
             channel.release(held);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escape_stops_on_the_second_press_within_a_second() {
+        let start = Instant::now();
+        let mut last = None;
+        assert!(!twice(&mut last, start), "one press waits");
+        assert!(
+            twice(&mut last, start + Duration::from_millis(600)),
+            "the second within a second stops"
+        );
+        assert!(
+            !twice(&mut last, start + Duration::from_millis(900)),
+            "after a stop the count starts again"
+        );
+        assert!(
+            !twice(&mut last, start + Duration::from_millis(2_500)),
+            "too late: a first press again"
+        );
+        assert!(twice(&mut last, start + Duration::from_millis(3_000)));
     }
 }

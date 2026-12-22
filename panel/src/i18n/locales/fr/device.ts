@@ -234,7 +234,7 @@ const device: PartialTranslation<typeof ru> = {
     happenedLead: 'L’enceinte parle d’elle-même même si DuoWave dessus ne répond pas.',
     retry: 'Réessayer',
     voiceSection: 'Quelle voix répond',
-    voiceLead: 'La voix avec laquelle l’enceinte répond dans sa pièce. Elle est unique pour toute la maison.',
+    voiceLead: 'La voix avec laquelle cette enceinte répond dans sa pièce.',
     waitsLead: 'L’enceinte demande à rejoindre la maison. Laissez-la entrer ou refusez.',
 
     asksTitle: 'Demande à rejoindre',

@@ -8,6 +8,7 @@ use std::sync::{Arc, OnceLock};
 use serde::Serialize;
 
 use crate::dictation::port::{Field, Outcome};
+use crate::talk::acts::ActBy;
 
 /// The border around the screen while a work holds it (the owner, 16.12: «чтобы было более явно»): DuoWave sees and
 /// acts, or it waits for the person's answer.
@@ -15,6 +16,10 @@ use crate::dictation::port::{Field, Outcome};
 pub enum Border {
     Acting,
     Asking,
+    /// A held work — a «стоп», the planner at the person's words, the person's mouse: grey for a minute after the hold
+    /// (`work.rs`, `GREY_FOR`); the island says «Пауза» until it goes on («продолжай», «Продолжить») or ends («Стоп»,
+    /// «отмени», 30 min untouched). One pause, whoever made it.
+    Paused,
 }
 
 /// The layer over the screen while a work acts (docs/plans/touch-ux.md, «B», items 2 and 7): a badge beside the
@@ -22,14 +27,46 @@ pub enum Border {
 /// pill's twin, and under a field low on the screen its buttons were out of sight).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layer {
-    /// `acting`, `waiting`, `done`, `failed`, `held`: the badge's colour.
+    /// The work's command, for the island's second line; None — no work's.
+    pub command: Option<String>,
+    /// The work's id: the island's «Шаги» opens its card, where its steps are (ScreenWave,
+    /// docs/plans/screenwave-look.md); None — no work's.
+    pub work: Option<String>,
+    /// `acting`, `waiting`, `paused`, `done`, `failed`, `held`: the badge's colour.
     pub tone: &'static str,
     /// The badge's words: the step, or the packs' `badge_*`. The pill says them (16.12): the badge shows the mark.
     pub word: String,
-    /// The step now and how many the work may take («шаг 3 из 30» in the pill); None — not one step of a work.
-    pub step: Option<(u32, u32)>,
+    /// How far the work is, for the island: its plan and the edge of its limit.
+    pub count: Count,
     /// «Покажи»'s marks and a try's planned presses (item 8, 9): the layer covers the screen while they are up.
     pub marks: Vec<Mark>,
+    /// A held work whose grey edge went (`work.rs`, `GREY_FOR`): the island folds into the pill with its word, and
+    /// opens again under the mouse (fix 29 of docs/plans/continuous-talk-b9-fixes.md).
+    pub folded: bool,
+}
+
+/// How far a screen work is, for the island (the owner's choice of 21.12): «шаг 2 из 4» by its plan's entries, never by
+/// the acts it may take, and the acts left only at the limit's edge, «осталось действий: 3».
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Count {
+    /// Its plan's entries done and all of them, when it keeps two or more (`work.plan`, docs/plans/continuous-talk-b9.md,
+    /// step 4); None — no number: a command of one step, or before its plan.
+    pub plan: Option<(u32, u32)>,
+    /// The acts left before its limit, `EDGE` or fewer; None — far from it.
+    pub left: Option<u32>,
+}
+
+/// From how many acts left the island shows the limit's edge (the owner, 21.12: «край от 3х»).
+pub const EDGE: u32 = 3;
+
+impl Count {
+    /// The count of a work whose plan has `done` of `total` entries, `acts` done of the `most` it may take (fix 28:
+    /// acts, not the planner's rounds; looks are free).
+    pub fn of(plan: Option<(usize, usize)>, acts: u32, most: u32) -> Count {
+        let plan = plan.filter(|(_, total)| *total >= 2).map(|(done, total)| (done.min(total) as u32, total as u32));
+        let left = (most > 0).then(|| most.saturating_sub(acts)).filter(|left| (1..=EDGE).contains(left));
+        Count { plan, left }
+    }
 }
 
 /// A mark on the layer.
@@ -56,8 +93,8 @@ impl Mark {
 pub struct Acting {
     /// What it does, for the pill's line.
     pub line: String,
-    /// Escape: stops the work.
-    pub stop: Arc<dyn Fn() + Send + Sync>,
+    /// Stops the work, by whom (`ActBy::Escape` for Escape twice): its end writes the act by them.
+    pub stop: Arc<dyn Fn(ActBy) + Send + Sync>,
     /// The pill folds into its line and lets clicks through: while the work acts. Not while it asks: the pill shows the
     /// question and takes the mouse, and Escape still stops the work (17.12, the owner: a question «Ждёт вас» could be
     /// left only by an answer).
@@ -90,9 +127,21 @@ pub trait TouchPort: Send + Sync {
     /// through `guard::verdict` first; Some(true) — the act the person said yes to plays, open; None — off. An app
     /// without one guards nothing: the planner's `effect` still asks.
     fn guard(&self, _guard: Option<bool>) {}
+    /// Dexter's `act` plays now (true) or is over (false): «Покажи»'s cards take no mouse meanwhile, so its moves and
+    /// scrolls reach the program under them (ScreenWave, docs/plans/screenwave-look.md, decision 4).
+    fn dexter_acts(&self, _acts: bool) {}
+    /// DuoWave's windows step aside (true) so the app behind them is in front, and come back (false): the try of the
+    /// window of first steps acts there, as ScreenWave never acts in DuoWave itself (screenwave-look.md, decision 5).
+    fn step_aside(&self, _aside: bool) {}
     /// The presses the guard held since the last call.
     fn held(&self) -> Vec<super::guard::Held> {
         Vec::new()
+    }
+    /// Whether the person moved the pointer, scrolled or pressed a mouse button outside DuoWave's own windows since the
+    /// last call (the guard's tap sees it while a work acts). A sign of the person's take when Dexter's session ends
+    /// without saying it (fix 24 of docs/plans/continuous-talk-b9-fixes.md). An app without the tap sees none.
+    fn pointer_moved(&self) -> bool {
+        false
     }
     /// Whether these keys of an instant command would be held now (the app in front, the focused field).
     fn keys_held(&self, _keys: &str) -> Option<super::guard::Held> {

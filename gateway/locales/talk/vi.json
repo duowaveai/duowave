@@ -1,6 +1,6 @@
 {
   "language": "vi",
-  "version": 8,
+  "version": 17,
   "format": 2,
   "status": "draft",
   "name": "Deevi",
@@ -35,6 +35,7 @@
     "asked": " Đã yêu cầu: {asks}.",
     "ask": "\"{text}\"",
     "added": "+ ",
+    "ack": ["Được.", "Vâng.", "Đã rõ.", "Ghi nhận.", "Được thôi.", "Hiểu rồi.", "Ok."],
     "awaiting": "- Đang chờ trả lời [{label}]: {face} \"{title}\" — xong từ {ago} trước, {said}.",
     "unfinished": "- Chưa xong [{label}]: {face} \"{title}\" — {ago} trước, {said}; đã hỏi có tiếp tục không.",
     "interrupted": "- Bị ngắt [{label}]: {face} \"{title}\" — DuoWave khởi động lại {ago} trước; có thể tiếp tục khi được yêu cầu.",
@@ -77,6 +78,10 @@
       "started": "Đang làm: {title}. Khoảng một phút. Có gì cần thêm không?",
       "started_first": "Đang làm: {title}. Khoảng một phút. Bạn có thể thêm chi tiết trong lúc chờ. Có gì cần thêm không?",
       "noted": "Sẽ thêm vào «{title}».",
+      "noted_after": "Sẽ thêm vào “{title}”. {system} sẽ đọc nội dung này sau khi trả lời.",
+      "placed": "Đã thêm vào kế hoạch: {entry}.",
+      "taken_out": "Đã bỏ khỏi kế hoạch: {entry}.",
+      "step_done": "Đã xong: {entry}.",
       "extra_what": "Cần thêm gì?",
       "going_on": "Được rồi, tôi làm tiếp.",
       "again": "Đang sửa \"{title}\": phiên bản {version}. Tôi sẽ báo khi xong.",
@@ -84,11 +89,18 @@
       "ready": "{title}: xong rồi.",
       "nothing": "Hiện không có việc gì đang làm.",
       "stopped": "Đã dừng: {title}.",
+      "held": "Đang tạm dừng: {title}.",
+      "held_at": "{title}: đang tạm dừng, đã xong {done} trên {total}.",
+      "cut": "{title}: công việc bị gián đoạn.",
       "not_going": "{title}: không còn trong công việc nữa.",
+      "resumed": "Tiếp tục: {title}.",
+      "cancelled": "Đã hủy: {title}.",
+      "going_already": "{title} đang chạy rồi.",
       "shown": "Mở trong bảng điều khiển.",
       "tile_waits": "Ô đang chờ trên bàn.",
       "opened_in": "Đã mở trong {system}.",
       "no_open": "{system} không thể hiện công việc của nó từ đây. Bạn hãy tự mở.",
+      "result": "{title}: {result}",
       "parked": "Bản nháp đang chờ trong xưởng.",
       "approve_open": "Hãy duyệt trong bảng điều khiển — cửa sổ đang mở.",
       "approve_tile": "Hãy duyệt trong bảng điều khiển: ô đang chờ trên bàn.",
@@ -130,8 +142,8 @@
       "unfinished_line": "{title}: chưa xong. Làm tiếp nhé?",
       "cut_line": "{title}: công việc bị cắt ngang. Làm tiếp nhé?",
       "overthought_line": "{title}: chưa xong. Mô hình suy nghĩ quá lâu và không viết được mã. Làm tiếp nhé?",
-      "failed_line": "{title}: không thành. Chi tiết trong bảng điều khiển.",
-      "failed_why_line": "{title}: không thành — {why}. Chi tiết trong bảng điều khiển.",
+      "failed_line": "{title}: không thành công. Chi tiết trong Đoạn chat.",
+      "failed_why_line": "{title}: không thành công — {why}. Chi tiết trong Đoạn chat.",
       "why_money": "khóa trong Thinking hết tiền",
       "why_rate": "Thinking chạm giới hạn, thử lại chút nữa",
       "why_key": "khóa trong Thinking bị từ chối",
@@ -161,12 +173,15 @@
       ],
       "units": {
         "seconds": {
+          "one": "{n} giây",
           "other": "{n} giây"
         },
         "minutes": {
+          "one": "{n} phút",
           "other": "{n} phút"
         },
         "hours": {
+          "one": "{n} giờ",
           "other": "{n} giờ"
         }
       }
@@ -183,10 +198,10 @@
       "waiting_answer": "Đang chờ dịch vụ trả lời.",
       "done": "{title}: xong rồi.",
       "done_plain": "Xong rồi.",
-      "in_panel": "Chi tiết trong bảng điều khiển.",
-      "failed": "{title}: không thành — {why}. Chi tiết trong bảng điều khiển.",
+      "in_panel": "Chi tiết trong Đoạn chat.",
+      "failed": "{title}: không thành công — {why}. Chi tiết trong Đoạn chat.",
       "more_q": "Kể thêm nhé?",
-      "no_more": "Không còn gì để kể: tất cả trong bảng điều khiển.",
+      "no_more": "Không còn gì để nói nữa: tất cả都在 Đoạn chat.",
       "no_add": "Việc này đã chạy rồi, không đổi được. Hãy nói lại nếu muốn khác.",
       "summary_prompt": "Kể lại kết quả của việc \"{title}\" cho một người: ý chính trước, hai câu, không quá ba mươi từ, chỉ những gì có trong dữ liệu, không liên kết hay địa chỉ. Nếu việc chưa xong hoặc không có dữ liệu, hãy nói vậy trong một câu. Ngôn ngữ: {lang}.",
       "follow_prompt": "Bạn đang hoàn tất việc chạy nền \"{title}\". Dưới đây là kết quả lần gọi đầu trả về. Nếu dịch vụ vẫn đang làm, hãy kiểm tra tiến độ bằng công cụ đọc và chờ bằng công cụ wait, rồi lấy dữ liệu. Đừng bao giờ bắt đầu lại. Khi có dữ liệu hoặc chờ vô ích, hãy trả lời bằng lời, không dùng công cụ.",
@@ -255,7 +270,7 @@
       "not_fetched": "nhánh không về được thư mục: {why}",
       "ready": "{title}: xong rồi. {summary}",
       "unfinished": "{title}: chưa xong — {why}. {summary}",
-      "failed": "{title}: không thành — {why}. Chi tiết trong bảng điều khiển.",
+      "failed": "{title}: không thành công — {why}. Chi tiết trong Đoạn chat.",
       "why_auth": "{agent} chưa đăng nhập",
       "why_billing": "khóa hết tiền",
       "why_budget": "đã chạm ngân sách",
@@ -279,7 +294,7 @@
       "no_computer": "Việc trong thư mục cần máy tính.",
       "no_again": "Việc này không thể tiếp tục: thư mục của nó không còn.",
       "more_q": "Có kể agent viết gì không?",
-      "in_panel": "Chi tiết trong bảng điều khiển.",
+      "in_panel": "Chi tiết trong Đoạn chat.",
       "only_admin": "Chỉ quản trị viên của nhà mới bắt đầu được việc trong thư mục.",
       "no_folders": "Chưa có thư mục làm việc nào. Hãy thêm trong bảng điều khiển, ở «Thư mục làm việc» trên trang «Công việc».",
       "which_folder": "Trong thư mục nào: {folders}?",
@@ -487,6 +502,7 @@
       "go_on": "Tiếp tục nhiệm vụ. Đừng làm lại phần đã xong. Kiểm tra trạng thái tệp trước.",
       "resume_since": "Đã qua {ago} kể từ bước cuối.",
       "resume_added": "Người ta thêm: {text}",
+      "resume_tools": "Các công cụ của DuoWave lại hoạt động cho công việc này: kế hoạch, các bước và thẻ.",
       "left": "Đã giao cho {system}, việc {id}.",
       "resumed": "Làm tiếp «{title}» trên {system}. Tôi sẽ báo khi xong.",
       "offer": "Giao cho {system} nhé?",
@@ -549,6 +565,7 @@
       "catalog_off": "Danh mục đang tắt, nên không có gì để cài. Bật lại trong bảng điều khiển, ở MagicPlace.",
       "and": " và ",
       "megabytes": {
+        "one": "{n} megabyte",
         "other": "{n} megabyte"
       },
       "quotes": ["\"", "\""]
@@ -566,9 +583,7 @@
       ["projects", "^(?:(?:mở|cho xem|đi tới|quay lại) )?(?:các )?dự án(?: của tôi)?$"],
       ["desk", "^(?:(?:mở|cho xem|đi tới|quay lại) )?bàn$"]
     ],
-    "desk": [
-      "^(?:(?:mở|cho xem|đi tới|quay lại) )?bàn (?:của )?(?:dự án )?(?P<name>.+)$"
-    ],
+    "desk": ["^(?:(?:mở|cho xem|đi tới|quay lại) )?bàn (?:của )?(?:dự án )?(?P<name>.+)$"],
     "say": {
       "created": "Dự án «{title}» đã tạo: khung chat riêng, thư mục và các việc định kỳ.",
       "exists": "Đã có dự án «{title}» rồi.",
@@ -606,13 +621,26 @@
     "units": ["KB", "MB", "."]
   },
   "screen": {
-    "calls": ["trên máy tính", "trên máy tính của tôi", "trên máy mac", "trên mac", "trên macbook", "trên laptop", "trên màn hình", "trên màn hình của tôi", "trên pc"],
-    "title": "Điều khiển màn hình",
+    "calls": [
+      "trên máy tính",
+      "trên máy tính của tôi",
+      "trên máy mac",
+      "trên mac",
+      "trên macbook",
+      "trên laptop",
+      "trên màn hình",
+      "trên màn hình của tôi",
+      "trên pc"
+    ],
+    "title": "ScreenWave",
     "yes": "Có",
     "no": "Không",
     "always": "Luôn luôn",
     "stopped": "Đã dừng.",
+    "busy": "Hiện đang có lệnh khác trên màn hình. Hãy nói “tiếp tục” khi lệnh đó kết thúc.",
     "from_station": "Không thể điều khiển màn hình từ loa. Quản trị viên có thể cho phép trong «Settings» → «Screen control» → «Who may call it by voice».",
+    "from_phone": "Không thể điều khiển màn hình từ điện thoại. Quản trị viên có thể cho phép trong Cài đặt → Điều khiển màn hình → Điện thoại.",
+    "by_phone": "Từ điện thoại",
     "elsewhere": "Điều khiển màn hình chỉ hoạt động trên máy tính này.",
     "off": "Điều khiển màn hình đang tắt: hãy bật trong «Settings» → «Screen control».",
     "app_only": "Điều khiển màn hình hoạt động trong ứng dụng DuoWave trên Mac.",
@@ -627,8 +655,8 @@
     "empty": "Không có gì để làm trên màn hình: lệnh trống.",
     "started": "Đang làm trên màn hình.",
     "queued": "Tôi sẽ làm trên màn hình sau lệnh hiện tại.",
-    "added": "Được.",
-    "added_more": ["Vâng.", "Đã rõ.", "Ghi nhận.", "Được thôi.", "Hiểu rồi.", "Ok."],
+    "instant_opened": "Đã mở “{app}”.",
+    "instant_done": "Đã xong.",
     "doing": "Bây giờ: {line}.",
     "starting": "Đang khởi động mô hình cục bộ, lần đầu mất tới một phút",
     "thinking": "Đang nghĩ bước tiếp theo",
@@ -642,7 +670,6 @@
     "ask_open": "Mở «{app}»?",
     "ask_step": "Làm trên màn hình: {line}?",
     "not_shown": "Được, không cho xem màn hình.",
-    "mouse_taken": "Bạn đã cầm chuột: điều khiển màn hình đã dừng.",
     "online_never": "Thinking chạy qua internet, và việc cho xem màn hình ở đó bị cấm trong «What is allowed on the screen».",
     "no_thinking": "Thinking không khả dụng.",
     "no_model": "Chưa chọn mô hình cho Thinking.",
@@ -655,7 +682,7 @@
     "no_answer": "Dexter không phản hồi: {error}",
     "thinking_failed": "Thinking không phản hồi: {error}",
     "out_of_time": "Lệnh không xong trong {minutes} phút: đó là giới hạn trong «What is allowed on the screen».",
-    "out_of_steps": "Lệnh đã chạm giới hạn {steps} bước trong «What is allowed on the screen».",
+    "out_of_steps": "Lệnh đã chạm giới hạn số hành động cho mỗi lệnh trong “Những gì được phép trên màn hình”: {acts}.",
     "gone": "Điều khiển màn hình đã dừng.",
     "done_before": "Việc này đã làm xong trên màn hình: hãy nói lệnh mới.",
     "heard": "Yêu cầu: «{text}»",
@@ -669,6 +696,7 @@
     "badge_done": "Xong",
     "badge_failed": "Không được",
     "badge_held": "Cần bạn đồng ý",
+    "badge_paused": "Tạm dừng",
     "risky": [
       "gửi",
       "gửi ngay",
@@ -727,7 +755,12 @@
     "would_press": "Sẽ nhấn ở đây",
     "would_type": "Sẽ gõ: {text}"
   },
-  "failed": "Tôi không trả lời được. Chi tiết trong bảng điều khiển.",
+  "talk": {
+    "begin": ["nói chuyện nào", "mình nói chuyện đi", "nói chuyện với tôi", "nghe tôi nói", "tiếp tục nghe", "đừng tắt", "tôi chưa nói xong", "chế độ trò chuyện", "chuyện trò thôi", "trò chuyện với tôi đi", "cứ nghe nhé", "cứ nghe tôi nói", "giữ kết nối nhé", "đừng ngừng nghe", "tôi còn điều muốn nói", "bắt đầu trò chuyện", "nói chuyện một lúc nhé", "chỉ cần nói chuyện thôi", "tôi muốn nói chuyện", "khoan tôi chưa nói xong", "tôi nói thêm được không", "nghe kỹ nhé", "tôi vẫn đang nói", "nói chuyện đi", "chuyện trò đi", "được rồi giữ kết nối nhé", "thôi thì cứ nói chuyện vậy", "thôi nói chuyện một lúc nhé", "nên là giữ kết nối nhé", "được rồi đừng tắt", "nói chuyện đi làm ơn", "được rồi bắt đầu trò chuyện", "nói chuyện với tôi đi", "tôi chưa nói xong làm ơn", "thôi mà tôi chưa nói xong", "trò chuyện với tôi làm ơn", "thôi đừng tắt làm ơn", "đừng ngừng nghe làm ơn"],
+    "on": "Tôi đang nghe.",
+    "off": "Được, tôi không nghe nữa."
+  },
+  "failed": "Không trả lời được. Chi tiết trong Đoạn chat.",
   "examples": {
     "chat.create": ["tạo dự án chuyển nhà", "bắt đầu một dự án mới bếp"],
     "chat.what": ["có gì mới trong dự án chuyển nhà", "thế nào rồi với dự án chuyển nhà"],

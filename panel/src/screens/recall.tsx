@@ -6,7 +6,7 @@
 // desk's widget and the line «Запомнено» under an answer (they keep the desk's look, decision 5 of the plan).
 // The file is named recall.tsx: memory.tsx is the card of the speaker's resources (its RAM and space).
 
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 
 import {
     api,
@@ -46,8 +46,11 @@ import { useLinkedItem, usePanel } from '../shell/context';
 import { timeAgo } from '../time';
 import { ask } from '../ui/confirm';
 import { Sheet } from '../ui/sheet';
+import { ChoiceGroup, ChoiceRow } from '../kit/areas/set-home';
+import { WidgetSkeleton } from '../ui/widget';
 import { assistant, byMode } from '../words';
 import { KBox, KDoor, KHome, KPaw } from './char-icons';
+import { HowExample } from './how-example';
 import { MemoryModelSetting, NightTab, SleepSettings } from './sleep';
 import '../kit/areas/set-char.css';
 
@@ -235,6 +238,7 @@ export function MemoryScreen() {
     const t = tr.recall;
     return (
         <>
+            {place.tab === 'overview' && <HowExample kind="memory" />}
             <MemoryState overview={overview} error={error} onChanged={reread} />
             <Segments<MemoryTab>
                 size="sm"
@@ -353,52 +357,53 @@ function MemoryState({ overview, error, onChanged }: { overview: MemoryOverview 
     );
 }
 
-/** «Пауза»: for an hour, until the morning or until turned on, the same as «не запоминай» by voice. */
+/**
+ * «Пауза»: for an hour, until the morning or until turned on, the same as «не запоминай» by voice. A small window in
+ * the middle with the three spans, like the other questions of the panel, not a list dropped under the button.
+ */
 function PauseMenu({ busy, onPick }: { busy: boolean; onPick: (span: MemoryPause) => void }) {
     const t = tr.recall;
     const [open, setOpen] = useState(false);
-    const box = useRef<HTMLDivElement>(null);
-    useEffect(() => {
-        if (!open) return;
-        const away = (event: PointerEvent) => {
-            if (!box.current?.contains(event.target as Node)) setOpen(false);
-        };
-        const key = (event: KeyboardEvent) => {
-            if (event.key !== 'Escape') return;
-            event.preventDefault();
-            setOpen(false);
-        };
-        window.addEventListener('pointerdown', away, true);
-        window.addEventListener('keydown', key, true);
-        return () => {
-            window.removeEventListener('pointerdown', away, true);
-            window.removeEventListener('keydown', key, true);
-        };
-    }, [open]);
-    const pick = (span: MemoryPause) => {
-        setOpen(false);
-        onPick(span);
-    };
+    const [span, setSpan] = useState<MemoryPause>('hour');
+    const spans: { id: MemoryPause; title: string }[] = [
+        { id: 'hour', title: t.forHour },
+        { id: 'morning', title: t.untilMorning },
+        { id: 'manual', title: t.untilOn },
+    ];
     return (
-        <div class="k-menu-box" ref={box}>
-            <Button size="sm" aria-haspopup="menu" aria-expanded={open} disabled={busy} onClick={() => setOpen(!open)}>
+        <>
+            <Button size="sm" disabled={busy} onClick={() => setOpen(true)}>
                 {t.pauseButton}
             </Button>
             {open && (
-                <div class="k-menu" role="menu" aria-label={t.dontRemember}>
-                    <span class="k-menu-label">{t.dontRemember}</span>
-                    <button type="button" role="menuitem" class="k-menu-item" onClick={() => pick('hour')}>
-                        {t.forHour}
-                    </button>
-                    <button type="button" role="menuitem" class="k-menu-item" onClick={() => pick('morning')}>
-                        {t.untilMorning}
-                    </button>
-                    <button type="button" role="menuitem" class="k-menu-item" onClick={() => pick('manual')}>
-                        {t.untilOn}
-                    </button>
-                </div>
+                <Sheet
+                    layer="confirm"
+                    shape="dialog"
+                    title={t.dontRemember}
+                    onClose={() => setOpen(false)}
+                    footer={
+                        <>
+                            <Button onClick={() => setOpen(false)}>{t.cancel}</Button>
+                            <Button
+                                kind="dark"
+                                onClick={() => {
+                                    setOpen(false);
+                                    onPick(span);
+                                }}
+                            >
+                                {t.pauseButton}
+                            </Button>
+                        </>
+                    }
+                >
+                    <ChoiceGroup label={t.dontRemember}>
+                        {spans.map((entry) => (
+                            <ChoiceRow key={entry.id} checked={span === entry.id} title={entry.title} onPick={() => setSpan(entry.id)} />
+                        ))}
+                    </ChoiceGroup>
+                </Sheet>
             )}
-        </div>
+        </>
     );
 }
 
@@ -1302,7 +1307,7 @@ export function MemoryWidget() {
                 })
                 .catch(() => {}),
     });
-    if (!overview) return <p class="w-cap m-0">{tr.recall.reading}</p>;
+    if (!overview) return <WidgetSkeleton parts={['rows']} />;
     const { state, counts, recent } = overview;
     const latest = recent.find((item) => !item.validTo);
     return (

@@ -196,7 +196,6 @@ const COINGECKO = "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_
 const BINANCE = "https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT";
 const FRESH_MS = 5 * 60 * 1000;
 const STALE_MS = 24 * 60 * 60 * 1000;
-const LOOK = { scene: "sparkles", colors: ["#3b2304", "#8a4b08", "#f7931a"] };
 
 // 97450 → «97 450»: в QuickJS нет Intl, группы — вручную.
 function grouped(value) {
@@ -266,13 +265,12 @@ function timeOf(at) {
 
 export async function panelData() {
   const now = await price();
-  if (!now) return { empty: t("down"), look: LOOK };
+  if (!now) return { empty: t("down") };
   return {
     big: `$${grouped(now.usd)}`,
     delta: percent(now.change),
     cap: now.old ? t("capOld", { time: timeOf(now.at) }) : t("cap"),
     rows: now.rub ? [{ text: t("rub"), value: `${grouped(now.rub)} ₽` }] : [],
-    look: LOOK,
     say: t("say", { usd: grouped(now.usd) }),
   };
 }

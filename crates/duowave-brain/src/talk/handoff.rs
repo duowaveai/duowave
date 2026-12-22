@@ -370,9 +370,7 @@ impl Brief {
 
 /// A time as the brief tells it: «07.12 14:05».
 fn when(at: u64) -> String {
-    chrono::DateTime::from_timestamp_millis(at as i64)
-        .map(|at| at.with_timezone(&chrono::Local).format("%d.%m %H:%M").to_string())
-        .unwrap_or_default()
+    super::chat::at_home(at).map(|at| at.format("%d.%m %H:%M").to_string()).unwrap_or_default()
 }
 
 /// At most `max` characters, «…» after a cut.
@@ -734,14 +732,16 @@ impl TalkLayer {
         let task = brief_of_person(&root.brief).trim().to_string();
         let lang = task_language(root, &task);
         let words = &pack::of(lang).work.handoff;
-        // The note a native resume begins with, in any language the home holds: not the person's words.
+        // The note a native resume begins with, in any language the home holds: not the person's words (the words
+        // added it carries are the earlier work's notes, taken below).
         let prompts: Vec<&str> = pack::held().iter().map(|pack| pack.work.folder.resume_prompt).collect();
+        let resumed = |brief: &str| prompts.iter().any(|prompt| brief.starts_with(prompt));
         // The words added: the notes of every work of the chain, and the words a work was begun again with after its
         // end (a handoff's own note is DuoWave's, not the person's).
         let mut added: Vec<(u64, String)> = Vec::new();
         for (at, one) in chain.iter().enumerate() {
             let words_again = brief_of_person(&one.brief).trim();
-            if at > 0 && one.again && one.from_work.is_none() && !prompts.contains(&words_again) {
+            if at > 0 && one.again && one.from_work.is_none() && !resumed(words_again) {
                 added.push((one.started_at, words_again.to_string()));
             }
             added.extend(one.notes.iter().map(|note| (note.at, note.text.clone())));
@@ -1026,11 +1026,13 @@ impl TalkLayer {
         self.launch(next)
     }
 
-    /// What a native resume tells the system: go on, the time passed, the words added that it has not read.
+    /// What a native resume tells the system: go on, that the task's tools work again (its agent's calls were refused
+    /// while it stood, fix 16 of docs/plans/continuous-talk-b9-fixes.md), the time passed, the words added that it has
+    /// not read.
     pub(super) fn resume_note(&self, work: &Work) -> String {
         let pack = pack::of(task_language(work, brief_of_person(&work.brief)));
         let words = &pack.work.handoff;
-        let mut note = vec![pack.work.folder.resume_prompt.to_string()];
+        let mut note = vec![pack.work.folder.resume_prompt.to_string(), words.resume_tools.to_string()];
         let ago = now_ms().saturating_sub(work.ended_at.unwrap_or(work.updated_at));
         if ago >= 60_000 {
             note.push(fill(words.resume_since, &[("ago", &pack.work.say.duration(ago))]));

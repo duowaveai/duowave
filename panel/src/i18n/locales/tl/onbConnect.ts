@@ -142,7 +142,7 @@ const tl: PartialTranslation<typeof ru> = {
     connect: 'I-connect',
     answerTitle1: 'Sino ang sasagot',
     answerTitle2: 'sa Speaker?',
-    answerLead: 'Mananatili ang Speaker. Piliin kung ano ang ginagawa nito at ano ang ginagawa ng AI mo. Pwedeng palitan anumang oras sa Desktop.',
+    answerLead: 'Mananatili ang Speaker. Piliin kung ano ang ginagawa nito at ano ang ginagawa ng AI mo. Pwede itong palitan anumang oras sa Desk.',
     best: 'Inirerekomenda',
     needsPc: 'kailangan ng computer',
     modeRelay: 'Speaker',
@@ -191,7 +191,7 @@ const tl: PartialTranslation<typeof ru> = {
     noteLocal:
         "Nagsasagot ang Model sa computer habang ito ay naka-on. Kapag natulog ito, kukunin ng Speaker ang backup na cloud model kung mayroon, kung wala, ang Speaker ang sasagot.",
     noteDefault: 'Walang Model, ang Speaker ang sasagot sa lahat sa "Speaker + AI mo", para walang masira. Pwede itong i-connect mamaya: "Mga Setting" → "Model".',
-    noModel: 'Walang nagbabago sa ngayon, naka-connect ang DuoWave. Pwede mong buksan ang AI mo anumang oras sa Desktop: "Speaker + AI mo".',
+    noModel: 'Walang babaguhin sa ngayon, naka-connect ang DuoWave. Pwede mong i-on ang AI mo anumang oras sa Desk: "Speaker + AI mo".',
     keyLabel: 'Key',
     keyPlaceholder: 'I-paste ang Key: sk-…, AQVN…',
     keyService: 'Service',

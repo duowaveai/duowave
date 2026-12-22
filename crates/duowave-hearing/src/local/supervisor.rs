@@ -34,7 +34,7 @@ use super::download::{self, DownloadError, Expected};
 use super::protocol::{receive, send, Request, Response, WorkerFault};
 use super::{CPU_ONLY_FLAG, WORKER_FLAG};
 use crate::audio::SAMPLE_RATE;
-use crate::heard::{Heard, HeardWord};
+use crate::heard::{Heard, HeardWord, LanguageBy};
 use crate::says::{Exit, Say, Wording};
 
 /// A load: the first Metal start compiles its shaders (~15 s after an install or update), a big model reads ~1 GB.
@@ -284,6 +284,9 @@ pub struct LocalAsrOptions {
     pub http: reqwest::Client,
     /// The program's words for what recognition tells a person (English by default).
     pub wording: Arc<dyn Wording>,
+    /// Whether this computer carries the language's better model: a fresh computer that is not weak fetches it in
+    /// place of the first (catalog::pick_with). Asked each time a model is picked; false by default.
+    pub better: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl LocalAsrOptions {
@@ -304,6 +307,7 @@ impl LocalAsrOptions {
             pauses: [Duration::from_secs(2), Duration::from_secs(10)],
             http,
             wording: crate::says::english(),
+            better: Arc::new(|| false),
         }
     }
 }
@@ -493,14 +497,16 @@ impl LocalAsr {
     /// The person's choice (None: none yet), served as the household's language allows (catalog::pick): a model that
     /// does not know the language gives way to one here that does; none here — it serves still, and the status names
     /// the model to fetch. Only the person's own choice is fetched, and on a fresh computer the language's first
-    /// model (catalog::first_for) once the language is known: before it nothing serves and nothing is fetched.
+    /// model (catalog::first_for) once the language is known: before it nothing serves and nothing is fetched. A
+    /// fresh computer that is not weak ([`LocalAsrOptions::better`]) fetches the language's better model instead.
     pub fn serve(&self, asked: Option<&str>) {
         if let Some(other) = asked.filter(|model| catalog::find(model).is_none()) {
             tracing::warn!(target: "speech", "asr: {other} runs only on a recognition server; this computer hears with its own");
         }
         let language = self.language();
         let models_dir = self.models_dir();
-        let pick = catalog::pick(asked, language.as_deref(), |entry| {
+        let better = (self.options.better)();
+        let pick = catalog::pick_with(asked, language.as_deref(), better, |entry| {
             download::present(&models_dir.join(entry.file), entry.size)
         });
         let Some(pick) = pick else {
@@ -991,9 +997,16 @@ impl LocalAsr {
             let gpu = !worker.cpu_only;
             let why = match worker.conn.call(&request, &audio, deadline).await {
                 Ok(Response::Text { text, words, language: heard }) => {
+                    // What it detected is heard; a model of one language writes in it; a language told is only told.
+                    let by = match (&heard, entry.languages) {
+                        (Some(_), _) => Some(LanguageBy::Detected),
+                        (None, [_]) => Some(LanguageBy::Model),
+                        (None, _) => language.as_ref().map(|_| LanguageBy::Told),
+                    };
                     return Ok(Heard {
                         text,
                         language: heard.or(language),
+                        language_by: by,
                         words: words
                             .into_iter()
                             .map(|word| HeardWord {
@@ -1002,7 +1015,7 @@ impl LocalAsr {
                                 end: word.t1_ms as f64 / 1000.0,
                             })
                             .collect(),
-                    })
+                    });
                 }
                 Ok(Response::Error { message, backend: false, fault }) => bail!(self.worker_says(fault, message)),
                 Ok(Response::Error { message, backend: true, fault }) => self.worker_says(fault, message),
@@ -1120,8 +1133,10 @@ mod tests {
 
     use super::*;
 
-    /// GigaAM v3 with punctuation: the first model of Russian.
+    /// GigaAM v3 with punctuation: a model that knows Russian only.
     const GIGAAM: &str = "v3_e2e_rnnt";
+    /// GigaAM v4: the first model of Russian.
+    const GIGAAM_V4: &str = "v4_rnnt";
     use crate::local::protocol::{read_message, write_message};
 
     /// What a worker in memory does with each run, in order; past the list it hears «привет».
@@ -1213,8 +1228,12 @@ mod tests {
                                     Response::Error { message: "device lost".into(), backend: true, fault: None }
                                 }
                                 Some(Act::Hear) | None => {
+                                    // As the engine: a language detected only when none was told.
+                                    let detected = language.is_none().then(|| "uk".to_string());
                                     told.lock().unwrap().push(language);
-                                    Response::Text { text: "привет".into(), words: Vec::new(), language: None }
+                                    Response::Text {
+                                        text: "привет".into(), words: Vec::new(), language: detected
+                                    }
                                 }
                             },
                         };
@@ -1312,6 +1331,32 @@ mod tests {
         assert_eq!(status.instead_of, None);
     }
 
+    /// Layer 6 of docs/plans/continuous-talk-b9-fixes.md: a language the model was told is reported as told, one it
+    /// detected as heard, and GigaAM's as the model's.
+    #[tokio::test]
+    async fn the_language_reported_says_whether_it_was_heard_told_or_the_model_s() {
+        let hear = |asr: Arc<LocalAsr>| async move {
+            asr.settle().await;
+            asr.hear(&[0i16; 1_600], 16_000, false, &CancellationToken::new()).await.unwrap()
+        };
+        let both = [GIGAAM, "parakeet-0.6b-v3"];
+        let (asr, _cell, _dir) = speaking(MemoryLaunch::new(&[]), &both, "en", None);
+        asr.serve(Some("parakeet-0.6b-v3"));
+        let heard = hear(asr.clone()).await;
+        assert_eq!((heard.language.as_deref(), heard.language_by), (Some("en"), Some(LanguageBy::Told)));
+        assert_eq!((heard.detected(), heard.model_language()), (None, None), "told is not heard");
+
+        let (asr, _cell, _dir) = speaking(MemoryLaunch::new(&[]), &both, "en", Some(""));
+        asr.serve(Some("parakeet-0.6b-v3"));
+        let heard = hear(asr.clone()).await;
+        assert_eq!((heard.detected(), heard.language_by), (Some("uk"), Some(LanguageBy::Detected)));
+
+        let (asr, _cell, _dir) = speaking(MemoryLaunch::new(&[]), &[GIGAAM], "en", None);
+        asr.serve(None);
+        let heard = hear(asr.clone()).await;
+        assert_eq!((heard.model_language(), heard.detected()), (Some("ru"), None), "GigaAM writes Russian");
+    }
+
     #[tokio::test]
     async fn asr_language_in_the_env_wins_over_the_household_and_a_blank_one_tells_nothing() {
         let launch = MemoryLaunch::new(&[]);
@@ -1360,7 +1405,7 @@ mod tests {
         assert_eq!(status.instead_of, None, "no choice was made: nothing is «instead of» another");
         *cell.lock().unwrap() = "ru".into();
         asr.relook();
-        assert_eq!(asr.status().model.as_deref(), Some(GIGAAM), "Russian starts with GigaAM");
+        assert_eq!(asr.status().model.as_deref(), Some(GIGAAM_V4), "Russian starts with GigaAM v4");
     }
 
     #[tokio::test]

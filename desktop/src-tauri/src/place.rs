@@ -49,7 +49,7 @@ fn read(path: &Path) -> Option<Place> {
 }
 
 /// A screen that shows enough of the window at `place` for a person to take it by its title.
-fn shows(monitors: &[Monitor], place: &Place) -> bool {
+pub fn shows(monitors: &[Monitor], place: &Place) -> bool {
     monitors.iter().any(|monitor| {
         let scale = monitor.scale_factor();
         let (left, top) = (monitor.position().x as f64, monitor.position().y as f64);
@@ -106,7 +106,7 @@ pub fn restore(window: &WebviewWindow) {
     }
 }
 
-fn now(window: &WebviewWindow) -> Option<Place> {
+pub fn now(window: &WebviewWindow) -> Option<Place> {
     // Minimized or full screen, it is not where it was left: the place before stays.
     if window.is_minimized().unwrap_or(false) || window.is_fullscreen().unwrap_or(false) {
         return None;

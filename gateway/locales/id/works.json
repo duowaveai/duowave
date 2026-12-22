@@ -35,6 +35,8 @@
   "whole_answer": "Seluruh jawaban",
   "panel_shows_this": "Panel menampilkan kartu ini secara penuh.",
   "time_s_up": "Waktu habis",
+  "not_finished": "Belum selesai",
+  "on_hold": "Ditunda",
   "paused_left_left": "Dijeda, tersisa {left}",
   "name_timer": "Timer «{name}»",
   "timer_for_duration": "Timer selama {duration}",
@@ -63,6 +65,8 @@
   "run_command": "menjalankan perintah",
   "allowed_without_asking": "Diizinkan tanpa bertanya: {what}",
   "not_allowed_by": "Tidak diizinkan oleh “Yang boleh dilakukan”: {what}",
+  "allowed_without_asking_plain": "Diizinkan tanpa bertanya.",
+  "not_allowed_by_plain": "Tidak diizinkan oleh “Apa yang boleh dilakukan”.",
   "agent_was_disconnected": "Agen diputuskan.",
   "agent_took_more": "Agen menjawab lebih dari tiga jam.",
   "agent_does_not": "Agen tidak menjawab di alamatnya.",
@@ -340,5 +344,8 @@
   "dangerous_git_or": "Perintah git atau rm yang berbahaya",
   "sends_files_out": "Mengirim file ke luar",
   "same_command_fails": "Perintah yang sama gagal lebih dari lima kali berturut-turut",
-  "there_is_no_such_rule": "Aturan itu tidak ada."
+  "there_is_no_such_rule": "Aturan itu tidak ada.",
+  "system_cannot": "Sistem ini tidak bisa melakukannya.",
+  "claude_session_is_open": "Sesi masih terbuka di tempatnya dimulai. Lanjutkan di sana.",
+  "no_terminal": "Terminal tidak dapat dibuka: {error}"
 }

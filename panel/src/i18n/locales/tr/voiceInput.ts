@@ -77,10 +77,7 @@ const tr: PartialTranslation<typeof ru> = {
     keyIsSearch: 'Bu kısayol aramayı açar. Başka birini seçin.',
     keySpace: 'Boşluk',
 
-    micFirstTitle: 'Veya bu bilgisayarın mikrofonuyla konuşun',
-    micFirstText: 'Hoparlör gerekmez: «Söyle»e basın ve sorun; DuoWave bilgisayarın sesiyle yanıt verir. Hafıza, Uygulamalar ve karakter aynı kalır.',
     enabling: 'Açılıyor…',
-    talkWithMic: 'Mikrofonla konuş',
 
     // The computer's voice: the DuoWave app's ear and voice on this Mac (AppVoiceCard).
     appCardTitle: 'Bilgisayar sesi',
@@ -100,6 +97,10 @@ const tr: PartialTranslation<typeof ru> = {
     bargeText: 'Bilgisayar konuşurken «yeter» deyin ya da yeni bir sorun.',
     aloudTitle: 'Sesli yanıtla',
     aloudText: 'Bilgisayar yanıtlarını sesli söyler. Kapalıyken yanıtlar Ada’da görünür, bir iş bitince bildirim gelir.',
+    afterAnswerTitle: 'Yanıttan sonra konuşmaya devam',
+    afterAnswerText: 'Bir yanıttan sonra bilgisayar tuşa basmadan dinlemeye devam eder. Konuşma bir dakika sessizlikten sonra ya da “yeter” dediğinizde biter.',
+    stepNewsTitle: 'Adım haberleri',
+    stepNewsText: 'Bir İş sürerken bilgisayar hangi adımın bittiğini ve sözlerinizden hangilerinin plana girdiğini söyler. Sohbette bunu her zaman söyler.',
     bargeNeedsCheck: 'Yankı kontrolünden sonra açılır.',
     stripTitle: 'Ekranın üstünde Ada',
     stripText: 'Açıkken ekranın üstünde ince bir çizgi durur; bilgisayar dinlerken, düşünürken veya yanıtlarken açılır. Kapatılırsa orada hiçbir şey görünmez.',
@@ -111,6 +112,7 @@ const tr: PartialTranslation<typeof ru> = {
     wordExperimental: 'Deneysel özellik',
     keyEverywhere: (key: string) => `${key} her programda çalışır: basıp konuşun ya da telsiz gibi basılı tutun.`,
     keyTaken: 'Bu tuşu başka bir program kullanıyor. Başka birini seçin.',
+    keyDictation: 'Bu tuşu Dikte zaten dinliyor. Başka birini seçin.',
     keyNotGlobal: 'Bu tuş tüm programlarda çalışmaz. ⌥, ⌃, ⇧ veya ⌘ ile bir harf, rakam veya Boşluk kullanın.',
     activationTitle: 'Tuş nasıl çalışır',
     activationHoldOrToggle: 'Basılı tut veya dokun',

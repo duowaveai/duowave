@@ -1,4 +1,4 @@
-//! Tells when the station has been away too long (STATION_OFFLINE_ALERT_MIN): in the log, as a macOS notification,
+//! Tells when the station has been away too long (STATION_OFFLINE_ALERT_MIN): in the log, as a system notification,
 //! to a webhook and to the owner's Telegram, once per absence, and again when it is back. The station reaches only
 //! this Mac: an absence means no voice at all until it is back or returned to Yandex (the panel's «Колонки» →
 //! «Вернуть к Яндексу»). Only a station that was here before is missed: a fresh install has none (test 21.11).
@@ -10,6 +10,37 @@ use futures::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 
 use crate::config::OperationsConfig;
+
+/// Shows a notification in the screen's corner: `(title, body)`.
+pub type SystemNotifier = Box<dyn Fn(&str, &str) + Send + Sync>;
+
+static SYSTEM_NOTIFIER: std::sync::OnceLock<SystemNotifier> = std::sync::OnceLock::new();
+
+/// The DuoWave app hands its own notifications here when the gateway runs inside it (desktop main.rs): they come with
+/// DuoWave's name and icon and under its permission, on macOS, Windows and Linux. A gateway on its own (a shell, a
+/// server) has none: on macOS it falls back to `osascript`, which macOS shows as Script Editor's. Set once.
+pub fn set_system_notifier(notifier: SystemNotifier) {
+    let _ = SYSTEM_NOTIFIER.set(notifier);
+}
+
+/// Tells the system's notifications: through the app when it gave a way, else on macOS through `osascript`. False —
+/// no way here.
+pub fn notify_system(text: &str) -> bool {
+    if let Some(notifier) = SYSTEM_NOTIFIER.get() {
+        notifier("DuoWave", text);
+        return true;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let script = format!("display notification {} with title \"DuoWave\"", json_string(text));
+        if let Err(error) = spawn_reaped(tokio::process::Command::new("osascript").arg("-e").arg(script)) {
+            tracing::debug!("notification not shown: {error}");
+        }
+        true
+    }
+    #[cfg(not(target_os = "macos"))]
+    false
+}
 use crate::core::events::{EventBus, GatewayEvent};
 use crate::utils::time::{iso, now_ms};
 
@@ -196,15 +227,15 @@ impl StationWatch {
         Some(crate::tr!(services::speaker_has_not, minutes = minutes))
     }
 
-    /// Whether a word to the owner reaches them now: a chat «Оповещения» chosen in Telegram, a webhook, or the Mac's
-    /// notifications — the log alone is no way (plugins/schedule.rs, `notify`).
+    /// Whether a word to the owner reaches them now: a chat «Оповещения» chosen in Telegram, a webhook, or the
+    /// system's notifications (the app's on any system, `osascript` on a Mac) — the log alone is no way (plugins/schedule.rs, `notify`).
     pub fn can_tell(&self) -> bool {
         let telegram = self.telegram.as_ref().is_some_and(|telegram| telegram.enabled() && telegram.chat().is_some());
-        let mac = cfg!(target_os = "macos") && self.config.notify;
-        telegram || self.config.webhook_url.is_some() || mac
+        let system = (cfg!(target_os = "macos") || SYSTEM_NOTIFIER.get().is_some()) && self.config.notify;
+        telegram || self.config.webhook_url.is_some() || system
     }
 
-    /// Tells the household something by the same ways as «колонка не на связи»: the log, macOS, the webhook,
+    /// Tells the household something by the same ways as «колонка не на связи»: the log, the system's notifications, the webhook,
     /// Telegram (src/placement: the station's gateway, the safety net).
     pub async fn tell(&self, text: &str) {
         self.alert(text).await;
@@ -212,12 +243,8 @@ impl StationWatch {
 
     async fn alert(&self, text: &str) {
         tracing::warn!("{text}");
-        #[cfg(target_os = "macos")]
         if self.config.notify {
-            let script = format!("display notification {} with title \"DuoWave\"", json_string(text));
-            if let Err(error) = spawn_reaped(tokio::process::Command::new("osascript").arg("-e").arg(script)) {
-                tracing::debug!("notification not shown: {error}");
-            }
+            notify_system(text);
         }
         if let Some(url) = &self.config.webhook_url {
             if let Err(error) = self.post_webhook(url, text).await {

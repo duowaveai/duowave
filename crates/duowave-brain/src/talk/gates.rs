@@ -187,16 +187,14 @@ mod tests {
 
     fn plan(states: &[EntryState]) -> Plan {
         Plan {
-            entries: states
-                .iter()
-                .enumerate()
-                .map(|(n, state)| PlanEntry { text: format!("шаг {n}"), state: *state, hub: false })
-                .collect(),
+            entries: states.iter().enumerate().map(|(n, state)| PlanEntry::new(format!("шаг {n}"), *state)).collect(),
             sub: None,
             from: PlanFrom::Tool,
             done: states.iter().filter(|state| **state == EntryState::Done).count(),
             total: states.len(),
             at: 0,
+            last: 0,
+            taking: false,
         }
     }
 

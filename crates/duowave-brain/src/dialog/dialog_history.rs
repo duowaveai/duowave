@@ -84,9 +84,18 @@ impl DialogHistory {
         let Some(dialog) = self.live(key) else { return };
         let mut shown: Vec<&Shown> = shown.iter().filter(|shown| shown.at > dialog.seen).collect();
         shown.sort_by_key(|shown| shown.at);
-        let Some(LlmMessage::Assistant(answer)) = dialog.turns.last_mut() else { return };
+        // Kept with the question the answer was to, never in the answer: a model copies its own turns, and the face
+        // once said «(After this answer, shown in the chat: …)» at the end of its answer (the owner's check of 19.12).
+        if !matches!(dialog.turns.last(), Some(LlmMessage::Assistant(_))) {
+            return;
+        }
+        let asked = dialog.turns.iter_mut().rev().find_map(|turn| match turn {
+            LlmMessage::User(text) | LlmMessage::UserPictures { text, .. } => Some(text),
+            _ => None,
+        });
+        let Some(asked) = asked else { return };
         for one in shown {
-            answer.content = format!("{}\n\n{}", answer.content.trim_end(), one.text.trim());
+            *asked = format!("{}\n\n{}", asked.trim_end(), one.text.trim());
             dialog.seen = one.at;
         }
     }
@@ -179,8 +188,8 @@ mod tests {
         assert_eq!(
             turns,
             vec![
-                "user: три варианта ужина".to_string(),
-                format!("assistant: Паста, лосось или ризотто.\n\n{}\n\n{}", games.text, more.text),
+                format!("user: три варианта ужина\n\n{}\n\n{}", games.text, more.text),
+                "assistant: Паста, лосось или ризотто.".to_string(),
             ]
         );
         history.remember("panel:u1", "расскажи подробнее о второй", "«7 чудес» — …", None);

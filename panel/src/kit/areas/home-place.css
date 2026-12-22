@@ -1,0 +1,56 @@
+/* «Дом» as in the sketch (owner 18.12): the hub's card on top, what works as a line of quiet chips, what waits as
+   rows with an amber ring, text links in place of big buttons, the device's state as a dot at the left. */
+
+.k-home-hub { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-radius: var(--k-r-card); background: var(--k-surface); box-shadow: var(--k-ring); min-width: 0; }
+.k-home-hub-tile { flex: none; width: 44px; height: 44px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--k-ok) 16%, transparent); color: var(--k-ok); }
+.k-home-hub-tile.is-away { background: var(--k-hover); color: var(--k-sub); }
+.k-home-hub-main { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.k-home-hub-main > b { font-size: 16px; line-height: 22px; font-weight: 600; color: var(--k-text); }
+.k-home-hub-main > small { font-size: 13px; line-height: 18px; color: var(--k-sub); }
+
+.k-home-health { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+/* Owner 19.12: a picture and a word, not a line of text. The whole line is in the tile's hint. */
+.k-home-chip {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 10px 12px 10px 10px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--k-surface);
+    box-shadow: var(--k-ring);
+    color: var(--k-text);
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+}
+.k-home-chip:hover { background: var(--k-hover); }
+.k-home-chip-pic { position: relative; flex: none; width: 36px; height: 36px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; background: var(--k-hover); color: var(--k-text); }
+.k-home-chip-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.k-home-chip-main > b { font-weight: 600; line-height: 18px; }
+.k-home-chip-where { display: inline-flex; align-items: center; gap: 5px; min-width: 0; font-size: 12px; line-height: 16px; color: var(--k-sub); }
+.k-home-chip-where > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.k-home-chip-where > svg { flex: none; }
+.k-home-chip-marks { display: inline-flex; gap: 3px; flex: none; }
+.k-home-chip-marks > * { transform: scale(0.6); margin: -7px; }
+/* The state's dot sits on the picture's corner; its words are in the tile's hint. */
+.k-home-chip-state { position: absolute; right: 4px; top: 4px; display: inline-flex; line-height: 0; }
+.k-home-chip-state .k-dot { width: 7px; height: 7px; }
+.k-home-chip-state .k-state { font-size: 0; gap: 0; }
+.k-home-chip-state .k-state > :not(.k-dot) { display: none; }
+
+.k-home-ring { flex: none; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 2.5px solid var(--k-mark-warn); margin: 0 6px; }
+.k-home-count { font-style: normal; font-weight: 500; color: var(--k-sub); }
+.k-home-asks { color: var(--k-mark-warn); }
+
+.k-dev-lead { display: inline-flex; align-items: center; gap: 10px; }
+/* «Добавить устройство» has no state: its dot keeps the place, so the tiles stand in one column. */
+.k-dev-lead .k-dot.is-blank { visibility: hidden; }
+.k-dev-role { font-size: 12px; line-height: 16px; color: var(--k-sub); white-space: nowrap; }
+
+@media (max-width: 760px) {
+    .k-home-hub { flex-wrap: wrap; padding: 14px; }
+    .k-home-hub > .k-btn { flex: 1 1 100%; }
+}

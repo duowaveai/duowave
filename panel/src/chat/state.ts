@@ -7,6 +7,8 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { api } from '../api';
 import { runtimeOnly } from '../plugins/versions';
+import { askTouchSetup } from '../voice/touch';
+import { seekInChat } from './focus';
 
 export type PlaceId = 'chat' | 'projects' | 'desk';
 
@@ -81,12 +83,17 @@ export function placeNow(): PlaceId | null {
     return place;
 }
 
-/** The router says where the panel is now: for the projects the open one, for the desk its project (none: personal). */
+/**
+ * The router says where the panel is now: for the projects the open one, for the desk its project (none: personal).
+ * The chosen project follows the person (owner, 19.12): a project's chat or desk chooses it, the general chat chooses
+ * none. «Мой стол» chosen at the desk's title keeps it: «Стол» in the dock opens the chosen project's desk again.
+ */
 export function notePlaceShown(next: PlaceId | null, shownProject: string | null = null): void {
-    const nextProject = next === 'projects' ? shownProject : project;
+    const chooses = next === 'projects' || next === 'chat' || (next === 'desk' && !!shownProject);
+    const nextProject = next === 'projects' || next === 'desk' ? (shownProject ?? project) : next === 'chat' ? null : project;
     const nextDesk = next === 'desk' ? shownProject : null;
-    if (next === 'projects') {
-        write(PROJECT_KEY, shownProject);
+    if (chooses && nextProject !== project) {
+        write(PROJECT_KEY, nextProject);
     }
     if (place === next && project === nextProject && deskProject === nextDesk) return;
     place = next;
@@ -114,7 +121,7 @@ export function goDesk(id: string): void {
     for (const listener of [...requestListeners]) listener('desk', id);
 }
 
-/** Open project (in «Проекты»); null — the list. */
+/** The chosen project (its chat or desk shown last); null — the general chat was. */
 export function projectNow(): string | null {
     return project;
 }
@@ -171,6 +178,9 @@ const askedListeners = new Set<(place: PlaceId, project?: string) => void>();
  * открывается у карточки дела, в чате его проекта или в общем чате, где её строка последняя. «Открыть» у ответа с
  * окном инструмента (перемена `place`, docs/plans/mcp-apps.md, решение 1): там, где стоит окно, — `chat` или проект.
  * Телефон не прыгает: пилюля этого компьютера.
+ * The chat goes to the work's own card, not only to its chat (fix 11 of docs/plans/continuous-talk-b9-fixes.md: the
+ * island's «Шаги» of a ScreenWave work opened the general chat at its end): a work no longer in «Сейчас» is found by
+ * its own chat (`origin.thread`).
  */
 export function noteTalkOpen(name: string, subject?: string | null, change?: string | null): void {
     if (name !== 'talk.open' || !subject || onPhone()) return;
@@ -182,10 +192,12 @@ export function noteTalkOpen(name: string, subject?: string | null, change?: str
     api.clientNow()
         .then((now) => {
             const card = now.sections.flatMap((section) => section.cards).find((card) => card.from.kind === 'work' && card.from.id === subject);
-            if (card?.thread) openProject(card.thread.id);
-            else goPlace('chat');
+            if (card) return card.thread?.id;
+            return api.work(subject).then((work) => work.origin.thread);
         })
-        .catch(() => goPlace('chat'));
+        .then((thread) => (thread ? openProject(thread) : goPlace('chat')))
+        .catch(() => goPlace('chat'))
+        .finally(() => seekInChat(subject));
 }
 
 /**
@@ -215,6 +227,12 @@ export function noteTalkPlace(name: string, subject?: string | null): void {
         return;
     }
     const [section, tab] = asked.split(':', 2);
+    // ScreenWave's window of first steps: its page, with the window open (voice/touch.ts).
+    if (section === 'settings' && tab === 'touch-setup') {
+        askTouchSetup();
+        for (const listener of [...goListeners]) listener('settings', 'touch');
+        return;
+    }
     if (section === 'works' || section === 'workshop' || section === 'settings') {
         for (const listener of [...goListeners]) listener(section, tab || undefined);
         return;

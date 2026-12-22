@@ -21,14 +21,36 @@ import { type DeskKey, deskKeyOf, deskOfDraft, isProjectDesk, repairedLayout, th
 import { withoutKey } from './pinned-model';
 import type { Role } from './role';
 import { PlacedContribution, useSlot } from './slot';
+import { type Cell, type CellSize, SIZES, isSize } from '../screens/desk-cells';
 
 export type { DeskKey };
 export { deskKeyOf, deskOfDraft, isProjectDesk, threadOfDesk };
 
-export type WidgetSize = 'small' | 'large';
+/** small 2×2, wide 4×2, tall 2×4, large 4×4 cells (docs/plans/desk-widgets.md, «Grid and sizes»). */
+export type WidgetSize = CellSize;
+
+/** Where a widget stands on the grid: its top left cell and its size. */
+export type DeskCell = Cell;
+
+/**
+ * The size a widget was landed in from «Примерка» (docs/plans/desk-widgets.md, «Примерка»), until the grid gives it its
+ * cells (screens/desk-grid.tsx). Kept while the panel is open, as the dashed tile's spot is.
+ */
+const landing = new Map<string, WidgetSize>();
+/** The size «Примерка» marked for a widget not yet on the grid; none, its own. */
+export function landingSize(key: string): WidgetSize | undefined {
+    return landing.get(key);
+}
+/** It stands in its cells now. */
+export function landed(key: string): void {
+    landing.delete(key);
+}
 
 export interface DeskWidget extends PlacedContribution {
+    /** The size it stands in when nothing says otherwise: one of `sizes`. */
     size: WidgetSize;
+    /** The sizes it takes: a card all four, a built-in widget its own list, an app's tile from its manifest. */
+    sizes: WidgetSize[];
     /** Стоял сразу на прежнем стартовом столе: так и стоит у столов, которые меняли до нового набора (`oldDesk`). */
     initial: boolean;
 }
@@ -55,19 +77,29 @@ export interface DeskLayout {
     /** Поставленные из «+». */
     added: string[];
     /**
-     * Места на свободном столе: переставленные руками и те, что стол дал сам, когда виджет появился (первое свободное,
-     * screens/desk-places.ts), — дальше виджет держит своё. Убрали со стола — место освобождается.
+     * Места на свободном столе до сетки (the old canvas): the grid reads them once, to put an old desk on the grid
+     * (screens/desk-cells.ts, `convert`), and never writes them. Убрали со стола — место освобождается.
      */
     places: Record<string, WidgetPlace>;
     /** Порядок в ленте телефона и в столбце боковой панели: переставленные руками. */
     order: string[];
+    /**
+     * The grid (docs/plans/desk-widgets.md, stage 2): each widget's top left cell and size on a computer. A widget stays
+     * in its cells, holes are allowed and nothing moves by itself. `places` stays as it was: an older panel reads it and
+     * drops this when it writes, and this panel then puts the desk on the grid again.
+     */
+    cells?: Record<string, DeskCell>;
+    /** The phone's own order and sizes (stage 6): none, the computer's reading order and the phone's smaller sizes. */
+    phone?: { order?: string[]; sizes?: Record<string, WidgetSize> };
+    /** The old canvas (`places`) was put on the grid: its places are not read any more. */
+    grid?: 1;
     /** Масштаб стола и его сдвиг. */
     zoom?: number;
     pan?: { x: number; y: number };
     /**
-     * Стол закреплён (`true`): виджеты не двигаются и не тянутся, масштаб не меняется. Нет поля — стол открыт: так он и
-     * начинается (владелец, 22.11, после 0.18.1: закреплённый с начала мешал смотреть стол вбок обычной мышью; с 16.11 до
-     * 0.18.1 стол начинался закреплённым, и тогда хранилось «открыт» — `false`, теперь оно то же, что нет поля).
+     * The old lock of the desk (until docs/plans/simpler-hub.md, stage 3). The edit mode replaced it and is never saved;
+     * a saved value is kept as it came and read by nothing, so writing the desk again does not tell the gateway's log of
+     * an «unlock» nobody made.
      */
     locked?: true;
     /**
@@ -157,6 +189,22 @@ function parse(raw: unknown): DeskLayout | null {
                     ...(place.full === true ? { full: true as const } : {}),
                     ...(finite(place.tall) ? { tall: place.tall } : {}),
                 };
+    const whole = (entry: unknown): entry is number => typeof entry === 'number' && Number.isInteger(entry) && entry >= 0 && entry < 10_000;
+    const cells: Record<string, DeskCell> = {};
+    if (value.cells && typeof value.cells === 'object')
+        for (const [id, cell] of Object.entries(value.cells as Record<string, Partial<Record<keyof DeskCell, unknown>> | null>))
+            if (cell && whole(cell.col) && whole(cell.row) && isSize(cell.size)) cells[id] = { col: cell.col, row: cell.row, size: cell.size };
+    const rawPhone = value.phone as { order?: unknown; sizes?: unknown } | null | undefined;
+    const phoneSizes: Record<string, WidgetSize> = {};
+    if (rawPhone?.sizes && typeof rawPhone.sizes === 'object')
+        for (const [id, size] of Object.entries(rawPhone.sizes as Record<string, unknown>)) if (isSize(size)) phoneSizes[id] = size;
+    const phone =
+        rawPhone && typeof rawPhone === 'object'
+            ? {
+                  ...(Array.isArray(rawPhone.order) ? { order: [...new Set(list(rawPhone.order))] } : {}),
+                  ...(Object.keys(phoneSizes).length ? { sizes: phoneSizes } : {}),
+              }
+            : undefined;
     const pan = value.pan as { x?: unknown; y?: unknown } | null | undefined;
     const fresh: Record<string, number> = {};
     if (value.fresh && typeof value.fresh === 'object')
@@ -167,6 +215,9 @@ function parse(raw: unknown): DeskLayout | null {
         added: list(value.added),
         places,
         order: list(value.order),
+        cells: Object.keys(cells).length ? cells : undefined,
+        phone: phone && Object.keys(phone).length ? phone : undefined,
+        grid: value.grid === 1 ? 1 : undefined,
         zoom: finite(value.zoom) && value.zoom >= 0.4 && value.zoom <= 2 ? value.zoom : undefined,
         pan: pan && finite(pan.x) && finite(pan.y) ? { x: pan.x, y: pan.y } : undefined,
         // Открыт — как сначала, поэтому хранится только «закреплён»; прежнее `false` («открыт») — то же, что нет поля.
@@ -193,6 +244,8 @@ function starting(layout: DeskLayout): boolean {
         layout.hidden.length === 0 &&
         layout.added.length === 0 &&
         Object.keys(layout.places).length === 0 &&
+        Object.keys(layout.cells ?? {}).length === 0 &&
+        layout.phone === undefined &&
         layout.order.length === 0 &&
         layout.zoom === undefined &&
         layout.pan === undefined &&
@@ -297,15 +350,22 @@ interface Sync {
 
 const syncs = new Map<DeskKey, Sync>();
 
-const WHY_RANK: Record<DeskWhy['kind'], number> = { move: 0, reset: 1, restore: 2 };
+const WHY_RANK: Record<DeskWhy['kind'], number> = { move: 0, size: 1, grid: 2, reset: 3, restore: 4 };
 
-/** Two reasons for one write: «Вернуть как было» beats «Расставить заново», which beats a move; moves add up. */
+/** Changes by hand of one widget or another: a move or a size. Their widgets add up. */
+const byHand = (why: DeskWhy): boolean => why.kind === 'move' || why.kind === 'size';
+
+/**
+ * Two reasons for one write: «Вернуть как было» beats «Расставить заново», which beats putting the old desk on the
+ * grid, which beats a change by hand. Moves and sizes add up, as a size change when there was one.
+ */
 function mergeWhy(a: DeskWhy | null, b: DeskWhy | null | undefined): DeskWhy | null {
     if (!b) return a;
     if (!a) return b;
+    if (byHand(a) && byHand(b))
+        return { kind: WHY_RANK[a.kind] >= WHY_RANK[b.kind] ? a.kind : b.kind, widgets: [...new Set([...(a.widgets ?? []), ...(b.widgets ?? [])])] };
     if (WHY_RANK[a.kind] !== WHY_RANK[b.kind]) return WHY_RANK[a.kind] > WHY_RANK[b.kind] ? a : b;
-    if (a.kind !== 'move') return a;
-    return { kind: 'move', widgets: [...new Set([...(a.widgets ?? []), ...(b.widgets ?? [])])] };
+    return a;
 }
 
 /** Сверка для этого входа; null — стол живёт только в этом браузере (вход не выполнен). */
@@ -572,29 +632,36 @@ export interface DeskActions {
     hide: (id: string) => void;
     /** Поставить на стол из «+». */
     add: (id: string) => void;
-    /** Место на свободном столе: moved by hand (dragged, made wider or narrower). */
-    place: (id: string, place: WidgetPlace) => void;
-    /** Места сразу у нескольких: стол дал новым места или отодвинул выросшим соседей. */
-    places: (places: Record<string, WidgetPlace>) => void;
+    /** Moved by hand in the edit mode (dragged, or a step by the arrow keys): these cells, in its size. */
+    place: (id: string, cell: DeskCell) => void;
+    /** Its size changed in «⋯»: the cells it takes now. */
+    size: (id: string, cell: DeskCell) => void;
+    /**
+     * Cells the desk gave by itself: to a widget new on it, to one written over another. `grid`: the old canvas put on
+     * the grid, once (docs/plans/desk-widgets.md, «Desks and apps that already exist»).
+     */
+    cells: (cells: Record<string, DeskCell>, grid?: boolean) => void;
     /** Порядок в ленте: на шаг раньше (-1) или позже (+1) среди этих. */
     move: (id: string, step: -1 | 1, visible: string[]) => void;
-    view: (zoom: number, pan: { x: number; y: number }) => void;
-    /** Закрепить свободный стол или открепить. */
-    lock: (on: boolean) => void;
     /**
-     * Расставить заново: места и вид — как сначала, порядок — `order` (by kind, shell/desk-order.ts), убранное и
-     * поставленное остаются. Остался стартовый стол — шлюз хранимый забывает (api.resetDesk), иначе хранит остаток. На
-     * шлюз — сразу.
+     * The phone's own order (docs/plans/desk-widgets.md, «On the phone»): the whole list, after `moved` was moved there.
+     * The computer's cells stay as they are.
      */
-    reset: (order?: string[]) => void;
-    /** A desk without the scene: full width (`on`) at this place, or back to a column's width. On the gateway at once. */
-    full: (id: string, on: boolean, place: WidgetPlace) => void;
-    /** «Расставить заново» on a desk without the scene: these places and this order, all at once. */
-    relayout: (places: Record<string, WidgetPlace>, order: string[]) => void;
-    /** «Вернуть как было»: the desk as before the rearrange; what came since keeps its place. */
+    phoneOrder: (order: string[], moved: string) => void;
+    /** A widget's own size on the phone, from its «⋯» there. The computer's cells stay as they are. */
+    phoneSize: (id: string, size: WidgetSize) => void;
+    /**
+     * «Расставить заново»: these cells (by kind, shell/desk-order.ts, each at the first free cells) and the list in
+     * their reading order; убранное и поставленное остаются. На шлюз — сразу.
+     */
+    reset: (cells: Record<string, DeskCell>, order: string[]) => void;
+    /** «Вернуть как было»: the desk as before the rearrange; what came since keeps its cells. */
     restore: (before: DeskBefore) => void;
-    /** Посадка из «Примерки»: на стол, на это место (на свободном столе), с меткой «новый» на сутки. На шлюз — сразу. */
-    land: (id: string, place?: WidgetPlace) => void;
+    /**
+     * Посадка из «Примерки» и голосом: на стол, с меткой «новый» на сутки. Its cells: where its dashed tile stood, else
+     * the first free ones (screens/desk-grid.tsx), in `size` when «Примерка» marked one (`landingSize`). На шлюз — сразу.
+     */
+    land: (id: string, size?: WidgetSize) => void;
     /** Ярлыки стола — весь список по порядку (docs/plans/menu-scheme.md). На шлюз — сразу. */
     shortcuts: (list: string[]) => void;
     /** Включить ленту ярлыков на столе или выключить («Настройки» → «Оформление»). На шлюз — сразу. */
@@ -615,33 +682,44 @@ export { repairedLayout };
 
 /** The desk as it was when «Расставить заново» was pressed: for «Вернуть как было». */
 export interface DeskBefore {
-    places: Record<string, WidgetPlace>;
+    cells: Record<string, DeskCell>;
     order: string[];
-    zoom?: number;
-    pan?: { x: number; y: number };
-    /** The widgets on the desk then: a place of one that came later is kept. */
+    /** The widgets on the desk then: the cells of one that came later are kept. */
     shown: string[];
+}
+
+/** The layout without a widget's cells and its phone order and size: taken off the desk, its cells are free. */
+function withoutCells(layout: DeskLayout, id: string): DeskLayout {
+    const cells = layout.cells && Object.fromEntries(Object.entries(layout.cells).filter(([key]) => key !== id));
+    const phone = layout.phone && {
+        ...(layout.phone.order ? { order: layout.phone.order.filter((key) => key !== id) } : {}),
+        ...(layout.phone.sizes ? { sizes: Object.fromEntries(Object.entries(layout.phone.sizes).filter(([key]) => key !== id)) } : {}),
+    };
+    return { ...layout, cells: cells && Object.keys(cells).length ? cells : undefined, phone: phone && Object.keys(phone).length ? phone : undefined };
 }
 
 export function deskActions(role: DeskKey): DeskActions {
     const change = (next: (layout: DeskLayout) => DeskLayout, delay?: number, why?: DeskWhy) => update(role, next, delay, why);
-    const project = isProjectDesk(role);
     return {
-        hide: (id) =>
+        hide: (id) => {
+            landing.delete(id);
             change((layout) => ({
-                ...layout,
+                ...withoutCells(layout, id),
                 hidden: [...layout.hidden.filter((entry) => entry !== id), id],
                 added: layout.added.filter((entry) => entry !== id),
                 places: Object.fromEntries(Object.entries(layout.places).filter(([key]) => key !== id)),
-            })),
+            }));
+        },
         add: (id) =>
             change((layout) => ({
                 ...layout,
                 hidden: layout.hidden.filter((entry) => entry !== id),
                 added: [...layout.added.filter((entry) => entry !== id), id],
             })),
-        place: (id, place) => change((layout) => ({ ...layout, places: { ...layout.places, [id]: place } }), undefined, { kind: 'move', widgets: [id] }),
-        places: (places) => change((layout) => ({ ...layout, places: { ...layout.places, ...places } })),
+        place: (id, cell) => change((layout) => ({ ...layout, cells: { ...layout.cells, [id]: cell } }), undefined, { kind: 'move', widgets: [id] }),
+        size: (id, cell) => change((layout) => ({ ...layout, cells: { ...layout.cells, [id]: cell } }), 0, { kind: 'size', widgets: [id] }),
+        cells: (cells, grid) =>
+            change((layout) => ({ ...layout, cells: { ...layout.cells, ...cells }, ...(grid ? { grid: 1 as const } : {}) }), grid ? 0 : undefined, grid ? { kind: 'grid' } : undefined),
         move: (id, step, visible) =>
             change((layout) => {
                 const order = [...visible];
@@ -651,38 +729,37 @@ export function deskActions(role: DeskKey): DeskActions {
                 [order[at], order[to]] = [order[to], order[at]];
                 return { ...layout, order };
             }),
-        view: (zoom, pan) => change((layout) => ({ ...layout, zoom, pan })),
-        lock: (on) => change((layout) => ({ ...layout, locked: on ? true : undefined }), 0),
-        reset: (order) => change((layout) => ({ ...layout, places: {}, order: order ?? [], zoom: undefined, pan: undefined }), 0, { kind: 'reset' }),
-        full: (id, on, place) =>
-            change((layout) => ({ ...layout, places: { ...layout.places, [id]: on ? { ...place, full: true } : { x: place.x, y: place.y, w: undefined } } }), 0),
-        relayout: (places, order) => change((layout) => ({ ...layout, places, order }), 0, { kind: 'reset' }),
+        phoneOrder: (order, moved) =>
+            change((layout) => ({ ...layout, phone: { ...layout.phone, order } }), 0, { kind: 'move', widgets: [moved] }),
+        phoneSize: (id, size) =>
+            change((layout) => ({ ...layout, phone: { ...layout.phone, sizes: { ...layout.phone?.sizes, [id]: size } } }), 0, {
+                kind: 'size',
+                widgets: [id],
+            }),
+        // The old canvas's view goes with it: the grid has no zoom or pan.
+        reset: (cells, order) => change((layout) => ({ ...layout, cells, order, zoom: undefined, pan: undefined }), 0, { kind: 'reset' }),
         restore: (before) =>
             change(
                 (layout) => {
-                    const since = Object.fromEntries(Object.entries(layout.places).filter(([key]) => !before.shown.includes(key)));
-                    return {
-                        ...layout,
-                        places: { ...since, ...before.places },
-                        order: before.order,
-                        // A project's desk keeps no view: everyone opens it at its top.
-                        ...(project ? {} : { zoom: before.zoom, pan: before.pan }),
-                    };
+                    const since = Object.fromEntries(Object.entries(layout.cells ?? {}).filter(([key]) => !before.shown.includes(key)));
+                    return { ...layout, cells: { ...since, ...before.cells }, order: before.order };
                 },
                 0,
                 { kind: 'restore' },
             ),
-        land: (id, place) =>
+        land: (id, size) => {
+            // A widget already standing keeps the cells it has: the marked size is for a new place only.
+            if (size && !deskLayout(role).cells?.[id]) landing.set(id, size);
             change(
                 (layout) => ({
                     ...layout,
                     hidden: layout.hidden.filter((entry) => entry !== id),
                     added: [...layout.added.filter((entry) => entry !== id), id],
-                    places: place ? { ...layout.places, [id]: place } : layout.places,
                     fresh: { ...Object.fromEntries(Object.entries(layout.fresh ?? {}).filter(([, at]) => Date.now() - at < FRESH_MS)), [id]: Date.now() },
                 }),
                 0,
-            ),
+            );
+        },
         // Стартовый набор — снова «нет поля»: шлюз хранит только то, что поменяли.
         shortcuts: (list) =>
             change((layout) => {
@@ -729,8 +806,9 @@ export function useWidgets(role: Role, health: Health | null, desk?: DeskKey): D
     const slot = useSlot('desk.widgets');
     const cards = useSlot('home.cards');
     const widgets: DeskWidget[] = [
-        ...slot.map((entry) => ({ ...entry, size: entry.size ?? 'small', initial: entry.initial ?? entry.plugin === 'core' })),
-        ...cards.map((entry) => ({ ...entry, size: 'large' as const, initial: entry.initial ?? true, bare: entry.bare ?? true })),
+        ...slot.map((entry) => sized({ ...entry, initial: entry.initial ?? entry.plugin === 'core' })),
+        // A card of the home screen: wide by default, any of the four (docs/plans/desk-widgets.md, «Grid and sizes»).
+        ...cards.map((entry) => sized({ ...entry, size: entry.size ?? 'wide', initial: entry.initial ?? true, ownHead: entry.ownHead ?? entry.bare ?? true })),
     ];
     // A project's desk has no scene: nothing that stands under it (the showcase). Cards only for projects stay off a
     // personal desk and its «+».
@@ -741,6 +819,13 @@ export function useWidgets(role: Role, health: Health | null, desk?: DeskKey): D
             (!widget.available || widget.available(health)) &&
             (project ? !widget.under : widget.project !== 'only'),
     );
+}
+
+/** A widget's sizes and the one it stands in: its own list, else all four; its size is one of them. */
+function sized<T extends PlacedContribution & { initial: boolean }>(entry: T): T & { size: WidgetSize; sizes: WidgetSize[] } {
+    const sizes = entry.sizes?.length ? entry.sizes : SIZES;
+    const size = entry.size && sizes.includes(entry.size) ? entry.size : sizes.includes('small') ? 'small' : sizes[0];
+    return { ...entry, size, sizes };
 }
 
 /** Виджеты на столе по порядку: переставленные руками — как их поставили, остальные — по порядку вкладов. */

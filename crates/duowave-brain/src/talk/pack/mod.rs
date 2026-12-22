@@ -56,11 +56,25 @@ words! {
         pub files: &'static FileWords,
         /// «Управление экраном» (docs/plans/touch.md, touch-voice.md): what a command for it begins with, and what it says.
         pub screen: &'static ScreenWords,
+        /// «Разговор» asked for in words (docs/plans/continuous-talk-b.md, Б2).
+        pub talk: &'static TalkModeWords,
         /// Said when an answer broke off on an error, before the door's `end` (talk/thinking.rs): the details are the
         /// panel's.
         pub failed: &'static str,
         /// Phrases each rule takes, by the rule's path (`check.rs`).
         pub examples: Examples,
+    }
+
+    /// «Разговор» asked for in words (docs/plans/continuous-talk-b.md, Б2): the common phrases that begin it with no
+    /// model, each the whole phrase as said — fillers around it let go, as «Чутьё»'s stop words («ну, давай
+    /// поговорим»); «давай поговорим о погоде» is no such phrase and goes to the face. And what is said when it begins
+    /// or ends.
+    pub struct TalkModeWords {
+        pub begin: &'static [&'static str],
+        /// «Слушаю.»
+        pub on: &'static str,
+        /// «Хорошо, больше не слушаю.»
+        pub off: &'static str,
     }
 
     /// The files of a message in the model's question (talk/attach.rs, docs/plans/chat-attach.md, 3.3). `{name}` — the
@@ -100,6 +114,10 @@ words! {
         /// What a command for the screen begins with, whole words, as recognition writes them: «на компьютере», «на
         /// маке». The command is what follows. Every language the home holds is heard at once.
         pub calls: &'static [&'static str],
+        /// The words of the calls that may be left out, the language's articles and possessives: with «the» and «my»,
+        /// «on the screen» is called by «on screen» and «on my screen» too (layer 6 of
+        /// docs/plans/continuous-talk-b9-fixes.md). None: the language leaves none out.
+        pub optional: Option<&'static [&'static str]>,
         /// The asker's name over the screen's questions in the pill and the chat.
         pub title: &'static str,
         /// The answers of a yes-no-always question: «Да», «Нет», «Всегда».
@@ -108,6 +126,8 @@ words! {
         pub always: &'static str,
         /// «Стоп» said while a work acts: it stopped.
         pub stopped: &'static str,
+        /// A held screen work asked to go on while another acts on the screen: one mouse (Б9, step 1).
+        pub busy: &'static str,
         /// A station's phrase while the admin keeps the screen to this computer («Кто может вызывать голосом»).
         pub from_station: &'static str,
         /// A phone's phrase while the admin keeps the screen from phones (the switch «Телефоны»,
@@ -144,11 +164,11 @@ words! {
         pub started: &'static str,
         /// Said when a command waits behind the one that acts.
         pub queued: &'static str,
-        /// Said when a phrase went into the work that acts (docs/plans/continuous-talk.md, А3): a word, «Хорошо.».
-        pub added: &'static str,
-        /// Other such words, said in turn with `added`, never the same twice in a row: «Принято.», «Учту.». Neutral
-        /// and short; impersonal, as every line of the pack.
-        pub added_more: &'static [&'static str],
+        /// Said when an instant command opened an app, at once and with no work (fix 12 of
+        /// docs/plans/continuous-talk-b9-fixes.md): `{app}`. None: a pack made before it, and nothing is said.
+        pub instant_opened: Option<&'static str>,
+        /// Said when another instant command was done: a scroll, keys. None as `instant_opened`.
+        pub instant_done: Option<&'static str>,
         /// What the work that acts does, said for «что делаешь?»: `{line}`, its line.
         pub doing: &'static str,
         /// What a work does now, for the pill and «как там?»: the local model starts, cold (up to a minute).
@@ -175,8 +195,6 @@ words! {
         pub ask_step: &'static str,
         /// The person said no to showing the screen.
         pub not_shown: &'static str,
-        /// The person took the mouse.
-        pub mouse_taken: &'static str,
         /// The list never shows the screen to a model on the internet.
         pub online_never: &'static str,
         /// Thinking is not up.
@@ -201,7 +219,8 @@ words! {
         pub thinking_failed: &'static str,
         /// The list's limit of time: `{minutes}`.
         pub out_of_time: &'static str,
-        /// The list's limit of steps: `{steps}`.
+        /// The list's limit of acts (its stored name `steps`, fix 28 of docs/plans/continuous-talk-b9-fixes.md):
+        /// `{acts}` (a pack drafted before says `{steps}`, filled the same).
         pub out_of_steps: &'static str,
         /// The work ended because the screen's floor went away.
         pub gone: &'static str,
@@ -227,6 +246,9 @@ words! {
         pub badge_done: &'static str,
         pub badge_failed: &'static str,
         pub badge_held: &'static str,
+        /// A held work's word on the island (ScreenWave, docs/plans/screenwave-look.md, decision 2): held by a «стоп»,
+        /// the planner or the person's mouse, one pause.
+        pub badge_paused: &'static str,
         /// The guard of presses (item 3): names of buttons, menu items and links whose press cannot be undone (send,
         /// delete, pay, buy, order, publish), as macOS and the web show them in this language; English ones too where
         /// the language's Macs show English. Whole words, any case.
@@ -481,6 +503,10 @@ words! {
         pub ask: &'static str,
         /// Before a note among the asks: «+ кнопка произношения».
         pub added: &'static str,
+        /// Said at once when a phrase went into a work (docs/plans/continuous-talk-b9.md, step 5; the screen's since
+        /// А3): «Хорошо.», «Принято.», «Учту.», one at a time, never the same twice in a row (the owner's word of
+        /// 18.12: «Хорошо» every time grates). Neutral and short; impersonal, as every line of the pack.
+        pub ack: &'static [&'static str],
         /// `{label} {face} {title} {ago} {said}`: ready, its question not answered yet.
         pub awaiting: &'static str,
         /// `{label} {face} {title} {ago} {said}`: not finished, «Продолжить?» not answered.
@@ -586,6 +612,9 @@ words! {
         /// Native resume: `{ago}` since the work's last change, `{text}` the words added since.
         pub resume_since: &'static str,
         pub resume_added: &'static str,
+        /// The task's tools work again: its agent's calls were refused while it was held or stopped (fix 16 of the Б9
+        /// recheck: an agent that was not told so gave its result as plain text, «DuoWave отклоняет мои обращения»).
+        pub resume_tools: &'static str,
         /// Said to the person. `{system} {id}`: the left work's record.
         pub left: &'static str,
         /// `{system} {title}`: the same system goes on in its own session.
@@ -1002,6 +1031,17 @@ words! {
         /// `{title}`: words were added to the work going on — the line names that work, never echoes the words (the
         /// hand check of 11.12, finding 18: «Добавлю: добавь молоко.»).
         pub noted: &'static str,
+        /// `{title} {system}`: the same, when the work's doer reads words only after its turn ends (an agent DuoWave
+        /// cannot reach between its steps, М3 of docs/plans/continuous-talk-b9-fixes.md): the line says they wait.
+        pub noted_after: &'static str,
+        /// `{entry}`: the doer put the person's words into its plan as a step (docs/plans/continuous-talk-b9.md, step
+        /// 5): «Учтено: сравнить завтраки.» — its news, said where the person listens.
+        pub placed: &'static str,
+        /// `{entry}`: the doer took a step out of its plan at the person's words: «Убрано из плана: купить хлеб.».
+        pub taken_out: &'static str,
+        /// `{entry}`: a step of the plan is done — what came of it, never what is about to be done: «Сделано: найти
+        /// рейсы.».
+        pub step_done: &'static str,
         /// To «Что-то ещё добавить?» — a lone «да»: what to add.
         pub extra_what: &'static str,
         /// To «Что-то ещё добавить?» — «нет, не надо»: nothing to add, the work goes on.
@@ -1017,14 +1057,30 @@ words! {
         pub nothing: &'static str,
         /// `{title}`: stopped.
         pub stopped: &'static str,
+        /// `{title}`: a work is held (docs/plans/continuous-talk-b9-fixes.md, layer 1): nothing more happens until
+        /// «продолжай», and a hold not taken back ends by itself. Said on the hold and asked about a held work.
+        pub held: &'static str,
+        /// `{title} {done} {total}`: a held work with a plan, asked about: where it stands.
+        pub held_at: &'static str,
+        /// `{title}`: a work the hub's stop cut off, asked about.
+        pub cut: &'static str,
         /// `{title}`: a thing not in work any more was asked to stop.
         pub not_going: &'static str,
+        /// `{title}`: a held work goes on (docs/plans/continuous-talk-b9.md, step 1).
+        pub resumed: &'static str,
+        /// `{title}`: a work was cancelled: it ended, and «продолжай» brings it back no more.
+        pub cancelled: &'static str,
+        /// `{title}`: «продолжай» said to a work that goes on.
+        pub going_already: &'static str,
         /// The panel opened «Примерка»; no panel is open — the tile waits on the desk.
         pub shown: &'static str,
         pub tile_waits: &'static str,
         /// `{system}`: a work system's work opened in the system itself; one that cannot show its works from here.
         pub opened_in: &'static str,
         pub no_open: &'static str,
+        /// `{title} {result}`: what a done work came to, as the home keeps it, on «покажи» or «где они?» (layer 8 of
+        /// docs/plans/continuous-talk-b9-fixes.md).
+        pub result: &'static str,
         /// In the drafts.
         pub parked: &'static str,
         /// Put on the desk only in the panel: its window is open, or the tile waits.
@@ -1426,18 +1482,125 @@ pub fn failed_words(pack: &Pack, spoken: Option<&str>) -> String {
     spoken.map(str::to_string).unwrap_or_else(|| pack.failed.to_string())
 }
 
-/// A template with its slots filled: `{name}` → its value; a slot without a value stays as it is.
+/// A template with its slots filled: `{name}` → its value; a slot without a value stays as it is. The one composer of
+/// lines (layer 5 of docs/plans/continuous-talk-b9-fixes.md): a value is a piece of the template's sentence, so where
+/// the sentence goes on right after it, the piece's own end goes (`piece`).
 pub fn fill(template: &str, values: &[(&str, &str)]) -> String {
     let mut text = template.to_string();
     for (name, value) in values {
-        text = text.replace(&format!("{{{name}}}"), value);
+        let slot = format!("{{{name}}}");
+        if !text.contains(&slot) {
+            continue;
+        }
+        let mut filled = String::with_capacity(text.len() + value.len());
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find(&slot) {
+            filled.push_str(&rest[..at]);
+            rest = &rest[at + slot.len()..];
+            let (piece, skip) = piece(value, rest);
+            filled.push_str(piece);
+            rest = &rest[skip..];
+        }
+        filled.push_str(rest);
+        text = filled;
     }
     text
+}
+
+/// The marks that end a sentence with a full stop, in the packs' scripts.
+const FULL_STOPS: &[char] = &['.', '。', '．', '।', '۔', '።'];
+/// The marks a question or an exclamation ends with: such a piece keeps its own, and the line's full stop after it
+/// goes.
+const ASKS: &[char] = &['?', '!', '？', '！', '؟', '…'];
+/// The marks that open something: a slot before one of them is not followed by the line's own mark.
+const OPENS: &[char] = &['(', '[', '«', '“', '„', '‘', '「', '『', '{'];
+
+/// A value as it goes into a line before the template's `after`, and how much of `after` goes with it. Where the line
+/// goes on right after the value — with a mark of its own («На паузе: {title}.», «{title}: готово.») or with its words
+/// in lower case («{title} ещё ждёт») — the value is a piece of the line's sentence: its own full stop goes (a wish
+/// said with one gave «по почте..»), and after a question or an exclamation the line's full stop goes instead. At the
+/// line's end, or before a sentence of the line's own («{summary} Рассказать подробнее?»), the value stays whole.
+fn piece<'a>(value: &'a str, after: &str) -> (&'a str, usize) {
+    let goes_on = match after.chars().next() {
+        Some(next) if next.is_whitespace() => after.trim_start().chars().next().is_some_and(char::is_lowercase),
+        Some(next) => !next.is_alphanumeric() && !OPENS.contains(&next),
+        None => false,
+    };
+    if !goes_on {
+        return (value, 0);
+    }
+    let trimmed = value.trim_end();
+    let piece = trimmed.trim_end_matches(FULL_STOPS);
+    let stop = after.chars().next().filter(|next| FULL_STOPS.contains(next));
+    match stop {
+        Some(stop) if piece.ends_with(ASKS) => (piece, stop.len_utf8()),
+        _ => (piece, 0),
+    }
+}
+
+/// A line of parts (layer 5 of docs/plans/continuous-talk-b9-fixes.md): each trimmed, the empty ones left out, joined
+/// by a space; the `head` is left out when the part after it begins with the same words — the pack's «Готово.» before
+/// a summary that says «Готово: …» itself (the owner's check 94 of 20.12: «Готово. Готово: в Заметках…»). Compared by
+/// words, case and marks aside, so it holds in every language.
+pub fn line(head: &str, parts: &[&str]) -> String {
+    let parts: Vec<&str> = parts.iter().map(|part| part.trim()).filter(|part| !part.is_empty()).collect();
+    let head = head.trim();
+    let said = parts.first().is_some_and(|first| begins_with(first, head));
+    std::iter::once(head).filter(|head| !head.is_empty() && !said).chain(parts).collect::<Vec<_>>().join(" ")
+}
+
+/// Whether `text` begins with the words of `head`, case and marks aside.
+pub fn begins_with(text: &str, head: &str) -> bool {
+    fn words(text: &str) -> Vec<String> {
+        text.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_lowercase).collect()
+    }
+    let head = words(head);
+    !head.is_empty() && words(text).starts_with(&head)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The one composer (layer 5): a piece of a line loses its own full stop where the line goes on after it, keeps a
+    /// question's mark in place of the line's, and stays whole at the line's end or before a sentence of its own.
+    #[test]
+    fn a_piece_put_into_a_line_loses_its_own_end_where_the_line_goes_on() {
+        assert_eq!(fill("Учтено: {entry}.", &[("entry", "ответить по почте.")]), "Учтено: ответить по почте.");
+        assert_eq!(fill("{title}: готово.", &[("title", "Покупки.")]), "Покупки: готово.");
+        assert_eq!(fill("Done: «{title}».", &[("title", "Groceries.")]), "Done: «Groceries».");
+        assert_eq!(
+            fill("{title} ещё ждёт: {ask}", &[("title", "Отчёт."), ("ask", "Отправить?")]),
+            "Отчёт ещё ждёт: Отправить?"
+        );
+        assert_eq!(fill("На паузе: {title}.", &[("title", "Что купить?")]), "На паузе: Что купить?");
+        assert_eq!(fill("«{text}»", &[("text", "Какой выбрать?")]), "«Какой выбрать?»");
+        assert_eq!(
+            fill("{summary} Рассказать подробнее?", &[("summary", "Нашла три.")]),
+            "Нашла три. Рассказать подробнее?"
+        );
+        assert_eq!(fill("Готово: {summary}", &[("summary", "всё.")]), "Готово: всё.");
+        assert_eq!(fill("已完成：{title}。", &[("title", "购物清单。")]), "已完成：购物清单。");
+        assert_eq!(fill("{a} and {a}.", &[("a", "x.")]), "x and x.");
+        assert_eq!(fill("{left}", &[]), "{left}");
+    }
+
+    /// The pack's head word is not put before a part that begins with it, in any language.
+    #[test]
+    fn a_head_is_not_put_before_a_part_that_begins_with_it() {
+        assert_eq!(
+            line("Готово.", &["Готово: в Заметках создана заметка.", ""]),
+            "Готово: в Заметках создана заметка."
+        );
+        assert_eq!(line("Готово.", &["Готово."]), "Готово.");
+        assert_eq!(
+            line("Готово.", &["Нашла три отеля.", "Рассказать подробнее?"]),
+            "Готово. Нашла три отеля. Рассказать подробнее?"
+        );
+        assert_eq!(line("Done.", &["done — the note is made."]), "done — the note is made.");
+        assert_eq!(line("Done.", &["Doneness checked."]), "Done. Doneness checked.");
+        assert_eq!(line("", &["  ", "Подробности в чате."]), "Подробности в чате.");
+    }
 
     #[test]
     fn every_pack_names_the_assistant_and_none_names_a_station() {
@@ -1569,6 +1732,11 @@ mod tests {
                 ("say.started", work.say.started, &["title"]),
                 ("say.started_first", work.say.started_first, &["title"]),
                 ("say.noted", work.say.noted, &["title"]),
+                ("say.noted_after", work.say.noted_after, &["system", "title"]),
+                ("say.placed", work.say.placed, &["entry"]),
+                ("say.taken_out", work.say.taken_out, &["entry"]),
+                ("say.result", work.say.result, &["result", "title"]),
+                ("say.step_done", work.say.step_done, &["entry"]),
                 ("say.again", work.say.again, &["title", "version"]),
                 ("say.similar", work.say.similar, &["title"]),
                 ("say.which", work.say.which, &["list"]),
@@ -1596,7 +1764,13 @@ mod tests {
                 ("say.ready", work.say.ready, &["title"]),
                 ("say.remind", work.say.remind, &["ask", "title"]),
                 ("say.stopped", work.say.stopped, &["title"]),
+                ("say.held", work.say.held, &["title"]),
+                ("say.held_at", work.say.held_at, &["done", "title", "total"]),
+                ("say.cut", work.say.cut, &["title"]),
                 ("say.not_going", work.say.not_going, &["title"]),
+                ("say.resumed", work.say.resumed, &["title"]),
+                ("say.cancelled", work.say.cancelled, &["title"]),
+                ("say.going_already", work.say.going_already, &["title"]),
                 ("system.handed_at", work.system.handed_at, &["when"]),
                 ("say.can", work.say.can, &["what"]),
                 ("system.starts_at", work.system.starts_at, &["when"]),
@@ -1692,6 +1866,8 @@ mod tests {
         older["work"]["say"]["door_open"] = "The workshop is open. What shall we make?".into();
         older["work"]["say"]["door_closed"] = "The workshop is closed.".into();
         older["work"]["folder"]["cues"] = serde_json::json!(["folder", "repo"]);
+        // Drafted before one pause (fix 26 of docs/plans/continuous-talk-b9-fixes.md).
+        older["screen"]["mouse_taken"] = "You took the mouse: I stopped.".into();
         let rules = &mut older["work"]["rules"];
         rules["door_open"] = serde_json::json!(["^(?:workshop|open the workshop)$"]);
         rules["door_close"] = serde_json::json!(["^(?:leave the workshop|close the workshop)$"]);

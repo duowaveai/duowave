@@ -30,6 +30,8 @@
   "call_tool_of": "call “{tool}” of the server “{server}” with {request}",
   "app": "App",
   "task_task_has": "The task {task} has ended in DuoWave, and the task {next} goes on with this talk: call tools with task “{next}”.",
+  "task_task_held": "The person has put the task {task} on hold in DuoWave: stop working on it, and call no tools for it. When they say to go on, it comes back to you as a new turn.",
+  "name_the_task": "Name the task: pass its id in task, as its task line gives it (dw-…) or as you gave it in desk_card.",
   "task_task_no": "The task {task} no longer goes on in DuoWave: it was stopped, handed to another agent, or it ended. Do not go on with it, and call no tools for it.",
   "task": "Task",
   "name_asks_question": "{name} asks: {question}. Allow? Answer in «Works».",

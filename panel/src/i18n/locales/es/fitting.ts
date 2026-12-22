@@ -4,9 +4,6 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/fitting';
 
 const es: PartialTranslation<typeof ru> = {
-    widthNarrow: 'Estrecho',
-    widthNormal: 'Normal',
-    widthWide: 'Ancho',
 
     // willBe
     willWidget: 'un widget en el inicio',
@@ -38,17 +35,16 @@ const es: PartialTranslation<typeof ru> = {
     draftNothingInstalled: 'borrador · nada instalado',
     agentStillWorking: 'el agente sigue trabajando',
     openCode: 'Abrir el código',
-    widthLabel: 'Ancho del widget',
     standWindow: 'ventana de la app, con datos de ejemplo',
     standWidget: 'así quedará en el inicio',
+    standSizes: 'quedará en el tamaño marcado',
+    sizeLabel: 'Tamaño del widget',
+    landsInSize: 'quedará así',
+    orLikeSize: '«hazlo grande»',
     standSample: 'datos de ejemplo',
     collapse: 'Contraer',
     expand: 'Expandir',
-    // Two looks of a card and “Another look” of a window (docs/plans/widgets-apps.md)
-    standLooks: 'dos aspectos, elige uno',
-    looksLabel: 'Aspecto de la tarjeta',
-    lookPlain: 'Sencillo, en el tema',
-    lookDressy: 'Vistoso',
+    // “Another look” of a window (docs/plans/widgets-apps.md)
     otherLook: 'Otro aspecto',
     otherLookBusy: 'El agente está creando otro aspecto…',
     otherLookAsk: 'Dale a esta ventana otro aspecto, distinto del actual. Deja los datos y lo que hace la ventana como están.',
@@ -99,12 +95,12 @@ const es: PartialTranslation<typeof ru> = {
     keyByHandBold: 'péglala a mano',
     orLike: 'O así: ',
     orLikeSay: (title: string) => `«${title} — …»`,
-    orLikeWider: '«hazlo más ancho»',
     redoEllipsis: 'Rehacer…',
     toDrafts: 'A borradores',
     pasteKey: 'Pegar una clave',
     onlyPhrases: 'Solo frases',
     toDesk: 'Al inicio',
+    toScreen: 'Al escritorio',
     enable: 'Activar',
     tryOnSpeaker: 'Probar en el altavoz…',
     tryOnVoice: 'Probar…',
@@ -112,17 +108,17 @@ const es: PartialTranslation<typeof ru> = {
     /** What is said to the buttons here (docs/plans/voice-creation.md, principle 2). Other languages go to «Чутьё» (widgets-apps.md, §4). */
     voice: {
         toDesk: ['al inicio', 'ponlo'],
+        toScreen: ['al escritorio'],
         park: ['a borradores'],
         redo: ['rehazlo', 'hazlo de nuevo'],
         onlyPhrases: ['solo frases'],
         tryIt: ['pruébalo', 'probar'],
-        narrow: ['estrecho', 'hazlo más estrecho'],
-        normal: ['normal'],
-        wide: ['ancho', 'hazlo más ancho'],
+        sizeSmall: ['pequeño', 'hazlo pequeño'],
+        sizeWide: ['ancho', 'hazlo ancho'],
+        sizeTall: ['alto', 'hazlo alto'],
+        sizeLarge: ['grande', 'hazlo grande'],
         cancel: ['cancelar'],
         otherLook: ['otro aspecto'],
-        plain: ['sencillo en el tema', 'en el tema', 'más sencillo'],
-        dressy: ['vistoso', 'más vistoso'],
     },
 };
 

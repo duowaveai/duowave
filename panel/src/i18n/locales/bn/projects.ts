@@ -32,6 +32,7 @@ const bn: PartialTranslation<typeof ru> = {
     entryWorking: 'চলছে…',
     entryWaits: 'আপনার জন্য অপেক্ষা করছে',
     entrySkipped: 'বাদ দেওয়া হয়েছে',
+    entryYours: 'আপনার কাছ থেকে',
     stepOf: (done: number, total: number) => `${done}/${total}`,
     openWork: 'কাজ খুলুন',
     steps: 'ধাপগুলো',

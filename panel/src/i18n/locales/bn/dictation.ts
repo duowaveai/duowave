@@ -33,6 +33,8 @@ const bn: PartialTranslation<typeof ru> = {
     keyPressSub: 'বাতিল করতে Esc চাপুন।',
     keyCancel: 'বাতিল',
     keyDefault: (label: string) => `${label}-এ ফিরে যান`,
+    keyTalk: 'এটি কথা বলার কী। অন্য কী বেছে নিন।',
+    keyMoved: (talk: string, key: string) => `${talk} কথা বলার কী, তাই ডিকটেশন ${key} শোনে।`,
     keyTypes: (mac: boolean) =>
         mac
             ? 'কী-র সঙ্গে ⌃, ⌥ বা ⌘ যোগ করুন: নাহলে সেটি ফিল্ডে টাইপ করবে।'
@@ -52,6 +54,8 @@ const bn: PartialTranslation<typeof ru> = {
     languageHome: (name: string) => `বাড়ির মতো (${name})`,
     languageHomeUnknown: 'বাড়ির মতো',
     hearingTitle: 'কী দিয়ে শনাক্ত হবে',
+    hearingTalk: 'কথার মতো',
+    hearingTalkSub: (cloud: boolean): string => (cloud ? 'এখন ক্লাউড শনাক্ত করে, Deevi-র সঙ্গে কথা বলার মতো।' : 'এখন এই কম্পিউটার শনাক্ত করে, Deevi-র সঙ্গে কথা বলার মতো।'),
     hearingHome: 'এই কম্পিউটারে, ইন্টারনেট ছাড়া',
     hearingCloud: 'ক্লাউডে',
     hearingCloudChip: 'ইন্টারনেটে',
@@ -61,7 +65,7 @@ const bn: PartialTranslation<typeof ru> = {
     whyNotReady: 'শনাক্তকরণ মডেল এখনো ডাউনলোড বা লোড হচ্ছে।',
     whyNoCloud: 'শনাক্তকরণের জন্য ক্লাউড সেট করা নেই।',
     setUpCloud: 'ক্লাউড সেট করুন',
-    openHearing: '“ভয়েস ও শোনা” খুলুন',
+    openHearing: '“কথা ও শনাক্তকরণ” খুলুন',
     neverFallsBack: 'বেছে নেওয়া বিকল্প না শুনলে ডিকটেশন সেটা বলে দেয়, নিজে থেকে ক্লাউডে যায় না।',
 
     micTitle: 'মাইক্রোফোন',

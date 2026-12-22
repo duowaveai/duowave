@@ -8,7 +8,7 @@ const steps = (n: number) => plural(n, { one: 'step', other: 'steps' });
 
 const en: Translation<typeof ru> = {
     reading: 'Reading…',
-    notHere: 'Screen control works in the DuoWave app on a Mac with Apple silicon.',
+    notHere: 'ScreenWave works in the DuoWave app on a Mac with Apple silicon.',
 
     // Model
     modelSection: 'Model',
@@ -42,10 +42,10 @@ const en: Translation<typeof ru> = {
     machine: (chip: string, memory: number) => `${chip}, ${memory} GB of memory`,
     machineChip: 'Mac',
     checkAgain: 'Check again',
-    notThisMac: 'Not on this computer: screen control needs a Mac with Apple silicon.',
+    notThisMac: 'Not on this computer: ScreenWave needs a Mac with Apple silicon.',
     lowMemory: 'Too little memory: it needs 8 GB or more.',
     tightOn: 'Turn on anyway',
-    tightText: (memory: number) => `Memory is tight, ${memory} GB: screen control will start, but other programs will feel it.`,
+    tightText: (memory: number) => `Memory is tight, ${memory} GB: ScreenWave will start, but other programs will feel it.`,
     paused: 'The Dexter server fell three times in five minutes and waits.',
     remove: 'Remove the model',
     removeAsk: 'Remove the Dexter-1 model?',
@@ -66,7 +66,7 @@ const en: Translation<typeof ru> = {
     thinkingTitle: 'Thinking for the screen',
     thinkingNone: 'No model chosen: choose one in «Model».',
     online: 'over the internet',
-    noPictures: 'This model does not see pictures. Screen control needs a model that does.',
+    noPictures: 'This model does not see pictures. ScreenWave needs a model that does.',
     hearingVoice: 'Hearing and the voice of answers',
     hearingVoiceSub: 'The same as in «Voice and hearing».',
     open: 'Open',
@@ -74,12 +74,12 @@ const en: Translation<typeof ru> = {
     // How to call it
     callSection: 'How to call it',
     keyTitle: 'Its own key',
-    keySub: 'Hold it and speak: the phrase becomes a command for the screen at once.',
+    keySub: 'Tap it and ScreenWave takes one command after another until you tap again. Hold it and speak, and it is one command, like a walkie-talkie.',
     keyChange: 'Change',
     keyTaken: 'Another program holds this key: choose another one.',
     keyUnreadable: 'This does not read as a key: choose another one.',
     voiceTitle: 'By voice',
-    voiceSub: 'Begin with «On the computer»: «On the computer, open Notes». Or press «Control by voice»: every phrase becomes a command until you say «enough».',
+    voiceSub: 'Begin with «On the computer» or with «ScreenWave»: «ScreenWave, open Notes». Or press «Control by voice»: every phrase becomes a command until you say «enough».',
     listen: 'Control by voice',
     listeningTitle: 'Listening for commands',
     listeningSub: 'Every phrase is a command for the screen. Say «enough» or press the button to finish.',
@@ -102,7 +102,7 @@ const en: Translation<typeof ru> = {
     whoTitle: 'Who may call it by voice',
     whoValue: 'Only you',
     whoStations: "You and the home's speakers",
-    whoSub: 'From this Mac: its own key, the button and the words «On the computer …». Not from speakers.',
+    whoSub: 'From this Mac: its own key, the button and the words «On the computer …» or «ScreenWave …». Not from speakers.',
     whoStationsSub: "From this Mac and the home's speakers: «Alice, on the computer …».",
     whoStationsWarn: 'Voices are not told apart yet: anyone near a speaker could give the screen a command.',
     phonesTitle: 'Phones',
@@ -131,11 +131,11 @@ const en: Translation<typeof ru> = {
     appRemove: 'Remove',
     neverApps: 'DuoWave, Keychain Access and Passwords: never, whatever the sheet says.',
     limitsTitle: 'Limits',
-    steps: 'Steps of one command',
+    steps: 'Actions per command',
     minutes: 'Minutes of one command',
 
     // The key
-    keyWindow: 'The key of screen control',
+    keyWindow: 'ScreenWave key',
     keyRecord: 'Record',
     keyPress: 'Press the combination',
     keyCancel: 'Cancel',
@@ -145,7 +145,7 @@ const en: Translation<typeof ru> = {
     keyHint: 'Hold it while you speak. Let go, and DuoWave begins.',
 
     // The switch
-    onTitle: 'Screen control on this Mac',
+    onTitle: 'ScreenWave on this Mac',
     onSub: 'DuoWave clicks and types on the screen at your command. The Dexter-1 model runs on this Mac.',
     experimental: 'Experimental feature',
     // Steps and notes (docs/plans/touch-ux.md)
@@ -162,6 +162,39 @@ const en: Translation<typeof ru> = {
     notesAdd: 'Add an app',
     notesPick: 'Choose an app',
     // The layer over the screen: the question in place
+    // ScreenWave: the window of first steps, the page's card, the example (docs/plans/screenwave-look.md, decisions 5 and 6)
+    setupTitle: 'First steps',
+    setupStepOf: (step: number, of: number) => `Step ${step} of ${of}`,
+    setupModelTitle: 'Download the Dexter-1 model',
+    setupModelSub: 'It looks at the screen and finds where to press. It runs on this computer.',
+    setupModelGoOn: 'You can go on while the model downloads.',
+    setupScreenTitle: 'Allow Screen Recording',
+    setupAccessTitle: 'Allow Accessibility',
+    setupKeyTitle: 'The key',
+    setupKeyTap: 'Press and release: every phrase becomes a command until you say «enough» or press the key again.',
+    setupKeyHold: 'Hold it and speak: one command.',
+    setupTryTitle: 'Try it',
+    setupTrySub: 'Open a long page and press the button: the page scrolls down. No model is needed for this.',
+    setupTryCommand: 'Scroll down',
+    setupTryGo: 'Scroll down',
+    setupTried: 'It worked. From now on, say commands by voice or type them on the page.',
+    setupNext: 'Next',
+    setupBack: 'Back',
+    setupDone: 'Done',
+    setupLater: 'Later',
+    cardOffSub: 'Say what to do on the screen, and DuoWave does it: presses, types, scrolls.',
+    cardEnable: 'Turn on',
+    cardLeft: (n: number) => `${n} ${steps(n)} left`,
+    cardContinue: 'Continue',
+    cardReadySub: (key: string) => `Press ${key} and say what to do. Or press «Start».`,
+    cardStart: 'Start',
+    cardOff: 'Turn off',
+    cardTrial: 'Beta',
+    exampleStep1: 'Opening Mail',
+    exampleStep2: 'Pressing «New Message»',
+    exampleCommand: 'Write a letter to Anna',
+    exampleLabel: 'Example',
+    layerCardClose: 'Close the note',
 };
 
 export default en;

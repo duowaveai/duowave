@@ -234,7 +234,7 @@ const device: PartialTranslation<typeof ru> = {
     happenedLead: 'Magsasabi ang Speaker tungkol sa sarili nito kahit hindi sumasagot ang DuoWave dito.',
     retry: 'Subukan muli',
     voiceSection: 'Kaninong boses ang sumasagot',
-    voiceLead: 'Ang boses na ginagamit ng Speaker sa pagsagot sa kwarto nito. Isa ito para sa buong home.',
+    voiceLead: 'Ang boses na ginagamit ng Speaker na ito sa pagsagot sa kwarto nito.',
     waitsLead: 'Humingi ang Speaker na pumasok sa home. Payagan mo ito o tanggihan.',
 
     asksTitle: 'Humingi pumasok',

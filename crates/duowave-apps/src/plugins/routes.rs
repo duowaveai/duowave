@@ -553,6 +553,7 @@ async fn mcp_plugins(
                         cancel: tokio_util::sync::CancellationToken::new(),
                         ear: None,
                         origin: None,
+                        told: Default::default(),
                     };
                     let (text, failed) = match (tool.run)(arguments, context).await {
                         Ok(text) => (text, false),

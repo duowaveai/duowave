@@ -24,7 +24,7 @@ use tokio_util::sync::CancellationToken;
 use super::asked::Kind;
 use super::reader::Verdict;
 use super::rules::{Heard, TalkRules};
-use super::works::{Focus, Outcome};
+use super::works::Outcome;
 use super::{Activator, Parts, Talk, TalkEvent, Turn};
 use crate::config::ModelProfile;
 use crate::core::identity::Principal;
@@ -71,6 +71,16 @@ pub fn sift(parts: &Parts, text: &str, device: &str) -> Sift {
     if let Some(heard) = rules.answer_on(&normalized, device) {
         return Sift::Rules(heard);
     }
+    // An act on a work when several fit («стоп» with two works going) is not the window's to close: the face asks
+    // which one (Б4; the owner's check 68 of 19.12 — said right after the second «Передаю агенту», it only closed the
+    // window). «Чутьё»'s `act` by its words, against the device's moment (Б9, step 2).
+    let moment = layer.moment(device, super::windows::Channel::Voice, false, false);
+    if moment.works.len() > 1 {
+        let (_, answer) = crate::sense::home().act(text, Some(layer.lang(device)), &moment, false);
+        if matches!(crate::sense::act::read(&answer, &moment), crate::sense::Choice::Which(..)) {
+            return Sift::Brain;
+        }
+    }
     if crate::sense::home().window(text, None) == crate::sense::Window::Close {
         return Sift::Close;
     }
@@ -78,14 +88,28 @@ pub fn sift(parts: &Parts, text: &str, device: &str) -> Sift {
         return Sift::Brain;
     }
     // The rules' own words about the work in focus or the question open: «и ещё…», «как там», «подробнее».
-    let focus = layer.asked.open(device).is_some() || layer.works.focus(device, now_ms()) != Focus::None;
+    let focus = layer.asked.open(device).is_some()
+        || !matches!(layer.meant(device, super::windows::Channel::Voice, None), crate::sense::Pick::None);
     if let Some(heard) = rules.hear(&normalized, device).filter(|heard| focus && of_the_work(heard)) {
         return Sift::Rules(heard);
     }
     if reads {
         Sift::Read
     } else {
-        Sift::Drop
+        unread(layer, text, device)
+    }
+}
+
+/// A phrase of the window no model can read: a work talked about here just now takes it «вдогонку», never let go (the
+/// focus, talk/focus.rs; the owner's check 65 of 20.12: a correction 1.4 s after «Передаю агенту» was dropped); else
+/// it is let go.
+fn unread(layer: &super::layer::TalkLayer, text: &str, device: &str) -> Sift {
+    match layer.near_work(device, super::windows::Channel::Voice) {
+        Some(work) => {
+            let label = format!("{}{}", super::pack::of(layer.lang(device)).work.label, work.id);
+            Sift::Rules(Heard::Add { text: text.trim().to_string(), thing: Some(label) })
+        }
+        None => Sift::Drop,
     }
 }
 
@@ -129,7 +153,16 @@ fn nothing(dropped: bool) -> Talk {
 }
 
 fn dropped_or_closed(dropped: bool) -> TalkEvent {
-    TalkEvent::Done { said: String::new(), by: "home", ms: 0, work: None, asks: false, remind: None, dropped }
+    TalkEvent::Done {
+        said: String::new(),
+        written: None,
+        by: "home",
+        ms: 0,
+        work: None,
+        asks: false,
+        remind: None,
+        dropped,
+    }
 }
 
 /// What the window decided about a phrase, for the course.
@@ -187,6 +220,9 @@ pub async fn judge(
         None => Verdict::Unread,
     };
     let device = &turn.origin.device;
+    // A phrase nothing could read goes on to the face, never dropped unanswered: only what the reader read as noise is
+    // let go (fix 13 of the recheck of 21.12: «А-а, как там статус?» and «Да, расскажи, чё говорили?» after a «Готово»
+    // were dropped when the reader read nothing; the owner's check 70 of 19.12 was the same in «Разговор»).
     match &verdict {
         Verdict::Did(read) => {
             let to = Decision::Taken { to: "work", act: Some(read.act) };
@@ -201,8 +237,9 @@ pub async fn judge(
             decided(parts, principal, turn, Decision::Dropped { why: "noise" }, course::How::Guessed);
         }
         Verdict::Unread => {
-            tracing::info!(target: "talk", "the window on {device} did not take a phrase: nothing read it");
-            decided(parts, principal, turn, Decision::Dropped { why: "unread" }, course::How::Seen);
+            tracing::info!(target: "talk", "the window on {device}: nothing read the phrase, the conversation answers it");
+            decided(parts, principal, turn, Decision::Taken { to: "face", act: None }, course::How::Seen);
+            return Verdict::Talk;
         }
     }
     verdict
@@ -222,6 +259,7 @@ fn read(parts: &Parts, principal: &Principal, turn: &Turn) -> Talk {
             spoken: true,
             profile: Some(ModelProfile::Fast),
             channel: crate::dialog::Channel::Computer,
+            language: turn.origin.language.clone(),
             max_tokens: Some(crate::dialog::SPEECH_MAX_TOKENS),
             timezone: crate::dialog::llm::limits::home_timezone(),
             ..DialogContext::default()
@@ -238,12 +276,13 @@ fn read(parts: &Parts, principal: &Principal, turn: &Turn) -> Talk {
                 trip.step(RequestPhase::Tool, Some(Place::Own), Some("talk:read"));
                 let _ = events.send(TalkEvent::Start { request: trip.id(), by: "home" });
                 super::spoken(&parts, &trip, turn.voice, &read.said);
-                let _ = events.send(TalkEvent::Phrase { text: read.said.clone() });
+                let _ = events.send(TalkEvent::Phrase { text: read.said.clone(), written: None });
                 let work = parts.talk.touched_since(&device, since);
                 let ms = started.elapsed().as_millis() as u64;
                 let (asks, remind) = super::closing(&parts, &device, &read.said, turn.voice, false);
                 let _ = events.send(TalkEvent::Done {
                     said: read.said,
+                    written: None,
                     by: "home",
                     ms,
                     work,
@@ -279,10 +318,36 @@ fn read(parts: &Parts, principal: &Principal, turn: &Turn) -> Talk {
                     }
                 }
             }
+            // `judge` gives no `Unread`: a phrase nothing read is the conversation's.
             Verdict::Noise | Verdict::Unread => {
                 let _ = events.send(dropped_or_closed(true));
             }
         }
     });
     Talk { events: receiver, cancel }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::talk::acts::tests::{going, layer, voice};
+
+    /// Layer 2 of docs/plans/continuous-talk-b9-fixes.md: a phrase right after a work began on the device is more of
+    /// that wish, never noise; a minute later, with no model to read it, it is let go.
+    #[test]
+    fn a_phrase_right_after_a_work_began_goes_to_it_and_later_one_is_let_go() {
+        let (layer, _keeper) = layer();
+        let device = voice().device;
+        let work = going(&layer, "Отели на Пхукете");
+        let label = format!("р{}", work.id);
+        assert_eq!(
+            unread(&layer, " только с бассейном ", &device),
+            Sift::Rules(Heard::Add { text: "только с бассейном".into(), thing: Some(label) })
+        );
+        layer.works.rewrite(&work.id, |work| {
+            work.started_at = now_ms() - 60_000;
+            work.updated_at = now_ms() - 60_000;
+        });
+        assert_eq!(unread(&layer, "ну что, пойдём обедать", &device), Sift::Drop);
+    }
 }

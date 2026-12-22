@@ -6,6 +6,7 @@
 
 import type { AvailabilityView, Placement } from './availability';
 import type { DeskKey } from './shell/desk-repair';
+import type { WidgetSize } from './shell/widgets';
 import type { CardData } from './cards/parts';
 import { VIA, gw, noteAnswer, ownNow, toOwn } from './via';
 import { language, tr } from './i18n';
@@ -423,7 +424,7 @@ const del = <T>(path: string) => call<T>('DELETE', path);
  * Ухо приложения живёт у шлюза этого компьютера (docs/plans/audio-interface-3.md, «К5»): и в окне колонки (`?via=`,
  * компьютер — Турбо колонки) его зовут мимо прохода — у колонки уха нет.
  */
-const ear = <T>(method: 'GET' | 'PUT' | 'POST', path: string, body?: unknown) =>
+const ear = <T>(method: 'GET' | 'PUT' | 'POST' | 'DELETE', path: string, body?: unknown) =>
     VIA ? ownCall<T>(method, path, body) : call<T>(method, path, body);
 
 /**
@@ -1214,7 +1215,7 @@ export interface HomeVoice {
 }
 
 /** Разрешение системы для приложения DuoWave на этом компьютере (docs/plans/permissions.md). */
-export type PermissionItem = 'localNetwork' | 'microphone' | 'firewall' | 'networkProfile';
+export type PermissionItem = 'localNetwork' | 'microphone' | 'firewall' | 'networkProfile' | 'notifications' | 'accessibility' | 'screenRecording';
 /** `notAsked` — система ещё не спрашивала; `unknown` — не прочитать, считается разрешённым. */
 export type PermissionState = 'granted' | 'denied' | 'notAsked' | 'unknown';
 /** Что делает кнопка строки: вопрос системы (macOS), её настройки, разрешение брандмауэра (одно окно UAC). */
@@ -1252,8 +1253,11 @@ export interface WindowsNetworkView {
 
 // ─── Dictation (docs/plans/dictation.md; crates/duowave-pc/src/dictation/routes.rs) ─────────────────────────────────
 
-/** What hears a dictation: this computer, or the cloud set up for hearing (never the cloud unless chosen). */
-export type DictationHearing = 'home' | 'cloud';
+/**
+ * What hears a dictation: as talk hears (`talk`, the default since 19.12), this computer, or the cloud set up for hearing
+ * (never the cloud unless chosen, here or for talk). Call notes keep `home` or `cloud`.
+ */
+export type DictationHearing = 'talk' | 'home' | 'cloud';
 
 /**
  * This computer's dictation settings (`dictation`): `PUT /api/v1/dictation` takes them whole. `key` is a combination
@@ -1321,6 +1325,8 @@ export interface DictationView {
     dictating: boolean;
     home: DictationHearingState;
     cloud: DictationHearingState;
+    /** What «Как в разговоре» hears with now. Missing from a gateway older than that choice. */
+    talk?: 'home' | 'cloud';
     microphones: DictationMicrophone[];
     /** Missing from a gateway older than the sound choice. */
     outputs?: DictationOutput[];
@@ -1384,10 +1390,14 @@ export type DictationEvent =
 export interface MeetingsSettings {
     systemSound: boolean;
     microphone: string | null;
-    hearing: DictationHearing;
+    /** Call notes choose for themselves: no «Как в разговоре». */
+    hearing: Exclude<DictationHearing, 'talk'>;
     language: string | null;
     template: string;
     notesAtEnd: boolean;
+    /** The feature's switch (docs/plans/simpler-hub.md, H8): off records nothing and keeps the notes made. An older
+     * gateway has none: on. */
+    on?: boolean;
 }
 
 /** A line of a meeting's transcript: «Вы» (`you`, the microphone) or «Собеседники» (`others`, what the computer plays). */
@@ -1534,6 +1544,16 @@ export interface TouchView {
     outdated: boolean;
     /** A command could act now: «Управлять голосом» and the pill's «Экран» begin a session. */
     ready: boolean;
+    /** ScreenWave's first steps in order (docs/plans/screenwave-look.md, decision 5): five on a Mac, three elsewhere. */
+    setup?: TouchSetupStep[];
+    /** The window's try: an instant command in the page's language, run with no model. */
+    tryCommand?: string;
+}
+
+/** A step of ScreenWave's first enabling; `try` is never done by the gateway, the window marks it. */
+export interface TouchSetupStep {
+    id: 'model' | 'screen' | 'access' | 'key' | 'try';
+    done: boolean;
 }
 
 /** One app's rule in «Что можно на экране». */
@@ -1997,6 +2017,28 @@ export interface HomeApp {
     place: HomeAppPlace;
 }
 
+/**
+ * What the hub runs on (`GET /api/v1/machine`, docs/plans/simpler-hub.md, stage 6a). A speaker's build says only its
+ * kind and place; a computer's its system, chip, RAM, free disk, whether it is a laptop and its tier (weak: RAM under
+ * 8 GB or free disk under 3 GB; strong: 16 GB of RAM or more with Apple silicon or NVIDIA; normal otherwise).
+ */
+export type MachineView =
+    | { kind: 'station'; place: 'home' | 'own' | 'cloud' }
+    | {
+          kind: 'computer';
+          place: 'home' | 'own' | 'cloud';
+          managedBy: string | null;
+          app: boolean;
+          os: 'mac' | 'windows' | 'linux';
+          arch: string;
+          chip: string | null;
+          ramGb: number | null;
+          gpu: 'apple' | 'nvidia' | 'none';
+          freeDiskGb: number | null;
+          laptop: boolean | null;
+          tier: 'strong' | 'normal' | 'weak';
+      };
+
 export interface HomeDevices {
     home: { id?: string; name: string };
     centre: string;
@@ -2188,7 +2230,16 @@ export interface VoiceInputSetting {
 /** Событие ответа в разговоре без колонки (`POST /api/v1/talk`): фразы приходят по одной. */
 export type TalkEvent =
     | { type: 'start'; request: string; by: 'home' | 'cloud' }
-    | { type: 'phrase'; text: string }
+    /**
+     * A phrase of the answer: `text` cleaned for a voice; `written` the model's text it was cut from, line breaks and
+     * Markdown kept (a gateway before it sends none): the chat joins the written pieces as they are.
+     */
+    | { type: 'phrase'; text: string; written?: string }
+    /**
+     * A piece of the answer only shown, never said: a screen's details (lists, links, paths, code) after the spoken
+     * first part (crates/duowave-brain/src/dialog/voice_part.rs). `phrase.text` is what the voice says.
+     */
+    | { type: 'details'; written: string }
     /**
      * A tool works: its short name for people in the talk's language (an app's, a connection's, or the language pack's
      * word for one of ours); none when it has none, and the panel says a plain «Смотрю…». Never the tool's id.
@@ -2199,7 +2250,7 @@ export type TalkEvent =
      * открыт, микрофон слушает ответ); `remind` — вопрос работы, на который не ответили, спрошенный ещё раз; `dropped` —
      * фраза окна, которую шлюз не принял (docs/plans/audio-interface-2.md, «К2», «К3»).
      */
-    | { type: 'done'; said: string; by: 'home' | 'cloud'; ms: number; work?: string; asks?: boolean; remind?: string; dropped?: boolean }
+    | { type: 'done'; said: string; written?: string; by: 'home' | 'cloud'; ms: number; work?: string; asks?: boolean; remind?: string; dropped?: boolean }
     /**
      * «Чутьё» took the phrase as one of the panel's actions on screen (`TalkTurn.screen`, docs/plans/widgets-apps.md,
      * §4, «Commands in any language»): the panel runs it as if its phrase had been said, if it is still on screen.
@@ -2366,6 +2417,10 @@ export interface PlanEntry {
     text: string;
     state: PlanEntryState;
     hub?: boolean;
+    /** Its number, which never changes when entries are put in or taken out: the doer's, not shown. */
+    n?: number;
+    /** The person's words put it there: «от вас» (docs/plans/continuous-talk-b9.md, step 4). */
+    yours?: boolean;
 }
 
 /** The agent's plan of a work (docs/plans/projects-board.md §1): `done` of `total` count the cut entries too. */
@@ -2822,7 +2877,8 @@ export type WindowWhy = 'question' | 'work' | 'ready';
 /** Фраза в разговор: чем она открыта, где её распознали, скажет ли компьютер ответ вслух. */
 export interface TalkTurn {
     text: string;
-    via?: 'button' | 'answer' | 'text';
+    /** `call`: a phrase of a call in the line (docs/plans/simpler-hub.md, stage 1), the request's activator «call». */
+    via?: 'button' | 'answer' | 'text' | 'call';
     /** Чат, в который сказано: открытый проект; нет — общий чат (docs/plans/own-agent/home-agent.md). */
     thread?: string;
     /** Пульт на телефоне: фраза в чате подписана «Телефон». */
@@ -3300,6 +3356,8 @@ export interface LiveVoice {
     timers?: TimerView[];
     /** Сессия части (`touch`, docs/plans/touch-voice.md): каждая фраза идёт ей, ухо слушает снова после каждой. */
     session?: string;
+    /** The part the phrase heard or answered now is said to, in a session or by its key held (`touch`). */
+    part?: string;
     /** Where the session's last phrase went while a work acted (docs/plans/continuous-talk.md, А4), until the next one. */
     went?: VoiceWent;
     /** The answer's lines shown and not said (А5, «Отвечать голосом» off), until the next phrase. */
@@ -3325,6 +3383,8 @@ export interface VoiceView {
     timers?: TimerView[];
     /** Сессия части, как в `LiveVoice`. */
     session?: string;
+    /** As in `LiveVoice`. */
+    part?: string;
     /** As in `LiveVoice`. */
     went?: VoiceWent;
     /** As in `LiveVoice`: only to this computer's own panel. */
@@ -3369,8 +3429,16 @@ export interface TalkVoiceView {
     inputs?: string[];
     /** Выбранный микрофон; нет — как в системе. С ним компьютер слушает без своего подавления эха. */
     input?: string | null;
+    /** This computer's speakers and headphones by name (the app's ear knows them); empty without an ear. */
+    outputs?: string[];
+    /** The output chosen for the voice; none — the system's. */
+    output?: string | null;
     /** «Отвечать голосом» (docs/plans/continuous-talk.md, P1): off, the computer shows its answers and says nothing. */
     aloud?: boolean;
+    /** «Разговор после ответа» (docs/plans/continuous-talk-b.md, Б2): an answer begins «Разговор»; off by default. */
+    afterAnswer?: boolean;
+    /** «Новости шагов» (docs/plans/continuous-talk-b9.md, step 5): a work's news said outside «Разговор» too; off by default. */
+    stepNews?: boolean;
 }
 
 export type KeyActivation = 'hold_or_toggle' | 'push_to_talk' | 'toggle';
@@ -3386,7 +3454,11 @@ export interface TalkVoiceChange {
     autoEnd?: boolean;
     /** Микрофон по имени из `inputs`; null — как в системе. */
     input?: string | null;
+    /** The output by name from `outputs`; null — the system's. */
+    output?: string | null;
     aloud?: boolean;
+    afterAnswer?: boolean;
+    stepNews?: boolean;
 }
 
 export interface UnsupportedEntry {
@@ -3412,7 +3484,7 @@ export interface AsrCard {
     description: string;
     badge?: string;
     license?: string;
-    /** Советуем: показывается в панели «Советуем» (GigaAM v4 на сервере распознавания, v3 на компьютере). */
+    /** Советуем: показывается в панели «Советуем» (GigaAM v4: RNNT и на компьютере, CTC только на сервере распознавания). */
     recommended?: boolean;
     active: boolean;
     pending: boolean;
@@ -3527,7 +3599,7 @@ export interface ClientCardView {
     /** `timer` — таймер компьютера (этап 6 docs/plans/agent-first-decisions.md): звенящий ждёт «Стоп», идущий — в «Идёт». */
     from: { kind: 'work' | 'app' | 'hub' | 'timer'; id: string; system?: string };
     title: string;
-    state: 'asking' | 'going' | 'queued' | 'done' | 'failed' | 'stopped';
+    state: 'asking' | 'going' | 'queued' | 'paused' | 'done' | 'unfinished' | 'failed' | 'stopped';
     card: Record<string, unknown>;
     updatedAt: number;
     /** Одна кнопка строки «Сейчас» (docs/plans/own-agent/home-agent.md, этап 11): первый ответ вопроса, «Стоп», «Открыть». */
@@ -3936,6 +4008,16 @@ export interface ChatLineView {
     via?: 'voice' | 'text';
     /** Who thought the character's answer. Old lines and a work's lines have none. */
     thought?: ChatThought;
+    /**
+     * What the voice said of the character's answer, apart from `text`, which the chat shows: on a screen only its
+     * first part is said. Old lines, a station's and a work's have none.
+     */
+    voice?: string;
+    /**
+     * What became of a person's words said into a work (docs/plans/continuous-talk-b9.md, step 5): taken in, made a
+     * step of its plan, done. None: words for no work, or an old line.
+     */
+    went?: 'accepted' | 'placed' | 'done';
     /** The request of a phrase or its answer: «Шаги ответа» read it (`api.request`), «Все шаги» its course. */
     request?: string;
 }
@@ -4359,7 +4441,8 @@ export interface PanelWindow {
     page: string;
     icon?: string;
     screen: boolean;
-    tile?: { size: 'small' | 'large'; initial: boolean };
+    /** A desk tile: the size it lands in and the sizes it takes (docs/plans/desk-widgets.md); no `sizes`, the old three. */
+    tile?: { size: 'small' | 'wide' | 'tall' | 'large'; sizes?: Array<'small' | 'wide' | 'tall' | 'large'>; initial: boolean };
     prefersBorder?: boolean;
 }
 
@@ -4369,13 +4452,17 @@ export interface CardSpec {
     title?: string;
     /** Функция из contributes.panel.calls, что отдаёт карточку. */
     function: string;
-    size?: 'small' | 'large';
+    /** On the desk: `small` is small, `large` wide, `wide` and `tall` as said (docs/plans/desk-widgets.md). It takes all four. */
+    size?: 'small' | 'wide' | 'tall' | 'large';
     /** Перечитывать раз в столько секунд (не чаще раза в 10 с); без него — с переменами своего пакета. */
     refreshS?: number;
     /** Стоит на столе сразу. */
     initial?: boolean;
     icon?: string;
-    /** Drawn without its `look`, in the theme: the person picked «Просто, в теме» in «Примерка». */
+    /**
+     * Drawn without its `look`, in the theme: an older «Примерка»'s pick «Просто, в теме» (the pick went away,
+     * docs/plans/desk-widgets.md, decision 8; an app may still say it).
+     */
     plain?: boolean;
 }
 
@@ -4467,6 +4554,27 @@ export interface ScreenWindow {
     kept: boolean;
     paused: boolean;
     openedAt: string;
+}
+
+/** A desk widget on this computer's screen (crates/duowave-apps/src/screen/floats.rs): its own window of the app. */
+export interface FloatWidget {
+    id: string;
+    widget: string;
+    title: string;
+    /** The home's centre it is read through (`?via=`); none — this computer's own home. */
+    via?: string;
+    /** Over the windows («Поверх окон») or on the desktop under them («Под окнами»). */
+    layer: 'top' | 'desktop';
+    /** «Закрепить место»: not dragged. */
+    locked: boolean;
+    /** Its size on the desk when it was put on the screen: its window opens in that box. None from before the sizes. */
+    size?: WidgetSize;
+}
+
+export interface FloatsView {
+    /** This panel can put a widget on the screen: it is on this computer, and the DuoWave app is here. */
+    available: boolean;
+    widgets: FloatWidget[];
 }
 
 export interface ScreenView {
@@ -4774,7 +4882,11 @@ export interface KeptDesk<T> {
  * move of these widgets, for «Расставить заново» and for «Вернуть как было». Other changes it finds itself.
  */
 export interface DeskWhy {
-    kind: 'move' | 'reset' | 'restore';
+    /**
+     * `move` and `size`: changed by hand, these widgets; `grid`: the old canvas put on the grid, once
+     * (docs/plans/desk-widgets.md); `reset`: «Расставить заново»; `restore`: «Вернуть как было».
+     */
+    kind: 'move' | 'size' | 'grid' | 'reset' | 'restore';
     widgets?: string[];
 }
 
@@ -4809,7 +4921,7 @@ export function deskPath(key: DeskKey, why?: DeskWhy | null): string {
     const path = `/api/v1/desk/${encodeURIComponent(key)}`;
     if (!why) return path;
     const query = new URLSearchParams({ why: why.kind });
-    const widgets = why.kind === 'move' ? (why.widgets ?? []).slice(0, DESK_WHY_WIDGETS) : [];
+    const widgets = why.kind === 'move' || why.kind === 'size' ? (why.widgets ?? []).slice(0, DESK_WHY_WIDGETS) : [];
     if (widgets.length) query.set('widget', widgets.join(','));
     return `${path}?${query}`;
 }
@@ -5992,6 +6104,14 @@ export interface OutboxSettings {
     freedom: Record<string, AgentFreedom>;
     /** The home's quiet hours, minutes from midnight: nothing but answers is said aloud from `from` to `to`. */
     quiet: QuietHours;
+    /** None from an older gateway. */
+    zone?: HomeZone;
+}
+
+/** The home's time zone: the one the person chose, else the hub's own (`own`; null: it knows none). */
+export interface HomeZone {
+    chosen: string | null;
+    own: string | null;
 }
 
 /** Quiet hours in minutes from midnight; `from` after `to` goes over midnight (the default is 23:00 to 8:00). */
@@ -6024,7 +6144,8 @@ export interface JudgeNumbers {
 
 /** A model step of «Чутьё» in one language, for one kind of question. */
 export interface SenseStepNumbers {
-    question: 'speak' | 'agent';
+    /** `act` (Б9): what a phrase does to the works; `aim` — its old rows. */
+    question: 'speak' | 'agent' | 'aim' | 'act';
     lang: string;
     by: 'small' | 'model';
     shadow: boolean;
@@ -6061,8 +6182,17 @@ export interface AgentFirstView {
         outcomes: Record<string, number>;
         ms: Record<string, number>;
     };
-    small: { provider: string; model: string; check: AgentFirstCheck | null } | null;
+    small: {
+        provider: string;
+        model: string;
+        check: AgentFirstCheck | null;
+        /** Фразы при задачах (docs/plans/continuous-talk-b.md, Б5): малая модель на `aim` и её проверка. */
+        aim: { mode: SenseAimMode; check: AgentFirstCheck | null };
+    } | null;
 }
+
+/** Малая модель на `aim`: выключена, в тени, решает. */
+export type SenseAimMode = 'off' | 'shadow' | 'on';
 
 /** `GET /api/v1/outbox/numbers`: the judge's numbers and «Чутьё»'s model steps since `from`. */
 export interface SenseNumbers {
@@ -6870,11 +7000,17 @@ export const api = {
     voicePress: () => ear<{ state: VoiceView }>('POST', '/api/v1/talk/voice/press', {}),
     voiceRelease: (heldMs: number) => ear<{ state: VoiceView }>('POST', '/api/v1/talk/voice/release', { heldMs }),
     voiceStop: () => ear<{ state: VoiceView }>('POST', '/api/v1/talk/voice/stop', {}),
+    /** The call of the chat's line on this computer: the voice channel's own talk session (simpler-hub.md, stage 1). */
+    talkSessionStart: () => ear<{ state: VoiceView }>('POST', '/api/v1/talk/voice/session', {}),
+    talkSessionEnd: () => ear<{ state: VoiceView }>('DELETE', '/api/v1/talk/voice/session'),
+    talkSessionMute: (muted: boolean) => ear<{ state: VoiceView }>('PUT', '/api/v1/talk/voice/session', { muted }),
     /** «Стоп» в пилюле: голос замолкает, пилюля остаётся со словами. */
     voiceHush: () => ear<{ state: VoiceView }>('POST', '/api/v1/talk/voice/hush', {}),
     /** «Стоп» звенящего таймера компьютера в пилюле: сколько остановилось. */
     voiceTimersStop: () => ear<{ stopped: number }>('POST', '/api/v1/talk/voice/timers/stop', {}),
     voiceCheck: () => ear<{ ok: boolean; heard: string }>('POST', '/api/v1/talk/voice/check', {}),
+    /** A short chime on the chosen output (the step «Доступы»): true once it played to the end. */
+    voiceChime: () => ear<{ played: boolean }>('POST', '/api/v1/talk/voice/chime', {}),
     /**
      * Окно DuoWave из пилюли; с делом — в чате у его карточки («Показать»), с местом — там, где стоит окно инструмента
      * («Открыть»: `chat` или проект).
@@ -6992,6 +7128,10 @@ export const api = {
     // Помощники (docs/plans/home-and-helpers.md, блок 1): список, порядок, регулятор, «Где сейчас»; у компьютера — ключ
     // подключения и кому он помогает. Каждая перемена списка отвечает всем списком. Шлюз 0.11 отвечает 404.
     homeDevices: (signal?: AbortSignal) => get<HomeDevices>('/api/v1/home/devices', signal),
+    machine: () => get<MachineView>('/api/v1/machine'),
+    /** The end of the onboarding, finished or skipped (docs/plans/simpler-hub.md, stage 6e): the gateway writes `setup.done`. */
+    setupDone: (body: { branch: string; outcome: 'finished' | 'skipped'; at?: string; lang: string; picks: Array<{ what: string; advised?: string; picked?: string }> }) =>
+        post<unknown>('/api/v1/setup/done', body),
     homeRooms: (signal?: AbortSignal) => get<{ rooms: Record<string, HomeRoom> }>('/api/v1/rooms', signal),
     setHomeRoom: (device: string, change: Partial<Record<keyof HomeRoom, unknown>>) =>
         put<HomeRoom & { device: string }>(`/api/v1/rooms/${encodeURIComponent(device)}`, change),
@@ -7119,6 +7259,8 @@ export const api = {
     permissions: () => ownCall<PermissionsView>('GET', '/api/v1/permissions'),
     /** Вопрос самой системы (macOS): локальная сеть или микрофон. Ответ человека придёт в списке позже. */
     askPermission: (item: PermissionItem) => ownCall<PermissionsView>('POST', `/api/v1/permissions/${item}/ask`, {}),
+    /** Брандмауэр пускает DuoWave: окно системы (UAC на Windows, пароль на Linux). */
+    allowPermission: (item: PermissionItem) => ownCall<PermissionsView>('POST', `/api/v1/permissions/${item}/allow`, {}),
     /** Настройки системы на нужной странице; на Mac — с окном-подсказкой рядом. */
     openPermission: (item: PermissionItem, guide: boolean) =>
         ownCall<PermissionsView>('POST', `/api/v1/permissions/${item}/open`, { guide }),
@@ -7180,6 +7322,8 @@ export const api = {
     /** The notes whole: an app without notes goes. */
     setTouchNotes: (notes: TouchNotes) => ownCall<TouchNotes>('PUT', '/api/v1/touch/notes', notes),
     touchCommand: (text: string) => ownCall<{ said: string; work: string }>('POST', '/api/v1/touch/command', { text }),
+    /** The try of ScreenWave's window of first steps: DuoWave steps aside, the instant command acts on the app behind. */
+    touchSetupTry: (text: string) => ownCall<{ said: string; work: string }>('POST', '/api/v1/touch/command', { text, aside: true }),
     /** «Попробовать без нажатий»: planned once on the real screen and drawn, nothing pressed. */
     touchTry: (text: string) => ownCall<{ said: string; work: string }>('POST', '/api/v1/touch/try', { text }),
     /** The work that acts stops, as Escape does. */
@@ -7345,10 +7489,14 @@ export const api = {
     setAgentFreedom: (agent: string, freedom: AgentFreedom) => put<OutboxSettings>('/api/v1/outbox/settings', { agent, freedom }),
     setOutboxJudge: (judge: OutboxJudge) => put<OutboxSettings>('/api/v1/outbox/settings', { judge }),
     setQuietHours: (quiet: QuietHours) => put<OutboxSettings>('/api/v1/outbox/settings', { quiet }),
+    /** «Europe/Lisbon»; empty: as on the hub itself. */
+    setHomeZone: (zone: string) => put<OutboxSettings>('/api/v1/outbox/settings', { zone }),
     agentFirst: (signal?: AbortSignal) => get<AgentFirstView>('/api/v1/agent-first', signal),
     checkAgentFirst: () => post<AgentFirstView>('/api/v1/agent-first/check'),
     /** Малая модель «Чутья»; `null` — без неё. Новую шлюз сразу проверяет в фоне. */
     setAgentFirstSmall: (pick: { provider: string; model: string } | null) => put<AgentFirstView>('/api/v1/agent-first/small', pick ?? {}),
+    /** Малая модель на фразах при задачах; «on» сначала проверяет её, до минуты, и не прошедшую не включает. */
+    setAgentFirstAim: (mode: SenseAimMode) => put<AgentFirstView>('/api/v1/agent-first/aim', { mode }),
     senseNumbers: (signal?: AbortSignal) => get<SenseNumbers>('/api/v1/outbox/numbers', signal),
     // The event log of works on a computer (docs/plans/course-and-lessons.md): its export, the watch rules. A station
     // answers 503: the panel shows neither.
@@ -7687,6 +7835,17 @@ export const api = {
     // Окна на экране компьютера (gateway/src/screen): страница окна читает своё и шлёт свои нажатия.
     screen: () => get<ScreenView>('/api/v1/screen'),
     screenAct: (id: string, action: ScreenAction) => post<{ windows: ScreenWindow[] }>(`/api/v1/screen/${encodeURIComponent(id)}`, { action }),
+    // Desk widgets on the screen (float/): always this computer's own gateway, past the pass — the screen is its own.
+    floats: () => ownCall<FloatsView>('GET', '/api/v1/screen/floats'),
+    floatPin: (widget: string, title: string, size?: WidgetSize) =>
+        ownCall<FloatsView>('POST', '/api/v1/screen/floats', { action: 'pin', widget, title, via: VIA ?? undefined, size }),
+    floatUnpin: (id: string) => ownCall<FloatsView>('POST', '/api/v1/screen/floats', { action: 'unpin', id }),
+    floatSet: (id: string, change: { layer?: FloatWidget['layer']; locked?: boolean }) =>
+        ownCall<FloatsView>('POST', '/api/v1/screen/floats', { action: 'set', id, ...change }),
+    /** A widget's «···» or right click on the screen: the DuoWave app opens the system's menu at its window. */
+    floatMenu: (id: string) => ownCall<FloatsView>('POST', '/api/v1/screen/floats', { action: 'menu', id }),
+    /** A widget on the screen opens a place of the panel in the app's main window. */
+    floatGo: (place: string) => ownCall<FloatsView>('POST', '/api/v1/screen/floats', { action: 'go', place }),
     // The computer's own player (skills/media/here.rs): its page reads what to play and tells what happened.
     herePlayer: () => get<HerePlayerView>('/api/v1/player/here'),
     herePlayerWord: (playId: string, event: HerePlayerWord) => post<HerePlayerView>('/api/v1/player/here', { playId, event }),
@@ -7725,7 +7884,7 @@ export const api = {
     /** Слова работе вдогонку (или новая версия готовой вещи): что сказать в ответ. */
     workNotes: (id: string, text: string) => post<{ said: string }>(`/api/v1/works/${encodeURIComponent(id)}/notes`, { text }),
     /** Действие с работой: как идёт, подробнее, примерить, на стол, в черновики, остановить. */
-    workDo: (id: string, action: 'status' | 'details' | 'show' | 'desk' | 'park' | 'stop' | 'continue') =>
+    workDo: (id: string, action: 'status' | 'details' | 'show' | 'desk' | 'park' | 'stop' | 'continue' | 'resume') =>
         post<{ said: string }>(`/api/v1/works/${encodeURIComponent(id)}/do`, { action }),
     /** «Работы»: работы групп (через запятую: going, queued, asking, recent; без групп — все), с группой и причиной. */
     worksIn: (groups: WorkGroup[], signal?: AbortSignal, thread?: string) => {
@@ -7844,8 +8003,6 @@ export const api = {
     /** «Открыть в мастерской»: черновик, а нет его — из своего поставленного пакета. */
     openDraft: (id: string) => post<DraftView>(`/api/v1/workshop/drafts/${encodeURIComponent(id)}/open`),
     workshopDraft: (id: string) => get<DraftView>(`/api/v1/workshop/drafts/${encodeURIComponent(id)}`),
-    /** «Примерка», two looks of a card: `plain` draws its cards in the theme, `dressy` with their `look`. The draft back. */
-    pickDraftLook: (id: string, pick: 'plain' | 'dressy') => post<DraftView>(`/api/v1/workshop/drafts/${encodeURIComponent(id)}/look`, { pick }),
     deleteDraft: (id: string) => del<unknown>(`/api/v1/workshop/drafts/${encodeURIComponent(id)}`),
     readDraftFile: (id: string, path: string) =>
         get<{ path: string; content: string }>(`/api/v1/workshop/drafts/${encodeURIComponent(id)}/files/${path.split('/').map(encodeURIComponent).join('/')}`),

@@ -535,5 +535,16 @@
   "without_speaker_s": "Không dùng Máy hỗ trợ có sẵn của Loa. Chưa có radio, truyện, nhắc việc hay Kỹ năng.",
   "mode_relay_gateway": "mode: relay, gateway hoặc own",
   "not_network_networks": "Không phải mạng: {networks}. Hãy viết như thế này: 100.64.0.0/10.",
-  "too_wide_network": "Mạng quá rộng: {networks}. Đó là một phần internet, không phải mạng của riêng bạn."
+  "too_wide_network": "Mạng quá rộng: {networks}. Đó là một phần internet, không phải mạng của riêng bạn.",
+  "no_screen_here": "Không có màn hình ở đây: các cửa sổ này do ứng dụng DuoWave trên máy tính mở.",
+  "which_widget": "Tiện ích nào?",
+  "screen_full_of_widgets": "Màn hình nền đã có {most} tiện ích. Hãy bỏ bớt một.",
+  "no_such_widget_on_screen": "Tiện ích này không còn trên màn hình nền nữa.",
+  "widget_cant_do": "Tiện ích không biết “{other}”.",
+  "no_such_place_in_panel": "Không có vị trí như vậy trong Bảng điều khiển.",
+  "float_menu_on_desktop": "Trên màn hình nền (dưới các cửa sổ)",
+  "float_menu_over_windows": "Trên tất cả cửa sổ",
+  "float_menu_lock": "Ghim cố định",
+  "float_menu_open": "Mở trong DuoWave",
+  "float_menu_off": "Bỏ khỏi màn hình nền"
 }

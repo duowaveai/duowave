@@ -35,6 +35,8 @@
   "whole_answer": "Toàn bộ câu trả lời",
   "panel_shows_this": "Bảng điều khiển hiển thị thẻ này đầy đủ.",
   "time_s_up": "Hết giờ",
+  "not_finished": "Chưa hoàn thành",
+  "on_hold": "Tạm dừng",
   "paused_left_left": "Đang tạm dừng, còn {left}",
   "name_timer": "Hẹn giờ «{name}»",
   "timer_for_duration": "Hẹn giờ {duration}",
@@ -63,6 +65,8 @@
   "run_command": "chạy lệnh",
   "allowed_without_asking": "Được phép không cần hỏi: {what}",
   "not_allowed_by": "Không được phép bởi “Những gì được làm”: {what}",
+  "allowed_without_asking_plain": "Được phép mà không cần hỏi.",
+  "not_allowed_by_plain": "Không được phép theo “Những gì nó được làm”.",
   "agent_was_disconnected": "Agent đã bị ngắt kết nối.",
   "agent_took_more": "Agent mất hơn ba giờ để trả lời.",
   "agent_does_not": "Agent không trả lời ở địa chỉ của nó.",
@@ -340,5 +344,8 @@
   "dangerous_git_or": "Lệnh git hoặc rm nguy hiểm",
   "sends_files_out": "Gửi tệp ra ngoài",
   "same_command_fails": "Cùng một lệnh thất bại hơn năm lần liên tiếp",
-  "there_is_no_such_rule": "Không có quy tắc như vậy."
+  "there_is_no_such_rule": "Không có quy tắc như vậy.",
+  "system_cannot": "Hệ thống này không làm được điều đó.",
+  "claude_session_is_open": "Phiên vẫn đang mở ở nơi nó bắt đầu. Hãy tiếp tục ở đó.",
+  "no_terminal": "Không mở được terminal: {error}"
 }

@@ -17,6 +17,7 @@ const ur: PartialTranslation<typeof ru> = {
     notAFile: 'فائل نہیں ہے',
     asks: (id: string, title: string) => `«${id}» پوچھتا ہے: ${title}`,
     didNotOpen: 'ونڈو نہیں کھلی:',
+    tileFailed: 'نہیں کھلا',
 };
 
 export default ur;

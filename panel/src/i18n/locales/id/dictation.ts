@@ -33,6 +33,8 @@ const id: PartialTranslation<typeof ru> = {
     keyPressSub: 'Tekan Esc untuk membatalkan.',
     keyCancel: 'Batal',
     keyDefault: (label: string) => `Kembali ke ${label}`,
+    keyTalk: 'Ini tombol bicara. Pilih tombol lain.',
+    keyMoved: (talk: string, key: string) => `${talk} adalah tombol bicara, jadi dikte mendengarkan ${key}.`,
     keyTypes: (mac: boolean) =>
         mac
             ? 'Tambahkan ⌃, ⌥ atau ⌘ ke tombolnya: kalau tidak, tombol itu akan mengetik di kolom.'
@@ -52,6 +54,8 @@ const id: PartialTranslation<typeof ru> = {
     languageHome: (name: string) => `Sama seperti di rumah (${name})`,
     languageHomeUnknown: 'Sama seperti di rumah',
     hearingTitle: 'Yang mengenali',
+    hearingTalk: 'Sama seperti saat bicara',
+    hearingTalkSub: (cloud: boolean): string => (cloud ? 'Sekarang cloud yang mengenali, seperti saat Anda bicara dengan Deevi.' : 'Sekarang komputer ini yang mengenali, seperti saat Anda bicara dengan Deevi.'),
     hearingHome: 'Komputer ini, tanpa internet',
     hearingCloud: 'Cloud',
     hearingCloudChip: 'Lewat internet',
@@ -61,7 +65,7 @@ const id: PartialTranslation<typeof ru> = {
     whyNotReady: 'Model pengenalan masih diunduh atau dimuat.',
     whyNoCloud: 'Cloud untuk pengenalan belum diatur.',
     setUpCloud: 'Atur cloud',
-    openHearing: 'Buka “Suara dan pendengaran”',
+    openHearing: 'Buka “Bicara dan pendengaran”',
     neverFallsBack: 'Jika pilihan itu tidak mendengar, dikte memberitahunya dan tidak pernah pindah ke cloud sendiri.',
 
     micTitle: 'Mikrofon',

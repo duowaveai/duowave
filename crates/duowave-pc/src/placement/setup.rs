@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::first_code::{code_in, tail, LOG_MARK, TAIL_LINES};
+use super::first_code::{code_in, tail, LOG_MARK, OLD_LOG_MARK, TAIL_LINES};
 use super::moves::{NEEDED_KB, NEEDED_MEMORY_KB};
 use super::payload;
 use super::station_fs::{BIN, DATA, DEFAULT_PORT, DIR, SERVICE_COMMAND};
@@ -33,12 +33,8 @@ use crate::stations::connect::station_shell::{RusshOpener, ShellOpener, ShellOpt
 const WIKI: &str = "https://hackalice.me/";
 
 pub fn command(args: &[String]) -> i32 {
-    // The words in the terminal's language, as the system names it: the first of LC_ALL, LC_MESSAGES, LANG that is
-    // set. «C»/«POSIX» are English; none set — Russian, the texts' own.
-    let named = ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .iter()
-        .find_map(|name| std::env::var(name).ok().filter(|value| !value.trim().is_empty()));
-    crate::locale::text::remember_household(named.as_deref().and_then(terminal_language));
+    // The words in the terminal's language (`locale::of_terminal`): none set is English.
+    crate::locale::text::remember_household(Some(crate::locale::of_terminal()));
     // One process-wide TLS provider, as `serve` and the other commands install it: the checks of the station's
     // gateway and a download of its build go through reqwest, which has none of its own (live, 16.11: it panicked
     // at the first /health, after the start and before the voice was pointed).
@@ -59,15 +55,6 @@ pub fn command(args: &[String]) -> i32 {
             1
         }
     }
-}
-
-/// A locale as the system names it (`ru_RU.UTF-8`, `en`, `C`) → the language of the words.
-fn terminal_language(locale: &str) -> Option<String> {
-    let base = locale.split(['.', '@']).next().unwrap_or("");
-    if base == "C" || base == "POSIX" {
-        return Some("en".into());
-    }
-    crate::locale::normalize(base)
 }
 
 /// Why setup stopped, in the person's words; empty — they said no, nothing more to say.
@@ -445,7 +432,8 @@ async fn on_station(shell: &dyn StationShell, unset: bool, ask: &mut dyn FnMut(&
     // The gateway writes its code as it starts; a moment more for it, then the log's end (owner 22.11: «ну, или,
     // по крайней мере, … логи последние»).
     for attempt in 1..=CODE_TRIES {
-        let line = shell.run(&format!("grep '{LOG_MARK}' {DATA}/gateway.log | tail -n 1"), None).await;
+        let line =
+            shell.run(&format!("grep -e '{LOG_MARK}' -e '{OLD_LOG_MARK}' {DATA}/gateway.log | tail -n 1"), None).await;
         if let Some(code) = line.ok().and_then(|line| code_in(&line.stdout)) {
             return Panel::Code(Some(code));
         }
@@ -783,7 +771,8 @@ mod tests {
     impl StationShell for Recording {
         fn run<'a>(&'a self, command: &'a str, input: Option<&'a str>) -> BoxFuture<'a, anyhow::Result<ShellResult>> {
             self.given.lock().unwrap().push((command.to_string(), input.map(str::to_string)));
-            let result = if command.contains(" panel setup") {
+            // The grep first: its pattern, «first panel setup», has the words of the command too.
+            let result = if command.contains(" panel setup") && !command.starts_with("grep ") {
                 let stderr = if self.panel == 0 {
                     ""
                 } else {
@@ -811,7 +800,7 @@ mod tests {
 
     /// The station gateway's log line of this start, while the panel has no password.
     const LOG: &str =
-        "2026-11-21T10:00:00Z WARN первая настройка пульта: с этого компьютера — без кода, с другого устройства — код 4821-0937\n";
+        "2026-11-21T10:00:00Z WARN first panel setup: from this computer no code, from another device the code 4821-0937\n";
 
     #[tokio::test]
     async fn the_panel_password_goes_only_into_the_stdin_of_panel_setup_never_into_its_command_line() {
@@ -852,7 +841,11 @@ mod tests {
             assert_eq!(asked, 1);
             let given = station.given();
             assert_eq!(given.len(), 1, "{given:?}");
-            assert!(given[0].0.starts_with("grep 'первая настройка пульта'") && given[0].1.is_none(), "{given:?}");
+            assert!(
+                given[0].0.starts_with("grep -e 'first panel setup' -e 'первая настройка пульта'")
+                    && given[0].1.is_none(),
+                "{given:?}"
+            );
             let said = ending("192.0.2.1", 8790, &panel).join("\n");
             assert!(said.starts_with("Пульт — http://192.0.2.1:8790/ — задайте в нём пароль"), "{said}");
             assert!(said.contains("\nКод первой настройки пульта: 4821-0937 — пульт спросит его"), "{said}");
@@ -916,7 +909,7 @@ mod tests {
         let mut answers = ["one-password", "another-one"].iter().cycle().map(|answer| answer.to_string());
         let panel = on_station(&station, true, &mut |_| answers.next()).await;
         assert_eq!(panel, Panel::Code(Some("4821-0937".into())));
-        assert!(station.given().iter().all(|(command, input)| !command.contains("panel setup") && input.is_none()));
+        assert!(station.given().iter().all(|(command, input)| command.starts_with("grep ") && input.is_none()));
     }
 
     #[tokio::test]
@@ -955,12 +948,12 @@ mod tests {
 
     #[test]
     fn speaks_the_terminals_language() {
-        assert_eq!(terminal_language("ru_RU.UTF-8").as_deref(), Some("ru"));
-        assert_eq!(terminal_language("en_US.UTF-8").as_deref(), Some("en"));
-        assert_eq!(terminal_language("de").as_deref(), Some("de"));
-        assert_eq!(terminal_language("C.UTF-8").as_deref(), Some("en"));
-        assert_eq!(terminal_language("POSIX").as_deref(), Some("en"));
-        assert_eq!(terminal_language("").as_deref(), None);
+        assert_eq!(crate::locale::of_locale("ru_RU.UTF-8").as_deref(), Some("ru"));
+        assert_eq!(crate::locale::of_locale("en_US.UTF-8").as_deref(), Some("en"));
+        assert_eq!(crate::locale::of_locale("de").as_deref(), Some("de"));
+        assert_eq!(crate::locale::of_locale("C.UTF-8").as_deref(), Some("en"));
+        assert_eq!(crate::locale::of_locale("POSIX").as_deref(), Some("en"));
+        assert_eq!(crate::locale::of_locale("").as_deref(), None);
     }
 
     #[test]

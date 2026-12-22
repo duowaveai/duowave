@@ -13,7 +13,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { WorkGroup, WorkModel, WorkSpent, WorkSystemView, WorkView, WorkWait, WorkWay, api, can, problemOf, type AgentLinkView } from '../api';
-import { closeFace, leaveForWork } from '../face/state';
 import { formatDate, formatNumber, tr } from '../i18n';
 import { KAgent, KFolder, KPlus } from '../kit/icons';
 import { Button, Chip, Field, Note, Row, RowGroup, Section, Select, SkeletonRows, TextArea, Tile, type Tone } from '../kit/parts';
@@ -156,7 +155,8 @@ export function dotOf(work: WorkView): string {
     if (work.group === 'going' || work.state === 'working') return 'wk-dot is-going';
     if (work.group === 'queued' || work.state === 'queued') return 'wk-dot is-off';
     if (work.state === 'failed') return 'wk-dot is-failed';
-    if (work.state === 'stopped' || work.state === 'interrupted') return 'wk-dot is-off';
+    // Held, stopped or cut off: a stone, never «готово» (docs/plans/continuous-talk-b9-fixes.md, layer 1).
+    if (work.state === 'stopped' || work.state === 'interrupted' || work.state === 'paused' || work.state === 'unfinished') return 'wk-dot is-off';
     return 'wk-dot is-own';
 }
 
@@ -208,7 +208,8 @@ export function toneOf(work: WorkView): Tone {
     if (work.group === 'asking') return 'warn';
     if (work.group === 'queued' || work.state === 'queued') return 'off';
     if (work.state === 'failed') return 'danger';
-    if (work.state === 'stopped' || work.state === 'interrupted') return 'off';
+    if (work.state === 'unfinished') return 'warn';
+    if (work.state === 'stopped' || work.state === 'interrupted' || work.state === 'paused') return 'off';
     return 'ok';
 }
 
@@ -281,25 +282,10 @@ export function useWorks(groups: WorkGroup[], on = true, thread?: string): { wor
 
 // ─── The section ────────────────────────────────────────────────────────────────────────────────────────────────
 
-/**
- * Раздел «Работы»: по адресу `#/works/<работа>` — сама работа, `#/works/folders` — рабочие папки. Без работы в адресе
- * одно окно открывает панель персонажа (app.tsx); у прежней рамки — своя страница.
- */
-export function WorksSection() {
-    const panel = usePanel();
-    if (!can('settings.edit')) return <Note>{tr.router.adminOnly}</Note>;
-    const id = panel.link.section === 'works' ? panel.link.tab : undefined;
-    if (id === 'folders') return <WorkFoldersPage />;
-    if (id) return <WorkPage key={id} id={id} />;
-    return null;
-}
-
-
 /** Open a work's full page: from the panel it closes the panel and remembers its tab for «‹ Работы». */
 export function useOpenWork(): (id: string) => void {
     const panel = usePanel();
     return (id) => {
-        leaveForWork();
         panel.go('works', id);
     };
 }
@@ -308,18 +294,18 @@ export function useOpenWork(): (id: string) => void {
  * «История»: the works that ended in the last month, the newest first — who did it, how it ended and when; each opens
  * its full page. Twelve at once, the rest by «Показать ещё».
  */
-export function RecentWorks() {
+export function RecentWorks({ quiet }: { quiet?: boolean } = {}) {
     const panel = usePanel();
     const open = useOpenWork();
     const { works, problem } = useWorks(['recent']);
     const [all, setAll] = useState(false);
     const ids = [...new Set((works ?? []).flatMap((work) => (work.system ? [work.system] : [])))].sort().join(',');
     const systems = useSystems(ids);
-    if (!works && problem) return <Note tone="warn">{problem}</Note>;
-    if (!works) return <SkeletonRows rows={4} label={tr.router.reading} />;
+    if (!works && problem) return quiet ? null : <Note tone="warn">{problem}</Note>;
+    if (!works) return quiet ? null : <SkeletonRows rows={4} label={tr.router.reading} />;
     const endOf = (work: WorkView) => (work.endedAt ?? work.updatedAt) - panel.feed.skew;
     const recent = [...works].sort((a, b) => endOf(b) - endOf(a));
-    if (recent.length === 0) return <Note>{tr.router.noneRecent}</Note>;
+    if (recent.length === 0) return quiet ? null : <Note>{tr.router.noneRecent}</Note>;
     const shown = all ? recent : recent.slice(0, RECENT_SHOWN);
     const mayOpen = can('settings.edit');
     // By day, as Muse lists what it did (owner 01.12): «Сегодня», «Вчера», «28 ноября».
@@ -419,7 +405,6 @@ export function StartWork() {
                         title={tr.router.foldersTitle}
                         sub={t.foldersSub}
                         onClick={() => {
-                            closeFace();
                             panel.go('works', 'folders');
                         }}
                     />

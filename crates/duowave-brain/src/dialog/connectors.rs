@@ -152,6 +152,27 @@ pub struct ToolContext {
     pub ear: Option<EarAct>,
     /// Where the phrase came from (src/talk): what opened it, on which device. None where nobody said one (a check).
     pub origin: Option<crate::core::origin::Origin>,
+    /// Where a run that acts leaves its act's own line (`ToolOutcome::told`).
+    pub told: Told,
+}
+
+/// A run's line of what it did, in the person's language (fix 4 of docs/plans/continuous-talk-b9-fixes.md): the
+/// answer says it as it came, and the model never tells the act in its own words. Left by the run, read once after it.
+#[derive(Debug, Clone, Default)]
+pub struct Told(Arc<std::sync::Mutex<Option<String>>>);
+
+impl Told {
+    /// The act's line; the last one left stands. An empty line is none.
+    pub fn say(&self, line: impl Into<String>) {
+        let line = line.into();
+        let line = Some(line.trim().to_string()).filter(|line| !line.is_empty());
+        *self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = line;
+    }
+
+    /// The line left, taken.
+    pub fn take(&self) -> Option<String> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take()
+    }
 }
 
 /// The ear a tool's call answers for (src/ear): a tool that acts adds its commands to that answer.
@@ -325,16 +346,17 @@ impl ContributedOffer {
         if let Some(error) = &call.error {
             return ToolOutcome::error(format!("error: {error}"));
         }
-        let context = ToolContext { principal: principal.clone(), cancel, ear, origin };
+        let context = ToolContext { principal: principal.clone(), cancel, ear, origin, told: Told::default() };
         let since = crate::utils::time::now_ms();
         let kept_of = context.clone();
+        let told = context.told.clone();
         match (contribution.run)(call.input.clone(), context).await {
-            Ok(text) if contribution.outside => ToolOutcome::tainted(text),
+            Ok(text) if contribution.outside => ToolOutcome::tainted(text).telling(told.take().unwrap_or_default()),
             Ok(text) if contribution.spoken => ToolOutcome {
                 kept: contribution.kept.as_ref().and_then(|kept| kept(&kept_of, since)),
                 ..ToolOutcome::spoken(text)
             },
-            Ok(text) => ToolOutcome::from(text),
+            Ok(text) => ToolOutcome::from(text).telling(told.take().unwrap_or_default()),
             // A refusal: the same words as before, and nothing done.
             Err(error) => match (error.downcast_ref::<ModelWords>(), error.downcast_ref::<PersonWords>()) {
                 (Some(words), _) => ToolOutcome::refused(words.0.clone()),

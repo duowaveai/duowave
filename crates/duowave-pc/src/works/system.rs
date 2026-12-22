@@ -98,6 +98,8 @@ impl WorkSystem for DuowaveSystem {
             build: false,
             hub: false,
             takes: false,
+            // «Стоп» ends its work: nothing of it is kept to go on from.
+            hold: crate::talk::system::Hold::None,
         }
     }
 

@@ -1,18 +1,18 @@
 // Tagalog (Filipino): a draft by scripts/i18n/draft-panel.mjs from en/brain.ts (a person who checked it writes «// checked» here).
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/brain';
 
 const tl: PartialTranslation<typeof ru> = {
     // Sections of the page (board SetModel)
     accounts: 'Mga AI account',
-    which: 'Aling Model',
+    which: 'Sino ang nag-iisip',
     where: 'Saan tumatakbo',
     tryTitle: 'Subukan',
     reading: 'Binabasa ang mga AI account',
+    modelsCount: (n: number) => `${n} ${plural(n, { one: 'Model', other: 'mga Model' })}`,
 
     // Accounts
-    inUse: 'Ginagamit',
-    inUseSub: (what: string) => `Ginagamit. ${what}`,
     signedInWord: 'Naka-sign in',
     keySavedWord: 'Na-save ang Key',
     worksHomeWord: 'Tumatakbo sa bahay',
@@ -32,8 +32,13 @@ const tl: PartialTranslation<typeof ru> = {
     envSub: (title: string, fast: string, smart: string) => (smart && smart !== fast ? `${title}, mabilis na ${fast}, matalino na ${smart}` : `${title}, ${fast}`),
     envAnswers: 'sumasagot',
     envBackup: 'backup',
+    addFirst: 'I-connect ang AI',
     noProviders: 'Wala pang account. Mag-sign in sa OpenRouter, magdagdag ng service gamit ang sarili mong Key o mag-connect ng Model sa computer na ito.',
     noProvidersEnv: 'Wala pang account, ang Model mula sa launch settings ang sumasagot. Mag-sign in sa OpenRouter, magdagdag ng service gamit ang sarili mong Key o mag-connect ng Model sa computer na ito.',
+    one: 'Model',
+    oneAutoSub: 'Pinipili ng DuoWave',
+    oneSplitSub: 'Sa unang Model ang mga simpleng tanong, sa pangalawa ang mga mahihirap',
+    and: ' at ',
 
     // Which model
     fast: 'Mabilis',
@@ -55,6 +60,24 @@ const tl: PartialTranslation<typeof ru> = {
     adminChooses: 'Admin lang ang pwedeng pumili ng mga Model.',
     applied: 'Na-save. Gagana ito sa susunod na tanong.',
     smartNeedsFast: 'Piliin muna ang mabilis',
+    oneTitle: 'Model',
+    hintFast: 'mabilis',
+    hintSmart: 'matalino',
+    hintHome: 'sa bahay, walang internet',
+    hintCloud: 'sa cloud',
+    modelAbout: 'Sino ang nag-iisip para kay Deevi.',
+    whoAnswers: 'Sino ang sumasagot',
+    autoHint: 'Habang pinipili ng DuoWave, nakasara ang mga listahan. I-off ito para pumili ka nang mag-isa.',
+    oneForAllHint: 'Isang Model para sa lahat: piliin ang “Katulad ng mabilis” para sa matalino.',
+    combo: {
+        search: 'Maghanap ng Model',
+        more: (n: number) => `${n} pa`,
+        none: 'Hindi napili',
+        nothing: 'Walang ganitong Model.',
+        home: 'sa bahay',
+        advised: 'inirerekomenda',
+        oneForAll: 'isang Model para sa lahat',
+    },
 
     // Choice windows
     fastTitle: 'Mabilis na Model',
@@ -64,8 +87,8 @@ const tl: PartialTranslation<typeof ru> = {
     backupTitle: 'Backup na Model',
     backupAbout: 'Sumasagot kapag hindi sumagot ang pangunahin.',
     depthAbout: 'Mga Model ng Claude lang.',
-    optAuto: 'Pumili nang mag-isa',
-    optAutoSub: 'Kumukuha ang DuoWave ng Model ng account na gumagana',
+    optAuto: 'Pinipili ng DuoWave',
+    optAutoSub: 'Kumukuha ng Model ng account na gumagana',
     optAutoNow: (model: string) => `Ngayon ${model}`,
     autoNow: (model: string) => `mag-isa: ${model}`,
     optNotChosen: 'Hindi napili',
@@ -120,6 +143,7 @@ const tl: PartialTranslation<typeof ru> = {
     stateWorks: 'gumagana',
     stateNotChecked: 'hindi pa nasusuri',
     stateBackup: 'backup',
+    stateMain: 'pangunahin',
     checkSection: 'Pagsusuri',
     check: 'Suriin',
     notChecked: 'Hindi pa nasusuri',

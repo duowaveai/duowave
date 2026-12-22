@@ -181,38 +181,82 @@
   color: #fff;
 }
 
-/* Плитка стола: своя рамка (bare). */
-.widget.ns-tile {
+/* The desk's tile: in the desk's frame, on its material, with the theme's words and button (docs/plans/desk-widgets.md).
+   The board takes what the record and «Играть» leave of the box. */
+.ns-tile {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--text);
+}
+
+.ns-tile-board {
   position: relative;
-  border-radius: 22px;
-  overflow: hidden;
-  background: #070418;
-  box-shadow: 0 0 0 1px rgba(200, 120, 255, 0.35), 0 10px 40px rgba(120, 40, 220, 0.35);
-  color: #fff;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.ns-tile-board > .ns-canvas {
+  position: absolute;
+  inset: 0;
 }
 
 .ns-tile-body {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  padding: 28px 14px 12px;
-  background: linear-gradient(180deg, rgba(7, 4, 24, 0) 0%, rgba(7, 4, 24, 0.82) 55%);
+  flex: none;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-}
-
-.ns-tile-title {
-  font-size: 18px;
-  font-weight: 900;
-  color: #fff;
-  text-shadow: 0 0 8px #ff6fd2, 0 0 20px rgba(110, 240, 255, 0.5);
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
 }
 
 .ns-tile-cap {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 12px;
-  color: rgba(225, 228, 255, 0.8);
-  margin-bottom: 4px;
+  line-height: 16px;
+  color: var(--sub);
+}
+
+.ns-tile .ns-go {
+  flex: none;
+  padding: 7px 16px;
+  font-size: 13px;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: none;
+}
+
+.ns-tile.is-small .ns-tile-cap {
+  display: none;
+}
+
+.ns-tile.is-small .ns-tile-body {
+  justify-content: center;
+}
+
+.ns-tile.is-wide {
+  flex-direction: row;
+  gap: 12px;
+}
+
+.ns-tile.is-wide .ns-tile-body,
+.ns-tile.is-tall .ns-tile-body {
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  padding-top: 0;
+}
+
+.ns-tile.is-wide .ns-tile-body {
+  align-items: flex-start;
+  max-width: 45%;
+}
+
+.ns-tile.is-tall .ns-tile-body {
+  align-items: stretch;
+  text-align: center;
+  padding-top: 8px;
 }

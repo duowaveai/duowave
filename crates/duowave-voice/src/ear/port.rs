@@ -62,6 +62,12 @@ pub trait AudioPort: Send + Sync {
     }
     /// The microphone to listen with, by name; None — the system's. Taken at the next capture.
     fn set_input(&self, _name: Option<&str>) {}
+    /// The speakers and headphones of this computer, by name; empty — the port cannot tell.
+    fn outputs(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// The output to play on, by name; None — the system's. Taken at the next sound.
+    fn set_output(&self, _name: Option<&str>) {}
 }
 
 static PORT: OnceLock<Arc<dyn AudioPort>> = OnceLock::new();

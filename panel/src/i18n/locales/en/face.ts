@@ -96,6 +96,14 @@ const en: Translation<typeof ru> = {
     thinkApplied: 'Done. It thinks this way from the next question.',
     modelSub: 'AI accounts and the backup model',
     allSettings: 'All settings of the character, memory and word',
+    // Quick settings under Deevi's pill (docs/plans/simpler-hub.md, H4).
+    quickTitle: (name: string) => `Quick settings: ${name}`,
+    quickPersona: 'Character',
+    quickThinking: 'Thinking',
+    quickLanguage: 'Language',
+    quickHistory: 'Conversation history',
+    quickCan: (name: string) => `What ${name} may do`,
+    quickAll: (name: string) => `All settings: ${name}`,
 };
 
 export default en;

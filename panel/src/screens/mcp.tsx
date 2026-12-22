@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { McpCardSignIn, McpFind, McpOwnKey, McpPreset, McpServer, McpServerInput, McpState, McpTool, McpToolWindow, SetServerOffer, api, can, problemOf } from '../api';
 import { CAPABILITIES } from '../capabilities';
 import { formatList, tr } from '../i18n';
+import { useFineMode } from '../shell/dev';
 import { KCode, KGlobe } from '../kit/icons';
 import { Button, Chip, ChipButton, DangerRow, Field, Input, Note, Row, SearchField, Select, State, TextArea, Tile, Toggle, type Tone } from '../kit/parts';
 import { ask } from '../ui/confirm';
@@ -364,6 +365,7 @@ function OwnKeyFields({
 
 function PresetStep({ preset, callback, onClose, onAdded }: { preset: McpPreset; callback: string; onClose: () => void; onAdded: (server?: McpServer) => void }) {
     const t = tr.mcp;
+    const fine = useFineMode();
     const [value, set] = useValues({ note: preset.note ?? '' });
     const { busy, error, submit } = useAdd(onAdded);
     const needsUrl = !preset.ready;
@@ -385,10 +387,12 @@ function PresetStep({ preset, callback, onClose, onAdded }: { preset: McpPreset;
             note: value('note'),
         });
     const from = cardFrom(preset);
+    // A server at an address says nothing to a person: the card's own words stand under the title instead.
+    const kind = preset.builtIn ? t.aboutBuiltIn : preset.transport === 'stdio' ? t.aboutProgramMac : preset.outside ? t.aboutServerInternet : null;
     return (
         <Sheet
             title={preset.title}
-            about={preset.builtIn ? t.aboutBuiltIn : preset.transport === 'stdio' ? t.aboutProgramMac : preset.outside ? t.aboutServerInternet : t.aboutServerAddress}
+            about={kind ?? preset.description}
             meta={from && <Chip>{from}</Chip>}
             icon={<ConnectionMark brand={preset.brand} cardIcon={preset.icon} title={preset.title} large />}
             onClose={onClose}
@@ -408,7 +412,7 @@ function PresetStep({ preset, callback, onClose, onAdded }: { preset: McpPreset;
                 />
             }
         >
-            <p class="k-lead">{preset.description}</p>
+            {kind && <p class="k-lead">{preset.description}</p>}
             {!preset.ready && preset.why && <Note tone="warn">{preset.why}</Note>}
             {(preset.replaces ?? preset.id) === 'homeassistant' && <Note>{t.haSetup}</Note>}
             {needsUrl && <TextInput label={t.haAddress} placeholder="http://homeassistant.local:8123" value={value('url')} onInput={(next) => set('url', next)} />}
@@ -448,7 +452,8 @@ function PresetStep({ preset, callback, onClose, onAdded }: { preset: McpPreset;
             )}
             {preset.auth === 'oauth' && <p class="k-sub">{t.oauthNote}</p>}
             {preset.install && <p class="k-sub">{t.firstRunDownload(preset.install.package, preset.install.runner)}</p>}
-            <AreaInput label={t.modelNoteField} value={value('note')} onInput={(next) => set('note', next)} />
+            {/* The model's hint is a fine setting: the connection's window keeps it for later. */}
+            {(fine || value('note')) && <AreaInput label={t.modelNoteField} value={value('note')} onInput={(next) => set('note', next)} />}
             <p class="k-small">{t.secretsNote}</p>
             {/* An own source's card (§9): what goes through it reaches that server, said right above «Подключить». */}
             {preset.source === 'own' && preset.url && <Note tone="warn">{t.ownSourceWarning(hostOf(preset.url))}</Note>}

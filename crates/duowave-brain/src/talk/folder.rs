@@ -623,11 +623,9 @@ fn short_what(what: &str) -> String {
     text
 }
 
-/// A time of the day on this computer's clock: «18:00».
+/// A time of the day on the home's clock: «18:00».
 pub fn clock(ms: u64) -> String {
-    chrono::DateTime::from_timestamp_millis(ms as i64)
-        .map(|at| at.with_timezone(&chrono::Local).format("%H:%M").to_string())
-        .unwrap_or_default()
+    super::chat::at_home(ms).map(|at| at.format("%H:%M").to_string()).unwrap_or_default()
 }
 
 /// Dollars as people read them: «$1.20», «$0.04».
@@ -2282,6 +2280,71 @@ mod tests {
             .answer(admin(), &id, Kind::Wait, false, super::super::ready::Answer::HandTo { to: "t9".into() })
             .await;
         assert_eq!(said, "Системы «t9» нет.");
+    }
+
+    /// Step 4 of docs/plans/continuous-talk-b9.md: the person's words placed in a folder work's plan — by a doer's
+    /// place (`work.placed`, how=told), and by the harness's next plan after its run took the words (how=seen) — and
+    /// what became of them at the end (`work.end`'s `yours`).
+    #[tokio::test]
+    async fn a_persons_words_are_placed_in_the_plan_and_counted_at_the_end() {
+        use crate::course::{self, kinds, Filter, How};
+        use crate::talk::plans::{EntryState, Place, PlanEntry};
+        let db = Arc::new(crate::storage::Db::memory());
+        let layer = TalkLayer::new(Some(db.clone()), crate::core::events::EventBus::new());
+        let executor = FolderExecutor::new(&layer);
+        let port = Arc::new(Port::default());
+        executor.attach(port.clone());
+        let giver = port.clone();
+        executor.set_giver(Arc::new(move || Some(giver.clone() as Arc<dyn WorksPort>)));
+        let events = |work: &str, kind: &str| {
+            let filter = Filter { work: Some(work.to_string()), kinds: vec![kind.to_string()], ..Filter::default() };
+            course::read(&db, &filter).unwrap_or_default().into_iter().map(|stored| stored.event).collect::<Vec<_>>()
+        };
+        layer.start_folder_said(admin(), "сделай тёмную тему", Some("сайт"), None).unwrap();
+        let work = layer.works.of_target(FOLDER_EXECUTOR, "w1").expect("the work");
+        let listener = locked(&port.listener).clone().expect("listened");
+        let planned = |texts: &[(&str, EntryState)]| PortEvent::Planned {
+            id: "w1".into(),
+            entries: texts.iter().map(|(text, state)| PlanEntry::new(*text, *state)).collect(),
+        };
+        listener(planned(&[("Цвета", EntryState::Working), ("Тесты", EntryState::Pending)]));
+
+        let place = Place { request: "Кнопка в шапке".into(), after: Some(1), ..Place::default() };
+        let (placed, n) = layer.plan_place(&work.id, &place).unwrap();
+        assert_eq!(n, 3);
+        let texts = |work: &super::super::works::Work| -> Vec<String> {
+            work.plan.iter().flat_map(|plan| plan.entries.iter()).map(|entry| entry.text.clone()).collect()
+        };
+        assert_eq!(texts(&placed), ["Цвета", "Кнопка в шапке", "Тесты"]);
+        let told = events(&work.id, kinds::WORK_PLACED);
+        assert_eq!(told.len(), 1);
+        assert_eq!((told[0].how, told[0].text.as_deref()), (How::Told, Some("Кнопка в шапке")));
+        assert_eq!(told[0].data.as_ref().unwrap()["way"], "after");
+        assert!(layer.plan_place(&work.id, &Place { remove: Some(7), ..Place::default() }).is_err());
+
+        // Words the run takes as its next: what the harness's next plan adds is theirs.
+        let note = super::super::works::note_of("и тёмный логотип", admin(), now_ms());
+        layer.works.update(&work.id, |work| work.notes.push(note));
+        listener(PortEvent::Taken { id: "w1".into() });
+        assert!(layer.works.get(&work.id).unwrap().plan.unwrap().taking);
+        listener(planned(&[
+            ("Цвета", EntryState::Done),
+            ("Тесты", EntryState::Working),
+            ("Тёмный логотип", EntryState::Pending),
+        ]));
+        let after = layer.works.get(&work.id).unwrap();
+        let plan = after.plan.clone().unwrap();
+        assert!(!plan.taking);
+        let theirs: Vec<(&str, bool)> = plan.entries.iter().map(|entry| (entry.text.as_str(), entry.yours)).collect();
+        assert_eq!(theirs, [("Цвета", false), ("Кнопка в шапке", true), ("Тесты", false), ("Тёмный логотип", true)]);
+        let seen = events(&work.id, kinds::WORK_PLACED);
+        assert_eq!(seen.len(), 2);
+        assert_eq!((seen[1].how, seen[1].text.as_deref()), (How::Seen, Some("Тёмный логотип")));
+
+        listener(PortEvent::Ended { id: "w1".into(), end: FolderEnd::Stopped });
+        let ended = events(&work.id, kinds::WORK_END);
+        let yours = &ended.last().expect("its end").data.as_ref().unwrap()["yours"];
+        assert_eq!(*yours, serde_json::json!({ "added": 1, "placed": 2, "done": 0, "skipped": 0, "open": 2 }));
     }
 
     /// Section 3 of docs/plans/course-and-lessons.md: a work goes from our runner to bb and back to our runner's Claude

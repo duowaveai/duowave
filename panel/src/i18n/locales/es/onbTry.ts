@@ -3,9 +3,10 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/onbTry';
 
 const es: PartialTranslation<typeof ru> = {
-    title: 'Prueba a decir',
-    howComputer: 'Dilo tú o toca una línea: te mostraré cómo se ve. Mientras DuoWave trabaja, puedes seguir hablando.',
-    howStation: 'Dilo al altavoz: el resultado aparece aquí, en el inicio. Toca una línea para ver cómo se ve.',
+    title: 'Pruébalo tú mismo',
+    howComputer: 'Toca una frase para ver qué pasa. Es solo una demostración: en realidad no se hace nada.',
+    howStation: 'Dilo al altavoz y el resultado aparece en el inicio. Toca una frase para ver cómo se ve.',
+    count: (n: number, total: number) => `${n} de ${total}`,
     wake: { station: 'la palabra del altavoz', computer: 'Deevi' },
     readyTitle: 'Todavía no todo está listo',
     setupInstalling: (title: string, done: number, total: number) => `${title} todavía se está instalando: ${done} de ${total} listos.`,
@@ -15,25 +16,23 @@ const es: PartialTranslation<typeof ru> = {
     setupVoiceAway: (name: string) => `La voz de «${name}» suena solo desde un ordenador Turbo. Hasta que haya uno, las respuestas usan la voz del altavoz.`,
     ask: (name: string, text: string) => `«${name}, ${text}»`,
 
-    keyAlt: '⌥',
-    keySpace: 'Espacio',
-    keyBody: 'Mantén pulsado y habla, suelta y DuoWave piensa. O usa el botón lima del dock.',
-    stationChip: (name: string) => `«${name}, …»`,
-    stationBody: 'Habla con el altavoz como de costumbre. Lo que se haga aparece aquí, en el inicio.',
-
     stageLabel: 'Cómo ocurre',
     again: 'Otra vez',
 
     demos: {
-        widget: { phrase: 'haz un widget con el tipo de cambio del dólar', kind: 'un widget en un minuto, y luego hablas con él' },
-        game: { phrase: 'haz un juego: una serpiente neón', kind: 'un juego a partir de una descripción; se abre en una ventana' },
-        search: { phrase: 'busca qué hay en el cine', kind: 'búsqueda web: responde con voz y una tarjeta' },
-        memory: { phrase: 'recuerda: Mia es alérgica a los frutos secos', kind: 'memoria: la comparten todos los personajes' },
-        links: { phrase: '¿qué recuerdas de Mia?', kind: 'conexiones: quién es quién para quién' },
+        widget: { phrase: 'haz un widget con el tipo de cambio del dólar',
+        kind: 'Un widget listo en un minuto. Luego puedes hablar con él.', },
+        game: { phrase: 'haz un juego de serpiente neón', kind: 'Un juego a partir de una descripción. Se abre en una ventana.' },
+        search: { phrase: 'busca qué hay en el cine',
+        kind: 'Una búsqueda en la web. La respuesta llega por voz y como tarjeta.', },
+        memory: { phrase: 'recuerda: Mia es alérgica a los frutos secos',
+        kind: 'La memoria la comparten todos los personajes.', },
+        links: { phrase: '¿qué recuerdas de Mia?',
+        kind: 'Conexiones: quién es quién para quién.', },
         sleep: {
             phrase: '¿qué averiguaste durante la noche?',
             phraseStation: '¿qué averiguaste durante la noche?',
-            kind: 'sueño: por la noche DuoWave ordena todo',
+            kind: 'De noche DuoWave ordena la memoria.',
         },
     },
 
@@ -112,10 +111,9 @@ const es: PartialTranslation<typeof ru> = {
         undo: 'Deshacer',
         ask: '¿qué cocino para cenar?',
         reply: '«Pasta con verduras y queso, sin frutos secos, así Mia puede comer. ¿Te envío la receta?»',
-        homeTitle: 'La memoria vive en tu hogar',
-        homeBody:
-            'Se guarda y se ordena en el altavoz o en el ordenador, no en la nube de otro. Al modelo en la nube solo llega lo que necesita para responder; puedes verlo en la ventana de Memoria. Para que no llegue nada, elige un modelo en el ordenador.',
-        homeNote: 'La memoria la comparten todos los personajes del hogar. Cualquier entrada se puede borrar: «olvida los frutos secos».',
+        homeTitle: 'La memoria se queda en tu hogar',
+        homeBody: 'Se queda en tu ordenador, no en la nube de nadie. Al modelo en internet solo llega lo que necesita para responder.',
+        homeNote: 'Bórrala diciendo «olvida los frutos secos».',
     },
 
     links: {
@@ -165,7 +163,7 @@ const es: PartialTranslation<typeof ru> = {
         memory: {
             title: 'Recordado',
             body: 'Luego, «¿qué cocino para cenar?» recibe una respuesta sin frutos secos.',
-            grey: 'La memoria vive en el hogar, en el altavoz o en el ordenador. Al modelo en la nube solo llega lo que necesita para responder.',
+            grey: 'La memoria se queda en el hogar, en el altavoz o en el ordenador. Al modelo en la nube solo llega lo que necesita para responder.',
         },
         links: {
             title: 'Mia — hija',

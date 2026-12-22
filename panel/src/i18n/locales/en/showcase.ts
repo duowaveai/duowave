@@ -7,9 +7,9 @@ const en: Translation<typeof ru> = {
     hide: 'Hide the showcase',
     hideShort: 'Hide',
 
-    headStation: 'Make the speaker smarter — and try it',
-    headComputer: 'Connect an AI — and try it',
-    headSwitch: 'Let your AI answer — and try it',
+    headStation: 'Make the speaker smarter and try it',
+    headComputer: 'Connect an AI and try it',
+    headSwitch: 'Let your AI answer, then try it',
     headTry: 'Where to start',
     headDone: (done: number, all: number) => `Where to start · ${done} of ${all} done`,
     headOf: (at: number, all: number) => `${at} of ${all}`,

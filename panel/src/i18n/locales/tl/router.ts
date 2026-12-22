@@ -53,7 +53,7 @@ const tl: PartialTranslation<typeof ru> = {
     estimate: 'estimate',
     // Outcomes
     endReady: 'handa na',
-    endDesk: 'nasa Desktop',
+    endDesk: 'sa Desk',
     endFitting: 'sinusubukan',
     endParked: 'nasa drafts',
     endDeclined: 'tinanggal',
@@ -141,7 +141,7 @@ const tl: PartialTranslation<typeof ru> = {
     whoTask: 'Isang App, sa sariling task nito',
     whereDraft: 'Draft',
     whereDraftDir: 'Folder ng draft',
-    whereOnDesk: 'Nasa Desktop',
+    whereOnDesk: 'Sa Desk',
     whereOnDeskYes: (version: string) => `oo, bersyon ${version}`,
     whereOnDeskNo: 'hindi',
     whereService: 'Service at tool',

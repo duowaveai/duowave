@@ -43,6 +43,7 @@ pub fn phrase(turn: &str, text: &str, opened: Opened, context: Context) -> Phras
         turn: turn.into(),
         text: text.into(),
         lang: None,
+        lang_from: None,
         alts: Vec::new(),
         who: Who::default(),
         to: To { agent: None, by: By::Button, name: Some("app".into()), part: None },
@@ -74,6 +75,7 @@ fn shape(events: &[Event]) -> Vec<String> {
             What::Hands { hand, .. } => format!("hands {hand}"),
             What::Work { title, state, .. } => format!("work {title:?} {state:?}"),
             What::Went { to } => format!("went {to}"),
+            What::Talk { on } => format!("talk {on}"),
             What::Handoff { .. } => "handoff".into(),
             What::Follow { capability, ttl_ms } => format!("follow {capability} {ttl_ms}"),
             What::End { outcome, reason, said, .. } => format!("end {outcome:?} {reason:?} {said}"),
@@ -790,6 +792,7 @@ async fn the_panel_s_chat_answers_on_the_card_and_without_it_from_the_next_phras
         origin: crate::talk::Origin::computer(crate::talk::Activator::Text),
         heard: None,
         voice: false,
+        screen: true,
         fresh: false,
         tools: crate::skills::tools::ToolsKind::Conversation,
         files: Vec::new(),
@@ -801,7 +804,7 @@ async fn the_panel_s_chat_answers_on_the_card_and_without_it_from_the_next_phras
     }
     assert!(matches!(seen.first(), Some(crate::talk::TalkEvent::Start { .. })), "{seen:?}");
     assert!(
-        seen.iter().any(|event| matches!(event, crate::talk::TalkEvent::Phrase { text } if text == "Привет!")),
+        seen.iter().any(|event| matches!(event, crate::talk::TalkEvent::Phrase { text, .. } if text == "Привет!")),
         "{seen:?}"
     );
     assert!(matches!(seen.last(), Some(crate::talk::TalkEvent::Done { .. })), "{seen:?}");
@@ -1093,6 +1096,7 @@ async fn in_a_project_s_chat_the_desk_s_cards_are_on_the_card() {
         origin: crate::talk::Origin::computer(crate::talk::Activator::Text).in_thread(thread),
         heard: None,
         voice: false,
+        screen: true,
         fresh: true,
         tools: crate::skills::tools::ToolsKind::Conversation,
         files: Vec::new(),
@@ -1109,4 +1113,416 @@ async fn in_a_project_s_chat_the_desk_s_cards_are_on_the_card() {
     assert!(card_tool(0) && told(0), "{:?}", requests[0].system_tail);
     let last = requests.len() - 1;
     assert!(!card_tool(last) && !told(last), "outside the project");
+}
+
+// ── «Разговор» asked for in words (docs/plans/continuous-talk-b.md, Б2) ─────────────────────────────────────────────
+
+/// Our Thinking on the computer with this dialog.
+fn ours_on(app: &Arc<App>, dialog: Arc<crate::dialog::DialogService>) -> Arc<crate::thinking::OurThinking> {
+    use crate::platform::http::Provides;
+    let parts = crate::talk::Parts { dialog, ..app.provide() };
+    crate::links::thinking::ours(
+        parts,
+        app.personas.clone(),
+        &app.access,
+        app.settings.clone(),
+        app.requests.clone(),
+        None,
+        None,
+        None,
+    )
+}
+
+/// «Ну, давай поговорим» is the talk pack's `talk.begin` with a filler before it: «Слушаю.» and the door's `talk`
+/// before the end, with no model. «Давай поговорим о погоде» is no such phrase: the model answers, nothing begins.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_common_words_begin_the_talk_with_no_model_and_a_topic_goes_to_the_face() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), "echo");
+    let (ours, llm) = counted(&app);
+    let events = talk(&*ours, phrase("t-1", "Ну, давай поговорим", Opened::Button, Context::default())).await;
+    holds_the_contract("t-1", &events);
+    let shaped = shape(&events);
+    assert_eq!(shaped[shaped.len() - 3..], ["say Слушаю.", "talk true", "end Answered None Слушаю."], "{shaped:?}");
+    assert!(llm.requests.lock().unwrap().is_empty(), "no model was asked");
+    let topic = talk(&*ours, phrase("t-2", "Давай поговорим о погоде", Opened::Button, Context::default())).await;
+    holds_the_contract("t-2", &topic);
+    assert!(!shape(&topic).iter().any(|event| event.starts_with("talk")), "{topic:?}");
+    assert!(shape(&topic).contains(&"say Сейчас солнечно.".to_string()), "the face answered: {topic:?}");
+}
+
+/// The face's `talk_mode` in any words: its line is said as it is, and the door's `talk` comes before the end. A typed
+/// phrase begins no voice talk: the face is told so and answers in its own words.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_face_s_talk_mode_begins_the_talk_by_voice_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), "echo");
+    let (llm, dialog) = once("talk_mode", "Это голосом.");
+    let ours = ours_on(&app, dialog);
+    let events = talk(&*ours, phrase("t-1", "не уходи, я ещё подумаю вслух", Opened::Button, Context::default())).await;
+    holds_the_contract("t-1", &events);
+    // The tool's `wait` may come before its line or after it: the order of the two is not the test's.
+    let shaped: Vec<String> = shape(&events).into_iter().filter(|event| !event.starts_with("wait")).collect();
+    assert_eq!(shaped[shaped.len() - 3..], ["say Слушаю.", "talk true", "end Answered None Слушаю."], "{shaped:?}");
+    let offered: Vec<String> = llm.requests.lock().unwrap()[0].tools.iter().map(|tool| tool.name.clone()).collect();
+    assert!(offered.contains(&"talk_mode".to_string()), "{offered:?}");
+    let typed = talk(&*ours, phrase("t-2", "давай поговорим голосом", Opened::Text, Context::default())).await;
+    holds_the_contract("t-2", &typed);
+    let shaped = shape(&typed);
+    assert!(!shaped.iter().any(|event| event.starts_with("talk")), "{shaped:?}");
+    assert!(shaped.contains(&"say Это голосом.".to_string()), "{shaped:?}");
+}
+
+/// М2 of docs/plans/continuous-talk-b9-fixes.md (fix 6 of the recheck of 21.12: «Можешь больше не слушать и не
+/// разговаривать» got «Хорошо, отключаю режим разговора» with nothing done): while «Разговор» is on, the face's card
+/// carries `talk_mode`, the tool of the mode's act, whatever the card's variant; the face ends the talk with it, and
+/// the door's `talk` off comes before the end. With no talk on, the start card leaves it to its catalog.
+#[tokio::test]
+async fn a_mode_on_puts_the_tools_of_its_acts_on_the_face_s_card() {
+    use crate::dialog::llm::{AssistantTurn, LlmEvent, LlmMessage, ToolCall};
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), "echo");
+    let mut settings = crate::thinking::Settings::default();
+    settings.card.variant = crate::thinking::settings::Varies::One(crate::thinking::settings::CardVariant::Card);
+    settings.card.local_all = false;
+    app.settings.set(&crate::thinking::THINKING, &settings, None).unwrap();
+    let (llm, dialog) =
+        crate::dialog::dialog_service::tests::scripted(Box::new(|_, request| match request.messages.last() {
+            Some(LlmMessage::User(_)) if request.tools.iter().any(|offered| offered.name == "talk_mode") => {
+                vec![Ok(LlmEvent::Turn(AssistantTurn {
+                    tool_calls: vec![ToolCall {
+                        id: "c-1".into(),
+                        name: "talk_mode".into(),
+                        input: serde_json::json!({ "on": false }).as_object().cloned().unwrap(),
+                        error: None,
+                        written: None,
+                    }],
+                    ..AssistantTurn::default()
+                }))]
+            }
+            _ => crate::dialog::dialog_service::tests::words("Хорошо."),
+        }));
+    let ours = ours_on(&app, dialog);
+    let offered = || {
+        let requests = llm.requests.lock().unwrap();
+        requests.last().map(|request| request.tools.iter().any(|tool| tool.name == "talk_mode"))
+    };
+
+    let alone = talk(&*ours, phrase("t-1", "Можешь больше не слушать", Opened::Button, Context::default())).await;
+    holds_the_contract("t-1", &alone);
+    assert_eq!(offered(), Some(false), "no mode on: the start card leaves it to the catalog");
+
+    app.talk.talk_stands("computer", true);
+    let text = "Можешь больше не слушать и не разговаривать";
+    let events = talk(&*ours, phrase("t-2", text, Opened::Button, Context::default())).await;
+    holds_the_contract("t-2", &events);
+    let shaped: Vec<String> = shape(&events).into_iter().filter(|event| !event.starts_with("wait")).collect();
+    let off = crate::talk::pack::of("ru").talk.off;
+    assert_eq!(
+        shaped[shaped.len() - 3..],
+        [format!("say {off}"), "talk false".to_string(), format!("end Answered None {off}")],
+        "{shaped:?}"
+    );
+}
+
+// ── a work's question in a talk (docs/plans/continuous-talk-b.md, Б3) ────────────────────────────────────────────────
+
+/// A work begun by the computer's ear that asks `text` now, as a system's question does.
+fn asking(app: &Arc<App>, work: &str, text: &str) {
+    use crate::talk::works::Question;
+    app.talk
+        .works
+        .update(work, |work| {
+            work.question = Some(Question::new(
+                text.into(),
+                crate::utils::time::now_ms() + 60_000,
+                crate::talk::asked::Kind::Question,
+            ));
+        })
+        .expect("the work");
+    told(app, work, "asks");
+}
+
+fn told(app: &Arc<App>, work: &str, change: &str) {
+    app.events.emit(crate::core::events::GatewayEvent::WorkChanged {
+        work: work.into(),
+        device: "computer".into(),
+        change: change.into(),
+    });
+}
+
+/// The next notice or withdrawal, or none within half a second.
+async fn next_outside(heard: &mut duowave_brain::door::Notices) -> Option<duowave_brain::door::Unasked> {
+    tokio::time::timeout(Duration::from_millis(500), heard.next()).await.ok().flatten().map(|outside| outside.what)
+}
+
+/// While a talk stands on the computer, a work's question comes as a notice `ask:<work>` that opens the window for
+/// its answer; said in full, it waits for the answer there. Without a talk nothing comes; an answer takes it back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_work_s_question_comes_as_a_notice_only_while_a_talk_stands() {
+    use duowave_brain::door::{Delivery, News, NoticeWhy, Told, Unasked};
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), "echo");
+    let (ours, _llm) = counted(&app);
+    let mut heard = ours.notices();
+    let work = app.talk.works.create(crate::talk::works::NewWork {
+        kind: crate::talk::layer::APP,
+        face: None,
+        executor: "workshop".into(),
+        target: None,
+        title: "Отели".into(),
+        brief: "отели в Пхукете".into(),
+        origin: crate::talk::Origin { device: "computer".into(), ..crate::talk::Origin::station("computer", true) },
+        again: false,
+    });
+    asking(&app, &work.id, "Брать с завтраком?");
+    assert!(next_outside(&mut heard).await.is_none(), "no talk: the question stays in the chat");
+
+    ours.tell(News::new(Told::Talk { device: "computer".into(), on: true }));
+    asking(&app, &work.id, "Брать с завтраком?");
+    let Some(Unasked::Notice(notice)) = next_outside(&mut heard).await else { panic!("a notice in the talk") };
+    assert_eq!(notice.notice, format!("ask:{}", work.id));
+    assert_eq!(
+        (notice.text.as_str(), notice.why, notice.question.as_deref()),
+        ("Брать с завтраком?", NoticeWhy::WorkQuestion, Some("ready"))
+    );
+    ours.tell(News::new(Told::Delivered {
+        notice: Some(notice.notice.clone()),
+        outcome: Delivery::Said,
+        device: "computer".into(),
+        heard: None,
+    }));
+    assert!(app.talk.asked.open("computer").is_some(), "said in full: it waits for its answer on the computer");
+
+    told(&app, &work.id, "answered");
+    assert_eq!(next_outside(&mut heard).await, Some(Unasked::Withdraw { notice: format!("ask:{}", work.id) }));
+
+    ours.tell(News::new(Told::Talk { device: "computer".into(), on: false }));
+    asking(&app, &work.id, "А ужин?");
+    assert!(!matches!(next_outside(&mut heard).await, Some(Unasked::Notice(_))), "the talk is over: no notice");
+}
+
+/// ScreenWave on the computer (finding 35 of docs/plans/continuous-talk-b9-fixes.md): its question is said with no
+/// talk standing, and a work held by the person's mouse says its pause.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_screen_s_question_and_the_mouse_s_pause_are_said_with_no_talk() {
+    use duowave_brain::door::Unasked;
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), "echo");
+    // The pause's line keeps to the quiet hours (from 23:00): the check must not depend on the clock.
+    let none = crate::settings::definitions::QuietHours { from: 0, to: 0 };
+    app.settings.set(&crate::settings::definitions::QUIET_HOURS, &none, None).unwrap();
+    let (ours, _llm) = counted(&app);
+    let mut heard = ours.notices();
+    let work = app.talk.works.create(crate::talk::works::NewWork {
+        kind: crate::talk::works::TOUCH,
+        face: None,
+        executor: "touch".into(),
+        target: None,
+        title: "Заметка".into(),
+        brief: "заметка с планом на неделю".into(),
+        origin: crate::talk::Origin { device: "computer".into(), ..crate::talk::Origin::station("computer", true) },
+        again: false,
+    });
+    asking(&app, &work.id, "Что включить в план?");
+    let Some(Unasked::Notice(notice)) = next_outside(&mut heard).await else { panic!("the question is said") };
+    assert_eq!(notice.notice, format!("ask:{}", work.id));
+
+    app.talk
+        .works
+        .update(&work.id, |work| {
+            work.question = None;
+            // Held from the queue: the test has no screen part to pause.
+            work.state = crate::talk::works::WorkState::Queued;
+        })
+        .expect("the work");
+    let held = app.talk.held_by_doer(&work.id, None, crate::talk::acts::ActBy::Mouse).expect("held");
+    let line = held.result.expect("its line").line;
+    let mut said = None;
+    while let Some(outside) = next_outside(&mut heard).await {
+        if let Unasked::Notice(notice) = outside {
+            said = Some(notice);
+        }
+    }
+    let said = said.expect("the pause is said");
+    assert_eq!((said.notice, said.text), (format!("work:{}", work.id), line));
+}
+
+// ── «Чутьё»'s `act` before the face (docs/plans/continuous-talk-b.md, Б4–Б5; continuous-talk-b9.md, step 2) ─────────
+
+/// A work begun by the computer's ear, going now.
+fn acting_work(app: &Arc<App>, title: &str) -> crate::talk::works::Work {
+    let work = app.talk.works.create(crate::talk::works::NewWork {
+        kind: crate::talk::layer::APP,
+        face: None,
+        executor: "workshop".into(),
+        target: None,
+        title: title.into(),
+        brief: title.to_lowercase(),
+        origin: crate::talk::Origin { device: "computer".into(), ..crate::talk::Origin::station("computer", true) },
+        again: false,
+    });
+    app.talk.works.update(&work.id, |work| work.state = crate::talk::works::WorkState::Working).expect("the work")
+}
+
+/// The active row of `act` about a turn, as the journal keeps it.
+fn act_row(about: &str) -> Option<duowave_brain::sense::journal::Row> {
+    let journal = duowave_brain::sense::home().journal()?.clone();
+    journal
+        .rows(duowave_brain::sense::Kind::Act, 500)
+        .into_iter()
+        .find(|row| row.about.as_deref() == Some(about) && !row.shadow)
+}
+
+/// With one work acting on the computer, «ну как там?» and «ээ, стоп» are done by the layer with no model: the work's
+/// line, its stop — a work that cannot be held ends (rule 2 of Б9). A sound with no words is let go. The rows say
+/// what was done; each act is one `work.acted`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn with_one_work_acting_a_status_and_a_stop_are_done_with_no_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), "echo");
+    let (ours, llm) = counted(&app);
+    let work = acting_work(&app, "Отели");
+    let label = app.talk.label_of("computer", &work);
+
+    let status = talk(&*ours, phrase("aim-status", "ну как там?", Opened::Button, Context::default())).await;
+    holds_the_contract("aim-status", &status);
+    assert!(shape(&status).iter().any(|event| event.starts_with("say ")), "{status:?}");
+    assert_eq!(act_row("aim-status").and_then(|row| row.acted), Some(format!("status:{label}")));
+
+    let empty = talk(&*ours, phrase("aim-empty", "Э-э…", Opened::Button, Context::default())).await;
+    assert_eq!(shape(&empty), ["end Dropped None "], "let go: nothing said");
+
+    let stop = talk(&*ours, phrase("aim-stop", "ээ, стоп", Opened::Button, Context::default())).await;
+    holds_the_contract("aim-stop", &stop);
+    assert_eq!(app.talk.works.get(&work.id).unwrap().state, crate::talk::works::WorkState::Stopped);
+    assert_eq!(act_row("aim-stop").and_then(|row| row.acted), Some(format!("cancel:{label}")));
+    assert!(llm.requests.lock().unwrap().is_empty(), "no model was asked");
+    // Each is a request of the journal, answered (Б9, step 5): the chat keeps the words and the line said.
+    let journaled = app.requests.recent_views(20);
+    for said in ["ну как там?", "ээ, стоп"] {
+        let view = journaled.iter().find(|view| view.text.as_deref() == Some(said)).expect(said);
+        assert_eq!(view.status, crate::core::requests::RequestStatus::Answered, "{said}");
+        assert!(view.answer.as_deref().is_some_and(|answer| !answer.is_empty()), "{said}: {view:?}");
+    }
+    assert!(!journaled.iter().any(|view| view.text.as_deref() == Some("Э-э…")), "a sound let go is no request");
+    crate::course::flush(&app.db);
+    let acted: i64 = app
+        .db
+        .with(|conn| {
+            conn.query_row("SELECT COUNT(*) FROM course_events WHERE kind = 'work.acted'", [], |row| row.get(0))
+        })
+        .unwrap();
+    assert_eq!(acted, 2, "a status and a stop: two `work.acted`");
+}
+
+/// In a talk, a stop said to a work takes a second look (Б9, «Along the way»): words said within `SECOND_LOOK_MS`
+/// stop its turn and the work goes on (the ear reads the phrase again with them); with no more words, it acts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn in_a_talk_a_stop_takes_a_second_look_before_it_acts() {
+    use duowave_brain::door::{News, StopWhy, Told, WaitWhy};
+    let look = Duration::from_millis(crate::thinking::aim::SECOND_LOOK_MS);
+    let looked =
+        |events: &[Event]| events.iter().any(|event| matches!(event.what, What::Wait { why: WaitWhy::Look, .. }));
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), "echo");
+    let (ours, llm) = counted(&app);
+    let work = acting_work(&app, "Отели");
+    app.talk.talk_stands("computer", true);
+
+    let events = ours.phrase(phrase("look-1", "стоп", Opened::Button, Context::default()));
+    tokio::time::sleep(look / 4).await;
+    ours.tell(News::new(Told::Stop { turn: "look-1".into(), why: StopWhy::Over, heard: None }));
+    let ended = tokio::time::timeout(Duration::from_secs(5), events.collect::<Vec<_>>()).await.expect("it ends");
+    holds_the_contract("look-1", &ended);
+    assert!(looked(&ended), "it looked: {ended:?}");
+    assert!(ended.iter().all(|event| !matches!(event.what, What::Say { .. })), "nothing said: {ended:?}");
+    tokio::time::sleep(look).await;
+    assert!(app.talk.works.get(&work.id).unwrap().going(), "more words came: the work goes on");
+
+    let stop = talk(&*ours, phrase("look-2", "стоп", Opened::Button, Context::default())).await;
+    holds_the_contract("look-2", &stop);
+    assert!(looked(&stop), "{stop:?}");
+    let state = app.talk.works.get(&work.id).unwrap().state;
+    assert!(!state.going(), "no more words: the stop acts: {state:?} {:?}", shape(&stop));
+    assert!(llm.requests.lock().unwrap().is_empty(), "no model was asked");
+}
+
+/// «Стоп… стоп»: the ear stops the look of the first and sends both as one phrase over it (Б1). The stopped turn said
+/// nothing, so no answer was cut: the bare «стоп стоп» is no reply over a cut answer to let go, but a stop of the work.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_said_into_a_second_look_is_read_with_it() {
+    use duowave_brain::door::{News, Played, StopWhy, Told};
+    let look = Duration::from_millis(crate::thinking::aim::SECOND_LOOK_MS);
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), "echo");
+    let (ours, llm) = counted(&app);
+    let work = acting_work(&app, "Отели");
+    app.talk.talk_stands("computer", true);
+
+    let events = ours.phrase(phrase("joined-1", "стоп", Opened::Button, Context::default()));
+    tokio::time::sleep(look / 4).await;
+    let heard = Some(Played { chars: Some(0), ms: None });
+    ours.tell(News::new(Told::Stop { turn: "joined-1".into(), why: StopWhy::Over, heard }));
+    tokio::time::timeout(Duration::from_secs(5), events.collect::<Vec<_>>()).await.expect("it ends");
+
+    let over = Context { over: Some("joined-1".into()), ..Context::default() };
+    let joined = talk(&*ours, phrase("joined-2", "стоп стоп", Opened::Button, over)).await;
+    holds_the_contract("joined-2", &joined);
+    let state = app.talk.works.get(&work.id).unwrap().state;
+    assert!(!state.going(), "the joined stop acts: {state:?} {:?}", shape(&joined));
+    assert!(llm.requests.lock().unwrap().is_empty(), "no model was asked");
+}
+
+/// With two works acting the words pick none: the face gets «стоп» and answers it; the row says the face did it with
+/// no work tool (`home`). A typed phrase is asked the same (Б9, step 2).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn with_two_works_acting_the_face_gets_the_phrase() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), "echo");
+    let (ours, llm) = counted(&app);
+    acting_work(&app, "Отели");
+    acting_work(&app, "Билеты");
+    let events = talk(&*ours, phrase("aim-two", "стоп", Opened::Button, Context::default())).await;
+    holds_the_contract("aim-two", &events);
+    assert_eq!(llm.requests.lock().unwrap().len(), 1, "the face answered");
+    let row = act_row("aim-two").expect("the row");
+    assert_eq!((row.pick, row.acted.as_deref()), (None, Some("home")));
+    talk(&*ours, phrase("aim-typed", "стоп", Opened::Text, Context::default())).await;
+    let typed = act_row("aim-typed").expect("typed: asked too");
+    assert_eq!((typed.pick, typed.acted.as_deref()), (None, Some("home")));
+}
+
+/// What the face did with a phrase `act` passed it is written by its work tools (Б5): the first tool's, with the work
+/// it named; and a work that got the words and is stopped or held soon after marks the phrase `stopped_soon`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_face_s_work_tools_write_what_was_done_with_a_passed_phrase() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), "echo");
+    let hotels = acting_work(&app, "Отели");
+    acting_work(&app, "Билеты");
+    let label = app.talk.label_of("computer", &hotels);
+    let origin = crate::talk::Origin { device: "computer".into(), ..crate::talk::Origin::station("computer", true) };
+    let sense = duowave_brain::sense::home();
+    let passed = |about: &str, text: &str| {
+        let mut question = duowave_brain::sense::Question::new(duowave_brain::sense::Kind::Act, text);
+        question.about = Some(about.to_string());
+        question.lang = Some("ru".into());
+        let journal = sense.journal().expect("the journal").clone();
+        journal.write(&question, "ru", &duowave_brain::sense::Answer::default(), false, None);
+        app.talk.aim_passed("computer", about);
+    };
+
+    passed("aim-add", "и только с бассейном");
+    let _ = app.talk.add(origin.clone(), "и только с бассейном", Some(&label), false).await;
+    let _ = app.talk.act(&origin, "status", Some(&label)).await;
+    app.talk.aim_done("computer", "aim-add");
+    assert_eq!(act_row("aim-add").and_then(|row| row.acted), Some(format!("add:{label}")), "the first tool's");
+
+    // The face's stop is a hold (Б9); a work that cannot be held ends.
+    passed("aim-stop", "отели больше не надо");
+    app.talk.act(&origin, "pause", Some(&label)).await.expect("stopped");
+    app.talk.aim_done("computer", "aim-stop");
+    assert_eq!(act_row("aim-stop").and_then(|row| row.acted), Some(format!("pause:{label}")));
+    assert_eq!(act_row("aim-add").and_then(|row| row.outcome).as_deref(), Some("stopped_soon"));
 }

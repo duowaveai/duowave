@@ -77,10 +77,7 @@ const pt: PartialTranslation<typeof ru> = {
     keyIsSearch: 'Este atalho abre a busca. Escolha outro.',
     keySpace: 'Espaço',
 
-    micFirstTitle: 'Ou fale com o microfone deste computador',
-    micFirstText: 'Sem precisar de alto-falante: aperte «Falar» e pergunte, e o DuoWave responde na voz do computador. Memória, apps e personagem continuam os mesmos.',
     enabling: 'Ativando…',
-    talkWithMic: 'Falar com o microfone',
 
     // The computer's voice: the DuoWave app's ear and voice on this Mac (AppVoiceCard).
     appCardTitle: 'Voz do computador',
@@ -100,6 +97,10 @@ const pt: PartialTranslation<typeof ru> = {
     bargeText: 'Enquanto o computador fala, diga “chega” ou uma nova pergunta.',
     aloudTitle: 'Responder em voz alta',
     aloudText: 'O computador diz as respostas em voz alta. Desligado, elas aparecem na ilha, e uma notificação avisa quando um trabalho termina.',
+    afterAnswerTitle: 'Continuar a conversa após a resposta',
+    afterAnswerText: 'Depois de responder, o computador continua ouvindo, sem tecla. A conversa termina após um minuto de silêncio ou quando você diz “chega”.',
+    stepNewsTitle: 'Notícias dos passos',
+    stepNewsText: 'Enquanto uma tarefa roda, o computador diz qual passo foi feito e quais das suas palavras entraram no plano. Numa conversa, ele sempre diz isso.',
     bargeNeedsCheck: 'Ativa depois do teste de eco.',
     stripTitle: 'Ilha no topo da tela',
     stripText: 'Enquanto está ligada, uma linha fina fica no topo da tela e se abre quando o computador ouve, pensa ou responde. Desligada, nada aparece lá.',
@@ -111,6 +112,7 @@ const pt: PartialTranslation<typeof ru> = {
     wordExperimental: 'Recurso experimental',
     keyEverywhere: (key: string) => `${key} funciona em qualquer programa: aperte e fale, ou segure como um walkie-talkie.`,
     keyTaken: 'Outro programa usa esta tecla. Escolha outra.',
+    keyDictation: 'O ditado já usa esta tecla. Escolha outra.',
     keyNotGlobal: 'Esta tecla não funciona em todos os programas. Use uma combinação com ⌥, ⌃, ⇧ ou ⌘ e uma letra, um dígito ou Espaço.',
     activationTitle: 'Como a tecla funciona',
     activationHoldOrToggle: 'Segurar ou tocar',

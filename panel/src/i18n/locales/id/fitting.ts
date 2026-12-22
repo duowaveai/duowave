@@ -4,9 +4,6 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/fitting';
 
 const id: PartialTranslation<typeof ru> = {
-    widthNarrow: 'Sempit',
-    widthNormal: 'Normal',
-    widthWide: 'Lebar',
 
     // willBe
     willWidget: 'widget di layar utama',
@@ -38,17 +35,16 @@ const id: PartialTranslation<typeof ru> = {
     draftNothingInstalled: 'draf · belum ada yang dipasang',
     agentStillWorking: 'agen masih bekerja',
     openCode: 'Buka kode',
-    widthLabel: 'Lebar widget',
     standWindow: 'jendela aplikasi, dengan data contoh',
     standWidget: 'beginilah letaknya di layar utama',
+    standSizes: 'beginilah ukurannya nanti',
+    sizeLabel: 'Ukuran widget',
+    landsInSize: 'beginilah letaknya',
+    orLikeSize: '“buat yang besar”',
     standSample: 'data contoh',
     collapse: 'Ciutkan',
     expand: 'Bentangkan',
-    // Two looks of a card and “Another look” of a window (docs/plans/widgets-apps.md)
-    standLooks: 'dua tampilan, pilih satu',
-    looksLabel: 'Tampilan kartu',
-    lookPlain: 'Polos, sesuai tema',
-    lookDressy: 'Ramai',
+    // “Another look” of a window (docs/plans/widgets-apps.md)
     otherLook: 'Tampilan lain',
     otherLookBusy: 'Agen sedang membuat tampilan lain…',
     otherLookAsk: 'Beri jendela ini tampilan lain yang tidak mirip dengan yang sekarang. Biarkan data dan fungsi jendela tetap seperti adanya.',
@@ -99,12 +95,12 @@ const id: PartialTranslation<typeof ru> = {
     keyByHandBold: 'tempel manual',
     orLike: 'Atau seperti ini: ',
     orLikeSay: (title: string) => `“${title} — …”`,
-    orLikeWider: '“buat lebih lebar”',
     redoEllipsis: 'Buat ulang…',
     toDrafts: 'Ke draf',
     pasteKey: 'Tempel kunci',
     onlyPhrases: 'Frasa saja',
     toDesk: 'Ke layar utama',
+    toScreen: 'Ke desktop',
     enable: 'Nyalakan',
     tryOnSpeaker: 'Uji di speaker…',
     tryOnVoice: 'Uji…',
@@ -112,17 +108,17 @@ const id: PartialTranslation<typeof ru> = {
     /** What is said to the buttons here (docs/plans/voice-creation.md, principle 2). Other languages go to «Чутьё» (widgets-apps.md, §4). */
     voice: {
         toDesk: ['ke layar utama', 'pasang'],
+        toScreen: ['ke desktop'],
         park: ['ke draf'],
         redo: ['buat ulang', 'ulangi'],
         onlyPhrases: ['frasa saja'],
         tryIt: ['coba', 'coba dulu'],
-        narrow: ['sempit', 'buat lebih sempit'],
-        normal: ['normal'],
-        wide: ['lebar', 'buat lebih lebar'],
+        sizeSmall: ['kecil', 'buat yang kecil'],
+        sizeWide: ['lebar', 'buat yang lebar'],
+        sizeTall: ['tinggi', 'buat yang tinggi'],
+        sizeLarge: ['besar', 'buat yang besar'],
         cancel: ['batal'],
         otherLook: ['tampilan lain'],
-        plain: ['polos', 'sesuai tema', 'lebih sederhana'],
-        dressy: ['ramai', 'lebih ramai'],
     },
 };
 

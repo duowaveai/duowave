@@ -1,0 +1,49 @@
+/* «Мои и каталог» in the look of «Задачи» and a work's page (owner 19.12): air between the parts, a small grey caption
+   over each framed group, the catalog's cards small and three in a row, its shelves one list with small buttons. */
+
+.k-cube { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+
+/* Captions: as «Ждёт вас» on «Задачи». */
+.k-cube .k-section { gap: 6px; }
+.k-cube .k-section-head { margin: 0 6px; }
+.k-cube .k-section-title,
+.k-cube .k-apps-part,
+.k-cube .k-apps-h2 { margin: 0; font-family: var(--k-font); font-size: 13px; line-height: 18px; font-weight: 600; letter-spacing: 0; color: var(--k-sub); }
+.k-cube .k-apps-part-head { min-height: 28px; margin: 0 2px 0 6px; }
+.k-cube .k-apps-part-head > .k-btn { height: 28px; padding: 0 8px; font-size: 13px; color: var(--k-sub); }
+.k-cube .k-apps-part-head > .k-btn:hover { color: var(--k-text); }
+.k-cube .k-section.k-apps-picked { gap: 6px; }
+.k-cube .k-apps-picked > .k-apps-h2 { margin: 0 6px; }
+
+/* A note inside a group says its words quietly, not as a second card. */
+.k-cube .k-group > .k-note { padding: 12px 16px; border-radius: 0; background: none; box-shadow: none; font-size: 13px; line-height: 19px; color: var(--k-sub); }
+
+/* Buttons in rows and cards: small, as on a work's page. */
+.k-cube .k-row-end > .k-btn,
+.k-cube .k-apps-cell-end > .k-btn,
+.k-cube .k-apps-pick-foot > .k-btn { height: 32px; min-height: 32px; padding: 0 12px; font-size: 13px; border-radius: var(--k-r-btn-sm); }
+
+/* The search and its filters: one quiet line. */
+.k-cube .k-apps-tools { gap: 8px; }
+.k-cube .k-apps-tools > .k-chips { gap: 4px; }
+
+/* «Подобрано» and the sets: small cards, three in a row; one card stays a third, not the whole row. */
+.k-cube .k-apps-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.k-cube .k-apps-pick { min-height: 0; padding: 14px 14px 14px 16px; gap: 10px; background: var(--k-surface); box-shadow: var(--k-ring); }
+.k-cube .k-apps-pick-open { gap: 4px; }
+.k-cube .k-apps-pick-top { margin-bottom: 6px; }
+.k-cube .k-apps-pick-kind { height: 22px; padding: 0 8px; border-radius: 7px; background: var(--k-chip); color: var(--k-sub); }
+.k-cube .k-apps-pick-title { margin: 0; font-size: 15px; line-height: 20px; }
+.k-cube .k-apps-pick-text { -webkit-line-clamp: 2; font-size: 13px; line-height: 18px; }
+
+/* A shelf: one list, a row each, the description on one line. */
+.k-cube .k-apps-cells { flex-direction: column; flex-wrap: nowrap; }
+.k-cube .k-apps-cell { flex: none; padding: 10px 12px 10px 14px; }
+.k-cube .k-apps-cell + .k-apps-cell { border-top: 1px solid var(--k-line-soft); }
+.k-cube .k-apps-cell .k-apps-clamp { -webkit-line-clamp: 1; }
+.k-cube .k-apps-cell-end:empty { display: none; }
+
+@media (max-width: 760px) {
+    .k-cube { gap: 18px; }
+    .k-cube .k-apps-picks { grid-template-columns: minmax(0, 1fr); }
+}

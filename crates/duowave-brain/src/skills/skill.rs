@@ -133,6 +133,25 @@ impl Outcome {
         Outcome { speech: Some(text.into()), commands, ..Outcome::default() }
     }
 
+    /// What a face's tool gives of this outcome (fix 4 of docs/plans/continuous-talk-b9-fixes.md), the one way for every
+    /// door: a lookup's data is the model's to put into words; a skill's speech without data is its act's own line, in
+    /// the phrase's language, said as it is (`ToolOutcome::told`), the model reading what was done (`done`) or that
+    /// line. Headlines are other people's text: after them the model is offered nothing that acts.
+    pub fn into_tool(self, capability: CapabilityName) -> crate::dialog::ToolOutcome {
+        use crate::dialog::ToolOutcome;
+        let speech = self.speech.filter(|speech| !speech.trim().is_empty());
+        let outcome = match (self.data, speech) {
+            (Some(data), _) => ToolOutcome::from(data),
+            (None, Some(speech)) => ToolOutcome::from(self.done.unwrap_or_else(|| speech.clone())).telling(speech),
+            (None, None) => ToolOutcome::from(self.done.unwrap_or_else(|| "done".into())),
+        };
+        if capability == CapabilityName::News {
+            ToolOutcome { tainted: true, ..outcome }
+        } else {
+            outcome
+        }
+    }
+
     /// Nothing to say and nothing to do (a stop with nothing playing).
     pub fn is_empty(&self) -> bool {
         self.speech.is_none()
@@ -199,4 +218,29 @@ pub fn intent(capability: CapabilityName, action: &str, params: Vec<(&str, Optio
 /// A string parameter, or none.
 pub fn text_value(text: Option<&str>) -> Option<Value> {
     text.map(|text| Value::String(text.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Fix 4 of docs/plans/continuous-talk-b9-fixes.md: one way for every door. A lookup's data is the model's; an
+    /// act's speech is its own line, said as it is, the model reading what was done; headlines stay tainted.
+    #[test]
+    fn a_skill_s_speech_is_its_act_s_own_line_and_its_data_the_model_s() {
+        let set = Outcome::speech("Таймер на 10 минут.").into_tool(CapabilityName::Timers);
+        assert_eq!((set.content.as_str(), set.told.as_deref()), ("Таймер на 10 минут.", Some("Таймер на 10 минут.")));
+        let sent = Outcome {
+            done: Some("Sent to Masha: «буду в семь»".into()), ..Outcome::speech("Передала.")
+        }
+        .into_tool(CapabilityName::Timers);
+        assert_eq!((sent.content.as_str(), sent.told.as_deref()), ("Sent to Masha: «буду в семь»", Some("Передала.")));
+        let weather =
+            Outcome { data: Some("+5".into()), ..Outcome::speech("Плюс пять.") }.into_tool(CapabilityName::Weather);
+        assert_eq!((weather.content.as_str(), weather.told), ("+5", None));
+        let news = Outcome { data: Some("headlines".into()), ..Outcome::default() }.into_tool(CapabilityName::News);
+        assert!(news.tainted && news.told.is_none());
+        let quiet = Outcome::default().into_tool(CapabilityName::Timers);
+        assert_eq!((quiet.content.as_str(), quiet.told), ("done", None));
+    }
 }

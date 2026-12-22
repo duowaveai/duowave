@@ -65,6 +65,18 @@ pub enum Heard {
     Stop {
         thing: Option<String>,
     },
+    /// «Давай дальше с отелями», as the reader reads it (М1 of docs/plans/continuous-talk-b9-fixes.md): a held work goes
+    /// on. None named — the pick's.
+    Resume {
+        thing: Option<String>,
+    },
+    /// «Отмени поиск», as the reader reads it (М1): a work ends for good. None named — the pick's.
+    Cancel {
+        thing: Option<String>,
+    },
+    /// «Можешь больше не слушать», as the reader reads it while a mode is on (talk/modes.rs, М2 of
+    /// docs/plans/continuous-talk-b9-fixes.md): the mode ends.
+    End,
     /// «Следи за этой»: a work begun outside is said aloud like ours (docs/plans/work-systems.md, D1).
     Watch {
         thing: Option<String>,
@@ -224,7 +236,7 @@ impl TalkRules {
             work.going()
                 || work.state.queued()
                 || work.awaiting()
-                || now.saturating_sub(work.updated_at) < super::works::FOCUS_MS
+                || now.saturating_sub(work.updated_at) < super::windows::REMEMBERED
         };
         let ours = match layer.find(device, Some(thing)) {
             Found::One(work) | Found::Gone(work) => in_play(&work),
@@ -418,7 +430,15 @@ impl TalkRules {
             Heard::Show { thing } => layer.act(&origin, "show", thing.as_deref()).await,
             Heard::Desk { thing } => layer.act(&origin, "desk", thing.as_deref()).await,
             Heard::Details => layer.act(&origin, "details", None).await,
-            Heard::Stop { thing } => layer.act(&origin, "stop", thing.as_deref()).await,
+            // A stop by meaning holds the work where it can be held (rule 2 of docs/plans/continuous-talk-b9.md).
+            Heard::Stop { thing } => layer.act_by(&origin, "pause", thing.as_deref(), super::acts::ActBy::Words).await,
+            Heard::Resume { thing } => {
+                layer.act_by(&origin, "resume", thing.as_deref(), super::acts::ActBy::Reader).await
+            }
+            Heard::Cancel { thing } => {
+                layer.act_by(&origin, "cancel", thing.as_deref(), super::acts::ActBy::Reader).await
+            }
+            Heard::End => layer.end_mode(&origin),
             Heard::Watch { thing } => layer.act(&origin, "watch", thing.as_deref()).await,
             Heard::Unwatch { thing } => layer.act(&origin, "unwatch", thing.as_deref()).await,
             Heard::Learn { words, meaning } => Ok(layer.learn_words(&device, &words, &meaning)),

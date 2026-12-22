@@ -140,6 +140,13 @@ const id: PartialTranslation<typeof ru> = {
     changeAction: 'Ubah kata sandi',
     signOut: 'Keluar',
     signOutEverywhere: 'Keluar di mana-mana',
+    tabPeople: 'Orang',
+    tabOutside: 'Dari luar',
+    tabPermissions: 'Izin',
+    permissionsMissing: (n: number) => `Belum diizinkan: ${n}`,
+    passwordTitle: 'Kata sandi',
+    signOutTitle: 'Tempat Anda masuk',
+    signOutAbout: 'Panel mungkin terbuka juga di perangkat Anda yang lain. “Keluar di mana-mana” menutupnya di semuanya sekaligus.',
     // «Home networks» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'Jaringan rumah',
     homeNetworksAbout:

@@ -8,10 +8,8 @@ const ur: PartialTranslation<typeof ru> = {
     address: 'ایجنٹ کا پتہ',
     key: 'کلید',
     whereTitle: 'پتہ اور کلید کہاں سے ملیں',
-    whereHermes:
-        'Hermes میں API سرور آن کریں: API_SERVER_ENABLED=true اور API_SERVER_KEY میں کم از کم 16 حروف کی کلید۔ پھر hermes gateway چلائیں۔ اس کمپیوٹر پر پتہ http://127.0.0.1:8642 ہے۔',
-    whereOpenclaw:
-        'OpenClaw میں سیٹنگ gateway.http.endpoints.chatCompletions.enabled سے کاموں کا راستہ آن کریں۔ کلید OpenClaw گیٹ وے ٹوکن ہے۔',
+    whereHermes: 'API سرور آن کریں اور کم از کم 16 حروف کی کلید سیٹ کریں، پھر hermes gateway چلائیں۔ اس کمپیوٹر پر پتہ http://127.0.0.1:8642 ہے۔',
+    whereOpenclaw: 'کاموں کے لیے داخلہ آن کریں۔ کلید OpenClaw گیٹ وے کا ٹوکن ہے۔',
     connect: 'جانچیں اور جوڑیں',
     checking: 'جانچ رہی ہے…',
     speakTitle: 'تاکہ ایجنٹ خود بھی پہلے بول سکے',
@@ -51,8 +49,8 @@ const ur: PartialTranslation<typeof ru> = {
     },
     boxes: {
         title: 'کون سی مشین',
-        hermes: 'Hermes',
-        hermesSub: 'براؤزر کے ساتھ مکمل ایجنٹ۔ خطرناک کمانڈز صرف آپ کے “ہاں” کے بعد چلاتا ہے۔',
+        hermes: 'مکمل ایجنٹ',
+        hermesSub: 'براؤزر کے ساتھ۔ خطرناک کمانڈز صرف آپ کے “ہاں” کے بعد چلتی ہیں۔',
         light: 'ہلکا ایجنٹ',
         lightSub: 'کم اسٹوریج اور میموری لیتا ہے۔ صرف کمانڈز سے کام کرتا ہے۔',
         ram: (size: string) => `RAM ${size}`,

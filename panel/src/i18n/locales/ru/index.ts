@@ -22,6 +22,7 @@ import onbCharacter from './onbCharacter';
 import onbConnect from './onbConnect';
 import onbTry from './onbTry';
 import onbComputer from './onbComputer';
+import onbHub from './onbHub';
 import variants from './variants';
 import now from './now';
 import projects from './projects';
@@ -81,6 +82,7 @@ import cloudSpeech from './cloudSpeech';
 import voiceHome from './voiceHome';
 import kit from './kit';
 import one from './one';
+import time from './time';
 import face from './face';
 import apps from './apps';
 import setMain from './setMain';
@@ -95,6 +97,7 @@ import touch from './touch';
 import course from './course';
 import sense from './sense';
 import sets from './sets';
+import hub from './hub';
 
 const ru = {
     common,
@@ -118,6 +121,7 @@ const ru = {
     onbConnect,
     onbTry,
     onbComputer,
+    onbHub,
     variants,
     now,
     projects,
@@ -177,6 +181,7 @@ const ru = {
     voiceHome,
     kit,
     one,
+    time,
     face,
     apps,
     setMain,
@@ -191,6 +196,7 @@ const ru = {
     course,
     sense,
     sets,
+    hub,
 };
 
 export type Messages = typeof ru;

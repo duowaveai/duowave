@@ -35,6 +35,8 @@
   "whole_answer": "The whole answer",
   "panel_shows_this": "The panel shows this card in full.",
   "time_s_up": "Time's up",
+  "not_finished": "Not finished",
+  "on_hold": "On hold",
   "paused_left_left": "Paused, {left} left",
   "name_timer": "The {name} timer",
   "timer_for_duration": "Timer for {duration}",
@@ -63,6 +65,8 @@
   "run_command": "run a command",
   "allowed_without_asking": "Allowed without asking: {what}",
   "not_allowed_by": "Not allowed by “What it may do”: {what}",
+  "allowed_without_asking_plain": "Allowed without asking.",
+  "not_allowed_by_plain": "Not allowed by “What it may do”.",
   "agent_was_disconnected": "The agent was disconnected.",
   "agent_took_more": "The agent took more than three hours to answer.",
   "agent_does_not": "The agent does not answer at its address.",
@@ -340,5 +344,8 @@
   "dangerous_git_or": "A dangerous git or rm command",
   "sends_files_out": "Sends files out",
   "same_command_fails": "The same command fails more than five times in a row",
-  "there_is_no_such_rule": "There is no such rule."
+  "there_is_no_such_rule": "There is no such rule.",
+  "system_cannot": "This system cannot do that.",
+  "claude_session_is_open": "The session is still open where it began. Go on with it there.",
+  "no_terminal": "The terminal did not open: {error}"
 }

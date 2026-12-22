@@ -8,10 +8,8 @@ const tr: PartialTranslation<typeof ru> = {
     address: 'Ajan adresi',
     key: 'Anahtar',
     whereTitle: 'Adresi ve anahtarı nereden alacağım',
-    whereHermes:
-        'Hermes’te API sunucusunu açın: API_SERVER_ENABLED=true ve API_SERVER_KEY içine en az 16 karakterlik bir anahtar. Sonra hermes gateway komutunu çalıştırın. Bu bilgisayardaki adres: http://127.0.0.1:8642.',
-    whereOpenclaw:
-        'OpenClaw’da görevler için girişi gateway.http.endpoints.chatCompletions.enabled ayarıyla açın. Anahtar, OpenClaw geçit belirtecidir.',
+    whereHermes: 'API sunucusunu açın ve en az 16 karakterlik bir anahtar belirleyin, sonra hermes gateway komutunu çalıştırın. Bu bilgisayardaki adres: http://127.0.0.1:8642.',
+    whereOpenclaw: 'Görevler için girişi açın. Anahtar, OpenClaw geçit jetonudur.',
     connect: 'Denetle ve bağla',
     checking: 'Denetleniyor…',
     speakTitle: 'Ajan da ilk söyleyebilsin diye',
@@ -51,8 +49,8 @@ const tr: PartialTranslation<typeof ru> = {
     },
     boxes: {
         title: 'Hangi makine',
-        hermes: 'Hermes',
-        hermesSub: 'Tarayıcılı tam Ajan. Tehlikeli komutları yalnızca sizin “evet” demenizden sonra çalıştırır.',
+        hermes: 'Tam Ajan',
+        hermesSub: 'Tarayıcısı var. Riskli komutları yalnızca siz onayladıktan sonra çalıştırır.',
         light: 'Hafif Ajan',
         lightSub: 'Daha az depolama ve bellek kaplar. Yalnızca komutlarla çalışır.',
         ram: (size: string) => `RAM ${size}`,

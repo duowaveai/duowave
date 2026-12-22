@@ -43,7 +43,7 @@ const fr: PartialTranslation<typeof ru> = {
     noteWaiting: 'L’agent le lira à sa prochaine étape',
     andMore: (n: number) => `et ${n} autre${n > 1 ? 's' : ''}`,
     tryOn: 'Essayer',
-    toDesk: 'Sur le bureau',
+    toDesk: 'Sur le Desk',
     enable: 'Activer',
     orSayIt: 'ou dites-le',
     redoEllipsis: 'Refaire…',
@@ -54,7 +54,6 @@ const fr: PartialTranslation<typeof ru> = {
     handing: 'Envoi…',
     redo: 'Refaire',
     newWidget: 'Nouveau widget',
-    newWidgetCap: 'dites quoi afficher, et je le dessine',
 
     // draft-preview
     callFailed: (fn: string) => `${fn} a échoué`,
@@ -71,11 +70,11 @@ const fr: PartialTranslation<typeof ru> = {
     askLabel: 'Quoi afficher sur le widget',
     handingToAgent: 'Transmission à l’agent…',
     draw: 'Dessiner',
-    appearsAsTile: 'Il apparaîtra sur le bureau sous forme de tuile — vous pouvez regarder l’agent le fabriquer, avec des exemples de données.',
+    appearsAsTile: 'Il apparaîtra sur le Desk sous forme de tuile. Vous pouvez regarder l’agent le fabriquer, avec des exemples de données.',
     /** What is said to the buttons here (docs/plans/voice-creation.md, principle 2). Other languages go to «Чутьё» (widgets-apps.md, §4). */
     voice: {
         fit: ['essayer', 'afficher'],
-        put: ['sur le bureau', 'le poser', 'activer'],
+        put: ['sur le desk', 'mets-le', 'active'],
         redo: ['refais', 'refaire'],
         park: ['aux brouillons'],
         newWidget: ['nouveau widget'],

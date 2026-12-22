@@ -8,9 +8,9 @@ const things = (n: number) => `${n === 1 ? 'একটি' : n} ${plural(n, { one
 const bn: PartialTranslation<typeof ru> = {
     faceLabel: (name: string, waiting: number, running: number) => {
         const parts: string[] = [];
-        if (waiting > 0) parts.push(`${things(waiting)} কাজ আপনার জন্য অপেক্ষা করছে`);
-        if (running > 0) parts.push(`${waiting > 0 ? (running === 1 ? 'একটি' : running) : things(running)} কাজ চলছে`);
-        return parts.length ? `${name}. ${parts.join(', ')}. কাজগুলো খুলুন` : `${name}. কাজগুলো খুলুন`;
+        if (waiting > 0) parts.push(`${things(waiting)} আপনার জন্য অপেক্ষা করছে`);
+        if (running > 0) parts.push(`${waiting > 0 ? (running === 1 ? 'একটি' : running) : things(running)} চলছে`);
+        return parts.length ? `${name}. ${parts.join(', ')}. দ্রুত সেটিংস` : `${name}. দ্রুত সেটিংস`;
     },
     waitingWord: (n: number) => 'আপনার জন্য অপেক্ষা করছে',
     runningWords: (n: number) => `${n} কাজ চলছে`,
@@ -50,7 +50,7 @@ const bn: PartialTranslation<typeof ru> = {
             { text: 'প্রথম সন্ধ্যার জন্য একটি টেবিল', state: 'pending' as const },
             { text: 'বুক করে টাকা দিন', state: 'pending' as const },
         ],
-        boardLead: 'DiVi',
+        boardLead: 'Deevi',
         boardPerson: 'লেনা',
         windows: 'উইন্ডো',
         openWindow: 'একটি উইন্ডো খুলুন',
@@ -62,8 +62,8 @@ const bn: PartialTranslation<typeof ru> = {
         confirmTitle: 'Telegram বিচ্ছিন্ন করবেন?',
         confirmText: 'DuoWave আর আপনাকে লিখবে না এবং সেখান থেকে কাজ নেবে না. যেকোনো সময় আবার সংযুক্ত করতে পারবেন.',
         chips: ['স্বাভাবিক', 'ছোট করে', 'আরও বিস্তারিত', 'মজা করে', 'কড়া'],
-        segments: ['ডেস্কটপ', 'তালিকা', 'ক্যাটালগ'],
-        filters: ['সব', 'ডেস্কটপে', 'আপনার করা'],
+        segments: ['ডেস্ক', 'তালিকা', 'ক্যাটালগ'],
+        filters: ['সব', 'ডেস্কে', 'আপনার বানানো'],
         chip: 'উইজেট',
     },
 };

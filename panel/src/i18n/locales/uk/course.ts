@@ -52,6 +52,7 @@ const words: PartialTranslation<typeof ru> = {
         'work.due': 'Час настав',
         'work.state': 'Робота',
         'work.plan': 'План',
+        'work.placed': 'Ураховано в плані',
         'work.made': 'Зроблено',
         'work.rule': 'Правило завдання',
         'work.question': 'Питання',
