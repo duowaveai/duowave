@@ -71,10 +71,23 @@ are coming.
 
 ### The app for your computer
 
-Download it for macOS, Windows or Linux from [duowave.ai/download](https://duowave.ai/download) or the
-[latest release](https://github.com/duowaveai/duowave/releases/latest). The first steps set it up on the computer, no
-speaker needed. The Mac app is signed and notarized by Apple. The Windows installer is not signed by Microsoft yet, so
-Windows asks you to confirm the first start.
+The gateway is inside and the panel is in its window, so the computer needs neither Docker nor a server. These links
+always give the newest version:
+
+| System | Download |
+|---|---|
+| macOS, Apple Silicon | [DuoWave-macos-apple-silicon.dmg](https://github.com/duowaveai/duowave/releases/latest/download/DuoWave-macos-apple-silicon.dmg) |
+| macOS, Intel | [DuoWave-macos-intel.dmg](https://github.com/duowaveai/duowave/releases/latest/download/DuoWave-macos-intel.dmg) |
+| Windows | [DuoWave-windows.exe](https://github.com/duowaveai/duowave/releases/latest/download/DuoWave-windows.exe) |
+| Linux, x86_64 | [DuoWave-linux-x86_64.AppImage](https://github.com/duowaveai/duowave/releases/latest/download/DuoWave-linux-x86_64.AppImage) |
+| Linux, ARM | [DuoWave-linux-arm.AppImage](https://github.com/duowaveai/duowave/releases/latest/download/DuoWave-linux-arm.AppImage) |
+
+The `.deb` and `.rpm` packages and an `.msi` for Windows are in the
+[latest release](https://github.com/duowaveai/duowave/releases/latest), and [duowave.ai/download](https://duowave.ai/download)
+has it all on one page.
+
+The first steps set it up on the computer, no speaker needed. The Mac app is signed and notarized by Apple. The Windows
+installer is not signed by Microsoft yet, so Windows asks you to confirm the first start.
 
 DuoWave itself needs about 200 MB of RAM. Speech recognition and voices on the computer take 2–4 GB more, your own
 voice from a recording 3–8 GB.
@@ -122,4 +135,4 @@ complete and free. Third-party libraries and models keep their own licences, and
 - News: [Telegram](https://t.me/+NhXi1k_GYH00YWE1) · [X](https://x.com/duowaveai) ·
   [YouTube](https://www.youtube.com/@duowaveai) · [Threads](https://www.threads.com/@duowaveai) ·
   [Instagram](https://www.instagram.com/duowaveai/) · [TikTok](https://www.tiktok.com/@duowaveai)
-- Questions: the [Telegram chat](https://t.me/+3HQjqPeBP0xkZThl). The Telegram channel and chat are in Russian.
+- Questions: the [Telegram chat](https://t.me/+3HQjqPeBP0xkZThl).

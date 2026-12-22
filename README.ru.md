@@ -88,10 +88,22 @@ wget -qO- http://get.duowave.app/station.sh | sh
 
 ### Приложение для компьютера
 
-Установщики для macOS, Windows и Linux лежат в
-[последнем выпуске](https://github.com/duowaveai/duowave/releases/latest). При первом запуске выберите, где живёт
-DuoWave: на колонке, на компьютере или на обоих. Приложение для Mac подписано и проверено Apple. Установщик для Windows пока без подписи
-Microsoft, поэтому Windows предупредит при первом запуске.
+Шлюз уже внутри, а пульт открывается в окне приложения: ни Docker, ни сервер компьютеру не нужны. По этим ссылкам всегда
+скачивается последняя версия:
+
+| Система | Скачать |
+|---|---|
+| macOS, Apple Silicon | [DuoWave-macos-apple-silicon.dmg](https://github.com/duowaveai/duowave/releases/latest/download/DuoWave-macos-apple-silicon.dmg) |
+| macOS, Intel | [DuoWave-macos-intel.dmg](https://github.com/duowaveai/duowave/releases/latest/download/DuoWave-macos-intel.dmg) |
+| Windows | [DuoWave-windows.exe](https://github.com/duowaveai/duowave/releases/latest/download/DuoWave-windows.exe) |
+| Linux, x86_64 | [DuoWave-linux-x86_64.AppImage](https://github.com/duowaveai/duowave/releases/latest/download/DuoWave-linux-x86_64.AppImage) |
+| Linux, ARM | [DuoWave-linux-arm.AppImage](https://github.com/duowaveai/duowave/releases/latest/download/DuoWave-linux-arm.AppImage) |
+
+Пакеты `.deb` и `.rpm` и `.msi` для Windows лежат в
+[последнем выпуске](https://github.com/duowaveai/duowave/releases/latest).
+
+При первом запуске выберите, где живёт DuoWave: на колонке, на компьютере или на обоих. Приложение для Mac подписано и
+проверено Apple. Установщик для Windows пока без подписи Microsoft, поэтому Windows предупредит при первом запуске.
 
 Самому DuoWave хватает 200 МБ ОЗУ. Распознавание речи и голос на компьютере просят ещё 2–4 ГБ, свой голос по записи
 3–8 ГБ.
