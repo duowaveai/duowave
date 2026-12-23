@@ -31,7 +31,9 @@ use tauri::{
 
 use crate::engine::Gateway;
 
-const LABEL: &str = "screen-layer";
+/// Not «screen-…»: those are the windows of what the gateway shows (screen.rs), and screen.rs closes each it did not open.
+/// It closed this one too, and the app went with it (`never_activates`).
+pub(crate) const LABEL: &str = "touch-layer";
 /// The badge in points: the ring around the pointer's tip with room for its flash.
 const BADGE: (f64, f64) = (56.0, 56.0);
 /// Where the badge sits from the pointer's tip: its middle on it.
@@ -95,6 +97,12 @@ impl Main {
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// No work is there to show: from any thread, not waited for.
+pub fn put_away(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || show(&handle, None));
 }
 
 /// The layer as the work wants it. On the main thread.

@@ -158,9 +158,11 @@ kinds! {
         (docs/plans/agent-first.md, §8). how=said, who=agent-… or person, data: skill, what (saved, removed, restored, \
         on, off), origin.";
     CONNECTION_CHANGE = "connection.change", Shown => "A connection of the home changed: added, removed, signed in, its \
-        «Свой ключ» given or taken away, its agent access switched, or its card's newer version taken \
+        «Свой ключ» given or taken away, the person's own address changed, its agent access switched, or its card's \
+        newer version taken \
         (docs/plans/connections.md, «Events»). how=said (a person) or seen (a card's update), who=person-… or duowave, \
-        data: connection, what (added, removed, signed_in, own_key, own_key_removed, agents, updated), card, version, \
+        data: connection, what (added, removed, signed_in, own_key, own_key_removed, address, agents, updated), card, \
+        version, \
         source (built-in, catalog, extra, own, registry), registry (a find's name), way (self, ours, exchange, \
         own_key), agents; never a key or a token. What a set brought is in set.change.";
     SET_CHANGE = "set.change", Shown => "A set of skills changed: installed, updated, removed, switched off or on, \

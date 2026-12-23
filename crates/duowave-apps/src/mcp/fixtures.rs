@@ -543,6 +543,8 @@ pub struct Cloud {
     pub clients: Arc<Mutex<Vec<String>>>,
     /// Its token endpoint's requests: the grant, the client id, and how a secret came (`basic`, `body`, `none`).
     pub grants: Arc<Mutex<Vec<String>>>,
+    /// The clients it registered (`client-1`, `client-2`…), each by how it asked to send its secret.
+    pub registered: Arc<Mutex<Vec<String>>>,
 }
 
 /// How a cloud lets clients in.
@@ -554,6 +556,9 @@ enum Clients {
     Documents,
     /// Only apps made at the service, each with its secret: «Свой ключ» or DuoWave's app behind the exchange.
     Apps,
+    /// Registration, and only clients with the secret it gives, in the body: Make, Plane. `listed`: its metadata says
+    /// so and it registers no client without one; else it says nothing and gives a secret to a public one all the same.
+    Secrets { listed: bool, ends: u64 },
 }
 
 /// The apps made at an `Apps` cloud, with their secrets.
@@ -583,6 +588,12 @@ pub async fn cloud_of_apps(expires_in: u64) -> Cloud {
     serve_cloud(Duration::ZERO, Clients::Apps, expires_in).await
 }
 
+/// The same service giving each registered client a secret and taking no client without it (`Clients::Secrets`); the
+/// secrets end at `ends` (seconds since 1970, 0 — never), its tokens last `expires_in` seconds.
+pub async fn cloud_giving_secrets(listed: bool, ends: u64, expires_in: u64) -> Cloud {
+    serve_cloud(Duration::ZERO, Clients::Secrets { listed, ends }, expires_in).await
+}
+
 async fn serve_cloud(pause: Duration, mode: Clients, expires_in: u64) -> Cloud {
     let documents = mode == Clients::Documents;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a free port");
@@ -590,7 +601,9 @@ async fn serve_cloud(pause: Duration, mode: Clients, expires_in: u64) -> Cloud {
     let issued = Arc::new(Mutex::new(Vec::new()));
     let clients = Arc::new(Mutex::new(Vec::<String>::new()));
     let grants = Arc::new(Mutex::new(Vec::<String>::new()));
+    let registered = Arc::new(Mutex::new(Vec::<String>::new()));
     let (asked, exchanged, granted) = (clients.clone(), clients.clone(), grants.clone());
+    let (registering, known) = (registered.clone(), registered.clone());
     let state: CloudState = Arc::new((base.clone(), issued.clone()));
     let protected = |State(state): State<CloudState>| async move {
         Json(json!({ "resource": format!("{}/mcp", state.0), "authorization_servers": [state.0] }))
@@ -615,6 +628,15 @@ async fn serve_cloud(pause: Duration, mode: Clients, expires_in: u64) -> Cloud {
             metadata.as_object_mut().unwrap().remove("registration_endpoint");
             metadata["token_endpoint_auth_methods_supported"] = json!(["client_secret_basic", "client_secret_post"]);
         }
+        match mode {
+            Clients::Secrets { listed: true, .. } => {
+                metadata["token_endpoint_auth_methods_supported"] = json!(["client_secret_post"]);
+            }
+            Clients::Secrets { listed: false, .. } => {
+                metadata.as_object_mut().unwrap().remove("token_endpoint_auth_methods_supported");
+            }
+            _ => {}
+        }
         Json(metadata)
     };
     let router = Router::new()
@@ -624,9 +646,27 @@ async fn serve_cloud(pause: Duration, mode: Clients, expires_in: u64) -> Cloud {
         .route("/.well-known/openid-configuration", get(metadata))
         .route(
             "/register",
-            post(|Json(mut body): Json<Value>| async move {
-                body["client_id"] = json!("client-1");
+            post(move |Json(mut body): Json<Value>| {
+                let method = body["token_endpoint_auth_method"].as_str().unwrap_or_default().to_string();
+                let refused = matches!(mode, Clients::Secrets { listed: true, .. }) && method == "none";
+                let mut registering = registering.lock().unwrap();
+                if !refused {
+                    registering.push(method);
+                }
+                let number = registering.len();
+                drop(registering);
+                async move {
+                if refused {
+                    return (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid_client_metadata" })));
+                }
+                body["client_id"] = json!(format!("client-{number}"));
+                if let Clients::Secrets { ends, .. } = mode {
+                    body["client_secret"] = json!(format!("secret-{number}"));
+                    body["client_secret_expires_at"] = json!(ends);
+                    body["token_endpoint_auth_method"] = json!("client_secret_post");
+                }
                 (StatusCode::CREATED, Json(body))
+                }
             }),
         )
         .route(
@@ -668,9 +708,17 @@ async fn serve_cloud(pause: Duration, mode: Clients, expires_in: u64) -> Cloud {
                 let grant = form.get("grant_type").cloned().unwrap_or_default();
                 exchanged.lock().unwrap().push(client.clone());
                 granted.lock().unwrap().push(format!("{grant} {client} {how}"));
+                // The client it registered, with its own secret in the body.
+                let number = client.strip_prefix("client-").and_then(|number| number.parse::<usize>().ok());
+                let ours = number.is_some_and(|number| (1..=known.lock().unwrap().len()).contains(&number))
+                    && secret == number.map(|number| format!("secret-{number}"))
+                    && how == "body";
                 async move {
                 tokio::time::sleep(pause).await;
                 if mode == Clients::Apps && !APPS.iter().any(|(id, kept)| *id == client && secret.as_deref() == Some(*kept)) {
+                    return (StatusCode::UNAUTHORIZED, Json(json!({ "error": "invalid_client" }))).into_response();
+                }
+                if matches!(mode, Clients::Secrets { .. }) && !ours {
                     return (StatusCode::UNAUTHORIZED, Json(json!({ "error": "invalid_client" }))).into_response();
                 }
                 let refresh = grant == "refresh_token" && form.get("refresh_token").map(String::as_str) == Some("refresh-1");
@@ -717,7 +765,7 @@ async fn serve_cloud(pause: Duration, mode: Clients, expires_in: u64) -> Cloud {
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
-    Cloud { base, issued, clients, grants }
+    Cloud { base, issued, clients, grants, registered }
 }
 
 /// DuoWave's sign-in exchange in miniature (docs/plans/connections/sign-in-exchange.md, Part 0) for one provider,

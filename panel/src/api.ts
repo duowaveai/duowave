@@ -683,7 +683,10 @@ export interface McpPreset {
     transport: 'stdio' | 'http';
     command?: string;
     args?: string[];
+    /** Its server's address; none where the card asks for the person's own (`address`). */
     url?: string;
+    /** It asks for the person's own address at the service or of the server they run, before «Подключить»: sent as `url`. */
+    address?: { title: string; placeholder: string; hint?: string };
     auth: 'none' | 'token' | 'oauth';
     fields: Array<{ name: string; title: string; secret: boolean; placeholder?: string; url?: string }>;
     /** Tools on at first sight: all, the read-only ones, these names. */
@@ -774,6 +777,8 @@ export interface McpServer {
     command?: string;
     args?: string[];
     url?: string;
+    /** The person's own address, where its card asked for one: a change goes as `url`. */
+    address?: string;
     auth: 'none' | 'token' | 'oauth';
     enabled: boolean;
     note: string;

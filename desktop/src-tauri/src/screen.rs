@@ -176,3 +176,18 @@ fn show(app: &AppHandle, windows: &[Window], port: u16) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A window that never activates the app takes the app down when it is closed (strip.rs, `never_activates`), and the
+    /// lists here and in floats.rs close every window whose name begins as theirs do.
+    #[test]
+    fn a_window_that_is_never_closed_is_in_no_list() {
+        for name in [crate::strip::LABEL, crate::pill::LABEL, crate::layer::LABEL] {
+            assert!(!name.starts_with(PREFIX), "{name}");
+            assert!(!name.starts_with(crate::floats::PREFIX), "{name}");
+        }
+    }
+}

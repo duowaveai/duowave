@@ -6,7 +6,8 @@
 //!
 //! The client is the first way that works (docs/plans/connections.md, §1 «Sign-in»): the hub registers itself (the
 //! one of an earlier sign-in at the same authorization server, a dynamic registration, or — at a server with no
-//! registration, ElevenLabs — DuoWave's client document on the site); DuoWave's app registered at the service, by
+//! registration, ElevenLabs — DuoWave's client document on the site; a service that gives the registered client a
+//! secret has it sealed too, `mcp:<id>:oauth:client`, for its refreshes); DuoWave's app registered at the service, by
 //! itself where it keeps no secret and through DuoWave's sign-in exchange where it does (decision 18, off until a
 //! release carries the exchange's address); or «Свой ключ», the person's own app at the service
 //! (`mcp:<id>:oauth:own_key`, sealed like the tokens).
@@ -53,6 +54,53 @@ pub fn signed_in(secrets: &SecretsService, server_id: &str) -> bool {
 /// Forgets a server's tokens: its client changed («Свой ключ» given or taken away), so they are no longer its.
 pub fn sign_out(secrets: &SecretsService, server_id: &str) -> Result<(), crate::platform::http::ApiError> {
     secrets.delete(&tokens_id(server_id))
+}
+
+/// Forgets a server's tokens and the client it registered: it is another server now (the person's own address changed).
+pub fn forget_sign_in(secrets: &SecretsService, server_id: &str) -> Result<(), crate::platform::http::ApiError> {
+    secrets.delete(&client_id(server_id))?;
+    sign_out(secrets, server_id)
+}
+
+fn client_id(server_id: &str) -> String {
+    format!("{}client", prefix(server_id))
+}
+
+/// A client the hub registered whose service gave it a secret, sealed (docs/plans/connections.md, «Open», 7). The
+/// tokens' store keeps the client's id only, and a service that takes no client without its secret (Make, Plane) then
+/// refused the refresh: the person signed in again each time the token ended.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Registered {
+    client_id: String,
+    client_secret: String,
+    /// How the service takes the secret: `client_secret_basic` or `client_secret_post`.
+    method: String,
+    /// The authorization server it was registered at, and the return it was registered with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    issuer: Option<String>,
+    callback: String,
+    /// When the secret ends, in seconds since 1970; none — never.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    expires_at: Option<u64>,
+}
+
+impl std::fmt::Debug for Registered {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Registered").field("client_id", &self.client_id).finish_non_exhaustive()
+    }
+}
+
+impl Registered {
+    /// The client a server registered at its last sign-in, if the service gave it a secret.
+    fn of(secrets: &SecretsService, server_id: &str) -> Option<Registered> {
+        serde_json::from_str(&secrets.get(&client_id(server_id))?).ok()
+    }
+
+    fn ended(&self) -> bool {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+        self.expires_at.is_some_and(|end| end <= now)
+    }
 }
 
 fn own_key_id(server_id: &str) -> String {
@@ -259,6 +307,29 @@ impl GatewayOAuthHttp {
             stop: build(reqwest::redirect::Policy::none())?,
         })
     }
+
+    async fn send(
+        &self,
+        client: &reqwest::Client,
+        request: axum::http::Request<Vec<u8>>,
+    ) -> Result<axum::http::Response<Vec<u8>>, OAuthHttpClientError> {
+        let request = reqwest::Request::try_from(request).map_err(|e| Box::new(e) as OAuthHttpClientError)?;
+        let response = client.execute(request).await.map_err(|e| Box::new(e) as OAuthHttpClientError)?;
+        let mut builder = axum::http::Response::builder().status(response.status()).version(response.version());
+        for (name, value) in response.headers() {
+            builder = builder.header(name, value);
+        }
+        let mut body = Vec::new();
+        let mut chunks = response.bytes_stream();
+        while let Some(chunk) = chunks.next().await {
+            let chunk = chunk.map_err(|e| Box::new(e) as OAuthHttpClientError)?;
+            if body.len() + chunk.len() > BODY_LIMIT {
+                return Err("the OAuth answer is too large".into());
+            }
+            body.extend_from_slice(&chunk);
+        }
+        builder.body(body).map_err(|e| Box::new(e) as OAuthHttpClientError)
+    }
 }
 
 impl OAuthHttpClient for GatewayOAuthHttp {
@@ -269,22 +340,7 @@ impl OAuthHttpClient for GatewayOAuthHttp {
                 OAuthHttpRedirectPolicy::Stop => &self.stop,
                 _ => &self.follow,
             };
-            let request = reqwest::Request::try_from(request).map_err(|e| Box::new(e) as OAuthHttpClientError)?;
-            let response = client.execute(request).await.map_err(|e| Box::new(e) as OAuthHttpClientError)?;
-            let mut builder = axum::http::Response::builder().status(response.status()).version(response.version());
-            for (name, value) in response.headers() {
-                builder = builder.header(name, value);
-            }
-            let mut body = Vec::new();
-            let mut chunks = response.bytes_stream();
-            while let Some(chunk) = chunks.next().await {
-                let chunk = chunk.map_err(|e| Box::new(e) as OAuthHttpClientError)?;
-                if body.len() + chunk.len() > BODY_LIMIT {
-                    return Err("the OAuth answer is too large".into());
-                }
-                body.extend_from_slice(&chunk);
-            }
-            builder.body(body).map_err(|e| Box::new(e) as OAuthHttpClientError)
+            self.send(client, request).await
         })
     }
 }
@@ -326,13 +382,32 @@ impl OAuthLink {
             }
             Way::Itself | Way::Ours { .. } | Way::OwnKey(_) => {}
         }
+        // The store keeps the client id, never a secret: the secret of the client the tokens were given to, the person's
+        // app or the one the hub registered, goes with each refresh.
+        let signed = SealedCredentials::new(self.secrets.clone(), &self.server_id).read().map(|kept| kept.client_id);
+        let secret = match &self.way {
+            Way::OwnKey(OwnKeyValue { client_id, client_secret: Some(secret), .. }) => {
+                Some((client_id.clone(), secret.clone()))
+            }
+            Way::Itself => match Registered::of(&self.secrets, &self.server_id) {
+                Some(kept) if signed.as_deref() == Some(kept.client_id.as_str()) => {
+                    // Its secret has ended: no refresh would pass, the hub registers again at the next sign-in.
+                    if kept.ended() {
+                        return Err(AuthError::AuthorizationRequired);
+                    }
+                    let resolution = manager.resolve_metadata().await?;
+                    manager.set_metadata(taking_the_secret(resolution.metadata, &kept.method));
+                    Some((kept.client_id, kept.client_secret))
+                }
+                _ => None,
+            },
+            _ => None,
+        };
         if !manager.initialize_from_store().await? {
             return Err(AuthError::AuthorizationRequired);
         }
-        // The store keeps the client id, never a secret: the person's app's secret goes with each refresh.
-        if let Way::OwnKey(OwnKeyValue { client_id, client_secret: Some(secret), .. }) = &self.way {
-            manager
-                .configure_client(OAuthClientConfig::new(client_id.clone(), url).with_client_secret(secret.clone()))?;
+        if let Some((client_id, secret)) = secret {
+            manager.configure_client(OAuthClientConfig::new(client_id, url).with_client_secret(secret))?;
         }
         Ok(AuthClient::new(crate::utils::http::client(), manager))
     }
@@ -352,13 +427,145 @@ pub struct PendingLogin {
     pub state: String,
     /// How it signs in.
     pub way: Way,
+    /// The client registered for this sign-in, to be sealed when it is finished: with its secret, or one without (the
+    /// secret kept before is no longer its). None — nothing was registered.
+    registered: Option<Option<Registered>>,
+    secrets: Arc<SecretsService>,
+    server_id: String,
 }
 
 impl PendingLogin {
-    /// The code exchanged for tokens (the SDK checks the issuer the return names); the tokens are sealed.
+    /// The code exchanged for tokens (the SDK checks the issuer the return names); the tokens are sealed. The client's
+    /// secret first: tokens whose client lost its secret could not be refreshed.
     pub async fn finish(&self, code: &str, state: &str, issuer: Option<&str>) -> Result<(), AuthError> {
+        match &self.registered {
+            Some(Some(client)) => {
+                let text = serde_json::to_string(client).map_err(store_error)?;
+                self.secrets.set(&client_id(&self.server_id), Some(&text)).map_err(store_error)?;
+            }
+            Some(None) => self.secrets.delete(&client_id(&self.server_id)).map_err(store_error)?,
+            None => {}
+        }
         self.session.handle_callback_with_issuer(code, state, issuer).await.map(|_| ())
     }
+}
+
+/// How a token endpoint takes its clients.
+const METHODS: &str = "token_endpoint_auth_methods_supported";
+const PUBLIC: &str = "none";
+const BASIC: &str = "client_secret_basic";
+const POST: &str = "client_secret_post";
+
+/// The way to send a secret to this service: as the SDK picks it, Basic unless only the body is listed.
+fn secret_method(metadata: &AuthorizationMetadata) -> &'static str {
+    let listed = metadata.additional_fields.get(METHODS).and_then(serde_json::Value::as_array);
+    let lists = |method: &str| listed.is_some_and(|all| all.iter().any(|one| one.as_str() == Some(method)));
+    if lists(POST) && !lists(BASIC) {
+        POST
+    } else {
+        BASIC
+    }
+}
+
+/// Whether the service takes a client with no secret: it says so, or says nothing.
+fn takes_public(metadata: &AuthorizationMetadata) -> bool {
+    let listed = metadata.additional_fields.get(METHODS).and_then(serde_json::Value::as_array);
+    listed.is_none_or(|all| all.iter().any(|one| one.as_str() == Some(PUBLIC)))
+}
+
+/// The metadata with the one way this client sends its secret, so the SDK sends it so.
+fn taking_the_secret(mut metadata: AuthorizationMetadata, method: &str) -> AuthorizationMetadata {
+    metadata.additional_fields.insert(METHODS.into(), serde_json::json!([method]));
+    metadata
+}
+
+/// The scopes a sign-in asks, as the SDK picks them: the card's, else the ones the server names; with the lasting access
+/// where the service has it. A client is registered for the same ones.
+fn scopes_asked(manager: &AuthorizationManager, metadata: &AuthorizationMetadata, card: &[String]) -> Vec<String> {
+    const LASTING: &str = "offline_access";
+    if card.is_empty() {
+        return manager.select_scopes(None, &[]);
+    }
+    let mut scopes = card.to_vec();
+    let has = |list: &[String]| list.iter().any(|scope| scope == LASTING);
+    if !has(&scopes) && metadata.scopes_supported.as_deref().is_some_and(has) {
+        scopes.push(LASTING.to_string());
+    }
+    scopes
+}
+
+/// What a registration gave: the client, and its secret where the service gave one.
+struct Client {
+    id: String,
+    /// The secret, how the service takes it, and when it ends.
+    secret: Option<(String, String, Option<u64>)>,
+}
+
+/// Registers the hub at an authorization server (RFC 7591) as a public client; where it lists only clients with a
+/// secret, as one with a secret, and as a public one if it refuses that (it may give a secret all the same). The SDK
+/// asks for a public client only and hands no secret over, so this request is the hub's own.
+async fn register(
+    metadata: &AuthorizationMetadata,
+    endpoint: &str,
+    callback: &str,
+    scopes: &[String],
+) -> Result<Client, AuthError> {
+    let http = GatewayOAuthHttp::new()?;
+    let with_secret = secret_method(metadata);
+    if takes_public(metadata) {
+        return register_as(&http, endpoint, callback, scopes, PUBLIC, with_secret).await;
+    }
+    match register_as(&http, endpoint, callback, scopes, with_secret, with_secret).await {
+        Ok(client) => Ok(client),
+        Err(_) => register_as(&http, endpoint, callback, scopes, PUBLIC, with_secret).await,
+    }
+}
+
+async fn register_as(
+    http: &GatewayOAuthHttp,
+    endpoint: &str,
+    callback: &str,
+    scopes: &[String],
+    method: &str,
+    with_secret: &str,
+) -> Result<Client, AuthError> {
+    let failed = |error: String| AuthError::RegistrationFailed(error);
+    let mut body = serde_json::json!({
+        "client_name": CLIENT_NAME,
+        "redirect_uris": [callback],
+        "grant_types": ["authorization_code", "refresh_token"],
+        "token_endpoint_auth_method": method,
+        "response_types": ["code"],
+        "application_type": "native",
+    });
+    if !scopes.is_empty() {
+        body["scope"] = serde_json::json!(scopes.join(" "));
+    }
+    let request = axum::http::Request::builder()
+        .method("POST")
+        .uri(endpoint)
+        .header(axum::http::header::CONTENT_TYPE, "application/json")
+        .header(axum::http::header::ACCEPT, "application/json")
+        .body(body.to_string().into_bytes())
+        .map_err(|error| failed(error.to_string()))?;
+    let answer = http.send(&http.follow, request).await.map_err(|error| failed(error.to_string()))?;
+    if !answer.status().is_success() {
+        let said: String = String::from_utf8_lossy(answer.body()).chars().take(300).collect();
+        return Err(failed(format!("HTTP {}: {said}", answer.status())));
+    }
+    let given: serde_json::Value =
+        serde_json::from_slice(answer.body()).map_err(|error| failed(format!("the answer: {error}")))?;
+    let text = |key: &str| given.get(key).and_then(serde_json::Value::as_str).filter(|text| !text.is_empty());
+    let id = text("client_id").ok_or_else(|| failed("no client_id".into()))?.to_string();
+    let secret = text("client_secret").map(|secret| {
+        // As the service says it takes this client's secret, else as asked, else as it takes any.
+        let said = text("token_endpoint_auth_method").unwrap_or(method);
+        let how = if [BASIC, POST].contains(&said) { said } else { with_secret };
+        // 0 — the secret never ends.
+        let ends = given.get("client_secret_expires_at").and_then(serde_json::Value::as_u64).filter(|end| *end > 0);
+        (secret.to_string(), how.to_string(), ends)
+    });
+    Ok(Client { id, secret })
 }
 
 /// Starts signing in to a server by address: discovery (seeded by the server's 401 challenge when there is one),
@@ -384,9 +591,6 @@ pub async fn start_login(
     let mut manager = manager(url, server_id, secrets).await?;
     let resolution = manager.resolve_metadata_from_challenge(challenge).await?;
     let issuer = resolution.metadata.issuer.clone();
-    // The document only where there is no registration: a server with both keeps the registered client it had, and a
-    // gateway on another port (whose return the document does not list) still signs in there.
-    let registers = resolution.metadata.registration_endpoint.is_some();
     let (metadata, callback) = match &way {
         Way::Exchange { provider, .. } => {
             let back = provider
@@ -397,9 +601,11 @@ pub async fn start_login(
         Way::Gone => return Err(AuthError::AuthorizationFailed("the way it signed in with is gone".into())),
         Way::Itself | Way::Ours { .. } | Way::OwnKey(_) => (resolution.metadata, callback.to_string()),
     };
-    manager.set_metadata(metadata);
+    let endpoint = metadata.registration_endpoint.clone();
+    manager.set_metadata(metadata.clone());
     let mut request =
         AuthorizationRequest::new(&callback).with_client_name(CLIENT_NAME).with_application_type("native");
+    let mut registered = None;
     if let Some(challenge) = challenge {
         request = request.with_challenge(challenge);
     }
@@ -408,12 +614,41 @@ pub async fn start_login(
     }
     match &way {
         Way::Itself => {
-            if !registers {
-                request = request.with_client_metadata_url(CLIENT_METADATA_URL);
-            }
-            let earlier = SealedCredentials::new(secrets.clone(), server_id).read();
-            if let Some(earlier) = earlier.filter(|earlier| earlier.issuer.is_some() && earlier.issuer == issuer) {
-                request = request.with_preregistered_client(earlier.client_id);
+            let same = |at: &Option<String>| at.is_some() && *at == issuer;
+            let kept = Registered::of(secrets, server_id)
+                .filter(|kept| same(&kept.issuer) && kept.callback == callback && !kept.ended());
+            // The client of an earlier sign-in, unless this service takes only clients with a secret and none is kept
+            // (a sign-in of a hub that did not keep it).
+            let earlier = SealedCredentials::new(secrets.clone(), server_id)
+                .read()
+                .filter(|earlier| same(&earlier.issuer) && takes_public(&metadata));
+            match (kept, earlier, endpoint) {
+                (Some(kept), _, _) => {
+                    manager.set_metadata(taking_the_secret(metadata, &kept.method));
+                    request = request.with_preregistered_client(kept.client_id).with_client_secret(kept.client_secret);
+                }
+                (None, Some(earlier), _) => request = request.with_preregistered_client(earlier.client_id),
+                (None, None, Some(endpoint)) => {
+                    let scopes = scopes_asked(&manager, &metadata, asked.scopes);
+                    let client = register(&metadata, &endpoint, &callback, &scopes).await?;
+                    request = request.with_scopes(scopes).with_preregistered_client(client.id.clone());
+                    let sealed = client.secret.map(|(secret, method, expires_at)| Registered {
+                        client_id: client.id,
+                        client_secret: secret,
+                        method,
+                        issuer: issuer.clone(),
+                        callback: callback.clone(),
+                        expires_at,
+                    });
+                    if let Some(sealed) = &sealed {
+                        manager.set_metadata(taking_the_secret(metadata, &sealed.method));
+                        request = request.with_client_secret(sealed.client_secret.clone());
+                    }
+                    registered = Some(sealed);
+                }
+                // The document only where there is no registration: a gateway on another port (whose return the
+                // document does not list) still signs in at a server with both.
+                (None, None, None) => request = request.with_client_metadata_url(CLIENT_METADATA_URL),
             }
         }
         Way::Ours { client_id } | Way::Exchange { client_id, .. } => {
@@ -450,7 +685,15 @@ pub async fn start_login(
     } else {
         page
     };
-    Ok(PendingLogin { session, url: page, state, way })
+    Ok(PendingLogin {
+        session,
+        url: page,
+        state,
+        way,
+        registered,
+        secrets: secrets.clone(),
+        server_id: server_id.to_string(),
+    })
 }
 
 #[cfg(test)]
@@ -653,6 +896,110 @@ mod tests {
             "{grants:?}"
         );
         s.mcp.shutdown().await;
+    }
+
+    /// Adds a cloud by its address and signs in as the person does: the server's id.
+    async fn signed_in_to(s: &crate::mcp::mcp_service::tests::Setup, cloud: &fixtures::Cloud) -> String {
+        let given =
+            json!({ "transport": "http", "title": "Cloud", "url": format!("{}/mcp", cloud.base), "auth": "oauth" });
+        let server = s.mcp.add(&input(given), None).unwrap();
+        until("«Войти»", || state(&s.mcp, &server.id).state == ServerState::Login, Duration::from_secs(5)).await;
+        sign_in(s, &server.id).await;
+        server.id
+    }
+
+    async fn sign_in(s: &crate::mcp::mcp_service::tests::Setup, id: &str) {
+        let url = s.mcp.login_as(id, true).await.unwrap().url.expect("the service's page");
+        assert!(!url.contains("secret-"), "the secret never goes to the browser");
+        let (query, _) = browse_back(&url).await;
+        s.mcp.complete_login(&query, None).await.unwrap();
+        ready(&s.mcp, id).await;
+    }
+
+    /// docs/plans/connections.md, «Open», 7: Make and Plane register the hub, give it a secret and take no request
+    /// without it. The hub kept the client's id alone, so the first refresh was refused and the person signed in again.
+    #[tokio::test]
+    async fn keeps_the_secret_a_registration_gives_and_refreshes_with_it() {
+        // The service lists that it takes only clients with a secret, or says nothing and gives one all the same.
+        for (listed, asked) in [(true, "client_secret_post"), (false, "none")] {
+            let cloud = fixtures::cloud_giving_secrets(listed, 0, 1).await;
+            let s = setup();
+            let id = signed_in_to(&s, &cloud).await;
+            assert_eq!(cloud.registered.lock().unwrap().as_slice(), [asked]);
+            // The token lives a second: the connection refreshes it, also after a restart of the hub (a new link).
+            s.mcp.reconnect(&id).await.unwrap();
+            ready(&s.mcp, &id).await;
+            let grants = cloud.grants.lock().unwrap().clone();
+            assert_eq!(grants[0], "authorization_code client-1 body");
+            assert!(grants.len() > 1 && grants[1..].iter().all(|grant| grant == "refresh_token client-1 body"));
+            // Kept sealed: in no view, and gone with the server.
+            assert!(!serde_json::to_string(&s.mcp.view()).unwrap().contains("secret-1"));
+            // «Войти заново» uses the client it has.
+            sign_in(&s, &id).await;
+            assert_eq!(cloud.registered.lock().unwrap().len(), 1);
+            s.mcp.remove(&id, None).await.unwrap();
+            assert!(s.secrets.ids(&prefix(&id)).is_empty());
+            s.mcp.shutdown().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_client_whose_secret_was_not_kept_or_has_ended_is_registered_again() {
+        let cloud = fixtures::cloud_giving_secrets(true, 0, 3600).await;
+        let s = setup();
+        let id = signed_in_to(&s, &cloud).await;
+        // As a hub of before left it: the tokens and the client's id, no secret.
+        s.secrets.delete(&client_id(&id)).unwrap();
+        sign_in(&s, &id).await;
+        assert_eq!(cloud.grants.lock().unwrap().last().unwrap(), "authorization_code client-2 body");
+        // Its secret ends: the server waits for «Войти» and does not try a refresh it cannot pass.
+        let mut kept = Registered::of(&s.secrets, &id).unwrap();
+        assert_eq!((kept.client_id.as_str(), kept.method.as_str(), kept.expires_at), ("client-2", POST, None));
+        kept.expires_at = Some(1);
+        s.secrets.set(&client_id(&id), Some(&serde_json::to_string(&kept).unwrap())).unwrap();
+        s.mcp.reconnect(&id).await.unwrap();
+        assert_eq!(state(&s.mcp, &id).state, ServerState::Login);
+        sign_in(&s, &id).await;
+        assert_eq!(cloud.grants.lock().unwrap().last().unwrap(), "authorization_code client-3 body");
+        s.mcp.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_public_client_stays_one_and_keeps_no_secret() {
+        let cloud = fixtures::cloud().await;
+        let s = setup();
+        let id = signed_in_to(&s, &cloud).await;
+        sign_in(&s, &id).await;
+        assert_eq!(cloud.registered.lock().unwrap().as_slice(), ["none"], "the client of the first sign-in");
+        assert!(Registered::of(&s.secrets, &id).is_none());
+        let grants = cloud.grants.lock().unwrap().clone();
+        assert!(grants.iter().all(|grant| grant == "authorization_code client-1 none"), "{grants:?}");
+        s.mcp.shutdown().await;
+    }
+
+    #[test]
+    fn sends_a_secret_the_way_the_service_takes_it() {
+        let read = |methods: serde_json::Value| -> AuthorizationMetadata {
+            let mut metadata = json!({
+                "issuer": "https://a.example", "authorization_endpoint": "https://a.example/authorize",
+                "token_endpoint": "https://a.example/token"
+            });
+            if !methods.is_null() {
+                metadata[METHODS] = methods;
+            }
+            serde_json::from_value(metadata).unwrap()
+        };
+        for (methods, public, how) in [
+            (json!(null), true, BASIC),
+            (json!(["none"]), true, BASIC),
+            (json!(["client_secret_post"]), false, POST),
+            (json!(["client_secret_post", "none"]), true, POST),
+            (json!(["client_secret_basic", "client_secret_post"]), false, BASIC),
+            (json!(["private_key_jwt"]), false, BASIC),
+        ] {
+            let metadata = read(methods.clone());
+            assert_eq!((takes_public(&metadata), secret_method(&metadata)), (public, how), "{methods}");
+        }
     }
 
     #[tokio::test]

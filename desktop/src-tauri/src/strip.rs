@@ -38,7 +38,7 @@ use tauri_plugin_global_shortcut::{Code, Shortcut};
 
 use crate::engine::Gateway;
 
-const LABEL: &str = "voice-strip";
+pub(crate) const LABEL: &str = "voice-strip";
 /// DuoWave's own window (main.rs `WINDOW`): while it is in front, the strip is not needed.
 const MAIN: &str = "main";
 /// The window's one size (CSS px): the largest box the page may ask for (`Fit::MAX`), never wider than the screen.
@@ -400,6 +400,11 @@ fn window(app: &AppHandle, port: u16) -> Option<tauri::WebviewWindow> {
 /// the main window, and the non-activating style is set (the technique of tauri-nspanel). Only when NSPanel keeps no
 /// instance data of its own beyond NSWindow's, which is what makes the swap safe; otherwise it is left as it is and
 /// false comes back. Called once, on the main thread, before the window is shown.
+///
+/// Such a window is hidden, never closed. By the time of the swap WebKit already watches it, so its class is AppKit's
+/// own watching one (`NSKVONotifying_TaoWindow`), and the swap takes that away: when the window goes, NSWindow's
+/// `dealloc` raises an Objective-C exception, which Rust cannot catch, and the app aborts (23.12, while an update was
+/// being installed: screen.rs took the layer's window for one of its own).
 #[cfg(target_os = "macos")]
 pub(crate) fn never_activates(window: &tauri::WebviewWindow) -> bool {
     use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
@@ -756,6 +761,8 @@ pub fn follow(app: &AppHandle) {
             seen = now;
             let mine = generation.fetch_add(1, Ordering::SeqCst) + 1;
             hide(&app);
+            // The gateway stopped in the middle of a work: its layer must not stay over the screen.
+            crate::layer::put_away(&app);
             let Some(core) = core else { continue };
             let port = gateway.status().port;
             let settings = core.settings.clone();

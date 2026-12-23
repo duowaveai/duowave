@@ -239,9 +239,21 @@ docker run --rm --network none -v "$PWD:/r:ro" busybox:1.36 sh /r/station-client
 
 ## Пакет YAM: шлюз на самой колонке
 
-Для тех, у кого на колонке стоит [YAM 0.2](https://hackalice.me/start/packages/): пакет `duowave/gateway`, пока для
-Станции Лайт 2 (`plum`), в реестре [repo.yse.wtf](https://repo.yse.wtf/) (тот же файл
-`duowave-gateway-<версия>-plum.yampkg` лежит и в [выпуске](https://github.com/duowaveai/duowave/releases/latest)).
+Для тех, у кого на колонке стоит [YAM 0.2](https://hackalice.me/start/packages/): пакет `duowave/gateway` в реестре
+[repo.yse.wtf](https://repo.yse.wtf/) (те же файлы `duowave-gateway-<версия>-<модель>.yampkg` лежат и в
+[выпуске](https://github.com/duowaveai/duowave/releases/latest)). Модели:
+
+| Станция | Имя в YAM | Как проверено |
+|---|---|---|
+| Лайт 2 | `plum` | на колонке |
+| Мини 2 | `yandexmini_2` | на колонке; скрипты в эмуляторе |
+| Лайт, Мини, Станция 2 | `yandexmicro`, `yandexmini`, `yandexmidi` | скрипты в эмуляторе |
+| Миди | `cucumber` | голос колонки в шлюз на сервере |
+| Мини 3, Мини 3 Про, Станция 3 | `bergamot`, `pickle`, `orion` | только по описанию прошивок |
+
+**Мини 3 Про:** на прошивке `0.369.1.50` после перезагрузки остаётся только `/data`, скрипт загрузки пропадает, и
+колонка снова обычная Алиса, пока не выполнить `duowave gateway install`. На `factory-12` он остаётся.
+
 Старого `.yap` для `yse` больше нет: реестр yapkg новые пакеты не принимает, YAM 0.1 не поддерживается.
 
 ```sh
@@ -290,7 +302,7 @@ duowave/gateway@<версия>`): пульт так и пишет.
 
 ```sh
 YAM_PROFILES=../yam/platforms YAM_PUBLISH=../yam/target/release/yam-publish \
-  station-client/yam/build.sh             # dist-station/duowave-gateway-<версия>-plum.yampkg
+  station-client/yam/build.sh             # dist-station/duowave-gateway-<версия>-<модель>.yampkg, по одному на модель
 ../yam/target/release/yam --profiles ../yam/platforms --platform plum --root /tmp/duowave-yam install --yes dist-station/duowave-gateway-*-plum.yampkg
 ../yam/target/release/yam --profiles ../yam/platforms --platform plum --root /tmp/duowave-yam doctor
 ```

@@ -24,6 +24,7 @@ pub mod for_systems;
 pub mod home_line;
 /// The picture an item's page names for itself, for an agent's card (docs/plans/own-agent/result-cards.md).
 pub mod link_pictures;
+pub mod mcp_address;
 pub mod mcp_background;
 pub mod mcp_cards;
 pub mod mcp_connection;

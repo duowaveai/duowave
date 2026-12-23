@@ -11,7 +11,7 @@ use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, Url, WebviewUrl, 
 
 use crate::engine::Gateway;
 
-const LABEL: &str = "dictation-pill";
+pub(crate) const LABEL: &str = "dictation-pill";
 /// The window's size in CSS px: the pill and a little room for its shadow.
 const SIZE: (f64, f64) = (360.0, 64.0);
 /// The gap between the menu bar (or the notch) and the pill.

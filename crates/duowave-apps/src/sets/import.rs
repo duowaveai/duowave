@@ -15,13 +15,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
 
 use super::{Connector, OwnServer, SetList, WorksWith, MAX_CARDS, MAX_CONNECTORS, MAX_SERVERS, MAX_WORKS_WITH, SKILLS};
 use crate::agent_skills::{self, DESCRIPTION_MAX, SKILL_MD};
-use crate::mcp::mcp_cards::Cards;
+use crate::mcp::mcp_cards::{Card, Cards};
 use crate::platform::http::ApiError;
 
 /// GitHub's API, where a link's branch becomes its commit.
@@ -656,11 +657,13 @@ fn connectors_of(text: &str) -> Vec<Connector> {
 
 /// Our category for a plugin's word for a kind of service; `other` when none fits.
 pub fn category_of(words: &str) -> &'static str {
-    const MAP: [(&str, &str); 43] = [
+    const MAP: [(&str, &str); 45] = [
         // Where the cards of such services are; before the shorter words in them («email»).
         ("email marketing", "sales"),
         ("marketing automation", "sales"),
-        ("product analytics", "code"),
+        ("marketing analytics", "sales"),
+        ("analytics", "code"),
+        ("warehouse", "code"),
         ("support platform", "chat"),
         ("user feedback", "chat"),
         ("project tracker", "tasks"),
@@ -754,14 +757,16 @@ fn servers_of(
     }
 }
 
+/// The card at a server's address, a `/` at its end or not.
+pub fn card_at<'a>(cards: &'a Cards, url: &str) -> Option<&'a Arc<Card>> {
+    let wanted = plain_address(url)?;
+    cards.all().iter().find(|card| card.body.url.as_deref().and_then(plain_address).as_ref() == Some(&wanted))
+}
+
 /// The card for a plugin's server: one at the same address, else a DuoWave card by the server's name.
 fn card_for(cards: &Cards, name: &str, url: Option<&str>) -> Option<(String, String)> {
-    if let Some(wanted) = url.and_then(plain_address) {
-        let same =
-            cards.all().iter().find(|card| card.body.url.as_deref().and_then(plain_address) == Some(wanted.clone()));
-        if let Some(card) = same {
-            return Some((card.id.clone(), card.category().to_string()));
-        }
+    if let Some(card) = url.and_then(|url| card_at(cards, url)) {
+        return Some((card.id.clone(), card.category().to_string()));
     }
     let key = squash(name);
     if key.is_empty() {
@@ -1181,6 +1186,8 @@ mod tests {
             ("email marketing", "sales"),
             ("SEO", "sales"),
             ("product analytics", "code"),
+            ("marketing analytics", "sales"),
+            ("data warehouse", "code"),
             ("support platform", "chat"),
             ("HRIS", "other"),
         ] {

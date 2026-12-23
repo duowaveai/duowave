@@ -124,8 +124,9 @@ export function useMcpView(): McpRead {
 /** Text to compare: lower case, «ё» as «е». */
 const plain = (text: string): string => text.toLocaleLowerCase().replace(/ё/g, 'е');
 
-const cardMatches = (card: McpPreset, words: string): boolean =>
-    !words || plain(`${card.title} ${card.description} ${tr.mcp.categories[card.category] ?? ''}`).includes(words);
+/** Whether the search finds a card: by its name, its words or its category. */
+export const cardMatches = (card: McpPreset, query: string): boolean =>
+    plain(`${card.title} ${card.description} ${tr.mcp.categories[card.category] ?? ''}`).includes(plain(query.trim()));
 
 /** What a card asks before it works, in the scheme's small words: who signed it, how it signs in, a key, a computer. */
 function cardMarks(card: McpPreset): string {
@@ -206,7 +207,7 @@ export function ConnectionsShelf({ mcp, query, preview, onAll }: { mcp: McpRead;
     }
     const words = plain(query.trim());
     const serverOf = (card: McpPreset) => view.servers.find((server) => server.preset === card.id);
-    const cards = [...view.presets].sort((a, b) => a.order - b.order).filter((card) => cardMatches(card, words));
+    const cards = [...view.presets].sort((a, b) => a.order - b.order).filter((card) => cardMatches(card, query));
     const added = (server?: McpServer) => {
         setAdding(null);
         mcp.reread();

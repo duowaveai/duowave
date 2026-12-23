@@ -1,5 +1,5 @@
 // The layer over the screen while «Управление экраном» acts (docs/plans/touch-ux.md, items 2 and 7): the app's window
-// `screen-layer` (desktop/src-tauri/src/layer.rs) shows this page. The app tells it what to show (`duowave-layer`): a
+// `touch-layer` (desktop/src-tauri/src/layer.rs) shows this page. The app tells it what to show (`duowave-layer`): a
 // dot of the work's state above and right of the pointer (16.12, the owner: no mark there, it was in the way), or
 // «Покажи»'s marks. The step's words and the questions stand in the pill (16.12, the owner: the words were cut off by the pointer,
 // and the question in place was the pill's twin).

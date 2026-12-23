@@ -3,10 +3,26 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
-## Unreleased
+## 0.42.0 — 23.12.2026
 
+- **Connect a service that has your company's own address, or one on your own server.** Metabase, n8n and Outline in the
+  cloud or on your server, Databricks, Snowflake and BambooHR ask for your address before "Connect". Paste it from the
+  browser's address bar. Another site's address is not taken, so your sign-in goes only to that service. The address can
+  be changed later in the connection's settings.
+- **Services that forgot you stay signed in.** Make, Plane and Krisp give an app a secret when it registers, and DuoWave
+  did not keep it: you signed in again each time the sign-in ran out. It is now kept sealed with the sign-in. Coda signs
+  in the usual way too, with no token to copy, and Outreach, ZoomInfo and Gusto connect.
+- **A set shows a service's card once there is one.** A set made before a service had a card offered it as "Your own
+  server". It now offers the card, with its sign-in and its list of what the agent may do.
+- **The YAM package is for nine speakers.** `duowave/gateway` was for the Station Lite 2 alone; it now installs on the
+  Lite, Mini, Mini 2, Mini 3, Mini 3 Pro, Station 2, Midi and Station 3 too. A Mini 3 Pro on firmware 0.369.1.50 forgets
+  the start script at a reboot and is the usual Alice until `duowave gateway install`.
+- **MagicPlace no longer says "Nothing found" under a connection it has found.**
 - **Windows: DuoWave's small windows leave the keys where they are.** When the pill, the island or ScreenWave's ring
   appeared, the program you were typing in could lose the keyboard for a moment, and a menu open in it could close.
+- **Mac: DuoWave no longer quits by itself after ScreenWave has worked.** Once ScreenWave had acted on the screen, the app
+  could close with "quit unexpectedly" when it installed an update, when it was restarted from the panel, or when a
+  photo or a video opened on the computer's screen. An update cut short this way had to be started again.
 
 ## 0.41.0 — 23.12.2026
 

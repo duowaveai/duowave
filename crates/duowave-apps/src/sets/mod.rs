@@ -495,21 +495,19 @@ impl SetsService {
             })
             .collect();
         let connected = self.mcp.connected();
-        let works_with = list
-            .works_with
-            .iter()
+        let (works_with, servers) = self.offers(list);
+        let works_with = works_with
+            .into_iter()
             .map(|works| SetWorks {
-                category: works.category.clone(),
-                cards: works.cards.clone(),
                 connected: connected
                     .iter()
                     .filter(|one| one.category == works.category)
                     .map(|one| json!({ "id": one.server, "title": one.title, "agents": one.agents }))
                     .collect(),
+                category: works.category,
+                cards: works.cards,
             })
             .collect();
-        let on_station = self.host.on_station();
-        let servers = list.servers.iter().filter(|server| server.url.is_some() || !on_station).cloned().collect();
         SetView {
             id: id.clone(),
             version: package.version(),
@@ -526,6 +524,29 @@ impl SetsService {
         }
     }
 
+    /// What a set offers here: its «работает с», and its «Свой сервер» offers. An offer whose service has a card on
+    /// this hub by now is that card, in the card's category: the set may be older than the card.
+    fn offers(&self, list: &SetList) -> (Vec<WorksWith>, Vec<OwnServer>) {
+        let on_station = self.host.on_station();
+        let cards = self.mcp.cards();
+        let mut works_with = list.works_with.clone();
+        let mut servers = Vec::new();
+        for server in list.servers.iter().filter(|server| server.url.is_some() || !on_station) {
+            let Some(card) = server.url.as_deref().and_then(|url| import::card_at(&cards, url)) else {
+                servers.push(server.clone());
+                continue;
+            };
+            match works_with.iter_mut().find(|works| works.category == card.category()) {
+                Some(works) if works.cards.contains(&card.id) => {}
+                Some(works) => works.cards.push(card.id.clone()),
+                None => {
+                    works_with.push(WorksWith { category: card.category().to_string(), cards: vec![card.id.clone()] })
+                }
+            }
+        }
+        (works_with, servers)
+    }
+
     /// Whether another set of this home names this member: its apps, or a card of its «работает с».
     fn named_elsewhere(&self, set: &str, member: &Member) -> Option<String> {
         let card = (member.kind == "connection").then(|| self.mcp.card_of(&member.id)).flatten();
@@ -535,7 +556,9 @@ impl SetsService {
             }
             let names = match member.kind.as_str() {
                 "app" => list.apps.contains(&member.id),
-                _ => card.as_ref().is_some_and(|card| list.works_with.iter().any(|works| works.cards.contains(card))),
+                _ => card
+                    .as_ref()
+                    .is_some_and(|card| self.offers(&list).0.iter().any(|works| works.cards.contains(card))),
             };
             names.then(|| package.manifest.title.clone())
         })
@@ -578,9 +601,10 @@ impl SetsService {
             }
         }
         // And the connections of its kinds of services that it did not bring.
+        let (works_with, _) = self.offers(&list);
         for one in self.mcp.connected() {
             let card = self.mcp.card_of(&one.server);
-            let named = list.works_with.iter().any(|works| {
+            let named = works_with.iter().any(|works| {
                 works.category == one.category || card.as_ref().is_some_and(|card| works.cards.contains(card))
             });
             let member = Member { kind: "connection".into(), id: one.server.clone() };
@@ -671,7 +695,7 @@ impl SetsService {
                     })
                 });
                 offered
-                    || list.works_with.iter().any(|works| {
+                    || self.offers(&list).0.iter().any(|works| {
                         card.as_ref().is_some_and(|card| works.cards.contains(card))
                             || category.as_deref() == Some(works.category.as_str())
                     })
@@ -963,6 +987,39 @@ Find the account in ~~CRM and the last notes in ~~notes. Never in ~~chat.\n";
         assert!(s.mcp.title_of(&added.id).is_none(), "the connection it brought went too");
         assert!(s.mcp.title_of(&deals.id).is_none() && s.mcp.title_of(&quiet.id).is_some());
         assert!(sets.list().is_empty());
+        s.mcp.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn an_offer_whose_service_has_a_card_by_now_is_that_card() {
+        let site = site().await;
+        let manifest = set_manifest();
+        site.publish(&[(manifest.clone(), set_archive(&manifest)), character("arthur"), character("bublik")]);
+        let fx = fixture(FeedSource::Url(site.url.clone()), Placement::Pc);
+        let s = setup();
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(Db::open(Some(dir.path())).unwrap());
+        let sets = SetsService::new(db, fx.host.clone(), fx.catalog.clone(), s.mcp.clone());
+        fx.catalog.install(SET, None, false, None).await.unwrap();
+        let view = &sets.list()[0];
+        assert_eq!((view.servers.len(), view.works_with.len()), (1, 1), "no card for it: the person's own server");
+
+        // The same address, written with a slash at its end.
+        let deals = json!({ "id": "p-0123456789cd", "version": "1.0.0", "title": "Сделки", "description": "Сделки",
+            "connection": { "transport": "http", "url": "http://127.0.0.1:9/deals/", "category": "sales" } });
+        let card = Card::read(&deals, Source::Main { signed: true }).unwrap();
+        s.mcp.set_catalog_cards(Arc::new(move || vec![card.clone()]));
+        let view = &sets.list()[0];
+        assert!(view.servers.is_empty(), "{:?}", view.servers);
+        let works: Vec<_> =
+            view.works_with.iter().map(|works| (works.category.as_str(), works.cards.clone())).collect();
+        assert_eq!(
+            works,
+            [("notes", vec!["p-0123456789ab".to_string()]), ("sales", vec!["p-0123456789cd".to_string()])]
+        );
+        let added = s.mcp.add(&input(json!({ "preset": "p-0123456789cd" })), None).unwrap();
+        assert!(sets.brought(SET, "connection", &added.id, None).unwrap().brought);
+        assert_eq!(sets.removal(SET).unwrap().goes[0]["id"], json!(added.id));
         s.mcp.shutdown().await;
     }
 

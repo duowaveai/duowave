@@ -64,6 +64,7 @@ import {
 import { matchesQuery } from './search';
 import { StoreSettings } from './settings';
 import {
+    cardMatches,
     ConnectionsShelf,
     LanguagesShelf,
     OVERVIEW_ROW,
@@ -428,6 +429,8 @@ export function MagicPlaceSection() {
     const parts = shelfParts.map((part) => ({ part, entries: listed.filter((entry) => partOf(entry) === part) })).filter((group) => group.entries.length > 0);
     const blockedHere = blocked.filter((entry) => shelfParts.includes(partOf(entry)));
     const setEntries = searched.filter((entry) => kindOf(entry) === 'set' && goesHere(entry));
+    // A connection found by the words is a find too: no «nothing found» under it.
+    const cardFound = !!query.trim() && !!mcp.view?.presets.some((card) => cardMatches(card, query));
 
     return (
         <>
@@ -563,7 +566,7 @@ export function MagicPlaceSection() {
             {view && withParts && shelf !== 'overview' && parts.length === 0 && blockedHere.length === 0 && !status && (
                 <p class="k-sub k-apps-pad">{browsing ? t.emptyCatalog : tr.magicplace.nothingFound}</p>
             )}
-            {view && shelf === 'overview' && here.length === 0 && blocked.length === 0 && setEntries.length === 0 && !status && !browsing && (
+            {view && shelf === 'overview' && here.length === 0 && blocked.length === 0 && setEntries.length === 0 && !cardFound && !status && !browsing && (
                 <p class="k-sub k-apps-pad">{tr.magicplace.nothingFound}</p>
             )}
             {shelf === 'overview' && browsing && <LanguagesShelf preview onAll={() => toShelf('languages')} />}

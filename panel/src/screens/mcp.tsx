@@ -368,7 +368,8 @@ function PresetStep({ preset, callback, onClose, onAdded }: { preset: McpPreset;
     const fine = useFineMode();
     const [value, set] = useValues({ note: preset.note ?? '' });
     const { busy, error, submit } = useAdd(onAdded);
-    const needsUrl = !preset.ready;
+    const asked = preset.address;
+    const needsUrl = !preset.ready && !asked;
     // «Свой ключ»: where no other way signs in, its fields at once; else a quiet link under the button opens them, for
     // companies that keep their own app at the service. An older gateway sends no `signIn`: nothing of it.
     const guide = preset.auth === 'oauth' ? (preset.signIn?.ownKey ?? null) : null;
@@ -376,11 +377,11 @@ function PresetStep({ preset, callback, onClose, onAdded }: { preset: McpPreset;
     const [keyAsked, setKeyAsked] = useState(false);
     const withKey = !!guide && (keyOnly || keyAsked);
     const keyMissing = withKey && (!value('clientId').trim() || (!!guide?.secret && !value('clientSecret').trim()));
-    const missing = preset.fields.some((entry) => entry.secret && !value(entry.name).trim()) || (needsUrl && !value('url').trim()) || keyMissing;
+    const missing = preset.fields.some((entry) => entry.secret && !value(entry.name).trim()) || ((needsUrl || !!asked) && !value('url').trim()) || keyMissing;
     const go = () =>
         submit({
             preset: preset.id,
-            ...(needsUrl ? { url: value('url').trim() } : {}),
+            ...(needsUrl || asked ? { url: value('url').trim() } : {}),
             env: Object.fromEntries(preset.fields.filter((entry) => entry.name !== 'token').map((entry) => [entry.name, value(entry.name).trim()])),
             ...(preset.fields.some((entry) => entry.name === 'token') ? { token: value('token').trim() } : {}),
             ...(withKey ? { ownKey: ownKeyOf(value('clientId'), value('clientSecret'), guide?.tenant ? value('tenant') : '') } : {}),
@@ -416,6 +417,7 @@ function PresetStep({ preset, callback, onClose, onAdded }: { preset: McpPreset;
             {!preset.ready && preset.why && <Note tone="warn">{preset.why}</Note>}
             {(preset.replaces ?? preset.id) === 'homeassistant' && <Note>{t.haSetup}</Note>}
             {needsUrl && <TextInput label={t.haAddress} placeholder="http://homeassistant.local:8123" value={value('url')} onInput={(next) => set('url', next)} />}
+            {asked && <TextInput label={asked.title} placeholder={asked.placeholder} value={value('url')} onInput={(next) => set('url', next)} note={asked.hint} />}
             {preset.fields.map((entry) => (
                 <TextInput
                     key={entry.name}
@@ -905,6 +907,7 @@ export function McpServerWindow({
     const [busy, setBusy] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [note, setNote] = useState(server.note);
+    const [address, setAddress] = useState(server.address ?? '');
     const [secretDraft, setSecretDraft] = useState<Record<string, string>>({});
     // «Свой ключ»: what its fields hold, and whether a key set is being changed or taken away.
     const [keyId, setKeyId] = useState('');
@@ -1051,12 +1054,13 @@ export function McpServerWindow({
         else secretChange.headers = { ...secretChange.headers, [secret.name]: value };
     }
     const noteDirty = mayManage && note !== server.note;
+    const addressDirty = mayManage && !!server.address && address.trim() !== server.address;
     // «Свой ключ» set: a new one (its Client ID changed or a secret typed), or none.
     const keyDirty =
         keyRemoving ||
         (keyEditing && (keyId.trim() !== (server.ownKey?.clientId ?? '') || !!keySecret.trim() || (askTenant && keyTenant.trim() !== (server.ownKey?.tenant ?? ''))));
     const keyChange: McpServerInput = !keyDirty ? {} : keyRemoving ? { ownKey: null } : { ownKey: ownKeyOf(keyId, keySecret, askTenant ? keyTenant : '') };
-    const dirty = noteDirty || Object.keys(secretChange).length > 0 || keyDirty;
+    const dirty = noteDirty || addressDirty || Object.keys(secretChange).length > 0 || keyDirty;
     const forgetKey = () => {
         setKeyEditing(false);
         setKeyRemoving(false);
@@ -1066,7 +1070,9 @@ export function McpServerWindow({
     };
     const save = () =>
         void act('save', async () => {
-            const fresh = await api.updateMcpServer(server.id, { ...(noteDirty ? { note } : {}), ...secretChange, ...keyChange });
+            const fresh = await api.updateMcpServer(server.id, { ...(noteDirty ? { note } : {}), ...(addressDirty ? { url: address.trim() } : {}), ...secretChange, ...keyChange });
+            // As the hub keeps it: `acme` became `https://acme.bamboohr.com`.
+            setAddress(fresh.address ?? '');
             setSecretDraft({});
             forgetKey();
             return fresh;
@@ -1092,8 +1098,8 @@ export function McpServerWindow({
                 dirty={dirty}
                 busy={busy === 'save'}
                 what={t.unsaved}
-                canSave={!keyDirty || keyRemoving || keyReady}
-                onRevert={() => (setNote(server.note), setSecretDraft({}), forgetKey())}
+                canSave={(!keyDirty || keyRemoving || keyReady) && (!addressDirty || !!address.trim())}
+                onRevert={() => (setNote(server.note), setAddress(server.address ?? ''), setSecretDraft({}), forgetKey())}
                 onSave={save}
             />
         ) : needsKey && server.enabled && tab === 'tools' ? (
@@ -1252,6 +1258,15 @@ export function McpServerWindow({
                                 <TextArea id={id} placeholder={t.modelNotePlaceholder} disabled={!mayManage} value={note} onInput={(event) => setNote(event.currentTarget.value)} />
                             )}
                         </Field>
+                        {mayManage && server.address && (
+                            <TextInput
+                                label={known?.address?.title ?? t.fieldAddress}
+                                placeholder={known?.address?.placeholder}
+                                value={address}
+                                onInput={setAddress}
+                                note={known?.address?.hint}
+                            />
+                        )}
                         {mayManage && (
                             <WinSection title={t.whoUses} group>
                                 {(

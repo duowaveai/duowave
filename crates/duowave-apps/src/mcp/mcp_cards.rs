@@ -20,6 +20,7 @@ use std::sync::{Arc, OnceLock};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use super::mcp_address::{with_address, AddressTexts, OwnAddress, ADDRESS};
 use super::mcp_presets::{filled, AuthKind, TransportKind};
 use crate::locale::text::language_now;
 use crate::plugins::manifest::valid_id;
@@ -165,7 +166,7 @@ pub struct Icon {
     pub source: Option<String>,
 }
 
-/// A card's own texts in another language: the note, the fields' titles, the guide's steps.
+/// A card's own texts in another language: the note, the fields' titles, the guide's steps, the address asked.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ConnectionTexts {
@@ -175,6 +176,8 @@ pub struct ConnectionTexts {
     pub fields: BTreeMap<String, String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address: Option<AddressTexts>,
 }
 
 /// The card's body: the entry's `connection`.
@@ -184,8 +187,11 @@ pub struct Connection {
     pub brand: Option<String>,
     pub category: Option<String>,
     pub transport: Option<TransportKind>,
-    /// The address; `{HA_URL}` is the Home Assistant address the hub already knows.
+    /// The address; `{HA_URL}` is the Home Assistant address the hub already knows, `{ADDRESS}` the person's own, which
+    /// the card asks for (`address`).
     pub url: Option<String>,
+    /// The person's own address at the service, or of the server they run: asked before «Подключить» (mcp_address.rs).
+    pub address: Option<OwnAddress>,
     pub command: Option<String>,
     pub args: Vec<String>,
     pub auth: AuthKind,
@@ -308,7 +314,14 @@ impl Card {
                 if url.contains("{HA_URL}") && !ours {
                     return Err("connection.url: {HA_URL} only in DuoWave's cards".into());
                 }
-                let sample = filled(url, Some("http://homeassistant.local:8123")).unwrap_or_default();
+                match &body.address {
+                    Some(asked) if body.built_in.is_none() => asked.check(url)?,
+                    None if !url.contains(ADDRESS) => {}
+                    _ => return Err("connection.address".into()),
+                }
+                let sample = filled(url, Some("http://homeassistant.local:8123"))
+                    .and_then(|url| with_address(&url, Some("https://service.example")))
+                    .unwrap_or_default();
                 if !url::Url::parse(&sample).is_ok_and(|parsed| matches!(parsed.scheme(), "http" | "https")) {
                     return Err("connection.url".into());
                 }
@@ -325,7 +338,7 @@ impl Card {
                 if !RUNNERS.contains(&command) {
                     return Err(format!("connection.command: one of {}", RUNNERS.join(", ")));
                 }
-                if body.url.is_some() || body.auth != AuthKind::None {
+                if body.url.is_some() || body.address.is_some() || body.auth != AuthKind::None {
                     return Err("connection: a program has no address and no sign-in".into());
                 }
             }
@@ -467,6 +480,15 @@ impl Card {
         self.in_language(&field.title, |code| self.body.locales.get(code)?.fields.get(&field.name).map(String::as_str))
     }
 
+    /// The address the card asks for, in the reader's language: `{title, placeholder, hint}`.
+    fn address_now(&self) -> Option<Value> {
+        let asked = self.body.address.as_ref()?;
+        let texts = |code: &str| self.body.locales.get(code)?.address.as_ref();
+        let title = self.in_language(&asked.title, |code| texts(code)?.title.as_deref());
+        let hint = asked.hint.as_deref().map(|own| self.in_language(own, |code| texts(code)?.hint.as_deref()));
+        Some(json!({ "title": title, "placeholder": asked.placeholder, "hint": hint }))
+    }
+
     fn steps_now(&self) -> Vec<String> {
         let Some(own_key) = &self.body.own_key else { return Vec::new() };
         let mine = self.languages.first().map(String::as_str).unwrap_or(crate::locale::SOURCE);
@@ -558,8 +580,11 @@ impl Card {
             view["publisher"] = json!(publisher);
             view["feed"] = json!(feed);
         }
-        if let Some((original, url)) = &url {
-            view["url"] = json!(url.clone().unwrap_or_else(|| original.to_string()));
+        // The person's own address is not known yet: the panel asks for it.
+        match (self.address_now(), &url) {
+            (Some(asked), _) => view["address"] = asked,
+            (None, Some((original, url))) => view["url"] = json!(url.clone().unwrap_or_else(|| original.to_string())),
+            (None, None) => {}
         }
         let unknown = matches!(url, Some((_, None)));
         view["ready"] = json!(!unknown);

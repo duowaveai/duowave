@@ -30,7 +30,7 @@ use tauri::{AppHandle, LogicalSize, Manager, Url, WebviewUrl, WebviewWindow, Web
 use crate::engine::Gateway;
 use crate::spot::{self, Screen, Spot};
 
-const PREFIX: &str = "float-";
+pub(crate) const PREFIX: &str = "float-";
 /// A widget's window at first when it has no size of the desk's, in points.
 const WIDGET_SIZE: (f64, f64) = (340.0, 260.0);
 /// From the screen's edges, in points.

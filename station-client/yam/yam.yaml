@@ -10,9 +10,12 @@
 name: duowave/gateway
 version: 0.0.0
 license: Apache-2.0
-description: 'DuoWave — свой голосовой шлюз прямо на колонке: свой мозг, голос, звонки и пульт в браузере; голос колонки переключается только по кнопке, вернуть как было — одной командой'
+description: 'Поселите в Яндекс Станции своего проактивного ИИ-агента. Соберите персонажа со своим характером и голосом. Установите слово, на которое он будет отзываться (wake word). Приложения (VPN, AirPlay, YouTube и другие), любые MCP и множество сервисов для работы и дома ставятся одной кнопкой в веб-панели. Подключите мощный компьютер или сервер, и станция сможет во много раз больше.'
 homepage: https://github.com/duowaveai/duowave
-targets: [plum]
+# The 64-bit stations on Yandex's own Linux: the Lite 2, Lite, Mini, Mini 2, Mini 3, Mini 3 Pro, Station 2 (it calls
+# itself yandexmidi), Midi and Station 3. The program is the same in each. Not here: the Street (32-bit) and the first
+# Station and the Max (Android).
+targets: [plum, yandexmicro, yandexmini, yandexmini_2, bergamot, pickle, yandexmidi, cucumber, orion]
 files:
   bin/duowave: duowave
   bin/duowave-postinstall: duowave-postinstall

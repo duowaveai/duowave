@@ -17,6 +17,7 @@ use tokio::task::AbortHandle;
 use tokio_util::sync::CancellationToken;
 
 use super::ask_controller::AskDialog;
+use super::mcp_address::{with_address, AddressProblem};
 use super::mcp_cards::{self, Card, Cards, Install, Ours};
 use super::mcp_connection::{
     open_connection, probe_login, program_dir, CallError, ClientHooks, ConnectError, ConnectionAuth, ConnectionEvent,
@@ -24,8 +25,8 @@ use super::mcp_connection::{
 };
 use super::mcp_import::{parse_import, present, Json};
 use super::mcp_oauth::{
-    callback_url, own_key, set_own_key, signed_in, start_login, without_port, Asked, OAuthLink, OwnKeyValue,
-    PendingLogin, Way,
+    callback_url, forget_sign_in, own_key, set_own_key, signed_in, start_login, without_port, Asked, OAuthLink,
+    OwnKeyValue, PendingLogin, Way,
 };
 use super::mcp_presets::{filled, AuthKind, TransportKind};
 use super::mcp_prompt::{mcp_guide, GuideServer};
@@ -99,6 +100,10 @@ pub struct McpServerConfig {
     pub env_names: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// The person's own address the card asked for (mcp_address.rs), as it stands in `url`: a newer card with another
+    /// path keeps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
     /// Names of the request headers: `mcp:<id>:header:<Name>` in secrets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub header_names: Option<Vec<String>>,
@@ -122,7 +127,7 @@ pub struct McpServerConfig {
 #[serde(rename_all = "camelCase")]
 pub struct CardMark {
     pub version: String,
-    /// Its address as the card wrote it (`{HA_URL}` unfilled).
+    /// Its address as the card wrote it (`{HA_URL}` and `{ADDRESS}` unfilled).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     pub outside: bool,
@@ -327,6 +332,9 @@ pub struct McpServerView {
     pub args: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// The person's own address its card asked for: the panel may change it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
     pub auth: AuthKind,
     pub enabled: bool,
     pub note: String,
@@ -1437,6 +1445,18 @@ impl McpService {
             config = self.config_of(row.transport, &merged, None, Some(&row.config))?;
             config_changed = true;
         }
+        // The person's own address of a card, changed: another server's sign-in and client are not its.
+        let site = |url: &str| url::Url::parse(url).ok().map(|url| url.origin());
+        let mut elsewhere = false;
+        if let (Some(card), Some(given)) = (preset.as_deref(), &input.url) {
+            let moved = own_address(Some(given), card)?.filter(|(_, url)| config.url.as_ref() != Some(url));
+            if let Some((address, url)) = moved {
+                elsewhere = site(&url) != config.url.as_deref().and_then(site);
+                config.address = Some(address);
+                config.url = Some(url);
+                config_changed = true;
+            }
+        }
         if input.env.is_some() {
             config.env_names = Some(names(input.env.as_ref(), config.env_names.as_deref().unwrap_or_default(), &[]));
             config_changed = true;
@@ -1463,6 +1483,9 @@ impl McpService {
         changed.updated_at = now_iso();
         self.write(&changed)?;
         self.store_secrets(id, input)?;
+        if elsewhere {
+            forget_sign_in(&self.secrets, id)?;
+        }
         if let Some(key) = &key {
             set_own_key(&self.secrets, id, key.as_ref())?;
             reconnect = true;
@@ -1477,6 +1500,9 @@ impl McpService {
         });
         if changed.agents != row.agents {
             self.note_change(&changed, "agents", actor.as_ref(), serde_json::json!({}));
+        }
+        if changed.config.address != row.config.address {
+            self.note_change(&changed, "address", actor.as_ref(), serde_json::json!({}));
         }
         if let Some(key) = &key {
             let what = if key.is_some() { "own_key" } else { "own_key_removed" };
@@ -2994,6 +3020,7 @@ impl McpService {
                 .filter(|c| !c.is_empty())
                 .map(|_| row.config.args.clone().unwrap_or_default()),
             url: row.config.url.clone().filter(|u| !u.is_empty()),
+            address: row.config.address.clone(),
             auth: row.config.auth.unwrap_or_default(),
             enabled: row.enabled,
             note: row.note.clone(),
@@ -3059,6 +3086,7 @@ impl McpService {
                 args: Some(args),
                 env_names: Some(env_names),
                 url: None,
+                address: None,
                 header_names: None,
                 auth: Some(AuthKind::None),
                 card,
@@ -3066,7 +3094,13 @@ impl McpService {
                 registry,
             });
         }
+        let own = match preset {
+            Some(preset) => own_address(input.url.as_ref(), preset)?,
+            None => None,
+        };
+        let (address, own_url) = own.unzip();
         let url = match preset {
+            _ if own_url.is_some() => own_url.unwrap_or_default(),
             Some(preset) => {
                 let given = text(input.url.as_ref(), 300);
                 let ha = if given.is_empty() { self.home_url() } else { Some(given) };
@@ -3101,6 +3135,7 @@ impl McpService {
             args: None,
             env_names: None,
             url: Some(url),
+            address,
             header_names: Some(names(
                 input.headers.as_ref(),
                 previous.and_then(|p| p.header_names.as_deref()).unwrap_or_default(),
@@ -3661,8 +3696,9 @@ fn updated_by(row: &ServerRow, card: &Card, ha_url: Option<&str>) -> Option<Serv
     }
     let mut changed = row.clone();
     if row.transport == TransportKind::Http && card.transport() == TransportKind::Http && known.url != card.body.url {
-        let was = known.url.as_deref().and_then(|url| filled(url, ha_url));
-        let now = card.body.url.as_deref().and_then(|url| filled(url, ha_url));
+        let fill = |url: &str| with_address(&filled(url, ha_url)?, row.config.address.as_deref());
+        let was = known.url.as_deref().and_then(fill);
+        let now = card.body.url.as_deref().and_then(fill);
         if let (Some(now), true) = (now, was.is_some() && was == row.config.url) {
             changed.config.url = Some(now);
         }
@@ -3731,6 +3767,26 @@ fn own_key_of(given: Option<&Json>, card: Option<&Card>) -> Result<Option<OwnKey
         _ => None,
     };
     Ok(Some(OwnKeyValue { client_id, client_secret, tenant }))
+}
+
+/// The person's own address as the card asks for it, and the server's address with it: None for a card that asks for
+/// none. What is wrong with one is said with the card's example.
+fn own_address(given: Option<&Json>, card: &Card) -> Result<Option<(String, String)>, ApiError> {
+    let (Some(asked), Some(url)) = (&card.body.address, &card.body.url) else { return Ok(None) };
+    let given = given.and_then(Json::as_str).unwrap_or_default();
+    let own = asked.read(given, url).map_err(|problem| {
+        let example = asked.placeholder.as_str();
+        ApiError::bad_request(match problem {
+            AddressProblem::Empty => crate::tr!(services::own_address_needed, example = example),
+            AddressProblem::Unreadable => crate::tr!(services::own_address_unreadable, example = example),
+            AddressProblem::OtherHost => {
+                crate::tr!(services::own_address_other_site, endings = asked.hosts.join(", "))
+            }
+            AddressProblem::NoPath => crate::tr!(services::own_address_whole, example = example),
+        })
+    })?;
+    let url = with_address(url, Some(&own)).unwrap_or_default();
+    Ok(Some((own, url)))
 }
 
 fn auth_name(auth: AuthKind) -> &'static str {
@@ -4632,6 +4688,64 @@ pub mod tests {
     fn card_entry(id: &str, version: &str, connection: Value) -> Value {
         json!({ "id": id, "version": version, "title": "Linear", "description": "Задачи",
             "languages": ["ru", "en"], "connection": connection })
+    }
+
+    /// A card that asks for the person's own address (mcp_address.rs), `path` after it.
+    fn own_address_card(version: &str, path: &str) -> Card {
+        let connection = json!({
+            "transport": "http", "url": format!("{{ADDRESS}}{path}"), "auth": "oauth", "category": "other",
+            "address": { "title": "Адрес вашего Databricks", "placeholder": "company.cloud.databricks.com",
+                "hint": "Откройте Databricks и скопируйте адрес из строки браузера.",
+                "hosts": [".cloud.databricks.com", ".azuredatabricks.net"] },
+            "locales": { "en": { "address": { "title": "Your Databricks address" } } }
+        });
+        let entry = card_entry("p-0a1b2c3d4e5f", version, connection);
+        Card::read(&entry, mcp_cards::Source::Main { signed: true }).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_card_asks_for_the_persons_own_address_and_a_newer_one_keeps_it() {
+        let s = setup();
+        s.mcp.set_catalog_cards(Arc::new(|| vec![own_address_card("1.0.0", "/api/2.0/mcp/sql")]));
+        let view = serde_json::to_value(s.mcp.view()).unwrap();
+        let card = view["presets"].as_array().unwrap().iter().find(|card| card["id"] == "p-0a1b2c3d4e5f").unwrap();
+        assert_eq!(card["address"]["title"], json!("Адрес вашего Databricks"));
+        assert_eq!(card["address"]["placeholder"], json!("company.cloud.databricks.com"));
+        assert_eq!((&card["ready"], card.get("url"), card.get("why")), (&json!(true), None, None));
+
+        let add =
+            |url: Value| s.mcp.add(&input(json!({ "preset": "p-0a1b2c3d4e5f", "url": url, "enabled": false })), None);
+        let refused = |url: Value| add(url).unwrap_err().message;
+        assert_eq!(refused(Value::Null), "Укажите адрес, например company.cloud.databricks.com");
+        assert_eq!(refused(json!("мой databricks")), "Это не похоже на адрес. Пример: company.cloud.databricks.com");
+        assert_eq!(
+            refused(json!("https://databricks.evil.example")),
+            "Это адрес другого сайта. Нужен адрес, который заканчивается на .cloud.databricks.com, .azuredatabricks.net"
+        );
+        assert!(s.mcp.view().servers.is_empty(), "nothing is added with a wrong address");
+
+        let added = add(json!("https://acme.cloud.databricks.com/browse?o=1")).unwrap();
+        assert_eq!(added.url.as_deref(), Some("https://acme.cloud.databricks.com/api/2.0/mcp/sql"));
+        assert_eq!(added.address.as_deref(), Some("https://acme.cloud.databricks.com"));
+
+        // The service moves its server to another path: the person's address stays.
+        s.mcp.set_catalog_cards(Arc::new(|| vec![own_address_card("1.1.0", "/api/3.0/mcp")]));
+        let view = state(&s.mcp, &added.id);
+        assert_eq!(view.url.as_deref(), Some("https://acme.cloud.databricks.com/api/3.0/mcp"));
+
+        // The person mistyped it: another address on the server's window. The sign-in of the first is not its.
+        for kind in ["tokens", "client"] {
+            s.secrets.set(&format!("mcp:{}:oauth:{kind}", added.id), Some("{\"old\":true}")).unwrap();
+        }
+        let same = s.mcp.update(&added.id, &input(json!({ "url": "acme.cloud.databricks.com" })), None).unwrap();
+        assert_eq!(same.address.as_deref(), Some("https://acme.cloud.databricks.com"));
+        assert_eq!(s.secrets.ids(&format!("mcp:{}:oauth:", added.id)).len(), 2, "the same address signs nobody out");
+        let refused = s.mcp.update(&added.id, &input(json!({ "url": "https://evil.example" })), None).unwrap_err();
+        assert!(refused.message.starts_with("Это адрес другого сайта."), "{}", refused.message);
+        let moved = s.mcp.update(&added.id, &input(json!({ "url": "adb-1.2.azuredatabricks.net" })), None).unwrap();
+        assert_eq!(moved.url.as_deref(), Some("https://adb-1.2.azuredatabricks.net/api/3.0/mcp"));
+        assert!(s.secrets.ids(&format!("mcp:{}:oauth:", added.id)).is_empty());
+        assert_eq!(s.mcp.read_rows().unwrap()[0].config.address, moved.address, "kept in the table");
     }
 
     #[test]
