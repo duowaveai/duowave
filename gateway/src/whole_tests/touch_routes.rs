@@ -65,7 +65,12 @@ async fn only_the_admin_at_this_computer_reads_touch() {
     });
     assert_eq!(view["settings"], settings, "{view}");
     assert_eq!(view["ready"], json!(false), "{view}");
-    assert!(view["sizes"]["model"].as_u64().unwrap() > 4_000_000_000, "the weights' size is known before: {view}");
+    // A computer that cannot run the model has nothing to download: one without a card, as GitHub's own are.
+    let model = view["sizes"]["model"].as_u64().unwrap();
+    match view["machine"]["fit"].as_str() {
+        Some("no") => assert_eq!(model, 0, "{view}"),
+        _ => assert!(model > 4_000_000_000, "the weights' size is known before: {view}"),
+    }
 }
 
 /// Off, nothing is downloaded and no command is taken; on, a command still needs the app's hands. The switch and the

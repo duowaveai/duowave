@@ -26,6 +26,7 @@ LOG=$ROOT/log
 failures=0
 pid=
 
+# shellcheck disable=SC2329 # called by the trap
 clean() {
     [ -z "$pid" ] || kill "$pid" 2>/dev/null || true
     rm -rf "$ROOT"

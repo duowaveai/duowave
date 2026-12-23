@@ -7,6 +7,8 @@
 #   sh station-client/tests/update-stopped-check.sh <repository root>
 #
 # Prints «ok <what>» or «FAIL <what>: <why>» a line each; the exit code is the number of failures.
+# The cases are called by their names, and `ok` never fails, so `a && ok || fail` is an if-then-else here.
+# shellcheck disable=SC2329,SC2015
 set -u
 ROOT=$(cd "${1:?the repository root}" && pwd)
 SCRIPT=$ROOT/station-client/update-stopped.sh
@@ -93,7 +95,7 @@ state() { cat "$BACK/state" 2>/dev/null; }
 # Until the state is one of these words, 20 s at most.
 until_state() {
     tries=0
-    while [ $tries -lt 20 ]; do
+    while [ "$tries" -lt 20 ]; do
         for word; do case "$(state)" in "$word"*) return 0 ;; esac done
         sleep 1
         tries=$((tries + 1))
@@ -106,7 +108,6 @@ send() {
     update start 0.40.2 "$SUM" "$(($(wc -c <"$C/new") / 1024))" || return 1
     until_state ready back || return 1
     [ "$(state)" = ready ] || return 0
-    ready=yes
     [ -e "$BIN" ] && there=yes || there=
     cat "${1:-$C/new}" >"$BIN.new.incoming" && mv -f "$BIN.new.incoming" "$BIN.new"
 }
@@ -121,6 +122,7 @@ nothing_left() {
     [ ! -e "$BIN.new" ] && [ ! -e "$BIN.new.incoming" ] && [ ! -e "$BIN.failed" ] && [ ! -L "$BIN.previous" ] &&
         [ ! -e "$BIN.previous" ] && [ ! -e "$DIR/updated" ] && [ ! -e "$BACK/duowave" ]
 }
+# shellcheck disable=SC2012 # files of ours, plain names
 why() { echo "state «$(state)», runs $(cat "$C/running" 2>/dev/null), $(ls "$DIR/bin" | tr '\n' ' '), log: $(tr '\n' '|' <"$DIR/gateway/gateway.log" 2>/dev/null)"; }
 
 # The look: names and numbers, nothing changed.
@@ -266,7 +268,7 @@ case_twice() {
     again=$?
     : >"$BACK/give-up"
     until_state back
-    [ $again = 3 ] && old_back && ok "a second update while one goes is refused" || fail "twice" "exit $again; $(why)"
+    [ "$again" = 3 ] && old_back && ok "a second update while one goes is refused" || fail "twice" "exit $again; $(why)"
 }
 
 # The real service on the real /proc: a version that falls three times is the safety net's, no reboot.
@@ -293,7 +295,7 @@ case_service() {
                     ok "with the real service: the new version runs" || fail "service runs" "$(why)"
             else
                 tries=0
-                while ! runs 0.38.0 && [ $tries -lt 10 ]; do sleep 1 && tries=$((tries + 1)); done
+                while ! runs 0.38.0 && [ "$tries" -lt 10 ]; do sleep 1 && tries=$((tries + 1)); done
                 [ "$(state)" = "back crashed" ] && old_back && nothing_left && [ ! -e "$C/reboots" ] &&
                     ok "with the real service: a version that falls gives way, and the station does not reboot" ||
                     fail "service falls" "$(why)"

@@ -176,7 +176,7 @@ jobs:
         run: cargo clippy --workspace --all-targets --features midi -- -D warnings
       # The gateway and the floors below it, crates of their own (crates/, docs/plans/modular-gateway.md).
       - name: Tests
-        run: cargo test --workspace
+        run: cargo test --workspace --no-fail-fast
 
   rust-station:
     # The build that runs on the station: static aarch64 musl, cross-compiled with zig, size reported.

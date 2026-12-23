@@ -3,7 +3,7 @@
 
 #![cfg(target_os = "windows")]
 
-use std::sync::mpsc;
+use std::sync::{mpsc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -18,6 +18,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WINDOW_EX_STYLE, WINDOW_STYLE, WM_QUIT, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
     WS_POPUP, WS_VISIBLE,
 };
+
+/// One test at a time has the desktop: a window another one shows takes the keys, or stands over a point.
+fn desktop() -> MutexGuard<'static, ()> {
+    static DESKTOP: Mutex<()> = Mutex::new(());
+    DESKTOP.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 const AT: POINT = POINT { x: 350, y: 260 };
 
@@ -43,6 +49,7 @@ fn show(shown: &mpsc::Sender<Option<(isize, u32)>>) {
 
 #[test]
 fn a_button_is_read_with_its_words_and_its_program() {
+    let _desktop = desktop();
     // In true pixels, as DuoWave's app is and as UI Automation counts.
     // SAFETY: the setting of this process, before its first window.
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
@@ -104,6 +111,7 @@ fn in_front() -> isize {
 
 #[test]
 fn a_shown_window_leaves_the_keys_where_they_are() {
+    let _desktop = desktop();
     let Some(front) = Small::new(WINDOW_EX_STYLE(0), WS_VISIBLE) else {
         return eprintln!("no window can be made here");
     };
@@ -118,7 +126,8 @@ fn a_shown_window_leaves_the_keys_where_they_are() {
     let calm = Small::new(WS_EX_NOACTIVATE, WINDOW_STYLE(0)).unwrap();
     duowave_screen::own_windows::never_in_front(calm.handle());
     show(&calm);
-    assert_eq!(in_front(), front.handle(), "never in front");
+    let now = in_front();
+    assert_eq!(now, front.handle(), "never in front; it is itself there: {}", now == calm.handle());
     let greedy = Small::new(WS_EX_NOACTIVATE, WINDOW_STYLE(0)).unwrap();
     duowave_screen::own_windows::stay_in_front(|| {
         show(&greedy);
@@ -129,6 +138,7 @@ fn a_shown_window_leaves_the_keys_where_they_are() {
 
 #[test]
 fn a_window_that_lets_the_mouse_through_is_left_out_of_captures() {
+    let _desktop = desktop();
     let Some(plain) = Small::new(WINDOW_EX_STYLE(0), WS_VISIBLE) else {
         return eprintln!("no window can be made here");
     };
@@ -173,6 +183,7 @@ fn wait_for(done: impl Fn() -> bool) -> bool {
 
 #[test]
 fn the_line_stands_along_the_edges_and_no_click_stops_at_it() {
+    let _desktop = desktop();
     // SAFETY: the setting of this process, before its first window.
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     // Beside the other test's button.
