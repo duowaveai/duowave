@@ -1,6 +1,6 @@
 [package]
 name = "duowave-desktop"
-version = "0.40.1"
+version = "0.41.0"
 description = "The voice gateway in the tray: runs the gateway (the Rust engine, crate duowave, inside the app) and shows its panel"
 edition = "2021"
 publish = false
@@ -81,6 +81,11 @@ objc2-user-notifications = { version = "0.3", default-features = false, features
 core-graphics = { version = "0.25", features = ["highsierra"] }
 core-foundation = "0.10"
 
+# «Управление экраном» on Windows and Linux: what is on the screen, the few keys, the line around it (a Mac's are
+# src/hands.rs and src/border.rs).
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+duowave-screen = { path = "../../crates/duowave-screen" }
+
 # Thin LTO over the default codegen units: the app's dependency tree is large, and fat LTO with one unit, the slowest
 # build there is, bought speed the app does not need, on each of five systems.
 [profile.release]
@@ -125,4 +130,7 @@ debug = "line-tables-only"
 debug = "line-tables-only"
 
 [profile.dev.package.duowave-pc]
+debug = "line-tables-only"
+
+[profile.dev.package.duowave-screen]
 debug = "line-tables-only"

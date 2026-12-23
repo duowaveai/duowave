@@ -838,7 +838,7 @@
   "failures_errors_in": "{FAILURES} na error magkasunod: {error}",
   "error_error": "error: {error}",
   "answered_in_ms": "sumagot sa {ms} ms",
-  "first_run_after": "unang run pagkatapos i-install",
+  "first_run_after": "unang run pagkatapos i-install o palitan ang wika",
   "not_sent_why": "hindi naipadala: {why}",
   "sent_notice": "ipinadala ang “{notice}”",
   "silently": "nang tahimik",

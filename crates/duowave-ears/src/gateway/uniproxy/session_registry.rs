@@ -4,6 +4,7 @@
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::time::Duration;
 
 use axum::extract::ws::WebSocket;
 use futures::future::{BoxFuture, FutureExt};
@@ -18,18 +19,43 @@ use crate::ear::mode::{ModeService, SessionKind};
 use crate::ear::ScheduleStation;
 use crate::ear::StationSessions;
 use crate::ear::TurnStation;
-use crate::gateway::observability::session_recorder::SessionEventRecord;
+use crate::gateway::observability::session_recorder::SessionJournal;
 use crate::operations::station_watch::ActiveSessions;
 use crate::skills::capabilities::Intent;
 use crate::skills::own::reminders_skill::{AudioClip, Speaker};
 
 const RECENT_CLOSED: usize = 20;
+/// How long a closed session itself stays: what ends just after it (an answer cut short, our Yandex session's own
+/// closing) still reports through it.
+const AFTER_CLOSE: Duration = Duration::from_secs(3);
 
-/// A station connection: answered by us (gateway mode) or relayed to Yandex (relay mode).
+/// A station connection: answered by us (gateway mode) or relayed to Yandex (relay mode); or a closed one.
 #[derive(Clone)]
 pub enum AnySession {
     Station(Arc<StationSession>),
     Relay(Arc<RelaySession>),
+    Closed(Arc<ClosedSession>),
+}
+
+/// What stays of a closed session for the debug API: how it was at its end and its journal. The session itself, with
+/// its requests' audio and its frames, goes a few seconds later (`AFTER_CLOSE`).
+pub struct ClosedSession {
+    snapshot: SessionSnapshot,
+    journal: Arc<SessionJournal>,
+}
+
+impl ClosedSession {
+    fn of(session: &AnySession) -> ClosedSession {
+        let mut snapshot = session.snapshot();
+        // Its Yandex session closes with it, and may still be on its way.
+        snapshot.yandex_connected = snapshot.yandex_connected.map(|_| false);
+        ClosedSession { snapshot, journal: session.journal() }
+    }
+
+    /// The events counted now: an answer that ends after the station left still reports.
+    fn snapshot(&self) -> SessionSnapshot {
+        SessionSnapshot { events: self.journal.events(), ..self.snapshot.clone() }
+    }
 }
 
 impl AnySession {
@@ -37,6 +63,7 @@ impl AnySession {
         match self {
             AnySession::Station(session) => &session.id,
             AnySession::Relay(session) => &session.id,
+            AnySession::Closed(session) => &session.snapshot.id,
         }
     }
 
@@ -44,6 +71,7 @@ impl AnySession {
         match self {
             AnySession::Station(session) => &session.device_tag,
             AnySession::Relay(session) => &session.device_tag,
+            AnySession::Closed(session) => &session.snapshot.device_tag,
         }
     }
 
@@ -51,6 +79,7 @@ impl AnySession {
         match self {
             AnySession::Station(session) => &session.remote_address,
             AnySession::Relay(session) => &session.remote_address,
+            AnySession::Closed(session) => &session.snapshot.remote_address,
         }
     }
 
@@ -58,13 +87,15 @@ impl AnySession {
         match self {
             AnySession::Station(session) => session.snapshot(),
             AnySession::Relay(session) => session.snapshot(),
+            AnySession::Closed(session) => session.snapshot(),
         }
     }
 
-    pub fn recent_events(&self, limit: usize) -> Vec<SessionEventRecord> {
+    pub fn journal(&self) -> Arc<SessionJournal> {
         match self {
-            AnySession::Station(session) => session.recent_events(limit),
-            AnySession::Relay(session) => session.recent_events(limit),
+            AnySession::Station(session) => session.journal(),
+            AnySession::Relay(session) => session.journal(),
+            AnySession::Closed(session) => session.journal.clone(),
         }
     }
 
@@ -72,6 +103,7 @@ impl AnySession {
         match self {
             AnySession::Station(session) => session.close_socket(code, reason),
             AnySession::Relay(session) => session.close_socket(code, reason),
+            AnySession::Closed(_) => {}
         }
     }
 
@@ -92,7 +124,7 @@ struct State {
     /// the upgrade on, as ws's clients did.
     reserved: Vec<(u64, String)>,
     /// The last closed ones, newest first.
-    closed: VecDeque<AnySession>,
+    closed: VecDeque<Arc<ClosedSession>>,
 }
 
 pub struct SessionRegistry {
@@ -221,16 +253,21 @@ impl SessionRegistry {
     /// Its socket ended with `code`: the presence tells a close handshake (the station comes back by itself) from a
     /// socket that broke or was cut (1006: it may be gone).
     fn closed(&self, session: AnySession, code: u16) {
+        let closed = Arc::new(ClosedSession::of(&session));
         {
             let mut state = self.lock();
             state.active.retain(|active| !active.same(&session));
-            state.closed.push_front(session.clone());
+            state.closed.push_front(closed);
             state.closed.truncate(RECENT_CLOSED);
         }
         self.events.emit(GatewayEvent::StationDisconnected {
             session_id: session.id().to_string(),
             device_tag: session.device_tag().to_string(),
             code: Some(code),
+        });
+        tokio::spawn(async move {
+            tokio::time::sleep(AFTER_CLOSE).await;
+            drop(session);
         });
     }
 
@@ -288,7 +325,7 @@ impl SessionRegistry {
     pub fn list(&self) -> Vec<SessionSnapshot> {
         let sessions: Vec<AnySession> = {
             let state = self.lock();
-            state.active.iter().chain(state.closed.iter()).cloned().collect()
+            state.active.iter().cloned().chain(state.closed.iter().cloned().map(AnySession::Closed)).collect()
         };
         sessions.iter().map(AnySession::snapshot).collect()
     }
@@ -299,7 +336,8 @@ impl SessionRegistry {
             return None;
         }
         let state = self.lock();
-        state.active.iter().chain(state.closed.iter()).find(|session| session.id().starts_with(id_or_prefix)).cloned()
+        let mut all = state.active.iter().cloned().chain(state.closed.iter().cloned().map(AnySession::Closed));
+        all.find(|session| session.id().starts_with(id_or_prefix))
     }
 
     /// The newest live session that can speak: the station's main connection, not a short LogSpotter one.

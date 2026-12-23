@@ -1,7 +1,6 @@
-//! Dexter's sources (docs/plans/touch.md, «Установка»): the server and the MCP «Управление экраном» runs, from Steelman
-//! Labs' repository at a pinned commit (tag v0.1.2, Apache-2.0). They come as GitHub's archive of that commit, and the
-//! unpacked files are checked by their tree hash: GitHub does not promise the archive's bytes, so the bytes are not
-//! pinned, the files are.
+//! The sources of the programs «Управление экраном» runs (docs/plans/touch.md, «Установка»): which ones, at which commit and
+//! with which hash is catalog.rs's. They come as GitHub's archive of the commit, and the unpacked files are checked by
+//! their tree hash: GitHub does not promise the archive's bytes, so the bytes are not pinned, the files are.
 //!
 //! The tree hash is SHA-256 over the lines `<sha256 of the file>  <path>\n` of every file, sorted by path, the same as
 //! `find . -type f | sed 's|^\./||' | LC_ALL=C sort | tr '\n' '\0' | xargs -0 shasum -a 256 | shasum -a 256` in the
@@ -14,30 +13,26 @@ use std::path::{Component, Path, PathBuf};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
-/// The commit the sources are taken from: tag v0.1.2 of github.com/Steelman-Labs/dexter (15.12.2026; v0.1.0, the
-/// first pin, was 92e4d53e). The server is `src/server`, the MCP the workspace's package `dexter-mcp`. A new pin is
-/// checked against mcp_launcher.py too: `MacAdapter(hidden_app_pid=None)` in dexter_adapter_mac/adapter.py and the
-/// words of `find_application` in capture.py («so its windows cannot be hidden», session.rs `NOT_HIDDEN`).
-pub const COMMIT: &str = "ea80ceb79aeb5815b3e1f7d556d64b18dbd65609";
-/// The tree hash of that commit's files.
-pub const TREE_SHA256: &str = "9d4a3ce76b6166ecb32da641426ddbac4505fad61dac0c3a3807e3e2f5ab9e94";
-/// The archive is about 0.6 MB packed and 2.5 MB unpacked: anything far bigger is not it.
+use super::catalog::Sources;
+use super::install::patiently;
+
+/// Dexter's archive is about 0.6 MB packed and 2.7 MB unpacked: anything far bigger is no program's sources.
 const ARCHIVE_MAX: u64 = 32 * 1024 * 1024;
 const UNPACKED_MAX: u64 = 64 * 1024 * 1024;
 
 /// Where the archive of the commit is fetched from.
-pub fn url() -> String {
-    format!("https://github.com/Steelman-Labs/dexter/archive/{COMMIT}.tar.gz")
+pub fn url(sources: &Sources) -> String {
+    sources.archive.replace("{commit}", sources.commit)
 }
 
 /// The folder of the commit's sources inside «Управление экраном»'s folder.
-pub fn dir(touch_dir: &Path) -> PathBuf {
-    touch_dir.join("source").join(&COMMIT[..12])
+pub fn dir(touch_dir: &Path, sources: &Sources) -> PathBuf {
+    touch_dir.join("source").join(sources.short())
 }
 
 /// Whether the sources are in place and are the pinned ones.
-pub fn present(touch_dir: &Path) -> bool {
-    tree_hash(&dir(touch_dir)).is_ok_and(|hash| hash == TREE_SHA256)
+pub fn present(touch_dir: &Path, sources: &Sources) -> bool {
+    tree_hash(&dir(touch_dir, sources)).is_ok_and(|hash| hash == sources.tree_sha256)
 }
 
 /// The tree hash of a folder (see the module's note).
@@ -84,16 +79,21 @@ fn collect(root: &Path, dir: &Path, files: &mut Vec<String>) -> std::io::Result<
 
 /// Fetches the archive, unpacks it beside the sources' folder, checks its tree hash and puts it in place. Nothing is
 /// done when the right sources are there already.
-pub async fn fetch(http: &reqwest::Client, touch_dir: &Path, cancel: &CancellationToken) -> Result<(), String> {
-    if present(touch_dir) {
+pub async fn fetch(
+    http: &reqwest::Client,
+    touch_dir: &Path,
+    sources: &'static Sources,
+    cancel: &CancellationToken,
+) -> Result<(), String> {
+    if present(touch_dir, sources) {
         return Ok(());
     }
-    let address = url();
+    let address = url(sources);
     let packed = tokio::select! {
         packed = download(http, &address) => packed?,
         _ = cancel.cancelled() => return Err(crate::tr!(services::stopped_2)),
     };
-    let target = dir(touch_dir);
+    let target = dir(touch_dir, sources);
     let parent = target.parent().ok_or_else(|| "no folder for the sources".to_string())?.to_path_buf();
     let fresh = parent.join(format!(".unpacking-{}", std::process::id()));
     tokio::task::spawn_blocking(move || -> Result<(), String> {
@@ -101,7 +101,7 @@ pub async fn fetch(http: &reqwest::Client, touch_dir: &Path, cancel: &Cancellati
         let _ = std::fs::remove_dir_all(&fresh);
         let checked = unpack(&packed, &fresh).and_then(|()| {
             let hash = tree_hash(&fresh).map_err(|error| error.to_string())?;
-            if hash == TREE_SHA256 {
+            if hash == sources.tree_sha256 {
                 Ok(())
             } else {
                 Err(crate::tr!(touch::dexter_sources_do))
@@ -111,8 +111,8 @@ pub async fn fetch(http: &reqwest::Client, touch_dir: &Path, cancel: &Cancellati
             let _ = std::fs::remove_dir_all(&fresh);
             return Err(why);
         }
-        let _ = std::fs::remove_dir_all(&target);
-        std::fs::rename(&fresh, &target).map_err(|error| error.to_string())
+        let _ = patiently(|| std::fs::remove_dir_all(&target));
+        patiently(|| std::fs::rename(&fresh, &target)).map_err(|error| error.to_string())
     })
     .await
     .map_err(|error| error.to_string())?
@@ -194,10 +194,10 @@ fn inside_path(path: &Path) -> Option<Option<PathBuf>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
-    fn archive(entries: &[(&str, tar::EntryType, &[u8])]) -> Vec<u8> {
+    pub fn archive(entries: &[(&str, tar::EntryType, &[u8])]) -> Vec<u8> {
         let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast()));
         for (path, kind, bytes) in entries {
             let mut header = tar::Header::new_gnu();
@@ -255,10 +255,9 @@ mod tests {
     }
 
     #[test]
-    fn the_pins_are_a_full_commit_and_a_sha256() {
-        assert_eq!(COMMIT.len(), 40);
-        assert_eq!(TREE_SHA256.len(), 64);
-        assert!(url().ends_with(&format!("{COMMIT}.tar.gz")));
-        assert!(dir(Path::new("/t")).ends_with("source/ea80ceb79aeb"));
+    fn the_archive_is_the_pinned_commits() {
+        use crate::touch::catalog::DEXTER;
+        assert_eq!(url(&DEXTER), format!("https://github.com/Steelman-Labs/dexter/archive/{}.tar.gz", DEXTER.commit));
+        assert!(dir(Path::new("/t"), &DEXTER).ends_with("source/12c36012eb2e"));
     }
 }

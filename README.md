@@ -33,8 +33,9 @@ work, and adapts to you and your habits. It is free, and the code is open under 
   background, and DuoWave tells you when it is done.
 - **A talk, not commands.** Say "let's talk" and it listens on until "that's enough". Correct it while it thinks, stop
   a job with a word and let it go on from the same step.
-- **ScreenWave (Beta).** On a Mac with Apple silicon it presses and types on the screen by your command, with a model
-  that runs on that Mac. It is off until you turn it on, and sending, paying and deleting wait for your yes.
+- **ScreenWave (Beta).** It presses and types on the screen by your command, with a model that runs on your computer: a
+  Mac with Apple silicon, or Windows and Linux with an NVIDIA graphics card. It is off until you turn it on, and
+  sending, paying and deleting wait for your yes.
 - **Apps on request.** "Make a widget with the bitcoin price", and it is on your desk. Change it the same way, with
   words. Apps can act on time, every morning at nine or every two hours, and message you on Telegram.
 - **Any AI.** Claude, ChatGPT, Gemini, DeepSeek, Mistral, Groq or OpenRouter with your own key, or a model on your
@@ -62,9 +63,10 @@ work, and adapts to you and your habits. It is free, and the code is open under 
 
 ### Not there yet
 
-ScreenWave works only on a Mac with Apple silicon. The built-in agent runs on a Mac; Windows and Linux are planned. The
-Android app is an early version from [duowave.ai/download](https://duowave.ai/download); Google Play and the iPhone app
-are coming.
+On Windows and Linux ScreenWave needs an NVIDIA graphics card. It is new there, so tell us in
+[issues](https://github.com/duowaveai/duowave/issues) how it goes on your computer. The built-in agent runs on a Mac;
+Windows and Linux are planned. The Android app is an early version from
+[duowave.ai/download](https://duowave.ai/download); Google Play and the iPhone app are coming.
 
 ## Install
 

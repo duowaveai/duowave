@@ -838,7 +838,7 @@
   "failures_errors_in": "लगातार {FAILURES} errors: {error}",
   "error_error": "error: {error}",
   "answered_in_ms": "{ms} ms में जवाब दिया",
-  "first_run_after": "install के बाद पहली run",
+  "first_run_after": "install या भाषा बदलने के बाद पहली run",
   "not_sent_why": "नहीं भेजा गया: {why}",
   "sent_notice": "“{notice}” भेजा",
   "silently": "चुपचाप",

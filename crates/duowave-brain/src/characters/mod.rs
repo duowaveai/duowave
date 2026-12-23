@@ -1,7 +1,7 @@
 //! Characters (docs/plans/characters.md, section 4): who answers — a character and its voice, chosen in one go. The
-//! built-in one is Alisa (`alice`) with regulators of how she speaks — the cards of before (Стандартная, Ироничная,
-//! Тёплая, Деловая) are her positions, the butler is the catalog's Артур; a character a package of the kind `character`
-//! brings is `<package>:<character>` and joins her in the `characters` table, so the persona's choice by id works for
+//! built-in one is ДиВи (`alice`, her id since she was «Алиса» on a station) with regulators of how she speaks — the
+//! cards of before (Стандартная, Ироничная, Тёплая, Деловая) are her positions; a character a package of the kind
+//! `character` brings is `<package>:<character>` and joins her in the `characters` table, so the persona's choice by id works for
 //! both.
 //! The table follows the installed packages: synced at start and whenever a package comes, goes or is updated.
 //!
@@ -150,8 +150,6 @@ pub struct ActiveView {
     /// when there is none.
     pub update: Value,
     pub tones: BTreeMap<String, usize>,
-    /// The card chosen before is a catalog's character now (the butler → `arthur`): the package to offer.
-    pub replaced_by: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -351,7 +349,7 @@ impl CharactersService {
 
     /// The installed packages' characters read again: the table follows them (rows of packages gone go), and their
     /// voices are laid out in the voice lab or removed with them. A package its feed hides counts as gone, and more: its
-    /// character that was chosen gives the place to Alisa, its voice that speaks to a fallback.
+    /// character that was chosen gives the place to ДиВи, its voice that speaks to a fallback.
     pub fn sync(&self) {
         self.host.rescan();
         let mut found = Vec::new();
@@ -420,7 +418,7 @@ impl CharactersService {
         })
     }
 
-    /// The characters of the packages their feeds hide: the chosen one of them gives the place to Alisa (in the
+    /// The characters of the packages their feeds hide: the chosen one of them gives the place to ДиВи (in the
     /// positions she had), and the voice of one that speaks gives it to a fallback.
     fn step_aside_hidden(&self) {
         let hidden: Vec<Character> = self
@@ -438,9 +436,9 @@ impl CharactersService {
             let mut body = serde_json::Map::new();
             body.insert("presetId".into(), Value::String(ALICE.into()));
             match self.personas.set(&body, None) {
-                Ok(()) => tracing::info!(target: "characters", "{id}: hidden by its feed — Alisa answers now"),
+                Ok(()) => tracing::info!(target: "characters", "{id}: hidden by its feed — ДиВи answers now"),
                 Err(error) => {
-                    tracing::warn!(target: "characters", "{id}: hidden, but Alisa is not chosen: {}", error.message)
+                    tracing::warn!(target: "characters", "{id}: hidden, but ДиВи is not chosen: {}", error.message)
                 }
             }
         }
@@ -507,7 +505,7 @@ impl CharactersService {
         }
     }
 
-    /// The built-in cards as the panel shows them now (the talk without a station names the built-in one its way).
+    /// The built-in cards as the panel shows them now.
     fn builtin_views(&self) -> Vec<CharacterView> {
         persona_presets()
             .into_iter()
@@ -561,8 +559,7 @@ impl CharactersService {
             }
             _ => (Value::Bool(false), BTreeMap::new()),
         };
-        let replaced_by = self.personas.replaced_by();
-        Ok(ActiveView { id: view.active_preset, source: view.source, edited, update, tones, replaced_by })
+        Ok(ActiveView { id: view.active_preset, source: view.source, edited, update, tones })
     }
 
     /// Every character: the built-in ones, then the packages' (those that do not check out with their reason).

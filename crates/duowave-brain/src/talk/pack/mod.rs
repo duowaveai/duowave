@@ -139,17 +139,31 @@ words! {
         pub elsewhere: &'static str,
         /// Why a command cannot act now: switched off.
         pub off: &'static str,
-        /// Not the DuoWave app on a Mac.
+        /// Not the DuoWave app on a computer (a gateway with no window of its own).
         pub app_only: &'static str,
-        /// The Mac's memory is tight and the person has not said «Всё равно»: `{memory}`, gigabytes.
+        /// The computer's memory is tight and the person has not said «Всё равно»: `{memory}`, gigabytes.
         pub memory_tight: &'static str,
         /// Less memory than the model needs.
         pub memory_low: &'static str,
-        /// Not a Mac with Apple silicon.
+        /// A Mac with an Intel processor.
         pub not_apple_silicon: &'static str,
-        /// The model is still downloading.
+        /// macOS older than the model's server needs, 14.
+        pub old_macos: &'static str,
+        /// Windows or Linux with no NVIDIA card (docs/plans/touch-windows-linux.md, «What the others are told»).
+        pub no_card: &'static str,
+        /// An NVIDIA card too old for the model.
+        pub old_card: &'static str,
+        /// The card's own memory is tight and the person has not said «Всё равно»: `{memory}`, gigabytes.
+        pub card_memory_tight: &'static str,
+        /// Less memory on the card than the model needs.
+        pub card_memory_low: &'static str,
+        /// NVIDIA's driver is too old, does not work, or is not installed.
+        pub old_driver: &'static str,
+        /// A Linux too old for what sees the screen on Wayland.
+        pub old_linux: &'static str,
+        /// The model is still downloading: `{model}`, its name.
         pub downloading: &'static str,
-        /// The model is not downloaded.
+        /// The model is not downloaded: `{model}`, its name.
         pub not_downloaded: &'static str,
         /// A whole install of an older Dexter is on disk: DuoWave pins a newer one, «Обновить» brings it, the model
         /// stays.
@@ -203,11 +217,12 @@ words! {
         pub no_model: &'static str,
         /// The chosen model does not see pictures: `{model}`.
         pub blind_model: &'static str,
-        /// The model's server fell three times in five minutes and waits for «Повторить».
+        /// The model's server fell three times in five minutes and waits for «Повторить»: `{model}`, its name.
         pub server_paused: &'static str,
-        /// The model's server did not start: `{why}`, its own words (the error, or its exit and its log's last line).
+        /// The model's server did not start: `{model}`, its name, and `{why}`, its own words (the error, or its exit and
+        /// its log's last line).
         pub server_failed: &'static str,
-        /// The model's server did not answer while it started: `{seconds}`.
+        /// The model's server did not answer while it started: `{model}`, its name, and `{seconds}`.
         pub server_slow: &'static str,
         /// The screen's client did not start: `{why}`, its own words.
         pub client_failed: &'static str,

@@ -656,7 +656,13 @@ fn connectors_of(text: &str) -> Vec<Connector> {
 
 /// Our category for a plugin's word for a kind of service; `other` when none fits.
 pub fn category_of(words: &str) -> &'static str {
-    const MAP: [(&str, &str); 38] = [
+    const MAP: [(&str, &str); 43] = [
+        // Where the cards of such services are; before the shorter words in them («email»).
+        ("email marketing", "sales"),
+        ("marketing automation", "sales"),
+        ("product analytics", "code"),
+        ("support platform", "chat"),
+        ("user feedback", "chat"),
         ("project tracker", "tasks"),
         ("itsm", "tasks"),
         ("task", "tasks"),
@@ -688,7 +694,7 @@ pub fn category_of(words: &str) -> &'static str {
         ("meeting", "meetings"),
         ("call recorder", "meetings"),
         ("competitive intelligence", "search"),
-        ("seo", "search"),
+        ("seo", "sales"),
         ("literature", "search"),
         ("journal", "search"),
         ("research", "search"),
@@ -843,17 +849,19 @@ fn title_of(name: &str) -> String {
         .join(" ")
 }
 
-/// A text of at most `max` characters: whole when it fits, else its first clause, else cut at a word with «…».
+/// A text of at most `max` characters: whole when it fits, else its first clause, else cut at a word with «…». A comma
+/// ends a clause only past three fifths of `max`: an earlier one is mostly inside a list («Check grammar, logic, and
+/// flow»), and the words before it say nothing.
 pub fn short(text: &str, max: usize) -> String {
     let text = one_line(text);
     if text.chars().count() <= max {
         return text;
     }
-    let marks = [" - ", " — ", " – ", ". ", "; ", ": ", " (", ", "];
+    let marks = [" - ", " — ", " – ", ". ", "; ", ": ", " ("].map(|mark| (mark, 12));
     let first = marks
-        .iter()
-        .filter_map(|mark| text.find(mark))
-        .filter(|at| text[..*at].chars().count() >= 12)
+        .into_iter()
+        .chain([(", ", max * 3 / 5)])
+        .filter_map(|(mark, least)| text.find(mark).filter(|at| text[..*at].chars().count() >= least))
         .min()
         .map(|at| text[..at].trim_end_matches(['.', ',', ';', ':']).to_string());
     if let Some(first) = first.filter(|first| first.chars().count() <= max) {
@@ -1110,10 +1118,34 @@ mod tests {
         assert_eq!(cut, "360-degree view of an account");
         let cut =
             short("Brainstorm a product idea, problem space, or strategic question with a sharp thinking partner", 60);
-        assert_eq!(cut, "Brainstorm a product idea");
+        assert_eq!(cut, "Brainstorm a product idea, problem space, or strategic…", "a comma of a list ends nothing");
+        let cut = short("Check grammar, logic, and flow in any text. Use when a draft is ready for a last look.", 60);
+        assert_eq!(cut, "Check grammar, logic, and flow in any text");
+        let cut = short("Runs the week's payroll check from end to end, then hands the numbers to the owner.", 60);
+        assert_eq!(cut, "Runs the week's payroll check from end to end");
         let cut = short("Summarizeeverythingthatwassaidinthemeetingandthenwritethenotesdownforlater please", 60);
         assert!(cut.ends_with('…') && cut.chars().count() <= 60, "{cut}");
         assert_eq!(short("Fits", 60), "Fits");
+    }
+
+    #[test]
+    fn a_description_over_several_lines_comes_in_whole() {
+        let files = [
+            (PLUGIN_JSON, r#"{"name":"payroll"}"#),
+            (
+                "skills/payroll-prep/SKILL.md",
+                "---\nname: payroll-prep\ndescription: >\n  Gets payroll ready to run: pulls the timesheets\n  and flags the \
+                 gaps.\n---\n\n# Payroll\n",
+            ),
+        ];
+        let files = files.map(|(path, text)| (path.to_string(), text.as_bytes().to_vec())).into();
+        let cards = crate::mcp::mcp_cards::with_feed_for_tests();
+        let built = build(&files, None, &cards, &mut NotTaken::default()).unwrap();
+        assert_eq!(
+            std::str::from_utf8(&built.files["skills/payroll-prep/SKILL.md"]).unwrap(),
+            "---\nname: payroll-prep\ndescription: Gets payroll ready to run\n---\n\n**When to use:** Gets payroll ready to \
+             run: pulls the timesheets and flags the gaps.\n\n# Payroll\n"
+        );
     }
 
     #[test]
@@ -1146,6 +1178,10 @@ mod tests {
             ("conversation intelligence", "meetings"),
             ("design tool", "design"),
             ("CI/CD", "code"),
+            ("email marketing", "sales"),
+            ("SEO", "sales"),
+            ("product analytics", "code"),
+            ("support platform", "chat"),
             ("HRIS", "other"),
         ] {
             assert_eq!(category_of(words), category, "{words}");

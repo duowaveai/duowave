@@ -125,8 +125,8 @@ pub struct Job {
     pub pending: Option<(String, i64)>,
     #[serde(default)]
     pub last: Option<LastRun>,
-    /// The first run of a data rhythm (`warms`), not run yet: it comes due at once, and its speech and message are
-    /// not carried out.
+    /// The first run of a data rhythm (`keeps_data`) after the install or a change of the home's language, not run
+    /// yet: it comes due at once, and its speech and message are not carried out.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub warm: bool,
     /// A rhythm `at: "{key}"`: the setting's value its next run was counted with. Another value now counts the next
@@ -161,8 +161,13 @@ impl Job {
     /// day starts at 08:00: an app put on the desk at night showed nothing till morning, its card read an empty `kv`
     /// (check 19.11: «0 recent tracks», «Bitcoin» loading). A rhythm at a time of day (a briefing at 7:30) waits for it.
     fn first(spec: &ScheduleSpec) -> Job {
-        let warm = matches!(spec.when, When::Every { .. }) && spec.then.handler.is_some();
-        Job { warm, ..Job::of(spec) }
+        let job = Job::of(spec);
+        Job { warm: job.keeps_data(), ..job }
+    }
+
+    /// A rhythm that keeps the app's data: every so many minutes, by its function.
+    fn keeps_data(&self) -> bool {
+        self.manifest && matches!(self.when, When::Every { .. }) && self.then.handler.is_some()
     }
 
     fn repeats(&self) -> bool {
@@ -479,6 +484,8 @@ pub struct Scheduler {
     active: Mutex<HashSet<String>>,
     /// The zone the rhythms' next runs were counted in, as the last tick saw it.
     counted: Mutex<Option<Tz>>,
+    /// The language the apps spoke at the last tick: another one now, and their data is of the wrong language.
+    spoke: Mutex<Option<String>>,
     ticking: AtomicBool,
     /// A tick before its time: an app came into force (`soon`), its first data rhythm should not wait.
     soon: Arc<tokio::sync::Notify>,
@@ -540,6 +547,7 @@ impl Scheduler {
             edit: Mutex::new(()),
             active: Mutex::new(HashSet::new()),
             counted: Mutex::new(None),
+            spoke: Mutex::new(None),
             ticking: AtomicBool::new(false),
             soon: Arc::new(tokio::sync::Notify::new()),
             stop: CancellationToken::new(),
@@ -880,6 +888,10 @@ impl Scheduler {
         }
         // Another zone of the home: «07:30» is 07:30 there. A run due already goes as it is.
         let zone_moved = locked(&self.counted).replace(zone).is_some_and(|before| before != zone);
+        // Another language of the home: the data is taken again at once (the news of its sites, the country's radio). A
+        // new home chooses its language after the apps came into force and filled their data in the first one.
+        let language = crate::locale::current(host.settings());
+        let language_moved = locked(&self.spoke).replace(language.clone()).is_some_and(|before| before != language);
         let mut active = locked(&self.active);
         let mut now_active = HashSet::new();
         for plugin in installed {
@@ -905,6 +917,9 @@ impl Scheduler {
             }
             let setting = |key: &str| Scheduler::setting(&host, &plugin, key);
             for job in jobs.iter_mut().filter(|job| job.repeats()) {
+                if language_moved && job.keeps_data() && !job.paused {
+                    (job.warm, job.next_ms) = (true, Some(now));
+                }
                 if job.warm {
                     // Its first run is now, whatever its window: the app's data, as soon as it is in force.
                     job.next_ms.get_or_insert(now);
@@ -1770,7 +1785,18 @@ mod tests {
         assert!(scheduler.jobs("repeat").iter().all(|job| job.last.is_none() && !job.warm));
         // Another tick: not again.
         scheduler.tick().await;
-        assert_eq!(scheduler.jobs("rates").iter().find(|job| job.id == "refresh").unwrap().last, Some(last));
+        assert_eq!(scheduler.jobs("rates").iter().find(|job| job.id == "refresh").unwrap().last, Some(last.clone()));
+        // The home speaks another language now: the data is taken again at once, as quietly; a time of day waits on.
+        host.settings().set(&crate::settings::definitions::LANGUAGE, &"de".to_string(), None).unwrap();
+        scheduler.tick().await;
+        let again = scheduler.jobs("rates").iter().find(|job| job.id == "refresh").unwrap().last.clone().unwrap();
+        assert!(again.at_ms >= last.at_ms && again.outcome.starts_with("первый прогон"), "{again:?}");
+        assert_ne!(again, last);
+        assert!(station.said.lock().unwrap().is_empty() && owner.told.lock().unwrap().is_empty());
+        assert!(scheduler.jobs("rates").iter().find(|job| job.id == "morning").unwrap().last.is_none());
+        scheduler.tick().await;
+        let last = scheduler.jobs("rates").iter().find(|job| job.id == "refresh").unwrap().last.clone();
+        assert_eq!(last, Some(again), "once a change");
         // Kept as it was: a restart is not an install.
         assert!(!serde_json::to_string(&scheduler.jobs("rates")).unwrap().contains("warm"));
         // A version that brings a new data rhythm: that one runs at once, the one known already does not.

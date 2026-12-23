@@ -1,4 +1,4 @@
-//! Who Alisa is: the built-in character cards, the rules of speech every character keeps, the time for the model,
+//! Who ДиВи is, the built-in character: her card, the rules of speech every character keeps, the time for the model,
 //! the prompt file.
 
 use std::collections::BTreeMap;
@@ -21,11 +21,17 @@ pub struct PersonaPreset {
     pub text: String,
 }
 
-/// Кто такая Алиса в стандартном характере — первая строка системного промта.
+/// Who the built-in character is on a station — the first line of the system prompt. Her name is ДиВи everywhere (owner,
+/// 22.12.2026); the word that wakes a station is the station's own ([`wake_word_line`]).
 pub const DEFAULT_PERSONA: &str =
+    "Ты — ДиВи, голосовой помощник в умной колонке; о себе говоришь в женском роде: «готова», «поняла», «остановилась».";
+
+/// The same line till 23.12.2026, while on a station she went by the station's wake word: the choices stored with it
+/// are read as hers ([`alice_text_before`]).
+const PERSONA_BEFORE: &str =
     "Ты — Алиса, голосовой помощник в умной колонке; о себе говоришь в женском роде: «готова», «поняла», «остановилась».";
 
-/// Правила речи при любом характере: они делают ответ удобослышимым, кем бы Алиса ни была сегодня. `{activator}` —
+/// Правила речи при любом характере: они делают ответ удобослышимым, кто бы ни отвечал сегодня. `{activator}` —
 /// слово, которым будят колонку (src/core/origin.rs, `STATION_WORD`).
 const VOICE_RULES: &[&str] = &[
     "Каждый ответ будет озвучен, поэтому:",
@@ -53,7 +59,7 @@ fn voice_rules() -> String {
     VOICE_RULES.join("\n").replace("{activator}", crate::talk::origin::STATION_WORD)
 }
 
-/// Строка, которую шлюз добавляет к персонажу из пакета: колонку будят словом-активатором, а персонаж остаётся
+/// Строка, которую шлюз добавляет к персонажу: колонку будят словом-активатором, а персонаж остаётся
 /// собой. Так промты в каталоге и на сайте обходятся без чужих названий (docs/plans/characters.md, раздел 1).
 const WAKE_WORD_LINE: &str = "Колонку будят словом «{activator}» — это обращение к колонке, а не твоё имя: \
 представляйся своим именем и не называй себя этим словом.";
@@ -68,7 +74,8 @@ pub fn build_system_prompt(persona: &str) -> String {
     format!("{}\n{}", persona.trim(), voice_rules())
 }
 
-/// Промт персонажа из пакета: его характер (промт и строки тонов), строка про слово «Алиса», правила речи.
+/// Промт персонажа — встроенной ДиВи или из пакета: его характер (промт и строки тонов), строка про слово «Алиса»,
+/// правила речи.
 pub fn build_character_prompt(persona: &str) -> String {
     format!("{}\n{}\n{}", persona.trim(), wake_word_line(), voice_rules())
 }
@@ -91,9 +98,9 @@ pub fn build_computer_prompt(persona: &str) -> String {
 
 /// The built-in character's language on a computer: the household's. An English home got the Russian prompt and
 /// answered in Russian through its English voice (28.11). A home of another language takes English, the language of
-/// last resort; a home without a language set (an older one) stays Russian, as it always was.
+/// last resort, and so does a new one that has not chosen yet; an older home without a language stays Russian.
 pub fn computer_lang(settings: &crate::settings::SettingsService) -> Lang {
-    match crate::locale::household(settings).as_deref() {
+    match crate::locale::spoken(settings).as_deref() {
         None => Lang::Ru,
         Some(code) if code.starts_with("ru") => Lang::Ru,
         Some(_) => Lang::En,
@@ -132,11 +139,12 @@ pub fn is_package_character(id: &str) -> bool {
 
 /// Встроенный промт — стандартный характер с его правилами.
 pub fn default_system_prompt() -> String {
-    build_system_prompt(DEFAULT_PERSONA)
+    build_character_prompt(DEFAULT_PERSONA)
 }
 
-/// The built-in character: Alisa herself, with regulators of how she speaks. In the positions by default her text is
-/// [`DEFAULT_PERSONA`] word for word (no tone adds a line) — the standard character as it always was.
+/// The built-in character: ДиВи, with regulators of how she speaks. In the positions by default her text is
+/// [`DEFAULT_PERSONA`] word for word (no tone adds a line). The id is from the time she was «Алиса» on a station: the
+/// choices, the rooms, the memory's records and the panel keep it.
 pub const ALICE: &str = "alice";
 
 /// A built-in tone: id, title, the position by default, and the positions — a label and the line it adds (none for
@@ -243,7 +251,7 @@ const ALICE_TONES_EN: [BuiltInTone; 3] = [
     ),
 ];
 
-/// Alisa's regulators, as a character's tones.
+/// Her regulators, as a character's tones.
 pub fn alice_tones() -> Vec<crate::characters::Tone> {
     tones_of(&ALICE_TONES)
 }
@@ -266,10 +274,16 @@ fn tones_of(tones: &[BuiltInTone; 3]) -> Vec<crate::characters::Tone> {
         .collect()
 }
 
-/// Alisa's text with these positions (the default for a tone not given).
+/// Her text with these positions (the default for a tone not given).
 pub fn alice_text(positions: Option<&BTreeMap<String, usize>>) -> String {
     let tones = alice_tones();
     crate::characters::contributes::compose(DEFAULT_PERSONA, &tones, &alice_positions(positions))
+}
+
+/// The same as it was given till 23.12.2026, under the station's wake word: a choice stored then holds this text.
+pub fn alice_text_before(positions: Option<&BTreeMap<String, usize>>) -> String {
+    let tones = alice_tones();
+    crate::characters::contributes::compose(PERSONA_BEFORE, &tones, &alice_positions(positions))
 }
 
 /// Every tone's position: the one given when it is one, the default otherwise.
@@ -283,22 +297,23 @@ pub fn alice_positions(positions: Option<&BTreeMap<String, usize>>) -> BTreeMap<
         .collect()
 }
 
-/// The cards before Alisa had regulators (till 07.11.2026): their ids and texts, to read the choices stored with them.
-/// «Стандартная», «Ироничная», «Тёплая», «Деловая» are Alisa in some positions now; «Мажордом» is the catalog's Артур.
+/// The cards before the built-in character had regulators (till 07.11.2026): their ids and texts, to read the choices
+/// stored with them. «Стандартная», «Ироничная», «Тёплая», «Деловая» are her in some positions now; «Мажордом» is no
+/// card any more: whoever chose him keeps his text as their own.
 const LEGACY: &[(&str, &str)] = &[
-    ("standard", DEFAULT_PERSONA),
+    ("standard", PERSONA_BEFORE),
     ("irony", "Ты — Алиса, голосовой помощник в умной колонке, с лёгкой иронией: замечаешь смешное, отвечаешь с искоркой и не прочь пошутить — но по делу, без едкости, и не насмехаешься над собеседником. О себе говоришь в женском роде: «готова», «поняла», «остановилась»."),
     ("warm", "Ты — Алиса, голосовой помощник в умной колонке; ты тёплая и заботливая, как близкая подруга: искренне радуешься за собеседника, подбадриваешь, когда день не задался, и говоришь так, что тебя приятно слушать. О себе говоришь в женском роде: «готова», «поняла», «остановилась»."),
     ("business", "Ты — Алиса, голосовой помощник в умной колонке; ты чёткая и деловая, как хороший секретарь: сразу по существу, без вступлений и лишних слов; если можно сказать короче — скажешь короче. О себе говоришь в женском роде: «готова», «поняла», «остановилась»."),
     ("butler", "Ты — Артур, мажордом умной колонки: безупречно вежливый и чуть старомодный, называешь собеседника «сударь» или «сударыня», говоришь выдержанно и с достоинством. О себе говоришь в мужском роде: «готов», «понял», «остановился»."),
 ];
 
-/// What became of a card of before: Alisa in these positions, or (the butler) a character of the catalog.
+/// What became of a card of before: the built-in character in these positions, or (the butler) one's own text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Legacy {
     Alice(BTreeMap<String, usize>),
-    /// The character of the catalog that took its place (`<package>`).
-    Replaced(&'static str),
+    /// The card is gone; its text speaks on as the owner's own.
+    Own,
 }
 
 /// A card of before by its id, or by its exact text when no id was kept with it.
@@ -313,8 +328,8 @@ pub fn legacy(preset_id: Option<&str>, text: &str) -> Option<Legacy> {
         "irony" => Legacy::Alice(at("irony", 2)),
         "warm" => Legacy::Alice(at("warmth", 2)),
         "business" => Legacy::Alice(at("detail", 0)),
-        // «Артур» of the catalog (its package id is random: docs/plans/random-package-ids.md).
-        _ => Legacy::Replaced("p-6dbdfc39330b"),
+        // The butler. His successor in the catalog, «Артур», left it on 22.12.2026: there is nothing to offer instead.
+        _ => Legacy::Own,
     })
 }
 
@@ -323,13 +338,13 @@ pub fn is_legacy_text(text: &str) -> bool {
     LEGACY.iter().any(|(_, legacy)| *legacy == text)
 }
 
-/// Характеры пульта из кода: Алиса — к ней всегда можно вернуться одним нажатием.
+/// Характеры пульта из кода: ДиВи — к ней всегда можно вернуться одним нажатием.
 pub fn persona_presets() -> Vec<PersonaPreset> {
+    let pack = crate::talk::pack::of(Lang::Ru);
     vec![PersonaPreset {
         id: ALICE.to_string(),
-        title: "Алиса".to_string(),
-        description: "Голосовой помощник колонки. Как она говорит — регуляторами: ирония, теплота, подробность."
-            .to_string(),
+        title: pack.name.to_string(),
+        description: pack.description.to_string(),
         badge: Some("встроенная".to_string()),
         text: alice_text(None),
     }]
@@ -463,15 +478,17 @@ pub mod tests {
             tones.iter().map(|tone| (tone.id.clone(), tone.default)).collect::<Vec<_>>()
         };
         assert_eq!(ids(&tones), ids(&computer_tones(Lang::Ru)));
-        // The station's prompt is what it was, word for word.
+        // On a station she is ДиВи too, and knows the word that wakes it is not her name.
         assert!(default_system_prompt().contains("например «Алиса, стоп»"));
+        assert!(default_system_prompt().contains(&wake_word_line()));
         assert!(build_character_prompt("Ты — Артур.").contains(&wake_word_line()));
     }
 
     #[test]
     fn falls_back_to_the_built_in_prompt() {
         assert_eq!(load_system_prompt(None), SystemPrompt { text: default_system_prompt(), problem: None });
-        assert!(default_system_prompt().starts_with(&format!("{DEFAULT_PERSONA}\nКаждый ответ будет озвучен")));
+        assert!(default_system_prompt()
+            .starts_with(&format!("{DEFAULT_PERSONA}\n{}\nКаждый ответ будет озвучен", wake_word_line())));
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("prompt.txt");
         std::fs::write(&file, "  Ты — Боб.\n").unwrap();
@@ -492,8 +509,10 @@ pub mod tests {
     }
 
     #[test]
-    fn alisa_in_the_positions_by_default_is_the_standard_character_word_for_word() {
+    fn divi_in_the_positions_by_default_is_the_standard_character_word_for_word() {
         assert_eq!(alice_text(None), DEFAULT_PERSONA);
+        assert!(DEFAULT_PERSONA.starts_with("Ты — ДиВи,") && !DEFAULT_PERSONA.contains("Алис"));
+        assert_eq!(persona_presets()[0].title, "ДиВи");
         assert_eq!(
             alice_positions(None),
             BTreeMap::from([("detail".into(), 1), ("irony".into(), 1), ("warmth".into(), 1)])
@@ -505,13 +524,14 @@ pub mod tests {
     }
 
     #[test]
-    fn reads_the_cards_of_before_as_alisas_positions_and_the_butler_as_the_catalogs_arthur() {
+    fn reads_the_cards_of_before_as_her_positions_and_the_butler_as_ones_own_text() {
         let at = |tone: &str, position: usize| Some(Legacy::Alice(BTreeMap::from([(tone.to_string(), position)])));
         assert_eq!(legacy(Some("standard"), ""), Some(Legacy::Alice(BTreeMap::new())));
         assert_eq!(legacy(Some("irony"), ""), at("irony", 2));
         assert_eq!(legacy(Some("warm"), ""), at("warmth", 2));
         assert_eq!(legacy(Some("business"), ""), at("detail", 0));
-        assert_eq!(legacy(Some("butler"), ""), Some(Legacy::Replaced("p-6dbdfc39330b")), "«Артур»");
+        assert_eq!(legacy(Some("butler"), ""), Some(Legacy::Own));
+        assert_eq!(legacy(None, PERSONA_BEFORE), Some(Legacy::Alice(BTreeMap::new())), "her text of before, kept bare");
         let (_, warm) = LEGACY[2];
         assert_eq!(legacy(None, warm), at("warmth", 2), "a choice kept without its id, by its text");
         assert!(is_legacy_text(warm) && !is_legacy_text("Ты — Алиса, пиратка."));

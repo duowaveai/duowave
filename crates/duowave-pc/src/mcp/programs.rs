@@ -118,7 +118,9 @@ impl RunningProgram for Program {
 }
 
 impl Program {
-    /// The program ends on its own when its input closes; whatever is left of its group gets SIGTERM, then SIGKILL.
+    /// The program ends on its own when its input closes; whatever is left of its group gets SIGTERM, then SIGKILL. On
+    /// Windows, which has neither, one that did not end goes with everything it started: an environment's Python there
+    /// is a small program that starts the real one.
     async fn end(mut self: Box<Self>) {
         let ended = tokio::time::timeout(END_WAIT, self.child.wait()).await.is_ok();
         #[cfg(unix)]
@@ -135,6 +137,11 @@ impl Program {
             signal_group(group, libc::SIGKILL);
         }
         if !ended {
+            #[cfg(windows)]
+            if let Some(pid) = self.child.id() {
+                crate::utils::process::kill_tree(pid);
+                let _ = tokio::time::timeout(END_WAIT, self.child.wait()).await;
+            }
             let _ = self.child.start_kill();
         }
         let _ = self.child.wait().await;

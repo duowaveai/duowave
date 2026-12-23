@@ -14,7 +14,7 @@ import { VoiceWizard } from '../voice-lab';
 import { stopAudio, useAudio } from '../../audio';
 import { tr } from '../../i18n';
 import { usePanel } from '../../shell/context';
-import { VoiceMark, markOf, useMediaUrl } from '../../ui/media';
+import { useMediaUrl } from '../../ui/media';
 import { useNeedsFlow } from '../../ui/needs';
 import { installProgress, onInstallProgress, showInstallWizard } from '../../magicplace/wizard-state';
 import { goesHere, recommendedHere, shownAlone } from '../../magicplace/filters';
@@ -53,14 +53,12 @@ function hueOf(color?: string | null): { hue: number; sat: number } | null {
     return { hue: hue * 60, sat };
 }
 
-/** ДиВи — помощник DuoWave: только у него лаймовое лицо с глазами. */
-const isDivi = (character: CharacterView): boolean => character.builtin && (character.id === 'divi' || /^(дива?и|deevi|divi)$/i.test(character.title.trim()));
+/** ДиВи — встроенный помощник DuoWave, и на колонке тоже: только у него лаймовое лицо с глазами. */
+const isDivi = (character: CharacterView): boolean => character.builtin;
 
 /** Лицо карточки: ДиВи — фирменное; цвет персонажа, если он близок к одному из лиц; иначе — по кругу. */
 function faceOf(character: CharacterView, at: number): Face {
     if (isDivi(character)) return 'face-divi';
-    // Встроенная Алиса — её знак, волна на фиолетовом (как её аватар везде в пульте, п. 44).
-    if (markOf(character) === 'voice') return 'face-violet';
     const tone = hueOf(character.color);
     if (tone) {
         if (tone.sat < 0.18) return 'face-cool';
@@ -415,15 +413,13 @@ export function CharacterStep() {
         }
         // Фразы нет: звук другой карточки останавливаем и «звучим» как холст — или гасим, если нажали второй раз.
         if (playing.current?.startsWith(SOUND)) stopAudio();
-        // Алиса — голос самой колонки, записи её голоса у нас нет и быть не может: честно, как её послушать (п. 44).
-        if (markOf(character) === 'voice') return setNote({ text: tr.onbCharacter.aliceListen });
         if (fake === character.id) return setFake(null);
         setFake(character.id);
         timer.current = setTimeout(() => setFake(null), FAKE_MS);
     };
 
     const list = view ? shown(view) : [];
-    // Выбрана стандартная (встроенная) — Алиса или ДиВи: рядом — «или ваш голос» (проверка начисто 19.11).
+    // Выбрана стандартная (встроенная) ДиВи: рядом — «или ваш голос» (проверка начисто 19.11).
     const standard = list.find((character) => character.id === selected)?.builtin ?? false;
     /** Свёрнутая установка персонажа: своей карточкой, пока его нет в списке, а встал — ходом на его карточке. */
     const going = installing && installing.kind === 'character' && installing.hidden && !installing.finished ? installing : null;
@@ -481,7 +477,7 @@ export function CharacterStep() {
                 </div>
             )}
 
-            {/* Перенос идёт: ход строкой сверху, карточки на месте (п. 61: Алиса видна всегда). */}
+            {/* Перенос идёт: ход строкой сверху, карточки на месте (п. 61: встроенная видна всегда). */}
             {moving && (
                 <div class="onb-ch-notcentre is-moving" role="status">
                     <span class="small">
@@ -524,14 +520,9 @@ export function CharacterStep() {
                                     disabled={!mayEdit || !!character.problem}
                                     onClick={() => void pick(character)}
                                 >
-                                    <span class={`face ${face}${character.avatar ? ' onb-ch-has-img' : markOf(character) === 'voice' ? ' onb-ch-has-mark' : ''}`}>
+                                    <span class={`face ${face}${character.avatar ? ' onb-ch-has-img' : ''}`}>
                                         <FaceImage src={character.avatar} />
-                                        {!character.avatar && markOf(character) !== 'voice' && face !== 'face-divi' && <Monogram title={character.title} />}
-                                        {!character.avatar && markOf(character) === 'voice' && (
-                                            <span class="onb-ch-mark" aria-hidden="true">
-                                                <VoiceMark />
-                                            </span>
-                                        )}
+                                        {!character.avatar && face !== 'face-divi' && <Monogram title={character.title} />}
                                         {face === 'face-divi' && (
                                             <span class="divi blink onb-ch-divi">
                                                 <svg viewBox="0 0 256 256" aria-hidden="true">
@@ -555,8 +546,8 @@ export function CharacterStep() {
                                         {tr.onbCharacter.installingShow}
                                     </button>
                                 )}
-                                {/* Alice's voice lives only on the speaker: no «Послушать» on her card (owner, 07.12). */}
-                                {markOf(character) !== 'voice' && (
+                                {/* ДиВи speaks with the voice chosen for the home: no phrase of her own to play on her card. */}
+                                {!character.builtin && (
                                     <button
                                         type="button"
                                         class="listen"

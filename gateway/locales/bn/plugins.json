@@ -838,7 +838,7 @@
   "failures_errors_in": "পরপর {FAILURES}টি ত্রুটি: {error}",
   "error_error": "ত্রুটি: {error}",
   "answered_in_ms": "{ms} মি.সে.-এ উত্তর দিল",
-  "first_run_after": "ইনস্টলের পর প্রথম চালানো",
+  "first_run_after": "ইনস্টল বা ভাষা বদলের পর প্রথম চালানো",
   "not_sent_why": "পাঠানো হয়নি: {why}",
   "sent_notice": "“{notice}” পাঠিয়েছে",
   "silently": "নীরবে",

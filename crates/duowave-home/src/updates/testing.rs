@@ -172,8 +172,12 @@ impl Station {
         StationEnv {
             root: Some(root.clone()),
             running: Some(program.clone()),
-            restart: Some(Arc::new(move |target: &Path| {
+            restart: Some(Arc::new(move |target: &Path, args: &[String]| {
                 let fs = crate::placement::station_fs::StationFs::at(&root);
+                // The process that puts an update in, run here: what it becomes in its turn is what is noted.
+                let took = args.iter().position(|arg| arg == super::take::OPTION).and_then(|at| args.get(at + 1));
+                let took = took.map(|order| super::take::take(&fs, Path::new(order)).0);
+                let target = took.as_deref().unwrap_or(target);
                 let answers = std::process::Command::new(target)
                     .arg("version")
                     .output()
@@ -188,6 +192,11 @@ impl Station {
                 std::io::Error::other("the test's station does not exec")
             })),
         }
+    }
+
+    /// An archive as the station receives it.
+    pub fn incoming(&self, archive: &[u8]) -> super::incoming::Incoming {
+        super::incoming::Incoming::of(&self.root.path().join("tmp/duowave-updates"), archive)
     }
 
     /// Waits (a few seconds at most) until the gateway asked to become another program; what it was.

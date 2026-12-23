@@ -1,7 +1,7 @@
 #!/bin/sh
-# The station's one-line install for a release: station-client/station.sh with the release's version and the SHA-256 of
-# its station build written in, so the script downloads that very build and checks it (plain HTTP on the station:
-# its busybox has no TLS). release.yml runs it beside SHA256SUMS; the catalog's site takes the result with the build
+# The station's one-line install for a release: station-client/station.sh with the release's version, the SHA-256 of
+# its station build and the two sizes written in, so the script downloads that very build and checks it (plain HTTP on
+# the station: its busybox has no TLS). release.yml runs it beside SHA256SUMS; the catalog's site takes the result with the build
 # (duowave-packages, pages.yml), and get.duowave.app serves both over plain HTTP: /station.sh and the build at
 # /station/<version>/ (scripts/release/cloudflare).
 #
@@ -28,7 +28,12 @@ if command -v sha256sum >/dev/null 2>&1; then
 else
     sha=$(shasum -a 256 "$archive" | cut -d' ' -f1)
 fi
-sed -e "s/@VERSION@/$version/" -e "s/@SHA256@/$sha/" "$here/station-client/station.sh" >"$out"
-grep -q '@VERSION@\|@SHA256@' "$out" && { echo "placeholders left in $out" >&2; exit 1; }
+# The sizes it tells the person and counts the room by, MB, rounded up.
+mb() { echo $((($(wc -c) + 1048575) / 1048576)); }
+archive_mb=$(mb <"$archive")
+program_mb=$(tar -xzOf "$archive" duowave | mb)
+sed -e "s/@VERSION@/$version/" -e "s/@SHA256@/$sha/" -e "s/@ARCHIVE_MB@/$archive_mb/" -e "s/@PROGRAM_MB@/$program_mb/" \
+    "$here/station-client/station.sh" >"$out"
+grep -q '@VERSION@\|@SHA256@\|@ARCHIVE_MB@\|@PROGRAM_MB@' "$out" && { echo "placeholders left in $out" >&2; exit 1; }
 chmod 755 "$out"
 echo "$out: $version, $sha"

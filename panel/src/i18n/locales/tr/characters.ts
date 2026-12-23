@@ -68,9 +68,6 @@ const tr: PartialTranslation<typeof ru> = {
     catalogAllSub: 'Uygulama kataloğunu karakterler bölümünde açın.',
     checking: 'Kontrol ediliyor…',
     checkNew: 'Yenileri kontrol et',
-    majordomoReplaced:
-        'Kâhyanın yerini artık katalogdan bir karakter, Arthur alıyor. Arthur yüklenene kadar eski metin cevap verir.',
-    installArthur: 'Arthur’ı yükle',
     onlyEditors: 'Karakterleri yalnızca kişiliği değiştirebilen biri seçip yükleyebilir.',
     afterInstall: 'Yüklemeden sonra karakter açılır. Onu seçebilir ve ses modelini yükleyebilirsiniz.',
     notFoundTitle: 'Karakter bulunamadı',
@@ -158,8 +155,7 @@ const tr: PartialTranslation<typeof ru> = {
     appliesNext: 'sonraki sorudan itibaren',
     apply: 'Uygula',
     edit: 'Düzenle',
-    ownDescriptionStation: 'Hoparlör size kim olarak cevap veriyor: kim olduğu ve nasıl konuştuğu.',
-    ownDescriptionDevice: 'Yardımcı size kim olarak cevap veriyor: kim olduğu ve nasıl konuştuğu.',
+    ownDescription: 'Yardımcı size kim olarak cevap veriyor: kim olduğu ve nasıl konuştuğu.',
 };
 
 export default tr;

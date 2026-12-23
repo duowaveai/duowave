@@ -15,7 +15,7 @@ import { usePanel } from '../../shell/context';
 import { openCube } from '../../shell/cube';
 import { dictationKeyLabel, useDictation } from '../../voice/dictation';
 import { keyLabel, useTalkKeyChoice } from '../../voice/talk-key';
-import { SCREEN_NAME, askTouchSetup, touchReady, touchShown, useTouch } from '../../voice/touch';
+import { SCREEN_NAME, askTouchSetup, touchOffered, touchReady, useTouch } from '../../voice/touch';
 import { ScreenOrb } from '../../kit/screen-orb';
 import { LiveFace, useParts } from './hi';
 import { useOnboarding } from './nav';
@@ -90,7 +90,7 @@ export function DoneStep() {
     const more = moreWords(useMoreDone());
     const panel = usePanel();
     useTouch();
-    const offerScreen = touchShown() && !touchReady();
+    const offerScreen = touchOffered() && !touchReady();
     return (
         <div class="oh1 oh6">
             <section class="oh1-hello">

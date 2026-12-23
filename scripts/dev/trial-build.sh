@@ -21,7 +21,7 @@ die() { echo "trial-build: $*" >&2; exit 1; }
 name=$1
 note=${2:-}
 case "$name" in
-  ""|*/*|.*) die "a plain folder name, not «$name»" ;;
+  ""|*/*|.*) die "a plain folder name, not «${name}»" ;;
 esac
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -50,7 +50,7 @@ binary=$(shasum -a 256 "$dest/DuoWave.app/Contents/MacOS/duowave-desktop" | cut 
 team=$(codesign -dv "$dest/DuoWave.app" 2>&1 | sed -n 's/^TeamIdentifier=//p')
 [ -n "$team" ] && [ "$team" != "not set" ] || die "$dest/DuoWave.app has no team in its signature"
 {
-  echo "DuoWave trial app «$name».${note:+ $note}"
+  echo "DuoWave trial app «${name}».${note:+ $note}"
   echo
   echo "Build:"
   echo "- Built $(date +%Y-%m-%d) at commit $commit$([ "$dirty" = 0 ] && echo ", no uncommitted changes" \

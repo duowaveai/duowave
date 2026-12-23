@@ -34,7 +34,6 @@ const id: PartialTranslation<typeof ru> = {
     stationNow: (now: string) => `Speaker sedang disiapkan: ${now}. Pilihan Anda di sini ikut pindah bersama DuoWave.`,
     stationStuck: 'Speaker lebih lama dari biasanya menjawab — coba lihat di langkah “Speaker”.',
     toSpeaker: 'Ke langkah “Speaker”',
-    aliceListen: 'Ini suara asli speaker: ucapkan “Halo” padanya.',
     installing: (how: string) => `memasang · ${how}`,
     installingSteps: (done: number, total: number) => `${done} dari ${total}`,
     installingFace: 'Memasang — ketuk untuk melihat progresnya',

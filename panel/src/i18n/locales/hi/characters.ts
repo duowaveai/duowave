@@ -68,9 +68,6 @@ const hi: PartialTranslation<typeof ru> = {
     catalogAllSub: 'ऐप के कैटलॉग को किरदारों पर खोलें।',
     checking: 'चेक हो रहा है…',
     checkNew: 'नए चेक करें',
-    majordomoReplaced:
-        'Majordomo की जगह अब कैटलॉग का किरदार Arthur लेता है। Arthur इंस्टॉल होने तक पुराना टेक्स्ट जवाब देता है।',
-    installArthur: 'Arthur इंस्टॉल करें',
     onlyEditors: 'किरदार चुनने और इंस्टॉल करने की इजाज़त सिर्फ़ उसी को है जो किरदार बदल सकता है।',
     afterInstall: 'इंस्टॉल के बाद किरदार खुलेगा। उसे चुन सकते हैं और उसकी आवाज़ का मॉडल इंस्टॉल कर सकते हैं।',
     notFoundTitle: 'किरदार नहीं मिला',
@@ -158,8 +155,7 @@ const hi: PartialTranslation<typeof ru> = {
     appliesNext: 'अगले सवाल से',
     apply: 'लागू करें',
     edit: 'एडिट करें',
-    ownDescriptionStation: 'स्पीकर आपको किस रूप में जवाब देता है: वह कौन है और कैसे बोलता है।',
-    ownDescriptionDevice: 'सहायक आपको किस रूप में जवाब देता है: वह कौन है और कैसे बोलता है।',
+    ownDescription: 'सहायक आपको किस रूप में जवाब देता है: वह कौन है और कैसे बोलता है।',
 };
 
 export default hi;

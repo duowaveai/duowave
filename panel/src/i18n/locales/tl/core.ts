@@ -5,8 +5,7 @@ import type ru from '../ru/core';
 const tl: PartialTranslation<typeof ru> = {
     // words.ts: English has no cases — every form is the same.
     device: () => 'Speaker',
-    assistantStation: 'Speaker',
-    assistantComputer: 'Deevi',
+    assistant: 'Deevi',
     examplePhraseStation: 'Maglaro ng jazz radio',
     examplePhraseComputer: 'Anong weather bukas?',
     clockOwnerStation: 'Speaker',

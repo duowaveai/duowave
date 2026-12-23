@@ -68,9 +68,6 @@ const en: Translation<typeof ru> = {
     catalogAllSub: 'Open the catalog of apps at its characters.',
     checking: 'Checking…',
     checkNew: 'Check for new ones',
-    majordomoReplaced:
-        'The Majordomo is now replaced by a character from the catalog, Arthur. Until Arthur is installed, the old text answers.',
-    installArthur: 'Install Arthur',
     onlyEditors: 'Only someone allowed to change the personality can choose and install characters.',
     afterInstall: 'After the install the character opens. You can choose it and install its voice model.',
     notFoundTitle: 'Character not found',
@@ -158,8 +155,7 @@ const en: Translation<typeof ru> = {
     appliesNext: 'from the next question',
     apply: 'Apply',
     edit: 'Edit',
-    ownDescriptionStation: 'Who the speaker is when it answers you: who it is and how it speaks.',
-    ownDescriptionDevice: 'Who the assistant is when it answers you: who it is and how it speaks.',
+    ownDescription: 'Who the assistant is when it answers you: who it is and how it speaks.',
 };
 
 export default en;

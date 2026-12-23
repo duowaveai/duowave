@@ -122,7 +122,9 @@ impl Gateway {
             env = env.with(key, value);
         }
         prepare_data_dir(&env).expect("DATA_DIR ready");
-        let config = Config::load(&env).unwrap_or_else(|error| panic!("{error}"));
+        let mut config = Config::load(&env).unwrap_or_else(|error| panic!("{error}"));
+        // The checks read the Russian texts.
+        config.app.first_language = false;
         let app = App::build(config).expect("the gateway builds");
         // No quiet hours: a station's «Готово» and a watch's news wait through them (docs/plans/always-on.md, section
         // 5), and a check must not depend on the hour it runs at (they failed at night, 05.12).

@@ -8,7 +8,6 @@ mod appimage;
 #[cfg(target_os = "macos")]
 mod audio_port;
 mod awake;
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod border;
 // Dictation's hands: the key, the microphone, the field and the paste (docs/plans/dictation.md).
 mod dictation;
@@ -18,10 +17,8 @@ mod floats;
 // The guide window beside System Settings («Разрешения», docs/plans/permissions.md).
 #[cfg(target_os = "macos")]
 mod guide;
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod hands;
 // The layer over the screen while «Управление экраном» acts: the badge and the question in place.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod layer;
 // The key «Сказать» from any program («К4»).
 mod hotkey;
@@ -222,9 +219,8 @@ fn main() {
             // Call notes: the gateway records and writes the meeting down, the app gives the microphone and what the
             // computer plays.
             duowave::computer::meetings::port::set_port(meetings::AppMeetings::new());
-            // «Управление экраном» on a Mac: the gateway acts on the screen with Dexter-1, the app gives «Запись
-            // экрана», the strip while a work acts and the key.
-            #[cfg(target_os = "macos")]
+            // «Управление экраном»: the gateway acts on the screen with Dexter-1, the app gives what the system lets
+            // only it do, the guard of presses, the strip while a work acts and the key.
             duowave::computer::touch::port::set_port(touch::AppTouch::new(handle.clone()));
             // The key «Сказать» from any program, and the strip over the windows while a talk goes on.
             hotkey::follow(&handle);
@@ -324,6 +320,9 @@ fn main() {
             if let Some(gateway) = app.try_state::<Arc<Gateway>>() {
                 gateway.quit_at_most(Duration::from_secs(4));
             }
+            // A work cut by this end leaves the desktop's accessibility layer as it was.
+            #[cfg(not(target_os = "macos"))]
+            duowave_screen::leave();
         }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => show_window(app),

@@ -371,7 +371,7 @@ function HearingSection({ anchor }: { anchor?: preact.Ref<HTMLDivElement> }) {
 export function WordRow({ onOpen }: { onOpen: () => void }) {
     const { words } = useCallWords();
     const on = words?.find((word) => word.enabled);
-    const fallback = onComputer() ? tr.core.assistantComputer : tr.wizard.alice;
+    const fallback = onComputer() ? tr.core.assistant : tr.wizard.alice;
     return (
         <Row
             compact
@@ -396,7 +396,7 @@ export function WordWindow({ onClose }: { onClose: () => void }) {
     const t = tr.voiceHome;
     const panel = usePanel();
     const { words, reload, station } = useCallWords();
-    const fallback = onComputer() ? tr.core.assistantComputer : tr.wizard.alice;
+    const fallback = onComputer() ? tr.core.assistant : tr.wizard.alice;
     const mayManage = can('plugins.manage');
     const [busy, setBusy] = useState<string | null>(null);
     const [problem, setProblem] = useState<string | null>(null);

@@ -1,6 +1,6 @@
 // Новости: заголовки из RSS и Atom-лент. Перенос встроенного навыка шлюза (gateway/src/skills/lookups/news_skill.rs) в
 // плагин, этап 10 плана. Ленты — выбранные в пульте («Настройки» → «Подключения» → «Новости», письмо system/home), а без
-// выбора — каталог ниже; ходит только к хостам из своих прав net:. Встроенный навык остаётся запасным.
+// выбора — каталог ниже; ходит только к хостам из своих прав net:. Встроенный навык остаётся запасным для выбранных лент.
 
 const TOPICS = [{"id": "main", "title": "Главное", "words": ["главное", "главные", "последние", "свежие", "россия", "страна"]}, {"id": "world", "title": "В мире", "words": ["мир", "мире", "мировые", "международные", "за рубежом", "зарубежные"]}, {"id": "economy", "title": "Экономика", "words": ["экономика", "экономические", "бизнес", "финансы", "деньги", "рынки"]}, {"id": "tech", "title": "Технологии", "words": ["технологии", "техника", "гаджеты", "айти", "it", "интернет", "софт"]}, {"id": "science", "title": "Наука", "words": ["наука", "научные", "учёные", "космос", "исследования"]}, {"id": "sport", "title": "Спорт", "words": ["спорт", "спортивные", "футбол", "хоккей", "теннис", "матчи"]}, {"id": "culture", "title": "Культура", "words": ["культура", "кино", "фильмы", "книги", "фантастика", "сериалы"]}, {"id": "games", "title": "Игры", "words": ["игры", "игровые", "видеоигры", "геймеры"]}];
 const FEEDS = [{"url": "https://tass.ru/rss/v2.xml","title": "ТАСС","topic": "main"},{"url": "https://www.interfax.ru/rss.asp","title": "Интерфакс","topic": "main"},{"url": "https://ria.ru/export/rss2/archive/index.xml","title": "РИА Новости","topic": "main"},{"url": "https://rg.ru/xml/index.xml","title": "Российская газета","topic": "main"},{"url": "https://lenta.ru/rss","title": "Lenta.ru","topic": "main"},{"url": "https://www.kommersant.ru/RSS/main.xml","title": "Коммерсантъ: главное","topic": "main"},{"url": "https://www.mk.ru/rss/index.xml","title": "Московский комсомолец","topic": "main"},{"url": "https://feeds.bbci.co.uk/russian/rss.xml","title": "Би-би-си: Русская служба","topic": "world"},{"url": "https://rss.dw.com/rdf/rss-ru-all","title": "DW на русском","topic": "world"},{"url": "https://lenta.ru/rss/news/world","title": "Lenta.ru: мир","topic": "world"},{"url": "https://www.kommersant.ru/RSS/section-world.xml","title": "Коммерсантъ: мир","topic": "world"},{"url": "https://rssexport.rbc.ru/rbcnews/news/30/full.rss","title": "РБК","topic": "economy"},{"url": "https://www.vedomosti.ru/rss/news","title": "Ведомости","topic": "economy"},{"url": "https://lenta.ru/rss/news/economics","title": "Lenta.ru: экономика","topic": "economy"},{"url": "https://www.kommersant.ru/RSS/section-economics.xml","title": "Коммерсантъ: экономика","topic": "economy"},{"url": "https://habr.com/ru/rss/news/?fl=ru","title": "Хабр: новости","topic": "tech"},{"url": "https://3dnews.ru/news/rss/","title": "3DNews","topic": "tech"},{"url": "https://www.ixbt.com/export/news.rss","title": "iXBT.com","topic": "tech"},{"url": "https://www.cnews.ru/inc/rss/news.xml","title": "CNews","topic": "tech"},{"url": "https://hightech.plus/feed.rss","title": "Хайтек+","topic": "tech"},{"url": "https://nplus1.ru/rss","title": "N + 1","topic": "science"},{"url": "https://naked-science.ru/feed","title": "Naked Science","topic": "science"},{"url": "https://elementy.ru/rss/news","title": "Элементы","topic": "science"},{"url": "https://lenta.ru/rss/news/science","title": "Lenta.ru: наука и техника","topic": "science"},{"url": "https://www.sport-express.ru/services/materials/news/se/","title": "Спорт-Экспресс","topic": "sport"},{"url": "https://www.championat.com/rss/news/","title": "Чемпионат","topic": "sport"},{"url": "https://lenta.ru/rss/news/sport","title": "Lenta.ru: спорт","topic": "sport"},{"url": "https://lenta.ru/rss/news/culture","title": "Lenta.ru: культура","topic": "culture"},{"url": "https://www.kommersant.ru/RSS/section-culture.xml","title": "Коммерсантъ: культура","topic": "culture"},{"url": "https://www.mirf.ru/feed","title": "Мир фантастики","topic": "culture"},{"url": "https://rss.stopgame.ru/rss_news.xml","title": "StopGame","topic": "games"},{"url": "https://www.igromania.ru/rss/news.rss","title": "Игромания","topic": "games"},{"url": "https://dtf.ru/rss/all","title": "DTF","topic": "games"}];
@@ -468,27 +468,42 @@ const TOPICS_BY = {
 const PT_PT = { sport: "Desporto", games: "Jogos" };
 
 const T = {
-  ru: { main: "Главное", none: "Новости сейчас не получить." },
-  en: { main: "Top stories", none: "I can't get the news right now." },
-  de: { main: "Das Wichtigste", none: "Ich kann die Nachrichten gerade nicht abrufen." },
-  es: { main: "Titulares", none: "Ahora mismo no puedo conseguir las noticias." },
-  fr: { main: "À la une", none: "Je n'arrive pas à obtenir les infos pour le moment." },
-  pt: { main: "Destaques", none: "Não consigo obter as notícias agora." },
-  uk: { main: "Головне", none: "Новини зараз не отримати." },
-  tr: { main: "Gündem", none: "Şu anda haberlere ulaşamıyorum." },
-  bn: { main: "প্রধান খবর", none: "এখন খবর আনতে পারছি না।" },
-  hi: { main: "मुख्य समाचार", none: "अभी ख़बरें नहीं मिल पा रहीं।" },
-  id: { main: "Berita utama", none: "Saya tidak bisa mengambil berita sekarang." },
-  tl: { main: "Pangunahing balita", none: "Hindi ko makuha ang balita ngayon." },
-  ur: { main: "اہم خبریں", none: "ابھی خبریں نہیں مل رہیں۔" },
-  vi: { main: "Tin chính", none: "Hiện tôi không lấy được tin tức." },
+  ru: { main: "Главное", none: "Новости сейчас не получить.", kept: "Новостные сайты сейчас не отвечают, это последнее, что загрузилось." },
+  en: { main: "Top stories", none: "I can't get the news right now.", kept: "The news sites aren't answering right now, so this is the last I loaded." },
+  de: { main: "Das Wichtigste", none: "Ich kann die Nachrichten gerade nicht abrufen.", kept: "Die Nachrichtenseiten antworten gerade nicht, das ist der letzte geladene Stand." },
+  es: { main: "Titulares", none: "Ahora mismo no puedo conseguir las noticias.", kept: "Los sitios de noticias no responden ahora; esto es lo último que se cargó." },
+  fr: { main: "À la une", none: "Je n'arrive pas à obtenir les infos pour le moment.", kept: "Les sites d'info ne répondent pas pour le moment, voici les derniers titres chargés." },
+  pt: { main: "Destaques", none: "Não consigo obter as notícias agora.", kept: "Os sites de notícias não respondem agora; isto é o último que foi carregado." },
+  uk: { main: "Головне", none: "Новини зараз не отримати.", kept: "Сайти новин зараз не відповідають, це останнє, що завантажилося." },
+  tr: { main: "Gündem", none: "Şu anda haberlere ulaşamıyorum.", kept: "Haber siteleri şu anda yanıt vermiyor, bunlar en son yüklenen başlıklar." },
+  bn: { main: "প্রধান খবর", none: "এখন খবর আনতে পারছি না।", kept: "খবরের সাইটগুলো এখন সাড়া দিচ্ছে না, এগুলো শেষবার লোড হওয়া শিরোনাম।" },
+  hi: { main: "मुख्य समाचार", none: "अभी ख़बरें नहीं मिल पा रहीं।", kept: "समाचार साइटें अभी जवाब नहीं दे रहीं, ये पिछली बार लोड हुई सुर्खियाँ हैं।" },
+  id: { main: "Berita utama", none: "Saya tidak bisa mengambil berita sekarang.", kept: "Situs berita sedang tidak merespons, ini judul terakhir yang sempat dimuat." },
+  tl: { main: "Pangunahing balita", none: "Hindi ko makuha ang balita ngayon.", kept: "Hindi sumasagot ang mga site ng balita ngayon, ito ang huling na-load." },
+  ur: { main: "اہم خبریں", none: "ابھی خبریں نہیں مل رہیں۔", kept: "خبروں کی سائٹیں ابھی جواب نہیں دے رہیں، یہ آخری بار لوڈ ہونے والی سرخیاں ہیں۔" },
+  vi: { main: "Tin chính", none: "Hiện tôi không lấy được tin tức.", kept: "Các trang tin hiện không phản hồi, đây là những tin tải được gần nhất." },
 };
 
 const language = () => String(host.i18n.locale ?? "ru").toLowerCase().split(/[-_]/)[0];
 
-// Голосовой вызов ограничен 2 с: одна лента, быстрая.
-const TIMEOUT = 1500;
+// A voice call has 2 s in all, and a feed often takes more than one of them (23.12.2026: five of the seven main Russian
+// feeds took 1.6 to 2.6 s from one home). So several feeds are asked at once, and what came in time is read.
+const TIMEOUT = 1400;
+const AT_ONCE = 4;
+// Ahead of a question the feeds are asked one by one, till one answers: a background call has 30 s, the country's 5 of
+// them, and a speaker has little memory.
+const SLOW_TIMEOUT = 6000;
+const AHEAD_MS = 24000;
 const SHOWN = 5;
+// The last headlines of a topic, kept for the time when no feed answers. The schedule `headlines` loads them every two
+// hours; older than FRESH_MS (it could not) they are read with a word about it.
+const KEPT = 10;
+const DAY = 24 * 60 * 60 * 1000;
+const KEEP_MS = DAY;
+const FRESH_MS = 3 * 60 * 60 * 1000;
+const REFILL_AFTER_MS = 30 * 60 * 1000;
+// A topic asked about within a week is loaded ahead too.
+const ASKED_MS = 7 * DAY;
 
 function normalize(text) {
   const plain = String(text ?? "");
@@ -539,10 +554,12 @@ function clean(text) {
     .trim();
 }
 
-// Заголовки ленты: <item><title> у RSS, <entry><title> у Atom.
-function titles(xml) {
+// Заголовки ленты: <item><title> у RSS, <entry><title> у Atom. The first `limit` of them: a feed holds a hundred and more,
+// and reading them all takes a speaker's processor a good part of a voice call.
+function titles(xml, limit) {
   const found = [];
-  for (const block of xml.match(/<(item|entry)[\s>][\s\S]*?<\/(item|entry)>/g) ?? []) {
+  for (const [block] of xml.matchAll(/<(item|entry)[\s>][\s\S]*?<\/(item|entry)>/g)) {
+    if (found.length === limit) break;
     const title = block.match(/<title[^>]*>([\s\S]*?)<\/title>/);
     if (title) {
       const text = clean(title[1]);
@@ -552,7 +569,7 @@ function titles(xml) {
   return found;
 }
 
-// The home's country: the `country` setting, else the one the daily `refreshCountry` found for the weather city.
+// The home's country: the `country` setting, else the one `refreshCountry` found for the weather city.
 function country() {
   const set = String(host.settings.get("country") ?? "").trim().toUpperCase();
   if (/^[A-Z]{2}$/.test(set)) return set;
@@ -574,36 +591,119 @@ function catalog(list) {
   return FEEDS_BY[list];
 }
 
+// The feeds for the topic: those the person chose, in any language (`own`); none — the catalog in the home's language.
 async function feedsFor(topic, list) {
   const chosen = await host.bus.call("system/home", "news-feeds").catch(() => []);
   const own = (chosen ?? []).filter((feed) => /^https:\/\//.test(feed.url ?? ""));
-  // The feeds the person chose, in any language; none — the catalog in the home's language.
   const pool = own.length > 0 ? own : catalog(list);
   const wanted = topic ? pool.filter((feed) => feed.topic === topic.id) : pool.filter((feed) => !feed.topic || feed.topic === "main");
-  return wanted.length > 0 ? wanted : pool;
+  return { feeds: wanted.length > 0 ? wanted : pool, own: own.length > 0 };
 }
 
-async function read(topic, limit, list) {
-  const feeds = await feedsFor(topic, list);
-  // Лента наугад из подходящих: каждый раз немного другие заголовки, а запрос один.
+const keyOf = (topic) => `last:${topic?.id ?? "main"}`;
+
+// A different few of the feeds every time.
+function some(feeds) {
   const start = Math.floor(Math.random() * feeds.length);
-  for (let tried = 0; tried < Math.min(2, feeds.length); tried += 1) {
-    const feed = feeds[(start + tried) % feeds.length];
-    try {
-      const answer = await host.http.fetch(feed.url, { timeoutMs: TIMEOUT, headers: { "User-Agent": "duowave-news/1.0" } });
-      if (!answer.ok) continue;
-      const found = titles(await answer.text()).slice(0, limit);
-      if (found.length > 0) return { feed, titles: found };
-    } catch (error) {
-      console.warn(`${feed.url}: ${error.message}`);
-    }
+  return [...feeds.slice(start), ...feeds.slice(0, start)].slice(0, AT_ONCE);
+}
+
+// One feed's headlines; null: it did not answer in time or has none, and why goes to `failed`.
+async function ask(url, timeoutMs, failed) {
+  try {
+    const answer = await host.http.fetch(url, { timeoutMs, headers: { "User-Agent": "duowave-news/1.0" } });
+    const found = answer.ok ? titles(await answer.text(), KEPT) : [];
+    if (found.length > 0) return { url, titles: found };
+    failed.push(`${url}: ${answer.ok ? "no headlines" : answer.status}`);
+  } catch (error) {
+    failed.push(`${url}: ${error.message}`);
   }
   return null;
 }
 
+const keep = (topic, found) => host.kv.set(keyOf(topic), { ...found, at: Date.now() });
+
+// For a question: several feeds at once, one of those in time; kept for later. Null: none was.
+async function load(feeds, topic) {
+  const failed = [];
+  const found = (await Promise.all(some(feeds).map(({ url }) => ask(url, TIMEOUT, failed)))).filter(Boolean);
+  if (found.length === 0) {
+    console.warn(failed.join("; "));
+    return null;
+  }
+  const picked = found[Math.floor(Math.random() * found.length)];
+  keep(topic, picked);
+  return picked;
+}
+
+// Ahead of a question: the first feed that answers, kept.
+async function loadAhead(feeds, topic, until) {
+  const failed = [];
+  for (const { url } of some(feeds)) {
+    const left = until - Date.now();
+    if (left < TIMEOUT) break;
+    const found = await ask(url, Math.min(SLOW_TIMEOUT, left), failed);
+    if (found) return keep(topic, found);
+  }
+  if (failed.length > 0) console.warn(failed.join("; "));
+}
+
+// The headlines for an answer: fresh ones, else the kept ones of a feed still in use, else none. `old`: the kept ones
+// are not fresh any more. When the feeds were too slow for the voice, a task a minute later loads them without hurry
+// for the next question.
+async function read(topic, limit, list) {
+  const { feeds, own } = await feedsFor(topic, list);
+  if (topic) remember(topic);
+  const fresh = await load(feeds, topic);
+  if (fresh) return { titles: fresh.titles.slice(0, limit), own };
+  // Of another language or a feed taken off the list: not for this answer.
+  const last = host.kv.get(keyOf(topic));
+  const age = last && feeds.some((feed) => feed.url === last.url) ? Date.now() - last.at : Infinity;
+  if (!(age < REFILL_AFTER_MS)) {
+    const task = { id: `refill-${topic?.id ?? "main"}`, after: 60, handler: "refill", data: { topic: topic?.id ?? null }, title: titleOf(topic, list) };
+    await host.bus.call("system/schedule", "set", task).catch((error) => console.warn(`no refill: ${error.message}`));
+  }
+  if (age < KEEP_MS) return { titles: last.titles.slice(0, limit), own, old: age >= FRESH_MS };
+  return { titles: [], own };
+}
+
+// When a topic was last asked about, to the day.
+function remember(topic) {
+  const asked = host.kv.get("asked") ?? {};
+  if (!(Date.now() - asked[topic.id] < DAY)) host.kv.set("asked", { ...asked, [topic.id]: Date.now() });
+}
+
+// The task `read` sets: a topic's headlines, kept for the next question.
+export async function refill({ data } = {}) {
+  const topic = TOPICS.find(({ id }) => id === data?.topic) ?? null;
+  const { feeds } = await feedsFor(topic, listName());
+  await loadAhead(feeds, topic, Date.now() + AHEAD_MS);
+  return null;
+}
+
+// Schedule `headlines`, every two hours, and at once when the app comes into force or the home's language changes: the
+// main headlines and those of the topics this home asks about, only from the feeds an answer would take (the person's
+// own, else the catalog of the home's language). So the first question has them even where every feed is slow.
+export async function refresh() {
+  const until = Date.now() + AHEAD_MS;
+  await refreshCountry();
+  const list = listName();
+  const asked = host.kv.get("asked") ?? {};
+  const topics = [null, ...TOPICS.filter(({ id }) => id !== "main" && Date.now() - asked[id] < ASKED_MS)];
+  // The longest waiting first: slow feeds may leave no time for the last ones.
+  const loaded = (topic) => host.kv.get(keyOf(topic))?.at ?? 0;
+  for (const topic of topics.sort((a, b) => loaded(a) - loaded(b))) {
+    const { feeds } = await feedsFor(topic, list);
+    await loadAhead(feeds, topic, until);
+  }
+  return null;
+}
+
+const titleOf = (topic, list) => (topic ? topicTitle(topic, list) : host.i18n.t(T, "main"));
+
 function spoken(result, topic, list) {
-  const about = topic ? topicTitle(topic, list) : host.i18n.t(T, "main");
-  return `${about}: ${result.titles.map((title, index) => `${index + 1}) ${title}`).join(" ")}`;
+  const said = `${titleOf(topic, list)}: ${result.titles.map((title, index) => `${index + 1}) ${title}`).join(" ")}`;
+  return result.old ? `${said}${/[.!?…。।۔]$/.test(said) ? "" : "."} ${host.i18n.t(T, "kept")}` : said;
 }
 
 // Фраза: «какие новости про науку».
@@ -611,25 +711,25 @@ export async function headlines({ topic: asked }) {
   const topic = topicOf(asked ?? "");
   const list = listName();
   const result = await read(topic, SHOWN, list);
-  if (!result) return null;
-  return spoken(result, topic, list);
+  if (result.titles.length > 0) return spoken(result, topic, list);
+  // The built-in news reads the feeds the person chose, and with more time; without chosen feeds it has none to read.
+  return result.own ? null : host.i18n.t(T, "none");
 }
 
 // Инструмент news_headlines — «Мозгу» и утреннему шоу.
 export async function newsHeadlines({ topic: asked, limit = SHOWN }) {
   const topic = topicOf(asked ?? "");
   const list = listName();
-  const result = await read(topic, Math.min(Math.max(Number(limit) || SHOWN, 1), 10), list);
+  const result = await read(topic, Math.min(Math.max(Number(limit) || SHOWN, 1), KEPT), list);
   // A failure is an object, not only a sentence: the morning show tells it in any language by its shape.
-  return result ? spoken(result, topic, list) : { ok: false, error: "none", text: host.i18n.t(T, "none") };
+  return result.titles.length > 0 ? spoken(result, topic, list) : { ok: false, error: "none", text: host.i18n.t(T, "none") };
 }
 
 const GEOCODE = "https://geocoding-api.open-meteo.com/v1/search";
-const DAY = 24 * 60 * 60 * 1000;
 
-// Schedule `country`, once a day: the weather city's country, for the languages whose list depends on it (es, pt).
-// Kept in kv so a voice call never waits for the geocoder. The `country` setting, when set, wins over it.
-export async function refreshCountry() {
+// The weather city's country, once a day, for the languages whose list depends on it (es, pt). Kept in kv so a voice
+// call never waits for the geocoder. The `country` setting, when set, wins over it.
+async function refreshCountry() {
   const lang = language();
   if (lang !== "es" && lang !== "pt") return null;
   const place = await host.bus.call("system/home", "weather-place").catch(() => null);

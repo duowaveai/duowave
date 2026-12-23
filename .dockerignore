@@ -15,6 +15,7 @@
 !station-client/S95duowave
 !station-client/call-client.sh
 !station-client/gateway.sh
+!station-client/update-stopped.sh
 !docs/plugins/AUTHORING.md
 !docs/plugins/panel-sdk.d.ts
 !docs/plugins/cards.md

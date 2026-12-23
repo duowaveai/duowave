@@ -191,7 +191,6 @@ fn fold(app: &AppHandle) {
 /// What «Управление экраном» does now, for the island (16.12, the owner: «статус в pill … какой шаг из скольких»): the
 /// step's words, its state for the dot, how far it is; None — no work on the screen. The page keeps it in
 /// `window.__duowaveTouch` and hears `duowave-touch`.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn touch_status(app: &AppHandle, layer: Option<&duowave::computer::touch::port::Layer>) {
     let Some(window) = app.get_webview_window(LABEL) else {
         return;
@@ -291,15 +290,20 @@ fn stop_of(rect: Rect, screen: Option<Screen>) -> Rect {
     }
 }
 
-/// Where the island takes the mouse now, in points of the desktop (left, top, width, height); None — nowhere.
+/// Where the island takes the mouse now, as this system counts its desktop — in points on a Mac, in pixels elsewhere —
+/// (left, top, width, height); None — nowhere.
 static TAKES: Mutex<Option<(f64, f64, f64, f64)>> = Mutex::new(None);
 
 fn takes() -> std::sync::MutexGuard<'static, Option<(f64, f64, f64, f64)>> {
     TAKES.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn in_points(rect: Rect, screen: Screen) -> (f64, f64, f64, f64) {
-    let scale = (f64::from(screen.4) / 100.0).max(0.1);
+fn on_desktop(rect: Rect, screen: Screen) -> (f64, f64, f64, f64) {
+    let scale = if cfg!(target_os = "macos") {
+        (f64::from(screen.4) / 100.0).max(0.1)
+    } else {
+        1.0
+    };
     (
         rect.left / scale,
         rect.top / scale,
@@ -308,8 +312,7 @@ fn in_points(rect: Rect, screen: Screen) -> (f64, f64, f64, f64) {
     )
 }
 
-/// Whether a point of the desktop, in points, is where the island takes the mouse now.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+/// Whether a place of the desktop, as this system counts it, is where the island takes the mouse now.
 pub fn takes_mouse_at(x: f64, y: f64) -> bool {
     takes().is_some_and(|(left, top, width, height)| x >= left && x < left + width && y >= top && y < top + height)
 }
@@ -457,8 +460,13 @@ pub(crate) fn never_activates(window: &tauri::WebviewWindow) -> bool {
     true
 }
 
+/// Its style (`focusable(false)`) keeps a click from it, on Windows not its showing.
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn never_activates(_window: &tauri::WebviewWindow) -> bool {
+    #[cfg(target_os = "windows")]
+    if let Ok(handle) = _window.hwnd() {
+        duowave_screen::own_windows::never_in_front(handle.0 as isize);
+    }
     false
 }
 
@@ -568,7 +576,14 @@ pub(crate) fn front_without_focus(window: &tauri::WebviewWindow) {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+pub(crate) fn front_without_focus(window: &tauri::WebviewWindow) {
+    duowave_screen::own_windows::stay_in_front(|| {
+        let _ = window.show();
+    });
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub(crate) fn front_without_focus(window: &tauri::WebviewWindow) {
     let _ = window.show();
 }
@@ -679,7 +694,7 @@ fn look(app: &AppHandle, port: u16, state: &mut Looking, tick: Tick) {
         .filter(|_| !(acting && crate::layer::dexter_acting()));
     let over = state.shown && area.is_some_and(|rect| mouse_over(app, rect));
     *takes() = if state.shown {
-        area.zip(state.placed_on).map(|(rect, screen)| in_points(rect, screen))
+        area.zip(state.placed_on).map(|(rect, screen)| on_desktop(rect, screen))
     } else {
         None
     };

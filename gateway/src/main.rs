@@ -70,7 +70,10 @@ fn main() -> anyhow::Result<()> {
             println!("duowave {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        "serve" => serve(memory_was),
+        "serve" => match take_update() {
+            Some(order) => Err(put_update_in(&order)),
+            None => serve(memory_was),
+        },
         "health" => health(),
         "update" => update(std::env::args().any(|arg| arg == "--check")),
         "station" => {
@@ -112,6 +115,20 @@ fn main() -> anyhow::Result<()> {
 type MemoryWas = (i64, i64);
 #[cfg(not(all(feature = "station", target_env = "musl")))]
 type MemoryWas = ();
+
+/// `duowave serve --take-update <order>`: the order an update of the station is put in by.
+fn take_update() -> Option<std::path::PathBuf> {
+    let mut args = std::env::args_os().skip(2);
+    (args.next()? == duowave::updates::take::OPTION).then(|| args.next().map(Into::into))?
+}
+
+/// The station's update put in by this process alone — no configuration, no database, no server: a few megabytes where
+/// the gateway held tens (docs/plans/station-update-low-memory.md, part 2). It becomes the new version, or the one on
+/// the disk again; returns only when neither starts.
+fn put_update_in(order: &std::path::Path) -> anyhow::Error {
+    duowave::init_logging(None);
+    anyhow::anyhow!("update: {}", duowave::updates::take::run(order))
+}
 
 fn serve(memory_was: MemoryWas) -> anyhow::Result<()> {
     duowave::init_logging(None);

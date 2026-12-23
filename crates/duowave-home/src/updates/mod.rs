@@ -12,7 +12,9 @@
 //! Feed and archives come over https only (`feed::secure`).
 
 pub mod feed;
+pub mod incoming;
 pub mod install;
+pub mod take;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod trial;
@@ -38,6 +40,7 @@ use crate::platform::http::{ok, ApiError, ApiResult, Caller, Uses};
 use crate::utils::time::now_iso;
 
 pub use feed::{Asset, Feed};
+use incoming::{Incoming, PausedApps};
 
 crate::route_needs!(Arc<crate::placement::PlacementService>, Arc<UpdatesService>);
 
@@ -217,6 +220,7 @@ pub struct UpdateStatus {
     pub can_install: bool,
     /// Whether an urgent release installs here by itself: UPDATE_AUTO_CRITICAL is on and this gateway (or the app
     /// around it) installs its own updates. Off in Docker, Home Assistant, a package: there the panel says what to do.
+    /// Off too on a station where the offered version did not go before (`waits_for_a_click`).
     pub auto_critical: bool,
     /// What to do instead, when the gateway cannot install it itself.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -261,7 +265,7 @@ pub struct StationEnv {
     pub root: Option<PathBuf>,
     pub running: Option<PathBuf>,
     #[allow(clippy::type_complexity)]
-    pub restart: Option<Arc<dyn Fn(&Path) -> std::io::Error + Send + Sync>>,
+    pub restart: Option<Arc<dyn Fn(&Path, &[String]) -> std::io::Error + Send + Sync>>,
 }
 
 #[derive(Default)]
@@ -380,12 +384,21 @@ impl UpdatesService {
         }
     }
 
-    /// Becomes `program` (exec): returns only when that failed.
+    /// Becomes `program` (exec), started as this one was: returns only when that failed.
     fn restart(&self, program: &Path) -> std::io::Error {
+        self.become_program(program, &std::env::args().skip(1).collect::<Vec<_>>())
+    }
+
+    fn become_program(&self, program: &Path, args: &[String]) -> std::io::Error {
         match self.station_env.get().and_then(|env| env.restart.clone()) {
-            Some(restart) => restart(program),
-            None => install::restart(program),
+            Some(restart) => restart(program, args),
+            None => install::become_program(program, args),
         }
+    }
+
+    /// Whether nobody uses the station now, for the computer that updates it; None off the station.
+    pub fn quiet(&self) -> Option<bool> {
+        self.on_station().then(|| self.hooks.get().map(|hooks| hooks.quiet())).flatten()
     }
 
     /// The desktop app installs through its own updater.
@@ -452,7 +465,9 @@ impl UpdatesService {
                 .or_else(|| state.error.clone()),
             managed_by: self.managed(),
             can_install: can_install && state.available.is_some() && !state.installing && state.trial.is_none(),
-            auto_critical: self.auto_critical && can_install,
+            auto_critical: self.auto_critical
+                && can_install
+                && !state.available.as_ref().is_some_and(|offer| self.waits_for_a_click(&offer.version)),
             hint,
             trial: state.trial.clone(),
             can_install_alone: self.alone_allowed()
@@ -460,6 +475,27 @@ impl UpdatesService {
                 && !state.installing
                 && state.trial.is_none(),
         }
+    }
+
+    /// On the station every try of an update stops the gateway, so a version that did not go there is not tried by
+    /// itself at each check: one that fell on its trial, or whose program does not run, waits for «Обновить» or for
+    /// the next version; one stopped by something else (memory, room on the disk, a cut) is tried again a day later.
+    /// The computer leaves a fallen version alone the same way (`failed_on_trial` in placement/watch.rs).
+    fn waits_for_a_click(&self, version: &str) -> bool {
+        if !self.on_station() {
+            return false;
+        }
+        let fs = self.fs();
+        if fs.trial_failed().is_some_and(|failed| failed.version == version && failed.crashed()) {
+            return true;
+        }
+        fs.not_taken().filter(|not_taken| not_taken.version == version).is_some_and(|not_taken| {
+            matches!(not_taken.why, take::Why::Program { .. })
+                || chrono::DateTime::parse_from_rfc3339(&not_taken.at).is_ok_and(|at| {
+                    let since = chrono::Utc::now().signed_duration_since(at);
+                    since >= chrono::Duration::zero() && since < chrono::Duration::days(1)
+                })
+        })
     }
 
     /// The gateway on the station that its computer updates (`pc`), with the key to check a release: it may install
@@ -620,6 +656,25 @@ impl UpdatesService {
             crate::tr!(placement::release_version_has_no, version = offer.version, platform = self.platform)
         })?;
         let keys = self.keys.as_ref().map_err(Clone::clone)?;
+        if self.on_station() && restart {
+            // Into a file, not the heap: the process that puts it in finds it there (updates/take.rs).
+            let mut incoming = Incoming::new(&self.fs().updates_dir(), install::MAX_DOWNLOAD as u64)?;
+            tokio::select! {
+                down = install::download_into(&asset.url, Some(&self.progress), |chunk| incoming.write(chunk)) => down?,
+                () = self.progress.stalled(STALL_LIMIT) => return Err(stalled_error()),
+            }
+            self.progress.installing();
+            // `start_install` marked the install begun already: the station's way goes on from there (before 20.11 it
+            // was begun twice, and every update of the station from the feed ended «Обновление уже ставится»).
+            let (service, offer) = (self.clone(), offer.clone());
+            let signature = asset.signature.clone();
+            return tokio::task::spawn_blocking(move || {
+                service.check_archive(&offer.version, &incoming, &signature)?;
+                service.station_install(&offer.version, incoming, false).map(|_| ()).map_err(|error| error.message)
+            })
+            .await
+            .map_err(|error| error.to_string())?;
+        }
         let archive = tokio::select! {
             archive = install::download_seen(&asset.url, Some(&self.progress)) => archive?,
             () = self.progress.stalled(STALL_LIMIT) => return Err(stalled_error()),
@@ -627,16 +682,6 @@ impl UpdatesService {
         self.progress.installing();
         verify::verify_any(keys, &archive, &asset.signature)?;
         install::check_release(&archive, &self.platform, &offer.version, &self.current())?;
-        if self.on_station() && restart {
-            // `start_install` marked the install begun already: the station's way goes on from there (before 20.11 it
-            // was begun twice, and every update of the station from the feed ended «Обновление уже ставится»).
-            let (service, version) = (self.clone(), offer.version.clone());
-            return tokio::task::spawn_blocking(move || service.station_install(&version, &archive, false))
-                .await
-                .map_err(|error| error.to_string())?
-                .map(|_| ())
-                .map_err(|error| error.message);
-        }
         // A copy of the archive beside the data, where there is room for it: not on the station.
         if !self.on_station() {
             std::fs::create_dir_all(&self.downloads)
@@ -646,7 +691,7 @@ impl UpdatesService {
         let current = self.running().map_err(|error| format!("the running program: {error}"))?;
         if self.on_station() {
             install::remove_leftovers(&current);
-            let room = self.room_on_station(&archive, &current, &current)?;
+            let room = trial::Room::on_station(&self.fs(), &archive, &current, self.memory_reserve_kb)?;
             if room.free_kb.unwrap_or(u64::MAX) < room.disk_beside() {
                 return Err(room.no_room_beside());
             }
@@ -670,22 +715,6 @@ impl UpdatesService {
         Err(format!("restart: {}", self.restart(&current)))
     }
 
-    /// The room an update has on the station: the new program's size from the archive, the one on the disk, the
-    /// disk's free room with a kept `.previous` counted in (it goes first), the memory available.
-    fn room_on_station(&self, archive: &[u8], program: &Path, running: &Path) -> Result<trial::Room, String> {
-        let kb = |path: &Path| std::fs::metadata(path).map(|meta| meta.len().div_ceil(1024)).unwrap_or(0);
-        let kept_kb = kb(&install::previous_of(running));
-        let fs = self.fs();
-        Ok(trial::Room {
-            new_kb: install::program_size(archive, "duowave")?.div_ceil(1024),
-            old_kb: kb(program),
-            free_kb: station_fs::space_of(program.parent().unwrap_or(Path::new("/data")))
-                .map(|space| space.free_kb + kept_kb),
-            available_kb: station_fs::memory_of(&fs.path("/proc/meminfo"), None).map(|memory| memory.available_kb),
-            reserve_kb: self.memory_reserve_kb,
-        })
-    }
-
     /// The archives of updates a gateway once kept beside its data: none on the station any more. The bytes freed.
     fn remove_downloads(&self) -> u64 {
         std::fs::read_dir(&self.downloads)
@@ -697,48 +726,112 @@ impl UpdatesService {
             .sum()
     }
 
-    /// The computer sends the station's gateway its update (`POST /api/v1/updates/archive`, the pair's key): the archive
-    /// itself, its version and signature beside it. The signature is checked with this gateway's own key, the archive's
-    /// release.json too (this platform, the version sent, newer than this one: no way back to an older release from
-    /// here either), then it goes the station's way (`install_on_station`): tried from memory, or beside the old
-    /// program — never whole in memory as an archive and a program at once. No internet on the station needed.
-    /// Blocking: the route runs it off the threads that answer requests, so /health keeps answering the station's
-    /// watchdog meanwhile.
+    /// The archive the computer sends (`POST /api/v1/updates/archive`), received into a file: on the station into its
+    /// memory, where the process that puts it in finds it (updates/take.rs). Its apps give theirs back when there is
+    /// little; with none left even so, it is refused for memory before the gateway stops for anything.
+    pub async fn receive(
+        &self,
+        length: Option<u64>,
+        mut body: impl futures::Stream<Item = Result<axum::body::Bytes, axum::Error>> + Unpin,
+    ) -> Result<Incoming, ApiError> {
+        use futures::StreamExt as _;
+        let dir =
+            if self.on_station() { self.fs().updates_dir() } else { std::env::temp_dir().join("duowave-updates") };
+        let mut incoming = Incoming::new(&dir, incoming::LARGEST).map_err(ApiError::internal)?;
+        let need_kb = length.unwrap_or(0).div_ceil(1024) + incoming::SPARE_KB;
+        let short =
+            |available: Option<u64>| self.on_station() && available.is_some_and(|available| available < need_kb);
+        if short(self.available_kb()) {
+            incoming.apps = self.pause_apps().await;
+            let available = self.available_kb();
+            if short(available) {
+                // The rest is read all the same: a sender cut off midway sees a broken link, not the reason.
+                while body.next().await.is_some_and(|chunk| chunk.is_ok()) {}
+                return Err(short_of_memory(crate::tr!(
+                    services::speaker_lacks_memory_to_receive,
+                    need = need_kb.div_ceil(1024),
+                    available = available.unwrap_or(0) / 1024
+                )));
+            }
+        }
+        while let Some(chunk) = body.next().await {
+            let chunk = chunk.map_err(|error| ApiError::bad_request(error.to_string()))?;
+            if let Err(error) = incoming.write(&chunk) {
+                drop(incoming);
+                while body.next().await.is_some_and(|chunk| chunk.is_ok()) {}
+                return Err(ApiError::bad_request(error));
+            }
+        }
+        Ok(incoming)
+    }
+
+    fn available_kb(&self) -> Option<u64> {
+        station_fs::memory_of(&self.fs().path("/proc/meminfo"), None).map(|memory| memory.available_kb)
+    }
+
+    /// The station's apps switched off for an update, with the memory they gave back; None before the gateway stands.
+    async fn pause_apps(&self) -> Option<PausedApps> {
+        let hooks = self.hooks.get().cloned()?;
+        let before = self.available_kb();
+        let stopped = hooks.pause_apps().await;
+        if !stopped.is_empty() {
+            // An app's memory is back once its program has ended.
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            tracing::info!("update: the station's apps are off for it: {}", stopped.join(", "));
+        }
+        let freed_kb = self.available_kb().unwrap_or(0).saturating_sub(before.unwrap_or(0));
+        Some(PausedApps { hooks, freed_kb })
+    }
+
+    /// The archive's signature, with this gateway's own key, and its release.json: this platform, the version named,
+    /// newer than this one (no way back to an older release).
+    fn check_archive(&self, version: &str, incoming: &Incoming, signature: &str) -> Result<(), String> {
+        let keys = self.keys.as_ref().map_err(Clone::clone)?;
+        let archive = incoming.map()?;
+        verify::verify_any(keys, &archive, signature)?;
+        install::check_release(&archive, &self.platform, version, &self.current()).map(|_| ())
+    }
+
+    /// The computer sends the station's gateway its update: the archive (`receive`), its version and signature beside
+    /// it. Checked, it goes the station's way (`station_install`). No internet on the station needed. Blocking: the
+    /// route runs it off the threads that answer requests, so /health keeps answering the station's watchdog meanwhile.
     pub fn install_upload(
         self: &Arc<Self>,
         version: &str,
-        archive: &[u8],
+        incoming: Incoming,
         signature: &str,
     ) -> Result<UpdateStatus, ApiError> {
-        let keys = self.keys.as_ref().map_err(|error| ApiError::conflict(error.clone()))?;
-        verify::verify_any(keys, archive, signature).map_err(ApiError::bad_request)?;
-        install::check_release(archive, &self.platform, version, &self.current()).map_err(ApiError::bad_request)?;
+        if let Err(error) = &self.keys {
+            return Err(ApiError::conflict(error.clone()));
+        }
+        self.check_archive(version, &incoming, signature).map_err(ApiError::bad_request)?;
         if self.on_station() {
-            return self.install_on_station(version, archive);
+            return self.station_install(version, incoming, true);
         }
         let current = self.running().map_err(ApiError::internal)?;
         let version = version.trim_start_matches('v').to_string();
         self.begin_install()?;
-        let previous = match install::replace_from_archive(&current, archive, "duowave") {
+        let replaced = incoming.map().and_then(|archive| install::replace_from_archive(&current, &archive, "duowave"));
+        let previous = match replaced {
             Ok(previous) => previous,
             Err(error) => return Err(self.install_failed(&version, error)),
         };
         tracing::info!("update {version} from the computer installed; the one before is {}", previous.display());
-        self.become_later(current, version, None);
+        self.become_later(current, std::env::args().skip(1).collect(), version, None);
         Ok(self.status())
     }
 
-    /// An update on the station (docs/plans/station-update-space.md): the room counted from the program itself, then
-    /// tried from memory — or put beside the old program as before when memory is short and the disk roomy, or tried
-    /// once the station's apps give their memory back; else refused with what to free. Nothing of an update that does
-    /// not go on is left: the program on the disk and the apps stay as they were. Blocking: run off the async threads.
-    pub fn install_on_station(self: &Arc<Self>, version: &str, archive: &[u8]) -> Result<UpdateStatus, ApiError> {
-        self.station_install(version, archive, true)
-    }
-
-    /// `install_on_station`; `begin` — mark the install begun here (the computer's archive), or it is begun already
-    /// (`start_install`: «Поставить без компьютера», an update from the feed).
-    fn station_install(self: &Arc<Self>, version: &str, archive: &[u8], begin: bool) -> Result<UpdateStatus, ApiError> {
+    /// An update on the station (docs/plans/station-update-low-memory.md, part 2): what the disk lacks is said at once;
+    /// the rest — the room in memory, the unpacking, the trial — is for a process that starts once this gateway, with
+    /// all it holds, has ended (updates/take.rs). Nothing of an update that does not go on is left: the program on the
+    /// disk and the apps stay as they were. `begin` — mark the install begun here (the computer's archive), or it is
+    /// begun already (`start_install`: «Поставить без компьютера», an update from the feed). Blocking.
+    fn station_install(
+        self: &Arc<Self>,
+        version: &str,
+        incoming: Incoming,
+        begin: bool,
+    ) -> Result<UpdateStatus, ApiError> {
         let version = version.trim_start_matches('v').to_string();
         let fs = self.fs();
         let running = self.running().map_err(ApiError::internal)?;
@@ -750,7 +843,7 @@ impl UpdatesService {
         if begin {
             self.begin_install()?;
         }
-        match self.station_way(&fs, &version, archive, &running, &program) {
+        match self.hand_over(&fs, &version, incoming, running, &program) {
             Ok(()) => Ok(self.status()),
             Err(error) => Err(self.install_failed(&version, error)),
         }
@@ -773,135 +866,77 @@ impl UpdatesService {
         ApiError::conflict(error)
     }
 
-    /// The station's way for this update, taken: see `trial::Room::way`.
-    fn station_way(
+    /// The order written, and this gateway becomes the process that carries it out.
+    fn hand_over(
         self: &Arc<Self>,
         fs: &StationFs,
         version: &str,
-        archive: &[u8],
-        running: &Path,
+        mut incoming: Incoming,
+        running: PathBuf,
         program: &Path,
     ) -> Result<(), String> {
         let freed = install::remove_leftovers(program) + self.remove_downloads();
         if freed > 0 {
             tracing::info!("update: {} KB that earlier updates left removed", freed / 1024);
         }
-        let room = self.room_on_station(archive, program, running)?;
-        let mut paused = false;
-        let way = match room.way() {
-            trial::Way::PauseApps => {
-                let Some(hooks) = self.hooks.get().cloned() else { return Err(room.no_memory()) };
-                let stopped = tokio::runtime::Handle::current().block_on(hooks.pause_apps());
-                tracing::warn!(
-                    "update {version}: memory is short for the trial — the station's apps are off for it: {}",
-                    if stopped.is_empty() { "none was running".to_string() } else { stopped.join(", ") }
-                );
-                paused = true;
-                // An app's memory is back once its program has ended.
-                std::thread::sleep(Duration::from_secs(2));
-                let again = self.room_on_station(archive, program, running)?;
-                if !again.memory_fits() {
-                    hooks.resume_apps();
-                    return Err(again.no_memory());
-                }
-                trial::Way::Trial
-            }
-            way => way,
-        };
-        let outcome = match way {
-            trial::Way::Trial => self.begin_trial(fs, version, archive, program, paused, &room),
-            trial::Way::Beside => self.beside(fs, version, archive, running),
-            _ => Err(room.no_room()),
-        };
-        if outcome.is_err() && paused {
-            if let Some(hooks) = self.hooks.get() {
-                hooks.resume_apps();
-            }
+        let room = trial::Room::on_station(fs, &incoming.map()?, program, self.memory_reserve_kb)?;
+        if room.free_kb.unwrap_or(u64::MAX) < room.disk_for_trial() {
+            return Err(room.no_room());
         }
-        outcome
-    }
-
-    /// As before the trial: the new program written beside the running one, which stays as `.previous` — the safety
-    /// net's way back (station-client/gateway.sh) — until the new one has run ten minutes.
-    fn beside(self: &Arc<Self>, fs: &StationFs, version: &str, archive: &[u8], running: &Path) -> Result<(), String> {
-        let previous = install::replace_from_archive(running, archive, "duowave")?;
-        fs.mark_updated(version);
-        tracing::info!("update {version} installed beside the one before ({})", previous.display());
-        self.become_later(running.to_path_buf(), version.to_string(), None);
-        Ok(())
-    }
-
-    /// The new program into memory, asked its version, its mark written: the gateway becomes it in a moment, and the
-    /// program on the disk stays the way back (src/updates/trial.rs).
-    fn begin_trial(
-        self: &Arc<Self>,
-        fs: &StationFs,
-        version: &str,
-        archive: &[u8],
-        program: &Path,
-        paused: bool,
-        room: &trial::Room,
-    ) -> Result<(), String> {
-        let target = fs.trial_dir().join(format!("duowave-{version}"));
-        let (_, sha256) = install::unpack_to(archive, "duowave", &target)
-            .map_err(|error| crate::tr!(services::new_version_did_not, error = error))?;
-        if let Err(problem) = install::answers_version(&target, version, trial::ANSWER_WAIT) {
-            let _ = std::fs::remove_file(&target);
-            return match problem {
-                // Programs are not run from memory here: the update goes beside the old program, if the disk allows.
-                install::NotAnswered::NotRun(why) if room.free_kb.unwrap_or(u64::MAX) >= room.disk_beside() => {
-                    tracing::warn!("update {version}: no trial from memory ({why}) — beside the one before");
-                    self.beside(fs, version, archive, &self.running().map_err(|error| error.to_string())?)
-                }
-                problem => Err(crate::tr!(services::new_version_failed, why = problem.message())),
-            };
+        // The apps' programs are this process's children: they end before it becomes another program.
+        if incoming.apps.is_none() {
+            incoming.apps = tokio::runtime::Handle::current().block_on(self.pause_apps());
         }
-        // The running program is the way back now: the one kept before it, and the mark that named it, go.
-        let _ = std::fs::remove_file(install::previous_of(program));
-        let _ = std::fs::remove_file(fs.path(station_fs::UPDATED));
-        let target = std::fs::canonicalize(&target).unwrap_or(target);
-        let mark = trial::Trying {
+        let order = take::Order {
             version: version.to_string(),
-            program: target.clone(),
-            sha256,
-            started: trial::now_seconds(),
-            boot: fs.boot_id(),
-            apps_paused: paused,
+            archive: incoming.path().to_path_buf(),
+            reserve_kb: self.memory_reserve_kb,
+            apps_kb: incoming.apps.as_ref().map_or(0, |apps| apps.freed_kb),
+            language: crate::locale::text::household_now(),
         };
-        if let Err(error) = fs.set_trial(&mark) {
-            let _ = std::fs::remove_file(&target);
-            return Err(error);
+        let path = fs.update_order();
+        fs.clear_not_taken();
+        let text = serde_json::to_vec(&order).map_err(|error| error.to_string())?;
+        if let Err(error) = std::fs::write(&path, text) {
+            let _ = std::fs::remove_file(&path);
+            return Err(format!("{}: {error}", path.display()));
         }
-        fs.clear_trial_failed();
-        tracing::info!(
-            "update {version}: tried from memory for {} minutes; the program on the disk stays the way back",
-            trial::TRIAL.as_secs() / 60
-        );
-        self.become_later(target, version.to_string(), Some(mark));
+        tracing::info!("update {version}: checked — the gateway ends, a process of its own puts it in");
+        let args = vec!["serve".to_string(), take::OPTION.to_string(), path.display().to_string()];
+        self.become_later(running, args, version.to_string(), Some(incoming));
         Ok(())
     }
 
-    /// The answer leaves first, then the gateway becomes `program` (exec). A failed exec of a trial takes its mark and
-    /// its memory back.
-    fn become_later(self: &Arc<Self>, program: PathBuf, version: String, trying: Option<trial::Trying>) {
+    /// The answer leaves first, then the gateway becomes `program` (exec). A failed exec on the station takes the order
+    /// back, and with `incoming` go the archive and the apps' pause.
+    fn become_later(
+        self: &Arc<Self>,
+        program: PathBuf,
+        args: Vec<String>,
+        version: String,
+        incoming: Option<Incoming>,
+    ) {
         let service = self.clone();
         tokio::runtime::Handle::current().spawn(async move {
             tokio::time::sleep(Duration::from_millis(500)).await;
-            let error = service.restart(&program);
-            if let Some(trying) = trying {
-                let fs = service.fs();
-                fs.clear_trial();
-                let _ = std::fs::remove_file(&trying.program);
-                if trying.apps_paused {
-                    if let Some(hooks) = service.hooks.get() {
-                        hooks.resume_apps();
-                    }
-                }
+            let error = service.become_program(&program, &args);
+            if incoming.is_some() {
+                let _ = std::fs::remove_file(service.fs().update_order());
             }
+            drop(incoming);
             let mut state = service.state.lock().unwrap();
             state.installing = false;
             state.failed = Some((version, format!("restart: {error}")));
         });
+    }
+
+    /// An update that ended here, in the event log (`hub.update`): a station without a computer has no other record.
+    fn note_ended(&self, version: &str, error: Option<String>) {
+        use crate::course::{kinds, Event, How, DUOWAVE, NONE};
+        let Some(db) = self.held_by.get() else { return };
+        db.course().write(Event::new(NONE, kinds::HUB_UPDATE, DUOWAVE, How::Seen).data(serde_json::json!({
+            "to": version, "way": "trial", "outcome": if error.is_some() { "failed" } else { "done" }, "why": error,
+        })));
     }
 
     /// At the start on the station, once the gateway serves: what an update left is removed, and what a trial left
@@ -913,6 +948,7 @@ impl UpdatesService {
         }
         let fs = self.fs();
         let found = self.at_start.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
+        self.after_order(&fs, matches!(found, Some(trial::AtStart::Trying(_))));
         if !matches!(found, Some(trial::AtStart::Trying(_))) {
             let freed = install::remove_leftovers(&fs.program_on_disk()) + self.remove_downloads();
             if freed > 0 {
@@ -933,6 +969,7 @@ impl UpdatesService {
                 let _ = std::fs::remove_file(&mark.program);
                 fs.clear_trial();
                 fs.set_trial_failed(&failed);
+                self.note_ended(&mark.version, Some(why.to_string()));
                 self.state.lock().unwrap().failed = Some((mark.version.clone(), failed.reason()));
             }
             Some(trial::AtStart::Done(mark)) => {
@@ -940,6 +977,37 @@ impl UpdatesService {
                 fs.clear_trial();
             }
             Some(trial::AtStart::None) | None => {}
+        }
+    }
+
+    /// What the process that puts an update in left (updates/take.rs): why it did not, told in the status and /health;
+    /// an order still there is one it was cut in. The rest of the folder goes.
+    fn after_order(&self, fs: &StationFs, trying: bool) {
+        let order = std::fs::read(fs.update_order()).ok();
+        let not_taken = fs.not_taken();
+        for entry in std::fs::read_dir(fs.updates_dir()).into_iter().flatten().flatten() {
+            let _ = std::fs::remove_file(entry.path());
+        }
+        let _ = std::fs::remove_dir(fs.updates_dir());
+        if trying {
+            return;
+        }
+        let cut = order
+            .and_then(|order| serde_json::from_slice::<take::Order>(&order).ok())
+            .map(|order| take::NotTaken::new(&order.version, take::Why::Cut));
+        if let Some(cut) = &cut {
+            tracing::warn!("update {}: the process that puts it in was cut", cut.version);
+            // Its program, half unpacked or not yet marked as a trial.
+            let _ = std::fs::remove_file(fs.trial_dir().join(format!("duowave-{}", cut.version)));
+        }
+        // Refused here, then put in by the computer over SSH (part 1): this gateway is that version, nothing to tell.
+        let newer = |not_taken: &take::NotTaken| feed::is_newer(&not_taken.version, &self.current());
+        if let Some(mut not_taken) = cut.or(not_taken).filter(newer) {
+            if !std::mem::replace(&mut not_taken.told, true) {
+                self.note_ended(&not_taken.version, Some(not_taken.why.reason().to_string()));
+            }
+            fs.set_not_taken(&not_taken);
+            self.state.lock().unwrap().failed = Some((not_taken.version, not_taken.why.text()));
         }
     }
 
@@ -980,6 +1048,7 @@ impl UpdatesService {
             let fs = service.fs();
             fs.clear_trial();
             fs.clear_trial_failed();
+            service.note_ended(&mark.version, None);
             // The program runs on from memory; its file there goes, and the memory with it at the restart.
             let _ = std::fs::remove_file(&mark.program);
             service.trial_phase("waiting", None);
@@ -1053,7 +1122,8 @@ impl UpdatesService {
     }
 
     /// An urgent release offered here installs without waiting for «Обновить» — where this gateway (or the app around
-    /// it) installs its own updates and UPDATE_AUTO_CRITICAL is on. One that fails is tried again at the next check.
+    /// it) installs its own updates and UPDATE_AUTO_CRITICAL is on. One that fails is tried again at the next check,
+    /// on the station only when `waits_for_a_click` lets it.
     /// True when an install started.
     fn install_if_critical(self: &Arc<Self>) -> bool {
         if self.held_by.get().is_some_and(|db| db.held()) {
@@ -1117,7 +1187,14 @@ pub fn router<S: RouteNeeds>() -> Router<S> {
         .route("/api/v1/updates/check", post(check))
         .route("/api/v1/updates/install", post(install_now))
         .route("/api/v1/updates/install-alone", post(install_alone))
-        .route("/api/v1/updates/archive", post(archive).layer(axum::extract::DefaultBodyLimit::max(48 * 1024 * 1024)))
+        // Its size is limited as it is received (`incoming::LARGEST`): the body never lies whole in the heap.
+        .route("/api/v1/updates/archive", post(archive))
+}
+
+/// A refusal for memory: the computer reads the reason and goes the way with the gateway stopped (placement/stopped.rs).
+fn short_of_memory(message: String) -> ApiError {
+    let errors = serde_json::json!({ "reason": [crate::placement::peer::SHORT_OF_MEMORY] });
+    ApiError { errors: Some(errors), ..ApiError::conflict(message) }
 }
 
 /// The update's version beside the archive the computer sends (`POST /api/v1/updates/archive`).
@@ -1127,14 +1204,14 @@ pub const SIGNATURE_HEADER: &str = "x-duowave-signature";
 
 /// The computer of the pair sends the station's gateway its update: the archive itself as the body, its version and
 /// signature in headers (PEER_API 2). Before, it came as base64 in JSON: the station held it four times over, and the
-/// kernel killed the gateway midway (11.11.2026). The work runs on a blocking thread; its answer comes when the new
-/// program is in place, just before the gateway becomes it.
+/// kernel killed the gateway midway (11.11.2026). The work runs on a blocking thread; its answer comes when the archive
+/// is received and checked, just before the gateway ends for the process that puts it in: how that went is in /health.
 async fn archive(
     Uses(placement): Uses<Arc<PlacementService>>,
     Uses(updates_service): Uses<Arc<UpdatesService>>,
     caller: Caller,
     headers: axum::http::HeaderMap,
-    body: axum::body::Bytes,
+    body: axum::body::Body,
 ) -> ApiResult<UpdateStatus> {
     if !crate::placement::peer::from_peer(&caller, placement.peer_key()) {
         return Err(ApiError::forbidden(crate::tr!(placement::only_pair_s_computer)));
@@ -1142,7 +1219,9 @@ async fn archive(
     let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok()).unwrap_or("").trim().to_string();
     let (version, signature) = (header(VERSION_HEADER), header(SIGNATURE_HEADER));
     let updates = updates_service.clone();
-    let status = tokio::task::spawn_blocking(move || updates.install_upload(&version, &body, &signature))
+    let length = header(axum::http::header::CONTENT_LENGTH.as_str()).parse().ok();
+    let incoming = updates.receive(length, body.into_data_stream()).await?;
+    let status = tokio::task::spawn_blocking(move || updates.install_upload(&version, incoming, &signature))
         .await
         .map_err(ApiError::internal)??;
     Ok(crate::platform::http::created(status))
@@ -1515,7 +1594,10 @@ mod tests {
         let before = std::fs::read(station.program()).unwrap();
         let archive = testing::release_archive("99.0.0", &feed::platform_key(), &testing::program_answering("99.0.0"));
 
-        let status = updates.install_upload("99.0.0", &archive, &signer.sign(&archive)).expect("taken");
+        let (service, incoming, signature) = (updates.clone(), station.incoming(&archive), signer.sign(&archive));
+        // Off the async threads, as the route runs it.
+        let taken = tokio::task::spawn_blocking(move || service.install_upload("99.0.0", incoming, &signature)).await;
+        let status = taken.unwrap().expect("taken");
         assert!(status.installing, "it says it is updating");
         let became = station.wait_became().await.expect("the gateway becomes the new version");
         let memory = std::fs::canonicalize(station.root.path().join("tmp")).unwrap();
@@ -1534,18 +1616,169 @@ mod tests {
         let program = testing::program_answering("99.0.0");
         let archive = testing::release_archive("99.0.0", &feed::platform_key(), &program);
 
-        let foreign = updates.install_upload("99.0.0", &archive, &stranger.sign(&archive)).unwrap_err();
+        let foreign =
+            updates.install_upload("99.0.0", station.incoming(&archive), &stranger.sign(&archive)).unwrap_err();
         assert!(foreign.message.contains("Подпись не сходится"), "{}", foreign.message);
         let old = testing::release_archive("0.0.1", &feed::platform_key(), &testing::program_answering("0.0.1"));
-        let back = updates.install_upload("0.0.1", &old, &signer.sign(&old)).unwrap_err();
+        let back = updates.install_upload("0.0.1", station.incoming(&old), &signer.sign(&old)).unwrap_err();
         assert!(back.message.contains("не новее"), "no way back to an older release: {}", back.message);
-        let renamed = updates.install_upload("99.0.1", &archive, &signer.sign(&archive)).unwrap_err();
+        let renamed = updates.install_upload("99.0.1", station.incoming(&archive), &signer.sign(&archive)).unwrap_err();
         assert!(renamed.message.contains("99.0.0"), "a release sent as another version: {}", renamed.message);
 
         tokio::time::sleep(Duration::from_millis(700)).await;
         assert!(station.became.lock().unwrap().is_empty(), "the gateway stays what it is");
         assert!(!updates.status().installing);
         assert_eq!(std::fs::read_dir(station.root.path().join("tmp")).unwrap().count(), 0, "nothing in memory");
+    }
+
+    /// The station's apps as the updates see them: whether they are off, and the memory they hold.
+    struct Apps {
+        off: std::sync::atomic::AtomicBool,
+        meminfo: PathBuf,
+        /// MemAvailable once they are off, KB.
+        without_them: u64,
+    }
+
+    impl StationHooks for Apps {
+        fn quiet(&self) -> bool {
+            true
+        }
+        fn pause_apps(&self) -> BoxFuture<'static, Vec<String>> {
+            self.off.store(true, Ordering::Relaxed);
+            std::fs::write(&self.meminfo, format!("MemTotal: 243000 kB\nMemAvailable: {} kB\n", self.without_them))
+                .unwrap();
+            Box::pin(async { vec!["p-one".to_string()] })
+        }
+        fn resume_apps(&self) {
+            self.off.store(false, Ordering::Relaxed);
+        }
+    }
+
+    fn with_apps(station: &testing::Station, updates: &UpdatesService, without_them: u64) -> Arc<Apps> {
+        let meminfo = station.root.path().join("proc/meminfo");
+        let apps = Arc::new(Apps { off: Default::default(), meminfo, without_them });
+        updates.set_station_hooks(apps.clone());
+        apps
+    }
+
+    fn body(bytes: &[u8]) -> axum::body::BodyDataStream {
+        axum::body::Body::from(bytes.to_vec()).into_data_stream()
+    }
+
+    /// Received into a file of the station's memory, whole and only there; refused for memory by that name, with the
+    /// apps started again.
+    #[tokio::test]
+    async fn an_archive_is_received_into_a_file_or_refused_for_memory() {
+        let station = testing::Station::new(30 * 1024);
+        let updates = station_gateway(&station, &testing::Signer::new(), None, Some("pc"));
+        let folder = station.root.path().join("tmp/duowave-updates");
+        let sent = vec![7u8; 100_000];
+        let incoming = updates.receive(Some(100_000), body(&sent)).await.unwrap();
+        assert!(incoming.path().starts_with(&folder) && incoming.apps.is_none());
+        assert_eq!(&incoming.map().unwrap()[..], &sent[..]);
+        drop(incoming);
+        assert!(!folder.exists());
+
+        let apps = with_apps(&station, &updates, 60 * 1024);
+        let length = Some(30 * 1024 * 1024);
+        let incoming = updates.receive(length, body(b"x")).await.unwrap();
+        assert_eq!(incoming.apps.as_ref().unwrap().freed_kb, 30 * 1024, "the apps gave their memory");
+        assert!(apps.off.load(Ordering::Relaxed));
+        drop(incoming);
+        assert!(!apps.off.load(Ordering::Relaxed), "an update that does not go on starts them again");
+
+        let refused = updates.receive(Some(60 * 1024 * 1024), body(b"x")).await.err().unwrap();
+        assert_eq!(refused.status, axum::http::StatusCode::CONFLICT);
+        assert_eq!(refused.errors.unwrap()["reason"][0], crate::placement::peer::SHORT_OF_MEMORY);
+        assert!(!apps.off.load(Ordering::Relaxed) && !folder.exists());
+    }
+
+    /// What the process that puts an update in left is told by the gateway that starts after it.
+    #[tokio::test]
+    async fn an_update_not_put_in_is_told_at_the_next_start() {
+        let station = testing::Station::new(400_000);
+        let fs = StationFs::at(station.root.path());
+        fs.set_not_taken(&take::NotTaken::new("99.0.0", take::Why::Program { said: "does not start".into() }));
+        let updates = station_gateway(&station, &testing::Signer::new(), None, Some("pc"));
+        updates.start_on_station();
+        assert!(updates.status().error.unwrap().contains("does not start"));
+        let kept = fs.not_taken().unwrap();
+        assert_eq!((kept.why.reason(), kept.told), ("program", true), "still there for the computer");
+
+        // Killed midway: its order is still there, and the program half unpacked.
+        let order = take::Order {
+            version: "99.0.1".into(),
+            archive: fs.updates_dir().join("archive-1"),
+            reserve_kb: 0,
+            apps_kb: 0,
+            language: None,
+        };
+        std::fs::write(fs.update_order(), serde_json::to_vec(&order).unwrap()).unwrap();
+        std::fs::write(&order.archive, b"archive").unwrap();
+        std::fs::write(fs.trial_dir().join("duowave-99.0.1"), b"half").unwrap();
+        let next = station_gateway(&station, &testing::Signer::new(), None, Some("pc"));
+        next.start_on_station();
+        let not_taken = fs.not_taken().unwrap();
+        assert_eq!((not_taken.version.as_str(), not_taken.why), ("99.0.1", take::Why::Cut));
+        assert!(!order.archive.exists() && !fs.update_order().exists());
+        assert!(!fs.trial_dir().join("duowave-99.0.1").exists());
+        assert!(next.status().error.is_some() && !next.status().installing);
+
+        // Refused for memory, then put in by the computer with the gateway stopped: that version runs, nothing to tell.
+        fs.set_not_taken(&take::NotTaken::new(env!("CARGO_PKG_VERSION"), take::Why::Cut));
+        let runs = station_gateway(&station, &testing::Signer::new(), None, Some("pc"));
+        runs.start_on_station();
+        assert!(runs.status().error.is_none() && fs.not_taken().is_none());
+    }
+
+    /// An urgent release that did not go on a station without a computer is not put in again at every check: each try
+    /// would silence it. «Обновить» still puts it in, and the next version goes by itself.
+    #[cfg(unix)] // the station's own update (Linux): its test station runs the new program, an extension-less file Windows cannot run
+    #[tokio::test]
+    async fn an_urgent_release_that_fell_on_the_station_waits_for_a_click() {
+        let site = testing::Site::start().await;
+        let station = testing::Station::new(400_000);
+        let signer = testing::Signer::new();
+        let archive = testing::release_archive("99.0.0", &feed::platform_key(), &testing::program_answering("99.0.0"));
+        let url = site.put("duowave-station.tar.gz", archive.clone());
+        site.release("99.0.0", Some("99.0.0"), &[(&feed::platform_key(), &url, &signer.sign(&archive))]);
+        let updates = station_gateway(&station, &signer, Some(&site.feed_url()), None);
+        let fs = StationFs::at(station.root.path());
+        let failed =
+            |version: &str, why: &str| trial::TrialFailed { version: version.into(), at: now_iso(), why: why.into() };
+
+        fs.set_trial_failed(&failed("99.0.0", "crashed"));
+        let status = updates.check().await.unwrap();
+        assert!(status.available.unwrap().critical && status.can_install, "offered, and «Обновить» puts it in");
+        assert!(!status.auto_critical, "the panel does not promise that it goes by itself");
+        assert!(!updates.install_if_critical());
+
+        // The version before fell, or the station restarted during the trial: that is not this version's fault.
+        for other in [failed("98.0.0", "crashed"), failed("99.0.0", "rebooted")] {
+            fs.set_trial_failed(&other);
+            assert!(updates.status().auto_critical, "{other:?}");
+        }
+        fs.clear_trial_failed();
+
+        // Not put in at all: a program that does not run stays out, a lack of memory is looked at again in a day.
+        let hours_ago = |hours: i64| (chrono::Utc::now() - chrono::Duration::hours(hours)).to_rfc3339();
+        let bad = || take::Why::Program { said: "does not start".into() };
+        for (why, at, by_itself) in [
+            (bad(), hours_ago(1), false),
+            (bad(), hours_ago(48), false),
+            (take::Why::Cut, hours_ago(1), false),
+            (take::Why::Cut, hours_ago(25), true),
+            // Written before the station's clock was set: no reason to wait.
+            (take::Why::Cut, "1970-01-01T00:00:20Z".to_string(), true),
+        ] {
+            fs.set_not_taken(&take::NotTaken { at: at.clone(), ..take::NotTaken::new("99.0.0", why.clone()) });
+            assert_eq!(updates.status().auto_critical, by_itself, "{why:?} at {at}");
+        }
+
+        // By a click it goes all the same.
+        fs.set_trial_failed(&failed("99.0.0", "crashed"));
+        assert!(updates.install().expect("by the button").installing);
+        assert_eq!(station.wait_became().await.expect("it becomes the new version").answers, "duowave 99.0.0");
     }
 
     /// «Колонка без компьютера» (owner 20.11): the station that its computer updates installs the feed's version

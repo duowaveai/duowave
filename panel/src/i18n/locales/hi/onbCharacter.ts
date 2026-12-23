@@ -34,7 +34,6 @@ const hi: PartialTranslation<typeof ru> = {
     stationNow: (now: string) => `स्पीकर सेटअप हो रहा है: ${now}। यहाँ जो आप चुनेंगे, वह DuoWave के साथ चला जाएगा।`,
     stationStuck: 'स्पीकर को जवाब देने में आम से ज़्यादा वक़्त लग रहा है — “स्पीकर” स्टेप पर देखें कि क्या बात है।',
     toSpeaker: '“स्पीकर” स्टेप पर',
-    aliceListen: 'यह स्पीकर की अपनी आवाज़ है: उससे “हैलो” कहें।',
     installing: (how: string) => `इंस्टॉल हो रहा है · ${how}`,
     installingSteps: (done: number, total: number) => `${total} में से ${done}`,
     installingFace: 'इंस्टॉल हो रहा है — देखने के लिए टैप करें',

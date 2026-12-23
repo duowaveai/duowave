@@ -218,6 +218,8 @@ mod pc {
         ]);
         let mut config = Config::load(&env).expect("the test's configuration");
         config.voice_lab.server_dir = root.join("clone-server");
+        // The checks read the Russian texts.
+        config.app.first_language = false;
         // The model shop's open registry is HuggingFace: here a closed port, the shop serves what the database has.
         config.models.piper_registry = format!("http://127.0.0.1:{closed}/registry");
         let app = App::build(config).unwrap();

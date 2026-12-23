@@ -509,6 +509,7 @@ function ComputerSide({
                         />
                     )}
                 </RowGroup>
+                {live.updateNote && <Note>{live.updateNote}</Note>}
                 {live.updateError && <Note tone="danger">{t.updateFailed(live.updateError)}</Note>}
                 {trial && (
                     <Note>

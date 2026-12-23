@@ -6,38 +6,206 @@
 //! Accessibility, within 100 ms, and `guard::verdict` decides. A held press goes no further, its release with it, and
 //! the work hears of it (`held`). The person's own mouse and keys, and DuoWave's own typing, pass untouched; that the
 //! person moved the pointer is only noted (`pointer_moved`), the sign of their take when Dexter's session ends without
-//! saying it. Off between works: the tap is disabled, nothing is read.
+//! saying it. Escape is the exception: the person's is counted for the work's stop (touch.rs) and goes no further, the
+//! work's own goes to the program as any key of its. Off between works: the tap is disabled, nothing is read.
 //!
 //! Instant keys go by key codes, whatever the keyboard's layout; the wheel by lines at the pointer.
+//!
+//! On Windows and Linux (docs/plans/touch-windows-linux.md) nothing is taken from the stream of events: Dexter's client
+//! asks at the gateway's door before it presses (`press`), what is there is read by duowave-screen, and the same verdict
+//! decides, by a `Gate`. There Dexter says itself that the person moved the mouse, and Escape is a hot key: the system
+//! gives it to DuoWave whoever pressed it, so for the work's own it is let go for a moment (`let_escape_pass`).
 
 #[cfg(target_os = "macos")]
-pub use mac::{guard, held, keys_held, pointer_moved, press_keys, scroll};
+pub use mac::{guard, held, keys_held, pointer_moved, press_keys, reads_keys, scroll};
 
 #[cfg(not(target_os = "macos"))]
-mod elsewhere {
-    use duowave::computer::touch::guard::Held;
+pub use elsewhere::{
+    escape_passes, focused, guard, held, keys_held, planned, pointer_moved, press, press_keys, pressed, scroll,
+};
 
-    pub fn guard(_guard: Option<bool>) {}
-    pub fn held() -> Vec<Held> {
-        Vec::new()
-    }
-    pub fn pointer_moved() -> bool {
-        false
-    }
-    pub fn keys_held(_keys: &str) -> Option<Held> {
-        None
-    }
-    pub fn press_keys(_keys: &str) -> Result<(), String> {
-        Err("Only a Mac has these hands.".into())
-    }
-    pub fn scroll(_notches: i32) -> Result<(), String> {
-        Err("Only a Mac has these hands.".into())
-    }
+/// Whether a place of the desktop, as this system counts it (points on a Mac, pixels elsewhere), is where one of
+/// DuoWave's own windows takes the mouse now.
+fn own_area(x: f64, y: f64) -> bool {
+    crate::strip::takes_mouse_at(x, y) || crate::layer::takes_mouse_at(x, y)
 }
 
 #[cfg(not(target_os = "macos"))]
-#[allow(unused_imports)]
-pub use elsewhere::{guard, held, keys_held, pointer_moved, press_keys, scroll};
+mod elsewhere {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{mpsc, LazyLock};
+    use std::time::Duration;
+
+    use duowave::computer::touch::door::Asked;
+    use duowave::computer::touch::guard::{self, Element, Gate, Held, Press, Words};
+    use tauri::AppHandle;
+
+    static GATE: LazyLock<Gate> = LazyLock::new(Gate::default);
+
+    /// What the planner hears of a press Windows would drop without a word.
+    const OUT_OF_REACH: &str = "this program runs as an administrator, and Windows lets no other program press in it: \
+                                do something else, or finish and say that the person has to do it";
+
+    /// The guard: Some(false) closed, Some(true) open, None off.
+    pub fn guard(state: Option<bool>) {
+        GATE.set(state);
+        duowave_screen::watch(state.is_some());
+    }
+
+    pub fn planned(instructions: Vec<String>) {
+        GATE.planned(instructions);
+    }
+
+    /// The presses held since the last call.
+    pub fn held() -> Vec<Held> {
+        GATE.held()
+    }
+
+    /// Dexter's client sees the person's mouse itself and ends its session by it.
+    pub fn pointer_moved() -> bool {
+        false
+    }
+
+    /// Whether Dexter's press may go, by what is under it. Err: why not, for its report.
+    pub fn press(app: &AppHandle, asked: &Asked) -> Result<(), String> {
+        match asked {
+            Asked::Mouse { at: (x, y) } => {
+                let (x, y) = (*x, *y);
+                if duowave_screen::out_of_reach(Some((x, y))) {
+                    return Err(OUT_OF_REACH.into());
+                }
+                GATE.may(&if super::own_area(x.into(), y.into()) {
+                    Press::OwnWindow
+                } else {
+                    Press::Mouse(duowave_screen::element_at(x, y, guard::pressed_role).map(element))
+                })?;
+                // The ring by the pointer flashes on every press that goes through (layer.rs).
+                crate::layer::flash();
+                Ok(())
+            }
+            Asked::Keys { keys } => {
+                let combo = guard::combo_of(keys);
+                if crate::hotkey::is_own(&combo) {
+                    return Err(format!(
+                        "{combo} is DuoWave's own key on this computer: no program gets it"
+                    ));
+                }
+                if duowave_screen::out_of_reach(None) {
+                    return Err(OUT_OF_REACH.into());
+                }
+                GATE.may(&keys_on(combo.clone()))?;
+                let_escape_pass(app, &combo)
+            }
+        }
+    }
+
+    /// The keys let through went down and up.
+    pub fn pressed(app: &AppHandle) {
+        let passing = PASSING.load(Ordering::SeqCst);
+        if passing != 0 {
+            take_escape_back(app, passing, ESCAPE_REACHES);
+        }
+    }
+
+    /// Whether an instant command's keys would be held: the app in front and its focused field.
+    pub fn keys_held(keys: &str) -> Option<Held> {
+        guard::verdict(&keys_on(keys.to_owned()), &Words::of_packs(), false)
+    }
+
+    pub fn press_keys(app: &AppHandle, keys: &str) -> Result<(), String> {
+        let_escape_pass(app, keys)?;
+        let done = duowave_screen::press_keys(keys);
+        pressed(app);
+        done
+    }
+
+    pub fn scroll(notches: i32) -> Result<(), String> {
+        duowave_screen::scroll(notches)
+    }
+
+    /// What has the keys now.
+    pub fn focused() -> Option<Element> {
+        duowave_screen::focused(guard::pressed_role).map(element)
+    }
+
+    /// The keys and what they go to: the program in front, and the field in it when the verdict asks for one. One question
+    /// to the desktop: Dexter's client does not wait at the door for two.
+    fn keys_on(combo: String) -> Press {
+        let read = if guard::needs_focus(&combo) {
+            focused()
+        } else {
+            duowave_screen::front_id().map(|bundle| Element {
+                bundle,
+                ..Element::default()
+            })
+        };
+        let app = read.as_ref().map(|read| read.bundle.clone()).unwrap_or_default();
+        // Only the program is known of a field nobody could read.
+        let focused = read.filter(|read| !read.role.is_empty() || read.default_button.is_some());
+        Press::Keys { combo, focused, app }
+    }
+
+    fn element(read: duowave_screen::Element) -> Element {
+        Element {
+            role: read.role,
+            name: read.name,
+            bundle: read.program,
+            default_button: read.default_button,
+        }
+    }
+
+    // --- Escape ------------------------------------------------------------------------------------------------------
+
+    /// How long letting Escape go may take: Dexter waits for the door half a second (mcp_launcher.py).
+    const ESCAPE_WITHIN: Duration = Duration::from_millis(300);
+    /// How long after the press Escape stays let go: the program has it by then.
+    const ESCAPE_REACHES: Duration = Duration::from_millis(150);
+    /// And at the longest, when nobody says that it was pressed.
+    const ESCAPE_AT_MOST: Duration = Duration::from_secs(2);
+    /// The work's own Escape that passes now, by its number; 0 when none does.
+    static PASSING: AtomicUsize = AtomicUsize::new(0);
+
+    pub fn escape_passes() -> bool {
+        PASSING.load(Ordering::SeqCst) != 0
+    }
+
+    /// Lets Escape go when these keys are it. Err: it was not let go in time, and pressed now it would only stop the
+    /// work.
+    fn let_escape_pass(app: &AppHandle, keys: &str) -> Result<(), String> {
+        if keys != "escape" {
+            return Ok(());
+        }
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let mine = COUNT.fetch_add(1, Ordering::SeqCst) + 1;
+        PASSING.store(mine, Ordering::SeqCst);
+        take_escape_back(app, mine, ESCAPE_AT_MOST);
+        let (done, settled) = mpsc::channel();
+        let on_main = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            crate::hotkey::settle_escape(&on_main);
+            let _ = done.send(());
+        });
+        settled.recv_timeout(ESCAPE_WITHIN).map_err(|_| {
+            take_escape_back(app, mine, Duration::ZERO);
+            "Escape could not be let through to the program: press it again".to_owned()
+        })
+    }
+
+    /// Escape is DuoWave's again after `wait`, if it is still this press it was let go for.
+    fn take_escape_back(app: &AppHandle, passing: usize, wait: Duration) {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(wait);
+            if PASSING
+                .compare_exchange(passing, 0, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok()
+            {
+                let on_main = app.clone();
+                let _ = app.run_on_main_thread(move || crate::hotkey::settle_escape(&on_main));
+            }
+        });
+    }
+}
 
 #[cfg(target_os = "macos")]
 mod mac {
@@ -56,6 +224,8 @@ mod mac {
     use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
     use duowave::computer::touch::guard::{self, Element, Held, Press, Words};
 
+    use super::own_area;
+
     const OFF: u8 = 0;
     const CLOSED: u8 = 1;
     const OPEN: u8 = 2;
@@ -69,6 +239,9 @@ mod mac {
     static WORDS: Mutex<Option<Arc<Words>>> = Mutex::new(None);
     /// A held mouse-down: its release is dropped too, so the app sees no click at all.
     static DROP_UP: AtomicBool = AtomicBool::new(false);
+    /// The person's Escape was taken for the work: its release is dropped too.
+    static DROP_ESCAPE_UP: AtomicBool = AtomicBool::new(false);
+    const ESCAPE: CGKeyCode = 53;
     /// The tap's port, to enable it, disable it, and enable it again after macOS turned it off for a slow answer.
     static TAP: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
     static STARTED: Once = Once::new();
@@ -93,6 +266,19 @@ mod mac {
         fn CGEventTapEnable(tap: *mut c_void, enable: bool);
     }
 
+    #[link(name = "Carbon", kind = "framework")]
+    extern "C" {
+        fn IsSecureEventInputEnabled() -> u8;
+    }
+
+    /// Whether the tap sees the keys now: it is on, and no password field hides them from it (Secure Input).
+    pub fn reads_keys() -> bool {
+        // SAFETY: no arguments; a Boolean back.
+        STATE.load(Ordering::SeqCst) != OFF
+            && !TAP.load(Ordering::SeqCst).is_null()
+            && unsafe { IsSecureEventInputEnabled() } == 0
+    }
+
     /// The guard: Some(false) closed, Some(true) open, None off.
     pub fn guard(state: Option<bool>) {
         let state = match state {
@@ -108,6 +294,7 @@ mod mac {
         if before == OFF && state != OFF {
             locked(&HELD).clear();
             DROP_UP.store(false, Ordering::SeqCst);
+            DROP_ESCAPE_UP.store(false, Ordering::SeqCst);
         }
         let tap = TAP.load(Ordering::SeqCst);
         if !tap.is_null() {
@@ -150,6 +337,8 @@ mod mac {
                 CGEventType::RightMouseDown,
                 CGEventType::RightMouseUp,
                 CGEventType::KeyDown,
+                // For the release of the person's Escape alone.
+                CGEventType::KeyUp,
                 // Only noted for the person, never held: whether they took the mouse.
                 CGEventType::MouseMoved,
                 CGEventType::LeftMouseDragged,
@@ -200,7 +389,25 @@ mod mac {
             return CallbackResult::Keep;
         }
         let pid = event.get_integer_value_field(EventField::EVENT_SOURCE_UNIX_PROCESS_ID);
-        if !child(pid) {
+        let ours = child(pid);
+        if matches!(kind, CGEventType::KeyDown | CGEventType::KeyUp) {
+            let code = event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE) as CGKeyCode;
+            if persons_escape(code, event.get_flags(), pid, ours) {
+                let taken = if matches!(kind, CGEventType::KeyDown) {
+                    let taken = crate::touch::escape();
+                    DROP_ESCAPE_UP.store(taken, Ordering::SeqCst);
+                    taken
+                } else {
+                    DROP_ESCAPE_UP.swap(false, Ordering::SeqCst)
+                };
+                return if taken {
+                    CallbackResult::Drop
+                } else {
+                    CallbackResult::Keep
+                };
+            }
+        }
+        if !ours {
             if pid != i64::from(std::process::id()) && persons_pointer(kind, event) {
                 POINTER.store(true, Ordering::SeqCst);
             }
@@ -254,6 +461,16 @@ mod mac {
         }
     }
 
+    /// Whose Escape: the person's (their keyboard has no process, another program's key counts as theirs), not one that
+    /// the work's own hands pressed (`ours`, a child of this app) nor this app's typing. With a modifier it is another
+    /// key, as it was for the hot key.
+    fn persons_escape(code: CGKeyCode, flags: CGEventFlags, pid: i64, ours: bool) -> bool {
+        code == ESCAPE
+            && !ours
+            && pid != i64::from(std::process::id())
+            && !MODIFIERS.iter().any(|(_, flag)| flags.contains(*flag))
+    }
+
     /// Whether an event of the person's own is their pointer: a move, a drag, a scroll, a press outside DuoWave's own
     /// windows (the island's «Стоп» is not a take).
     fn persons_pointer(kind: CGEventType, event: &CGEvent) -> bool {
@@ -268,11 +485,6 @@ mod mac {
             }
             _ => false,
         }
-    }
-
-    /// Whether a point, in points of the desktop, is where one of DuoWave's own windows takes the mouse now.
-    fn own_area(x: f64, y: f64) -> bool {
-        crate::strip::takes_mouse_at(x, y) || crate::layer::takes_mouse_at(x, y)
     }
 
     /// Whether `pid` is one of this app's children or theirs (Dexter's client, its server): never the app itself,
@@ -596,5 +808,29 @@ mod mac {
             .map_err(|()| "no scroll event")?;
         event.post(CGEventTapLocation::HID);
         Ok(())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn only_the_person_s_escape_counts_for_the_stop() {
+            let none = CGEventFlags::CGEventFlagNull;
+            let me = i64::from(std::process::id());
+            assert!(persons_escape(ESCAPE, none, 0, false), "the keyboard's own");
+            assert!(
+                persons_escape(ESCAPE, CGEventFlags::CGEventFlagAlphaShift, 0, false),
+                "Caps Lock is no modifier"
+            );
+            assert!(persons_escape(ESCAPE, none, 4321, false), "a key remapper's");
+            assert!(!persons_escape(ESCAPE, none, 4321, true), "the work's own hands");
+            assert!(!persons_escape(ESCAPE, none, me, false), "this app's typing");
+            assert!(
+                !persons_escape(ESCAPE, CGEventFlags::CGEventFlagCommand, 0, false),
+                "another key"
+            );
+            assert!(!persons_escape(36, none, 0, false), "Return");
+        }
     }
 }

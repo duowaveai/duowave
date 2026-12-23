@@ -253,6 +253,11 @@ kinds! {
         hub. how=seen, who=person-… or duowave, data: from, to, epoch (the one it would have been), bytes, ms, \
         outcome (aborted: a person stopped it; refused: the Турбо or the regulator said no; failed: the pieces or the \
         install broke; stayed: after the commit the new hub never took the home and an admin kept the hub here), why.";
+    HUB_UPDATE = "hub.update", Hidden => "The hub on a speaker got a new version, or did not \
+        (docs/plans/station-update-low-memory.md). Written by the computer that sends it, and by the speaker itself \
+        once its trial is over. how=seen, who=person-… or duowave, data: station, from (the computer's), to, way \
+        (archive: the speaker took it from the computer; stopped: over SSH with its gateway stopped; trial, beside: \
+        the speaker's own word on how it was put in), outcome (done, failed), why.";
     HUB_COPIES_REMOVED = "hub.copies.removed", Hidden => "An admin removed the copies moves of the hub left on this \
         device: the home's database an old hub set aside, a new hub's own data from before (docs/plans/self-host.md, \
         2.3). how=said, who=person-…, data: count, bytes.";
@@ -272,16 +277,17 @@ kinds! {
     DEVICE_REMOVED = "device.removed", Hidden => "A device that dials the hub was removed and its link key taken back \
         (2.7). how=said with who=person-… (the admin, or the phone's own person), else seen with who=duowave, data: \
         device (its entry), why (removed: in the panel; left: the phone said «bye» itself).";
-    TOUCH_STEP = "touch.step", Shown => "«Управление экраном» (touch) acted on this Mac's screen \
-        (docs/plans/touch.md): one step of a command — Dexter-1's actions, the typing, an app opened. how=seen, \
-        who=duowave, work, text: the step's words for the person, data: app (the bundle id in front), effect (none, \
-        send, pay, publish, delete), actions (how many), failed, ms.";
-    TOUCH_INSTANT = "touch.instant", Shown => "An instant command of «Управление экраном» (touch) ran on this Mac with \
-        no model (docs/plans/touch-ux.md, item 6): a scroll, keys, an app opened. how=said, who=duowave, text: the \
-        command as said, data: app (the bundle id in front or opened), failed, ms.";
+    TOUCH_STEP = "touch.step", Shown => "«Управление экраном» (touch) acted on this computer's \
+        screen (docs/plans/touch.md): one step of a command — Dexter-1's actions, the typing, an app opened. how=seen, \
+        who=duowave, work, text: the step's words for the person, data: app (the id of the one in front), effect \
+        (none, send, pay, publish, delete), actions (how many), failed, ms.";
+    TOUCH_INSTANT = "touch.instant", Shown => "An instant command of «Управление экраном» (touch) ran with no model \
+        (docs/plans/touch-ux.md, item 6): a scroll, keys, an app opened. how=said, who=duowave, text: the command as \
+        said, data: app (the id of the one in front or opened), failed, ms.";
     TOUCH_HELD = "touch.held", Shown => "The guard of presses held a press of «Управление экраном» (touch) on a button \
         that cannot be undone, or keys the rules keep (docs/plans/touch-ux.md, item 3). how=seen, who=duowave, work, \
-        text: the button's name, data: app, role, why (risky, never, key).";
+        text: the button's name, data: app, role (empty: nothing says what is under a press there, the planner's own \
+        words named the button), why (risky, never, key).";
     TOUCH_ADDED = "touch.added", Shown => "A phrase said while a work of «Управление экраном» (touch) acted went into \
         it (docs/plans/continuous-talk.md, А3): «нет, второе письмо». how=said, who=person-… or household, work, text: \
         the words, data: lang, thinking_cut (the planner was thinking and thought again with them). Written until \
@@ -354,9 +360,11 @@ kinds! {
     TALK_MOVED = "talk.moved", Hidden => "A person's talk moved from one device to another (docs/plans/phone-ear.md, \
         decision 1): their phone's talk opened and silenced the computer or another phone, or the computer's key took \
         it back. how=seen, who=person-…, data: from, to (computer, or a phone's turbo:<entry>).";
-    TOUCH_SERVER = "touch.server", Hidden => "The model server of «Управление экраном» (touch) on this Mac started, \
-        fell or went to sleep. how=seen, who=duowave, data: phase (running, failed, asleep), ms (how long the start \
-        took), why (a fall's last line), paused (three falls in five minutes: it waits for «Повторить»).";
+    TOUCH_SERVER = "touch.server", Hidden => "The model server of «Управление экраном» (touch) on this computer \
+        started, fell or went to sleep, or the model was tried on the graphics card at the end of its install. \
+        how=seen, who=duowave, data: model (its id), on (mlx, cuda), phase (running, failed, asleep, tried), ms (how \
+        long the start took; an answer, when tried), memory_mb and card (when tried), why (a fall's last line; why \
+        the card did not answer), paused (three falls in five minutes: it waits for «Повторить»).";
     SETUP_DONE = "setup.done", Hidden => "The first steps ended, finished or skipped (docs/plans/simpler-hub.md, \
         6e). how=said, who=person-… or household, data: branch (computer, speaker, server), outcome (finished, \
         skipped), at (the panel's time), lang, picks (what: hearing, voice, brain, agent, wake, sleep, phone, speaker, \

@@ -241,7 +241,8 @@ export function CharacterPage({ onAll, onCard }: { onAll: () => void; onCard: (i
                         <Row
                             icon={
                                 <CharAvatar
-                                    character={relay ? { id: 'alice', builtin: true } : character}
+                                    character={character}
+                                    station={relay}
                                     title={name}
                                     src={relay ? null : character?.avatar}
                                     color={character?.color}

@@ -23,9 +23,9 @@ export function device(form: Case = 'nom', capital = false): string {
     return capital ? word[0].toUpperCase() + word.slice(1) : word;
 }
 
-/** Встроенный помощник: «Алиса» у колонки, «ДиВи» — когда говорят микрофоном компьютера. */
+/** Встроенный помощник — ДиВи, и у колонки, и у компьютера (владелец, 22.12.2026). «Алиса» — слово, которым будят колонку. */
 export function assistant(): string {
-    return byMode(tr.core.assistantStation, tr.core.assistantComputer);
+    return tr.core.assistant;
 }
 
 /** Обращение «Алиса, …» (или «Alice, …»): слово, с которого приложения пишут фразу колонке. */
@@ -36,7 +36,7 @@ const ADDRESS = /(^|[\s«"„“(])(?:Алиса|Alice)(?=\s*[,!])/g;
  * «Микрофон» обращаются к ДиВи. Меняется только обращение: «Алиса» в имени папки или песни остаётся.
  */
 export function addressed(text: string): string {
-    return onComputer() ? text.replace(ADDRESS, (_, before: string) => before + tr.core.assistantComputer) : text;
+    return onComputer() ? text.replace(ADDRESS, (_, before: string) => before + tr.core.assistant) : text;
 }
 
 /** Пример фразы: колонке — с её словом и её умением, компьютеру — то, что он умеет без колонки. */

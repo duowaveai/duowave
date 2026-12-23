@@ -34,7 +34,6 @@ const tr: PartialTranslation<typeof ru> = {
     stationNow: (now: string) => `Hoparlör kuruluyor: ${now}. Burada seçtiğiniz DuoWave ile birlikte taşınır.`,
     stationStuck: 'Hoparlör her zamankinden geç yanıt veriyor — «Hoparlör» adımında duruma bakın.',
     toSpeaker: '«Hoparlör» adımına git',
-    aliceListen: 'Bu ses yalnızca Hoparlörden dinlenebilir: ona «Merhaba» deyin.',
     installing: (how: string) => `yükleniyor · ${how}`,
     installingSteps: (done: number, total: number) => `${total} adımdan ${done}`,
     installingFace: 'Yükleniyor — ilerlemeyi görmek için dokunun',

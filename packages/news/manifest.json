@@ -2,7 +2,7 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-d530e4cef817",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "title": "Новости",
   "description": "Заголовки новостей голосом: главное или по теме. Ленты выбирают в «Настройки» → «Подключения» → «Новости». Если ленты не выбраны, новости берутся из своего каталога лент на языке дома. Испанский и португальский каталоги выбираются по стране дома. Это встроенное приложение. Если оно выключено или не ответило, новости читает встроенный навык DuoWave.",
   "api": "^2",
@@ -190,7 +190,7 @@
         }
       },
       "schedules": {
-        "country": "Country for the feeds"
+        "headlines": "Fresh headlines"
       },
       "tools": {
         "news_headlines": {
@@ -229,7 +229,7 @@
         }
       },
       "schedules": {
-        "country": "Land für die Feeds"
+        "headlines": "Aktuelle Schlagzeilen"
       },
       "tools": {
         "news_headlines": {
@@ -263,7 +263,7 @@
         }
       },
       "schedules": {
-        "country": "País de las fuentes"
+        "headlines": "Titulares recientes"
       },
       "tools": {
         "news_headlines": {
@@ -298,7 +298,7 @@
         }
       },
       "schedules": {
-        "country": "Pays des flux"
+        "headlines": "Derniers titres"
       },
       "tools": {
         "news_headlines": {
@@ -333,7 +333,7 @@
         }
       },
       "schedules": {
-        "country": "País das fontes"
+        "headlines": "Manchetes recentes"
       },
       "tools": {
         "news_headlines": {
@@ -368,7 +368,7 @@
         }
       },
       "schedules": {
-        "country": "Країна для стрічок"
+        "headlines": "Свіжі заголовки"
       },
       "tools": {
         "news_headlines": {
@@ -403,7 +403,7 @@
         }
       },
       "schedules": {
-        "country": "Kaynakların ülkesi"
+        "headlines": "Güncel başlıklar"
       },
       "tools": {
         "news_headlines": {
@@ -437,7 +437,7 @@
         }
       },
       "schedules": {
-        "country": "ফিডের দেশ"
+        "headlines": "সর্বশেষ শিরোনাম"
       },
       "tools": {
         "news_headlines": {
@@ -471,7 +471,7 @@
         }
       },
       "schedules": {
-        "country": "फ़ीड का देश"
+        "headlines": "ताज़ा सुर्खियाँ"
       },
       "tools": {
         "news_headlines": {
@@ -506,7 +506,7 @@
         }
       },
       "schedules": {
-        "country": "Negara sumber"
+        "headlines": "Berita utama terbaru"
       },
       "tools": {
         "news_headlines": {
@@ -540,7 +540,7 @@
         }
       },
       "schedules": {
-        "country": "Bansa ng mga feed"
+        "headlines": "Mga pinakabagong headline"
       },
       "tools": {
         "news_headlines": {
@@ -574,7 +574,7 @@
         }
       },
       "schedules": {
-        "country": "فیڈ کا ملک"
+        "headlines": "تازہ سرخیاں"
       },
       "tools": {
         "news_headlines": {
@@ -608,7 +608,7 @@
         }
       },
       "schedules": {
-        "country": "Quốc gia của nguồn tin"
+        "headlines": "Tiêu đề mới nhất"
       },
       "tools": {
         "news_headlines": {
@@ -682,10 +682,12 @@
     ],
     "schedules": [
       {
-        "id": "country",
-        "title": "Страна для лент",
-        "every": "1d",
-        "handler": "refreshCountry"
+        "id": "headlines",
+        "title": "Свежие заголовки",
+        "every": "2h",
+        "from": "00:00",
+        "to": "24:00",
+        "handler": "refresh"
       }
     ]
   }

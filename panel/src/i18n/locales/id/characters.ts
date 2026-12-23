@@ -68,9 +68,6 @@ const id: PartialTranslation<typeof ru> = {
     catalogAllSub: 'Buka katalog aplikasi di bagian karakternya.',
     checking: 'Memeriksa…',
     checkNew: 'Periksa yang baru',
-    majordomoReplaced:
-        'Majordomo kini digantikan oleh karakter dari katalog, Arthur. Sampai Arthur dipasang, teks lama yang menjawab.',
-    installArthur: 'Pasang Arthur',
     onlyEditors: 'Hanya yang boleh mengubah kepribadian yang bisa memilih dan memasang karakter.',
     afterInstall: 'Setelah dipasang, karakter akan terbuka. Anda bisa memilihnya dan memasang model suaranya.',
     notFoundTitle: 'Karakter tidak ditemukan',
@@ -158,8 +155,7 @@ const id: PartialTranslation<typeof ru> = {
     appliesNext: 'mulai pertanyaan berikutnya',
     apply: 'Terapkan',
     edit: 'Edit',
-    ownDescriptionStation: 'Siapa speaker saat menjawab Anda: siapa dia dan bagaimana cara bicaranya.',
-    ownDescriptionDevice: 'Siapa pembantu saat menjawab Anda: siapa dia dan bagaimana cara bicaranya.',
+    ownDescription: 'Siapa pembantu saat menjawab Anda: siapa dia dan bagaimana cara bicaranya.',
 };
 
 export default id;

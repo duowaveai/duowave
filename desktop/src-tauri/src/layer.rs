@@ -10,6 +10,10 @@
 //! that flashes on every press Dexter makes (hands.rs tells `flash`), none on a pause; «Покажи»'s labels are white cards
 //! with × by their circles. The window takes the mouse over its cards only, so the × closes one and every other click
 //! goes through, and not while Dexter's `act` plays (`dexter_acts`): its moves reach the program under them.
+//!
+//! On Windows the ring and DuoWave's other windows are left out of every capture while a work acts (`out_of_frames`).
+//! X11 leaves nothing out, and a ring over the target would be in Dexter's way: there is none there, and «Покажи»'s
+//! marks show only where something composes the windows. Wayland lets no program place its windows: no layer there.
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,7 +22,12 @@ use std::time::Duration;
 
 use duowave::computer::touch::port::Layer;
 use tauri::webview::PageLoadEvent;
-use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Url, WebviewUrl, WebviewWindowBuilder};
+#[cfg(target_os = "macos")]
+use tauri::LogicalPosition;
+use tauri::{
+    AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Url, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
+};
 
 use crate::engine::Gateway;
 
@@ -47,6 +56,42 @@ static CARDS: Mutex<Vec<(f64, f64, f64, f64)>> = Mutex::new(Vec::new());
 /// Whether the window takes the mouse now.
 static TAKING: AtomicBool = AtomicBool::new(false);
 static APP: OnceLock<AppHandle> = OnceLock::new();
+/// The main screen, as it was when the layer was told last.
+static MAIN: Mutex<Main> = Mutex::new(Main {
+    at: PhysicalPosition::new(0, 0),
+    size: PhysicalSize::new(1440, 900),
+    scale: 1.0,
+});
+
+/// A screen: where it stands on the desktop and its size, in pixels, and the pixels in a point.
+#[derive(Clone, Copy)]
+struct Main {
+    at: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+    scale: f64,
+}
+
+impl Main {
+    /// Its size in points.
+    fn points(&self) -> (f64, f64) {
+        (
+            f64::from(self.size.width) / self.scale,
+            f64::from(self.size.height) / self.scale,
+        )
+    }
+
+    /// A place of the desktop in points from this screen's corner, as the page counts. macOS counts its desktop so by
+    /// itself, the others in pixels.
+    fn place_of(&self, x: f64, y: f64) -> (f64, f64) {
+        if cfg!(target_os = "macos") {
+            return (x, y);
+        }
+        (
+            (x - f64::from(self.at.x)) / self.scale,
+            (y - f64::from(self.at.y)) / self.scale,
+        )
+    }
+}
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -55,11 +100,19 @@ fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// The layer as the work wants it. On the main thread.
 pub fn show(app: &AppHandle, layer: Option<Layer>) {
     let _ = APP.set(app.clone());
+    if let Some(monitor) = app.primary_monitor().ok().flatten() {
+        *locked(&MAIN) = Main {
+            at: *monitor.position(),
+            size: *monitor.size(),
+            scale: monitor.scale_factor(),
+        };
+    }
+    let layer = layer.filter(shows);
     let before = std::mem::replace(&mut *locked(&NOW), layer.clone());
     if before.map(|before| before.marks) != layer.as_ref().map(|layer| layer.marks.clone()) {
         *locked(&CLOSED) = None;
     }
-    cards_now(app);
+    cards_now();
     let Some(layer) = layer else {
         TAKING.store(false, Ordering::SeqCst);
         if let Some(window) = app.get_webview_window(LABEL) {
@@ -73,14 +126,86 @@ pub fn show(app: &AppHandle, layer: Option<Layer>) {
         let _ = window.set_size(LogicalSize::new(BADGE.0, BADGE.1));
         let _ = window.set_ignore_cursor_events(true);
         TAKING.store(false, Ordering::SeqCst);
+        // It lies on what Dexter aims at: one that stays in its frames is not drawn.
+        #[cfg(target_os = "windows")]
+        if !hide_from_capture(&window, true) {
+            let _ = window.hide();
+            return;
+        }
     } else {
         // «Покажи»'s marks and a try's: the whole main screen, every click going through but over its cards.
-        let (width, height) = screen(app).unwrap_or((1440.0, 900.0));
-        let _ = window.set_size(LogicalSize::new(width, height));
-        let _ = window.set_position(LogicalPosition::new(0.0, 0.0));
+        cover(&window);
     }
     follow(app);
     crate::strip::front_without_focus(&window);
+}
+
+/// Whether this desktop can show it. The ring lies on what Dexter aims at, so it needs its frames to leave it out; the
+/// marks lie over the whole screen, so they need a see-through window.
+#[cfg(target_os = "macos")]
+fn shows(_layer: &Layer) -> bool {
+    true
+}
+
+#[cfg(not(target_os = "macos"))]
+fn shows(layer: &Layer) -> bool {
+    if layer.marks.is_empty() {
+        duowave_screen::can_hide_from_capture()
+    } else {
+        duowave_screen::see_through()
+    }
+}
+
+/// The window over the whole main screen.
+#[cfg(target_os = "macos")]
+fn cover(window: &WebviewWindow) {
+    let (width, height) = locked(&MAIN).points();
+    let _ = window.set_size(LogicalSize::new(width, height));
+    let _ = window.set_position(LogicalPosition::new(0.0, 0.0));
+}
+
+/// Its place first: on the way to a screen with other points the window would change its size.
+#[cfg(not(target_os = "macos"))]
+fn cover(window: &WebviewWindow) {
+    let main = *locked(&MAIN);
+    let _ = window.set_position(main.at);
+    let _ = window.set_size(main.size);
+}
+
+/// The badge at the pointer, its place as `pointer` gives it.
+#[cfg(target_os = "macos")]
+fn go_with(window: &WebviewWindow, (x, y): (f64, f64)) {
+    let _ = window.set_position(LogicalPosition::new(x + BESIDE.0, y + BESIDE.1));
+}
+
+#[cfg(not(target_os = "macos"))]
+fn go_with(window: &WebviewWindow, (x, y): (f64, f64)) {
+    // Each screen has pixels of its own in a point: those of the one the badge is on.
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let _ = window.set_position(PhysicalPosition::new(x + BESIDE.0 * scale, y + BESIDE.1 * scale));
+}
+
+/// While a work acts, DuoWave's windows are in no capture of the screen, as a Mac leaves them out of Dexter's frames;
+/// after it they are in them again. A Windows without this shows them.
+#[cfg(target_os = "windows")]
+pub fn out_of_frames(app: &AppHandle, out: bool) {
+    if !duowave_screen::can_hide_from_capture() {
+        return;
+    }
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        for window in handle.webview_windows().values() {
+            hide_from_capture(window, out);
+        }
+    });
+}
+
+/// Not tao's own call: an older Windows refuses that one to a window that lets the mouse through, and tao does not say so.
+#[cfg(target_os = "windows")]
+fn hide_from_capture(window: &WebviewWindow, hide: bool) -> bool {
+    window
+        .hwnd()
+        .is_ok_and(|handle| duowave_screen::own_windows::hide_from_capture(handle.0 as isize, hide))
 }
 
 /// Dexter's `act` plays now, or is over.
@@ -104,24 +229,25 @@ pub fn flash() {
     });
 }
 
-/// Whether a point of the desktop, in points, is on a card that takes the mouse now.
+/// Whether a place of the desktop, as this system counts it, is on a card that takes the mouse now.
 pub fn takes_mouse_at(x: f64, y: f64) -> bool {
     !dexter_acting() && on_card(x, y)
 }
 
 fn on_card(x: f64, y: f64) -> bool {
+    let (x, y) = locked(&MAIN).place_of(x, y);
     locked(&CARDS)
         .iter()
         .any(|(left, top, width, height)| x >= *left && x < left + width && y >= *top && y < top + height)
 }
 
 /// The cards' boxes from the marks up now: a placed mark with words has one, unless the person closed it.
-fn cards_now(app: &AppHandle) {
-    let (width, height) = screen(app).unwrap_or((1440.0, 900.0));
+fn cards_now() {
+    let size = locked(&MAIN).points();
     let closed = locked(&CLOSED).clone().unwrap_or_default();
     let boxes = locked(&NOW)
         .as_ref()
-        .map_or_else(Vec::new, |layer| card_boxes(&layer.marks, (width, height), &closed));
+        .map_or_else(Vec::new, |layer| card_boxes(&layer.marks, size, &closed));
     *locked(&CARDS) = boxes;
 }
 
@@ -147,7 +273,7 @@ fn card_boxes(
 /// The page says which cards the person closed and where its cards stand as drawn: its title,
 /// `closed:0,2|cards:300,120,180,40;…` (left, top, width, height in points). A short card takes the mouse over its own
 /// box only, not over the widest one's; before the page has told, the boxes are reckoned from the marks.
-fn told_by_page(app: &AppHandle, title: &str) {
+fn told_by_page(title: &str) {
     let mut parts = title.split('|');
     let Some(list) = parts.next().and_then(|first| first.strip_prefix("closed:")) else {
         return;
@@ -156,7 +282,7 @@ fn told_by_page(app: &AppHandle, title: &str) {
     *locked(&CLOSED) = Some(closed);
     match parts.find_map(|part| part.strip_prefix("cards:")) {
         Some(drawn) => *locked(&CARDS) = boxes_of(drawn),
-        None => cards_now(app),
+        None => cards_now(),
     }
 }
 
@@ -173,7 +299,7 @@ fn boxes_of(list: &str) -> Vec<(f64, f64, f64, f64)> {
         .collect()
 }
 
-fn tell(window: &tauri::WebviewWindow, layer: &Layer) {
+fn tell(window: &WebviewWindow, layer: &Layer) {
     let marks: Vec<serde_json::Value> = layer
         .marks
         .iter()
@@ -194,16 +320,12 @@ fn tell(window: &tauri::WebviewWindow, layer: &Layer) {
     ));
 }
 
-/// The main screen in points.
-fn screen(app: &AppHandle) -> Option<(f64, f64)> {
-    let monitor = app.primary_monitor().ok().flatten()?;
-    let size = monitor.size().to_logical::<f64>(monitor.scale_factor());
-    Some((size.width, size.height))
-}
-
-/// The pointer in points of the main screen.
+/// The pointer's place on the desktop, as this system counts it: in points on a Mac, in pixels elsewhere.
 fn pointer(app: &AppHandle) -> Option<(f64, f64)> {
     let at = app.cursor_position().ok()?;
+    if !cfg!(target_os = "macos") {
+        return Some((at.x, at.y));
+    }
     let scale = app
         .primary_monitor()
         .ok()
@@ -229,7 +351,7 @@ fn follow(app: &AppHandle) {
             if badge {
                 let _ = app.run_on_main_thread(move || {
                     if let Some(window) = handle.get_webview_window(LABEL) {
-                        let _ = window.set_position(LogicalPosition::new(x + BESIDE.0, y + BESIDE.1));
+                        go_with(&window, (x, y));
                     }
                 });
                 continue;
@@ -248,7 +370,7 @@ fn follow(app: &AppHandle) {
     });
 }
 
-fn window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
+fn window(app: &AppHandle) -> Option<WebviewWindow> {
     if let Some(open) = app.get_webview_window(LABEL) {
         if LOADED.swap(false, Ordering::SeqCst) {
             if let Some(layer) = locked(&NOW).clone() {
@@ -260,7 +382,6 @@ fn window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
     let port = app.state::<Arc<Gateway>>().status().port;
     let url = Url::parse(&format!("http://127.0.0.1:{port}/panel/#/screen-layer")).ok()?;
     let handle = app.clone();
-    let titled = app.clone();
     let builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(url))
         .title("DuoWave")
         .decorations(false)
@@ -275,7 +396,7 @@ fn window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
         .resizable(false)
         .inner_size(BADGE.0, BADGE.1)
         .visible(false)
-        .on_document_title_changed(move |_, title| told_by_page(&titled, &title))
+        .on_document_title_changed(|_, title| told_by_page(&title))
         .on_page_load(move |_, payload| {
             if matches!(payload.event(), PageLoadEvent::Finished) {
                 if let (Some(window), Some(layer)) = (handle.get_webview_window(LABEL), locked(&NOW).clone()) {
@@ -314,6 +435,24 @@ mod tests {
             span: None,
             label: label.into(),
         }
+    }
+
+    #[test]
+    fn a_place_of_the_desktop_is_counted_from_the_main_screens_corner() {
+        let main = Main {
+            at: PhysicalPosition::new(1920, -100),
+            size: PhysicalSize::new(3000, 2000),
+            scale: 2.0,
+        };
+        assert_eq!(main.points(), (1500.0, 1000.0));
+        let (x, y) = main.place_of(2020.0, 100.0);
+        // macOS counts its desktop in points, from this very corner.
+        let wanted = if cfg!(target_os = "macos") {
+            (2020.0, 100.0)
+        } else {
+            (50.0, 100.0)
+        };
+        assert_eq!((x, y), wanted);
     }
 
     #[test]

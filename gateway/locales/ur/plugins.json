@@ -838,7 +838,7 @@
   "failures_errors_in": "لگاتار {FAILURES} خرابیاں: {error}",
   "error_error": "خرابی: {error}",
   "answered_in_ms": "{ms} مس میں جواب دیا",
-  "first_run_after": "انسٹال کے بعد پہلا رن",
+  "first_run_after": "انسٹال یا زبان بدلنے کے بعد پہلا رن",
   "not_sent_why": "نہیں بھیجا گیا: {why}",
   "sent_notice": "بھیجا “{notice}”",
   "silently": "خاموشی سے",

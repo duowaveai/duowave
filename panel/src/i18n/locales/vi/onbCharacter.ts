@@ -34,7 +34,6 @@ const words: PartialTranslation<typeof ru> = {
     stationNow: (now: string) => `Loa đang được thiết lập: ${now}. Những gì bạn chọn ở đây sẽ được chuyển theo cùng DuoWave.`,
     stationStuck: 'Loa trả lời lâu hơn thường lệ — xem có chuyện gì ở bước “Loa”.',
     toSpeaker: 'Đến bước “Loa”',
-    aliceListen: 'Đây là giọng nói của chính Loa: hãy nói “Xin chào” với nó.',
     installing: (how: string) => `đang cài · ${how}`,
     installingSteps: (done: number, total: number) => `${done}/${total}`,
     installingFace: 'Đang cài — chạm để xem tiến trình',

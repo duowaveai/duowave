@@ -21,9 +21,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::front::{self, App};
 use super::guard;
-use super::port::{self, Acting, Border, Count, Layer, Mark};
+use super::port::{self, Acting, Border, Count, Layer, Mark, Typed};
 use super::rights::{TouchRights, Verdict};
-use super::server::{Down, Phase};
+use super::server::Down;
 use super::session::{self, Effect, Frame, NoSession, Session};
 use super::show::{self, Mode};
 use super::{prompt, TouchService};
@@ -53,6 +53,10 @@ const GREY_FOR: Duration = Duration::from_secs(60);
 /// The trail's lines: the first two (the request, where the screen goes) stay, the oldest step after them goes.
 const TRAIL_MAX: usize = 40;
 const TRAIL_KEPT: usize = 2;
+/// To an act with an effect that came while the acts before it still played.
+const TOO_EARLY: &str = "not played, and the person was not asked: an act with an effect plays alone, and the actions \
+                         before it had not ended. Here is their news and the screen now. Once nothing plays, send it \
+                         again if it is still right.\n";
 /// How long after an act the guard's tap may still be looking at its last press.
 const GUARD_SETTLES: Duration = Duration::from_millis(150);
 /// A question waits this long for the person; a dangerous one longer, it needs a walk to the window.
@@ -771,16 +775,20 @@ impl TouchExecutor {
         }
         // A cold start takes up to a minute (16.12: 66 s, most of it Python's imports): it is said as a start, not as
         // thinking, and the pill shows it at once.
-        if service.server().view().phase != Phase::Running {
+        if service.sleeps().await {
             self.line(run, screen.starting.into(), Doing::Starting);
             self.fold(run);
         }
-        let address = service.server().ensure(&run.cancel).await.map_err(|down| match down {
+        let name = service.model_name().await;
+        let address = service.address(&run.cancel).await.map_err(|down| match down {
             _ if run.cancel.is_cancelled() => Ended::Cut,
-            Down::Paused => Ended::Failed(screen.server_paused.into()),
-            Down::NotInstalled => Ended::Failed(screen.not_downloaded.into()),
-            Down::Failed(why) => Ended::Failed(fill(screen.server_failed, &[("why", &why)])),
-            Down::Slow(seconds) => Ended::Failed(fill(screen.server_slow, &[("seconds", &seconds.to_string())])),
+            Down::Paused => Ended::Failed(fill(screen.server_paused, &[("model", name)])),
+            Down::NotInstalled => Ended::Failed(fill(screen.not_downloaded, &[("model", name)])),
+            Down::Failed(why) => Ended::Failed(fill(screen.server_failed, &[("model", name), ("why", &why)])),
+            Down::Slow(seconds) => {
+                let seconds = seconds.to_string();
+                Ended::Failed(fill(screen.server_slow, &[("model", name), ("seconds", &seconds)]))
+            }
             Down::Stopped => Ended::Failed(screen.gone.into()),
         })?;
         let (session, first) =
@@ -985,7 +993,7 @@ impl TouchExecutor {
                 }
             }
             "open_app" => self.open_app(call, service, target, run, rights, allowed).await,
-            "type_text" => self.type_text(call, service, target, work, run, rights, allowed).await,
+            "type_text" => self.type_text(call, session, service, target, work, run, rights, allowed).await,
             "ask_person" => {
                 let question = text_of(input, "question");
                 if question.is_empty() {
@@ -1086,8 +1094,18 @@ impl TouchExecutor {
         let line = text_of(input, "line");
         let count = session::actions_in(input);
         let app = front::front().await;
+        let guard = port::port();
         let mut confirmed = false;
+        // An act with an effect plays alone, so that the person's yes goes to no other press: what the acts before it
+        // still play ends first, and the planner sends it again, its pixels being those of an older frame.
+        let mut too_early = false;
         if count > 0 {
+            // The last act's batch played on after it returned: of a press held since then the planner hears first.
+            let held = guard.as_ref().map(|guard| guard.held()).unwrap_or_default();
+            if !held.is_empty() {
+                let step = self.held_step(call, session, run, work, &held, None).await;
+                return self.ended_session(target, session, step.frame.as_ref()).map_or(Ok(step), Err);
+            }
             if let Some(refused) = self.may_act_in(call, service, target, run, rights, allowed, app.as_ref()).await? {
                 return Ok(refused);
             }
@@ -1098,8 +1116,10 @@ impl TouchExecutor {
                         format!("error: an act with effect {} holds exactly one action", effect.as_str()),
                     ));
                 }
+                too_early = session.plays();
                 match rights.dangerous_step() {
                     Verdict::Refuse(why) => return Ok(Step::refused(call, &why)),
+                    Verdict::Go | Verdict::Ask if too_early => {}
                     Verdict::Go | Verdict::Ask => {
                         let asked = text_of(input, "ask");
                         let question = if asked.is_empty() {
@@ -1122,10 +1142,10 @@ impl TouchExecutor {
             }
         }
         let looking = pack::of(run.lang).screen.looking;
-        self.line(run, if line.is_empty() { looking.into() } else { line.clone() }, Doing::Trying);
+        let now = if too_early || line.is_empty() { looking.into() } else { line.clone() };
+        self.line(run, now, Doing::Trying);
         self.fold(run);
         let began = Instant::now();
-        let guard = port::port();
         // The act the person said yes to plays with the guard open: its press is theirs.
         if let (true, Some(guard)) = (confirmed, &guard) {
             guard.guard(Some(true));
@@ -1135,8 +1155,15 @@ impl TouchExecutor {
             port.pointer_moved();
             port.dexter_acts(true);
         }
+        let playing = async {
+            match (too_early, confirmed) {
+                (true, _) => session.play_out(&run.cancel).await,
+                (_, true) => session.act(&session::to_the_end(input), &run.cancel).await,
+                _ => session.act(input, &run.cancel).await,
+            }
+        };
         let frame = tokio::select! {
-            frame = session.act(input, &run.cancel) => Some(frame),
+            frame = playing => Some(frame),
             _ = run.cancel.cancelled() => None,
         };
         if let Some(port) = &guard {
@@ -1144,7 +1171,7 @@ impl TouchExecutor {
         }
         let Some(frame) = frame else { return Err(Ended::Cut) };
         // Dexter took the act: one act, however many actions it holds (fix 28).
-        if count > 0 && frame.is_ok() {
+        if count > 0 && !too_early && frame.is_ok() {
             run.acts.fetch_add(1, Ordering::Relaxed);
         }
         // The tap sees the last events a moment after Dexter posted them.
@@ -1164,7 +1191,9 @@ impl TouchExecutor {
             }
         };
         sized(run, &frame);
-        self.course(run, work, &line, app.as_ref(), effect, count, frame.failed, began.elapsed());
+        if !too_early {
+            self.course(run, work, &line, app.as_ref(), effect, count, frame.failed, began.elapsed());
+        }
         // The person took the mouse, by any sign (Dexter's words, its session's end and the pointer moved): the work is
         // held as a «стоп» holds it, with its line («На паузе: …»), and goes on from its next step by «продолжай» or the
         // island's «Продолжить» (ScreenWave, decision 2; Б9, step 1; fix 24). It never stops here.
@@ -1172,23 +1201,45 @@ impl TouchExecutor {
             return Err(ended);
         }
         if !held.is_empty() {
-            let screen = pack::of(run.lang).screen;
-            for press in &held {
-                self.held_course(work, press);
-                self.trail(run, fill(screen.held, &[("name", press.name())]));
-            }
-            self.line(run, fill(screen.held, &[("name", held[0].name())]), Doing::Trying);
-            if let Some(port) = port::port() {
-                port.layer(Some(layer_of(run, "held", screen.badge_held.into(), self.count_of(run), Vec::new())));
-            }
-            self.fold(run);
-            let refusals: Vec<String> = held.iter().map(guard::Held::for_planner).collect();
-            let content = format!("{}\n{}", refusals.join("\n"), frame.text);
-            let result = ToolResult { id: call.id.clone(), content, is_error: true };
-            return Ok(Step { result, frame: Some(frame), finished: None, stopped: None });
+            return Ok(self.held_step(call, session, run, work, &held, Some(frame)).await);
         }
-        let result = ToolResult { id: call.id.clone(), content: frame.text.clone(), is_error: frame.failed };
+        let mut content = frame.text.clone();
+        if too_early {
+            content.insert_str(0, TOO_EARLY);
+        }
+        let result = ToolResult { id: call.id.clone(), content, is_error: too_early || frame.failed };
         Ok(Step { result, frame: Some(frame), finished: None, stopped: None })
+    }
+
+    /// What the planner gets of presses the guard held: their names, why, and the newest frame. `frame` — of the act they
+    /// were in; None — they came after it, and the act the planner sent now is not played.
+    async fn held_step(
+        &self,
+        call: &ToolCall,
+        session: &Session,
+        run: &Run,
+        work: &Work,
+        held: &[guard::Held],
+        frame: Option<Frame>,
+    ) -> Step {
+        let mut content = self.tell_held(run, work, held);
+        match &frame {
+            Some(frame) => content = format!("{content}\n{}", frame.text),
+            None => content.push_str("\nIt was in an act before this one, and nothing of this one was played."),
+        }
+        let mut after = session.drop_queue(&run.cancel).await;
+        if let Some(after) = &after {
+            content = format!("{content}\nThe queue was emptied after the refusal:\n{}", after.text);
+        } else if frame.is_none() {
+            after = session.look(Duration::ZERO, &run.cancel).await.ok();
+            content.extend(after.iter().flat_map(|after| ["\n", &after.text]));
+        }
+        let frame = after.or(frame);
+        if let Some(frame) = &frame {
+            sized(run, frame);
+        }
+        let result = ToolResult { id: call.id.clone(), content, is_error: true };
+        Step { result, frame, finished: None, stopped: None }
     }
 
     /// Whether this app may be acted in: Some — the call's refusal.
@@ -1241,7 +1292,7 @@ impl TouchExecutor {
         }
     }
 
-    /// `open_app`: the app by its name, its rule, then macOS opens it.
+    /// `open_app`: the app by its name, its rule, then the system opens it.
     async fn open_app(
         &self,
         call: &ToolCall,
@@ -1253,7 +1304,7 @@ impl TouchExecutor {
     ) -> Result<Step, Ended> {
         let name = text_of(&call.input, "name");
         let Some(app) = front::resolve(&name).await else {
-            return Ok(Step::error(call, format!("error: no app named «{name}» on this Mac")));
+            return Ok(Step::error(call, format!("error: no app named «{name}» on this computer")));
         };
         match rights.opening(&app, allowed.opened.contains(&app.bundle)) {
             Verdict::Go => {}
@@ -1284,6 +1335,7 @@ impl TouchExecutor {
     async fn type_text(
         &self,
         call: &ToolCall,
+        session: &Session,
         service: &TouchService,
         target: &str,
         work: &Work,
@@ -1302,7 +1354,19 @@ impl TouchExecutor {
         let typing = pack::of(run.lang).screen.typing;
         self.line(run, typing.into(), Doing::Writing);
         let began = Instant::now();
-        let typed = super::port::type_text(&text).await;
+        let typed = match port::type_text(&text).await {
+            Ok(Typed::InField) => Ok(()),
+            // Dexter pastes by an act like any other: the door, the person's mouse and the course are the same.
+            Ok(Typed::ToPaste(keys)) => {
+                let paste = ToolCall { input: session::keys_act(keys, typing), ..call.clone() };
+                let mut step = self.act(&paste, session, service, target, work, run, rights, allowed).await?;
+                if !step.result.is_error {
+                    step.result.content.insert_str(0, "typed\n");
+                }
+                return Ok(step);
+            }
+            Err(why) => Err(why),
+        };
         self.course(run, work, typing, app.as_ref(), Effect::None, 0, typed.is_err(), began.elapsed());
         match typed {
             Ok(()) => {
@@ -1451,6 +1515,23 @@ impl TouchExecutor {
         }
         let (cancel, stop_by) = (run.cancel.clone(), run.stop_by.clone());
         port.acting(Some(Acting { line, stop: Arc::new(move |by| cut(&cancel, &stop_by, Some(by))), folds }));
+    }
+
+    /// The held presses in the course, in the trail, on the pill and the badge; what the planner is told of them.
+    fn tell_held(&self, run: &Run, work: &Work, held: &[guard::Held]) -> String {
+        let screen = pack::of(run.lang).screen;
+        for press in held {
+            self.held_course(work, press);
+            self.trail(run, fill(screen.held, &[("name", press.name())]));
+        }
+        if let Some(first) = held.first() {
+            self.line(run, fill(screen.held, &[("name", first.name())]), Doing::Trying);
+        }
+        if let Some(port) = port::port() {
+            port.layer(Some(layer_of(run, "held", screen.badge_held.into(), self.count_of(run), Vec::new())));
+        }
+        self.fold(run);
+        held.iter().map(guard::Held::for_planner).collect::<Vec<_>>().join("\n")
     }
 
     /// A press the guard held: `touch.held` in the course.
@@ -1610,9 +1691,11 @@ fn own_tools(mode: Mode) -> Vec<LlmTool> {
     let mut tools = vec![
         LlmTool {
             name: "open_app".into(),
-            description: "Bring an app to the front, starting it if needed, by its name as macOS knows it (Mail, \
-                Notes, Safari). Then call act with no actions to see it."
-                .into(),
+            description: format!(
+                "Bring an app to the front, starting it if needed, by its name as {}. Then call act with no actions \
+                 to see it.",
+                prompt::HERE.names
+            ),
             parameters: json!({
                 "type": "object",
                 "properties": {"name": {"type": "string"}, "line": line},

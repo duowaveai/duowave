@@ -39,7 +39,7 @@ const en: Translation<typeof ru> = {
         voice: { title: 'Voice and hearing', lead: 'How DuoWave hears you and the voice it answers with.' },
         dictation: { title: 'Dictation', lead: 'Speak, and the text goes where the cursor is, in any program.' },
         meetings: { title: 'Meeting notes', lead: 'Calls and meetings recorded: the transcript and the notes stay on this computer.' },
-        touch: { title: 'Screen control', lead: 'DuoWave clicks and types on this Mac’s screen as you speak.' },
+        touch: { title: 'Screen control', lead: 'DuoWave clicks and types on this computer’s screen as you speak.' },
         character: { title: 'Character', lead: 'Who answers, its manner and its word.' },
         memory: { title: 'Memory', lead: 'What DuoWave remembers about you and the home.' },
         time: { title: 'Time and schedule', lead: 'When DuoWave keeps quiet, the time zone of the home and what is done by the clock.' },

@@ -703,6 +703,33 @@ impl StationFs {
         let _ = std::fs::remove_file(self.path(TRIAL_FAILED));
     }
 
+    /// The folder an update's archive is received in, with the order for the process that puts it in (updates/take.rs).
+    pub fn updates_dir(&self) -> PathBuf {
+        self.path(crate::updates::incoming::DIR)
+    }
+
+    /// The order an update is put in by.
+    pub fn update_order(&self) -> PathBuf {
+        self.updates_dir().join("order.json")
+    }
+
+    /// The last update that was not put in: kept in memory, gone with a restart of the station.
+    pub fn not_taken(&self) -> Option<crate::updates::take::NotTaken> {
+        serde_json::from_slice(&std::fs::read(self.updates_dir().join("not-taken")).ok()?).ok()
+    }
+
+    pub fn set_not_taken(&self, not_taken: &crate::updates::take::NotTaken) {
+        let _ = std::fs::create_dir_all(self.updates_dir());
+        if let Ok(text) = serde_json::to_vec(not_taken) {
+            let _ = std::fs::write(self.updates_dir().join("not-taken"), text);
+        }
+    }
+
+    pub fn clear_not_taken(&self) {
+        let _ = std::fs::remove_file(self.updates_dir().join("not-taken"));
+        let _ = std::fs::remove_dir(self.updates_dir());
+    }
+
     /// Where a trial's program is put: memory.
     pub fn trial_dir(&self) -> PathBuf {
         self.path(TRIAL_DIR)

@@ -9,12 +9,15 @@
 //! - a stream the station keeps silent on goes the gateway's way (the owner's decision 9): no `on_started` within
 //!   `SILENT_AFTER` — the gateway relays it through its own /media (an AAC stream transcoded where that is allowed),
 //!   and the station is told to play that instead, through a push it calls back for (as our speech without a
-//!   request is). Through the gateway too silent — the plugin is told, and the request says so.
+//!   request is). Through the gateway too silent — the plugin is told, and the request says so;
+//! - that the station is silent on a live radio by itself is kept for `WAY_FOR`, like a cache: the next time the stream
+//!   goes the gateway's way at once, with no silence before it (23.12: every «включи радио» waited 5 s again). Then the
+//!   station's own way is tried anew. Silent or failed through the gateway — forgotten at once; a restart forgets all.
 //!
 //! The station is never touched beyond the commands our player sends anyway; the station's own player decides.
 
 use std::sync::{Arc, Mutex, OnceLock, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::media_types::MediaItem;
 use super::player::{MediaPlayer, PlayState, PlayerEvent, PlayerState};
@@ -22,6 +25,15 @@ use crate::ear::Command;
 
 /// The station had this long to say it started; then it is silent (07.11: «Хит FM» started within 1–3 s).
 pub const SILENT_AFTER: Duration = Duration::from_secs(5);
+
+/// How long a stream the station was silent on starts through the gateway at once: counted from that silence, not from
+/// the last play, so its own way is tried again every day.
+pub const WAY_FOR: Duration = Duration::from_secs(24 * 3600);
+/// How many such streams are kept at most; the oldest go first.
+const MAX_WAYS: usize = 100;
+
+/// The kind of an item that is a live radio.
+const LIVE: &str = "FmRadio";
 
 /// Our push for the fallback: the station calls back with it, and the answer plays the item anew.
 pub const RETRY_CALLBACK: &str = "retry";
@@ -99,6 +111,16 @@ pub trait StreamRelay: Send + Sync {
     fn relay(&self, url: &str, media_base: Option<&str>) -> Result<String, String>;
 }
 
+/// A stream a device was silent on by itself.
+struct Way {
+    device: String,
+    /// The stream's own link.
+    url: String,
+    /// The gateway's link it was given last.
+    link: String,
+    since: Instant,
+}
+
 pub struct PlaybackWatch {
     me: Weak<PlaybackWatch>,
     player: Arc<MediaPlayer>,
@@ -111,7 +133,10 @@ pub struct PlaybackWatch {
     retries: Mutex<Vec<(String, String)>>,
     /// Plays that start after the speech before them (`start_later`), by device: their silence is not counted yet.
     deferred: Mutex<Vec<(String, String)>>,
+    /// The streams that start through the gateway at once.
+    ways: Mutex<Vec<Way>>,
     silent_after: Duration,
+    way_for: Duration,
 }
 
 impl PlaybackWatch {
@@ -121,6 +146,10 @@ impl PlaybackWatch {
     }
 
     pub fn with(player: Arc<MediaPlayer>, silent_after: Duration) -> Arc<PlaybackWatch> {
+        PlaybackWatch::timed(player, silent_after, WAY_FOR)
+    }
+
+    fn timed(player: Arc<MediaPlayer>, silent_after: Duration, way_for: Duration) -> Arc<PlaybackWatch> {
         let watch = Arc::new_cyclic(|me| PlaybackWatch {
             me: me.clone(),
             player: player.clone(),
@@ -130,7 +159,9 @@ impl PlaybackWatch {
             relay: OnceLock::new(),
             retries: Mutex::new(Vec::new()),
             deferred: Mutex::new(Vec::new()),
+            ways: Mutex::new(Vec::new()),
             silent_after,
+            way_for,
         });
         let me = Arc::downgrade(&watch);
         player.on_start(Box::new(move |device, play_id| {
@@ -144,6 +175,8 @@ impl PlaybackWatch {
                 watch.replaced(device, replaced);
             }
         }));
+        let me = Arc::downgrade(&watch);
+        player.on_way(Box::new(move |device, item| me.upgrade()?.known_way(device, item)));
         watch
     }
 
@@ -201,6 +234,44 @@ impl PlaybackWatch {
         self.relay.get().map(|relay| relay.relay(url, media_base))
     }
 
+    fn ways(&self) -> std::sync::MutexGuard<'_, Vec<Way>> {
+        self.ways.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The device was silent on this stream by itself, and the gateway gives it on by `link` now. Only a live radio: the
+    /// relay cannot go on from the middle of a track, so a track keeps its own link for the next time.
+    fn keep_way(&self, device: &str, item: &MediaItem, link: &str) {
+        if item.r#type != LIVE {
+            return;
+        }
+        let url = item.url.as_str();
+        let mut ways = self.ways();
+        ways.retain(|way| way.since.elapsed() < self.way_for && !(way.device == device && way.url == url));
+        // Kept in the order of their silence.
+        if ways.len() >= MAX_WAYS {
+            ways.remove(0);
+        }
+        ways.push(Way { device: device.into(), url: url.into(), link: link.into(), since: Instant::now() });
+    }
+
+    /// The gateway's link for a stream the device was silent on lately; None — its own link is tried.
+    fn known_way(&self, device: &str, item: &MediaItem) -> Option<String> {
+        let mut ways = self.ways();
+        let way = ways.iter_mut().find(|way| way.device == device && way.url == item.url)?;
+        if way.since.elapsed() >= self.way_for {
+            return None;
+        }
+        let link = self.relay_link(&item.url, self.player.media_base(device).as_deref())?.ok()?;
+        way.link.clone_from(&link);
+        tracing::info!(target: "skills", "{device}: «{}» goes through the gateway at once: silent by itself lately", item.title);
+        Some(link)
+    }
+
+    /// The gateway's way did not play either: the next time the stream's own link is tried first.
+    fn forget_way(&self, device: &str, link: &str) {
+        self.ways().retain(|way| !(way.device == device && way.link == link));
+    }
+
     /// The player's word of an item (the station's `vgw_media_on_*` callback, the computer's player page): the
     /// player and the watch hear it, and what plays next, if anything, comes back. The watch hears of the item the
     /// word is about: after the player took a start of its queued item, before an end moves it on to the next.
@@ -236,6 +307,9 @@ impl PlaybackWatch {
             return;
         }
         let via_gateway = state.via_gateway();
+        if via_gateway {
+            self.forget_way(device, &item.url);
+        }
         let seconds = self.silent_after.as_secs().max(1);
         let relayed = (!via_gateway)
             .then(|| self.relay.get())
@@ -255,6 +329,7 @@ impl PlaybackWatch {
         match relayed {
             Some(Ok(url)) => {
                 if self.player.reroute(device, play_id, &url) {
+                    self.keep_way(device, &item, &url);
                     tracing::info!(target: "skills", "{device}: «{}» silent {seconds} s — through the gateway now", item.title);
                     self.retry(device, play_id);
                 }
@@ -343,6 +418,9 @@ impl PlaybackWatch {
             PlayerEvent::Failed => PlaybackNews::Failed,
         };
         let via_gateway = state.via_gateway();
+        if via_gateway && news == PlaybackNews::Failed {
+            self.forget_way(device, &item.url);
+        }
         self.tell(device, play_id, state.request.clone(), &item, news, via_gateway);
     }
 
@@ -467,6 +545,78 @@ mod tests {
         assert!(watch.replace("kitchen", &record, vec![item("relax", "https://relax.example/r.mp3")]));
         let next = watch.retried("kitchen", &record).unwrap();
         assert_eq!(next[0].played().unwrap().0.url, "https://relax.example/r.mp3");
+    }
+
+    /// Owner, 23.12: every «включи радио» waited 5 s for the station's own way again. Kept like a cache, not for good.
+    #[tokio::test]
+    async fn a_stream_the_station_was_silent_on_goes_through_the_gateway_at_once_for_a_while() {
+        /// A link per stream, as the gateway's tokens are.
+        struct Links;
+        impl StreamRelay for Links {
+            fn relay(&self, url: &str, _: Option<&str>) -> Result<String, String> {
+                Ok(format!("http://gw/media/stream/{}", url.rsplit('/').next().unwrap_or_default()))
+            }
+        }
+        const JAZZ: (&str, &str) = ("https://jazz.example/jazz", "http://gw/media/stream/jazz");
+        let player = Arc::new(MediaPlayer::new());
+        let watch = PlaybackWatch::timed(player.clone(), Duration::from_millis(40), Duration::from_millis(600));
+        watch.set_pusher(Arc::new(Pushed::default()));
+        watch.set_relay(Arc::new(Links));
+        let play = |device: &str| {
+            let queue = vec![item("jazz", JAZZ.0), item("rock", "https://rock.example/rock")];
+            player.play(device, queue, 0, 0)[0].played().unwrap().0.url.clone()
+        };
+        let says = |device: &str, event: PlayerEvent| {
+            let id = player.current(device).unwrap().1.play_id;
+            watch.heard(device, event, &id);
+        };
+        let silence = || tokio::time::sleep(Duration::from_millis(80));
+
+        // The first time: silent, then through the gateway, and there it plays.
+        assert_eq!(play("kitchen"), JAZZ.0);
+        let first = player.current("kitchen").unwrap().1.play_id;
+        silence().await;
+        let since = Instant::now();
+        assert_eq!(watch.retried("kitchen", &first).unwrap()[0].played().unwrap().0.url, JAZZ.1);
+        says("kitchen", PlayerEvent::Started);
+
+        // The next time at once; another stream and another station have ways of their own.
+        assert_eq!(play("kitchen"), JAZZ.1);
+        says("kitchen", PlayerEvent::Started);
+        assert_eq!(player.step("kitchen", 1, 0).unwrap()[0].played().unwrap().0.url, "https://rock.example/rock");
+        says("kitchen", PlayerEvent::Started);
+        assert_eq!(play("bedroom"), JAZZ.0);
+        says("bedroom", PlayerEvent::Started);
+
+        // Its time counts from the silence, not from the last play: then the station's own way is tried again.
+        tokio::time::sleep(Duration::from_millis(620).saturating_sub(since.elapsed())).await;
+        assert_eq!(play("kitchen"), JAZZ.0);
+        silence().await;
+        assert_eq!(play("kitchen"), JAZZ.1);
+
+        // Silent through the gateway too, or failed there: forgotten at once.
+        silence().await;
+        assert_eq!(play("kitchen"), JAZZ.0);
+        silence().await;
+        assert_eq!(play("kitchen"), JAZZ.1);
+        says("kitchen", PlayerEvent::Failed);
+        assert_eq!(play("kitchen"), JAZZ.0);
+    }
+
+    #[test]
+    fn no_more_than_a_hundred_such_streams_are_kept() {
+        let watch = PlaybackWatch::with(Arc::new(MediaPlayer::new()), SILENT_AFTER);
+        watch.set_relay(Arc::new(Relay));
+        for n in 0..MAX_WAYS + 5 {
+            watch.keep_way("kitchen", &item("r", &format!("https://radio.example/{n}")), "http://gw/media/stream/t1");
+        }
+        // A track goes on from where it was paused, and the relay cannot: not kept.
+        let track = MediaItem { r#type: "Track".into(), ..item("t", "https://music.example/t.mp3") };
+        watch.keep_way("kitchen", &track, "http://gw/media/stream/t2");
+        assert!(watch.known_way("kitchen", &track).is_none());
+        assert_eq!(watch.ways().len(), MAX_WAYS);
+        let known = |n: usize| watch.known_way("kitchen", &item("r", &format!("https://radio.example/{n}"))).is_some();
+        assert!(!known(4) && known(5) && known(MAX_WAYS + 4), "the oldest go first");
     }
 
     /// Review J10: another play over the radio — its plugin hears the radio stopped (`player.stopped`), in the radio's

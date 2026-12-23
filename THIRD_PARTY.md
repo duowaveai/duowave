@@ -30,6 +30,8 @@ ISC, Zlib, Unicode-3.0, а корни сертификатов webpki-roots — 
   Apache-2.0; zune-jpeg ещё и Zlib); lopdf — текст PDF (MIT); zip — текст документа Word (MIT); unicode-normalization
   — имена в NFC и NFD (MIT или Apache-2.0); encoding_rs — буквы RTF в Windows-1251 ((Apache-2.0 или MIT) и
   BSD-3-Clause). В приложении — tauri-plugin-dialog (Apache-2.0 или MIT) с rfd (MIT): окно выбора папки.
+- «Управление экраном» на Windows и Linux (`crates/duowave-screen`, приложение): windows — MIT или Apache-2.0; x11rb —
+  MIT или Apache-2.0; zbus — MIT.
 - Готовые библиотеки, которые скачиваются при сборке с возможностями для ПК: ONNX Runtime (`silero`, через ort; в
   приложении — кроме Mac на Intel и Linux на x86_64) — MIT, © Microsoft; libwebrtc для LiveKit (`livekit`) — BSD-3-Clause, © The WebRTC project authors, со своими
   сторонними частями (их список — в архиве libwebrtc).
@@ -62,7 +64,7 @@ ISC, Zlib, Unicode-3.0, а корни сертификатов webpki-roots — 
 - Ничего от Яндекса: ни звуков, ни анимаций подсветки, ни прошивки, ни схем protobuf. Анимации каждый шлюз снимает у
   себя, из ответов Яндекса в журнале сессий; протокол колонки описан нами (`crates/duowave-ears/proto/station-protocol.proto`).
 - `crates/duowave-pc/src/touch/dexter_guide.md` — навык Dexter «Plan and execute desktop actions with Dexter-1» из
-  [Steelman-Labs/dexter](https://github.com/Steelman-Labs/dexter) v0.1.2
+  [Steelman-Labs/dexter](https://github.com/Steelman-Labs/dexter) v0.1.4
   (`plugins/dexter/skills/plan-with-the-vla/SKILL.md`), скопирован как есть, без заголовка YAML. Apache License 2.0,
   © Steelman Labs. Его читает Мышление «Управления экраном».
 - Каталог новостных лент (`gateway/src/skills/lookups/news_catalog.json`) — только названия изданий и адреса их
@@ -174,10 +176,12 @@ SOFTWARE.
   только с Piper — `--build-arg SILERO=0`.
 - Свой голос: OmniVoice (k2-fsa) — код Apache-2.0; CosyVoice 3 (FunAudioLLM) — Apache-2.0; VoxCPM (OpenBMB) —
   Apache-2.0. Веса — см. ниже.
-- «Управление экраном» (только Mac, по кнопке на своей странице): сервер, клиент экрана и MCP Dexter
-  ([Steelman-Labs/dexter](https://github.com/Steelman-Labs/dexter) v0.1.2, коммит закреплён) — Apache-2.0. Его среды
-  ставит uv по lock-файлам Dexter: torch — BSD-3-Clause, MLX — MIT, transformers и lerobot — Apache-2.0. В
-  приложение ничего из этого не входит.
+- «Управление экраном» (Mac с Apple silicon, Windows и Linux с видеокартой NVIDIA, по кнопке на своей странице): сервер,
+  клиент экрана и MCP Dexter ([Steelman-Labs/dexter](https://github.com/Steelman-Labs/dexter) v0.1.4, коммит закреплён)
+  — Apache-2.0. Его среды ставит uv по lock-файлам Dexter: torch — BSD-3-Clause, MLX (Mac) — MIT, transformers и lerobot
+  — Apache-2.0; клиент — pynput (LGPL-3.0, Mac и Windows), python-xlib (LGPL-2.1, Linux), mss, windows-capture и jeepney
+  (MIT). С torch для видеокарты приходят библиотеки CUDA и cuDNN, у них своя лицензия NVIDIA. Всё это компьютер
+  скачивает сам с PyPI и pytorch.org, в приложение ничего из этого не входит.
 
 ## Модели
 

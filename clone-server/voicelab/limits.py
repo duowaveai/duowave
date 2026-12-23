@@ -244,10 +244,19 @@ def die_with_stdin() -> None:
     The job lives only while the gateway that started it does: its stdin closing means the gateway is gone. The
     descriptor is read raw: a daemon thread blocked in the buffered sys.stdin aborts the interpreter's shutdown
     («Fatal Python error: could not acquire lock for <stdin>», exit 134) — a finished imprint looked failed (06.11).
+    On Windows the pipe is only looked at: a library that asks about the program's input as it loads, as PyTorch's do,
+    waits for a read of it to end (numpy/numpy#24290).
     """
 
     def watch() -> None:
         try:
+            if os.name == "nt":
+                import _winapi
+                import msvcrt
+
+                while True:
+                    _winapi.PeekNamedPipe(msvcrt.get_osfhandle(0), 0)
+                    time.sleep(0.5)
             while os.read(sys.stdin.fileno(), 1):
                 pass
         except OSError:

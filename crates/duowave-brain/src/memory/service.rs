@@ -362,16 +362,10 @@ impl MemoryService {
         }
     }
 
-    /// The built-in character's name: the talk without a station gives its own while the computer's microphone is
-    /// chosen (src/talk); a card of before or one's own text keeps answering as her.
+    /// The built-in character's name, by a computer and by a station (owner, 22.12.2026), in the household's language:
+    /// ДиВи, Deevi in an English home. A card of before or one's own text keeps answering as her.
     fn built_in_name(&self) -> String {
-        let lang = crate::dialog::system_prompt::computer_lang(&self.settings);
-        if crate::talk::input::on_computer(&self.settings) || lang != crate::memory::text::Lang::Ru {
-            // In the household's language: Deevi in an English home (28.11), on a server hub too.
-            crate::talk::pack::of(lang).name.to_string()
-        } else {
-            "Алиса".to_string()
-        }
+        crate::talk::pack::of(crate::dialog::system_prompt::computer_lang(&self.settings)).name.to_string()
     }
 
     /// A character by id: its title and gender, for the reflection's diaries and «За ночь».
@@ -1787,9 +1781,9 @@ mod tests {
         assert_eq!(eyes.items.len(), 1);
         assert_eq!(eyes.character.id, "alice");
         assert!(eyes.character.feminine);
-        // The talk without a station names the built-in character its way, here too.
+        // The built-in character has one name, by a station and by the computer's microphone.
         use crate::settings::definitions::{TalkInput, VoiceInput, VOICE_INPUT};
-        assert_eq!((memory.answering().title, memory.character("alice").title), ("Алиса".into(), "Алиса".to_string()));
+        assert_eq!((memory.answering().title, memory.character("alice").title), ("ДиВи".into(), "ДиВи".to_string()));
         memory.settings.set(&VOICE_INPUT, &VoiceInput { input: TalkInput::Computer, before: None }, None).unwrap();
         assert_eq!((memory.answering().title, memory.character("alice").title), ("ДиВи".into(), "ДиВи".to_string()));
     }

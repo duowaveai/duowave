@@ -16,6 +16,7 @@ use serde_json::Value;
 use super::backup::Backups;
 use super::payload::{self, PayloadInfo, PayloadSource};
 use super::peer::{self, station_secret, PeerClient, PEER_SECRET};
+use super::stopped::StoppedUpdates;
 use crate::config::Config;
 use crate::core::availability::Placement;
 use crate::core::build::PEER_API;
@@ -75,6 +76,41 @@ pub struct Live {
     pub updating: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub update_error: Option<String>,
+    /// What an update for a station short of memory does now, for people (stopped.rs): it goes with DuoWave stopped, or
+    /// waits until nobody uses the station.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub update_note: Option<String>,
+}
+
+/// How long a station that took an update's archive has to run the new version or to say why not, and how often it is
+/// asked.
+const PUT_IN_WITHIN: Duration = Duration::from_secs(120);
+const PUT_IN_LOOKS: Duration = Duration::from_secs(1);
+/// Looks in a row with the station quiet before an automatic update stops its gateway: a minute, a look each `POLL`.
+const QUIET_LOOKS: u32 = 3;
+/// A station that plays is looked at again after this long, not every `POLL`: each look is an SSH session.
+const BUSY_AGAIN: Duration = Duration::from_secs(300);
+/// A station whose sound card never rests is updated all the same after this long, at night.
+const NEVER_QUIET: Duration = Duration::from_secs(24 * 3600);
+
+/// An automatic update for a station short of memory: it waits for a quiet minute (the owner's decision of 23.12.2026).
+#[derive(Debug, Clone)]
+struct Waiting {
+    version: String,
+    since: Instant,
+    /// Not looked at before this.
+    next: Instant,
+    /// Quiet looks in a row.
+    quiet: u32,
+}
+
+/// How an update sent to a station ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Sent {
+    /// The station runs this version, or tries it.
+    Done(String),
+    /// The station is short of memory: this version waits for a quiet minute.
+    Waits(String),
 }
 
 /// Something about the station's gateway the household should know.
@@ -223,6 +259,9 @@ pub struct StationGateway {
     misses: Mutex<(u32, Option<std::time::Instant>)>,
     /// This computer's own updates: what it knows of releases, and its own install for «Обновить компьютер и колонку».
     updates: OnceLock<Arc<UpdatesService>>,
+    /// The way for a station short of memory (stopped.rs).
+    stopped: OnceLock<Weak<dyn StoppedUpdates>>,
+    waiting: Mutex<Option<Waiting>>,
     /// Itself, for the looks while the station is away: they outlive the request that saw it go.
     me: Weak<StationGateway>,
     /// Those looks are going on.
@@ -257,7 +296,18 @@ impl StationGateway {
             home_addresses: std::sync::OnceLock::new(),
             misses: Mutex::new((0, None)),
             updates: OnceLock::new(),
+            stopped: OnceLock::new(),
+            waiting: Mutex::new(None),
         })
+    }
+
+    /// The way over SSH for a station that has too little memory for its update (computer/mod.rs).
+    pub fn set_stopped(&self, stopped: Weak<dyn StoppedUpdates>) {
+        let _ = self.stopped.set(stopped);
+    }
+
+    fn stopped(&self) -> Option<Arc<dyn StoppedUpdates>> {
+        self.stopped.get()?.upgrade()
     }
 
     pub fn set_home_addresses(&self, addresses: HomeAddresses) {
@@ -522,8 +572,10 @@ impl StationGateway {
         // The 2 minutes count from the move too: a fresh record has not heard the station yet, and it reboots for a
         // minute after a move (live, 10.11: «не отвечает» came at once).
         let quiet = |at: Option<&str>| at.is_none_or(|at| older_than(at, SILENT_AFTER));
+        // An update may stop its gateway for a minute or two (stopped.rs): not a silence to tell of.
         let silent = live.checked_at.is_some()
             && !live.reachable
+            && !live.updating
             && quiet(live.seen_at.as_deref())
             && quiet(record.moved_at.as_deref());
         if silent {
@@ -1165,10 +1217,11 @@ impl StationGateway {
                     }
                     live.updating = true;
                     live.update_error = None;
+                    live.update_note = None;
                 }
                 let me = self.clone();
                 tokio::spawn(async move {
-                    let _ = me.send_update(actor).await;
+                    let _ = me.send_update(actor, false).await;
                 });
                 Ok(UpdateStarted { way: "send", version })
             }
@@ -1239,19 +1292,23 @@ impl StationGateway {
         Ok(UpdateStarted { way: "computerFirst", version: version.to_string() })
     }
 
-    /// This computer's build sent to the station, with the panel told it is under way and how it ended.
-    async fn send_update(&self, actor: Option<Actor>) -> Result<String, String> {
+    /// This computer's build sent to the station, with the panel told it is under way and how it ended. `by_itself` —
+    /// nobody asked for it now: a station short of memory is not made silent while somebody uses it.
+    async fn send_update(&self, actor: Option<Actor>, by_itself: bool) -> Result<Sent, String> {
         {
             let mut live = self.lock();
             live.updating = true;
             live.update_error = None;
+            live.update_note = None;
         }
         self.events.emit(GatewayEvent::PlacementChanged { what: "update".into() });
-        let outcome = self.update_station(actor).await;
+        let outcome = self.update_station(actor, by_itself).await;
         {
             let mut live = self.lock();
             live.updating = false;
             live.update_error = outcome.clone().err();
+            live.update_note =
+                matches!(outcome, Ok(Sent::Waits(_))).then(|| crate::tr!(placement::update_waits_for_quiet));
         }
         self.events.emit(GatewayEvent::PlacementChanged { what: "update".into() });
         outcome
@@ -1285,8 +1342,8 @@ impl StationGateway {
         }
         let _ = self.set_after_computer(None);
         tracing::info!("placement: this computer runs {sending} now — the station {} gets it", self.key);
-        match self.send_update(None).await {
-            Ok(version) => tracing::info!("placement: the station's gateway updated to {version} after this computer"),
+        match self.send_update(None, false).await {
+            Ok(sent) => tracing::info!("placement: the station's gateway after this computer's update: {sent:?}"),
             Err(error) => tracing::warn!("placement: the station's gateway not updated after this computer: {error}"),
         }
         true
@@ -1302,26 +1359,164 @@ impl StationGateway {
     }
 
     /// The station's gateway updated from this computer (the home's copy is here already, src/home/copy.rs): the signed
-    /// archive over the home network; the station checks the signature with its own key, puts it in place and starts again.
-    pub async fn update_station(&self, actor: Option<Actor>) -> Result<String, String> {
+    /// archive over the home network; the station checks the signature with its own key, puts it in place and starts
+    /// again. A station that has too little memory for that is updated over SSH with its gateway stopped (stopped.rs):
+    /// at once when somebody asked for the update, after a quiet minute when it goes by itself.
+    pub async fn update_station(&self, actor: Option<Actor>, by_itself: bool) -> Result<Sent, String> {
         let client = self.client().ok_or(crate::tr!(placement::hub_is_not_on))?;
         let version = self.update_offer().ok_or(crate::tr!(placement::speaker_has_latest_version))?;
         if self.too_old_for_archive() {
             return Err(peer::old_station());
         }
+        let from = self.station_version();
         let payload = payload::load(&self.config).await?;
-        let outcome = client.upload_update(&payload.version, &payload.archive, &payload.signature).await;
-        let (result, error) = match &outcome {
-            Ok(_) => ("done", None),
-            Err(error) => ("failed", Some(error.clone())),
+        let mut way = "archive";
+        let sent = if by_itself && self.quiet_minute(&version) {
+            // It refused this version for memory already, and waited for this minute.
+            Err(peer::Refused::short_of_memory(crate::tr!(placement::update_waits_for_quiet)))
+        } else {
+            match client.upload_update(&payload.version, &payload.archive, &payload.signature).await {
+                Ok(_) => self.put_in(&client, &version).await,
+                Err(refused) => Err(refused),
+            }
         };
+        let outcome = match sent {
+            Ok(()) => Ok(()),
+            Err(refused) => match self.short_of_memory(&refused, &payload).await {
+                Ok(None) => Err(refused.said),
+                Ok(Some(_)) if by_itself && !self.quiet_minute(&version) => {
+                    self.wait_for_quiet(&version);
+                    return Ok(Sent::Waits(version));
+                }
+                Ok(Some((ssh, address))) => {
+                    way = "stopped";
+                    self.lock().update_note = Some(crate::tr!(placement::update_stops_duowave));
+                    self.events.emit(GatewayEvent::PlacementChanged { what: "update".into() });
+                    ssh.update(&address, &payload).await
+                }
+                Err(problem) => {
+                    Err(crate::tr!(placement::update_ssh_did_not_open, said = refused.said, problem = problem))
+                }
+            },
+        };
+        *self.waiting() = None;
+        let error = outcome.as_ref().err().cloned();
+        self.note_update(&version, from.as_deref(), way, error.as_deref(), actor.as_ref());
         self.events.emit(GatewayEvent::StationGatewayUpdated {
             version: version.clone(),
-            result: result.into(),
+            result: if error.is_none() { "done" } else { "failed" }.into(),
             error,
             actor,
         });
-        outcome.map(|_| version)
+        outcome.map(|_| Sent::Done(version))
+    }
+
+    /// The station took the archive; whether it put the version in. From 0.41 it does so after its answer, in a process of
+    /// its own (updates/take.rs), and a refusal there comes in its /health. One that says neither in time — it is slow, or
+    /// the new version does not answer — is left to the watch, as before.
+    async fn put_in(&self, client: &PeerClient, version: &str) -> Result<(), peer::Refused> {
+        let until = Instant::now() + PUT_IN_WITHIN;
+        loop {
+            if let Ok(health) = client.health().await {
+                let says = |path: &str| health.pointer(path).and_then(Value::as_str);
+                if says("/build/version") == Some(version) {
+                    return Ok(());
+                }
+                if says("/placement/update/notTaken/version") == Some(version) {
+                    return Err(peer::Refused {
+                        status: Some(409),
+                        reason: says("/placement/update/notTaken/reason").map(str::to_string),
+                        said: says("/placement/update/notTaken/text").unwrap_or_default().to_string(),
+                    });
+                }
+            }
+            if Instant::now() >= until {
+                return Ok(());
+            }
+            tokio::time::sleep(PUT_IN_LOOKS).await;
+        }
+    }
+
+    /// The way over SSH and the station's address, when the refusal was for memory and that way helps. None — the
+    /// refusal stands as the station said it. An error — SSH did not open, and so nothing more is known.
+    async fn short_of_memory(
+        &self,
+        refused: &peer::Refused,
+        payload: &payload::Payload,
+    ) -> Result<Option<(Arc<dyn StoppedUpdates>, String)>, String> {
+        // Every version up to 0.40.1 answers 409 for whatever stands in the way, in its own language's words: the
+        // reason is seen on the station itself.
+        if refused.status != Some(409) {
+            return Ok(None);
+        }
+        let (Some(ssh), Some(record)) = (self.stopped(), self.on_station()) else { return Ok(None) };
+        let named = refused.reason.as_deref() == Some(peer::SHORT_OF_MEMORY);
+        if !named && refused.reason.is_some() {
+            return Ok(None);
+        }
+        let helps = ssh.helps(&record.address, payload, named).await?;
+        Ok(helps.map(|_| (ssh, record.address)))
+    }
+
+    fn waiting(&self) -> std::sync::MutexGuard<'_, Option<Waiting>> {
+        self.waiting.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn wait_for_quiet(&self, version: &str) {
+        let now = Instant::now();
+        let mut waiting = self.waiting();
+        if waiting.as_ref().is_none_or(|waiting| waiting.version != version) {
+            tracing::info!("placement: {version} waits for a quiet minute of the station {}", self.key);
+            *waiting = Some(Waiting { version: version.to_string(), since: now, next: now, quiet: 0 });
+        }
+    }
+
+    /// Nothing waits any more: the station has the version, or «Обновлять колонку автоматически» was switched off.
+    fn stop_waiting(&self) {
+        if self.waiting().take().is_some() {
+            self.lock().update_note = None;
+            self.events.emit(GatewayEvent::PlacementChanged { what: "update".into() });
+        }
+    }
+
+    /// The quiet minute this version waited for has passed.
+    fn quiet_minute(&self, version: &str) -> bool {
+        self.waiting().as_ref().is_some_and(|waiting| {
+            waiting.version == version && (waiting.quiet >= QUIET_LOOKS || waiting.never_quiet(chrono::Local::now()))
+        })
+    }
+
+    /// One look at a station whose update waits: whether it may go now. A station of 0.41 and later says itself that
+    /// nobody uses it (`placement.update.quiet`); an earlier one is asked over SSH whether its sound card plays.
+    async fn look_for_quiet(&self, version: &str) -> bool {
+        if !self.waiting().as_ref().is_some_and(|waiting| waiting.version == version && Instant::now() >= waiting.next)
+        {
+            return false;
+        }
+        let said = {
+            let live = self.lock();
+            live.health.as_ref().and_then(|health| health.pointer("/placement/update/quiet")?.as_bool())
+        };
+        let quiet = match (said, self.stopped(), self.on_station()) {
+            (Some(quiet), ..) => quiet,
+            (None, Some(ssh), Some(record)) => ssh.playing(&record.address).await.is_ok_and(|playing| !playing),
+            _ => false,
+        };
+        if let Some(waiting) = self.waiting().as_mut() {
+            waiting.quiet = if quiet { waiting.quiet + 1 } else { 0 };
+            waiting.next = Instant::now() + if quiet { Duration::ZERO } else { BUSY_AGAIN };
+        }
+        self.quiet_minute(version)
+    }
+
+    /// The hub's update in the event log (`hub.update`).
+    fn note_update(&self, version: &str, from: Option<&str>, way: &str, error: Option<&str>, actor: Option<&Actor>) {
+        use crate::course::{kinds, person, Event, How, DUOWAVE, NONE};
+        let who = actor.map(|actor| person(&actor.id)).unwrap_or_else(|| DUOWAVE.into());
+        let outcome = if error.is_some() { "failed" } else { "done" };
+        self.db.course().write(Event::new(NONE, kinds::HUB_UPDATE, who, How::Seen).data(serde_json::json!({
+            "station": self.key, "from": from, "to": version, "way": way, "outcome": outcome, "why": error,
+        })));
     }
 
     /// «Обновлять колонку автоматически», and an urgent fix whatever that switch says (`urgent`): this computer's own
@@ -1331,10 +1526,10 @@ impl StationGateway {
         if !record.managed {
             return;
         }
-        let Some(version) = self.update_offer() else { return };
+        let Some(version) = self.update_offer() else { return self.stop_waiting() };
         let urgent = self.urgent(&version);
         if !record.auto_update && !urgent {
-            return;
+            return self.stop_waiting();
         }
         // It did not make it through its trial on the station: «Обновить» by hand still may, not this.
         if self.failed_on_trial().is_some_and(|failed| !is_newer(&version, &failed)) {
@@ -1343,7 +1538,11 @@ impl StationGateway {
         if self.lock().updating {
             return;
         }
-        {
+        let waits = self.waiting().as_ref().is_some_and(|waiting| waiting.version == version);
+        if waits && !self.look_for_quiet(&version).await {
+            return;
+        }
+        if !waits {
             let mut tried = self.auto_tried.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             if tried.as_deref() == Some(version.as_str()) {
                 return;
@@ -1353,8 +1552,11 @@ impl StationGateway {
         if urgent && !record.auto_update {
             tracing::warn!("placement: {version} is an urgent fix for the station {} — sent without a click", self.key);
         }
-        match self.send_update(None).await {
-            Ok(version) => tracing::info!("placement: the station's gateway updated to {version} by itself"),
+        match self.send_update(None, true).await {
+            Ok(Sent::Done(version)) => {
+                tracing::info!("placement: the station's gateway updated to {version} by itself")
+            }
+            Ok(Sent::Waits(_)) => {}
             Err(error) => tracing::warn!("placement: the station's gateway not updated: {error}"),
         }
     }
@@ -1362,6 +1564,14 @@ impl StationGateway {
     /// The station's placement, for the gateway's /health and the tray.
     pub fn placement(&self) -> Placement {
         self.record().map(|record| record.placement).unwrap_or(Placement::Pc)
+    }
+}
+
+impl Waiting {
+    /// Its sound card has not rested for a day: then the hours before dawn will do.
+    fn never_quiet(&self, now: chrono::DateTime<chrono::Local>) -> bool {
+        use chrono::Timelike as _;
+        self.since.elapsed() >= NEVER_QUIET && (3..5).contains(&now.hour())
     }
 }
 
@@ -1397,6 +1607,7 @@ pub struct StationGateways {
     teller: OnceLock<Teller>,
     home_addresses: OnceLock<HomeAddresses>,
     updates: OnceLock<Arc<UpdatesService>>,
+    stopped: OnceLock<Weak<dyn StoppedUpdates>>,
 }
 
 impl StationGateways {
@@ -1417,6 +1628,7 @@ impl StationGateways {
             teller: OnceLock::new(),
             home_addresses: OnceLock::new(),
             updates: OnceLock::new(),
+            stopped: OnceLock::new(),
         });
         gateways.adopt_the_one_before();
         for key in gateways.settings.get(&STATION_PLACEMENTS, None).unwrap_or_default().into_keys() {
@@ -1465,6 +1677,9 @@ impl StationGateways {
         }
         if let Some(updates) = self.updates.get() {
             watch.set_updates(updates.clone());
+        }
+        if let Some(stopped) = self.stopped.get() {
+            watch.set_stopped(stopped.clone());
         }
         watches.insert(key.to_string(), watch.clone());
         watch
@@ -1544,6 +1759,14 @@ impl StationGateways {
         let _ = self.updates.set(updates.clone());
         for watch in self.lock().values() {
             watch.set_updates(updates.clone());
+        }
+    }
+
+    /// The way over SSH for a station short of memory, for every station's watch (`StationGateway::set_stopped`).
+    pub fn set_stopped(&self, stopped: Weak<dyn StoppedUpdates>) {
+        let _ = self.stopped.set(stopped.clone());
+        for watch in self.lock().values() {
+            watch.set_stopped(stopped.clone());
         }
     }
 
@@ -1683,6 +1906,13 @@ mod tests {
         update_key: Mutex<Option<String>>,
         /// The versions of the updates it took: it restarted as each.
         updates: Mutex<Vec<String>>,
+        /// It refuses an update with this reason, as a station short of memory does; an empty one — an earlier version,
+        /// which names none.
+        refuses: Mutex<Option<&'static str>>,
+        /// It takes the archive and then does not put the version in, as a station of 0.41 tells: the reason.
+        not_taken: Mutex<Option<&'static str>>,
+        /// Whether nobody uses it, as a station of 0.41 says; None — an earlier version.
+        quiet: Mutex<Option<bool>>,
     }
 
     impl Pretend {
@@ -1698,6 +1928,9 @@ mod tests {
                 calls: Mutex::new(Vec::new()),
                 update_key: Mutex::new(None),
                 updates: Mutex::new(Vec::new()),
+                refuses: Mutex::new(None),
+                not_taken: Mutex::new(None),
+                quiet: Mutex::new(None),
             })
         }
 
@@ -1770,11 +2003,21 @@ mod tests {
                         crate::updates::install::check_release(&body, payload::STATION_PLATFORM, &version, &current)
                             .map(|_| ())
                     });
-                    if checked.is_ok() {
+                    let refuses = *updated.refuses.lock().unwrap();
+                    if checked.is_ok() && refuses.is_none() {
                         updated.updates.lock().unwrap().push(version.clone());
-                        *updated.version.lock().unwrap() = version;
+                        if updated.not_taken.lock().unwrap().is_none() {
+                            *updated.version.lock().unwrap() = version;
+                        }
                     }
                     async move {
+                        if let Some(reason) = refuses {
+                            let mut body = serde_json::json!({ "message": "short of memory" });
+                            if !reason.is_empty() {
+                                body["errors"] = serde_json::json!({ "reason": [reason] });
+                            }
+                            return (axum::http::StatusCode::CONFLICT, axum::Json(body));
+                        }
                         match checked {
                             Ok(()) => (
                                 axum::http::StatusCode::CREATED,
@@ -1796,11 +2039,20 @@ mod tests {
                         build["settingsSchema"] = serde_json::json!(schema);
                     }
                     let revision = seen.revision.load(Ordering::Relaxed);
+                    let mut placement = serde_json::json!({"role": "station", "settingsRevision": revision});
+                    if let Some(quiet) = *seen.quiet.lock().unwrap() {
+                        placement["update"] = serde_json::json!({ "quiet": quiet });
+                    }
+                    if let Some(reason) = *seen.not_taken.lock().unwrap() {
+                        let version = seen.updates.lock().unwrap().last().cloned();
+                        placement["update"]["notTaken"] =
+                            serde_json::json!({ "version": version, "reason": reason, "text": "not put in" });
+                    }
                     async move {
                         axum::Json(serde_json::json!({"message": {
                             "status": "ok",
                             "build": build,
-                            "placement": {"role": "station", "settingsRevision": revision}
+                            "placement": placement
                         }}))
                     }
                 }),
@@ -2554,6 +2806,199 @@ mod tests {
         match started {
             Ok(started) => panic!("not refused: {started:?}"),
             Err(error) => error.message,
+        }
+    }
+
+    /// The way over SSH, pretended: what the look finds there and how the update ends.
+    struct OverSsh {
+        station: Arc<Pretend>,
+        looks: Mutex<Result<bool, String>>,
+        playing: AtomicBool,
+        ends: Mutex<Result<(), String>>,
+        updates: Mutex<Vec<String>>,
+    }
+
+    impl OverSsh {
+        /// The way over SSH of a computer whose station `releasing` made, wired as the gateway wires it.
+        fn of(computer: &Releasing) -> Arc<OverSsh> {
+            let ssh = Arc::new(OverSsh {
+                station: computer.station.clone(),
+                looks: Mutex::new(Ok(true)),
+                playing: AtomicBool::new(false),
+                ends: Mutex::new(Ok(())),
+                updates: Mutex::new(Vec::new()),
+            });
+            let way: Arc<dyn StoppedUpdates> = ssh.clone();
+            computer.watch.set_stopped(Arc::downgrade(&way));
+            ssh
+        }
+
+        fn updates(&self) -> Vec<String> {
+            self.updates.lock().unwrap().clone()
+        }
+    }
+
+    impl StoppedUpdates for OverSsh {
+        fn helps<'a>(
+            &'a self,
+            _address: &'a str,
+            _payload: &'a payload::Payload,
+            named: bool,
+        ) -> futures::future::BoxFuture<'a, Result<Option<super::super::stopped::Look>, String>> {
+            let looks = self.looks.lock().unwrap().clone();
+            Box::pin(async move { looks.map(|helps| (helps || named).then(Default::default)) })
+        }
+
+        fn playing<'a>(&'a self, _address: &'a str) -> futures::future::BoxFuture<'a, Result<bool, String>> {
+            Box::pin(async { Ok(self.playing.load(Ordering::SeqCst)) })
+        }
+
+        fn update<'a>(
+            &'a self,
+            _address: &'a str,
+            payload: &'a payload::Payload,
+        ) -> futures::future::BoxFuture<'a, Result<(), String>> {
+            self.updates.lock().unwrap().push(payload.version.clone());
+            let ends = self.ends.lock().unwrap().clone();
+            if ends.is_ok() {
+                *self.station.version.lock().unwrap() = payload.version.clone();
+            }
+            Box::pin(async move { ends })
+        }
+    }
+
+    /// A station of 0.0.1 that has no memory for its update, its computer, and the way over SSH.
+    async fn short_of_memory(dir: &std::path::Path, reason: &'static str) -> (Releasing, Arc<OverSsh>) {
+        let (site, signer) = (Site::start().await, Signer::new());
+        let computer = releasing(dir, &site, &signer, Some(THIS), "0.0.1", &[]).await;
+        *computer.station.refuses.lock().unwrap() = Some(reason);
+        let ssh = OverSsh::of(&computer);
+        (computer, ssh)
+    }
+
+    fn hub_updates(db: &Db) -> Vec<Value> {
+        let filter =
+            crate::course::Filter { kinds: vec![crate::course::kinds::HUB_UPDATE.into()], ..Default::default() };
+        crate::course::read(db, &filter).unwrap().into_iter().filter_map(|stored| stored.event.data).collect()
+    }
+
+    /// Issue #20: the speaker answers 409 to its update. Asked for by a person, it goes over SSH at once.
+    #[tokio::test]
+    async fn a_station_short_of_memory_is_updated_with_its_gateway_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let (computer, ssh) = short_of_memory(dir.path(), "").await;
+        computer.watch.poll().await;
+        version(computer.watch.start_update(None, None).await);
+        computer.sent().await;
+        let live = computer.watch.live();
+        assert_eq!((live.update_error, live.update_note), (None, None));
+        assert_eq!(ssh.updates(), vec![THIS]);
+        assert!(computer.station.updates().is_empty(), "it took none itself");
+        let logged = hub_updates(&computer.db);
+        assert_eq!(logged.len(), 1, "{logged:?}");
+        assert_eq!((logged[0]["way"].as_str(), logged[0]["outcome"].as_str()), (Some("stopped"), Some("done")));
+        assert_eq!((logged[0]["from"].as_str(), logged[0]["to"].as_str()), (Some("0.0.1"), Some(THIS)));
+    }
+
+    #[tokio::test]
+    async fn a_refusal_for_another_reason_stands_as_the_station_said_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (computer, ssh) = short_of_memory(dir.path(), "").await;
+        computer.watch.poll().await;
+        *ssh.looks.lock().unwrap() = Ok(false);
+        let error = computer.watch.update_station(None, false).await.unwrap_err();
+        assert_eq!(
+            error,
+            crate::tr!(placement::speaker_status_message, status = 409, message = "short of memory".to_string())
+        );
+        // SSH is closed: both are said, the station's words and what stands in the way of the other way.
+        *ssh.looks.lock().unwrap() = Err("no SSH there".into());
+        let closed = computer.watch.update_station(None, false).await.unwrap_err();
+        assert!(closed.starts_with(&error) && closed.contains("no SSH there"), "{closed}");
+        // The way over SSH ended with the version before: said, and written down.
+        *ssh.looks.lock().unwrap() = Ok(true);
+        *ssh.ends.lock().unwrap() = Err("the version before is back".into());
+        assert_eq!(computer.watch.update_station(None, false).await.unwrap_err(), "the version before is back");
+        assert_eq!(hub_updates(&computer.db).last().unwrap()["why"], "the version before is back");
+    }
+
+    /// A station of 0.41 answers before it puts the version in: what went wrong after that comes in its /health, and for
+    /// memory the way over SSH is taken as after a refusal.
+    #[tokio::test]
+    async fn an_update_the_station_could_not_put_in_after_its_answer_is_told() {
+        let dir = tempfile::tempdir().unwrap();
+        let (computer, ssh) = short_of_memory(dir.path(), "").await;
+        *computer.station.refuses.lock().unwrap() = None;
+        *computer.station.not_taken.lock().unwrap() = Some("program");
+        computer.watch.poll().await;
+        assert_eq!(computer.watch.update_station(None, false).await.unwrap_err(), "not put in");
+        assert!(ssh.updates().is_empty());
+        *computer.station.not_taken.lock().unwrap() = Some("memory");
+        assert_eq!(computer.watch.update_station(None, false).await.unwrap(), Sent::Done(THIS.into()));
+        assert_eq!(ssh.updates(), vec![THIS]);
+    }
+
+    /// «Обновлять колонку автоматически»: nobody pressed anything, so the speaker is not made silent under music.
+    #[tokio::test]
+    async fn an_automatic_update_of_a_station_short_of_memory_waits_for_a_quiet_minute() {
+        let dir = tempfile::tempdir().unwrap();
+        let (computer, ssh) = short_of_memory(dir.path(), "memory").await;
+        computer.watch.set_auto_update(true, None).unwrap();
+        ssh.playing.store(true, Ordering::SeqCst);
+        computer.watch.poll().await;
+        let waits = Some(crate::tr!(placement::update_waits_for_quiet));
+        assert_eq!((computer.watch.live().update_note, computer.watch.live().updating), (waits.clone(), false));
+        let due = || computer.watch.waiting().as_mut().unwrap().next = Instant::now();
+        computer.watch.poll().await;
+        due();
+        computer.watch.poll().await;
+        assert!(ssh.updates().is_empty(), "it plays");
+        assert_eq!(computer.watch.live().update_note, waits);
+
+        // Quiet once is not a quiet minute, and what plays again begins the count anew.
+        ssh.playing.store(false, Ordering::SeqCst);
+        due();
+        computer.watch.poll().await;
+        ssh.playing.store(true, Ordering::SeqCst);
+        computer.watch.poll().await;
+        ssh.playing.store(false, Ordering::SeqCst);
+        due();
+        for _ in 1..QUIET_LOOKS {
+            computer.watch.poll().await;
+        }
+        assert!(ssh.updates().is_empty(), "two quiet looks");
+        computer.watch.poll().await;
+        assert_eq!(ssh.updates(), vec![THIS]);
+        computer.watch.poll().await;
+        assert_eq!((computer.watch.live().update_note, ssh.updates().len()), (None, 1));
+    }
+
+    /// A station of 0.41 says itself whether somebody uses it, and switching the updates off ends the wait.
+    #[tokio::test]
+    async fn a_new_stations_own_word_on_quiet_is_enough() {
+        let dir = tempfile::tempdir().unwrap();
+        let (computer, ssh) = short_of_memory(dir.path(), "memory").await;
+        computer.watch.set_auto_update(true, None).unwrap();
+        *computer.station.quiet.lock().unwrap() = Some(false);
+        computer.watch.poll().await;
+        computer.watch.poll().await;
+        computer.watch.set_auto_update(false, None).unwrap();
+        computer.watch.poll().await;
+        assert_eq!((computer.watch.live().update_note, computer.watch.waiting().is_none()), (None, true));
+        assert!(ssh.updates().is_empty());
+    }
+
+    #[test]
+    fn a_station_that_never_rests_is_updated_at_night() {
+        use chrono::TimeZone as _;
+        let at = |hour| chrono::Local.with_ymd_and_hms(2026, 12, 23, hour, 30, 0).unwrap();
+        let day = Instant::now().checked_sub(NEVER_QUIET);
+        let waiting = |since| Waiting { version: THIS.into(), since, next: since, quiet: 0 };
+        assert!(!waiting(Instant::now()).never_quiet(at(4)), "not in its first night");
+        // A machine up for less than a day has no such moment to count from.
+        if let Some(day) = day {
+            assert!(waiting(day).never_quiet(at(4)));
+            assert!(!waiting(day).never_quiet(at(12)));
         }
     }
 

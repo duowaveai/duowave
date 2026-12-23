@@ -111,6 +111,14 @@ impl AppDictation {
     }
 }
 
+/// Whether the combination registered now is this one.
+#[cfg(not(target_os = "macos"))]
+pub fn is_key(shortcut: &Shortcut) -> bool {
+    lock(&SHORTCUT)
+        .as_ref()
+        .is_some_and(|(ours, _)| ours.id() == shortcut.id())
+}
+
 /// A press of a registered key (hotkey.rs): true when it was dictation's.
 pub fn shortcut(shortcut: &Shortcut, state: ShortcutState) -> bool {
     if crate::strip::is_escape(shortcut) {

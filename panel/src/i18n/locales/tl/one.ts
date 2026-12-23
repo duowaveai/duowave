@@ -39,7 +39,7 @@ const tl: PartialTranslation<typeof ru> = {
         voice: { title: 'Boses at pandinig', lead: 'Paano ka dinig ng DuoWave at anong Boses ang gamit nito sa pagsagot.' },
         dictation: { title: 'Dictation', lead: 'Magsalita, at pupunta ang text kung nasaan ang cursor, sa kahit anong program.' },
         meetings: { title: 'Mga Meeting', lead: 'Mga tawag at meeting na naka-record: nananatili sa computer na ito ang transcript at ang mga tala.' },
-        touch: { title: 'Pagkontrol sa screen', lead: 'Kumaklick at nagta-type ang DuoWave sa screen ng Mac na ito habang nagsasalita ka.' },
+        touch: { title: 'Pagkontrol sa screen', lead: 'Kumaklick at nagta-type ang DuoWave sa screen ng computer na ito habang nagsasalita ka.' },
         character: { title: 'Character', lead: 'Sino ang sumasagot, ang paraan at salita nito.' },
         memory: { title: 'Alaala', lead: 'Ang naalala ng DuoWave tungkol sa iyo at sa Home.' },
         time: { title: 'Oras at schedule', lead: 'Kailan tahimik ang DuoWave, ang time zone ng Home, at ang mga ginagawa ayon sa oras.' },

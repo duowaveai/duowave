@@ -39,7 +39,7 @@ const es: PartialTranslation<typeof ru> = {
         voice: { title: 'Voz y oído', lead: 'Cómo te escucha DuoWave y con qué voz responde.' },
         dictation: { title: 'Dictado', lead: 'Habla, y el texto va donde está el cursor, en cualquier programa.' },
         meetings: { title: 'Reuniones', lead: 'Llamadas y reuniones grabadas: la transcripción y las notas se quedan en este equipo.' },
-        touch: { title: 'Control de pantalla', lead: 'DuoWave hace clic y escribe en la pantalla de este Mac mientras hablas.' },
+        touch: { title: 'Control de pantalla', lead: 'DuoWave hace clic y escribe en la pantalla de este equipo mientras hablas.' },
         character: { title: 'Personaje', lead: 'Quién responde, su manera y su palabra.' },
         memory: { title: 'Memoria', lead: 'Lo que DuoWave recuerda sobre ti y el hogar.' },
         time: { title: 'Hora y horario', lead: 'Cuándo calla DuoWave, la zona horaria del hogar y lo que se hace según la hora.' },

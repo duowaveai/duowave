@@ -407,7 +407,12 @@ html[data-theme='dark'] .widget-tools .widget-more:hover { background: #48484a; 
 .widget.is-boxed.widget-small .music-title { margin: 0; white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; font-size: 14px; line-height: 18px; }
 .widget.is-boxed.widget-wide :is(.music-progress, .music-air) { display: none; }
 .widget.is-boxed.widget-large .music-cover { width: 120px; height: 120px; border-radius: 18px; }
-.widget.is-boxed.widget-large .music { justify-content: space-between; height: 100%; }
+/* The player fills its cells: its buttons stand at the bottom, in a large one with the wave or «в эфире» right over them. */
+.widget.is-boxed .music { justify-content: space-between; height: 100%; }
+/* A box cuts what leaves it: the cover at its edge casts its shadow down only. */
+.widget.is-boxed .music-cover:not(.music-cover-empty) { box-shadow: 0 9px 12px -9px rgba(0, 0, 0, 0.3); }
+.widget.is-boxed.widget-large .music > .flex:first-child { margin-bottom: auto; }
+.widget.is-boxed.widget-large .music-air { text-align: center; }
 /* «Кто отвечает» and the catalog in a small square: their picture over their words. */
 .widget.is-boxed.widget-small :is(.now-char, .mp-widget) { flex-direction: column; align-items: flex-start; justify-content: center; gap: 10px; height: 100%; }
 .music-ctl { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--text); flex: none; }

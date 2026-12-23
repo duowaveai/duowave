@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { PersonaInfo, api, problemOf } from '../api';
 import { tr } from '../i18n';
 import { Button, Row, Section, SkeletonRows, State } from '../kit/parts';
-import { assistant, byMode } from '../words';
+import { assistant } from '../words';
 import '../kit/areas/set-char.css';
 
 /** What one press said: a quiet line, a warning or an error. */
@@ -223,7 +223,7 @@ export function PersonaTab({ isAdmin }: { isAdmin: boolean }) {
                     title={tr.characters.ownCharacter}
                     aside={info.activePreset === null ? <State tone="ok">{tr.characters.speaks}</State> : undefined}
                 >
-                    <p class="k-sub">{byMode(tr.characters.ownDescriptionStation, tr.characters.ownDescriptionDevice)}</p>
+                    <p class="k-sub">{tr.characters.ownDescription}</p>
                     <PersonaEditor
                         editorRef={editor}
                         draft={draft}

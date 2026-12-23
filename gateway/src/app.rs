@@ -537,16 +537,17 @@ impl App {
         if let Some(added) = settings.get(&crate::settings::definitions::HOME_NETWORKS, None) {
             home_networks.set_added(&added);
         }
-        // A new home's first language: the system's, as the desktop app named it (`locale::seed_first`), so nothing is
-        // said in another language before the panel's first sign-in. Then the household's language for the gateway's
-        // own words (src/locale/text.rs).
+        // A new home's first language: the system's, as the desktop app named it, else English (`locale::seed_first`),
+        // so nothing is said in another language before the panel's first sign-in. Then the home's language for the
+        // gateway's own words (src/locale/text.rs).
         let fresh = db
             .with(|c| c.query_row("SELECT count(*) FROM users", [], |row| row.get::<_, i64>(0)))
             .is_ok_and(|n| n == 0);
-        if let Some(code) = crate::locale::seed_first(&settings, fresh) {
-            tracing::info!("a new home: its first language is {code}, the system's");
+        let named = std::env::var(crate::locale::SYSTEM_LANGUAGE_ENV).ok();
+        if let Some(code) = crate::locale::seed_first(&settings, fresh && config.app.first_language, named.as_deref()) {
+            tracing::info!("a new home: its first language is {code}");
         }
-        crate::locale::text::remember_household(crate::locale::household(&settings));
+        crate::locale::text::remember_household(crate::locale::spoken(&settings));
         // The home's time zone, when one is chosen: every clock of the gateway keeps to it.
         crate::dialog::llm::limits::follow_zone(&settings, &events);
         // Who this gateway is: its home and itself, made when missing — after the other gateway's package, which may
@@ -2433,6 +2434,8 @@ impl App {
         if updates.holds_apps() {
             plugins.hold_apps(true);
         }
+        let of_updates = Arc::downgrade(&updates);
+        placement.set_quiet(Arc::new(move || of_updates.upgrade()?.quiet()));
 
         // ── The links end here. ──
 

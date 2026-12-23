@@ -6,8 +6,7 @@ const SPEAKER = { nom: 'колонка', gen: 'колонки', dat: 'колон
 export default {
     // words.ts
     device: (form: 'nom' | 'gen' | 'dat' | 'acc' | 'ins' | 'pre') => SPEAKER[form],
-    assistantStation: 'Алиса',
-    assistantComputer: 'ДиВи',
+    assistant: 'ДиВи',
     examplePhraseStation: 'Алиса, включи радио джаз',
     examplePhraseComputer: 'Какая погода завтра?',
     clockOwnerStation: 'колонки',

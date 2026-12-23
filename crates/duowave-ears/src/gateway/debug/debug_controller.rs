@@ -208,7 +208,10 @@ async fn events(
     caller.permitted(JOURNAL_VIEW)?;
     gate(&config, &caller, &uri)?;
     let session = sessions.find(&id).ok_or_else(|| ApiError::not_found(format!("session {id} not found")))?;
-    Ok(ok(session.recent_events(limit_of(&query, 100))))
+    // From the file on the disk, off the async threads.
+    let (journal, limit) = (session.journal(), limit_of(&query, 100));
+    let events = tokio::task::spawn_blocking(move || journal.recent(limit)).await;
+    Ok(ok(events.map_err(ApiError::internal)?))
 }
 
 #[derive(Serialize)]
@@ -399,8 +402,10 @@ fn speaking(
             format!("session {id} not found")
         }));
     };
-    let AnySession::Station(session) = session else {
-        return Err(ApiError::bad_request("relay mode: the station talks to Yandex itself"));
+    let session = match session {
+        AnySession::Station(session) => session,
+        AnySession::Relay(_) => return Err(ApiError::bad_request("relay mode: the station talks to Yandex itself")),
+        AnySession::Closed(_) => return Err(ApiError::conflict(format!("session {id} is closed"))),
     };
     Ok((session, crate::skills::js::trim(text).to_string()))
 }

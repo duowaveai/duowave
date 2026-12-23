@@ -1,6 +1,7 @@
 // «Управление экраном» in the panel (docs/plans/touch.md): what this computer's gateway says of it, read once and kept for every
-// screen. The routes answer only a caller on this computer with the settings right. «Управление экраном» is a Mac's with the
-// DuoWave app (`app`): «Настройки» shows its page there, and the page has its own switch.
+// screen. The routes answer only a caller on this computer with the settings right. «Управление экраном» is a computer's with
+// the DuoWave app (`app`): «Настройки» shows its page there, and the page has its own switch, or says what the computer
+// lacks (docs/plans/touch-windows-linux.md).
 
 import { useEffect, useState } from 'preact/hooks';
 
@@ -26,14 +27,21 @@ export const ENOUGH_AFTER_MS = 1500;
 /** A station's page through the pass, in a frame, is about the station: «Управление экраном» is this computer's own. */
 const ELSEWHERE = !!VIA && !TOP_VIA;
 
-/** Whether this computer can have «Управление экраном» at all: a Mac whose DuoWave app gave its hands. */
+/** Whether the DuoWave app gave this computer its hands. */
 export function touchHere(): boolean {
-    return !ELSEWHERE && !!view?.app && view.os === 'mac';
+    return !ELSEWHERE && !!view?.app;
 }
 
-/** Whether «Настройки» shows «Управление экраном»: here, on or off; its page has the switch. */
+/** Whether «Настройки» shows «Управление экраном»: here, on or off; its page has the switch. A computer that cannot run
+ * the model has the page too: a person finds out there what it lacks. */
 export function touchShown(): boolean {
     return touchHere();
+}
+
+/** Whether it is offered outside its page: on the island, over the list of talks, at the end of «Первые шаги». Not on a
+ * computer that cannot run the model. */
+export function touchOffered(): boolean {
+    return touchHere() && view?.machine.fit !== 'no';
 }
 
 /** Whether a command could act now (on, the model downloaded, the permissions given): the pill's «Экран» shows then. */
@@ -79,17 +87,23 @@ export function useTouch(): TouchView | null {
     return now;
 }
 
-/** For the list of «Настройки»: draws it again when «Управление экраном» comes or goes. */
-export function useTouchShown(): boolean {
-    const [shown, setShown] = useState(touchShown());
+/** An answer about the view, drawn again when it changes. */
+function useAnswer(question: () => boolean): boolean {
+    const [answer, setAnswer] = useState(question());
     useEffect(() => {
-        const listener = () => setShown(touchShown());
+        const listener = () => setAnswer(question());
         listeners.add(listener);
         if (!view) void readTouch();
         return () => void listeners.delete(listener);
     }, []);
-    return shown;
+    return answer;
 }
+
+/** For the list of «Настройки»: draws it again when «Управление экраном» comes or goes. */
+export const useTouchShown = (): boolean => useAnswer(touchShown);
+
+/** For a button that offers it. */
+export const useTouchOffered = (): boolean => useAnswer(touchOffered);
 
 /** The window of ScreenWave's first steps (screens/touch-setup.tsx) was asked for: by the island while it is not ready
  * (`settings:touch-setup`, chat/state.ts), by the page's card, by the offer at the end of «Первые шаги». The page opens

@@ -41,7 +41,7 @@ async fn keeps_the_packages_characters_in_the_table_beside_the_built_in_ones_and
     write_arthur(&dir.path().join("packages"), &arthur_manifest("1.2.0"));
     app.characters.sync();
     let found = rows(&app);
-    assert_eq!(found.len(), 2, "Alisa and the package's character");
+    assert_eq!(found.len(), 2, "ДиВи and the package's character");
     assert_eq!(found[1], ("arthur:arthur".into(), Some("arthur".into())));
     let view = app.characters.view().await.unwrap();
     let arthur = view.characters.iter().find(|character| character.id == "arthur:arthur").unwrap();
@@ -122,7 +122,7 @@ async fn a_character_its_feed_hides_is_not_offered_and_gives_its_place_to_alisa(
     let arthur = view.characters.iter().find(|character| character.id == "arthur:arthur").unwrap();
     assert_eq!(arthur.voice_origin.as_deref(), Some("unknown"), "the panel says no one checked it");
 
-    // Its feed hides it: not offered, Alisa answers; its package stays on disk.
+    // Its feed hides it: not offered, ДиВи answers; its package stays on disk.
     crate::plugins::registry::set_installed(&app.db, "arthur", crate::plugins::registry::SOURCE_CATALOG, false, None)
         .unwrap();
     crate::plugins::registry::set_hidden(&app.db, "arthur", true).unwrap();
@@ -130,7 +130,7 @@ async fn a_character_its_feed_hides_is_not_offered_and_gives_its_place_to_alisa(
     assert!(view.characters.iter().all(|character| character.id != "arthur:arthur"));
     assert_eq!(view.active.id.as_deref(), Some(ALICE));
     assert!(app.plugins.installed("arthur").is_some());
-    // Shown again: offered again; the choice stays Alisa's.
+    // Shown again: offered again; the choice stays ДиВи's.
     crate::plugins::registry::set_hidden(&app.db, "arthur", false).unwrap();
     let view = app.characters.view().await.unwrap();
     assert!(view.characters.iter().any(|character| character.id == "arthur:arthur"));
@@ -194,19 +194,19 @@ async fn chooses_a_character_with_its_tones_and_tells_edits_and_a_newer_text_apa
     assert_eq!((active.edited, &active.update), (false, &json!(false)));
     assert!(app.personas.system_prompt(None).text.starts_with("Ты — Артур, дворецкий. Новая версия."));
 
-    // Alisa, built in, in the positions given and without a voice of her own (hers is the one chosen).
+    // ДиВи, built in, in the positions given and without a voice of her own (hers is the one chosen).
     let tones = BTreeMap::from([("irony".to_string(), 0), ("warmth".to_string(), 2)]);
     let body = ChooseBody { tones: Some(tones), ..ChooseBody::default() };
     let answer = app.characters.choose("alice", body, false, None).await.unwrap();
     assert_eq!((answer.character.builtin, answer.voice.state), (true, VoiceState::None));
     assert_eq!(answer.character.tones.len(), 3);
     let prompt = app.personas.system_prompt(None).text;
-    assert!(!prompt.contains(&wake_word_line()), "Alisa needs no such line");
+    assert!(prompt.starts_with("Ты — ДиВи,") && prompt.contains(&wake_word_line()), "{prompt}");
     assert!(prompt.contains("без шуток") && prompt.contains("близкая подруга"));
     let active = app.characters.view().await.unwrap().active;
     assert_eq!(active.id.as_deref(), Some("alice"));
     assert_eq!(active.tones, BTreeMap::from([("detail".into(), 1), ("irony".into(), 0), ("warmth".into(), 2)]));
-    assert_eq!((active.edited, &active.update, active.replaced_by), (false, &json!(false), None));
+    assert_eq!((active.edited, &active.update), (false, &json!(false)));
     // Its voice is not this caller's to change.
     let refused = app.characters.choose("arthur:arthur", ChooseBody::default(), false, None).await.unwrap_err();
     assert_eq!(refused.status.as_u16(), 403);

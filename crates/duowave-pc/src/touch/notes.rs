@@ -1,12 +1,12 @@
 //! Notes for one app (docs/plans/touch-ux.md, item 10): short instructions the person wants followed in one app only,
 //! «В Почте подписывай „С уважением“». They go to the planner only while that app is in front, never for others, and
-//! never turn a question off: the rights decide that. A setting of its own (`touch_notes`), kept on this Mac, by the
-//! app's bundle id. The notes go to the model with the frames: the page says so.
+//! never turn a question off: the rights decide that. A setting of its own (`touch_notes`), kept on this computer, by the
+//! app's id (programs.rs). The notes go to the model with the frames: the page says so.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::rights::NEVER_APPS;
+use super::programs;
 use crate::core::settings::{SettingDefinition, SettingScope};
 use crate::platform::http::ApiError;
 use crate::settings::SettingsService;
@@ -57,10 +57,7 @@ impl TouchNotes {
     /// A work was in `bundle`: it goes first among the seen apps. False — it was first already, nothing changed.
     /// DuoWave and the password apps are never offered notes, so never kept.
     pub fn saw(&mut self, bundle: &str, name: &str) -> bool {
-        if bundle.is_empty()
-            || NEVER_APPS.contains(&bundle)
-            || self.seen.first().is_some_and(|app| app.bundle == bundle)
-        {
+        if bundle.is_empty() || programs::never(bundle) || self.seen.first().is_some_and(|app| app.bundle == bundle) {
             return false;
         }
         self.seen.retain(|app| app.bundle != bundle);
@@ -104,10 +101,7 @@ pub fn changed(body: &Value) -> Result<TouchNotes, ApiError> {
     let mut kept: Vec<AppNotes> = Vec::new();
     for app in given.apps {
         let bundle = app.bundle.trim().to_string();
-        let fits = !bundle.is_empty()
-            && bundle.len() <= 255
-            && bundle.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b));
-        if !fits || NEVER_APPS.contains(&bundle.as_str()) {
+        if !programs::valid_id(&bundle) || programs::never(&bundle) {
             return Err(ApiError::bad_request(crate::tr!(touch::this_does_not, bundle = bundle)));
         }
         let notes: Vec<String> = app
@@ -164,7 +158,7 @@ mod tests {
         assert!(notes.saw("com.apple.mail", "Почта"));
         let bundles: Vec<&str> = notes.seen.iter().map(|app| app.bundle.as_str()).collect();
         assert_eq!(bundles, ["com.apple.mail", "ru.keepcoder.Telegram"]);
-        assert!(!notes.saw(NEVER_APPS[0], "DuoWave"), "never offered notes, never kept");
+        assert!(!notes.saw(programs::OWN, "DuoWave"), "never offered notes, never kept");
         for n in 0..SEEN_MAX + 5 {
             notes.saw(&format!("app.n{n}"), "x");
         }
@@ -184,7 +178,7 @@ mod tests {
 
     #[test]
     fn duowave_and_the_password_apps_take_no_notes() {
-        for bundle in NEVER_APPS {
+        for bundle in programs::never_touched() {
             assert!(changed(&json!({"apps": [{"bundle": bundle, "name": "x", "notes": ["y"]}]})).is_err());
         }
         assert!(changed(&json!({"apps": [{"bundle": "../etc", "name": "x", "notes": ["y"]}]})).is_err());

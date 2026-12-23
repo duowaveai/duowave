@@ -1,0 +1,6 @@
+{
+    "about": "What the station's build may take, MB (scripts/release/station-memory.sh, the CI job station-memory). programMb: 10 % over the 32.3 of 23.12.2026. gatewayMb and updateMb: from a Mac's build of the same variant (30 for an empty gateway, 6.4 for the process that puts an update in) with room for Linux's allocator, to be set 10 % over what the job's first run measures. gatewayMb stays under GATEWAY_KB of crates/duowave-home/src/updates/take.rs, which an update counts as taken. Raising one is a commit of its own that says what the megabytes went to.",
+    "programMb": 36,
+    "gatewayMb": 45,
+    "updateMb": 10
+}

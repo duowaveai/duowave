@@ -35,7 +35,7 @@ use crate::core::events::{EventBus, GatewayEvent};
 use crate::core::requests::RequestStarter;
 use crate::gateway::observability::redact::hash_id;
 use crate::gateway::observability::session_recorder::{
-    clock_tag, AudioSink, EventDirection, SessionEventRecord, SessionJournal, SessionRecorder,
+    clock_tag, AudioSink, EventDirection, SessionJournal, SessionRecorder,
 };
 use crate::gateway::protocol::aapi_codec::AapiCodec;
 use crate::gateway::protocol::ids::new_session_id;
@@ -217,7 +217,7 @@ pub struct RelaySession {
     /// Stops the pings: the station left.
     heartbeat_stop: CancellationToken,
     /// A leaf lock (see SessionJournal): anything may journal under its own lock.
-    journal: SessionJournal,
+    journal: Arc<SessionJournal>,
     inner: Mutex<Inner>,
 }
 
@@ -240,7 +240,7 @@ impl RelaySession {
             .collect();
         let (outbox, outgoing) = Outbox::new();
         let trips = RelayTrips::new(deps.requests.clone(), &device_tag, &id);
-        let journal = SessionJournal::new(recorder, deps.config.session_events_limit);
+        let journal = Arc::new(SessionJournal::new(recorder, deps.config.session_events_limit));
         let session = Arc::new(RelaySession {
             id,
             connected_at,
@@ -337,8 +337,8 @@ impl RelaySession {
         }
     }
 
-    pub fn recent_events(&self, limit: usize) -> Vec<SessionEventRecord> {
-        self.journal.recent(limit)
+    pub fn journal(&self) -> Arc<SessionJournal> {
+        self.journal.clone()
     }
 
     // ---------------------------------------------------------------- the connection to Yandex

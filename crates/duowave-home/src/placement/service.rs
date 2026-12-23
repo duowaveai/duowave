@@ -72,7 +72,12 @@ pub struct PlacementService {
     /// The pair's key made here, on the station, when its .env had none: the computer took it with the admin's
     /// password (`POST /api/v1/placement/pair`, docs/plans/desk.md, stage 4). Kept as a secret.
     made_key: OnceLock<String>,
+    /// Whether nobody uses the station now (`UpdatesService::quiet`).
+    quiet: OnceLock<Quiet>,
 }
+
+/// Whether nobody uses the station now; None when it is not known.
+pub type Quiet = Arc<dyn Fn() -> Option<bool> + Send + Sync>;
 
 /// The secret a station keeps the pair's key under when its .env has none.
 pub const MADE_PEER_SECRET: &str = "placement:peer-made";
@@ -98,6 +103,7 @@ impl PlacementService {
             restarter: Mutex::new(None),
             revision: Mutex::new(None),
             made_key: OnceLock::new(),
+            quiet: OnceLock::new(),
         }
         .with_made_key()
     }
@@ -201,6 +207,11 @@ impl PlacementService {
         Ok(self.state())
     }
 
+    /// How /health tells whether nobody uses the station.
+    pub fn set_quiet(&self, quiet: Quiet) {
+        let _ = self.quiet.set(quiet);
+    }
+
     /// At the start on the station: what the safety net did while the gateway was down goes into the record and the
     /// history; and a new version that has run well lets the one before go.
     pub fn start(self: &Arc<Self>) {
@@ -214,11 +225,16 @@ impl PlacementService {
             let _ = self.update_state("safety", None, |state| state.safety_last = Some(case));
             self.events.emit(GatewayEvent::SafetyFired { what, at });
         }
+        let db = self.db.clone();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_secs(600)).await;
             // The program on the disk: a trial runs from memory, and its way back is not a `.previous`.
             let fs = StationFs::real();
             if fs.settle_update(&fs.program_on_disk()) {
+                use crate::course::{kinds, Event, How, DUOWAVE, NONE};
+                db.course().write(Event::new(NONE, kinds::HUB_UPDATE, DUOWAVE, How::Seen).data(json!({
+                    "to": env!("CARGO_PKG_VERSION"), "way": "beside", "outcome": "done",
+                })));
                 tracing::info!("update: the new version ran ten minutes; the one before is removed");
             }
         });
@@ -347,6 +363,16 @@ impl PlacementService {
                             "why": failed.why,
                             "text": failed.text(),
                         })),
+                        // An update taken from the computer that could not be put in after its answer
+                        // (src/updates/take.rs): the computer waits for the new version or for this.
+                        "notTaken": fs.not_taken().map(|not_taken| json!({
+                            "version": not_taken.version,
+                            "at": not_taken.at,
+                            "reason": not_taken.why.reason(),
+                            "text": not_taken.why.text(),
+                        })),
+                        // Nobody uses the station now: an update that makes it silent may go by itself.
+                        "quiet": self.quiet.get().and_then(|quiet| quiet()),
                     }),
                 });
                 merge(&mut health, extra);

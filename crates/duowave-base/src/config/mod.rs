@@ -264,6 +264,9 @@ pub struct AppConfig {
     /// search path, as an agent's are. On by default; tests turn it off, so that a test never runs or offers a
     /// program this computer happens to have: only a path set in the settings counts there.
     pub find_systems: bool,
+    /// A new home takes its first language at the start (`locale::seed_first`). Off only in tests: they read the
+    /// source's Russian texts, and the language is one for the whole process.
+    pub first_language: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -959,6 +962,7 @@ impl Config {
         if env.get("WORK_SYSTEMS_FIND").is_none() {
             config.app.find_systems = false;
         }
+        config.app.first_language = false;
         // A test's session journals stay in memory unless it names where they go: the default `data/sessions` is
         // relative to the working folder, and the test runs from gateway/ wrote them into the repository (six of them
         // reached the 0.18.0 tree, 22.11; 12d9c10a).
@@ -1038,6 +1042,7 @@ fn build(env: &Env) -> Config {
             link_proxy_from: env.list("LINK_PROXY_FROM", &[]),
             poll_systems: env.flag("WORK_SYSTEMS_POLL", true),
             find_systems: env.flag("WORK_SYSTEMS_FIND", true),
+            first_language: true,
         },
         gateway: GatewayConfig {
             uniproxy_path: socket_path(&env.string("UNIPROXY_PATH", "/uni.ws")),

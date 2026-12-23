@@ -1,0 +1,47 @@
+[package]
+name = "duowave-screen"
+description = "What is on the screen of a Windows or Linux computer, for «Управление экраном»: the button under a press, the field that has the keys, the program in front, a program by its name brought forward; and the few keys of instant commands. A crate of its own, so that the root workspace builds and tests it on its own systems (docs/plans/touch-windows-linux.md). On a Mac the app reads the screen itself."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+tracing.workspace = true
+
+# What is under a press and what has the keys (UI Automation), the folder of programs (the shell), the keys (SendInput),
+# the line around the screens (layered windows). MIT or Apache-2.0, the version cpal already brings.
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.62.2", features = [
+    "Wdk_System_SystemServices",
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_EnhancedStorage",
+    "Win32_Storage_Packaging_Appx",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# Linux. Pure Rust, no C libraries.
+[target.'cfg(target_os = "linux")'.dependencies]
+# X11: the windows, whose they are (the extension res knows the process), the keys through XTest, the line around the
+# screens that lets clicks through (shape). MIT or Apache-2.0.
+x11rb = { version = "0.13.2", features = ["res", "shape", "xtest"] }
+# AT-SPI, the desktop's accessibility layer, speaks D-Bus. MIT, the version the desktop app already brings.
+zbus = "5.19.0"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+# The test's own window, in true pixels.
+[target.'cfg(target_os = "windows")'.dev-dependencies]
+windows = { version = "0.62.2", features = ["Win32_UI_HiDpi"] }

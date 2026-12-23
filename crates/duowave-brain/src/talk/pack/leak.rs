@@ -135,6 +135,14 @@ pub const ADDED: &[(&[&str], &str)] = &[
     (&["work", "say"], "placed"),
     (&["work", "say"], "taken_out"),
     (&["work", "say"], "step_done"),
+    // What this computer lacks for ScreenWave (docs/plans/touch-windows-linux.md, «What the others are told»).
+    (&["screen"], "old_macos"),
+    (&["screen"], "no_card"),
+    (&["screen"], "old_card"),
+    (&["screen"], "card_memory_tight"),
+    (&["screen"], "card_memory_low"),
+    (&["screen"], "old_driver"),
+    (&["screen"], "old_linux"),
 ];
 
 /// An object read whole: a key the shape has no field for is refused, as a misspelled one would lose its words; a

@@ -1,19 +1,19 @@
 //! «Что можно на экране» (docs/plans/touch.md, «Права»; the design's sheet, like the agent's «Что ему можно»): every
 //! step of a work is checked against it before Dexter moves the mouse. A setting of its own (`touch_rights`), kept on
-//! this Mac (it names this Mac's apps).
+//! this computer (it names this computer's apps).
 //!
 //! - «Нажимать и печатать» — the default for an app the list does not name; «Никогда» stops every step anywhere.
 //! - «Открывать приложения»; an app the list allows opens without a question, unless opening is «Никогда».
 //! - «Отправлять, покупать, удалять» — asked every time and answered only by a tap in DuoWave's window, or never:
 //!   «Разрешать» reads as «Спрашивать».
-//! - «Показывать экран модели через интернет» — when «Мышление» thinks away from this Mac, the frames go there.
-//! - The apps: a rule per app by its bundle id. DuoWave's own windows, Keychain Access and Passwords are «Никогда»
+//! - «Показывать экран модели через интернет» — when «Мышление» thinks away from this computer, the frames go there.
+//! - The apps: a rule per app by its id (programs.rs). DuoWave's own windows and the keepers of passwords are «Никогда»
 //!   whatever is stored: DuoWave never answers its own questions, and passwords are the person's alone.
 //! - The limits: steps of one command and its minutes.
 //!
 //! By default it clicks, types and opens by itself and asks only before what is not taken back (a send, a payment, a
-//! deletion) and before the screen goes to a model away from this Mac: a question per app and per opening was too
-//! many in the owner's first trial.
+//! deletion) and before the screen goes to a model away from this computer: a question per app and per opening was
+//! too many in the owner's first trial.
 //!
 //! Passwords and card numbers are never typed: the typing refuses a password field and Secure Input (the app's
 //! `TouchPort`), whatever the planner asks.
@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::front::App;
+use super::programs;
 use crate::core::settings::{SettingDefinition, SettingScope};
 use crate::own_agent::rights::Right;
 use crate::platform::http::ApiError;
@@ -35,8 +36,6 @@ pub const TOUCH_RIGHTS: SettingDefinition<TouchRights> = SettingDefinition {
     parse: |value| serde_json::from_value(value.clone()).ok(),
 };
 
-/// The apps «Управление экраном» never touches, whatever the list says: DuoWave itself, Keychain Access, Passwords.
-pub const NEVER_APPS: [&str; 3] = ["app.duowave.desktop", "com.apple.keychainaccess", "com.apple.Passwords"];
 const APPS_MAX: usize = 200;
 pub const STEPS_DEFAULT: u32 = 30;
 pub const MINUTES_DEFAULT: u32 = 4;
@@ -114,7 +113,7 @@ pub enum Verdict {
 impl TouchRights {
     /// The rule stored for an app.
     pub fn rule_of(&self, bundle: &str) -> Option<Right> {
-        if NEVER_APPS.contains(&bundle) {
+        if programs::never(bundle) {
             return Some(Right::Never);
         }
         self.apps.iter().find(|rule| rule.bundle == bundle).map(|rule| rule.right)
@@ -126,7 +125,9 @@ impl TouchRights {
             return Verdict::Refuse(crate::tr!(touch::clicking_is_forbidden));
         }
         let Some(app) = app else {
-            return if self.act == Right::Allow || yes { Verdict::Go } else { Verdict::Ask };
+            // An app the system does not name may be one the list forbids: then the person is asked first.
+            let forbids = self.apps.iter().any(|rule| rule.right == Right::Never);
+            return if yes || (self.act == Right::Allow && !forbids) { Verdict::Go } else { Verdict::Ask };
         };
         match self.rule_of(&app.bundle).unwrap_or(self.act) {
             Right::Never => Verdict::Refuse(crate::tr!(touch::screen_control_may, app = app.name)),
@@ -159,7 +160,7 @@ impl TouchRights {
         }
     }
 
-    /// The frames going to a model away from this Mac. `yes` — allowed in this work. Its refusal ends the work and is
+    /// The frames going to a model away from this computer. `yes` — allowed in this work. Its refusal ends the work and is
     /// said to the person, in `lang`.
     pub fn screen_online(&self, yes: bool, lang: &str) -> Verdict {
         match self.online {
@@ -172,7 +173,7 @@ impl TouchRights {
 
     /// «Всегда»: the app goes on the list as allowed.
     pub fn allow_app(&mut self, app: &App) {
-        if NEVER_APPS.contains(&app.bundle.as_str()) {
+        if programs::never(&app.bundle) {
             return;
         }
         match self.apps.iter_mut().find(|rule| rule.bundle == app.bundle) {
@@ -197,7 +198,7 @@ pub struct RightsView {
 }
 
 pub fn view(rights: TouchRights) -> RightsView {
-    RightsView { rights, never: NEVER_APPS.to_vec() }
+    RightsView { rights, never: programs::never_touched() }
 }
 
 /// A part of the rights from the panel (`PUT /api/v1/touch/rights`) over the stored ones: what it does not name stays,
@@ -236,10 +237,7 @@ pub fn changed(mut rights: TouchRights, body: &Value) -> Result<TouchRights, Api
         let mut kept: Vec<AppRule> = Vec::new();
         for rule in list {
             let bundle = rule.bundle.trim().to_string();
-            let fits = !bundle.is_empty()
-                && bundle.len() <= 255
-                && bundle.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b));
-            if !fits {
+            if !programs::valid_id(&bundle) {
                 return Err(ApiError::bad_request(crate::tr!(touch::this_does_not, bundle = bundle)));
             }
             if !kept.iter().any(|kept| kept.bundle == bundle) {
@@ -300,7 +298,7 @@ mod tests {
     fn duowave_and_the_password_apps_are_never_touched() {
         let mut rights = TouchRights::default();
         rights.apps.push(AppRule { bundle: "app.duowave.desktop".into(), name: "DuoWave".into(), right: Right::Allow });
-        for bundle in NEVER_APPS {
+        for bundle in programs::never_touched() {
             assert!(matches!(rights.in_app(Some(&app(bundle)), true), Verdict::Refuse(_)));
             assert!(matches!(rights.opening(&app(bundle), true), Verdict::Refuse(_)));
         }
@@ -317,6 +315,8 @@ mod tests {
         rights.act = Right::Allow;
         rights.apps.push(AppRule { bundle: "com.apple.Safari".into(), name: "Safari".into(), right: Right::Never });
         assert!(matches!(rights.in_app(Some(&app("com.apple.Safari")), true), Verdict::Refuse(_)));
+        assert_eq!(rights.in_app(None, false), Verdict::Ask, "it may be the forbidden one");
+        assert_eq!(rights.in_app(None, true), Verdict::Go);
         rights.act = Right::Never;
         assert!(matches!(rights.in_app(Some(&app("com.apple.Notes")), true), Verdict::Refuse(_)));
     }
@@ -347,7 +347,7 @@ mod tests {
         assert!(changed(TouchRights::default(), &json!({"steps": 0})).is_err());
         assert!(changed(TouchRights::default(), &json!({"act": "maybe"})).is_err());
         assert!(
-            changed(TouchRights::default(), &json!({"apps": [{"bundle": "a b", "name": "", "right": "ask"}]})).is_err()
+            changed(TouchRights::default(), &json!({"apps": [{"bundle": "a/b", "name": "", "right": "ask"}]})).is_err()
         );
     }
 

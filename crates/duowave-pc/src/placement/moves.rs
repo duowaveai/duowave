@@ -13,6 +13,7 @@
 //! The station changes only at the household's press, every move is in «Кто что менял», and quasar.cfg is changed by
 //! one at a time (the station's lock).
 use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -25,6 +26,7 @@ use super::payload;
 use super::peer::PeerClient;
 use super::service::Restarter;
 use super::station_fs::{BIN, DIR, SERVICE, SERVICE_COMMAND};
+use super::stopped::{Going, StoppedTiming};
 use super::transfer;
 use super::watch::{key_of, StationGateway, StationGateways};
 use crate::access::AccessService;
@@ -211,11 +213,13 @@ pub struct MoveTiming {
     /// The station back after its reboot, its voice at the gateway.
     pub arrival_ms: u64,
     pub poll_ms: u64,
+    /// An update with the station's gateway stopped (stopped.rs).
+    pub stopped: StoppedTiming,
 }
 
 impl Default for MoveTiming {
     fn default() -> MoveTiming {
-        MoveTiming { start_ms: 60_000, arrival_ms: 3 * 60_000, poll_ms: 3000 }
+        MoveTiming { start_ms: 60_000, arrival_ms: 3 * 60_000, poll_ms: 3000, stopped: StoppedTiming::default() }
     }
 }
 
@@ -247,15 +251,31 @@ pub struct MovesDeps {
 pub struct MovesService {
     deps: MovesDeps,
     jobs: Mutex<HashMap<String, MoveJob>>,
+    /// A station is updated with its gateway stopped now (stopped.rs): no move meanwhile.
+    stopped: AtomicBool,
 }
 
 impl MovesService {
     pub fn new(deps: MovesDeps) -> Arc<MovesService> {
-        Arc::new(MovesService { deps, jobs: Mutex::new(HashMap::new()) })
+        Arc::new(MovesService { deps, jobs: Mutex::new(HashMap::new()), stopped: AtomicBool::new(false) })
     }
 
     fn jobs(&self) -> std::sync::MutexGuard<'_, HashMap<String, MoveJob>> {
         self.jobs.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The one place for a change of a station over SSH, taken for an update with its gateway stopped; None while a
+    /// move or another such update goes.
+    pub(super) fn begin_stopped(&self) -> Option<Going<'_>> {
+        let jobs = self.jobs();
+        if jobs.values().any(|job| job.status == MoveStatus::Running) {
+            return None;
+        }
+        Going::begin(&self.stopped)
+    }
+
+    pub(super) fn stopped_timing(&self) -> StoppedTiming {
+        self.deps.timing.stopped
     }
 
     pub fn job(&self, id: &str) -> Result<MoveJob, ApiError> {
@@ -298,6 +318,9 @@ impl MovesService {
             let mut jobs = self.jobs();
             if jobs.values().any(|job| job.status == MoveStatus::Running) {
                 return Err(ApiError::conflict(crate::tr!(placement::move_is_already)));
+            }
+            if self.stopped.load(Ordering::SeqCst) {
+                return Err(ApiError::conflict(crate::tr!(placement::speaker_is_already)));
             }
             let job = MoveJob {
                 id: crate::utils::ids::uuid(),
@@ -418,7 +441,7 @@ impl MovesService {
     }
 
     /// The station's shell, held to the key learned before; a first look learns it, as the connect wizard does.
-    async fn open(&self, address: &str) -> anyhow::Result<Box<dyn StationShell>> {
+    pub(super) async fn open(&self, address: &str) -> anyhow::Result<Box<dyn StationShell>> {
         let trust = self.links()?.get(address).map(|link| link.fingerprint.clone());
         let options = ShellOptions {
             port: self.deps.ssh.port,
@@ -454,7 +477,12 @@ impl MovesService {
         Ok(())
     }
 
-    async fn run_ok(&self, shell: &dyn StationShell, command: &str, input: Option<&str>) -> anyhow::Result<String> {
+    pub(super) async fn run_ok(
+        &self,
+        shell: &dyn StationShell,
+        command: &str,
+        input: Option<&str>,
+    ) -> anyhow::Result<String> {
         let result = shell.run(command, input).await?;
         if result.code != 0 {
             let said = if result.stderr.trim().is_empty() { result.stdout.trim() } else { result.stderr.trim() };
@@ -1310,13 +1338,13 @@ fn parse_ms(iso: &str) -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     //! A move against a pretend station: its files in a folder, run through the station's own commands
     //! (station_fs.rs) — the same code the program runs there — and its gateway a pretend HTTP server. Never a station.
     //! The moves that run the station's voice.sh are unix only (Windows has no sh); their helpers go unused there.
     #![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::atomic::AtomicUsize;
     use std::sync::LazyLock;
 
     use axum::routing::{get, post};
@@ -1746,8 +1774,8 @@ mod tests {
         })
     }
 
-    struct Computer {
-        moves: Arc<MovesService>,
+    pub(crate) struct Computer {
+        pub(crate) moves: Arc<MovesService>,
         watch: Arc<StationGateway>,
         settings: Arc<SettingsService>,
         secrets: Arc<SecretsService>,
@@ -1792,7 +1820,15 @@ mod tests {
             ears: Mutex::new(Vec::new()),
         });
         tokio::spawn(gateway(station.clone(), listener));
+        (computer_with(env, Arc::new(Opener(station.clone()))), station)
+    }
 
+    /// The computer alone, its stations behind `opener`.
+    pub(crate) fn computer_over(opener: Arc<dyn ShellOpener>) -> Computer {
+        computer_with(&[], opener)
+    }
+
+    fn computer_with(env: &[(&str, &str)], opener: Arc<dyn ShellOpener>) -> Computer {
         let state = tempfile::tempdir().unwrap();
         let config = Arc::new(Config::for_tests(&Env::from_pairs(
             [
@@ -1821,7 +1857,7 @@ mod tests {
             secrets: secrets.clone(),
             events: events.clone(),
             access,
-            opener: Arc::new(Opener(station.clone())),
+            opener,
             ssh: ShellConfig {
                 port: 2222,
                 user: "root".into(),
@@ -1833,10 +1869,15 @@ mod tests {
             restarter: Arc::new(move || {
                 counted.fetch_add(1, Ordering::Relaxed);
             }),
-            timing: MoveTiming { start_ms: 3000, arrival_ms: 3000, poll_ms: 20 },
+            timing: MoveTiming {
+                start_ms: 3000,
+                arrival_ms: 3000,
+                poll_ms: 20,
+                stopped: StoppedTiming { ready_ms: 15_000, end_ms: 15_000, poll_ms: 10, again_ms: 10 },
+            },
             payload: pretend_build(),
         });
-        (Computer { moves, watch, settings, secrets, events, restarts, records, _state: state }, station)
+        Computer { moves, watch, settings, secrets, events, restarts, records, _state: state }
     }
 
     async fn finished(moves: &MovesService, id: &str) -> MoveJob {

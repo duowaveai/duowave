@@ -1,5 +1,5 @@
 //! «Управление экраном»'s routes (docs/plans/touch.md, «API страницы»), for its settings page — only for a caller on
-//! this computer (`Local` zone) with the settings right: the screen, the model and the rights are this Mac's.
+//! this computer (`Local` zone) with the settings right: the screen, the model and the rights are its own.
 //!
 //! - `GET /api/v1/touch` — the flag, the machine, the install's phase and step, the permissions, the thinking model, the
 //!   work that acts;

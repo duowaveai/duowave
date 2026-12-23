@@ -69,7 +69,7 @@ alive() {
 pid_of() { cut -d' ' -f1 "$1" 2>/dev/null; }
 
 # Every gateway of ours that runs, by its command line, not only the one its pid file names: `<program> serve` of the
-# program gateway-bin names, of any program in this folder, of an update tried from memory (/tmp/duowave-updates). A
+# program gateway-bin names, of any program in this folder, of an update tried from memory (/tmp/duowave-<version>). A
 # pid file can be gone or stale; a gateway left running holds the port, and the next start falls on it.
 serving() {
     child=
@@ -84,7 +84,7 @@ serving() {
         set -- $(tr '\0' ' ' <"$entry/cmdline" 2>/dev/null)
         [ "${2:-}" = serve ] || continue
         case "${1:-}" in
-            "$BIN" | "$DIR"/* | /tmp/duowave-updates/*) kill -0 "$pid" 2>/dev/null && echo "$pid" ;;
+            "$BIN" | "$DIR"/* | /tmp/duowave-[0-9]*) kill -0 "$pid" 2>/dev/null && echo "$pid" ;;
         esac
     done
 }

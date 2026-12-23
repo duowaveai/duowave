@@ -68,9 +68,6 @@ const es: PartialTranslation<typeof ru> = {
     catalogAllSub: 'Abre el catálogo de apps en sus personajes.',
     checking: 'Comprobando…',
     checkNew: 'Buscar nuevos',
-    majordomoReplaced:
-        'El Mayordomo ahora está reemplazado por un personaje del catálogo, Arturo. Hasta que Arturo se instale, responde el texto antiguo.',
-    installArthur: 'Instalar a Arturo',
     onlyEditors: 'Solo quien puede cambiar la personalidad puede elegir e instalar personajes.',
     afterInstall: 'Después de la instalación se abre el personaje. Puedes elegirlo e instalarle el modelo de voz.',
     notFoundTitle: 'Personaje no encontrado',
@@ -158,8 +155,7 @@ const es: PartialTranslation<typeof ru> = {
     appliesNext: 'desde la siguiente pregunta',
     apply: 'Aplicar',
     edit: 'Editar',
-    ownDescriptionStation: 'Quién es el altavoz cuando te responde: quién es y cómo habla.',
-    ownDescriptionDevice: 'Quién es el ayudante cuando te responde: quién es y cómo habla.',
+    ownDescription: 'Quién es el ayudante cuando te responde: quién es y cómo habla.',
 };
 
 export default es;

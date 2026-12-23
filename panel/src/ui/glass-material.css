@@ -144,6 +144,15 @@ html[data-material='glass'] .glass {
     -webkit-backdrop-filter: var(--glass-card);
 }
 
+/* A widget that drew its own sheet stands inside the frame (ui/desk.css, `.widget-body > …`): the glass above is the
+   frame's alone. Without this the inner sheet got it back, a square box with its own shadow inside the card. */
+html[data-material='glass'] .widget-body > :is(section.card, section.widget) {
+    background: none;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
 /* ─── What floats: dock, menus, windows, sheets, desk tools ───── */
 /* In «Минимал» they are painted opaque over the page (ui/desk.css), because without blur a see-through sheet would let
    the desk show through. Here the blur does that job, so they are see-through. */

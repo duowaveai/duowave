@@ -14,6 +14,10 @@ use crate::utils::time::now_iso;
 
 /// How long a probe's command may take.
 pub const PROBE_TIMEOUT_MS: u64 = 5_000;
+/// nvidia-smi wakes a sleeping card first, and a computer with several of them takes many seconds for it.
+const NVIDIA_TIMEOUT_MS: u64 = 30_000;
+/// What nvidia-smi ends with when its driver works and sees no card.
+const NO_DEVICES: i32 = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum OsName {
@@ -387,6 +391,69 @@ pub fn parse_nvidia_smi(stdout: &str) -> Option<GpuInfo> {
     })
 }
 
+/// An NVIDIA card as nvidia-smi tells of it: what a model that runs only on one asks (touch/machine.rs).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NvidiaCard {
+    /// nvidia-smi's number of it, by the slots' order.
+    pub index: u32,
+    pub name: String,
+    pub memory_mb: Option<u64>,
+    pub driver: Option<String>,
+    /// Its compute capability (`8.9`), the generation as CUDA and PyTorch count them; None — this nvidia-smi does not
+    /// know the field.
+    pub generation: Option<(u32, u32)>,
+}
+
+/// The NVIDIA cards of this computer, by nvidia-smi, the driver's own program: none where it is not here. None — it is,
+/// and cannot reach its driver. The generation is asked apart: an nvidia-smi that does not know the field refuses the
+/// whole question.
+pub async fn nvidia_cards(probe: &dyn Probe) -> Option<Vec<NvidiaCard>> {
+    const LIST: [&str; 2] = ["--query-gpu=index,name,memory.total,driver_version", "--format=csv,noheader,nounits"];
+    const GENERATIONS: [&str; 2] = ["--query-gpu=index,compute_cap", "--format=csv,noheader,nounits"];
+    let listed = probe.run("nvidia-smi", &LIST, NVIDIA_TIMEOUT_MS).await;
+    match listed.code {
+        Some(0) => {}
+        None | Some(NO_DEVICES) => return Some(Vec::new()),
+        Some(_) => return None,
+    }
+    let mut cards = parse_cards(&listed.stdout);
+    if cards.is_empty() {
+        return Some(cards);
+    }
+    let generations = probe.run("nvidia-smi", &GENERATIONS, NVIDIA_TIMEOUT_MS).await;
+    if generations.ok() {
+        for (index, generation) in parse_generations(&generations.stdout) {
+            if let Some(card) = cards.iter_mut().find(|card| card.index == index) {
+                card.generation = Some(generation);
+            }
+        }
+    }
+    Some(cards)
+}
+
+/// `0, NVIDIA GeForce RTX 4070, 12282, 550.54.14` a line.
+fn parse_cards(stdout: &str) -> Vec<NvidiaCard> {
+    let card = |line: &str| {
+        let mut parts = line.split(',').map(str::trim);
+        let index = parts.next()?.parse().ok()?;
+        let name = parts.next().filter(|name| !name.is_empty())?.to_string();
+        let memory_mb = parts.next().and_then(|memory| memory.parse().ok());
+        let driver = parts.next().filter(|driver| !driver.is_empty()).map(str::to_string);
+        Some(NvidiaCard { index, name, memory_mb, driver, generation: None })
+    };
+    stdout.lines().filter_map(card).collect()
+}
+
+/// `0, 8.9` a line.
+fn parse_generations(stdout: &str) -> Vec<(u32, (u32, u32))> {
+    let generation = |line: &str| {
+        let (index, version) = line.split_once(',')?;
+        let (major, minor) = version.trim().split_once('.')?;
+        Some((index.trim().parse().ok()?, (major.parse().ok()?, minor.parse().ok()?)))
+    };
+    stdout.lines().filter_map(generation).collect()
+}
+
 fn in_docker(probe: &dyn Probe, os: OsName) -> bool {
     if os != OsName::Linux {
         return false;
@@ -511,6 +578,8 @@ pub(crate) mod tests {
         pub ram_mb: u64,
         /// By the command line's start; None: the command fails.
         pub answers: Vec<(&'static str, Option<&'static str>)>,
+        /// By the command line's start: it ends with this code.
+        pub fails: Vec<(&'static str, i32)>,
         pub files: HashMap<String, String>,
         pub vars: HashMap<String, String>,
     }
@@ -522,6 +591,7 @@ pub(crate) mod tests {
                 arch: "x64",
                 ram_mb: 32_768,
                 answers: Vec::new(),
+                fails: Vec::new(),
                 files: HashMap::new(),
                 vars: HashMap::new(),
             }
@@ -544,6 +614,11 @@ pub(crate) mod tests {
 
         pub fn answer(mut self, prefix: &'static str, stdout: Option<&'static str>) -> Computer {
             self.answers.push((prefix, stdout));
+            self
+        }
+
+        pub fn fail(mut self, prefix: &'static str, code: i32) -> Computer {
+            self.fails.push((prefix, code));
             self
         }
 
@@ -577,7 +652,10 @@ pub(crate) mod tests {
             let found = self.answers.iter().find(|(prefix, _)| key.starts_with(prefix));
             let result = match found {
                 Some((_, Some(stdout))) => CommandResult { code: Some(0), stdout: stdout.to_string() },
-                _ => CommandResult { code: None, stdout: String::new() },
+                _ => {
+                    let failed = self.fails.iter().find(|(prefix, _)| key.starts_with(prefix));
+                    CommandResult { code: failed.map(|(_, code)| *code), stdout: String::new() }
+                }
             };
             Box::pin(async move { result })
         }

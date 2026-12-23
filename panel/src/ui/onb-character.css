@@ -72,12 +72,6 @@
     .onb .onb-inv-buttons { justify-content: flex-end; }
 }
 
-/* Встроенная Алиса: её знак (ui/media.tsx VoiceMark) в углу лица, как ДиВи — свои глаза (п. 44). */
-.onb .onb-ch-mark { position: absolute; top: 12px; right: 12px; width: 48px; height: 48px; }
-@media (max-width: 760px) {
-    .onb .onb-ch-mark { width: 40px; height: 40px; top: 10px; right: 10px; }
-}
-.onb .onb-ch-has-mark .face-line { padding-right: 52px; }
 /* Демо-карточки разной высоты (описание, «Послушать»): кнопки — к низу карточки. */
 .onb .onb-inv-card { display: flex; flex-direction: column; }
 .onb .onb-inv-card .onb-inv-actions { margin-top: auto; }
@@ -130,7 +124,6 @@
 .onb .onb-ch .face .onb-ch-img { object-position: center 30%; }
 .onb .onb-ch .face.onb-ch-has-img::after { content: none; }
 .onb .onb-ch .face.face-divi { justify-content: center; align-items: center; }
-.onb .onb-ch-mark { top: 50%; right: auto; left: 50%; transform: translate(-50%, -50%); width: 56px; height: 56px; }
 .onb .onb-ch-letter { font: 300 56px/1 var(--font-display); letter-spacing: -.03em; opacity: .9; }
 .onb .onb-ch .pcard-name { gap: 10px; padding: 2px 4px 0; min-width: 0; }
 .onb .onb-ch-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -144,6 +137,5 @@
 .onb .onb-ch-ghost-line.is-short { width: 60%; }
 @media (max-width: 760px) {
     .onb .onb-ch .face { height: auto; }
-    .onb .onb-ch-mark { width: 40px; height: 40px; top: 50%; right: auto; }
     .onb .onb-ch-letter { font-size: 40px; }
 }

@@ -607,6 +607,17 @@ pub const LANGUAGE: SettingDefinition<String> = SettingDefinition {
     parse: |value| value.as_str().and_then(crate::locale::normalize),
 };
 
+/// What a new home speaks until its language is chosen (`locale::seed_first`): English on a speaker or a server, where
+/// no system names a language. Apart from LANGUAGE, so the panel still sees none chosen and sets the browser's at the
+/// first setup; a home from before the languages has neither and stays Russian.
+pub const FIRST_LANGUAGE: SettingDefinition<String> = SettingDefinition {
+    key: "language.first",
+    scope: SettingScope::Global,
+    description: "Язык нового дома, пока его не выбрали",
+    sensitive: false,
+    parse: |value| value.as_str().and_then(crate::locale::normalize),
+};
+
 /// The household's country as gateway 0.13.0 kept it (the panel asked): an ISO 3166-1 alpha-2 code or `none`. No longer
 /// asked or written: the app «VPN» keeps the answer as its own setting, and an answer found here moves there once
 /// (src/locale/country.rs).

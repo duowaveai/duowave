@@ -56,7 +56,7 @@ export function SettingsPlace() {
     const onOf: Partial<Record<SetPageId, boolean | undefined>> = {
         dictation: dictation?.settings.on,
         meetings: meetings ? meetings.settings.on !== false : undefined,
-        touch: touch?.settings.on,
+        touch: touch ? touch.settings.on && touch.machine.fit !== 'no' : undefined,
     };
     const [devLeft, setDevLeft] = useState<number | null>(null);
     const [find, setFind] = useState('');

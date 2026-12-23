@@ -1386,7 +1386,7 @@ pub(crate) mod tests {
         }
         assert!(report.summary.starts_with("Обдумала 2 разговора: 6 перемен, итог дня за"), "{}", report.summary);
         assert!(report.lines.contains(&"Склеено повторов: 1.".to_string()), "{:?}", report.lines);
-        assert!(report.lines.contains(&"Дневник: Алиса.".to_string()), "{:?}", report.lines);
+        assert!(report.lines.contains(&"Дневник: ДиВи.".to_string()), "{:?}", report.lines);
         assert!(report.lines.iter().any(|line| line.starts_with("Не прошли проверку: 4")), "{:?}", report.lines);
         let question = model.asked.lock().unwrap()[0].clone();
         assert!(question.contains("Q: Как там Машенька?"), "{question}");
@@ -1406,7 +1406,7 @@ pub(crate) mod tests {
         assert_eq!(details["thought"], 2);
         let notes = details["notes"].as_array().unwrap();
         assert_eq!(notes.len(), 2);
-        assert_eq!(notes[1]["characterTitle"], "Алиса");
+        assert_eq!(notes[1]["characterTitle"], "ДиВи");
         let woke: Vec<String> = memory.wake_up(&memory.viewer()).into_iter().map(|item| item.text).collect();
         assert!(
             woke.iter().any(|line| line.starts_with("Итог дня ") && line.contains("перешла в библиотеку")),

@@ -68,7 +68,8 @@ COPY content/radio.json content/README.md content/
 # the station's scripts, the plugin workshop's guides. scripts/check-docker-context.mjs (CI) fails when the code
 # embeds a file this stage does not have.
 COPY packages packages
-COPY station-client/voice.sh station-client/S95duowave station-client/call-client.sh station-client/gateway.sh station-client/
+COPY station-client/voice.sh station-client/S95duowave station-client/call-client.sh station-client/gateway.sh \
+    station-client/update-stopped.sh station-client/
 COPY docs/plugins/AUTHORING.md docs/plugins/panel-sdk.d.ts docs/plugins/cards.md docs/plugins/
 COPY docs/plugins/skill docs/plugins/skill
 COPY skills skills

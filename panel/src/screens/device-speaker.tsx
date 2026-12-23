@@ -457,6 +457,7 @@ function SpeakerMemUpdate({ station, busy, act }: { station: StationGatewayView;
                     />
                 )}
             </Section>
+            {live.updateNote && <Note>{live.updateNote}</Note>}
             {live.updateError && <Note tone="danger">{p.updateFailed(live.updateError)}</Note>}
         </>
     );

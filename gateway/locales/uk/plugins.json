@@ -838,7 +838,7 @@
   "failures_errors_in": "{FAILURES} помилок підряд: {error}",
   "error_error": "помилка: {error}",
   "answered_in_ms": "відповів за {ms} мс",
-  "first_run_after": "перший запуск після встановлення",
+  "first_run_after": "перший запуск після встановлення або зміни мови",
   "not_sent_why": "не надіслано: {why}",
   "sent_notice": "надіслав «{notice}»",
   "silently": "мовчки",

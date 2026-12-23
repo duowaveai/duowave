@@ -838,7 +838,7 @@
   "failures_errors_in": "{FAILURES} lỗi liên tiếp: {error}",
   "error_error": "lỗi: {error}",
   "answered_in_ms": "trả lời sau {ms} ms",
-  "first_run_after": "lần chạy đầu sau khi cài",
+  "first_run_after": "lần chạy đầu sau khi cài hoặc đổi ngôn ngữ",
   "not_sent_why": "không gửi được: {why}",
   "sent_notice": "đã gửi “{notice}”",
   "silently": "im lặng",

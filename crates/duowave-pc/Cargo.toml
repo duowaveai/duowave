@@ -79,6 +79,8 @@ tokio-tungstenite.workspace = true
 tokio-util.workspace = true
 tower.workspace = true
 tracing.workspace = true
+# One program out of a wheel (touch/install.rs), as the plugins' packages are read (duowave-apps).
+zip = { version = "9.4.1", default-features = false, features = ["deflate-flate2"] }
 regex.workspace = true
 sha2.workspace = true
 # The network's own sockets for the stations' search (stations/connect/discovery.rs).

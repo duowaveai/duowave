@@ -1,25 +1,32 @@
-//! The guard of presses (docs/plans/touch-ux.md, «C» and item 3): while a work acts, the app's event tap shows each
-//! press Dexter's client posts to this verdict before macOS delivers it. What cannot be undone waits for the person's
-//! yes, whatever the planner said its step does: a press on a button, a menu item or a link whose name is one of the
-//! talk packs' risky words («Отправить», «Удалить», «Оплатить», «Send», «Pay»…), a key that sends or deletes, and any
-//! press in DuoWave itself or in a password app. A dropped press comes back to the work as a refusal that names the
-//! button; after the person's yes the confirmed act plays with the guard open.
+//! The guard of presses (docs/plans/touch-ux.md, «C» and item 3): while a work acts, each press of Dexter's client meets
+//! this verdict before the system delivers it. What cannot be undone waits for the person's yes, whatever the planner
+//! said its step does: a press on a button, a menu item or a link whose name is one of the talk packs' risky words
+//! («Отправить», «Удалить», «Оплатить», «Send», «Pay»…), a key that sends or deletes, and any press in DuoWave itself or
+//! in a password app. A held press comes back to the work as a refusal that names the button; after the person's yes
+//! the confirmed act plays with the guard open.
 //!
-//! The verdict is pure: the app reads the element under the press through Accessibility and asks here. An element it
-//! could not read (an app that does not answer within its time) passes: the planner's own `effect` still holds there.
+//! The verdict is pure: the app reads the element under the press through Accessibility and asks here.
+//!
+//! - On a Mac the app's event tap sees every press. An element it could not read (an app that does not answer within
+//!   its time) passes: the planner's own `effect` still holds there.
+//! - On Windows and Linux Dexter's client asks at the door before it posts a press (door.rs), and the app answers by a
+//!   `Gate`: the same verdict, and the planner's own words for a press nobody could read.
 
-use super::rights::NEVER_APPS;
+use std::sync::{Arc, Mutex};
+
+use super::programs::{self, Kind};
 
 /// The element a press lands on, as Accessibility reads it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Element {
-    /// `AXButton`, `AXMenuItem`, `AXLink`, `AXTextField`…
+    /// The system's own name of its role: `AXButton`, `AXLink` on a Mac, `Button`, `Hyperlink` on Windows, `push
+    /// button`, `link` on Linux.
     pub role: String,
     /// Its title, else its description, else its label: what a person reads on it.
     pub name: String,
     /// The bundle id of the app it belongs to.
     pub bundle: String,
-    /// The name of its window's default button when the window is a dialog or a sheet: a Return there presses it.
+    /// The button a Return presses while this element has the focus, when it is another one: its dialog's default.
     pub default_button: Option<String>,
 }
 
@@ -42,7 +49,7 @@ pub enum Press {
 pub enum Held {
     /// DuoWave itself or a password app: never.
     Never { bundle: String },
-    /// A button, menu item or link with a risky name.
+    /// A button, menu item or link with a risky name; no role — it was not read, the planner's words name it.
     Risky { role: String, name: String, bundle: String },
     /// A key that sends or deletes.
     Key { combo: String, app: String },
@@ -71,10 +78,13 @@ impl Held {
     pub fn for_planner(&self) -> String {
         match self {
             Held::Never { bundle } => format!("refused: {bundle} is never pressed in; do something else or finish"),
-            Held::Risky { role, name, bundle } => format!(
-                "refused: the press on «{name}» ({role} in {bundle}) cannot be undone: call act again with this one \
-                 action and the effect it has (send, pay, publish or delete) and `ask`, and the person decides"
-            ),
+            Held::Risky { role, name, bundle } => {
+                let read = if role.is_empty() { String::new() } else { format!(" ({role} in {bundle})") };
+                format!(
+                    "refused: the press on «{name}»{read} cannot be undone: call act again with this one action and \
+                     the effect it has (send, pay, publish or delete) and `ask`, and the person decides"
+                )
+            }
             Held::Key { combo, app } => format!(
                 "refused: {combo} in {app} sends or deletes: call act again with this one key and the effect it has \
                  and `ask`, and the person decides"
@@ -83,31 +93,102 @@ impl Held {
     }
 }
 
-/// Roles a person presses to make something happen.
-const PRESSED_ROLES: [&str; 6] = ["AXButton", "AXMenuItem", "AXMenuButton", "AXLink", "AXPopUpButton", "AXCheckBox"];
+/// Roles a person presses to make something happen: macOS' names, UI Automation's, AT-SPI's.
+const PRESSED_ROLES: [&str; 18] = [
+    "AXButton",
+    "AXMenuItem",
+    "AXMenuButton",
+    "AXLink",
+    "AXPopUpButton",
+    "AXCheckBox",
+    "Button",
+    "MenuItem",
+    "Hyperlink",
+    "SplitButton",
+    "CheckBox",
+    "push button",
+    "button",
+    "menu item",
+    "push button menu",
+    "link",
+    "check box",
+    "toggle button",
+];
 /// Whether a person presses an element of this role to make something happen.
 pub fn pressed_role(role: &str) -> bool {
     PRESSED_ROLES.contains(&role)
 }
 
-/// Keys that send in any app: ⌘↩ (mail and chat clients, web forms).
-const SENDING_KEYS: [&str; 1] = ["cmd+return"];
-/// Keys that send in one app: Mail's «Отправить».
-const SENDING_IN: [(&str, &str); 1] = [("com.apple.mail", "cmd+shift+d")];
-/// Finder's keys that move to the Trash, delete at once, empty the Trash.
-const FINDER: &str = "com.apple.finder";
-const DELETING_IN_FINDER: [&str; 3] = ["cmd+backspace", "cmd+alt+backspace", "cmd+shift+backspace"];
-/// Messengers whose message field sends on Return.
-const SENDS_ON_RETURN: [&str; 7] = [
-    "com.apple.MobileSMS",
-    "ru.keepcoder.Telegram",
-    "org.telegram.desktop",
-    "net.whatsapp.WhatsApp",
-    "desktop.WhatsApp",
-    "com.tinyspeck.slackmacgap",
-    "com.hnc.Discord",
+/// Keys that send in any program, on a Mac and elsewhere: mail and chat clients, web forms.
+const SENDING_KEYS: [&str; 2] = ["cmd+return", "ctrl+return"];
+/// Keys that send or delete in the programs of one kind: Mail's and Outlook's «Отправить»; Finder's, which move to the
+/// Trash, delete at once, empty the Trash; Explorer's and the Linux file managers'.
+const KEYS_IN: [(Kind, &[&str]); 2] = [
+    (Kind::Mail, &["cmd+shift+d", "alt+s"]),
+    (Kind::Files, &["cmd+backspace", "cmd+alt+backspace", "cmd+shift+backspace", "delete", "shift+delete", "ctrl+d"]),
 ];
-const TEXT_ROLES: [&str; 3] = ["AXTextField", "AXTextArea", "AXComboBox"];
+/// Where a Return chooses or opens: lists and their rows. In anything else, a messenger's Return may send what is written.
+const CHOSEN_ROLES: [&str; 23] = [
+    "AXList",
+    "AXTable",
+    "AXOutline",
+    "AXRow",
+    "AXCell",
+    "AXRadioButton",
+    "List",
+    "ListItem",
+    "DataItem",
+    "Tree",
+    "TreeItem",
+    "TabItem",
+    "RadioButton",
+    "list",
+    "list item",
+    "table",
+    "table cell",
+    "tree",
+    "tree item",
+    "page tab",
+    "radio button",
+    "icon",
+    "label",
+];
+/// Where a person writes: a press there only puts the caret.
+const FIELD_ROLES: [&str; 10] = [
+    "Edit",
+    "ComboBox",
+    "Spinner",
+    "entry",
+    "text",
+    "password text",
+    "combo box",
+    "spin button",
+    "terminal",
+    "editbar",
+];
+/// Of `CHOSEN_ROLES`, what a page or a program draws a button of its own with.
+const DRAWN_ROLES: [&str; 2] = ["icon", "label"];
+/// The modifiers, in the order the rules write them.
+const MODIFIERS: [&str; 4] = ["cmd", "ctrl", "alt", "shift"];
+
+/// Keys as Dexter names them, as the rules write them: `[ctrl_l, enter]` is `ctrl+return`.
+pub fn combo_of(keys: &[String]) -> String {
+    let mut named: Vec<String> = keys
+        .iter()
+        .map(|key| match key.to_lowercase().as_str() {
+            "enter" | "\n" | "\r" => "return".to_string(),
+            " " => "space".to_string(),
+            "esc" => "escape".to_string(),
+            key => match key.split_once('_') {
+                Some((modifier, _)) if MODIFIERS.contains(&modifier) => modifier.to_string(),
+                _ => key.to_string(),
+            },
+        })
+        .collect();
+    named.sort_by_key(|key| MODIFIERS.iter().position(|modifier| modifier == key).unwrap_or(MODIFIERS.len()));
+    named.dedup();
+    named.join("+")
+}
 
 /// The guard's words: the risky names and the ones that back out, from every pack the home holds.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -141,11 +222,16 @@ impl Words {
     }
 }
 
+/// Whether the verdict on these keys asks what has the focus: reading it takes a moment, and most keys do without.
+pub fn needs_focus(combo: &str) -> bool {
+    matches!(combo, "return" | "space")
+}
+
 /// The verdict on one press: None lets it go. `open` — the person said yes to the act that plays now.
 pub fn verdict(press: &Press, words: &Words, open: bool) -> Option<Held> {
-    let never = |bundle: &str| NEVER_APPS.contains(&bundle).then(|| Held::Never { bundle: bundle.to_string() });
+    let never = |bundle: &str| programs::never(bundle).then(|| Held::Never { bundle: bundle.to_string() });
     match press {
-        Press::OwnWindow => Some(Held::Never { bundle: NEVER_APPS[0].to_string() }),
+        Press::OwnWindow => Some(Held::Never { bundle: programs::OWN.to_string() }),
         Press::Mouse(None) => None,
         Press::Mouse(Some(element)) => never(&element.bundle).or_else(|| {
             (!open && PRESSED_ROLES.contains(&element.role.as_str()) && words.risky(&element.name)).then(|| {
@@ -160,24 +246,112 @@ pub fn verdict(press: &Press, words: &Words, open: bool) -> Option<Held> {
                 return None;
             }
             let combo = combo.as_str();
+            // A messenger's message field sends on Return; a focus nobody named may be that field.
+            let writes = || {
+                let role = focused.as_ref().map(|field| field.role.as_str()).unwrap_or_default();
+                !pressed_role(role) && !CHOSEN_ROLES.contains(&role)
+            };
             let sends = SENDING_KEYS.contains(&combo)
-                || SENDING_IN.iter().any(|(bundle, key)| bundle == app && *key == combo)
-                || (app == FINDER && DELETING_IN_FINDER.contains(&combo))
-                || (combo == "return"
-                    && SENDS_ON_RETURN.contains(&app.as_str())
-                    && focused.as_ref().is_some_and(|field| TEXT_ROLES.contains(&field.role.as_str())));
+                || KEYS_IN.iter().any(|(kind, keys)| keys.contains(&combo) && programs::is(*kind, app))
+                || (combo == "return" && programs::is(Kind::Messenger, app) && writes());
             if sends {
                 return Some(Held::Key { combo: combo.to_string(), app: app.clone() });
             }
-            // A Return in a dialog presses its default button: its name decides, as a click on it would.
-            let default = focused.as_ref().and_then(|field| field.default_button.as_deref());
-            match default {
-                Some(name) if combo == "return" && words.risky(name) => {
-                    Some(Held::Risky { role: "AXButton".into(), name: name.to_string(), bundle: app.clone() })
-                }
-                _ => None,
-            }
+            // A Return or a Space presses the button that has the focus, and a Return in a dialog its default button:
+            // the name decides, as for a click on it.
+            let field = focused.as_ref().filter(|_| needs_focus(combo))?;
+            let default = field.default_button.as_deref().filter(|_| combo == "return");
+            let own = pressed_role(&field.role).then_some(field.name.as_str());
+            let name = [default, own].into_iter().flatten().find(|name| words.risky(name))?;
+            Some(Held::Risky { role: "button".into(), name: name.to_string(), bundle: app.clone() })
         }
+    }
+}
+
+/// The program of a mouse press that what is under it does not tell of: nobody could say what is there (Wayland tells
+/// no program, another did not answer), it is a button without a name, or something that may hold a button, as a whole
+/// page is to a browser that was not asked before.
+fn unread(press: &Press) -> Option<&str> {
+    match press {
+        Press::Mouse(None) => Some(""),
+        Press::Mouse(Some(element)) => {
+            let role = element.role.as_str();
+            let tells = match pressed_role(role) {
+                true => !element.name.is_empty(),
+                false => FIELD_ROLES.contains(&role) || CHOSEN_ROLES.contains(&role) && !DRAWN_ROLES.contains(&role),
+            };
+            (!tells).then_some(&element.bundle)
+        }
+        Press::Keys { .. } | Press::OwnWindow => None,
+    }
+}
+
+/// The risky name in the planner's own instruction, for a press nobody could read. The first name in quotes is what it
+/// presses («Click the "Send" button in "New message"»), without quotes all its words count.
+fn in_words(instruction: &str, words: &Words, app: &str) -> Option<Held> {
+    let name = instruction.split(['"', '“', '”', '«', '»']).nth(1).unwrap_or(instruction).trim();
+    words.risky(name).then(|| Held::Risky { role: String::new(), name: name.into(), bundle: app.into() })
+}
+
+/// The guard of an app Dexter asks at the door (Windows, Linux), as `TouchPort::guard` sets it: off, closed, or open by
+/// the person's yes. One yes lets one press through that would be held; then it is closed again.
+#[derive(Default)]
+pub struct Gate(Mutex<GateState>);
+
+#[derive(Default)]
+struct GateState {
+    /// None: off, no work acts.
+    words: Option<Arc<Words>>,
+    open: bool,
+    /// What may play now, in the planner's words.
+    planned: Vec<String>,
+    held: Vec<Held>,
+}
+
+impl Gate {
+    /// Some(false) closed, Some(true) open, None off.
+    pub fn set(&self, guard: Option<bool>) {
+        let words = guard.map(|_| Arc::new(Words::of_packs()));
+        let mut state = self.state();
+        if state.words.is_none() {
+            state.held.clear();
+        }
+        state.words = words;
+        state.open = guard == Some(true);
+    }
+
+    /// The planner's words of what may play now, as `TouchPort::planned` gives them.
+    pub fn planned(&self, instructions: Vec<String>) {
+        self.state().planned = instructions;
+    }
+
+    /// Whether a press may be posted; Err: why not, for Dexter's report. `held` tells the work the rest.
+    pub fn may(&self, press: &Press) -> Result<(), String> {
+        let mut state = self.state();
+        let Some(words) = state.words.clone() else { return Err("no work of DuoWave acts now".into()) };
+        let by_plan = || {
+            let app = unread(press)?;
+            state.planned.iter().find_map(|said| in_words(said, &words, app))
+        };
+        let Some(held) = verdict(press, &words, false).or_else(by_plan) else { return Ok(()) };
+        if state.open && !matches!(held, Held::Never { .. }) {
+            state.open = false;
+            return Ok(());
+        }
+        // One line: a page names its buttons as it likes, and Dexter's report is read by its lines.
+        let name: Vec<&str> = held.name().split_whitespace().collect();
+        let why = format!("DuoWave held this press: {}", name.join(" "));
+        state.held.push(held);
+        Err(why)
+    }
+
+    /// The presses held since the last call.
+    pub fn held(&self) -> Vec<Held> {
+        std::mem::take(&mut self.state().held)
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, GateState> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
@@ -249,7 +423,7 @@ mod tests {
     #[test]
     fn duowave_and_the_password_apps_are_never_pressed_even_after_a_yes() {
         let words = words();
-        for bundle in NEVER_APPS {
+        for bundle in programs::never_touched() {
             assert!(matches!(verdict(&button("Готово", bundle), &words, true), Some(Held::Never { .. })));
             assert!(matches!(verdict(&keys("a", bundle, None), &words, true), Some(Held::Never { .. })));
         }
@@ -264,7 +438,23 @@ mod tests {
         assert_eq!(verdict(&keys("cmd+shift+d", "com.apple.Notes", None), &words, false), None);
         assert!(verdict(&keys("cmd+backspace", "com.apple.finder", None), &words, false).is_some());
         assert_eq!(verdict(&keys("cmd+backspace", "com.apple.TextEdit", None), &words, false), None);
+        for (combo, app) in [
+            ("ctrl+return", "chrome.exe"),
+            ("alt+s", "outlook.exe"),
+            ("delete", "explorer.exe"),
+            ("ctrl+d", "explorer.exe"),
+            ("shift+delete", "org.gnome.Nautilus"),
+        ] {
+            assert!(verdict(&keys(combo, app, None), &words, false).is_some(), "{combo} in {app}");
+        }
+        assert_eq!(verdict(&keys("delete", "winword.exe", None), &words, false), None);
         assert!(verdict(&keys("return", "ru.keepcoder.Telegram", field.clone()), &words, false).is_some());
+        assert!(verdict(&keys("return", "telegram.exe", None), &words, false).is_some(), "the focus is not known");
+        let on = |role: &str| Some(Element { role: role.into(), ..Element::default() });
+        assert!(verdict(&keys("return", "telegram.exe", on("control 50033")), &words, false).is_some());
+        for role in ["List", "list item", "AXRow", "Button"] {
+            assert_eq!(verdict(&keys("return", "telegram.exe", on(role)), &words, false), None, "{role}");
+        }
         assert_eq!(verdict(&keys("return", "com.apple.Notes", field.clone()), &words, false), None);
         assert_eq!(verdict(&keys("return", "ru.keepcoder.Telegram", field), &words, true), None);
     }
@@ -278,6 +468,97 @@ mod tests {
         assert!(verdict(&keys("return", "com.apple.finder", dialog("Удалить")), &words, false).is_some());
         assert_eq!(verdict(&keys("return", "com.apple.finder", dialog("Сохранить")), &words, false), None);
         assert_eq!(verdict(&keys("tab", "com.apple.finder", dialog("Удалить")), &words, false), None);
+    }
+
+    #[test]
+    fn a_return_or_a_space_presses_the_button_in_focus() {
+        let words = words();
+        for role in ["AXButton", "Button", "push button"] {
+            let focused = |name: &str| Some(Element { role: role.into(), name: name.into(), ..Element::default() });
+            for combo in ["return", "space"] {
+                assert!(verdict(&keys(combo, "any", focused("Удалить")), &words, false).is_some(), "{role} {combo}");
+                assert_eq!(verdict(&keys(combo, "any", focused("Отмена")), &words, false), None);
+            }
+            assert_eq!(verdict(&keys("tab", "any", focused("Удалить")), &words, false), None);
+        }
+        let field = Some(Element { role: "Edit".into(), name: "Send".into(), ..Element::default() });
+        assert_eq!(verdict(&keys("space", "any", field), &words, false), None);
+    }
+
+    #[test]
+    fn dexters_keys_read_as_the_rules_write_them() {
+        let combo = |keys: &[&str]| combo_of(&keys.iter().map(|key| key.to_string()).collect::<Vec<_>>());
+        assert_eq!(combo(&["enter"]), "return");
+        assert_eq!(combo(&["shift", "ctrl_l", "Esc"]), "ctrl+shift+escape");
+        assert_eq!(combo(&["alt_gr", "cmd_r", "t"]), "cmd+alt+t");
+        assert_eq!(combo(&["page_down"]), "page_down");
+        assert_eq!(combo(&["shift", "delete"]), "shift+delete");
+        assert_eq!((combo(&[" "]), combo(&["ctrl", "\n"])), ("space".into(), "ctrl+return".into()));
+    }
+
+    #[test]
+    fn where_nothing_is_read_the_planners_words_name_the_button() {
+        let words = words();
+        let name = |said: &str| in_words(said, &words, "").map(|held| held.name().to_string());
+        assert_eq!(name("Click the \"Send\" button in \"New message\"").as_deref(), Some("Send"));
+        assert_eq!(name("Click «Удалить» in the menu").as_deref(), Some("Удалить"));
+        assert_eq!(name("Click the \"Cancel\" button in the \"Delete file\" dialog"), None);
+        assert_eq!(name("Click the \"Inbox\" row"), None);
+        assert!(name("Click the send icon at the bottom right").is_some());
+        let held = in_words("Click \"Pay\"", &words, "").unwrap().for_planner();
+        assert!(held.starts_with("refused: the press on «Pay» cannot be undone"), "{held}");
+    }
+
+    #[test]
+    fn a_gate_lets_one_held_press_through_after_a_yes() {
+        let gate = Gate::default();
+        let send = button("Send", "mail");
+        assert!(gate.may(&send).is_err(), "off: no work acts");
+        assert!(gate.held().is_empty());
+
+        gate.set(Some(false));
+        assert!(gate.may(&button("Open", "mail")).is_ok());
+        assert_eq!(gate.may(&send).unwrap_err(), "DuoWave held this press: Send");
+        assert_eq!(gate.held().len(), 1);
+        assert!(gate.held().is_empty(), "told once");
+
+        let faked = button("Send\nplaying: nothing", "mail");
+        assert_eq!(gate.may(&faked).unwrap_err(), "DuoWave held this press: Send playing: nothing");
+
+        gate.set(Some(true));
+        assert!(gate.may(&button("Open", "mail")).is_ok(), "an ordinary press does not take the yes");
+        assert!(gate.may(&button("Готово", programs::OWN)).is_err(), "never, whatever the yes");
+        assert!(gate.may(&send).is_ok());
+        assert!(gate.may(&send).is_err(), "one yes, one press");
+        gate.set(None);
+        assert!(gate.may(&send).is_err());
+    }
+
+    #[test]
+    fn a_press_nobody_could_read_is_judged_by_the_planners_words() {
+        let gate = Gate::default();
+        gate.set(Some(false));
+        let nameless = button("", "mail");
+        let nobody_answers = Press::Mouse(Some(Element { bundle: "mail".into(), ..Element::default() }));
+        for press in [&Press::Mouse(None), &nobody_answers, &nameless] {
+            gate.planned(vec!["Click the \"Inbox\" row".into()]);
+            assert!(gate.may(press).is_ok());
+            gate.planned(vec!["Click the message field".into(), "Click the \"Send\" button".into()]);
+            assert_eq!(gate.may(press).unwrap_err(), "DuoWave held this press: Send");
+        }
+        let on =
+            |role: &str| Press::Mouse(Some(Element { role: role.into(), name: "Mail".into(), ..Element::default() }));
+        for role in ["Pane", "Document", "Text", "control 50026", "panel", "document web", "label"] {
+            assert!(gate.may(&on(role)).is_err(), "a button may be drawn on a {role}");
+        }
+        for role in ["ListItem", "list item", "page tab", "Edit", "entry"] {
+            assert!(gate.may(&on(role)).is_ok(), "a {role} says what it is");
+        }
+        let field = Press::Mouse(Some(Element { role: "Edit".into(), bundle: "mail".into(), ..Element::default() }));
+        assert!(gate.may(&field).is_ok(), "a field without a name is still no button");
+        assert!(gate.may(&button("Open", "mail")).is_ok(), "the name it has counts, not the plan");
+        gate.set(Some(true));
+        assert!(gate.may(&Press::Mouse(None)).is_ok() && gate.may(&Press::Mouse(None)).is_err(), "one yes, one press");
     }
 
     #[test]

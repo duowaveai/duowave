@@ -34,7 +34,6 @@ const en: Translation<typeof ru> = {
     stationNow: (now: string) => `The speaker is being set up: ${now}. What you choose here moves along with DuoWave.`,
     stationStuck: 'The speaker is taking longer than usual to answer — see what is up on the “Speaker” step.',
     toSpeaker: 'To the “Speaker” step',
-    aliceListen: 'This is the speaker’s own voice: say “Hello” to it.',
     installing: (how: string) => `installing · ${how}`,
     installingSteps: (done: number, total: number) => `${done} of ${total}`,
     installingFace: 'Installing — tap to see how it goes',

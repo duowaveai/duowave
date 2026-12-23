@@ -1121,6 +1121,51 @@ mod tests {
         assert_eq!(result.get("open"), Some(&Value::Bool(true)));
     }
 
+    /// A voice program by its folder: it watches its input as the gateway starts it, then loads a library.
+    const WATCHED: [(&str, &str, i32); 2] = [
+        ("clone-server", "from voicelab.limits import die_with_stdin\ndie_with_stdin()", 3),
+        (
+            "tts-server",
+            "import threading, server\n\
+             watch = threading.Thread(target=server.exit_with_parent, args=(server.Engines([]),), daemon=True)\n\
+             watch.start()",
+            0,
+        ),
+    ];
+
+    /// The voice programs end with their input, and their libraries load while they watch it: on Windows a read of it
+    /// would hold those up. Only where python3 has numpy, as on trial-app.yml's Windows.
+    #[tokio::test]
+    async fn the_voice_programs_load_their_libraries_and_end_with_their_input() {
+        use tokio::io::{AsyncBufReadExt as _, BufReader};
+        let within = |seconds| Duration::from_secs(seconds);
+        for (folder, watch, code) in WATCHED {
+            let program = format!("{watch}\nimport time, numpy\nprint('up', flush=True)\ntime.sleep(60)");
+            let started = tokio::process::Command::new("python3")
+                .args(["-c", &program])
+                .env("PYTHONPATH", std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(folder))
+                .env("PYTHONDONTWRITEBYTECODE", "1")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .kill_on_drop(true)
+                .spawn();
+            let mut child = match started {
+                Ok(child) => child,
+                Err(error) => return eprintln!("no python3 here, the voice programs did not run: {error}"),
+            };
+            let input = child.stdin.take();
+            let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+            let up = tokio::time::timeout(within(60), lines.next_line()).await.expect("it loads").unwrap();
+            if up.is_none() {
+                return eprintln!("python3 here has no numpy, the voice programs did not run");
+            }
+            assert!(child.try_wait().unwrap().is_none(), "{folder}: it runs while its input is open");
+            drop(input);
+            let ended = tokio::time::timeout(within(10), child.wait()).await.expect("it ends with its input");
+            assert_eq!(ended.unwrap().code(), Some(code), "{folder}");
+        }
+    }
+
     #[tokio::test]
     async fn keeps_the_work_a_program_reported_done_even_if_it_fell_over_on_its_way_out_06_11_exit_134_after_the_voice()
     {

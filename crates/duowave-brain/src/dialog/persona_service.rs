@@ -1,4 +1,4 @@
-//! Характер, которым Алиса отвечает. Карточки живут в базе — сеются из встроенных при старте, upsert по id, без
+//! Характер, которым отвечает помощник. Карточки живут в базе — сеются из встроенных при старте, upsert по id, без
 //! дублей — и выбор ссылается на них по id. Текст хранится рядом: применяется то, что сказано, а не что в карточке
 //! сейчас (карточку могли обновить). Читается на каждый вопрос — смена без рестарта. Приоритет: характер из пульта,
 //! затем DIALOG_SYSTEM_PROMPT_FILE (полный промт, прежний механизм из env), затем стандартный. Правила речи шлюз
@@ -12,9 +12,10 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::system_prompt::{
-    alice_positions, alice_text, alice_tones, build_character_prompt, build_computer_prompt, build_system_prompt,
-    computer_lang, computer_preset, computer_text, computer_tones, is_legacy_text, is_package_character, legacy,
-    load_system_prompt, persona_presets, Channel, Legacy, PersonaPreset, SystemPrompt, ALICE, DEFAULT_PERSONA,
+    alice_positions, alice_text, alice_text_before, alice_tones, build_character_prompt, build_computer_prompt,
+    build_system_prompt, computer_lang, computer_preset, computer_text, computer_tones, is_legacy_text,
+    is_package_character, legacy, load_system_prompt, persona_presets, Channel, Legacy, PersonaPreset, SystemPrompt,
+    ALICE, DEFAULT_PERSONA,
 };
 use crate::config::DialogConfig;
 use crate::core::events::{Actor, EventBus, GatewayEvent};
@@ -41,7 +42,7 @@ pub enum PersonaSource {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PersonaView {
-    /// Текст, которым Алиса отвечает сейчас (стандартный, если пульт ничего не выбирал).
+    /// Текст, которым помощник отвечает сейчас (стандартный, если пульт ничего не выбирал).
     pub persona: String,
     /// id карточки, чей текст говорит; null — свой характер.
     pub active_preset: Option<String>,
@@ -85,7 +86,7 @@ impl PersonaService {
                     params![preset.id, preset.title, preset.description, preset.badge, preset.text, at],
                 )?;
             }
-            // The cards of before (Стандартная, Ироничная, …) are Alisa's positions now: their rows go; a package's stay.
+            // The cards of before (Стандартная, Ироничная, …) are ДиВи's positions now: their rows go; a package's stay.
             let ids: Vec<String> = persona_presets().into_iter().map(|preset| preset.id).collect();
             let mut statement = t.prepare("SELECT id FROM characters WHERE package IS NULL")?;
             let stale: Vec<String> = statement
@@ -106,11 +107,7 @@ impl PersonaService {
     /// а без него — файл из env или встроенный.
     pub fn system_prompt(&self, user_id: Option<&str>) -> SystemPrompt {
         match self.stored(user_id) {
-            // A package's character is not Alisa: the gateway tells it the word that wakes the station.
-            Some(persona) if persona.preset_id.as_deref().is_some_and(is_package_character) => {
-                SystemPrompt { text: build_character_prompt(&persona.text), problem: None }
-            }
-            Some(persona) => SystemPrompt { text: build_system_prompt(&persona.text), problem: None },
+            Some(persona) => SystemPrompt { text: station_prompt(&persona), problem: None },
             None => load_system_prompt(self.system_prompt_file.as_deref()),
         }
     }
@@ -145,30 +142,26 @@ impl PersonaService {
     /// — «Бублик» in the nursery —, else the home's. The memory and the people stay the home's either way.
     pub fn system_prompt_in(&self, device: Option<&str>, channel: Channel) -> SystemPrompt {
         let room = device.and_then(|device| self.settings.get(&ROOMS, None)?.remove(device)?.persona);
-        let Some(persona) = room else { return self.system_prompt_for(None, channel) };
-        let text = if persona.preset_id.as_deref().is_some_and(is_package_character) {
-            if channel == Channel::Station {
-                build_character_prompt(&persona.text)
-            } else {
-                build_computer_prompt(&persona.text)
+        let Some(persona) = room.map(upgrade) else { return self.system_prompt_for(None, channel) };
+        let text = match channel {
+            Channel::Station => station_prompt(&persona),
+            Channel::Computer if built_in_as_given(&persona) => {
+                build_computer_prompt(&computer_text(self.lang(), persona.tones.as_ref()))
             }
-        } else if channel == Channel::Station {
-            build_system_prompt(&persona.text)
-        } else {
-            build_computer_prompt(&persona.text)
+            Channel::Computer => build_computer_prompt(&persona.text),
         };
         SystemPrompt { text, problem: None }
     }
 
-    /// Whether the household talks by the computer's microphone: the built-in character then goes by that talk's name
-    /// in the panel too.
+    /// Whether the household talks by the computer's microphone: the panel then shows the built-in character's text of
+    /// that talk.
     fn on_computer(&self) -> bool {
         crate::talk::input::on_computer(&self.settings)
     }
 
     /// Whether the built-in character is shown as the talk without a station gives it, in the household's language: on
     /// a computer, and in every home whose language is not Russian (a server hub, a home that talks by text). Only a
-    /// Russian home on a station keeps the station's «Алиса».
+    /// Russian home on a station has the station's text.
     fn ours(&self) -> bool {
         self.on_computer() || self.lang() != Lang::Ru
     }
@@ -187,7 +180,7 @@ impl PersonaService {
         }
     }
 
-    /// A card as the panel shows it now: the built-in one under the name of the talk without a station while the
+    /// A card as the panel shows it now: the built-in one with the text of the talk without a station while the
     /// microphone is chosen.
     pub fn shown(&self, preset: PersonaPreset) -> PersonaPreset {
         if preset.id == ALICE && self.ours() {
@@ -202,19 +195,14 @@ impl PersonaService {
     /// пропадает, когда пакет персонажа обновится.
     pub fn set(&self, body: &Map<String, Value>, actor: Option<Actor>) -> Result<(), ApiError> {
         if let Some(preset_id) = body.get("presetId").and_then(Value::as_str) {
-            // A card of before (an older panel, the dashboard's list): Alisa in its positions, or where it went.
-            match legacy(Some(preset_id), "") {
-                Some(Legacy::Alice(tones)) if !body.contains_key("text") => {
+            // A card of before (an older panel, the dashboard's list): the built-in character in its positions.
+            if let Some(Legacy::Alice(tones)) = legacy(Some(preset_id), "") {
+                if !body.contains_key("text") {
                     return self.save(alice(Some(&tones)), actor);
                 }
-                // The one card replaced: the butler, by «Артур» of the catalog (its id says nothing to people).
-                Some(Legacy::Replaced(_)) => {
-                    return Err(ApiError::bad_request(crate::tr!(services::butler_was_replaced)));
-                }
-                _ => {}
             }
             if preset_id == ALICE && !body.contains_key("text") {
-                // Alisa again: in the positions she had, the default ones the first time.
+                // ДиВи again: in the positions she had, the default ones the first time.
                 let before = self.stored(None).filter(|stored| stored.preset_id.as_deref() == Some(ALICE));
                 return self.save(alice(before.as_ref().and_then(|before| before.tones.as_ref())), actor);
             }
@@ -238,8 +226,7 @@ impl PersonaService {
                 return Err(ApiError::bad_request(crate::tr!(services::too_long_up, max = MAX_EDITED)));
             }
             // The same card as before keeps the text it gave then and its tones: what an edit is measured against.
-            let before =
-                self.settings.get(&PERSONA, None).filter(|stored| stored.preset_id.as_deref() == Some(preset_id));
+            let before = self.stored(None).filter(|stored| stored.preset_id.as_deref() == Some(preset_id));
             let (base, tones) = match before {
                 Some(before) => (before.base.or(Some(preset.text)), before.tones),
                 None => (Some(preset.text), None),
@@ -332,14 +319,21 @@ impl PersonaService {
     fn stored(&self, user_id: Option<&str>) -> Option<Persona> {
         self.settings.get(&PERSONA, user_id).map(upgrade)
     }
+}
 
-    /// The catalog's character that took the place of the card chosen before (the butler → Артур), if it did.
-    pub fn replaced_by(&self) -> Option<&'static str> {
-        let stored = self.settings.get(&PERSONA, None)?;
-        match legacy(stored.preset_id.as_deref(), &stored.text) {
-            Some(Legacy::Replaced(package)) => Some(package),
-            _ => None,
-        }
+/// A choice's prompt on a station. A character is told the word that wakes the station is not its name — a package's,
+/// and the built-in one; not where its owner's edit calls it by that very word («Ты — Алиса, но строже»), nor in a text
+/// of the owner's own: those are said as written.
+fn station_prompt(persona: &Persona) -> String {
+    let named = match persona.preset_id.as_deref() {
+        Some(ALICE) => !persona.text.contains(crate::talk::origin::STATION_WORD),
+        Some(id) => is_package_character(id),
+        None => false,
+    };
+    if named {
+        build_character_prompt(&persona.text)
+    } else {
+        build_system_prompt(&persona.text)
     }
 }
 
@@ -348,19 +342,35 @@ fn built_in_as_given(persona: &Persona) -> bool {
     persona.preset_id.as_deref() == Some(ALICE) && persona.text == alice_text(persona.tones.as_ref())
 }
 
-/// Alisa in these positions: her text, kept as the measure of later edits, and the positions.
+/// ДиВи in these positions: her text, kept as the measure of later edits, and the positions.
 fn alice(tones: Option<&std::collections::BTreeMap<String, usize>>) -> Persona {
     let positions = alice_positions(tones);
     let text = alice_text(Some(&positions));
     Persona { preset_id: Some(ALICE.into()), text: text.clone(), base: Some(text), tones: Some(positions) }
 }
 
-/// A choice as it reads now. The cards of before (till 07.11.2026) are Alisa in some positions — an unedited text of
-/// theirs speaks as Alisa's text in them, an edited one stays as it was, edited; the butler's text stays one's own
-/// (its card is the catalog's Артур now). A choice without an id is a card when its text is the card's word for word.
+/// The built-in character as chosen while she was «Алиса» on a station (till 23.12.2026): her text as the regulators
+/// gave it is ДиВи's in the same positions; an owner's edit stays word for word, measured against today's text.
+fn renamed(stored: Persona) -> Persona {
+    let before = alice_text_before(stored.tones.as_ref());
+    if stored.text == before {
+        return alice(stored.tones.as_ref());
+    }
+    if stored.base.as_ref() == Some(&before) {
+        return Persona { base: Some(alice_text(stored.tones.as_ref())), ..stored };
+    }
+    stored
+}
+
+/// A choice as it reads now. The cards of before (till 07.11.2026) are ДиВи in some positions — an unedited text of
+/// theirs speaks as her text in them, an edited one stays as it was, edited; the butler's text stays one's own. A
+/// choice without an id is a card when its text is the card's word for word.
 fn upgrade(stored: Persona) -> Persona {
     let id = stored.preset_id.as_deref().filter(|id| !id.is_empty());
-    if id.is_some_and(|id| id == ALICE || is_package_character(id)) {
+    if id == Some(ALICE) {
+        return renamed(stored);
+    }
+    if id.is_some_and(is_package_character) {
         return stored;
     }
     match legacy(id, &stored.text) {
@@ -371,7 +381,7 @@ fn upgrade(stored: Persona) -> Persona {
             }
             chosen
         }
-        Some(Legacy::Replaced(_)) => Persona::plain(None, stored.text),
+        Some(Legacy::Own) => Persona::plain(None, stored.text),
         None if id.is_none() && stored.text == alice_text(None) => alice(None),
         None => stored,
     }
@@ -473,9 +483,9 @@ mod tests {
         personas.set(&body(json!({"presetId": "alice", "text": "Ты — Алиса, но строже."})), None).unwrap();
         assert!(personas.system_prompt_for(None, Channel::Computer).text.starts_with("Ты — Алиса, но строже."));
 
-        // The panel names the built-in character by the talk's name while the microphone is chosen — only then.
+        // One name on both; the panel shows the text of the talk while the microphone is chosen.
         personas.set(&body(json!({"presetId": "alice"})), None).unwrap();
-        assert_eq!(personas.view().unwrap().presets[0].title, "Алиса");
+        assert_eq!(personas.view().unwrap().presets[0].title, "ДиВи");
         talk_by(&personas, TalkInput::Computer);
         let view = personas.view().unwrap();
         assert_eq!((view.presets[0].id.as_str(), view.presets[0].title.as_str()), ("alice", "ДиВи"));
@@ -485,7 +495,55 @@ mod tests {
         assert_eq!(personas.chosen().unwrap().text, alice_text(personas.chosen().unwrap().tones.as_ref()));
         talk_by(&personas, TalkInput::Station);
         let back = personas.view().unwrap();
-        assert_eq!((back.presets[0].title.as_str(), back.persona.as_str()), ("Алиса", DEFAULT_PERSONA));
+        assert_eq!((back.presets[0].title.as_str(), back.persona.as_str()), ("ДиВи", DEFAULT_PERSONA));
+    }
+
+    /// Till 23.12.2026 the built-in character was «Алиса» on a station: her choices were stored with that text.
+    #[test]
+    fn a_choice_made_while_she_was_alisa_is_divi_now_and_an_edit_of_it_stays() {
+        let personas = service(None);
+        let warm = std::collections::BTreeMap::from([("warmth".to_string(), 2)]);
+        let positions = alice_positions(Some(&warm));
+        let before = alice_text_before(Some(&warm));
+        assert!(before.starts_with("Ты — Алиса, голосовой помощник") && before.contains("близкая подруга"));
+        let stored = |text: &str| Persona {
+            preset_id: Some(ALICE.into()),
+            text: text.into(),
+            base: Some(before.clone()),
+            tones: Some(positions.clone()),
+        };
+        personas.settings.set(&PERSONA, &stored(&before), None).unwrap();
+        let chosen = personas.chosen().unwrap();
+        assert_eq!(chosen.text, alice_text(Some(&warm)), "ДиВи in the same positions");
+        assert_eq!(chosen.base.as_ref(), Some(&chosen.text), "no edit of hers");
+        let station = personas.system_prompt(None).text;
+        assert!(station.starts_with(DEFAULT_PERSONA) && station.contains("Колонку будят словом «Алиса»"), "{station}");
+        assert!(personas.system_prompt_for(None, Channel::Computer).text.starts_with("Ты — ДиВи"));
+
+        // An owner's edit is said word for word: called «Алиса» there, she is not told it is no name of hers.
+        personas.settings.set(&PERSONA, &stored("Ты — Алиса, и говоришь стихами."), None).unwrap();
+        let chosen = personas.chosen().unwrap();
+        assert_eq!(chosen.text, "Ты — Алиса, и говоришь стихами.");
+        assert_eq!(chosen.base, Some(alice_text(Some(&warm))), "measured against today's text: nothing newer to offer");
+        assert!(personas.system_prompt(None).text.starts_with("Ты — Алиса, и говоришь стихами.\nКаждый ответ"));
+        personas.settings.set(&PERSONA, &stored("Ты — ДиВи, и говоришь стихами."), None).unwrap();
+        assert!(personas.system_prompt(None).text.starts_with("Ты — ДиВи, и говоришь стихами.\nКолонку будят словом"));
+
+        // A room that chose her before, by a station and by a computer.
+        personas.set(&body(json!({"text": "Ты — Артур, дворецкий."})), None).unwrap();
+        let room = crate::settings::definitions::RoomSetting {
+            character: Some(ALICE.into()),
+            persona: Some(stored(&before)),
+            ..Default::default()
+        };
+        personas
+            .settings
+            .set(&ROOMS, &std::collections::BTreeMap::from([("kitchen".to_string(), room)]), None)
+            .unwrap();
+        let kitchen = personas.system_prompt_in(Some("kitchen"), Channel::Station).text;
+        assert!(kitchen.starts_with(&alice_text(Some(&warm))), "{kitchen}");
+        let computer = personas.system_prompt_in(Some("kitchen"), Channel::Computer).text;
+        assert!(computer.starts_with("Ты — ДиВи, голосовой помощник на компьютере"), "{computer}");
     }
 
     #[test]
@@ -500,9 +558,9 @@ mod tests {
     }
 
     #[test]
-    fn seeds_alisa_once_drops_the_cards_of_before_and_speaks_her_until_one_is_chosen() {
+    fn seeds_divi_once_drops_the_cards_of_before_and_speaks_her_until_one_is_chosen() {
         let personas = service(None);
-        // A table from before Alisa had regulators: its cards go at the next seed, a package's character stays.
+        // A table from before she had regulators: its cards go at the next seed, a package's character stays.
         personas
             .db
             .with(|c| {
@@ -554,7 +612,7 @@ mod tests {
     }
 
     #[test]
-    fn takes_alisa_or_ones_own_text_and_says_what_it_cannot_take() {
+    fn takes_divi_or_ones_own_text_and_says_what_it_cannot_take() {
         let personas = service(None);
         let mut events = personas.events.subscribe();
         personas.set(&body(json!({"presetId": "alice"})), None).unwrap();
@@ -581,7 +639,7 @@ mod tests {
         let missing = personas.set(&body(json!({"presetId": "pirate"})), None).unwrap_err();
         assert_eq!(missing.message, "нет такой карточки характера: pirate");
         let butler = personas.set(&body(json!({"presetId": "butler"})), None).unwrap_err();
-        assert!(butler.message.starts_with("Мажордома заменил персонаж каталога «Артур»"), "{}", butler.message);
+        assert_eq!(butler.message, "нет такой карточки характера: butler", "no card any more");
         assert_eq!(
             personas.set(&body(json!({"text": "Коротко"})), None).unwrap_err().message,
             "Опишите характер хотя бы в паре слов."
@@ -595,7 +653,7 @@ mod tests {
         personas.set(&body(json!({"text": ""})), None).unwrap();
         assert_eq!(personas.view().unwrap().source, PersonaSource::Default, "empty goes back to the standard one");
 
-        // Alisa with the owner's edit: she stays chosen, the edit is what is said, her text with the tones its measure.
+        // ДиВи with the owner's edit: she stays chosen, the edit is what is said, her text with the tones its measure.
         personas.set(&body(json!({"presetId": "irony"})), None).unwrap();
         personas.set(&body(json!({"presetId": "alice", "text": "Ты — Алиса, и говоришь стихами."})), None).unwrap();
         let chosen = personas.chosen().unwrap();
@@ -604,13 +662,13 @@ mod tests {
         assert!(chosen.base.unwrap().contains("лёгкая ирония"));
         assert_eq!(chosen.tones.unwrap()["irony"], 2, "the positions stay with the edit");
         assert!(personas.system_prompt(None).text.starts_with("Ты — Алиса, и говоришь стихами.\nКаждый ответ"));
-        // Alisa chosen again keeps her positions.
+        // Chosen again, she keeps her positions.
         personas.set(&body(json!({"presetId": "alice"})), None).unwrap();
         assert!(personas.chosen().unwrap().text.contains("лёгкая ирония"));
     }
 
     #[test]
-    fn reads_a_choice_of_before_as_alisa_and_the_butlers_as_ones_own_text() {
+    fn reads_a_choice_of_before_as_divi_and_the_butlers_as_ones_own_text() {
         let personas = service(None);
         let keep = |preset_id: Option<&str>, text: &str| {
             let stored = Persona::plain(preset_id.map(str::to_string), text.to_string());
@@ -625,7 +683,6 @@ mod tests {
         );
         assert_eq!(chosen.base.as_ref(), Some(&chosen.text), "an unedited card of before is not an edit");
         assert!(chosen.text.starts_with(DEFAULT_PERSONA) && chosen.text.contains("близкая подруга"));
-        assert_eq!(personas.replaced_by(), None);
 
         keep(Some("business"), "Ты — Алиса, деловая, но со своими словами.");
         let chosen = personas.chosen().unwrap();
@@ -637,7 +694,6 @@ mod tests {
         keep(Some("butler"), &butler);
         let chosen = personas.chosen().unwrap();
         assert_eq!((chosen.preset_id, chosen.text.as_str()), (None, butler.as_str()), "the butler's text speaks on");
-        assert_eq!(personas.replaced_by(), Some("p-6dbdfc39330b"), "«Артур» of the catalog");
         assert!(personas.system_prompt(None).text.starts_with("Ты — Артур, мажордом"));
     }
 

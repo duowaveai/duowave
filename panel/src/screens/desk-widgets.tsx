@@ -360,7 +360,7 @@ export function Watch({ onOpen, opened = false }: { onOpen?: () => void; opened?
             {/* Обновление идёт в фоне: что с ним — из размещения компьютера, а не из ответа на нажатие. */}
             {updating ? (
                 <p class="w-cap m-0" role="status">
-                    {tr.desk.stationUpdating}
+                    {station.live.updateNote ?? tr.desk.stationUpdating}
                 </p>
             ) : station.live.updateError ? (
                 <p class="w-cap c-pill-yandex-fg m-0" role="status">

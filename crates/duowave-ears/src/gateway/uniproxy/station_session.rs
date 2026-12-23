@@ -69,9 +69,7 @@ use crate::dialog::{
     with_error_phrase, AnsweredBy, DialogContext, DialogService, PhraseStream, ToolBox, ToolOutcome, LOOKUP_FILLER,
 };
 use crate::ear::mode::ModeService;
-use crate::gateway::observability::session_recorder::{
-    clock_tag, EventDirection, SessionEventRecord, SessionJournal, SessionRecorder,
-};
+use crate::gateway::observability::session_recorder::{clock_tag, EventDirection, SessionJournal, SessionRecorder};
 use crate::gateway::protocol::aapi_codec::AapiCodec;
 use crate::gateway::protocol::ids::{new_message_id, new_session_id};
 use crate::gateway::protocol::proto_edit::{
@@ -874,7 +872,7 @@ pub struct StationSession {
     pub deps: Arc<SessionDeps>,
     outbox: Arc<Outbox>,
     /// A leaf lock (see SessionJournal): anything may journal under its own lock.
-    journal: SessionJournal,
+    journal: Arc<SessionJournal>,
     next_stream_id: AtomicU32,
     next_serial: AtomicU64,
     inner: Mutex<Inner>,
@@ -987,7 +985,7 @@ impl StationSession {
         let connected_at = now_iso();
         let device_tag = device_tag_of(&handshake.headers, deps.config.recorder.redact);
         let recorder = SessionRecorder::new(&deps.config.recorder, &id, &device_tag, &connected_at);
-        let journal = SessionJournal::new(recorder, deps.config.session_events_limit);
+        let journal = Arc::new(SessionJournal::new(recorder, deps.config.session_events_limit));
         let host = handshake
             .headers
             .get("host")
@@ -1139,8 +1137,8 @@ impl StationSession {
         self.lock().yandex.as_ref().is_some_and(|yandex| yandex.connected())
     }
 
-    pub fn recent_events(&self, limit: usize) -> Vec<SessionEventRecord> {
-        self.journal.recent(limit)
+    pub fn journal(&self) -> Arc<SessionJournal> {
+        self.journal.clone()
     }
 
     /// Speaks on the station without a question (the debug API, our reminders, a call announced), with recorded

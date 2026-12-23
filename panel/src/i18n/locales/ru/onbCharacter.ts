@@ -33,7 +33,6 @@ export default {
     stationNow: (now: string) => `Колонка настраивается: ${now}. Выбранное здесь переедет вместе с DuoWave.`,
     stationStuck: 'Колонка долго не отвечает. Проверьте её на шаге «Колонка».',
     toSpeaker: 'К шагу «Колонка»',
-    aliceListen: 'Голос Алисы можно услышать только на колонке: скажите ей «Алиса, привет».',
     installing: (how: string) => `ставится · ${how}`,
     installingSteps: (done: number, total: number) => `${done} из ${total}`,
     installingFace: 'Ставлю. Нажмите, чтобы посмотреть ход',

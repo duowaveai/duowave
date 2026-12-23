@@ -68,9 +68,6 @@ const ur: PartialTranslation<typeof ru> = {
     catalogAllSub: 'ایپس کا کیٹلاگ کرداروں پر کھولیں۔',
     checking: 'جانچ جاری ہے…',
     checkNew: 'نئے چیک کریں',
-    majordomoReplaced:
-        'مجودومو کی جگہ اب کیٹلاگ کا کردار آرتھر لے لیتا ہے۔ جب تک آرتھر انسٹال نہ ہو، پرانا متن جواب دیتا ہے۔',
-    installArthur: 'آرتھر انسٹال کریں',
     onlyEditors: 'صرف وہی شخصیت بدلنے کا اختیار رکھنے والا کردار منتخب اور انسٹال کر سکتا ہے۔',
     afterInstall: 'انسٹال کے بعد کردار کھل جاتا ہے۔ آپ اسے منتخب کر کے اس کی آواز کا ماڈل انسٹال کر سکتے ہیں۔',
     notFoundTitle: 'کردار نہیں ملا',
@@ -158,8 +155,7 @@ const ur: PartialTranslation<typeof ru> = {
     appliesNext: 'اگلے سوال سے',
     apply: 'لاگو کریں',
     edit: 'ایڈٹ کریں',
-    ownDescriptionStation: 'اسپیکر آپ کو کن ہو کر جواب دیتا ہے: وہ کون ہے اور کیسے بولتا ہے۔',
-    ownDescriptionDevice: 'مددگار آپ کو کن ہو کر جواب دیتا ہے: وہ کون ہے اور کیسے بولتا ہے۔',
+    ownDescription: 'مددگار آپ کو کن ہو کر جواب دیتا ہے: وہ کون ہے اور کیسے بولتا ہے۔',
 };
 
 export default ur;

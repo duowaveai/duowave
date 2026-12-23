@@ -3,6 +3,8 @@
 #                    e2e tests
 #   rust-station     the gateway's build that runs on the station: static aarch64 musl through zig, its size, and
 #                    the computer's build carrying it (DUOWAVE_STATION_PAYLOAD)
+#   station-memory   that build on an aarch64 machine: its size, its memory, and an update put in by it, against
+#                    scripts/release/station-limits.json
 #   rust-windows     the gateway's unit and e2e tests on Windows
 #   desktop          the desktop app with the gateway inside (desktop/src-tauri): format, lints, tests
 #   panel            the panel's types, its checks without a browser (scripts/panel-check.ts) and build
@@ -125,8 +127,12 @@ jobs:
       # (scripts/release/station-script.sh): a pretend station and mirror in a folder, under busybox, no network.
       - name: The station's one-line install in a sandbox
         run: docker run --rm --network none -v "$PWD:/r:ro" busybox:1.36 sh /r/station-client/tests/station-install-check.sh /r
-      - name: shellcheck of the one-line install
-        run: shellcheck -s sh station-client/station.sh station-client/tests/station-install-check.sh scripts/release/station-script.sh
+      # The update of a station short of memory, its gateway stopped (station-client/update-stopped.sh): every way it can
+      # end, and the real gateway.sh with its safety net on the container's own /proc.
+      - name: The update with the gateway stopped in a sandbox
+        run: docker run --rm --network none -v "$PWD:/r:ro" busybox:1.36 sh /r/station-client/tests/update-stopped-check.sh /r
+      - name: shellcheck of the one-line install and the update with the gateway stopped
+        run: shellcheck -s sh station-client/station.sh station-client/update-stopped.sh station-client/tests/station-install-check.sh station-client/tests/update-stopped-check.sh scripts/release/station-script.sh scripts/release/station-memory.sh
       # The update feed's "What's new": CHANGELOG headlines, no Markdown (scripts/release/notes.mjs).
       - name: The update feed's notes
         run: node scripts/release/notes-check.mjs
@@ -190,6 +196,12 @@ jobs:
       - run: cargo install cargo-zigbuild --locked
       - run: cargo zigbuild -p duowave --profile station --target aarch64-unknown-linux-musl --no-default-features --features station
       - run: ls -l target/aarch64-unknown-linux-musl/station/duowave
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: station-program
+          path: target/aarch64-unknown-linux-musl/station/duowave
+          if-no-files-found: error
+          retention-days: 1
       # The computer's build carries the station's (crates/duowave-home/build.rs): built in, the program found inside.
       # The signature is a placeholder — the release signs; this checks the carrying.
       - name: The station's build inside the computer's
@@ -197,6 +209,25 @@ jobs:
           tar -czf duowave-station-aarch64.tar.gz -C target/aarch64-unknown-linux-musl/station duowave
           echo "untrusted comment: CI, not signed" > duowave-station-aarch64.tar.gz.sig
           DUOWAVE_STATION_PAYLOAD=$PWD/duowave-station-aarch64.tar.gz cargo test -p duowave-home --lib placement::payload
+
+  station-memory:
+    # What that build takes, on its own kind of processor: its size, the memory of an empty gateway and of the process
+    # that puts an update in, against scripts/release/station-limits.json; and an update put in by the very program.
+    needs: rust-station
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: station-program
+          path: station-program
+      - name: Memory, size and an update of itself
+        run: |
+          chmod +x station-program/duowave
+          scripts/release/station-memory.sh station-program/duowave
 
   rust-windows:
     # The gateway's tests on Windows, the same `cargo test` as on Linux: the code only Windows runs (the firewall's look

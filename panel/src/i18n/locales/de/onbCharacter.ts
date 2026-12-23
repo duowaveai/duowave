@@ -34,7 +34,6 @@ const words: PartialTranslation<typeof ru> = {
     stationNow: (now: string) => `Der Lautsprecher wird eingerichtet: ${now}. Was Sie hier wählen, zieht mit DuoWave mit um.`,
     stationStuck: 'Der Lautsprecher braucht länger als sonst zum Antworten — sehen Sie im Schritt „Lautsprecher“ nach, was los ist.',
     toSpeaker: 'Zum Schritt „Lautsprecher“',
-    aliceListen: 'Das ist die eigene Stimme des Lautsprechers: sagen Sie „Hallo“ zu ihm.',
     installing: (how: string) => `wird installiert · ${how}`,
     installingSteps: (done: number, total: number) => `${done} von ${total}`,
     installingFace: 'Wird installiert — tippen, um den Fortschritt zu sehen',

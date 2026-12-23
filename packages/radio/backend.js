@@ -460,10 +460,11 @@ async function catalogFind(query, limit, until, here = false) {
   return found;
 }
 
-// Станции, на которых колонка молчала или не смогла играть (этап 5а): помнятся неделю и уходят в конец выдачи — если
-// назвать такую станцию, она всё равно попробует включиться. Since 2.2.0 kept as {at, title} (the window names it);
+// Станции, на которых колонка молчала или не смогла играть (этап 5а): помнятся сутки и уходят в конец выдачи — если
+// назвать такую станцию, она всё равно попробует включиться. A day since 2.3.1, a week before: like a cache, a station
+// down for an hour is tried again the next day. Since 2.2.0 kept as {at, title} (the window names it);
 // before, as a number.
-const BROKEN_MS = 7 * 24 * 3600 * 1000;
+const BROKEN_MS = 24 * 3600 * 1000;
 
 function brokenAt(id) {
   const kept = host.kv.get(`broken:${id}`);
@@ -580,6 +581,25 @@ function stepStation(device, delta) {
   return { say: host.i18n.t(T, delta > 0 ? "last" : "first") };
 }
 
+// What plays in place of a silent station: one alike (a common tag) first, then the rest; silent ones not at all.
+function insteadOf(id) {
+  const list = knownList();
+  const silent = list.find((station) => station.id === id);
+  const near = (station) => (silent ? station.tags.filter((tag) => silent.tags.includes(tag)).length : 0);
+  return list.filter((station) => station.id !== id && !brokenAt(station.id) && !isOff(station.id))
+    .map((station, index) => [near(station), index, station])
+    .sort((a, b) => b[0] - a[0] || a[1] - b[1])
+    .map(([, , station]) => item(station));
+}
+
+// «Включи радио» with no name: the station known to begin with (the last one, the default one) and the rest after it.
+// Silent within the day — not tried again before its time: what plays in its place begins (23.12: the speaker waited
+// 10 s for the same dead station every time). The station itself stays the last or the default one.
+function beginWith(station) {
+  const instead = brokenAt(station.id) ? insteadOf(station.id) : [];
+  return instead.length > 0 ? [...instead, station] : [station, ...restOf(new Set([station.url]))];
+}
+
 // The popular list as the rest of a queue: switched-off ones out, silent ones at the end, in the person's order.
 const restOf = (skipUrls) => workingFirst(popularList().filter(notOff).map(item).filter((one) => !skipUrls.has(one.url)));
 
@@ -591,13 +611,13 @@ export async function playStation({ station, request } = {}) {
   let asked = String(station ?? "").trim();
   if (!asked) {
     const last = lastStation();
-    if (last && !isOff(last.id)) return { play: rememberQueue(device, [last, ...restOf(new Set([last.url]))]) };
+    if (last && !isOff(last.id)) return { play: rememberQueue(device, beginWith(last)) };
     // До 2.1.5 последняя станция хранилась названием: её ищут по нему один раз, дальше она хранится объектом.
     const named = host.kv.get("last");
     asked = typeof named === "string" ? named.trim() : "";
     if (!asked) {
       const chosen = defaultStation();
-      if (chosen && !isOff(chosen.id)) return { play: rememberQueue(device, [chosen, ...restOf(new Set([chosen.url]))]) };
+      if (chosen && !isOff(chosen.id)) return { play: rememberQueue(device, beginWith(chosen)) };
       const queue = rememberQueue(device, restOf(new Set()));
       return queue.length > 0 ? { play: queue } : null;
     }
@@ -656,13 +676,7 @@ export async function onPlayer({ name, payload }) {
   }
   if (name !== "player.silent" && name !== "player.failed") return null;
   host.kv.set(`broken:${id}`, { at: Date.now(), title: String(payload.item.title ?? id).slice(0, 120) });
-  const list = knownList();
-  const silent = list.find((station) => station.id === id);
-  const near = (station) => (silent ? station.tags.filter((tag) => silent.tags.includes(tag)).length : 0);
-  const next = list.filter((station) => station.id !== id && !brokenAt(station.id) && !isOff(station.id))
-    .map((station, index) => [near(station), index, station])
-    .sort((a, b) => b[0] - a[0] || a[1] - b[1])
-    .map(([, , station]) => item(station));
+  const next = insteadOf(id);
   console.warn(`«${payload.item.title}» не играет на колонке${payload.viaGateway ? " и через шлюз" : ""} — дальше ${next[0]?.title ?? "нечего"}`);
   return next.length > 0 ? { play: next } : null;
 }
@@ -793,7 +807,7 @@ function windowRow(station) {
   };
 }
 
-// Silent stations: the ones the speaker could not play this week, with their names.
+// Silent stations: the ones the speaker could not play in the last day, with their names.
 function silentStations() {
   const known = knownList();
   return host.kv.keys("broken:").map((key) => {

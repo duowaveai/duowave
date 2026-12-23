@@ -578,7 +578,8 @@ async fn open_asking(
     }
 }
 
-fn said_of(problem: &str) -> String {
+/// An SSH problem (`problem_of`) for people; anything else as it was said.
+pub(super) fn said_of(problem: &str) -> String {
     match problem {
         "auth-failed" => crate::tr!(placement::speaker_refused_ssh, wiki = WIKI),
         "host-key-changed" => crate::tr!(placement::speaker_s_key),

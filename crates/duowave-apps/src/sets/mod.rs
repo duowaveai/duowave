@@ -1109,7 +1109,8 @@ Notion |\n| Chat | `~~chat` | Slack |\n",
 
         // The descriptions fit the store; the whole one opens the text.
         assert_eq!(home.store.info("call-prep").unwrap().description, "Prepare for a sales call");
-        assert_eq!(home.store.info("brainstorm").unwrap().description, "Brainstorm a product idea");
+        let brainstorm = home.store.info("brainstorm").unwrap().description;
+        assert_eq!(brainstorm, "Brainstorm a product idea, problem space, or strategic…");
         let read = home.store.opened("call-prep", None).unwrap();
         assert!(read.contains("**When to use:** Prepare for a sales call - account context"), "{read}");
         let files = home.store.files("call-prep").unwrap();

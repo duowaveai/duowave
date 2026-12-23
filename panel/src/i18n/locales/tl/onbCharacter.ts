@@ -34,7 +34,6 @@ const tl: PartialTranslation<typeof ru> = {
     stationNow: (now: string) => `Sine-set up ang Speaker: ${now}. Lilipat din ang pinili mo rito kasama ng DuoWave.`,
     stationStuck: 'Matagal nang hindi sumasagot ang Speaker — tingnan kung ano ang problema sa hakbang na “Speaker”.',
     toSpeaker: 'Punta sa hakbang na “Speaker”',
-    aliceListen: 'Boses mismo ito ng Speaker: sabihan mo ito ng “Hello”.',
     installing: (how: string) => `ini-install · ${how}`,
     installingSteps: (done: number, total: number) => `${done} sa ${total}`,
     installingFace: 'Ini-install — i-tap para makita ang progress',

@@ -135,7 +135,8 @@ pub mod files {
 
 /// Programs this gateway starts.
 pub mod process {
-    use std::ffi::OsStr;
+    use std::ffi::{OsStr, OsString};
+    use std::path::Path;
 
     /// Windows: a program with no console of its own to show (CREATE_NO_WINDOW).
     #[cfg(windows)]
@@ -143,23 +144,55 @@ pub mod process {
 
     /// A program the gateway runs behind the scenes. The desktop app has no console on Windows, so a console program
     /// started plainly opens one of its own: a black window for every `reg`, `git` or `claude` (the feedback of 22.12:
-    /// they flashed all the time). Every start goes through here but the ones a person is meant to see; the test
-    /// `every_program_is_started_quietly` keeps it so.
+    /// they flashed all the time). On Linux it takes nothing of the AppImage the app may run from (`outside_image`).
+    /// Every start goes through here but the ones a person is meant to see; the test `every_program_is_started_quietly`
+    /// keeps it so.
     pub fn quiet(program: impl AsRef<OsStr>) -> tokio::process::Command {
-        #[cfg_attr(not(windows), allow(unused_mut))]
-        let mut command = tokio::process::Command::new(program);
-        #[cfg(windows)]
-        command.creation_flags(NO_WINDOW);
-        command
+        quiet_std(program).into()
     }
 
     /// `quiet` for a program waited for on this thread.
     pub fn quiet_std(program: impl AsRef<OsStr>) -> std::process::Command {
-        #[cfg_attr(not(windows), allow(unused_mut))]
         let mut command = std::process::Command::new(program);
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut command, NO_WINDOW);
+        if cfg!(target_os = "linux") {
+            for (name, value) in outside_image(std::env::vars_os(), std::env::var_os("APPDIR").as_deref()) {
+                match value {
+                    Some(value) => command.env(name, value),
+                    None => command.env_remove(name),
+                };
+            }
+        }
         command
+    }
+
+    /// What to change of the variables for a program started from inside an AppImage. The image's start sets the places
+    /// of the loader's, Python's, Perl's and GTK's own files to its folder (AppRun and its hooks), and another program
+    /// would look there: a Python of ours does not start at all (`PYTHONHOME`). Of a list of folders the person's stay.
+    /// None: leave the variable out. DuoWave's own variables are left as they are.
+    fn outside_image(
+        variables: impl Iterator<Item = (OsString, OsString)>,
+        image: Option<&OsStr>,
+    ) -> Vec<(OsString, Option<OsString>)> {
+        /// Set by the image's start and without its folder inside.
+        const OF_THE_IMAGE: [&str; 7] =
+            ["APPDIR", "APPIMAGE", "ARGV0", "OWD", "GDK_BACKEND", "GTK_THEME", "PYTHONDONTWRITEBYTECODE"];
+        let Some(image) = image.map(Path::new).filter(|image| image.is_absolute()) else { return Vec::new() };
+        let change = |(name, value): (OsString, OsString)| {
+            let known = name.to_str().unwrap_or_default();
+            if OF_THE_IMAGE.contains(&known) {
+                return Some((name, None));
+            }
+            let parts: Vec<_> = std::env::split_paths(&value).collect();
+            if known.starts_with("DUOWAVE_") || !parts.iter().any(|part| part.starts_with(image)) {
+                return None;
+            }
+            let left = parts.into_iter().filter(|part| !part.as_os_str().is_empty() && !part.starts_with(image));
+            let left = std::env::join_paths(left).ok().filter(|left| !left.is_empty());
+            Some((name, left))
+        };
+        variables.filter_map(change).collect()
     }
 
     /// Windows: the program and every program it started, at once (`taskkill /T /F`) — Windows has no signals and no
@@ -272,6 +305,44 @@ pub mod process {
                 }
             }
             assert!(loud.is_empty(), "start these through utils::process::quiet:\n{}", loud.join("\n"));
+        }
+
+        /// What AppRun and the image's GTK hook set (an x86_64 AppImage of Tauri's), beside a person's own.
+        #[test]
+        #[cfg(unix)]
+        fn a_started_program_takes_nothing_of_the_image() {
+            use std::ffi::OsStr;
+            let variables = [
+                ("APPDIR", "/tmp/.mount_Duo"),
+                ("PYTHONHOME", "/tmp/.mount_Duo/usr/"),
+                ("PYTHONPATH", "/tmp/.mount_Duo/usr/share/pyshared/:"),
+                ("PYTHONDONTWRITEBYTECODE", "1"),
+                ("GDK_BACKEND", "x11"),
+                ("LD_LIBRARY_PATH", "/tmp/.mount_Duo/usr/lib/:/tmp/.mount_Duo/lib/:/opt/cuda/lib"),
+                ("PATH", "/tmp/.mount_Duo/usr/bin/:/usr/bin:/bin"),
+                ("DUOWAVE_UV", "/tmp/.mount_Duo/usr/bin/uv"),
+                ("HOME", "/home/a"),
+                ("LS_COLORS", "di=01;34:ln=01;36"),
+            ];
+            let given = || variables.iter().map(|(name, value)| ((*name).into(), (*value).into()));
+            let changed = super::outside_image(given(), Some(OsStr::new("/tmp/.mount_Duo")));
+            let changed: Vec<(&str, Option<&str>)> = changed
+                .iter()
+                .map(|(name, value)| (name.to_str().unwrap(), value.as_ref().map(|value| value.to_str().unwrap())))
+                .collect();
+            assert_eq!(
+                changed,
+                [
+                    ("APPDIR", None),
+                    ("PYTHONHOME", None),
+                    ("PYTHONPATH", None),
+                    ("PYTHONDONTWRITEBYTECODE", None),
+                    ("GDK_BACKEND", None),
+                    ("LD_LIBRARY_PATH", Some("/opt/cuda/lib")),
+                    ("PATH", Some("/usr/bin:/bin")),
+                ]
+            );
+            assert!(super::outside_image(given(), None).is_empty(), "no image: the variables are the person's own");
         }
     }
 }

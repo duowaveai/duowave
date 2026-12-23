@@ -38,7 +38,7 @@ use serde_json::Value;
 
 use crate::core::identity::permissions::SETTINGS_EDIT;
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Provides, RouteState, Uses};
-use crate::settings::definitions::LANGUAGE;
+use crate::settings::definitions::{FIRST_LANGUAGE, LANGUAGE};
 use crate::settings::SettingsService;
 
 /// The language every package falls back to after the request's and the household's.
@@ -144,16 +144,19 @@ pub const PRODUCT: [&str; 14] = ["ru", "en", "bn", "de", "es", "fr", "hi", "id",
 /// The system's language as the desktop app found it ("de-DE", "pt_BR.UTF-8"), for a new home's first language.
 pub const SYSTEM_LANGUAGE_ENV: &str = "DUOWAVE_SYSTEM_LANGUAGE";
 
-/// The first language of a new home (`fresh`: nobody signed up yet, no language set): the system's, when the desktop
-/// app named one this gateway speaks, else English. A home that has people or a language keeps what it has; a server
-/// with no system language named waits for the panel's first setup, which sets the browser's. Returns what was set.
-pub fn seed_first(settings: &SettingsService, fresh: bool) -> Option<String> {
-    if !fresh || household(settings).is_some() {
+/// The first language of a new home (`fresh`: nobody signed up yet, no language set): the system's (`named`), when the
+/// desktop app named one this gateway speaks, else English. A home that has people or a language keeps what it has. A
+/// speaker or a server, where no system names a language, speaks English until the panel's first setup, which sets
+/// the browser's: its LANGUAGE stays unset. Returns what was set.
+pub fn seed_first(settings: &SettingsService, fresh: bool, named: Option<&str>) -> Option<String> {
+    if !fresh || spoken(settings).is_some() {
         return None;
     }
-    let named = std::env::var(SYSTEM_LANGUAGE_ENV).ok().filter(|value| !value.trim().is_empty())?;
-    let code = first_language(&named);
-    settings.set(&LANGUAGE, &code, None).ok()?;
+    let (definition, code) = match named.filter(|value| !value.trim().is_empty()) {
+        Some(named) => (&LANGUAGE, first_language(named)),
+        None => (&FIRST_LANGUAGE, FALLBACK.to_string()),
+    };
+    settings.set(definition, &code, None).ok()?;
     Some(code)
 }
 
@@ -192,6 +195,12 @@ pub fn household(settings: &SettingsService) -> Option<String> {
     settings.get(&LANGUAGE, None)
 }
 
+/// The language the home speaks: the household's, else a new home's first one; none — a home from before the
+/// languages, which nobody has opened the panel of since.
+pub fn spoken(settings: &SettingsService) -> Option<String> {
+    household(settings).or_else(|| settings.get(&FIRST_LANGUAGE, None))
+}
+
 /// The languages to look for a text in, best first: the request's, English — the language of last resort when the
 /// asked one is missing —, the household's. No duplicates.
 pub fn preferences(settings: &SettingsService) -> Vec<String> {
@@ -205,11 +214,12 @@ pub fn preferences(settings: &SettingsService) -> Vec<String> {
     out
 }
 
-/// The language the household's apps speak now: the household's; none set — the source language, Russian. A home from
-/// before the household's language existed spoke Russian, and its apps keep speaking it after an update until the
-/// panel sets the language (it does at the first sign-in of whoever may edit the settings, from the panel's own).
+/// The language the household's apps speak now: the household's, a new home's first one until then; none of them — the
+/// source language, Russian. A home from before the household's language existed spoke Russian, and its apps keep
+/// speaking it after an update until the panel sets the language (it does at the first sign-in of whoever may edit
+/// the settings, from the panel's own).
 pub fn current(settings: &SettingsService) -> String {
-    household(settings).unwrap_or_else(|| SOURCE.to_string())
+    spoken(settings).unwrap_or_else(|| SOURCE.to_string())
 }
 
 #[derive(Debug, Serialize)]
@@ -324,6 +334,33 @@ mod tests {
         assert_eq!(first_language("C"), "en");
         assert_eq!(first_language(""), "en");
         assert_eq!(english_name("xx"), "xx", "an unknown code stays itself");
+    }
+
+    /// Owner, 23.12: a speaker names no system language, and a new home there spoke Russian until the panel's setup.
+    #[test]
+    fn a_new_home_speaks_english_until_its_language_is_chosen() {
+        use crate::core::events::EventBus;
+        use crate::storage::Db;
+        let home = || SettingsService::new(std::sync::Arc::new(Db::memory()), EventBus::new());
+
+        let speaker = home();
+        assert_eq!(seed_first(&speaker, true, None).as_deref(), Some("en"));
+        assert_eq!((current(&speaker).as_str(), household(&speaker)), ("en", None), "the panel still sets its own");
+        // The next start, nobody has signed in yet or somebody has: the same.
+        assert_eq!(seed_first(&speaker, true, None), None);
+        assert_eq!(seed_first(&speaker, false, None), None);
+        assert_eq!(current(&speaker), "en");
+        speaker.set(&LANGUAGE, &"de".to_string(), None).unwrap();
+        assert_eq!(current(&speaker), "de");
+
+        let computer = home();
+        assert_eq!(seed_first(&computer, true, Some("pt_BR.UTF-8")).as_deref(), Some("pt"));
+        assert_eq!(household(&computer).as_deref(), Some("pt"));
+
+        // A home with people from before the languages: Russian, as it always was.
+        let old = home();
+        assert_eq!(seed_first(&old, false, None), None);
+        assert_eq!((current(&old).as_str(), spoken(&old)), ("ru", None));
     }
 
     #[test]

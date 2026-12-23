@@ -6,6 +6,7 @@ import { useEffect, useId, useState } from 'preact/hooks';
 import { api } from '../api';
 import { useAudio } from '../audio';
 import { tr } from '../i18n';
+import { Mark } from '../kit/frame';
 import { KPlay, KStop } from '../kit/icons';
 import '../kit/areas/windows.css';
 
@@ -45,7 +46,7 @@ export function useMediaUrl(url?: string | null): string | null {
 export const safeColor = (color?: string | null): string | undefined => (color && /^#[0-9a-f]{3,8}$/i.test(color) ? color : undefined);
 
 /**
- * Знак встроенного голосового помощника колонки (персонаж «Алиса» шлюза): звуковая волна — пять скруглённых столбиков
+ * Знак голосового помощника самой колонки (режим «Алиса»: отвечает она, а не DuoWave): звуковая волна — пять скруглённых столбиков
  * на градиенте от пурпурного к фиолетовому. Свой рисунок, не логотип Яндекса: их знаки пульт не рисует (THIRD_PARTY.md).
  */
 export function VoiceMark() {
@@ -71,12 +72,8 @@ export function VoiceMark() {
     );
 }
 
-/** Персонаж, у которого вместо буквы свой знак: встроенная «Алиса» — волна. */
-export const markOf = (character?: { id: string; builtin: boolean } | null): 'voice' | undefined =>
-    character?.builtin && character.id === 'alice' ? 'voice' : undefined;
-
 /**
- * Аватар: картинка пакета, а без неё — свой знак (mark) или первая буква имени в цвете персонажа, в белом круге с
+ * Аватар: картинка пакета, а без неё — знак ДиВи у встроенного персонажа (builtin) или первая буква имени в цвете персонажа, в белом круге с
  * тонким кольцом, как значок в шапке окна на досках (docs/plans/one-interface.md, stage 9).
  */
 export function Avatar({
@@ -84,20 +81,20 @@ export function Avatar({
     title,
     color,
     size = 'md',
-    mark,
+    builtin,
 }: {
     src?: string | null;
     title: string;
     color?: string | null;
     size?: 'sm' | 'md' | 'lg';
-    mark?: 'voice';
+    builtin?: boolean;
 }) {
     const url = useMediaUrl(src);
     const tint = safeColor(color);
-    const cls = `k-win-x-avatar${size === 'sm' ? ' is-sm' : size === 'lg' ? ' is-lg' : ''}${!url && mark ? ' is-mark' : ''}`;
+    const cls = `k-win-x-avatar${size === 'sm' ? ' is-sm' : size === 'lg' ? ' is-lg' : ''}${!url && builtin ? ' is-mark' : ''}`;
     return (
         <span class={cls} style={tint ? { '--char-color': tint } : undefined} aria-hidden="true">
-            {url ? <img src={url} alt="" /> : mark === 'voice' ? <VoiceMark /> : (title.trim()[0] ?? '?').toUpperCase()}
+            {url ? <img src={url} alt="" /> : builtin ? <Mark size={size === 'sm' ? 40 : size === 'lg' ? 96 : 64} /> : (title.trim()[0] ?? '?').toUpperCase()}
         </span>
     );
 }

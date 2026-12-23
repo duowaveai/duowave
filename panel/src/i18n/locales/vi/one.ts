@@ -39,7 +39,7 @@ const vi: PartialTranslation<typeof ru> = {
         voice: { title: 'Giọng nói và thính giác', lead: 'DuoWave nghe bạn thế nào và trả lời bằng giọng nào.' },
         dictation: { title: 'Nhập bằng giọng nói', lead: 'Nói, và văn bản sẽ vào nơi có con trỏ, trong mọi chương trình.' },
         meetings: { title: 'Cuộc họp', lead: 'Ghi âm cuộc gọi và cuộc họp: bản ghi và ghi chú nằm lại trên máy này.' },
-        touch: { title: 'Điều khiển màn hình', lead: 'DuoWave bấm và gõ trên màn hình Mac này khi bạn nói.' },
+        touch: { title: 'Điều khiển màn hình', lead: 'DuoWave bấm và gõ trên màn hình máy tính này khi bạn nói.' },
         character: { title: 'Nhân vật', lead: 'Ai trả lời, phong cách và lời nói của nó.' },
         memory: { title: 'Bộ nhớ', lead: 'DuoWave nhớ gì về bạn và về ngôi nhà.' },
         time: { title: 'Thời gian và lịch', lead: 'Khi nào DuoWave im lặng, múi giờ của ngôi nhà và những việc làm theo giờ.' },

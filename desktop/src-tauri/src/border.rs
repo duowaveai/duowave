@@ -6,24 +6,55 @@
 //! frame, see-through, over every window and on every desktop, out of the window cycle, and every click goes through
 //! it to the program under it.
 //!
-//! Plain AppKit and Core Animation: the window's content is a view that hosts a layer of DuoWave's own, and in it a
+//! On a Mac plain AppKit and Core Animation: the window's content is a view that hosts a layer of DuoWave's own, and in it a
 //! shape layer draws the line (a colour, a width, rounded corners like the screen's) and its glow, the shadow of the
 //! line's own shape (`shadowPath`): Core Animation draws it without reading the layer's pixels each frame, and AppKit
 //! manages none of it. The line breathes by a Core Animation of its opacity, so nothing is drawn by DuoWave between
 //! the frames. The windows ask macOS to stay out of screen captures (`sharingType` none). Dexter takes its
 //! frames with ScreenCaptureKit itself, which may draw them all the same: the line is thin and at the very edge,
 //! where no button lies.
+//!
+//! On Windows and X11 duowave-screen draws it (`outline`): narrow windows along the edges, in the same colours. On
+//! Wayland there is none.
 
 use duowave::computer::touch::port::Border;
+use tauri::AppHandle;
+
+/// ScreenWave's blue while it acts, amber while it waits for an answer, grey while it pauses: red, green, blue.
+fn colour(border: Border) -> [f64; 3] {
+    match border {
+        Border::Acting => [0.36, 0.47, 1.0],
+        Border::Asking => [1.0, 0.70, 0.16],
+        Border::Paused => [0.62, 0.64, 0.68],
+    }
+}
 
 /// Shows the border in its state, or takes it away (None). On the main thread.
 #[cfg(target_os = "macos")]
-pub fn show(border: Option<Border>) {
+pub fn show(_app: &AppHandle, border: Option<Border>) {
     mac::show(border);
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn show(_border: Option<Border>) {}
+pub fn show(app: &AppHandle, border: Option<Border>) {
+    duowave_screen::outline(border.map(|border| {
+        duowave_screen::Outline {
+            colour: colour(border).map(|part| (part * 255.0).round() as u8),
+            screens: app
+                .available_monitors()
+                .unwrap_or_default()
+                .iter()
+                .map(|monitor| duowave_screen::Screen {
+                    left: monitor.position().x,
+                    top: monitor.position().y,
+                    width: monitor.size().width as i32,
+                    height: monitor.size().height as i32,
+                    scale: monitor.scale_factor(),
+                })
+                .collect(),
+        }
+    }));
+}
 
 #[cfg(target_os = "macos")]
 mod mac {
@@ -139,13 +170,8 @@ mod mac {
         }
     }
 
-    /// ScreenWave's blue while it acts, amber while it waits for an answer, grey while it pauses.
     unsafe fn colour(border: Border) -> *mut AnyObject {
-        let (red, green, blue): (f64, f64, f64) = match border {
-            Border::Acting => (0.36, 0.47, 1.0),
-            Border::Asking => (1.0, 0.70, 0.16),
-            Border::Paused => (0.62, 0.64, 0.68),
-        };
+        let [red, green, blue] = super::colour(border);
         let alpha: f64 = 0.95;
         msg_send![class!(NSColor), colorWithSRGBRed: red, green: green, blue: blue, alpha: alpha]
     }

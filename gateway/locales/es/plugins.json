@@ -838,7 +838,7 @@
   "failures_errors_in": "{FAILURES} errores seguidos: {error}",
   "error_error": "error: {error}",
   "answered_in_ms": "respondió en {ms} ms",
-  "first_run_after": "la primera ejecución tras la instalación",
+  "first_run_after": "la primera ejecución tras la instalación o un cambio de idioma",
   "not_sent_why": "no enviado: {why}",
   "sent_notice": "envió «{notice}»",
   "silently": "en silencio",

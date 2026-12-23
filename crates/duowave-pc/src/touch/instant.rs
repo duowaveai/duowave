@@ -1,5 +1,5 @@
 //! Instant commands (docs/plans/touch-ux.md, item 6): a few whole commands after the call words run at once, with no
-//! model, no Dexter and nothing of the screen leaving the Mac. «прокрути вниз», «ещё», «следующая вкладка», «назад»,
+//! model, no Dexter and nothing of the screen leaving the computer. «прокрути вниз», «ещё», «следующая вкладка», «назад»,
 //! «открой Заметки», «нажми Enter». The words are the talk packs' (`screen.instant`), every language the home holds;
 //! a command matches only whole, so «прокрути вниз и найди письмо Ани» goes to the planner as before. They run through
 //! the same rights as a work's steps (the app in front; DuoWave and the password apps never), by key codes, whatever
@@ -53,6 +53,16 @@ pub enum Slot {
     Undo,
 }
 
+/// The keys of a command on this system: what ⌘ does on a Mac, Ctrl does elsewhere, and a browser goes back and forward by
+/// Alt with an arrow.
+const fn keys(mac: &'static str, elsewhere: &'static str) -> &'static str {
+    if cfg!(target_os = "macos") {
+        mac
+    } else {
+        elsewhere
+    }
+}
+
 impl Slot {
     fn command(self) -> Command {
         match self {
@@ -66,14 +76,14 @@ impl Slot {
             Slot::LittleMore => Command::Again { half: true },
             Slot::NextTab => Command::Keys("ctrl+tab"),
             Slot::PreviousTab => Command::Keys("ctrl+shift+tab"),
-            Slot::Back => Command::BrowserKeys("cmd+["),
-            Slot::Forward => Command::BrowserKeys("cmd+]"),
-            Slot::Reload => Command::BrowserKeys("cmd+r"),
-            Slot::NewTab => Command::BrowserKeys("cmd+t"),
-            Slot::Find => Command::Keys("cmd+f"),
-            Slot::ZoomIn => Command::Keys("cmd+="),
-            Slot::ZoomOut => Command::Keys("cmd+-"),
-            Slot::Undo => Command::Keys("cmd+z"),
+            Slot::Back => Command::BrowserKeys(keys("cmd+[", "alt+left")),
+            Slot::Forward => Command::BrowserKeys(keys("cmd+]", "alt+right")),
+            Slot::Reload => Command::BrowserKeys(keys("cmd+r", "ctrl+r")),
+            Slot::NewTab => Command::BrowserKeys(keys("cmd+t", "ctrl+t")),
+            Slot::Find => Command::Keys(keys("cmd+f", "ctrl+f")),
+            Slot::ZoomIn => Command::Keys(keys("cmd+=", "ctrl+=")),
+            Slot::ZoomOut => Command::Keys(keys("cmd+-", "ctrl+-")),
+            Slot::Undo => Command::Keys(keys("cmd+z", "ctrl+z")),
         }
     }
 
@@ -241,18 +251,6 @@ impl Last {
     }
 }
 
-/// The browsers whose keys `BrowserKeys` are.
-pub const BROWSERS: [&str; 8] = [
-    "com.apple.Safari",
-    "com.google.Chrome",
-    "org.mozilla.firefox",
-    "com.microsoft.edgemac",
-    "company.thebrowser.Browser",
-    "com.brave.Browser",
-    "com.operasoftware.Opera",
-    "com.vivaldi.Vivaldi",
-];
-
 /// A text as lowercase words of letters and digits.
 fn words(text: &str) -> Vec<String> {
     spans(text).into_iter().map(|(start, end)| text[start..end].to_lowercase()).collect()
@@ -323,7 +321,7 @@ mod tests {
         assert_eq!(grammar.parse("чуть ниже"), Some(Command::Scroll(NOTCHES_LITTLE)));
         assert_eq!(grammar.parse("page up"), Some(Command::Scroll(-NOTCHES_PAGE)));
         assert_eq!(grammar.parse("Следующая вкладка"), Some(Command::Keys("ctrl+tab")));
-        assert_eq!(grammar.parse("назад"), Some(Command::BrowserKeys("cmd+[")));
+        assert_eq!(grammar.parse("назад"), Some(Command::BrowserKeys(keys("cmd+[", "alt+left"))));
         assert_eq!(grammar.parse("прокрути вниз и найди письмо Ани"), None);
         assert_eq!(grammar.parse("вниз по течению"), None);
         assert_eq!(grammar.parse(""), None);

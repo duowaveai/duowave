@@ -103,7 +103,7 @@ EOF
     echo "MemAvailable:     150000 kB" >"$C/meminfo"
     : >"$C/log"
     : >"$C/answers"
-    unset FAKE_MACHINE FAKE_UID FAKE_DATA_KB FAKE_TMP_KB FAKE_INSTALL_FAILS
+    unset FAKE_MACHINE FAKE_UID FAKE_DATA_KB FAKE_TMP_KB FAKE_INSTALL_FAILS DUOWAVE_FILE
     SUM=$SHA
     WANT=$VERSION
     TTY=$C/answers
@@ -233,20 +233,76 @@ else
     fail "no download" "$(why $code)"
 fi
 
-# 11. Over an earlier install: its gateway stopped first, the program replaced, the data kept.
-fresh over
-mkdir -p "$C/data/opt/duowave/bin" "$C/data/opt/duowave/gateway"
-printf '#!/bin/sh\necho "duowave 0.1.0"\n' >"$C/data/opt/duowave/bin/duowave"
-chmod 755 "$C/data/opt/duowave/bin/duowave"
-printf '#!/bin/sh\necho "gateway.sh $*" >>"%s"\n' "$C/log" >"$C/data/opt/duowave/gateway.sh"
-echo kept >"$C/data/opt/duowave/gateway/duowave.sqlite"
+# 11. Over an earlier install that runs: its gateway stopped before the download (its memory is the build's room), the
+# program replaced, the data kept. `over_running <case>`: such a station, 30 MB free until the gateway stops.
+over_running() {
+    fresh "$1"
+    mkdir -p "$C/data/opt/duowave/bin" "$C/data/opt/duowave/gateway"
+    printf '#!/bin/sh\necho "duowave 0.1.0"\n' >"$C/data/opt/duowave/bin/duowave"
+    chmod 755 "$C/data/opt/duowave/bin/duowave"
+    cp "$C/data/opt/duowave/bin/duowave" "$C/before"
+    echo "MemAvailable:     30000 kB" >"$C/meminfo"
+    cat >"$C/data/opt/duowave/gateway.sh" <<EOF
+#!/bin/sh
+echo "gateway.sh \$*" >>"$C/log"
+case \$1 in
+    status) echo "gateway: running (pid 7)" ;;
+    stop) echo "MemAvailable:     ${2:-150000} kB" >"$C/meminfo" ;;
+esac
+EOF
+    echo kept >"$C/data/opt/duowave/gateway/duowave.sqlite"
+}
+kept() { [ "$(cat "$C/data/opt/duowave/gateway/duowave.sqlite")" = kept ]; }
+# The version before is in place and was started again after the stop.
+started_again() {
+    cmp -s "$C/before" "$C/data/opt/duowave/bin/duowave" && kept && nothing_left &&
+        [ "$(grep 'gateway.sh st[ao][^t]' "$C/log" | tail -n 1)" = "gateway.sh start" ] && said "снова запущен"
+}
+over_running over
 station --yes
 code=$?
-if [ $code = 0 ] && logged "gateway.sh stop" && installed && [ "$(cat "$C/data/opt/duowave/gateway/duowave.sqlite")" = kept ] &&
-    said "duowave 0.1.0"; then
-    ok "over an earlier install: stopped, replaced, the data kept"
+if [ $code = 0 ] && installed && kept && said "duowave 0.1.0" && said "остановится до конца установки" &&
+    [ "$(grep -n 'gateway.sh stop' "$C/log" | head -n 1 | cut -d: -f1)" -lt "$(grep -n wget "$C/log" | cut -d: -f1)" ] &&
+    ! logged "gateway.sh start"; then
+    ok "over an earlier install: stopped before the download, replaced, the data kept"
 else
     fail "over an earlier install" "$(why $code)"
+fi
+over_running overlost
+WANT=1.0.0
+station --yes
+code=$?
+if [ $code != 0 ] && started_again && said "Не скачалось"; then
+    ok "over an earlier install, no download: the one before runs again"
+else
+    fail "no download over an earlier install" "$(why $code)"
+fi
+over_running overmemory 40000
+station --yes
+code=$?
+if [ $code != 0 ] && started_again && ! logged wget && said "ОЗУ"; then
+    ok "over an earlier install, little memory even so: the one before runs again"
+else
+    fail "little memory over an earlier install" "$(why $code)"
+fi
+over_running overno
+answers нет
+station
+code=$?
+if [ $code = 0 ] && ! logged "gateway.sh stop" && ! logged wget && cmp -s "$C/before" "$C/data/opt/duowave/bin/duowave"; then
+    ok "over an earlier install, «нет»: it was not stopped"
+else
+    fail "«нет» over an earlier install" "$(why $code)"
+fi
+# A build brought to the station by hand (DUOWAVE_FILE).
+over_running overfile
+export DUOWAVE_FILE="$WORK/server/$VERSION/duowave-station-aarch64.tar.gz"
+station --yes
+code=$?
+if [ $code = 0 ] && installed && kept && ! logged wget && [ -f "$DUOWAVE_FILE" ]; then
+    ok "over an earlier install, from a build on the station: no download"
+else
+    fail "DUOWAVE_FILE" "$(why $code)"
 fi
 
 # 12. A YAM package's gateway: left to YAM.
@@ -321,7 +377,7 @@ if [ ! -s "$C/log" ] && [ ! -e "$C/data/opt/duowave/bin/duowave" ]; then ok "a s
 # 19. The release's script: version and checksum written in (scripts/release/station-script.sh), and it installs.
 fresh rendered
 if sh "$ROOT/scripts/release/station-script.sh" "$WORK/server/$VERSION/duowave-station-aarch64.tar.gz" "v$VERSION" \
-    "$WORK/rendered.sh" >/dev/null 2>"$C/render" && grep -q "@VERSION@\|@SHA256@" "$WORK/rendered.sh"; then
+    "$WORK/rendered.sh" >/dev/null 2>"$C/render" && grep -q "@VERSION@\|@SHA256@\|_MB@" "$WORK/rendered.sh"; then
     fail "rendered" "placeholders left"
 elif [ ! -f "$WORK/rendered.sh" ]; then
     fail "rendered" "$(cat "$C/render")"
@@ -332,8 +388,8 @@ else
     station --yes
     code=$?
     RUN=
-    if [ $code = 0 ] && installed && logged "wget http://mirror.test/$VERSION/"; then
-        ok "the release's script names its version and checksum and installs"
+    if [ $code = 0 ] && installed && logged "wget http://mirror.test/$VERSION/" && said "около 1 МБ"; then
+        ok "the release's script names its version, checksum and sizes and installs"
     else
         fail "rendered" "$(why $code)"
     fi

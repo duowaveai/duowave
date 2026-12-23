@@ -544,8 +544,16 @@ class Handler(BaseHTTPRequestHandler):
 
 def exit_with_parent(engines: Engines) -> None:
     """Reads stdin until it ends — the app that started the server is gone — then ends the server and its Piper
-    processes at once, whatever it was doing."""
+    processes at once, whatever it was doing. On Windows the pipe is only looked at: PyTorch, loaded with the first
+    Silero voice, would wait for a read of it to end (numpy/numpy#24290)."""
     try:
+        if os.name == "nt":
+            import _winapi
+            import msvcrt
+
+            while True:
+                _winapi.PeekNamedPipe(msvcrt.get_osfhandle(0), 0)
+                time.sleep(0.5)
         while sys.stdin.buffer.read(65536):
             pass
     except (OSError, ValueError):

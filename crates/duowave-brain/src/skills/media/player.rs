@@ -145,6 +145,10 @@ fn base36(mut n: u64) -> String {
     String::from_utf8(out).unwrap_or_default()
 }
 
+/// Asked before an item starts: the gateway's own link for it, when the device was silent on the item's own one lately
+/// (the playback watch keeps that). Called with the players locked: it must not ask the player what plays.
+pub type WayHook = Box<dyn Fn(&str, &MediaItem) -> Option<String> + Send + Sync>;
+
 /// What our player plays per device: the queue, the item, and what the station's callbacks said about it.
 #[derive(Default)]
 pub struct MediaPlayer {
@@ -156,6 +160,7 @@ pub struct MediaPlayer {
     bases: Mutex<HashMap<String, String>>,
     started: OnceLock<StartHook>,
     replaced: OnceLock<ReplaceHook>,
+    way: OnceLock<WayHook>,
 }
 
 impl MediaPlayer {
@@ -190,6 +195,18 @@ impl MediaPlayer {
         let _ = self.replaced.set(hook);
     }
 
+    /// Who knows the streams a device needs the gateway's way for (the playback watch); once.
+    pub fn on_way(&self, hook: WayHook) {
+        let _ = self.way.set(hook);
+    }
+
+    /// The item goes the gateway's way from the start, when the device was silent on its own link lately.
+    fn choose_way(&self, device: &str, item: &mut MediaItem) {
+        if let Some(url) = self.way.get().and_then(|way| way(device, item)) {
+            item.url = url;
+        }
+    }
+
     /// audio_play, and for a track (not a live radio) the request for the next one.
     pub fn play(&self, device: &str, queue: Vec<MediaItem>, index: usize, offset_ms: u64) -> Vec<Command> {
         let (directives, replaced) = {
@@ -213,11 +230,13 @@ impl MediaPlayer {
         &self,
         players: &mut HashMap<String, PlayerState>,
         device: &str,
-        queue: Vec<MediaItem>,
+        mut queue: Vec<MediaItem>,
         index: usize,
         offset_ms: u64,
     ) -> (Vec<Command>, Option<PlayerState>) {
-        let Some(item) = queue.get(index).cloned() else { return (Vec::new(), None) };
+        let Some(item) = queue.get_mut(index) else { return (Vec::new(), None) };
+        self.choose_way(device, item);
+        let item = item.clone();
         let play_id = self.new_play_id();
         let request = self.requests.lock().unwrap().get(device).map(|(request, _)| request.clone());
         // The same queue going on (the next item, «дальше», «продолжи»): its added items keep their place.
@@ -360,6 +379,7 @@ impl MediaPlayer {
             return None;
         }
         let queued = Queued { index: state.index + 1, play_id: self.new_play_id() };
+        self.choose_way(device, &mut state.queue[queued.index]);
         let item = state.queue[queued.index].clone();
         let play_id = queued.play_id.clone();
         state.queued = Some(queued);

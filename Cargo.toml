@@ -1,7 +1,7 @@
 # The voice gateway in Rust (gateway/) and, once it runs the Rust engine inside, the desktop app.
 [workspace]
 resolver = "2"
-members = ["gateway", "crates/duowave-door", "crates/duowave-hearing", "crates/duowave-capture", "crates/duowave-dictation", "crates/duowave-meetings", "crates/duowave-base", "crates/duowave-sense", "crates/duowave-rights", "crates/duowave-search", "crates/duowave-voice", "crates/duowave-brain", "crates/duowave-ears", "crates/duowave-apps", "crates/duowave-home", "crates/duowave-pc"]
+members = ["gateway", "crates/duowave-door", "crates/duowave-hearing", "crates/duowave-capture", "crates/duowave-dictation", "crates/duowave-meetings", "crates/duowave-base", "crates/duowave-sense", "crates/duowave-rights", "crates/duowave-search", "crates/duowave-voice", "crates/duowave-brain", "crates/duowave-ears", "crates/duowave-apps", "crates/duowave-home", "crates/duowave-pc", "crates/duowave-screen"]
 # yam: YAM's own repository, checked out there by the release to pack the station's package (release.yml,
 # yam-registry.yml) — a package of its own, not a member. apps/own-server: the «VPN» app's program with shoes inside,
 # a project of its own so that shoes' dependencies never reach the gateway's builds; apps/youtube-lite: «YouTube
@@ -9,7 +9,7 @@ members = ["gateway", "crates/duowave-door", "crates/duowave-hearing", "crates/d
 exclude = ["desktop/src-tauri", "yam", "apps/own-server", "apps/youtube-lite"]
 
 [workspace.package]
-version = "0.40.1"
+version = "0.41.0"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
@@ -40,7 +40,10 @@ libc = "0.2.191"
 minisign = "0.9.1"
 minisign-verify = "0.3.0"
 rand = "0.10.3"
-regex = "1.13.1"
+# Without the lazy DFA and the one-pass engine: they keep the most memory, a cache for each thread that has used a
+# pattern, and the station has hundreds of patterns (19 MB after a talk, 6.5 without; 23.12.2026). The `pc` build turns
+# them on again (gateway/Cargo.toml): long texts go several times faster with them.
+regex = { version = "1.13.1", default-features = false, features = ["std", "unicode", "perf-backtrack", "perf-cache", "perf-inline", "perf-literal"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "json", "stream", "multipart", "charset", "query", "form"] }
 rpassword = "7.5.4"
 rusqlite = { version = "0.41.1", features = ["bundled", "serde_json"] }

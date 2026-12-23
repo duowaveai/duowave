@@ -3,7 +3,7 @@
 //! The station's /data has some 30 MB to spare, and a running program keeps its room on the disk even once its file is
 //! removed: an update that writes the new program beside the running one needs room for both. So on the station an
 //! update's program is unpacked into /tmp (memory), asked its version, and the gateway becomes it (exec: the same
-//! process for the station's service) — while the program on the disk stays as it was. That is the way back, and the
+//! process for the station's service; `updates::take` does it) — while the program on the disk stays as it was. That is the way back, and the
 //! station's own service takes it by itself, with the gateway.sh every station already has: after any end of the
 //! gateway — a fall, a hang the watch cuts short, a reboot — it starts the program on the disk. The old version,
 //! started so, finds the trial's mark, notes that the new one did not make it (`TrialFailed`) and frees the memory.
@@ -19,7 +19,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use super::install::{same_file, STATION_FLOOR_KB};
+use super::install::{previous_of, program_size, same_file, STATION_FLOOR_KB};
+use crate::placement::station_fs::{self, StationFs};
 
 /// How long the new version works from memory before it takes the old one's place.
 pub const TRIAL: Duration = Duration::from_secs(600);
@@ -138,7 +139,8 @@ pub enum Way {
 }
 
 /// The room an update has on the station, KB.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Room {
     /// The new program.
     pub new_kb: u64,
@@ -153,6 +155,30 @@ pub struct Room {
 }
 
 impl Room {
+    /// The room of this station now: the new program's size from the archive, the one on the disk, the disk's free room
+    /// with a kept `.previous` counted in (it goes first), the memory available.
+    pub fn on_station(fs: &StationFs, archive: &[u8], program: &Path, reserve_kb: u64) -> Result<Room, String> {
+        let kb = |path: &Path| std::fs::metadata(path).map(|meta| meta.len().div_ceil(1024)).unwrap_or(0);
+        let kept_kb = kb(&previous_of(program));
+        Ok(Room {
+            new_kb: program_size(archive, "duowave")?.div_ceil(1024),
+            old_kb: kb(program),
+            free_kb: station_fs::space_of(program.parent().unwrap_or(Path::new("/data")))
+                .map(|space| space.free_kb + kept_kb),
+            available_kb: station_fs::memory_of(&fs.path("/proc/meminfo"), None).map(|memory| memory.available_kb),
+            reserve_kb,
+        })
+    }
+
+    /// The memory counted for the trial's ten minutes by the process that puts the update in (`updates::take`): the
+    /// archive goes, and the new gateway, with what else starts beside it, takes `gateway_kb`.
+    pub fn with_gateway(self, archive_kb: u64, gateway_kb: u64) -> Room {
+        Room {
+            available_kb: self.available_kb.map(|available| (available + archive_kb).saturating_sub(gateway_kb)),
+            ..self
+        }
+    }
+
     /// The disk a trial needs: the program's growth, and the floor — the new program takes the old one's place.
     pub fn disk_for_trial(&self) -> u64 {
         self.new_kb.saturating_sub(self.old_kb) + STATION_FLOOR_KB
@@ -326,5 +352,26 @@ mod tests {
         assert_eq!(full.way(), Way::NoRoom);
         assert!(full.no_room().contains("Освободите 1 МБ"), "{}", full.no_room());
         assert_eq!(Room { available_kb: None, ..room }.way(), Way::Trial, "memory unknown: the trial");
+    }
+
+    /// Public issue 20: 238 MB of memory, 52 free beside a gateway of some 85 that held the archive too, 35 MB free on
+    /// the disk. Refused then; in the small process, the gateway gone, there is room.
+    #[test]
+    fn the_speaker_of_issue_20_has_room_once_its_gateway_has_ended() {
+        let mb = 1024;
+        let beside_the_gateway = Room {
+            new_kb: 34 * mb,
+            old_kb: 33 * mb,
+            free_kb: Some(35 * mb),
+            available_kb: Some(52 * mb),
+            reserve_kb: 40 * mb,
+        };
+        assert_eq!(beside_the_gateway.way(), Way::PauseApps);
+        assert!(!beside_the_gateway.memory_fits());
+        let alone = Room { available_kb: Some((52 + 85) * mb), ..beside_the_gateway };
+        assert_eq!(alone.with_gateway(18 * mb, super::super::take::GATEWAY_KB).way(), Way::Trial);
+        // Apps that held a lot stay off for the trial.
+        let with_apps = alone.with_gateway(18 * mb, super::super::take::GATEWAY_KB + 40 * mb);
+        assert_eq!(with_apps.way(), Way::PauseApps);
     }
 }

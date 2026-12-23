@@ -39,7 +39,7 @@ const tr: PartialTranslation<typeof ru> = {
         voice: { title: 'Ses ve duyma', lead: 'DuoWave sizi nasıl duyar ve hangi sesle cevap verir.' },
         dictation: { title: 'Dikte', lead: 'Siz konuşun, metin herhangi bir programda imlecin olduğu yere geçer.' },
         meetings: { title: 'Toplantılar', lead: 'Kaydedilen aramalar ve toplantılar: yazı ve notlar bu bilgisayarda kalır.' },
-        touch: { title: 'Ekran kontrolü', lead: 'DuoWave siz konuşurken bu Mac’in ekranında tıklar ve yazar.' },
+        touch: { title: 'Ekran kontrolü', lead: 'DuoWave siz konuşurken bu bilgisayarın ekranında tıklar ve yazar.' },
         character: { title: 'Karakter', lead: 'Kimin cevap verdiği, tarzı ve sözü.' },
         memory: { title: 'Hafıza', lead: 'DuoWave’in sizin ve Ev hakkında hatırladıkları.' },
         time: { title: 'Zaman ve program', lead: 'DuoWave’in ne zaman sessiz kaldığı, Evin saat dilimi ve saate bağlı yapılanlar.' },

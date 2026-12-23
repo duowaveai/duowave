@@ -193,6 +193,15 @@ printf '%s %s\n' "$named" "$boot" >"$DIR/gateway.pid"
 printf '%s %s\n' "$named" "another-boot" >"$DIR/gateway.pid"
 [ "$(service status)" = "gateway: not running" ] && ok "a pid from before a power cut is not the gateway" || fail "boot id" "$(service status)"
 kill "$named" 2>/dev/null
+# A version on trial runs from memory (updates/trial.rs): a stop ends it with its pid file gone too.
+sleep 20 &
+trial=$!
+mkdir -p "/tmp/duowave-check-proc/$trial"
+printf '/tmp/duowave-0.99.0\0serve\0' >"/tmp/duowave-check-proc/$trial/cmdline"
+rm -f "$DIR/gateway.pid"
+DUOWAVE_STOP_WAIT_SECS=1 DUOWAVE_PROC=/tmp/duowave-check-proc sh "$DIR/gateway.sh" stop
+wait "$trial" 2>/dev/null && fail "a version on trial" "it runs on after a stop" || ok "a stop ends a version on trial"
+rm -rf /tmp/duowave-check-proc
 
 # 9. A start from a pipe, as an install over SSH runs it (Command::output): the pipe comes back at once, and the loop
 # and the watch run on in a session of their own (live 11.11: they kept the pipe, and the install waited for good).

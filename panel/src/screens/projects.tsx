@@ -26,7 +26,7 @@ import { ask } from '../ui/confirm';
 import { MoreMenu, Sheet, type SheetMenuItem } from '../ui/sheet';
 import { VIA } from '../via';
 import { useAppVoice } from '../voice/app-voice';
-import { ENOUGH_AFTER_MS, SCREEN_NAME, askTouchSetup, touchReady, useTouch, useTouchShown } from '../voice/touch';
+import { ENOUGH_AFTER_MS, SCREEN_NAME, askTouchSetup, touchReady, useTouch, useTouchOffered } from '../voice/touch';
 import { Conversation, FittingPane, Problem, TalkLine, useThreads, useWide, type Fitting } from './chat';
 import { LeaderMark, Results, WorkPanel, rowWords, toneOf, useBoard, useCard } from './project-card';
 import '../kit/areas/chat.css';
@@ -195,14 +195,14 @@ function BoardRowButton({ row, open, onDesk, onPick }: { row: BoardRow; open: bo
 }
 
 /**
- * ScreenWave's round button over the list's foot, on a Mac that has it (docs/plans/screenwave-look.md, decision 9; moved
+ * ScreenWave's round button over the list's foot, where it is offered (docs/plans/screenwave-look.md, decision 9; moved
  * out of the dock by the owner on 22.12): ready, it begins the mode as the key's tap does, and a second press ends it;
  * not yet, its window of first steps. Its voice words are the talk packs' («ScreenWave …»).
  */
 function ScreenButton({ onPick }: { onPick: () => void }) {
     const panel = usePanel();
     const touch = useTouch();
-    const shown = useTouchShown();
+    const shown = useTouchOffered();
     const session = useAppVoice()?.state.session === 'touch';
     const since = useRef(0);
     useEffect(() => {

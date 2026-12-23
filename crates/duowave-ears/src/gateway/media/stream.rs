@@ -103,11 +103,12 @@ impl StreamRelays {
         self.tokens.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// A token for a stream link: the same link keeps its token.
+    /// A token for a stream link: the same link keeps its token, good for another `TOKEN_LIFE`.
     pub fn register(&self, url: &str) -> String {
         let mut tokens = self.tokens();
         tokens.retain(|_, relayed| relayed.at.elapsed() < TOKEN_LIFE);
-        if let Some((token, _)) = tokens.iter().find(|(_, relayed)| relayed.url == url) {
+        if let Some((token, relayed)) = tokens.iter_mut().find(|(_, relayed)| relayed.url == url) {
+            relayed.at = Instant::now();
             return token.clone();
         }
         if tokens.len() >= MAX_TOKENS {

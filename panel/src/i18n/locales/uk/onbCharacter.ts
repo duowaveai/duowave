@@ -34,7 +34,6 @@ const uk: PartialTranslation<typeof ru> = {
     stationNow: (now: string) => `Колонка налаштовується: ${now}. Вибране тут переїде разом із DuoWave.`,
     stationStuck: 'Колонка довше звичайного не відповідає — перевірте її на кроці «Колонка».',
     toSpeaker: 'До кроку «Колонка»',
-    aliceListen: 'Це власний голос колонки: скажіть їй «Привіт».',
     installing: (how: string) => `ставиться · ${how}`,
     installingSteps: (done: number, total: number) => `${done} із ${total}`,
     installingFace: 'Встановлюю — натисніть, щоб подивитися, як іде',

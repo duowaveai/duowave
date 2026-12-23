@@ -1,6 +1,6 @@
 //! The placement — the computer's part, added to «Дом»'s `placement` under its name: the moves between placements
-//! (moves.rs; `duowave station setup` — setup.rs, cli.rs), the computer's watch over its stations' gateways
-//! (watch.rs), the helper's pass to one (proxy.rs), the relay of its live channel to the computer's panels (relay.rs)
+//! (moves.rs; `duowave station setup` — setup.rs, cli.rs), an update of a station short of memory over SSH
+//! (stopped.rs), the computer's watch over its stations' gateways (watch.rs), the helper's pass to one (proxy.rs), the relay of its live channel to the computer's panels (relay.rs)
 //! and of the computer's Telegram bot's messages to it (messages.rs), what a move carries (carry.rs), its routes
 //! (routes.rs), and the computer's answer to what the placement asks of it (computer.rs).
 
@@ -17,6 +17,7 @@ pub mod proxy;
 pub mod relay;
 pub mod routes;
 pub mod setup;
+pub mod stopped;
 pub mod watch;
 
 pub use routes::router;

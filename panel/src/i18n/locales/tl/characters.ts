@@ -68,9 +68,6 @@ const tl: PartialTranslation<typeof ru> = {
     catalogAllSub: 'Buksan ang catalog ng mga App sa mga character nito.',
     checking: 'Sinusuri…',
     checkNew: 'Suriin kung may bago',
-    majordomoReplaced:
-        'Ang Majordomo ay napalitan na ngayon ng character mula sa catalog, si Arthur. Hanggang hindi naka-install si Arthur, ang lumang teksto ang sumasagot.',
-    installArthur: 'I-install si Arthur',
     onlyEditors: 'Ang pwedeng pumili at mag-install ng mga character ay yaong pwedeng baguhin ang pagkatao.',
     afterInstall: 'Pagkatapos i-install, magbubukas ang character. Pwede itong piliin at i-installan ng voice Model.',
     notFoundTitle: 'Hindi nahanap ang character',
@@ -158,8 +155,7 @@ const tl: PartialTranslation<typeof ru> = {
     appliesNext: 'simula sa susunod na tanong',
     apply: 'Ilapat',
     edit: 'I-edit',
-    ownDescriptionStation: 'Kung sino ang Speaker kapag sumasagot sa iyo: kung sino siya at paano siya magsalita.',
-    ownDescriptionDevice: 'Kung sino ang Katulong kapag sumasagot sa iyo: kung sino siya at paano siya magsalita.',
+    ownDescription: 'Kung sino ang Katulong kapag sumasagot sa iyo: kung sino siya at paano siya magsalita.',
 };
 
 export default tl;

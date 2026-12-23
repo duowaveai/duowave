@@ -360,6 +360,9 @@ impl Building {
             timing: Default::default(),
             payload: placement::moves::this_computers_build(),
         });
+        // A station short of memory for its update gets it over SSH, by the moves' own way there (placement/stopped.rs).
+        let stopped: Arc<dyn placement::stopped::StoppedUpdates> = moves.clone();
+        station_gateway.set_stopped(Arc::downgrade(&stopped));
         // What the placement asks of this computer: its stations, the move going now, the addresses a station dials.
         let computer = Arc::new(placement::computer::Computer::new(
             station_gateway.clone(),

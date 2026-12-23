@@ -142,7 +142,7 @@ impl PeerClient {
     /// A signed update for the station's gateway (src/updates): the archive itself as the body, its version and
     /// signature in headers; the station streams the program from it to its disk (PEER_API 2). A station's gateway
     /// before that has no such route: it is told to be updated by hand once.
-    pub async fn upload_update(&self, version: &str, archive: &[u8], signature: &str) -> Result<Value, String> {
+    pub async fn upload_update(&self, version: &str, archive: &[u8], signature: &str) -> Result<Value, Refused> {
         use base64::Engine as _;
         // A header holds one line: Tauri's form of a signature is one line of base64, minisign's own text is not.
         let signature = signature.trim();
@@ -161,13 +161,45 @@ impl PeerClient {
             .body(archive.to_vec())
             .send()
             .await
-            .map_err(|error| describe(&error))?;
-        if response.status() == reqwest::StatusCode::NOT_FOUND {
-            return Err(old_station());
+            .map_err(|error| Refused::unsaid(describe(&error)))?;
+        let status = response.status();
+        if status == reqwest::StatusCode::NOT_FOUND {
+            return Err(Refused { status: Some(status.as_u16()), ..Refused::unsaid(old_station()) });
         }
-        answer(response).await
+        let text = response.text().await.map_err(|error| Refused::unsaid(describe(&error)))?;
+        read_answer(status, &text).map_err(|said| Refused {
+            status: Some(status.as_u16()),
+            reason: serde_json::from_str::<Value>(&text)
+                .ok()
+                .and_then(|value| value.pointer("/errors/reason/0")?.as_str().map(str::to_string)),
+            said,
+        })
     }
 }
+
+/// Why a station did not take an update sent to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refused {
+    /// The status it answered with; none when no whole answer came.
+    pub status: Option<u16>,
+    /// The reason it names for a program to read (`SHORT_OF_MEMORY`): a station of a version before 0.41 names none.
+    pub reason: Option<String>,
+    /// For people.
+    pub said: String,
+}
+
+impl Refused {
+    fn unsaid(said: String) -> Refused {
+        Refused { status: None, reason: None, said }
+    }
+
+    pub fn short_of_memory(said: String) -> Refused {
+        Refused { status: Some(409), reason: Some(SHORT_OF_MEMORY.into()), said }
+    }
+}
+
+/// The reason of a refused update when the station has too little memory for it (docs/plans/station-update-low-memory.md).
+pub const SHORT_OF_MEMORY: &str = "memory";
 
 /// The station's gateway takes its update as the archive itself from this PEER_API on.
 pub const ARCHIVE_SINCE_PEER_API: u64 = 2;
@@ -181,9 +213,13 @@ pub fn old_station() -> String {
 async fn answer(response: reqwest::Response) -> Result<Value, String> {
     let status = response.status();
     let text = response.text().await.map_err(|error| describe(&error))?;
-    let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    read_answer(status, &text)
+}
+
+fn read_answer(status: reqwest::StatusCode, text: &str) -> Result<Value, String> {
+    let value: Value = serde_json::from_str(text).unwrap_or(Value::Null);
     if !status.is_success() {
-        let message = value.get("message").and_then(Value::as_str).unwrap_or(text.as_str());
+        let message = value.get("message").and_then(Value::as_str).unwrap_or(text);
         return Err(crate::tr!(
             placement::speaker_status_message,
             status = status.as_u16(),

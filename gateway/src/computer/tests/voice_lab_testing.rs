@@ -165,6 +165,8 @@ pub async fn lab() -> Lab {
     ]);
     let mut config = Config::load(&env).expect("the test's configuration");
     config.voice_lab.server_dir = root.join("clone-server");
+    // The checks read the Russian texts, and the language is one for every test of the process.
+    config.app.first_language = false;
     let app = App::build(config).unwrap();
     let memory = Arc::new(Memory {
         free_mb: AtomicU64::new(16_384),

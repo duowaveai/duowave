@@ -1,151 +1,113 @@
-//! The model «Управление экраном» downloads (docs/plans/touch.md, «Установка»): Dexter-1 0.8B of Steelman Labs,
-//! Apache-2.0, at a pinned revision, each file with its size and SHA-256. Only these files are fetched, and only from
-//! Hugging Face; a file whose bytes do not match is thrown away and fetched again from the start.
+//! The files of a model on the disk (docs/plans/touch.md, «Установка»): which ones, from where and with which hashes is
+//! its description's (catalog.rs). Only these files are fetched, from the pinned revision; a file whose bytes do not
+//! match is thrown away and fetched again from the start.
 //!
-//! The files are laid out as Hugging Face's own cache lays them out (`models--<owner>--<name>/refs/main`,
-//! `snapshots/<revision>/…`): the Dexter server asks the hub library for the model by its name, and with
-//! `HF_HUB_CACHE` set to this folder and `HF_HUB_OFFLINE=1` the library finds it here and never goes online.
+//! The files lie in the model's own folder (`touch/models/<id>`, `home` here) as Hugging Face's own cache lays them out
+//! (`hub/models--<owner>--<name>/refs/main`, `snapshots/<revision>/…`): the model's server asks the hub library for the
+//! model by its name, and with `HF_HUB_CACHE` set to that `hub` and `HF_HUB_OFFLINE=1` the library finds it here and
+//! never goes online.
+//!
+//! A newer revision mostly changes a small file or two, and Dexter-1's weights are 4.4 GB: an update takes what is the
+//! same from the older revision's folder ([`take_over`]) and fetches the rest.
 
 use std::path::{Path, PathBuf};
 
-/// The model's repository on Hugging Face.
-pub const REPO: &str = "SteelmanLabs/Dexter-1-0.8B";
-/// The revision the files below were taken from (15.12.2026).
-pub const REVISION: &str = "145b45ae6225c1623f0da38c93705b7cb0a6a4c6";
-/// The repository's folder in the hub library's cache.
-const CACHE_FOLDER: &str = "models--SteelmanLabs--Dexter-1-0.8B";
-
-/// One file of the model: its path in the repository, its size in bytes and its SHA-256.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ModelFile {
-    pub path: &'static str,
-    pub size: u64,
-    pub sha256: &'static str,
-}
-
-/// Every file the server reads, and the license that comes with the weights.
-pub const FILES: &[ModelFile] = &[
-    ModelFile {
-        path: "LICENSE",
-        size: 11358,
-        sha256: "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-    },
-    ModelFile {
-        path: "config.json",
-        size: 26,
-        sha256: "8adea425017f5883b9a8ea1471edf623332891faf003e018a4356bdaed88d53f",
-    },
-    ModelFile {
-        path: "model_settings.json",
-        size: 308,
-        sha256: "a8abcd35b70e40b2e25e99161fe21b9371439e6bf3884f3da1583630d0384d09",
-    },
-    ModelFile {
-        path: "pretrained_model/config.json",
-        size: 883,
-        sha256: "95caed4e8ce6f4f0ffd008975ebe009c558ef317a85d4a817bb670e5d35fa63e",
-    },
-    ModelFile {
-        path: "pretrained_model/model.safetensors",
-        size: 4_433_456_944,
-        sha256: "55ba0e092d13f1369c4c2966d5d9c35be05011b38d0451a3bd19b5839fa13639",
-    },
-    ModelFile {
-        path: "pretrained_model/policy_preprocessor_step_5_normalizer_processor.safetensors",
-        size: 368,
-        sha256: "3f72decee9d0bb0ae2d22153de5542b74efdc28b8c1eadd04c51876bf231101c",
-    },
-    ModelFile {
-        path: "processor/chat_template.jinja",
-        size: 7755,
-        sha256: "273d8e0e683b885071fb17e08d71e5f2a5ddfb5309756181681de4f5a1822d80",
-    },
-    ModelFile {
-        path: "processor/config.json",
-        size: 2584,
-        sha256: "84670ee6ab7185bc4b4fe7a65a9d4fc86ea7196ec994b26fc6102b19887cca93",
-    },
-    ModelFile {
-        path: "processor/merges.txt",
-        size: 3_353_259,
-        sha256: "a9d356d7bdf1ef4949e3e748e95b8e10ad9d4e2e838eddc38a0a7b6b94d1db8d",
-    },
-    ModelFile {
-        path: "processor/preprocessor_config.json",
-        size: 390,
-        sha256: "27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516",
-    },
-    ModelFile {
-        path: "processor/tokenizer.json",
-        size: 12_807_982,
-        sha256: "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
-    },
-    ModelFile {
-        path: "processor/tokenizer_config.json",
-        size: 16709,
-        sha256: "49e2b6e395f959f077f1e992b338919c0d4a9732fc6e613995e06557f843500c",
-    },
-    ModelFile {
-        path: "processor/video_preprocessor_config.json",
-        size: 385,
-        sha256: "7768af27c1fafa9cc9011c1dc20067e03f8915e03b63504550e11d5066986d13",
-    },
-    ModelFile {
-        path: "processor/vocab.json",
-        size: 6_722_759,
-        sha256: "ce99b4cb2983d118806ce0a8b777a35b093e2000a503ebde25853284c9dfa003",
-    },
-];
-
-/// All the model's bytes: what the page says before «Скачать».
-pub fn total_bytes() -> u64 {
-    FILES.iter().map(|file| file.size).sum()
-}
+use super::catalog::{ModelFile, Weights};
 
 /// Where a file is fetched from: the pinned revision, never `main`.
-pub fn url_of(file: &ModelFile) -> String {
-    format!("https://huggingface.co/{REPO}/resolve/{REVISION}/{}", file.path)
+pub fn url_of(weights: &Weights, file: &ModelFile) -> String {
+    weights.address.replace("{revision}", weights.revision).replace("{path}", file.path)
 }
 
-/// The hub library's cache folder of «Управление экраном» (`HF_HUB_CACHE` of the server): `<touch>/hub`.
-pub fn hub_dir(touch_dir: &Path) -> PathBuf {
-    touch_dir.join("hub")
+/// The hub library's cache folder of the model (`HF_HUB_CACHE` of its server).
+pub fn hub_dir(home: &Path) -> PathBuf {
+    home.join("hub")
+}
+
+/// The repository's folder in the hub library's cache.
+fn repo_dir(home: &Path, weights: &Weights) -> PathBuf {
+    hub_dir(home).join(format!("models--{}", weights.repo.replace('/', "--")))
+}
+
+/// The folder of the revisions, one folder each.
+pub fn snapshots_dir(home: &Path, weights: &Weights) -> PathBuf {
+    repo_dir(home, weights).join("snapshots")
 }
 
 /// The pinned revision's own folder, where the files lie.
-pub fn snapshot_dir(touch_dir: &Path) -> PathBuf {
-    hub_dir(touch_dir).join(CACHE_FOLDER).join("snapshots").join(REVISION)
+pub fn snapshot_dir(home: &Path, weights: &Weights) -> PathBuf {
+    snapshots_dir(home, weights).join(weights.revision)
 }
 
 /// The file that tells the hub library which revision `main` is here.
-pub fn main_ref(touch_dir: &Path) -> PathBuf {
-    hub_dir(touch_dir).join(CACHE_FOLDER).join("refs").join("main")
+pub fn main_ref(home: &Path, weights: &Weights) -> PathBuf {
+    repo_dir(home, weights).join("refs").join("main")
 }
 
 /// A file's place on disk.
-pub fn place_of(touch_dir: &Path, file: &ModelFile) -> PathBuf {
-    snapshot_dir(touch_dir).join(file.path)
+pub fn place_of(home: &Path, weights: &Weights, file: &ModelFile) -> PathBuf {
+    snapshot_dir(home, weights).join(file.path)
+}
+
+/// Whether the file at `place` has the size this one must have.
+fn whole(place: &Path, file: &ModelFile) -> bool {
+    std::fs::metadata(place).is_ok_and(|meta| meta.is_file() && meta.len() == file.size)
 }
 
 /// Whether every file is in place with its size, and the revision is named: what «готово» means on disk. The hashes
 /// are checked when a file is fetched, not on every look.
-pub fn complete(touch_dir: &Path) -> bool {
-    let named = std::fs::read_to_string(main_ref(touch_dir)).is_ok_and(|text| text.trim() == REVISION);
-    named
-        && FILES
-            .iter()
-            .all(|file| std::fs::metadata(place_of(touch_dir, file)).is_ok_and(|meta| meta.len() == file.size))
+pub fn complete(home: &Path, weights: &Weights) -> bool {
+    let named = std::fs::read_to_string(main_ref(home, weights)).is_ok_and(|text| text.trim() == weights.revision);
+    named && weights.files.iter().all(|file| whole(&place_of(home, weights, file), file))
 }
 
-/// The bytes already on disk: whole files and the started parts of the others (`<file>.part`).
-pub fn bytes_on_disk(touch_dir: &Path) -> u64 {
-    FILES
+/// The same file in the folder of a revision pinned before, when it is whole there.
+fn older_place(home: &Path, weights: &Weights, file: &ModelFile) -> Option<PathBuf> {
+    weights
+        .older
+        .iter()
+        .filter(|(_, changed)| !changed.contains(&file.path))
+        .map(|(revision, _)| snapshots_dir(home, weights).join(revision).join(file.path))
+        .find(|place| whole(place, file))
+}
+
+/// Takes a file over from an older revision's folder: a second name (a hard link) for the bytes that are there, as a
+/// download that waits only for its check (`<file>.part`). The downloader then checks its SHA-256 and gives it its own
+/// name, or throws this name away and fetches the file; the older revision's file is never written to. A download
+/// already begun goes on as it is: it began because the older file could not be taken. True: every byte is here and only
+/// the check is left; false: the file is fetched as any other, or is in place already.
+pub fn take_over(home: &Path, weights: &Weights, file: &ModelFile) -> bool {
+    let place = place_of(home, weights, file);
+    let part = part_of(&place);
+    if whole(&place, file) {
+        return false;
+    }
+    if part.exists() {
+        return whole(&part, file);
+    }
+    let Some(older) = older_place(home, weights, file) else { return false };
+    let folder = part.parent().map_or(Ok(()), std::fs::create_dir_all);
+    match folder.and_then(|()| std::fs::hard_link(&older, &part)) {
+        Ok(()) => true,
+        Err(error) => {
+            tracing::warn!(target: "touch", "«{}» is fetched again, not taken over: {error}", file.path);
+            false
+        }
+    }
+}
+
+/// The bytes that need not come down: whole files, the started parts of others (`<file>.part`), and the files
+/// [`take_over`] would take from an older revision.
+pub fn bytes_on_disk(home: &Path, weights: &Weights) -> u64 {
+    let size = |place: &Path| std::fs::metadata(place).ok().map(|meta| meta.len());
+    weights
+        .files
         .iter()
         .map(|file| {
-            let place = place_of(touch_dir, file);
-            let whole = std::fs::metadata(&place).map(|meta| meta.len()).unwrap_or(0);
-            let part = std::fs::metadata(part_of(&place)).map(|meta| meta.len()).unwrap_or(0);
-            whole.max(part).min(file.size)
+            let place = place_of(home, weights, file);
+            let here = size(&place).max(size(&part_of(&place)));
+            let older = || older_place(home, weights, file).map(|_| file.size);
+            here.or_else(older).unwrap_or(0).min(file.size)
         })
         .sum()
 }
@@ -160,49 +122,107 @@ pub fn part_of(place: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::touch::catalog::DEXTER_1;
 
-    #[test]
-    fn the_files_add_up_to_the_weights_and_the_small_files() {
-        assert_eq!(total_bytes(), 4_456_381_710);
-        assert!(FILES.iter().all(|file| file.sha256.len() == 64 && file.sha256.chars().all(|c| c.is_ascii_hexdigit())));
-        let mut paths: Vec<&str> = FILES.iter().map(|file| file.path).collect();
-        paths.dedup();
-        assert_eq!(paths.len(), FILES.len());
-    }
+    const WEIGHTS: &Weights = &DEXTER_1.weights;
 
     #[test]
     fn a_file_is_fetched_from_the_pinned_revision() {
-        let weights = FILES.iter().find(|file| file.path.ends_with("model.safetensors")).unwrap();
+        let revision = WEIGHTS.revision;
         assert_eq!(
-            url_of(weights),
-            format!("https://huggingface.co/SteelmanLabs/Dexter-1-0.8B/resolve/{REVISION}/pretrained_model/model.safetensors")
+            url_of(WEIGHTS, file("pretrained_model/model.safetensors")),
+            format!("https://huggingface.co/SteelmanLabs/Dexter-1-0.8B/resolve/{revision}/pretrained_model/model.safetensors")
         );
     }
 
     #[test]
     fn the_folder_is_laid_out_as_the_hub_library_reads_it() {
-        let touch = Path::new("/tmp/touch");
-        assert_eq!(
-            snapshot_dir(touch),
-            Path::new("/tmp/touch/hub/models--SteelmanLabs--Dexter-1-0.8B/snapshots").join(REVISION)
-        );
-        assert_eq!(main_ref(touch), Path::new("/tmp/touch/hub/models--SteelmanLabs--Dexter-1-0.8B/refs/main"));
+        let home = Path::new("/tmp/touch/models/dexter-1");
+        let repo = home.join("hub/models--SteelmanLabs--Dexter-1-0.8B");
+        assert_eq!(snapshot_dir(home, WEIGHTS), repo.join("snapshots").join(WEIGHTS.revision));
+        assert_eq!(main_ref(home, WEIGHTS), repo.join("refs/main"));
     }
 
     #[test]
     fn a_folder_with_every_file_and_the_revision_is_complete() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(!complete(dir.path()));
-        for file in FILES {
-            let place = place_of(dir.path(), file);
+        assert!(!complete(dir.path(), WEIGHTS));
+        for file in WEIGHTS.files {
+            let place = place_of(dir.path(), WEIGHTS, file);
             std::fs::create_dir_all(place.parent().unwrap()).unwrap();
             let handle = std::fs::File::create(&place).unwrap();
             handle.set_len(file.size).unwrap();
         }
-        assert!(!complete(dir.path()), "the revision is not named yet");
-        std::fs::create_dir_all(main_ref(dir.path()).parent().unwrap()).unwrap();
-        std::fs::write(main_ref(dir.path()), REVISION).unwrap();
-        assert!(complete(dir.path()));
-        assert_eq!(bytes_on_disk(dir.path()), total_bytes());
+        assert!(!complete(dir.path(), WEIGHTS), "the revision is not named yet");
+        std::fs::create_dir_all(main_ref(dir.path(), WEIGHTS).parent().unwrap()).unwrap();
+        std::fs::write(main_ref(dir.path(), WEIGHTS), WEIGHTS.revision).unwrap();
+        assert!(complete(dir.path(), WEIGHTS));
+        assert_eq!(bytes_on_disk(dir.path(), WEIGHTS), WEIGHTS.bytes());
+    }
+
+    fn file(path: &str) -> &'static ModelFile {
+        WEIGHTS.files.iter().find(|file| file.path == path).unwrap()
+    }
+
+    /// `bytes` as the file of the revision pinned before today's.
+    fn older(home: &Path, path: &str, bytes: &[u8]) -> PathBuf {
+        let place = snapshots_dir(home, WEIGHTS).join(WEIGHTS.older[0].0).join(path);
+        std::fs::create_dir_all(place.parent().unwrap()).unwrap();
+        std::fs::write(&place, bytes).unwrap();
+        place
+    }
+
+    #[test]
+    fn an_update_fetches_only_the_files_the_new_revision_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        for file in WEIGHTS.files {
+            let place = older(dir.path(), file.path, b"");
+            std::fs::File::options().write(true).open(place).unwrap().set_len(file.size).unwrap();
+        }
+        let settings = file("model_settings.json");
+        let but_the_settings = WEIGHTS.bytes() - settings.size;
+        assert_eq!(bytes_on_disk(dir.path(), WEIGHTS), but_the_settings, "the weights are here already");
+        assert!(!take_over(dir.path(), WEIGHTS, settings), "today's settings are other ones");
+        assert!(take_over(dir.path(), WEIGHTS, file("pretrained_model/model.safetensors")));
+        assert_eq!(bytes_on_disk(dir.path(), WEIGHTS), but_the_settings);
+        assert!(!complete(dir.path(), WEIGHTS));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_file_taken_over_is_checked_and_the_older_one_is_left_as_it_was() {
+        use crate::speech::asr::local::download::{fetch, DownloadError, Expected};
+        let fetched = |home: PathBuf| async move {
+            let config = file("config.json");
+            let expected = Expected { size: config.size, sha256: config.sha256 };
+            let (cancel, place) = (tokio_util::sync::CancellationToken::new(), place_of(&home, WEIGHTS, config));
+            // No address: whatever is not on the disk does not come.
+            fetch(&crate::utils::http::client(), &["http://127.0.0.1:1/".into()], &place, expected, &|_, _| {}, &cancel)
+                .await
+        };
+        let config = b"{\"name\": \"dexter-1-0.8b\"}\n";
+        let dir = tempfile::tempdir().unwrap();
+        let before = older(dir.path(), "config.json", config);
+        let take = |home: &Path| take_over(home, WEIGHTS, file("config.json"));
+        let place = |home: &Path| place_of(home, WEIGHTS, file("config.json"));
+        assert!(take(dir.path()));
+        assert!(take(dir.path()), "a stop before the check: only the check is left");
+        assert_eq!(fetched(dir.path().to_path_buf()).await, Ok(()));
+        assert_eq!(std::fs::read(place(dir.path())).unwrap(), config);
+        assert!(!take(dir.path()), "in place already");
+        std::fs::remove_file(&before).unwrap();
+        assert_eq!(std::fs::read(place(dir.path())).unwrap(), config);
+
+        let dir = tempfile::tempdir().unwrap();
+        let spoiled = older(dir.path(), "config.json", &[b'x'; 26]);
+        assert!(take(dir.path()));
+        assert!(matches!(fetched(dir.path().to_path_buf()).await, Err(DownloadError::GaveUp(_))));
+        assert!(!place(dir.path()).exists(), "other bytes are never taken for the file");
+        assert_eq!(std::fs::read(&spoiled).unwrap(), [b'x'; 26]);
+        // Its download, stopped halfway: the next try goes on with it and does not take the spoiled file again.
+        let part = part_of(&place(dir.path()));
+        std::fs::write(&part, &config[..10]).unwrap();
+        assert_eq!(bytes_on_disk(dir.path(), WEIGHTS), 10, "the rest of it is still to come");
+        assert!(!take(dir.path()));
+        assert_eq!(std::fs::read(&part).unwrap(), config[..10]);
     }
 }

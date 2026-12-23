@@ -153,19 +153,31 @@ const BUILTIN: &[Builtin] = &[
     },
 ];
 
-/// The front matter of a `SKILL.md`: its fields, the `metadata` block's as `metadata.<key>`.
+/// The front matter of a `SKILL.md`: its fields, the `metadata` block's as `metadata.<key>`. A value is one line here
+/// however its author wrote it: after `>` or `|`, wrapped, in quotes.
 pub fn front_matter(text: &str) -> BTreeMap<String, String> {
     let mut fields = BTreeMap::new();
-    let Some(rest) = text.strip_prefix("---\n").or_else(|| text.strip_prefix("---\r\n")) else { return fields };
+    let Some(rest) = opened(text) else { return fields };
+    let mut lines =
+        rest.lines().take_while(|line| line.trim_end() != "---").filter(|line| !line.trim().is_empty()).peekable();
     let mut block: Option<String> = None;
-    for line in rest.lines() {
-        if line.trim_end() == "---" {
-            break;
-        }
-        let nested = line.starts_with(' ') || line.starts_with('\t');
+    while let Some(line) = lines.next() {
+        let depth = indent(line);
         let Some((key, value)) = line.trim().split_once(':') else { continue };
-        let (key, value) = (key.trim(), value.trim().trim_matches('"').to_string());
-        if nested {
+        let (key, value) = (key.trim(), value.trim());
+        let marked = marks_text(value);
+        let mut text = if marked { String::new() } else { value.to_string() };
+        // Nothing after `key:` opens a block of fields, unless words stand under it.
+        if !value.is_empty() || lines.peek().is_some_and(|next| !is_field(next)) {
+            while let Some(more) = lines.next_if(|next| indent(next) > depth) {
+                text.push(' ');
+                text.push_str(more);
+            }
+        }
+        // The quotes in a text after `>` are its own.
+        let text = if marked { text } else { unquoted(text.trim()) };
+        let value = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if depth > 0 {
             if let Some(block) = &block {
                 fields.insert(format!("{block}.{key}"), value);
             }
@@ -179,9 +191,43 @@ pub fn front_matter(text: &str) -> BTreeMap<String, String> {
     fields
 }
 
+/// What follows the `---` a front matter opens with.
+fn opened(text: &str) -> Option<&str> {
+    text.strip_prefix("---\n").or_else(|| text.strip_prefix("---\r\n"))
+}
+
+fn indent(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
+/// Whether a value only says that its text stands under it, as YAML writes a long one: `>`, `|`, `>-`, `|2+`.
+fn marks_text(value: &str) -> bool {
+    value.strip_prefix(['>', '|']).is_some_and(|signs| signs.chars().all(|sign| matches!(sign, '+' | '-' | '1'..='9')))
+}
+
+/// Whether a line under `key:` is a field or an item of a list, not words.
+fn is_field(line: &str) -> bool {
+    let line = line.trim();
+    line.starts_with("- ")
+        || line.split_once(':').is_some_and(|(key, value)| {
+            !key.contains(char::is_whitespace) && (value.is_empty() || value.starts_with(char::is_whitespace))
+        })
+}
+
+/// A value without the quotes around it. Double ones are read as JSON's, and a text JSON does not take only loses them.
+fn unquoted(value: &str) -> String {
+    if value.starts_with('"') {
+        return serde_json::from_str(value).unwrap_or_else(|_| value.trim_matches('"').to_string());
+    }
+    match value.strip_prefix('\'').and_then(|text| text.strip_suffix('\'')) {
+        Some(text) => text.replace("''", "'"),
+        None => value.to_string(),
+    }
+}
+
 /// The body of a `SKILL.md`, after its front matter.
 fn body_of(text: &str) -> &str {
-    let Some(rest) = text.strip_prefix("---\n") else { return text };
+    let Some(rest) = opened(text) else { return text };
     match rest.find("\n---") {
         Some(end) => rest[end + 4..].trim_start_matches(['\r', '\n']),
         None => text,
@@ -1046,6 +1092,42 @@ mod tests {
         assert!(store.remove("garden-care", None).is_err(), "switched off, not removed");
         store.switch("garden-care", false).unwrap();
         assert!(!store.info("garden-care").unwrap().on);
+    }
+
+    #[test]
+    fn a_description_is_one_line_however_its_author_wrote_it() {
+        for (written, read) in [
+            (">\n  Gets payroll ready\n  to run.\n\n  Nobody waits.", "Gets payroll ready to run. Nobody waits."),
+            ("|-\n  Use when:\n    - it is payday\n    - tax is due", "Use when: - it is payday - tax is due"),
+            (">2+\n   \"Run payroll\" or \"pay the team\"", "\"Run payroll\" or \"pay the team\""),
+            ("Gets payroll ready\n  to run. Use when: payday", "Gets payroll ready to run. Use when: payday"),
+            ("\n  Gets payroll ready\n  to run", "Gets payroll ready to run"),
+            ("\"Gets \\\"payroll\\\" ready\n  to run\"", "Gets \"payroll\" ready to run"),
+            ("\"Gets payroll ready\"", "Gets payroll ready"),
+            ("'The owner''s payroll'", "The owner's payroll"),
+            ("Use when asked to \"pay the team\"", "Use when asked to \"pay the team\""),
+            ("> 5 people on the payroll", "> 5 people on the payroll"),
+        ] {
+            let fields = front_matter(&format!("---\nname: payroll\ndescription: {written}\nlicense: MIT\n---\n\nx\n"));
+            assert_eq!(fields.get("description").map(String::as_str), Some(read), "{written}");
+            assert_eq!((fields["name"].as_str(), fields["license"].as_str()), ("payroll", "MIT"), "{written}");
+        }
+    }
+
+    #[test]
+    fn a_block_of_the_front_matter_keeps_its_fields_and_a_windows_file_reads_the_same() {
+        let text =
+            "---\nname: payroll\nmetadata:\n  origin: agent\n  note: >\n    Over two\n    lines\n  made: 2026-12-23\n\
+                    triggers:\n  - pay the team\ndescription: Payroll\n---\n\nText.\n";
+        let windows = text.replace('\n', "\r\n");
+        for text in [text, windows.as_str()] {
+            let fields = front_matter(text);
+            let read = |key: &str| fields.get(key).map(String::as_str);
+            assert_eq!((read("metadata.origin"), read("metadata.made")), (Some("agent"), Some("2026-12-23")));
+            assert_eq!(read("metadata.note"), Some("Over two lines"));
+            assert_eq!((read("description"), read("triggers")), (Some("Payroll"), None));
+            assert_eq!(body(text).trim(), "Text.");
+        }
     }
 
     #[test]

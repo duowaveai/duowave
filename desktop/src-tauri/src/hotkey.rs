@@ -9,7 +9,7 @@
 //! it brings the window forward and calls the panel's own microphone, as the key does in the window (the page hears an
 //! event; the panel needs no IPC for it).
 
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -61,25 +61,42 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 
 /// Who holds Escape now: the strip's open island, a dictation by a combination, a work of «Управление экраном» that
 /// acts. It is registered with the system while anyone holds it, so one letting go does not take it from the others.
+/// Not while a work's own Escape has to reach the program (`touch::lets_escape_go`): a hot key does not say who pressed
+/// it and would keep it (23.12). The work comes before the other holders in either case.
 static ESCAPE_HOLDERS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+/// Escape is registered with the system now.
+static ESCAPE_REGISTERED: AtomicBool = AtomicBool::new(false);
 pub const STRIP: u8 = 1;
 pub const DICTATION: u8 = 2;
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const TOUCH: u8 = 4;
 
 /// Holds Escape for one of its holders, or lets it go. Called on the main thread.
 pub fn hold_escape(app: &AppHandle, holder: u8, on: bool) {
-    let before = if on {
-        ESCAPE_HOLDERS.fetch_or(holder, Ordering::SeqCst)
+    if on {
+        ESCAPE_HOLDERS.fetch_or(holder, Ordering::SeqCst);
     } else {
-        ESCAPE_HOLDERS.fetch_and(!holder, Ordering::SeqCst)
-    };
-    let after = if on { before | holder } else { before & !holder };
+        ESCAPE_HOLDERS.fetch_and(!holder, Ordering::SeqCst);
+    }
+    settle_escape(app);
+}
+
+/// Registers Escape or lets it go, by its holders and by whether a work's own has to pass now. Called on the main
+/// thread.
+pub fn settle_escape(app: &AppHandle) {
+    let wanted = ESCAPE_HOLDERS.load(Ordering::SeqCst) != 0 && !crate::touch::lets_escape_go();
+    if ESCAPE_REGISTERED.swap(wanted, Ordering::SeqCst) == wanted {
+        return;
+    }
     let shortcuts = app.global_shortcut();
-    let done = match (before != 0, after != 0) {
-        (false, true) => shortcuts.register(crate::strip::escape_key()),
-        (true, false) => shortcuts.unregister(crate::strip::escape_key()),
-        _ => Ok(()),
+    let escape = crate::strip::escape_key();
+    let done = if wanted {
+        shortcuts.register(escape)
+    } else {
+        // On X11 a key let go stays taken until the library speaks to the server the next time (global-hotkey 0.8.0
+        // does not send what waits), and the second call does: it asks for the keyboard first.
+        #[cfg(target_os = "linux")]
+        let _ = shortcuts.unregister(escape);
+        shortcuts.unregister(escape)
     };
     if let Err(error) = done {
         app.state::<Arc<Gateway>>().note(&format!("Escape: {error}"));
@@ -156,6 +173,30 @@ pub(crate) fn shortcut_of(key: &str) -> Option<Shortcut> {
         .replace("Ctrl", "Control")
         .parse::<Shortcut>()
         .ok()
+}
+
+/// Keys as the rules write them (`alt+space`, `ctrl+page_up`; touch/guard.rs), as the plugin reads them.
+#[cfg(any(not(target_os = "macos"), test))]
+fn shortcut_of_rules(keys: &str) -> Option<Shortcut> {
+    shortcut_of(&keys.replace("return", "enter").replace('_', ""))
+}
+
+/// Whether these keys, as the rules write them, are DuoWave's own on this computer: «Сказать», ScreenWave's or
+/// Dictation's. The system gives them to DuoWave, whoever pressed them.
+#[cfg(not(target_os = "macos"))]
+pub fn is_own(keys: &str) -> bool {
+    let Some(pressed) = shortcut_of_rules(keys) else {
+        return false;
+    };
+    let talk = REGISTERED
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    talk.as_deref()
+        .and_then(shortcut_of)
+        .is_some_and(|key| key.id() == pressed.id())
+        || crate::touch::is_key(&pressed)
+        || crate::dictation::is_key(&pressed)
 }
 
 /// Registers the key; the old one goes. False — another program holds it, or it does not read.
@@ -251,5 +292,25 @@ mod tests {
             assert!(shortcut_of(key).is_some(), "{key}");
         }
         assert!(shortcut_of("Space+Alt+").is_none());
+    }
+
+    #[test]
+    fn the_rules_names_read_as_the_same_shortcuts() {
+        for (rules, key) in [
+            ("alt+space", "Alt+Space"),
+            ("ctrl+shift+1", "Ctrl+Shift+1"),
+            ("alt+shift+space", "Option+Shift+Space"),
+            ("ctrl+alt+return", "Control+Alt+Enter"),
+            ("ctrl+page_up", "Control+PageUp"),
+            ("cmd+f13", "Super+F13"),
+        ] {
+            let read = shortcut_of_rules(rules).map(|shortcut| shortcut.id());
+            assert!(read.is_some(), "{rules}");
+            assert_eq!(read, shortcut_of(key).map(|shortcut| shortcut.id()), "{rules}");
+        }
+        assert!(
+            shortcut_of_rules("alt").is_none(),
+            "a modifier alone is no key of the plugin's"
+        );
     }
 }

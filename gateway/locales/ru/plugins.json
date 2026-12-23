@@ -838,7 +838,7 @@
   "failures_errors_in": "{FAILURES} ошибок подряд: {error}",
   "error_error": "ошибка: {error}",
   "answered_in_ms": "ответил за {ms} мс",
-  "first_run_after": "первый прогон после установки",
+  "first_run_after": "первый прогон после установки или смены языка",
   "not_sent_why": "не прислано: {why}",
   "sent_notice": "прислал «{notice}»",
   "silently": "молча",

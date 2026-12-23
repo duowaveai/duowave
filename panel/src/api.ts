@@ -1478,14 +1478,22 @@ export type MeetingEvent =
 
 // ─── «Управление экраном» (docs/plans/touch.md; crates/duowave-pc/src/touch/routes.rs) ─────────────────────────────────────────
 
-/** Whether this Mac takes «Управление экраном»: Apple silicon with 16 GB and more; 8 to 16 GB is tight; less does not fit. */
-export type TouchFit = 'fits' | 'tight' | 'lowMemory' | 'notHere';
+/** Whether this computer takes «Управление экраном» (docs/plans/touch-windows-linux.md): it does, only just («Включить
+ * всё равно» is the person's), or it does not. */
+export type TouchFit = 'fits' | 'tight' | 'no';
+
+/** What it lacks, or has only just enough of when `tight`: a Mac's processor and macOS, a card for the model, memory, a
+ * Linux new enough for Wayland. */
+export type TouchLack = 'appleSilicon' | 'macOs' | 'card' | 'oldCard' | 'cardMemory' | 'driver' | 'memory' | 'oldLinux';
 
 export interface TouchMachine {
-    /** «Apple M4 Max». */
+    /** «Apple M4 Max», «AMD Ryzen 7 7800X3D». */
     chip?: string;
+    /** The NVIDIA card the model runs on, or the best one that does not fit; a Mac has none here. */
+    card?: { name: string; memoryGb?: number };
     memoryGb?: number;
     fit: TouchFit;
+    lack?: TouchLack;
 }
 
 /** `PUT /api/v1/touch` takes any part of it. `key` is a combination as the app names it (`Ctrl+Alt+Space`). */
@@ -1517,7 +1525,9 @@ export type TouchStep =
     | { step: 'checking' }
     | { step: 'environment'; server: boolean }
     | { step: 'model'; bytes: number; total: number }
-    | { step: 'verifying' };
+    | { step: 'verifying' }
+    /** The model answers once on the card. */
+    | { step: 'trying' };
 
 /**
  * `GET /api/v1/touch`: only a caller on this computer with the settings right. `app` false: the desktop app gave no
@@ -1533,10 +1543,18 @@ export interface TouchView {
     error?: string;
     /** The server fell three times in five minutes: it waits for «Повторить». */
     paused: boolean;
+    /** The model that finds the place a press goes to: «Dexter-1». A gateway before it names none. */
+    modelName?: string;
+    /** How the graphics card answered at the end of the install; `slow` — some presses will miss. None on a Mac. */
+    trial?: { ms: number; slow: boolean };
+    /** Bytes: `model` and `environments` on the disk once all is here, `toCome` still to come down. */
     sizes: { model: number; environments: number; toCome: number };
     permissions: { accessibility: boolean; screenRecording: boolean };
-    /** The model that plans the steps: it must see pictures; `cloud` — the frames leave this Mac. */
+    /** The model that plans the steps: it must see pictures; `cloud` — the frames leave this computer. */
     thinking?: { title: string; cloud: boolean; pictures: boolean; recipient: string };
+    /** Linux with Wayland: the system itself asks about the screen at the first command, and no program has a key of its
+     * own in the others, neither ScreenWave's nor Escape. */
+    wayland?: boolean;
     keyProblem?: 'taken' | 'unreadable';
     /** The work that acts now. */
     acting?: { target: string; line?: string; steps: number; trail: string[] };
@@ -1544,7 +1562,8 @@ export interface TouchView {
     outdated: boolean;
     /** A command could act now: «Управлять голосом» and the pill's «Экран» begin a session. */
     ready: boolean;
-    /** ScreenWave's first steps in order (docs/plans/screenwave-look.md, decision 5): five on a Mac, three elsewhere. */
+    /** ScreenWave's first steps in order (docs/plans/screenwave-look.md, decision 5): five on a Mac, three elsewhere, one
+     * on Linux with Wayland. */
     setup?: TouchSetupStep[];
     /** The window's try: an instant command in the page's language, run with no model. */
     tryCommand?: string;
@@ -1588,7 +1607,7 @@ export interface TouchRights {
     minutes: number;
 }
 
-/** The rights, and the apps never touched whatever is stored (DuoWave, Keychain Access, Passwords). */
+/** The rights, and the apps never touched whatever is stored (DuoWave, the keepers of passwords). */
 export interface TouchRightsView extends TouchRights {
     never: string[];
 }
@@ -1670,6 +1689,8 @@ export interface StationGatewayView {
         keyRefused?: boolean;
         updating: boolean;
         updateError?: string;
+        /** Колонке не хватает ОЗУ: обновление идёт с остановкой DuoWave или ждёт, пока на ней тихо. Слова шлюза. */
+        updateNote?: string;
     };
     version?: string;
     compatible: boolean;
@@ -5643,8 +5664,6 @@ export interface ActiveCharacter {
     update?: boolean | string | { text?: string; version?: string } | null;
     /** Положения регуляторов: id тона → номер положения. */
     tones?: Record<string, number> | null;
-    /** Карточку, выбранную раньше, заменил персонаж каталога (Мажордом → «Артур», `p-6dbdfc39330b`): какой пакет предложить. */
-    replacedBy?: string | null;
 }
 
 export interface CharactersView {
@@ -7300,7 +7319,7 @@ export const api = {
     /** «Показать в папке»: the meeting's folder in Finder or Explorer. */
     revealMeeting: (id: string) => ownCall<{ shown: boolean }>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/reveal`, {}),
     // «Управление экраном» (docs/plans/touch.md): this computer's own gateway, past the pass — the screen, the model and the rights
-    // are this Mac's.
+    // are its own.
     touch: () => ownCall<TouchView>('GET', '/api/v1/touch'),
     /** Any part of the settings; 409 for a gateway without the app. */
     setTouch: (change: Partial<TouchSettings>) => ownCall<TouchView>('PUT', '/api/v1/touch', change),

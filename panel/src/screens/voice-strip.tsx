@@ -59,7 +59,7 @@ import {
 } from '../voice/pill-model';
 import { useStripSpeaker } from '../voice/strip-speaker';
 import { keyLabel, talkKey } from '../voice/talk-key';
-import { ENOUGH_AFTER_MS, SCREEN_NAME, readTouch, touchReady, touchShown, useTouch } from '../voice/touch';
+import { ENOUGH_AFTER_MS, SCREEN_NAME, readTouch, touchOffered, touchReady, useTouch } from '../voice/touch';
 import '../ui/voice-strip.css';
 
 /** Полоса для хаба: её детали — без поля (фокуса нет) и без картинок; остальное хаб заменит кнопкой «в пульте». */
@@ -366,11 +366,11 @@ export function VoiceStripPage() {
     });
 
     // «Экран» of the ready island: «Управление экраном» as the gateway says now, read again each time the island opens.
-    // On a Mac where it is not set up yet, the button opens its settings page.
+    // Where it is not set up yet, the button opens its settings page; a computer that cannot run it has no button.
     useTouch();
     const screenWork = useScreenWork();
     const touchOn = touchReady();
-    const touchHas = touchShown();
+    const touchHas = touchOffered();
     useEffect(() => {
         if (shown.kind === 'ready') void readTouch();
     }, [shown.kind]);

@@ -49,7 +49,7 @@ import {
 } from '../kit/parts';
 import { useLinkedItem, usePanel } from '../shell/context';
 import { diffText } from '../ui/diff';
-import { Avatar, markOf, safeColor, useMediaUrl } from '../ui/media';
+import { Avatar, VoiceMark, safeColor, useMediaUrl } from '../ui/media';
 import { useNeedsFlow, voicePill } from '../ui/needs';
 import { Sheet } from '../ui/sheet';
 import { WidgetProblem, WidgetSkeleton } from '../ui/widget';
@@ -93,7 +93,7 @@ function tagOf(pill: { text: string; cls: string }): Tag {
     };
 }
 
-/** A character by the id in the address: its own id (`p-6dbdfc39330b:arthur`, `alice`) or its package's (the site leads so). */
+/** A character by the id in the address: its own id (`p-0a1b2c3d4e5f:arthur`, `alice`) or its package's (the site leads so). */
 function findCharacter(list: CharacterView[], item: string): CharacterView | undefined {
     return list.find((entry) => entry.id === item) ?? list.find((entry) => entry.package?.id === item);
 }
@@ -140,19 +140,29 @@ function Tags({ tags }: { tags: Tag[] }) {
  */
 export function CharAvatar({
     character,
+    station,
     title,
     src,
     color,
     size = 32,
 }: {
     character?: { id: string; builtin: boolean } | null;
+    /** The station's own assistant answers (the mode «Алиса»): its wave, not ДиВи's face. */
+    station?: boolean;
     title: string;
     src?: string | null;
     color?: string | null;
     size?: 32 | 44;
 }) {
     const url = useMediaUrl(src);
-    if (!url && character?.builtin && character.id === 'alice') return <Mark size={size} />;
+    if (station) {
+        return (
+            <span class={`k-set-char-ava${size === 44 ? ' is-lg' : ''}`} aria-hidden="true">
+                <VoiceMark />
+            </span>
+        );
+    }
+    if (!url && character?.builtin) return <Mark size={size} />;
     const tint = safeColor(color);
     return (
         <span
@@ -376,22 +386,8 @@ export function CharactersTab({ back = null, windowsOnly = false }: { back?: str
     );
     if (windowsOnly) return windows;
 
-    const replaced =
-        active?.replacedBy && !view.characters.some((character) => character.package?.id === active.replacedBy) ? active.replacedBy : null;
-
     return (
         <>
-            {replaced && (
-                <Note tone="warn">
-                    <p class="k-text">{tr.characters.majordomoReplaced}</p>
-                    <div class="k-set-char-note-actions">
-                        <Button size="sm" onClick={() => open(replaced)}>
-                            {tr.characters.installArthur}
-                        </Button>
-                    </div>
-                </Note>
-            )}
-
             <Section title={tr.characters.installed}>
                 <RowGroup>
                     {view.characters.map((character) => (
@@ -1119,7 +1115,7 @@ export function NowAnsweringCard() {
     return (
         <section class="card glass" aria-label={tr.characters.whoAnswers}>
             <button type="button" class="now-char" onClick={() => panel.go('character', 'characters', character?.id ?? OWN)}>
-                <Avatar src={character?.avatar} title={name} color={character?.color} size="sm" mark={markOf(character)} />
+                <Avatar src={character?.avatar} title={name} color={character?.color} size="sm" builtin={character?.builtin} />
                 <span class="now-char-text">
                     <span class="t-meta">{tr.characters.nowAnswering}</span>
                     <span class="char-name">{name}</span>

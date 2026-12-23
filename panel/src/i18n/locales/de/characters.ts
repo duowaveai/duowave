@@ -68,9 +68,6 @@ const de: PartialTranslation<typeof ru> = {
     catalogAllSub: 'Den App-Katalog bei den Charakteren öffnen.',
     checking: 'Wird geprüft…',
     checkNew: 'Neue prüfen',
-    majordomoReplaced:
-        'Der Majordomus wird nun durch einen Charakter aus dem Katalog ersetzt, Arthur. Bis Arthur installiert ist, antwortet der alte Text.',
-    installArthur: 'Arthur installieren',
     onlyEditors: 'Nur wer die Persönlichkeit ändern darf, kann Charaktere auswählen und installieren.',
     afterInstall: 'Nach der Installation öffnet sich der Charakter. Sie können ihn auswählen und sein Stimmmodell installieren.',
     notFoundTitle: 'Charakter nicht gefunden',
@@ -158,8 +155,7 @@ const de: PartialTranslation<typeof ru> = {
     appliesNext: 'ab der nächsten Frage',
     apply: 'Übernehmen',
     edit: 'Bearbeiten',
-    ownDescriptionStation: 'Wer der Lautsprecher ist, wenn er Ihnen antwortet: wer er ist und wie er spricht.',
-    ownDescriptionDevice: 'Wer der Assistent ist, wenn er Ihnen antwortet: wer er ist und wie er spricht.',
+    ownDescription: 'Wer der Assistent ist, wenn er Ihnen antwortet: wer er ist und wie er spricht.',
 };
 
 export default de;

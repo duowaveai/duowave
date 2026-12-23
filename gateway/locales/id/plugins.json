@@ -838,7 +838,7 @@
   "failures_errors_in": "{FAILURES} kesalahan berturut-turut: {error}",
   "error_error": "kesalahan: {error}",
   "answered_in_ms": "menjawab dalam {ms} ms",
-  "first_run_after": "proses pertama setelah pemasangan",
+  "first_run_after": "proses pertama setelah pemasangan atau pergantian bahasa",
   "not_sent_why": "tidak terkirim: {why}",
   "sent_notice": "mengirim “{notice}”",
   "silently": "diam-diam",

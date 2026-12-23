@@ -68,9 +68,6 @@ const fr: PartialTranslation<typeof ru> = {
     catalogAllSub: 'Ouvrir le catalogue d’applications à la rubrique des personnages.',
     checking: 'Vérification…',
     checkNew: 'Vérifier les nouveaux',
-    majordomoReplaced:
-        'Le Majordome est désormais remplacé par un personnage du catalogue, Arthur. Tant qu’Arthur n’est pas installé, l’ancien texte répond.',
-    installArthur: 'Installer Arthur',
     onlyEditors: 'Seule une personne autorisée à changer la personnalité peut choisir et installer des personnages.',
     afterInstall: 'Après l’installation, le personnage s’ouvre. Vous pouvez le choisir et installer son modèle de voix.',
     notFoundTitle: 'Personnage introuvable',
@@ -158,8 +155,7 @@ const fr: PartialTranslation<typeof ru> = {
     appliesNext: 'dès la prochaine question',
     apply: 'Appliquer',
     edit: 'Modifier',
-    ownDescriptionStation: 'Qui est l’enceinte quand elle vous répond : qui elle est et comment elle parle.',
-    ownDescriptionDevice: 'Qui est l’auxiliaire quand il vous répond : qui il est et comment il parle.',
+    ownDescription: 'Qui est l’auxiliaire quand il vous répond : qui il est et comment il parle.',
 };
 
 export default fr;

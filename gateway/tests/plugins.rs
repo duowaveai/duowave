@@ -201,6 +201,32 @@ async fn plays_the_pilots_radio_when_the_station_says_vklyuchi_radio_and_leaves_
     assert_eq!(status(media(&format!("/media/packages/{RADIO}/jingle.mp3"))).await, StatusCode::NOT_FOUND);
 }
 
+/// The whole way of a station the speaker keeps silent on: 5 s and the retry the first time, the gateway's own link in
+/// the very answer the next time (owner, 23.12).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_radio_the_station_was_silent_on_starts_through_the_gateway_the_next_time() {
+    let env = env(&[]).await;
+    let station = env.station("sync-silent").await;
+    let turn_on = |id: &'static str| {
+        let station = &station;
+        async move {
+            let said = json!({ "type": "text_input", "text": "Включи радио джаз" });
+            station.text_input(&format!("text-{id}"), id, said);
+            let response = station.wait_for(response_to(id), 8000).await;
+            let play = directives(&response).into_iter().find(|d| d["name"] == "audio_play").expect("audio_play");
+            plain(&play["payload"])["stream"]["url"].as_str().unwrap().to_string()
+        }
+    };
+    assert_eq!(turn_on("req-first").await, "https://main.hostingradio.ru/jazz-128.mp3");
+    // The pretend station never says it started: silent for 5 s, then a push, and its callback gets the gateway's link.
+    station.wait_for(|message| message.to_string().contains("/media/stream/"), 8000).await;
+    let began = std::time::Instant::now();
+    let link = turn_on("req-second").await;
+    assert!(link.contains("/media/stream/"), "{link}");
+    assert!(began.elapsed().as_secs() < 3, "no silence before it: {:?}", began.elapsed());
+    station.close();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn lets_only_the_admin_switch_plugins_and_shows_them_to_whoever_sees_the_connectors() {
     let env = env(&[]).await;

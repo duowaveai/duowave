@@ -5,8 +5,7 @@ import type ru from '../ru/core';
 const en: Translation<typeof ru> = {
     // words.ts: English has no cases — every form is the same.
     device: () => 'speaker',
-    assistantStation: 'Speaker',
-    assistantComputer: 'Deevi',
+    assistant: 'Deevi',
     examplePhraseStation: 'Play jazz radio',
     examplePhraseComputer: 'What’s the weather tomorrow?',
     clockOwnerStation: 'speaker',

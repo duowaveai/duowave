@@ -72,34 +72,49 @@ pub async fn download(url: &str) -> Result<Vec<u8>, String> {
 
 /// `download`, each piece counted in `progress` as it comes (the panel's update window).
 pub async fn download_seen(url: &str, progress: Option<&super::InstallProgress>) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    download_into(url, progress, |chunk| {
+        bytes.extend_from_slice(chunk);
+        Ok(())
+    })
+    .await?;
+    Ok(bytes)
+}
+
+/// `download_seen`, each piece given to `take` as it comes.
+pub async fn download_into(
+    url: &str,
+    progress: Option<&super::InstallProgress>,
+    mut take: impl FnMut(&[u8]) -> Result<(), String>,
+) -> Result<(), String> {
     super::feed::secure(url)?;
     let client = super::feed::client_builder()
         .timeout(Duration::from_secs(600))
         .build()
         .map_err(|error| crate::tr!(placement::download_error, error = error))?;
-    let response =
+    let mut response =
         client.get(url).send().await.map_err(|error| crate::tr!(placement::download_error, error = error))?;
     if !response.status().is_success() {
         return Err(crate::tr!(placement::download_http_status, status = response.status()));
     }
-    if response.content_length().is_some_and(|length| length as usize > MAX_DOWNLOAD) {
+    let length = response.content_length();
+    if length.is_some_and(|length| length as usize > MAX_DOWNLOAD) {
         return Err("download: the file is too large for an update".into());
     }
-    let length = response.content_length();
-    let mut bytes = Vec::new();
-    let mut response = response;
+    let mut size = 0;
     while let Some(chunk) =
         response.chunk().await.map_err(|error| crate::tr!(placement::download_error, error = error))?
     {
-        bytes.extend_from_slice(&chunk);
+        size += chunk.len();
+        if size > MAX_DOWNLOAD {
+            return Err("download: the file is too large for an update".into());
+        }
+        take(&chunk)?;
         if let Some(progress) = progress {
             progress.downloaded(chunk.len() as u64, length);
         }
-        if bytes.len() > MAX_DOWNLOAD {
-            return Err("download: the file is too large for an update".into());
-        }
     }
-    Ok(bytes)
+    Ok(())
 }
 
 /// The program's file name in an archive.
@@ -443,15 +458,19 @@ fn make_executable(path: &Path) -> std::io::Result<()> {
 /// Starts the gateway again as the program now at `current`, with the same arguments: on Unix the process becomes the
 /// new program (exec); elsewhere the new one starts and this one exits. Returns only on failure.
 pub fn restart(current: &Path) -> std::io::Error {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    become_program(current, &std::env::args().skip(1).collect::<Vec<_>>())
+}
+
+/// This process becomes `current` with `args`, as `restart`.
+pub fn become_program(current: &Path, args: &[String]) -> std::io::Error {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
-        std::process::Command::new(current).args(&args).exec()
+        std::process::Command::new(current).args(args).exec()
     }
     #[cfg(not(unix))]
     {
-        match std::process::Command::new(current).args(&args).spawn() {
+        match std::process::Command::new(current).args(args).spawn() {
             Ok(_) => std::process::exit(0),
             Err(error) => error,
         }

@@ -34,7 +34,6 @@ const fr: PartialTranslation<typeof ru> = {
     stationNow: (now: string) => `L’enceinte se configure : ${now}. Ce que vous choisissez ici suivra avec DuoWave.`,
     stationStuck: 'L’enceinte met plus de temps que d’habitude à répondre — voyez ce qui se passe à l’étape « Enceinte ».',
     toSpeaker: 'Vers l’étape « Enceinte »',
-    aliceListen: 'C’est la voix propre de l’enceinte : dites-lui « Bonjour ».',
     installing: (how: string) => `installation · ${how}`,
     installingSteps: (done: number, total: number) => `${done} sur ${total}`,
     installingFace: 'Installation — touchez pour voir l’avancement',

@@ -1,7 +1,10 @@
-//! The app in front of the Mac: what «Что можно на экране» is checked against before each batch (docs/plans/touch.md,
-//! «Права»). macOS's own `lsappinfo` tells it without any permission; nothing here reads the screen. And the apps by
-//! name, for `open_app`: the app folders first, then Spotlight, which knows a name only in the Mac's own language, then
-//! the names the apps themselves carry in every language («Заметки» on an English Mac).
+//! The app in front: what «Что можно на экране» is checked against before each batch (docs/plans/touch.md, «Права»). On a
+//! Mac macOS's own `lsappinfo` tells it without any permission; nothing here reads the screen. And the apps by name, for
+//! `open_app`: the app folders first, then Spotlight, which knows a name only in the Mac's own language, then the names
+//! the apps themselves carry in every language («Заметки» on an English Mac).
+//!
+//! On Windows and Linux DuoWave's app says all of it (`TouchPort::front`, `find_app`, `open_app`;
+//! crates/duowave-screen).
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -10,7 +13,9 @@ use std::time::{Duration, Instant};
 
 use futures::StreamExt;
 
-/// An app as the rules name it: its bundle id, and its name as people see it.
+use super::port::by_app;
+
+/// An app as the rules name it: its id on its system (programs.rs), and its name as people see it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct App {
     pub bundle: String,
@@ -20,10 +25,10 @@ pub struct App {
 /// How long `lsappinfo` may take: it answers in a few milliseconds.
 const ASK_FOR: Duration = Duration::from_secs(2);
 
-/// The app in front now; None off a Mac, or when macOS does not say.
+/// The app in front now; None when the system does not say.
 pub async fn front() -> Option<App> {
     if !cfg!(target_os = "macos") {
-        return None;
+        return by_app(|port| port.front()).await.flatten();
     }
     let asn = run(LSAPPINFO, &["front"]).await?;
     let asn = asn.trim();
@@ -59,14 +64,15 @@ fn app_folders() -> Vec<PathBuf> {
     folders
 }
 
-/// An app of this Mac by its name (Mail, Notes, «Заметки») or its bundle id; None when there is none.
+/// An app of this computer by its name (Mail, Notes, «Заметки») or its id; None when there is none.
 pub async fn resolve(name: &str) -> Option<App> {
-    if !cfg!(target_os = "macos") {
-        return None;
-    }
     let name = name.trim().trim_end_matches(".app").trim();
     if !askable(name) {
         return None;
+    }
+    if !cfg!(target_os = "macos") {
+        let name = name.to_string();
+        return by_app(move |port| port.find_app(&name)).await.flatten();
     }
     let folders = app_folders();
     for folder in &folders {
@@ -183,8 +189,14 @@ fn fold(name: &str) -> String {
 
 /// Brings the app to the front, starting it when it does not run.
 pub async fn open(app: &App) -> Result<(), String> {
+    let did_not = || crate::tr!(touch::app_did_not_open, app = app.name);
     if !cfg!(target_os = "macos") {
-        return Err(crate::tr!(touch::only_mac_can));
+        let wanted = app.clone();
+        let opened = by_app(move |port| port.open_app(&wanted)).await;
+        return opened.unwrap_or_else(|| Err("no app".into())).map_err(|why| {
+            tracing::warn!(target: "touch", "{} did not open: {why}", app.bundle);
+            did_not()
+        });
     }
     let opened = tokio::time::timeout(
         Duration::from_secs(15),
@@ -193,7 +205,7 @@ pub async fn open(app: &App) -> Result<(), String> {
     .await;
     match opened {
         Ok(Ok(status)) if status.success() => Ok(()),
-        _ => Err(crate::tr!(touch::macos_did_not, app = app.name)),
+        _ => Err(did_not()),
     }
 }
 

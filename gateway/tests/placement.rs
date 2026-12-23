@@ -246,6 +246,13 @@ async fn the_station_takes_an_update_only_from_its_computer_and_only_signed() {
         send(upload(station.post("/api/v1/updates/archive").header("authorization", format!("Bearer {PEER}")))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
     assert!(answer["message"].as_str().unwrap().contains("подпис"), "{answer}");
+    // A build's real size comes whole (it is received into a file), and more than any build is is refused.
+    for (megabytes, says) in [(20, "подпис"), (49, "too large")] {
+        let request = upload(station.post("/api/v1/updates/archive")).body(vec![0u8; megabytes * 1024 * 1024]);
+        let (status, answer) = send(request.header("authorization", format!("Bearer {PEER}"))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{megabytes} MB: {answer}");
+        assert!(answer["message"].as_str().unwrap().contains(says), "{megabytes} MB: {answer}");
+    }
     // The JSON with base64 of 0.5.0 and before is gone: one way only.
     let (status, _) =
         send(station.post("/api/v1/updates/upload").header("authorization", format!("Bearer {PEER}"))).await;

@@ -1,22 +1,28 @@
-//! «Управление экраном» (docs/plans/touch.md): DuoWave acts on this Mac's screen with Dexter-1, a small model of
-//! Steelman Labs that moves the real mouse from short instructions, while «Мышление» plans the steps from frames of the
-//! screen. Stage 1, «Опыт в DuoWave»: only a Mac with Apple silicon, behind the switch on its page (experimental),
-//! Dexter's own server and client run from environments built on the person's request; every step checked against «Что
-//! можно на экране», which by default presses and opens by itself and asks before the screen leaves the Mac; a send, a
-//! payment, a post or a deletion is confirmed by a tap in DuoWave's window.
+//! «Управление экраном» (docs/plans/touch.md, docs/plans/touch-windows-linux.md): DuoWave acts on this computer's
+//! screen with Dexter-1, a small model of Steelman Labs that moves the real mouse from short instructions, while
+//! «Мышление» plans the steps from frames of the screen. It is behind the switch on its page (experimental), on a Mac with
+//! Apple silicon or on Windows and Linux with an NVIDIA card. Dexter's own server and client run from environments built
+//! on the person's request; every step is checked against «Что можно на экране», which by default presses and opens by
+//! itself and asks before the screen leaves the computer; a send, a payment, a post or a deletion is confirmed by a tap
+//! in DuoWave's window.
 //!
-//! - machine.rs — whether this Mac takes it;
-//! - model.rs, source.rs, install.rs — the pinned model and sources, the environments, on request, into
-//!   `DATA_DIR/touch`;
-//! - server.rs — Dexter's server, started by a work, asleep after ten quiet minutes;
+//! - machine.rs — whether this computer takes it, and who finds the place a press goes to;
+//! - catalog.rs — the client and the models, described: where from, which hashes, how one is served;
+//! - install.rs, source.rs, model.rs, trial.rs — what the descriptions name comes down on request into
+//!   `DATA_DIR/touch`, and a card answers once before the model counts as installed;
+//! - server.rs — the model's server, started by a work, asleep after the quiet minutes of «Модель засыпает»;
 //! - session.rs — Dexter's MCP client: `act` as the planner gets it;
+//! - door.rs — where that client asks before a press on Windows and Linux; guard.rs — what is let through;
 //! - prompt.rs, dexter_guide.md — what the planner reads;
 //! - rights.rs — «Что можно на экране»;
-//! - front.rs — the app in front, the apps by name;
+//! - front.rs — the app in front, the apps by name; programs.rs — which of them is a browser, a messenger, a keeper of
+//!   passwords;
 //! - port.rs — what the desktop app gives: «Запись экрана», the pill while a work acts, the own key;
 //! - work.rs — the work: the loop of frames and steps;
 //! - routes.rs — the page's API.
 
+pub mod catalog;
+pub mod door;
 pub mod front;
 pub mod guard;
 pub mod install;
@@ -25,6 +31,7 @@ pub mod machine;
 pub mod model;
 pub mod notes;
 pub mod port;
+pub mod programs;
 pub mod prompt;
 pub mod recipient;
 pub mod rights;
@@ -33,6 +40,7 @@ pub mod server;
 pub mod session;
 pub mod show;
 pub mod source;
+pub mod trial;
 pub mod work;
 
 use std::path::{Path, PathBuf};
@@ -49,10 +57,12 @@ use crate::settings::SettingsService;
 use crate::talk::acts::ActBy;
 use crate::talk::layer::TalkLayer;
 use crate::talk::origin::Origin;
-use install::Step;
-use machine::Machine;
+use catalog::{Model, DEXTER_1};
+use install::{Install, Parts, Step};
+use machine::{Aim, Machine};
 use rights::{TouchRights, Verdict};
-use server::{Phase, Server};
+use server::{Down, Phase, Server};
+use trial::Trial;
 use work::TouchExecutor;
 
 crate::route_needs!(Arc<TouchService>, duowave_ears::channel::routes::VoiceHandle);
@@ -60,7 +70,7 @@ crate::route_needs!(Arc<TouchService>, duowave_ears::channel::routes::VoiceHandl
 pub const TOUCH_SETTINGS: SettingDefinition<TouchSettings> = SettingDefinition {
     key: "touch",
     scope: SettingScope::Global,
-    description: "Управление экраном: действия на экране этого Mac",
+    description: "Управление экраном: действия на экране этого компьютера",
     sensitive: false,
     parse: |value| serde_json::from_value(value.clone()).ok(),
 };
@@ -181,7 +191,7 @@ fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 #[serde(rename_all = "camelCase")]
 pub struct ThinkingView {
     pub title: String,
-    /// It thinks away from this Mac: the frames go there.
+    /// It thinks away from this computer: the frames go there.
     pub cloud: bool,
     /// It sees pictures: without it «Управление экраном» cannot work.
     pub pictures: bool,
@@ -201,14 +211,23 @@ pub struct ActingView {
     pub trail: Vec<String>,
 }
 
-/// The sizes the page names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// The sizes the page names, in bytes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Sizes {
+    /// On the disk once all is here: the model's files, and the environments of its server and of the client.
     pub model: u64,
     pub environments: u64,
-    /// What is still to come down.
+    /// What is still to come down: an environment is packed on its way, so less than it takes on the disk.
     pub to_come: u64,
+}
+
+/// How this computer's card answered at the end of the install (trial.rs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct TrialView {
+    pub ms: u64,
+    /// Too long for the model: some presses will miss.
+    pub slow: bool,
 }
 
 /// A step of ScreenWave's first enabling (docs/plans/screenwave-look.md, decision 5): the window of steps shows them in
@@ -222,16 +241,24 @@ pub struct SetupStep {
 }
 
 /// The steps of the first enabling on this system: a Mac has the two permissions, Windows and Linux have none (three
-/// steps). The key is done when it is watched.
-pub fn setup_steps(os: &str, installed: bool, permissions: port::Permissions, key_watched: bool) -> Vec<SetupStep> {
+/// steps). The key is done when it is watched; None — no program has one here (Wayland), and none presses for another
+/// one either, so there is no try: the model alone.
+pub fn setup_steps(
+    os: &str,
+    installed: bool,
+    permissions: port::Permissions,
+    key_watched: Option<bool>,
+) -> Vec<SetupStep> {
     let mac = os == "mac";
     let mut steps = vec![SetupStep { id: "model", done: installed }];
     if mac {
         steps.push(SetupStep { id: "screen", done: permissions.screen_recording });
         steps.push(SetupStep { id: "access", done: permissions.accessibility });
     }
-    steps.push(SetupStep { id: "key", done: key_watched });
-    steps.push(SetupStep { id: "try", done: false });
+    if let Some(done) = key_watched {
+        steps.push(SetupStep { id: "key", done });
+        steps.push(SetupStep { id: "try", done: false });
+    }
     steps
 }
 
@@ -253,10 +280,16 @@ pub struct TouchView {
     pub error: Option<String>,
     /// The server fell three times in five minutes: it waits for «Повторить».
     pub paused: bool,
+    /// The model that finds the place a press goes to: «Dexter-1».
+    pub model_name: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trial: Option<TrialView>,
     pub sizes: Sizes,
     pub permissions: port::Permissions,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thinking: Option<ThinkingView>,
+    /// The desktop itself asks the person about the screen, and gives DuoWave no key and no Escape (`port::wayland`).
+    pub wayland: bool,
     /// `taken`, `unreadable`: the own key is not watched.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key_problem: Option<&'static str>,
@@ -264,7 +297,7 @@ pub struct TouchView {
     pub acting: Option<ActingView>,
     /// A command could act now (`ready_to_act`): «Управлять голосом» and the pill's «Экран» begin a session.
     pub ready: bool,
-    /// An older Dexter's install is on disk (`install::outdated`): «Скачать» reads «Обновить», the model stays.
+    /// An older Dexter's install is on disk (`Parts::outdated`): «Скачать» reads «Обновить», the model stays.
     pub outdated: bool,
     /// The steps of the first enabling, for the window of steps (`setup_steps`).
     pub setup: Vec<SetupStep>,
@@ -291,6 +324,7 @@ impl TouchService {
         db: Option<Arc<crate::storage::Db>>,
     ) -> Arc<TouchService> {
         let dir = data_dir.join("touch");
+        install::settle(&dir);
         Arc::new_cyclic(|me| TouchService {
             me: me.clone(),
             server: Server::new(dir.clone(), db),
@@ -316,12 +350,16 @@ impl TouchService {
         let _ = self.voice.set(Arc::downgrade(voice));
     }
 
-    /// The gateway starts: the key is watched, the server's quiet counted.
+    /// The gateway starts: the key is watched, the computer is read, the server's quiet counted.
     pub fn start(self: &Arc<Self>) {
         self.watch_key();
         let me = self.me.clone();
         let stop = self.stop.clone();
         tokio::spawn(async move {
+            // Read before the first command asks for it (`ready_to_act`).
+            if let Some(service) = me.upgrade().filter(|service| service.settings().on) {
+                service.machine(false).await;
+            }
             loop {
                 tokio::select! {
                     _ = tokio::time::sleep(QUIET_CHECK) => {}
@@ -335,7 +373,7 @@ impl TouchService {
                     && service.server.view().phase == Phase::Running
                     && service.server.quiet_for() > Duration::from_secs(u64::from(minutes) * 60)
                 {
-                    tracing::info!(target: "touch", "{minutes} quiet minutes: the Dexter server goes to sleep");
+                    tracing::info!(target: "touch", "{minutes} quiet minutes: the model's server goes to sleep");
                     service.server.sleep().await;
                 }
             }
@@ -479,14 +517,14 @@ impl TouchService {
         port.watch_key(settings.on.then_some(settings.key.as_str()));
     }
 
-    /// This Mac, as it was read last («Проверить снова» reads it again).
+    /// This computer, as it was read last («Проверить снова» reads it again).
     pub async fn machine(&self, again: bool) -> Machine {
         if !again {
             if let Some(machine) = locked(&self.state).machine.clone() {
                 return machine;
             }
         }
-        let machine = machine::read().await;
+        let machine = machine::read(&crate::voice_lab::platform::SystemProbe).await;
         locked(&self.state).machine = Some(machine.clone());
         machine
     }
@@ -497,7 +535,18 @@ impl TouchService {
         let ready = self.ready_to_act(&page_lang()).is_ok();
         let settings = self.settings();
         let server = self.server.view();
-        let installed = install::installed(&self.dir);
+        // The page tells of what this computer would run, also before the person said «Включить всё равно». One that can
+        // run nothing keeps only the way to remove what is left of a model.
+        let parts = machine.aim(true).map(|aim| Parts::of(&aim));
+        let installed = parts.map_or_else(|| install::left(&self.dir), |parts| parts.installed(&self.dir));
+        let sizes = parts.map(|parts| {
+            let (model, environments) = parts.on_disk(&self.dir);
+            Sizes { model, environments, to_come: parts.to_come(&self.dir) }
+        });
+        // Another card may have been put in since: its answers are not known.
+        let trial = parts.and_then(|parts| parts.trial(&self.dir));
+        let trial = trial.filter(|trial| machine.card.as_ref().is_some_and(|card| card.name == trial.card));
+        let model_name = model_of(&machine).name;
         let state = locked(&self.state);
         let step = state.installing.as_ref().map(|installing| installing.step);
         let phase = match () {
@@ -530,17 +579,15 @@ impl TouchService {
             step,
             error,
             paused: server.paused,
-            sizes: Sizes {
-                model: model::total_bytes(),
-                environments: install::ENVIRONMENTS_BYTES,
-                to_come: install::bytes_to_come(&self.dir),
-            },
+            model_name,
+            trial: trial.map(|trial| TrialView { ms: trial.ms, slow: trial.slow() }),
+            sizes: sizes.unwrap_or_default(),
             permissions: port::permissions(),
             setup: setup_steps(
                 os(),
                 installed,
                 port::permissions(),
-                port::port().is_some_and(|port| port.key_problem().is_none()),
+                (!port::wayland()).then(|| port::port().is_some_and(|port| port.key_problem().is_none())),
             ),
             try_command: crate::talk::pack::of(&page_lang())
                 .screen
@@ -550,6 +597,7 @@ impl TouchService {
                 .map(|words| words.to_string())
                 .unwrap_or_default(),
             thinking,
+            wayland: port::wayland(),
             key_problem: port::port().and_then(|port| port.key_problem()),
             acting: acting.map(|(target, line, steps)| ActingView {
                 target,
@@ -558,16 +606,17 @@ impl TouchService {
                 trail: self.executor.get().map(|executor| executor.acting_trail()).unwrap_or_default(),
             }),
             ready,
-            outdated: install::outdated(&self.dir),
+            outdated: parts.is_some_and(|parts| parts.outdated(&self.dir)),
         }
     }
 
     /// «Скачать»: the model and its environments come down in the background; the page follows the steps.
     pub async fn install(&self) -> Result<(), String> {
-        let machine = self.machine(false).await;
-        if let Some(why) = machine.why_not(self.settings().tight_ok, &page_lang()) {
-            return Err(why);
-        }
+        let (machine, tight_ok) = (self.machine(false).await, self.settings().tight_ok);
+        let Some(aim) = machine.aim(tight_ok) else {
+            return Err(machine.why_not(tight_ok, &page_lang()).unwrap_or_default());
+        };
+        let parts = Parts::of(&aim);
         let cancel = {
             let mut state = locked(&self.state);
             if state.installing.is_some() {
@@ -581,6 +630,8 @@ impl TouchService {
         let me = self.me.clone();
         tokio::spawn(async move {
             let Some(service) = me.upgrade() else { return };
+            // A model left running holds the memory its trial answer needs.
+            service.server.sleep().await;
             let outcome = match crate::speech::tts::managed::find_uv().await {
                 Some(uv) => {
                     let step = {
@@ -593,14 +644,21 @@ impl TouchService {
                             }
                         }
                     };
-                    install::install(&service.dir, &uv, &service.http, &step, &cancel).await
+                    let tried = |answered: &Result<Trial, trial::Failed>| {
+                        if let Some(kept) = parts.model {
+                            service.server.note_trial(kept, answered);
+                        }
+                    };
+                    let (dir, http) = (service.dir.as_path(), &service.http);
+                    let work = Install { dir, uv: &uv, http, step: &step, tried: &tried, cancel: &cancel };
+                    parts.install(&work).await
                 }
                 None => Err(crate::tr!(touch::uv_is_missing)),
             };
             let mut state = locked(&service.state);
             state.installing = None;
             match outcome {
-                Ok(()) => tracing::info!(target: "touch", "Dexter-1 and its environments are installed"),
+                Ok(()) => tracing::info!(target: "touch", "what the screen's control needs is installed"),
                 Err(_) if cancel.is_cancelled() => {}
                 Err(why) => {
                     tracing::warn!(target: "touch", "the install stopped: {why}");
@@ -657,21 +715,44 @@ impl TouchService {
         if port::port().is_none() {
             return Err(words.app_only.into());
         }
-        let machine = locked(&self.state).machine.clone();
-        if let Some(why) = machine.and_then(|machine| machine.why_not(settings.tight_ok, lang)) {
-            return Err(why);
-        }
+        // Read as the gateway starts and by every way in: missing only for its first moment.
+        let Some(machine) = locked(&self.state).machine.clone() else { return Err(words.unavailable.into()) };
+        let Some(aim) = machine.aim(settings.tight_ok) else {
+            return Err(machine.why_not(settings.tight_ok, lang).unwrap_or_default());
+        };
+        let named = |line: &str| crate::talk::pack::fill(line, &[("model", model_of(&machine).name)]);
         if locked(&self.state).installing.is_some() {
-            return Err(words.downloading.into());
+            return Err(named(words.downloading));
         }
-        if !install::installed(&self.dir) {
-            let why = if install::outdated(&self.dir) { words.outdated } else { words.not_downloaded };
-            return Err(why.into());
+        let parts = Parts::of(&aim);
+        if !parts.installed(&self.dir) {
+            return Err(if parts.outdated(&self.dir) { words.outdated.into() } else { named(words.not_downloaded) });
         }
         if !port::permissions().all() {
             return Err(words.permissions.into());
         }
         Ok(())
+    }
+
+    /// Where the model that finds the place answers: its server here, started when it sleeps, or the one behind an
+    /// address.
+    pub async fn address(&self, cancel: &CancellationToken) -> Result<String, Down> {
+        let aim = self.machine(false).await.aim(self.settings().tight_ok).ok_or(Down::NotInstalled)?;
+        match aim {
+            Aim::Here(model, device) => self.server.ensure((model, device), cancel).await,
+            Aim::At(server) => Ok(server.to_string()),
+        }
+    }
+
+    /// Whether a work has to wait first for the model's server to load.
+    pub async fn sleeps(&self) -> bool {
+        let here = matches!(self.machine(false).await.aim(true), Some(Aim::Here(..)));
+        here && self.server.view().phase != Phase::Running
+    }
+
+    /// The name of the model that finds the place, for the voice's words.
+    pub async fn model_name(&self) -> &'static str {
+        model_of(&self.machine(false).await).name
     }
 
     /// A command for the screen by voice, from the page or a key: an instant command done at once (nothing said, no
@@ -686,6 +767,7 @@ impl TouchService {
         if let Some(done) = self.instant(text, lang).await {
             return done.map(|said| (said, String::new()));
         }
+        self.machine(false).await;
         self.ready_to_act(lang)?;
         executor.begin(origin, text, lang)
     }
@@ -725,7 +807,7 @@ impl TouchService {
 
     /// An instant command (docs/plans/touch-ux.md, item 6): done at once with no model and no Dexter, by the same
     /// rights as a work's step. None — it is not one, or it needs what only a work has (a question, a browser in front,
-    /// the mouse a work holds): the planner has it.
+    /// the mouse a work holds, Dexter's hands on Wayland): the planner has it.
     async fn instant(&self, text: &str, lang: &str) -> Option<Result<String, String>> {
         let command = instant::of_packs().parse(text)?;
         let executor = self.executor.get()?;
@@ -736,11 +818,16 @@ impl TouchService {
         if !self.settings().on {
             return Some(Err(words.off.into()));
         }
-        let Some(port) = port::port() else { return Some(Err(words.app_only.into())) };
+        if port::port().is_none() {
+            return Some(Err(words.app_only.into()));
+        }
         if !port::permissions().accessibility {
             return Some(Err(words.permissions.into()));
         }
         let command = locked(&self.state).last.resolve(command, std::time::Instant::now())?;
+        if !matches!(command, instant::Command::Open(_)) && !port::hands() {
+            return None;
+        }
         let rights = self.rights();
         let started = std::time::Instant::now();
         let opened = matches!(command, instant::Command::Open(_));
@@ -763,20 +850,29 @@ impl TouchService {
                     Verdict::Refuse(why) => return Some(Err(why)),
                 }
                 let done = match command {
-                    instant::Command::Scroll(notches) => port.scroll(notches),
-                    instant::Command::Keys(keys) => match port.keys_held(keys) {
-                        Some(held) => return Some(Err(crate::talk::pack::fill(words.held, &[("name", held.name())]))),
-                        None => port.press_keys(keys),
-                    },
+                    instant::Command::Scroll(notches) => port::by_app(move |port| port.scroll(notches)).await,
+                    instant::Command::Keys(keys) => {
+                        let pressed = port::by_app(move |port| match port.keys_held(keys) {
+                            Some(held) => Err(held),
+                            None => Ok(port.press_keys(keys)),
+                        });
+                        match pressed.await {
+                            Some(Err(held)) => {
+                                return Some(Err(crate::talk::pack::fill(words.held, &[("name", held.name())])))
+                            }
+                            Some(Ok(done)) => Some(done),
+                            None => None,
+                        }
+                    }
                     instant::Command::BrowserKeys(keys) => {
-                        if !app.as_ref().is_some_and(|app| instant::BROWSERS.contains(&app.bundle.as_str())) {
+                        if !app.as_ref().is_some_and(|app| programs::is(programs::Kind::Browser, &app.bundle)) {
                             return None;
                         }
-                        port.press_keys(keys)
+                        port::by_app(move |port| port.press_keys(keys)).await
                     }
                     instant::Command::Open(_) | instant::Command::Again { .. } => return None,
                 };
-                (app, done)
+                (app, done.unwrap_or_else(|| Err(words.app_only.into())))
             }
         };
         executor.instant_done(text, app.as_ref(), done.is_err(), started.elapsed());
@@ -790,6 +886,14 @@ impl TouchService {
             _ => words.instant_done.unwrap_or_default().to_string(),
         };
         Some(done.map(|()| said))
+    }
+}
+
+/// The model a computer runs, or would run if it could: the words name it either way.
+fn model_of(machine: &Machine) -> &'static Model {
+    match machine.aim(true) {
+        Some(Aim::Here(model, _)) => model,
+        Some(Aim::At(_)) | None => &DEXTER_1,
     }
 }
 
@@ -856,9 +960,11 @@ mod tests {
     fn a_mac_has_five_steps_of_enabling_and_other_systems_three() {
         let none = port::Permissions { accessibility: false, screen_recording: false };
         let ids = |steps: Vec<SetupStep>| steps.into_iter().map(|step| step.id).collect::<Vec<_>>();
-        assert_eq!(ids(setup_steps("mac", false, none, false)), ["model", "screen", "access", "key", "try"]);
-        assert_eq!(ids(setup_steps("windows", false, none, false)), ["model", "key", "try"]);
-        let mac = setup_steps("mac", true, port::Permissions { accessibility: true, screen_recording: false }, true);
+        assert_eq!(ids(setup_steps("mac", false, none, Some(false))), ["model", "screen", "access", "key", "try"]);
+        assert_eq!(ids(setup_steps("windows", false, none, Some(false))), ["model", "key", "try"]);
+        assert_eq!(ids(setup_steps("linux", false, none, None)), ["model"], "Wayland: no key and no hands");
+        let mac =
+            setup_steps("mac", true, port::Permissions { accessibility: true, screen_recording: false }, Some(true));
         let done: Vec<bool> = mac.iter().map(|step| step.done).collect();
         assert_eq!(done, [true, false, true, true, false], "the try is the window's own");
     }

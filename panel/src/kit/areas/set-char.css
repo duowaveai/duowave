@@ -224,14 +224,6 @@
     border-radius: var(--k-r-card);
 }
 
-/* A buttons line in a note: «Поставить Артура». */
-.k-set-char-note-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding-top: 10px;
-}
-
 /* ─── The character's card ──────────────────────────────────────── */
 .k-set-char-greeting {
     display: flex;

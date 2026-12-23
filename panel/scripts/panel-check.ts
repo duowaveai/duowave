@@ -1096,6 +1096,7 @@ check('one_onboarding_has_five_steps_and_done_on_each_branch', () => {
     expect(more.includes("device.roles.includes('turbo') && !device.roles.includes('centre')"), 'the hub computer is «Центр» and «Турбо» at once: that is no Turbo connected');
     expect(source('src/screens/showcase.tsx').includes("key.startsWith('package.') && key !== SNAKE_TILE"), 'the snake kept from the showcase is not one\'s own widget: the showcase stays for its third card');
     expect(source('src/ui/glass-material.css').includes(':is(.widget:not(.widget-painted), .sc-card)'), 'on glass every widget of the desk and the showcase\'s cards are frosted, an app\'s widget as our own (docs/plans/desk-widgets.md, decision 6)');
+    expect(/html\[data-material='glass'\] \.widget-body > :is\(section\.card, section\.widget\) \{\s*background: none;\s*box-shadow: none;\s*backdrop-filter: none;/.test(source('src/ui/glass-material.css')), 'the glass is the frame\'s alone: a sheet inside it (the music) gets neither its ground nor its shadow back');
     const deskFrame = source('src/ui/widget.tsx');
     expect(!deskFrame.includes('widget.bare') && deskFrame.includes('<div class="widget-tools">') && deskFrame.includes('deskLookOf(paint.look)'), 'one frame for every widget: no bare widget, «⋯» floats in the corner, a look paints the frame only with a sky or a picture');
     expect(source('src/cards/look.tsx').includes("if (!sky && !look.picture) return null;"), 'on the desk an app\'s own colours and decorative scenes are not drawn (decision 7)');
@@ -1694,8 +1695,8 @@ check('every_former_address_leads_to_its_new_place', () => {
         ['#/character/brain', '#/settings/thinking'],
         ['#/character/voice', '#/settings/persona'],
         ['#/character/memory/house', '#/settings/memory/house'],
-        ['#/character/characters/p-6dbdfc39330b', '#/settings/persona/p-6dbdfc39330b'],
-        ['#/mind/characters/p-6dbdfc39330b?install', '#/cube/catalog/p-6dbdfc39330b?install'],
+        ['#/character/characters/p-0a1b2c3d4e5f', '#/settings/persona/p-0a1b2c3d4e5f'],
+        ['#/mind/characters/p-0a1b2c3d4e5f?install', '#/cube/catalog/p-0a1b2c3d4e5f?install'],
         ['#/brain', '#/settings/persona'],
         ['#/voice/recognition', '#/settings/talk/hearing'],
         ['#/skills', '#/cube/mine'],

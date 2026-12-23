@@ -299,7 +299,7 @@ async fn a_sessions_poll_never_deadlocks_with_our_yandex_session_journaling_unde
     }
     ended.sort();
     assert_eq!(ended, ["our Yandex session journaled", "the poll answered"]);
-    assert!(session.recent_events(10).iter().any(|event| event.kind == "yandexConnected"));
+    assert!(session.journal().recent(10).iter().any(|event| event.kind == "yandexConnected"));
 }
 
 /// An activator's word on the station (src/activator): asked once, the station's «directive» request takes the
@@ -361,7 +361,7 @@ async fn an_activators_word_wakes_the_station_and_its_request_starts_with_the_wo
     let again = session.wake_by_activator(wake, starter).await;
     assert_eq!(again, WakeOutcome::Skipped(crate::tr!(services::speaker_is_already)));
     assert_eq!(asked.load(Ordering::SeqCst), 1, "a listening station is not asked again");
-    assert!(session.recent_events(10).iter().any(|event| event.kind == "activatorWake"));
+    assert!(session.journal().recent(10).iter().any(|event| event.kind == "activatorWake"));
 }
 
 /// Who answers a word's request, as a test sees it: the calls; «answers already» after the first.
@@ -416,7 +416,7 @@ async fn a_words_request_with_words_makes_its_character_answer() {
         session.handle_request(&mut inner, "spoken-2", &unknown_request(), "который час", false);
     }
     assert_eq!(*called.0.lock().unwrap(), vec![("butler:otto".to_string(), "Отто".to_string())]);
-    assert!(session.recent_events(30).iter().any(|event| event.kind == "activatorCharacter"));
+    assert!(session.journal().recent(30).iter().any(|event| event.kind == "activatorCharacter"));
 }
 
 /// A word the station begins no request for is asked once more, then given up; a request of another kind meanwhile
@@ -492,7 +492,7 @@ async fn answers_a_callback_its_speech_no_longer_waits_for_with_an_empty_respons
     let event = &decoded["event"];
     assert_eq!(event["header"]["refMessageId"], "callback-1");
     assert!(event["aliceResponse"].is_object(), "{decoded}");
-    assert!(session.recent_events(10).iter().any(|event| event.kind == "callback"
+    assert!(session.journal().recent(10).iter().any(|event| event.kind == "callback"
         && event.summary.as_deref().is_some_and(|summary| summary.contains("no longer waits"))));
 }
 

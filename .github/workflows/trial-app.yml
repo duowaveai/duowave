@@ -1,0 +1,131 @@
+# The desktop app for Windows and Linux as a branch has it, for checks by hand before a release
+# (docs/plans/touch-windows-linux.md, step 6). A release builds these two only by its tag (release.yml), and a Mac builds
+# its own at home (scripts/dev/trial-build.sh).
+#
+# It starts on a push to a branch trial/<name>, the owner's push as every other: the file comes with that branch, main
+# need not have it. By hand («Run workflow») it starts once main has it. It reads no secret and publishes nothing, so it
+# runs the same in a private copy of the repository: the installers wait among the run's artifacts for two weeks.
+#
+# The build is release.yml's, without what a trial does not need: the station's program inside, the demo feed, the update
+# files, the signatures. A trial app is DuoWave itself by its name and its data folder: it takes the place of the installed
+# one, and it offers the next release as an update.
+name: Trial app
+
+on:
+  push:
+    branches: ['trial/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push of a branch stops the run before it.
+concurrency:
+  group: trial-app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DUOWAVE_PACKAGES_FEED: https://packages.duowave.app/catalog.json
+
+jobs:
+  rust-windows:
+    # What only Windows runs of «Управление экраном»: ci.yml checks main and pull requests, not these branches. A real
+    # button on the runner's desktop is read as a press of Dexter's is, and the line around the screen is shown. The job
+    # has ci.yml's name for its cache's sake: rust-cache keeps one per job name.
+    strategy:
+      fail-fast: false
+      matrix:
+        # The second Windows is of 2021, between 10 and 11: only such a one refuses to leave a window that lets the mouse
+        # through out of captures, and own_windows.rs has its way around that.
+        os: [windows-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable, 10.11.2026
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - name: The screen
+        run: cargo test -p duowave-screen --no-fail-fast -- --nocapture
+      # The version the model's server gets: its load is what a program that reads its input would hold up (server.rs,
+      # `the_launcher_lets_the_server_load_and_ends_with_its_input`; jobs.rs, the voice programs). Another one shows the
+      # same, if the runner's Python is too new for it.
+      - name: numpy for the launchers' tests
+        if: ${{ !cancelled() && matrix.os == 'windows-latest' }}
+        run: |
+          python3 -m pip install --only-binary :all: numpy==2.2.6 || python3 -m pip install numpy
+      - name: The gateway's side
+        if: ${{ !cancelled() && matrix.os == 'windows-latest' }}
+        run: |
+          cargo test -p duowave-pc --features pc --lib --no-fail-fast -- touch:: mcp::programs voice_lab::platform the_voice_programs
+
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, bundles: nsis }
+          - { os: ubuntu-22.04, bundles: 'deb,appimage' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      # As release.yml's desktop job: the recognition engine's processor floor.
+      TRANSCRIBE_CMAKE_ARGS: '-DGGML_NATIVE=OFF -DGGML_SSE42=ON -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON -DGGML_AVX512=OFF'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+      - run: npm install -g pnpm@11.22.0 && pnpm install --frozen-lockfile
+      - name: The pinned Tauri CLI
+        run: npm ci --prefix scripts/release/tauri-cli --ignore-scripts --no-audit --no-fund
+      - name: Tauri's system packages
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable, 10.11.2026
+      # The cache warm-cache.yml makes on main; read only, for a branch's own would push main's out.
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desktop/src-tauri
+          shared-key: release-desktop-${{ matrix.os }}
+          save-if: false
+      - name: uv for the installer
+        shell: bash
+        run: $(command -v python3 || command -v python) scripts/release/fetch-uv.py
+      # The bundlers fetch their own tools here, once each: when GitHub does not give one, run the job again.
+      - name: Build
+        shell: bash
+        working-directory: desktop/src-tauri
+        env:
+          # As release.yml, for the AppImage: linuxdeploy strips nothing and unpacks instead of mounting.
+          NO_STRIP: 'true'
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: node ../../scripts/release/tauri-cli/node_modules/@tauri-apps/cli/tauri.js build --verbose --bundles ${{ matrix.bundles }}
+      # What the build is, beside the installers: a tester names it, and the sums tell one build from another.
+      - name: The installers and what they are
+        shell: bash
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          mkdir -p trial
+          find desktop/src-tauri/target/release/bundle -type f \( -name '*-setup.exe' -o -name '*.deb' -o -name '*.AppImage' \) -exec cp {} trial/ \;
+          [ -n "$(ls trial)" ] || { echo "the build left no installer" >&2; exit 1; }
+          {
+            echo "DuoWave trial app, branch $BRANCH, commit ${GITHUB_SHA::8}, version $(scripts/release/version.sh)"
+            echo "Not signed: Windows' SmartScreen asks before it starts."
+            echo
+            (cd trial && sha256sum -- *)
+          } > BUILD.txt
+          mv BUILD.txt trial/
+          cat trial/BUILD.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: trial-app-${{ matrix.os }}
+          path: trial/
+          if-no-files-found: error
+          retention-days: 14

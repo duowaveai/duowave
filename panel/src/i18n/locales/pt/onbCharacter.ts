@@ -34,7 +34,6 @@ const pt: PartialTranslation<typeof ru> = {
     stationNow: (now: string) => `O alto-falante está sendo configurado: ${now}. O que você escolher aqui vai junto com o DuoWave.`,
     stationStuck: 'O alto-falante está demorando mais que o normal para responder — veja o que houve na etapa “Alto-falante”.',
     toSpeaker: 'Ir para a etapa “Alto-falante”',
-    aliceListen: 'Esta é a própria voz do alto-falante: diga “Olá” para ele.',
     installing: (how: string) => `instalando · ${how}`,
     installingSteps: (done: number, total: number) => `${done} de ${total}`,
     installingFace: 'Instalando — toque para ver o andamento',

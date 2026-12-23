@@ -68,9 +68,6 @@ const vi: PartialTranslation<typeof ru> = {
     catalogAllSub: 'Mở danh mục Ứng dụng ở mục nhân vật.',
     checking: 'Đang kiểm tra…',
     checkNew: 'Kiểm tra mục mới',
-    majordomoReplaced:
-        'Quản gia giờ được thay bằng nhân vật trong danh mục, Arthur. Cho đến khi cài Arthur, văn bản cũ vẫn trả lời.',
-    installArthur: 'Cài Arthur',
     onlyEditors: 'Chỉ người được phép đổi tính cách mới chọn và cài được nhân vật.',
     afterInstall: 'Sau khi cài, nhân vật sẽ mở ra. Bạn có thể chọn nó và cài mô hình giọng nói.',
     notFoundTitle: 'Không tìm thấy nhân vật',
@@ -158,8 +155,7 @@ const vi: PartialTranslation<typeof ru> = {
     appliesNext: 'từ câu hỏi tiếp theo',
     apply: 'Áp dụng',
     edit: 'Sửa',
-    ownDescriptionStation: 'Loa là ai khi trả lời bạn: nó là ai và nói như thế nào.',
-    ownDescriptionDevice: 'Máy hỗ trợ là ai khi trả lời bạn: nó là ai và nói như thế nào.',
+    ownDescription: 'Máy hỗ trợ là ai khi trả lời bạn: nó là ai và nói như thế nào.',
 };
 
 export default vi;

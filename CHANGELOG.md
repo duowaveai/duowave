@@ -3,6 +3,69 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.41.0 — 23.12.2026
+
+- **ScreenWave on Windows and Linux.** It needs an NVIDIA graphics card, a GeForce GTX 16, RTX 20 or newer with 8 GB of
+  graphics memory, and a fresh driver. With 6 GB there, or with 8 GB of the computer's own memory, "Turn on anyway"
+  starts it. The model works on that card: after the download it answers once, and if the card cannot do it, the page
+  says why. A computer that lacks something is told what, and "Check again" looks once more. On Linux with Wayland the
+  system asks at the first command whether to share the screen and to allow control, and it takes Ubuntu 24.04, Debian
+  13, Fedora 40 or later; an X11 session works on older ones too. It is new on these two systems, so tell us in
+  [issues](https://github.com/duowaveai/duowave/issues) how it goes on your computer.
+- **ScreenWave takes less memory.** Its model's program used to grow with every press, to 7.5 GB after twenty of them;
+  the new one stays at about 2.5 GB. Its page offers the update. The model itself is not downloaded again, and the older
+  version goes by itself.
+- **ScreenWave's own Escape reaches the program.** When it pressed Escape to close a menu, DuoWave took the key for
+  yours: the menu stayed open, and two of them stopped the work. Yours, twice within a second, still stops it.
+- **A "yes" in ScreenWave goes only to what was asked.** Before it asks about sending, paying or deleting it lets the
+  steps before come to their end, so that your "yes" cannot open the way for one of them.
+- **Linux: voices and models install from the AppImage.** What runs on Python (your own voice, ScreenWave) did not start
+  there at all.
+- **Windows: your own voice no longer hangs at its start.** The programs that make it and speak with it could stop
+  forever as they loaded.
+- **Deevi is the built-in character everywhere, on the speaker too.** In a Russian home with a speaker she still went by
+  the name of the speaker's own assistant; now her name and face are the same on a speaker and on a computer. The word
+  that wakes the speaker stays, and so do her personality, its three settings and any text you edited yourself.
+- **The note offering to install Arthur is gone.** Arthur is no longer in the catalog. If you once chose the Butler, his
+  text keeps answering as your own.
+- **A skill's description over several lines is read whole.** A Claude plugin brought in by link could show ">" where a
+  skill's description should be, and the agent did not know when to use that skill. A long description is no longer cut
+  at its first comma either: "Check grammar" is now "Check grammar, logic, and flow in any text". A skill saved on
+  Windows no longer shows the first lines of its file in its text.
+- **A plugin brought in by link finds the connection it needs.** When its skill asks for an SEO, product analytics,
+  email marketing or customer support service, the agent is told about your Ahrefs, Amplitude, Klaviyo or Intercom.
+  Before, it was told that nothing was connected.
+- **A speaker short of RAM takes its update.** A Lite 2 whose DuoWave held most of the RAM refused the very update that
+  would have freed it: "not enough RAM to try the new version". The computer now sees that, stops DuoWave on the speaker
+  over SSH, puts the new version in and starts it; the speaker is silent for about a minute, and the panel says so. If
+  the connection breaks or the new version does not start, the speaker goes back to the previous one by itself.
+  "Update the speaker automatically" waits until nothing plays on it.
+- **The speaker puts updates in without the weight of the old version.** From this version on, DuoWave on the speaker
+  only receives and checks an update, and a small process puts it in once the old version has ended. This works
+  without a computer too. When an update cannot be put in, the panel says why.
+- **An urgent update that fails on the speaker is not put in again every hour.** A speaker without a computer installs
+  urgent updates by itself. One that did not start now waits for "Update" or for the next version.
+- **The one-line install on the speaker** stops a DuoWave that already runs before it downloads, starts it again if
+  anything goes wrong, and names the real sizes.
+- **DuoWave on the speaker holds less RAM the longer it works.** It kept the events of the voice sessions in memory,
+  those of the last twenty closed ones too, though the journal on the disk has them: 9 MB after forty minutes, and more
+  with every phrase. They are now read from the disk when asked for. The patterns that recognise commands took up to
+  19 MB after a talk and now take about 7.
+- **News answers when the news sites are slow** (News 2.2.0). It loads headlines ahead, every two hours: the main ones
+  and those of the topics you ask about, only from the feeds you chose, or with none chosen from the feeds of the home's
+  language. A question asks four feeds at once instead of one after another; when none is in time, it reads the
+  headlines loaded ahead, and says so when they are more than three hours old.
+- **The radio starts without the wait when the speaker cannot play a station by itself** (Radio 2.3.1). DuoWave waited
+  5 seconds for the speaker's own way every time before it gave the station through itself. It now remembers such a
+  station for a day and gives it at once; then the speaker's own way is tried again. "Turn on the radio" no longer
+  begins with a station that was silent within the last day: one like it plays, and the next day yours is tried again.
+- **A new home on a speaker or a server speaks English until its language is chosen.** It spoke Russian there until the
+  panel's first setup, which sets the browser's language. A home from before the languages stays Russian.
+- **After a change of the home's language** the apps that keep data by a schedule load it again at once, in the new
+  language: News its headlines, Radio its popular stations.
+- **The Music widget on the glass theme** is one card again: a square box with its own shadow no longer shows inside
+  it, and the player fills its whole height.
+
 ## 0.40.1 — 22.12.2026
 
 - **More free RAM on the speaker.** The gateway kept the phrases of the built-in apps in all 14 languages as search

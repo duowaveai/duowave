@@ -838,7 +838,7 @@
   "failures_errors_in": "art arda {FAILURES} hata: {error}",
   "error_error": "hata: {error}",
   "answered_in_ms": "{ms} ms içinde yanıtladı",
-  "first_run_after": "kurulumdan sonraki ilk çalıştırma",
+  "first_run_after": "kurulumdan veya dil değişikliğinden sonraki ilk çalıştırma",
   "not_sent_why": "gönderilmedi: {why}",
   "sent_notice": "“{notice}” gönderdi",
   "silently": "sessizce",

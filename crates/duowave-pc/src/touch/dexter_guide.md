@@ -1,4 +1,4 @@
-<!-- From Steelman-Labs/dexter v0.1.2, plugins/dexter/skills/plan-with-the-vla/SKILL.md (the same as in v0.1.0), Apache License 2.0. Copied as is, frontmatter left out. -->
+<!-- From Steelman-Labs/dexter v0.1.4, plugins/dexter/skills/plan-with-the-vla/SKILL.md, Apache License 2.0. Copied as is, frontmatter left out. -->
 
 # Plan and execute desktop actions with Dexter-1
 
@@ -16,13 +16,15 @@ Use Dexter-1 first for mouse work. Use raw `click`, `drag`, `move`, or `scroll` 
 
 ## Prompting
 
-Start each instruction with the action, such as `Click`, `Hold`, `Double-click`, `Right-click`, `Drag`, or `Scroll`. Name the target by its visible text in double quotes, followed by its kind and location. Write instructions without a final period.
+Start each instruction with the action, such as `Click`, `Hold`, `Double-click`, `Right-click`, `Drag`, or `Scroll`. Name the target by its visible text in double quotes, followed by its kind and location. Write instructions without a final period. Write `Click` for a left click and never `Left-click`.
 
 For example: `Click the "Apply" button in the "Filters" panel`.
 
 Give each instruction one target or gesture. Split `Click "Sort" and select "Price"` into `Click the "Sort" button` and `Click "Price" in the menu`. Put both actions in the same batch.
 
 By default, a Dexter-1 action ends at the first button release or its timeout. This does not mean the target was reached. Use `"end": "status"` when the action must continue until Dexter-1 reports complete or impossible; the timeout still applies.
+
+Each result names where Dexter-1 pressed and scrolled, in pixels of the returned frame. A Dexter-1 action fails and holds the batch when Dexter-1 reports impossible, when it ends with no press and no scroll, or when it times out with a button held. With `"end": "status"`, every timeout fails. Set `"needs_input": false` for a hover, which never presses. A press outside the action's `view` fails the action before it reaches the screen.
 
 Keep instructions specific:
 
@@ -64,7 +66,7 @@ For a shop with a visible search field and filters inside menus, send this batch
 }
 ```
 
-Give each new action a unique `id` within the session. Use a `wait` action for a known loading delay between steps. It waits for the specified seconds without checking page readiness.
+Give each new action a unique `id` within the session. Use a `wait` action for a known loading delay between steps. It waits up to the given seconds. With `still_s`, it ends early once the screen has changed and then stayed still that long.
 
 Check the active app in the latest frame before sending text or keys. Click the intended window or field to focus it, then place `type` or `key` immediately after that click. A `key` action presses its keys together, such as `["cmd", "a"]` or `["enter"]`.
 

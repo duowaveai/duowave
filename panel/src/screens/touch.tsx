@@ -1,9 +1,10 @@
-// «Настройки» → «Управление экраном» (docs/plans/touch.md, stage 1): DuoWave clicks and types on this Mac's screen with Dexter-1,
-// a small model of Steelman Labs, while «Мышление» plans the steps. The page shows on a Mac whose DuoWave app gave its
+// «Настройки» → «Управление экраном» (docs/plans/touch.md, stage 1): DuoWave clicks and types on this computer's screen with
+// Dexter-1, a small model of Steelman Labs, while «Мышление» plans the steps. The page shows where the DuoWave app gave its
 // hands (voice/touch.ts); everything on it goes to this computer's own gateway, past the pass. Its own switch comes
-// first, as «Диктовка»'s, and off the page is only the switch. Then, in the design's order: the work that acts, the
-// model and the Mac, the macOS permissions, what it shares with DuoWave, how to call it, its safety, and the removal of
-// the model.
+// first, as «Диктовка»'s, and off the page is only the switch. A computer that cannot run the model has no switch: what it
+// lacks, what it is and «Проверить снова» (docs/plans/touch-windows-linux.md). Then, in the design's order: the work that
+// acts, the model and the computer, macOS's permissions, what it shares with DuoWave, how to call it, its safety, and
+// the removal of the model.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 
@@ -13,13 +14,13 @@ import { KMic, KShield, type KIcon, type KIconProps } from '../kit/icons';
 import { Button, Chip, DangerRow, Field, Input, Note, Progress, Row, Section, Select, SkeletonRows, State, TextArea, Tile, Toggle } from '../kit/parts';
 import { usePanel } from '../shell/context';
 import { ask } from '../ui/confirm';
-import { sizeText } from '../ui/needs';
 import { Sheet, WinSection } from '../ui/sheet';
 import { dictationKeyLabel } from '../voice/dictation';
 import { keyFromPress, keyParts, sameKey } from '../voice/dictation-model';
 import { setChoosingTalkKey } from '../voice/talk-key';
 import { useAppVoice } from '../voice/app-voice';
 import { ENOUGH_AFTER_MS, SCREEN_NAME, onTouchSetup, readTouch, setTouchView, touchStepsLeft, useTouch } from '../voice/touch';
+import { TightRow, bringLabel, bringNote, lackLine, machineLine, modelOf, sizeOf, slowLine, touchFits } from './touch-fit';
 import { TouchSetupWindow } from './touch-setup';
 import { SetPage } from './set/page';
 import { ScreenOrb } from '../kit/screen-orb';
@@ -54,8 +55,6 @@ const MINUTES = [2, 4, 8, 15, 30];
 const SLEEP = [10, 30, 60, 180, 0];
 const sleepChoices = (now: number): number[] => (SLEEP.includes(now) ? SLEEP : [...SLEEP.slice(0, -1), now, 0].sort((a, b) => (a === 0 ? 1 : b === 0 ? -1 : a - b)));
 
-const sizeOf = (bytes: number): string => sizeText(bytes / (1024 * 1024));
-
 /** The download's step in words, and its share when it is known. */
 function stepOf(view: TouchView): { line: string; share?: number } {
     const t = tr.touch;
@@ -63,6 +62,7 @@ function stepOf(view: TouchView): { line: string; share?: number } {
     if (!step || step.step === 'checking') return { line: t.stepChecking };
     if (step.step === 'environment') return { line: step.server ? t.stepServer : t.stepClient };
     if (step.step === 'verifying') return { line: t.stepVerifying };
+    if (step.step === 'trying') return { line: t.stepTrying };
     return { line: t.stepModel(sizeOf(step.bytes), sizeOf(step.total)), share: step.total ? (step.bytes / step.total) * 100 : undefined };
 }
 
@@ -128,7 +128,7 @@ export function TouchSetPage() {
             </SetPage>
         );
     }
-    if (!view.app || view.os !== 'mac') {
+    if (!view.app) {
         return (
             <SetPage id="touch">
                 <Note>{t.notHere}</Note>
@@ -152,7 +152,7 @@ export function TouchSetPage() {
         void run(screen ? 'screen' : 'access', () => api.touchPermission(screen));
     };
     const remove = async (): Promise<void> => {
-        if (!(await ask({ title: t.removeAsk, text: t.removeText, ok: t.remove, danger: true }))) return;
+        if (!(await ask({ title: t.removeAsk(modelOf(view)), text: t.removeText, ok: t.remove, danger: true }))) return;
         void run('remove', api.removeTouchModel);
     };
     // The session begins or ends; what the ear does next comes by the live channel.
@@ -188,7 +188,10 @@ export function TouchSetPage() {
     };
 
     const machine = view.machine;
-    const fits = machine.fit === 'fits' || (machine.fit === 'tight' && view.settings.tightOk);
+    const fits = touchFits(view);
+    const lack = lackLine(view);
+    const note = bringNote(view);
+    const slow = slowLine(view);
     const installed = view.phase === 'ready' || view.phase === 'starting' || view.phase === 'running' || view.phase === 'failed';
     const state = phaseWords(view);
     const installing = view.phase === 'installing' ? stepOf(view) : null;
@@ -204,7 +207,7 @@ export function TouchSetPage() {
         if (view.phase === 'missing') {
             return (
                 <Button kind="dark" size="sm" busy={busy === 'install'} disabled={!fits || busy !== null} onClick={() => void run('install', api.installTouch)}>
-                    {(view.outdated ? t.update : t.download)(sizeOf(view.sizes.toCome))}
+                    {bringLabel(view)}
                 </Button>
             );
         }
@@ -218,16 +221,18 @@ export function TouchSetPage() {
         return <State tone={state.tone}>{state.text}</State>;
     })();
 
-    const key = dictationKeyLabel(view.settings.key, 'mac');
+    const key = dictationKeyLabel(view.settings.key, view.os);
+    const example = view.os === 'mac' ? t.commandPlaceholder : t.commandPlaceholderPc;
     const left = touchStepsLeft(view);
     // The card on top (docs/plans/screenwave-look.md, decision 6): one button for the state it is in. Off: «Включить»
     // turns it on and opens the window of first steps. Steps left: «Продолжить» opens the window on the first of them.
-    // Ready: «Начать», as the key's tap. A work acts: its line and «Стоп».
+    // Ready: «Начать», as the key's tap. A work acts: its line and «Стоп». The computer cannot run the model: what it
+    // lacks and «Проверить снова».
     const enable = async (): Promise<void> => {
         await run('on', () => api.setTouch({ on: true }));
         setSetup(true);
     };
-    const cardState = !view.settings.on ? 'off' : view.acting ? 'working' : left > 0 || !view.ready ? 'left' : 'ready';
+    const cardState = lack ? 'unfit' : !view.settings.on ? 'off' : view.acting ? 'working' : left > 0 || !view.ready ? 'left' : 'ready';
     const card = (
         <section class={`k-touch-card is-${cardState}`} aria-label={SCREEN_NAME}>
             <TouchExample />
@@ -238,17 +243,26 @@ export function TouchSetPage() {
                     <Chip>{t.cardTrial}</Chip>
                 </h2>
                 <p class="k-touch-card-sub">
-                    {cardState === 'off'
-                        ? t.cardOffSub
-                        : cardState === 'working'
-                          ? `${t.actingLine(view.acting?.line ?? t.actingStarted, view.acting?.steps ?? 0)}. ${t.escapeHint}`
-                          : cardState === 'left'
-                            ? t.cardLeft(Math.max(left, 1))
-                            : session
-                              ? t.listeningSub
-                              : t.cardReadySub(key)}
+                    {lack
+                        ? lack
+                        : cardState === 'off'
+                          ? t.cardOffSub
+                          : cardState === 'working'
+                            ? `${t.actingLine(view.acting?.line ?? t.actingStarted, view.acting?.steps ?? 0)}. ${view.wayland ? t.mouseHint : t.escapeHint}`
+                            : cardState === 'left'
+                              ? t.cardLeft(Math.max(left, 1))
+                              : session
+                                ? t.listeningSub
+                                : view.wayland
+                                  ? t.cardReadyNoKeySub
+                                  : t.cardReadySub(key)}
                 </p>
                 <span class="k-touch-card-actions">
+                    {cardState === 'unfit' && (
+                        <Button busy={busy === 'check'} disabled={busy !== null} onClick={() => void run('check', api.checkTouch)}>
+                            {t.checkAgain}
+                        </Button>
+                    )}
                     {cardState === 'off' && (
                         <Button kind="dark" busy={busy === 'on'} onClick={() => void enable()}>
                             {t.cardEnable}
@@ -274,7 +288,7 @@ export function TouchSetPage() {
                             {t.stop}
                         </Button>
                     )}
-                    {cardState !== 'off' && (
+                    {cardState !== 'off' && cardState !== 'unfit' && (
                         <Button kind="ghost" size="sm" busy={busy === 'on'} disabled={!!view.acting} onClick={() => void run('on', () => api.setTouch({ on: false }))}>
                             {t.cardOff}
                         </Button>
@@ -295,6 +309,26 @@ export function TouchSetPage() {
             {open === 'key' && <TouchKeyWindow view={view} onClose={() => setOpen(null)} />}
         </>
     );
+    const removal = (
+        <Section group>
+            <DangerRow disabled={busy !== null || !!view.acting} onClick={() => void remove()}>
+                {t.remove}
+            </DangerRow>
+        </Section>
+    );
+    if (lack) {
+        // A model that came down before (the card was taken out since) can still go.
+        return (
+            <SetPage id="touch">
+                {card}
+                {problem && <Note tone="danger">{problem}</Note>}
+                <Section group>
+                    <Row title={machineLine(view)} />
+                </Section>
+                {(installed || view.outdated) && removal}
+            </SetPage>
+        );
+    }
     if (!view.settings.on) {
         return (
             <SetPage id="touch">
@@ -403,19 +437,21 @@ export function TouchSetPage() {
             <details class="k-touch-fold">
                 <summary>{t.callSection}</summary>
                 <Section group>
-                    <div class="k-row k-set-voice-wrap">
-                        <Tile>
-                            <KKeyboard size={16} />
-                        </Tile>
-                        <span class="k-row-main">
-                            <span class="k-row-t">{t.keyTitle}</span>
-                            <span class="k-row-s">{t.keySub}</span>
-                        </span>
-                        <span class="k-row-end">
-                            <kbd class="k-set-voice-key">{dictationKeyLabel(view.settings.key, 'mac')}</kbd>
-                            <Button onClick={() => setOpen('key')}>{t.keyChange}</Button>
-                        </span>
-                    </div>
+                    {!view.wayland && (
+                        <div class="k-row k-set-voice-wrap">
+                            <Tile>
+                                <KKeyboard size={16} />
+                            </Tile>
+                            <span class="k-row-main">
+                                <span class="k-row-t">{t.keyTitle}</span>
+                                <span class="k-row-s">{t.keySub}</span>
+                            </span>
+                            <span class="k-row-end">
+                                <kbd class="k-set-voice-key">{key}</kbd>
+                                <Button onClick={() => setOpen('key')}>{t.keyChange}</Button>
+                            </span>
+                        </div>
+                    )}
                     <Row
                         icon={
                             <Tile>
@@ -474,8 +510,8 @@ export function TouchSetPage() {
                         <span class="k-row-t">{t.commandTitle}</span>
                         <Input
                             value={command}
-                            placeholder={t.commandPlaceholder}
-                            title={t.commandPlaceholder}
+                            placeholder={example}
+                            title={example}
                             aria-label={t.commandTitle}
                             disabled={busy === 'command' || busy === 'try'}
                             onInput={(event) => setCommand((event.currentTarget as HTMLInputElement).value)}
@@ -508,7 +544,7 @@ export function TouchSetPage() {
                                 <KTouch size={16} />
                             </Tile>
                         }
-                        title={t.modelTitle}
+                        title={modelOf(view)}
                         sub={
                             installing
                                 ? installing.line
@@ -528,7 +564,7 @@ export function TouchSetPage() {
                     {installed && (
                         <Row
                             title={t.sleepTitle}
-                            sub={view.settings.sleepMinutes === 0 ? t.sleepNeverSub : t.sleepSub}
+                            sub={machine.card ? (view.settings.sleepMinutes === 0 ? t.sleepNeverCardSub : t.sleepCardSub) : view.settings.sleepMinutes === 0 ? t.sleepNeverSub : t.sleepSub}
                             end={
                                 <Select
                                     aria-label={t.sleepTitle}
@@ -549,7 +585,7 @@ export function TouchSetPage() {
                         />
                     )}
                     <Row
-                        title={t.machine(machine.chip ?? t.machineChip, machine.memoryGb ?? 0)}
+                        title={machineLine(view)}
                         end={
                             <Button size="sm" busy={busy === 'check'} disabled={busy !== null} onClick={() => void run('check', api.checkTouch)}>
                                 {t.checkAgain}
@@ -557,29 +593,11 @@ export function TouchSetPage() {
                         }
                     />
                 </Section>
-                {!installed && (
-                    <p class="k-set-voice-note">
-                        {view.outdated
-                            ? t.updateNote(sizeOf(view.sizes.environments))
-                            : t.downloadNote(sizeOf(view.sizes.model + view.sizes.environments))}
-                    </p>
-                )}
-                {machine.fit === 'notHere' && <Note tone="danger">{t.notThisMac}</Note>}
-                {machine.fit === 'lowMemory' && <Note tone="danger">{t.lowMemory}</Note>}
+                {!installed && note && <p class="k-set-voice-note">{note}</p>}
+                {slow && <Note tone="warn">{slow}</Note>}
                 {machine.fit === 'tight' && (
                     <Section group>
-                        <Row
-                            title={t.tightOn}
-                            sub={t.tightText(machine.memoryGb ?? 0)}
-                            end={
-                                <Toggle
-                                    checked={view.settings.tightOk}
-                                    label={t.tightOn}
-                                    busy={busy === 'tight'}
-                                    onChange={(tightOk) => void run('tight', () => api.setTouch({ tightOk }))}
-                                />
-                            }
-                        />
+                        <TightRow view={view} busy={busy === 'tight'} onChange={(tightOk) => void run('tight', () => api.setTouch({ tightOk }))} />
                     </Section>
                 )}
                 {view.paused && !view.error && <Note tone="warn">{t.paused}</Note>}
@@ -609,13 +627,7 @@ export function TouchSetPage() {
                 {thinking && !thinking.pictures && <Note tone="warn">{t.noPictures}</Note>}
             </details>
 
-            {installed && (
-                <Section group>
-                    <DangerRow disabled={busy !== null || !!view.acting} onClick={() => void remove()}>
-                        {t.remove}
-                    </DangerRow>
-                </Section>
-            )}
+            {installed && removal}
 
             {open === 'rights' && <TouchRightsSheet onClose={() => setOpen(null)} />}
             {open === 'notes' && <TouchNotesSheet onClose={() => setOpen(null)} />}
@@ -627,7 +639,7 @@ export function TouchSetPage() {
 /**
  * «Что можно на экране»: the steps, the apps it opens, the last click that sends, buys or deletes (ask or never), the
  * screen shown to a model over the internet; the rules of the apps answered «Всегда», and the limits of a command.
- * Passwords and card details, DuoWave, Keychain Access and Passwords are never, whatever the sheet says.
+ * Passwords and card details, DuoWave and the keepers of passwords are never, whatever the sheet says.
  */
 function TouchRightsSheet({ onClose }: { onClose: () => void }) {
     const t = tr.touch;
@@ -723,7 +735,7 @@ function TouchRightsSheet({ onClose }: { onClose: () => void }) {
                             ))
                         )}
                     </WinSection>
-                    <p class="k-set-voice-note">{t.neverApps}</p>
+                    <p class="k-set-voice-note">{t.neverTouched}</p>
                     <WinSection title={t.limitsTitle} group>
                         {limit(t.steps, rights.steps, STEPS, (steps) => change('steps', { steps }))}
                         {limit(t.minutes, rights.minutes, MINUTES, (minutes) => change('minutes', { minutes }))}
@@ -905,9 +917,10 @@ function TouchKeyWindow({ view, onClose }: { view: TouchView; onClose: () => voi
             if (event.code === 'Escape') return setRecording(false);
             const next = keyFromPress(event);
             if (!next) return;
-            if ('problem' in next) return setProblem(next.problem === 'unknown' ? t.keyUnknown : t.keyNeedsModifier);
+            const needsModifier = view.os === 'mac' ? t.keyNeedsModifier : t.keyNeedsModifierPc;
+            if ('problem' in next) return setProblem(next.problem === 'unknown' ? t.keyUnknown : needsModifier);
             const parts = keyParts(next.key);
-            if (!parts.modifiers.some((modifier) => modifier !== 'Shift')) return setProblem(t.keyNeedsModifier);
+            if (!parts.modifiers.some((modifier) => modifier !== 'Shift')) return setProblem(needsModifier);
             setRecording(false);
             void pick(next.key);
         };
@@ -925,7 +938,7 @@ function TouchKeyWindow({ view, onClose }: { view: TouchView; onClose: () => voi
             <WinSection group>
                 <div class="k-row k-set-voice-wrap">
                     <span class="k-row-main">
-                        <kbd class={`k-set-voice-key${recording ? ' is-waiting' : ''}`}>{recording ? t.keyPress : dictationKeyLabel(key, 'mac')}</kbd>
+                        <kbd class={`k-set-voice-key${recording ? ' is-waiting' : ''}`}>{recording ? t.keyPress : dictationKeyLabel(key, view.os)}</kbd>
                     </span>
                     <span class="k-row-end">
                         <Button
@@ -940,7 +953,7 @@ function TouchKeyWindow({ view, onClose }: { view: TouchView; onClose: () => voi
                         </Button>
                         {!recording && !sameKey(key, TOUCH_KEY) && (
                             <Button size="sm" disabled={busy} onClick={() => void pick(TOUCH_KEY)}>
-                                {t.keyDefault(dictationKeyLabel(TOUCH_KEY, 'mac'))}
+                                {t.keyDefault(dictationKeyLabel(TOUCH_KEY, view.os))}
                             </Button>
                         )}
                     </span>

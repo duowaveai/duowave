@@ -7,6 +7,7 @@ use std::sync::{Arc, OnceLock};
 
 use serde::Serialize;
 
+use super::front::App;
 use crate::dictation::port::{Field, Outcome};
 use crate::talk::acts::ActBy;
 
@@ -115,11 +116,11 @@ pub trait TouchPort: Send + Sync {
     /// An instant command's keys (`cmd+t`, `ctrl+shift+tab`, `return`), posted to the app in front by key codes,
     /// whatever the keyboard's layout (docs/plans/touch-ux.md, item 6). An app without hands refuses.
     fn press_keys(&self, _keys: &str) -> Result<(), String> {
-        Err(crate::tr!(touch::only_duowave_app))
+        Err(crate::tr!(touch::only_app_presses))
     }
     /// An instant command's scroll at the pointer: wheel notches, positive down.
     fn scroll(&self, _notches: i32) -> Result<(), String> {
-        Err(crate::tr!(touch::only_duowave_app_on))
+        Err(crate::tr!(touch::only_app_scrolls))
     }
     /// The layer over the screen (None: gone). An app without one shows the pill alone.
     fn layer(&self, _layer: Option<Layer>) {}
@@ -127,6 +128,34 @@ pub trait TouchPort: Send + Sync {
     /// through `guard::verdict` first; Some(true) — the act the person said yes to plays, open; None — off. An app
     /// without one guards nothing: the planner's `effect` still asks.
     fn guard(&self, _guard: Option<bool>) {}
+    /// On Windows and Linux Dexter's client asks before a press (door.rs): the app reads what is there, and its gate
+    /// (`guard::Gate`) decides. Err: it is not posted, why for Dexter's report. An app without eyes lets nothing
+    /// through.
+    fn press(&self, _press: &super::door::Asked) -> Result<(), String> {
+        Err("DuoWave cannot see what this press is on".into())
+    }
+    /// What may play from now on, in the planner's words: a press at the door that nobody can read is judged by them
+    /// (`guard::Gate`).
+    fn planned(&self, _words: Vec<String>) {}
+    /// The keys let through at the door went down and up.
+    fn pressed(&self) {}
+    /// The app in front on Windows and Linux. A Mac's is macOS's own `lsappinfo` (front.rs).
+    fn front(&self) -> Option<App> {
+        None
+    }
+    /// An app of this computer by the name a person says, on Windows and Linux.
+    fn find_app(&self, _name: &str) -> Option<App> {
+        None
+    }
+    /// Brings an app forward on Windows and Linux, starting it when it has no window: some seconds.
+    fn open_app(&self, _app: &App) -> Result<(), String> {
+        Err("no hands here".into())
+    }
+    /// What has the keys, where Dictation cannot tell a field (Linux): a password's is not typed into, a terminal is
+    /// pasted into by keys of its own.
+    fn focused(&self) -> Option<super::guard::Element> {
+        None
+    }
     /// Dexter's `act` plays now (true) or is over (false): «Покажи»'s cards take no mouse meanwhile, so its moves and
     /// scrolls reach the program under them (ScreenWave, docs/plans/screenwave-look.md, decision 4).
     fn dexter_acts(&self, _acts: bool) {}
@@ -147,6 +176,11 @@ pub trait TouchPort: Send + Sync {
     fn keys_held(&self, _keys: &str) -> Option<super::guard::Held> {
         None
     }
+    /// Whether the desktop itself gives Dexter the screen and the hands, by the person's answer to its question
+    /// (Wayland): DuoWave has no keys of its own in other programs there, neither ScreenWave's nor Escape.
+    fn wayland(&self) -> bool {
+        false
+    }
     /// Watches «Управление экраном»'s own key from any program (None: stops): a press opens a thought said to
     /// «Управление экраном», as the talk key's opens one said to the home. The system takes the key on the app's main
     /// thread, later.
@@ -166,6 +200,22 @@ pub fn port() -> Option<Arc<dyn TouchPort>> {
     PORT.get().cloned()
 }
 
+/// What the app says, asked on a thread that may wait: it asks the system. None: there is no app.
+pub async fn by_app<T: Send + 'static>(ask: impl FnOnce(&dyn TouchPort) -> T + Send + 'static) -> Option<T> {
+    let port = port()?;
+    tokio::task::spawn_blocking(move || ask(port.as_ref())).await.ok()
+}
+
+/// Whether this is a Wayland desktop (`TouchPort::wayland`).
+pub fn wayland() -> bool {
+    port().is_some_and(|port| port.wayland())
+}
+
+/// Whether DuoWave presses keys here by itself: not on Wayland, where only Dexter may, by the person's consent.
+pub fn hands() -> bool {
+    crate::dictation::port::port().is_some_and(|port| port.trusted())
+}
+
 /// What macOS allows the app, for the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -182,8 +232,12 @@ impl Permissions {
     }
 }
 
-/// Where the permissions stand now; none without the app.
+/// Where the permissions stand now; none without the app, whose own is all Windows and Linux ask for.
 pub fn permissions() -> Permissions {
+    if !cfg!(target_os = "macos") {
+        let app = port().is_some();
+        return Permissions { accessibility: app, screen_recording: app };
+    }
     Permissions {
         accessibility: crate::dictation::port::port().is_some_and(|port| port.trusted()),
         screen_recording: port().is_some_and(|port| port.screen_recording()),
@@ -216,34 +270,55 @@ pub fn ask(screen: bool) -> Result<(), String> {
 }
 
 fn no_app() -> String {
-    crate::tr!(touch::only_duowave_app_on_mac)
+    crate::tr!(touch::only_app_permits)
+}
+
+/// Where a typed text is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Typed {
+    InField,
+    /// In the clipboard: Wayland lets DuoWave press no keys, and Dexter, which the person allowed, pastes it by these.
+    ToPaste(&'static [&'static str]),
 }
 
 /// Types the text where the focus is, as Dictation types it: never into a password field.
-pub async fn type_text(text: &str) -> Result<(), String> {
-    let port = crate::dictation::port::port().ok_or_else(|| crate::tr!(touch::only_duowave_app_on_mac_can))?;
+pub async fn type_text(text: &str) -> Result<Typed, String> {
+    let port = crate::dictation::port::port().ok_or_else(|| crate::tr!(touch::only_app_types))?;
     let text = text.to_string();
     tokio::task::spawn_blocking(move || {
-        match port.field() {
-            Field::Password => return Err(crate::tr!(touch::this_is_password)),
+        let field = port.field();
+        // Where Dictation cannot tell the field, the desktop's accessibility layer may.
+        let read = if field == Field::Unreadable { self::port().and_then(|port| port.focused()) } else { None };
+        let role = read.map(|element| element.role).unwrap_or_default();
+        match field {
             Field::Nothing => return Err(crate::tr!(touch::no_field_has)),
+            field if field == Field::Password || role == PASSWORD_ROLE => {
+                return Err(crate::tr!(touch::this_is_password))
+            }
             _ => {}
         }
-        typed(port.insert(&text, true))
+        typed(port.insert(&text, true), role == TERMINAL_ROLE)
     })
     .await
     .map_err(|error| error.to_string())?
 }
 
+/// AT-SPI's words, the only ones `TouchPort::focused` is asked for.
+const PASSWORD_ROLE: &str = "password text";
+const TERMINAL_ROLE: &str = "terminal";
+
 /// What the typing's outcome means for the planner.
-fn typed(outcome: Outcome) -> Result<(), String> {
+fn typed(outcome: Outcome, terminal: bool) -> Result<Typed, String> {
     match outcome {
-        Outcome::Inserted | Outcome::InsertedKept => Ok(()),
+        Outcome::Inserted | Outcome::InsertedKept => Ok(Typed::InField),
+        Outcome::PasteByHand if terminal => Ok(Typed::ToPaste(&["ctrl", "shift", "v"])),
+        Outcome::PasteByHand => Ok(Typed::ToPaste(&["ctrl", "v"])),
         Outcome::PasswordField => Err(crate::tr!(touch::this_is_password)),
         Outcome::FieldChanged => Err(crate::tr!(touch::focus_moved_to)),
-        Outcome::NoPermission => Err(crate::tr!(touch::macos_does_not)),
+        Outcome::NoPermission if cfg!(target_os = "macos") => Err(crate::tr!(touch::macos_does_not)),
         Outcome::Copied => Err(crate::tr!(touch::no_field_has)),
-        Outcome::Elevated | Outcome::PasteByHand | Outcome::Failed => Err(crate::tr!(touch::typing_into_this)),
+        Outcome::Elevated => Err(crate::tr!(touch::window_of_an_administrator)),
+        Outcome::NoPermission | Outcome::Failed => Err(crate::tr!(touch::typing_into_this)),
     }
 }
 
@@ -253,9 +328,11 @@ mod tests {
 
     #[test]
     fn typing_goes_only_where_it_landed() {
-        assert!(typed(Outcome::Inserted).is_ok());
+        assert_eq!(typed(Outcome::Inserted, false), Ok(Typed::InField));
+        assert_eq!(typed(Outcome::PasteByHand, false), Ok(Typed::ToPaste(&["ctrl", "v"])));
+        assert_eq!(typed(Outcome::PasteByHand, true), Ok(Typed::ToPaste(&["ctrl", "shift", "v"])));
         for refused in [Outcome::PasswordField, Outcome::FieldChanged, Outcome::NoPermission, Outcome::Copied] {
-            assert!(typed(refused).is_err());
+            assert!(typed(refused, false).is_err());
         }
     }
 

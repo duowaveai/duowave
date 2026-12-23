@@ -215,6 +215,12 @@
           "title": "Instruction",
           "type": "string"
         },
+        "needs_input": {
+          "default": true,
+          "description": "False for a hover, which never presses or scrolls. Otherwise a pointer that ends with no press and no scroll fails and holds the batch.",
+          "title": "Needs Input",
+          "type": "boolean"
+        },
         "timeout_s": {
           "default": 15.0,
           "exclusiveMinimum": 0,
@@ -333,6 +339,21 @@
           "minimum": 0,
           "title": "Seconds",
           "type": "number"
+        },
+        "still_s": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 20.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "End the wait once the screen has changed and then stayed still this many seconds.",
+          "title": "Still S"
         },
         "tool": {
           "const": "wait",
