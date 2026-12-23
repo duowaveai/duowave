@@ -460,13 +460,9 @@ pub(crate) fn never_activates(window: &tauri::WebviewWindow) -> bool {
     true
 }
 
-/// Its style (`focusable(false)`) keeps a click from it, on Windows not its showing.
+/// Its style (`focusable(false)`) keeps a click from it, on Windows not its showing (`front_without_focus`).
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn never_activates(_window: &tauri::WebviewWindow) -> bool {
-    #[cfg(target_os = "windows")]
-    if let Ok(handle) = _window.hwnd() {
-        duowave_screen::own_windows::never_in_front(handle.0 as isize);
-    }
     false
 }
 
@@ -578,9 +574,13 @@ pub(crate) fn front_without_focus(window: &tauri::WebviewWindow) {
 
 #[cfg(target_os = "windows")]
 pub(crate) fn front_without_focus(window: &tauri::WebviewWindow) {
-    duowave_screen::own_windows::stay_in_front(|| {
+    let show = || {
         let _ = window.show();
-    });
+    };
+    match window.hwnd() {
+        Ok(handle) => duowave_screen::own_windows::show_without_keys(handle.0 as isize, show),
+        Err(_) => duowave_screen::own_windows::stay_in_front(show),
+    }
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]

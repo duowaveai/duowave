@@ -3,6 +3,11 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## Unreleased
+
+- **Windows: DuoWave's small windows leave the keys where they are.** When the pill, the island or ScreenWave's ring
+  appeared, the program you were typing in could lose the keyboard for a moment, and a menu open in it could close.
+
 ## 0.41.0 — 23.12.2026
 
 - **ScreenWave on Windows and Linux.** It needs an NVIDIA graphics card, a GeForce GTX 16, RTX 20 or newer with 8 GB of

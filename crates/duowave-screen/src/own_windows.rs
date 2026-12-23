@@ -1,13 +1,11 @@
 //! DuoWave's own small windows on Windows (the ring by the pointer, the island, the pill), each by its handle: left out of
 //! captures of the screen, and shown without the keys going to them. Every call is made on the window's own thread.
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Threading::GetCurrentProcessId;
-use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowDisplayAffinity, GetWindowLongPtrW, SetForegroundWindow, SetWindowDisplayAffinity,
-    SetWindowLongPtrW, GWL_EXSTYLE, SWP_NOACTIVATE, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WINDOWPOS, WM_WINDOWPOSCHANGING,
-    WS_EX_LAYERED,
+    SetWindowLongPtrW, ShowWindow, GWL_EXSTYLE, SW_SHOWNA, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WS_EX_LAYERED,
 };
 
 use crate::windows::process_of;
@@ -35,32 +33,15 @@ pub fn hide_from_capture(window: isize, hide: bool) -> bool {
     done()
 }
 
-/// Has the window never come in front when it is shown: `SW_SHOW` gives a window the keys even when its style forbids it
-/// (`WS_EX_NOACTIVATE`), and tao shows its windows so. Once for a window.
-pub fn never_in_front(window: isize) {
-    unsafe extern "system" fn stay(
-        window: HWND,
-        message: u32,
-        wparam: WPARAM,
-        lparam: LPARAM,
-        _id: usize,
-        _data: usize,
-    ) -> LRESULT {
-        // SAFETY: this message carries the window's place to come, which its receiver may change; the rest is for the
-        // window's own procedure.
-        unsafe {
-            if message == WM_WINDOWPOSCHANGING {
-                if let Some(place) = (lparam.0 as *mut WINDOWPOS).as_mut() {
-                    place.flags |= SWP_NOACTIVATE;
-                }
-            }
-            DefSubclassProc(window, message, wparam, lparam)
-        }
-    }
-    // SAFETY: a window of this thread; `stay` is a constant of this program.
-    if !unsafe { SetWindowSubclass(HWND(window as _), Some(stay), 1, 0) }.as_bool() {
-        tracing::warn!(target: "screen", "a window of DuoWave's may take the keys when it is shown");
-    }
+/// Shows the window without the keys going to it, then does `show`, the window library's own way, which then finds the
+/// window shown and changes nothing: tao shows its windows by `SW_SHOW`, and that gives a window the keys even when its
+/// style forbids it (`WS_EX_NOACTIVATE`) and when `WM_WINDOWPOSCHANGING` is told not to (tried on Windows, 23.12.2026).
+pub fn show_without_keys(window: isize, show: impl FnOnce()) {
+    stay_in_front(|| {
+        // SAFETY: a window of this program.
+        let _ = unsafe { ShowWindow(HWND(window as _), SW_SHOWNA) };
+        show();
+    });
 }
 
 /// Does `show`. What was in front stays there, also when Windows brought the shown window forward after all.

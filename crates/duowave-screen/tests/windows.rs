@@ -124,16 +124,25 @@ fn a_shown_window_leaves_the_keys_where_they_are() {
         let _ = unsafe { ShowWindow(window.0, SW_SHOW) };
     };
     let calm = Small::new(WS_EX_NOACTIVATE, WINDOW_STYLE(0)).unwrap();
-    duowave_screen::own_windows::never_in_front(calm.handle());
-    show(&calm);
-    let now = in_front();
-    assert_eq!(now, front.handle(), "never in front; it is itself there: {}", now == calm.handle());
+    let mut on_the_way = 0;
+    duowave_screen::own_windows::show_without_keys(calm.handle(), || {
+        show(&calm);
+        on_the_way = in_front();
+    });
+    let calm_shown = unsafe { IsWindowVisible(calm.0) }.as_bool();
+    let after_calm = in_front();
     let greedy = Small::new(WS_EX_NOACTIVATE, WINDOW_STYLE(0)).unwrap();
     duowave_screen::own_windows::stay_in_front(|| {
         show(&greedy);
         println!("shown by itself, it takes the keys: {}", in_front() == greedy.handle());
     });
-    assert_eq!(in_front(), front.handle(), "given back");
+    let after_greedy = in_front();
+    println!("front {}, calm {}, greedy {}", front.handle(), calm.handle(), greedy.handle());
+    println!("on the way {on_the_way}, after calm {after_calm}, after greedy {after_greedy}");
+    assert!(calm_shown);
+    assert_eq!(on_the_way, front.handle(), "the keys never leave");
+    assert_eq!(after_calm, front.handle(), "nor after");
+    assert_eq!(after_greedy, front.handle(), "given back");
 }
 
 #[test]
