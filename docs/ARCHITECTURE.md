@@ -103,8 +103,9 @@ conversation's events as one turn, so a stop loses nothing and nothing is said t
 `agent_timers`) keeps every timer: an agent's watch and regular task, an app's rhythm, a delayed command. What the home
 says first goes through the outbox (`outbox`, `agent_outbox`): rules A (quiet hours, the agent's freedom, limits per
 source), then Sense's judge `speak`. The Dispatcher (`dispatch`) picks who takes a task: the hands, Thinking or an
-agent. Sense keeps its journal in `sense_journal`. On a Mac the own agent lives in its own Linux machine
-(Virtualization.framework, no network card, one vsock line to DuoWave): Hermes by default or the light box (FreeHand).
+agent. Sense keeps its journal in `sense_journal`. The own agent lives in its own Linux machine with
+no network card and one line to DuoWave (Virtualization.framework on a Mac, KVM through libkrun on Linux, a WSL
+container session on Windows; the seam: `own_agent/machine.rs`): Hermes by default or the light box (FreeHand).
 The diagrams of both: [architecture/always-on.md](architecture/always-on.md).
 
 The floors are written in [`gateway/layers.json`](../gateway/layers.json), and CI checks them with

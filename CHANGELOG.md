@@ -8,6 +8,9 @@ What a gateway user can see, release by release. The format follows
 - **The built-in agent on Linux.** The page "Agent" turns it on where the computer has KVM, on x64 and on ARM. As on a
   Mac, it works in a virtual machine of its own: it sees only the folders given to it, and the keys of your services
   stay outside. If the computer lacks something, the page says what to do.
+- **The built-in agent on Windows.** The page "Agent" turns it on, on computers with an x64 processor. Its virtual machine
+  is run by Windows itself, with its WSL component. If WSL is missing or old, the page has a button that installs or
+  updates it. The first start takes a few minutes, the next ones are quick.
 - **The agent's machine is new on a Mac too.** It is downloaded once more, about 140 MB for the light one and 880 MB for
   the full one. The agent's notes and files stay.
 - **A task goes on sooner after DuoWave restarts.** It used to wait a whole minute. Now it goes on as soon as its agent is

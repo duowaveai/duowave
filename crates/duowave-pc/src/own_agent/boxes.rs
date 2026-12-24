@@ -59,8 +59,8 @@ pub const HERMES: BoxKind = BoxKind {
     agent: "Hermes",
     agent_version: "0.23.5",
     number: "3",
-    // The files of `agent-box-3` (agent-box/README.md, «Release»; built 24.12.2026). Its images are released too; they
-    // go into `images` once one has run on a real Windows.
+    // The files of `agent-box-3` (agent-box/README.md, «Release»; built 24.12.2026). Of its images only
+    // x86_64's is here: Windows on ARM is not offered the agent.
     files: &[
         BoxFile {
             arch: "aarch64",
@@ -73,7 +73,11 @@ pub const HERMES: BoxKind = BoxKind {
             sha256: "6f40ec42eed4d5b3aab57b756b780a094c25385b9e974d2e5a6d5a9b629912dc",
         },
     ],
-    images: &[],
+    images: &[BoxFile {
+        arch: "x86_64",
+        size: 924_846_080,
+        sha256: "390538d19bb81dd8f3efe831b4d7e6342f6d6540ca75e8485385999302aa79a4",
+    }],
     krun_from: 3,
     // The Mac keeps every page the machine once touched (the balloon gives nothing back), so this is what the agent
     // can take from it at most; Hermes with its browser peaked under 1.5 GB (docs/plans/own-agent/hermes-slim.md).
@@ -109,7 +113,11 @@ pub const LIGHT: BoxKind = BoxKind {
             sha256: "b9d26fdedc002512235b45f2c9dc873f38872c5c9b7dd705c45dc474ec77eb9f",
         },
     ],
-    images: &[],
+    images: &[BoxFile {
+        arch: "x86_64",
+        size: 102_563_840,
+        sha256: "3dca96041f31d3bdf2f1b14e2ab29f453a0493df5d4d9678e796a6c9f70da9d4",
+    }],
     krun_from: 2,
     ram_mb: 700,
     disk_mb: 600,
