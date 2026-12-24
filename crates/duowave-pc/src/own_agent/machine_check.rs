@@ -223,6 +223,20 @@ impl Tried<'_> {
     }
 }
 
+/// A check that failed says what the machine's console had: the folder goes with the check.
+struct Console(PathBuf);
+
+impl Drop for Console {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            let console = std::fs::read(&self.0).unwrap_or_default();
+            let console = String::from_utf8_lossy(&console).to_string();
+            let from = console.lines().count().saturating_sub(60);
+            eprintln!("its console:\n{}", console.lines().skip(from).collect::<Vec<_>>().join("\n"));
+        }
+    }
+}
+
 fn box_file() -> PathBuf {
     PathBuf::from(std::env::var_os("AGENT_BOX_FILE").expect("AGENT_BOX_FILE: the box to try"))
 }
@@ -231,6 +245,8 @@ fn box_file() -> PathBuf {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a box (AGENT_BOX_FILE) and a computer that runs machines"]
 async fn this_computers_machine() {
+    // What DuoWave says of the machine: on a computer far away the log is all there is.
+    let _ = tracing_subscriber::fmt().with_env_filter("own_agent=trace").with_writer(std::io::stderr).try_init();
     let kind = std::env::var("AGENT_MACHINE").unwrap_or_default();
     let kind = match kind.as_str() {
         "krun" => crate::config::AgentMachineKind::Krun,
@@ -255,6 +271,7 @@ async fn this_computers_machine() {
     let files =
         install::prepare(&place, kind, install::Source::Local(file), &|_| {}, &Default::default()).await.unwrap();
     eprintln!("the box is ready: {:.1} s", from.elapsed().as_secs_f32());
+    let _console = Console(paths.logs().join("console.log"));
     let made = Made { machine: paths.machine(kind), home: paths.home(kind), ram_mb: kind.ram_mb };
     let launch = backend.launch(files, &made, &paths).unwrap();
     let (tx, rx) = mpsc::unbounded_channel();

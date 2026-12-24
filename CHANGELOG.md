@@ -5,6 +5,11 @@ What a gateway user can see, release by release. The format follows
 
 ## Unreleased
 
+- **The built-in agent on Linux.** The page "Agent" turns it on where the computer has KVM, on x64 and on ARM. As on a
+  Mac, it works in a virtual machine of its own: it sees only the folders given to it, and the keys of your services
+  stay outside. If the computer lacks something, the page says what to do.
+- **The agent's machine is new on a Mac too.** It is downloaded once more, about 140 MB for the light one and 880 MB for
+  the full one. The agent's notes and files stay.
 - **A task goes on sooner after DuoWave restarts.** It used to wait a whole minute. Now it goes on as soon as its agent is
   ready, usually in 10 to 20 seconds, and says so while it waits. If the agent needs longer, the task waits for it; it
   used to fail. "Continue" pressed too early is kept too. A task that was cut off twice within ten minutes asks before

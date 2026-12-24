@@ -1,7 +1,9 @@
 //! The WSL container kit's C calls (docs/plans/own-agent/agent-on-windows-linux.md, stage 3.3), declared by hand from
 //! `wslcsdk.h` of the kit 3.1.0 (the package `Microsoft.WSL.Containers`, MIT). `wslcsdk.dll` lies beside the program
 //! (scripts/release/fetch-wslc.py) and is loaded from there by its whole path, never from the system's search. The kit
-//! itself reaches WSL on the computer by COM, so each thread that calls it enters COM first (`Com`).
+//! itself reaches WSL on the computer by COM, and its sessions, containers and processes are COM's objects between the
+//! calls too. So COM stays open from the kit's loading to the program's end (`Kit::load`): the last thread to leave it
+//! would close it, and the next call would go into a library that is no longer there.
 //!
 //! Here is only what the machine needs, each call as one safe function. What a session is for DuoWave: machine_wslc.rs.
 
@@ -15,7 +17,9 @@ use std::sync::{Arc, OnceLock};
 
 use windows_sys::core::HRESULT;
 use windows_sys::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, HANDLE, WAIT_OBJECT_0};
-use windows_sys::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_MULTITHREADED};
+use windows_sys::Win32::System::Com::{
+    CoIncrementMTAUsage, CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_MULTITHREADED,
+};
 use windows_sys::Win32::System::LibraryLoader::{
     GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32,
 };
@@ -132,20 +136,23 @@ fn narrow(text: &str) -> Result<CString, Refused> {
 }
 
 /// COM on this thread, for as long as it is held.
-struct Com;
+struct Com {
+    entered: bool,
+}
 
 impl Com {
     fn enter() -> Com {
-        // SAFETY: a thread of ours. One that is in COM already stays as it is; each entry has its leave below.
-        unsafe { CoInitializeEx(null(), COINIT_MULTITHREADED as u32) };
-        Com
+        // SAFETY: a thread of ours. One that is in COM in its other way stays as it is, and is not ours to leave.
+        Com { entered: unsafe { CoInitializeEx(null(), COINIT_MULTITHREADED as u32) } >= 0 }
     }
 }
 
 impl Drop for Com {
     fn drop(&mut self) {
-        // SAFETY: the pair of `enter`.
-        unsafe { CoUninitialize() };
+        if self.entered {
+            // SAFETY: the pair of `enter`.
+            unsafe { CoUninitialize() };
+        }
     }
 }
 
@@ -170,6 +177,14 @@ impl Kit {
             if library.is_null() {
                 return Err(format!("{}: {}", path.display(), io::Error::last_os_error()));
             }
+            // COM's free apartment for as long as the program lives, whichever threads come and go: the kit's objects
+            // are in it. Never given back, as the library is never unloaded.
+            let mut kept = null_mut();
+            // SAFETY: a place for the answer.
+            let answer = unsafe { CoIncrementMTAUsage(&mut kept) };
+            if answer < 0 {
+                return Err(format!("COM does not open: 0x{:08X}", answer as u32));
+            }
             // SAFETY: the kit's library, never unloaded.
             Ok(Kit { calls: unsafe { Calls::of(library)? } })
         })
@@ -180,6 +195,7 @@ impl Kit {
     /// One call: its answer, with the kit's own words when it gave some.
     fn call(&self, name: &str, call: impl FnOnce(&Calls, Said) -> HRESULT) -> Result<(), Refused> {
         let _com = Com::enter();
+        tracing::trace!(target: "own_agent", "{name}");
         let mut words: *mut u16 = null_mut();
         let code = call(&self.calls, &mut words);
         let mut what = name.to_string();
@@ -253,7 +269,7 @@ pub struct Session {
     raw: Raw,
 }
 
-// SAFETY: the kit's handles are for any thread that is in COM's free apartment (`Com::enter`).
+// SAFETY: the kit's handles are for any thread in COM's free apartment, which stays open (`Kit::load`).
 unsafe impl Send for Session {}
 // SAFETY: as above; the kit locks its own state.
 unsafe impl Sync for Session {}
@@ -262,11 +278,15 @@ impl Session {
     /// Whether Windows ended it.
     pub fn ended(&self) -> bool {
         let mut event: HANDLE = null_mut();
-        // SAFETY: the session's own event, lent: it is not closed here.
+        // SAFETY: each answer is a handle of our own to the session's event, closed here.
         unsafe {
             let asked =
                 self.kit.call("WslcGetSessionTerminationEvent", |kit, _| (kit.session_ended)(self.raw, &mut event));
-            asked.is_err() || WaitForSingleObject(event, 0) == WAIT_OBJECT_0
+            if asked.is_err() || event.is_null() {
+                return true;
+            }
+            let event = OwnedHandle::from_raw_handle(event.cast());
+            WaitForSingleObject(event.as_raw_handle().cast(), 0) == WAIT_OBJECT_0
         }
     }
 

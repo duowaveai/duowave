@@ -1,8 +1,8 @@
 # The built-in agent's machine on Linux and Windows, started for real (docs/plans/own-agent/agent-on-windows-linux.md):
 # the list every kind of machine must pass (crates/duowave-pc/src/own_agent/machine_check.rs) against the light box as
 # this branch has it. On Linux through libkrun on the runner's KVM, with either fence alone. The image over one pipe in
-# Docker. On Windows through a WSL container session, as far as the runner lets it: that job is a probe and may fail
-# without failing the run, but its log says what the computer has.
+# Docker. On Windows through a WSL container session, with the released images, as far as the runner lets it: that job is
+# a probe and may fail without failing the run, but its log says what the computer has.
 #
 # It starts on the owner's push of a branch trial/agent-machine<anything>, or by hand once main has it. It reads no
 # secret and publishes nothing.
@@ -45,13 +45,6 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: The light box, both forms
         run: agent-box/build.sh light amd64 agent-box/dist
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: light-box-image
-          path: agent-box/dist/*-image.tar
-          compression-level: 0
-          retention-days: 3
-          if-no-files-found: error
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable, 10.11.2026
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: System libraries
@@ -74,14 +67,33 @@ jobs:
           export AGENT_MACHINE=krun AGENT_MACHINE_WORKER="$PWD/target/debug/examples/agent_machine_worker"
           export AGENT_BOX_FILE="$(ls "$PWD"/agent-box/dist/*.tar | grep -v -- -image)"
           cargo test -p duowave-pc --features agent-machine --lib -- --ignored --nocapture this_computers_machine
+      # What people download: the files boxes.rs names, by their release, with their sha256.
+      - name: The released boxes
+        if: ${{ !cancelled() }}
+        run: |
+          df -h /
+          export AGENT_MACHINE=krun AGENT_MACHINE_WORKER="$PWD/target/debug/examples/agent_machine_worker"
+          mkdir released && cd released
+          for file in "agent-box-light-$(cat ../agent-box/light/VERSION)/duowave-agent-box-light-$(cat ../agent-box/light/VERSION)" \
+                      "agent-box-$(cat ../agent-box/hermes/VERSION)/duowave-agent-box-$(cat ../agent-box/hermes/VERSION)"; do
+            curl -sSfLO --retry 3 "https://github.com/duowaveai/duowave/releases/download/$file-x86_64.tar"
+            name="$(basename "$file")-x86_64.tar"
+            grep -q "$(sha256sum "$name" | cut -d' ' -f1)" ../crates/duowave-pc/src/own_agent/boxes.rs
+            ( cd .. && AGENT_BOX_FILE="$PWD/released/$name" \
+                cargo test -p duowave-pc --features agent-machine --lib -- --ignored --nocapture this_computers_machine )
+            rm "$name"
+          done
+      # As root: Docker on Linux gives the person's folders the container's own owners, and the list asks that who
+      # started the machine owns what it made. On Windows and on a Mac the shared folder sees to that.
       - name: The image over one pipe
         if: ${{ !cancelled() }}
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
         run: |
           export AGENT_BOX_FILE="$(ls "$PWD"/agent-box/dist/*-image.tar)"
           cargo test -p duowave-pc --features agent-machine --lib -- --ignored --nocapture the_image_over_one_pipe
 
   windows:
-    needs: linux
     runs-on: windows-2025
     timeout-minutes: 90
     continue-on-error: true
@@ -96,28 +108,79 @@ jobs:
           [System.Environment]::OSVersion.VersionString
           Get-CimInstance Win32_Processor | Format-List Name, VirtualizationFirmwareEnabled, SecondLevelAddressTranslationExtensions
           (Get-CimInstance Win32_ComputerSystem).HypervisorPresent
-          wsl --version
-          wsl --status
-      - name: The newest WSL
-        shell: pwsh
-        continue-on-error: true
-        run: |
           wsl --update
           wsl --version
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: light-box-image
-          path: box
+          wsl --status
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable, 10.11.2026
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: The agent's own tests
         run: 'cargo test -p duowave-pc --features pc --lib -- own_agent::'
-      # The library lies beside the program that asks for it: here the tests' own.
-      - name: The machine
+      # The library lies beside the program that asks for it: here the tests' own, wherever cargo puts it.
+      - name: The kit and the released images
+        id: ready
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           python scripts/release/fetch-wslc.py
-          cp desktop/src-tauri/binaries/wslcsdk.dll target/debug/deps/
-          export AGENT_MACHINE=wslc AGENT_BOX_FILE="$(ls "$PWD"/box/*-image.tar | head -n 1)"
-          case "$AGENT_BOX_FILE" in /[a-z]/*) AGENT_BOX_FILE="$(cygpath -w "$AGENT_BOX_FILE")" ;; esac
+          cargo test -p duowave-pc --features pc --lib --no-run > built.txt 2>&1 || { cat built.txt; exit 1; }
+          tail -n 3 built.txt
+          tests="$(sed -n 's/.*(\(.*\.exe\)).*/\1/p' built.txt | tail -n 1 | tr '\\' /)"
+          cp desktop/src-tauri/binaries/wslcsdk.dll "$(dirname "$tests")/"
+          ls -l "$(dirname "$tests")"/*.dll "$tests"
+          mkdir box && cd box
+          while read -r sum file; do
+            curl -sSfLO --retry 3 "https://github.com/duowaveai/duowave/releases/download/$file"
+            echo "$sum *$(basename "$file")" | sha256sum -c -
+          done <<'FILES'
+          3dca96041f31d3bdf2f1b14e2ab29f453a0493df5d4d9678e796a6c9f70da9d4 agent-box-light-2/duowave-agent-box-light-2-x86_64-image.tar
+          390538d19bb81dd8f3efe831b4d7e6342f6d6540ca75e8485385999302aa79a4 agent-box-3/duowave-agent-box-3-x86_64-image.tar
+          FILES
+      - name: The light box
+        id: light
+        timeout-minutes: 15
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          # The runner's own TEMP is a short name (RUNNER~1), which no person's folder is.
+          $env:TEMP = $env:TMP = Join-Path $env:LOCALAPPDATA 'Temp'
+          $env:AGENT_MACHINE = 'wslc'
+          $env:AGENT_BOX_FILE = (Resolve-Path "box/$env:BOX").Path
           cargo test -p duowave-pc --features pc --lib -- --ignored --nocapture this_computers_machine
+          exit $LASTEXITCODE
+        env:
+          BOX: duowave-agent-box-light-2-x86_64-image.tar
+      # The kit may be newer than the WSL people have by now: the same on the WSL that comes next.
+      - name: The light box, on the next WSL
+        id: next
+        timeout-minutes: 15
+        if: ${{ !cancelled() && steps.light.outcome == 'failure' }}
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          wsl --update --pre-release
+          wsl --version
+          $env:TEMP = $env:TMP = Join-Path $env:LOCALAPPDATA 'Temp'
+          $env:AGENT_MACHINE = 'wslc'
+          $env:AGENT_BOX_FILE = (Resolve-Path "box/$env:BOX").Path
+          cargo test -p duowave-pc --features pc --lib -- --ignored --nocapture this_computers_machine
+          exit $LASTEXITCODE
+        env:
+          BOX: duowave-agent-box-light-2-x86_64-image.tar
+      - name: The full box
+        timeout-minutes: 20
+        if: ${{ !cancelled() && (steps.light.outcome == 'success' || steps.next.outcome == 'success') }}
+        shell: pwsh
+        run: |
+          # The runner's own TEMP is a short name (RUNNER~1), which no person's folder is.
+          $env:TEMP = $env:TMP = Join-Path $env:LOCALAPPDATA 'Temp'
+          $env:AGENT_MACHINE = 'wslc'
+          $env:AGENT_BOX_FILE = (Resolve-Path "box/$env:BOX").Path
+          cargo test -p duowave-pc --features pc --lib -- --ignored --nocapture this_computers_machine
+          exit $LASTEXITCODE
+        env:
+          BOX: duowave-agent-box-3-x86_64-image.tar
+      - name: Whether the machine ran on the WSL people have
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: test "${{ steps.light.outcome }}" = success
