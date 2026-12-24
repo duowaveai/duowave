@@ -14,6 +14,7 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 use std::ptr::{null, null_mut};
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use windows_sys::core::HRESULT;
 use windows_sys::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, HANDLE, WAIT_OBJECT_0};
@@ -258,7 +259,7 @@ impl Kit {
             self.call("WslcSetSessionSettingsMemory", |kit, _| (kit.session_memory)(&mut settings, memory_mb))?;
             let mut raw = null_mut();
             self.call("WslcCreateSession", |kit, words| (kit.create_session)(&mut settings, &mut raw, words))?;
-            Ok(Session { kit: self, raw })
+            Ok(Session { kit: self, held: Arc::new(Held { kit: self, raw }) })
         }
     }
 }
@@ -266,13 +267,26 @@ impl Kit {
 /// A session, ended with its last use.
 pub struct Session {
     kit: &'static Kit,
+    held: Arc<Held>,
+}
+
+/// The kit's handle to a session, given back when nobody uses it: a call that has not come back uses it still.
+struct Held {
+    kit: &'static Kit,
     raw: Raw,
 }
 
 // SAFETY: the kit's handles are for any thread in COM's free apartment, which stays open (`Kit::load`).
-unsafe impl Send for Session {}
+unsafe impl Send for Held {}
 // SAFETY: as above; the kit locks its own state.
-unsafe impl Sync for Session {}
+unsafe impl Sync for Held {}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        // SAFETY: the last use of it.
+        let _ = self.kit.call("WslcReleaseSession", |kit, _| unsafe { (kit.release_session)(self.raw) });
+    }
+}
 
 impl Session {
     /// Whether Windows ended it.
@@ -280,8 +294,9 @@ impl Session {
         let mut event: HANDLE = null_mut();
         // SAFETY: each answer is a handle of our own to the session's event, closed here.
         unsafe {
-            let asked =
-                self.kit.call("WslcGetSessionTerminationEvent", |kit, _| (kit.session_ended)(self.raw, &mut event));
+            let asked = self
+                .kit
+                .call("WslcGetSessionTerminationEvent", |kit, _| (kit.session_ended)(self.held.raw, &mut event));
             if asked.is_err() || event.is_null() {
                 return true;
             }
@@ -290,10 +305,21 @@ impl Session {
         }
     }
 
-    /// Its virtual machine off at once.
+    /// Its virtual machine off at once. WSL 3.1.0 was seen never to answer this (24.12.2026): it is waited for so long
+    /// and no longer, on a thread of its own.
     pub fn terminate(&self) -> Result<(), Refused> {
-        // SAFETY: a session of ours.
-        self.kit.call("WslcTerminateSession", |kit, _| unsafe { (kit.terminate_session)(self.raw) })
+        const NAME: &str = "WslcTerminateSession";
+        const WAIT: Duration = Duration::from_secs(30);
+        let (say, said) = std::sync::mpsc::channel();
+        let held = self.held.clone();
+        std::thread::spawn(move || {
+            // SAFETY: a session of ours, held through the call.
+            let _ = say.send(held.kit.call(NAME, |kit, _| unsafe { (kit.terminate_session)(held.raw) }));
+        });
+        said.recv_timeout(WAIT).unwrap_or_else(|_| {
+            tracing::warn!(target: "own_agent", "{NAME}: no answer in {} s", WAIT.as_secs());
+            Err(Refused { code: 0, what: format!("{NAME}: no answer") })
+        })
     }
 
     /// An image as `docker save` writes it, into the session's store.
@@ -301,15 +327,16 @@ impl Session {
         let file = wide(file);
         // SAFETY: a path that lives through the call, no options.
         self.kit.call("WslcLoadSessionImageFromFile", |kit, words| unsafe {
-            (kit.load_image)(self.raw, file.as_ptr(), null(), words)
+            (kit.load_image)(self.held.raw, file.as_ptr(), null(), words)
         })
     }
 
     pub fn delete_image(&self, name: &str) -> Result<(), Refused> {
         let name = narrow(name)?;
         // SAFETY: a name that lives through the call.
-        self.kit
-            .call("WslcDeleteSessionImage", |kit, words| unsafe { (kit.delete_image)(self.raw, name.as_ptr(), words) })
+        self.kit.call("WslcDeleteSessionImage", |kit, words| unsafe {
+            (kit.delete_image)(self.held.raw, name.as_ptr(), words)
+        })
     }
 
     /// A container of `image` with no network: its folders and its environment, and nothing else of the computer's.
@@ -344,19 +371,26 @@ impl Session {
         // SAFETY: the kit's structs of the kit's sizes; all they point to lives until the container is made.
         unsafe {
             kit.call("WslcInitProcessSettings", |kit, _| (kit.init_process)(&mut first))?;
-            kit.call("WslcSetProcessSettingsEnvVariables", |kit, _| {
-                (kit.process_environment)(&mut first, pairs.as_ptr(), pairs.len())
-            })?;
+            // The kit refuses a list of nothing (E_INVALIDARG): what is empty is not set at all.
+            if !pairs.is_empty() {
+                kit.call("WslcSetProcessSettingsEnvVariables", |kit, _| {
+                    (kit.process_environment)(&mut first, pairs.as_ptr(), pairs.len())
+                })?;
+            }
             kit.call("WslcInitContainerSettings", |kit, _| (kit.init_container)(image.as_ptr(), &mut settings))?;
             kit.call("WslcSetContainerSettingsName", |kit, _| (kit.container_name)(&mut settings, name.as_ptr()))?;
             kit.call("WslcSetContainerSettingsInitProcess", |kit, _| (kit.container_init)(&mut settings, &mut first))?;
             kit.call("WslcSetContainerSettingsNetworkingMode", |kit, _| {
                 (kit.container_network)(&mut settings, NO_NETWORK)
             })?;
-            kit.call("WslcSetContainerSettingsVolumes", |kit, _| {
-                (kit.container_volumes)(&mut settings, raw_volumes.as_ptr(), raw_volumes.len() as u32)
+            if !raw_volumes.is_empty() {
+                kit.call("WslcSetContainerSettingsVolumes", |kit, _| {
+                    (kit.container_volumes)(&mut settings, raw_volumes.as_ptr(), raw_volumes.len() as u32)
+                })?;
+            }
+            kit.call("WslcCreateContainer", |kit, words| {
+                (kit.create_container)(self.held.raw, &settings, &mut raw, words)
             })?;
-            kit.call("WslcCreateContainer", |kit, words| (kit.create_container)(self.raw, &settings, &mut raw, words))?;
         }
         Ok(Container { session: self.clone(), raw })
     }
@@ -367,7 +401,7 @@ impl Session {
         let mut raw = null_mut();
         // SAFETY: a name that lives through the call.
         self.kit.call("WslcOpenContainer", |kit, words| unsafe {
-            (kit.open_container)(self.raw, name.as_ptr(), &mut raw, words)
+            (kit.open_container)(self.held.raw, name.as_ptr(), &mut raw, words)
         })?;
         Ok(Container { session: self.clone(), raw })
     }
@@ -376,8 +410,6 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         let _ = self.terminate();
-        // SAFETY: the last use of it.
-        let _ = self.kit.call("WslcReleaseSession", |kit, _| unsafe { (kit.release_session)(self.raw) });
     }
 }
 
@@ -483,9 +515,10 @@ pub struct Process {
 unsafe impl Send for Process {}
 
 impl Process {
-    /// Its input and its output, each taken once.
-    pub fn pipes(&self) -> Result<(Pipe, Pipe), Refused> {
-        Ok((self.pipe(STDIN)?, self.pipe(STDOUT)?))
+    /// Its input, its output and its errors, each taken once. All three are to be read: what nobody reads fills its
+    /// pipe, and then the whole process waits.
+    pub fn pipes(&self) -> Result<(Pipe, Pipe, Pipe), Refused> {
+        Ok((self.pipe(STDIN)?, self.pipe(STDOUT)?, self.pipe(STDERR)?))
     }
 
     fn pipe(&self, which: i32) -> Result<Pipe, Refused> {
