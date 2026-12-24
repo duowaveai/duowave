@@ -61,7 +61,7 @@ jobs:
           cargo build -p duowave-pc --features agent-machine --example agent_machine_worker
           cargo test -p duowave-pc --features agent-machine --lib --no-run
       - name: The agent's own tests
-        run: cargo test -p duowave-pc --features agent-machine --lib -- own_agent::
+        run: 'cargo test -p duowave-pc --features agent-machine --lib -- own_agent::'
       - name: The machine, as Ubuntu lets a program without a profile
         run: |
           export AGENT_MACHINE=krun AGENT_MACHINE_WORKER="$PWD/target/debug/examples/agent_machine_worker"
@@ -79,6 +79,25 @@ jobs:
         run: |
           export AGENT_BOX_FILE="$(ls "$PWD"/agent-box/dist/*-image.tar)"
           cargo test -p duowave-pc --features agent-machine --lib -- --ignored --nocapture the_image_over_one_pipe
+      # What people download: the files boxes.rs names, by their release, with their sha256.
+      - name: The released boxes
+        if: ${{ !cancelled() }}
+        run: |
+          rm -rf agent-box/dist
+          docker buildx rm duowave-agent-box || true
+          docker system prune -af > /dev/null
+          df -h /
+          export AGENT_MACHINE=krun AGENT_MACHINE_WORKER="$PWD/target/debug/examples/agent_machine_worker"
+          mkdir released && cd released
+          for file in "agent-box-light-$(cat ../agent-box/light/VERSION)/duowave-agent-box-light-$(cat ../agent-box/light/VERSION)" \
+                      "agent-box-$(cat ../agent-box/hermes/VERSION)/duowave-agent-box-$(cat ../agent-box/hermes/VERSION)"; do
+            curl -sSfLO --retry 3 "https://github.com/duowaveai/duowave/releases/download/$file-x86_64.tar"
+            name="$(basename "$file")-x86_64.tar"
+            grep -q "$(sha256sum "$name" | cut -d' ' -f1)" ../crates/duowave-pc/src/own_agent/boxes.rs
+            ( cd .. && AGENT_BOX_FILE="$PWD/released/$name" \
+                cargo test -p duowave-pc --features agent-machine --lib -- --ignored --nocapture this_computers_machine )
+            rm "$name"
+          done
 
   windows:
     needs: linux
@@ -111,7 +130,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable, 10.11.2026
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: The agent's own tests
-        run: cargo test -p duowave-pc --features pc --lib -- own_agent::
+        run: 'cargo test -p duowave-pc --features pc --lib -- own_agent::'
       # The library lies beside the program that asks for it: here the tests' own.
       - name: The machine
         shell: bash
