@@ -938,15 +938,15 @@ impl HostServices for PluginServices {
         activator.mic()
     }
 
+    fn words(&self, caller: &str) -> Value {
+        let host = self.plugins.get().and_then(Weak::upgrade);
+        host.map_or_else(|| serde_json::json!({ "own": true, "words": [] }), |host| host.words_told(caller))
+    }
+
     fn wake(&self, caller: &str, input: Value) -> BoxFuture<'static, Result<Value, String>> {
         let activator = self.activator.get().cloned();
-        let words = self
-            .plugins
-            .get()
-            .and_then(Weak::upgrade)
-            .and_then(|host| host.installed(caller))
-            .map(|package| package.manifest.contributes.activators.clone())
-            .unwrap_or_default();
+        let host = self.plugins.get().and_then(Weak::upgrade);
+        let words = host.map(|host| host.words_of(caller)).unwrap_or_default();
         let caller = caller.to_string();
         // On the computer: its word opens the computer's own thought, as its key does (К10).
         #[cfg(all(feature = "pc", feature = "yandex-station"))]

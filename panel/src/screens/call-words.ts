@@ -1,5 +1,6 @@
 // Слова-активаторы дома одним списком (замечание 11 теста 19.11): какие стоят, какое включено, выбрать другое, «Только
-// Алиса», убрать все. Слово — приложение с правом `call:system/activator` (magicplace/filters.ts); стоит оно у центра:
+// Алиса», убрать все. Слово — приложение с правом `call:system/activator` (magicplace/filters.ts) или своё слово
+// персонажа из его пакета, которое слышит приложение-слово дома (0.44.0, src/plugins/words.rs); стоит оно у центра:
 // у компьютера-помощника — у колонки (через проход), иначе у своего шлюза. Включено всегда одно: выбрать слово —
 // включить его и выключить остальные; на Лайт 2 каждое включённое — ещё 8–14 МБ ОЗУ (docs/plans/wake-word-station.md).
 // Выключенное останавливается сразу (ОЗУ свободно), файлы остаются — включается быстро; «Убрать» стирает и файлы.
@@ -13,15 +14,22 @@ import { readAppVoice } from '../voice/app-voice';
 import { onComputer } from '../voice-input';
 
 export interface CallWord {
-    /** Пакет слова. */
+    /** Пакет, который включают, чтобы слово слушало: приложения-слова или персонажа, чьё оно. */
     id: string;
     /** Само слово: «Джарвис». */
     word: string;
     enabled: boolean;
+    /** Слово персонажа: приложение, которое его слышит. */
+    by?: string;
 }
 
-/** Слово приложения по названию «Слово «Джарвис» (демо)»; не слово — null. Включено ли — не важно. */
-export function callWordOf(pkg: Pick<PackageView, 'id' | 'title' | 'permissions' | 'enabled'>): CallWord | null {
+/**
+ * Слово пакета: как говорит хаб, у хаба постарше — по названию «Слово «Джарвис» (демо)»; не слово — null. Слово
+ * персонажа, которое здесь некому слышать, — тоже null. Включено ли — не важно.
+ */
+export function callWordOf(pkg: Pick<PackageView, 'id' | 'title' | 'permissions' | 'enabled' | 'kind' | 'word'>): CallWord | null {
+    if (pkg.kind === 'character') return pkg.word?.by ? { id: pkg.id, word: pkg.word.title, enabled: pkg.word.listens, by: pkg.word.by } : null;
+    if (pkg.word) return { id: pkg.id, word: pkg.word.title, enabled: pkg.word.listens };
     if (!(pkg.permissions ?? []).includes(ACTIVATOR)) return null;
     return { id: pkg.id, word: /«([^»]+)»/.exec(pkg.title)?.[1] ?? pkg.title, enabled: pkg.enabled };
 }
@@ -79,14 +87,19 @@ export async function listenTo(station: string | undefined, id: string): Promise
     await readAppVoice();
 }
 
-/** «Только Алиса»: все слова выключены, колонка откликается на «Алиса». */
-export async function aliceOnly(station: string | undefined, words: CallWord[]): Promise<void> {
-    const api = installApi(station);
-    for (const word of words.filter((word) => word.enabled)) await api.disablePackage(word.id);
+/** Выключить одно слово. После слова персонажа дом зовут как раньше: своим словом дома, у колонки — «Алиса». */
+export async function restWord(station: string | undefined, id: string): Promise<void> {
+    await installApi(station).disablePackage(id);
 }
 
-/** «Убрать все слова»: стереть их с колонки — и ОЗУ, и память (`/data`). */
+/** «Только Алиса»: все слова выключены, колонка откликается на «Алиса». Слово персонажа — вместе с приложением, что его слышит. */
+export async function aliceOnly(station: string | undefined, words: CallWord[]): Promise<void> {
+    const api = installApi(station);
+    for (const word of words.filter((word) => word.enabled)) await api.disablePackage(word.by ?? word.id);
+}
+
+/** «Убрать все слова»: стереть их с колонки — и ОЗУ, и память (`/data`). Персонажи со своим словом остаются. */
 export async function removeWords(station: string | undefined, words: CallWord[]): Promise<void> {
     const api = installApi(station);
-    for (const word of words) await api.removePackage(word.id);
+    for (const word of words.filter((word) => !word.by)) await api.removePackage(word.id);
 }

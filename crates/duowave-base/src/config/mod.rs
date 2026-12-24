@@ -828,6 +828,7 @@ pub struct CloneServers {
     pub omnivoice: String,
     pub cosyvoice3: String,
     pub voxcpm: String,
+    pub voxtream3: String,
 }
 
 /// New in the Rust gateway: where it learns of a new version (src/updates).
@@ -1449,6 +1450,7 @@ fn clone_servers(value: &str) -> CloneServers {
         omnivoice: "http://127.0.0.1:8093/v1".into(),
         cosyvoice3: "http://127.0.0.1:8094/v1".into(),
         voxcpm: "http://127.0.0.1:8095/v1".into(),
+        voxtream3: "http://127.0.0.1:8096/v1".into(),
     };
     for entry in value.split(';') {
         let mut parts = entry.splitn(2, '=').map(str::trim);
@@ -1456,6 +1458,7 @@ fn clone_servers(value: &str) -> CloneServers {
             (Some("omnivoice"), Some(url)) if !url.is_empty() => servers.omnivoice = url.into(),
             (Some("cosyvoice3"), Some(url)) if !url.is_empty() => servers.cosyvoice3 = url.into(),
             (Some("voxcpm"), Some(url)) if !url.is_empty() => servers.voxcpm = url.into(),
+            (Some("voxtream3"), Some(url)) if !url.is_empty() => servers.voxtream3 = url.into(),
             _ => {}
         }
     }

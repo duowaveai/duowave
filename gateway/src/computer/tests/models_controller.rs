@@ -173,7 +173,7 @@ async fn takes_a_silero_file_from_the_body_by_its_name() {
     assert_eq!((status, body["message"].clone()), (StatusCode::CREATED, json!({"placed": true})));
     assert_eq!(std::fs::metadata(models.path().join("silero/v4_ru.pt")).unwrap().len(), 3 * 1024 * 1024);
     let other = place_file(Uses::of(&app), admin(&app), RawQuery(Some("name=evil.sh".into())), AxumBody::empty());
-    assert_eq!(refused(other.await).message, "Ожидается файл Silero из каталога: v4_ru.pt, v5_ru.pt.");
+    assert_eq!(refused(other.await).message, "Ожидается файл Silero из каталога: v4_ru.pt, v5_ru.pt, v5_6_ru.pt.");
     let nameless = place_file(Uses::of(&app), admin(&app), RawQuery(None), AxumBody::empty()).await;
     assert_eq!(refused(nameless).status, StatusCode::BAD_REQUEST);
 }

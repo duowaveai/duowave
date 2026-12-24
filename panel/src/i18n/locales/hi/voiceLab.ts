@@ -60,6 +60,7 @@ const hi: PartialTranslation<typeof ru> = {
     recheck: 'फिर से जाँचें',
     engineGroupLabel: 'प्रिंट के लिए मॉडल',
     recommended: 'सुझाया गया',
+    bestQuality: 'सबसे अच्छी गुणवत्ता, धीमा',
     starting: 'शुरू हो रहा है…',
     install: 'इंस्टॉल करें',
     stopJob: 'रोकें',

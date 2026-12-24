@@ -60,6 +60,7 @@ const pt: PartialTranslation<typeof ru> = {
     recheck: 'Verificar de novo',
     engineGroupLabel: 'Modelo para a impressão',
     recommended: 'recomendado',
+    bestQuality: 'melhor qualidade, mais lento',
     starting: 'Iniciando…',
     install: 'Instalar',
     stopJob: 'Parar',

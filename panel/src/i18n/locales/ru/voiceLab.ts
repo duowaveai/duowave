@@ -62,6 +62,7 @@ export default {
     recheck: 'Проверить снова',
     engineGroupLabel: 'Модель для отпечатка',
     recommended: 'рекомендуем',
+    bestQuality: 'лучшее качество, медленнее',
     starting: 'Запускаю…',
     install: 'Установить',
     stopJob: 'Остановить',

@@ -2385,8 +2385,7 @@ pub(super) mod tests {
         let persona = crate::settings::definitions::Persona {
             preset_id: Some("arthur:arthur".into()),
             text: "Ты — Артур, дворецкий.".into(),
-            base: None,
-            tones: None,
+            ..Default::default()
         };
         deps.settings.set(&crate::settings::definitions::PERSONA, &persona, None).unwrap();
         // Room for one megabyte of packages besides the program, its data and the floor.

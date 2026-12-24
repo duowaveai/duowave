@@ -40,8 +40,8 @@ pub const CLOUD: &str = "cloud";
 pub const OWN: &str = "own";
 
 /// The voices one tap away on the first phrase and in «Голос», by the household's language (stage 0 of the plan:
-/// the owner picks by listening). The Russian ones are the showcase's, the English ones the open registry's: their
-/// licences as their cards say.
+/// the owner picks by listening). Pokka's and the Russian ones are the showcase's, the English Piper ones the open
+/// registry's: their licences as their cards say.
 /// A chip: the card's id, the voice's name on the server, the licence when the card has none.
 type Chip = (&'static str, &'static str, &'static str);
 
@@ -49,22 +49,48 @@ const VOICE_CHIPS: &[(&str, &[Chip])] = &[
     (
         "ru",
         &[
-            ("piper-irina", "ru_RU-irina-medium", ""),
+            ("pokka-mini", "ru-f", ""),
+            ("pokka-mini", "ru", ""),
             ("piper-denis", "ru_RU-denis-medium", ""),
             ("piper-dmitri", "ru_RU-dmitri-medium", ""),
-            ("piper-ruslan", "ru_RU-ruslan-medium", ""),
         ],
     ),
     (
         "en",
         &[
+            ("pokka-mini", "en-us-f", ""),
+            ("pokka-mini", "en-us-m2", ""),
+            ("pokka-mini", "en-gb-m3", ""),
             ("piper-en_GB-alba-medium", "en_GB-alba-medium", ""),
-            ("piper-en_US-mike-medium", "en_US-mike-medium", "CC0"),
-            ("piper-en_US-kathleen-medium", "en_US-kathleen-medium", "CC0"),
-            ("piper-en_GB-cori-medium", "en_GB-cori-medium", "CC BY 4.0"),
         ],
     ),
 ];
+
+/// The Russian ones where Pokka has no build.
+const RUSSIAN_CHIPS_ELSEWHERE: &[Chip] = &[
+    ("piper-irina", "ru_RU-irina-medium", ""),
+    ("piper-denis", "ru_RU-denis-medium", ""),
+    ("piper-dmitri", "ru_RU-dmitri-medium", ""),
+    ("piper-ruslan", "ru_RU-ruslan-medium", ""),
+];
+
+/// The English ones where Pokka has no build.
+const ENGLISH_CHIPS_ELSEWHERE: &[Chip] = &[
+    ("piper-en_GB-alba-medium", "en_GB-alba-medium", ""),
+    ("piper-en_US-mike-medium", "en_US-mike-medium", "CC0"),
+    ("piper-en_US-kathleen-medium", "en_US-kathleen-medium", "CC0"),
+    ("piper-en_GB-cori-medium", "en_GB-cori-medium", "CC BY 4.0"),
+];
+
+/// The chips of a language: its own list, with the voices this computer can have.
+fn chips_of(language: &str, pokka: bool) -> &'static [Chip] {
+    match (language, pokka) {
+        ("ru", false) => return RUSSIAN_CHIPS_ELSEWHERE,
+        ("en", false) => return ENGLISH_CHIPS_ELSEWHERE,
+        _ => {}
+    }
+    VOICE_CHIPS.iter().find(|(code, _)| *code == language).map_or(&[], |(_, chips)| chips)
+}
 
 /// A part as it works now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -372,22 +398,31 @@ fn side_of(now: &PartNow) -> Side {
 
 /// The voices of the language, as their cards say.
 fn voices(shop: &ModelsView, language: Option<&str>) -> Vec<VoiceChip> {
-    let Some((_, chips)) = VOICE_CHIPS.iter().find(|(code, _)| Some(*code) == language) else { return Vec::new() };
-    chips
+    // The shop shows Pokka's card only where this gateway can have it: not in Docker, not on a Mac with Intel.
+    let pokka = shop.tts.iter().any(|card| card.engine == "pokka");
+    chips_of(language.unwrap_or_default(), pokka)
         .iter()
         .map(|(model_id, voice, license)| {
             let card = shop.tts.iter().find(|card| card.id == *model_id);
-            let title = card.map(|card| card.title.clone()).unwrap_or_else(|| {
+            let voice_id = format!("{model_id}/{voice}");
+            // A model of several voices: the voice's own name goes after the model's.
+            let several = card.filter(|card| card.voices.len() > 1);
+            let named = several.and_then(|card| {
+                let voice = card.voices.iter().find(|one| one.id == voice_id)?;
+                Some(super::models_service::of_several(&card.title, &voice.name))
+            });
+            let title = named.or_else(|| card.map(|card| card.title.clone())).unwrap_or_else(|| {
                 let short = voice.split('-').nth(1).unwrap_or(voice);
                 let mut letters = short.chars();
                 letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
             });
             VoiceChip {
                 model_id: model_id.to_string(),
-                voice_id: format!("{model_id}/{voice}"),
+                voice_id: voice_id.clone(),
                 title,
                 installed: card.is_some_and(|card| card.installed),
-                active: card.is_some_and(|card| card.active),
+                active: card.is_some_and(|card| card.active)
+                    && (several.is_none() || shop.tts_active.voice_id == voice_id),
                 license: card
                     .and_then(|card| card.license.clone())
                     .or_else(|| (!license.is_empty()).then(|| license.to_string())),
@@ -716,14 +751,12 @@ mod tests {
 
     #[test]
     fn the_voice_chips_are_four_per_language_and_the_defaults_are_among_them() {
-        for (language, chips) in VOICE_CHIPS {
+        for (language, pokka) in [("ru", true), ("ru", false), ("en", true), ("en", false)] {
+            let chips = chips_of(language, pokka);
             assert_eq!(chips.len(), 4, "{language}");
-            let default = super::super::models_service::DEFAULT_VOICES
-                .iter()
-                .find(|(code, ..)| code == language)
-                .expect("a default voice for each language with chips");
-            assert_eq!(chips[0].0, default.1, "the default is the first chip of {language}");
-            for (model_id, voice, _) in chips.iter() {
+            let default = super::super::models_service::default_voice_where(language, pokka);
+            assert_eq!((chips[0].0, chips[0].1), default, "the default is the first chip of {language}");
+            for (model_id, voice, _) in chips.iter().filter(|(model_id, ..)| *model_id != "pokka-mini") {
                 assert!(model_id.starts_with("piper-"), "{model_id}");
                 assert!(voice.contains("-medium"), "{voice}");
             }

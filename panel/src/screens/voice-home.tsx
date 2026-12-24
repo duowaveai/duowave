@@ -22,7 +22,7 @@ import { defaultEngine, engineStatus, fitsDisk, planGb, usableEngines } from '..
 import { VIA } from '../via';
 import { onComputer, useOnComputer } from '../voice-input';
 import { WaitingCard } from '../voice/pending-voice';
-import { aliceOnly, chooseWord, removeWords, useCallWords } from './call-words';
+import { aliceOnly, chooseWord, removeWords, restWord, useCallWords } from './call-words';
 import { CloudSpeechWindow } from './cloud-speech';
 import { languageName, localAsrLine, localAsrPercent, useLocalAsr } from './local-asr';
 import { deviceName } from './device-parts';
@@ -434,7 +434,7 @@ export function WordWindow({ onClose }: { onClose: () => void }) {
                                         size="sm"
                                         busy={busy === word.id}
                                         disabled={busy !== null}
-                                        onClick={() => void run(word.id, () => (word.enabled ? aliceOnly(station, [word]) : chooseWord(station, word.id)))}
+                                        onClick={() => void run(word.id, () => (word.enabled ? restWord(station, word.id) : chooseWord(station, word.id)))}
                                     >
                                         {word.enabled ? t.wordTurnOff : t.wordTurnOn}
                                     </Button>
@@ -601,7 +601,7 @@ function CharacterVoiceWindow({ voice, onClose }: { voice: ReturnType<typeof use
                     }}
                     items={choices.map((choice) => ({
                         id: choice.id,
-                        title: choice.recommended ? `${choice.title} · ${tr.voiceLab.recommended}` : choice.title,
+                        title: [choice.title, choice.recommended && tr.voiceLab.recommended, choice.bestQuality && tr.voiceLab.bestQuality].filter(Boolean).join(' · '),
                         sub: engineStatus(choice),
                         disabled: !fitsDisk(choice),
                         under:

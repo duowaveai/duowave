@@ -922,7 +922,7 @@ async fn a_word_s_agent_answers_its_talk_and_its_window_then_the_home_s_characte
     let app = app(dir.path(), "echo");
     let (llm, dialog) = once("never_called", "Поставил.");
     let parts = crate::talk::Parts { dialog, ..app.provide() };
-    let characters: crate::thinking::agent::Characters = Arc::new(|id| {
+    let characters: crate::thinking::agent::Characters = Arc::new(|id, _| {
         (id == "butler:otto").then(|| ("Отто".to_string(), "Ты дворецкий Отто, говоришь коротко.".to_string()))
     });
     let ours = Arc::new(crate::thinking::OurThinking::new(crate::thinking::Deps {

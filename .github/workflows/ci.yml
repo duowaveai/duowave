@@ -101,7 +101,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Syntax of the model servers
-        run: python -m py_compile asr-server/server.py tts-server/server.py clone-server/server.py
+        run: python -m py_compile asr-server/server.py tts-server/server.py tts-server/worker.py clone-server/server.py
 
   station-scripts:
     runs-on: ubuntu-latest

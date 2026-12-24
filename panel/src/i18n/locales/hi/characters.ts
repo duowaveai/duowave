@@ -80,7 +80,7 @@ const hi: PartialTranslation<typeof ru> = {
     voiceInstalling: 'अपनी आवाज़ इंस्टॉल हो रही है',
     voiceUnsupported: 'अपनी आवाज़ यहाँ नहीं चलेगी',
     voiceNone: 'अपनी आवाज़ नहीं है',
-    voiceNoneSub: '“आवाज़ और सुनना” पेज पर चुनी आवाज़ बोलती है।',
+    voiceNoneSub: '“किरदार और आवाज़” पेज पर चुनी आवाज़ बोलती है।',
     voiceFallbackSimilar: (title: string) => `फिलहाल मिलती-जुलती आवाज़ “${title}” बोल रही है।`,
     voiceFallbackReserve: 'फिलहाल बैकअप आवाज़ बोल रही है।',
 

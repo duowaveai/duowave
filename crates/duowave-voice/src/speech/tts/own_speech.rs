@@ -38,8 +38,14 @@ fn without_markup(text: &str) -> String {
 }
 
 /// The language a voice of the computer's server speaks, when its name says it: a Piper voice is named by its locale
-/// (`en_US-lessac-medium` → `en`). None: the name does not say (Silero's voices, the voice lab's) — they speak Russian.
+/// (`en_US-lessac-medium` → `en`), Pokka's and Supertonic's begin with their language (`ru-f`, `en-us-m2`, `uk-m1`).
+/// None: the name does not say (Silero's voices, the voice lab's) — they speak Russian.
 pub fn voice_language(model: &str, voice: &str) -> Option<String> {
+    if matches!(model, "pokka" | "supertonic") {
+        let language = voice.split('-').next().unwrap_or(voice);
+        let named = language.len() == 2 && language.chars().all(|c| c.is_ascii_lowercase());
+        return named.then(|| language.to_string());
+    }
     if model != "piper" {
         return None;
     }
@@ -56,6 +62,12 @@ pub fn voice_language(model: &str, voice: &str) -> Option<String> {
 /// says no language.
 pub fn speaks_russian(model: &str, voice: &str) -> bool {
     voice_language(model, voice).is_none_or(|language| language == "ru")
+}
+
+/// Whether numbers and Latin go to this voice as Russian words: by its language when that is known, else by its name.
+/// GigaEdge reads them itself, dates and cases too.
+fn wants_words(model: &str, voice: &str, language: Option<&str>) -> bool {
+    model != "gigaedge" && language.map_or_else(|| speaks_russian(model, voice), |language| language == "ru")
 }
 
 /// A voice of the computer's server: the pair it is asked by, and the language it speaks, when its name or its file says.
@@ -104,7 +116,14 @@ pub struct SpeechRoute {
     load: Mutex<RouteLoad>,
     /// Told when the server does not answer at all (refused, gone): it can be started again.
     on_unreachable: Option<Box<dyn Fn() + Send + Sync>>,
+    /// Which voice of the server says a phrase in place of the chosen one (`Voices`).
+    voices: Option<Voices>,
 }
+
+/// A voice of several languages (a character's, src/characters): by the chosen voice's id and the letters of a phrase
+/// (`ru` or `en`, `locale::letters_to_read`), the voice that says it and its language. None — the chosen one, whatever
+/// the phrase.
+pub type Voices = Box<dyn Fn(&str, &str) -> Option<(String, String)> + Send + Sync>;
 
 /// A place on the route; it frees itself when dropped.
 pub struct RoutePlace<'a> {
@@ -158,6 +177,22 @@ impl SpeechRoute {
             slots: max_concurrent.map(Semaphore::new),
             load: Mutex::new(RouteLoad::default()),
             on_unreachable,
+            voices: None,
+        }
+    }
+
+    /// The route of a server whose voices may speak several languages.
+    pub fn with_voices(self, voices: Voices) -> SpeechRoute {
+        SpeechRoute { voices: Some(voices), ..self }
+    }
+
+    /// The voice that says a phrase, and its language when the voice's owner knows it.
+    fn voice_of(&self, voice: &str, text: &str) -> (String, Option<String>) {
+        let letters = crate::locale::letters_to_read(text);
+        let found = self.voices.as_ref().zip(letters).and_then(|(voices, letters)| voices(voice, letters));
+        match found {
+            Some((voice, language)) => (voice, Some(language)),
+            None => (voice.to_string(), None),
         }
     }
 
@@ -317,16 +352,20 @@ impl OwnSpeech {
         let _ = self.cache.set(cache);
     }
 
-    /// The voice as the store keys its phrases: the pair and the server that speaks it.
-    fn voice_key(&self) -> String {
-        let chosen = self.lock();
-        format!("{}/{}@{}", chosen.config.model, chosen.config.voice, chosen.route.base_url())
+    /// The voice as the store keys its phrases: the pair that says this one and the server that speaks it.
+    fn voice_key(&self, text: &str) -> String {
+        let (model, voice, route) = {
+            let chosen = self.lock();
+            (chosen.config.model.clone(), chosen.config.voice.clone(), chosen.route.clone())
+        };
+        let (voice, _) = route.voice_of(&voice, &without_markup(text));
+        format!("{model}/{voice}@{}", route.base_url())
     }
 
     /// A phrase that begins with a ready one: its Ogg/Opus, and what is left to synthesize after it.
     pub fn head(&self, text: &str) -> Option<(Bytes, String)> {
         let cache = self.cache.get()?;
-        cache.head(&self.voice_key(), super::phrase_cache::Sound::Opus, text)
+        cache.head(&self.voice_key(text), super::phrase_cache::Sound::Opus, text)
     }
 
     /// Ready phrases kept ahead in this voice, both kinds of sound: what is kept already only noted, the rest
@@ -337,7 +376,7 @@ impl OwnSpeech {
             if cancel.is_cancelled() {
                 return;
             }
-            let voice = self.voice_key();
+            let voice = self.voice_key(text);
             if cache.has(&voice, text) {
                 cache.note(&voice, text);
                 continue;
@@ -386,7 +425,7 @@ impl OwnSpeech {
 
     pub async fn synthesize(&self, text: &str, cancel: &CancellationToken) -> Result<Synthesis> {
         if let Some(audio) =
-            self.cache.get().and_then(|cache| cache.get(&self.voice_key(), super::phrase_cache::Sound::Opus, text))
+            self.cache.get().and_then(|cache| cache.get(&self.voice_key(text), super::phrase_cache::Sound::Opus, text))
         {
             return Ok(Synthesis { format: "audio/opus".into(), audio });
         }
@@ -415,7 +454,7 @@ impl OwnSpeech {
     /// decoded, which gives 16 kHz.
     pub async fn synthesize_wav(&self, text: &str, cancel: &CancellationToken) -> Result<Bytes> {
         if let Some(wav) =
-            self.cache.get().and_then(|cache| cache.get(&self.voice_key(), super::phrase_cache::Sound::Wav, text))
+            self.cache.get().and_then(|cache| cache.get(&self.voice_key(text), super::phrase_cache::Sound::Wav, text))
         {
             return Ok(wav);
         }
@@ -451,11 +490,13 @@ impl OwnSpeech {
         // E), and a cloud's voice reads everything itself, in any language.
         let plain = without_markup(text);
         let local = crate::operations::networks::is_local_url(Some(route.base_url()));
-        let input =
-            if local && speaks_russian(&config.model, &config.voice) { say_numbers(&say_latin(&plain)) } else { plain };
+        // A character of several languages: the voice of the phrase's own. What the voice is given goes by that voice.
+        let (voice, language) = route.voice_of(&config.voice, &plain);
+        let words = local && wants_words(&config.model, &voice, language.as_deref());
+        let input = if words { say_numbers(&say_latin(&plain)) } else { plain };
         let body = serde_json::json!({
             "model": config.model,
-            "voice": config.voice,
+            "voice": voice,
             "input": input,
             "response_format": format,
         });
@@ -506,11 +547,8 @@ impl OwnSpeech {
         let api_key = self.lock().config.api_key.clone();
         let route = self.env_route.clone();
         let plain = without_markup(text);
-        let russian = match self.language_of(model, voice).await {
-            Some(language) => language == "ru",
-            None => speaks_russian(model, voice),
-        };
-        let input = if russian { say_numbers(&say_latin(&plain)) } else { plain };
+        let words = wants_words(model, voice, self.language_of(model, voice).await.as_deref());
+        let input = if words { say_numbers(&say_latin(&plain)) } else { plain };
         let body = serde_json::json!({
             "model": model,
             "voice": voice,
@@ -609,6 +647,12 @@ mod tests {
         assert!(speaks_russian("piper", "ru_RU-irina-medium"));
         assert!(speaks_russian("silero", "baya"), "Silero's voices are Russian");
         assert!(speaks_russian("cosyvoice", "own-voice-1"), "the voice lab's: as before");
+        assert!(wants_words("pokka", "ru", None) && wants_words("pokka", "ru-f", None));
+        assert!(!wants_words("pokka", "en-us-m2", None) && !wants_words("supertonic", "uk-m1", None));
+        assert!(!wants_words("gigaedge", "ru", None), "GigaEdge reads numbers and Latin itself");
+        assert!(!wants_words("gigaedge", "ru", Some("ru")), "also when the language is known");
+        assert!(wants_words("omnivoice", "c-arthur", Some("ru")));
+        assert!(!wants_words("omnivoice", "c-arthur-en", Some("en")), "by the voice that says the phrase");
     }
 
     #[tokio::test]
@@ -797,6 +841,39 @@ mod tests {
         // Back to the env's voice: its server, its format and key again.
         speech.choose("silero", "xenia", None);
         assert_eq!(speech.base_url(), url);
+    }
+
+    /// A character of two languages (stage 1 of docs/plans/catalog-before-launch.md): an English phrase goes to its
+    /// English voice as it is, a Russian one to its Russian voice with Latin in Russian letters.
+    #[tokio::test]
+    async fn a_phrase_is_said_by_the_voice_of_its_language() {
+        let (url, _) = voice_server(500.0, 22050, 0).await;
+        let (own_url, own) = voice_server(300.0, 24000, 0).await;
+        let speech = OwnSpeech::new(config(&url, "wav"));
+        let route = SpeechRoute::limited(&own_url, 5_000, 1, None).with_voices(Box::new(|voice, letters| {
+            (voice == "c-arthur").then(|| match letters {
+                "en" => ("c-arthur-en".to_string(), "en".to_string()),
+                _ => ("c-arthur".to_string(), "ru".to_string()),
+            })
+        }));
+        let route = Arc::new(route);
+        speech.choose("omnivoice", "c-arthur", Some(route.clone()));
+        let cancel = CancellationToken::new();
+        for phrase in ["Playing Daft Punk, 2 songs.", "Играет Daft Punk.", "12"] {
+            speech.synthesize_wav(phrase, &cancel).await.unwrap();
+        }
+        assert_ne!(speech.voice_key("Hello."), speech.voice_key("Привет."), "ready phrases are kept apart");
+        speech.choose("omnivoice", "v-mine", Some(route));
+        speech.synthesize_wav("Hello.", &cancel).await.unwrap();
+        let seen = own.requests.lock().unwrap();
+        let asked: Vec<(&str, &str)> =
+            seen.iter().map(|(body, _)| (body["voice"].as_str().unwrap(), body["input"].as_str().unwrap())).collect();
+        assert_eq!(asked[0], ("c-arthur-en", "Playing Daft Punk, 2 songs."));
+        assert_eq!(asked[1].0, "c-arthur");
+        assert!(!asked[1].1.contains("Daft"), "{}", asked[1].1);
+        assert_eq!(asked[2].0, "c-arthur", "no letters at all: the chosen voice");
+        assert_eq!(asked[3].0, "v-mine", "the owner's own voice says everything");
+        assert!(!asked[3].1.contains("Hello"), "and reads Latin in Russian letters, as before");
     }
 
     #[tokio::test]

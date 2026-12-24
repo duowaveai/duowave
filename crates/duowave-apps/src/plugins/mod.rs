@@ -50,6 +50,7 @@ pub mod task_pump;
 #[cfg(feature = "wasm")]
 pub mod wasm;
 pub mod watch;
+pub mod words;
 pub mod workshop;
 
 pub use catalog::{CatalogDeps, PackageCatalog};

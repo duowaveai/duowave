@@ -80,7 +80,7 @@ const pt: PartialTranslation<typeof ru> = {
     voiceInstalling: 'A voz própria está sendo instalada',
     voiceUnsupported: 'A voz própria não funciona aqui',
     voiceNone: 'Sem voz própria',
-    voiceNoneSub: 'A voz escolhida na página “Voz e audição” está falando.',
+    voiceNoneSub: 'A voz escolhida na página “Personagem e voz” está falando.',
     voiceFallbackSimilar: (title: string) => `Por enquanto uma voz parecida está falando, “${title}”.`,
     voiceFallbackReserve: 'Por enquanto uma voz reserva está falando.',
 

@@ -79,7 +79,7 @@ export default {
     voiceInstalling: 'Свой голос ставится',
     voiceUnsupported: 'Свой голос здесь не пойдёт',
     voiceNone: 'Своего голоса нет',
-    voiceNoneSub: 'Говорит голос, выбранный на странице «Голос и слух».',
+    voiceNoneSub: 'Говорит голос, выбранный на странице «Персонаж и голос».',
     voiceFallbackSimilar: (title: string) => `Пока звучит похожий голос «${title}».`,
     voiceFallbackReserve: 'Пока звучит запасной голос.',
 

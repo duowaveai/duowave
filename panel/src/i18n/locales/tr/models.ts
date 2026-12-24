@@ -140,7 +140,7 @@ const tr: PartialTranslation<typeof ru> = {
     voiceServerSilent: 'Ses sunucusu sessiz.',
     relayNote: 'Şu an mod “Hoparlör” ve Hoparlörün sesi konuşuyor. Kendi sesinizi önceden seçebilirsiniz: “Hoparlör + kendi yapay zekânız” ya da “Kendi Yapay Zekânız”a dönünce seslenir.',
     readyVoices: 'Hazır sesler',
-    readyVoicesAbout: 'Silero ve Piper',
+    readyVoicesAbout: 'Silero, Pokka, Supertonic, GigaEdge, Piper',
     readyVoicesNote: 'Önerilen ve zaten indirilmiş. Geri kalanlar aşağıdaki katalogda durur.',
     moreVoicesHeader: (n: number) => `Diğer sesler · ${n}`,
     language: 'Dil',

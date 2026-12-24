@@ -5,20 +5,22 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { type ActiveCharacter, type CatalogEntry, type CharacterView, type HomeVoice, type HomeVoicePlan, type PersonaInfo, WITHOUT_VOICE, api, can, isTight, problemOf } from '../api';
+import { type ActiveCharacter, type CharacterView, type HomeVoice, type HomeVoicePlan, type PersonaInfo, WITHOUT_VOICE, api, can, isTight, problemOf } from '../api';
 import { rightNames } from '../bus/rights';
 import { formatList, language, tr } from '../i18n';
 import { KCharacter, KMic, KSliders, KSpeaker, KText, KTrash, KWarn } from '../kit/icons';
 import { Button, Note, RowGroup, StatusDot, Toggle } from '../kit/parts';
 import { Mark } from '../kit/frame';
+import { type CalledBy, calledBy, wordOf } from '../magicplace/called';
 import { whyNot } from '../magicplace/newer';
-import { type CharacterChoice, type CharacterPart, plainName, preparedFrom, setAppNote, voiceOfHome, voiceToChoose, wordOf } from '../magicplace/plan';
+import { type CharacterChoice, type CharacterPart, atSpeaker, plainName, preparedFrom, setAppNote, voiceOfHome, voiceToChoose } from '../magicplace/plan';
 import type { Run } from '../magicplace/runs';
 import { failNote, startInstall } from '../magicplace/runs';
+import { namedLanguages } from '../magicplace/speaks';
 import { MannerChips, Regulators } from '../screens/characters';
 import { hasManners, mannerOf, mannerTitle, positionsOf } from '../screens/manners';
 import { PersonaEditor } from '../screens/persona';
-import { listenTo } from '../screens/call-words';
+import { listenTo, restWord } from '../screens/call-words';
 import { canManage, isBlocked, isInstalled, useEngines, usePackageActions } from '../screens/catalog';
 import { languageName } from '../screens/local-asr';
 import { usePanel } from '../shell/context';
@@ -29,7 +31,7 @@ import { onComputer } from '../voice-input';
 import { AboutFold, AccessFold, VersionsFold } from './folds';
 import type { PageModel } from './model';
 import { ActRow, Beside, Call, Fold, Folds, Line, Part, Samples, Tick } from './parts';
-import { Asks, Blocked, Frame, News, RemovalNote, Warnings, besideRun, callingWord, type Main } from './shared';
+import { Asks, Blocked, Frame, News, RemovalNote, Warnings, besideRun, callingWord, listeningWord, type Main } from './shared';
 import { inOneLine, splitText } from './text';
 
 /** The character of a page as the home has it: itself, who answers now, its text. */
@@ -83,15 +85,6 @@ function useVoice(page: PageModel, character: CharacterView | null) {
         return () => window.clearInterval(timer);
     }, [going]);
     return { plan, home, read, setHome };
-}
-
-/** The word of a character in the catalog: its pair that is an activator. */
-function wordEntryOf(page: PageModel): CatalogEntry | null {
-    for (const pair of page.entry?.companions ?? []) {
-        const other = page.all.find((item) => item.id === pair.id);
-        if (other && wordOf(other)) return other;
-    }
-    return null;
 }
 
 /** How a part of the character goes while its run goes on; null: the run does not touch it. */
@@ -162,29 +155,35 @@ export function CharacterPage({ page: given, onClose, onRemoved }: { page: PageM
     };
 
     // ── The word ──
-    const wordEntry = wordEntryOf(page);
-    const word = wordEntry ? wordOf(wordEntry) : null;
-    const atSpeaker = !!page.station || !onComputer();
-    const wordHere = !!wordEntry && isInstalled(wordEntry);
-    const wordRuns = wordHere && wordEntry.on !== false;
-    // On a computer the word is heard only while its ear waits for it.
-    const wordOn = wordRuns && (atSpeaker || ear?.word !== false);
-    const wordView = page.packages.find((item) => item.id === wordEntry?.id);
+    const speaker = atSpeaker(page.station);
+    /** Its own word, from its package or an app apart, else the home's; the app of that word hears it. */
+    const called = calledBy(entry, page.all, speaker);
+    const word = called?.word ?? null;
+    const wordApp = called?.app;
+    const wordHere = !!wordApp && isInstalled(wordApp);
+    const appRuns = wordHere && wordApp.on !== false;
+    // On a computer a word is heard only while its ear waits for it.
+    const deaf = !speaker && ear?.word === false;
+    const appView = page.packages.find((item) => item.id === wordApp?.id);
+    const told = page.packages.find((item) => item.id === called?.id)?.word;
+    /** One who may not read the packages takes the character's own word for heard while the character answers. */
+    const wordOn = appRuns && !deaf && (told ? told.listens : called?.whose !== 'own' || speaking);
     /** Switched off by a person, so it stays off; one that only gave way to another character's word comes back. */
-    const wordLeftOff = wordHere && !wordOn && (wordRuns || (!!wordView && !wordView.offFor));
-    const wordCan = !!wordEntry && canManage(wordEntry.kind) && (wordHere || !isBlocked(wordEntry));
-    const others = { all: page.all.filter((item) => item.id !== wordEntry?.id) };
-    const otherWord = page.all.find((item) => item.id !== wordEntry?.id && isInstalled(item) && item.on !== false && !!wordOf(item));
-    const before = callingWord(others);
+    const wordLeftOff = wordHere && !wordOn && (!!told?.leftOff || (appRuns ? deaf : !!appView && !appView.offFor));
+    const wordCan = !!wordApp && canManage(wordApp.kind) && (wordHere || !isBlocked(wordApp));
+    const listens = deaf ? null : listeningWord(page);
+    const otherWord = listens && listens.id !== called?.id ? listens.word : null;
+    /** How it is called without this word: a character's own one gives its place back to the home's on a computer. */
+    const before = deaf ? null : called?.whose === 'own' && !speaker && wordOn ? wordOf(called.app) : callingWord(page, called?.id);
+    /** Switches the word on, whatever stands here: the app that hears it comes first. */
+    const bringWord = async (by: CalledBy): Promise<void> => {
+        if (!isInstalled(by.app)) await page.api.installPackage(by.app.id, by.app.version, false, true);
+        await listenTo(page.station, by.id);
+    };
     const setWord = (on: boolean) =>
-        wordEntry &&
+        called &&
         void act('word', async () => {
-            if (!on) {
-                await page.api.disablePackage(wordEntry.id);
-                return null;
-            }
-            if (!wordHere) await page.api.installPackage(wordEntry.id, wordEntry.version, false, true);
-            await listenTo(page.station, wordEntry.id);
+            await (on ? bringWord(called) : restWord(page.station, called.id));
             return null;
         });
 
@@ -219,7 +218,7 @@ export function CharacterPage({ page: given, onClose, onRemoved }: { page: PageM
     const coming = state === 'installing' ? (character?.voice.progress ?? 0) : going && going.engine === (plan?.plan?.chosen ?? engine) ? (going.percent ?? 0) : null;
     /** Whose voice is heard now, when it is not its own. */
     const heardNow = ((): string => {
-        if (!atSpeaker) return character?.voice.instead ? t.otherVoice(character.voice.instead) : c.voiceNoneSub;
+        if (!speaker) return character?.voice.instead ? t.otherVoice(character.voice.instead) : c.voiceNoneSub;
         if (!home || home.chosen === 'alice') return t.aliceVoice;
         if (home.chosen === 'computer' && plan?.turbo && !plan.turbo.up) return tr.models.computerDown;
         return home.chosen === 'computer' && home.voice ? t.otherVoice(home.voice) : c.voiceNoneSub;
@@ -228,25 +227,28 @@ export function CharacterPage({ page: given, onClose, onRemoved }: { page: PageM
     const other = ((): string => {
         if (!canVoice && mayVoice) {
             // A like one takes its place: the computer's, while the speaker speaks with the computer's voice, or the one here.
-            const like = atSpeaker ? home?.chosen === 'computer' && plan?.plan?.fallback : spare;
+            const like = speaker ? home?.chosen === 'computer' && plan?.plan?.fallback : spare;
             if (like) return t.willOtherVoice(like.title);
             // Which voice takes its place, a hub that has voices says only once the character is here. A plan says why itself.
-            if (!atSpeaker && !character && !voiceless && !plan?.plan) return models.length > 0 ? c.voiceUnsupported : c.voiceNone;
+            if (!speaker && !character && !voiceless && !plan?.plan) return models.length > 0 ? c.voiceUnsupported : c.voiceNone;
         }
-        return atSpeaker && (!home || home.chosen === 'alice') ? t.willAliceVoice : t.voiceSame;
+        return speaker && (!home || home.chosen === 'alice') ? t.willAliceVoice : t.voiceSame;
     })();
 
     // ── The parts ──
-    const choice = { voice: picks.voice ?? plan?.chosen !== WITHOUT_VOICE, word: picks.word ?? !wordLeftOff };
+    // A character without a word of its own leaves the home's as it is: heard now, it is called by it too.
+    const wordStays = called?.whose === 'home' ? appRuns && !deaf : !wordLeftOff;
+    const choice = { voice: picks.voice ?? plan?.chosen !== WITHOUT_VOICE, word: picks.word ?? wordStays };
     /** Its voice comes with the press: as the switch stands, or by the computer's own doing for one who may not say. */
     const brings = canVoice && (mayVoice ? choice.voice : byComputer);
     const live = page.here && speaking;
-    const prepared = entry ? preparedFrom(entry, page.all, plan ?? null) : null;
+    const prepared = entry ? preparedFrom(entry, page.all, plan ?? null, page.station) : null;
     const canChoose = page.here && !speaking && !!character && mayEdit;
     const choosing = (stage === 'before' && page.manage) || (canChoose && stage !== 'run');
     const manner = character ? positionsOf(character.tones, moved ?? (speaking ? active?.tones : null)) : {};
     const mannerName = character && hasManners(character.tones) ? mannerOf(manner) : null;
-    const languages = (entry?.languages ?? []).map(languageName);
+    const spoken = namedLanguages(entry?.speaks ?? entry?.languages ?? [], language());
+    const languages = [...spoken.named.map(languageName), ...(spoken.more > 0 ? [tr.egress.andMore(spoken.more)] : [])];
 
     const voiceRow = ((): { sub: string; end?: ComponentChildren } => {
         const onItsWay = partOnItsWay(run, 'voice');
@@ -285,36 +287,36 @@ export function CharacterPage({ page: given, onClose, onRemoved }: { page: PageM
     }
 
     const wordRow = ((): { sub: ComponentChildren; end?: ComponentChildren } | null => {
-        if (!wordEntry || !word) return null;
+        if (!wordApp || !word) return null;
         const going = partOnItsWay(run, 'word');
         if (going) return going;
         const offWords = before ? t.wordOff(before) : t.wordOffMic;
-        if (!wordHere && isBlocked(wordEntry)) return { sub: whyNot(wordEntry) ?? offWords };
+        if (!wordHere && isBlocked(wordApp)) return { sub: whyNot(wordApp) ?? offWords };
         if (!wordCan && !wordHere) return { sub: t.wordAdmin };
-        if (wordEntry.asleep) return { sub: t.asleep };
+        if (wordApp.asleep) return { sub: t.asleep };
         if (live || (page.here && !choosing)) {
-            const now = wordOn ? (atSpeaker ? t.wordStationNow(word) : t.wordComputerNow(word)) : before ? t.wordOffNow(before) : t.wordOffMic;
+            const now = wordOn ? (speaker ? t.wordStationNow(word) : t.wordComputerNow(word)) : before ? t.wordOffNow(before) : t.wordOffMic;
             return { sub: now, end: wordCan ? <Toggle checked={wordOn} busy={busy === 'word'} label={t.partWord(word)} onChange={setWord} /> : undefined };
         }
         // Two thoughts, a line each: how a sentence ends is each language's own.
-        const listens = (
+        const waits = (
             <>
-                {atSpeaker ? t.wordStation : t.wordComputer}
+                {speaker ? t.wordStation : t.wordComputer}
                 {otherWord && <br />}
-                {otherWord && t.wordReplaces(wordOf(otherWord) ?? '')}
+                {otherWord && t.wordReplaces(otherWord)}
             </>
         );
         // Only the admin switches a word on; for anyone else the hub brings back the one that rested.
         const mine = wordCan || !wordLeftOff;
         return {
-            sub: choice.word ? listens : offWords,
+            sub: choice.word ? waits : offWords,
             end: choosing && mine ? <Toggle checked={choice.word} label={t.partWord(word)} onChange={(on) => setPicks({ ...picks, word: on })} /> : undefined,
         };
     })();
 
     const characterSub =
         partOnItsWay(run, 'character') ??
-        { sub: page.here && mannerName ? t.mannerNow(mannerTitle(mannerName)) : languages.length > 0 ? t.speaks(formatList(languages.slice(0, 4))) : c.textAbout };
+        { sub: page.here && mannerName ? t.mannerNow(mannerTitle(mannerName)) : languages.length > 0 ? t.speaks(formatList(languages)) : c.textAbout };
 
     // ── The press ──
     /** Puts all three in, or brings back the ones that stand here: the same steps, the same button. */
@@ -332,6 +334,7 @@ export function CharacterPage({ page: given, onClose, onRemoved }: { page: PageM
                     tight.current = isTight(e);
                     throw e;
                 }
+                if (called && how.word && !wordOn && wordCan) await bringWord(called);
                 return null;
             });
             return;
@@ -367,8 +370,9 @@ export function CharacterPage({ page: given, onClose, onRemoved }: { page: PageM
                     ? t.readyAlice(name)
                     : tr.wizard.sayWord(heard)
                 : t.readyMic;
-    const permissions = [...new Set([...(page.view?.permissions ?? entry?.permissions ?? []), ...(wordEntry && (wordHere || choice.word) ? (wordEntry.permissions ?? []) : [])])];
-    const parts = [t.partCharacter, brings, wordEntry && choice.word].filter(Boolean).length;
+    const permissions = [...new Set([...(page.view?.permissions ?? entry?.permissions ?? []), ...(wordApp && (wordHere || choice.word) ? (wordApp.permissions ?? []) : [])])];
+    const otherCall = !!called && choice.word && !wordOn;
+    const parts = [t.partCharacter, brings, otherCall].filter(Boolean).length;
     const beside = ((): ComponentChildren => {
         const going = besideRun(page, done);
         if (going) return going;
@@ -386,7 +390,7 @@ export function CharacterPage({ page: given, onClose, onRemoved }: { page: PageM
             );
         if (speaking) return stage === 'update' ? <Beside>{t.updateFrom(page.view?.version ?? character?.package?.version ?? '', entry?.version ?? '')}</Beside> : <Beside tone="ok">{t.answersNow}</Beside>;
         if (!mayEdit) return <Beside>{c.adminChangesCharacter}</Beside>;
-        return <Beside>{parts === 3 ? t.chooseChanges : parts === 2 ? (wordEntry && choice.word ? t.chooseChangesWord : t.chooseChangesTwo) : t.chooseChangesOne}</Beside>;
+        return <Beside>{parts === 3 ? t.chooseChanges : parts === 2 ? (otherCall ? t.chooseChangesWord : t.chooseChangesTwo) : t.chooseChangesOne}</Beside>;
     })();
 
     const { line, text } = splitText(character?.description || entry?.description);
@@ -476,7 +480,7 @@ export function CharacterPage({ page: given, onClose, onRemoved }: { page: PageM
                     <Line icon={KSpeaker} title={t.partVoice} sub={voiceRow.sub} end={voiceRow.end} />
                     {wordRow && word && <Line icon={KMic} title={t.partWord(word)} sub={wordRow.sub} end={wordRow.end} />}
                     {(prepared?.parts ?? [])
-                        .filter((item) => item.id !== entry?.id && item.id !== wordEntry?.id)
+                        .filter((item) => item.id !== entry?.id && item.id !== wordApp?.id)
                         .map((item) => (
                             <Line key={item.id} icon={KCharacter} title={item.title} sub={entry?.companions?.find((pair) => pair.id === item.id)?.why ?? undefined} />
                         ))}

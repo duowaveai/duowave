@@ -60,6 +60,7 @@ const de: PartialTranslation<typeof ru> = {
     recheck: 'Erneut prüfen',
     engineGroupLabel: 'Modell für den Abzug',
     recommended: 'empfohlen',
+    bestQuality: 'beste Qualität, langsamer',
     starting: 'Wird gestartet…',
     install: 'Installieren',
     stopJob: 'Stopp',

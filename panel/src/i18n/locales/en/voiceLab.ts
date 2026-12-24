@@ -60,6 +60,7 @@ const en: Translation<typeof ru> = {
     recheck: 'Check again',
     engineGroupLabel: 'Model for the print',
     recommended: 'recommended',
+    bestQuality: 'best quality, slower',
     starting: 'Starting…',
     install: 'Install',
     stopJob: 'Stop',

@@ -234,7 +234,113 @@
             "size": "139 МБ",
             "url": "https://models.silero.ai/models/tts/ru/v5_ru.pt",
             "file": "v5_ru.pt",
+            "locale": "ru",
+            "successor": "silero-v5-6"
+        },
+        {
+            "id": "silero-v5-6",
+            "engine": "silero",
+            "title": "Silero v5.6",
+            "description": "Те же пять голосов, а вопросы и радость звучат живее. При установке заменит прежний Silero.",
+            "badge": "советуем",
+            "license": "CC BY-NC 4.0 · silero.ai",
+            "size": "148 МБ",
+            "url": "https://models.silero.ai/models/tts/ru/v5_6_ru.pt",
+            "file": "v5_6_ru.pt",
             "locale": "ru"
+        },
+        {
+            "id": "pokka-mini",
+            "engine": "pokka",
+            "title": "Pokka Mini",
+            "description": "Женские и мужские голоса, русские и английские. Отвечает быстро и занимает мало ОЗУ.",
+            "badge": "лёгкий",
+            "license": "Apache-2.0, CC BY 4.0 · bgub/pokka",
+            "size": "162 МБ",
+            "url": "https://huggingface.co/bgub/pokka/resolve/b446ce463298e0b45565b8885c6ab5d74b5e141e/pokka-mini-q8/model.safetensors",
+            "file": "model.safetensors",
+            "locale": "ru",
+            "voices": [
+                { "name": "ru-f", "short": "Женский" },
+                { "name": "ru", "short": "Мужской" },
+                { "name": "en-us-f", "short": "Женский, английский (США)" },
+                { "name": "en-us-m2", "short": "Мужской, английский (США)" },
+                { "name": "en-gb-m3", "short": "Мужской, английский (Британия)" }
+            ],
+            "beside": [
+                {
+                    "base": "https://huggingface.co/bgub/pokka/resolve/b446ce463298e0b45565b8885c6ab5d74b5e141e/pokka-mini-q8/",
+                    "paths": [
+                        "assets/LICENSES.md", "assets/READINGS-LICENSES.txt", "assets/en_gb.json.gz",
+                        "assets/en_pos.bin.gz", "assets/en_us.json.gz", "assets/fr_ipa.json.gz",
+                        "assets/ru_stress.json.gz", "assets/zh_phrases.json.gz", "config.json", "frontend-pin.json",
+                        "tokenizer-v5.json", "voices/ATTRIBUTION.md", "voices/presets/ar.safetensors",
+                        "voices/presets/cs.safetensors", "voices/presets/de.safetensors",
+                        "voices/presets/en-au-m.safetensors", "voices/presets/en-gb-f.safetensors",
+                        "voices/presets/en-gb-m.safetensors", "voices/presets/en-gb-m2.safetensors",
+                        "voices/presets/en-gb-m3.safetensors", "voices/presets/en-intl-f.safetensors",
+                        "voices/presets/en-intl-m.safetensors", "voices/presets/en-us-f.safetensors",
+                        "voices/presets/en-us-f2.safetensors", "voices/presets/en-us-m.safetensors",
+                        "voices/presets/en-us-m2.safetensors", "voices/presets/es-m.safetensors",
+                        "voices/presets/es.safetensors", "voices/presets/fa.safetensors", "voices/presets/fr.safetensors",
+                        "voices/presets/hi-m.safetensors", "voices/presets/hi.safetensors",
+                        "voices/presets/it.safetensors", "voices/presets/ja-f.safetensors",
+                        "voices/presets/ja.safetensors", "voices/presets/ko-f.safetensors",
+                        "voices/presets/ko.safetensors", "voices/presets/pt.safetensors",
+                        "voices/presets/ru-f.safetensors", "voices/presets/ru.safetensors",
+                        "voices/presets/uk.safetensors", "voices/presets/zh.safetensors", "voices/voices.json"
+                    ]
+                }
+            ]
+        },
+        {
+            "id": "gigaedge",
+            "engine": "gigaedge",
+            "title": "GigaEdge",
+            "description": "Женский и мужской голос Сбера. Сам читает числа, даты и английские слова.",
+            "license": "MIT, CC BY-SA 4.0 · ai-sage/GigaEdge-Models",
+            "size": "311 МБ",
+            "url": "https://huggingface.co/amx-community/GigaEdge-TTS-GGUF/resolve/dd803565303cc04039d1d35c599b16e125a43db0/gigaedge-tts-f32.gguf",
+            "file": "gigaedge-tts-f32.gguf",
+            "locale": "ru",
+            "voices": [{ "name": "voice_1", "short": "Женский" }, { "name": "voice_2", "short": "Мужской" }],
+            "beside": [
+                {
+                    "base": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/",
+                    "paths": ["yo.dict", "morph.dict"]
+                },
+                {
+                    "base": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/",
+                    "paths": ["NOTICE", "licenses/CC-BY-SA-4.0.txt"]
+                }
+            ]
+        },
+        {
+            "id": "supertonic-3",
+            "engine": "supertonic",
+            "title": "Supertonic 3",
+            "description": "Украинские голоса, женский и три мужских. Работает и без видеокарты.",
+            "license": "OpenRAIL-M · Supertone/supertonic-3",
+            "size": "399 МБ",
+            "url": "https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/onnx/vector_estimator.onnx",
+            "file": "vector_estimator.bin",
+            "locale": "uk",
+            "voices": [
+                { "name": "uk-f5", "short": "Женский" },
+                { "name": "uk-m1", "short": "Мужской 1" },
+                { "name": "uk-m4", "short": "Мужской 2" },
+                { "name": "uk-m5", "short": "Мужской 3" }
+            ],
+            "beside": [
+                {
+                    "base": "https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/",
+                    "paths": [
+                        "LICENSE", "onnx/duration_predictor.onnx", "onnx/text_encoder.onnx", "onnx/tts.json",
+                        "onnx/unicode_indexer.json", "onnx/vocoder.onnx", "voice_styles/F5.json",
+                        "voice_styles/M1.json", "voice_styles/M4.json", "voice_styles/M5.json"
+                    ]
+                }
+            ]
         },
         {
             "id": "piper-denis",

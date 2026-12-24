@@ -80,7 +80,7 @@ const tr: PartialTranslation<typeof ru> = {
     voiceInstalling: 'Kendi sesi yükleniyor',
     voiceUnsupported: 'Kendi sesi burada çalışmaz',
     voiceNone: 'Kendi sesi yok',
-    voiceNoneSub: '“Ses ve duyma” sayfasında seçilen ses konuşuyor.',
+    voiceNoneSub: '“Karakter ve ses” sayfasında seçilen ses konuşuyor.',
     voiceFallbackSimilar: (title: string) => `Şimdilik benzer bir ses konuşuyor: “${title}”.`,
     voiceFallbackReserve: 'Şimdilik yedek bir ses konuşuyor.',
 

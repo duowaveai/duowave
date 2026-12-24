@@ -1,0 +1,14 @@
+# VoXtream3 (herimor, MIT; weights CC BY-NC 4.0) from PyPI (24.12.2026), Python 3.12, macOS 14 or later (onnxruntime).
+# torch and torchaudio 2.8.0 are installed first, from the index that suits the machine (CUDA, CPU or PyPI on a Mac).
+# The wheel declares gradio, pandas and the text parts of every language it knows: about 1.8 GB on a Mac.
+# Weights at 85b52c66 (herimor/voxtream3 on HuggingFace; voicelab/engines.py takes that revision).
+voxtream==0.3.0
+moshi==0.2.13
+numpy==2.2.6
+onnxruntime==1.32.0
+espeakng-loader==0.2.4
+# PyPI has only its source, which wants a C++ compiler: the ready builds are its own release's.
+llama-cpp-python @ https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.38/llama_cpp_python-0.3.38-py3-none-macosx_11_0_arm64.whl ; sys_platform == "darwin"
+llama-cpp-python @ https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.38/llama_cpp_python-0.3.38-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64"
+llama-cpp-python @ https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.38/llama_cpp_python-0.3.38-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl ; sys_platform == "linux" and platform_machine == "aarch64"
+llama-cpp-python @ https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.38/llama_cpp_python-0.3.38-py3-none-win_amd64.whl ; sys_platform == "win32"

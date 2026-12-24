@@ -170,7 +170,10 @@ impl Provider for System {
                 .titled(&crate::tr!(services::listen_to_speaker))
                 .dangerous(Some(crate::bus::danger::Danger::Camera))
                 .standing()],
-            ACTIVATOR => vec![Handle::new("wake", Level::Call).titled(&crate::tr!(services::wake_speaker_with))],
+            ACTIVATOR => vec![
+                Handle::new("wake", Level::Call).titled(&crate::tr!(services::wake_speaker_with)),
+                Handle::new("words", Level::Call).titled(&crate::tr!(services::which_word_to_hear)),
+            ],
             DEVICE => vec![
                 Handle::new("state", Level::See).titled(&crate::tr!(services::device_s_state)),
                 Handle::new("devices", Level::See).titled(&crate::tr!(services::all_home_s)),
@@ -253,6 +256,7 @@ impl Provider for System {
                 (MIC, "open") => services.mic(&id).map_err(failed),
                 (DEVICE, action) => services.device(&id, action, input.clone()).await.map_err(failed),
                 (ACTIVATOR, "wake") => services.wake(&id, input.clone()).await.map_err(failed),
+                (ACTIVATOR, "words") => Ok(services.words(&id)),
                 (BRAIN, _) => Err(BusError::Failed(crate::tr!(plugins::model_answers_in))),
                 (CONTENT, folder @ ("music" | "tales")) => {
                     let limit = input.get("limit").and_then(Value::as_u64).unwrap_or(50).clamp(1, 200) as usize;

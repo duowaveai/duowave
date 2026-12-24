@@ -349,6 +349,7 @@ mod pc {
         assert_eq!(
             engines,
             vec![
+                json!(["voxtream3", "missing", "cpu"]),
                 json!(["omnivoice", "ready", "mps"]),
                 json!(["cosyvoice3", "missing", "cpu"]),
                 json!(["voxcpm", "missing", "mps"])
@@ -365,7 +366,7 @@ mod pc {
             (&server["up"], &server["memoryMb"], &server["peakMb"]),
             (&json!(true), &json!(2_600), &json!(3_000))
         );
-        assert_eq!(view["engines"][0]["needMb"], json!({"imprint": 3_500, "serve": 3_450}));
+        assert_eq!(view["engines"][1]["needMb"], json!({"imprint": 3_500, "serve": 3_450}));
     }
 
     #[tokio::test]

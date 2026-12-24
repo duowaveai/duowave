@@ -60,6 +60,7 @@ const bn: PartialTranslation<typeof ru> = {
     recheck: 'আবার দেখুন',
     engineGroupLabel: 'প্রিন্টের মডেল',
     recommended: 'সুপারিশকৃত',
+    bestQuality: 'সেরা মান, ধীরতর',
     starting: 'চালু হচ্ছে…',
     install: 'ইনস্টল করুন',
     stopJob: 'থামান',

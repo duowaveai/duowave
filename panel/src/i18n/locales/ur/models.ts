@@ -140,7 +140,7 @@ const ur: PartialTranslation<typeof ru> = {
     voiceServerSilent: 'آواز کا سرور خاموش ہے۔',
     relayNote: 'ابھی موڈ ”اسپیکر“ ہے، اور اسپیکر کی آواز بولتی ہے۔ آپ پہلے سے اپنی آواز منتخب کر سکتے ہیں: جب آپ ”اسپیکر + آپ کا AI“ یا ”آپ کا AI“ پر واپس جائیں گے تو وہ سنائی دے گی۔',
     readyVoices: 'تیار آوازیں',
-    readyVoicesAbout: 'Silero اور Piper',
+    readyVoicesAbout: 'Silero, Pokka, Supertonic, GigaEdge, Piper',
     readyVoicesNote: 'تجویز شدہ اور پہلے ہی ڈاؤن لوڈ شدہ۔ باقی نیچے کیٹلاگ میں ہیں۔',
     moreVoicesHeader: (n: number) => `مزید آوازیں · ${n}`,
     language: 'زبان',

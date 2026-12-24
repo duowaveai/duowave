@@ -60,6 +60,7 @@ const id: PartialTranslation<typeof ru> = {
     recheck: 'Periksa lagi',
     engineGroupLabel: 'Model untuk sidik suara',
     recommended: 'disarankan',
+    bestQuality: 'kualitas terbaik, lebih lambat',
     starting: 'Memulai…',
     install: 'Pasang',
     stopJob: 'Hentikan',

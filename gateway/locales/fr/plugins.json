@@ -358,6 +358,7 @@
   "id_is_word": "« {id} » est une application {word} : elle se met à jour avec DuoWave et ne peut pas être supprimée.",
   "it_can_be": " Elle peut être désactivée ou copiée comme la vôtre.",
   "no_app_id": "Aucune application {id}.",
+  "no_word_app": "Pour appeler la maison avec « {word} », installez d'abord « Hey Deevi ».",
   "skills_tools_for": "Compétences, outils pour le modèle, sources de musique et de radio des applications installées",
   "not_running": "non démarrés",
   "safe_mode_plugins": "mode sans échec (PLUGINS_DISABLED)",

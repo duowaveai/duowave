@@ -140,7 +140,7 @@ const words: PartialTranslation<typeof ru> = {
     voiceServerSilent: 'Máy chủ giọng nói im lặng.',
     relayNote: 'Hiện đang ở chế độ “Loa”, giọng của Loa đang phát. Bạn có thể chọn trước giọng riêng: nó sẽ phát khi bạn quay lại “Loa + AI của bạn” hoặc “AI của bạn”.',
     readyVoices: 'Giọng có sẵn',
-    readyVoicesAbout: 'Silero và Piper',
+    readyVoicesAbout: 'Silero, Pokka, Supertonic, GigaEdge, Piper',
     readyVoicesNote: 'Được đề xuất và đã tải xuống sẵn. Các giọng còn lại nằm trong danh mục bên dưới.',
     moreVoicesHeader: (n: number) => `Giọng khác · ${n}`,
     language: 'Ngôn ngữ',

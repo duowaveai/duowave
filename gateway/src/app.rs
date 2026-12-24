@@ -1894,8 +1894,11 @@ impl App {
             let titles: crate::thinking::catalog::AppTitles =
                 Arc::new(move |id| apps.installed(id).map(|package| package.manifest.title.clone()));
             let known = characters.clone();
-            let agents: crate::thinking::agent::Characters =
-                Arc::new(move |id| known.character(id).map(|character| (character.title, character.prompt)));
+            let agents: crate::thinking::agent::Characters = Arc::new(move |id, language| {
+                let character = known.character(id)?;
+                let prompt = character.prompt_in(language).to_string();
+                Some((character.title, prompt))
+            });
             crate::links::thinking::ours(
                 parts,
                 personas.clone(),

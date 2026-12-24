@@ -10,7 +10,8 @@ import { formatNumber, tr } from '../i18n';
 import { KShield } from '../kit/icons';
 import { Note, RowGroup, SkeletonRows, type ButtonKind } from '../kit/parts';
 import { UpdateHub, whyNot } from '../magicplace/newer';
-import { wordOf } from '../magicplace/plan';
+import { wordOf } from '../magicplace/called';
+import { callWordOf } from '../screens/call-words';
 import { type Run, failNote, failTitle } from '../magicplace/runs';
 import { NoteLine, type PackageActions, isInstalled } from '../screens/catalog';
 import { useMediaUrl } from '../ui/media';
@@ -235,10 +236,21 @@ export function Warnings({ page, permissions, children }: { page: PageModel; per
 
 // ─── How it is called ────────────────────────────────────────
 
-/** The word the home is called by now: an activator app that is on, else Alice at a speaker, else none. */
-export function callingWord(page: Pick<PageModel, 'all'>): string | null {
-    const own = page.all.filter((entry) => isInstalled(entry) && entry.on !== false).map(wordOf);
-    return own.find((word): word is string => !!word) ?? (onComputer() ? null : tr.wizard.alice);
+/** The word that listens in the home now, and the package whose switch it is: as the hub says, else the app that is on. */
+export function listeningWord(page: Pick<PageModel, 'all' | 'packages'>): { id: string; word: string } | null {
+    const told = page.packages.map(callWordOf).find((word) => word?.enabled);
+    if (told || page.packages.some((item) => item.word)) return told ?? null;
+    for (const entry of page.all) {
+        const word = isInstalled(entry) && entry.on !== false ? wordOf(entry) : null;
+        if (word) return { id: entry.id, word };
+    }
+    return null;
+}
+
+/** The word the home is called by without `but` (a package's own): the one that listens, else Alice at a speaker, else none. */
+export function callingWord(page: Pick<PageModel, 'all' | 'packages'>, but?: string): string | null {
+    const now = listeningWord(page);
+    return now && now.id !== but ? now.word : onComputer() ? null : tr.wizard.alice;
 }
 
 /** «Скажите: «Алиса, включи джаз»»; on a computer without a word of its own, only the phrase. */

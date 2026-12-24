@@ -2,7 +2,7 @@
 // it is in. It is opened from «Каталог», from «Мои», and by itself (host.tsx); each kind lays its page out in its own file.
 
 import type { SetView } from '../api';
-import { wordOf } from '../magicplace/plan';
+import { wordOf } from '../magicplace/called';
 import { PackagePage } from './app';
 import { CharacterPage } from './character';
 import { type Given, usePage } from './model';
@@ -32,6 +32,7 @@ export function AppPage({ id, station, title, given = NOTHING, onClose, onRemove
     if (page.kind === 'character' || given.character) return <CharacterPage {...props} />;
     if (!page.entry && !page.view && !set) return <Reading page={page} onClose={onClose} />;
     if (page.kind === 'set') return <SetPage {...props} home={set} />;
-    if (wordOf({ title: page.title, permissions: page.view?.permissions ?? page.entry?.permissions })) return <WordPage {...props} />;
+    const word = page.view?.word?.title ?? page.entry?.word;
+    if (wordOf({ title: page.title, permissions: page.view?.permissions ?? page.entry?.permissions, word })) return <WordPage {...props} />;
     return <PackagePage {...props} />;
 }

@@ -1457,7 +1457,7 @@ function voiceSpec(context: SpecContext): Spec {
         });
         const ready = view.tts.filter((card) => card.engine !== 'yandex' && card.installed && card.loaded);
         for (const card of [...ready.filter((entry) => entry.group === 'own'), ...ready.filter((entry) => entry.group !== 'own')]) {
-            const voices = card.engine === 'silero' ? card.voices.map((voice) => voice.id) : [undefined];
+            const voices = card.voices.length > 1 ? card.voices.map((voice) => voice.id) : [undefined];
             for (const voiceId of voices)
                 choices.push({
                     id: voiceId ?? card.id,
@@ -1467,7 +1467,9 @@ function voiceSpec(context: SpecContext): Spec {
                             ? tr.dashboard.ownEngine(card.own?.engineTitle ?? card.engine)
                             : card.engine === 'silero'
                               ? `${shortTitle(card.title)} · ${voiceId?.split('/').pop() ?? ''}`
-                              : `Piper${card.quality ? ` · ${card.quality}` : ''}`,
+                              : card.engine === 'piper'
+                                ? `Piper${card.quality ? ` · ${card.quality}` : ''}`
+                                : (card.license ?? ''),
                     pill: { text: WHERE[tone], tone },
                     on: view.voice === 'own' && card.active && (!voiceId || view.ttsActive.voiceId === voiceId),
                     disabled: relay || !mayModels,

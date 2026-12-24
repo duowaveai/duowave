@@ -46,6 +46,8 @@ pub fn write_arthur(root: &Path, manifest: &Value) -> CharacterPackage {
     std::fs::write(assets.join("voices/omnivoice.pt"), b"snapshot omnivoice").unwrap();
     std::fs::write(assets.join("voices/cosyvoice3.pt"), b"snapshot cosyvoice3").unwrap();
     std::fs::write(assets.join("voices/ref.wav"), b"RIFF wav").unwrap();
+    std::fs::create_dir_all(assets.join("words")).unwrap();
+    std::fs::write(assets.join("words/arthur.bin"), b"a word's model").unwrap();
     let (id, version) = (manifest["id"].as_str().unwrap(), manifest["version"].as_str().unwrap());
     match read_package(&dir, id, version) {
         Candidate::Ready(package) => crate::plugins::character_package(&package),
@@ -132,6 +134,123 @@ fn shows_a_character_in_the_interfaces_language_and_keeps_its_prompt() {
         }
         Candidate::Ready(_) => panic!("accepted"),
     }
+}
+
+/// Arthur speaking English as himself: his own prompt, lines, sample, fallback and voice in it.
+pub fn bilingual_manifest(version: &str) -> Value {
+    let mut manifest = arthur_manifest(version);
+    manifest["languages"] = json!(["ru", "en", "de"]);
+    manifest["locales"] = json!({
+        "en": { "title": "Arthur", "characters": { "arthur": {
+            "title": "Arthur", "prompt": "You are Arthur, the butler of a smart home.",
+            "tones": { "irony": { "title": "Irony", "options": ["little", "just right", "a lot"],
+                "lines": ["You rarely joke.", "Your jokes are dry and to the point.", "You joke at every turn."] } },
+            "samples": [{ "text": "Tea is served, sir.", "file": "samples/1.opus" }],
+            "fallbackVoice": "piper-en_US-mike-medium",
+            "voices": { "omnivoice": { "file": "voices/omnivoice.pt", "model": "c5fdb5cc" } },
+            "ref": { "file": "voices/ref.wav", "text": "Tea is served, sir. Will there be anything else?" }
+        } } },
+        "de": { "title": "Arthur", "characters": { "arthur": { "description": "Ein Butler" } } }
+    });
+    manifest
+}
+
+/// Stage 1 of docs/plans/catalog-before-launch.md: a language with a `prompt` is one the character speaks as itself.
+#[test]
+fn a_kit_gives_a_character_its_own_text_samples_and_voice_in_another_language() {
+    let root = tempfile::tempdir().unwrap();
+    let character = read(&write_arthur(root.path(), &bilingual_manifest("1.0.0"))).remove(0).unwrap();
+    assert_eq!(character.kits.keys().collect::<Vec<_>>(), ["en"], "a card only translated is no kit");
+    let much = BTreeMap::from([("irony".to_string(), 2)]);
+    let english = "You are Arthur, the butler of a smart home.\nYou joke at every turn.".to_string();
+    assert_eq!(character.kit_texts(Some(&much)), Some(BTreeMap::from([("en".to_string(), english)])));
+    assert!(character.text(Some(&much)).starts_with("Ты — Артур"), "its source is as it was");
+    assert_eq!(character.prompt_in(Some("en-US")), "You are Arthur, the butler of a smart home.");
+    assert_eq!(character.prompt_in(Some("de")), character.prompt);
+    let kit = &character.kits["en"];
+    assert_eq!(kit.voices.keys().collect::<Vec<_>>(), ["omnivoice"]);
+    assert_eq!(kit.fallback_voice.as_deref(), Some("piper-en_US-mike-medium"));
+    let shown = character.shown(&["en".to_string(), "ru".to_string()]);
+    assert_eq!((shown.samples[0].text.as_str(), shown.tones[0].title.as_str()), ("Tea is served, sir.", "Irony"));
+    assert_eq!(shown.tones[0].options[2].label, "a lot");
+    assert_eq!(shown.tones[0].options[2].line, "You joke at every turn.");
+    assert_eq!(character.shown(&["de".to_string()]).samples[0].text, "Чай подан, сэр.");
+    // A character of one language has no kits at all: its choice is stored as before.
+    let one = tempfile::tempdir().unwrap();
+    let plain = read(&write_arthur(one.path(), &arthur_manifest("1.0.0"))).remove(0).unwrap();
+    assert_eq!(plain.kit_texts(None), None);
+}
+
+/// Where its own voice cannot be, a character speaks the home's language: with the voice its package names for it, else
+/// with the language's own (whoever knows it), never with a Russian one in another home.
+#[test]
+fn names_the_voices_that_stand_in_for_its_own_by_the_homes_language() {
+    let root = tempfile::tempdir().unwrap();
+    let mut manifest = bilingual_manifest("1.0.0");
+    let character = read(&write_arthur(root.path(), &manifest)).remove(0).unwrap();
+    let russian = character.fallbacks("ru");
+    assert_eq!(russian[0], "piper-denis");
+    assert!(russian.len() > 1, "then the Russian voices like it by its gender");
+    assert_eq!(character.fallbacks("en"), ["piper-en_US-mike-medium"]);
+    assert!(character.fallbacks("de").is_empty(), "it has no kit there");
+    manifest["locales"]["en"]["characters"]["arthur"].as_object_mut().unwrap().remove("fallbackVoice");
+    let nameless = read(&write_arthur(root.path(), &with(manifest, "/version", json!("1.0.1")))).remove(0).unwrap();
+    assert!(nameless.fallbacks("en").is_empty(), "the source's voice speaks Russian");
+}
+
+/// The word that wakes the home for a character lies in its package, one for each language (the owner, 24.12).
+#[test]
+fn brings_the_word_it_is_called_by_in_the_homes_language() {
+    let root = tempfile::tempdir().unwrap();
+    let word = |title: &str| json!({ "title": title, "heard": ["Артур ", ""], "model": "words/arthur.bin" });
+    let mut manifest = bilingual_manifest("1.0.0");
+    manifest["contributes"]["characters"][0]["word"] = word("Артур");
+    let character = read(&write_arthur(root.path(), &manifest)).remove(0).unwrap();
+    let russian = character.word_in("ru").unwrap();
+    assert_eq!((russian.title.as_str(), russian.model.as_str()), ("Артур", "words/arthur.bin"));
+    assert_eq!(russian.heard, ["артур"]);
+    assert_eq!(character.word_in("en"), Some(russian), "a name is a name: its source's word calls it anywhere");
+    manifest["locales"]["en"]["characters"]["arthur"]["word"] = word("Arthur");
+    let manifest = with(manifest, "/version", json!("1.0.1"));
+    let character = read(&write_arthur(root.path(), &manifest)).remove(0).unwrap();
+    let title = |home: &str| character.word_in(home).unwrap().title.clone();
+    assert_eq!(
+        [title("ru"), title("en"), title("de")],
+        ["Артур", "Arthur", "Arthur"],
+        "a third language: the English one"
+    );
+    let plain = read(&write_arthur(root.path(), &with(arthur_manifest("1.0.2"), "/title", json!("Артур")))).remove(0);
+    assert_eq!(plain.unwrap().word_in("ru"), None);
+    // A word that is not whole keeps the character out, and says what of it is wrong.
+    let wrong = |word: Value| {
+        let mut manifest = arthur_manifest("1.0.0");
+        manifest["contributes"]["characters"][0]["word"] = word;
+        problem(manifest)
+    };
+    assert!(wrong(json!({ "title": "Артур", "model": "words/none.bin" })).contains("words/none.bin"));
+    assert!(wrong(json!({ "title": "Артур", "model": "avatar.webp" })).contains("word.model"));
+    assert!(wrong(json!({ "title": "А".repeat(41), "model": "words/arthur.bin" })).contains("title"));
+    assert!(wrong(json!({ "title": "Артур", "heard": "артур", "model": "words/arthur.bin" })).contains("heard"));
+}
+
+#[test]
+fn refuses_a_kit_that_would_mix_the_languages_or_name_a_file_not_there() {
+    let kit = "/locales/en/characters/arthur";
+    let wrong = |path: &str, value: Value| problem(with(bilingual_manifest("1.0.0"), &format!("{kit}{path}"), value));
+    let lines = wrong("/tones/irony/lines", json!(["You rarely joke."]));
+    assert!(lines.starts_with("locales.en: tones.irony.lines"), "{lines}");
+    let without = wrong("/tones", json!({}));
+    assert!(without.contains("tones.irony.lines"), "a Russian line in an English prompt: {without}");
+    assert!(wrong("/prompt", json!("")).starts_with("locales.en: "));
+    assert!(wrong("/prompt", json!("x".repeat(4001))).starts_with("locales.en: "));
+    assert!(wrong("/voices/omnivoice/file", json!("voices/none.pt")).contains("voices/none.pt"));
+    // A voice in any of its languages says whose it is.
+    let mut nameless = bilingual_manifest("1.0.0");
+    let character = nameless["contributes"]["characters"][0].as_object_mut().unwrap();
+    for key in ["voices", "ref", "voiceOrigin"] {
+        character.remove(key);
+    }
+    assert!(problem(nameless).contains("voiceOrigin"));
 }
 
 #[test]

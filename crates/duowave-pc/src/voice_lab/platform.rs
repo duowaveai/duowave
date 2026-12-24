@@ -811,6 +811,7 @@ pub(crate) mod tests {
         assert_eq!(cosyvoice3, runs(Device::Cpu, Device::Cpu, true));
         // VoxCPM speaks on the card like OmniVoice — in float32, which its code insists on for MPS.
         assert_eq!(verdict(spec(EngineId::Voxcpm), &info), runs(Device::Mps, Device::Cpu, false));
+        assert_eq!(verdict(spec(EngineId::Voxtream3), &info), runs(Device::Cpu, Device::Cpu, false));
     }
 
     #[tokio::test]
@@ -833,7 +834,9 @@ pub(crate) mod tests {
         let (omnivoice, cosyvoice3, _) = at(&windows).await;
         assert_eq!(omnivoice, runs(Device::Cuda, Device::Cuda, false));
         assert!(!cosyvoice3.supported);
-        assert_eq!(at(&Computer::new("win32")).await.0.reason.as_deref(), Some("На Windows нужна видеокарта NVIDIA."));
+        let (without, _, info) = at(&Computer::new("win32")).await;
+        assert_eq!(without.reason.as_deref(), Some("На Windows нужна видеокарта NVIDIA."));
+        assert_eq!(verdict(spec(EngineId::Voxtream3), &info), runs(Device::Cpu, Device::Cpu, false), "it needs none");
     }
 
     #[tokio::test]

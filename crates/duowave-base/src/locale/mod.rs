@@ -299,6 +299,23 @@ pub fn letters(text: &str) -> Option<&'static str> {
     }
 }
 
+/// In which letters a voice reads a phrase, `ru` or `en`: the words tell, not the count of letters. A Cyrillic word
+/// written small, or a Cyrillic first word, is a phrase in Cyrillic whatever Latin names stand in it — «Играет Daft Punk»;
+/// an English voice reads none of it, a Russian one says the names. Cyrillic names alone leave a Latin phrase Latin —
+/// "Playing Кино". Neither — none.
+pub fn letters_to_read(text: &str) -> Option<&'static str> {
+    let mut words = text
+        .split(|c: char| !c.is_alphabetic())
+        .filter(|word| word.chars().any(|c| cyrillic(c) || c.is_ascii_alphabetic()));
+    let in_cyrillic = |word: &str| word.chars().any(cyrillic);
+    let first = words.next()?;
+    if in_cyrillic(first) {
+        return Some("ru");
+    }
+    let small = |word: &str| word.chars().all(char::is_lowercase);
+    Some(if words.any(|word| in_cyrillic(word) && small(word)) { "ru" } else { "en" })
+}
+
 /// The Russian plural of `n`: one, few (2–4) or many.
 pub fn plural<'a>(n: i64, one: &'a str, few: &'a str, many: &'a str) -> &'a str {
     let tens = n % 100;
@@ -324,6 +341,24 @@ mod tests {
         assert!("अलार्म".chars().all(word_char));
         assert!("অ্যালার্ম".chars().all(word_char));
         assert!(!word_char(' ') && !word_char('!') && !word_char('।'));
+    }
+
+    #[test]
+    fn a_phrase_is_read_in_the_letters_of_its_words_and_not_of_the_names_in_it() {
+        for phrase in [
+            "Играет Daft Punk.",
+            "Daft Punk играет на кухне",
+            "Включаю плейлист lofi beats",
+            "Открываю youtube.com",
+            "Привет",
+        ] {
+            assert_eq!(letters_to_read(phrase), Some("ru"), "{phrase}");
+        }
+        for phrase in ["Playing Daft Punk, 2 songs.", "Playing Кино.", "iPhone found", "Que hora es"] {
+            assert_eq!(letters_to_read(phrase), Some("en"), "{phrase}");
+        }
+        assert_eq!(letters_to_read("12:30"), None);
+        assert_eq!(letters_to_read("नमस्ते"), None);
     }
 
     /// The rules for agents name a language in English (stage 2 of docs/plans/agent-first-decisions.md).

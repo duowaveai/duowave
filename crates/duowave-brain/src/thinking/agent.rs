@@ -65,8 +65,9 @@ impl Talks {
     }
 }
 
-/// An installed character's persona: its title and its text as the model's instructions on the place's channel.
-pub type Characters = std::sync::Arc<dyn Fn(&str) -> Option<(String, String)> + Send + Sync>;
+/// An installed character's persona by its id: its title and its text as the model's instructions on the place's
+/// channel, in the phrase's language when it speaks it.
+pub type Characters = std::sync::Arc<dyn Fn(&str, Option<&str>) -> Option<(String, String)> + Send + Sync>;
 
 /// The room's own character of a device.
 fn room_of(settings: &SettingsService, device: &str) -> Option<String> {
@@ -101,7 +102,7 @@ pub fn pick(
         if Some(id) == room.as_deref() || Some(id) == home.as_deref() {
             return Some(Agent { id: Some(id.to_string()), by, title: None, prompt: None });
         }
-        let (title, text) = characters.and_then(|characters| characters(id))?;
+        let (title, text) = characters.and_then(|characters| characters(id, phrase.lang.as_deref()))?;
         Some(Agent { id: Some(id.to_string()), by, title: Some(title), prompt: Some(prompt_of(&text, channel)) })
     };
     for step in &settings.agents.order {
@@ -114,7 +115,9 @@ pub fn pick(
                 let in_window = phrase.opened == Opened::Window || phrase.to.by == By::Window;
                 if in_window {
                     if let Some(agent) = talks.last(&phrase.place.device) {
-                        return Agent { by: "window", ..agent };
+                        // Its persona in the language of this phrase: the talk may go on in another one.
+                        let again = agent.id.as_deref().and_then(|id| named(id, "window")).filter(Agent::own);
+                        return again.unwrap_or(Agent { by: "window", ..agent });
                     }
                 }
             }
@@ -171,7 +174,7 @@ mod tests {
         )
         .unwrap();
         let characters: Characters =
-            Arc::new(|id| (id == "butler:otto").then(|| ("Отто".to_string(), "Ты дворецкий Отто.".to_string())));
+            Arc::new(|id, _| (id == "butler:otto").then(|| ("Отто".to_string(), "Ты дворецкий Отто.".to_string())));
         let (settings, talks) = (Settings::default(), Talks::default());
         let otto =
             pick(&phrase(Some("butler:otto"), Opened::Word), &settings, &store, &personas, Some(&characters), &talks);

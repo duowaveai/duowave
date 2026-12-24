@@ -60,6 +60,7 @@ const es: PartialTranslation<typeof ru> = {
     recheck: 'Comprobar de nuevo',
     engineGroupLabel: 'Modelo para la huella',
     recommended: 'recomendado',
+    bestQuality: 'mejor calidad, más lento',
     starting: 'Iniciando…',
     install: 'Instalar',
     stopJob: 'Detener',

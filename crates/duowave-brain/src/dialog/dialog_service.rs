@@ -2573,7 +2573,9 @@ impl DialogService {
     fn system_of(&self, key: &TalkKey, context: &DialogContext, offer: Option<&Offer>) -> (String, String) {
         let prompt = match &context.persona {
             Some(text) => super::system_prompt::SystemPrompt { text: text.clone(), problem: None },
-            None => self.personas.system_prompt_in(context.device.as_deref(), context.channel),
+            None => {
+                self.personas.system_prompt_in(context.device.as_deref(), context.channel, context.language.as_deref())
+            }
         };
         {
             let mut known = self.prompt_problem.lock().unwrap_or_else(|poisoned| poisoned.into_inner());

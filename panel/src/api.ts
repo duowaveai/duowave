@@ -1225,6 +1225,8 @@ export interface VoicePlanEngine {
     ramFits?: boolean;
     device?: 'mps' | 'cuda' | 'cpu';
     recommended?: boolean;
+    /** Ближе всех к голосу, но медленнее советуемой. */
+    bestQuality?: boolean;
 }
 
 /** План голоса персонажа от Турбо: модели, выбранная, запасной голос, ход. */
@@ -4545,7 +4547,7 @@ export interface ManagedTts {
 
 export interface TtsCard {
     id: string;
-    engine: 'yandex' | 'silero' | 'piper' | CloneEngineId;
+    engine: 'yandex' | 'silero' | 'piper' | 'pokka' | 'gigaedge' | 'supertonic' | CloneEngineId;
     /** own — свой голос (отпечаток, «Свои голоса»); character — голос персонажа (ставится вместе с ним). */
     group?: 'own' | 'character';
     /** builtin — рекомендованная карточка витрины; registry — открытый реестр Piper. */
@@ -4669,7 +4671,7 @@ export interface ModelsView {
 }
 
 /** Модели, которыми снимают отпечаток голоса. */
-export type CloneEngineId = 'omnivoice' | 'cosyvoice3' | 'voxcpm';
+export type CloneEngineId = 'omnivoice' | 'cosyvoice3' | 'voxcpm' | 'voxtream3';
 
 export interface VoiceLabEngine {
     id: CloneEngineId;
@@ -4677,6 +4679,8 @@ export interface VoiceLabEngine {
     about: string;
     license: string;
     recommended: boolean;
+    /** Ближе всех к голосу, но медленнее советуемой. */
+    bestQuality?: boolean;
     status: 'ready' | 'installing' | 'missing' | 'unsupported';
     /** Где здесь звучит её голос: видеокарта Мака, NVIDIA или процессор. */
     device?: 'mps' | 'cuda' | 'cpu';
@@ -4893,8 +4897,22 @@ export interface PackageView {
     waits?: string[];
     /** Выключено хабом ради другого того же рода (подключения, слова-активатора): его название. Только пока выключено. */
     offFor?: string;
+    /** The word it wakes the home by: an app's own, or a character's from its package. None from a hub before 0.44.0. */
+    word?: PackageWord;
     /** Тексты, которые приходят отдельно от приложения: какие здесь (`null` — ещё не пришли) и обновляются ли сами. */
     content?: { version: string | null; auto: boolean } | null;
+}
+
+/** The word a package wakes the home by, as the hub says it (src/plugins/words.rs). */
+export interface PackageWord {
+    /** The word as people say it, in the home's language. */
+    title: string;
+    /** The home is called by it now. */
+    listens: boolean;
+    /** A character's word: the app that hears it. None: nothing here can hear it yet. */
+    by?: string;
+    /** A character's word that a person switched off: the choice of the character does not bring it. */
+    leftOff?: boolean;
 }
 
 /** Вид пакета по тому, откуда он: системный, встроенный (в сборке шлюза), свой, из каталога. Ставит шлюз. */
@@ -5971,8 +5989,14 @@ export interface CatalogEntry {
     version: string;
     title: string;
     description?: string | null;
-    /** The languages it speaks, its own first; none from an older gateway — Russian. */
+    /** The languages it has texts in, its own first; none from an older gateway — Russian. */
     languages?: string[];
+    /** The languages a character speaks as itself, its own first; none for other kinds and from an older gateway. */
+    speaks?: string[];
+    /** The word it wakes the home by: an activator app's, or a character's from its own package. None: an older gateway. */
+    word?: string | null;
+    /** The home's word app: it hears the characters' words too, in place of its own. */
+    characterWords?: boolean;
     license?: string | null;
     /** Кто сделал пакет сообщества: имя и страница (https). У наших пакетов нет. */
     author?: PackageAuthor | null;

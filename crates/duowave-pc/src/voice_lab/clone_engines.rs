@@ -14,9 +14,13 @@ pub enum EngineId {
     Cosyvoice3,
     #[serde(rename = "voxcpm")]
     Voxcpm,
+    #[serde(rename = "voxtream3")]
+    Voxtream3,
 }
 
-pub const ENGINE_IDS: [EngineId; 3] = [EngineId::Omnivoice, EngineId::Cosyvoice3, EngineId::Voxcpm];
+/// The advised one first: the lists and the picks follow this order.
+pub const ENGINE_IDS: [EngineId; 4] =
+    [EngineId::Voxtream3, EngineId::Omnivoice, EngineId::Cosyvoice3, EngineId::Voxcpm];
 
 impl EngineId {
     pub fn as_str(self) -> &'static str {
@@ -24,6 +28,7 @@ impl EngineId {
             EngineId::Omnivoice => "omnivoice",
             EngineId::Cosyvoice3 => "cosyvoice3",
             EngineId::Voxcpm => "voxcpm",
+            EngineId::Voxtream3 => "voxtream3",
         }
     }
 
@@ -96,6 +101,8 @@ pub struct EngineSpec {
     pub about: &'static str,
     pub license: &'static str,
     pub recommended: bool,
+    /// The nearest to the voice, but slower than the advised one.
+    pub best_quality: bool,
     /// The Python its environment is made with.
     pub python: &'static str,
     pub torch: &'static str,
@@ -122,14 +129,15 @@ pub fn same_revision(a: &str, b: &str) -> bool {
     shorter >= 7 && a[..shorter] == b[..shorter]
 }
 
-pub static ENGINES: [EngineSpec; 3] = [
+pub static ENGINES: [EngineSpec; 4] = [
     EngineSpec {
         id: EngineId::Omnivoice,
         title: "OmniVoice",
-        about: "Быстрее и ближе к голосу. Говорит на видеокарте: Apple Silicon или NVIDIA.",
+        about: "Ближе всех к голосу, отвечает медленнее. Говорит на видеокарте: Apple Silicon или NVIDIA.",
         // The code is Apache-2.0; the weights are CC BY-NC 4.0 (trained on Emilia): at home, never for money.
         license: "код Apache-2.0 · веса CC BY-NC 4.0, некоммерчески",
-        recommended: true,
+        recommended: false,
+        best_quality: true,
         python: "3.11",
         torch: "2.8.0",
         cuda_index: "cu126",
@@ -150,6 +158,7 @@ pub static ENGINES: [EngineSpec; 3] = [
         // Apache-2.0, but the model's page says academic use only.
         license: "Apache-2.0 · авторы модели: для академических целей",
         recommended: false,
+        best_quality: false,
         python: "3.10",
         torch: "2.3.1",
         cuda_index: "cu121",
@@ -168,6 +177,7 @@ pub static ENGINES: [EngineSpec; 3] = [
         // Apache-2.0 both: the only one of the three whose weights can be used for money too.
         license: "Apache-2.0 · код и веса, можно коммерчески",
         recommended: false,
+        best_quality: false,
         python: "3.11",
         torch: "2.8.0",
         cuda_index: "cu126",
@@ -183,6 +193,25 @@ pub static ENGINES: [EngineSpec; 3] = [
         // openbmb/VoxCPM2 on HuggingFace (the model and its AudioVAE).
         revision: "7936080b",
     },
+    EngineSpec {
+        id: EngineId::Voxtream3,
+        title: "VoXtream3",
+        about: "Отвечает быстрее остальных и работает на процессоре, видеокарта не нужна.",
+        // The code is MIT, the weights CC BY-NC 4.0: at home, never for money.
+        license: "код MIT · веса CC BY-NC 4.0, некоммерчески",
+        recommended: true,
+        best_quality: false,
+        python: "3.12",
+        torch: "2.8.0",
+        cuda_index: "cu126",
+        disk_mb: DiskMb { mac: 3_800, cuda: 9_000, cpu: 3_600 },
+        weights_mb: 1_800,
+        // Measured on an M4 Max's CPU (24.12, 8 threads): 5.4-6.0 GB, RTF 0.21-0.36. CUDA: its authors' number.
+        need_mb: NeedMb { imprint: 6_500, serve: ServeMb { mps: 6_500, cuda: 3_000, cpu: 6_500 } },
+        port: 8096,
+        // herimor/voxtream3 on HuggingFace (voicelab/engines.py).
+        revision: "85b52c66",
+    },
 ];
 
 /// An engine's spec.
@@ -191,6 +220,7 @@ pub fn spec(id: EngineId) -> &'static EngineSpec {
         EngineId::Omnivoice => &ENGINES[0],
         EngineId::Cosyvoice3 => &ENGINES[1],
         EngineId::Voxcpm => &ENGINES[2],
+        EngineId::Voxtream3 => &ENGINES[3],
     }
 }
 
@@ -228,22 +258,26 @@ pub fn verdict(engine: &EngineSpec, platform: &PlatformInfo) -> Verdict {
             if platform.arch != "arm64" {
                 return no(crate::tr!(services::intel_mac_pytorch));
             }
-            if engine.id == EngineId::Cosyvoice3 {
-                yes(Device::Cpu, Device::Cpu, true)
-            } else {
+            match engine.id {
+                EngineId::Cosyvoice3 => yes(Device::Cpu, Device::Cpu, true),
+                // Quicker than speech on the processor: llama.cpp.
+                EngineId::Voxtream3 => yes(Device::Cpu, Device::Cpu, false),
                 // OmniVoice and VoxCPM speak on the video card; the imprint is taken on the CPU, where it takes
                 // half the memory (for VoxCPM also because MPS forces float32).
-                yes(Device::Mps, Device::Cpu, false)
+                EngineId::Omnivoice | EngineId::Voxcpm => yes(Device::Mps, Device::Cpu, false),
             }
         }
         OsName::Linux => {
             if nvidia {
                 yes(Device::Cuda, Device::Cuda, false)
             } else {
-                yes(Device::Cpu, Device::Cpu, true)
+                yes(Device::Cpu, Device::Cpu, engine.id != EngineId::Voxtream3)
             }
         }
         OsName::Win32 => {
+            if !nvidia && engine.id == EngineId::Voxtream3 {
+                return yes(Device::Cpu, Device::Cpu, false);
+            }
             if !nvidia {
                 return no(crate::tr!(services::windows_needs_nvidia));
             }
@@ -290,10 +324,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn advises_one_model_and_lists_it_first() {
+        let advised: Vec<_> = ENGINE_IDS.into_iter().filter(|engine| spec(*engine).recommended).collect();
+        assert_eq!(advised, [EngineId::Voxtream3]);
+        assert_eq!(ENGINE_IDS[0], EngineId::Voxtream3);
+        let best: Vec<_> = ENGINE_IDS.into_iter().filter(|engine| spec(*engine).best_quality).collect();
+        assert_eq!(best, [EngineId::Omnivoice]);
+    }
+
+    #[test]
     fn names_the_weights_revision_of_each_engine() {
         assert!(same_revision(spec(EngineId::Cosyvoice3).revision, super::super::engine_installer::COSYVOICE_COMMIT));
         assert!(same_revision("C5FDB5CC", spec(EngineId::Omnivoice).revision));
         assert!(same_revision("7936080B", spec(EngineId::Voxcpm).revision));
+        // Read, not embedded: the image of the gateway is built without the folder of the clone server.
+        let engines = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../clone-server/voicelab/engines.py");
+        let python = std::fs::read_to_string(engines).unwrap();
+        assert!(python.contains(&format!("REVISION = \"{}", spec(EngineId::Voxtream3).revision)));
         assert!(!same_revision("c5fdb5cd", "c5fdb5cc"));
         assert!(!same_revision("c5f", "c5fdb5cc"), "too short to tell");
     }

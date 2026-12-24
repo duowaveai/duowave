@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { ApiError, CatalogView, CharactersView, api, can, installApi, problemOf } from '../api';
 import { tr } from '../i18n';
-import { isCallWord } from '../magicplace/filters';
+import { calledBy } from '../magicplace/called';
 import { Back } from '../kit/frame';
 import { KCharacter, KDown, KMemory, KMic, KModel, KWave } from '../kit/icons';
 import { Button, Note, Row, RowGroup, Section, SkeletonRows, Tile, Toggle } from '../kit/parts';
@@ -16,7 +16,7 @@ import { useLinkedItem, usePanel, useSectionTab } from '../shell/context';
 import { readAppVoice, useAppVoice } from '../voice/app-voice';
 import { useOnComputer } from '../voice-input';
 import { BrainTab } from './brain';
-import { aliceOnly, chooseWord, useCallWords } from './call-words';
+import { chooseWord, restWord, useCallWords } from './call-words';
 import { CharAvatar, CharactersTab, MannerChips, OWN, PlaySample, Regulators } from './characters';
 import { hasManners, positionsOf } from './manners';
 import { type CharNote, NoteLine, PersonaTab } from './persona';
@@ -102,14 +102,12 @@ export function CharacterSection() {
     );
 }
 
-/** The word of a character's pair in the catalog (`companions`): «Слово «Артур»» → «Артур». */
-function pairWordOf(view: CharactersView | null, catalog: CatalogView | null): { id: string; word: string } | null {
+/** A speaker's word for the character that answers: its own, from its package or an app apart; `id` — whose switch it is. */
+function ownWordOf(view: CharactersView | null, catalog: CatalogView | null): { id: string; word: string } | null {
     const active = view?.active;
     const character = active?.id ? view?.characters.find((entry) => entry.id === active.id) : undefined;
     const entry = character?.package ? catalog?.packages.find((item) => item.id === character.package?.id) : undefined;
-    const ids = (entry?.companions ?? []).map((pair) => pair.id);
-    const known = catalog?.packages.find((item) => ids.includes(item.id) && isCallWord(item));
-    return known ? { id: known.id, word: /«([^»]+)»/.exec(known.title)?.[1] ?? known.title } : null;
+    return entry && catalog ? calledBy(entry, catalog.packages, true) : null;
 }
 
 /**
@@ -146,7 +144,7 @@ export function CharacterPage({ onAll, onCard }: { onAll: () => void; onCard: (i
     };
     useEffect(read, [panel.version]);
 
-    // The word (note 11 of the 19.11 test): on a speaker, the character's pair word from the catalog, whether it is
+    // The word (note 11 of the 19.11 test): on a speaker, the character's own word by the catalog, whether it is
     // installed and listens; on a computer, the computer's own switch of the word (`word` of the talk voice).
     const computer = useOnComputer();
     const callWords = useCallWords();
@@ -200,15 +198,15 @@ export function CharacterPage({ onAll, onCard }: { onAll: () => void; onCard: (i
         .filter(Boolean)
         .join(' · ');
 
-    // The speaker's word: the character's pair word, whether it stands and listens.
-    const pairWord = pairWordOf(view, catalog);
-    const word = pairWord ? callWords.words?.find((entry) => entry.id === pairWord.id) : undefined;
-    const findWord = (): void => panel.go('magicplace', 'store', undefined, { kind: 'word' });
+    // The speaker's word: the character's own, whether something here hears it and it listens.
+    const ownWord = ownWordOf(view, catalog);
+    const word = ownWord ? callWords.words?.find((entry) => entry.id === ownWord.id) : undefined;
+    const findWord = (): void => (ownWord ? panel.go('magicplace', 'store', ownWord.id) : panel.go('magicplace', 'store', undefined, { kind: 'word' }));
     const setWord = (on: boolean) =>
         word &&
         void act(`word:${word.id}`, 'word', async () => {
             if (on) await chooseWord(callWords.station, word.id);
-            else await aliceOnly(callWords.station, [word]);
+            else await restWord(callWords.station, word.id);
             callWords.reload();
             return on ? t.wordOnNow(word.word) : t.wordOffNow;
         });
@@ -336,8 +334,8 @@ export function CharacterPage({ onAll, onCard }: { onAll: () => void; onCard: (i
                                     <KWave size={16} />
                                 </Tile>
                             }
-                            title={word ? t.wordNamed(word.word) : pairWord ? t.wordNamed(pairWord.word) : t.word}
-                            sub={word ? (word.enabled ? t.wordListening : t.wordOff) : pairWord ? t.wordNotInstalled : t.wordNone}
+                            title={word ? t.wordNamed(word.word) : ownWord ? t.wordNamed(ownWord.word) : t.word}
+                            sub={word ? (word.enabled ? t.wordListening : t.wordOff) : ownWord ? t.wordNotInstalled : t.wordNone}
                             end={
                                 can('plugins.manage') ? (
                                     word ? (

@@ -532,6 +532,8 @@ pub struct Contributes {
     pub characters: Option<Value>,
     /// Words of its own that wake the station (src/activator): an app that hears them asks for it by a letter.
     pub activators: Vec<ActivatorSpec>,
+    /// It is the home's word app: beside its own word it hears the ones the characters' packages bring (words.rs).
+    pub character_words: bool,
 }
 
 /// An app's word that wakes the station: the ear contract's (src/ear/word.rs).
@@ -617,9 +619,6 @@ fn content_need(
         }
     }
 }
-
-/// How recognition may write one word, at most.
-const MAX_HEARD: usize = 12;
 
 /// `contributes.bus` (src/bus, docs/plans/bus.md).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -1108,6 +1107,8 @@ pub struct LocaleTexts {
     pub cards: std::collections::BTreeMap<String, String>,
     /// Its short name for the panel's dock (`contributes.panel.menu.short`).
     pub short: Option<String>,
+    /// By the id of its own word (`contributes.activators`): the word as people of this language say it.
+    pub activators: std::collections::BTreeMap<String, String>,
     /// By character id (`contributes.characters`): its title, description and tones' words, as the package gives
     /// them (`{title, description, tones: {<tone id>: {title, options: [labels]}}}`); the characters read them.
     pub characters: std::collections::BTreeMap<String, Value>,
@@ -1175,6 +1176,14 @@ impl Manifest {
     /// Its title in the first language of `preferences` it has one in.
     pub fn title_in(&self, preferences: &[String]) -> String {
         self.texts(preferences).and_then(|texts| texts.title.clone()).unwrap_or_else(|| self.title.clone())
+    }
+
+    /// The first word of its own (`contributes.activators`) as people say it, in the first language of `preferences`
+    /// it has one in; None for an app without a word.
+    pub fn word_in(&self, preferences: &[String]) -> Option<String> {
+        let word = self.contributes.activators.first()?;
+        let told = self.texts(preferences).and_then(|texts| texts.activators.get(&word.id));
+        Some(told.unwrap_or(&word.title).clone())
     }
 
     pub fn description_in(&self, preferences: &[String]) -> Option<String> {
@@ -2038,6 +2047,12 @@ fn languages(
                 None => problems.push(crate::tr!(plugins::at_cards_object, at = at)),
             }
         }
+        // The word in this language; one for a word the app has no more is left out.
+        for (id, text) in texts.get("activators").and_then(Value::as_object).into_iter().flatten() {
+            if contributes.activators.iter().any(|word| &word.id == id) {
+                out.activators.extend(short(text.get("title"), 40).map(|title| (id.clone(), title)));
+            }
+        }
         if let Some(given) = texts.get("menu") {
             match given.as_object() {
                 Some(given) if given.keys().all(|key| key == "short") => {
@@ -2717,6 +2732,8 @@ fn contributes(value: Option<&Value>, permissions: &[Permission], problems: &mut
     }
     out.bus = bus_spec(contributes.get("bus"), permissions, problems);
     out.activators = activators(contributes, permissions, problems);
+    out.character_words =
+        !out.activators.is_empty() && contributes.get("characterWords").and_then(Value::as_bool).unwrap_or(false);
     out
 }
 
@@ -2750,20 +2767,10 @@ fn activators(
             problems.push(crate::tr!(services::at_title_word, at = at));
             continue;
         }
-        let heard = match item.get("heard") {
-            None => Vec::new(),
-            Some(Value::Array(words)) => words
-                .iter()
-                .filter_map(Value::as_str)
-                .map(|word| word.trim().to_lowercase())
-                .filter(|word| !word.is_empty() && word.chars().count() <= 40)
-                .take(MAX_HEARD)
-                .collect(),
-            Some(_) => {
-                problems.push(crate::tr!(services::at_heard_list, at = at));
-                Vec::new()
-            }
-        };
+        let heard = crate::ear::word::heard(item.get("heard")).unwrap_or_else(|| {
+            problems.push(crate::tr!(services::at_heard_list, at = at));
+            Vec::new()
+        });
         let character = item
             .get("character")
             .and_then(Value::as_str)

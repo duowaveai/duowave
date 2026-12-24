@@ -140,7 +140,7 @@ const en: Translation<typeof ru> = {
     voiceServerSilent: 'The voice server is silent.',
     relayNote: 'The mode is “Speaker” now, and the speaker’s voice speaks. You can choose an own voice in advance: it will sound when you go back to “Speaker + your AI” or “Your AI”.',
     readyVoices: 'Ready-made voices',
-    readyVoicesAbout: 'Silero and Piper',
+    readyVoicesAbout: 'Silero, Pokka, Supertonic, GigaEdge, Piper',
     readyVoicesNote: 'Recommended and already downloaded. The rest stand in the catalog below.',
     moreVoicesHeader: (n: number) => `More voices · ${n}`,
     language: 'Language',

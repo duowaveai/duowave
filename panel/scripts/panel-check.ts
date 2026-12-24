@@ -33,6 +33,7 @@ import { speakerTurn } from '../src/voice/pill-model.ts';
 import type { WorkView } from '../src/api.ts';
 import type { PlacementHealth } from '../src/api.ts';
 import { awayBackup, awayBehind } from '../src/screens/onb/brain-home.ts';
+import { looksForLocal, pathOf, workingOf } from '../src/screens/brain-paths.ts';
 import { NO_BACKUP, backupIdle, backupOf, backupShown, blankBackups, pickValue } from '../src/screens/brain-backup.ts';
 import { fallLine, fallOf, turboOf } from '../src/screens/turbo-model.ts';
 import { hubAddress } from '../src/screens/onb/hub-address.ts';
@@ -44,8 +45,11 @@ import { bannerOffer, notOlder } from '../src/update-offer.ts';
 import { branchOf, resumeAt, stepNamed, stepsOf } from '../src/screens/onb/steps.ts';
 import { connectedApart, offWeb, ownAgentEvery, ownAgentInFirstSteps, ownAgentMoving, ownAgentPercent, ownAgentPlace, ownAgentShown } from '../src/screens/own-agent-model.ts';
 import type { AgentLinkView, ListedAgent, OwnAgentStatus } from '../src/api.ts';
+import type { Path } from '../src/screens/brain-paths.ts';
 import { inviteCode } from '../src/invite-code.ts';
 import { blockedOf, sameFeed } from '../src/magicplace/pending-feed.ts';
+import { calledBy } from '../src/magicplace/called.ts';
+import { namedLanguages, offeredIn } from '../src/magicplace/speaks.ts';
 import { repeats, workLookOf, workPlacesOf, type WorkCardView } from '../src/chat/work.ts';
 import { floatsOf, glassPaletteFromAnchors } from '../src/shell/theme-colors.ts';
 import { answerOf, answerable, answersOf, cardOfWork, cardRows } from '../src/cards/answers-model.ts';
@@ -468,6 +472,36 @@ check('a_cloud_smart_model_takes_the_hard_questions_out_and_is_no_backup', () =>
     // Both in the cloud: the words name the smart one, and the cloud backup is still there to be dropped.
     const both = brain({ ...view.choice, backup: { provider: 'claude', model: 'claude-haiku-5-5' } });
     expect(!awayBehind(both)?.backup && awayBackup(both)?.model === 'claude-haiku-5-5', 'both in the cloud: the backup is lost');
+});
+
+check('opening_the_panel_never_looks_for_ollama_in_a_home_that_has_a_model', () => {
+    // 25.12: the home answered by its own service at a local address, Ollama ran on the same Mac. The desk's showcase
+    // opened, found Ollama and made it the home's model.
+    const at = (provider: ProviderView, pressed: Path | null = null) => {
+        const seen = brain({ fast: { provider: provider.id, model: 'my-model' } });
+        const view = { ...seen, providers: [...seen.providers, provider] };
+        const path = pathOf(provider);
+        return { path, works: workingOf(path, view, null)?.id, looks: looksForLocal({ path, view, pressed, searched: false }) };
+    };
+    const checked = { at: '2026-12-25T10:00:00Z', ok: true, model: 'my-model' };
+    const own = { ...row('p-own', 'Own', false), preset: 'custom-openai', check: checked };
+    const turbo = { ...row('helper:h1', 'Turbo', false), preset: 'helper', check: checked };
+    for (const provider of [own, turbo]) {
+        const { path, works, looks } = at(provider);
+        expect(!looks, `${provider.title}: the panel looks for another one by itself`);
+        expect(path === 'local' && works === provider.id, `${provider.title}: the home's model is not seen as working`);
+    }
+    // Asleep for now, it is still the home's model.
+    const asleep = { ...turbo, check: { ...checked, ok: false } };
+    expect(!at(asleep).looks, 'a model that is asleep is changed for another');
+    // The press on «Модель на компьютере» looks, in a new home and in one with a cloud model.
+    const cloud = brain({ fast: { provider: 'claude', model: 'claude-haiku-5-5' } });
+    for (const view of [brain({}), cloud]) {
+        expect(looksForLocal({ path: 'local', view, pressed: 'local', searched: false }), 'a press looks');
+        expect(!looksForLocal({ path: 'local', view, pressed: 'local', searched: true }), 'once');
+    }
+    // A Turbo's model that does not answer is not what «Модель на компьютере» stands for: the press still looks here.
+    expect(workingOf('local', { ...cloud, providers: [...cloud.providers, turbo] }, null) === undefined, 'a spare Turbo is not taken');
 });
 
 // ─── Places on screen ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -3569,6 +3603,57 @@ check('the voice list shows the speaking internet voice first, four at most', ()
     const all = ['alloy', 'ash', 'coral', 'marin', 'cedar', 'sage'];
     expect(cloudVoicesShown(all).join() === 'alloy,ash,coral,marin', 'four in the service order');
     expect(cloudVoicesShown(all, 'cedar').join() === 'cedar,alloy,ash,coral', 'the speaking one first');
+});
+
+// A character is offered by the languages it speaks, not by those its card is translated into (23.12: an English home
+// was offered Russian characters). Here the interface is Russian.
+check('a character is offered in the languages it speaks as itself', () => {
+    const character = (rest: object) => ({ kind: 'character' as const, installed: null, ...rest });
+    const here = (entry: Parameters<typeof offeredIn>[0]) => offeredIn(entry, 'ru', 'ru');
+    expect(here(character({ languages: ['en', 'ru'], speaks: ['en', 'ru'] })), 'a kit in Russian');
+    expect(!here(character({ languages: ['en', 'ru'], speaks: ['en'] })), 'only its card is in Russian');
+    expect(!here(character({ languages: ['en', 'ru'] })), 'an older gateway: the first language is its own');
+    expect(here(character({ languages: ['ru', 'en'] })) && here(character({})), 'a Russian one');
+    expect(here(character({ languages: ['en'], installed: '1.0.0' })), 'installed here already');
+    expect(here({ kind: 'app', languages: ['en'], installed: null }), 'an app is offered to everyone');
+    for (const file of ['src/magicplace/widget.tsx', 'src/magicplace/section.tsx', 'src/screens/characters.tsx', 'src/screens/onb/character.tsx']) {
+        expect(source(file).includes('speaksHere'), `${file} offers characters by it`);
+    }
+});
+
+// Fourteen languages looked like four on a character's page (24.12): past four it names two and says how many are left.
+check('a character’s page tells of all its languages, the interface’s first', () => {
+    const line = (codes: string[], language: string): string => {
+        const { named, more } = namedLanguages(codes, language);
+        return `${named.join(' ')} +${more}`;
+    };
+    const all = ['ru', 'en', 'bn', 'de', 'es', 'fr', 'hi', 'id', 'pt', 'tl', 'tr', 'uk', 'ur', 'vi'];
+    expect(line(all, 'ru') === 'ru en +12' && line(all, 'de') === 'de en +12' && line(all, 'en') === 'en ru +12', 'two of many');
+    expect(line(['ru', 'en', 'de', 'fr'], 'fr') === 'fr en ru de +0', 'four are all named');
+    expect(line(['ru'], 'en') === 'ru +0' && line([], 'en') === ' +0', 'one, and none');
+});
+
+// One word listens in a home (docs/plugins/AUTHORING.md, «Слово дома и слова персонажей»). A character's own comes in its
+// package and the home's word app hears it; before 0.44.0 it was an app apart.
+check('a character is called by its own word, by an app apart, or by the home’s', () => {
+    type Entry = Parameters<typeof calledBy>[1][number];
+    const pkg = (id: string, rest: object): Entry => ({ id, title: id, version: '1.0.0', state: 'available', installed: null, ...rest }) as Entry;
+    const app = (id: string, title: string, rest: object = {}): Entry => pkg(id, { title, kind: 'app', permissions: ['call:system/mic', 'call:system/activator'], ...rest });
+    const home = app('word', 'Эй ДиВи', { word: 'Эй ДиВи', characterWords: true });
+    const [jarvis, plain] = [pkg('jarvis', { kind: 'character', word: 'Джарвис' }), pkg('cat', { kind: 'character' })];
+    const said = (entry: Entry | null, all: Entry[], atSpeaker = false): string => {
+        const by = calledBy(entry, all, atSpeaker);
+        return by ? [by.word, by.app.id, by.id, by.whose].join() : 'none';
+    };
+    expect(said(jarvis, [home, jarvis], true) === 'Джарвис,word,jarvis,own', 'its own, by the character’s switch');
+    expect(said(plain, [home, plain]) === 'Эй ДиВи,word,word,home' && said(null, [home]) === 'Эй ДиВи,word,word,home', 'without one, by the home’s');
+    expect(said(plain, [home, plain], true) === 'none', 'a speaker hears «Алиса» by itself');
+    const former = app('former', 'Слово «Джарвис» (демо)');
+    expect(said(pkg('old', { kind: 'character', companions: [{ id: 'former' }] }), [home, former]) === 'Джарвис,former,former,apart', 'a pair, as before');
+    expect(said(jarvis, [home, former, jarvis]) === 'Джарвис,word,jarvis,own', 'an app apart that is not here is not needed');
+    expect(said(jarvis, [home, { ...former, installed: '0.2.0', state: 'installed' }, jarvis]) === 'Джарвис,former,former,apart', 'one that stands hears it');
+    expect(said(jarvis, [jarvis]) === 'none', 'nothing here hears words');
+    expect(said(plain, [app('other', 'Hey', { word: 'Hey', characterWords: true }), { ...home, installed: '1.0.0' }]).startsWith('Эй ДиВи'), 'the app that stands goes first');
 });
 
 // A module that imports a name `panel-sdk.js` does not give does not load at all, and its app is gone from the panel: the

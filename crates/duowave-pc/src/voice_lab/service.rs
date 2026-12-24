@@ -64,6 +64,7 @@ pub struct EngineCard {
     pub about: String,
     pub license: String,
     pub recommended: bool,
+    pub best_quality: bool,
     pub status: EngineStatus,
     /// Where its voice speaks here.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -320,6 +321,7 @@ impl VoiceLabService {
                 (EngineId::Omnivoice, lab.servers.omnivoice.clone()),
                 (EngineId::Cosyvoice3, lab.servers.cosyvoice3.clone()),
                 (EngineId::Voxcpm, lab.servers.voxcpm.clone()),
+                (EngineId::Voxtream3, lab.servers.voxtream3.clone()),
             ]),
             runtime_dir: runtime_dir.clone(),
             server_dir: server_dir.clone(),
@@ -1057,7 +1059,8 @@ impl VoiceLabService {
             .entry(engine)
             .or_insert_with(|| {
                 let lab = Arc::downgrade(self);
-                Arc::new(SpeechRoute::limited(
+                let voices = lab.clone();
+                let route = SpeechRoute::limited(
                     &self.servers.url(engine),
                     self.config.timeout_ms,
                     1,
@@ -1066,7 +1069,11 @@ impl VoiceLabService {
                             lab.revive(engine);
                         }
                     })),
-                ))
+                );
+                // A character of several languages says each phrase in the voice of its language.
+                Arc::new(
+                    route.with_voices(Box::new(move |voice, letters| voices.upgrade()?.store.said_by(voice, letters))),
+                )
             })
             .clone()
     }
@@ -1157,6 +1164,7 @@ impl VoiceLabService {
             about: crate::locale::text::translate(spec.about, &[]),
             license: crate::locale::text::translate(spec.license, &[]),
             recommended: spec.recommended,
+            best_quality: spec.best_quality,
             status,
             device: fits.device,
             slow: fits.slow.then_some(true),

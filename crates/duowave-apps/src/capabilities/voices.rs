@@ -313,6 +313,9 @@ pub fn computer_card(model: &str, voice: &str, language: Option<&str>) -> Value 
         ("piper", "denis" | "dmitri") => ("CC0", true),
         ("piper", "ruslan") => ("CC BY-NC-SA 4.0", false),
         ("silero", _) => ("CC BY-NC 4.0", false),
+        ("pokka", _) => ("Apache-2.0, CC BY 4.0", true),
+        ("gigaedge", _) => ("MIT", true),
+        ("supertonic", _) => ("OpenRAIL-M", true),
         _ => ("", false),
     };
     let license = if license.is_empty() { crate::tr!(services::licence_not_found) } else { license.to_string() };

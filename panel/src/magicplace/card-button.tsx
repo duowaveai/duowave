@@ -11,8 +11,9 @@ import { Button, type ButtonKind } from '../kit/parts';
 import { NoteLine, PackageActions, canManage, isBlocked, isInstalled } from '../screens/catalog';
 import { usePanel } from '../shell/context';
 import { appPageOf } from '../shell/sections';
+import { wordOf } from './called';
 import { UpdateHub } from './newer';
-import { BIG_MB, downloadMb, preparedFrom, runsCode, wordOf } from './plan';
+import { BIG_MB, downloadMb, preparedFrom, runsCode } from './plan';
 import { type Run, failNote, failTitle, forgetRun, startInstall, startUpdate } from './runs';
 
 /** Nothing to tell before the press: it asks for nothing, downloads little and brings nothing with it. */

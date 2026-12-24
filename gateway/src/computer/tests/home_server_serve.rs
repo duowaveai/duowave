@@ -467,24 +467,30 @@ async fn the_turbo_answers_the_plan_of_the_characters_voice_and_keeps_the_model_
     assert_eq!(status, StatusCode::OK, "{plan}");
     let engines = plan["engines"].as_array().unwrap();
     let ids: Vec<&str> = engines.iter().map(|engine| engine["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, ["omnivoice", "cosyvoice3", "voxcpm"]);
-    let omnivoice = &engines[0];
+    assert_eq!(ids, ["voxtream3", "omnivoice", "cosyvoice3", "voxcpm"]);
+    let advised = &engines[0];
+    assert_eq!((&advised["recommended"], &advised["bestQuality"]), (&json!(true), &json!(false)), "{advised}");
+    let omnivoice = &engines[1];
     assert_eq!(
         (&omnivoice["way"], &omnivoice["state"], &omnivoice["supported"], &omnivoice["device"]),
         (&json!("snapshot"), &json!("ready"), &json!(true), &json!("mps")),
         "{omnivoice}"
     );
-    assert_eq!(omnivoice["recommended"], true);
+    assert_eq!(
+        (&omnivoice["recommended"], &omnivoice["bestQuality"]),
+        (&json!(false), &json!(true)),
+        "nearest, but slower"
+    );
     assert_eq!((&omnivoice["percent"], &omnivoice["doneMb"]), (&Value::Null, &Value::Null), "nothing coming");
     assert_eq!(omnivoice["totalMb"], 3_110 + crate::voice_lab::clone_engines::PACKAGES_MB);
     assert_eq!((&omnivoice["freeDiskMb"], &omnivoice["diskFits"]), (&json!(80_000), &json!(true)));
     let (ram, free) = (omnivoice["ramMb"].as_u64().unwrap(), omnivoice["freeRamMb"].as_u64().unwrap());
     assert!(ram > 0 && free > 0, "{omnivoice}");
     assert_eq!(omnivoice["ramFits"], free >= ram);
-    let cosy = &engines[1];
+    let cosy = &engines[2];
     assert_eq!((&cosy["way"], &cosy["state"]), (&json!("snapshot"), &json!("missing")), "{cosy}");
     assert_eq!(cosy["diskFits"], cosy["freeDiskMb"].as_u64() >= cosy["diskMb"].as_u64());
-    assert_eq!(engines[2]["way"], "reference", "no snapshot for it: taken from the reference");
+    assert_eq!(engines[3]["way"], "reference", "no snapshot for it: taken from the reference");
     // The model installed here with its snapshot: this computer's pick.
     assert_eq!(plan["chosen"], "omnivoice");
     assert_eq!((&plan["progress"], &plan["voiceOn"]), (&Value::Null, &json!(false)));
@@ -566,7 +572,7 @@ async fn a_model_that_does_not_fit_on_the_disk_is_never_chosen_nor_downloaded() 
         .iter()
         .map(|engine| (engine["id"].as_str().unwrap(), engine["diskFits"].as_bool().unwrap()))
         .collect();
-    assert_eq!(fits, [("omnivoice", true), ("cosyvoice3", false), ("voxcpm", false)]);
+    assert_eq!(fits, [("voxtream3", true), ("omnivoice", true), ("cosyvoice3", false), ("voxcpm", false)]);
     assert_eq!(plan["chosen"], "omnivoice", "the wanted one does not fit: the one that does");
     // Only CosyVoice has the character's voice: nothing fits, nothing chosen.
     let only_cosy = json!({ "id": "arthur:arthur", "voices": ["cosyvoice3"], "reference": false });

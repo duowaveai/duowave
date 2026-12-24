@@ -362,11 +362,12 @@ export function VoiceWizard({ onClose: close, at }: { onClose: () => void; at?: 
         };
     }, []);
 
-    // The default model is the recommended one, if it works here.
+    // The default model is one already here, else the recommended one, if it works here.
     useEffect(() => {
         if (!lab || engine) return;
         const fits = lab.engines.filter((entry) => entry.status !== 'unsupported');
-        const pick = fits.find((entry) => entry.recommended) ?? fits[0];
+        const here = fits.filter((entry) => entry.status === 'ready');
+        const pick = (here.length ? here : fits).find((entry) => entry.recommended) ?? here[0] ?? fits[0];
         if (pick) setEngine(pick.id);
     }, [lab]);
 
@@ -537,6 +538,7 @@ function EngineStep({
                                 <div class="k-set-voice-under is-inner">
                                     <Chips>
                                         {entry.recommended && <Chip tone="ok">{t.recommended}</Chip>}
+                                        {entry.bestQuality && <Chip tone="outline">{t.bestQuality}</Chip>}
                                         {entry.license && <Chip tone="outline">{entry.license}</Chip>}
                                     </Chips>
                                     {line && <span class="k-set-voice-note">{line}</span>}

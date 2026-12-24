@@ -11,7 +11,7 @@ use serde_json::Value;
 use crate::utils::ids::valid_package_id as valid_id;
 
 /// The engines a character's voice may be given for (voice_lab's ENGINE_IDS): others are skipped.
-pub const KNOWN_ENGINES: &[&str] = &["omnivoice", "cosyvoice3", "voxcpm"];
+pub const KNOWN_ENGINES: &[&str] = &["voxtream3", "omnivoice", "cosyvoice3", "voxcpm"];
 
 const MAX_CHARACTERS: usize = 10;
 pub const MAX_PROMPT: usize = 4000;
@@ -23,6 +23,9 @@ const MAX_AVATAR: u64 = 256 * 1024;
 const MAX_SAMPLE: u64 = 64 * 1024;
 const MAX_SNAPSHOT: u64 = 4 * 1024 * 1024;
 const MAX_REFERENCE: u64 = 4 * 1024 * 1024;
+/// A wake word as people say it, in letters.
+const MAX_WORD: usize = 40;
+const MAX_WORD_MODEL: u64 = 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -71,6 +74,35 @@ pub struct Reference {
     pub text: String,
 }
 
+/// The word that wakes the home for a character (`word`): the home's word app hears it in place of its own while the
+/// character answers (src/plugins/words.rs).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Word {
+    /// As people say it.
+    pub title: String,
+    /// As recognition may write it: the command's text loses those words.
+    pub heard: Vec<String>,
+    /// The model that hears it, a path in assets/.
+    pub model: String,
+}
+
+/// A character in another language of its package (`locales.<code>.characters.<id>` with a `prompt`): what the model
+/// reads and how it sounds in that language. What a kit leaves out is the source's, but not the voice it speaks with
+/// where its own cannot be (`Character::fallbacks`) nor its word (`Character::word_in`): the source's are of another
+/// language.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Kit {
+    pub prompt: String,
+    /// The character's tones with this language's lines, in the same order and positions.
+    pub tones: Vec<Tone>,
+    pub samples: Vec<Sample>,
+    pub fallback_voice: Option<String>,
+    /// By engine id, the known engines only.
+    pub voices: BTreeMap<String, Snapshot>,
+    pub reference: Option<Reference>,
+    pub word: Option<Word>,
+}
+
 /// A character of a package, checked.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Character {
@@ -94,6 +126,7 @@ pub struct Character {
     /// Engines this gateway does not know, skipped.
     pub skipped: Vec<String>,
     pub reference: Option<Reference>,
+    pub word: Option<Word>,
     pub voice_origin: Option<String>,
     /// The package's assets/.
     pub assets: PathBuf,
@@ -101,6 +134,8 @@ pub struct Character {
     pub source: String,
     /// Its texts in other languages, by code (`locales.<code>.characters.<id>` of the package).
     pub texts: BTreeMap<String, Value>,
+    /// The languages it speaks as itself besides its source, by code.
+    pub kits: BTreeMap<String, Kit>,
 }
 
 impl Character {
@@ -124,17 +159,60 @@ impl Character {
             .collect()
     }
 
+    /// The voices to say its phrases with in a home of this language where its own cannot be, the best first: the one
+    /// its package names for the language, then in a Russian home those like it by its gender (they speak Russian).
+    /// None of them — the language's own voice, whoever knows it.
+    pub fn fallbacks(&self, home: &str) -> Vec<&str> {
+        let named = match self.kits.get(home) {
+            _ if home == self.source => self.fallback_voice.as_deref(),
+            Some(kit) => kit.fallback_voice.as_deref(),
+            None => None,
+        };
+        let like = if home == crate::locale::SOURCE { super::fallback_cards(self.gender) } else { &[] };
+        named.into_iter().chain(like.iter().copied()).collect()
+    }
+
+    /// The word it is called by in a home of this language: that language's, else the English one, else its source's —
+    /// a name said in another language is still its name. None — the home's own word calls it.
+    pub fn word_in(&self, home: &str) -> Option<&Word> {
+        let in_language = |code: &str| match self.kits.get(code) {
+            _ if code == self.source => self.word.as_ref(),
+            kit => kit?.word.as_ref(),
+        };
+        in_language(home).or_else(|| in_language("en")).or(self.word.as_ref())
+    }
+
     /// Its text with these tones: the prompt, then a line for each tone's position.
     pub fn text(&self, chosen: Option<&BTreeMap<String, usize>>) -> String {
         compose(&self.prompt, &self.tones, &self.positions(chosen))
     }
 
+    /// The same text in each of its other languages, by code; None — it speaks its source only.
+    pub fn kit_texts(&self, chosen: Option<&BTreeMap<String, usize>>) -> Option<BTreeMap<String, String>> {
+        let positions = self.positions(chosen);
+        let texts: BTreeMap<String, String> =
+            self.kits.iter().map(|(code, kit)| (code.clone(), compose(&kit.prompt, &kit.tones, &positions))).collect();
+        (!texts.is_empty()).then_some(texts)
+    }
+
+    /// Its prompt for a phrase in `language`: the kit's in it, else its own.
+    pub fn prompt_in(&self, language: Option<&str>) -> &str {
+        let kit = language.and_then(crate::locale::normalize).and_then(|code| self.kits.get(&code));
+        kit.map_or(self.prompt.as_str(), |kit| kit.prompt.as_str())
+    }
+
     /// As it is shown in the first language of `preferences` it has texts in: its title, description, tones' titles
-    /// and options' labels. Its prompt and the tones' lines stay its own: the model reads them, not the person.
+    /// and options' labels. Its prompt and the tones' lines stay its own — the model reads them, not the person —
+    /// unless it has a kit in that language: then the prompt, the lines and the samples are the kit's.
     pub fn shown(&self, preferences: &[String]) -> Character {
         let mut shown = self.clone();
-        let texts = preferences.iter().take_while(|code| **code != self.source).find_map(|code| self.texts.get(code));
-        let Some(texts) = texts else { return shown };
+        let mut wanted = preferences.iter().take_while(|code| **code != self.source);
+        let Some((code, texts)) = wanted.find_map(|code| Some((code, self.texts.get(code)?))) else { return shown };
+        if let Some(kit) = self.kits.get(code) {
+            shown.prompt = kit.prompt.clone();
+            shown.tones = kit.tones.clone();
+            shown.samples = kit.samples.clone();
+        }
         let line = |value: Option<&Value>, limit: usize| {
             value
                 .and_then(Value::as_str)
@@ -288,6 +366,146 @@ fn tones(value: Option<&Value>, problems: &mut Vec<String>) -> Vec<Tone> {
     found
 }
 
+/// What the model reads: whole, of at most `MAX_PROMPT` letters.
+fn prompt(value: &Value, problems: &mut Vec<String>) -> String {
+    let prompt = text(value, "prompt").unwrap_or_default();
+    if prompt.is_empty() {
+        problems.push(crate::tr!(services::no_prompt));
+    } else if prompt.chars().count() > MAX_PROMPT {
+        problems.push(crate::tr!(services::prompt_up_to, max = MAX_PROMPT));
+    }
+    prompt
+}
+
+/// Its phrases to listen to before it is chosen.
+fn samples(assets: &Path, value: &Value, problems: &mut Vec<String>) -> Vec<Sample> {
+    let mut samples = Vec::new();
+    match value.get("samples") {
+        None => {}
+        Some(Value::Array(items)) if items.len() <= MAX_SAMPLES => {
+            for (index, item) in items.iter().enumerate() {
+                let what = format!("samples[{index}]");
+                match asset(assets, item.get("file"), &what, &["opus", "ogg"], MAX_SAMPLE) {
+                    Ok(file) => samples.push(Sample {
+                        text: text(item, "text").unwrap_or_default().chars().take(200).collect(),
+                        file,
+                    }),
+                    Err(problem) => problems.push(problem),
+                }
+            }
+        }
+        Some(_) => problems.push(crate::tr!(services::samples_no_more, max = MAX_SAMPLES)),
+    }
+    samples
+}
+
+/// The voice card that speaks where its own voice cannot.
+fn fallback_voice(value: &Value, problems: &mut Vec<String>) -> Option<String> {
+    let fallback_voice = text(value, "fallbackVoice");
+    if fallback_voice.as_deref().is_some_and(|voice| {
+        voice.len() > 100 || !voice.chars().all(|c| c.is_ascii_alphanumeric() || "-_./:".contains(c))
+    }) {
+        problems.push(crate::tr!(services::fallbackvoice_voice_card));
+    }
+    fallback_voice
+}
+
+/// Its voice's snapshots by engine; the engines this gateway does not know go to `skipped`.
+fn voices(
+    assets: &Path,
+    value: &Value,
+    skipped: &mut Vec<String>,
+    problems: &mut Vec<String>,
+) -> BTreeMap<String, Snapshot> {
+    let mut voices = BTreeMap::new();
+    match value.get("voices") {
+        None => {}
+        Some(Value::Object(by_engine)) => {
+            for (engine, snapshot) in by_engine {
+                if !KNOWN_ENGINES.contains(&engine.as_str()) {
+                    skipped.push(engine.clone());
+                    continue;
+                }
+                match asset(assets, snapshot.get("file"), &format!("voices.{engine}"), &["pt"], MAX_SNAPSHOT) {
+                    Ok(file) => {
+                        voices.insert(engine.clone(), Snapshot { file, model: text(snapshot, "model") });
+                    }
+                    Err(problem) => problems.push(problem),
+                }
+            }
+        }
+        Some(_) => problems.push(crate::tr!(services::voices_snapshots_by)),
+    }
+    voices
+}
+
+/// The recording its voice is taken from again, and its words.
+fn reference(assets: &Path, value: &Value, problems: &mut Vec<String>) -> Option<Reference> {
+    let reference = value.get("ref")?;
+    let file = asset(assets, reference.get("file"), "ref", &["wav"], MAX_REFERENCE);
+    match (file, text(reference, "text")) {
+        (Ok(file), Some(words)) => Some(Reference { file, text: words.chars().take(500).collect() }),
+        (Err(problem), _) => {
+            problems.push(problem);
+            None
+        }
+        (Ok(_), None) => {
+            problems.push(crate::tr!(services::ref_text_is));
+            None
+        }
+    }
+}
+
+/// The word that wakes the home for it.
+fn word(assets: &Path, value: &Value, problems: &mut Vec<String>) -> Option<Word> {
+    let word = value.get("word")?;
+    let title = text(word, "title").filter(|title| title.chars().count() <= MAX_WORD);
+    if title.is_none() {
+        problems.push(crate::tr!(services::at_title_word, at = "word"));
+    }
+    let heard = crate::ear::word::heard(word.get("heard"));
+    if heard.is_none() {
+        problems.push(crate::tr!(services::at_heard_list, at = "word"));
+    }
+    let model = asset(assets, word.get("model"), "word.model", &["bin"], MAX_WORD_MODEL);
+    let model = model.map_err(|problem| problems.push(problem)).ok();
+    Some(Word { title: title?, heard: heard?, model: model? })
+}
+
+/// The character in another language: `source` with what this language gives in its place. A tone that puts lines
+/// into the prompt needs them all in this language: a Russian line in an English prompt would mix the two.
+fn kit(assets: &Path, value: &Value, source: Kit, problems: &mut Vec<String>) -> Kit {
+    let mut kit = Kit { prompt: prompt(value, problems), ..source };
+    for tone in &mut kit.tones {
+        if tone.options.iter().all(|option| option.line.is_empty()) {
+            continue;
+        }
+        let lines = value.get("tones").and_then(|tones| tones.get(&tone.id)).and_then(|tone| tone.get("lines"));
+        let lines: Option<Vec<&str>> = lines
+            .and_then(Value::as_array)
+            .map(|lines| lines.iter().filter_map(Value::as_str).map(str::trim).collect());
+        let Some(lines) = lines.filter(|lines| lines.len() == tone.options.len()) else {
+            problems.push(crate::tr!(services::kit_tone_lines, id = tone.id, count = tone.options.len()));
+            continue;
+        };
+        if lines.iter().any(|line| line.chars().count() > MAX_LINE) {
+            problems.push(crate::tr!(services::at_position_s, at = format!("tones.{}", tone.id), max = MAX_LINE));
+            continue;
+        }
+        for (option, line) in tone.options.iter_mut().zip(lines) {
+            option.line = line.to_string();
+        }
+    }
+    if value.get("samples").is_some() {
+        kit.samples = samples(assets, value, problems);
+    }
+    kit.fallback_voice = fallback_voice(value, problems);
+    kit.voices = voices(assets, value, &mut Vec::new(), problems);
+    kit.reference = reference(assets, value, problems);
+    kit.word = word(assets, value, problems);
+    kit
+}
+
 /// One character of a package, or why it is not one.
 fn character(package: &CharacterPackage, value: &Value, index: usize) -> Result<Character, Rejected> {
     let manifest = package;
@@ -309,12 +527,7 @@ fn character(package: &CharacterPackage, value: &Value, index: usize) -> Result<
     let description = text(value, "description")
         .or_else(|| manifest.description.clone())
         .map(|description| description.chars().take(500).collect());
-    let prompt = text(value, "prompt").unwrap_or_default();
-    if prompt.is_empty() {
-        problems.push(crate::tr!(services::no_prompt));
-    } else if prompt.chars().count() > MAX_PROMPT {
-        problems.push(crate::tr!(services::prompt_up_to, max = MAX_PROMPT));
-    }
+    let prompt = prompt(value, &mut problems);
     let gender = match text(value, "gender").as_deref() {
         None => None,
         Some("male") => Some(Gender::Male),
@@ -346,68 +559,37 @@ fn character(package: &CharacterPackage, value: &Value, index: usize) -> Result<
         },
     };
     let tones = tones(value.get("tones"), &mut problems);
-    let mut samples = Vec::new();
-    match value.get("samples") {
-        None => {}
-        Some(Value::Array(items)) if items.len() <= MAX_SAMPLES => {
-            for (index, item) in items.iter().enumerate() {
-                let what = format!("samples[{index}]");
-                match asset(&assets, item.get("file"), &what, &["opus", "ogg"], MAX_SAMPLE) {
-                    Ok(file) => samples.push(Sample {
-                        text: text(item, "text").unwrap_or_default().chars().take(200).collect(),
-                        file,
-                    }),
-                    Err(problem) => problems.push(problem),
-                }
-            }
-        }
-        Some(_) => problems.push(crate::tr!(services::samples_no_more, max = MAX_SAMPLES)),
-    }
-    let fallback_voice = text(value, "fallbackVoice");
-    if fallback_voice.as_deref().is_some_and(|voice| {
-        voice.len() > 100 || !voice.chars().all(|c| c.is_ascii_alphanumeric() || "-_./:".contains(c))
-    }) {
-        problems.push(crate::tr!(services::fallbackvoice_voice_card));
-    }
-    let mut voices = BTreeMap::new();
+    let samples = samples(&assets, value, &mut problems);
+    let fallback_voice = fallback_voice(value, &mut problems);
     let mut skipped = Vec::new();
-    match value.get("voices") {
-        None => {}
-        Some(Value::Object(by_engine)) => {
-            for (engine, snapshot) in by_engine {
-                if !KNOWN_ENGINES.contains(&engine.as_str()) {
-                    skipped.push(engine.clone());
-                    continue;
-                }
-                match asset(&assets, snapshot.get("file"), &format!("voices.{engine}"), &["pt"], MAX_SNAPSHOT) {
-                    Ok(file) => {
-                        voices.insert(engine.clone(), Snapshot { file, model: text(snapshot, "model") });
-                    }
-                    Err(problem) => problems.push(problem),
-                }
-            }
-        }
-        Some(_) => problems.push(crate::tr!(services::voices_snapshots_by)),
+    let voices = voices(&assets, value, &mut skipped, &mut problems);
+    let reference = reference(&assets, value, &mut problems);
+    let word = word(&assets, value, &mut problems);
+    let local_id = local.unwrap_or_default();
+    let texts: BTreeMap<String, Value> = package
+        .locales
+        .iter()
+        .filter_map(|(code, characters)| Some((code.clone(), characters.get(&local_id)?.clone())))
+        .collect();
+    let mut kits = BTreeMap::new();
+    for (code, value) in texts.iter().filter(|(_, value)| value.get("prompt").is_some()) {
+        let source = Kit {
+            prompt: prompt.clone(),
+            tones: tones.clone(),
+            samples: samples.clone(),
+            fallback_voice: None,
+            voices: BTreeMap::new(),
+            reference: None,
+            word: None,
+        };
+        let mut wrong = Vec::new();
+        let kit = kit(&assets, value, source, &mut wrong);
+        problems.extend(wrong.into_iter().map(|problem| format!("locales.{code}: {problem}")));
+        kits.insert(code.clone(), kit);
     }
-    let reference = match value.get("ref") {
-        None => None,
-        Some(reference) => {
-            let file = asset(&assets, reference.get("file"), "ref", &["wav"], MAX_REFERENCE);
-            match (file, text(reference, "text")) {
-                (Ok(file), Some(words)) => Some(Reference { file, text: words.chars().take(500).collect() }),
-                (Err(problem), _) => {
-                    problems.push(problem);
-                    None
-                }
-                (Ok(_), None) => {
-                    problems.push(crate::tr!(services::ref_text_is));
-                    None
-                }
-            }
-        }
-    };
     let voice_origin = text(value, "voiceOrigin");
-    let speaks = value.get("voices").is_some() || value.get("ref").is_some();
+    let brings = |value: &Value| value.get("voices").is_some() || value.get("ref").is_some();
+    let speaks = brings(value) || texts.values().any(brings);
     match voice_origin.as_deref() {
         // `unknown`: no one checked whose it is — only from an own source or by hand (docs/plans/custom-feeds.md); the
         // panel says so beside the character.
@@ -420,10 +602,9 @@ fn character(package: &CharacterPackage, value: &Value, index: usize) -> Result<
     if !problems.is_empty() {
         return Err(rejected(problems));
     }
-    let local_id = local.unwrap_or_default();
     Ok(Character {
         id,
-        local: local_id.clone(),
+        local: local_id,
         package: manifest.id.clone(),
         version: manifest.version.to_string(),
         license: manifest.license.clone(),
@@ -439,14 +620,12 @@ fn character(package: &CharacterPackage, value: &Value, index: usize) -> Result<
         voices,
         skipped,
         reference,
+        word,
         voice_origin,
         assets,
         source: package.source.clone(),
-        texts: package
-            .locales
-            .iter()
-            .filter_map(|(code, characters)| Some((code.clone(), characters.get(&local_id)?.clone())))
-            .collect(),
+        texts,
+        kits,
     })
 }
 
@@ -483,9 +662,9 @@ pub trait CharacterPackages: Send + Sync {
     fn preferences(&self) -> Vec<String> {
         Vec::new()
     }
-    /// `character` (`<package>:<character>`) answers from now on: its own word, at rest while another one listened,
-    /// listens again. One the person switched off stays off; without a word of its own the words stay as they are. The
-    /// word it is called by now, if any.
+    /// `character` (`<package>:<character>`, or a built-in one) answers from now on, and the word that wakes the home
+    /// follows it: its own one, else the home's (src/plugins/words.rs). A word the person switched off stays off. The
+    /// word it is called by now, if one of ours listens for it.
     fn word_follows<'a>(&'a self, _character: &'a str) -> futures::future::BoxFuture<'a, Option<String>> {
         Box::pin(std::future::ready(None))
     }

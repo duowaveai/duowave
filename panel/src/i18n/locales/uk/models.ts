@@ -140,7 +140,7 @@ const uk: PartialTranslation<typeof ru> = {
     voiceServerSilent: 'Голосовий сервер мовчить.',
     relayNote: 'Зараз режим «Колонка», і говорить голос колонки. Власний голос можна вибрати заздалегідь: він зазвучить, коли ви повернетеся в «Колонка + ваш ШІ» або «Ваш ШІ».',
     readyVoices: 'Готові голоси',
-    readyVoicesAbout: 'Silero і Piper',
+    readyVoicesAbout: 'Silero, Pokka, Supertonic, GigaEdge, Piper',
     readyVoicesNote: 'Рекомендовані й уже завантажені. Решта стоять у каталозі нижче.',
     moreVoicesHeader: (n: number) => `Ще голоси · ${n}`,
     language: 'Мова',

@@ -140,7 +140,7 @@ const words: PartialTranslation<typeof ru> = {
     voiceServerSilent: 'Le serveur de voix est silencieux.',
     relayNote: 'Le mode est « Enceinte » pour le moment, et la voix de l’enceinte parle. Vous pouvez choisir une voix propre à l’avance : elle sonnera quand vous reviendrez dans « Enceinte + votre IA » ou « Votre IA ».',
     readyVoices: 'Voix prêtes à l’emploi',
-    readyVoicesAbout: 'Silero et Piper',
+    readyVoicesAbout: 'Silero, Pokka, Supertonic, GigaEdge, Piper',
     readyVoicesNote: 'Recommandées et déjà téléchargées. Les autres sont dans le catalogue ci-dessous.',
     moreVoicesHeader: (n: number) => `Autres voix · ${n}`,
     language: 'Langue',

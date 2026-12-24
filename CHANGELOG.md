@@ -3,8 +3,25 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
-## Unreleased
+## 0.44.0 — 25.12.2026
 
+- **A character can speak several languages as itself.** Its package may now hold a personality, sample lines and a
+  voice for each language. Ask in English and it answers in English with its English personality and voice; ask in
+  Russian and it is its Russian self. A text you edited yourself is said as you wrote it, in any language.
+- **A character brings its own wake word.** The word now comes inside the character's package, for each language it
+  speaks. Choose such a character, and the home waits for its word; choose one without a word, and the home's own word
+  works again. One small program hears them all, so a character no longer needs an app of its own for that. The
+  character's page has a switch for its word: a word you switch off stays off, also when you choose the character again.
+- **A new home on a computer can be called by a word from the start.** Where the microphone is already allowed, "Call by
+  the word" stands on in the first steps, and one tap switches it off. Homes set up before stay as they are.
+- **A character without its own voice model sounds right in your language.** Where a device is too small for the voice of
+  a character, it speaks with a ready voice in the home's language, chosen for that character. Before, a home that
+  speaks English could hear a Russian one.
+- **"Update" on a character is one press.** A character from our catalog that answers in your home speaks in its new way as
+  soon as it is updated. Before, its page asked for a second press, and until then the old personality answered under the
+  new name. A text you edited stays yours, and the page shows what is new in the character's own.
+- **The catalog offers the characters that speak your language.** A character whose card was only translated into
+  English no longer stands among the English ones; it waits behind "Characters in other languages".
 - **The built-in agent on Linux.** The page "Agent" turns it on where the computer has KVM, on x64 and on ARM. As on a
   Mac, it works in a virtual machine of its own: it sees only the folders given to it, and the keys of your services
   stay outside. If the computer lacks something, the page says what to do.
@@ -19,6 +36,28 @@ What a gateway user can see, release by release. The format follows
   it goes on.
 - **Apps on a busy computer are not shown as failing.** "Connections" could say that the apps did not answer in time
   when the computer had a lot to do, though all of them worked.
+- **New Russian voices.** "Voice and hearing" offers Pokka Mini and GigaEdge, a female and a male voice each. Both speak
+  on the processor, without a graphics card. Pokka Mini answers fast and takes little RAM; GigaEdge reads numbers, dates
+  and English words by itself. Each brings only its own part and does not download PyTorch.
+- **Silero v5.6 in place of v5.** The same five voices with livelier questions and joy. An installed v5 keeps speaking
+  until you install the new one.
+- **VoXtream3 for your own voice and for characters.** A fourth model beside OmniVoice, CosyVoice 3 and VoxCPM 2. It
+  needs no graphics card and answers faster than the others. On a Mac it needs macOS 14. Pauses longer than half a second
+  are cut down to it.
+- **Which model to take for a voice.** VoXtream3 is now the recommended one. OmniVoice is marked "best quality, slower".
+  A model you already have stays.
+- **New Russian and English homes speak with Pokka Mini.** Its female voices take the places of Irina and Alba, who stay
+  where Pokka Mini cannot run: a Mac with an Intel processor, Windows on ARM. A home that already has a voice keeps it.
+- **Pokka Mini speaks English too.** Three voices: a female and a male American one, and a male British one.
+- **New Ukrainian voices.** "Voice and hearing" offers Supertonic 3, one female and three male voices. It speaks on the
+  processor, without a graphics card, and downloads about 450 MB with its own part.
+- **Characters speak with a ready voice of their own where their big one cannot.** A computer without the room for a big
+  model gets a voice picked for the character and the language of the home: Pokka Mini in Russian and English, Supertonic
+  in Ukrainian. A ready voice you already have goes first.
+- **The bar of a voice's download shows all of it.** It used to count the main file only.
+- **Opening the panel no longer changes your home's model.** Where the model of a Turbo or of your own server in the home
+  answered, the desk's first-steps card could find Ollama or LM Studio on the computer and make it the home's model by
+  itself. Now the panel looks for them only when you choose "Model on this computer".
 
 ## 0.43.0 — 24.12.2026
 

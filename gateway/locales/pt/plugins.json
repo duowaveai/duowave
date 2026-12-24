@@ -358,6 +358,7 @@
   "id_is_word": "“{id}” é um app {word}: ele é atualizado junto com o DuoWave e não pode ser removido.",
   "it_can_be": " Você pode desligá-lo ou fazer uma cópia própria.",
   "no_app_id": "Não existe o app {id}.",
+  "no_word_app": "Para chamar a casa com “{word}”, instale primeiro “Hey Deevi”.",
   "skills_tools_for": "Habilidades, ferramentas para o modelo, fontes de música e rádio dos apps instalados",
   "not_running": "não está em execução",
   "safe_mode_plugins": "modo seguro (PLUGINS_DISABLED)",

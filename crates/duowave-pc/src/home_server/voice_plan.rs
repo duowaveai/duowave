@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::characters::contributes::{Reference, Snapshot};
 use crate::characters::{Character, Gender};
-use crate::models::models_service::OWN_PREFIX;
+use crate::models::models_service::{PendingView, OWN_PREFIX};
 use crate::platform::http::ApiError;
 use crate::voice_lab::clone_engines::EngineId;
 use crate::voice_lab::jobs::{JobKind, JobRunState, JobState};
@@ -45,8 +45,11 @@ pub struct PlanRequest {
     pub title: Option<String>,
     #[serde(default)]
     pub gender: Option<String>,
+    /// The voice that stands in for its own, in the centre's `language` (an older centre names none: Russian).
     #[serde(default)]
     pub fallback_voice: Option<String>,
+    #[serde(default)]
+    pub language: Option<String>,
     /// The model the centre's owner chose: the plan's `chosen` when it can go here.
     #[serde(default)]
     pub engine: Option<String>,
@@ -73,6 +76,7 @@ pub struct EnginePlan {
     pub ram_fits: bool,
     pub device: Option<&'static str>,
     pub recommended: bool,
+    pub best_quality: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -213,10 +217,12 @@ fn character_of(characters: &Arc<crate::characters::CharactersService>, request:
         voices,
         skipped: Vec::new(),
         reference: request.reference.then(|| Reference { file: String::new(), text: String::new() }),
+        word: None,
         voice_origin: None,
         assets: PathBuf::new(),
-        source: String::new(),
+        source: request.language.clone().unwrap_or_else(|| crate::locale::SOURCE.into()),
         texts: Default::default(),
+        kits: Default::default(),
     }
 }
 
@@ -276,6 +282,7 @@ pub async fn plan(
             ram_fits: free_ram >= card.need_mb.serve,
             device: card.device.map(|device| device.as_str()),
             recommended: card.recommended,
+            best_quality: card.best_quality,
             id,
         });
     }
@@ -323,7 +330,7 @@ pub async fn waiting(
     // «Дмитрий: ставлю модель голоса» said nothing of Рик, nor why a second voice) — then whose and why.
     let backup = match character {
         Some(_) => None,
-        None => backup_of(characters, &pending.model_id).await,
+        None => backup_of(characters, &pending).await,
     };
     let title = character
         .as_ref()
@@ -353,12 +360,14 @@ pub async fn waiting(
 /// computer (its plan's reason: «На Windows нужна видеокарта NVIDIA.»).
 async fn backup_of(
     characters: &crate::characters::CharactersService,
-    card: &str,
+    pending: &PendingView,
 ) -> Option<(Character, Option<String>)> {
     let character = characters.active_id().and_then(|id| characters.character(&id))?;
     let here = characters.voice_here(&character).await?;
     let fallback = here.fallback.as_ref()?;
-    (fallback.card_id == card).then(|| (character, here.reason.clone()))
+    // The fallback is a card, or one voice of a card with several.
+    let it = fallback.card_id == pending.model_id || Some(&fallback.card_id) == pending.voice_id.as_ref();
+    it.then(|| (character, here.reason.clone()))
 }
 
 /// The owner's answer to the waiting voice: `anyway` — switch it on although memory is tight, `retry` — what it waited
@@ -474,10 +483,12 @@ mod tests {
             voices: Default::default(),
             skipped: Vec::new(),
             reference: None,
+            word: None,
             voice_origin: None,
             assets: PathBuf::new(),
             source: String::new(),
             texts: Default::default(),
+            kits: Default::default(),
         }
     }
 

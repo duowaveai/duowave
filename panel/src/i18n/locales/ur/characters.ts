@@ -80,7 +80,7 @@ const ur: PartialTranslation<typeof ru> = {
     voiceInstalling: 'اس کی اپنی آواز انسٹال ہو رہی ہے',
     voiceUnsupported: 'اس کی اپنی آواز یہاں نہیں چلے گی',
     voiceNone: 'اپنی آواز نہیں ہے',
-    voiceNoneSub: 'وہ آواز بولتی ہے جو ”آواز اور سننا“ کے صفحے پر منتخب ہوئی ہے۔',
+    voiceNoneSub: 'وہ آواز بولتی ہے جو ”کردار اور آواز“ کے صفحے پر منتخب ہوئی ہے۔',
     voiceFallbackSimilar: (title: string) => `ابھی ایک ملتی جلتی آواز بول رہی ہے، ”${title}”۔`,
     voiceFallbackReserve: 'ابھی متبادل آواز بول رہی ہے۔',
 

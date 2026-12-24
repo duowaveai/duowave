@@ -17,6 +17,10 @@ FRAME_S = 0.02
 JOIN_GAP_S = 0.25
 #: Speech runs shorter than this are clicks and breaths.
 MIN_RUN_S = 0.3
+#: The longest pause left inside a phrase: an ordinary stop at a full stop stays, a gap does not.
+LONGEST_PAUSE_S = 0.5
+#: Quieter than the phrase's loud frames by this much is a pause.
+PAUSE_BELOW_DB = 32.0
 
 
 def read_wav(path: str | Path) -> tuple[np.ndarray, int]:
@@ -67,6 +71,32 @@ def frame_db(samples: np.ndarray, rate: int) -> np.ndarray:
     frames = samples[: count * size].reshape(count, size)
     rms = np.sqrt(np.mean(frames * frames, axis=1)) + 1e-9
     return 20.0 * np.log10(rms)
+
+
+def shorten_pauses(samples: np.ndarray, rate: int, longest: float = LONGEST_PAUSE_S) -> np.ndarray:
+    """Pauses inside the speech longer than `longest` cut down to it from their middle, with a 10 ms crossfade; the
+    silence before the first word and after the last one stays as it is."""
+    db = frame_db(samples, rate)
+    if db.size == 0:
+        return samples
+    size = max(1, int(rate * FRAME_S))
+    loud = np.flatnonzero(db >= float(np.percentile(db, 95)) - PAUSE_BELOW_DB)
+    keep, fade = int(longest * rate), int(0.01 * rate)
+    ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
+    pieces: list[np.ndarray] = []
+    rest = samples
+    # From the end, so the places before stay where they are.
+    for before, after in zip(loud[-2::-1], loud[:0:-1]):
+        start, end = (int(before) + 1) * size, int(after) * size
+        if end - start <= keep:
+            continue
+        left, right = start + keep // 2, end - (keep - keep // 2)
+        blend = min(fade, end - right)
+        tail = rest[right:].copy()
+        tail[:blend] = tail[:blend] * ramp[:blend] + samples[left : left + blend] * (1.0 - ramp[:blend])
+        pieces.append(tail)
+        rest = rest[:left]
+    return np.concatenate([rest, *reversed(pieces)]) if pieces else samples
 
 
 @dataclass

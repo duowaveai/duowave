@@ -17,7 +17,7 @@ import { usePanel } from '../../shell/context';
 import { useMediaUrl } from '../../ui/media';
 import { useNeedsFlow } from '../../ui/needs';
 import { installProgress, onInstallProgress, openInstallPage, showInstall } from '../../magicplace/install-state';
-import { goesHere, recommendedHere, shownAlone } from '../../magicplace/filters';
+import { goesHere, recommendedHere, shownAlone, speaksHere } from '../../magicplace/filters';
 import { canManage, isBlocked, isInstalled, useCatalog } from '../catalog';
 import { linkActive, linkNow, moveNow, useSpeakerLink } from './speaker';
 import { useOnboarding, useStepNav } from './nav';
@@ -435,6 +435,7 @@ export function CharacterStep() {
             canManage(entry.kind) &&
             goesHere(entry) &&
             shownAlone(entry) &&
+            speaksHere(entry) &&
             !entry.unlisted &&
             !isBlocked(entry) &&
             !isInstalled(entry) &&

@@ -80,7 +80,7 @@ const de: PartialTranslation<typeof ru> = {
     voiceInstalling: 'Die eigene Stimme wird installiert',
     voiceUnsupported: 'Die eigene Stimme funktioniert hier nicht',
     voiceNone: 'Keine eigene Stimme',
-    voiceNoneSub: 'Die auf der Seite „Stimme und Hören“ gewählte Stimme spricht.',
+    voiceNoneSub: 'Die auf der Seite „Charakter und Stimme“ gewählte Stimme spricht.',
     voiceFallbackSimilar: (title: string) => `Vorerst spricht eine ähnliche Stimme, „${title}“.`,
     voiceFallbackReserve: 'Vorerst spricht eine Ersatzstimme.',
 

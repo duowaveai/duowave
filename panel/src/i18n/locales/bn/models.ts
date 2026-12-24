@@ -140,7 +140,7 @@ const bn: PartialTranslation<typeof ru> = {
     voiceServerSilent: 'ভয়েস সার্ভার চুপ।',
     relayNote: 'এখন মোড “স্পিকার”, আর স্পিকারের ভয়েস বলছে। নিজের ভয়েস আগেই বেছে রাখতে পারেন: “স্পিকার + আপনার AI” বা “আপনার AI”-তে ফিরলে সেটা শোনা যাবে।',
     readyVoices: 'তৈরি ভয়েস',
-    readyVoicesAbout: 'Silero ও Piper',
+    readyVoicesAbout: 'Silero, Pokka, Supertonic, GigaEdge, Piper',
     readyVoicesNote: 'সুপারিশকৃত আর আগেই ডাউনলোড করা। বাকিগুলো নিচের ক্যাটালগে আছে।',
     moreVoicesHeader: (n: number) => `আরও ভয়েস · ${n}`,
     language: 'ভাষা',

@@ -358,6 +358,7 @@
   "id_is_word": "“{id}” adalah aplikasi {word}: diperbarui bersama DuoWave dan tidak bisa dihapus.",
   "it_can_be": " Aplikasi ini bisa dimatikan atau disalin sebagai milik Anda.",
   "no_app_id": "Tidak ada aplikasi {id}.",
+  "no_word_app": "Untuk memanggil rumah dengan “{word}”, instal “Hey Deevi” dulu.",
   "skills_tools_for": "Keahlian, alat untuk model, sumber musik dan radio dari aplikasi yang terpasang",
   "not_running": "tidak berjalan",
   "safe_mode_plugins": "mode aman (PLUGINS_DISABLED)",

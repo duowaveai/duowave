@@ -140,7 +140,7 @@ const tl: PartialTranslation<typeof ru> = {
     voiceServerSilent: 'Walang sagot ang voice server.',
     relayNote: '“Speaker” ang mode ngayon, at boses ng Speaker ang nagsasalita. Maaari mong piliin nang maaga ang sariling boses: tumutunog ito kapag bumalik ka sa “Speaker + your AI” o “Your AI”.',
     readyVoices: 'Handa nang mga boses',
-    readyVoicesAbout: 'Silero at Piper',
+    readyVoicesAbout: 'Silero, Pokka, Supertonic, GigaEdge, Piper',
     readyVoicesNote: 'Inirerekomenda at na-download na. Ang iba ay nasa catalog sa ibaba.',
     moreVoicesHeader: (n: number) => `Mga boses pa · ${n}`,
     language: 'Wika',

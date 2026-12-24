@@ -358,6 +358,7 @@
   "id_is_word": "“{id}” là ứng dụng {word}: nó được cập nhật cùng DuoWave và không thể gỡ.",
   "it_can_be": " Bạn có thể tắt nó hoặc tạo bản sao riêng.",
   "no_app_id": "Không có ứng dụng {id}.",
+  "no_word_app": "Để gọi ngôi nhà bằng “{word}”, trước tiên hãy cài “Hey Deevi”.",
   "skills_tools_for": "Kỹ năng, công cụ cho Mô hình, nguồn nhạc và radio từ các ứng dụng đã cài",
   "not_running": "không chạy",
   "safe_mode_plugins": "chế độ an toàn (PLUGINS_DISABLED)",

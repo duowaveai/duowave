@@ -7,7 +7,8 @@
 //!
 //! A character's text is its prompt with a line for each tone's position; the gateway adds the line about the word
 //! that wakes the station and the rules of speech (src/dialog/system_prompt.rs). What it said when chosen is kept with
-//! the choice: an owner's edit is never lost, and a newer text of its package is told, never applied unasked.
+//! the choice: an owner's edit is never lost, and a newer text of its package is told, never applied unasked. An update
+//! a person asks for is the asking, for a package of the catalog's own whose words nobody changed (`renew`).
 //!
 //! Its voice is the computer's (`voices.rs`, the `pc` build): its package's snapshots laid out in the voice lab at
 //! install, taken again from its reference when the engine's weights are other ones, and switched on through the
@@ -180,14 +181,14 @@ pub struct ChosenVoice {
 pub struct ChooseAnswer {
     pub character: CharacterView,
     pub voice: ChosenVoice,
-    /// The word this character is called by now, when its own one listens.
+    /// The word this character is called by now, when one of ours listens for it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub word: Option<String>,
 }
 
 /// What a choice asks: the tones' positions, and for the voice — whether to touch it at all (`voice`), download its
-/// engine (`install`), start it on tight memory (`anyway`). `word: false` leaves the words that wake the home as they
-/// are; otherwise the character's own one follows it (`CharacterPackages::word_follows`).
+/// engine (`install`), start it on tight memory (`anyway`). `word: false` leaves the word that wakes the home as it
+/// is; otherwise it follows the character (`CharacterPackages::word_follows`).
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 pub struct ChooseBody {
     #[serde(default)]
@@ -256,13 +257,15 @@ impl CharactersService {
         let service = Arc::new(CharactersService {
             db,
             events,
-            personas,
+            personas: personas.clone(),
             host,
             known: RwLock::new(Vec::new()),
             voices: std::sync::OnceLock::new(),
             tasks: Mutex::new(Vec::new()),
         });
         service.sync();
+        let me = Arc::downgrade(&service);
+        personas.link_packages(Box::new(move |id, tones| Some(persona_of(&me.upgrade()?.character(id)?, tones))));
         service
     }
 
@@ -471,7 +474,7 @@ impl CharactersService {
         if let Some(voices) = self.voices() {
             return voices.plan(character).await;
         }
-        station_voice(character)
+        station_voice(character, &self.personas.home_language())
     }
 
     async fn view_of(&self, character: &Character) -> CharacterView {
@@ -556,10 +559,17 @@ impl CharactersService {
         };
         let (update, tones) = match (view.active_preset.as_deref(), &chosen) {
             (Some(id), Some(chosen)) if is_package_character(id) => match self.character(id) {
-                Some(character) => (
-                    newer(chosen.base.as_ref(), character.text(chosen.tones.as_ref())),
-                    character.positions(chosen.tones.as_ref()),
-                ),
+                Some(character) => {
+                    let now = persona_of(&character, chosen.tones.as_ref());
+                    // Another of its languages changed or came: news too, for one who speaks as given.
+                    let kits = !edited && chosen.kits != now.kits;
+                    let news = kits || (chosen.base.is_some() && chosen.base != now.base);
+                    let update = match news {
+                        true => Value::String(now.text_in(&self.host.preferences()).to_string()),
+                        false => Value::Bool(false),
+                    };
+                    (update, now.tones.unwrap_or_default())
+                }
                 None => (Value::Bool(false), chosen.tones.clone().unwrap_or_default()),
             },
             (Some(ALICE), Some(chosen)) => {
@@ -592,8 +602,8 @@ impl CharactersService {
 
     /// The character from the next answer on — at once — and its voice: switched on when it is here; what it needs
     /// when its engine is not (`install` downloads it and switches it on then); the fallback voice where it cannot
-    /// be. Its own word listens again if another one had put it to rest. `voice_allowed`: the caller may change the
-    /// voice (`models.manage`).
+    /// be. The word that wakes the home follows it: its own one, else the home's. `voice_allowed`: the caller may
+    /// change the voice (`models.manage`).
     pub async fn choose(
         &self,
         id: &str,
@@ -629,14 +639,26 @@ impl CharactersService {
             // Her voice is the one chosen: only the text and the positions change.
             let positions = alice_positions(body.tones.as_ref());
             let text = alice_text(Some(&positions));
-            Persona { preset_id: Some(card.id.clone()), text: text.clone(), base: Some(text), tones: Some(positions) }
+            Persona {
+                preset_id: Some(card.id.clone()),
+                text: text.clone(),
+                base: Some(text),
+                tones: Some(positions),
+                ..Persona::default()
+            }
         } else {
-            Persona { preset_id: Some(card.id.clone()), text: card.text.clone(), base: Some(card.text), tones: None }
+            Persona {
+                preset_id: Some(card.id.clone()),
+                text: card.text.clone(),
+                base: Some(card.text),
+                ..Persona::default()
+            }
         };
         self.personas.choose(persona, actor)?;
+        let word = if body.word == Some(false) { None } else { self.host.word_follows(id).await };
         let character = self.builtin_views().into_iter().find(|view| view.id == id).unwrap_or_else(|| unreachable!());
         let voice = ChosenVoice { state: VoiceState::None, needs: None, pending: None };
-        Ok(ChooseAnswer { character, voice, word: None })
+        Ok(ChooseAnswer { character, voice, word })
     }
 
     /// A character's words as a room's «Кто отвечает здесь» keeps them (docs/plans/home-and-devices.md, «Комнаты»):
@@ -658,9 +680,31 @@ impl CharactersService {
                 text: text.clone(),
                 base: Some(text),
                 tones: Some(positions),
+                ..Persona::default()
             });
         }
-        Ok(Persona { preset_id: Some(card.id.clone()), text: card.text.clone(), base: Some(card.text), tones: None })
+        Ok(Persona {
+            preset_id: Some(card.id.clone()),
+            text: card.text.clone(),
+            base: Some(card.text),
+            ..Persona::default()
+        })
+    }
+
+    /// A person pressed «Обновить» at a package of the catalog's own, and its new version is here: a character of it that
+    /// answers in the words the package gave says the new ones, in the positions it had — in the home, and in the rooms
+    /// that chose it. Its voice stays. Words a person changed are theirs: the panel tells of the new ones
+    /// (`active.update`) and gives them for a press, as it does for a package nobody checked.
+    pub fn renew(&self, package: &str, actor: Option<Actor>) -> Result<(), ApiError> {
+        self.sync();
+        self.personas.renew(
+            |persona| {
+                let character = self.character(persona.preset_id.as_deref()?)?;
+                let as_given = persona.base.as_ref() == Some(&persona.text);
+                (character.package == package && as_given).then(|| persona_of(&character, persona.tones.as_ref()))
+            },
+            actor,
+        )
     }
 
     /// The voice as it is, untouched: what the character's would need.
@@ -695,7 +739,15 @@ impl CharactersService {
 fn persona_of(character: &Character, tones: Option<&BTreeMap<String, usize>>) -> Persona {
     let positions = character.positions(tones);
     let text = character.text(Some(&positions));
-    Persona { preset_id: Some(character.id.clone()), text: text.clone(), base: Some(text), tones: Some(positions) }
+    let kits = character.kit_texts(Some(&positions));
+    Persona {
+        preset_id: Some(character.id.clone()),
+        text: text.clone(),
+        base: Some(text),
+        tones: Some(positions),
+        language: kits.is_some().then(|| character.source.clone()),
+        kits,
+    }
 }
 
 /// An activator's word called its character (src/activator, `WordCharacter`): one character lives in the house today,
@@ -728,13 +780,13 @@ impl crate::ear::word::WordCharacter for CharactersService {
     }
 }
 
-/// Without the voice lab (the station's build): a character's own voice is the computer's; the fallback speaks.
-fn station_voice(character: &Character) -> VoiceView {
+/// Without the voice lab (the station's build): a character's own voice is the computer's; the fallback speaks, in a
+/// home of this language.
+fn station_voice(character: &Character, home: &str) -> VoiceView {
     if !character.speaks() && character.fallback_voice.is_none() {
         return VoiceView::none();
     }
-    let card =
-        character.fallback_voice.clone().or_else(|| fallback_cards(character.gender).first().map(|id| id.to_string()));
+    let card = character.fallbacks(home).first().map(|card| card.to_string());
     VoiceView {
         state: VoiceState::Fallback,
         fallback: card.map(|card| FallbackView { title: card.clone(), card_id: card, installed: false }),
@@ -743,12 +795,26 @@ fn station_voice(character: &Character) -> VoiceView {
     }
 }
 
-/// Voices like the character's, when its own fallback is not on this gateway: by its gender.
+/// Voices like the character's, when its own fallback is not on this gateway: by its gender, the usual one first (Pokka
+/// Mini, the owner's choice 25.12); one already here goes before one to download. They speak Russian.
 pub fn fallback_cards(gender: Option<Gender>) -> &'static [&'static str] {
     match gender {
-        Some(Gender::Male) => &["piper-denis", "piper-dmitri", "piper-ruslan"],
-        Some(Gender::Female) => &["piper-irina"],
+        Some(Gender::Male) => &["pokka-mini/ru", "piper-denis", "piper-dmitri", "piper-ruslan"],
+        Some(Gender::Female) => &["pokka-mini/ru-f", "piper-irina"],
         Some(Gender::Any) | None => &[],
+    }
+}
+
+/// The voices for a home of this language whose computer has no build for the voice its character names (Pokka and
+/// Supertonic: a Mac on Intel, Windows on ARM, a server in Docker): Piper's, by the character's gender. The Russian
+/// ones are among [`fallback_cards`].
+pub fn fallback_elsewhere(home: &str, gender: Option<Gender>) -> Option<&'static str> {
+    match (home, gender) {
+        ("en", Some(Gender::Male)) => Some("piper-en_US-norman-medium"),
+        ("en", Some(Gender::Female)) => Some("piper-en_GB-alba-medium"),
+        ("uk", Some(Gender::Male)) => Some("piper-uk_UA-mykyta-high"),
+        ("uk", Some(Gender::Female)) => Some("piper-uk_UA-tetiana-high"),
+        _ => None,
     }
 }
 

@@ -47,8 +47,9 @@ export function hearingWhy(model: string): keyof typeof tr.onbHub.mind.why | nul
     return null;
 }
 
-/** Why this voice: a Piper voice of the language, or Alba where the language has none. */
+/** Why this voice: a voice of the language (Piper, Pokka), or Alba where the language has none. */
 export function voiceWhy(card: Pick<TtsCard, 'engine' | 'id' | 'title'>, lang: string): keyof typeof tr.onbHub.mind.why | null {
+    if (card.engine === 'pokka') return 'piper';
     if (card.engine !== 'piper') return null;
     if (/alba/i.test(`${card.id} ${card.title}`) && lang !== 'en') return 'alba';
     return 'piper';
@@ -542,7 +543,7 @@ function VoiceList({ view, variants, onDone }: { view: VariantsView; variants: V
     }, []);
     const here = view.voice.side !== 'cloud';
     const pick = async (modelId: string, voiceId: string) => {
-        setBusy(modelId);
+        setBusy(voiceId);
         setProblem(null);
         try {
             if (!here) variants.set(await api.setVariant({ voice: 'here' }));
@@ -604,7 +605,7 @@ function VoiceList({ view, variants, onDone }: { view: VariantsView; variants: V
                         <b>{chip.title}</b>
                         {!chip.installed && <span class="k-sub">{s.voiceDownload}</span>}
                     </span>
-                    {busy === chip.modelId ? <span class="k-spinner" aria-hidden="true" /> : on && <KCheck size={16} />}
+                    {busy === chip.voiceId ? <span class="k-spinner" aria-hidden="true" /> : on && <KCheck size={16} />}
                 </button>
             </div>
         );

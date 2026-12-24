@@ -93,6 +93,9 @@ pub struct TtsLoaded {
     /// The Piper voices by their files' stems, when the server names them (short names repeat across qualities).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub piper_files: Option<Vec<String>>,
+    /// The other engines it speaks with now: `pokka`, `gigaedge`, `supertonic`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub others: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -259,6 +262,11 @@ fn tts_loaded_of(loaded: Option<&Value>) -> TtsLoaded {
         silero_file: field("silero").and_then(Value::as_str).map(str::to_string),
         piper: strings(field("piper")).unwrap_or_default(),
         piper_files: strings(field("piperFiles")),
+        others: ["pokka", "gigaedge", "supertonic"]
+            .into_iter()
+            .filter(|name| field(name).is_some())
+            .map(str::to_string)
+            .collect(),
     }
 }
 
@@ -871,6 +879,7 @@ mod tests {
                     silero_file: Some("v5_ru.pt".into()),
                     piper: vec!["denis".into()],
                     piper_files: Some(vec!["ru_RU-denis-medium".into()]),
+                    others: Vec::new(),
                 },
                 features: vec!["rescan".into()],
             }
@@ -1003,6 +1012,7 @@ mod tests {
                 silero_file: None,
                 piper: vec!["denis".into()],
                 piper_files: Some(vec!["ru_RU-denis-medium".into()]),
+                others: Vec::new(),
             })
         );
         servers.restart(ServerName::Tts, None).await.unwrap();

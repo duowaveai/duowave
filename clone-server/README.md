@@ -5,18 +5,19 @@ the station. There is no training: the models are zero-shot. 5–8 seconds of cl
 (`voice.pt`) that the model repeats on any phrase. The recordings are kept with the voice, so it can be fine-tuned on
 them later.
 
-Three models. The code of all three is Apache-2.0, but the weights decide what is allowed: OmniVoice's are
-CC BY-NC 4.0 (fine at home, not for money); CosyVoice 3's model page says "for academic purposes only"; VoxCPM 2 is
-Apache-2.0 throughout, code and weights. On a Mac's GPU VoxCPM runs in float32 (in half precision it glitches, the
+Four models. The code is Apache-2.0 (VoXtream3: MIT), but the weights decide what is allowed: OmniVoice's and
+VoXtream3's are CC BY-NC 4.0 (fine at home, not for money); CosyVoice 3's model page says "for academic purposes only";
+VoxCPM 2 is Apache-2.0 throughout, code and weights. On a Mac's GPU VoxCPM runs in float32 (in half precision it glitches, the
 authors chose so), so it takes twice the memory of OmniVoice.
 
-| | OmniVoice (k2-fsa) | CosyVoice 3 (FunAudioLLM) | VoxCPM 2 (OpenBMB) |
-|---|---|---|---|
-| Mac, Apple Silicon | GPU (MPS) | CPU | GPU (MPS, float32) |
-| Linux + NVIDIA | CUDA | CUDA | CUDA |
-| Linux without NVIDIA | CPU, slow | CPU, slow | CPU, slow |
-| Windows + NVIDIA | CUDA | no | CUDA |
-| Windows without NVIDIA, Intel Mac, gateway in Docker | no | no | no |
+| | OmniVoice (k2-fsa) | CosyVoice 3 (FunAudioLLM) | VoxCPM 2 (OpenBMB) | VoXtream3 (herimor) |
+|---|---|---|---|---|
+| Mac, Apple Silicon | GPU (MPS) | CPU | GPU (MPS, float32) | CPU, faster than speech |
+| Linux + NVIDIA | CUDA | CUDA | CUDA | CUDA |
+| Linux without NVIDIA | CPU, slow | CPU, slow | CPU, slow | CPU |
+| Windows + NVIDIA | CUDA | no | CUDA | CUDA |
+| Windows without NVIDIA | no | no | no | CPU |
+| Intel Mac, gateway in Docker | no | no | no | no |
 
 The gateway works out what runs where by itself: OS, CPU, RAM, disk, `nvidia-smi`, Docker
 (`gateway/src/voice_lab/platform.rs`).
@@ -25,14 +26,15 @@ The gateway works out what runs where by itself: OS, CPU, RAM, disk, `nvidia-smi
 
 - `runtime/<engine>/` — the model's environment: `env` (its own Python and torch: the models need different torch
   versions, and one process holds only one) and `hf-cache` with the weights; CosyVoice also has `repo` (commit
-  074ca6dc), `pretrained` and `wetext-mirror`. Installed with a button in the panel through `uv`
-  (`gateway/src/voice_lab/engine_installer.rs`), versions in `requirements/`. If a ready test bench
+  074ca6dc), `pretrained` and `wetext-mirror`, VoXtream3 `espeak` (espeak-ng's data by a short path) and
+  `cache`. Installed with a button in the panel through `uv` (`gateway/src/voice_lab/engine_installer.rs`), versions in `requirements/`. If a ready test bench
   `../self-voice-tests` is next to it, its environment is copied (on a Mac that is an APFS clone and takes no space).
 - `imprint.py` — the one-off "take an imprint" job: the best 5–8 s stretch of speech → `ref.wav`; the words from our
   recognition; `voice.pt`; three trial phrases; `meta.json`. Progress goes to stdout as JSON lines.
 - `server.py` — synthesis with one model's voices, the same OpenAI-compatible API as `tts-server`:
   `POST /v1/audio/speech {"model", "voice": "<id>", "input"}` → WAV 24 kHz (VoxCPM: 48 kHz, the gateway converts it);
-  `GET /health` (with the server's memory). Ports: omnivoice 8093, cosyvoice3 8094, voxcpm 8095. The gateway starts and
+  `GET /health` (with the server's memory). Ports: omnivoice 8093, cosyvoice3 8094, voxcpm 8095,
+  voxtream3 8096. The gateway starts and
   stops it; it runs only while a custom voice of this model is selected.
 - `voicelab/` — shared code: WAV and picking the sample (`audio.py`), the models (`engines.py`), memory (`limits.py`).
 
@@ -77,6 +79,7 @@ Measurements on an M4 Max (06.11.2026, the test bench's recording, three trial p
 | CosyVoice 3, loading on CPU | — | > 6.5 GB | — |
 | VoxCPM, imprint on CPU (bf16; loading passes through a float32 copy) | — | peak 11.9, working 7.5 GB | 9.4 |
 | VoxCPM, server on MPS (float32, 48 kHz) | start ~75 s | 11.8, peak 14.3 GB | 1.3 |
+| VoXtream3, server on CPU, 8 threads (24.12.2026, five voices) | start 16 s | 6.0 GB | 0.21–0.36 |
 | OmniVoice, install "from scratch" with the button (empty uv cache, no test bench) | 1 min 46 s | — | — |
 
 An install from scratch downloads about 1 GB of packages and 3 GB of weights (`k2-fsa/OmniVoice` @ c5fdb5cc, 13 files);

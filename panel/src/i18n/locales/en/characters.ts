@@ -80,7 +80,7 @@ const en: Translation<typeof ru> = {
     voiceInstalling: 'Its own voice is installing',
     voiceUnsupported: 'Its own voice won’t work here',
     voiceNone: 'No voice of its own',
-    voiceNoneSub: 'The voice chosen on the page “Voice and hearing” speaks.',
+    voiceNoneSub: 'The voice chosen on the page “Character and voice” speaks.',
     voiceFallbackSimilar: (title: string) => `For now a similar voice speaks, “${title}”.`,
     voiceFallbackReserve: 'For now a spare voice speaks.',
 

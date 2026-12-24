@@ -358,6 +358,7 @@
   "id_is_word": "Ang “{id}” ay {word} app: kasama ng DuoWave ito nauupdate at hindi matatanggal.",
   "it_can_be": " Pwede itong i-off o gumawa ng sariling kopya.",
   "no_app_id": "Walang app na {id}.",
+  "no_word_app": "Para tawagin ang Home gamit ang “{word}”, i-install muna ang “Hey Deevi”.",
   "skills_tools_for": "Mga Kakayahan, tools para sa Model, sources ng musika at radyo mula sa naka-install na apps",
   "not_running": "hindi tumatakbo",
   "safe_mode_plugins": "safe mode (PLUGINS_DISABLED)",

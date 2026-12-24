@@ -419,6 +419,13 @@ pub trait HostServices: Send + Sync {
         let _ = caller;
         Err(crate::tr!(services::only_hub_on))
     }
+    /// What the app `caller` listens for (`system/activator` → `words`, words.rs): `{own, words: [{id, title,
+    /// model}]}` — the words of its own, or the one a character's package brings. Asked once, at its start: with
+    /// another word the app is started anew.
+    fn words(&self, caller: &str) -> Value {
+        let _ = caller;
+        json!({ "own": true, "words": [] })
+    }
     /// The app `caller` heard a word of its own (`system/activator` → `wake`, src/activator): the station is woken as
     /// by its button, its request starting with the sound before the word — `{started, reason?}`.
     fn wake(&self, caller: &str, input: Value) -> BoxFuture<'static, Result<Value, String>> {

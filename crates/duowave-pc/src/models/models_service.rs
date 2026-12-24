@@ -22,7 +22,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::catalog_db::{AsrModelRecord, CatalogDb, VoiceEntry, VoiceModelRecord};
 use super::model_files::{safe_name, ModelFiles, Progress, Removed};
-use super::model_servers::{ModelServers, ModelServersOptions, ServerName, TtsLoaded, HEALTH};
+use super::model_servers::{ModelServers, ModelServersOptions, ServerName, TtsLoaded, TtsStatus, HEALTH};
 use crate::config::{Config, TtsProvider, UniproxyMode};
 use crate::core::events::{Actor, EventBus, GatewayEvent};
 use crate::platform::http::ApiError;
@@ -40,6 +40,9 @@ use crate::utils::time::now_iso;
 
 const SILERO: &str = "silero";
 const PIPER: &str = "piper";
+const POKKA: &str = "pokka";
+const GIGAEDGE: &str = "gigaedge";
+const SUPERTONIC: &str = "supertonic";
 
 /// An own voice's card id: `own:<voice id>`.
 pub const OWN_PREFIX: &str = "own:";
@@ -98,6 +101,30 @@ struct ShowcaseTts {
     url: Option<String>,
     file: Option<String>,
     voice: Option<String>,
+    /// The voices a model of several keeps inside (Pokka, GigaEdge, Supertonic), with their names for people.
+    #[serde(default)]
+    voices: Vec<VoiceEntry>,
+    /// The files the model needs beside its own, by the folder they come from.
+    #[serde(default)]
+    beside: Vec<Beside>,
+    /// The model that takes this one's place in the list: this one is shown only where it is installed.
+    successor: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct Beside {
+    base: String,
+    paths: Vec<String>,
+}
+
+/// The files a showcase model needs beside its own: `(path in its folder, URL)`.
+fn beside_of(id: &str) -> Vec<(String, String)> {
+    let entry = SHOWCASE.tts.iter().find(|entry| entry.id == id);
+    entry
+        .into_iter()
+        .flat_map(|entry| &entry.beside)
+        .flat_map(|from| from.paths.iter().map(|path| (path.clone(), format!("{}{path}", from.base))))
+        .collect()
 }
 
 static SHOWCASE: LazyLock<Showcase> =
@@ -160,14 +187,15 @@ pub trait Voice: Send + Sync {
 /// The voice a computer speaks with in its household's language until its person picks one
 /// (docs/plans/onboarding-computer.md, part E, owner decision 11; docs/plans/simpler-hub.md, 6c): Piper, for its light
 /// kit — a medium voice of the language and its country (60–100 MB, on the processor), the same on every computer.
-/// Russian Ирина and English Alba by the owner's word; Ukrainian Тетяна in high quality (109 MB). A language with no
-/// Piper voice speaks with Alba ([`FALLBACK_VOICE`]; today Filipino). The registry's ids
-/// (`piper-<locale>-<name>-<quality>`, rhasspy/piper-voices voices.json); Russian's is the showcase's card. The owner
+/// Russian and English speak with Pokka Mini's female voices by the owner's word (25.12), and where Pokka has no build
+/// with Ирина and Alba ([`default_voice_where`]); Ukrainian Тетяна in high quality (109 MB). A language with no Piper
+/// voice speaks with Alba ([`FALLBACK_VOICE`]; today Filipino). The registry's ids
+/// (`piper-<locale>-<name>-<quality>`, rhasspy/piper-voices voices.json); Pokka is the showcase's card. The owner
 /// listens to the others before the release: this is where they change. A home that has its voice keeps it
 /// (`default_voice`): the table is read only when a computer has none yet.
 pub const DEFAULT_VOICES: &[(&str, &str, &str)] = &[
-    ("ru", "piper-irina", "ru_RU-irina-medium"),
-    ("en", "piper-en_GB-alba-medium", "en_GB-alba-medium"),
+    ("ru", "pokka-mini", "ru-f"),
+    ("en", "pokka-mini", "en-us-f"),
     ("uk", "piper-uk_UA-tetiana-high", "uk_UA-tetiana-high"),
     ("de", "piper-de_DE-thorsten-medium", "de_DE-thorsten-medium"),
     ("es", "piper-es_ES-davefx-medium", "es_ES-davefx-medium"),
@@ -182,15 +210,37 @@ pub const DEFAULT_VOICES: &[(&str, &str, &str)] = &[
     ("vi", "piper-vi_VN-vais1000-medium", "vi_VN-vais1000-medium"),
 ];
 
-/// The voice of a language that has no Piper voice of its own: Alba (en_GB).
+/// The voice of a language that has no Piper voice of its own, and English where Pokka has no build: Alba (en_GB).
 pub const FALLBACK_VOICE: (&str, &str) = ("piper-en_GB-alba-medium", "en_GB-alba-medium");
+
+/// The Russian voice where Pokka has no build (a Mac on Intel, Windows on ARM): Irina.
+pub const RUSSIAN_ELSEWHERE: (&str, &str) = ("piper-irina", "ru_RU-irina-medium");
 
 /// A household language's default voice (model id, voice): its own from [`DEFAULT_VOICES`], else Alba.
 pub fn default_voice_for(language: &str) -> (&'static str, &'static str) {
+    default_voice_where(language, Kit::Pokka.runs_here())
+}
+
+pub(crate) fn default_voice_where(language: &str, pokka: bool) -> (&'static str, &'static str) {
+    match (language, pokka) {
+        ("ru", false) => return RUSSIAN_ELSEWHERE,
+        ("en", false) => return FALLBACK_VOICE,
+        _ => {}
+    }
     DEFAULT_VOICES
         .iter()
         .find(|(code, ..)| *code == language)
         .map_or(FALLBACK_VOICE, |(_, model_id, voice)| (*model_id, *voice))
+}
+
+/// A default voice as a card's id. Pokka speaks several languages, so its voice is named too: the card alone is its first
+/// voice, a Russian one.
+fn default_voice_card((card, voice): (&str, &str)) -> String {
+    if card.starts_with(POKKA) {
+        format!("{card}/{voice}")
+    } else {
+        card.to_string()
+    }
 }
 
 /// One of the owner's own voices as its card needs it (the voice lab's voicesForCards).
@@ -534,7 +584,7 @@ pub struct VoiceRequest {
 }
 
 impl VoiceRequest {
-    /// A card by its id.
+    /// A card by its id, or one voice of a card with several: `pokka-mini/ru`.
     pub fn card(model_id: &str) -> VoiceRequest {
         VoiceRequest { body: json!({ "modelId": model_id }), ..VoiceRequest::default() }
     }
@@ -1198,13 +1248,16 @@ impl ModelsService {
                 size: record.size.as_deref().map(shown),
                 url: record.url.clone(),
                 file: record.file.clone(),
-                voice: record.voices.first().map(|voice| voice.short.clone().unwrap_or_else(|| voice.name.clone())),
+                voice: record
+                    .voices
+                    .first()
+                    .map(|voice| voice.short.as_deref().map(shown).unwrap_or_else(|| voice.name.clone())),
                 voices: record
                     .voices
                     .iter()
                     .map(|voice| CardVoice {
                         id: format!("{}/{}", record.id, voice.name),
-                        name: voice.short.clone().unwrap_or_else(|| voice.name.clone()),
+                        name: voice.short.as_deref().map(shown).unwrap_or_else(|| voice.name.clone()),
                     })
                     .collect(),
                 installed,
@@ -1281,7 +1334,8 @@ impl ModelsService {
         if !crate::ear::input::on_computer(&self.settings) {
             tts.push(yandex_card(yandex_voice));
         }
-        tts.extend(models.iter().filter(|model| model.source == "builtin").map(&card));
+        let builtin = models.iter().filter(|model| model.source == "builtin");
+        tts.extend(builtin.filter(|model| self.offered(model, tts_status.as_ref())).map(&card));
         tts.extend(own_cards);
         tts.extend(registry.into_iter().map(&card));
         // What waits to serve: on this computer the model it was told to serve (the household's language may have
@@ -1387,7 +1441,16 @@ impl ModelsService {
         let this = self.clone();
         let running = download.clone();
         tokio::spawn(async move {
-            let outcome = match this.files.download(&record.id, &file, &url, &running.progress, &running.cancel).await {
+            let files = async {
+                let beside = beside_of(&record.id);
+                // Several files: the bar goes over all of them, by the size on the card.
+                if let (false, Some(mb)) = (beside.is_empty(), file_needs(&record).download_mb) {
+                    running.progress.expect(mb * 1_000_000);
+                }
+                this.files.download_beside(&record.id, &beside, &running.progress, &running.cancel).await?;
+                this.files.download(&record.id, &file, &url, &running.progress, &running.cancel).await
+            };
+            let outcome = match files.await {
                 Ok(()) => {
                     running.set(DownloadPhase::Done, None);
                     match this.after_install(&record).await {
@@ -1467,6 +1530,7 @@ impl ModelsService {
             self.reread_voices().await;
             let _ = self.files.remove(&record.id, &file);
         }
+        self.files.remove_beside(&record.id, &beside_of(&record.id));
         lock(&self.downloads).retain(|download| download.id != id);
         self.events.emit(GatewayEvent::ModelRemoved { kind: "tts".into(), id: record.id.clone(), actor });
         let forgotten = self.reread_voices().await.is_some();
@@ -1628,7 +1692,10 @@ impl ModelsService {
             // A Piper voice needs only the light kit (no PyTorch); a Silero voice everything.
             let kit = Kit::for_engine(&choice.engine);
             if !tts.installed_for(kit) {
-                let (download_mb, disk_mb) = ManagedTts::sizes_of(kit);
+                if !kit.runs_here() {
+                    return Err(ApiError::conflict(crate::tr!(services::voice_not_for_system)));
+                }
+                let (download_mb, disk_mb) = tts.sizes_now(kit);
                 let needs = VoiceNeeds {
                     kind: "engine",
                     id: RUNTIME_ID.into(),
@@ -2033,24 +2100,51 @@ impl ModelsService {
     /// A catalog voice by its card id: its title and whether its file is here (a character's fallback voice).
     /// From the catalog in the database as it is: asking never waits for the open registry.
     pub fn voice_card(&self, id: &str) -> Option<(String, bool)> {
+        let (_, voice) = card_of(id);
+        let record = self.card_record(id)?;
+        let installed = self.files.installed(&record.id, record.file.as_deref());
+        if !installed && !self.can_come(&record) {
+            return None;
+        }
+        // In the reader's words, as every card: the waiting voice of an English home said its Russian title (28.11).
+        let title = shown(&record.title);
+        let Some(voice) = voice else { return Some((title, installed)) };
+        let voice = record.voices.iter().find(|entry| entry.name == voice)?;
+        Some((of_several(&title, &shown(voice.short.as_deref().unwrap_or(&voice.name))), installed))
+    }
+
+    /// The catalog's record of a card named by its id or by one voice of it.
+    fn card_record(&self, id: &str) -> Option<VoiceModelRecord> {
+        let (id, _) = card_of(id);
         let cached = lock(&self.models).clone();
-        let record = match cached {
+        match cached {
             Some(models) => models.iter().find(|record| record.id == id).cloned(),
             None => self.catalog.list_voice_models().ok()?.into_iter().find(|record| record.id == id),
-        }?;
-        let installed = self.files.installed(&record.id, record.file.as_deref());
-        // In the reader's words, as every card: the waiting voice of an English home said its Russian title (28.11).
-        Some((shown(&record.title), installed))
+        }
+    }
+
+    /// The cards of a language's default voice this gateway can have, the usual one first: a server without the app's
+    /// own voice server (Docker, one's own) has no way to bring Pokka, whatever its system, and a home set up before
+    /// Pokka was the usual one has the other.
+    pub fn default_cards(&self, language: &str) -> Vec<String> {
+        let elsewhere = default_voice_where(language, false).0.to_string();
+        let usual = default_voice_card(default_voice_for(language));
+        if usual == elsewhere || self.voice_card(&usual).is_none() {
+            return vec![elsewhere];
+        }
+        vec![usual, elsewhere]
+    }
+
+    /// Whether a voice not here yet can be brought: Pokka, GigaEdge and Supertonic come only by the app's own voice
+    /// server and only for some systems.
+    fn can_come(&self, record: &VoiceModelRecord) -> bool {
+        !matches!(record.engine.as_str(), POKKA | GIGAEDGE | SUPERTONIC)
+            || (self.links.managed_tts.is_some() && Kit::for_engine(&record.engine).runs_here())
     }
 
     /// A voice card's file size, MB, as the catalog writes it («60 МБ»); None when it does not say.
     pub fn voice_card_mb(&self, id: &str) -> Option<u64> {
-        let cached = lock(&self.models).clone();
-        let record = match cached {
-            Some(models) => models.iter().find(|record| record.id == id).cloned(),
-            None => self.catalog.list_voice_models().ok()?.into_iter().find(|record| record.id == id),
-        }?;
-        file_needs(&record).download_mb
+        file_needs(&self.card_record(id)?).download_mb
     }
 
     /// Notes the recognition model by its card's id (the model string still resolves); it serves after the server
@@ -2212,6 +2306,26 @@ impl ModelsService {
         *lock(&self.refreshing) = None;
     }
 
+    /// Whether a showcase voice is on the list. An installed one always is. One with a successor is not offered anew;
+    /// Pokka, GigaEdge and Supertonic are where their part can be: this app's own server on a system they are built for, or a
+    /// server that says in its features it has it.
+    fn offered(&self, record: &VoiceModelRecord, server: Option<&TtsStatus>) -> bool {
+        if self.files.installed(&record.id, record.file.as_deref()) {
+            return true;
+        }
+        let entry = SHOWCASE.tts.iter().find(|entry| entry.id == record.id);
+        if entry.is_some_and(|entry| entry.successor.is_some()) {
+            return false;
+        }
+        match record.engine.as_str() {
+            POKKA | GIGAEDGE | SUPERTONIC if self.links.managed_tts.is_some() => {
+                Kit::for_engine(&record.engine).runs_here()
+            }
+            POKKA | GIGAEDGE | SUPERTONIC => server.is_some_and(|server| server.can(&record.engine)),
+            _ => true,
+        }
+    }
+
     /// After a voice lands: one Silero generation stays (the server loads the first .pt), and the choice follows it.
     /// A failure says its cause: the download's card and the upload's answer show it.
     async fn after_install(self: &Arc<Self>, record: &VoiceModelRecord) -> Result<(), String> {
@@ -2284,8 +2398,8 @@ impl ModelsService {
         let Some(pair) = self.links.voice.as_ref().and_then(|voice| voice.own_choice()) else {
             return false;
         };
-        if record.engine == SILERO {
-            return pair.model == SILERO;
+        if record.engine != PIPER {
+            return pair.model == record.engine;
         }
         record.voices.iter().any(|voice| voice.name == pair.voice)
     }
@@ -2295,13 +2409,15 @@ impl ModelsService {
         Ok(self.voice_models().await?.iter().find(|record| record.id == id).cloned())
     }
 
-    /// A choice by catalog ids; a Piper model's single voice needs no voiceId.
+    /// A choice by catalog ids; a Piper model's single voice needs no voiceId. A card's id may name the voice itself.
     async fn choice_by_id(
         self: &Arc<Self>,
         model_id: &str,
         voice_id: Option<&str>,
     ) -> Result<Option<Choice>, ApiError> {
-        let Some(record) = self.voice_model(model_id).await? else {
+        let (card, named) = card_of(model_id);
+        let voice_id = voice_id.or(named.map(|_| model_id));
+        let Some(record) = self.voice_model(card).await? else {
             return Ok(None);
         };
         Ok(choice_in(&record, |voice| voice_id == Some(format!("{}/{}", record.id, voice.name).as_str())))
@@ -2395,7 +2511,7 @@ fn choice_among(models: &[VoiceModelRecord], value: &Value) -> Option<Choice> {
     else {
         return None;
     };
-    let engine = if model == SILERO { SILERO } else { PIPER };
+    let engine = if [SILERO, POKKA, GIGAEDGE, SUPERTONIC].contains(&model) { model } else { PIPER };
     let of_engine: Vec<&VoiceModelRecord> = models.iter().filter(|record| record.engine == engine).collect();
     let file = format!("{wanted}.onnx");
     let record = of_engine
@@ -2406,6 +2522,14 @@ fn choice_among(models: &[VoiceModelRecord], value: &Value) -> Option<Choice> {
             of_engine.iter().find(|record| record.voices.iter().any(|voice| voice.short.as_deref() == Some(wanted)))
         })?;
     choice_in(record, |voice| voice.name == wanted || voice.short.as_deref() == Some(wanted))
+}
+
+/// A card's id and the voice named in it: `pokka-mini/ru` is the card `pokka-mini` and its voice `ru`.
+fn card_of(id: &str) -> (&str, Option<&str>) {
+    match id.split_once('/') {
+        Some((card, voice)) if !id.starts_with(OWN_PREFIX) => (card, Some(voice)),
+        _ => (id, None),
+    }
 }
 
 /// A choice of a model's voice: the one `wanted` picks, or its first.
@@ -2446,12 +2570,22 @@ fn is_loaded(record: &VoiceModelRecord, loaded: Option<&TtsLoaded>) -> bool {
     if record.engine == SILERO {
         return matches!((&loaded.silero_file, &record.file), (Some(loaded), Some(file)) if loaded == file);
     }
+    if record.engine != PIPER {
+        return loaded.others.contains(&record.engine);
+    }
     let stem = record.file.as_deref().map(|file| file.strip_suffix(".onnx").unwrap_or(file));
     if let Some(files) = &loaded.piper_files {
         return stem.is_some_and(|stem| !stem.is_empty() && files.iter().any(|file| file == stem));
     }
     let short = record.voices.first().map(|voice| voice.short.as_deref().unwrap_or(&voice.name)).unwrap_or("");
     loaded.piper.iter().any(|name| name == short)
+}
+
+/// A voice of a model with several: the model's title, then the voice's name — «Pokka Mini, женский, английский (США)».
+pub(crate) fn of_several(title: &str, voice: &str) -> String {
+    let mut letters = voice.chars();
+    let first: String = letters.next().map(|first| first.to_lowercase().collect()).unwrap_or_default();
+    format!("{title}, {first}{}", letters.as_str())
 }
 
 /// The registry's order: our languages first, English next, the world alphabetically after.
@@ -2587,7 +2721,9 @@ fn registry_record(
 
 /// The showcase entry as catalog data: the Silero generations keep five voices, a Piper file is one voice.
 fn showcase_voice_model(entry: &ShowcaseTts) -> VoiceModelRecord {
-    let voices = if entry.engine == SILERO {
+    let voices = if !entry.voices.is_empty() {
+        entry.voices.clone()
+    } else if entry.engine == SILERO {
         SILERO_VOICES.iter().map(|name| VoiceEntry { name: name.to_string(), short: None }).collect()
     } else {
         let file = entry.file.as_deref().unwrap_or_default();
@@ -2748,7 +2884,10 @@ impl crate::speech::voice_service::VoiceCatalog for ModelsService {
 
 #[cfg(test)]
 mod default_voices_tests {
-    use super::{default_voice_for, DEFAULT_VOICES, FALLBACK_VOICE};
+    use super::{
+        default_voice_card, default_voice_for, default_voice_where, of_several, DEFAULT_VOICES, FALLBACK_VOICE,
+        RUSSIAN_ELSEWHERE,
+    };
 
     /// The app's 14 languages (crates/duowave-base/src/locale): each has its default voice.
     const LANGUAGES: [&str; 14] = ["ru", "en", "uk", "de", "es", "fr", "pt", "bn", "hi", "id", "tl", "tr", "ur", "vi"];
@@ -2760,16 +2899,27 @@ mod default_voices_tests {
             let (model_id, voice) = default_voice_for(language);
             assert!(DEFAULT_VOICES.iter().any(|(code, ..)| *code == language), "{language}");
             assert!(crate::models::model_files::safe_name(model_id), "{model_id}");
-            // A registry card's id is its file's name with «piper-» before it; Russian's is the showcase's.
-            if model_id != "piper-irina" {
-                assert_eq!(model_id, format!("piper-{voice}"), "{language}");
+            // Russian's and English's are the showcase's Pokka, or Irina and Alba where Pokka has no build.
+            if matches!(language, "ru" | "en") {
+                continue;
             }
+            // A registry card's id is its file's name with «piper-» before it.
+            assert_eq!(model_id, format!("piper-{voice}"), "{language}");
             let quality = if language == "uk" { "-high" } else { "-medium" };
             assert!(voice.ends_with(quality), "{language}: {voice}");
         }
-        assert_eq!(default_voice_for("ru"), ("piper-irina", "ru_RU-irina-medium"));
+        assert_eq!(default_voice_where("ru", true), ("pokka-mini", "ru-f"));
+        assert_eq!(default_voice_where("ru", false), RUSSIAN_ELSEWHERE);
+        assert_eq!(default_voice_where("en", true), ("pokka-mini", "en-us-f"));
+        assert_eq!(default_voice_where("en", false), FALLBACK_VOICE);
+        assert_eq!(
+            default_voice_card(default_voice_where("en", true)),
+            "pokka-mini/en-us-f",
+            "never its Russian voice"
+        );
+        assert_eq!(default_voice_card(default_voice_where("en", false)), "piper-en_GB-alba-medium");
+        assert_eq!(of_several("Pokka Mini", "Женский, английский (США)"), "Pokka Mini, женский, английский (США)");
         assert_eq!(default_voice_for("uk"), ("piper-uk_UA-tetiana-high", "uk_UA-tetiana-high"));
-        assert_eq!(default_voice_for("en"), FALLBACK_VOICE);
         assert_eq!(default_voice_for("tl"), FALLBACK_VOICE, "no Filipino voice: Alba");
         assert_eq!(default_voice_for("ja"), FALLBACK_VOICE);
     }
@@ -2868,8 +3018,33 @@ mod tests {
         assert_eq!(advised_ids(true, Some("ja")), ["whisper-large-v3-turbo"]);
     }
 
+    /// A model of several files: each at a place of its own inside its card's folder, from a fixed commit.
+    #[test]
+    fn the_files_beside_a_model_are_safe_and_pinned() {
+        for id in ["pokka-mini", "gigaedge", "supertonic-3"] {
+            let beside = beside_of(id);
+            assert!(!beside.is_empty(), "{id}");
+            for (path, url) in &beside {
+                assert!(path.split('/').all(safe_name), "{id}: {path}");
+                let commit = url.split("/resolve/").nth(1).and_then(|rest| rest.split('/').next()).unwrap_or_default();
+                assert!(commit.len() == 40 && url.starts_with("https://huggingface.co/"), "{id}: {url}");
+            }
+            let mut paths: Vec<&String> = beside.iter().map(|(path, _)| path).collect();
+            paths.sort();
+            paths.dedup();
+            assert_eq!(paths.len(), beside.len(), "{id}: every file once");
+        }
+        assert!(beside_of("piper-denis").is_empty());
+    }
+
     #[test]
     fn a_successor_is_a_model_of_the_showcase() {
+        for entry in &SHOWCASE.tts {
+            if let Some(successor) = &entry.successor {
+                assert!(SHOWCASE.tts.iter().any(|other| &other.id == successor && other.engine == entry.engine));
+                assert_ne!(successor, &entry.id);
+            }
+        }
         for entry in &SHOWCASE.asr {
             if let Some(successor) = &entry.successor {
                 assert!(SHOWCASE.asr.iter().any(|other| &other.model == successor), "{}: {successor}", entry.id);
@@ -2891,6 +3066,7 @@ mod tests {
         for entry in &SHOWCASE.tts {
             texts.extend([entry.title.as_str(), entry.description.as_str()]);
             texts.extend([&entry.badge, &entry.license, &entry.size].into_iter().flatten().map(String::as_str));
+            texts.extend(entry.voices.iter().filter_map(|voice| voice.short.as_deref()));
         }
         let missing: Vec<&str> = texts
             .into_iter()
@@ -3379,7 +3555,7 @@ mod tests {
     fn reads_the_built_in_showcase() {
         assert_eq!(SHOWCASE.asr.len(), 21);
         assert_eq!(SHOWCASE.asr.iter().filter(|card| card.recommended).count(), 7);
-        assert_eq!(SHOWCASE.tts.iter().filter(|card| card.engine == SILERO).count(), 2);
+        assert_eq!(SHOWCASE.tts.iter().filter(|card| card.engine == SILERO).count(), 3);
     }
 
     #[tokio::test]
@@ -3396,7 +3572,7 @@ mod tests {
             [
                 "yandex",
                 "silero",
-                "silero-v5",
+                "silero-v5-6",
                 "piper-denis",
                 "piper-dmitri",
                 "piper-irina",
@@ -3409,6 +3585,13 @@ mod tests {
             ],
             "seeded twice, listed once"
         );
+        // Pokka and GigaEdge speak only where their part is: a server that names it in its features.
+        let part = TtsStatus { features: vec!["rescan".into(), POKKA.into()], ..TtsStatus::default() };
+        for (id, with_the_part) in [("pokka-mini", true), ("gigaedge", false), ("silero-v5", false)] {
+            let record = shop.voice_model(id).await.unwrap().unwrap();
+            assert!(!shop.offered(&record, None), "{id}");
+            assert_eq!(shop.offered(&record, Some(&part)), with_the_part, "{id}");
+        }
         assert!(view.tts[0].active, "Alice speaks as the station came");
         let silero = &view.tts[1];
         assert_eq!(silero.voices.len(), 5);
@@ -3499,6 +3682,24 @@ mod tests {
         assert_eq!((unknown.status.as_u16(), unknown.message.as_str()), (404, "нет скачиваемого голоса nope"));
         let elsewhere = shop.shop.install_tts("piper-denis", None).await.unwrap_err();
         assert_eq!(elsewhere.message, "Этот голос не скачивается отсюда: файл кладут вручную.");
+    }
+
+    #[tokio::test]
+    async fn a_card_may_name_one_voice_of_a_model() {
+        let world = world().await;
+        let voice = FakeVoice::new(true);
+        let shop = open_shop(&world, Setup { voice: Some(voice.clone()), ..Default::default() });
+        shop.shop.start().await.unwrap();
+        assert_eq!(shop.shop.voice_card("pokka-mini/ru"), None, "not here, and no server of ours to bring it");
+        assert_eq!(shop.shop.voice_card("piper-denis").map(|(_, installed)| installed), Some(false));
+        put_on_disk(&world, "pokka-mini", "model.safetensors");
+        assert_eq!(shop.shop.voice_card("pokka-mini/ru"), Some(("Pokka Mini, мужской".into(), true)));
+        assert_eq!(shop.shop.voice_card("pokka-mini/ru-f"), Some(("Pokka Mini, женский".into(), true)));
+        assert_eq!(shop.shop.voice_card("pokka-mini"), Some(("Pokka Mini".into(), true)));
+        assert_eq!(shop.shop.voice_card("pokka-mini/nobody"), None);
+        assert_eq!(shop.shop.voice_card_mb("pokka-mini/ru"), Some(162));
+        shop.shop.choose(VoiceRequest::card("pokka-mini/ru"), None).await.unwrap();
+        assert_eq!(shop.shop.chosen_voice().unwrap().voice_id, "pokka-mini/ru", "the man, though the woman is first");
     }
 
     #[tokio::test]
@@ -3889,7 +4090,7 @@ mod tests {
         assert_eq!(stored, Some(json!({"modelId": "silero-v5", "voiceId": "silero-v5/xenia"})));
 
         let unknown = shop.shop.place_silero(Some("evil.pt"), body(), None).await.unwrap_err();
-        assert_eq!(unknown.message, "Ожидается файл Silero из каталога: v4_ru.pt, v5_ru.pt.");
+        assert_eq!(unknown.message, "Ожидается файл Silero из каталога: v4_ru.pt, v5_ru.pt, v5_6_ru.pt.");
         *lock(&shop.shop.silero_install) = Some("silero".into());
         let busy = shop.shop.place_silero(Some("v4_ru.pt"), body(), None).await.unwrap_err();
         assert_eq!(

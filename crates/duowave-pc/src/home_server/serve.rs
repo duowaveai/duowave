@@ -175,11 +175,13 @@ pub(crate) fn allowed(door: &Door, caller: &Caller, needs: Needs) -> Result<(), 
     Ok(())
 }
 
-/// Whether another home may hear this computer's voice now (D31): only a stock engine of this computer — Silero or
-/// Piper at a home address —, never «Мой голос», a voice lab's voice or a cloud voice.
+/// Whether another home may hear this computer's voice now (D31): only a stock engine of this computer — Silero,
+/// Piper, Pokka, GigaEdge or Supertonic at a home address —, never «Мой голос», a voice lab's voice or a cloud voice.
 pub fn voice_for_others(voice: &Arc<VoiceService>) -> bool {
     let Some(own) = voice.own_speech() else { return false };
-    let stock = voice.own_choice().is_some_and(|pair| matches!(pair.model.as_str(), "silero" | "piper"));
+    let stock = voice
+        .own_choice()
+        .is_some_and(|pair| matches!(pair.model.as_str(), "silero" | "piper" | "pokka" | "gigaedge" | "supertonic"));
     stock && is_local_url(Some(&own.base_url()))
 }
 
@@ -811,9 +813,12 @@ fn own_model(builtin: &Arc<crate::helpers::builtin::BuiltinHelper>) -> Option<(S
     builtin.model_route()
 }
 
-/// The language of a Piper voice by its id: «piper/ru_RU-irina-medium» — «ru». Other voices say none. The built-in
+/// The language of a voice by its id: «piper/ru_RU-irina-medium», «pokka/ru-f» — «ru». Silero's voices say none. The built-in
 /// helper's contract says it of its voice.
 pub fn piper_language(pair: &str) -> Option<String> {
+    if let Some((model @ ("pokka" | "supertonic"), voice)) = pair.split_once('/') {
+        return crate::speech::tts::own_speech::voice_language(model, voice);
+    }
     let voice = pair.rsplit('/').next()?;
     let [locale, _name, _quality] = voice.split('-').collect::<Vec<_>>()[..] else { return None };
     let (language, region) = locale.split_once('_')?;

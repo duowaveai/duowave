@@ -4,6 +4,11 @@
 //! engine's here is not laid out: that voice is taken again from the package's reference when it is chosen. A package
 //! removed takes its voices with it.
 //!
+//! A character of several languages has a voice for each: the source's is the one chosen, a kit's lies beside it
+//! (`…-<engine>-<language>`, meta.json `kitOf`), and a phrase is said in the voice of its language
+//! (`VoiceStore::said_by`). A kit whose snapshot does not fit the engine here has no voice of its own: the source's
+//! says its phrases.
+//!
 //! Choosing a character's voice goes through the models (src/models): its card `own:c-…`, with what it needs when
 //! its engine is not here, and the pending choice that switches it on when the engine is installed.
 
@@ -12,9 +17,9 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use super::contributes::{Character, KNOWN_ENGINES};
-use super::drop_package;
-use super::{fallback_cards, ChosenVoice, FallbackView, VoiceState, VoiceView};
+use super::contributes::{Character, Reference, Snapshot, KNOWN_ENGINES};
+use super::{drop_package, fallback_elsewhere};
+use super::{ChosenVoice, FallbackView, Gender, VoiceState, VoiceView};
 use crate::core::events::Actor;
 use crate::models::models_service::{engine_needs, Chosen, EngineState, VoiceRequest, OWN_PREFIX};
 use crate::models::{ModelsService, OwnVoices};
@@ -28,6 +33,20 @@ use crate::voice_lab::VoiceLabService;
 /// A character's voice in the voice lab, for one engine.
 pub fn voice_id(character: &Character, engine: &str) -> String {
     format!("c-{}-{}-{}", character.package, character.local, engine)
+}
+
+/// The same voice in another of its languages, beside the one chosen.
+pub fn kit_voice_id(character: &Character, engine: &str, language: &str) -> String {
+    format!("{}-{language}", voice_id(character, engine))
+}
+
+/// A voice to lay out: a character's in its source language, or in another one (`kit_of` — the source's).
+struct Piece<'a> {
+    id: String,
+    engine: &'a str,
+    snapshot: &'a Snapshot,
+    reference: Option<&'a Reference>,
+    kit_of: Option<String>,
 }
 
 /// The model named for a character (`<package>:<local>`); by a package's id — the one named for a character of it.
@@ -44,6 +63,27 @@ pub fn named_in(mut named: std::collections::BTreeMap<String, String>, character
 
 /// The built-in Piper voices, any of which may stand in for a hidden character's voice.
 const ANY_PIPER: [&str; 4] = ["piper-denis", "piper-dmitri", "piper-ruslan", "piper-irina"];
+
+/// Every voice a character's package has a snapshot for: its own by engine, then its other languages'.
+fn pieces(character: &Character) -> Vec<Piece<'_>> {
+    let own = character.voices.iter().map(|(engine, snapshot)| Piece {
+        id: voice_id(character, engine),
+        engine,
+        snapshot,
+        reference: character.reference.as_ref(),
+        kit_of: None,
+    });
+    let kits = character.kits.iter().flat_map(|(language, kit)| {
+        kit.voices.iter().map(move |(engine, snapshot)| Piece {
+            id: kit_voice_id(character, engine, language),
+            engine,
+            snapshot,
+            reference: kit.reference.as_ref(),
+            kit_of: Some(voice_id(character, engine)),
+        })
+    });
+    own.chain(kits).collect()
+}
 
 pub struct CharacterVoices {
     lab: Arc<VoiceLabService>,
@@ -137,9 +177,11 @@ impl CharacterVoices {
             for engine in KNOWN_ENGINES {
                 wanted.insert(voice_id(character, engine));
             }
-            for (engine, snapshot) in &character.voices {
+            for (language, kit) in &character.kits {
+                wanted.extend(kit.voices.keys().map(|engine| kit_voice_id(character, engine, language)));
+            }
+            for Piece { id, engine, snapshot, reference, kit_of } in pieces(character) {
                 let Some(engine_id) = EngineId::parse(engine) else { continue };
-                let id = voice_id(character, engine);
                 let fits =
                     snapshot.model.as_deref().is_some_and(|model| same_revision(model, &self.revision(engine_id)));
                 if !fits {
@@ -155,10 +197,10 @@ impl CharacterVoices {
                     continue;
                 }
                 let snapshot_file = character.asset(&snapshot.file);
-                let reference = character.reference.as_ref().map(|reference| character.asset(&reference.file));
+                let recording = reference.map(|reference| character.asset(&reference.file));
                 let mut files: Vec<(&str, &std::path::Path)> = vec![("voice.pt", snapshot_file.as_path())];
-                if let Some(reference) = reference.as_deref().filter(|reference| reference.is_file()) {
-                    files.push(("ref.wav", reference));
+                if let Some(recording) = recording.as_deref().filter(|recording| recording.is_file()) {
+                    files.push(("ref.wav", recording));
                 }
                 let mut meta = json!({
                     "id": id,
@@ -173,8 +215,11 @@ impl CharacterVoices {
                     "createdAt": now_iso(),
                     "samples": [],
                 });
-                if let Some(reference) = &character.reference {
+                if let Some(reference) = reference {
                     meta["reference"] = json!({ "words": reference.text });
+                }
+                if let Some(source) = kit_of {
+                    meta["kitOf"] = json!(source);
                 }
                 match store.place_voice(&id, &files, &meta) {
                     Ok(()) => tracing::info!(target: "characters", "{}: voice {id} laid out", character.id),
@@ -182,6 +227,9 @@ impl CharacterVoices {
                         tracing::warn!(target: "characters", "{}: voice {id} not laid out: {error}", character.id)
                     }
                 }
+            }
+            for engine in KNOWN_ENGINES {
+                self.name_languages(character, engine);
             }
         }
         let speaking = self.speaking();
@@ -197,6 +245,39 @@ impl CharacterVoices {
         }
     }
 
+    /// The chosen voice's meta.json names the language it speaks and the voices beside it in the others: a phrase
+    /// finds its voice there. Written only when it says something else.
+    fn name_languages(&self, character: &Character, engine: &str) {
+        let store = &self.lab.store;
+        let id = voice_id(character, engine);
+        if store.voice(&id).is_none() {
+            return;
+        }
+        let Some(meta) = store.meta(&id) else { return };
+        let kits: serde_json::Map<String, Value> = character
+            .kits
+            .keys()
+            .map(|language| (language, kit_voice_id(character, engine, language)))
+            .filter(|(_, kit)| store.voice(kit).is_some())
+            .map(|(language, kit)| (language.clone(), json!(kit)))
+            .collect();
+        let known = meta.get("kits").and_then(Value::as_object).cloned().unwrap_or_default();
+        if meta.get("language").and_then(Value::as_str) == Some(character.source.as_str()) && known == kits {
+            return;
+        }
+        let fields =
+            serde_json::Map::from_iter([("language".into(), json!(character.source)), ("kits".into(), kits.into())]);
+        if let Err(error) = store.patch_meta(&id, fields) {
+            tracing::warn!(target: "characters", "{}: voice {id}: its languages not kept: {error}", character.id);
+        }
+    }
+
+    /// A voice card by its id, when this gateway knows it: its title and whether its file is here.
+    fn card(&self, id: &str) -> Option<FallbackView> {
+        let (title, installed) = self.models.voice_card(id)?;
+        Some(FallbackView { card_id: id.to_string(), title, installed })
+    }
+
     /// The own voice speaking now, by its id in the voice lab.
     fn speaking(&self) -> Option<String> {
         self.models.chosen_voice()?.model_id.strip_prefix(OWN_PREFIX).map(str::to_string)
@@ -204,7 +285,7 @@ impl CharacterVoices {
 
     /// The voices of characters their feeds hide (docs/plans/custom-feeds.md): one waiting for its engine is
     /// forgotten; one that speaks gives the place to a fallback here — the character's own, a like one by its gender,
-    /// else any Piper voice that is here. With none here it keeps speaking, and the log says so.
+    /// else any of the home's language that is here. With none here it keeps speaking, and the log says so.
     pub fn step_aside(&self, hidden: &[Character]) {
         let theirs = |card: &str| {
             let id = card.strip_prefix(OWN_PREFIX).unwrap_or(card);
@@ -215,17 +296,15 @@ impl CharacterVoices {
         }
         let Some(speaking) = self.speaking() else { return };
         let Some(character) = theirs(&speaking) else { return };
-        let wanted = character
-            .fallback_voice
-            .iter()
-            .map(String::as_str)
-            .chain(fallback_cards(character.gender).iter().copied())
-            .chain(ANY_PIPER);
-        let card = wanted
-            .into_iter()
-            .find(|card| self.models.voice_card(card).is_some_and(|(_, installed)| installed))
-            .map(str::to_string);
-        let Some(card) = card else {
+        let home = crate::locale::current(&self.settings);
+        let usual = self.models.default_cards(&home);
+        let mut wanted = character.fallbacks(&home);
+        wanted.extend(usual.iter().map(String::as_str));
+        if home == crate::locale::SOURCE {
+            wanted.extend(ANY_PIPER);
+        }
+        let card = wanted.into_iter().filter_map(|card| self.card(card)).find(|card| card.installed);
+        let Some(FallbackView { card_id: card, .. }) = card else {
             tracing::warn!(target: "characters", "{}: hidden, but no fallback voice is here — its voice keeps speaking", character.id);
             return;
         };
@@ -250,22 +329,29 @@ impl CharacterVoices {
         }
     }
 
-    /// The fallback voice: the character's own choice when this gateway has it, else a like voice by its gender; one
-    /// that is downloaded first.
+    /// The fallback voice in the home's language: the character's own choice when this gateway has it, else a like
+    /// voice by its gender, one that is downloaded first. Where the named one has no build, Piper's of that gender. With none for this language — a kit that names no voice, or
+    /// a language its package has nothing in — the language's own default voice: never one of another language.
     async fn fallback(&self, character: &Character) -> Option<FallbackView> {
-        let mut known = Vec::new();
-        let wanted =
-            character.fallback_voice.iter().map(String::as_str).chain(fallback_cards(character.gender).iter().copied());
-        for card in wanted {
-            if let Some((title, installed)) = self.models.voice_card(card) {
-                known.push(FallbackView { card_id: card.to_string(), title, installed });
-            }
+        let home = crate::locale::current(&self.settings);
+        let mut known: Vec<FallbackView> =
+            character.fallbacks(&home).into_iter().filter_map(|card| self.card(card)).collect();
+        if let Some(index) = known.iter().position(|card| card.installed) {
+            return Some(known.swap_remove(index));
         }
-        let installed = known.iter().position(|card| card.installed);
-        match installed {
-            Some(index) => Some(known.swap_remove(index)),
-            None => known.into_iter().next(),
-        }
+        // One of any gender that names no voice at all leaves the home's as it is.
+        let sounds =
+            character.fallback_voice.is_some() || matches!(character.gender, Some(Gender::Male | Gender::Female));
+        let elsewhere = || fallback_elsewhere(&home, character.gender).and_then(|card| self.card(card));
+        known.into_iter().next().or_else(|| elsewhere().or_else(|| self.usual_card(&home)).filter(|_| sounds))
+    }
+
+    /// The home's usual voice: one already here first, else the first to download.
+    fn usual_card(&self, home: &str) -> Option<FallbackView> {
+        let mut cards: Vec<FallbackView> =
+            self.models.default_cards(home).iter().filter_map(|card| self.card(card)).collect();
+        let index = cards.iter().position(|card| card.installed).unwrap_or(0);
+        (index < cards.len()).then(|| cards.swap_remove(index))
     }
 
     /// The engine a character's voice goes with here, and how it stands: one with a voice ready first, then one

@@ -278,6 +278,10 @@ export function earNode(data: DashData): NodeView {
 /** Голоса Silero по-русски: в каталоге они латиницей (имена — в словаре языка). */
 
 export function voiceName(card: TtsCard, voiceId?: string): string {
+    if (card.engine === 'pokka' || card.engine === 'gigaedge' || card.engine === 'supertonic') {
+        const name = card.voices.find((voice) => voice.id === voiceId)?.name;
+        return name ? `${card.title} · ${name}` : card.title;
+    }
     if (card.engine !== 'silero') return card.title.replace(/\s*\(Piper\)\s*$/i, '');
     const name = card.voices.find((voice) => voice.id === voiceId)?.name ?? voiceId?.split('/').pop() ?? '';
     return tr.dashboard.sileroNames[name] ?? (name || shortTitle(card.title));
@@ -311,7 +315,7 @@ export function voiceNode(data: DashData): NodeView {
             tone: 'off',
             detail: card.installed ? tr.dashboard.notLoadedRestart : tr.dashboard.notDownloaded,
         };
-    const engine = card.group === 'own' ? tr.dashboard.ownEngine(card.own?.engineTitle ?? card.engine) : card.engine === 'silero' ? shortTitle(card.title) : 'Piper';
+    const engine = card.group === 'own' ? tr.dashboard.ownEngine(card.own?.engineTitle ?? card.engine) : card.engine === 'piper' ? 'Piper' : shortTitle(card.title);
     const instead = view.voice === 'yandex' ? tr.dashboard.insteadOfAlice : '';
     return { key: 'voice', value: voiceName(card, view.ttsActive.voiceId), tone, detail: `${engine}${instead}` };
 }

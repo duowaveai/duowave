@@ -60,6 +60,7 @@ const vi: PartialTranslation<typeof ru> = {
     recheck: 'Kiểm tra lại',
     engineGroupLabel: 'Mô hình cho dấu vân tiếng',
     recommended: 'khuyên dùng',
+    bestQuality: 'chất lượng tốt nhất, chậm hơn',
     starting: 'Đang khởi động…',
     install: 'Cài',
     stopJob: 'Dừng',

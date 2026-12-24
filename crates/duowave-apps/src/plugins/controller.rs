@@ -456,7 +456,9 @@ pub struct PluginHost {
     /// Who installed which app (installer.rs).
     installers: super::installer::Installers,
     /// Held while the word that listens changes: two words switched on at once do not both stay.
-    wording: tokio::sync::Mutex<()>,
+    pub(super) wording: tokio::sync::Mutex<()>,
+    /// What the home's word app was told to hear when it last asked (words.rs): a character's word, or its own.
+    pub(super) told_word: Mutex<Option<Option<super::words::CharacterWord>>>,
     /// The apps' history (src/plugins/history): set once it stands.
     history: std::sync::OnceLock<Arc<super::history::History>>,
     /// The apps' long tasks (src/tasks): set once they stand.
@@ -627,6 +629,7 @@ impl PluginHost {
             badges,
             installers,
             wording: tokio::sync::Mutex::new(()),
+            told_word: Mutex::new(None),
             history: std::sync::OnceLock::new(),
             long_tasks: std::sync::OnceLock::new(),
             skill: OnceLock::new(),
@@ -662,6 +665,20 @@ impl PluginHost {
         tasks.push(self.events.on("plugins.events", move |event| {
             if let Some(host) = me.upgrade() {
                 host.deliver(&event);
+            }
+        }));
+        // A character's package came, went or changed, or the home speaks another language: another word may listen.
+        let me = Arc::downgrade(self);
+        tasks.push(self.events.on("plugins.words", move |event| {
+            let another = match &*event {
+                GatewayEvent::PackagesChanged { change, .. } => {
+                    matches!(change.as_str(), "installed" | "updated" | "removed" | "hidden" | "shown")
+                }
+                GatewayEvent::SettingsChanged { key, .. } => key == crate::settings::definitions::LANGUAGE.key,
+                _ => false,
+            };
+            if let Some(host) = me.upgrade().filter(|_| another) {
+                tokio::spawn(async move { host.word_kept_right().await });
             }
         }));
         // The memory watch: often on the station, where memory is short; now and then on a computer.
@@ -1363,6 +1380,7 @@ impl PluginHost {
         self.secrets.delete_all(&crate::secrets::plugin_secrets(id))?;
         super::key_refusal::forget(id);
         super::content::forget(self, id);
+        self.forget_words(id);
         self.badges.forget(id);
         self.installers.forget(id);
         Ok(())
@@ -1426,81 +1444,8 @@ impl PluginHost {
         }
     }
 
-    /// The other words that listen go to rest for `id`, an app with a word of its own (`contributes.activators`): one
-    /// word listens in a home at a time — the owner chose so (docs/plans/app-windows.md, «Characters»), and each holds
-    /// memory of its own on a speaker. Each rests with a note naming the word that took its place: it comes back with
-    /// its character (`word_follows`) or by hand. Which of them rested now.
-    async fn rest_other_words(&self, id: &str) -> Vec<String> {
-        let Some(by) = self.word_of(id) else { return Vec::new() };
-        let others: Vec<String> = self
-            .list()
-            .iter()
-            .filter(|plugin| plugin.id != id && plugin.state().enabled)
-            .filter(|plugin| self.word_of(&plugin.id).is_some())
-            .map(|plugin| plugin.id.clone())
-            .collect();
-        let mut rested = Vec::new();
-        for other in others {
-            if let Err(error) = self.disable(&other, None).await {
-                tracing::warn!(target: "plugins", "{other}: listens on beside «{by}»: {}", error.message);
-                continue;
-            }
-            rested.push(other);
-        }
-        if rested.is_empty() {
-            return rested;
-        }
-        let mut notes = self.settings.get(&PACKAGES_OFF_FOR, None).unwrap_or_default();
-        for other in &rested {
-            tracing::info!(target: "plugins", "{other}: rests, «{by}» listens");
-            notes.insert(other.clone(), json!({ "by": by, "word": true }));
-            self.note_off_for(other, "off", Some("word"), &by, None);
-        }
-        if let Err(error) = self.settings.set(&PACKAGES_OFF_FOR, &notes, None) {
-            tracing::warn!(target: "plugins", "the words at rest are not kept: {}", error.message);
-        }
-        rested
-    }
-
-    /// The word an installed app wakes the home by, as people say it (`contributes.activators`); None for other apps.
-    fn word_of(&self, id: &str) -> Option<String> {
-        self.installed(id)?.manifest.contributes.activators.first().map(|word| word.title.clone())
-    }
-
-    /// Whether this word was put to rest for another one, not switched off by the person.
-    fn rests(&self, id: &str) -> bool {
-        let notes = self.settings.get(&PACKAGES_OFF_FOR, None).unwrap_or_default();
-        notes.get(id).is_some_and(|note| note.get("word").is_some())
-    }
-
-    /// `character` (`<package>:<character>`) answers from now on: its own word listens again when another one had put
-    /// it to rest, and that one rests. A word the person switched off stays off, and a character without a word of its
-    /// own leaves the words as they are. The word this character is called by now, if it has one that listens.
-    pub async fn word_follows(&self, character: &str) -> Option<String> {
-        let own: Vec<(String, String)> = self
-            .visible_all()
-            .iter()
-            .filter_map(|package| {
-                let words = &package.manifest.contributes.activators;
-                let word = words.iter().find(|word| word.character.as_deref() == Some(character))?;
-                Some((package.manifest.id.clone(), word.title.clone()))
-            })
-            .collect();
-        if let Some((_, word)) = own.iter().find(|(id, _)| self.is_switched_on(id)) {
-            return Some(word.clone());
-        }
-        let (id, word) = own.into_iter().find(|(id, _)| self.rests(id))?;
-        match self.enable(&id, None).await {
-            Ok(_) => Some(word),
-            Err(error) => {
-                tracing::warn!(target: "plugins", "{id}: «{word}» does not listen with its character: {}", error.message);
-                None
-            }
-        }
-    }
-
     /// `app.off_for` into the event log (rule 4).
-    fn note_off_for(&self, app: &str, what: &str, kind: Option<&str>, by: &str, actor: Option<&Actor>) {
+    pub(super) fn note_off_for(&self, app: &str, what: &str, kind: Option<&str>, by: &str, actor: Option<&Actor>) {
         let (who, how) = match actor {
             Some(actor) => (crate::course::person(&actor.id), crate::course::How::Said),
             None => (crate::course::DUOWAVE.into(), crate::course::How::Seen),
@@ -2857,29 +2802,20 @@ impl PluginHost {
 
     /// Switches a plugin on: its newest version that runs here starts first; what does not start stays off. Memory
     /// never keeps it off: with no room to start it now (budget.rs) it is on unstarted, and loads at its first call.
-    /// An app with a word of its own takes the place of the word that listens: that one rests first, so its memory is
-    /// free, and listens again when this one does not start.
+    /// An app with a word of its own takes the place of the word that listens (words.rs), and a character's package,
+    /// where nothing runs, is called by its word from now on.
     pub async fn enable(&self, id: &str, actor: Option<Actor>) -> Result<PackageView, ApiError> {
         self.writable()?;
         self.rescan();
-        if self.word_of(id).is_none() {
-            return self.switch_on(id, actor).await;
+        match self.word_brought_by(id) {
+            Some(word) => self.call_by(word, actor).await,
+            None if self.word_of(id).is_none() => self.switch_on(id, actor).await,
+            None => self.call_by_app(id, actor).await,
         }
-        let _turn = self.wording.lock().await;
-        let rested = self.rest_other_words(id).await;
-        let view = self.switch_on(id, actor).await;
-        if view.is_err() {
-            for other in rested {
-                if let Err(error) = self.switch_on(&other, None).await {
-                    tracing::warn!(target: "plugins", "{other}: does not listen again: {}", error.message);
-                }
-            }
-        }
-        view
     }
 
-    /// `enable` itself, once the folder is read again and the words made room.
-    async fn switch_on(&self, id: &str, actor: Option<Actor>) -> Result<PackageView, ApiError> {
+    /// `enable` itself, once the folder is read again and the words made room. One that is on starts anew.
+    pub(super) async fn switch_on(&self, id: &str, actor: Option<Actor>) -> Result<PackageView, ApiError> {
         let plugin = self.known(id)?;
         let (package, problem) = choose(&plugin.state().found, (self.placement)());
         let Some(package) = package else {
@@ -2943,6 +2879,15 @@ impl PluginHost {
 
     pub async fn disable(&self, id: &str, actor: Option<Actor>) -> Result<PackageView, ApiError> {
         self.writable()?;
+        self.known(id)?;
+        match self.word_brought_by(id) {
+            Some(word) => self.call_by_own(word).await,
+            None => self.switch_off(id, actor).await,
+        }
+    }
+
+    /// `disable` itself.
+    pub(super) async fn switch_off(&self, id: &str, actor: Option<Actor>) -> Result<PackageView, ApiError> {
         let plugin = self.known(id)?;
         if !Origin::of(&plugin.state().source).can_disable() {
             return Err(ApiError::conflict(crate::tr!(plugins::id_is_system, id = id)));
@@ -3988,6 +3933,7 @@ with `{ROOM}` set to its name.",
                 })
                 .unwrap_or_default(),
             off_for: (!enabled).then(|| self.off_for(&plugin.id)).flatten(),
+            word: manifest.as_ref().and_then(|manifest| self.word_view(manifest, &languages)),
             turbo: package
                 .as_ref()
                 .filter(|package| package.manifest.face_at((self.placement)()))
@@ -4686,6 +4632,9 @@ pub struct PackageView {
     /// word): `PACKAGES_OFF_FOR`. Only while it is off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub off_for: Option<String>,
+    /// The word that wakes the home, when the package brings one (words.rs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub word: Option<super::words::WordView>,
     /// A face whose code the Турбо did not install, in the Турбо's words (home/apps.rs, `sync_faces`): the version
     /// here is in force, and the Турбо runs another or none — the card says so, not only a call that fails.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -5861,6 +5810,57 @@ mod tests {
         assert_eq!(host.word_follows("butler-otto:otto").await, None);
         assert!(!host.is_switched_on("otto"));
         assert_eq!(host.word_follows("butler-rita:rita").await.as_deref(), Some("Рита"), "at rest, not switched off");
+    }
+
+    /// The owner's rule of 20.12: a speaker is called «Алиса», and hears that by itself. So the home's word app works
+    /// there only while a character with a word of its own answers (words.rs), and holds no memory otherwise.
+    #[tokio::test]
+    async fn on_a_speaker_the_word_app_rests_until_a_character_with_a_word_answers() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut word = echo("1.0.0");
+        word["id"] = json!("word");
+        word["permissions"] = json!(["call:system/activator"]);
+        word["contributes"] = json!({ "activators": [{ "id": "divi", "title": "Эй ДиВи" }], "characterWords": true });
+        write_package(dir.path(), &word, Some("export function f() { return 1; }"));
+        let arthur = json!({
+            "schema": 1, "kind": "character", "id": "arthur", "version": "1.0.0", "title": "Артур", "api": "^2",
+            "runs": ["pc", "station"], "contributes": { "characters": [{
+                "id": "arthur", "title": "Артур", "prompt": "Ты Артур.",
+                "word": { "title": "Артур", "model": "words/arthur.bin" }
+            }] }
+        });
+        let models = write_package(dir.path(), &arthur, None).join("assets/words");
+        std::fs::create_dir_all(&models).unwrap();
+        std::fs::write(models.join("arthur.bin"), b"KWB1").unwrap();
+        let host = host_on(dir.path(), Arc::new(Db::memory()), false, Placement::Station).host;
+        let rests_for = || {
+            let host = host.clone();
+            async move {
+                let packages = host.view().await.packages;
+                packages.into_iter().find(|package| package.id == "word").unwrap().off_for
+            }
+        };
+
+        host.enable("arthur", None).await.unwrap();
+        assert!(host.is_switched_on("word"), "the switch of a character's word starts the app that hears it");
+        assert_eq!(host.words_told("word")["words"][0]["title"], "Артур");
+
+        assert_eq!(host.word_follows("alice").await, None, "«Алиса» is the speaker's own");
+        assert!(!host.is_switched_on("word"));
+        assert_eq!(rests_for().await.as_deref(), Some("Алиса"));
+        assert_eq!(host.word_follows("arthur:arthur").await.as_deref(), Some("Артур"));
+        assert_eq!((host.is_switched_on("word"), rests_for().await), (true, None));
+
+        host.disable("arthur", None).await.unwrap();
+        assert_eq!((host.is_switched_on("word"), rests_for().await.as_deref()), (false, Some("Алиса")));
+        assert_eq!(host.word_follows("arthur:arthur").await, None, "a word switched off by hand stays off");
+        assert!(!host.is_switched_on("word"));
+
+        // The same for the app.
+        host.enable("arthur", None).await.unwrap();
+        host.disable("word", None).await.unwrap();
+        assert_eq!(host.word_follows("arthur:arthur").await, None);
+        assert!(!host.is_switched_on("word"));
     }
 
     /// Stage 1 of docs/plans/voice-creation.md: a key stored among the settings before the safe kept them moves into

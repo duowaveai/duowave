@@ -140,7 +140,7 @@ export default {
     voiceServerSilent: 'Голосовой сервер молчит.',
     relayNote: 'Сейчас режим «Алиса», и говорит голос Алисы. Свой голос можно выбрать заранее: он зазвучит, когда вернётесь в «Алиса + ваш ИИ» или «Ваш ИИ».',
     readyVoices: 'Готовые голоса',
-    readyVoicesAbout: 'Silero и Piper',
+    readyVoicesAbout: 'Silero, Pokka, Supertonic, GigaEdge, Piper',
     readyVoicesNote: 'Рекомендованные и уже скачанные. Остальные стоят в каталоге ниже.',
     moreVoicesHeader: (n: number) => `Ещё голоса · ${n}`,
     language: 'Язык',

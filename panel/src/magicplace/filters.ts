@@ -5,6 +5,7 @@
 import type { CatalogEntry, CatalogFace, CatalogPlace } from '../api';
 import { SOURCE_LANGUAGE, language, tr } from '../i18n';
 import { isBlocked, isInstalled, onStationOnly } from '../screens/catalog';
+import { offeredIn } from './speaks';
 
 export type KindFilter = 'character' | 'app' | 'theme' | 'agent' | 'word' | 'set';
 export type StateFilter = 'installed' | 'available' | 'update';
@@ -41,12 +42,10 @@ export function isCallWord(entry: Pick<CatalogEntry, 'permissions'>): boolean {
 /**
  * A character speaks the interface's language, or is installed here already: it is offered in the list. Characters in
  * other languages stand behind «На других языках» (owner, 01.12: Russian demos for a Russian home, others for English).
- * A package that names no language is Russian. One package may later speak several: then it names them all.
+ * What it speaks is `offeredIn`'s to tell (speaks.ts).
  */
-export function speaksHere(entry: Pick<CatalogEntry, 'kind' | 'languages' | 'installed'>): boolean {
-    if (entry.kind !== 'character' || entry.installed) return true;
-    const spoken = entry.languages?.length ? entry.languages : [SOURCE_LANGUAGE];
-    return spoken.includes(language());
+export function speaksHere(entry: Pick<CatalogEntry, 'kind' | 'languages' | 'speaks' | 'installed'>): boolean {
+    return offeredIn(entry, language(), SOURCE_LANGUAGE);
 }
 
 /** Показывать пакет в магазине отдельно: всё, кроме слов-активаторов. */
@@ -59,8 +58,9 @@ export function recommendedHere(entry: CatalogEntry): boolean {
     return !!entry.recommended && !isCallWord(entry);
 }
 
-/** Своё слово персонажа — у его пары-слова, из названия: «Слово «Санчес» (демо)» → «Санчес». Нет — null. */
+/** Своё слово персонажа — из его пакета, а у прежних — у пары-слова, из названия: «Слово «Санчес» (демо)» → «Санчес». */
 export function wordOfEntry(entry: CatalogEntry, packages: CatalogEntry[]): string | null {
+    if (entry.word) return entry.word;
     for (const pair of entry.companions ?? []) {
         const word = packages.find((item) => item.id === pair.id);
         if (word && isCallWord(word)) return /«([^»]+)»/.exec(word.title)?.[1] ?? null;
@@ -93,7 +93,9 @@ export function placeOfEntry(entry: CatalogEntry): CatalogPlace | null {
 
 /** Подходит ли пакет к фильтрам. */
 export function passes(entry: CatalogEntry, filters: Filters): boolean {
-    if (filters.kind && kindOf(entry) !== filters.kind) return false;
+    // Персонаж со своим словом в пакете — тоже ответ тому, кто ищет слово.
+    const brings = filters.kind === 'word' && entry.kind === 'character' && !!entry.word;
+    if (filters.kind && kindOf(entry) !== filters.kind && !brings) return false;
     if (filters.face && !(entry.faces ?? []).includes(filters.face)) return false;
     if (filters.place && placeOfEntry(entry) !== filters.place) return false;
     if (filters.state && stateOf(entry) !== filters.state) return false;

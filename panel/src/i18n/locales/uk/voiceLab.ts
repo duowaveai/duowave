@@ -60,6 +60,7 @@ const uk: PartialTranslation<typeof ru> = {
     recheck: 'Перевірити ще раз',
     engineGroupLabel: 'Модель для відбитка',
     recommended: 'рекомендована',
+    bestQuality: 'найкраща якість, повільніша',
     starting: 'Запускаю…',
     install: 'Встановити',
     stopJob: 'Зупинити',

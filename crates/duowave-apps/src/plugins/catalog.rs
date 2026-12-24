@@ -212,6 +212,14 @@ pub struct Entry {
     /// The languages it speaks, its own first (`languages`), and its texts in the others (`locales`): the catalog
     /// shows it in the person's language (docs/plans/i18n.md).
     pub languages: Vec<String>,
+    /// The languages a character speaks as itself (`speaks`): its source and those it has a kit in. `languages` also
+    /// names those its card is only translated into. Empty — the feed does not say.
+    pub speaks: Vec<String>,
+    /// The word that wakes the home for it, by language, as people say it (`word`): a character's, or an app's own.
+    /// Empty — it has none, or its feed does not say.
+    pub words: BTreeMap<String, String>,
+    /// The home's word app (`characterWords`): it also hears the words that characters bring (words.rs).
+    pub character_words: bool,
     pub locales: BTreeMap<String, EntryTexts>,
     /// What to say to it (`phrases`, from its manifest's intents) and what this version brings (`news`), a sentence
     /// each, in its own language: its page shows them before it is here (docs/plans/app-windows.md).
@@ -320,6 +328,14 @@ impl Entry {
             .take_while(|code| code.as_str() != source)
             .find_map(|code| self.locales.get(code).map(lines).filter(|lines| !lines.is_empty()));
         given.cloned().unwrap_or_else(|| own.to_vec())
+    }
+
+    /// The word that wakes the home for it in the first language of `preferences` it has one in, else in its own: the
+    /// order of `Character::word_in`, so its card says the word the home will hear.
+    pub fn word_in(&self, preferences: &[String]) -> Option<String> {
+        let own = self.languages.first().map(String::as_str).unwrap_or(crate::locale::SOURCE);
+        let told = preferences.iter().find_map(|code| self.words.get(code)).or_else(|| self.words.get(own));
+        told.or_else(|| self.words.values().next()).cloned()
     }
 
     /// Its title and description in every language it has, its own first: MagicPlace searches them all. A language
@@ -588,11 +604,19 @@ fn entry(value: &Value, base: &url::Url) -> Result<Entry, String> {
     let version = text("version").and_then(|v| semver::Version::parse(v).ok()).ok_or_else(|| at("version"))?;
     let title: String = text("title").ok_or_else(|| at(&crate::tr!(plugins::no_title)))?.chars().take(80).collect();
     let description = text("description").map(|text| text.chars().take(500).collect());
-    let languages: Vec<String> = value
-        .get("languages")
-        .and_then(Value::as_array)
-        .map(|codes| codes.iter().filter_map(Value::as_str).filter_map(crate::locale::normalize).take(40).collect())
-        .unwrap_or_default();
+    let codes = |key: &str| -> Vec<String> {
+        let codes = value.get(key).and_then(Value::as_array).into_iter().flatten();
+        codes.filter_map(Value::as_str).filter_map(crate::locale::normalize).take(40).collect()
+    };
+    let languages = codes("languages");
+    let speaks = codes("speaks");
+    let words = value.get("word").and_then(Value::as_object).into_iter().flatten();
+    let words = words
+        .filter_map(|(code, word)| {
+            let word = word.as_str().map(str::trim).filter(|word| !word.is_empty() && word.chars().count() <= 40)?;
+            Some((crate::locale::normalize(code)?, word.to_string()))
+        })
+        .collect();
     let locales: BTreeMap<String, EntryTexts> = value
         .get("locales")
         .and_then(Value::as_object)
@@ -776,6 +800,9 @@ fn entry(value: &Value, base: &url::Url) -> Result<Entry, String> {
         publisher,
         extra: None,
         languages,
+        speaks,
+        words,
+        character_words: value.get("characterWords").and_then(Value::as_bool).unwrap_or(false),
         locales,
         phrases: lines(value, "phrases", MAX_PHRASES),
         news: lines(value, "news", MAX_NEWS),
@@ -1238,10 +1265,18 @@ pub struct CatalogEntryView {
     pub version: String,
     pub title: String,
     pub description: Option<String>,
-    /// The languages it speaks, its own first; a package that names none speaks the gateway's source language. The
-    /// panel offers characters in the interface's language and the others behind a link (owner, 01.12). A character
-    /// that speaks several names them all here, so one package may later hold a kit per language.
+    /// The languages it has texts in, its own first; a package that names none speaks the gateway's source language.
     pub languages: Vec<String>,
+    /// The languages a character speaks as itself: its own, and those it has a kit in. The panel offers characters in
+    /// the interface's language and the others behind a link (owner, 01.12). None for other kinds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speaks: Option<Vec<String>>,
+    /// The word that wakes the home for it, in the request's language: a character's, or an app's own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub word: Option<String>,
+    /// The home's word app: it also hears the words that characters bring.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub character_words: bool,
     pub license: Option<String>,
     pub author: Option<Author>,
     pub verified: bool,
@@ -3218,6 +3253,18 @@ impl PackageCatalog {
                             } else {
                                 entry.languages.clone()
                             },
+                            // A feed built before kits: a character speaks its source only, whatever its card is
+                            // translated into (an English home was offered Russian characters, 23.12).
+                            speaks: (entry.kind == PackageKind::Character).then(|| match entry.speaks.as_slice() {
+                                [] => vec![entry
+                                    .languages
+                                    .first()
+                                    .cloned()
+                                    .unwrap_or_else(|| crate::locale::SOURCE.to_string())],
+                                speaks => speaks.to_vec(),
+                            }),
+                            word: entry.word_in(&languages),
+                            character_words: entry.character_words,
                             license: entry.license.clone(),
                             author: entry.author.clone(),
                             verified: entry.verified,
@@ -3421,6 +3468,13 @@ impl PackageCatalog {
         let had = self.host.installed(id).map(|package| package.manifest.permissions.clone()).unwrap_or_default();
         let asked = entry.permissions.iter().filter_map(|right| Permission::parse(right));
         asked.filter(|right| !had.contains(right)).collect()
+    }
+
+    /// Whether a package's words are the catalog's own: it stands in the main feed, and our key signed that. Those of
+    /// an extra feed or an own source, and of a feed nobody signed, a person sees before a character says them.
+    pub async fn signs(&self, id: &str) -> bool {
+        let Some(feed) = self.feed(false).await else { return false };
+        feed.signed && feed.find(id, None).is_some_and(|entry| entry.verified && entry.extra.is_none())
     }
 
     /// The package from the feed: downloaded, checked against its size and hash, installed. `update` takes the newest
@@ -5063,6 +5117,7 @@ pub mod tests {
         let view = catalog.install("arthur", None, false, Some(actor.clone())).await.unwrap();
         assert_eq!((view.kind, view.version.as_deref()), (Some(PackageKind::Character), Some("1.2.0")));
         assert_eq!((view.source.as_str(), view.verified), ("catalog", true));
+        assert!(!catalog.signs("arthur").await, "nobody signed this feed: a person sees new words first");
         assert_eq!(view.license.as_deref(), Some("CC BY-NC 4.0, некоммерчески"));
         assert!(fixture.root.join("arthur/1.2.0/manifest.json").is_file());
         assert_eq!(catalog.view(false).await.packages[0].state, EntryState::Installed);
@@ -5113,16 +5168,53 @@ pub mod tests {
         butler["languages"] = json!(["en", "ru"]);
         let mut granddad = arthur("1.0.0");
         granddad["id"] = json!("granddad");
+        let mut both = arthur("1.0.0");
+        both["id"] = json!("both");
+        both["languages"] = json!(["ru", "en", "de"]);
+        both["speaks"] = json!(["ru", "en"]);
+        site.publish(&[
+            (butler, vgp(&character_manifest("arthur", "1.0.0"))),
+            (granddad, vgp(&character_manifest("granddad", "1.0.0"))),
+            (both, vgp(&character_manifest("both", "1.0.0"))),
+        ]);
+        let fixture = fixture(FeedSource::Url(site.url.clone()), Placement::Pc);
+        let view = fixture.catalog.view(false).await;
+        // What a character speaks is not what its card is translated into: its own language, and those it has a kit in.
+        let speaks =
+            |id: &str| view.packages.iter().find(|entry| entry.id == id).and_then(|entry| entry.speaks.clone());
+        assert_eq!(speaks("arthur"), Some(vec!["en".to_string()]), "a feed that does not say: its own language");
+        assert_eq!(speaks("granddad"), Some(vec!["ru".to_string()]));
+        assert_eq!(speaks("both"), Some(vec!["ru".to_string(), "en".to_string()]));
+        let languages =
+            |id: &str| view.packages.iter().find(|entry| entry.id == id).map(|entry| entry.languages.clone());
+        assert_eq!(languages("arthur"), Some(vec!["en".to_string(), "ru".to_string()]));
+        assert_eq!(languages("granddad"), Some(vec!["ru".to_string()]));
+    }
+
+    /// Its card says the word before the install, in the person's language; the home's word app is told from the others.
+    #[tokio::test]
+    async fn tells_the_word_a_package_wakes_the_home_by() {
+        let site = site().await;
+        let mut butler = arthur("1.0.0");
+        butler["languages"] = json!(["ru", "en"]);
+        butler["word"] = json!({ "ru": "Артур", "en": "Arthur", "de": " ", "fr": 5 });
+        let mut granddad = arthur("1.0.0");
+        granddad["id"] = json!("granddad");
+        granddad["characterWords"] = json!(true);
         site.publish(&[
             (butler, vgp(&character_manifest("arthur", "1.0.0"))),
             (granddad, vgp(&character_manifest("granddad", "1.0.0"))),
         ]);
         let fixture = fixture(FeedSource::Url(site.url.clone()), Placement::Pc);
         let view = fixture.catalog.view(false).await;
-        let languages =
-            |id: &str| view.packages.iter().find(|entry| entry.id == id).map(|entry| entry.languages.clone());
-        assert_eq!(languages("arthur"), Some(vec!["en".to_string(), "ru".to_string()]));
-        assert_eq!(languages("granddad"), Some(vec!["ru".to_string()]));
+        let entry = |id: &str| view.packages.iter().find(|entry| entry.id == id).unwrap();
+        assert_eq!((entry("arthur").word.as_deref(), entry("arthur").character_words), (Some("Arthur"), false));
+        assert_eq!((entry("granddad").word.as_deref(), entry("granddad").character_words), (None, true));
+        let feed = fixture.catalog.feed(false).await.unwrap();
+        let butler = feed.packages.iter().find(|entry| entry.id == "arthur").unwrap();
+        let word = |codes: &[&str]| butler.word_in(&codes.iter().map(ToString::to_string).collect::<Vec<_>>());
+        assert_eq!(word(&["uk", "en"]).as_deref(), Some("Arthur"));
+        assert_eq!(word(&["de"]).as_deref(), Some("Артур"), "none in the person's language: its own");
     }
 
     /// The voice names a package of the catalog's copy (src/talk/store.rs): by its title in any of its languages, in
@@ -5512,11 +5604,12 @@ pub mod tests {
         assert_eq!(view.packages[0].state, EntryState::Available);
         let installed = keyed.catalog.install("clock", None, false, None).await.unwrap();
         assert_eq!((installed.origin, installed.verified), (crate::plugins::registry::Origin::Catalog, true));
+        assert!(keyed.catalog.signs("clock").await && !keyed.catalog.signs("nobody").await);
 
         // The feed changed without a new signature: no code from it.
         *lock(&site.feed) = format!("{feed} ");
         let view = keyed.catalog.view(true).await;
-        assert!(!view.signed);
+        assert!(!view.signed && !keyed.catalog.signs("clock").await);
         assert_eq!(view.problem.as_deref(), Some("Подпись каталога не сошлась: приложения из него не ставятся."));
         assert_eq!(view.packages[0].state, EntryState::Installed, "what is installed stays");
         // Without the key nothing of code installs at all.
@@ -5635,6 +5728,7 @@ pub mod tests {
         assert!(moon.reason.as_deref().unwrap_or_default().contains("проверил именно этот архив"), "{moon:?}");
         let installed = catalog.install("tube", None, false, None).await.unwrap();
         assert_eq!((installed.origin, installed.verified), (crate::plugins::registry::Origin::Catalog, true));
+        assert!(!catalog.signs("tube").await, "an own source's, though we looked at this archive");
         assert_eq!(catalog.install("moon", None, false, None).await.unwrap_err().status, StatusCode::CONFLICT);
 
         // A new archive under the pinned id is not what we looked at: the installed one stays, the new one waits.

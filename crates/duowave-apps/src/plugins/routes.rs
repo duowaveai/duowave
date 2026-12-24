@@ -309,7 +309,8 @@ pub struct UpdateBody {
 
 /// The newest version from the catalog over the installed one: `{rights?}` — what it asks for besides is approved with
 /// it, before it first runs, as at an install. Without that — an automatic update, a card's button — it is asked at
-/// first use. The package as the panel shows it, with `rightsLater: true` as an install's.
+/// first use. A character of the catalog's own that answers here takes its new words with it, unless a person changed
+/// them. The package as the panel shows it, with `rightsLater: true` as an install's.
 pub async fn update(
     Uses(catalog): Uses<Arc<PackageCatalog>>,
     Uses(bus): Uses<Arc<crate::bus::Bus>>,
@@ -321,8 +322,14 @@ pub async fn update(
     let actor = may_handle(&caller, catalog.kind_of(&id).await)?;
     // Only what is new: a right it had and the person closed since stays closed.
     let rights_later = body.rights && approve(&bus, &caller, &id, &catalog.new_rights(&id).await, actor.clone());
-    let view = catalog.install(&id, None, true, actor).await?;
+    let view = catalog.install(&id, None, true, actor.clone()).await?;
     characters.sync();
+    if catalog.signs(&id).await {
+        if let Err(error) = characters.renew(&id, actor) {
+            // The new version is here all the same: its page tells of the new words and has a button for them.
+            tracing::warn!(target: "characters", "{id}: the new words are not taken: {}", error.message);
+        }
+    }
     let mut answer = serde_json::to_value(&view).map_err(ApiError::internal)?;
     if rights_later {
         answer["rightsLater"] = json!(true);

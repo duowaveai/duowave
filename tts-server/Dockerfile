@@ -55,7 +55,7 @@ RUN groupadd --gid "$GID" app \
 COPY --from=builder /opt/venv /opt/venv
 COPY --from=builder /opt/piper /opt/piper
 WORKDIR /app
-COPY server.py ./
+COPY server.py worker.py ./
 
 # TTS_MODELS, not the gateway's TTS_MODELS_DIR: a gateway .env passed in by mistake does not move the folder.
 ENV PATH=/opt/venv/bin:$PATH \

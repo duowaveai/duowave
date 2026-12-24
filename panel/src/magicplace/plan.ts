@@ -11,6 +11,8 @@ import { busRights, canManage, isBlocked, isInstalled } from '../screens/catalog
 import { setTheme } from '../shell/theme';
 import { defaultEngine, fitsDisk, noRoom, planGb, usableEngines, voiceFits } from '../ui/voice-plan';
 import { asksOwner } from '../voice/pending-voice';
+import { onComputer } from '../voice-input';
+import { type CalledBy, calledBy, wordOf } from './called';
 
 export type StepState = 'wait' | 'run' | 'done' | 'fail' | 'skip' | 'later';
 
@@ -75,11 +77,8 @@ const MB_A_SECOND = 5;
 /** A download worth a word before the press, megabytes. */
 export const BIG_MB = 10;
 
-/** The word of an activator app from its title: «Слово «Джарвис» (демо)» → «Джарвис». */
-export function wordOf(entry: Pick<CatalogEntry, 'permissions' | 'title'>): string | null {
-    if (!(entry.permissions ?? []).includes('call:system/activator')) return null;
-    return /«([^»]+)»/.exec(entry.title)?.[1] ?? null;
-}
+/** This hub is a speaker, or the page is about the speaker at the home's centre. */
+export const atSpeaker = (station?: string): boolean => !!station || !onComputer();
 
 /** A name for people, without the mark in brackets: «Джарвис (демо)» → «Джарвис». */
 export const plainName = (title: string): string => title.replace(/\s*\([^)]*\)\s*$/, '').trim() || title;
@@ -132,7 +131,7 @@ export function setAppNote(app: SetApp): string {
  * Every package an install brings, in order: the package itself and its pairs that are here or can be put in. A calling
  * word comes alone: its character brings the word, not the other way round, and the word's page says whose it is.
  */
-export function partsOf(entry: CatalogEntry, all: CatalogEntry[], only?: string[]): CatalogEntry[] {
+export function partsOf(entry: CatalogEntry, all: CatalogEntry[], called: CalledBy | null, only?: string[]): CatalogEntry[] {
     if (wordOf(entry)) return [entry];
     if (entry.kind === 'set')
         return [
@@ -144,7 +143,9 @@ export function partsOf(entry: CatalogEntry, all: CatalogEntry[], only?: string[
     const pairs = (entry.companions ?? [])
         .map((pair) => all.find((item) => item.id === pair.id))
         .filter((item): item is CatalogEntry => !!item && (isInstalled(item) || item.state === 'available'));
-    return [entry, ...pairs];
+    // The app that hears its word comes with it.
+    const app = called && !pairs.includes(called.app) && (isInstalled(called.app) || called.app.state === 'available') ? [called.app] : [];
+    return [entry, ...pairs, ...app];
 }
 
 /** What an install needs to know before it starts, read from the hub it goes to. */
@@ -157,20 +158,21 @@ export interface Prepared {
     skipped: SetApp[];
     /** How a character's voice would go on the home's computer; null: no computer with a voice, or an older hub. */
     voice: HomeVoicePlan | null;
-    /** The words that stand in the home: a character without a word of its own is called by them. */
-    words: string[];
+    /** How a character is called; null: not a character, or nothing in this home's catalogs hears words. */
+    called: CalledBy | null;
 }
 
 /** The same out of a catalog and a voice's plan that are read already. */
-export function preparedFrom(entry: CatalogEntry, all: CatalogEntry[], voice: HomeVoicePlan | null, only?: string[]): Prepared {
+export function preparedFrom(entry: CatalogEntry, all: CatalogEntry[], voice: HomeVoicePlan | null, station?: string, only?: string[]): Prepared {
     const fresh = all.find((item) => item.id === entry.id) ?? entry;
+    const called = fresh.kind === 'character' ? calledBy(fresh, all, atSpeaker(station)) : null;
     return {
         entry: fresh,
         all,
-        parts: partsOf(fresh, all, only),
+        parts: partsOf(fresh, all, called, only),
         skipped: setAppsOf(fresh, all, only).filter((app) => app.state !== 'install'),
         voice,
-        words: all.filter(isInstalled).map(wordOf).filter((word): word is string => !!word),
+        called,
     };
 }
 
@@ -193,7 +195,7 @@ export async function prepare(entry: CatalogEntry, station?: string, only?: stri
             .catch((): CatalogEntry[] => []),
         entry.kind === 'character' ? voiceOfHome(api, { package: entry.id }).then((voice) => voice.plan) : null,
     ]);
-    return preparedFrom(entry, all, voice, only);
+    return preparedFrom(entry, all, voice, station, only);
 }
 
 /** There is something to choose before a character's voice goes: two models fit the computer, or none does. */
@@ -238,9 +240,9 @@ async function centreSpeaksComputer(api: InstallApi, show: Show): Promise<Outcom
 }
 
 /** What the install of a package's own files is called: a character's, a theme's, a set's, an app's. */
-function packageTitle(part: CatalogEntry, own: boolean): string {
+function packageTitle(part: CatalogEntry, own: boolean, called: CalledBy | null): string {
     const t = tr.appPage;
-    const word = wordOf(part);
+    const word = called?.app.id === part.id ? called.word : wordOf(part);
     if (word) return t.stepWord(word);
     if (!own) return t.stepOther(tr.wizard.quote(part.title));
     if (part.kind === 'character') return t.stepCharacter;
@@ -298,7 +300,7 @@ export function installPlan({
 }): StepPlan[] {
     const t = tr.wizard;
     const api = installApi(station);
-    const { entry } = prepared;
+    const { entry, called } = prepared;
     // A word is the admin's to put in and to switch; for anyone else the choice of the character itself brings back the
     // word that rested.
     const parts = prepared.parts.filter((part) => part.id === entry.id || entry.kind !== 'character' || !wordOf(part) || (choice.word && canManage(part.kind)));
@@ -312,7 +314,7 @@ export function installPlan({
         const own = part.id === entry.id;
         return {
             key: `pkg:${part.id}`,
-            title: packageTitle(part, own),
+            title: packageTitle(part, own, called),
             seconds: 2 + downloadMb(part) / MB_A_SECOND,
             part: sideOf(part),
             run: async () => {
@@ -340,7 +342,8 @@ export function installPlan({
         // One word listens in a home (docs/plans/wake-word-station.md): the one put in takes the place of the former.
         const word = wordOf(part);
         const title = word ? tr.appPage.stepWordOn : part.id === entry.id ? tr.appPage.stepStart : tr.appPage.stepStartOther(t.quote(part.title));
-        return startStep(api, part.id, title, sideOf(part), word ? () => listenTo(station, part.id) : undefined);
+        const listens = called?.app.id === part.id ? called.id : part.id;
+        return startStep(api, part.id, title, sideOf(part), word ? () => listenTo(station, listens) : undefined);
     });
     if (entry.kind === 'character') {
         const [answers, ...speaks] = characterSteps(api, prepared, choice, engine, steps, station);

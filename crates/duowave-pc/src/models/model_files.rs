@@ -55,6 +55,11 @@ pub struct Progress {
 }
 
 impl Progress {
+    /// What is to come in all, known before the first file: the files' own sizes do not change it then.
+    pub fn expect(&self, total: u64) {
+        self.total.store(total, Ordering::Relaxed);
+    }
+
     pub fn bytes(&self) -> u64 {
         self.bytes.load(Ordering::Relaxed)
     }
@@ -163,6 +168,49 @@ impl ModelFiles {
         }
         tracing::info!("models: {id}/{file} downloaded");
         Ok(())
+    }
+
+    /// The files a model needs beside its own (Pokka's dictionaries and voices, GigaEdge's), before the model file comes:
+    /// `(path in the card's folder, URL)`. The model file goes last (`download`), so a model on disk has them all.
+    pub async fn download_beside(
+        &self,
+        id: &str,
+        beside: &[(String, String)],
+        progress: &Progress,
+        cancel: &CancellationToken,
+    ) -> Result<(), String> {
+        let folder = self.folder(id)?;
+        for (path, url) in beside {
+            if !(self.allowed)(url) {
+                return Err(format!("downloads come from {} over https only", ALLOWED_HOSTS.join(", ")));
+            }
+            if !path.split('/').all(safe_name) {
+                return Err(format!("not a model file: {path}"));
+            }
+            let target = folder.join(path);
+            if target.exists() {
+                continue;
+            }
+            let home = target.parent().unwrap_or(&folder);
+            std::fs::create_dir_all(home).map_err(|error| format!("{}: {error}", home.display()))?;
+            let part = with_suffix(&target, ".part");
+            let _cleanup = Cleanup { parts: vec![part.clone()], folder: home.to_path_buf() };
+            pull(url, &part, Some(progress), cancel).await?;
+            std::fs::rename(&part, &target).map_err(|error| format!("{}: {error}", target.display()))?;
+        }
+        Ok(())
+    }
+
+    /// The files beside a model gone, with the folders they leave empty: after the model's own.
+    pub fn remove_beside(&self, id: &str, beside: &[(String, String)]) {
+        let Ok(folder) = self.folder(id) else { return };
+        for (path, _) in beside.iter().filter(|(path, _)| path.split('/').all(safe_name)) {
+            let target = folder.join(path);
+            let _ = std::fs::remove_file(&target);
+            for home in target.ancestors().skip(1).take_while(|home| home.starts_with(&folder)) {
+                remove_if_empty(home);
+            }
+        }
     }
 
     /// A model's files gone, and its folder when nothing else is in it. On Windows a file the voice server still
@@ -367,7 +415,7 @@ async fn pull(url: &str, file: &Path, progress: Option<&Progress>, cancel: &Canc
         return Err(crate::tr!(services::file_size_mb, file = file_of(url), size = megabytes(total)));
     }
     if let Some(progress) = progress {
-        progress.total.store(total, Ordering::Relaxed);
+        let _ = progress.total.compare_exchange(0, total, Ordering::Relaxed, Ordering::Relaxed);
     }
     write_limited(response.bytes_stream(), file, progress, MAX_MODEL_BYTES, Some(cancel)).await
 }
@@ -507,6 +555,31 @@ mod tests {
             .unwrap_err();
         assert!(error.contains("https"), "{error}");
         assert!(!root.path().join("piper-z").exists());
+    }
+
+    #[tokio::test]
+    async fn the_files_beside_a_model_come_first_and_go_with_it() {
+        let root = tempfile::tempdir().unwrap();
+        let base = serve(Duration::ZERO).await;
+        let files = files(root.path(), &base);
+        let home = root.path().join("pokka-mini");
+        let beside = |paths: &[&str]| -> Vec<(String, String)> {
+            paths.iter().map(|path| (path.to_string(), format!("{base}/x.onnx.json"))).collect()
+        };
+        let good = beside(&["voices/presets/ru.safetensors", "config.json"]);
+        files.download_beside("pokka-mini", &good, &Progress::default(), &CancellationToken::new()).await.unwrap();
+        assert!(home.join("voices/presets/ru.safetensors").is_file() && home.join("config.json").is_file());
+        assert!(!files.installed("pokka-mini", Some("model.safetensors")), "the model itself is not here yet");
+        std::fs::write(root.path().join("other.pt"), "x").unwrap();
+        let out = beside(&["../other.pt"]);
+        assert!(files
+            .download_beside("pokka-mini", &out, &Progress::default(), &CancellationToken::new())
+            .await
+            .is_err());
+        files.remove_beside("pokka-mini", &out);
+        assert!(root.path().join("other.pt").exists(), "a path out of the folder is not touched");
+        files.remove_beside("pokka-mini", &good);
+        assert!(!home.exists());
     }
 
     #[test]

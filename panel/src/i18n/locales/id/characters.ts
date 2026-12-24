@@ -80,7 +80,7 @@ const id: PartialTranslation<typeof ru> = {
     voiceInstalling: 'Suara sendirinya sedang dipasang',
     voiceUnsupported: 'Suara sendirinya tidak bisa dipakai di sini',
     voiceNone: 'Tidak punya suara sendiri',
-    voiceNoneSub: 'Suara yang dipilih di halaman “Suara dan pendengaran” yang bicara.',
+    voiceNoneSub: 'Suara yang dipilih di halaman “Karakter dan suara” yang bicara.',
     voiceFallbackSimilar: (title: string) => `Untuk sementara suara serupa yang bicara, “${title}”.`,
     voiceFallbackReserve: 'Untuk sementara suara cadangan yang bicara.',
 

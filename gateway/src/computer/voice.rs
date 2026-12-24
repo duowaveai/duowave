@@ -188,8 +188,8 @@ fn people(app: &Arc<App>) -> People {
     people_of(app)
 }
 
-/// The words of the home's stations, once one is on the line: «Алиса» and the words of the activator apps (К9). A
-/// phrase the computer heard by itself that begins with one is the station's.
+/// The words of the home's stations, once one is on the line: «Алиса», the words of the activator apps (К9) and the
+/// one the character's package brings. A phrase the computer heard by itself that begins with one is the station's.
 fn others(app: &Arc<App>) -> Arc<dyn Fn() -> Vec<String> + Send + Sync> {
     let weak: Weak<App> = Arc::downgrade(app);
     Arc::new(move || {
@@ -207,6 +207,10 @@ fn others(app: &Arc<App>) -> Arc<dyn Fn() -> Vec<String> + Send + Sync> {
                 words.push(activator.title.clone());
                 words.extend(activator.heard.iter().cloned());
             }
+        }
+        if let Some(brought) = app.plugins.character_word() {
+            words.push(brought.word.title);
+            words.extend(brought.word.heard);
         }
         words
     })

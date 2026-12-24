@@ -60,6 +60,7 @@ const tl: PartialTranslation<typeof ru> = {
     recheck: 'Suriin ulit',
     engineGroupLabel: 'Model para sa print',
     recommended: 'inirerekomenda',
+    bestQuality: 'pinakamagandang kalidad, mas mabagal',
     starting: 'Sinisimulan…',
     install: 'I-install',
     stopJob: 'I-stop',

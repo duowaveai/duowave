@@ -102,7 +102,7 @@ export function VoiceChips({ view, onPicked, onChanged }: { view: VariantsView; 
     const [problem, setProblem] = useState<string | null>(null);
     if (view.voices.length === 0) return null;
     const pick = async (chip: VariantChipView) => {
-        setBusy(chip.modelId);
+        setBusy(chip.voiceId);
         setProblem(null);
         try {
             // Голос этого компьютера: голос из интернета уступает выбранному здесь.
@@ -122,16 +122,16 @@ export function VoiceChips({ view, onPicked, onChanged }: { view: VariantsView; 
             <div class="vr-chips" role="group" aria-label={t.voiceChips}>
                 {view.voices.map((chip) => (
                     <button
-                        key={chip.modelId}
+                        key={chip.voiceId}
                         type="button"
                         class={`vr-chip${chip.active && view.voice.side === 'here' ? ' on' : ''}`}
                         aria-pressed={chip.active && view.voice.side === 'here' ? 'true' : 'false'}
-                        aria-busy={busy === chip.modelId || undefined}
+                        aria-busy={busy === chip.voiceId || undefined}
                         title={chip.license}
                         disabled={!!busy}
                         onClick={() => void pick(chip)}
                     >
-                        {busy === chip.modelId && <span class="mark mark-busy" aria-hidden="true" />}
+                        {busy === chip.voiceId && <span class="mark mark-busy" aria-hidden="true" />}
                         {chip.title}
                     </button>
                 ))}

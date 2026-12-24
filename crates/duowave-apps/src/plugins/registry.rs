@@ -11,8 +11,9 @@ use rusqlite::params;
 use super::manifest::{self, valid_id, Manifest, ManifestError, Permission};
 use crate::utils::time::now_iso;
 
-/// A manifest bigger than this is not read; code bigger than this is not loaded.
-const MAX_MANIFEST: u64 = 64 * 1024;
+/// A manifest bigger than this is not read; code bigger than this is not loaded. A character that speaks fourteen
+/// languages holds a prompt and the tones' lines in each: 60–70 KB, more in the Indic scripts.
+const MAX_MANIFEST: u64 = 256 * 1024;
 pub const MAX_CODE: u64 = 1024 * 1024;
 /// A WebAssembly module is bigger than a script for the same work.
 pub const MAX_WASM: u64 = 4 * 1024 * 1024;

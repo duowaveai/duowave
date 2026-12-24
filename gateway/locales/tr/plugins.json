@@ -358,6 +358,7 @@
   "id_is_word": "“{id}” bir {word} uygulaması: DuoWave ile birlikte güncellenir ve kaldırılamaz.",
   "it_can_be": " Kapatılabilir veya kendi kopyanız olarak alınabilir.",
   "no_app_id": "{id} uygulaması yok.",
+  "no_word_app": "Eve “{word}” diye seslenmek için önce “Hey Deevi” uygulamasını yükleyin.",
   "skills_tools_for": "Kurulu uygulamalardan beceriler, Model için araçlar, müzik ve radyo kaynakları",
   "not_running": "çalışmıyor",
   "safe_mode_plugins": "güvenli mod (PLUGINS_DISABLED)",

@@ -6,7 +6,7 @@ use crate::characters::voices::*;
 use crate::characters::{ChooseBody, VoiceState};
 use crate::computer::tests::voice_lab_testing::lab;
 use crate::settings::definitions::TURBO_VOICE_ENGINES;
-use crate::whole_tests::characters_contributes::{arthur_manifest, write_arthur};
+use crate::whole_tests::characters_contributes::{arthur_manifest, bilingual_manifest, write_arthur};
 
 fn engines() -> Vec<String> {
     crate::voice_lab::clone_engines::ENGINE_IDS.iter().map(|engine| engine.as_str().to_string()).collect()
@@ -88,6 +88,34 @@ async fn lays_out_the_snapshots_that_fit_and_removes_them_with_the_package() {
     assert_eq!((arthur.voice.state, arthur.voice.speaks), (VoiceState::Ready, Some(false)));
     assert_eq!(app.characters.before_removal("arthur").unwrap_err().status.as_u16(), 409);
     app.characters.before_removal("palych").unwrap();
+}
+
+/// A character of two languages: a voice for each, the source's to choose, and a phrase finds the one of its letters.
+#[tokio::test]
+async fn lays_out_a_voice_for_each_language_and_a_phrase_finds_its_own() {
+    let lab = lab().await;
+    let app = &lab.app;
+    let packages = app.config.plugins.packages_dir.clone();
+    write_arthur(&packages, &bilingual_manifest("1.0.0"));
+    app.characters.sync();
+    let store = &app.pc.voice_lab.store;
+    let (own, english) = ("c-arthur-arthur-omnivoice", "c-arthur-arthur-omnivoice-en");
+    let voice = store.voice(english).expect("the English voice beside the Russian one");
+    assert_eq!(voice.words.as_deref(), Some("Tea is served, sir. Will there be anything else?"));
+    let offered: Vec<String> = store.voices().into_iter().map(|voice| voice.id).collect();
+    assert_eq!(offered, [own], "the panel lists one voice of his");
+    assert_eq!(store.said_by(own, "en"), Some((english.to_string(), "en".to_string())));
+    assert_eq!(store.said_by(own, "ru"), Some((own.to_string(), "ru".to_string())));
+
+    // The English one gone from the package: its voice goes, and the Russian one says every phrase as before.
+    std::fs::remove_dir_all(packages.join("arthur")).unwrap();
+    write_arthur(&packages, &arthur_manifest("1.1.0"));
+    app.characters.sync();
+    assert!(store.voice(english).is_none());
+    assert_eq!(store.said_by(own, "en"), None);
+    std::fs::remove_dir_all(packages.join("arthur")).unwrap();
+    app.characters.sync();
+    assert!(store.package_voices().is_empty());
 }
 
 #[tokio::test]

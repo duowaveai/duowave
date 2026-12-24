@@ -60,6 +60,7 @@ const fr: PartialTranslation<typeof ru> = {
     recheck: 'Vérifier à nouveau',
     engineGroupLabel: 'Modèle pour l’empreinte',
     recommended: 'recommandé',
+    bestQuality: 'meilleure qualité, plus lent',
     starting: 'Démarrage…',
     install: 'Installer',
     stopJob: 'Arrêter',

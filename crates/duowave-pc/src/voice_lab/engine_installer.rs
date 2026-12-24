@@ -30,6 +30,11 @@ fn weights(engine: EngineId) -> &'static str {
              snapshot_download('FunAudioLLM/Fun-CosyVoice3-0.5B-2512', local_dir=sys.argv[1])"
         }
         EngineId::Voxcpm => "from huggingface_hub import snapshot_download; snapshot_download('openbmb/VoxCPM2')",
+        // Its parts come from several places, some of them pinned by hash: voicelab/engines.py fetches them.
+        EngineId::Voxtream3 => {
+            "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); \
+             from voicelab.engines import VoXtream3Engine; VoXtream3Engine.fetch(Path(sys.argv[2]))"
+        }
     }
 }
 
@@ -270,7 +275,7 @@ fn bench_parts(engine: &EngineSpec, bench_models: &Path) -> Option<Vec<&'static 
     let mut parts = if engine.id == EngineId::Cosyvoice3 {
         vec!["env", "repo", "pretrained", "wetext-mirror"]
     } else {
-        // OmniVoice and VoxCPM are PyPI packages: an environment and a HuggingFace cache are all there is.
+        // The others are PyPI packages: an environment and a HuggingFace cache are all there is.
         vec!["env", "hf-cache"]
     };
     let base = bench_models.join(engine.id.as_str());
@@ -301,6 +306,7 @@ fn check_script(engine: &EngineSpec) -> String {
     let imports = match engine.id {
         EngineId::Omnivoice => "import omnivoice",
         EngineId::Voxcpm => "from voxcpm import VoxCPM",
+        EngineId::Voxtream3 => "import espeakng_loader, llama_cpp, voxtream.config",
         EngineId::Cosyvoice3 => {
             "import sys; sys.path[:0] = [sys.argv[1], sys.argv[1] + \"/third_party/Matcha-TTS\"]; import \
              onnxruntime, whisper; from cosyvoice.cli.cosyvoice import CosyVoice3"
@@ -498,6 +504,9 @@ pub async fn install_engine(context: &JobContext, plan: &InstallPlan) -> Result<
         let mut args = vec!["-c".to_string(), weights(engine.id).to_string()];
         if cosy {
             args.push(arg(&weights_dir));
+        }
+        if engine.id == EngineId::Voxtream3 {
+            args.extend([arg(&plan.server_dir), arg(&target)]);
         }
         let watched = if cosy { weights_dir.clone() } else { target.join("hf-cache") };
         watched_download(

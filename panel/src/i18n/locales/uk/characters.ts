@@ -81,7 +81,7 @@ const uk: PartialTranslation<typeof ru> = {
     voiceInstalling: 'Власний голос установлюється',
     voiceUnsupported: 'Власний голос тут не підійде',
     voiceNone: 'Власного голосу немає',
-    voiceNoneSub: 'Говорить голос, обраний на сторінці «Голос і слух».',
+    voiceNoneSub: 'Говорить голос, обраний на сторінці «Персонаж і голос».',
     voiceFallbackSimilar: (title: string) => `Поки звучить схожий голос «${title}».`,
     voiceFallbackReserve: 'Поки звучить запасний голос.',
 

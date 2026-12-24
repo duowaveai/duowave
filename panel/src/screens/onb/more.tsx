@@ -11,7 +11,7 @@
 // - A server: the agent from the server's setup and the simple agent, the phone, Турбо.
 
 import type { ComponentChildren } from 'preact';
-import { useContext, useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { type AgentLinkView, type HomeDevice, type MachineView, api, can } from '../../api';
 import { useHomeDevices } from '../../home-devices';
@@ -31,7 +31,7 @@ import { useKeepAwake } from '../this-computer';
 import { useAppVoice } from '../../voice/app-voice';
 import { AgentWindow, agentDone } from './agent';
 import { AgentLoad, agentOnItsWay } from './agent-load';
-import { StepNavContext, useOnboarding } from './nav';
+import { useOnboarding, useStepNav } from './nav';
 import { NetworkAccess, useNetworkBlocked } from './net-access';
 import { notePick, patchRecord, readRecord } from './record';
 import type { Branch } from './steps';
@@ -379,12 +379,10 @@ export function MoreStep({ branch, machine }: { branch: Branch; machine: Machine
     const { view } = useHomeDevices();
     const awake = useKeepAwake(true);
     const word = useWord();
-    // The cards' step keeps the frame's own buttons.
-    const setNav = useContext(StepNavContext);
-    useEffect(() => {
-        setNav({});
-        return () => setNav(null);
-    }, []);
+    // «Дальше» does what the word's switch says by itself.
+    const settle = useRef<(() => Promise<void>) | undefined>();
+    settle.current = branch === 'computer' ? word?.settle : undefined;
+    useStepNav({ onNext: () => settle.current?.() }, []);
     const computer = machine?.kind === 'computer' ? machine : null;
     const devices = view?.devices ?? [];
     const open = (which: Win) => () => {

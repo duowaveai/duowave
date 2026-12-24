@@ -154,6 +154,7 @@ async fn sees_this_computer_and_its_engines() {
     assert_eq!(
         engines,
         vec![
+            (json!("voxtream3"), json!("missing"), json!("cpu")),
             (json!("omnivoice"), json!("ready"), json!("mps")),
             (json!("cosyvoice3"), json!("missing"), json!("cpu")),
             (json!("voxcpm"), json!("missing"), json!("mps"))
@@ -167,7 +168,7 @@ async fn sees_this_computer_and_its_engines() {
     // The voice's server says what it holds: its next start is judged by its peak, not by the engine's guess.
     let server = &view["servers"]["omnivoice"];
     assert_eq!((&server["up"], &server["memoryMb"], &server["peakMb"]), (&json!(true), &json!(2_600), &json!(3_000)));
-    assert_eq!(view["engines"][0]["needMb"], json!({ "imprint": 3_500, "serve": 3_450 }));
+    assert_eq!(view["engines"][1]["needMb"], json!({ "imprint": 3_500, "serve": 3_450 }));
 }
 
 #[tokio::test]

@@ -191,7 +191,7 @@ async fn the_centre_asks_the_turbos_plan_and_names_the_chosen_model_to_it() {
     assert_eq!(asked["package"], json!({ "id": "arthur", "version": "1.2.0" }));
     assert_eq!(asked["voices"], json!(["cosyvoice3", "omnivoice"]));
     assert_eq!((&asked["reference"], &asked["gender"]), (&json!(true), &json!("male")));
-    assert_eq!(asked["fallbackVoice"], "piper-denis");
+    assert_eq!((&asked["fallbackVoice"], &asked["language"]), (&json!("piper-denis"), &json!("ru")));
 
     // Choosing takes the right to the voices.
     let choice = json!({ "character": "arthur:arthur", "engine": "voxcpm" });

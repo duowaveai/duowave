@@ -111,6 +111,18 @@ pub struct OwnVoice {
     /// Its reference recording is beside it (ref.wav).
     #[serde(skip)]
     pub has_ref: bool,
+    /// It is another voice in one more language (meta.json `kitOf`): never offered by itself.
+    #[serde(skip)]
+    pub kit_of: Option<String>,
+}
+
+/// The letters a language is written in, as `locale::letters` names them: `ru` — Cyrillic, `en` — Latin.
+fn letters_of(language: &str) -> Option<&'static str> {
+    match language {
+        "ru" | "uk" | "be" | "bg" | "kk" | "ky" | "mk" | "mn" | "sr" | "tg" => Some("ru"),
+        "ar" | "bn" | "el" | "fa" | "he" | "hi" | "hy" | "ja" | "ka" | "ko" | "ta" | "te" | "th" | "ur" | "zh" => None,
+        _ => Some("en"),
+    }
 }
 
 fn db(value: f64) -> f64 {
@@ -384,6 +396,7 @@ impl VoiceStore {
                 let name = entry.file_name().to_string_lossy().into_owned();
                 (!name.starts_with('.') && safe_name(&name)).then(|| self.voice(&name)).flatten()
             })
+            .filter(|voice| voice.kit_of.is_none())
             .collect();
         voices.sort_by(|a, b| a.created_at.cmp(&b.created_at));
         voices
@@ -397,8 +410,7 @@ impl VoiceStore {
         if !dir.join("voice.pt").exists() {
             return None;
         }
-        let meta: Map<String, Value> =
-            serde_json::from_str(&std::fs::read_to_string(dir.join("meta.json")).ok()?).ok()?;
+        let meta = self.meta(id)?;
         let engine = meta.get("engine").and_then(Value::as_str).and_then(EngineId::parse)?;
         let empty = Map::new();
         let reference = meta.get("reference").and_then(Value::as_object).unwrap_or(&empty);
@@ -450,7 +462,35 @@ impl VoiceStore {
                 .filter(|w| !w.is_empty())
                 .map(str::to_string),
             has_ref: dir.join("ref.wav").is_file(),
+            kit_of: text("kitOf"),
         })
+    }
+
+    /// A voice's meta.json as it is.
+    pub fn meta(&self, id: &str) -> Option<Map<String, Value>> {
+        let dir = self.voice_dir(id).ok()?;
+        serde_json::from_str(&std::fs::read_to_string(dir.join("meta.json")).ok()?).ok()
+    }
+
+    /// Which of a voice's languages says a phrase in these letters (`ru` or `en`, `locale::letters_to_read`): the voice
+    /// and its language, from the chosen voice's meta.json (`language`, `kits`: by code, the voices beside it). Of those
+    /// written in these letters: the household's language, the letters' own, then any. None: it speaks no such language,
+    /// or does not say.
+    pub fn said_by(&self, id: &str, letters: &str) -> Option<(String, String)> {
+        self.said_by_in(id, letters, crate::locale::text::household_now().as_deref())
+    }
+
+    fn said_by_in(&self, id: &str, letters: &str, household: Option<&str>) -> Option<(String, String)> {
+        let meta = self.meta(id)?;
+        let own = meta.get("language").and_then(Value::as_str)?;
+        let mut voices = vec![(own, id)];
+        let kits = meta.get("kits").and_then(Value::as_object);
+        voices.extend(kits.into_iter().flatten().filter_map(|(code, voice)| Some((code.as_str(), voice.as_str()?))));
+        voices
+            .retain(|(code, voice)| letters_of(code) == Some(letters) && (*voice == id || self.voice(voice).is_some()));
+        let of = |language: &str| voices.iter().find(|(code, _)| *code == language);
+        let found = household.and_then(of).or_else(|| of(letters)).or_else(|| voices.first())?;
+        Some((found.1.to_string(), found.0.to_string()))
     }
 
     /// A voice's own recordings (`takes/NN.wav`), in order.
@@ -733,6 +773,31 @@ mod tests {
         assert!(store.add_take(&short, None).unwrap_err().contains("слишком короткая"));
     }
 
+    /// A character of four languages: the letters choose among its voices, and the home's language is the first of them.
+    #[test]
+    fn a_phrase_goes_to_the_home_s_language_among_those_of_its_letters() {
+        let (root, store) = store();
+        let weights = root.path().join("weights");
+        std::fs::write(&weights, "weights").unwrap();
+        let files = [("voice.pt", weights.as_path())];
+        let kits = serde_json::json!({ "de": "c-otto-de", "en": "c-otto-en", "uk": "c-otto-uk", "fr": "c-otto-fr" });
+        let meta = serde_json::json!({ "engine": "omnivoice", "language": "ru", "kits": kits });
+        store.place_voice("c-otto", &files, &meta).unwrap();
+        for kit in ["c-otto-de", "c-otto-en", "c-otto-uk"] {
+            let meta = serde_json::json!({ "engine": "omnivoice", "kitOf": "c-otto" });
+            store.place_voice(kit, &files, &meta).unwrap();
+        }
+        let said = |letters: &str, household: Option<&str>| store.said_by_in("c-otto", letters, household).map(|v| v.1);
+        assert_eq!(said("en", Some("de")).as_deref(), Some("de"));
+        assert_eq!(said("en", Some("ru")).as_deref(), Some("en"));
+        assert_eq!(said("en", Some("es")).as_deref(), Some("en"));
+        assert_eq!(said("ru", Some("uk")).as_deref(), Some("uk"));
+        assert_eq!(said("ru", Some("de")).as_deref(), Some("ru"));
+        assert_eq!(said("ru", None).as_deref(), Some("ru"));
+        assert_eq!(said("en", Some("fr")).as_deref(), Some("en"), "the French voice is not on the disk");
+        assert_eq!(store.said_by_in("v-mine", "en", None), None);
+    }
+
     #[test]
     fn numbers_takes_on_and_forgets_a_deleted_one() {
         let (_root, store) = store();
@@ -882,6 +947,7 @@ mod tests {
                 character: None,
                 words: Some("не показываем".into()),
                 has_ref: false,
+                kit_of: None,
             }]
         );
         assert!(!serde_json::to_string(&store.voices()).unwrap().contains("не показываем"), "the words stay here");

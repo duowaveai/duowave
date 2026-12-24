@@ -140,7 +140,7 @@ const id: PartialTranslation<typeof ru> = {
     voiceServerSilent: 'Server suara diam.',
     relayNote: 'Mode sekarang “Speaker”, dan suara speaker yang berbicara. Anda bisa memilih suara sendiri dari sekarang: ia akan berbunyi saat Anda kembali ke “Speaker + AI Anda” atau “AI Anda”.',
     readyVoices: 'Suara siap pakai',
-    readyVoicesAbout: 'Silero dan Piper',
+    readyVoicesAbout: 'Silero, Pokka, Supertonic, GigaEdge, Piper',
     readyVoicesNote: 'Disarankan dan sudah diunduh. Sisanya ada di katalog di bawah.',
     moreVoicesHeader: (n: number) => `Suara lain · ${n}`,
     language: 'Bahasa',

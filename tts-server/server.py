@@ -30,6 +30,12 @@ for in the folder once more before the request fails.
             M-series Mac), a phrase then takes tens of milliseconds. At most --piper-workers such processes; the voice
             used least recently gives its process back first. Each voice has its own license: denis and dmitri are
             CC0, ruslan CC BY-NC-SA 4.0, irina unknown (02.11).
+    pokka   Pokka (Apache-2.0, quick on a CPU), a folder with its config.json; Russian voices ru and ru-f, English en-….
+            Speaks in worker.py, a process of its own with its own Python (--pokka, POKKA_PYTHON).
+    supertonic  Supertonic 3 (code MIT, weights OpenRAIL-M), a folder with vector_estimator.bin; Ukrainian voices uk-….
+            Speaks in worker.py too (--supertonic, SUPERTONIC_PYTHON).
+    gigaedge  GigaEdge TTS (Sber, MIT), gigaedge-*.gguf; Russian voices voice_1 and voice_2. Speaks in worker.py too,
+            through audio.cpp's library (--gigaedge, GIGAEDGE_LIBRARY: the unpacked library folder).
     tone    No model at all.
 
 Only the standard library besides numpy (and torch for silero): no web framework to install or keep updated.
@@ -292,6 +298,88 @@ class PiperEngine:
         self.pool.forget(self)
 
 
+class VoiceWorker:
+    """A model in worker.py: started with the first phrase of its voices, kept
+    up between phrases, raised again by the next phrase after a crash. It ends when its stdin closes."""
+
+    START_TIMEOUT = 90
+
+    def __init__(self, name: str, command: list[str], files: tuple[str, ...], voices: list[str]) -> None:
+        self.name = name
+        self.command = command
+        self.path = files[0]
+        self.file = os.path.basename(files[0])
+        self.stamp = stamp(*files)
+        self.voices = voices
+        self.process: subprocess.Popen | None = None
+        self.lock = threading.Lock()
+
+    def _start(self) -> subprocess.Popen:
+        process = subprocess.Popen(
+            [*self.command], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env={**os.environ, **UTF8}
+        )
+        head = self._head(process, self.START_TIMEOUT)
+        if "voices" not in head:
+            process.kill()
+            process.wait()
+            raise RuntimeError(f"{self.name} did not start: {head.get('error', 'no word from it')}")
+        return process
+
+    def _head(self, process: subprocess.Popen, seconds: float) -> dict:
+        """The next line of the worker, at most so many seconds from now: past them it is ended, and the read with it."""
+        late = threading.Timer(seconds, process.kill)
+        late.start()
+        try:
+            line = process.stdout.readline()
+        finally:
+            late.cancel()
+        return json.loads(line) if line else {}
+
+    def synthesize(self, text: str, voice: str) -> tuple[np.ndarray, int]:
+        line = " ".join(text.split())
+        if not any(char.isalnum() for char in line):
+            return np.zeros(0, dtype="<i2"), 24000
+        with self.lock:
+            for again in (True, False):
+                try:
+                    if self.process is None or self.process.poll() is not None:
+                        self._stop()
+                        self.process = self._start()
+                    self.process.stdin.write(json.dumps({"text": line, "voice": voice}).encode("utf-8") + b"\n")
+                    self.process.stdin.flush()
+                    head = self._head(self.process, PHRASE_TIMEOUT)
+                    if "error" in head:
+                        raise ValueError(f"{self.name}: {head['error']}")
+                    if "bytes" not in head:
+                        raise RuntimeError(f"{self.name}: its process ended")
+                    pcm = self.process.stdout.read(head["bytes"])
+                    if len(pcm) != head["bytes"]:
+                        raise RuntimeError(f"{self.name}: its process ended inside a phrase")
+                    return np.frombuffer(pcm, dtype="<i2"), int(head["rate"])
+                except (OSError, RuntimeError) as error:
+                    self._stop()
+                    if not again:
+                        raise
+                    log.warning("%s: %s; once more in a new process", self.name, error)
+        raise AssertionError("unreachable")
+
+    def close(self) -> None:
+        with self.lock:
+            self._stop()
+
+    def _stop(self) -> None:
+        if self.process is None:
+            return
+        try:
+            self.process.stdin.close()
+            self.process.wait(timeout=3)
+        except (OSError, subprocess.TimeoutExpired):
+            self.process.kill()
+            self.process.wait()
+        self.process.stdout.close()
+        self.process = None
+
+
 def label(engine: object) -> str:
     return getattr(engine, "file", None) or getattr(engine, "full", None) or engine.name
 
@@ -373,6 +461,8 @@ class Engines:
         return out
 
 
+# The engines of worker.py whose part is here, for /health.
+PARTS: list[str] = []
 # Piper command lines given that were not there, each said in the log once: a rescan asks again and again.
 GONE_PIPERS: set[str] = set()
 
@@ -394,7 +484,42 @@ def find_piper(given: str | None) -> str | None:
     return shutil.which("piper")
 
 
-def scanner(folder: str, piper: str | None, pool: PiperPool, device: str, sample_rate: int) -> Callable[[list], tuple[list, list[str]]]:
+def worker_models(folder: str, pokka: str | None, gigaedge: str | None, supertonic: str | None = None) -> list[tuple[str, tuple[str, ...], list[str] | None, list[str]]]:
+    """The models of worker.py in the folder: the engine, its files, its command (None: the part that speaks it is not
+    installed) and its voices."""
+    script = os.path.join(HERE, "worker.py")
+    found: list = []
+    for config in sorted(glob.glob(os.path.join(folder, "*", "config.json"))):
+        home = os.path.dirname(config)
+        weights = os.path.join(home, "model.safetensors")
+        try:
+            with open(config, encoding="utf-8") as file:
+                if json.load(file).get("model_type") != "pokka":
+                    continue
+        except (OSError, ValueError, AttributeError):
+            continue
+        if os.path.isfile(weights) and not os.path.exists(f"{weights}{REMOVE_MARK}"):
+            command = [pokka, script, "pokka", home] if pokka and os.path.isfile(pokka) else None
+            presets = glob.glob(os.path.join(home, "voices", "presets", "*.safetensors"))
+            named = sorted(os.path.basename(preset)[: -len(".safetensors")] for preset in presets)
+            found.append(("pokka", (weights, config), command, [name for name in named if name.split("-")[0] in ("ru", "en")]))
+    for model in sorted(glob.glob(os.path.join(folder, "*", "vector_estimator.bin"))):
+        home = os.path.dirname(model)
+        if os.path.isdir(os.path.join(home, "voice_styles")) and not os.path.exists(f"{model}{REMOVE_MARK}"):
+            styles = sorted(glob.glob(os.path.join(home, "voice_styles", "*.json")))
+            command = [supertonic, script, "supertonic", home] if supertonic and os.path.isfile(supertonic) else None
+            voices = [f"uk-{os.path.basename(style)[: -len('.json')].lower()}" for style in styles]
+            found.append(("supertonic", (model,), command, voices))
+    for model in sorted(glob.glob(os.path.join(folder, "*", "gigaedge-*.gguf"))):
+        if not os.path.exists(f"{model}{REMOVE_MARK}"):
+            ready = gigaedge and os.path.isdir(gigaedge)
+            command = [sys.executable, script, "gigaedge", model, "--library", gigaedge] if ready else None
+            found.append(("gigaedge", (model,), command, ["voice_1", "voice_2"]))
+    return found
+
+
+def scanner(folder: str, piper: str | None, pool: PiperPool, device: str, sample_rate: int,
+            pokka: str | None = None, gigaedge: str | None = None, supertonic: str | None = None) -> Callable[[list], tuple[list, list[str]]]:
     """The models folder as engines, keeping every engine whose files are as they were when it loaded."""
     reported: set[str] = set()
     # A Silero file that would not load, by its stamp: tried again only once it changes — a rescan on every request
@@ -438,6 +563,16 @@ def scanner(folder: str, piper: str | None, pool: PiperPool, device: str, sample
                 engines.append(old if same else PiperEngine(binary, path, pool))
             except Exception as error:  # noqa: BLE001 - as above
                 errors.append(f"{path}: not loaded ({error}); the other voices still speak")
+        for name, files, command, voices in worker_models(folder, pokka, gigaedge, supertonic):
+            if command is None:
+                errors.append(f"{files[0]}: the part that speaks {name} is not installed")
+                continue
+            old = kept.get(files[0])
+            try:
+                same = isinstance(old, VoiceWorker) and old.command == command and old.stamp == stamp(*files)
+                engines.append(old if same else VoiceWorker(name, command, files, voices))
+            except OSError as error:
+                errors.append(f"{files[0]}: not loaded ({error}); the other voices still speak")
         for error in errors:
             if error not in reported:  # each problem once, not at every rescan
                 log.warning(error)
@@ -519,7 +654,8 @@ class Handler(BaseHTTPRequestHandler):
             "loaded": self.engines.loaded(),
             "requests": Handler.requests,
             # What the gateway may ask beyond OpenAI's API: new voices without a restart.
-            "features": ["rescan"],
+            # pokka, gigaedge, supertonic: the part that speaks such a model is here.
+            "features": ["rescan", *PARTS],
             "errors": self.engines.errors,
         }
 
@@ -588,6 +724,9 @@ def main() -> None:
                         help="Piper's command line (piper-tts); default: .venv-piper next to this file, else piper on PATH")
     parser.add_argument("--piper-workers", type=int, default=int(os.environ.get("PIPER_WORKERS", "2")),
                         help="Piper processes kept up between phrases, a voice each (~200 MB apiece); 0: one per phrase")
+    parser.add_argument("--pokka", default=os.environ.get("POKKA_PYTHON") or None, help="the Python of the environment with pokka-tts")
+    parser.add_argument("--supertonic", default=os.environ.get("SUPERTONIC_PYTHON") or None, help="the Python of the environment with supertonic")
+    parser.add_argument("--gigaedge", default=os.environ.get("GIGAEDGE_LIBRARY") or None, help="audio.cpp's unpacked library folder")
     parser.add_argument("--device", default=os.environ.get("TTS_DEVICE", "auto"), help="silero: auto | cuda | cpu")
     parser.add_argument("--sample-rate", type=int, default=48000, help="silero: 8000 | 24000 | 48000")
     parser.add_argument("--api-key", default=os.environ.get("TTS_API_KEY") or os.environ.get("TTS_OWN_API_KEY") or None,
@@ -598,6 +737,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
     pool = PiperPool(max(0, args.piper_workers))
+    PARTS.extend(name for name, there in (("pokka", os.path.isfile(args.pokka or "")), ("supertonic", os.path.isfile(args.supertonic or "")), ("gigaedge", os.path.isdir(args.gigaedge or ""))) if there)
     if args.engine == "tone":
         engines = Engines([ToneEngine()])
     elif args.model:
@@ -610,7 +750,7 @@ def main() -> None:
                 parser.error("no Piper command line (piper-tts): --piper or PIPER_BIN")
             engines = Engines([PiperEngine(binary, args.model, pool)])
     else:
-        engines = Engines([], scanner(args.models, args.piper, pool, args.device, args.sample_rate))
+        engines = Engines([], scanner(args.models, args.piper, pool, args.device, args.sample_rate, args.pokka, args.gigaedge, args.supertonic))
         engines.rescan(quiet=True)
         if not engines.engines:
             # Up anyway: a voice the gateway downloads later speaks after a rescan (or its first request).

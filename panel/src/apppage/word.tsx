@@ -10,7 +10,8 @@ import { api } from '../api';
 import { tr } from '../i18n';
 import { KPower, KRefresh, KTrash, KUser } from '../kit/icons';
 import { Button, RowGroup } from '../kit/parts';
-import { plainName, wordOf } from '../magicplace/plan';
+import { wordOf } from '../magicplace/called';
+import { plainName } from '../magicplace/plan';
 import { isInstalled, usePackageActions } from '../screens/catalog';
 import { listenTo } from '../screens/call-words';
 import { usePanel } from '../shell/context';
@@ -19,7 +20,7 @@ import { onComputer } from '../voice-input';
 import { AboutFold, AccessFold, LinksFold, VersionsFold } from './folds';
 import type { PageModel } from './model';
 import { ActRow, Beside, Call, Folds, Line, Part, Phrases, Picture } from './parts';
-import { Asks, Blocked, Frame, News, RemovalNote, Warnings, besideRun, callingWord, type Main } from './shared';
+import { Asks, Blocked, Frame, News, RemovalNote, Warnings, besideRun, callingWord, listeningWord, type Main } from './shared';
 import { splitText } from './text';
 
 export function WordPage({ page: given, onClose, onRemoved }: { page: PageModel; onClose: () => void; onRemoved?: () => void }) {
@@ -28,11 +29,14 @@ export function WordPage({ page: given, onClose, onRemoved }: { page: PageModel;
     const atSpeaker = !!given.station || !onComputer();
     // On a computer the word is heard only while its ear waits for it: the app alone is not enough.
     const ear = useAppVoice();
-    const deaf = given.stage === 'have' && !atSpeaker && ear?.word === false;
-    const page: PageModel = deaf ? { ...given, stage: 'off' } : given;
+    const quiet = !atSpeaker && ear?.word === false;
+    const deaf = given.stage === 'have' && quiet;
+    // The home's word app may hear a character's word in place of its own: its own waits then.
+    const gave = given.stage === 'have' && given.view?.word?.listens === false;
+    const page: PageModel = deaf || gave ? { ...given, stage: 'off' } : given;
     const { entry, view, stage, first } = page;
     const actions = usePackageActions(page.changed, page.station);
-    const word = wordOf({ permissions: view?.permissions ?? entry?.permissions, title: page.title }) ?? plainName(page.title);
+    const word = wordOf({ permissions: view?.permissions ?? entry?.permissions, title: page.title, word: view?.word?.title ?? entry?.word }) ?? plainName(page.title);
     const [who, setWho] = useState<CharactersView | null>(null);
     useEffect(() => {
         let alive = true;
@@ -49,10 +53,9 @@ export function WordPage({ page: given, onClose, onRemoved }: { page: PageModel;
     const mate = (entry?.companions ?? []).map((pair) => page.all.find((item) => item.id === pair.id)).find((item) => item?.kind === 'character');
     const now = who?.characters.find((one) => one.id === who.active?.id);
     const answers = now ? plainName(now.title) : tr.wizard.alice;
-    const others = { all: page.all.filter((item) => item.id !== page.id) };
-    const instead = others.all.find((item) => isInstalled(item) && item.on !== false && !!wordOf(item));
-    const insteadWord = instead ? wordOf(instead) : null;
-    const before = callingWord(others);
+    const other = quiet ? null : listeningWord(page);
+    const insteadWord = other && other.id !== page.id ? other.word : null;
+    const before = quiet ? null : callingWord(page, page.id);
 
     const update = entry?.state === 'update' && page.manage;
     const main = ((): Main | null => {

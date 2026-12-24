@@ -14,6 +14,9 @@
 //!   shared short root carries this app's mark (`piper-1a2b3c4d-5e6f70`), so no app's install takes another's away;
 //!   the kit counts as here only while its Python and Piper with its own Python are in place, and Piper ran at its
 //!   install; a kit that lost a part is put back once by itself, the environment kept when it is whole.
+//! - Pokka and GigaEdge are parts beside the kit, each in a folder of its own that its first voice brings: Pokka's
+//!   Python environment, GigaEdge's library of audio.cpp (a pinned release, checked by its hash). They stand on the
+//!   light kit, so neither needs PyTorch, and a kit that is here is not installed again for them.
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -33,6 +36,45 @@ pub const RUNTIME_ID: &str = "tts-runtime";
 pub const RUNTIME_TITLE: &str = "Свой голос (Silero и Piper)";
 /// The light environment's title: Piper alone.
 pub const PIPER_TITLE: &str = "Голос Piper";
+pub const POKKA_TITLE: &str = "Голос Pokka";
+pub const GIGAEDGE_TITLE: &str = "Голос GigaEdge";
+pub const SUPERTONIC_TITLE: &str = "Голос Supertonic";
+
+/// audio.cpp's C library that speaks GigaEdge (Apache-2.0), its release and the archive of each system by its hash.
+const AUDIOCPP_VERSION: &str = "0.9.9";
+const AUDIOCPP_LIBRARIES: &[(&str, &str, &str, &str)] = &[
+    (
+        "macos",
+        "aarch64",
+        "macos-arm64-metal.tar.gz",
+        "8c32913588233c2d99c055dc8c2630b27dd4166bf9dcdc0a6cf3263910f9597d",
+    ),
+    ("macos", "x86_64", "macos-x64-cpu.tar.gz", "af53b757ca832a780345da026f910844cb1ee909584d35ebb4eff7258498a152"),
+    (
+        "linux",
+        "x86_64",
+        "ubuntu-x64-cpu-portable.tar.gz",
+        "d90e855a1e5f7bb34f53a39333a44ada6fa233dc96f3777246837dcac394c6b1",
+    ),
+    (
+        "windows",
+        "x86_64",
+        "windows-x64-cpu-portable.zip",
+        "c840d7ec02983597be12f9362af2d3552f7353795788d3b5504f2059496e7fe8",
+    ),
+];
+/// The systems pokka-tts has a wheel for.
+const POKKA_SYSTEMS: &[(&str, &str)] =
+    &[("macos", "aarch64"), ("linux", "x86_64"), ("linux", "aarch64"), ("windows", "x86_64")];
+/// The systems the pinned onnxruntime of Supertonic has a wheel for.
+const SUPERTONIC_SYSTEMS: &[(&str, &str)] = POKKA_SYSTEMS;
+
+fn audiocpp_library() -> Option<(&'static str, &'static str)> {
+    AUDIOCPP_LIBRARIES
+        .iter()
+        .find(|(os, arch, ..)| (*os, *arch) == (std::env::consts::OS, std::env::consts::ARCH))
+        .map(|(_, _, file, hash)| (*file, *hash))
+}
 
 /// What an install sets up (docs/plans/onboarding-computer.md, part E): Piper alone — its own environment and the
 /// server's without PyTorch, the light first voice of a new computer — or everything, PyTorch for Silero too. The
@@ -41,15 +83,47 @@ pub const PIPER_TITLE: &str = "Голос Piper";
 pub enum Kit {
     Piper,
     Full,
+    /// The light kit and Pokka's environment beside it.
+    Pokka,
+    /// The light kit and GigaEdge's library beside it.
+    GigaEdge,
+    /// The light kit and Supertonic's environment beside it.
+    Supertonic,
 }
 
 impl Kit {
     /// The kit a voice of this engine needs: Piper's voices the light one, every other engine all of it.
     pub fn for_engine(engine: &str) -> Kit {
-        if engine == "piper" {
-            Kit::Piper
-        } else {
-            Kit::Full
+        match engine {
+            "piper" => Kit::Piper,
+            "pokka" => Kit::Pokka,
+            "gigaedge" => Kit::GigaEdge,
+            "supertonic" => Kit::Supertonic,
+            _ => Kit::Full,
+        }
+    }
+
+    /// Whether it can be installed on this system: the parts come built for some of them only.
+    pub fn runs_here(self) -> bool {
+        match self {
+            Kit::Piper | Kit::Full => true,
+            Kit::Pokka => POKKA_SYSTEMS.contains(&(std::env::consts::OS, std::env::consts::ARCH)),
+            Kit::GigaEdge => audiocpp_library().is_some(),
+            Kit::Supertonic => SUPERTONIC_SYSTEMS.contains(&(std::env::consts::OS, std::env::consts::ARCH)),
+        }
+    }
+
+    /// A part beside a kit rather than a kit of its own.
+    fn is_part(self) -> bool {
+        matches!(self, Kit::Pokka | Kit::GigaEdge | Kit::Supertonic)
+    }
+
+    /// The pins of a part that is a Python environment of its own; GigaEdge is a library.
+    fn part_pins(self) -> Option<&'static str> {
+        match self {
+            Kit::Pokka => Some("requirements-pokka.txt"),
+            Kit::Supertonic => Some("requirements-supertonic.txt"),
+            Kit::Piper | Kit::Full | Kit::GigaEdge => None,
         }
     }
 
@@ -57,9 +131,15 @@ impl Kit {
         match self {
             Kit::Piper => "piper",
             Kit::Full => "full",
+            Kit::Pokka => "pokka",
+            Kit::GigaEdge => "gigaedge",
+            Kit::Supertonic => "supertonic",
         }
     }
 }
+
+/// Written last into a part's folder: the part is whole.
+const PART_READY: &str = "ready";
 /// Where the app's own uv is (set by the app before the gateway starts).
 const BUNDLED_UV_ENV: &str = crate::voice_lab::platform::BUNDLED_UV_ENV;
 const PYTHON: &str = "3.12";
@@ -174,6 +254,41 @@ fn numpy_pin(requirements: &str) -> Option<String> {
     requirements.lines().map(str::trim).find(|line| line.starts_with("numpy==")).map(str::to_string)
 }
 
+/// audio.cpp's library archive, fetched, checked against its pinned hash and unpacked into `dir`. Nothing of an archive
+/// that is not the pinned one is unpacked.
+async fn fetch_library(file: &str, hash: &str, dir: &Path, stop: &CancellationToken) -> Result<(), String> {
+    let url = format!(
+        "https://github.com/0xShug0/audio.cpp/releases/download/v{AUDIOCPP_VERSION}/audio-v{AUDIOCPP_VERSION}-lib-{file}"
+    );
+    let fetched = async {
+        let answer = crate::utils::http::client().get(&url).send().await?.error_for_status()?;
+        answer.bytes().await
+    };
+    let packed = tokio::select! {
+        packed = fetched => packed.map_err(|error| error.to_string())?,
+        _ = stop.cancelled() => return Err("canceled".into()),
+    };
+    let (dir, hash, zipped) = (dir.to_path_buf(), hash.to_string(), file.ends_with(".zip"));
+    tokio::task::spawn_blocking(move || unpack_library(&packed, &hash, zipped, &dir))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+fn unpack_library(packed: &[u8], hash: &str, zipped: bool, dir: &Path) -> Result<(), String> {
+    let got: String = Sha256::digest(packed).iter().map(|byte| format!("{byte:02x}")).collect();
+    if got != hash {
+        return Err(format!("audio.cpp's archive is not the pinned one ({got})"));
+    }
+    std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    // Both keep their entries inside the folder themselves.
+    if zipped {
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(packed)).map_err(|error| error.to_string())?;
+        archive.extract(dir).map_err(|error| error.to_string())
+    } else {
+        tar::Archive::new(flate2::read::GzDecoder::new(packed)).unpack(dir).map_err(|error| error.to_string())
+    }
+}
+
 impl ManagedTts {
     pub fn new(options: ManagedTtsOptions, events: EventBus) -> Arc<ManagedTts> {
         let log = options.dir.join("logs").join("tts-server.log");
@@ -245,6 +360,11 @@ impl ManagedTts {
                 hasher.update(PYTHON.as_bytes());
                 hasher.update(b"piper-only");
             }
+            Kit::Pokka | Kit::Supertonic => {
+                hasher.update(read(kit.part_pins().unwrap_or_default()));
+                hasher.update(PYTHON.as_bytes());
+            }
+            Kit::GigaEdge => hasher.update(audiocpp_library().map_or("", |(_, hash)| hash).as_bytes()),
         }
         hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
     }
@@ -283,8 +403,26 @@ impl ManagedTts {
         self.ready_kit().is_some()
     }
 
-    /// What is here serves this kit: everything serves Piper too.
+    /// A part's folder, by its pins: another version installs beside the old one.
+    fn part_dir(&self, part: Kit) -> PathBuf {
+        self.options.dir.join(format!("{}-{}", part.name(), &self.requirements_hash_of(part)[..8]))
+    }
+
+    /// A part is here, whole, and what the server is started with for it: its Python, GigaEdge's folder.
+    fn part(&self, part: Kit) -> Option<PathBuf> {
+        let dir = self.part_dir(part);
+        if !dir.join(PART_READY).exists() {
+            return None;
+        }
+        let serves = if part.part_pins().is_some() { program(&dir, "python") } else { dir };
+        serves.exists().then_some(serves)
+    }
+
+    /// What is here serves this kit: everything serves Piper too; the parts stand on either.
     pub fn installed_for(&self, kit: Kit) -> bool {
+        if kit.is_part() {
+            return self.installed() && self.part(kit).is_some();
+        }
         matches!((self.ready_kit(), kit), (Some(Kit::Full), _) | (Some(Kit::Piper), Kit::Piper))
     }
 
@@ -332,7 +470,21 @@ impl ManagedTts {
             Kit::Piper => (90, 280),
             Kit::Full if cfg!(target_os = "macos") => (250, 900),
             Kit::Full => (450, 1_600),
+            // The parts alone, as measured on a Mac 24.12: Pokka's wheels; GigaEdge's library (36 MB on Linux).
+            Kit::Pokka => (60, 160),
+            Kit::GigaEdge => (36, 110),
+            Kit::Supertonic => (45, 135),
         }
+    }
+
+    /// What installing a kit takes here now, MB: a part brings the light kit too when no kit is here.
+    pub fn sizes_now(&self, kit: Kit) -> (u64, u64) {
+        let (download, disk) = Self::sizes_of(kit);
+        if !kit.is_part() || self.installed() {
+            return (download, disk);
+        }
+        let base = Self::sizes_of(Kit::Piper);
+        (download + base.0, disk + base.1)
     }
 
     /// The needs' title of a kit, as the panel shows it.
@@ -340,6 +492,9 @@ impl ManagedTts {
         match kit {
             Kit::Piper => PIPER_TITLE,
             Kit::Full => RUNTIME_TITLE,
+            Kit::Pokka => POKKA_TITLE,
+            Kit::GigaEdge => GIGAEDGE_TITLE,
+            Kit::Supertonic => SUPERTONIC_TITLE,
         }
     }
 
@@ -500,7 +655,14 @@ impl ManagedTts {
             .arg("--models")
             .arg(&self.options.models_dir)
             .arg("--piper")
-            .arg(program(&self.piper_dir(), "piper"))
+            .arg(program(&self.piper_dir(), "piper"));
+        for (flag, part) in [("--pokka", Kit::Pokka), ("--gigaedge", Kit::GigaEdge), ("--supertonic", Kit::Supertonic)]
+        {
+            if let Some(serves) = self.part(part) {
+                command.arg(flag).arg(serves);
+            }
+        }
+        command
             // Compiled files in a cache of the app's own, never beside the code in the app's bundle (its signature).
             .env("PYTHONPYCACHEPREFIX", self.options.dir.join("pycache"))
             .stdin(Stdio::piped())
@@ -669,6 +831,74 @@ impl ManagedTts {
     }
 
     async fn install_now(&self, kit: Kit) -> Result<(), String> {
+        if !kit.is_part() {
+            return self.install_base(kit).await;
+        }
+        if !self.installed() {
+            self.install_base(Kit::Piper).await?;
+        }
+        self.install_part(kit).await
+    }
+
+    /// A part beside the kit: into its own folder from the start, the mark last.
+    async fn install_part(&self, part: Kit) -> Result<(), String> {
+        let dir = self.part_dir(part);
+        let free = crate::voice_lab::platform::free_disk_bytes(&self.options.dir) / 1_000_000;
+        let need = Self::sizes_of(part).1 + 500;
+        if free > 0 && free < need {
+            return Err(crate::tr!(services::free_mb_of, free = free, need = need));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = |p: &Path| p.to_string_lossy().into_owned();
+        let worker = self.options.server_dir.join("worker.py");
+        let (python, mut check) = if let Some(pins) = part.part_pins() {
+            let label = if part == Kit::Pokka { "Ставлю Pokka" } else { "Ставлю Supertonic" };
+            let uv = find_uv().await.ok_or_else(|| crate::tr!(services::could_not_find_uv))?;
+            self.stage(label, 40);
+            self.uv(&uv, &["venv".into(), "--python".into(), PYTHON.into(), path(&dir)]).await?;
+            let python = program(&dir, "python");
+            let pins = path(&self.options.server_dir.join(pins));
+            self.stage(label, 55);
+            self.uv(&uv, &["pip".into(), "install".into(), "-p".into(), path(&python), "-r".into(), pins]).await?;
+            let _ = std::fs::remove_dir_all(self.options.dir.join("cache"));
+            (python, vec![part.name().to_string()])
+        } else {
+            let (file, hash) = audiocpp_library().ok_or_else(|| crate::tr!(services::voice_not_for_system))?;
+            self.stage("Ставлю GigaEdge", 50);
+            fetch_library(file, hash, &dir, &self.stop).await?;
+            (
+                program(&self.env_dir(), "python"),
+                vec!["gigaedge".to_string(), "--library".into(), dir.to_string_lossy().into_owned()],
+            )
+        };
+        self.stage("Проверяю установку", 92);
+        check.push("--check".into());
+        let checked = crate::utils::process::quiet(&python)
+            .arg(&worker)
+            .args(&check)
+            .env("PYTHONPYCACHEPREFIX", self.options.dir.join("pycache"))
+            .stdin(Stdio::null())
+            .output()
+            .await
+            .map_err(|error| crate::tr!(services::check_did_not, error = error))?;
+        if !checked.status.success() {
+            return Err(crate::tr!(
+                services::voice_libraries_did,
+                why = String::from_utf8_lossy(&checked.stderr).lines().last().unwrap_or("")
+            ));
+        }
+        std::fs::write(dir.join(PART_READY), crate::utils::time::now_iso()).map_err(|error| error.to_string())?;
+        // The same part of other pins: nothing serves it any more.
+        let prefix = format!("{}-", part.name());
+        for entry in std::fs::read_dir(&self.options.dir).into_iter().flatten().flatten() {
+            if entry.file_name().to_string_lossy().starts_with(&prefix) && entry.path() != dir {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+        Ok(())
+    }
+
+    async fn install_base(&self, kit: Kit) -> Result<(), String> {
         let uv = find_uv().await.ok_or_else(|| crate::tr!(services::could_not_find_uv))?;
         let dir = &self.options.dir;
         std::fs::create_dir_all(self.logs()).map_err(|error| format!("{}: {error}", dir.display()))?;
@@ -735,7 +965,7 @@ impl ManagedTts {
                 )
                 .await?;
             }
-            Kit::Piper => {
+            _ => {
                 run(vec!["venv".into(), "--python".into(), PYTHON.into(), path(&env_new)], "Ставлю Python", 5).await?;
                 let numpy = numpy_pin(&pins).unwrap_or_else(|| "numpy".into());
                 run(
@@ -757,7 +987,7 @@ impl ManagedTts {
         self.stage("Проверяю установку", 92);
         let probe = match kit {
             Kit::Full => "import torch, numpy, scipy; print(torch.__version__)",
-            Kit::Piper => "import numpy; print('')",
+            _ => "import numpy; print('')",
         };
         let check = crate::utils::process::quiet(&python)
             .args(["-c", probe])
@@ -952,8 +1182,41 @@ mod tests {
         assert!(tts.installed_for(Kit::Piper) && tts.installed_for(Kit::Full));
         assert_eq!(Kit::for_engine("piper"), Kit::Piper);
         assert_eq!(Kit::for_engine("silero"), Kit::Full);
+        // Pokka is a part beside either kit: here when its own folder is whole, and only itself is downloaded then.
+        assert_eq!(Kit::for_engine("pokka"), Kit::Pokka);
+        assert!(!tts.installed_for(Kit::Pokka));
+        assert_eq!(tts.sizes_now(Kit::Pokka), ManagedTts::sizes_of(Kit::Pokka));
+        let part = tts.part_dir(Kit::Pokka);
+        let python = program(&part, "python");
+        std::fs::create_dir_all(python.parent().unwrap()).unwrap();
+        std::fs::write(&python, "").unwrap();
+        assert!(!tts.installed_for(Kit::Pokka), "an install cut short has no mark");
+        std::fs::write(part.join(PART_READY), "").unwrap();
+        assert!(tts.installed_for(Kit::Pokka) && !tts.installed_for(Kit::GigaEdge));
+        assert_eq!(tts.part(Kit::Pokka), Some(python));
+        assert_eq!(Kit::for_engine("supertonic"), Kit::Supertonic);
+        assert!(!tts.installed_for(Kit::Supertonic), "each part has a folder and pins of its own");
+        let server = &tts.options.server_dir;
+        std::fs::create_dir_all(server).unwrap();
+        std::fs::write(server.join("requirements-supertonic.txt"), "supertonic==1.3.1\n").unwrap();
+        assert_ne!(tts.requirements_hash_of(Kit::Supertonic), tts.requirements_hash_of(Kit::Pokka));
         assert!(ManagedTts::sizes_of(Kit::Piper).1 < ManagedTts::sizes_of(Kit::Full).1);
         assert_eq!(numpy_pin("numpy==2.5.4\ntorch==2.15.0\n").as_deref(), Some("numpy==2.5.4"));
+    }
+
+    #[test]
+    fn an_archive_of_another_hash_is_not_unpacked() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut zipped = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zipped.start_file("libs/audiocpp.dll", zip::write::SimpleFileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut zipped, b"library").unwrap();
+        let packed = zipped.finish().unwrap().into_inner();
+        let hash: String = Sha256::digest(&packed).iter().map(|byte| format!("{byte:02x}")).collect();
+        let to = dir.path().join("gigaedge-00aa11bb");
+        assert!(unpack_library(&packed, &"0".repeat(64), true, &to).unwrap_err().contains("not the pinned one"));
+        assert!(!to.exists());
+        unpack_library(&packed, &hash, true, &to).unwrap();
+        assert_eq!(std::fs::read(to.join("libs/audiocpp.dll")).unwrap(), b"library");
     }
 
     /// The voice kit (fix 10 of docs/plans/continuous-talk-b9-fixes.md): a kit whose Piper folder is gone — or whose

@@ -80,7 +80,7 @@ const vi: PartialTranslation<typeof ru> = {
     voiceInstalling: 'Đang cài giọng nói riêng',
     voiceUnsupported: 'Giọng nói riêng không chạy được ở đây',
     voiceNone: 'Không có giọng nói riêng',
-    voiceNoneSub: 'Giọng nói được chọn ở trang “Giọng nói và thính giác” sẽ phát ra.',
+    voiceNoneSub: 'Giọng nói được chọn ở trang “Nhân vật và giọng nói” sẽ phát ra.',
     voiceFallbackSimilar: (title: string) => `Tạm thời nói bằng giọng tương tự, “${title}”.`,
     voiceFallbackReserve: 'Tạm thời nói bằng giọng dự phòng.',
 

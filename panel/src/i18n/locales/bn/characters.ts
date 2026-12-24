@@ -80,7 +80,7 @@ const bn: PartialTranslation<typeof ru> = {
     voiceInstalling: 'নিজের ভয়েস ইনস্টল হচ্ছে',
     voiceUnsupported: 'নিজের ভয়েস এখানে চলবে না',
     voiceNone: 'নিজের ভয়েস নেই',
-    voiceNoneSub: '“ভয়েস ও শোনা” পাতায় বাছাই করা ভয়েস বলে।',
+    voiceNoneSub: '“চরিত্র ও ভয়েস” পাতায় বাছাই করা ভয়েস বলে।',
     voiceFallbackSimilar: (title: string) => `আপাতত কাছাকাছি একটি ভয়েস বলছে, “${title}”。`,
     voiceFallbackReserve: 'আপাতত বিকল্প ভয়েস বলছে।',
 

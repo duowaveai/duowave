@@ -10,22 +10,16 @@ import { tr } from '../i18n';
 import { usePoll } from '../poll';
 import { usePanel } from '../shell/context';
 import { useSignIn } from '../ui/sign-in';
+import { CUSTOM_PRESET, KEY_PRESETS, LOCAL_PRESETS, type Path, looksForLocal, pathOf, ready, workingOf } from './brain-paths';
 
+export type { Path };
 /** Пути доски по порядку карточек: DuoWave первым, виден всем (владелец 22.11 — без скрытой отметки). */
-export type Path = 'duowave' | 'openrouter' | 'chatgpt' | 'key' | 'local';
 export const PATHS: Path[] = ['duowave', 'openrouter', 'chatgpt', 'key', 'local'];
 /** Пути со входом через сервис. */
 export type SignInPath = 'duowave' | 'openrouter' | 'chatgpt';
 
-/** Сервисы «Своего ключа» (пресеты шлюза) и модели на компьютере. */
-export const KEY_PRESETS = ['claude', 'openai', 'deepseek', 'gemini', 'groq', 'mistral', 'yandexgpt'];
-export const LOCAL_PRESETS = ['ollama', 'lmstudio'];
-/** Сервис, которого нет среди пресетов: свой адрес, OpenAI-совместимый. Его и Anthropic-совместимый путь «Свой ключ» тоже считает своими. */
-const CUSTOM_PRESET = 'custom-openai';
-const CUSTOM_PRESETS = [CUSTOM_PRESET, 'custom-anthropic'];
 /** Короче — ключ ещё вписывают: поле адреса не мигает на первых знаках. */
 const KEY_MIN = 8;
-
 
 /**
  * Сервис по виду ключа: dw- — DuoWave, sk-ant- — Anthropic, sk-or- — OpenRouter, sk- и 32 шестнадцатеричных знака — DeepSeek,
@@ -68,16 +62,6 @@ export function accessWarning(access: ProviderAccess): string | undefined {
             return tr.brain.accessEnded;
     }
     return access.active ? undefined : tr.brain.accessNoneNote;
-}
-
-/** Работает ли провайдер: вошли (подписка), есть ключ, на компьютере назвал модели — и проверка не упала, а сервис не
- * сказал, что доступа нет (DuoWave). */
-function ready(provider: ProviderView): boolean {
-    if (provider.check && !provider.check.ok) return false;
-    if (provider.access && (!provider.access.active || provider.access.problem === 'revoked')) return false;
-    if (provider.account) return provider.account.signedIn;
-    if (provider.local) return !!provider.check?.ok || provider.models.length > 0;
-    return provider.key.set || (!provider.needsKey && !!provider.check?.ok);
 }
 
 /** Самая новая модель из списка по образцам, по порядку образцов: «anthropic/claude-haiku-5.5» раньше «…-4.5». */
@@ -142,6 +126,8 @@ export function useBrainConnect() {
     const acting = useRef(false);
     /** Первый взгляд прочитан: какой путь уже отвечает — тот и отмечен (вернулись на шаг), иначе DuoWave — первый. */
     const looked = useRef(false);
+    /** Путь, который отметил человек. Отмеченный сам (модель дома уже на нём) ничего не ищет и не меняет. */
+    const pressed = useRef<Path | null>(null);
     /** «Выбрать за человека» уже было: один раз на открытие. */
     const adopted = useRef(false);
 
@@ -184,7 +170,10 @@ export function useBrainConnect() {
         try {
             await answerWith(provider, fresh);
         } catch (e) {
-            if (alive.current) setProblem({ path: which, text: problemOf(e) });
+            if (!alive.current) return;
+            setProblem({ path: which, text: problemOf(e) });
+            // Сама карточка не ищет: вместо «Ищу…» остаётся «Проверить снова».
+            if (which === 'local') setLocal('none');
         }
     };
 
@@ -193,15 +182,7 @@ export function useBrainConnect() {
     /** Провайдер пути, который уже работает. */
     const workingOn = (which: Path, from: BrainView | null = view): ProviderView | undefined => {
         if (!from) return undefined;
-        const answering = from.choice.fast?.provider;
-        const fits = (provider: ProviderView) =>
-            which === 'key'
-                ? provider.id === keyAdded || KEY_PRESETS.includes(provider.preset) || CUSTOM_PRESETS.includes(provider.preset)
-                : which === 'local'
-                  ? LOCAL_PRESETS.includes(provider.preset)
-                  : provider.preset === which;
-        const all = from.providers.filter((provider) => fits(provider) && ready(provider));
-        return all.find((provider) => provider.id === answering) ?? all[0];
+        return workingOf(which, from, keyAdded);
     };
 
     /** Отвечать этим провайдером: быстрая и умная — «Выбрали за вас». */
@@ -377,7 +358,8 @@ export function useBrainConnect() {
                     if (!alive.current) return;
                     setView(fresh);
                     const found = fresh.providers.find((entry) => entry.id === provider.id);
-                    if (found) await answerWith(found, fresh, models[0]);
+                    // Пока искали, человек отметил другой путь: найденное остаётся в списке, отвечает его выбор.
+                    if (found && (pressed.current ?? 'local') === 'local') await answerWith(found, fresh, models[0]);
                     if (alive.current) setLocal('found');
                     return;
                 }
@@ -402,7 +384,7 @@ export function useBrainConnect() {
         }
         // Один поиск при открытии: каждый поиск добавляет и убирает провайдера в базе шлюза — по таймеру его не крутим,
         // ещё раз — кнопкой «Проверить снова».
-        if (local === null) void findLocal(false);
+        if (looksForLocal({ path, view, pressed: pressed.current, searched: local !== null })) void findLocal(false);
     }, [path, !!view, local, !!workingOn('local')]);
 
     // Модель на компьютере стала основной — шлюз чуть позже сам ставит облачную «Запасную» (умолчание 6 блока «Дом»,
@@ -440,6 +422,7 @@ export function useBrainConnect() {
 
     /** Отметить путь. Его провайдер уже работает — отвечать им (радио доски = кто думает). */
     const choosePath = (which: Path) => {
+        pressed.current = which;
         setPath(which);
         setProblem(null);
         const provider = workingOn(which);
@@ -493,13 +476,4 @@ function hostOf(url: string): string {
     } catch {
         return url;
     }
-}
-
-export /** Путь карточки, которому принадлежит провайдер. */
-function pathOf(provider: ProviderView): Path {
-    if (provider.preset === 'duowave') return 'duowave';
-    if (provider.preset === 'openrouter') return 'openrouter';
-    if (provider.preset === 'chatgpt') return 'chatgpt';
-    if (LOCAL_PRESETS.includes(provider.preset) || provider.local) return 'local';
-    return 'key';
 }

@@ -175,7 +175,11 @@ SOFTWARE.
   [OHF-voice/piper1-gpl v1.8.0](https://github.com/OHF-voice/piper1-gpl) и sdist piper-tts 1.8.0 на PyPI; образ
   только с Piper — `--build-arg SILERO=0`.
 - Свой голос: OmniVoice (k2-fsa) — код Apache-2.0; CosyVoice 3 (FunAudioLLM) — Apache-2.0; VoxCPM (OpenBMB) —
-  Apache-2.0. Веса — см. ниже.
+  Apache-2.0; VoXtream3 (herimor) — MIT, с ним llama-cpp-python, moshi, redimnet2 (PalabraAI) и RUAccent — MIT.
+  Пакет voxtream сам загружает в процесс своего голоса библиотеку espeak-ng (GPL-3.0, из espeakng-loader): приложение её
+  не несёт, компьютер скачивает её с PyPI. Веса — см. ниже.
+- Pokka (pokka-tts, bgub) — Apache-2.0; Supertonic (supertonic, Supertone) — MIT; audio.cpp (0xShug0), библиотека для GigaEdge, — Apache-2.0. Каждый работает
+  своим процессом рядом с сервером голоса; приложение их не несёт, компьютер скачивает их с PyPI и GitHub.
 - «Управление экраном» (Mac с Apple silicon, Windows и Linux с видеокартой NVIDIA, по кнопке на своей странице): сервер,
   клиент экрана и MCP Dexter ([Steelman-Labs/dexter](https://github.com/Steelman-Labs/dexter) v0.1.4, коммит закреплён)
   — Apache-2.0. Его среды ставит uv по lock-файлам Dexter: torch — BSD-3-Clause, MLX (Mac) — MIT, transformers и lerobot
@@ -198,10 +202,14 @@ Apache-2.0, исходные веса — MIT. Приложение их не н
 | GigaAM v1–v4, Multilingual, Multilingual v2 | MIT | да | да |
 | Parakeet TDT 0.6B v3 (NVIDIA) | CC BY 4.0 | да, с указанием авторов | да, с указанием авторов |
 | Whisper | MIT | да | да |
-| Silero TTS `v4_ru`, `v5_ru` (silero.ai) | CC BY-NC 4.0 (MIT — только `v5_cis_base`) | да, с указанием авторов | нет |
+| Silero TTS `v4_ru`, `v5_ru`, `v5_6_ru` (silero.ai) | CC BY-NC 4.0 (MIT — только `v5_cis_base`) | да, с указанием авторов | нет |
 | OmniVoice | веса CC BY-NC 4.0 (данные Emilia); токенизатор Higgs — лицензия Boson | да, с указанием авторов | нет |
 | CosyVoice 3 | Apache-2.0, но на странице модели — «только для академических целей» | да | после юриста |
 | VoxCPM 2 (OpenBMB) | Apache-2.0 — код и веса; карточка запрещает выдавать чужой голос за живого человека | да | да |
+| VoXtream3 (herimor) | веса CC BY-NC 4.0; Mimi (Kyutai) — CC BY 4.0, словари RUAccent — MIT | да, с указанием авторов | нет |
+| Pokka Mini (bgub) | Apache-2.0; русские голоса сняты с FLEURS-R (Google), английские — с VCTK (CSTR) и Hi-Fi TTS, CC BY 4.0, и с Kyutai, CC0 | да, с указанием авторов | да, с указанием авторов |
+| Supertonic 3 (Supertone) | OpenRAIL-M: перечень запрещённых применений переходит к каждому, кто пользуется моделью | да | да, с тем же перечнем в условиях |
+| GigaEdge TTS (Сбер) | MIT; словари `yo.dict` и `morph.dict` — CC BY-SA 4.0 | да, с указанием авторов | да, с указанием авторов |
 | Dexter-1 0.8B (Steelman Labs), «Управление экраном» | Apache-2.0 | да | да |
 | Piper: denis, dmitri | CC0 | да | да |
 | Piper: ruslan | CC BY-NC-SA 4.0 | да, с указанием авторов | нет |
@@ -215,6 +223,9 @@ Apache-2.0, исходные веса — MIT. Приложение их не н
 - Parakeet TDT 0.6B v3 — NVIDIA, CC BY 4.0.
 - Silero TTS — Silero Team (silero.ai), CC BY-NC 4.0.
 - OmniVoice — k2-fsa, веса CC BY-NC 4.0.
+- VoXtream3 — herimor, веса CC BY-NC 4.0; Mimi — Kyutai, CC BY 4.0.
+- Pokka Mini — bgub, голоса из FLEURS-R (Google), VCTK (CSTR) и Hi-Fi TTS, CC BY 4.0.
+- GigaEdge — Сбер, словари CC BY-SA 4.0.
 - Piper ruslan — rhasspy/piper-voices, CC BY-NC-SA 4.0.
 
 ## Товарные знаки

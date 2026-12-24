@@ -283,8 +283,8 @@ async fn answer_pending(Uses(parts): Uses<Parts>, caller: Caller, Body(answer): 
     Ok(ok(waiting(&parts).await))
 }
 
-/// What the Турбо's plan needs of an installed character.
-fn plan_request(character: &Character, engine: Option<String>) -> Value {
+/// What the Турбо's plan needs of an installed character, in a home of this language.
+fn plan_request(character: &Character, engine: Option<String>, home: &str) -> Value {
     json!({
         "id": character.id,
         "package": { "id": character.package, "version": character.version },
@@ -292,7 +292,8 @@ fn plan_request(character: &Character, engine: Option<String>) -> Value {
         "reference": character.reference.is_some(),
         "title": character.title,
         "gender": character.gender,
-        "fallbackVoice": character.fallback_voice,
+        "fallbackVoice": character.fallbacks(home).first(),
+        "language": home,
         "engine": engine,
     })
 }
@@ -316,7 +317,8 @@ async fn asked(
     };
     if let Some(character) = character {
         let chosen = chosen_engine(settings, &character.id, &character.package);
-        return Ok((plan_request(&character, chosen.clone()), chosen));
+        let home = crate::locale::current(settings);
+        return Ok((plan_request(&character, chosen.clone(), &home), chosen));
     }
     let package = which.package.clone().unwrap_or_default();
     let feed = catalog.feed(false).await;

@@ -814,7 +814,7 @@ function VoiceRow({ m, card }: { m: Models; card: TtsCard }) {
     } else if (!card.active && m.isAdmin) {
         end = (
             <>
-                {card.engine !== 'silero' && (
+                {card.voices.length < 2 && (
                     <Button size="sm" busy={m.busy[card.id]} onClick={() => void m.activateTts(card.id, card.id)}>
                         {t.choose}
                     </Button>
@@ -823,7 +823,8 @@ function VoiceRow({ m, card }: { m: Models; card: TtsCard }) {
             </>
         );
     }
-    const silero = card.engine === 'silero' && card.installed && card.voices.length > 0;
+    // Several voices in one model (Silero, Pokka, GigaEdge, Supertonic): each is a chip.
+    const several = card.installed && card.voices.length > 1;
     const installing = !download && card.state === 'installing' && card.progress !== undefined;
     const reason = card.reason && card.state !== 'ready';
     return (
@@ -839,9 +840,9 @@ function VoiceRow({ m, card }: { m: Models; card: TtsCard }) {
                 value={value}
                 end={end || undefined}
             />
-            {(silero || (download && download.state !== 'done') || installing || reason || hasNote(note)) && (
+            {(several || (download && download.state !== 'done') || installing || reason || hasNote(note)) && (
                 <div class="k-set-voice-under">
-                    {silero && (
+                    {several && (
                         <Chips label={card.title}>
                             {card.voices.map((voice) => (
                                 <ChipButton key={voice.id} selected={card.active && view.ttsActive.voiceId === voice.id} disabled={!m.isAdmin} onClick={() => void m.activateTts(card.id, card.id, voice.id)}>
@@ -1216,7 +1217,7 @@ function LanguageVoices({ view, onChanged }: { view: VariantsView; onChanged: ()
     const [busy, setBusy] = useState<string | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const pick = async (chip: VariantChipView) => {
-        setBusy(chip.modelId);
+        setBusy(chip.voiceId);
         setProblem(null);
         try {
             if (view.voice.side === 'cloud') await api.setVariant({ voice: 'here' });
@@ -1232,9 +1233,9 @@ function LanguageVoices({ view, onChanged }: { view: VariantsView; onChanged: ()
         <WinSection title={t.languageVoices} aside={t.languageVoicesAbout}>
             <Chips label={t.languageVoices}>
                 {view.voices.map((chip) => (
-                    <span key={chip.modelId} class="k-set-voice-pair">
+                    <span key={chip.voiceId} class="k-set-voice-pair">
                         <ChipButton selected={chip.active && view.voice.side === 'here'} disabled={!!busy || !can('models.manage')} onClick={() => void pick(chip)}>
-                            {busy === chip.modelId && <span class="k-spinner" aria-hidden="true" />}
+                            {busy === chip.voiceId && <span class="k-spinner" aria-hidden="true" />}
                             {chip.title}
                         </ChipButton>
                         {/* «Послушать» before choosing (stage 10, item 4): the gateway says a phrase in this voice. */}

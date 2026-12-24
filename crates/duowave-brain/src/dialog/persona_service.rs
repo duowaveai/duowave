@@ -4,6 +4,7 @@
 //! затем DIALOG_SYSTEM_PROMPT_FILE (полный промт, прежний механизм из env), затем стандартный. Правила речи шлюз
 //! добавляет к любому характеру сам.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -55,7 +56,12 @@ pub struct PersonaService {
     db: Arc<Db>,
     settings: Arc<SettingsService>,
     events: EventBus,
+    /// A package's character as it is chosen today, with these tones (src/characters).
+    packages: std::sync::OnceLock<PackagePersona>,
 }
+
+/// A package's character by its id as the house's persona, with these tones; None — not installed here.
+pub type PackagePersona = Box<dyn Fn(&str, Option<&BTreeMap<String, usize>>) -> Option<Persona> + Send + Sync>;
 
 impl PersonaService {
     /// The service, with the built-in cards seeded: a repeated seed updates them, never duplicates.
@@ -65,9 +71,20 @@ impl PersonaService {
         settings: Arc<SettingsService>,
         events: EventBus,
     ) -> rusqlite::Result<PersonaService> {
-        let service = PersonaService { system_prompt_file: config.system_prompt_file.clone(), db, settings, events };
+        let service = PersonaService {
+            system_prompt_file: config.system_prompt_file.clone(),
+            db,
+            settings,
+            events,
+            packages: std::sync::OnceLock::new(),
+        };
         service.seed()?;
         Ok(service)
+    }
+
+    /// Where a package's character is read whole, with its other languages: the cards' table has one text of it.
+    pub fn link_packages(&self, packages: PackagePersona) {
+        let _ = self.packages.set(packages);
     }
 
     /// At each start. A card's row is written only when this build changed the card: written anew with its time at
@@ -107,7 +124,7 @@ impl PersonaService {
     /// а без него — файл из env или встроенный.
     pub fn system_prompt(&self, user_id: Option<&str>) -> SystemPrompt {
         match self.stored(user_id) {
-            Some(persona) => SystemPrompt { text: station_prompt(&persona), problem: None },
+            Some(persona) => SystemPrompt { text: station_prompt(&self.spoken(persona, None)), problem: None },
             None => load_system_prompt(self.system_prompt_file.as_deref()),
         }
     }
@@ -122,7 +139,7 @@ impl PersonaService {
         }
         let text = match self.stored(user_id) {
             Some(persona) if built_in_as_given(&persona) => computer_text(self.lang(), persona.tones.as_ref()),
-            Some(persona) => persona.text,
+            Some(persona) => self.spoken(persona, None).text,
             None => match &self.system_prompt_file {
                 // A whole prompt of the owner's: said as written, on any channel.
                 Some(file) => {
@@ -139,10 +156,13 @@ impl PersonaService {
     }
 
     /// The prompt in a device's room (docs/plans/home-and-devices.md, «Комнаты»): its room's character when it has one
-    /// — «Бублик» in the nursery —, else the home's. The memory and the people stay the home's either way.
-    pub fn system_prompt_in(&self, device: Option<&str>, channel: Channel) -> SystemPrompt {
+    /// — «Бублик» in the nursery —, else the home's. The memory and the people stay the home's either way. A character
+    /// of several languages answers a phrase in `language` with its text in it (`spoken`).
+    pub fn system_prompt_in(&self, device: Option<&str>, channel: Channel, language: Option<&str>) -> SystemPrompt {
         let room = device.and_then(|device| self.settings.get(&ROOMS, None)?.remove(device)?.persona);
-        let Some(persona) = room.map(upgrade) else { return self.system_prompt_for(None, channel) };
+        let several = || self.stored(None).filter(|persona| persona.kits.is_some());
+        let Some(persona) = room.map(upgrade).or_else(several) else { return self.system_prompt_for(None, channel) };
+        let persona = self.spoken(persona, language);
         let text = match channel {
             Channel::Station => station_prompt(&persona),
             Channel::Computer if built_in_as_given(&persona) => {
@@ -151,6 +171,24 @@ impl PersonaService {
             Channel::Computer => build_computer_prompt(&persona.text),
         };
         SystemPrompt { text, problem: None }
+    }
+
+    /// A choice as it speaks to a phrase in `language`: a character of several languages with its text in that one,
+    /// else in the household's (a home without one set is Russian, as `computer_lang` reads it), else in English, else
+    /// its own. Every other choice as it is.
+    fn spoken(&self, persona: Persona, language: Option<&str>) -> Persona {
+        if persona.kits.is_none() {
+            return persona;
+        }
+        let languages: Vec<String> = [
+            language.and_then(crate::locale::normalize),
+            crate::locale::household(&self.settings).or_else(|| Some(crate::locale::SOURCE.to_string())),
+            Some(crate::locale::FALLBACK.to_string()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        Persona { text: persona.text_in(&languages).to_string(), ..persona }
     }
 
     /// Whether the household talks by the computer's microphone: the panel then shows the built-in character's text of
@@ -169,6 +207,11 @@ impl PersonaService {
     /// The built-in character's language on a computer: the household's (`system_prompt::computer_lang`).
     fn lang(&self) -> Lang {
         computer_lang(&self.settings)
+    }
+
+    /// The language the home speaks (`locale::current`): a character's voice and word are picked by it.
+    pub fn home_language(&self) -> String {
+        crate::locale::current(&self.settings)
     }
 
     /// The built-in character's regulators as the panel shows them: in the household's language on a computer.
@@ -218,20 +261,34 @@ impl PersonaService {
             if preset_id == ALICE && edited.is_some_and(|edited| edited == computer_text(self.lang(), stored_tones)) {
                 return self.save(alice(stored_tones), actor);
             }
+            let given = |tones: Option<&BTreeMap<String, usize>>| {
+                self.packages.get().and_then(|packages| packages(preset_id, tones))
+            };
             let Some(edited) = edited else {
                 let base = Some(preset.text.clone());
-                return self.save(Persona { preset_id: Some(preset.id), text: preset.text, base, tones: None }, actor);
+                let card = Persona { preset_id: Some(preset.id), text: preset.text, base, ..Persona::default() };
+                return self.save(given(None).unwrap_or(card), actor);
             };
             if edited.encode_utf16().count() > MAX_EDITED {
                 return Err(ApiError::bad_request(crate::tr!(services::too_long_up, max = MAX_EDITED)));
             }
             // The same card as before keeps the text it gave then and its tones: what an edit is measured against.
             let before = self.stored(None).filter(|stored| stored.preset_id.as_deref() == Some(preset_id));
+            // A character of several languages: its text in one of them, saved as the panel shows it, is no edit.
+            let as_before = before.clone().filter(|before| before.kits.is_some() && before.gives(edited));
+            let tones = before.as_ref().and_then(|before| before.tones.as_ref());
+            let anew = || given(tones).filter(|given| given.kits.is_some() && given.gives(edited));
+            if let Some(same) = as_before.or_else(anew) {
+                return self.save(same, actor);
+            }
             let (base, tones) = match before {
                 Some(before) => (before.base.or(Some(preset.text)), before.tones),
                 None => (Some(preset.text), None),
             };
-            return self.save(Persona { preset_id: Some(preset.id), text: edited.to_string(), base, tones }, actor);
+            // An edited text speaks word for word in every language: the character's others go.
+            let edit =
+                Persona { preset_id: Some(preset.id), text: edited.to_string(), base, tones, ..Persona::default() };
+            return self.save(edit, actor);
         }
         let text = body.get("text").and_then(Value::as_str).map(str::trim).unwrap_or("");
         let length = text.encode_utf16().count();
@@ -258,7 +315,8 @@ impl PersonaService {
                 persona: if on_computer && built_in_as_given(&stored) {
                     computer_text(self.lang(), stored.tones.as_ref())
                 } else {
-                    stored.text
+                    // In the language its card is shown in (`Character::shown`).
+                    stored.text_in(&crate::locale::preferences(&self.settings)).to_string()
                 },
                 active_preset: stored.preset_id,
                 source: PersonaSource::Panel,
@@ -303,6 +361,28 @@ impl PersonaService {
         self.save(choice, actor)
     }
 
+    /// The choices that have newer words, by `newer`, take them: the home's and the rooms'.
+    pub fn renew(&self, newer: impl Fn(&Persona) -> Option<Persona>, actor: Option<Actor>) -> Result<(), ApiError> {
+        if let Some(choice) = self.chosen() {
+            if let Some(now) = newer(&choice).filter(|now| *now != choice) {
+                self.save(now, actor.clone())?;
+            }
+        }
+        let mut rooms = self.settings.get(&ROOMS, None).unwrap_or_default();
+        let mut renewed = false;
+        for room in rooms.values_mut() {
+            let now = room.persona.as_ref().and_then(|persona| newer(persona).filter(|now| now != persona));
+            if now.is_some() {
+                room.persona = now;
+                renewed = true;
+            }
+        }
+        if renewed {
+            self.settings.set(&ROOMS, &rooms, actor)?;
+        }
+        Ok(())
+    }
+
     /// The choice stored for the household (not a person's own).
     pub fn chosen(&self) -> Option<Persona> {
         self.stored(None)
@@ -343,10 +423,16 @@ fn built_in_as_given(persona: &Persona) -> bool {
 }
 
 /// ДиВи in these positions: her text, kept as the measure of later edits, and the positions.
-fn alice(tones: Option<&std::collections::BTreeMap<String, usize>>) -> Persona {
+fn alice(tones: Option<&BTreeMap<String, usize>>) -> Persona {
     let positions = alice_positions(tones);
     let text = alice_text(Some(&positions));
-    Persona { preset_id: Some(ALICE.into()), text: text.clone(), base: Some(text), tones: Some(positions) }
+    Persona {
+        preset_id: Some(ALICE.into()),
+        text: text.clone(),
+        base: Some(text),
+        tones: Some(positions),
+        ..Persona::default()
+    }
 }
 
 /// The built-in character as chosen while she was «Алиса» on a station (till 23.12.2026): her text as the regulators
@@ -417,10 +503,10 @@ mod tests {
             },
         );
         personas.settings.set(&ROOMS, &rooms, None).unwrap();
-        assert!(personas.system_prompt_in(Some("nursery"), Channel::Station).text.contains("Бублик"));
-        let kitchen = personas.system_prompt_in(Some("kitchen"), Channel::Station).text;
+        assert!(personas.system_prompt_in(Some("nursery"), Channel::Station, None).text.contains("Бублик"));
+        let kitchen = personas.system_prompt_in(Some("kitchen"), Channel::Station, None).text;
         assert!(kitchen.contains("Артур") && !kitchen.contains("Бублик"), "the home's elsewhere");
-        assert!(personas.system_prompt_in(None, Channel::Computer).text.contains("Артур"));
+        assert!(personas.system_prompt_in(None, Channel::Computer, None).text.contains("Артур"));
     }
 
     fn body(value: serde_json::Value) -> Map<String, Value> {
@@ -466,6 +552,7 @@ mod tests {
                     text: "Ты — Артур, дворецкий.".into(),
                     base: Some("Ты — Артур, дворецкий.".into()),
                     tones: None,
+                    ..Persona::default()
                 },
                 None,
             )
@@ -511,6 +598,7 @@ mod tests {
             text: text.into(),
             base: Some(before.clone()),
             tones: Some(positions.clone()),
+            ..Persona::default()
         };
         personas.settings.set(&PERSONA, &stored(&before), None).unwrap();
         let chosen = personas.chosen().unwrap();
@@ -540,9 +628,9 @@ mod tests {
             .settings
             .set(&ROOMS, &std::collections::BTreeMap::from([("kitchen".to_string(), room)]), None)
             .unwrap();
-        let kitchen = personas.system_prompt_in(Some("kitchen"), Channel::Station).text;
+        let kitchen = personas.system_prompt_in(Some("kitchen"), Channel::Station, None).text;
         assert!(kitchen.starts_with(&alice_text(Some(&warm))), "{kitchen}");
-        let computer = personas.system_prompt_in(Some("kitchen"), Channel::Computer).text;
+        let computer = personas.system_prompt_in(Some("kitchen"), Channel::Computer, None).text;
         assert!(computer.starts_with("Ты — ДиВи, голосовой помощник на компьютере"), "{computer}");
     }
 

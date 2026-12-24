@@ -93,6 +93,7 @@ export function JobBar({ label, percent, memoryMb }: { label: string; percent: n
 export function EngineRow({
     title,
     recommended,
+    bestQuality,
     license,
     about,
     status,
@@ -104,6 +105,7 @@ export function EngineRow({
 }: {
     title: string;
     recommended?: boolean;
+    bestQuality?: boolean;
     license?: string;
     about?: string;
     status?: string | null;
@@ -126,6 +128,7 @@ export function EngineRow({
             <div class="flex items-center gap-8 flex-wrap">
                 <span class="win-row-t">{title}</span>
                 {recommended && <span class="pill pill-agent">{tr.voiceLab.recommended}</span>}
+                {bestQuality && <span class="win-chip">{tr.voiceLab.bestQuality}</span>}
                 {license && <span class="win-chip">{license}</span>}
             </div>
             {about && <span class="win-row-s">{about}</span>}
@@ -196,6 +199,7 @@ export function EnginePicker({
                                 key={choice.id}
                                 title={choice.title}
                                 recommended={choice.recommended}
+                                bestQuality={choice.bestQuality}
                                 status={engineStatus(choice)}
                                 selected={choice.id === engine}
                                 disabled={!fitsDisk(choice)}

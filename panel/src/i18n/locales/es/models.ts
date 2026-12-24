@@ -140,7 +140,7 @@ const es: PartialTranslation<typeof ru> = {
     voiceServerSilent: 'El servidor de voz no responde.',
     relayNote: 'Ahora el modo es «Altavoz», y habla la voz del altavoz. Puedes elegir una voz propia por adelantado: sonará cuando vuelvas a «Altavoz + tu IA» o «Tu IA».',
     readyVoices: 'Voces listas',
-    readyVoicesAbout: 'Silero y Piper',
+    readyVoicesAbout: 'Silero, Pokka, Supertonic, GigaEdge, Piper',
     readyVoicesNote: 'Recomendadas y ya descargadas. Las demás están en el catálogo de abajo.',
     moreVoicesHeader: (n: number) => `Más voces · ${n}`,
     language: 'Idioma',

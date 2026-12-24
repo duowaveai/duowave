@@ -174,8 +174,9 @@ pub const ASR_MODEL: SettingDefinition<String> = SettingDefinition {
 
 /// Alisa's character: a preset card's id and the text it applied, or one's own text. A character chosen as a whole
 /// (src/characters) keeps the text it gave then (`base`) and the tones chosen: the owner's edit is `text` differing
-/// from `base`, and a newer text in its package is told, never applied unasked.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// from `base`, and a newer text in its package is told, never applied unasked (an update a person asks for asks for it
+/// too, `CharactersService::renew`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Persona {
     pub preset_id: Option<String>,
@@ -185,12 +186,33 @@ pub struct Persona {
     /// The position of each tone, by its id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tones: Option<BTreeMap<String, usize>>,
+    /// The language `text` is in, when the character speaks others too (`kits`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// The character's text in its other languages as the choice gave them, by code. None — one text for every
+    /// language: a character of one language, a text its owner edited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kits: Option<BTreeMap<String, String>>,
 }
 
 impl Persona {
     /// A card's or one's own text, with nothing of a character's.
     pub fn plain(preset_id: Option<String>, text: String) -> Persona {
-        Persona { preset_id, text, base: None, tones: None }
+        Persona { preset_id, text, ..Persona::default() }
+    }
+
+    /// Its text in the first of these languages it speaks; in none of them — its own.
+    pub fn text_in(&self, languages: &[String]) -> &str {
+        let Some(kits) = &self.kits else { return &self.text };
+        languages
+            .iter()
+            .find_map(|code| if self.language.as_ref() == Some(code) { Some(&self.text) } else { kits.get(code) })
+            .unwrap_or(&self.text)
+    }
+
+    /// Whether a text is one this choice gives, in any of its languages: no edit of it.
+    pub fn gives(&self, text: &str) -> bool {
+        self.text == text || self.kits.as_ref().is_some_and(|kits| kits.values().any(|kit| kit == text))
     }
 }
 
@@ -207,6 +229,10 @@ pub const PERSONA: SettingDefinition<Persona> = SettingDefinition {
             base: value.get("base").and_then(Value::as_str).map(str::to_string),
             tones: value.get("tones").and_then(Value::as_object).map(|tones| {
                 tones.iter().filter_map(|(id, position)| Some((id.clone(), position.as_u64()? as usize))).collect()
+            }),
+            language: value.get("language").and_then(Value::as_str).map(str::to_string),
+            kits: value.get("kits").and_then(Value::as_object).map(|kits| {
+                kits.iter().filter_map(|(code, text)| Some((code.clone(), text.as_str()?.to_string()))).collect()
             }),
         })
     },
@@ -284,6 +310,26 @@ pub const PACKAGES_OFF_FOR: SettingDefinition<BTreeMap<String, Value>> = Setting
     key: "packages.off_for",
     scope: SettingScope::Global,
     description: "Приложения, которые хаб выключил сам",
+    sensitive: false,
+    parse: |value| serde_json::from_value(value.clone()).ok(),
+};
+
+/// The character whose own word wakes the home in place of the home's one, `<package>:<character>` (src/plugins/words.rs);
+/// empty — the home's.
+pub const PACKAGES_WORD: SettingDefinition<String> = SettingDefinition {
+    key: "packages.word",
+    scope: SettingScope::Global,
+    description: "Чьё слово зовёт дом",
+    sensitive: false,
+    parse: as_string,
+};
+
+/// The characters whose words a person switched off, `<package>:<character>`: only the switch brings such a word back, no
+/// choice of its character does (src/plugins/words.rs).
+pub const PACKAGES_WORDS_OFF: SettingDefinition<Vec<String>> = SettingDefinition {
+    key: "packages.words_off",
+    scope: SettingScope::Global,
+    description: "Слова персонажей, которые выключил человек",
     sensitive: false,
     parse: |value| serde_json::from_value(value.clone()).ok(),
 };

@@ -80,7 +80,7 @@ const tl: PartialTranslation<typeof ru> = {
     voiceInstalling: 'Ini-install ang sariling boses',
     voiceUnsupported: 'Hindi gagana dito ang sariling boses',
     voiceNone: 'Walang sariling boses',
-    voiceNoneSub: 'Ang boses na napili sa pahinang “Boses at pandinig” ang nagsasalita.',
+    voiceNoneSub: 'Ang boses na napili sa pahinang “Character at Boses” ang nagsasalita.',
     voiceFallbackSimilar: (title: string) => `Sa ngayon, ang katulad na boses na “${title}” ang nagsasalita.`,
     voiceFallbackReserve: 'Sa ngayon, reserve na boses ang nagsasalita.',
 

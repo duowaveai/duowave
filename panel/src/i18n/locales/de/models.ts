@@ -140,7 +140,7 @@ const de: PartialTranslation<typeof ru> = {
     voiceServerSilent: 'Der Sprachserver schweigt.',
     relayNote: 'Der Modus ist gerade „Lautsprecher“, und die Stimme des Lautsprechers spricht. Sie können vorab eine eigene Stimme auswählen: Sie ist zu hören, sobald Sie zu „Lautsprecher + Ihre KI“ oder „Ihre KI“ zurückkehren.',
     readyVoices: 'Fertige Stimmen',
-    readyVoicesAbout: 'Silero und Piper',
+    readyVoicesAbout: 'Silero, Pokka, Supertonic, GigaEdge, Piper',
     readyVoicesNote: 'Empfohlen und bereits geladen. Die übrigen stehen im Katalog unten.',
     moreVoicesHeader: (n: number) => `Weitere Stimmen · ${n}`,
     language: 'Sprache',

@@ -60,6 +60,7 @@ const tr: PartialTranslation<typeof ru> = {
     recheck: 'Yeniden kontrol et',
     engineGroupLabel: 'Baskı için model',
     recommended: 'önerilen',
+    bestQuality: 'en iyi kalite, daha yavaş',
     starting: 'Başlatılıyor…',
     install: 'Kur',
     stopJob: 'Durdur',
