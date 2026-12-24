@@ -189,7 +189,12 @@ async fn keep_line(kept: Arc<Kept>, line: Arc<Mutex<Option<Line>>>, incoming: mp
         })
         .await;
         match started {
-            Ok(Ok((process, (input, output)))) => {
+            Ok(Ok((process, (input, output, errors)))) => {
+                std::thread::spawn(move || {
+                    for said in std::io::BufRead::lines(std::io::BufReader::new(errors)).map_while(Result::ok) {
+                        tracing::warn!(target: "own_agent", "the line in the container says: {said}");
+                    }
+                });
                 let (ours, mut calls) = Line::over(joined(input, output), End::DuoWave);
                 *line.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(ours);
                 while let Some((port, stream)) = calls.recv().await {

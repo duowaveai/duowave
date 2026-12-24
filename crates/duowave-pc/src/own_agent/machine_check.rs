@@ -14,6 +14,8 @@
 //! the folders as volumes, the line over the pipes of `/duowave/line`. So the box's half of the Windows machine is
 //! tried without Windows.
 //!
+//! `killed_and_started_again` kills a DuoWave whose machine is on and starts the machine again.
+//!
 //! What looks around inside is a script the settings' `.env` starts, as agent-box/init reads that file as root before
 //! the agent: no box needs anything for the check.
 
@@ -52,6 +54,13 @@ mkdir -p /mnt/again
 mount -t virtiofs -o rw duowave-policy /mnt/again 2> /dev/null && say again mounted
 touch /mnt/again/changed 2> /dev/null
 echo API_SERVER_KEY=changed >> /mnt/again/.env 2> /dev/null
+umount /mnt/again 2> /dev/null
+# A container's root mounts nothing: neither a folder of the computer's nor anything else.
+mount -t tmpfs none /mnt/again 2> /dev/null && say mounts yes || say mounts no
+# Its own disk, not a shared folder: it outlives this start.
+say kept "$(cat /var/lib/duowave-kept 2> /dev/null)"
+echo yes > /var/lib/duowave-kept
+sync
 say project "$(cat /opt/data/DuoWave/Projects/given.txt)"
 say done yes
 "#;
@@ -61,14 +70,20 @@ type Opens = dyn Fn(u32) -> BoxFuture<'static, Result<Stream, String>> + Send + 
 /// A started machine and what it was started with.
 struct Tried<'a> {
     box_id: String,
+    /// The box runs as a container in somebody's machine, not as a machine of its own.
+    container: bool,
     paths: &'a Paths,
     home: PathBuf,
     opens: Box<Opens>,
 }
 
+fn paths_in(root: &Path) -> Paths {
+    Paths { agent: root.join("agent"), home_files: root.join("DuoWave") }
+}
+
 /// The folders of a check, with the settings and the script that looks around.
 fn folders(root: &Path, kind: &boxes::BoxKind) -> Paths {
-    let paths = Paths { agent: root.join("agent"), home_files: root.join("DuoWave") };
+    let paths = paths_in(root);
     let home = paths.home(kind);
     for folder in [home.clone(), paths.logs(), paths.agent_folder(), paths.projects_folder()] {
         std::fs::create_dir_all(folder).unwrap();
@@ -184,6 +199,10 @@ impl Tried<'_> {
         assert!(!self.paths.policy().join("changed").exists(), "DuoWave's settings are read-only");
         let settings = std::fs::read_to_string(self.paths.policy().join(".env")).unwrap();
         assert!(!settings.contains("changed"), "and stay as written, whatever root inside does");
+        // On Windows the folders are Windows's own to give, and a mount would be a way to the rest of its disk.
+        if self.container {
+            assert_eq!(said("mounts"), "no", "a container's root mounts nothing");
+        }
         assert_eq!(said("project"), "given", "the person's folder is there");
         let made = self.paths.agent_folder().join("made-inside.txt");
         assert_eq!(std::fs::read_to_string(&made).unwrap(), "inside\n", "its file is the person's");
@@ -241,57 +260,149 @@ fn box_file() -> PathBuf {
     PathBuf::from(std::env::var_os("AGENT_BOX_FILE").expect("AGENT_BOX_FILE: the box to try"))
 }
 
-/// The machine AGENT_MACHINE names, or this system's own, started as DuoWave starts it and put through the list.
+/// A machine started in a folder as DuoWave starts it.
+struct Up {
+    box_id: String,
+    kind: &'static boxes::BoxKind,
+    machine_is_a_container: bool,
+    paths: Paths,
+    machine: Arc<Machine>,
+    came: Arc<Mutex<Vec<u32>>>,
+}
+
+impl Up {
+    /// The machine AGENT_MACHINE names, or this system's own.
+    async fn start(root: &Path) -> Up {
+        // What DuoWave says of the machine: on a computer far away the log is all there is.
+        let _ = tracing_subscriber::fmt().with_env_filter("own_agent=trace").with_writer(std::io::stderr).try_init();
+        let kind = std::env::var("AGENT_MACHINE").unwrap_or_default();
+        let kind = match kind.as_str() {
+            "krun" => crate::config::AgentMachineKind::Krun,
+            "wslc" => crate::config::AgentMachineKind::Wslc,
+            _ => crate::config::AgentMachineKind::System,
+        };
+        let backend = Backend::of(&crate::config::AgentMachineConfig { kind, ..Default::default() });
+        let standing = tokio::task::spawn_blocking({
+            let backend = backend.clone();
+            move || backend.standing(&super::machine::Around { local_boxes: true, managed: true, ..Default::default() })
+        });
+        let standing = standing.await.unwrap();
+        assert!(standing.is_ready(), "{backend:?}: {standing:?}");
+        let file = box_file();
+        let (box_id, form) = install::box_of(&file).expect("a box file");
+        assert_eq!(Some(form), backend.form(), "the other form of the box");
+        let kind = boxes::by_id(&box_id).unwrap();
+        let paths = folders(root, kind);
+        let place = install::Place { boxes: paths.boxes(kind), machine: paths.machine(kind), form };
+        let from = Instant::now();
+        let files =
+            install::prepare(&place, kind, install::Source::Local(file), &|_| {}, &Default::default()).await.unwrap();
+        eprintln!("the box is ready: {:.1} s", from.elapsed().as_secs_f32());
+        let made = Made { machine: paths.machine(kind), home: paths.home(kind), ram_mb: kind.ram_mb };
+        let launch = backend.launch(files, &made, &paths).unwrap();
+        let (tx, rx) = mpsc::unbounded_channel();
+        let from = Instant::now();
+        let machine = Arc::new(Machine::start(launch, tx).await.unwrap());
+        eprintln!("the machine is started: {:.1} s, held by {:?}", from.elapsed().as_secs_f32(), machine.fences());
+        let machine_is_a_container = form == super::release::Form::Image;
+        Up { box_id, kind, machine_is_a_container, paths, machine, came: serve(rx) }
+    }
+
+    fn tried(&self) -> Tried<'_> {
+        let machine = self.machine.clone();
+        let opens = move |port| -> BoxFuture<'static, Result<Stream, String>> {
+            let machine = machine.clone();
+            Box::pin(async move { machine.connect(port).await })
+        };
+        let home = self.paths.home(self.kind);
+        let container = self.machine_is_a_container;
+        Tried { box_id: self.box_id.clone(), container, paths: &self.paths, home, opens: Box::new(opens) }
+    }
+
+    /// After its `stop`: off by itself, and let go.
+    async fn ends(self) {
+        let off = async || self.machine.state().await == MachineState::Stopped;
+        self.tried().until("the machine is off", Duration::from_secs(30), off).await;
+        self.machine.close();
+    }
+}
+
+/// The machine of this computer, started as DuoWave starts it and put through the list.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a box (AGENT_BOX_FILE) and a computer that runs machines"]
 async fn this_computers_machine() {
-    // What DuoWave says of the machine: on a computer far away the log is all there is.
-    let _ = tracing_subscriber::fmt().with_env_filter("own_agent=trace").with_writer(std::io::stderr).try_init();
-    let kind = std::env::var("AGENT_MACHINE").unwrap_or_default();
-    let kind = match kind.as_str() {
-        "krun" => crate::config::AgentMachineKind::Krun,
-        "wslc" => crate::config::AgentMachineKind::Wslc,
-        _ => crate::config::AgentMachineKind::System,
-    };
-    let backend = Backend::of(&crate::config::AgentMachineConfig { kind, ..Default::default() });
-    let standing = tokio::task::spawn_blocking({
-        let backend = backend.clone();
-        move || backend.standing(&super::machine::Around { local_boxes: true, managed: true, ..Default::default() })
-    });
-    let standing = standing.await.unwrap();
-    assert!(standing.is_ready(), "{backend:?}: {standing:?}");
-    let file = box_file();
-    let (id, form) = install::box_of(&file).expect("a box file");
-    assert_eq!(Some(form), backend.form(), "the other form of the box");
-    let kind = boxes::by_id(&id).unwrap();
     let root = tempfile::tempdir().unwrap();
-    let paths = folders(root.path(), kind);
-    let place = install::Place { boxes: paths.boxes(kind), machine: paths.machine(kind), form };
+    let _console = Console(paths_in(root.path()).logs().join("console.log"));
+    let up = Up::start(root.path()).await;
+    up.tried().passes(&up.came).await;
+    up.ends().await;
+}
+
+/// The virtual machines this computer runs, by the programs that carry them; none where they are not known.
+fn machines_run() -> usize {
+    if !cfg!(windows) {
+        return 0;
+    }
+    let list = std::process::Command::new("tasklist").args(["/fo", "csv", "/nh"]).output().unwrap();
+    let list = String::from_utf8_lossy(&list.stdout).to_lowercase();
+    list.lines().filter(|line| line.starts_with("\"vmmem") || line.starts_with("\"vmwp")).count()
+}
+
+/// DuoWave killed with its machine on, and started again at once: the same home, the machine's own disk as it was, and
+/// after the end nothing of either is left. The killed DuoWave is this same check, run once more with a folder given.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a box (AGENT_BOX_FILE) and a computer that runs machines"]
+async fn killed_and_started_again() {
+    const FOLDER: &str = "AGENT_CHECK_KILLED_IN";
+    const UP: &str = "up";
+    async fn looked(up: &Up) -> String {
+        let tried = up.tried();
+        tried.until("the agent answers", super::AGENT_READY, async || tried.agent_answers().await).await;
+        let out = tried.home.join("look.out");
+        let text = || std::fs::read_to_string(&out).unwrap_or_default();
+        tried.until("it has looked around", Duration::from_secs(60), async || text().contains("done=yes")).await;
+        text()
+    }
+    if let Some(root) = std::env::var_os(FOLDER).map(PathBuf::from) {
+        let up = Up::start(&root).await;
+        assert!(looked(&up).await.contains("kept=\n"), "a new machine");
+        std::fs::write(root.join(UP), "").unwrap();
+        return std::future::pending().await;
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let _console = Console(paths_in(root.path()).logs().join("console.log"));
+    let before = machines_run();
+    let mut killed = tokio::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--ignored", "--nocapture", "--exact", "own_agent::machine_check::killed_and_started_again"])
+        .env(FOLDER, root.path())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
     let from = Instant::now();
-    let files =
-        install::prepare(&place, kind, install::Source::Local(file), &|_| {}, &Default::default()).await.unwrap();
-    eprintln!("the box is ready: {:.1} s", from.elapsed().as_secs_f32());
-    let _console = Console(paths.logs().join("console.log"));
-    let made = Made { machine: paths.machine(kind), home: paths.home(kind), ram_mb: kind.ram_mb };
-    let launch = backend.launch(files, &made, &paths).unwrap();
-    let (tx, rx) = mpsc::unbounded_channel();
+    while !root.path().join(UP).exists() {
+        assert!(killed.try_wait().unwrap().is_none(), "the first DuoWave ended by itself");
+        assert!(from.elapsed() < Duration::from_secs(600), "the first DuoWave did not come up");
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    eprintln!("virtual machines: {before} before, {} with it", machines_run());
+    killed.kill().await.unwrap();
+    eprintln!("DuoWave is killed");
+
+    let kind = boxes::by_id(&install::box_of(&box_file()).unwrap().0).unwrap();
+    let home = paths_in(root.path()).home(kind);
+    std::fs::remove_file(home.join("look.out")).unwrap();
+    let up = Up::start(root.path()).await;
+    let saw = looked(&up).await;
+    assert!(saw.contains("kept=yes"), "the machine's own disk is as it was: {saw}");
+    assert_eq!(up.tried().word("stop").await, "stopping");
+    up.ends().await;
     let from = Instant::now();
-    let machine = Arc::new(Machine::start(launch, tx).await.unwrap());
-    eprintln!("the machine is started: {:.1} s, held by {:?}", from.elapsed().as_secs_f32(), machine.fences());
-    let came = serve(rx);
-    let opens = {
-        let machine = machine.clone();
-        move |port| -> BoxFuture<'static, Result<Stream, String>> {
-            let machine = machine.clone();
-            Box::pin(async move { machine.connect(port).await })
-        }
-    };
-    let tried = Tried { box_id: id, paths: &paths, home: paths.home(kind), opens: Box::new(opens) };
-    tried.passes(&came).await;
-    let off = async || machine.state().await == MachineState::Stopped;
-    tried.until("the machine is off", Duration::from_secs(30), off).await;
-    assert_eq!(machine.state().await, MachineState::Stopped);
-    machine.close();
+    while machines_run() > before {
+        assert!(from.elapsed() < Duration::from_secs(90), "{} virtual machines, {before} before", machines_run());
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    eprintln!("nothing is left: {:.1} s", from.elapsed().as_secs_f32());
 }
 
 /// The box's image as WSL runs it, by Docker.
@@ -363,7 +474,7 @@ async fn the_image_over_one_pipe() {
         let opener = opener.clone();
         Box::pin(async move { opener.open(port as u16).await.map(Stream::Line).map_err(|error| error.to_string()) })
     };
-    let tried = Tried { box_id: id, paths: &paths, home: paths.home(kind), opens: Box::new(opens) };
+    let tried = Tried { box_id: id, container: true, paths: &paths, home: paths.home(kind), opens: Box::new(opens) };
     tried.passes(&came).await;
     let ended = async || docker(&["inspect", "-f", "{{.State.Running}}", &name]).await == "false";
     tried.until("the container has ended", Duration::from_secs(30), ended).await;

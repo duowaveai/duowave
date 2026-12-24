@@ -67,6 +67,13 @@ jobs:
           export AGENT_MACHINE=krun AGENT_MACHINE_WORKER="$PWD/target/debug/examples/agent_machine_worker"
           export AGENT_BOX_FILE="$(ls "$PWD"/agent-box/dist/*.tar | grep -v -- -image)"
           cargo test -p duowave-pc --features agent-machine --lib -- --ignored --nocapture this_computers_machine
+      - name: Killed, and started again
+        if: ${{ !cancelled() }}
+        run: |
+          export AGENT_MACHINE=krun AGENT_MACHINE_WORKER="$PWD/target/debug/examples/agent_machine_worker"
+          export AGENT_BOX_FILE="$(ls "$PWD"/agent-box/dist/*.tar | grep -v -- -image)"
+          cargo test -p duowave-pc --features agent-machine --lib -- --ignored --nocapture killed_and_started_again
+          ! pgrep -f agent_machine_worker
       # What people download: the files boxes.rs names, by their release, with their sha256.
       - name: The released boxes
         if: ${{ !cancelled() }}
@@ -180,6 +187,18 @@ jobs:
           exit $LASTEXITCODE
         env:
           BOX: duowave-agent-box-3-x86_64-image.tar
+      - name: Killed, and started again
+        timeout-minutes: 15
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $env:TEMP = $env:TMP = Join-Path $env:LOCALAPPDATA 'Temp'
+          $env:AGENT_MACHINE = 'wslc'
+          $env:AGENT_BOX_FILE = (Resolve-Path "box/$env:BOX").Path
+          cargo test -p duowave-pc --features pc --lib -- --ignored --nocapture killed_and_started_again
+          exit $LASTEXITCODE
+        env:
+          BOX: duowave-agent-box-light-2-x86_64-image.tar
       - name: Whether the machine ran on the WSL people have
         if: ${{ !cancelled() }}
         shell: bash
