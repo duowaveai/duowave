@@ -88,6 +88,19 @@ pack() {
     cat "$out/$file.sha256"
 }
 
+# Docker writes an image to a file only with the containerd store, which Docker Desktop has and GitHub's runners do not
+# (Docker 28). There a builder of our own, in a container, does all the work, so that both forms share one cache.
+if [ "$form" != disk ]; then
+    case "$(docker info --format '{{.DriverStatus}}')" in
+        *containerd*) ;;
+        *)
+            docker buildx inspect duowave-agent-box > /dev/null 2>&1 \
+                || docker buildx create --name duowave-agent-box --driver docker-container > /dev/null
+            export BUILDX_BUILDER=duowave-agent-box
+            ;;
+    esac
+fi
+
 if [ "$form" != image ]; then
     kernel="$out/kernel-$arch"
     raw="$out/raw-$box-$arch"
