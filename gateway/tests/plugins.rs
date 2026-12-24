@@ -31,9 +31,15 @@ struct Env {
     gateway: Gateway,
     admin: String,
     _yandex: GatewayYandex,
+    _alone: tokio::sync::MutexGuard<'static, ()>,
 }
 
+/// The household's language is the program's own, one for the process (crates/duowave-base/src/locale/text.rs): two homes
+/// at once in this file would speak each other's.
+static ONE_HOME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 async fn env(extra: &[(&str, &str)]) -> Env {
+    let alone = ONE_HOME.lock().await;
     let yandex = GatewayYandex::start().await;
     let yandex_url = yandex.url();
     let mut vars: Vec<(&str, &str)> = vec![
@@ -55,7 +61,7 @@ async fn env(extra: &[(&str, &str)]) -> Env {
     let (name, value) = bearer(&admin);
     let russian = gateway.put("/api/v1/language").header(name, value).json(&json!({"language": "ru"}));
     message(russian, StatusCode::OK).await;
-    Env { gateway, admin, _yandex: yandex }
+    Env { gateway, admin, _yandex: yandex, _alone: alone }
 }
 
 impl Env {

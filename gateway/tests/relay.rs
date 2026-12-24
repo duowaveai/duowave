@@ -124,7 +124,8 @@ async fn all_events(gateway: &Gateway, token: &str) -> Vec<Value> {
 async fn passes_every_frame_both_ways_unchanged_and_journals_them_with_audio_files_and_no_token() {
     let (yandex, sent) = fake_yandex().await;
     let journal = tempfile::tempdir().unwrap();
-    let (gateway, token) = start(&yandex, journal.path()).await;
+    // No pings here: a slow runner answers one later than 100 ms, and the session closes under the test.
+    let (gateway, token) = start_with(&yandex, journal.path(), &[("RELAY_PING_MS", "0")]).await;
     let url = format!("ws://127.0.0.1:{}/uni.ws", gateway.port);
     let station = StationClient::connect_with(
         &url,

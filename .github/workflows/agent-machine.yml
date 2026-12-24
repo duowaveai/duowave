@@ -61,7 +61,7 @@ jobs:
           cargo build -p duowave-pc --features agent-machine --example agent_machine_worker
           cargo test -p duowave-pc --features agent-machine --lib --no-run
       - name: The agent's own tests
-        run: cargo test -p duowave-pc --features agent-machine --lib -- own_agent::
+        run: 'cargo test -p duowave-pc --features agent-machine --lib -- own_agent::'
       - name: The machine, as Ubuntu lets a program without a profile
         run: |
           export AGENT_MACHINE=krun AGENT_MACHINE_WORKER="$PWD/target/debug/examples/agent_machine_worker"
@@ -111,7 +111,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable, 10.11.2026
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: The agent's own tests
-        run: cargo test -p duowave-pc --features pc --lib -- own_agent::
+        run: 'cargo test -p duowave-pc --features pc --lib -- own_agent::'
       # The library lies beside the program that asks for it: here the tests' own.
       - name: The machine
         shell: bash

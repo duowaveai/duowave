@@ -1946,12 +1946,20 @@ mod tests {
         let ids: Vec<&str> = status.boxes.iter().map(|view| view.id.as_str()).collect();
         assert_eq!(ids, ["hermes", "light"]);
         let light = &status.boxes[1];
-        // `agent-box-light-1` is released: its file is there to download, nothing is downloaded yet.
-        assert!(light.available && !light.downloaded && light.needs_strong_model, "{light:?}");
+        // Its file is there to download where one is released (a Mac; Linux and Windows when theirs come), nothing is
+        // downloaded yet.
+        assert_eq!(light.available, agent.file_here(&boxes::LIGHT).is_some(), "{light:?}");
+        assert!(light.available || cfg!(not(target_os = "macos")), "{light:?}");
+        assert!(!light.downloaded && light.needs_strong_model, "{light:?}");
         assert_eq!(light.ram_mb, 700);
 
         assert_eq!(agent.choose("nope", None).unwrap_err().status, axum::http::StatusCode::BAD_REQUEST);
         assert_eq!(agent.chosen().id, "hermes", "unchanged");
+        if !light.available {
+            assert_eq!(agent.choose("light", None).unwrap_err().status, axum::http::StatusCode::CONFLICT);
+            assert_eq!(agent.chosen().id, "hermes", "unchanged");
+            return;
+        }
         agent.choose("light", None).unwrap();
         assert_eq!(agent.chosen().id, "light");
         agent.choose("hermes", None).unwrap();
