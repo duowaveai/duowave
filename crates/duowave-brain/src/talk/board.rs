@@ -200,14 +200,15 @@ pub fn sees_task(work: &Work, reader: &Reader) -> bool {
     reader.admin || work.origin.who.as_deref().is_none_or(|who| who == reader.name || who == reader.id)
 }
 
-/// The words of a work waiting in the queue: its time, else the computer or its turn.
+/// The words of a work waiting in the queue: its time, else the computer or its turn; of one paused by no person, when
+/// it goes on.
 pub fn waits_of(work: &Work) -> Option<String> {
     // A ready thing whose keys or fields come before its yes (talk/ready.rs, `ready_ask`).
     if let Some(fill) = work.question.as_ref().and_then(|question| question.fill.as_ref()) {
         return Some(if fill.keys { crate::tr!(works::waits_for_key) } else { crate::tr!(works::waits_for_settings) });
     }
     if !work.state.queued() {
-        return None;
+        return super::pause::stands_line(work);
     }
     super::due::waits_line(work).or_else(|| Some(crate::tr!(works::in_queue)))
 }

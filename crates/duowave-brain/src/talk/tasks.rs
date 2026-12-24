@@ -602,7 +602,7 @@ impl<'a> Tasks<'a> {
             TaskState::Asking => work.question.as_ref().map(super::works::Question::line),
             TaskState::Going => entry().or_else(|| self.talk.work_notes(work).step),
             TaskState::Queued => board::waits_of(work),
-            TaskState::Paused => entry(),
+            TaskState::Paused => super::pause::stands_line(work).or_else(entry),
             _ => self.talk.came_to(work).map(|told| super::recent::first_phrase(&told)),
         };
         // A run stopped by an earlier version kept the state's own word as its result.

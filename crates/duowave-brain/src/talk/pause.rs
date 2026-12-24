@@ -9,8 +9,11 @@
 //! - **A project's pause** pauses its works that can pause and marks them `:project`; its «Продолжить» brings back
 //!   exactly those. A work paused on its own stays paused.
 //! - **The hub's own stop** (docs/plans/always-on.md, section 10) is a pause the hub makes and takes back: a work it cut
-//!   stands paused from the next start, marked `:stop` (`hold_cut`), and goes on by itself a minute later as the same
-//!   work (`go_on_cut`). One that waited for a yes keeps its question and waits on (`gates.rs`).
+//!   stands paused from the next start, marked `:stop` (`hold_cut`), and goes on by itself as the same work once who
+//!   does it is there (`go_on_waiting`): an agent that needs three minutes to start is waited for, not failed. One that
+//!   waited for a yes keeps its question and waits on (`gates.rs`). One the stop cut twice within `TWICE_WITHIN` does
+//!   not go on by itself, marked `:twice`: it may be what brings the hub down, so the person says «Продолжить».
+//! - **«Продолжить» while its agent is away** is kept, marked `:agent`: the work goes on when the agent is there.
 //! - **Rule 4:** each pause and each going on is the event `work.state` of the work's course, `how = said`, by the
 //!   person who asked.
 
@@ -27,9 +30,47 @@ pub const WORKING: &str = "working";
 pub const BY_PROJECT: &str = ":project";
 /// The mark of a work the hub's own stop cut: the hub goes on with it at its next start.
 pub const BY_STOP: &str = ":stop";
+/// The mark of a work somebody told to go on while its agent was away: it goes on when the agent is there.
+pub const BY_AGENT: &str = ":agent";
+/// The mark of a work the hub's own stop cut again soon after the last time: it waits for the person's «Продолжить».
+pub const TWICE: &str = ":twice";
+/// Two stops of the hub this close, with the same work going on at both, are «twice» (ms).
+pub const TWICE_WITHIN: u64 = 10 * 60_000;
+/// The hub's own start: nothing goes on before it.
+const SETTLED_IN: std::time::Duration = std::time::Duration::from_secs(10);
+/// How often and how long the works that wait are looked at after a start.
+const LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
+const LOOKED_AT_OFTEN: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 /// How long a hold not taken back stands before the work ends by itself: as long as a device's talk is remembered
 /// (`REMEMBERED_MS`; the table of windows, docs/plans/continuous-talk-b9-fixes.md, layer 2).
 pub const HELD_FOR: u64 = super::windows::REMEMBERED;
+
+type Words = std::collections::HashMap<String, String>;
+
+fn words_of(words: &std::sync::Mutex<Words>) -> std::sync::MutexGuard<'_, Words> {
+    words.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Whether a paused work goes on by itself, once who does it is there.
+pub fn waits_by_itself(work: &Work) -> bool {
+    let marked = |from: &str| from.ends_with(BY_STOP) || from.ends_with(BY_AGENT);
+    work.state.paused() && work.paused_from.as_deref().is_some_and(marked)
+}
+
+/// Whether the hub's stop cut a paused work twice in a row, and it waits for the person.
+fn cut_twice(work: &Work) -> bool {
+    work.state.paused() && work.paused_from.as_deref().is_some_and(|from| from.ends_with(TWICE))
+}
+
+/// Why a paused work stands when no person paused it, in the words of its line; None — a person did, or its project's
+/// pause.
+pub fn stands_line(work: &Work) -> Option<String> {
+    if waits_by_itself(work) {
+        let agent = work.system.is_some();
+        return Some(if agent { crate::tr!(works::goes_on_with_agent) } else { crate::tr!(works::goes_on_soon) });
+    }
+    cut_twice(work).then(|| crate::tr!(works::cut_off_twice))
+}
 
 impl TalkLayer {
     /// Whether a work can be paused now: it waits in the queue, or it goes on with an executor that keeps its session.
@@ -113,6 +154,13 @@ impl TalkLayer {
         let from = work.paused_from.clone().unwrap_or_else(|| QUEUED.to_string());
         let resumed = if from.starts_with(WORKING) {
             let executor = self.executor(&work.executor).ok_or_else(|| crate::tr!(works::this_work_has))?;
+            // Words said while its agent was away go with it now, whoever tells it to go on.
+            let kept = words_of(&self.words_to_go).remove(id);
+            let text = text.or(kept.as_deref());
+            if !executor.here(&work) {
+                self.wait_for_its_agent(&work, who, text);
+                return self.works.get(id).ok_or_else(|| crate::tr!(services::there_is_no_such));
+            }
             // Going before its run goes on, as a pause is set before the run is cut: the run that begins again finds
             // its work going, not a paused one beside it.
             let going = self.works.update(id, |work| {
@@ -131,6 +179,9 @@ impl TalkLayer {
                     work.state = WorkState::Paused;
                     work.paused_from = Some(from.clone());
                 });
+                if let Some(kept) = kept {
+                    words_of(&self.words_to_go).insert(id.to_string(), kept);
+                }
                 return Err(why);
             }
             // The executor may have given it a new run (talk/systems.rs): the record as it is now.
@@ -220,6 +271,48 @@ impl TalkLayer {
         }
     }
 
+    /// A work told to go on while its agent is away stands paused until the agent is there (`go_on_waiting`): its end
+    /// is not «не получилось» because the agent needs a moment more. `work`: as it was before it was told; `words`: the
+    /// person's own, which the agent reads as it goes on.
+    pub(super) fn wait_for_its_agent(&self, work: &Work, who: &str, words: Option<&str>) {
+        if let Some(words) = words {
+            words_of(&self.words_to_go).insert(work.id.clone(), words.to_string());
+        }
+        let mark = format!("{WORKING}{BY_AGENT}");
+        let already = work.state.paused() && work.paused_from.as_deref() == Some(mark.as_str());
+        // A stop said meanwhile stands: only a work paused, or one that was just going on, waits.
+        let mut waits = false;
+        let changed = self.works.update(&work.id, |now| {
+            if now.state.paused() || now.going() {
+                now.state = WorkState::Paused;
+                now.paused_from = Some(mark.clone());
+                now.target = work.target.clone();
+                now.ended_at = None;
+                waits = true;
+            }
+        });
+        let Some(waiting) = changed.filter(|_| waits && !already) else { return };
+        tracing::info!(target: "talk", "work {}: its agent is away, it goes on when the agent is there", work.id);
+        self.state_said(&waiting, who, "waits", &mark);
+        self.told(&waiting, "paused");
+    }
+
+    /// When the hub's stop cut this work the last time, if it was so soon that this is «twice».
+    fn cut_again(&self, work: &Work, now: u64) -> bool {
+        let Some(db) = self.works.db() else { return false };
+        let filter = course::Filter {
+            work: Some(work.id.clone()),
+            kinds: vec![kinds::WORK_STATE.into()],
+            since: Some(now.saturating_sub(TWICE_WITHIN)),
+            newest: true,
+            ..course::Filter::default()
+        };
+        let by_stop = |event: &Event| {
+            event.field("change") == Some("paused") && event.field("from").is_some_and(|from| from.ends_with(BY_STOP))
+        };
+        course::read(db, &filter).unwrap_or_default().iter().any(|stored| by_stop(&stored.event))
+    }
+
     /// The works the hub's stop cut are held: from the start they stand paused, with nothing lost. One that waited for a
     /// yes to its step keeps the question and stands in «Ждёт вас»; whatever else its run asked has nobody to take the
     /// answer. A work whose executor is not here yet is left for the next look (`restarted`).
@@ -230,33 +323,70 @@ impl TalkLayer {
                 self.drop_gate(&work);
             }
             let (now, mark) = (now_ms(), format!("{WORKING}{BY_STOP}"));
+            let twice = self.cut_again(&work, now);
             let held = self.works.update(&work.id, |work| {
                 work.state = WorkState::Paused;
-                work.paused_from = Some(mark.clone());
+                work.paused_from = Some(if twice { format!("{WORKING}{TWICE}") } else { mark.clone() });
                 work.ended_at = None;
                 if let Some(question) = work.question.as_mut() {
                     question.held_at = Some(now);
                 }
             });
             let Some(held) = held else { continue };
-            tracing::info!(target: "talk", "work {}: cut by the stop, held", held.id);
+            let how = if twice { "twice in a row, held for the person" } else { "held" };
+            tracing::info!(target: "talk", "work {}: cut by the stop, {how}", held.id);
             self.state_said(&held, course::DUOWAVE, "paused", &mark);
             self.told(&held, "paused");
         }
     }
 
-    /// The works the hub's stop held go on, unless the person said otherwise meanwhile. One that cannot stays paused, with
-    /// «Продолжить».
-    pub(super) fn go_on_cut(&self) {
+    /// The works that wait to go on by themselves — the hub's stop held them, or they were told to go on while their
+    /// agent was away — go on if who does them is there, unless the person said otherwise meanwhile. One that cannot
+    /// is tried again while the home's other computers come after a start; later (its agent was taken away) it stands
+    /// as a person's pause does, with «Продолжить», and is not tried without end. Nothing goes on before the hub has settled after its start
+    /// (`go_on_as_they_come`), nor while a move of the hub holds the home.
+    pub(super) fn go_on_waiting(&self) {
+        if !self.settled.load(std::sync::atomic::Ordering::Relaxed) || self.held() || self.closing() {
+            return;
+        }
         for work in self.works.all(None, None) {
-            let by_stop = work.paused_from.as_deref().is_some_and(|from| from.ends_with(BY_STOP));
-            if !work.state.paused() || !by_stop || Self::keeps_a_gate(&work) {
+            if !waits_by_itself(&work) || Self::keeps_a_gate(&work) {
                 continue;
             }
-            match self.resume_work(&work.id, course::DUOWAVE) {
-                Ok(_) => tracing::info!(target: "talk", "work {}: cut by the stop, goes on in its session", work.id),
-                Err(why) => tracing::warn!(target: "talk", "work {}: cut by the stop, did not go on: {why}", work.id),
+            if !self.executor(&work.executor).is_some_and(|executor| executor.here(&work)) {
+                continue;
             }
+            let why = match self.resume_work(&work.id, course::DUOWAVE) {
+                Ok(_) => {
+                    tracing::info!(target: "talk", "work {}: told to go on in its session", work.id);
+                    continue;
+                }
+                Err(why) => why,
+            };
+            if !self.all_came.load(std::sync::atomic::Ordering::Relaxed) {
+                continue;
+            }
+            tracing::warn!(target: "talk", "work {}: did not go on, left to the person: {why}", work.id);
+            let left = self.works.update(&work.id, |now| {
+                if waits_by_itself(now) {
+                    now.paused_from = Some(WORKING.to_string());
+                }
+            });
+            if let Some(left) = left.filter(|left| left.state.paused()) {
+                self.told(&left, "paused");
+            }
+        }
+    }
+
+    /// After a start: once the hub has settled (`SETTLED_IN`), the works that wait go on as soon as who does them is
+    /// there, looked at often for the first minutes; later the look at the agents does it (`agents_seen`).
+    pub async fn go_on_as_they_come(self: std::sync::Arc<Self>) {
+        tokio::time::sleep(SETTLED_IN).await;
+        self.settled.store(true, std::sync::atomic::Ordering::Relaxed);
+        let until = tokio::time::Instant::now() + LOOKED_AT_OFTEN;
+        while tokio::time::Instant::now() < until && self.works.all(None, None).iter().any(waits_by_itself) {
+            self.go_on_waiting();
+            tokio::time::sleep(LOOK_EVERY).await;
         }
     }
 
@@ -290,14 +420,21 @@ impl TalkLayer {
     /// A hold not taken back ends by itself (variant А of 20.12, docs/plans/continuous-talk-b9-fixes.md, layer 1): a
     /// work held and untouched for `HELD_FOR` ends stopped, quietly, its steps and results kept. Named later, it
     /// begins again as a follow-up. A project's pause is the project's to take back: its works stay held. So does a work
-    /// held over a question the person has not answered: it stands in «Ждёт вас».
+    /// held over a question the person has not answered: it stands in «Ждёт вас». And one no person paused: it waits for
+    /// its agent, or for the person after two cuts in a row.
     pub fn expire_held(&self, now: u64) {
         self.expire_waiting(now);
         for work in self.works.all(None, None) {
             let by_project = work.paused_from.as_deref().is_some_and(|from| from.ends_with(BY_PROJECT));
             // Held over its own question, it waits for the person's answer, however long that takes (`gates.rs`).
             let asks = work.question.as_ref().is_some_and(super::works::Question::kept);
-            if !work.state.paused() || by_project || asks || now.saturating_sub(work.updated_at) < HELD_FOR {
+            let not_by_person = waits_by_itself(&work) || cut_twice(&work);
+            if !work.state.paused()
+                || by_project
+                || not_by_person
+                || asks
+                || now.saturating_sub(work.updated_at) < HELD_FOR
+            {
                 continue;
             }
             let from = work.paused_from.clone().unwrap_or_default();

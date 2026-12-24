@@ -251,8 +251,12 @@ impl TalkLayer {
             }
             Act::Resume | Act::Correct if work.state.paused() => {
                 let words = Some(text.trim()).filter(|words| act == Act::Correct && !words.is_empty());
-                self.resume_work_saying(&work.id, &who, words).map_err(Refusal::Said)?;
-                fill(say.resumed, &[("title", &title)])
+                let now = self.resume_work_saying(&work.id, &who, words).map_err(Refusal::Said)?;
+                // Its agent is away: it is told so, not «Продолжаю».
+                match super::pause::stands_line(&now) {
+                    Some(line) => format!("{title}. {line}."),
+                    None => fill(say.resumed, &[("title", &title)]),
+                }
             }
             Act::Resume if work.ended() => return Err(Refusal::Said(fill(say.not_going, &[("title", &title)]))),
             Act::Resume => return Err(Refusal::Said(fill(say.going_already, &[("title", &title)]))),

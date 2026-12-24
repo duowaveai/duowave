@@ -68,7 +68,8 @@ export function rowWords(row: BoardRow, counted = true): string {
         case 'queued':
             return row.waits ?? t.queued;
         case 'paused':
-            return t.paused(done, total);
+            // No person paused it: «Продолжится, когда агент будет готов» (talk/pause.rs, `stands_line`).
+            return row.waits ?? t.paused(done, total);
         case 'done':
             return t.done(done, total);
         case 'failed':

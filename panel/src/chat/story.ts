@@ -311,7 +311,8 @@ class RunStory {
     private state(at: number, change: string | undefined, thread: string | undefined, from: string | undefined): void {
         // A pause while a question waits is the question's own: the task stands until its answer.
         if (change === 'paused' && this.question?.reply !== 'waits') this.add({ is: 'paused', at, run: this.run.work, ...(from?.endsWith(':stop') ? { restart: true } : {}) });
-        if (change === 'paused') this.stands(at);
+        // «waits»: told to go on while its agent is away, so it stands until the agent is there (talk/pause.rs).
+        if (change === 'paused' || change === 'waits') this.stands(at);
         if (change === 'resumed' || change === 'working') this.goes(at);
         if (change === 'resumed') this.unpaused(at);
         if (change === 'moved') this.moved(at, thread, undefined);

@@ -5,6 +5,10 @@ What a gateway user can see, release by release. The format follows
 
 ## Unreleased
 
+- **A task goes on sooner after DuoWave restarts.** It used to wait a whole minute. Now it goes on as soon as its agent is
+  ready, usually in 10 to 20 seconds, and says so while it waits. If the agent needs longer, the task waits for it; it
+  used to fail. "Continue" pressed too early is kept too. A task that was cut off twice within ten minutes asks before
+  it goes on.
 - **Apps on a busy computer are not shown as failing.** "Connections" could say that the apps did not answer in time
   when the computer had a lot to do, though all of them worked.
 

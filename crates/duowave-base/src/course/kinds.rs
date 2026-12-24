@@ -60,7 +60,8 @@ kinds! {
     WORK_DUE = "work.due", Shown => "A waiting work's time came: it starts, or is let go when the gateway was off past it by \
         more than half an hour. how=seen, work, system, data: due_at, late_ms, started (true, false).";
     WORK_STATE = "work.state", Shown => "A work's state changed. how=seen or told, work, data: from, to (from with \
-        `:stop` at its end: a pause the gateway made as it stopped, and it goes on by itself after the start). A \
+        `:stop` at its end: a pause the gateway made as it stopped, and it goes on by itself after the start; change waits, from with `:agent`: told to go on while its agent \
+        was away, it goes on when the agent is there). A \
         person's pause and its end (docs/plans/projects-board.md, §6): how=said, who, to paused, or to the state it had (resumed). A \
         whole task's (docs/plans/task-threads.md, section 1), on its first work: how=said, who, to moved (thread: the \
         chat it went to) or deleted.";

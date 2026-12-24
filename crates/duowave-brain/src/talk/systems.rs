@@ -356,6 +356,8 @@ pub struct SystemExecutor {
     /// The words said before a task in the talk it was asked for in (task_memory.rs), by the work's id, until its
     /// start. In memory, as those words were: after a restart they are forgotten.
     before: Mutex<HashMap<String, String>>,
+    /// The person's own words a work goes on with, by the work's id, until its start: kept if its agent is away.
+    words: Mutex<HashMap<String, String>>,
     /// A station as the hub (stage 9): the Турбо's folders, from the home floor.
     remote_folders: OnceLock<RemoteFolders>,
     reports: OnceLock<Reporter>,
@@ -424,6 +426,7 @@ impl SystemExecutor {
             after: Mutex::new(HashMap::new()),
             tasks: Mutex::new(HashMap::new()),
             before: Mutex::new(HashMap::new()),
+            words: Mutex::new(HashMap::new()),
             remote_folders: OnceLock::new(),
             reports: OnceLock::new(),
             known: Mutex::new(HashMap::new()),
@@ -579,6 +582,30 @@ impl SystemExecutor {
     pub fn stage(&self, work: &str, folder: &str) {
         locked(&self.staged).insert(work.to_string(), folder.to_string());
         locked(&self.in_folder).insert(work.to_string(), folder.to_string());
+    }
+
+    /// A new turn of a work that goes on, after its last one, with `text` for its agent.
+    fn new_turn(&self, work: &Work, text: &str) -> Result<(), String> {
+        let (_, id) = work
+            .target
+            .as_deref()
+            .and_then(|target| self.resolve(target))
+            .ok_or_else(|| "no such work there".to_string())?;
+        self.follow(&work.id, &id);
+        self.stage_task(&work.id, text);
+        let started = Executor::start(self, work).inspect_err(|_| {
+            locked(&self.after).remove(&work.id);
+            locked(&self.tasks).remove(&work.id);
+        })?;
+        if let Some(layer) = self.layer.upgrade() {
+            layer.works.update(&work.id, |work| {
+                // Put back to wait for its agent already: its last turn stays its thing.
+                if !work.state.paused() {
+                    work.target = Some(started.target);
+                }
+            });
+        }
+        Ok(())
     }
 
     /// The ended work `after` (its id in the system) that the work `work` goes on.
@@ -806,6 +833,7 @@ impl SystemExecutor {
         for agent in listed.iter().filter(|agent| agent.ready) {
             layer.agent_ready(&agent.id);
         }
+        layer.go_on_waiting();
     }
 
     /// `wait_for_computer` (docs/plans/agent-first.md, §6): a part of a task that needs a computer, given to the first
@@ -1391,7 +1419,14 @@ impl Executor for SystemExecutor {
             Some(layer) => layer.resume_note(work),
             None => pack::of("ru").work.folder.resume_prompt.to_string(),
         };
-        self.go_on_saying(work, &note)
+        self.new_turn(work, &note)
+    }
+
+    fn here(&self, work: &Work) -> bool {
+        match work.target.as_deref().and_then(|target| self.resolve(target)) {
+            Some((system, _)) => system.present(),
+            None => true,
+        }
     }
 
     /// The same with the words given: the answer to a question kept while it was paused. The pause stopped the work's
@@ -1400,21 +1435,10 @@ impl Executor for SystemExecutor {
     /// work, after the stopped one (`Start::after`): the agent gets its talk so far and these words; the record keeps
     /// its id and takes the new turn as its thing.
     fn go_on_saying(&self, work: &Work, text: &str) -> Result<(), String> {
-        let (_, id) = work
-            .target
-            .as_deref()
-            .and_then(|target| self.resolve(target))
-            .ok_or_else(|| "no such work there".to_string())?;
-        self.follow(&work.id, &id);
-        self.stage_task(&work.id, text);
-        let started = Executor::start(self, work).inspect_err(|_| {
-            locked(&self.after).remove(&work.id);
-            locked(&self.tasks).remove(&work.id);
-        })?;
-        if let Some(layer) = self.layer.upgrade() {
-            layer.works.update(&work.id, |work| work.target = Some(started.target));
-        }
-        Ok(())
+        locked(&self.words).insert(work.id.clone(), text.to_string());
+        self.new_turn(work, text).inspect_err(|_| {
+            locked(&self.words).remove(&work.id);
+        })
     }
 
     /// Asks the work's system to begin it: the record's system, its brief and title.
@@ -1427,6 +1451,7 @@ impl Executor for SystemExecutor {
             before: locked(&self.before).remove(&work.id),
         };
         let after = locked(&self.after).remove(&work.id);
+        let words = locked(&self.words).remove(&work.id);
         // The same work going on after its turn (held, or answered after its end) takes its plan as it stood: the
         // agent goes on from the first entry not done (layer 1 of docs/plans/continuous-talk-b9-fixes.md).
         let goes_on = after.is_some() && work.target.is_some();
@@ -1472,6 +1497,7 @@ impl Executor for SystemExecutor {
         };
         let folder = locked(&self.staged).remove(&work.id);
         let (me, at, work_id, origin) = (self.me.clone(), provisional.clone(), work.id.clone(), work.origin.clone());
+        let stood = goes_on.then(|| work.clone());
         let systems = self.systems.clone();
         let remote = self.remote_folders();
         beside(async move {
@@ -1498,6 +1524,12 @@ impl Executor for SystemExecutor {
             let to_home = locked(&me.home_handed).remove(&work_id);
             match started {
                 Err(refusal) if refusal.away && to_home && me.fall_through(&work_id, &id, begun) => {}
+                // Its agent is not there after all: a work going on waits for it, where it was.
+                Err(refusal) if refusal.away && stood.is_some() => {
+                    if let (Some(layer), Some(stood)) = (me.layer.upgrade(), stood) {
+                        layer.wait_for_its_agent(&stood, course::DUOWAVE, words.as_deref());
+                    }
+                }
                 Ok(seen) => {
                     let real = format!("{id}/{}", seen.id);
                     locked(&me.ids).insert(at, seen.id.clone());
@@ -4018,6 +4050,146 @@ mod words_taken {
         until("the one that waited goes on with the yes", || system.tasks().len() == 2).await;
         assert!(system.tasks()[1].contains("«npm run deploy»: yes, do it now"), "{:?}", system.tasks());
         assert!(layer.works().get(&asks).unwrap().going());
+    }
+
+    fn keeps_its_talk() -> StandIn {
+        let can = Can { anywhere: true, hold: crate::talk::system::Hold::Cut, ..StandIn::full("bb").can };
+        StandIn::new("bb", can)
+    }
+
+    /// A task with its run at the agent, the hub's stop in the middle of it, and the next start with `agent`.
+    async fn cut_in_the_middle(agent: StandIn) -> (Arc<TalkLayer>, Arc<StandIn>, Arc<crate::storage::Db>, String) {
+        let (layer, _system, db) = env(keeps_its_talk());
+        let id = layer.begin_anywhere(admin(), "bb", "Собери сайт", Default::default()).unwrap().id;
+        let begun = |work: Work| work.target.is_some_and(|target| !target.contains('~'));
+        until("its run", || layer.works().get(&id).is_some_and(begun)).await;
+        layer.close();
+        drop(layer);
+        course::flush(&db);
+        let (layer, system) = start(&db, agent);
+        layer.hold_cut();
+        (layer, system, db, id)
+    }
+
+    /// The owner's check of 24.12: a task cut by the hub's stop stood a whole minute, and one whose agent needed longer
+    /// than that ended «не получилось». It waits for its agent, however long, and goes on when the agent is there.
+    #[tokio::test]
+    async fn a_cut_work_goes_on_when_its_agent_is_there_and_not_before() {
+        let (layer, system, _db, id) = cut_in_the_middle(keeps_its_talk()).await;
+        let work = || layer.works().get(&id).unwrap();
+        let line = || crate::talk::pause::stands_line(&work());
+        layer.systems().unwrap().agents_seen();
+        assert!(work().state.paused() && system.tasks().is_empty(), "not before the hub has settled");
+        system.away.store(true, Ordering::Relaxed);
+        layer.restarted().await;
+        assert!(work().state.paused() && system.tasks().is_empty(), "its agent is away");
+        assert_eq!(line().as_deref(), Some("Продолжится, когда агент будет готов"));
+        layer.expire_held(crate::utils::time::now_ms() + 2 * crate::talk::pause::HELD_FOR);
+        assert!(work().state.paused(), "waited for however long");
+        system.away.store(false, Ordering::Relaxed);
+        layer.systems().unwrap().agents_seen();
+        until("it goes on", || system.tasks().len() == 1).await;
+        assert!(work().going() && line().is_none());
+        layer.systems().unwrap().agents_seen();
+        assert_eq!((system.tasks().len(), layer.works().all(None, None).len()), (1, 1), "once, as the same work");
+    }
+
+    /// After a start the hub looks often: the work goes on seconds after its agent is there, not at the next minute.
+    #[tokio::test(start_paused = true)]
+    async fn after_a_start_a_cut_work_goes_on_seconds_after_its_agent_is_there() {
+        let (layer, system, _db, _id) = cut_in_the_middle(keeps_its_talk()).await;
+        system.away.store(true, Ordering::Relaxed);
+        tokio::spawn(layer.clone().go_on_as_they_come());
+        let wait = |seconds| tokio::time::sleep(std::time::Duration::from_secs(seconds));
+        wait(25).await;
+        assert!(system.tasks().is_empty(), "its agent is away");
+        system.away.store(false, Ordering::Relaxed);
+        wait(3).await;
+        assert_eq!(system.tasks().len(), 1);
+    }
+
+    /// «Продолжить» while the agent is away ended the work «не получилось» (24.12): it is kept, with the person's
+    /// words, whether the agent is known to be away or its door just does not answer.
+    #[tokio::test]
+    async fn told_to_go_on_while_its_agent_is_away_a_work_waits_for_it_with_the_words() {
+        for known_away in [true, false] {
+            let (layer, system, db) = env(keeps_its_talk());
+            let id = layer.begin_anywhere(admin(), "bb", "Собери сайт", Default::default()).unwrap().id;
+            let work = || layer.works().get(&id).unwrap();
+            until("its run", || work().target.is_some_and(|target| !target.contains('~'))).await;
+            let run = work().target;
+            layer.pause_work(&id, "person:admin", false).unwrap();
+            let gone = if known_away { &system.away } else { &system.shut };
+            gone.store(true, Ordering::Relaxed);
+            layer.resume_work_saying(&id, "person:admin", Some("только без картинок")).unwrap();
+            let waits = || crate::talk::pause::waits_by_itself(&work());
+            until("it waits", waits).await;
+            assert_eq!((work().target, system.tasks().len()), (run, 1), "where it was");
+            layer.restarted().await;
+            until("it waits still", waits).await;
+            assert_eq!(system.tasks().len(), 1);
+            gone.store(false, Ordering::Relaxed);
+            layer.systems().unwrap().agents_seen();
+            until("it goes on", || system.tasks().len() == 2).await;
+            assert!(system.tasks()[1].contains("только без картинок"), "{:?}", system.tasks());
+            until("it is going", || work().going()).await;
+            course::flush(&db);
+            let filter = Filter { work: Some(id.clone()), kinds: vec![kinds::WORK_STATE.into()], ..Filter::default() };
+            let said = course::read(&db, &filter).unwrap();
+            assert!(said.iter().any(|stored| stored.event.field("change") == Some("waits")), "{said:?}");
+        }
+    }
+
+    /// A stop said while a work waits for its agent stands: nothing brings it back.
+    #[tokio::test]
+    async fn a_work_that_waits_for_its_agent_can_be_stopped() {
+        let (layer, system, _db, id) = cut_in_the_middle(keeps_its_talk()).await;
+        system.away.store(true, Ordering::Relaxed);
+        layer.restarted().await;
+        layer.act(&admin(), "stop", Some(&id)).await.unwrap();
+        system.away.store(false, Ordering::Relaxed);
+        layer.systems().unwrap().agents_seen();
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert!(system.tasks().is_empty() && layer.works().get(&id).unwrap().state == WorkState::Stopped);
+    }
+
+    /// Its agent was taken away while the work waited for it: it is left to the person, not tried without end.
+    #[tokio::test]
+    async fn a_work_whose_agent_was_taken_away_is_left_to_the_person() {
+        let (layer, system, _db, id) = cut_in_the_middle(keeps_its_talk()).await;
+        system.away.store(true, Ordering::Relaxed);
+        layer.restarted().await;
+        assert!(crate::talk::pause::waits_by_itself(&layer.works().get(&id).unwrap()));
+        let systems = layer.systems().unwrap();
+        systems.systems.remove("bb");
+        systems.agents_seen();
+        let work = layer.works().get(&id).unwrap();
+        assert!(work.state.paused() && !crate::talk::pause::waits_by_itself(&work));
+        assert!(crate::talk::pause::stands_line(&work).is_none());
+    }
+
+    /// A work going on at two stops of the hub in a row may be what brings it down: it asks, and goes on when told.
+    #[tokio::test]
+    async fn a_work_cut_twice_in_a_row_waits_for_the_person() {
+        let (layer, system, db, id) = cut_in_the_middle(keeps_its_talk()).await;
+        layer.restarted().await;
+        until("it goes on the first time", || system.tasks().len() == 1).await;
+        let begun = |work: Work| work.going() && work.target.is_some_and(|target| !target.contains('~'));
+        until("its run", || layer.works().get(&id).is_some_and(begun)).await;
+        layer.close();
+        drop(layer);
+        course::flush(&db);
+        let (layer, system) = start(&db, keeps_its_talk());
+        layer.hold_cut();
+        layer.restarted().await;
+        layer.systems().unwrap().agents_seen();
+        layer.expire_held(crate::utils::time::now_ms() + 2 * crate::talk::pause::HELD_FOR);
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        let work = layer.works().get(&id).unwrap();
+        assert!(work.state.paused() && system.tasks().is_empty());
+        assert_eq!(crate::talk::pause::stands_line(&work).as_deref(), Some("Прервалась два раза подряд. Продолжить?"));
+        layer.resume_work(&id, "person:admin").unwrap();
+        until("it goes on when told", || system.tasks().len() == 1).await;
     }
 
     /// A tool with a name for people is what the work is at now, and in its course a tool, not words of the agent.

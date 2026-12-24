@@ -308,9 +308,10 @@ impl App {
         }
         self.worker.start();
         self.clock.start();
-        // The works the stop cut (section 10): held from the start, and once the helpers and the speakers had their minute,
-        // one that resumes its own session goes on, a thing of the workshop is asked about.
+        // The works the stop cut (section 10): held from the start. One that resumes its own session goes on as soon as who
+        // does it is there; once the helpers and the speakers had their minute, a thing of the workshop is asked about.
         self.talk.hold_cut();
+        tokio::spawn(self.talk.clone().go_on_as_they_come());
         {
             let talk = Arc::downgrade(&self.talk);
             tokio::spawn(async move {

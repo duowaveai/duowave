@@ -112,6 +112,13 @@ pub struct TalkLayer {
     /// The works that wait for an agent (docs/plans/agent-first.md, §6): the work's id → the agent's system. Kept in
     /// memory: after a restart a queued work is interrupted like any.
     waiting_for: std::sync::Mutex<std::collections::HashMap<String, String>>,
+    /// The person's words to a work that waits for its agent to go on (`pause.rs`), by the work's id. In memory: after a
+    /// restart the work goes on without them, and its agent asks again.
+    pub(super) words_to_go: std::sync::Mutex<std::collections::HashMap<String, String>>,
+    /// The hub has settled after its start: works that wait may go on by themselves (`pause.rs`).
+    pub(super) settled: std::sync::atomic::AtomicBool,
+    /// The home's other computers had their time to come after the hub's start (`restarted`).
+    pub(super) all_came: std::sync::atomic::AtomicBool,
     /// The works whose kept gate the person said yes to: their next try of that step goes through (`gates.rs`). In
     /// memory: the work goes on at once, and its agent tries again in a moment.
     pub(super) let_through: std::sync::Mutex<std::collections::HashMap<String, super::gates::Let>>,
@@ -258,6 +265,9 @@ impl TalkLayer {
             hinted: std::sync::Mutex::new(std::collections::HashMap::new()),
             notes: std::sync::Mutex::new(std::collections::HashMap::new()),
             waiting_for: std::sync::Mutex::new(std::collections::HashMap::new()),
+            words_to_go: std::sync::Mutex::new(std::collections::HashMap::new()),
+            settled: std::sync::atomic::AtomicBool::new(false),
+            all_came: std::sync::atomic::AtomicBool::new(false),
             let_through: std::sync::Mutex::new(std::collections::HashMap::new()),
             closing: std::sync::atomic::AtomicBool::new(false),
             house: OnceLock::new(),

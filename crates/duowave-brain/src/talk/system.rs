@@ -808,6 +808,8 @@ pub mod stand_in {
         pub ready: bool,
         /// Away for a while: not present, as a box whose machine stopped.
         pub away: std::sync::atomic::AtomicBool,
+        /// Its door does not answer a start, though it was seen there a moment ago.
+        pub shut: std::sync::atomic::AtomicBool,
         /// Its title after «Передала …» (About::to).
         pub to: Option<String>,
         /// Its works run in the cloud (About::cloud).
@@ -834,6 +836,7 @@ pub mod stand_in {
                 can,
                 ready: true,
                 away: std::sync::atomic::AtomicBool::new(false),
+                shut: std::sync::atomic::AtomicBool::new(false),
                 to: None,
                 cloud: false,
                 works: Mutex::new(HashMap::new()),
@@ -1077,6 +1080,9 @@ pub mod stand_in {
             let wait = *self.answers_in.lock().unwrap();
             if !wait.is_zero() {
                 tokio::time::sleep(wait).await;
+            }
+            if self.shut.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(Refusal::away("the stand-in does not answer"));
             }
             let id = self.next_id();
             self.tasks.lock().unwrap().push(start.task.clone());

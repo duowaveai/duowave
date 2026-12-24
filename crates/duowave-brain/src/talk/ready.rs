@@ -577,7 +577,7 @@ impl TalkLayer {
 
     /// After a start (docs/plans/always-on.md, section 10): the works the stop cut. One whose executor resumes its own
     /// session goes on by itself, where it was and as the same work, as after a pause (`pause.rs`): an agent in a folder
-    /// by `--resume`, an agent of its own by its session. A thing of the workshop is asked about once, as a work not finished is:
+    /// by `--resume`, an agent of its own by its session, once it is there (`go_on_waiting`). A thing of the workshop is asked about once, as a work not finished is:
     /// «…: работа прервалась. Продолжить?», and «да» finishes it. The rest stay `interrupted`: a background tool's paid
     /// run, an app's task, a work with no thing yet are not run again unasked.
     pub async fn restarted(self: &Arc<Self>) {
@@ -590,7 +590,9 @@ impl TalkLayer {
         // Those whose executors came since the start, then all of them go on. Never by words to them (`add`): nobody said
         // any, and the record does not keep the right of who asked.
         self.hold_cut();
-        self.go_on_cut();
+        self.settled.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.all_came.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.go_on_waiting();
         for work in self.works.cut_at_start() {
             if work.kind == super::works::APP && work.target.is_some() {
                 self.ask_after_cut(work);

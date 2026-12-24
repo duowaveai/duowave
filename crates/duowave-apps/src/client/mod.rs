@@ -519,14 +519,14 @@ pub fn card_handed(work: &Work, asking: bool, notes: WorkNotes, client: &Client,
             }
         }
         "paused" => {
-            // Where it stands: «На паузе · 1 из 3», and «Продолжить» beside «Остановить».
+            // Where it stands: «На паузе · 1 из 3», or why it stands when no person paused it; «Продолжить» beside
+            // «Остановить».
+            let on_hold = || crate::talk::pause::stands_line(work).unwrap_or_else(|| crate::tr!(works::on_hold));
             let cap = match work.plan.as_ref().filter(|plan| plan.total > 0) {
-                Some(plan) => format!(
-                    "{} · {}",
-                    crate::tr!(works::on_hold),
-                    crate::tr!(works::done_total, done = plan.done, total = plan.total)
-                ),
-                None => crate::tr!(works::on_hold),
+                Some(plan) => {
+                    format!("{} · {}", on_hold(), crate::tr!(works::done_total, done = plan.done, total = plan.total))
+                }
+                None => on_hold(),
             };
             card.insert("cap".into(), Value::String(cap));
             let mut buttons = vec![button(crate::tr!(works::continue_text), "resume", json!({}))];

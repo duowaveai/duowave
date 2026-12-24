@@ -297,6 +297,10 @@ pub trait Executor: Send + Sync {
     fn goes_on_after(&self, _work: &Work) -> bool {
         false
     }
+    /// Whether who does the work is there to go on with it now; an agent whose machine is still starting is not.
+    fn here(&self, _work: &Work) -> bool {
+        true
+    }
     /// A paused work goes on where it was, in the same session and as the same work; why not, in words.
     fn go_on(&self, _work: &Work) -> Result<(), String> {
         Err("it cannot go on".into())
