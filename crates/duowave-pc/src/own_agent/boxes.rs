@@ -58,18 +58,19 @@ pub const HERMES: BoxKind = BoxKind {
     id: "hermes",
     agent: "Hermes",
     agent_version: "0.23.5",
-    number: "2",
-    // The files of `agent-box-2` (agent-box/README.md, «Release»; built 05.12.2026).
+    number: "3",
+    // The files of `agent-box-3` (agent-box/README.md, «Release»; built 24.12.2026). Its images are released too; they
+    // go into `images` once one has run on a real Windows.
     files: &[
         BoxFile {
             arch: "aarch64",
-            size: 881_633_280,
-            sha256: "7fe85aa91ebe68a51bb9cd1b782ee5bd47b4e7dfd6684a366d65e4e7704d8837",
+            size: 881_643_520,
+            sha256: "8d1bf3edb5a453a19865bd169f684608ea21ffa3e171a3b282573ab4eacc812c",
         },
         BoxFile {
             arch: "x86_64",
-            size: 888_924_160,
-            sha256: "31928c8a88209e2596d1b44823ad24adc27b6aa401a49467d4d98e8c8b4829ed",
+            size: 888_944_640,
+            sha256: "6f40ec42eed4d5b3aab57b756b780a094c25385b9e974d2e5a6d5a9b629912dc",
         },
     ],
     images: &[],
@@ -94,18 +95,18 @@ pub const LIGHT: BoxKind = BoxKind {
     id: "light",
     agent: "FreeHand",
     agent_version: "freehand-024c3fa4",
-    number: "1",
-    // The files of `agent-box-light-1` (agent-box/README.md, «Release»; built 05.12.2026).
+    number: "2",
+    // The files of `agent-box-light-2` (agent-box/README.md, «Release»; built 24.12.2026), its images as above.
     files: &[
         BoxFile {
             arch: "aarch64",
-            size: 141_506_560,
-            sha256: "92f87acef8e4620fb854043e46e480755335d6b198c8e625656e67d5a66c9657",
+            size: 141_670_400,
+            sha256: "0d444c1072cde6f655a54fcb82954338d45a3ac9e707c149ac5f89916b020058",
         },
         BoxFile {
             arch: "x86_64",
-            size: 115_333_120,
-            sha256: "3ac4f3e00f22c7c4b1130991f866dc99b01b3fbcfdfb3441f9c55d1c63b51c83",
+            size: 115_752_960,
+            sha256: "b9d26fdedc002512235b45f2c9dc873f38872c5c9b7dd705c45dc474ec77eb9f",
         },
     ],
     images: &[],
