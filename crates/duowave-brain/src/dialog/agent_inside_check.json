@@ -1,0 +1,88 @@
+{
+  "ru": {
+    "tasks": {
+      "page": {
+        "inside": {"title": "Страница о Лиссабоне", "state": "done", "agent": "Агент", "results": ["«Лиссабон за три дня», page, version 2"]},
+        "lines": ["person: сделай страницу о Лиссабоне на три дня", "character: Готово: страница на три дня, шесть мест и карта."]
+      },
+      "search": {
+        "inside": {"title": "Сравнение роботов-пылесосов", "state": "working", "agent": "Агент", "results": []},
+        "lines": ["person: сравни три робота-пылесоса и сделай таблицу", "character: Передаю агенту."]
+      },
+      "failed": {
+        "inside": {"title": "Расписание кружков", "state": "failed", "agent": "Агент", "results": []},
+        "lines": ["person: собери в таблицу расписания кружков", "character: Не получилось: сайт школы не ответил."]
+      },
+      "place": {
+        "inside": {"title": "Страница о Лиссабоне", "state": "done", "agent": "Агент", "results": ["«Лиссабон за три дня», page, version 2"]},
+        "about": "the result «Лиссабон за три дня» (page), version 2 of 2; the place in it: «Утро: Алфама»",
+        "lines": ["person: сделай страницу о Лиссабоне на три дня", "character: Готово: страница на три дня, шесть мест и карта."]
+      }
+    },
+    "phrases": [
+      {"text": "Сколько там мест на второй день?", "task": "page", "pick": "self"},
+      {"text": "Что ты взял за источник?", "task": "page", "pick": "self"},
+      {"text": "Перескажи коротко, что получилось.", "task": "page", "pick": "self"},
+      {"text": "Спасибо, отлично.", "task": "page", "pick": "self"},
+      {"text": "Поставь таймер на десять минут.", "task": "page", "pick": "self"},
+      {"text": "Какой из них тише?", "task": "search", "pick": "self"},
+      {"text": "Как там, долго ещё?", "task": "search", "pick": "self"},
+      {"text": "Почему не получилось?", "task": "failed", "pick": "self"},
+      {"text": "Стоит ли туда ехать в феврале с маленькими детьми, взвесь за и против.", "task": "page", "pick": "think"},
+      {"text": "Сделай заголовок крупнее.", "task": "page", "pick": "agent"},
+      {"text": "Добавь четвёртый день, океан и маяк.", "task": "page", "pick": "agent"},
+      {"text": "Переделай в тёмных тонах и убери карту.", "task": "page", "pick": "agent"},
+      {"text": "Найди к каждому месту цены на билеты и впиши.", "task": "page", "pick": "agent"},
+      {"text": "И ещё сравни их по отзывам.", "task": "search", "pick": "agent"},
+      {"text": "Попробуй ещё раз, возьми расписание с другого сайта.", "task": "failed", "pick": "agent"},
+      {"text": "Продолжай. Сохрани расписания файлом в папке проекта и проверь, что он открывается.", "task": "failed", "pick": "agent"},
+      {"text": "Сделай это крупнее.", "task": "place", "pick": "agent"},
+      {"text": "А туда пускают по понедельникам?", "task": "place", "pick": "self"},
+      {"text": "Отдельной задачей сделай такую же страницу про Прагу.", "task": "page", "pick": "agent", "to": "new"},
+      {"text": "Заведи новую задачу: собери список вещей в поездку.", "task": "page", "pick": "agent", "to": "new"}
+    ]
+  },
+  "en": {
+    "tasks": {
+      "page": {
+        "inside": {"title": "A page about Lisbon", "state": "done", "agent": "Agent", "results": ["«Lisbon in three days», page, version 2"]},
+        "lines": ["person: make a page about Lisbon for three days", "character: Done: a page for three days, six places and a map."]
+      },
+      "search": {
+        "inside": {"title": "Robot vacuums compared", "state": "working", "agent": "Agent", "results": []},
+        "lines": ["person: compare three robot vacuums and make a table", "character: Passing this to the agent."]
+      },
+      "failed": {
+        "inside": {"title": "Timetable of the clubs", "state": "failed", "agent": "Agent", "results": []},
+        "lines": ["person: collect the timetables of the clubs in a table", "character: It didn't work: the school's site did not answer."]
+      },
+      "place": {
+        "inside": {"title": "A page about Lisbon", "state": "done", "agent": "Agent", "results": ["«Lisbon in three days», page, version 2"]},
+        "about": "the result «Lisbon in three days» (page), version 2 of 2; the place in it: «Morning: Alfama»",
+        "lines": ["person: make a page about three days in Lisbon", "character: Done: a page for three days, six places and a map."]
+      }
+    },
+    "phrases": [
+      {"text": "How many places are there on the second day?", "task": "page", "pick": "self"},
+      {"text": "Where did you take it from?", "task": "page", "pick": "self"},
+      {"text": "Tell me in short what came out.", "task": "page", "pick": "self"},
+      {"text": "Thanks, that's great.", "task": "page", "pick": "self"},
+      {"text": "Set a timer for ten minutes.", "task": "page", "pick": "self"},
+      {"text": "Which one of them is quieter?", "task": "search", "pick": "self"},
+      {"text": "How is it going, much longer?", "task": "search", "pick": "self"},
+      {"text": "Why did it fail?", "task": "failed", "pick": "self"},
+      {"text": "Is it worth going there in February with small children? Weigh it up.", "task": "page", "pick": "think"},
+      {"text": "Make the heading bigger.", "task": "page", "pick": "agent"},
+      {"text": "Add a fourth day, the ocean and the lighthouse.", "task": "page", "pick": "agent"},
+      {"text": "Redo it in dark colours and take the map away.", "task": "page", "pick": "agent"},
+      {"text": "Find the ticket prices for each place and put them in.", "task": "page", "pick": "agent"},
+      {"text": "Compare them by the reviews too.", "task": "search", "pick": "agent"},
+      {"text": "Try again, take the timetable from another site.", "task": "failed", "pick": "agent"},
+      {"text": "Go on. Save the timetables as a file in the project's folder and check that it opens.", "task": "failed", "pick": "agent"},
+      {"text": "Make this larger.", "task": "place", "pick": "agent"},
+      {"text": "Is it open on Mondays?", "task": "place", "pick": "self"},
+      {"text": "As a separate task, make a page like this about Prague.", "task": "page", "pick": "agent", "to": "new"},
+      {"text": "Start a new task: collect a packing list for the trip.", "task": "page", "pick": "agent", "to": "new"}
+    ]
+  }
+}

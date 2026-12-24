@@ -58,6 +58,33 @@ pub fn speaks_russian(model: &str, voice: &str) -> bool {
     voice_language(model, voice).is_none_or(|language| language == "ru")
 }
 
+/// A voice of the computer's server: the pair it is asked by, and the language it speaks, when its name or its file says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComputerVoice {
+    pub model: String,
+    pub voice: String,
+    pub language: Option<String>,
+}
+
+/// The voices in a server's list of its models. A Piper voice goes by its short name (`alba`), which says no language:
+/// `files`, in the order of `voices`, says it (`en_GB-alba-medium`). A server that gives no `files` leaves it out.
+fn voices_of(answer: &serde_json::Value) -> Vec<ComputerVoice> {
+    let mut list = Vec::new();
+    for model in answer["data"].as_array().into_iter().flatten() {
+        let (Some(id), Some(voices)) = (model["id"].as_str(), model["voices"].as_array()) else { continue };
+        for (at, voice) in voices.iter().enumerate() {
+            let Some(voice) = voice.as_str() else { continue };
+            let file = model["files"][at].as_str().unwrap_or(voice);
+            list.push(ComputerVoice {
+                model: id.to_string(),
+                voice: voice.to_string(),
+                language: voice_language(id, voice).or_else(|| voice_language(id, file)),
+            });
+        }
+    }
+    list
+}
+
 /// Phrases in flight and waiting: for tests and the log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct RouteLoad {
@@ -264,6 +291,8 @@ pub struct OwnSpeech {
     cache: std::sync::OnceLock<Arc<super::phrase_cache::PhraseCache>>,
     /// The shared client; a helper's voice has one that follows no redirect.
     http: reqwest::Client,
+    /// The voices the env's server named last (`computer_voices`), for the language of one asked by its short name.
+    listed: Mutex<Vec<ComputerVoice>>,
 }
 
 impl OwnSpeech {
@@ -279,6 +308,7 @@ impl OwnSpeech {
             env_route,
             cache: std::sync::OnceLock::new(),
             http,
+            listed: Mutex::new(Vec::new()),
         }
     }
 
@@ -476,7 +506,11 @@ impl OwnSpeech {
         let api_key = self.lock().config.api_key.clone();
         let route = self.env_route.clone();
         let plain = without_markup(text);
-        let input = if speaks_russian(model, voice) { say_numbers(&say_latin(&plain)) } else { plain };
+        let russian = match self.language_of(model, voice).await {
+            Some(language) => language == "ru",
+            None => speaks_russian(model, voice),
+        };
+        let input = if russian { say_numbers(&say_latin(&plain)) } else { plain };
         let body = serde_json::json!({
             "model": model,
             "voice": voice,
@@ -513,8 +547,8 @@ impl OwnSpeech {
         Ok(bytes)
     }
 
-    /// The computer server's voices: `[(model, [voice…])]` as it lists them (`GET /models`).
-    pub async fn computer_voices(&self) -> Result<Vec<(String, Vec<String>)>> {
+    /// The computer server's voices, one after another, as it lists them (`GET /models`).
+    pub async fn computer_voices(&self) -> Result<Vec<ComputerVoice>> {
         let api_key = self.lock().config.api_key.clone();
         let mut request =
             self.http.get(format!("{}/models", self.env_route.base_url())).timeout(Duration::from_secs(5));
@@ -522,15 +556,29 @@ impl OwnSpeech {
             request = request.bearer_auth(key);
         }
         let answer: serde_json::Value = request.send().await?.error_for_status()?.json().await?;
-        let models = answer["data"].as_array().cloned().unwrap_or_default();
-        Ok(models
-            .iter()
-            .filter_map(|model| {
-                let id = model["id"].as_str()?.to_string();
-                let voices = model["voices"].as_array()?.iter().filter_map(|voice| voice.as_str().map(str::to_string));
-                Some((id, voices.collect()))
-            })
-            .collect())
+        let voices = voices_of(&answer);
+        *self.listed.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = voices.clone();
+        Ok(voices)
+    }
+
+    /// The language of a Piper voice, by its name or by the server's list; one the list does not have yet makes it asked
+    /// for again. None: nobody says, or it is not Piper's.
+    async fn language_of(&self, model: &str, voice: &str) -> Option<String> {
+        if model != "piper" {
+            return None;
+        }
+        let named = voice_language(model, voice);
+        if named.is_some() {
+            return named;
+        }
+        let of = |list: &[ComputerVoice]| {
+            list.iter().find(|one| one.model == model && one.voice == voice).map(|one| one.language.clone())
+        };
+        let known = of(&self.listed.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
+        match known {
+            Some(language) => language,
+            None => of(&self.computer_voices().await.unwrap_or_default()).flatten(),
+        }
     }
 }
 
@@ -561,6 +609,60 @@ mod tests {
         assert!(speaks_russian("piper", "ru_RU-irina-medium"));
         assert!(speaks_russian("silero", "baya"), "Silero's voices are Russian");
         assert!(speaks_russian("cosyvoice", "own-voice-1"), "the voice lab's: as before");
+    }
+
+    #[tokio::test]
+    async fn a_voice_that_goes_by_its_short_name_is_read_to_in_its_own_language() {
+        let heard = Arc::new(Mutex::new(Vec::<String>::new()));
+        let asked = Arc::new(AtomicUsize::new(0));
+        let wav = encode_wav(&resample(&voice(300.0, -20.0), 16000, 22050), 22050);
+        // `files`: a server of ours says each Piper voice's file; an older one or somebody else's does not.
+        let serve = |files: bool| {
+            let (heard, asked, wav) = (heard.clone(), asked.clone(), wav.clone());
+            async move {
+                let app = Router::new()
+                    .route(
+                        "/v1/audio/speech",
+                        post(move |body: String| async move {
+                            let body: Value = serde_json::from_str(&body).unwrap();
+                            heard.lock().unwrap().push(body["input"].as_str().unwrap().to_string());
+                            ([("content-type", "audio/wav")], wav)
+                        }),
+                    )
+                    .route(
+                        "/v1/models",
+                        axum::routing::get(move || async move {
+                            asked.fetch_add(1, Ordering::SeqCst);
+                            let mut piper = serde_json::json!({ "id": "piper", "voices": ["alba", "irina"] });
+                            if files {
+                                piper["files"] = serde_json::json!(["en_GB-alba-medium", "ru_RU-irina-medium"]);
+                            }
+                            axum::Json(serde_json::json!({ "data": [piper, { "id": "silero", "voices": ["baya"] }] }))
+                        }),
+                    );
+                let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let url = format!("http://{}/v1", listener.local_addr().unwrap());
+                tokio::spawn(async move { axum::serve(listener, app).await });
+                url
+            }
+        };
+        let cancel = CancellationToken::new();
+
+        let speech = OwnSpeech::new(config(&serve(true).await, "wav"));
+        for (voice, text) in [("alba", "The cat, 14 of them."), ("irina", "14 котов"), ("en_GB-alba-medium", "Bye 5")]
+        {
+            speech.synthesize_wav_as("piper", voice, text, &cancel).await.unwrap();
+        }
+        speech.synthesize_wav_as("silero", "baya", "5 котов", &cancel).await.unwrap();
+        assert_eq!(*heard.lock().unwrap(), ["The cat, 14 of them.", "четырнадцать котов", "Bye 5", "пять котов"]);
+        assert_eq!(asked.load(Ordering::SeqCst), 1, "the list is asked for once, not at every line");
+        let languages: Vec<_> = speech.computer_voices().await.unwrap().into_iter().map(|one| one.language).collect();
+        assert_eq!(languages, [Some("en".to_string()), Some("ru".to_string()), None]);
+
+        heard.lock().unwrap().clear();
+        let older = OwnSpeech::new(config(&serve(false).await, "wav"));
+        older.synthesize_wav_as("piper", "irina", "14 котов", &cancel).await.unwrap();
+        assert_eq!(*heard.lock().unwrap(), ["четырнадцать котов"], "as before");
     }
 
     #[derive(Default)]

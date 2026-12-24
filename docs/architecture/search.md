@@ -1,12 +1,12 @@
 # Search in the home
 
-Status: stage 1 built on branch `home-search` (plan): the floor, the index, the sources
-«works», «chat» and «journal», the model's `find` and `open_found`, the reader's way out. This page is the contract
-the code follows.
+Status: stage 1 of the plan is in `main`: the floor, the index, the sources «works», «chat»
+and «journal», the model's `find` and `open_found`, the reader's way out. The source «results» came with
+task-threads. This page is the contract the code follows.
 
 The model searches the home's past with two tools: `find` (what was there, by words and dates) and `open_found` (one
 found thing whole; not `open`, the name of Thinking's card's own tool). Behind them stand **sources**: the works, the
-chat, the journal of requests, later the memory, files and apps. A source is a small module on the floor that owns its
+chat, the journal of requests, the results, later the memory, files and apps. A source is a small module on the floor that owns its
 data; the search itself is a floor of its own.
 
 ## The floor
@@ -16,7 +16,7 @@ data; the search itself is a floor of its own.
 - It uses only «Основание»: the SQLite `storage`, and the people and roles of `core::identity` for who may see what.
   Nothing from above.
 - Every floor above may bring a source. The search knows a source only by its contract, the way the brain knows an
-  ear only by `ear`. Stage 1: «Мозг» brings the works and the chat (`talk/search_sources.rs`), «Уши» the journal
+  ear only by `ear`. «Мозг» brings the works, the chat and the results (`talk/search_sources.rs`), «Уши» the journal
   (`requests/search_source.rs`).
 - The program (`app.rs`) builds the registry (`search::Search`), adds each floor's source, registers the model's tools
   (`SearchConnector`, a connector of kind `Lookup`, as the memory gives `recall`) and fills the index in the background
@@ -97,7 +97,10 @@ the shared ones. The index keeps the owner of every row; opening checks it befor
 
 - A work is the home's, as the page «Работы» shows it to everyone.
 - A chat line is whose its chat is: a person's general chat and projects are theirs, the home's shared chat is the
-  home's.
+  home's. A line said inside a task is found too, and opens among the task's lines, not the chat's: the chat's column
+  does not show it.
+- A result is whose its chat is. It is found by its name, by the words that asked for each of its versions and by what
+  the newest one says; one taken out of the list is not found.
 - A request of the journal is whose the chat its phrase was said in is (`origin.thread`), the home's when it named
   none. Its words go to the index only while the memory keeps words (not while it is off or paused), as the chat; the
   first filling cannot tell a pause's words and writes what the journal keeps.

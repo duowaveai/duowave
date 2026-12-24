@@ -72,6 +72,7 @@ const en: Translation<typeof ru> = {
         helpers: { title: 'Devices', path: 'Settings', words: 'home turbo helper helpers computer server cloud what leaves home where now add a turbo backup if turbo sleeps mode who answers move connection key connect a home' },
         helper: { title: 'This computer as Turbo', path: 'Settings → Devices', words: 'this computer turbo helper my powers who i help giving connection key connect a home outside address stay awake models' },
         access: { title: 'People and access', path: 'Settings', words: 'people access password sign in users roles guest' },
+        menu: { title: 'Apps in the menu', path: 'Settings → Menu', words: 'menu apps left bottom list dock buttons order place' },
         look: { title: 'Appearance', path: 'Settings', words: 'theme appearance dark light look sidebar color' },
         darkLight: { title: 'Dark or light theme', path: 'Settings → Appearance', words: 'theme dark light auto automatic system night day' },
         updates: { title: 'Updates and backups', path: 'Settings', words: 'update version backup insurance reserve' },

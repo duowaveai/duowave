@@ -10,7 +10,7 @@ use serde_json::{json, Map, Value};
 
 use super::agent_cards;
 
-/// A sheet at most, in bytes; past it the peek goes, then the facts are cut.
+/// A sheet at most, in bytes, beside the command it shows; past it the peek goes, then the facts are cut.
 pub const SHEET_MAX: usize = 3 * 1024;
 /// The peek at most, in bytes: drawn at the inline size.
 const PEEK_MAX: usize = 2 * 1024;
@@ -20,7 +20,8 @@ const SUM_MAX: usize = 24;
 const FROM_MAX: usize = 60;
 const FACTS_MAX: usize = 8;
 const FACT_MAX: usize = 80;
-const CODE_MAX: usize = 600;
+/// A command at most, in characters. A longer one is cut where the person sees it, and a fact says how much is shown.
+const CODE_MAX: usize = 2_000;
 /// The icons the kit draws; none: by the gate.
 pub const ICONS: &[&str] = &["ticket", "cart", "trip", "file", "letter", "command"];
 
@@ -59,6 +60,27 @@ pub struct Hub {
     pub yes: Yes,
     /// «Всегда можно» is offered: an outward tool only.
     pub always: bool,
+}
+
+impl Hub {
+    /// Before a command of an agent that sent no part of its own: the command in mono, and why it asks among the facts
+    /// (the hand check of 23.12: «script execution via -e/-c flag» stood in the command's place, and a person was to
+    /// allow what they did not see). `agent`: its name, when it has one of its own; «Агент: Агент» is no fact.
+    pub fn command(who: String, agent: Option<String>, command: String, why: Option<String>) -> Hub {
+        let label = crate::tr!(works::agent);
+        let named = agent.filter(|agent| *agent != label).map(|agent| (label, agent));
+        let why = why.map(|why| (crate::tr!(own_agent::why_it_asks), why));
+        Hub {
+            who,
+            wants: crate::tr!(works::run_command),
+            peek: None,
+            code: Some(command),
+            icon: Some("command"),
+            facts: named.into_iter().chain(why).collect(),
+            yes: Yes::Allow,
+            always: false,
+        }
+    }
 }
 
 /// The agent's part of a sheet, as a tool's description asks for it: a line for the schema.
@@ -105,9 +127,7 @@ pub fn build(agent: Option<&Value>, hub: Hub) -> Value {
     if let Some(peek) = peek.filter(|peek| peek.to_string().len() <= PEEK_MAX) {
         sheet.insert("peek".into(), peek);
     }
-    if let Some(code) = &hub.code {
-        sheet.insert("code".into(), Value::String(code.chars().take(CODE_MAX).collect()));
-    }
+    let command = hub.code.as_deref().map(|code| (code, code.chars().count()));
     let total = part.and_then(|part| part.get("total")).and_then(Value::as_object).and_then(|total| {
         let cut = |key: &str, max: usize| -> Option<String> {
             let text = total.get(key)?.as_str()?.trim();
@@ -122,9 +142,12 @@ pub fn build(agent: Option<&Value>, hub: Hub) -> Value {
         sheet.insert("from".into(), Value::String(from));
     }
     sheet.insert("yes".into(), Value::String(hub.yes.as_str().into()));
-    let facts: Vec<Value> = hub
-        .facts
+    let beginning = command.filter(|(_, whole)| *whole > CODE_MAX).map(|(_, whole)| {
+        (crate::tr!(own_agent::command), crate::tr!(own_agent::shown_part, shown = CODE_MAX, whole = whole))
+    });
+    let facts: Vec<Value> = beginning
         .iter()
+        .chain(&hub.facts)
         .take(FACTS_MAX)
         .map(|(name, value)| json!([cut(name, FACT_MAX), cut(value, FACT_MAX)]))
         .collect();
@@ -143,6 +166,10 @@ pub fn build(agent: Option<&Value>, hub: Hub) -> Value {
         if facts.pop().is_none() {
             break;
         }
+    }
+    if let Some((code, whole)) = command {
+        let shown: String = code.chars().take(CODE_MAX).collect();
+        sheet["code"] = Value::String(if whole > CODE_MAX { format!("{shown}\n…") } else { shown });
     }
     sheet
 }
@@ -171,7 +198,7 @@ fn peek_of(peek: &Value) -> Option<Value> {
 /// it is (an app's title in the household's language, from its manifest's `locales`; a server's title), the action's
 /// title and the fields' titles where the maker gave them (an app's `title` and `locales.<code>.tools`, an MCP tool's
 /// `title`, an input schema's `title`). A description is the model's and is never shown; a field with no title of its
-/// own shows its value alone. The frame around them is the hub's, from the catalogs.
+/// own shows its value alone, when the value is words. The frame around them is the hub's, from the catalogs.
 pub struct Named<'a> {
     pub owner: &'a str,
     /// An app's (its manifest's title), not a server's.
@@ -235,18 +262,19 @@ impl Named<'_> {
     }
 
     /// The call's arguments as the peek's rows, when the agent sent no sheet: a field a row, at most eight — its title
-    /// and its value, or its value alone.
+    /// and its value, or its value alone when it says something by itself. A bare number or «true» says nothing without
+    /// its key (the hand check of 23.12: a question about a search showed «8»): it stands in `arguments` with the rest.
     pub fn rows(&self, arguments: &Map<String, Value>) -> Option<Value> {
         let rows: Vec<Value> = arguments
             .iter()
-            .take(FACTS_MAX)
-            .map(|(key, value)| {
-                let value = cut(&text_of(value), FACT_MAX);
-                match self.label(key) {
-                    Some(label) => json!({ "text": shortened(&label, ROW_LABEL_MAX), "value": value }),
-                    None => json!({ "text": value }),
-                }
+            .filter_map(|(key, value)| match self.label(key) {
+                Some(label) => Some(json!({
+                    "text": shortened(&label, ROW_LABEL_MAX),
+                    "value": cut(&text_of(value), FACT_MAX),
+                })),
+                None => words_of(value).map(|words| json!({ "text": cut(&words, FACT_MAX) })),
             })
+            .take(FACTS_MAX)
             .collect();
         (!rows.is_empty()).then(|| json!({ "rows": rows }))
     }
@@ -284,6 +312,16 @@ pub fn schema_labels(schema: &Value) -> std::collections::BTreeMap<String, Strin
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// A value that says something with no name beside it: a text, or a list of texts.
+fn words_of(value: &Value) -> Option<String> {
+    let words = match value {
+        Value::String(text) => text.trim().to_string(),
+        Value::Array(each) => each.iter().map(Value::as_str).collect::<Option<Vec<_>>>()?.join(", "),
+        _ => return None,
+    };
+    (!words.is_empty()).then_some(words)
 }
 
 fn text_of(value: &Value) -> String {
@@ -353,8 +391,8 @@ mod tests {
     fn with_nothing_from_the_agent_the_hub_fills_the_sheet_and_it_stays_small() {
         let sheet = build(None, hub());
         assert_eq!(sheet["head"], "ДиВи хочет воспользоваться «Кино»: Оплатить заказ");
-        assert_eq!(sheet["peek"]["rows"][0], json!({ "text": "24" }), "no title of its own: the value alone");
-        assert_eq!(sheet["peek"]["rows"][1], json!({ "text": "Заказ", "value": "A-4471" }), "its title");
+        let rows = json!([{ "text": "Заказ", "value": "A-4471" }]);
+        assert_eq!(sheet["peek"]["rows"], rows, "its title; a bare number with no title says nothing here");
         assert!(sheet.get("total").is_none() && sheet.get("icon").is_none());
         let long = json!({ "wants": "x".repeat(500), "icon": "rocket", "total": { "sum": "" } });
         let mut big = hub();
@@ -364,6 +402,18 @@ mod tests {
         assert!(sheet.get("icon").is_none() && sheet.get("total").is_none(), "{sheet}");
         assert!(sheet.to_string().len() <= SHEET_MAX);
         assert!(sheet["facts"].as_array().unwrap().len() <= 8);
+    }
+
+    /// A command is shown whole; one past the limit is cut where the person sees it, and the first fact says so.
+    #[test]
+    fn a_long_command_says_that_it_is_cut() {
+        let asks = |code: String| build(None, Hub { code: Some(code), ..hub() });
+        assert_eq!(asks("rm -rf build".into())["code"], "rm -rf build");
+        let long = asks("я".repeat(5_321));
+        let shown = long["code"].as_str().unwrap();
+        assert!(shown.ends_with("\n…") && shown.chars().count() == CODE_MAX + 2);
+        assert_eq!(long["facts"][0], json!(["Команда", "начало, 2000 из 5321 знаков"]));
+        assert_eq!(long["facts"][1], json!(["Сервер", "Кино"]), "the hub's own stay");
     }
 
     /// A step is named to the person only in words written for people: whose it is and its action's title; with no
@@ -385,6 +435,12 @@ mod tests {
             [("Что искать".to_string(), "джаз".to_string()), ("Данные".to_string(), "Маяк".to_string())]
         );
         assert_eq!(radio.request(arguments), "воспользоваться «Радио» (Что искать: джаз, Маяк)");
+        // A number, a flag and an empty text are no words: the peek leaves them to «Данные».
+        let bare = json!({ "limit": 8, "deep": true, "tags": ["джаз", "блюз"], "note": " " });
+        let bare = bare.as_object().unwrap();
+        assert_eq!(radio.rows(bare).unwrap()["rows"], json!([{ "text": "джаз, блюз" }]));
+        assert!(radio.arguments(bare)[0].1.contains('8'), "{:?}", radio.arguments(bare));
+        assert_eq!(radio.rows(json!({ "limit": 8 }).as_object().unwrap()), None);
         let titled = Named { action: Some("Включить станцию"), ..radio };
         assert_eq!(titled.wants(), "воспользоваться «Радио»: Включить станцию");
         let schema = json!({ "properties": { "q": { "title": "Запрос", "description": "for the model" }, "n": {} } });

@@ -9,16 +9,27 @@
 //! - **«Не сейчас»:** the question stays, its reminders stop, its sheet's line says «Отложено», and a system's
 //!   permission pauses its work where the executor can (§6). A plan's or a limit's question waits for the person
 //!   anyway: its work goes on waiting.
+//! - **The wait** is the asker's own: the question stands as long as whoever asked it waits (`system::Question::wait_ms`,
+//!   `ask_on`), so no screen drops it before (the hand check of 23.12: a command's question was gone after two minutes,
+//!   and the agent waited five).
 //! - **Silence:** a permission gate whose wait runs out pauses its work the same way, the sheet still waiting and the
-//!   reminders on (`hold_unanswered`).
-//! - **The answer to a kept gate** goes to the system (an approval lets the agent's next try through) and the work goes
-//!   on in its session with the answer in words (`answer_kept`).
+//!   reminders on (`hold_unanswered`). Such a hold does not age as a person's pause does (`pause.rs`): it waits for the
+//!   person.
+//! - **The answer to a kept gate** (`answer_kept`): the work goes on in its session with the answer in words. A yes lets
+//!   the agent's next try of the very same step through once, with no new question (`let_through`): it is the work's,
+//!   whichever of its runs tries again, as a hold cuts the run and the work goes on in a new one.
+//! - **The hub's own stop** is no answer either: a work it cut while it waited for a yes is held over its question at
+//!   the next start, as if the wait had run out (`pause.rs`, `hold_cut`).
+//! - **«Продолжить» is no answer** (`pause.rs`, `resume_work_saying`): a work that keeps a gate asks it again. Other
+//!   words for the work go round the gate (`drop_gate`): it goes on with them, and asks anew when it comes to the step.
 
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use super::asked::Kind;
 use super::plans::{EntryState, Plan};
-use super::works::{Question, Work};
+use super::system::Reply;
+use super::works::{Outcome, Question, Work};
 use super::TalkLayer;
 use crate::utils::time::now_ms;
 
@@ -70,6 +81,20 @@ pub fn hold(question: &mut Question, plan: Option<&Plan>, gate: &str, named: Opt
     question.entry = entry_of(plan, gate, named);
 }
 
+/// The exact words of a step as a question's record keeps them: two steps are the same when these are.
+pub fn digest(step: &str) -> String {
+    Sha256::digest(step.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// A yes given to a kept gate: the step it lets through, the reply as the person gave it, and the sheet's question,
+/// whose line takes the outcome.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Let {
+    step: String,
+    pub reply: Reply,
+    pub ask: Option<String>,
+}
+
 /// The entry an agent named in its sheet (`entry`), counted from one as people count, or from zero.
 pub fn named_entry(sheet: Option<&Value>) -> Option<usize> {
     sheet?.get("entry")?.as_u64().map(|at| at as usize)
@@ -81,8 +106,7 @@ impl TalkLayer {
     pub fn put_off(&self, id: &str, who: &str) -> Option<String> {
         let work = self.works.get(id)?;
         let question = work.question.as_ref().filter(|question| question.gate.is_some() && question.waits())?;
-        let ask =
-            question.sheet.as_ref().and_then(|sheet| sheet.get("ask")).and_then(Value::as_str).map(str::to_string);
+        let ask = ask_of(question).map(str::to_string);
         let now = now_ms();
         let changed = self.works.update(id, |work| {
             if let Some(question) = work.question.as_mut() {
@@ -106,10 +130,7 @@ impl TalkLayer {
     pub fn hold_unanswered(&self, system: &str, task: &str) -> bool {
         let target = format!("{system}/{task}");
         let Some(work) = self.works.going_on(super::systems::SYSTEM_EXECUTOR, &target) else { return false };
-        let holds = work.question.as_ref().is_some_and(|question| {
-            question.waits() && question.gate.is_some() && question.kind == Some(Kind::Permission)
-        });
-        if !holds || !self.can_pause(&work) {
+        if !asks_to_let(&work) || !self.can_pause(&work) {
             return false;
         }
         let now = now_ms();
@@ -129,31 +150,84 @@ impl TalkLayer {
         true
     }
 
-    /// The answer to a gate kept on a paused work (by «Не сейчас» or by silence): the system takes it (an approval
-    /// given now lets the agent's next try through), and the work goes on in its session with the answer in words.
-    /// The words said; None — the work keeps no such question.
-    pub fn answer_kept(&self, id: &str, yes: bool, who: &str) -> Option<String> {
-        let work = self.works.get(id).filter(|work| work.state.paused())?;
-        let question = work
-            .question
-            .clone()
-            .filter(|question| question.kept() && question.gate.is_some() && question.kind == Some(Kind::Permission))?;
+    /// A sheet's question ended with no answer: its asker waits no more and went on without the person. The work asks
+    /// it no longer. False — the work keeps the question past its wait, or the hub stops and takes the asker with it:
+    /// it did not end.
+    pub(super) fn unanswered(&self, id: &str, ask: &str) -> bool {
+        if self.closing() {
+            return false;
+        }
+        let asked = self.works.get(id).and_then(|work| work.question);
+        let Some(question) = asked.filter(|question| ask_of(question) == Some(ask)) else { return true };
+        if question.kept() {
+            return false;
+        }
+        if let Some(changed) = self.works.update(id, |work| work.question = None) {
+            self.told(&changed, "silent");
+        }
+        true
+    }
+
+    /// Whether a work asks to let a step through and keeps the question past its wait: its answer is `answer_kept`'s.
+    pub fn keeps_a_gate(work: &Work) -> bool {
+        work.state.paused()
+            && work.question.as_ref().is_some_and(|question| {
+                question.kept() && question.gate.is_some() && question.kind == Some(Kind::Permission)
+            })
+    }
+
+    /// The work's question ends with no answer: the person gave the work other words than an answer to its kept gate,
+    /// or the run that asked is gone.
+    pub(super) fn drop_gate(&self, work: &Work) {
+        self.works.update(&work.id, |work| work.question = None);
+        if let (Some(chat), Some(ask)) = (self.chat(), work.question.as_ref().and_then(ask_of)) {
+            chat.sheet_ended(&work.id, ask, super::sheet::Word::None, None);
+        }
+    }
+
+    /// The person's yes to this very step of a system's task, given after its wait: taken once. None — the person is
+    /// asked. `step`: its exact words, as the question named them.
+    pub fn let_through(&self, system: &str, task: &str, step: &str) -> Option<Let> {
+        let work = self.works.going_on(super::systems::SYSTEM_EXECUTOR, &format!("{system}/{task}"))?;
+        let mut let_through = self.let_through.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let_through
+            .get(&work.id)
+            .is_some_and(|given| given.step == digest(step))
+            .then(|| let_through.remove(&work.id))?
+    }
+
+    /// The answer to a gate kept on a paused work (by «Не сейчас» or by silence): the work goes on in its session with
+    /// the answer in words, and a yes lets its next try of that step through. The words said; None — the work keeps no
+    /// such question.
+    pub fn answer_kept(&self, id: &str, reply: &Reply, who: &str) -> Option<String> {
+        let work = self.works.get(id).filter(Self::keeps_a_gate)?;
+        let question = work.question.clone()?;
+        let yes = question.lets(reply);
         let lang = self.lang_of_work(&work);
         let words = &super::pack::of(lang).work;
         let executor = self.executor(&work.executor)?;
-        // The line waits no more: a yes is kept for the agent's next try; a no needs nothing.
+        // An executor whose run still stands takes the answer as it is; one whose run was cut has nobody to give it to.
         let _ = executor.answer_question(&work, yes, false);
+        let ask = ask_of(&question);
+        {
+            let mut let_through = self.let_through.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let_through.retain(|id, _| self.works.get(id).is_some_and(|work| !work.ended()));
+            // Before the work goes on: its first step may be this one.
+            if let (true, Some(step)) = (yes, question.step.clone()) {
+                let_through.insert(id.to_string(), Let { step, reply: reply.clone(), ask: ask.map(str::to_string) });
+            }
+        }
+        self.ended_answered(id, if yes { Outcome::Answered } else { Outcome::Declined }, Some(reply.clone()));
         let said = if yes { "yes, do it now" } else { "no, do not do it" };
         let text = format!(
             "{} (The person answered your earlier question «{}»: {said}.)",
             words.folder.resume_prompt,
-            spoken_cut(&question.text)
+            spoken_cut(step_of(&question))
         );
         self.works.update(id, |work| work.question = None)?;
         let resumed = self.resume_work_saying(id, who, Some(&text));
         let changed = self.works.get(id)?;
         self.told(&changed, "answered");
-        let ask = question.sheet.as_ref().and_then(|sheet| sheet.get("ask")).and_then(Value::as_str);
         if let (Some(chat), Some(ask)) = (self.chat(), ask) {
             let word = if yes { super::sheet::Word::Allowed } else { super::sheet::Word::Declined };
             chat.sheet_ended(id, ask, word, None);
@@ -165,9 +239,27 @@ impl TalkLayer {
     }
 }
 
+/// Whether a work waits for the person's yes to a step of its system: a question whose wait may run out.
+pub(super) fn asks_to_let(work: &Work) -> bool {
+    work.question
+        .as_ref()
+        .is_some_and(|question| question.waits() && question.gate.is_some() && question.kind == Some(Kind::Permission))
+}
+
 /// Whether «Не сейчас» to a work's question pauses the work: a system's permission, whose wait runs out.
 fn question_kind_pauses(work: &Work) -> bool {
     work.question.as_ref().and_then(|question| question.kind) == Some(Kind::Permission)
+}
+
+/// The id of the asking a question's sheet stands for.
+fn ask_of(question: &Question) -> Option<&str> {
+    question.sheet.as_ref()?.get("ask")?.as_str()
+}
+
+/// What a gate asked for, as its agent knows it: the command, else the sheet's head, else the question's words.
+fn step_of(question: &Question) -> &str {
+    let of_sheet = |key: &str| question.sheet.as_ref().and_then(|sheet| sheet.get(key)).and_then(Value::as_str);
+    of_sheet("code").or_else(|| of_sheet("head")).unwrap_or(&question.text)
 }
 
 /// A question's words as the agent is reminded of them: one line, at most 200 characters.

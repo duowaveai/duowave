@@ -17,6 +17,9 @@ export default {
     minutesAgo: (n: number) => `${n} мин назад`,
     yesterdayAt: (time: string) => `вчера ${time}`,
     fromYesterday: (time: string) => `${time} вчера`, // после «с»: «на связи с 14:02 вчера»
+    todayAt: (time: string) => `сегодня в ${time}`,
+    tomorrowAt: (time: string) => `завтра в ${time}`,
+    dayAt: (day: string, time: string) => `${day} в ${time}`,
 
     // via.ts
     saveLabel: 'Сохранить',

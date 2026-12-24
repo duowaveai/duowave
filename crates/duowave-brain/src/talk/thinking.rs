@@ -168,8 +168,13 @@ pub fn turn_of(phrase: &Phrase) -> Turn {
         why,
         // The chat it was said in (a project's): the phrase's context carries it through the door.
         thread: phrase.context.thread.clone(),
+        // And the task, when it was said inside one.
+        task: phrase.context.task.clone(),
+        // And the result it points at.
+        about: phrase.context.about.clone().and_then(|about| serde_json::from_value(about).ok()),
         language: Some(language_of(phrase)),
         timer: None,
+        timed: phrase.context.timed.clone(),
         role: None,
         household: false,
         // Said at home: as the panel's caller was, or in a station's room.
@@ -188,6 +193,7 @@ pub fn turn_of(phrase: &Phrase) -> Turn {
         // A phone as an ear and a station have no screen to look at: they hear the whole answer.
         screen: phrase.place.kind == door::Kind::Computer && phrase.place.screen,
         fresh: phrase.context.fresh,
+        named: phrase.context.named,
         tools: tools_kind(phrase.place.kind, &phrase.hands),
         files: Vec::new(),
     }
@@ -224,6 +230,7 @@ fn door_of(parts: &Parts, device: &str, event: TalkEvent) -> Vec<What> {
             let text = crate::dialog::phrase_splitter::clean_for_speech(&written);
             vec![What::Say { text, aloud: false, written: Some(written) }]
         }
+        TalkEvent::Private { instead, home, shown } => vec![What::Private { instead, home, shown }],
         TalkEvent::Tool { name } => vec![What::Wait { why: WaitWhy::Tool, expect_ms: None, name }],
         TalkEvent::Action { .. } => Vec::new(),
         TalkEvent::Done { said, ms, work, asks, remind, dropped, .. } => {
@@ -592,8 +599,8 @@ const SPOKEN_KEPT: usize = 16;
 
 /// A turn as the station's session prepares it.
 pub struct Prepared {
-    /// The talk's history: the station's own.
-    pub key: String,
+    /// The talk's short memory: the station's own, or the project's its words named (talk/place.rs).
+    pub key: crate::dialog::TalkKey,
     pub context: crate::dialog::DialogContext,
     pub cancel: CancellationToken,
     pub work: StationWork,
@@ -675,7 +682,7 @@ struct Turn_ {
     spoken: Arc<Mutex<VecDeque<(String, crate::skills::skill::SpokenHook)>>>,
     turn: String,
     device: String,
-    key: String,
+    key: crate::dialog::TalkKey,
     text: String,
     context: crate::dialog::DialogContext,
     cancel: CancellationToken,
@@ -814,6 +821,7 @@ impl Turn_ {
             on_spoken,
             to_yandex,
             card,
+            private,
         } = outcome;
         crate::skills::skill::show_card(&self.device, card);
         if to_yandex {
@@ -875,7 +883,11 @@ impl Turn_ {
             return self.say_all(phrases).await;
         }
         if let Some(speech) = speech {
-            let remembered = kept.as_deref().unwrap_or(&speech);
+            if let Some(private) = &private {
+                (self.send)(What::Private { instead: private.instead.clone(), home: private.home, shown: false });
+            }
+            let line = private.as_ref().map(|private| private.instead.as_str());
+            let remembered = line.or(kept.as_deref()).unwrap_or(&speech);
             self.dialog.remember(&self.key, &self.text, remembered, crate::dialog::AnsweredBy::Skill, done.as_deref());
             self.say_text(&speech);
         }
@@ -902,12 +914,21 @@ impl door::Thinking for DialogThinking {
             }));
             return receiver.boxed();
         };
-        let said = Arc::new(Mutex::new(Vec::<String>::new()));
+        // What the turn said, for its `end`; of private words, the line kept for them.
+        let said = Arc::new(Mutex::new((Vec::<String>::new(), false)));
         let send: Send_ = {
             let (sender, said, event) = (sender.clone(), said.clone(), event.clone());
             Arc::new(move |what: What| {
-                if let What::Say { text, .. } = &what {
-                    said.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(text.clone());
+                {
+                    let mut said = said.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                    match &what {
+                        What::Private { instead, .. } => {
+                            said.0.push(instead.clone());
+                            said.1 = true;
+                        }
+                        What::Say { text, .. } if !said.1 => said.0.push(text.clone()),
+                        _ => {}
+                    }
                 }
                 sender.unbounded_send(event(what)).is_ok()
             })
@@ -928,7 +949,7 @@ impl door::Thinking for DialogThinking {
         };
         tokio::spawn(async move {
             let ended = turn.run(work).await;
-            let said = said.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).join(" ");
+            let said = said.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).0.join(" ");
             let end = match ended {
                 Ok(()) => What::End { outcome: Outcome::Answered, reason: None, said, ms: 0, error: None },
                 Err(error) => What::End {

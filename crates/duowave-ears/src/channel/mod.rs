@@ -50,6 +50,7 @@ use tokio_util::sync::CancellationToken;
 use self::endpoint::{Ending, Endpoint, Keyed, Step, RATE};
 use self::mouth::{tones, Ask as Say, Mouth, Told as Spoken};
 use crate::core::events::{EventBus, GatewayEvent};
+use crate::core::private::Private;
 use crate::core::requests::{self as journal, Owner, RequestHandle, RequestPhase, RequestStatus};
 use crate::door::{
     self, After, Budget, By, Context, Delivery, Events, Kind, News, Notice, Notices, Opened, Outcome, Phrase, Place,
@@ -62,6 +63,7 @@ use crate::settings::definitions::{EchoCheck, KeyActivation, QuietHours, TalkVoi
 use crate::settings::SettingsService;
 use crate::skills::own::timers_skill::{Ringer, TimerView};
 use crate::speech::speech_pipeline::UtteranceAudio;
+use crate::speech::tts::own_speech::OwnSpeech;
 use crate::speech::vad::vad_engine::VadEngine;
 use crate::speech::{SpeechService, VoiceService};
 use crate::utils::time::now_ms;
@@ -375,6 +377,29 @@ pub trait Speak: Send + Sync {
         text: &str,
         cancel: &CancellationToken,
     ) -> futures::future::BoxFuture<'static, Option<(Vec<i16>, u32)>>;
+    /// The voice of one answer whose words are only said (core/private.rs): a voice of the home, else, unless they are
+    /// kept from the clouds (`only_home`), the voice as set. One that does not know the way says none of them.
+    fn for_private(&self, only_home: bool) -> Arc<dyn Speak> {
+        let _ = only_home;
+        Arc::new(NoVoice)
+    }
+}
+
+/// No voice at all.
+struct NoVoice;
+
+impl Speak for NoVoice {
+    fn ready(&self) -> bool {
+        false
+    }
+
+    fn synthesize(
+        &self,
+        _text: &str,
+        _cancel: &CancellationToken,
+    ) -> futures::future::BoxFuture<'static, Option<(Vec<i16>, u32)>> {
+        Box::pin(async { None })
+    }
 }
 
 /// The home's «Слух» for the channel: `SpeechService::recognize`, with «Дом»'s chain behind it (a Турбо, the own
@@ -456,23 +481,80 @@ impl Speak for HomeVoice {
     ) -> futures::future::BoxFuture<'static, Option<(Vec<i16>, u32)>> {
         let speech = self.0.for_computer();
         let (text, cancel) = (text.to_string(), cancel.clone());
+        Box::pin(async move { sound_of(&*speech?, &text, &cancel, false).await })
+    }
+
+    fn for_private(&self, only_home: bool) -> Arc<dyn Speak> {
+        Arc::new(PrivateVoice { voice: self.0.clone(), only_home, told: Arc::default() })
+    }
+}
+
+/// A phrase's sound and rate; None — the voice did not give it, and the log says why. Of private words it says only
+/// that: a voice's own complaint may repeat what it was asked to say.
+async fn sound_of(
+    speech: &OwnSpeech,
+    text: &str,
+    cancel: &CancellationToken,
+    private: bool,
+) -> Option<(Vec<i16>, u32)> {
+    match speech.synthesize_wav(text, cancel).await {
+        Ok(wav) => match crate::speech::audio::pcm::decode_wav(&wav) {
+            Ok(wav) => Some((wav.pcm, wav.sample_rate)),
+            Err(error) => {
+                tracing::warn!(target: "talk", "the computer's voice gave a sound it cannot play: {error:#}");
+                None
+            }
+        },
+        Err(_) if cancel.is_cancelled() => None,
+        Err(_) if private => {
+            tracing::info!(target: "talk", "a voice did not take private words");
+            None
+        }
+        Err(error) => {
+            tracing::warn!(target: "talk", "the computer's voice did not answer: {error:#}");
+            None
+        }
+    }
+}
+
+/// The computer's voice for one answer of private words (`Speak::for_private`).
+struct PrivateVoice {
+    voice: Arc<VoiceService>,
+    only_home: bool,
+    /// Said already that no voice of the home could say them.
+    told: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Speak for PrivateVoice {
+    fn ready(&self) -> bool {
+        self.voice.at_home().is_some() || self.voice.for_computer().is_some()
+    }
+
+    fn synthesize(
+        &self,
+        text: &str,
+        cancel: &CancellationToken,
+    ) -> futures::future::BoxFuture<'static, Option<(Vec<i16>, u32)>> {
+        let (at_home, as_set) = (self.voice.at_home(), self.voice.for_computer());
+        let (only_home, told) = (self.only_home, self.told.clone());
+        let (text, cancel) = (text.to_string(), cancel.clone());
         Box::pin(async move {
-            let speech = speech?;
-            match speech.synthesize_wav(&text, &cancel).await {
-                Ok(wav) => match crate::speech::audio::pcm::decode_wav(&wav) {
-                    Ok(wav) => Some((wav.pcm, wav.sample_rate)),
-                    Err(error) => {
-                        tracing::warn!(target: "talk", "the computer's voice gave a sound it cannot play: {error:#}");
-                        None
-                    }
-                },
-                Err(error) => {
-                    if !cancel.is_cancelled() {
-                        tracing::warn!(target: "talk", "the computer's voice did not answer: {error:#}");
-                    }
-                    None
+            if let Some(home) = &at_home {
+                let sound = sound_of(home, &text, &cancel, true).await;
+                if sound.is_some() || cancel.is_cancelled() {
+                    return sound;
                 }
             }
+            let as_set = as_set?;
+            if !only_home {
+                let same = at_home.is_some_and(|home| Arc::ptr_eq(&home, &as_set));
+                return if same { None } else { sound_of(&as_set, &text, &cancel, true).await };
+            }
+            // Why it is quiet, once, in the voice as set.
+            if told.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                return None;
+            }
+            sound_of(&as_set, &crate::tr!(services::private_needs_home_voice), &cancel, false).await
         })
     }
 }
@@ -915,6 +997,16 @@ struct Turn {
     talk_over: bool,
     /// The part its phrase was said to.
     part: Option<&'static str>,
+    /// Its words from here on are only said (`What::Private`): what is shown and written of them instead, and the
+    /// voice that says them. `said` keeps the words, in memory: the echo of its own voice is told by them.
+    private: Option<(Private, Arc<dyn Speak>)>,
+}
+
+impl Turn {
+    /// A line of it as it may be shown and written down.
+    fn noted(&self, text: &str) -> String {
+        self.private.as_ref().map_or(text, |(private, _)| private.instead.as_str()).to_string()
+    }
 }
 
 /// A thought left hanging.
@@ -1808,6 +1900,10 @@ impl Actor {
                 over: ear.over,
                 fresh: false,
                 thread: None,
+                task: None,
+                about: None,
+                timed: None,
+                named: false,
                 home: true,
                 session,
             },
@@ -1847,6 +1943,7 @@ impl Actor {
             looks: false,
             talk_over: false,
             part: ear.part,
+            private: None,
         });
         self.hark(deaf_ms);
         self.set(State::Thinking);
@@ -1960,7 +2057,14 @@ impl Actor {
                 turn.request = Some(request);
                 self.show(None);
             }
+            What::Private { instead, home, .. } => {
+                if let Some(trip) = &turn.trip {
+                    trip.private(&instead);
+                }
+                turn.private = Some((Private { instead, home }, self.deps.speak.for_private(home)));
+            }
             What::Say { text, aloud, .. } => {
+                let private = turn.private.as_ref().map(|(_, voice)| voice.clone());
                 let id = self.next + 1;
                 self.next = id;
                 // Shown and not said (docs/plans/continuous-talk.md, А5): the part's «Отвечать голосом» or the
@@ -1975,12 +2079,15 @@ impl Actor {
                         }
                     }
                     self.shown = Some(match self.shown.take() {
+                        // Private words are for hearing, and nobody hears them now: the line says so, once.
+                        _ if private.is_some() => crate::tr!(services::private_not_aloud),
                         Some(before) => format!("{before} {text}"),
                         None => text,
                     });
                     return self.show(None);
                 }
-                if !self.deps.speak.ready() && self.problem != Some(Problem::Voice) {
+                let ready = private.as_ref().unwrap_or(&self.deps.speak).ready();
+                if !ready && self.problem != Some(Problem::Voice) {
                     // No voice of its own: the answer is only shown, and the pill says why.
                     self.problem = Some(Problem::Voice);
                     self.show(None);
@@ -1988,7 +2095,11 @@ impl Actor {
                 if let Some(turn) = self.turn.as_mut() {
                     turn.said.push((id, text.clone(), None));
                 }
-                self.mouth.ask(Say::Say { id, text: speakable(&text, &(self.deps.others)()) });
+                let text = speakable(&text, &(self.deps.others)());
+                self.mouth.ask(match private {
+                    Some(voice) => Say::SayBy { id, text, voice },
+                    None => Say::Say { id, text },
+                });
             }
             What::Ask { question, .. } => turn.asked = Some(question),
             What::Work { work, .. } => {
@@ -2100,7 +2211,9 @@ impl Actor {
                 self.saying = self
                     .turn
                     .as_ref()
-                    .and_then(|turn| turn.said.iter().find(|(said, _, _)| *said == id).map(|(_, text, _)| text.clone()))
+                    .and_then(|turn| {
+                        turn.said.iter().find(|(said, _, _)| *said == id).map(|(_, text, _)| turn.noted(text))
+                    })
                     .or_else(|| {
                         self.telling
                             .as_ref()

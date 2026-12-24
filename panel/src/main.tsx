@@ -38,6 +38,7 @@ import core from './builtin';
 import { ConfirmHost } from './ui/confirm';
 import { ScreenPage } from './screen/page';
 import { HerePlayerPage } from './player/here';
+import { ShotPage } from './results/shot';
 import { AppShareHost } from './frame/share';
 import { MediaViewerHost } from './media/viewer';
 import { initLanguage, useLanguage } from './i18n';
@@ -58,6 +59,8 @@ const screen = /^#\/screen\/([^/?]+)/.exec(location.hash);
 const strip = /^#\/voice-strip/.test(location.hash);
 // The computer's own player (player/here.tsx): the app's hidden window that plays the radio, music and tales here.
 const herePlayer = /^#\/player\b/.test(location.hash);
+// The hidden window that draws a result for its small picture (results/shot.tsx): it is signed in as nobody.
+const shot = /^#\/shot\/([0-9a-f]{32})$/.exec(location.hash);
 // The dictation pill (voice/dictation-pill.tsx, docs/plans/dictation.md, Д7): the app's own small window over the
 // windows while a dictation goes on.
 const dictationPill = /^#\/dictation-pill/.test(location.hash);
@@ -77,6 +80,7 @@ function Root() {
     const language = useLanguage();
     // Not keyed by the language: a new language must not cut the music.
     if (herePlayer) return <HerePlayerPage />;
+    if (shot) return <ShotPage ticket={shot[1]} />;
     if (strip) return <VoiceStripPage key={language} />;
     if (dictationPill) return <DictationPillPage key={language} />;
     if (screenLayer) return <ScreenLayerPage key={language} />;

@@ -55,8 +55,8 @@ const fr: PartialTranslation<typeof ru> = {
     speakAlice: 'Répond avec la voix de l’enceinte',
     speakNone: 'Personne ne répond à voix haute pour le moment',
     // Agent
-    agentBox: 'Dans sa propre machine Linux sur ce Mac',
-    agentElsewhere: 'L’agent intégré fonctionne sur un Mac. Vous pouvez connecter votre propre agent sur la page « Agent ».',
+    agentBox: 'Dans sa propre machine Linux sur cet ordinateur',
+    agentElsewhere: 'Il n’y a pas encore d’agent intégré pour cet ordinateur. Vous pouvez connecter votre propre agent sur la page « Agent ».',
     // Connections
     connectedNone: 'Rien n’est encore connecté',
     connectedMore: (names: string, more: number) => `${names} et ${more} autres`,

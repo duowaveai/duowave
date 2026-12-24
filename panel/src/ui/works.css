@@ -1,29 +1,7 @@
 /* What is left of the former «Работы» styles (docs/plans/router-and-works.md, решение 17). The works themselves — the
    character's panel and a work's page — are laid out with the kit since stage 4 of docs/plans/one-interface.md
    (kit/areas/face.css). These rules still serve the desk's widget «Работы» (screens/desk-widgets.tsx, the desk keeps
-   its look, decision 5), «Расход» (screens/spend.tsx) and the work folders (screens/work-folders.tsx) until their
-   stages: rows through `row-line`, 13/18, captions 12/16; colour only by dots. */
-
-.wk-page { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.wk-empty { padding: 4px 0 2px; }
-
-.wk-rows { list-style: none; margin: 0; padding: 0; }
-.wk-rows > li + li { border-top: 1px solid var(--row-line, var(--divider)); }
-.wk-row { display: flex; flex-direction: column; gap: 8px; padding: 2px 0; }
-.wk-row-open:hover .wk-row-title b { text-decoration: underline; text-decoration-color: var(--glass-border); text-underline-offset: 3px; }
-.wk-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.wk-row-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
-.wk-row-title b {
-    min-width: 0;
-    max-width: 100%;
-    font-size: 14px;
-    line-height: 20px;
-    font-weight: 500;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.wk-meta { display: block; font-size: 12px; line-height: 16px; color: var(--sub); min-width: 0; overflow-wrap: anywhere; }
+   its look, decision 5) and «Расход» (screens/spend.tsx) until its stage: rows through `row-line`, 13/18, captions 12/16; colour only by dots. */
 
 .wk-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--bar-off); }
 .wk-dot.is-going { background: var(--bar-agent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bar-agent) 18%, transparent); animation: wk-pulse 1.6s ease-in-out infinite; }
@@ -32,12 +10,6 @@
 @keyframes wk-pulse { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--bar-agent) 6%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .wk-dot.is-going { animation: none; } }
 
-.wk-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.wk-actions button.pill { min-height: 32px; padding: 0 14px; }
-.wk-under { padding-top: 6px; }
-
-.wk-code { font: 400 12px/1.5 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
-
 /* Виджет «Работы» на столе: строка в две линии — название и что с работой, чтобы и в 240px всё читалось. */
 .wk-widget-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
 .wk-widget-row { align-items: flex-start; }
@@ -45,23 +17,3 @@
 .wk-widget-lines { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .wk-widget-lines .w-text,
 .wk-widget-lines .w-cap { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-/* Рабочие папки: формы и строки папок, агенты, системы работ. */
-.wf-form { display: flex; flex-direction: column; gap: 12px; padding: 8px 0 4px; }
-.wf-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
-.wf-usd { max-width: 240px; }
-.wf-lines { width: 100%; min-height: 52px; resize: vertical; font: 400 12px/1.5 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
-.wf-warn { padding: 10px 12px; border-radius: 12px; background: var(--strong-bg); box-shadow: 0 0 0 1px var(--glass-border); }
-.wf-folder { padding: 10px 0; }
-.wf-folder.is-muted .wk-row-main { opacity: 0.6; }
-.wf-folder-head { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
-.wf-folder-head > .wk-dot { margin-top: 6px; }
-.wf-folder-head .wk-actions { flex: none; }
-.wf-path { display: block; color: var(--sub); }
-
-@media (max-width: 560px) {
-        .wk-deal .wk-row-main { flex-basis: calc(100% - 60px); }
-    .wf-pair { grid-template-columns: minmax(0, 1fr); }
-    .wf-folder-head { flex-wrap: wrap; }
-    .wf-folder-head .wk-actions { flex-basis: 100%; padding-left: 18px; }
-}

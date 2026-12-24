@@ -2,10 +2,10 @@
 // (docs/plans/magicplace.md), like an app store on a phone. The name MagicPlace stays with the catalog's site; in the
 // panel it is «Каталог». Everything of the catalog's feeds: apps, characters, themes, agents; a search over the loaded
 // list in every language of a package (by its kind, face and place words too); «Подобрано для вас» (what we recommend,
-// then what is new) and the rest by kind. «Установить», «Обновить», «Включить» right here; a package's window by the
-// address `#/apps/catalog/<id>` (`#/magicplace/store/<id>` of the site and the voice leads here, `?install` too). A
-// link may ask for a filter (`?kind=word`, `?face=widget`): it shows as one line with «Сбросить». Own sources and the
-// switch of the catalog are in its settings (the gear next to the search).
+// then what is new) and the rest by kind. «Установить», «Обновить», «Включить» right here (card-button.tsx); a package's
+// page (apppage/) by the address `#/apps/catalog/<id>` (`#/magicplace/store/<id>` of the site and the voice leads here,
+// `?install` too). A link may ask for a filter (`?kind=word`, `?face=widget`): it shows as one line with «Сбросить».
+// Own sources and the switch of the catalog are in its settings (the gear next to the search).
 //
 // The catalog is not a package but a part of the panel and the gateway: it cannot be turned off or removed, it has no
 // rights of its own — it calls the same routes as the buttons with the rights of who is signed in (the gateway checks
@@ -13,32 +13,16 @@
 
 import { useEffect, useState } from 'preact/hooks';
 
-import type { AgentCard, CatalogEntry, CatalogFace, SystemBlock, VoiceLabEngine } from '../api';
-import { useHomeDevices } from '../home-devices';
-import { placeDevice } from '../home-model';
+import type { CatalogEntry, CatalogFace } from '../api';
+import { AppPage } from '../apppage/page';
 import { tr } from '../i18n';
-import { KCheck, KSearch, KSettings } from '../kit/icons';
-import { Button, Chip, ChipButton, IconButton, Note, SkeletonRows } from '../kit/parts';
-import { useLinkedItem, usePanel } from '../shell/context';
-import type { PanelState } from '../shell/context';
-import { registeredPlugins } from '../shell/registry';
-import { WinRow, WinSection } from '../ui/sheet';
+import { KSearch, KSettings } from '../kit/icons';
+import { Button, ChipButton, IconButton, Note, SkeletonRows } from '../kit/parts';
+import { useLinkedItem } from '../shell/context';
 import { AppTile } from '../screens/apps-list';
-import {
-    CatalogEntrySheet,
-    NoteLine,
-    PackageActions,
-    canManage,
-    catalogOpen,
-    catalogStatus,
-    feedLines,
-    isBlocked,
-    isInstalled,
-    placeOf,
-    useCatalog,
-    useEngines,
-    usePackageActions,
-} from '../screens/catalog';
+import { PackageActions, catalogOpen, catalogStatus, feedLines, isBlocked, isInstalled, placeOf, useCatalog, usePackageActions } from '../screens/catalog';
+import { useMcpView } from '../screens/mcp-parts';
+import { CardButton, CardSaid } from './card-button';
 import {
     Filters,
     KindFilter,
@@ -61,101 +45,19 @@ import {
     stateTitle,
     wordOfEntry,
 } from './filters';
+import { whyNot } from './newer';
+import { useCardRun } from './runs';
 import { matchesQuery } from './search';
 import { StoreSettings } from './settings';
-import {
-    cardMatches,
-    ConnectionsShelf,
-    LanguagesShelf,
-    OVERVIEW_ROW,
-    SetAction,
-    SetPage,
-    SetsShelf,
-    Shelf,
-    ShelfHead,
-    ShelfTabs,
-    shelfFrom,
-    shelfSearch,
-    useMcpView,
-} from './shelves';
+import { ConnectionsShelf, LanguagesShelf, NotHere, OVERVIEW_ROW, SetsShelf, Shelf, ShelfHead, ShelfTabs, cardMatches, shelfFrom, shelfSearch } from './shelves';
 import { noteStoreChange } from './state';
 import '../kit/areas/apps.css';
 
 /** Вкладка раздела — одна, магазин: пакет открыт — `#/magicplace/store/<id>` (в одном интерфейсе `#/apps/catalog/<id>`). */
 export const STORE_TAB = 'store';
 
-type Engines = Record<string, VoiceLabEngine['status']> | null;
-
 /** How many cards «Подобрано для вас» holds: one row of three on a computer (board `PcCatalog`). */
 const PICKED = 3;
-
-/**
- * «Открыть» поставленное: окно приложения (его раздел в пульте), карточку персонажа, «Оформление» у темы; приложение без
- * своего окна — его окно в «Приложения» → «Список». Не поставлено — открывать нечего.
- */
-export function openTarget(entry: CatalogEntry, go: PanelState['go']): (() => void) | null {
-    if (!isInstalled(entry)) return null;
-    if (entry.kind === 'character') return () => go('character', 'characters', entry.id);
-    if (entry.kind === 'theme') return () => go('settings', 'look');
-    // An AI tool from the catalog is one of «Подключения»: its window says whether its program is found and signed in.
-    if (entry.kind === 'agent') return () => go('settings', 'connections', `tool:${entry.id}`);
-    // A set's page is in «Настройки → Агент», beside «Скиллы» (docs/plans/connections.md, §4).
-    if (entry.kind === 'set') return () => go('settings', 'agent', `set:${entry.id}`);
-    const plugin = registeredPlugins().find((plugin) => plugin.id === entry.id || plugin.id === `package.${entry.id}`);
-    const section = plugin?.sections?.find((section) => section.nav !== 'link') ?? plugin?.sections?.[0];
-    if (section) return () => go(section.id);
-    return () => go('skills', 'installed', entry.id);
-}
-
-/**
- * Карточка агента до установки: установка ставит только карточку — программу агента ставите вы сами (командой), входите
- * в неё сами; ссылка на его условия; агент без вопросов перед командами помечен.
- */
-export function AgentFacts({ card, title }: { card: AgentCard; title: string }) {
-    const verbs = card.system ? systemVerbs(card.system) : [];
-    return (
-        <WinSection title={tr.apps.agentTitle}>
-            <p class="k-text">{tr.magicplace.agentCardOnly}</p>
-            {card.program.install && (
-                <>
-                    <p class="k-sub">{tr.magicplace.agentInstall(card.program.name)}</p>
-                    <code class="k-apps-command">{card.program.install}</code>
-                </>
-            )}
-            <p class="k-sub">{card.signin.hint ?? tr.magicplace.agentSignin(title)}</p>
-            {card.asks === false && <Note tone="warn">{tr.magicplace.agentNoQuestions}</Note>}
-            {card.model.via === 'duowave' && <p class="k-sub">{tr.magicplace.agentViaDuowave}</p>}
-            {verbs.length > 0 && <p class="k-sub">{tr.magicplace.systemCan(verbs.join(', '))}</p>}
-            {card.terms && (
-                <a class="k-link k-sub" href={card.terms} target="_blank" rel="noopener noreferrer">
-                    {tr.magicplace.agentTerms(title)}
-                </a>
-            )}
-        </WinSection>
-    );
-}
-
-/** Что умеет система по блоку `system` её карточки — до установки, словами «Систем работ». */
-export function systemVerbs(block: SystemBlock): string[] {
-    const tell = block.tell ? [tr.router.canTell] : [];
-    return [
-        ...(block.start ? [tr.router.canStart] : []),
-        ...(block.list ? [tr.router.canList] : []),
-        ...tell,
-        ...(block.stop ? [tr.router.canStop] : []),
-        ...(block.open ? [tr.router.canOpen] : []),
-        ...(block.places ? [tr.router.canPlaces] : []),
-    ];
-}
-
-/** Что пакет скачает сам, словами: «Один раз скачает Node — около 50 МБ». */
-export function downloadLines(entry: CatalogEntry): string[] {
-    return (entry.downloads ?? []).map((download) =>
-        download.when === 'install'
-            ? tr.magicplace.downloadInstall(download.title, tr.magicplace.mb(download.mb))
-            : tr.magicplace.downloadFirstUse(download.title, tr.magicplace.mb(download.mb)),
-    );
-}
 
 /** The word on a card of «Подобрано для вас»: «приложение», «навык», «виджет», «персонаж». */
 function kindWord(entry: CatalogEntry): string {
@@ -235,51 +137,19 @@ function filterLine(filters: Filters): string {
         .join(' · ');
 }
 
-/**
- * The action of a package in the catalog: «Обновить», «Включить» (installed but off), «Установить»; what is installed
- * says so with a check (board `PcCatalog`), its window has «Открыть».
- */
-function Action({ entry, actions, kind = 'plain', open }: { entry: CatalogEntry; actions: PackageActions; kind?: 'plain' | 'dark' | 'outline'; open?: (() => void) | null }) {
-    // A set is added, not installed (decision 11): «Добавить», then «Добавлено ✓».
-    if (entry.kind === 'set') return <SetAction entry={entry} actions={actions} kind={kind} />;
-    const busy = actions.busy[entry.id];
-    const manage = canManage(entry.kind);
-    const t = tr.apps;
-    if (manage && entry.state === 'update')
-        return (
-            <Button kind={kind} busy={busy === 'update'} disabled={!!busy} onClick={() => void actions.update(entry.id, entry.title)}>
-                {tr.magicplace.update}
-            </Button>
-        );
-    // Поставлено, но выключено: окна и виджета у него ещё нет — сначала включить.
-    if (isInstalled(entry) && entry.on === false && manage)
-        return (
-            <Button kind={kind} busy={busy === 'on'} disabled={!!busy} onClick={() => void actions.switchOn(entry)}>
-                {tr.magicplace.switchOn}
-            </Button>
-        );
-    if (isInstalled(entry))
-        return open ? (
-            <Button kind={kind} onClick={open}>
-                {tr.magicplace.open}
-            </Button>
-        ) : (
-            <span class="k-apps-done">
-                <KCheck size={14} />
-                {tr.magicplace.installed}
-            </span>
-        );
-    if (!manage || isBlocked(entry)) return null;
-    return (
-        <Button kind={kind} busy={busy === 'install'} disabled={!!busy} aria-label={entry.kind === 'character' ? t.installCharacter(entry.title) : t.installNamed(entry.title)} onClick={() => void actions.install(entry)}>
-            {tr.magicplace.install}
-        </Button>
-    );
+/** What every card of the catalog is given. */
+interface CardProps {
+    entry: CatalogEntry;
+    actions: PackageActions;
+    /** Opens its page over the catalog. */
+    onOpen: (id: string) => void;
+    /** Something came in or was switched: the catalog is read again. */
+    onChanged: () => void;
 }
 
 /** A card of «Подобрано для вас»: the tile and the kind, the name, a line, the button. The first one's button is dark. */
-function Pick({ entry, actions, first, onOpen }: { entry: CatalogEntry; actions: PackageActions; first: boolean; onOpen: (id: string) => void }) {
-    const panel = usePanel();
+function Pick({ entry, actions, first, onOpen, onChanged }: CardProps & { first: boolean }) {
+    const run = useCardRun(entry.id);
     return (
         <article class="k-apps-pick">
             <button type="button" class="k-apps-pick-open" onClick={() => onOpen(entry.id)}>
@@ -291,15 +161,16 @@ function Pick({ entry, actions, first, onOpen }: { entry: CatalogEntry; actions:
                 <span class="k-apps-pick-text">{entry.description || placeOf(entry.kind, entry.runtime, entry.runs, entry.place)}</span>
             </button>
             <div class="k-apps-pick-foot">
-                <Action entry={entry} actions={actions} kind={first ? 'dark' : 'outline'} open={openTarget(entry, panel.go)} />
-                <NoteLine note={actions.notes[entry.id]} />
+                <CardButton entry={entry} run={run} actions={actions} kind={first ? 'dark' : 'outline'} onOpen={onOpen} onChanged={onChanged} />
+                <CardSaid entry={entry} run={run} actions={actions} />
             </div>
         </article>
     );
 }
 
-/** A package in a part of the catalog: the tile, the name and a line (a press opens its window), the action. */
-function Cell({ entry, actions, onOpen, word }: { entry: CatalogEntry; actions: PackageActions; onOpen: (id: string) => void; word?: string | null }) {
+/** A package in a part of the catalog: the tile, the name and a line (a press opens its page), the button. */
+function Cell({ entry, actions, onOpen, onChanged, word }: CardProps & { word?: string | null }) {
+    const run = useCardRun(entry.id);
     const dim = isBlocked(entry) && !isInstalled(entry);
     return (
         <div class={`k-apps-cell${dim ? ' is-dim' : ''}`}>
@@ -314,28 +185,15 @@ function Cell({ entry, actions, onOpen, word }: { entry: CatalogEntry; actions: 
                         <span class="k-row-s">{[kindWord(entry), placeWord(entry)].filter(Boolean).join(' · ')}</span>
                     )}
                     {word && <span class="k-row-s">{tr.apps.wordWith(word)}</span>}
-                    {entry.reason && !isInstalled(entry) && <span class="k-row-s">{entry.reason}</span>}
-                    <NoteLine note={actions.notes[entry.id]} />
+                    {!isInstalled(entry) && whyNot(entry) && <span class="k-row-s">{whyNot(entry)}</span>}
+                    <CardSaid entry={entry} run={run} actions={actions} />
                 </span>
             </button>
             <span class="k-apps-cell-end">
-                <Action entry={entry} actions={actions} />
+                <CardButton entry={entry} run={run} actions={actions} onOpen={onOpen} onChanged={onChanged} />
             </span>
         </div>
     );
-}
-
-/**
- * Where the package will run in this home (docs/plans/home-and-devices.md, этап 5а): on a device of the home, or which
- * device it still needs. An app that prefers the home runs at its Turbo on a speaker with one (этап 5б).
- */
-function HomePlace({ entry }: { entry: CatalogEntry }) {
-    const { view } = useHomeDevices();
-    const atHome = entry.preferHome && placeDevice('computer', view).device;
-    const at = placeDevice(atHome ? 'computer' : placeOfEntry(entry), view);
-    if (at.device) return <Chip tone="ok">{tr.devices.runsOn(at.device.name)}</Chip>;
-    if (at.missing) return <Chip tone="warn">{at.missing === 'computer' ? tr.devices.needsComputer : tr.devices.needsStation}</Chip>;
-    return null;
 }
 
 /** The catalog is read for the first time (the gateway fetches the feeds, it may take half a minute): cards to come. */
@@ -361,17 +219,15 @@ function Loading() {
 }
 
 export function MagicPlaceSection() {
-    const panel = usePanel();
     const t = tr.apps;
     const catalog = useCatalog();
-    const engines = useEngines();
     // `#/apps/catalog/<id>` in the one interface, `#/magicplace/store/<id>` in the former shell: the same item.
     const linked = useLinkedItem('magicplace', STORE_TAB);
-    const actions = usePackageActions(() => void catalog.reload());
+    const reread = () => void catalog.reload();
+    const actions = usePackageActions(reread);
     const [query, setQuery] = useState('');
     const [filters, setFilters] = useState<Filters>(() => shelfFilters(filtersFrom(linked.query)));
     const [settings, setSettings] = useState(false);
-    const [showBlocked, setShowBlocked] = useState(false);
     const [otherShown, setOtherShown] = useState(false);
     // The seven shelves (docs/plans/connections.md, §6): a link may name one (`?shelf=sets`) or a filter that is one.
     const [shelf, setShelfNow] = useState<Shelf>(() => shelfFrom(linked.query) ?? 'overview');
@@ -379,7 +235,6 @@ export function MagicPlaceSection() {
     const toShelf = (next: Shelf, nextFilters: Filters = NO_FILTERS) => {
         setShelfNow(next);
         setFilters(nextFilters);
-        setShowBlocked(false);
     };
 
     // Ссылка с фильтром («Персонажи» → «Каталог», «Новый виджет» → «Каталог», «Найти слово»): фильтр — её, и когда
@@ -428,9 +283,9 @@ export function MagicPlaceSection() {
     const few = shelf === 'overview' && browsing;
     const parts = shelfParts.map((part) => ({ part, entries: listed.filter((entry) => partOf(entry) === part) })).filter((group) => group.entries.length > 0);
     const blockedHere = blocked.filter((entry) => shelfParts.includes(partOf(entry)));
-    const setEntries = searched.filter((entry) => kindOf(entry) === 'set' && goesHere(entry));
-    // A connection found by the words is a find too: no «nothing found» under it.
-    const cardFound = !!query.trim() && !!mcp.view?.presets.some((card) => cardMatches(card, query));
+    const setEntries = searched.filter((entry) => kindOf(entry) === 'set');
+    // A connection found by the words is a find too, one for a newer DuoWave as well: no «nothing found» under it.
+    const cardFound = !!query.trim() && [...(mcp.view?.presets ?? []), ...(mcp.view?.later ?? [])].some((card) => cardMatches(card, query));
 
     return (
         <>
@@ -504,14 +359,14 @@ export function MagicPlaceSection() {
                     </h2>
                     <div class="k-apps-picks">
                         {picked.map((entry, at) => (
-                            <Pick key={entry.id} entry={entry} actions={actions} first={at === 0} onOpen={linked.open} />
+                            <Pick key={entry.id} entry={entry} actions={actions} first={at === 0} onOpen={linked.open} onChanged={reread} />
                         ))}
                     </div>
                 </section>
             )}
 
             {(shelf === 'overview' || shelf === 'sets') && !loading && (
-                <SetsShelf entries={setEntries} mcp={mcp} actions={actions} preview={shelf === 'overview'} onAll={() => toShelf('sets')} onOpen={linked.open} />
+                <SetsShelf entries={setEntries} mcp={mcp} query={query} actions={actions} preview={shelf === 'overview'} onAll={() => toShelf('sets')} onOpen={linked.open} onChanged={reread} />
             )}
             {(shelf === 'overview' || shelf === 'connections') && (
                 <ConnectionsShelf mcp={mcp} query={query} preview={shelf === 'overview'} onAll={() => toShelf('connections')} />
@@ -527,35 +382,21 @@ export function MagicPlaceSection() {
                     />
                     <div class="k-apps-cells">
                         {(few ? entries.slice(0, OVERVIEW_ROW) : entries).map((entry) => (
-                            <Cell key={entry.id} entry={entry} actions={actions} onOpen={linked.open} word={wordOf(entry)} />
+                            <Cell key={entry.id} entry={entry} actions={actions} onOpen={linked.open} onChanged={reread} word={wordOf(entry)} />
                         ))}
                     </div>
                 </section>
             ))}
 
-            {blockedHere.length > 0 &&
-                !few &&
-                (showBlocked ? (
-                    <section class="k-section" aria-label={t.blockedTitle}>
-                        <h2 class="k-apps-part">{t.blockedTitle}</h2>
-                        <div class="k-apps-cells">
-                            {blockedHere.map((entry) => (
-                                <Cell key={entry.id} entry={entry} actions={actions} onOpen={linked.open} word={wordOf(entry)} />
-                            ))}
-                        </div>
-                        <div>
-                            <Button kind="ghost" onClick={() => setShowBlocked(false)}>
-                                {tr.magicplace.blockedHide}
-                            </Button>
-                        </div>
-                    </section>
-                ) : (
-                    <div>
-                        <Button kind="ghost" onClick={() => setShowBlocked(true)}>
-                            {t.blockedMore(blockedHere.length)}
-                        </Button>
+            {!few && (
+                <NotHere key={shelf} count={blockedHere.length}>
+                    <div class="k-apps-cells">
+                        {blockedHere.map((entry) => (
+                            <Cell key={entry.id} entry={entry} actions={actions} onOpen={linked.open} onChanged={reread} word={wordOf(entry)} />
+                        ))}
                     </div>
-                ))}
+                </NotHere>
+            )}
             {otherCount > 0 && !query.trim() && (shelf === 'characters' || (shelf === 'overview' && !few)) && (
                 <div>
                     <Button kind="ghost" onClick={() => setOtherShown(!otherShown)}>
@@ -574,26 +415,8 @@ export function MagicPlaceSection() {
 
             {settings && <StoreSettings catalog={catalog} onClose={() => setSettings(false)} />}
 
-            {linkedEntry?.kind === 'set' && <SetPage entry={linkedEntry} all={view?.packages ?? []} mcp={mcp} actions={actions} onClose={linked.close} />}
-            {linkedEntry && linkedEntry.kind !== 'set' && (
-                <CatalogEntrySheet
-                    entry={linkedEntry}
-                    actions={actions}
-                    engines={engines}
-                    all={view?.packages}
-                    onClose={linked.close}
-                    open={openTarget(linkedEntry, panel.go) ? { label: tr.magicplace.open, go: () => openTarget(linkedEntry, panel.go)?.() } : null}
-                    place={<HomePlace entry={linkedEntry} />}
-                >
-                    {linkedEntry.agent && <AgentFacts card={linkedEntry.agent} title={linkedEntry.title} />}
-                    {downloadLines(linkedEntry).length > 0 && (
-                        <WinSection title={tr.magicplace.downloadTitle} group>
-                            {downloadLines(linkedEntry).map((line) => (
-                                <WinRow key={line} title={line} />
-                            ))}
-                        </WinSection>
-                    )}
-                </CatalogEntrySheet>
+            {linkedEntry && (
+                <AppPage key={linkedEntry.id} id={linkedEntry.id} given={{ entry: linkedEntry, all: view?.packages, onChanged: reread }} onClose={linked.close} />
             )}
         </>
     );

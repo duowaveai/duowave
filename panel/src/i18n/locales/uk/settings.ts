@@ -16,7 +16,6 @@ const uk: PartialTranslation<typeof ru> = {
     grantsMore: (n: number) => `ще ${n}`,
     voiceDenied: 'Не можна голосом',
     title: 'Налаштування',
-    tabAccess: 'Доступ',
     tabLook: 'Вигляд',
 
     deskTitle: 'Головний екран',

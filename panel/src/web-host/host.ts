@@ -7,7 +7,7 @@
 // ../apps/index.json (его пишет скрипт переноса, scripts/web-tools.ts). Странице сайта хозяин говорит о себе
 // сообщениями `duowave-tool:*`: высоту окна, «готово», «не открылось».
 
-import type { FrameState, FromFrame, ToFrame } from '../frame/protocol';
+import type { FramePlace, FrameState, FromFrame, ToFrame } from '../frame/protocol';
 import { ours } from '../frame/protocol';
 import { MINIMAL, activeCss } from '../shell/themes';
 import type { MidiEvent } from '../sdk/midi';
@@ -51,6 +51,9 @@ const lang: 'en' | 'ru' = params.get('lang') === 'ru' ? 'ru' : 'en';
 const mode: 'light' | 'dark' = params.get('mode') === 'dark' ? 'dark' : 'light';
 const words = WORDS[lang];
 const STORE = `duowave.tool.${appId}`;
+
+/** The height of a page that takes the whole place in the panel (`contributes.panel.menu.fill`). */
+const FILL_HEIGHT = 640;
 
 function toSite(message: ToSite): void {
     if (window.parent !== window) window.parent.postMessage(message, location.origin);
@@ -162,6 +165,16 @@ async function start(): Promise<void> {
     };
 
     // ——— Окошко ———
+    // Its own places inside the window (`usePanelState()`): the browser's «Назад» steps through them, as in the panel. The
+    // address of the site's page is the site's, so they stand in the history alone.
+    const placeAt = (kept: unknown): FramePlace => (isRecord(kept) && isRecord(kept.place) ? (kept.place as unknown as FramePlace) : { tab: null, item: null });
+    let place = placeAt(history.state);
+    window.addEventListener('popstate', (event) => {
+        place = placeAt(event.state);
+        post({ type: 'duowave:state', state: state() });
+    });
+    // A page of the whole place has no height of its own: here it gets one.
+    const fill = isRecord(panel.menu) && panel.menu.fill === true;
     const state = (): FrameState => ({
         locale: lang,
         app: appId,
@@ -174,6 +187,8 @@ async function start(): Promise<void> {
         // and the site around it is flat.
         theme: { css: activeCss(MINIMAL, mode), attrs: { theme: mode, themeId: MINIMAL.id, look: 'minimal', shell: 'desk' } },
         draft: false,
+        place,
+        ...(fill ? { fill } : {}),
     });
     let frame: HTMLIFrameElement | null = null;
     const post = (message: ToFrame): void => frame?.contentWindow?.postMessage(message, '*');
@@ -219,7 +234,7 @@ async function start(): Promise<void> {
                     post({ type: 'duowave:init', module, styles, part, state: state() });
                     break;
                 case 'duowave:size':
-                    made.style.height = `${Math.max(120, Math.min(4000, Math.ceil(message.height)))}px`;
+                    made.style.height = `${fill ? FILL_HEIGHT : Math.max(120, Math.min(4000, Math.ceil(message.height)))}px`;
                     requestAnimationFrame(reportHeight);
                     break;
                 case 'duowave:failed':
@@ -232,7 +247,14 @@ async function start(): Promise<void> {
                     answer(message.seq, Promise.resolve(window.confirm([message.options?.title, message.options?.text].filter(Boolean).join('\n\n'))));
                     break;
                 case 'duowave:go':
-                    // Своё окно уже открыто; чужих разделов пульта на витрине нет.
+                    // Чужих разделов пульта на витрине нет.
+                    if (message.section !== entry.section) break;
+                    place = { tab: message.tab ? String(message.tab) : null, item: message.tab && message.item ? String(message.item) : null };
+                    if (message.replace) history.replaceState({ place }, '');
+                    else history.pushState({ place }, '');
+                    post({ type: 'duowave:state', state: state() });
+                    break;
+                case 'duowave:places':
                     break;
                 case 'duowave:midi': {
                     if (!midi) {

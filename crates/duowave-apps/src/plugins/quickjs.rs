@@ -95,6 +95,12 @@ const PRELUDE: &str = r#"
     delete: (key) => { unwrap(raw.kvDelete(String(key))); },
     keys: (prefix = "") => unwrap(raw.kvKeys(String(prefix))),
   });
+  // The count on its row in the panel's menu (docs/plans/app-places.md): everyone's, or one person's by their id. A
+  // person named and empty goes to the gateway as it is and is refused: their number is not everyone's.
+  const badge = (count, options) => {
+    const whose = options && "person" in options ? { person: options.person ?? null } : {};
+    unwrap(raw.badge(JSON.stringify({ count: count ?? null, ...whose })));
+  };
   const settings = Object.freeze({
     get: (key) => {
       const all = JSON.parse(raw.settings());
@@ -218,7 +224,7 @@ const PRELUDE: &str = r#"
   globalThis.host = Object.freeze({
     api: 2,
     plugin: Object.freeze({ id: raw.id, version: raw.version }),
-    http, kv, settings, log, bus, files, i18n, tasks,
+    http, kv, badge, settings, log, bus, files, i18n, tasks,
   });
   globalThis.console = Object.freeze({ log, info: log, debug: log, warn: say("warn"), error: say("error") });
 })();
@@ -674,6 +680,16 @@ fn install<'js>(ctx: &Ctx<'js>, host: Arc<dyn HostApi>, id: &str, version: &str)
             answer(store.kv_keys(&prefix).map(|keys| Value::Array(keys.into_iter().map(Value::String).collect())))
         })?,
     )?;
+    let counting = host.clone();
+    raw.set(
+        "badge",
+        Function::new(ctx.clone(), move |request: String| {
+            let result = serde_json::from_str::<Value>(&request)
+                .map_err(|error| crate::tr!(plugins::request_cannot_be, error = error))
+                .and_then(|request| counting.badge(request["count"].clone(), request.get("person").cloned()));
+            answer(result.map(|()| Value::Null))
+        })?,
+    )?;
     let settings = host.clone();
     raw.set("settings", Function::new(ctx.clone(), move || Value::Object(settings.settings()).to_string())?)?;
     let speaking_language = host.clone();
@@ -738,6 +754,12 @@ mod tests {
         fn locale(&self) -> String {
             "ru".into()
         }
+        /// What it was given goes to the journal as it came.
+        fn badge(&self, count: Value, person: Option<Value>) -> Result<(), String> {
+            let (count, person) = crate::plugins::badges::read(&count, person.as_ref())?;
+            self.log("badge", &format!("{count} {}", person.as_deref().unwrap_or("everyone")));
+            Ok(())
+        }
         /// Host API 2: speech is a letter to `system/voice`.
         fn call(&self, name: &str, input: Value) -> BoxFuture<'static, Result<Value, String>> {
             let said = name == "bus.call" && input["to"] == "system/voice" && input["input"]["text"] == "привет";
@@ -801,6 +823,49 @@ mod tests {
         assert_eq!(plugin.call("fetchedLate", json!({}), CallKind::Background).await, Ok(json!(2)));
         let told = host.logs.lock().unwrap().clone();
         assert!(told.iter().any(|(_, line)| line.contains("не дождавшись host.http.fetch")), "{told:?}");
+        plugin.stop();
+    }
+
+    /// The count on the app's row (docs/plans/app-places.md): a person named and missing is refused in words, and is
+    /// never everyone's count.
+    #[tokio::test]
+    async fn host_badge_gives_the_count_to_everyone_or_to_one_person() {
+        let host = Arc::new(Host { fetch_ms: 0, kv: Mutex::new(Map::new()), logs: Mutex::new(Vec::new()) });
+        let source = r#"
+            export function count({ value, options }) { return host.badge(value, options) === undefined; }
+            export function unnamed() { host.badge(3, { person: undefined }); }
+            export function nothing() { host.badge(); }
+        "#;
+        let code = PluginCode {
+            id: "test".into(),
+            version: "1.0.0".into(),
+            source: source.into(),
+            memory_mb: 2,
+            ..PluginCode::default()
+        };
+        let plugin = QuickJs.start(code, host.clone()).await.unwrap();
+        for input in [json!({ "value": 5 }), json!({ "value": 0, "options": {} })] {
+            assert_eq!(plugin.call("count", input, CallKind::Background).await, Ok(json!(true)));
+        }
+        let mine = json!({ "value": 100, "options": { "person": "anna" } });
+        assert_eq!(plugin.call("count", mine, CallKind::Background).await, Ok(json!(true)));
+        let said: Vec<String> =
+            std::mem::take(&mut *host.logs.lock().unwrap()).into_iter().map(|(_, line)| line).collect();
+        assert_eq!(said, ["5 everyone", "0 everyone", "100 anna"]);
+        for (function, input) in [
+            ("count", json!({ "value": "5" })),
+            ("count", json!({ "value": 1.5 })),
+            ("count", json!({ "value": 5, "options": { "person": null } })),
+            ("unnamed", json!({})),
+            ("nothing", json!({})),
+        ] {
+            let refused = plugin.call(function, input.clone(), CallKind::Background).await;
+            assert!(
+                refused.as_ref().is_err_and(|error| error.to_string().contains("badge")),
+                "{function} {input}: {refused:?}"
+            );
+        }
+        assert!(host.logs.lock().unwrap().is_empty(), "nothing refused was counted");
         plugin.stop();
     }
 

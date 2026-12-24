@@ -1,0 +1,152 @@
+/* ScreenWave's card in the chat (screens/run-path.tsx, docs/plans/screen-path.md): the head with the live mark, the bar
+   of the plan, what happens now, the way with its stages and steps. It stands inside a bubble at the bubble's widest.
+   Only the theme's tokens; `--orb` is the mark's blue while it goes, else the colour of the state. */
+.k-path {
+    --orb: rgb(92, 120, 255);
+    --tone: var(--orb);
+    position: relative;
+    isolation: isolate;
+    container: runpath / inline-size;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 12px;
+    border-radius: var(--k-chat-r-in);
+    background: var(--k-chat-in);
+    overflow: hidden;
+    font-size: 14px;
+    line-height: 20px;
+}
+.k-path.is-waits { --orb: rgb(233, 156, 32); --tone: var(--k-mark-warn); }
+.k-path.is-ok { --tone: var(--k-mark-ok); }
+.k-path.is-danger { --orb: rgb(222, 78, 78); --tone: var(--k-mark-danger); }
+.k-path.is-quiet { --orb: rgb(138, 142, 158); --tone: var(--k-sub); }
+.k-path.is-current { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--k-text) 34%, transparent); }
+/* The light of the mark on the card, while the run is under way. */
+.k-path::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 96px;
+    z-index: -1;
+    background: radial-gradient(120% 100% at 8% 0, color-mix(in srgb, var(--orb) 22%, transparent), transparent 70%);
+    opacity: 0;
+    transition: opacity 0.5s ease;
+    pointer-events: none;
+}
+.k-path.is-live::before { opacity: 1; }
+.k-path :is(p, h4, ol, ul) { margin: 0; padding: 0; }
+.k-path :is(ol, ul) { list-style: none; }
+
+/* ─── The head ─── */
+.k-path-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.k-path .k-orb { --orb-hue: var(--orb); transition: background 0.4s ease; }
+.k-path .k-orb.is-still .k-orb-light { animation-play-state: paused; }
+.k-path .k-orb.is-going .k-orb-light { animation-duration: 2.6s; }
+.k-path-name { flex: 1 1 auto; min-width: 0; }
+.k-path-over { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--k-sub); }
+.k-path-over > b { display: inline-flex; align-items: center; gap: 5px; min-width: 0; font-weight: 500; color: color-mix(in srgb, var(--tone) 70%, var(--k-text)); animation: k-path-in 0.3s ease-out; }
+.k-path-over > b::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--tone); }
+.k-path.is-going .k-path-over > b::before { animation: k-path-beat 1.6s ease-in-out infinite; }
+.k-path-name > h4 { font-size: 15px; line-height: 20px; font-weight: 500; color: var(--k-text); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.k-path-acts { flex: none; display: inline-flex; align-items: center; gap: 2px; max-width: 50%; }
+.k-path-acts:empty { display: none; }
+.k-path-problem { font-size: 12px; line-height: 16px; font-weight: 400; color: var(--k-danger); }
+.k-path-head > .k-icon-btn { margin-right: -7px; }
+.k-path-head > .k-icon-btn, .k-path-acts .k-icon-btn { flex: none; width: 32px; height: 32px; border-radius: 50%; }
+
+/* ─── The bar: a piece per entry of the plan ─── */
+.k-path-bar { display: flex; gap: 3px; height: 4px; }
+.k-path-bar > i { position: relative; flex: 1 1 0; min-width: 4px; border-radius: 2px; background: color-mix(in srgb, var(--k-text) 13%, transparent); overflow: hidden; }
+.k-path-bar > i::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--tone); transform: scaleX(0); transform-origin: left; transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.k-path-bar > i.is-done::after { transform: none; }
+.k-path-bar > i.is-working::after { transform: scaleX(0.45); }
+.k-path.is-going .k-path-bar > i.is-working::after { transform: none; background: linear-gradient(90deg, transparent, var(--tone), transparent); animation: k-path-run 1.5s ease-in-out infinite; }
+.k-path-bar > i.is-skipped { background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--k-text) 22%, transparent) 0 3px, transparent 3px 6px); }
+.k-path-bar.is-free { position: relative; border-radius: 2px; background: color-mix(in srgb, var(--k-text) 10%, transparent); overflow: hidden; }
+.k-path-bar.is-free::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, var(--tone), transparent); animation: k-path-run 1.8s ease-in-out infinite; }
+
+/* ─── Now ─── */
+.k-path .k-path-now { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, var(--orb) 10%, transparent); color: var(--k-text); }
+.k-path-now > svg { flex: none; margin-top: 2px; color: color-mix(in srgb, var(--orb) 75%, var(--k-text)); }
+.k-path-now > span { min-width: 0; overflow-wrap: anywhere; animation: k-path-in 0.28s ease-out; }
+.k-path.is-going .k-path-now.is-think > span { color: var(--k-sub); }
+
+/* ─── The way ─── */
+.k-path-fold { display: grid; grid-template-rows: 0fr; margin-top: -10px; transition: grid-template-rows 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), margin-top 0.32s ease; }
+.k-path-fold.is-open { grid-template-rows: 1fr; margin-top: 0; }
+.k-path-fold > div { min-height: 0; overflow: hidden; }
+.k-path-stage { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: 10px; padding-bottom: 6px; }
+.k-path-stage:last-child { padding-bottom: 0; }
+/* The line from this node to the next one: full where the way was gone. */
+.k-path-stage:not(:last-child)::before { content: ''; position: absolute; left: 9.25px; top: 26px; bottom: -4px; width: 1.5px; border-radius: 1px; background: color-mix(in srgb, var(--k-text) 15%, transparent); }
+.k-path-stage:is(.is-done, .is-now):not(:last-child)::before { background: linear-gradient(color-mix(in srgb, var(--k-mark-ok) 60%, transparent), color-mix(in srgb, var(--k-mark-ok) 60%, transparent)) no-repeat, color-mix(in srgb, var(--k-text) 15%, transparent); animation: k-path-draw 0.5s ease-out; }
+.k-path-stage.is-now:not(:last-child)::before { background: linear-gradient(var(--tone), color-mix(in srgb, var(--k-text) 15%, transparent)); }
+.k-path-node { position: relative; box-sizing: border-box; width: 20px; height: 20px; margin-top: 4px; border-radius: 50%; display: grid; place-items: center; border: 1.5px solid var(--k-mark-ring); color: var(--k-mark-ok); }
+.k-path-stage.is-done > .k-path-node { border: 0; background: var(--k-tint-ok); }
+.k-path-stage.is-done > .k-path-node > svg { animation: k-path-tick 0.34s cubic-bezier(0.2, 1.6, 0.4, 1); }
+.k-path-stage.is-skipped > .k-path-node { border-style: dashed; }
+.k-path-stage.is-left.is-tried > .k-path-node { border-color: color-mix(in srgb, var(--k-mark-danger) 55%, transparent); }
+.k-path.is-quiet .k-path-stage.is-left.is-tried > .k-path-node { border-color: var(--k-mark-ring); }
+.k-path-stage.is-now > .k-path-node { border: 2px solid var(--tone); }
+.k-path-stage.is-now > .k-path-node > svg { display: none; }
+.k-path-stage.is-now > .k-path-node::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--tone); }
+.k-path.is-going .k-path-stage.is-now > .k-path-node::before { content: ''; position: absolute; inset: -2px; border-radius: 50%; border: 2px solid var(--tone); animation: k-path-ring 1.8s ease-out infinite; }
+.k-path-line { box-sizing: border-box; display: flex; align-items: flex-start; gap: 8px; width: 100%; min-height: 28px; border: 0; border-radius: 8px; background: none; color: var(--k-text); font: inherit; text-align: left; }
+.k-path .k-path-line { padding: 4px 6px; }
+button.k-path-line { cursor: pointer; }
+button.k-path-line:hover { background: color-mix(in srgb, var(--k-text) 6%, transparent); }
+:is(button.k-path-line, .k-path-flip):focus-visible { outline: 2px solid var(--k-ink); outline-offset: -2px; }
+.k-path-line > svg { flex: none; margin-top: 3px; color: var(--k-sub); transition: transform 0.22s ease; }
+.k-path-line.is-open > svg { transform: rotate(180deg); }
+.k-path-title { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.k-path-stage.is-now > .k-path-line > .k-path-title { font-weight: 500; }
+.k-path-stage:is(.is-pending, .is-left) > .k-path-line > .k-path-title { color: var(--k-sub); }
+.k-path-stage.is-skipped > .k-path-line > .k-path-title { color: var(--k-sub); text-decoration: line-through; }
+.k-path-side { flex: none; max-width: 45%; font-size: 12px; line-height: 20px; color: var(--k-sub); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.k-path .k-path-steps { grid-column: 2; display: flex; flex-direction: column; gap: 1px; padding: 0 6px 4px; }
+.k-path-step { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; column-gap: 8px; padding: 3px 0; font-size: 13px; line-height: 18px; color: var(--k-sub); animation: k-path-in 0.28s ease-out; }
+.k-path-step > svg { margin-top: 2px; }
+.k-path-step .k-path-side { max-width: 220px; line-height: 18px; }
+.k-path-words { min-width: 0; overflow-wrap: anywhere; }
+.k-path-step:is(.is-ask, .is-said, .is-guard) .k-path-words { color: var(--k-text); }
+.k-path-step.is-said .k-path-words { font-style: italic; }
+.k-path-step.is-effect > svg, .k-path-step:is(.is-guard, .is-waits) > svg { color: var(--k-mark-warn); }
+.k-path-step.is-failed:not(.is-ask) :is(svg, .k-path-side) { color: var(--k-mark-danger); }
+.k-path-reply { display: inline-flex; align-items: center; margin-left: 6px; padding: 0 7px; border-radius: 999px; background: var(--k-tint-ok); color: var(--k-text); font-size: 12px; line-height: 18px; font-weight: 500; }
+.k-path-reply.is-no { background: color-mix(in srgb, var(--k-text) 9%, transparent); }
+.k-path-stage.is-end > .k-path-node { border: 0; background: color-mix(in srgb, var(--tone) 18%, transparent); color: var(--tone); }
+.k-path .k-path-end { padding: 4px 6px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.k-path .k-path-note { padding: 4px 6px 4px 36px; font-size: 13px; color: var(--k-sub); }
+
+/* ─── The foot ─── */
+.k-path-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 24px; font-size: 12px; line-height: 16px; color: var(--k-sub); font-variant-numeric: tabular-nums; }
+.k-path-flip { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0 6px; margin: 0 -6px; border: 0; border-radius: 8px; background: none; color: var(--k-text); font: inherit; font-weight: 500; cursor: pointer; }
+.k-path-steps .k-path-flip { padding: 0 4px; margin: 0 -4px; color: var(--k-sub); font-size: 13px; line-height: 18px; font-weight: 400; }
+.k-path-flip:hover { background: color-mix(in srgb, var(--k-text) 6%, transparent); }
+.k-path-flip > svg { color: var(--k-sub); transition: transform 0.22s ease; }
+.k-path-flip.is-open > svg { transform: rotate(180deg); }
+
+/* A finger's place; a narrow card gives the acts a line of their own. */
+@media (hover: none) { :is(.k-path-flip, .k-path-line) { min-height: 36px; } .k-path-node { margin-top: 8px; } .k-path .k-path-line { padding-block: 8px; } }
+@container runpath (max-width: 330px) {
+    .k-path-head { flex-wrap: wrap; }
+    .k-path-acts { order: 3; max-width: none; margin-left: 44px; }
+    .k-path-step { grid-template-columns: 16px minmax(0, 1fr); }
+    .k-path-step .k-path-side { grid-column: 2; max-width: 100%; }
+}
+
+@keyframes k-path-in { from { opacity: 0; transform: translateY(4px); } }
+@keyframes k-path-beat { 50% { opacity: 0.35; } }
+@keyframes k-path-run { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes k-path-ring { from { opacity: 0.7; transform: scale(1); } to { opacity: 0; transform: scale(1.7); } }
+@keyframes k-path-tick { from { opacity: 0; transform: scale(0.3); } }
+@keyframes k-path-draw { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
+@media (prefers-reduced-motion: reduce) {
+    .k-path, .k-path *, .k-path::before, .k-path *::before, .k-path *::after { animation: none !important; transition: none !important; }
+    .k-path-bar.is-free::after { background: color-mix(in srgb, var(--tone) 45%, transparent); }
+    .k-path.is-going .k-path-bar > i.is-working::after { background: var(--tone); transform: scaleX(0.45); }
+}

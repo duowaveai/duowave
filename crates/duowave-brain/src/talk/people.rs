@@ -85,7 +85,30 @@ fn person_name(chat: &super::chat::Chat, id: &str) -> Option<String> {
         .flatten()
 }
 
+/// A person's id by the name or the id an origin keeps: an active one of the home; none when two have the name.
+fn person_id(chat: &super::chat::Chat, who: &str) -> Option<String> {
+    let found: Vec<String> = chat
+        .db()
+        .with(|c| {
+            let mut found =
+                c.prepare("SELECT id FROM users WHERE (name = ?1 OR id = ?1) AND status = 'active' LIMIT 2")?;
+            let ids = found.query_map([who], |row| row.get(0))?.collect();
+            ids
+        })
+        .ok()?;
+    match <[String; 1]>::try_from(found) {
+        Ok([id]) => Some(id),
+        Err(_) => None,
+    }
+}
+
 impl TalkLayer {
+    /// The person who asked for a work, by their id. None: the household's voice, or nobody the home knows.
+    pub fn asked_by(&self, work: &Work) -> Option<String> {
+        let who = work.origin.who.as_deref().filter(|who| !who.is_empty())?;
+        person_id(&*self.chat()?, who)
+    }
+
     /// The project a work belongs to, read from the chat's store.
     fn project_thread(&self, work: &Work) -> Option<Thread> {
         let id = work.origin.thread.as_deref()?;

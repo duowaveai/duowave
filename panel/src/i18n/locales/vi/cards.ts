@@ -27,9 +27,9 @@ const vi: PartialTranslation<typeof ru> = {
     open: 'Mở',
     saveToDocuments: 'Lưu vào “Tài liệu”',
     fileOpened: 'Đã mở',
+    fileShown: 'Đã hiện trong thư mục',
     fileSaved: (name: string) => `Đã lưu vào “Tài liệu” với tên “${name}”`,
     fileGone: 'Tệp không còn nữa',
-    fileOpensHere: 'Tệp này mở trên máy tính có cài DuoWave.',
     fileKinds: {
         pdf: 'PDF',
         table: 'bảng tính',

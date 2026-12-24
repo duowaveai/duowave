@@ -1,7 +1,7 @@
 # The voice gateway in Rust (gateway/) and, once it runs the Rust engine inside, the desktop app.
 [workspace]
 resolver = "2"
-members = ["gateway", "crates/duowave-door", "crates/duowave-hearing", "crates/duowave-capture", "crates/duowave-dictation", "crates/duowave-meetings", "crates/duowave-base", "crates/duowave-sense", "crates/duowave-rights", "crates/duowave-search", "crates/duowave-voice", "crates/duowave-brain", "crates/duowave-ears", "crates/duowave-apps", "crates/duowave-home", "crates/duowave-pc", "crates/duowave-screen"]
+members = ["gateway", "crates/duowave-door", "crates/duowave-hearing", "crates/duowave-capture", "crates/duowave-dictation", "crates/duowave-meetings", "crates/duowave-base", "crates/duowave-sense", "crates/duowave-rights", "crates/duowave-search", "crates/duowave-voice", "crates/duowave-brain", "crates/duowave-ears", "crates/duowave-apps", "crates/duowave-home", "crates/duowave-pc", "crates/duowave-screen", "crates/duowave-line"]
 # yam: YAM's own repository, checked out there by the release to pack the station's package (release.yml,
 # yam-registry.yml) — a package of its own, not a member. apps/own-server: the «VPN» app's program with shoes inside,
 # a project of its own so that shoes' dependencies never reach the gateway's builds; apps/youtube-lite: «YouTube
@@ -9,7 +9,7 @@ members = ["gateway", "crates/duowave-door", "crates/duowave-hearing", "crates/d
 exclude = ["desktop/src-tauri", "yam", "apps/own-server", "apps/youtube-lite"]
 
 [workspace.package]
-version = "0.42.0"
+version = "0.43.0"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
@@ -28,6 +28,8 @@ chrono-tz = "0.10.4"
 # Sound in for the hearing core (crates/duowave-capture): the microphone and the system's sound. Apache-2.0.
 cpal = "0.18.2"
 dotenvy = "0.15.7"
+# The agent machine's line over one pipe, for a machine that has no socket for each port (crates/duowave-line).
+duowave-line = { path = "crates/duowave-line" }
 flate2 = "1.1.10"
 futures = "0.3.34"
 # The dictation key from any program (crates/duowave-dictation, feature keys). MIT, from the authors of Handy.
@@ -75,7 +77,7 @@ uuid = { version = "1.29.0", features = ["v4", "serde"] }
 webpki-roots = "1.0.11"
 # The language of a typed or heard phrase by its text (crates/duowave-base/src/locale/phrase.rs). MIT.
 whatlang = { version = "0.18.0", default-features = false }
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.release]
 lto = "thin"

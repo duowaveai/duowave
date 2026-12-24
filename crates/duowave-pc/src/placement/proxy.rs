@@ -33,6 +33,7 @@ use crate::core::identity::permissions::STATION_VIEW;
 use crate::core::identity::principal::PrincipalKind;
 use crate::core::identity::roles::Role;
 use crate::helpers::link::{plain_path, LinkError, UpPerson, BODY_MAX};
+use crate::mcp::mcp_views::FENCE;
 use crate::platform::http::{ApiError, Caller, Uses, Zone};
 use crate::storage::Db;
 use crate::utils::time::now_ms;
@@ -91,10 +92,13 @@ pub fn passable(rest: &str) -> bool {
             .any(|prefix| rest.starts_with(prefix))
 }
 
+/// A result's page and the files it is made of, by its token (docs/plans/task-threads.md, section 7).
+const RESULT_PAGE: &str = "app-window/result/";
+
 /// A window's page: of a station's MCP server (docs/plans/mcp-apps.md), by the view's random id; an app's HTML window
 /// (`app-window/<id>/<version>`) and a draft's (`panel-preview/<token>/window.html`, docs/plans/widgets-apps.md, stage
-/// 6). The panel's frame sends no key, as on the station itself. The page's content policy is the window's fence: it
-/// goes on with the page, and a page that comes without one is not served.
+/// 6); a result's page with each of its files. The panel's frame sends no key, as on the station itself. The window's
+/// fence (mcp/mcp_views.rs, `Fence`) goes on with the page, and a page that comes without its policy is not served.
 pub fn window_page(rest: &str) -> bool {
     rest.starts_with("mcp-view/")
         || rest.starts_with("app-window/")
@@ -138,13 +142,13 @@ fn own_row(rest: &str) -> bool {
 
 /// The person's chat at the hub (docs/plans/one-interface-later.md, item 1, variant А of 07.12): «Чат» and «Проекты»
 /// of a second computer are the hub's, through this pass. Their threads and lines, a project made, renamed or
-/// removed, the project in focus, an answer to a card of things to do, a key a workshop's thing waits for, a file held
-/// for a message (a station takes none and says so). These are the person's own talk, not the station's settings:
-/// anyone at home who may see the home writes their own, and the station checks the talk's right (and a key's, the
-/// admin's) with the person's role. While the hub is away nothing of the talk is kept for later: a line sent hours
+/// removed, the project in focus, their tasks and results and what is done with them, an answer to a card of things to
+/// do, a key a workshop's thing waits for, a file held for a message (a station takes none and says so). These are the
+/// person's own talk, not the station's settings: anyone at home who may see the home writes their own, and the station
+/// checks the talk's right (and a key's, the admin's) with the person's role. While the hub is away nothing of the talk is kept for later: a line sent hours
 /// after it was typed would answer nothing, so the person is told it did not go.
 pub fn chat_row(rest: &str) -> bool {
-    ["api/v1/talk/threads", "api/v1/talk/files"]
+    ["api/v1/talk/threads", "api/v1/talk/files", "api/v1/talk/tasks", "api/v1/talk/results"]
         .iter()
         .any(|root| rest == *root || rest.strip_prefix(root).is_some_and(|tail| tail.starts_with('/')))
         || rest == "api/v1/talk/focus"
@@ -445,27 +449,36 @@ async fn pass(
         .and_then(|value| value.to_str().ok())
         .unwrap_or("")
         .to_string();
-    // A window's page keeps the content policy the station made for it. A page without one (an older station) is not
+    // A window's page keeps the fence the station made for it. A page without its policy (an older station) is not
     // served: the window could reach anywhere. A short text saying the window is gone passes as it is.
-    let window = window_page(&rest);
-    let window_policy = if window {
-        let policy = response
-            .headers()
-            .get(reqwest::header::CONTENT_SECURITY_POLICY)
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| HeaderValue::from_str(value).ok());
-        if policy.is_none() && (status.is_success() || content_type.starts_with("text/html")) {
+    let mut fence = HeaderMap::new();
+    if window_page(&rest) {
+        for name in FENCE {
+            let said = response.headers().get(name).and_then(|value| HeaderValue::from_bytes(value.as_bytes()).ok());
+            if let Some(said) = said {
+                fence.insert(HeaderName::from_static(name), said);
+            }
+        }
+        let open = !fence.contains_key(header::CONTENT_SECURITY_POLICY);
+        if open && (status.is_success() || content_type.starts_with("text/html")) {
             tracing::warn!(target: "placement", "pass to the station {key}: a window's page came without its policy");
             return Err(ApiError::bad_gateway(crate::tr!(placement::speaker_sent_window)));
         }
-        policy
-    } else {
-        None
+    }
+    // The pass rebuilds the answer, so what the station allowed goes on here. An app's window and a result's page are
+    // sandboxed frames of no origin (docs/plans/bus.md, «Окошки»): a station's panel part and a page's own files come to
+    // them across origins, as the station itself allows it.
+    let dressed = |mut out: Response| {
+        if public_file(&rest) || rest.starts_with(RESULT_PAGE) {
+            out.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+        }
+        out.headers_mut().extend(fence);
+        out
     };
     // The live feed and anything else that streams goes through as it comes; a sound or a video with what seeking
-    // needs (its range and length), never whole in this computer's memory. A window's page is read whole.
+    // needs (its range and length), never whole in this computer's memory.
     let media = content_type.starts_with("audio/") || content_type.starts_with("video/");
-    if !window && (live_feed || content_type.starts_with("text/event-stream") || media) {
+    if live_feed || content_type.starts_with("text/event-stream") || media {
         let ranges: Vec<(header::HeaderName, HeaderValue)> =
             [header::CONTENT_RANGE, header::ACCEPT_RANGES, header::CONTENT_LENGTH]
                 .into_iter()
@@ -483,7 +496,7 @@ async fn pass(
         }
         out.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
         out.headers_mut().extend(ranges);
-        return Ok(out);
+        return Ok(dressed(out));
     }
     let bytes = response
         .bytes()
@@ -507,15 +520,7 @@ async fn pass(
         out.headers_mut().insert(header::CONTENT_TYPE, value);
     }
     out.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    // An app's window is a sandboxed frame of no origin (docs/plans/bus.md, «Окошки»): it loads a station's panel part
-    // across origins, as the station itself allows it. The pass rebuilds the answer, so the allowance goes on here.
-    if public_file(&rest) {
-        out.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
-    }
-    if let Some(policy) = window_policy {
-        out.headers_mut().insert(header::CONTENT_SECURITY_POLICY, policy);
-    }
-    Ok(out)
+    Ok(dressed(out))
 }
 
 /// A key of the pass that names a home this computer helps over the link — its client's id, `link:<12 hex>` —, not a

@@ -157,7 +157,7 @@ impl Executor for AgentEvents {
             card => format!("{}\n\n{}\n{card}", task_of(&turn), super::works::NOTES_MARK),
         };
         match talk.start_own(origin, &system, &task, title_of(&turn).as_deref()) {
-            Ok(work) => Ended::Done(format!("work {}", work.id)),
+            Ok(work) => Ended::Done(crate::clock::last::work(&work.id)),
             // The agent is not there now: its system is gone or did not take the task. The next try.
             Err(Refusal::Failed(error)) => Ended::Retry(error),
             Err(Refusal::NoBrief) => Ended::Fail("no task in the events".into()),

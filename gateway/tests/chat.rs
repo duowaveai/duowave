@@ -616,11 +616,14 @@ async fn a_project_made_by_voice_has_its_folder_and_takes_the_phrases_that_name_
     assert_eq!(llm.requests().len(), asked, "the layer made it, not the model");
     let listed = threads(&gateway, &admin).await;
     let project = listed["projects"][0].clone();
-    assert_eq!((project["title"].clone(), project["folder"].clone()), (json!("Переезд"), json!("Projects/Переезд")));
     let id = project["id"].as_str().expect("an id").to_string();
-    let folder =
-        message(gateway.get("/api/v1/folders/browse?address=files/project/Переезд").signed(&admin), StatusCode::OK)
-            .await;
+    // The title in Latin letters and a piece of the project's id (talk/folder_names.rs).
+    let name = duowave::talk::folder_names::of_project("Переезд", &id)[0].clone();
+    assert!(name.starts_with("pereezd_"), "{name}");
+    let kept = json!(format!("Projects/{name}"));
+    assert_eq!((project["title"].clone(), project["folder"].clone()), (json!("Переезд"), kept.clone()));
+    let browse = format!("/api/v1/folders/browse?address=files/project/{name}");
+    let folder = message(gateway.get(&browse).signed(&admin), StatusCode::OK).await;
     assert_eq!(folder["total"], 0, "the folder is there, empty: {folder}");
     let again = message(
         gateway.post("/api/v1/talk").signed(&admin).json(&json!({ "text": "Создай проект переезд" })),
@@ -669,10 +672,7 @@ async fn a_project_made_by_voice_has_its_folder_and_takes_the_phrases_that_name_
         StatusCode::OK,
     )
     .await;
-    assert_eq!(
-        (renamed["title"].clone(), renamed["folder"].clone()),
-        (json!("Переезд в Тбилиси"), json!("Projects/Переезд"))
-    );
+    assert_eq!((renamed["title"].clone(), renamed["folder"].clone()), (json!("Переезд в Тбилиси"), kept));
     let archived = message(
         gateway.patch(&format!("/api/v1/talk/threads/{id}")).signed(&admin).json(&json!({ "archived": true })),
         StatusCode::OK,

@@ -27,9 +27,9 @@ const tl: PartialTranslation<typeof ru> = {
     open: 'Buksan',
     saveToDocuments: 'I-save sa “Documents”',
     fileOpened: 'Binuksan',
+    fileShown: 'Ipinakita sa folder nito',
     fileSaved: (name: string) => `Na-save sa “Documents” bilang “${name}”`,
     fileGone: 'Wala na ang file',
-    fileOpensHere: 'Ang file na ito ay bumubukas sa computer kung saan nakalagay ang DuoWave.',
     fileKinds: {
         pdf: 'PDF',
         table: 'spreadsheet',

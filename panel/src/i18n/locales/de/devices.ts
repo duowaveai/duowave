@@ -69,7 +69,6 @@ export default {
     apps: 'Apps',
     cloud: 'Clouds',
     yandex: 'Lautsprecher',
-    runsOn: (name: string) => `läuft auf: ${name}`,
     needsComputer: 'braucht einen Turbo-Computer',
     needsStation: 'braucht einen Lautsprecher',
     inNetwork: 'im Netzwerk',

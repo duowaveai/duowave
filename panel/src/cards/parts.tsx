@@ -257,7 +257,8 @@ function setsOf(series: SeriesPart, kind: Kind): DrawnSet[] {
 /** Whether the card has a part the panel draws: without one it says «nothing yet». */
 export function drawable(card: CardData): boolean {
     const series = isObject(card.series) ? setsOf(card.series, kindOf(card.series)) : [];
-    const donut = isObject(card.donut) && Array.isArray(card.donut.parts) && card.donut.parts.some((part) => isObject(part) && typeof part.value === 'number' && part.value > 0);
+    // Shares with no value above zero draw nothing, in a ring and in a bar alike.
+    const shared = (one: unknown): boolean => isObject(one) && Array.isArray(one.parts) && one.parts.some((part) => isObject(part) && typeof part.value === 'number' && part.value > 0);
     return Boolean(
         card.big ||
             card.cap ||
@@ -271,8 +272,8 @@ export function drawable(card: CardData): boolean {
             card.model3d?.address ||
             card.clocks?.length ||
             card.rings?.length ||
-            card.shares ||
-            donut ||
+            shared(card.shares) ||
+            shared(card.donut) ||
             card.rows?.length ||
             (Array.isArray(card.feed) && card.feed.length > 0) ||
             card.items?.length ||

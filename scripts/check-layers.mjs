@@ -62,7 +62,7 @@ for (const src of ROOTS) {
 const modules = [...rootOf.keys()].sort();
 
 // `crate::<name>` that is not a module: an item of lib.rs (`pub use platform::http::ApiError` is platform's; a const or
-// fn of its own is the root's, `lib`) or a #[macro_export] macro, which lives at the crate root but is its module's.
+// fn or type of its own is the root's, `lib`) or a #[macro_export] macro, which lives at the crate root but is its module's.
 // A crate root's `pub use` of another crate (`pub use duowave_base::…`) only passes its names on: the module or item
 // is the other crate's.
 const owner = new Map();
@@ -71,7 +71,7 @@ for (const src of ROOTS) {
     for (const match of lib.matchAll(/pub use (\w+)::(?:\w+::)*(\w+);/g)) {
         if (!match[1].startsWith('duowave')) owner.set(match[2], match[1]);
     }
-    for (const match of lib.matchAll(/pub (?:const|fn|static) (\w+)/g)) owner.set(match[1], 'lib');
+    for (const match of lib.matchAll(/pub (?:const|fn|static|struct|enum|type) (\w+)/g)) owner.set(match[1], 'lib');
 }
 const files = ROOTS.flatMap((src) => sources(src));
 const topOf = (full) => {

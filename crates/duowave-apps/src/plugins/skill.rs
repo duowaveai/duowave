@@ -6,6 +6,8 @@
 //! - a string: speech;
 //! - `{say, play: [items], index, listen}`: speech, our player with those items (audio_play), listening after;
 //! - `display: {temperature}`: the number on the station's display, as Yandex shows the weather;
+//! - `open: true` or `{tab, item, say}`: the app's own page on a screen (page.rs);
+//! - `tell: "pause"`: a word for the app's own open windows (page.rs);
 //! - `model: {system, prompt, key?, fresh?}` (right `llm.chat`): the gateway's model says it, in the plugin's words —
 //!   a game's host, a tale (Host API 1.1, stage 10);
 //! - `continue: true` (or `{handler}`): the conversation goes on with the plugin without the wake word, the station
@@ -14,6 +16,9 @@
 //!   after the station's speech ends, and the station says «время вышло» by itself: the plugin's function answers
 //!   it as it answers words, or the ready `say` is said and the conversation ends (docs/plans/plugin-schedules.md,
 //!   stage 8);
+//! - `private: true` (or `"home"`): its words are only said — no journal, history or model gets them, only a line that
+//!   the answer was private (src/core/private.rs); `"home"` — only a voice of the home says them. `request.aloud`
+//!   tells the app whether anybody will hear the answer;
 //! - nothing (`null`, `undefined`): it lets the words go — when they were a built-in rule's too, the built-in
 //!   implementation serves them; so it does when the plugin fails.
 use std::collections::HashMap;
@@ -28,6 +33,7 @@ use super::controller::PluginHost;
 use super::media::media_items_with;
 use super::phrases::REQUEST;
 use super::runtime::CallKind;
+use crate::core::private::Private;
 use crate::skills::capabilities::{CapabilityName, Intent};
 use crate::skills::media::player::MediaPlayer;
 use crate::skills::router::{Router, FALLBACK};
@@ -36,6 +42,10 @@ use crate::utils::time::now_ms;
 
 /// A conversation with a plugin goes on this long after the person's last words.
 const GOING_MS: u64 = 3 * 60_000;
+
+/// How long an app's question by its tool waits for a yes or a no, as a risky hand's does: a «да» said later is a
+/// phrase of its own.
+const ASKED_MS: u64 = 60_000;
 
 /// The turn timer's seconds, at least and at most.
 const TURN_MIN_S: u64 = 3;
@@ -65,6 +75,23 @@ struct Going {
     missed: u32,
     /// The turn timer, while one is set.
     turn: Option<Turn>,
+    /// A question the app asked by its tool (`asks`): only a yes or a no answers it. The words that are a yes to it
+    /// beside the usual ones.
+    asked: Option<Vec<String>>,
+}
+
+/// What the phrase is to an app's question: `yes`, `no` or neither.
+fn reply_of(text: &str, language: &str, yes: &[String]) -> Option<&'static str> {
+    use duowave_brain::thinking::words::{self, Reply};
+    let said = words::plain(text);
+    if yes.iter().any(|word| words::plain(word) == said) {
+        return Some("yes");
+    }
+    match words::of(language).reply(text) {
+        Reply::Yes => Some("yes"),
+        Reply::No => Some("no"),
+        Reply::Other => None,
+    }
 }
 
 #[derive(Clone)]
@@ -73,6 +100,8 @@ struct Turn {
     id: u64,
     seconds: u64,
     then: TimeUp,
+    /// The answer that set it was private, and so is its ready phrase.
+    private: Option<Private>,
     /// When the station stopped speaking and the count began (ms since the epoch); None while it still speaks.
     from_ms: Option<u64>,
 }
@@ -294,6 +323,7 @@ impl PluginSkill {
             "device": context.device_tag,
             "timezone": context.timezone,
             "capability": capability,
+            "aloud": context.aloud,
         })
     }
 
@@ -315,7 +345,7 @@ impl PluginSkill {
         context: &ExecutionContext,
         time_up: Option<u32>,
     ) -> Option<Outcome> {
-        let answer = match answer {
+        let mut answer = match answer {
             Value::String(text) if !text.trim().is_empty() => {
                 self.going().remove(&context.device_tag);
                 return Some(Outcome::speech(text));
@@ -324,19 +354,36 @@ impl PluginSkill {
             _ => return None,
         };
         let host = self.host.upgrade()?;
+        // A word for the app's open windows, then its page on a screen (page.rs).
+        let on_screens = host.on_screens(plugin, &context.device_tag, &mut answer);
         let manifest = host.package(plugin).map(|package| package.manifest.clone());
         let kind = super::media::kind_for(capability);
-        let mut outcome = Outcome::default();
+        let private = Private::of(answer.get("private"), || {
+            let title =
+                |manifest: &super::manifest::Manifest| manifest.title_in(std::slice::from_ref(&context.language));
+            let app = manifest.as_deref().map_or_else(|| plugin.to_string(), title);
+            crate::locale::in_language(&context.language, || crate::tr!(plugins::private_answer, app = app))
+        });
+        let mut outcome = Outcome { private: private.clone(), ..Outcome::default() };
         if let Some(say) = answer.get("say").and_then(Value::as_str).map(str::trim).filter(|say| !say.is_empty()) {
             outcome.speech = Some(say.chars().take(1000).collect());
+        }
+        // Its page had no screen, and the app has no words for that: the talk's «Пульт … не открыт».
+        if on_screens.page == Some(false) && outcome.speech.is_none() {
+            outcome.speech = Some(crate::talk::pack::of(&context.language).chat.say.no_panel.to_string());
         }
         if let Some(celsius) =
             answer.get("display").and_then(|display| display.get("temperature")).and_then(Value::as_f64)
         {
             outcome.commands.push(crate::ear::Command::ShowTemperature(celsius));
         }
+        // Private words are the app's own: a model that said them would have been given them.
+        let model = answer.get("model").filter(|_| private.is_none());
+        if model.is_none() && answer.contains_key("model") {
+            host.note_line(plugin, "warn", &crate::tr!(plugins::private_no_model));
+        }
         // Said by the gateway's model, in the plugin's words: only as the bus lets it reach `system/brain`.
-        if let Some(model) = answer.get("model").filter(|_| {
+        if let Some(model) = model.filter(|_| {
             host.may(plugin, crate::bus::providers::system::BRAIN, "speak")
                 .inspect_err(|why| tracing::info!(target: "plugins", "{plugin}: no answer by the model: {why}"))
                 .is_ok()
@@ -419,11 +466,12 @@ impl PluginSkill {
             since,
             missed,
             turn: None,
+            asked: None,
         };
         match timeout.map(turn_of) {
             Some(Ok(Some((seconds, then)))) => {
                 let id = self.next_turn.fetch_add(1, Ordering::Relaxed);
-                going.turn = Some(Turn { id, seconds, then, from_ms: None });
+                going.turn = Some(Turn { id, seconds, then, private, from_ms: None });
                 // The count begins when the station stops speaking this answer.
                 if let Some(timers) = self.timers() {
                     let device = device.clone();
@@ -446,8 +494,28 @@ impl PluginSkill {
         Some(skill.execute(&fallback, context).await)
     }
 
-    /// The words that follow a plugin's answer with `continue`: back to that plugin, with the words as `text`.
-    async fn follow(&self, context: &ExecutionContext) -> anyhow::Result<Outcome> {
+    /// An app asked the person on the device by its tool, and its function `handler` takes the answer: how long it
+    /// waits. A phrase's `continue` keeps the conversation for its next words; this waits for a yes or a no alone.
+    pub fn asks(&self, device: &str, plugin: &str, handler: &str, yes: Vec<String>, capability: CapabilityName) -> u64 {
+        let version =
+            self.host.upgrade().and_then(|host| host.package(plugin)).map(|package| package.manifest.version.clone());
+        let going = Going {
+            plugin: plugin.to_string(),
+            version,
+            handler: handler.to_string(),
+            capability,
+            since: Instant::now(),
+            missed: 0,
+            turn: None,
+            asked: Some(yes),
+        };
+        self.going().insert(device.to_string(), going);
+        ASKED_MS
+    }
+
+    /// The words that follow a plugin's answer with `continue`: back to that plugin, with the words as `text`, and
+    /// with `reply` when they answer its question (`asks`) and were read as a yes or a no.
+    async fn follow(&self, reply: Option<&Value>, context: &ExecutionContext) -> anyhow::Result<Outcome> {
         let device = &context.device_tag;
         // The person answered: the turn timer goes, and the silences are counted from nothing again.
         let going = {
@@ -466,6 +534,16 @@ impl PluginSkill {
         let mut intent = Intent::new(going.capability, "continue");
         intent.params.insert("slots".into(), json!({ "text": context.text }));
         let mut input = PluginSkill::input(&intent, context);
+        if let Some(yes) = &going.asked {
+            // The speaker's own chain gives every phrase here: another one lets the question go.
+            let read = || reply_of(&context.text, &context.language, yes).map(Value::from);
+            let Some(reply) = reply.cloned().or_else(read) else {
+                self.going().remove(device);
+                let words = duowave_brain::thinking::words::of(&context.language);
+                return Ok(Outcome::speech(words.hands.refused.clone()));
+            };
+            input["reply"] = reply;
+        }
         // How long the person thought: from the end of the station's speech to the words (0: they spoke over it).
         if let Some(turn) = turn {
             let spent = turn.from_ms.map_or(0.0, |from| (now_ms().saturating_sub(from) / 100) as f64 / 10.0);
@@ -515,7 +593,7 @@ impl PluginSkill {
         let handler = match turn.then {
             TimeUp::Say(text) => {
                 self.going().remove(device);
-                return Ok(Outcome::speech(text));
+                return Ok(Outcome { private: turn.private, ..Outcome::speech(text) });
             }
             TimeUp::Handler(handler) => handler,
         };
@@ -540,7 +618,7 @@ impl PluginSkill {
 
     async fn serve(&self, intent: &Intent, context: &ExecutionContext) -> anyhow::Result<Outcome> {
         if intent.action == "continue" {
-            return self.follow(context).await;
+            return self.follow(intent.params.get("reply"), context).await;
         }
         if intent.action == "timeout" {
             return self.time_up(intent, context).await;
@@ -632,6 +710,7 @@ mod tests {
     use crate::storage::Db;
     use crate::utils::time::now_ms;
     use chrono::Utc;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     const CODE: &str = r#"
         export function play({ station, request }) {
@@ -641,6 +720,13 @@ mod tests {
         }
         export function queue({ station }) {
             return { say: "Добавила", add: [{ id: station, title: station, url: `https://radio.example/${station}.mp3` }] };
+        }
+        export function page({ tab }) {
+            if (tab === "молча") return { open: true };
+            return { say: "Откройте DuoWave.", open: { tab, item: "x-01", say: "Открываю." } };
+        }
+        export function asked({ reply, text }) {
+            return { say: `${reply}: ${text}` };
         }
     "#;
 
@@ -652,8 +738,9 @@ mod tests {
             "permissions": [],
             "contributes": { "intents": [
                 { "phrases": ["включи радио {station}"], "handler": "play", "capability": "radio" },
-                { "phrases": ["добавь станцию {station}"], "handler": "queue", "capability": "radio" }
-            ] }
+                { "phrases": ["добавь станцию {station}"], "handler": "queue", "capability": "radio" },
+                { "phrases": ["покажи радио {tab}"], "handler": "page" }
+            ], "panel": { "sections": [{ "id": "radio", "title": "Радио" }] } }
         });
         write_package(&dir.path().join("packages"), &manifest, Some(CODE));
         std::fs::write(
@@ -748,6 +835,30 @@ mod tests {
         assert_eq!(failed.speech.as_deref(), Some("Такой станции не нашлось."));
     }
 
+    /// `open`: the app's page comes up on the screens, and what is said tells whether it did.
+    #[tokio::test]
+    async fn an_answer_opens_the_app_s_page_or_says_that_no_screen_is_open() {
+        let (router, host, _dir, _player) = router().await;
+        let (asked, open) = (Arc::new(std::sync::Mutex::new(Vec::new())), Arc::new(AtomicBool::new(true)));
+        {
+            let (asked, open) = (asked.clone(), open.clone());
+            host.set_screens(Arc::new(move |device: &str, place: &str| {
+                asked.lock().unwrap().push((device.to_string(), place.to_string()));
+                open.load(Ordering::SeqCst)
+            }));
+        }
+        let shown = heard(&router, "покажи радио станции").await.unwrap();
+        assert_eq!(shown.speech.as_deref(), Some("Открываю."));
+        assert_eq!(asked.lock().unwrap().last().unwrap(), &("kitchen".into(), "app:radio/станции/x-01".into()));
+        // Nothing to show it on: the app's own words for that, else the gateway's.
+        open.store(false, Ordering::SeqCst);
+        let closed = heard(&router, "покажи радио станции").await.unwrap();
+        assert_eq!(closed.speech.as_deref(), Some("Откройте DuoWave."));
+        let silent = heard(&router, "покажи радио молча").await.unwrap();
+        assert_eq!(asked.lock().unwrap().last().unwrap().1, "app:radio");
+        assert_eq!(silent.speech.as_deref(), Some(crate::talk::pack::of("ru").chat.say.no_panel));
+    }
+
     /// `add`: into the queue of what plays, after it; with nothing of ours playing it plays now.
     #[tokio::test]
     async fn adds_to_the_queue_of_what_plays_or_plays_it_when_nothing_does() {
@@ -761,6 +872,32 @@ mod tests {
         let queue: Vec<String> =
             player.current("kitchen").unwrap().1.queue.iter().map(|item| item.id.clone()).collect();
         assert_eq!(queue, ["radio/rock", "radio/blues"]);
+    }
+
+    /// At a speaker every phrase after an app's question comes here: a yes and a no go to the app's function, its own
+    /// words for a yes among them; any other phrase lets the question go, and that is said in the talk's language.
+    #[tokio::test]
+    async fn at_a_speaker_a_yes_or_a_no_answers_an_apps_question_and_anything_else_lets_it_go() {
+        let (router, host, _dir, player) = router().await;
+        let skill = PluginSkill::new(Arc::downgrade(&host), Arc::downgrade(&router), player);
+        let next = Intent::new(CapabilityName::Plugins, "continue");
+        let said = async |language: &str, text: &str| {
+            let mut context = ExecutionContext::new("kitchen", Utc::now());
+            (context.text, context.language) = (text.into(), language.into());
+            skill.execute(&next, &context).await.unwrap().speech.unwrap()
+        };
+        for (language, text, answer) in [
+            ("ru", "да", "yes: да"),
+            ("ru", "Отправляй!", "yes: Отправляй!"),
+            ("ru", "нет, не надо", "no: нет, не надо"),
+            ("ru", "какая завтра погода", "Хорошо, не буду."),
+            ("en", "what is the weather", "All right, I won't."),
+        ] {
+            skill.asks("kitchen", "radio", "asked", vec!["отправляй".into()], CapabilityName::Plugins);
+            assert_eq!(said(language, text).await, answer);
+            // Answered or let go, the question is over.
+            assert!(!said(language, "да").await.starts_with("yes"), "{text}");
+        }
     }
 
     /// The household's music as the gateway's services give it: two files of content/music.
@@ -1075,6 +1212,14 @@ mod tests {
         export function wrong() {
             return { say: "Долго думать", continue: { handler: "answer", timeout: { seconds: 500, handler: "timeUp" } } };
         }
+        export function letters({ request }) {
+            return {
+                say: `Пароль семь, ${request.aloud}`,
+                private: request.text.includes("home") ? "home" : true,
+                model: { prompt: "Пароль семь" },
+                continue: { handler: "letters", timeout: { seconds: 5, say: "Пароль девять" } },
+            };
+        }
     "#;
 
     /// What the station said by the timer, and for how long the conversation went on after it.
@@ -1134,6 +1279,10 @@ mod tests {
     impl Quiz {
         /// The person's phrase with the wake word.
         async fn say(&self, text: &str) -> Outcome {
+            self.say_as(text, |_| {}).await
+        }
+
+        async fn say_as(&self, text: &str, with: impl FnOnce(&mut ExecutionContext)) -> Outcome {
             let input = RouteInput {
                 text: text.into(),
                 device_tag: "kitchen".into(),
@@ -1147,6 +1296,7 @@ mod tests {
             };
             let mut context = ExecutionContext::new("kitchen", Utc::now());
             context.text = text.into();
+            with(&mut context);
             skill.execute(&intent, &context).await.unwrap()
         }
 
@@ -1171,7 +1321,8 @@ mod tests {
             "contributes": { "intents": [
                 { "phrases": ["викторина"], "handler": "start" },
                 { "phrases": ["быстрый вопрос"], "handler": "ready" },
-                { "phrases": ["долгий вопрос"], "handler": "wrong" }
+                { "phrases": ["долгий вопрос"], "handler": "wrong" },
+                { "phrases": ["прочитай письма", "read the letters at home"], "handler": "letters" }
             ] }
         });
         write_package(&dir.path().join("packages"), &manifest, Some(QUIZ));
@@ -1282,6 +1433,40 @@ mod tests {
             "{:?}",
             quiz.host.journal("quiz").iter().map(|line| line.message.clone()).collect::<Vec<_>>()
         );
+    }
+
+    /// `private`: the words are said, the line in the phrase's language stands for them, no model gets them, and the
+    /// ready phrase of their turn timer is private too.
+    #[tokio::test]
+    async fn private_words_come_with_their_line_and_go_to_no_model() {
+        let quiz = quiz().await;
+        let letters = quiz.say_as("прочитай письма", |context| context.language = "ru".into()).await;
+        assert_eq!(letters.speech.as_deref(), Some("Пароль семь, true"));
+        let line = "Ответ приложения «Викторина» личный, он нигде не сохранён.";
+        assert_eq!(letters.private, Some(Private { instead: line.into(), home: false }));
+        assert!(letters.phrases.is_none(), "no model says them");
+        let journal: Vec<String> = quiz.host.journal("quiz").iter().map(|line| line.message.clone()).collect();
+        assert!(journal.iter().any(|line| line.contains("private")), "{journal:?}");
+        assert!(!journal.iter().any(|line| line.contains("Пароль")), "{journal:?}");
+
+        let turn = quiz.skill.going().get("kitchen").unwrap().turn.as_ref().unwrap().id;
+        let mut late = Intent::new(CapabilityName::Plugins, "timeout");
+        late.params.insert("turn".into(), json!(turn));
+        let late = quiz.skill.execute(&late, &ExecutionContext::new("kitchen", Utc::now())).await.unwrap();
+        assert_eq!((late.speech.as_deref(), late.private), (Some("Пароль девять"), letters.private));
+
+        // Typed: nobody hears the answer, and the app is told so. In English, for a voice of the home alone.
+        let typed = quiz
+            .say_as("read the letters at home", |context| {
+                context.language = "en".into();
+                context.aloud = false;
+            })
+            .await;
+        assert_eq!(typed.speech.as_deref(), Some("Пароль семь, false"));
+        let private = typed.private.unwrap();
+        assert!(private.home && private.instead.starts_with("The answer of Викторина is private"), "{private:?}");
+        // An answer without the mark has none.
+        assert_eq!(quiz.say("викторина").await.private, None);
     }
 
     #[tokio::test]

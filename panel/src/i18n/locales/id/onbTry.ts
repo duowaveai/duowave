@@ -9,7 +9,7 @@ const id: PartialTranslation<typeof ru> = {
     count: (n: number, total: number) => `${n} dari ${total}`,
     wake: { station: 'kata untuk speaker', computer: 'Deevi' },
     readyTitle: 'Belum semuanya siap',
-    setupInstalling: (title: string, done: number, total: number) => `${title} masih dipasang: ${done} dari ${total} selesai.`,
+    setupGoing: (title: string, percent: number) => `${title} masih dipasang, ${percent}% selesai.`,
     setupWakeMeanwhile: (wake: string) => `Sementara itu, ucapkan “${wake}”.`,
     setupWordWaits: (word: string) => `Kata “${word}” baru berfungsi setelah Anda memilih Berpikir: kata itu hanya terdengar di mode “Speaker + AI Anda”.`,
     setupNoThinking: (name: string) => `Karakter “${name}” sudah dipilih, tapi untuk sementara speaker yang menjawab. Ia baru berbicara setelah Anda memilih Berpikir.`,

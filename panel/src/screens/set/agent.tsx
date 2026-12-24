@@ -1,9 +1,10 @@
 // «Агент» (docs/plans/one-interface.md, stage 7; board `SetAgent`): the built-in agent («Агент», Hermes in its own Linux
-// machine on a Mac; docs/plans/own-agent/home-agent.md) and an own agent connected by address and key. The state card
+// machine; docs/plans/own-agent/home-agent.md, agent-on-windows-linux.md) and an own agent connected by address and key. The state card
 // on top turns it on and off and says where it is; «Повторить» after three failures; «Удалить агента» asks twice (the
 // machine, then its notes). What it may do is a choice where the gateway has the rights (stage 10, item 3), else facts
 // (the owner's answer 3); the machine's RAM, disk, what it opened and its log show where the gateway gives them (item 2).
-// On Windows and Linux, and with an older gateway, the page offers to connect an own agent. «Какая машина» — Hermes or the
+// A computer that lacks something for the machine shows its steps first (`setup`: WSL on Windows, the right to KVM on
+// Linux); where there is none, and with an older gateway, the page offers to connect an own agent. «Какая машина» — Hermes or the
 // light agent (docs/plans/own-agent/light-box-build.md, stage 6) — sits above «Его компьютер».
 
 import type { JSX } from 'preact';
@@ -18,9 +19,9 @@ import { usePanel } from '../../shell/context';
 import { ask } from '../../ui/confirm';
 import { MoreMenu, type SheetMenuItem } from '../../ui/sheet';
 import { AgentConnectSheet, ownAgentLine, ownAgentNeeds, useAgentLinks, useOwnAgent } from '../agent-connect';
-import { AgentLinkWindow, ConnectionTile, Problem } from '../connectors';
+import { AgentLinkWindow, ConnectionTile, CopyBlock, Problem } from '../connectors';
 import { HowExample } from '../how-example';
-import { connectedApart, ownAgentMoving, ownAgentPercent, ownAgentShown } from '../own-agent-model';
+import { connectedApart, ownAgentMoving, ownAgentPercent, ownAgentPlace, ownAgentShown } from '../own-agent-model';
 import { useWorkSystems } from '../work-folders';
 import { BoxesSection, MachineRows, RightsSection, useAgentMachine, useAgentRights } from './agent-machine';
 import { SkillsSection } from './agent-skills';
@@ -45,7 +46,7 @@ const house = () => icon(<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 
 /** The state in words for the card: tone and text. */
 function chipOf(status: OwnAgentStatus): { tone: Tone; text: string } {
     const t = tr.setAgent;
-    if (!status.supported) return { tone: 'off', text: t.notHere };
+    if (!status.supported) return { tone: 'off', text: status.setup?.length ? t.setupChip : t.notHere };
     if (status.phase === 'failed') return { tone: 'danger', text: t.failed };
     if (status.phase === 'running' && status.on) return { tone: 'ok', text: ownAgentLine(status) };
     if (ownAgentMoving(status)) return { tone: 'run', text: ownAgentLine(status) };
@@ -134,6 +135,8 @@ export function AgentPage() {
     };
 
     const here = !!status?.supported;
+    const steps = status?.setup ?? [];
+    const place = status && here ? ownAgentPlace(status) : null;
     const shown = status ? ownAgentShown(status) : false;
     const failed = status?.phase === 'failed';
     const working = status?.phase === 'running' && status.on;
@@ -179,9 +182,12 @@ export function AgentPage() {
         : read.gone
           ? t.ownOnly
           : status && !here
-            ? (status.whyNot ?? t.notHereNote)
-            : here
-              ? own.inVm
+            ? // The steps below say it themselves.
+              steps.length > 0
+                ? null
+                : (status.whyNot ?? t.notHereNote)
+            : place
+              ? own[place]
               : null;
     const needs = status && here && !shown ? ownAgentNeeds(status) : null;
 
@@ -213,6 +219,30 @@ export function AgentPage() {
                 {note && <p class="k-set-agent-note">{note}</p>}
                 {needs && <p class="k-set-agent-note">{needs}</p>}
             </div>
+            {mayManage && steps.length > 0 && (
+                <Section title={t.setupTitle} group>
+                    {steps.map((step) => (
+                        <Row
+                            key={step.id}
+                            title={step.text}
+                            sub={step.command && <CopyBlock text={step.command} label={t.setupCommand} rows={1} />}
+                            end={
+                                step.button && mayLink ? (
+                                    <Button
+                                        kind="dark"
+                                        busy={step.running || busy === step.id}
+                                        disabled={waiting || steps.some((other) => other.running)}
+                                        onClick={() => void act(step.id, () => api.ownAgentSetup(step.id))}
+                                    >
+                                        {step.running ? t.setupRunning : step.button}
+                                    </Button>
+                                ) : undefined
+                            }
+                            top
+                        />
+                    ))}
+                </Section>
+            )}
             <HowExample kind="agent" />
             <Problem text={error} />
             {/* Variant А (docs/plans/simpler-hub.md, decision 18): under the agent's card the simple agent, which is

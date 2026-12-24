@@ -9,7 +9,7 @@ const pt: PartialTranslation<typeof ru> = {
     count: (n: number, total: number) => `${n} de ${total}`,
     wake: { station: 'a palavra do alto-falante', computer: 'Deevi' },
     readyTitle: 'Ainda não está tudo pronto',
-    setupInstalling: (title: string, done: number, total: number) => `${title} ainda está sendo instalado: ${done} de ${total} prontos.`,
+    setupGoing: (title: string, percent: number) => `A instalação de ${title} continua, já está em ${percent}%.`,
     setupWakeMeanwhile: (wake: string) => `Enquanto isso, diga “${wake}”.`,
     setupWordWaits: (word: string) => `A palavra “${word}” começa a funcionar quando você escolher o Modo de raciocínio: ela só é ouvida no modo “Alto-falante + sua IA”.`,
     setupNoThinking: (name: string) => `O personagem “${name}” está escolhido, mas por enquanto quem responde é o alto-falante. Ele fala quando você escolher o Modo de raciocínio.`,

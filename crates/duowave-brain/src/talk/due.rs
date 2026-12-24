@@ -212,6 +212,12 @@ impl TalkLayer {
             return;
         }
         tracing::info!(target: "talk", "work {id}: its time came, it starts");
+        // Another run of its task goes: from now on it waits for that one's end, not for a time.
+        if self.run_before(&work).is_some() {
+            let waits = self.works.update(id, |work| work.due_at = None).unwrap_or(work);
+            self.enqueue(&waits, None);
+            return;
+        }
         if let Err(refusal) = self.launch(work) {
             tracing::warn!(target: "talk", "work {id} could not start at its time: {refusal:?}");
         }

@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { api, can, fetchBusPreview, fetchPluginFile } from '../api';
 import { usePluginVersion } from '../plugins/versions';
+import { onAppWord } from '../plugins/words';
 import { useApi, useLive, useSettings, useStation } from '../sdk';
 import { channelOf } from '../sdk/midi';
 import { cancelTask, tasksOf, watchTasks } from '../tasks/state';
@@ -16,17 +17,19 @@ import { appAddress, mediaUrl, modelBytes } from './media';
 import { MediaClosed, openMedia } from '../media/viewer';
 import { askRightsForApp, recordForApp, rightsOfApp, shareFromApp } from './share';
 import type { PanelPlugin } from '../shell/registry';
-import type { SectionDef } from '../shell/sections';
+import { PageWaits } from '../shell/page-waits';
+import { addressOf, appTitle, isPageOf, type SectionDef } from '../shell/sections';
 import type { SlotContribution } from '../shell/slot';
 import { useTheme } from '../shell/theme';
 import { usePanel } from '../shell/context';
+import { openPlacesOf } from '../shell/places-open';
 import { ask } from '../ui/confirm';
 import { IconPackage } from '../icons';
 import { icons } from '../sdk';
 import { FramePart, FrameShape, FrameState, FromFrame, ToFrame, ours } from './protocol';
 import { useWidgetSize, WidgetProblem, WidgetSkeleton } from '../ui/widget';
 import { tileSize, tileSizes } from '../mcp-view/app-window-model';
-import { language, tr, useLanguage } from '../i18n';
+import { language, offeredLanguage, tr, useLanguage } from '../i18n';
 
 /** Страница окошка — пульта же, не через проход: её код один на всех. */
 const FRAME_PAGE = '/panel/frame.html';
@@ -105,6 +108,7 @@ function useFrameState(id: string, draft: boolean): FrameState {
     const locale = useLanguage();
     return {
         locale,
+        pack: offeredLanguage(locale),
         app: id,
         version,
         settings,
@@ -118,7 +122,8 @@ function useFrameState(id: string, draft: boolean): FrameState {
 
 /**
  * Окошко приложения в пульте: его раздел или вклад в слот, нарисованный его кодом в изолированном фрейме. `call` — как
- * звать его функции (у черновика — песочница мастерской).
+ * звать его функции (у черновика — песочница мастерской). `fill` — a page of the whole place: the frame is as tall as
+ * what it stands in and scrolls inside.
  */
 export function AppFrame({
     id,
@@ -128,6 +133,7 @@ export function AppFrame({
     draft = false,
     call,
     minHeight = 48,
+    fill = false,
 }: {
     id: string;
     module: string;
@@ -136,6 +142,7 @@ export function AppFrame({
     draft?: boolean;
     call?: (fn: string, input: unknown) => Promise<unknown>;
     minHeight?: number;
+    fill?: boolean;
 }) {
     const box = useRef<HTMLDivElement>(null);
     const frameRef = useRef<HTMLIFrameElement | null>(null);
@@ -144,6 +151,7 @@ export function AppFrame({
     // On the desk's grid (docs/plans/desk-widgets.md, stage 3): the box is the cells', a skeleton stands in it until
     // the tile has drawn, and an error stays inside it with «Повторить».
     const size = useWidgetSize();
+    const boxed = !!size || fill;
     const [ready, setReady] = useState(false);
     const [opened, setOpened] = useState(0);
     const [measured, setMeasured] = useState<{ width: number; height: number } | null>(null);
@@ -164,9 +172,17 @@ export function AppFrame({
         return () => watch.disconnect();
     }, [size]);
     const panel = usePanel();
+    const panelRef = useRef(panel);
+    panelRef.current = panel;
     const own = useApi(id);
-    const plainState = useFrameState(id, draft);
-    const state: FrameState = size && measured ? { ...plainState, box: { size, ...measured } } : plainState;
+    // A page is told the address inside it; a draft has none, the address there is the workshop's.
+    const link = part.kind === 'section' && !draft && isPageOf(id, part.id, panel.section) ? panel.link : null;
+    const state: FrameState = {
+        ...useFrameState(id, draft),
+        ...(size && measured ? { box: { size, ...measured } } : {}),
+        ...(fill ? { fill } : {}),
+        ...(part.kind === 'section' ? { place: { tab: link?.tab || null, item: link?.item || null } } : {}),
+    };
     const stateRef = useRef(state);
     stateRef.current = state;
     const callRef = useRef(call ?? ((fn: string, input: unknown) => own.call(fn, input)));
@@ -176,7 +192,7 @@ export function AppFrame({
         setReady(false);
         setFailed(null);
         const frame = makeFrame(false);
-        frame.title = tr.frame.frameTitle(id);
+        frame.title = tr.frame.frameTitle(appTitle(id));
         frame.style.cssText = `width:100%;border:0;display:block;height:${minHeight}px;background:transparent;color-scheme:inherit`;
         frameRef.current = frame;
         box.current?.appendChild(frame);
@@ -281,15 +297,27 @@ export function AppFrame({
                     answer(
                         message.seq,
                         ask({
-                            title: tr.frame.asks(id, String(message.options?.title ?? '').slice(0, 120)),
+                            title: tr.frame.asks(appTitle(id), String(message.options?.title ?? '').slice(0, 120)),
                             text: message.options?.text ? String(message.options.text).slice(0, 600) : undefined,
                             ok: message.options?.ok ? String(message.options.ok).slice(0, 40) : undefined,
                             danger: !!message.options?.danger,
                         }),
                     );
                     break;
-                case 'duowave:go':
-                    panel.go(String(message.section), message.tab ? String(message.tab) : undefined, message.item ? String(message.item) : undefined);
+                case 'duowave:go': {
+                    const now = panelRef.current;
+                    const to = addressOf(id, String(message.section));
+                    const tab = message.tab ? String(message.tab) : undefined;
+                    const item = message.item ? String(message.item) : undefined;
+                    // `replace`: a change that is no place of its own (a filter) takes the step of the history it is at.
+                    // Only on the page open now: to leave it is always a step, and what is not saved is asked about.
+                    if (message.replace && isPageOf(id, String(message.section), now.section)) now.openItem(to, tab ?? '', item ?? null, {}, true);
+                    else now.go(to, tab, item);
+                    break;
+                }
+                case 'duowave:places':
+                    // A draft stands in no menu yet.
+                    if (!draft) openPlacesOf(id);
                     break;
                 case 'duowave:tasks':
                     // У черновика на примере задач нет: долгую работу ведёт только поставленное приложение.
@@ -331,8 +359,11 @@ export function AppFrame({
             }
         };
         window.addEventListener('message', onMessage);
+        // A word of the app's own answer to what a person said (plugins/words.ts); a draft answers nobody.
+        const stopWords = draft ? null : onAppWord(id, (word) => started && post(frame, { type: 'duowave:word', word }));
         return () => {
             window.removeEventListener('message', onMessage);
+            stopWords?.();
             stopTasks?.();
             if (midiHeld) {
                 stopWatch?.();
@@ -342,7 +373,7 @@ export function AppFrame({
             frame.remove();
             frameRef.current = null;
         };
-    }, [id, module, styles, JSON.stringify(part), draft, opened, !!size]);
+    }, [id, module, styles, JSON.stringify(part), draft, opened, boxed]);
 
     // Перемены пульта — окошку: тема, настройки, номер перемены его пакета.
     const stateKey = JSON.stringify(state);
@@ -351,19 +382,16 @@ export function AppFrame({
     }, [stateKey]);
 
     useEffect(() => {
-        // In a box the tile fills it and scrolls inside (frame/frame.css, `is-boxed`); else it is as tall as it draws.
-        if (frameRef.current) frameRef.current.style.height = size ? '100%' : `${height}px`;
-    }, [height, size, opened]);
+        // In a box the frame fills it and scrolls inside (frame/frame.css, `is-boxed`, `is-filled`); else it is as tall as
+        // it draws.
+        if (frameRef.current) frameRef.current.style.height = boxed ? '100%' : `${height}px`;
+    }, [height, boxed, opened]);
 
-    if (size)
+    if (boxed)
         return (
             <div class={`app-frame-box is-boxed${ready && !failed ? '' : ' is-waiting'}`}>
                 <div ref={box} class="app-frame-spot" />
-                {!ready && !failed && (
-                    <div class="app-frame-over">
-                        <WidgetSkeleton />
-                    </div>
-                )}
+                {!ready && !failed && <div class="app-frame-over">{size ? <WidgetSkeleton /> : <PageWaits />}</div>}
                 {failed && (
                     <div class="app-frame-over">
                         <WidgetProblem title={tr.frame.tileFailed} reason={failed} retry={() => setOpened((n) => n + 1)} />
@@ -403,16 +431,18 @@ function iconOf(name?: string) {
  * Плагин пульта из того, что окошко рассказало о себе: разделы и вклады — окошки его же кода. `id` — пакет, `key` —
  * имя плагина в реестре.
  */
-export function framedPlugin(key: string, id: string, module: string, styles: string | null | undefined, shape: FrameShape): PanelPlugin {
+export function framedPlugin(key: string, id: string, module: string, styles: string | null | undefined, shape: FrameShape, fill = false): PanelPlugin {
     const sections: SectionDef[] = shape.sections.map((section) => {
-        const Screen: FunctionComponent = () => h(AppFrame, { id, module, styles, part: { kind: 'section', id: section.id }, minHeight: 240 });
+        const Screen: FunctionComponent = () => h(AppFrame, { id, module, styles, part: { kind: 'section', id: section.id }, minHeight: 240, fill });
         return {
             id: section.id,
             title: section.title,
             icon: iconOf(section.icon) as SectionDef['icon'],
+            iconName: section.icon,
             order: section.order ?? 500,
             nav: section.nav,
             permission: section.permission,
+            fill,
             Screen,
         };
     });
@@ -446,6 +476,7 @@ export function framedPlugin(key: string, id: string, module: string, styles: st
 export function probeState(id: string, settings: Record<string, unknown>): FrameState {
     return {
         locale: language(),
+        pack: offeredLanguage(language()),
         app: id,
         version: 0,
         settings,

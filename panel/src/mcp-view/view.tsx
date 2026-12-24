@@ -90,12 +90,15 @@ const media = (query: string): boolean => typeof matchMedia === 'function' && ma
 /** What a window is told about its host: theme and palette, language, time zone, its size and modes. */
 export function hostContext({
     mode,
+    only,
     dark,
     language,
     fullHeight,
     toolInfo,
 }: {
     mode: Mode;
+    /** It stands in this mode only: an app's page of the whole place. */
+    only?: boolean;
     dark: boolean;
     language: string;
     fullHeight: number;
@@ -106,7 +109,7 @@ export function hostContext({
         theme: dark ? 'dark' : 'light',
         styles: { variables: stylesNow() },
         displayMode: mode,
-        availableDisplayModes: ['inline', 'fullscreen'],
+        availableDisplayModes: only ? [mode] : ['inline', 'fullscreen'],
         containerDimensions: mode === 'fullscreen' && fullHeight > 0 ? { height: fullHeight } : { maxHeight: MAX_INLINE },
         locale: language,
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,

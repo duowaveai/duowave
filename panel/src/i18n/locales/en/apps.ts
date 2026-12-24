@@ -77,7 +77,6 @@ const en: Translation<typeof ru> = {
     agentTitle: 'How to install the agent',
     catalogChecked: 'Checking the catalog',
     settingsAbout: 'Where the catalog takes apps, characters and themes from.',
-    turnOffRow: (title: string) => `Turn off «${title}»`,
     removeRow: (title: string) => `Remove «${title}»`,
 };
 

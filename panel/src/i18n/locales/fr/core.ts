@@ -16,6 +16,9 @@ const fr: PartialTranslation<typeof ru> = {
     minutesAgo: (n: number) => `il y a ${n} min`,
     yesterdayAt: (time: string) => `hier ${time}`,
     fromYesterday: (time: string) => `${time} hier`,
+    todayAt: (time: string) => `aujourd’hui à ${time}`,
+    tomorrowAt: (time: string) => `demain à ${time}`,
+    dayAt: (day: string, time: string) => `${day} à ${time}`,
 
     // via.ts
     saveLabel: 'Enregistrer',

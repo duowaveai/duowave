@@ -14,9 +14,6 @@ export default {
     },
     waitingWord: (n: number) => `${waits(n)} вас`,
     runningWords: (n: number) => `${n} ${runs(n)}`,
-    // Чип под именем (docs/plans/landing-chat-tasks.md, §9): шаг одной работы, нажатие ведёт к ней в чат.
-    stepGo: (step: string) => `Идёт: ${step} Показать в чате`,
-    waitingGo: (n: number) => `${things(n)} ${waits(n)} вас. Показать в чате`,
     backTo: (label: string) => `Назад: ${label}`,
     close: 'Закрыть',
     more: 'Ещё',

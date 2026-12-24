@@ -15,3 +15,17 @@ export function withPhrase(answer: string, text: string, written?: string): stri
 export function doneAnswer(answer: string, said?: string, written?: string): string {
     return written || said || answer;
 }
+
+/** The answer with the line that stands for its private words, once: the words themselves are not shown. */
+export function withInstead(answer: string, instead: string): string {
+    return answer.endsWith(instead) ? answer : withPhrase(answer, instead);
+}
+
+/** The answer as the strip shows it: its phrases, and one line in place of all that is only said (`private`). */
+export function shownOf(phrases: { text: string; private?: unknown }[], instead?: string): string {
+    const first = phrases.findIndex((phrase) => phrase.private);
+    return phrases
+        .map((phrase, at) => (phrase.private ? (at === first ? instead : undefined) : phrase.text))
+        .filter(Boolean)
+        .join(' ');
+}

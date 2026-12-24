@@ -146,9 +146,18 @@ events! {
     }
     /// A plugin wrote or removed its data (`host.kv`): the panel's widgets of the package read theirs again — a list
     /// filled by voice shows at once. At most once a second per package, the last write of a burst told too
-    /// (src/plugins/host_api.rs). No keys, no values.
+    /// (src/plugins/host_api.rs). No keys, no values. `badge`: the count on its row in the panel's menu changed too
+    /// (docs/plans/app-places.md), whose and how many is not said.
     PackageDataChanged = "packages.data" {
         package: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")] badge: bool,
+    }
+    /// An app's answer to a person's words has a word for its own open windows (`tell`,
+    /// crates/duowave-apps/src/plugins/page.rs): «пауза» said aloud reaches the film on the screen. `word` is a name the
+    /// app made up, never what the person said.
+    PackageWord = "packages.word" {
+        package: String,
+        word: String,
     }
     /// The MIDI keyboards plugged into this computer changed (src/midi): their names only — never a note.
     MidiDevices = "midi.devices" {
@@ -214,6 +223,12 @@ events! {
         device: String,
         change: String,
     }
+    /// A run did a step or does something else now (crates/duowave-brain/src/talk/path.rs): only its path is read again,
+    /// `GET /api/v1/talk/works/{work}/path`. A name of its own: at `work.changed` the panel and the phones read the
+    /// chat, the tasks and «Сейчас» again, and a run acts every second. Never what the step was.
+    WorkPath = "work.path" {
+        work: String,
+    }
     /// The clients' feed «Сейчас» changed (src/client, docs/plans/mobile-app.md, «Протокол клиента»): the panel and the
     /// phone read `GET /api/v1/client/now` again. `why` names the source (`work`). Never what changed in it.
     ClientNow = "client.now" {
@@ -231,13 +246,15 @@ events! {
     }
     /// A place of the panel was asked for by voice (src/talk/chat.rs): «открой проекты» heard by the computer's own
     /// ear or a station. The open panels go there: `chat`, `projects` or `desk`; a phone's panel stays, its own voice
-    /// is matched by the panel itself. `device` — where it was said.
+    /// is matched by the panel itself. An app's page is `app:<package>[/<tab>[/<item>]]`: its answer asked for it
+    /// (crates/duowave-apps/src/plugins/page.rs). `device` — where it was said.
     TalkPlace = "talk.place" {
         place: String,
         device: String,
     }
-    /// A project's desk was written (gateway/src/panel/desk.rs): the panels showing it read it again. Never the
-    /// layout. `desk` — the desk's key (`project:<thread>`), `at` — when it was kept, empty when it was taken away.
+    /// A desk was written (gateway/src/panel/desk.rs): the panels and the phones showing it read it again. Never the
+    /// layout, never whose. `desk` — the desk's key (`gateway`, `helper`, `project:<thread>`), `at` — when it was kept,
+    /// empty when it was taken away.
     DeskChanged = "desk.changed" {
         desk: String,
         at: String,

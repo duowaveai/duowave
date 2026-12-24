@@ -742,9 +742,9 @@ impl TalkLayer {
         for (at, one) in chain.iter().enumerate() {
             let words_again = brief_of_person(&one.brief).trim();
             if at > 0 && one.again && one.from_work.is_none() && !resumed(words_again) {
-                added.push((one.started_at, words_again.to_string()));
+                added.push((one.started_at, one.origin.told(words_again)));
             }
-            added.extend(one.notes.iter().map(|note| (note.at, note.text.clone())));
+            added.extend(one.notes.iter().map(|note| (note.at, note.told())));
         }
         added.retain(|(_, text)| !text.trim().is_empty());
         added.sort_by_key(|(at, _)| *at);
@@ -836,7 +836,7 @@ impl TalkLayer {
         Brief {
             lang,
             marker,
-            task,
+            task: root.origin.told(&task),
             added,
             files,
             steps,
@@ -929,7 +929,8 @@ impl TalkLayer {
         let brief = self.brief_of(&work, &folder).await;
         let task = brief.task().to_string();
         let carry = Carry::new(brief, work.course.clone(), work.id.clone());
-        // The left work stops first: one work in folders goes at a time, the new one waits for it in the queue.
+        // The left work stops first: one work in folders goes at a time, the new one waits for it in the queue. One its
+        // system does not let go of is not handed over: two would change the same files.
         if work.going() {
             let label = format!("{}{}", pack.work.label, work.id);
             self.act(&origin, "stop", Some(&label)).await?;
@@ -1038,7 +1039,7 @@ impl TalkLayer {
             note.push(fill(words.resume_since, &[("ago", &pack.work.say.duration(ago))]));
         }
         for added in work.notes.iter().filter(|added| added.read_at.is_none()) {
-            note.push(fill(words.resume_added, &[("text", added.text.trim())]));
+            note.push(fill(words.resume_added, &[("text", added.told().trim())]));
         }
         note.join(" ")
     }

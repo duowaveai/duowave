@@ -28,6 +28,7 @@
     "come_back": "Ich komme {when} darauf zurück.",
     "watching": "Ich behalte es im Auge. Die erste Prüfung ist {when}.",
     "every": "Ich mache das regelmäßig. Das erste Mal ist {when}.",
+    "changed": "Geändert. Das nächste Mal ist {when}.",
     "cancelled": "Abgebrochen."
   },
   "tools": {

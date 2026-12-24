@@ -29,8 +29,6 @@ const en: Translation<typeof ru> = {
     connecting: 'Connecting',
     connect: 'Connect',
 
-    aboutProgramMac: 'A program on this Mac',
-    aboutServerInternet: 'A server on the internet',
     aboutServerAddress: 'A server at an address',
     aboutBuiltIn: 'Runs inside DuoWave',
     haAddress: 'Home Assistant address',
@@ -42,7 +40,6 @@ const en: Translation<typeof ru> = {
     modelNoteField: 'Hint for the model: why this server is in the home',
     secretsNote: 'Keys are stored encrypted. You turn on the tools that change data yourself.',
     ownKey: 'Your own key',
-    ownKeyClose: 'Without your own key',
     ownKeyOnly: 'This service lets in only registered apps.',
     ownKeyAbout: 'Make an app in your account at the service and paste its details here.',
     ownKeyWhere: 'Where to make the app',

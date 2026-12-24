@@ -291,23 +291,12 @@ fn viewer(caller: &Caller) -> Result<&Principal, ApiError> {
 /// a paired phone over its line, the relay while «Внешний пульт» is on, anyone while PANEL_REMOTE is).
 pub async fn view_page(Uses(mcp): Uses<Arc<McpService>>, caller: Caller, Path(id): Path<String>) -> Response {
     let served = if caller.outside_door().is_err() { None } else { mcp.view_page(&id) };
-    let Some((page, policy)) = served else {
+    let Some((page, fence)) = served else {
         let mut gone = (StatusCode::NOT_FOUND, crate::tr!(services::window_is_already)).into_response();
         gone.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"));
         return gone;
     };
-    let mut response = page.into_response();
-    let headers = response.headers_mut();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    match HeaderValue::from_str(&policy) {
-        Ok(policy) => {
-            headers.insert(header::CONTENT_SECURITY_POLICY, policy);
-        }
-        // A policy that cannot be a header is no page at all.
-        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    }
-    response
+    fence.page(page)
 }
 
 /// `GET /api/v1/mcp/views/{id}` → the view: `{id, alive, server, serverId, tool, toolTitle, toolInfo, arguments,

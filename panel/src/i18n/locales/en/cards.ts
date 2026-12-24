@@ -27,9 +27,9 @@ const en: Translation<typeof ru> = {
     open: 'Open',
     saveToDocuments: 'Save to “Documents”',
     fileOpened: 'Opened',
+    fileShown: 'Shown in its folder',
     fileSaved: (name: string) => `Saved to “Documents” as “${name}”`,
     fileGone: 'The file is gone',
-    fileOpensHere: 'This file opens on the computer DuoWave runs on.',
     fileKinds: {
         pdf: 'PDF',
         table: 'spreadsheet',

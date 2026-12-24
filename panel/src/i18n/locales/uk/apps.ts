@@ -77,7 +77,6 @@ const uk: PartialTranslation<typeof ru> = {
     agentTitle: 'Як встановити агента',
     catalogChecked: 'Перевірка каталогу',
     settingsAbout: 'Звідки каталог бере додатки, персонажів і теми.',
-    turnOffRow: (title: string) => `Вимкнути «${title}»`,
     removeRow: (title: string) => `Видалити «${title}»`,
 };
 

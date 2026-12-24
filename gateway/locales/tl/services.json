@@ -1,5 +1,8 @@
 {
   "apps_host_api": "Host API ng mga App — mula lang sa computer na ito",
+  "app_is_not_personal": "Sinasabi lang kung sino ang nasa Home sa App na may kani-kaniyang laman ang bawat tao: personal sa manifest nito.",
+  "private_needs_home_voice": "Boses lang ng Home ang nagbabasa ng pribado nang malakas, at hindi pa ito handa ngayon.",
+  "private_not_aloud": "Pribado ang sagot at maririnig lang, at naka-off ngayon ang pagsagot nang malakas.",
   "no_such_app": "walang ganyang App: mali ang token",
   "value_is_json": "JSON ang value",
   "task_title_started": "sinimulan ang task na “{title}”",
@@ -1041,5 +1044,6 @@
   "linux_firewall_none": "Walang firewall na sumasara sa computer na ito, walang bubuksan.",
   "linux_firewall_declined": "Nasara ang window ng password. Hindi nagbago ang firewall.",
   "linux_firewall_failed": "Hindi tinanggap ng firewall ang rule: {said}",
-  "linux_firewall_no_pkexec": "Hindi nagbukas ang window ng password (pkexec): {error}"
+  "linux_firewall_no_pkexec": "Hindi nagbukas ang window ng password (pkexec): {error}",
+  "window_not_again": "Hindi mare-refresh ang window na ito: naka-off ang tool nito, may bayad, o nagbabago ng data."
 }

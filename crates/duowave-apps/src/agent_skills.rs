@@ -69,6 +69,18 @@ impl Origin {
     }
 }
 
+/// What a skill makes of an answer (docs/plans/task-threads.md, section 16): a page, a table, a PDF, a widget, a window.
+/// Only the build's skills are one: their line goes into the note of every task.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct Answer {
+    /// `metadata.answer`: the screens name it in the person's language by this word.
+    pub kind: String,
+    /// `metadata.when`: what makes it the right one, for the agent.
+    #[serde(skip)]
+    pub when: String,
+}
+
 /// A skill as the lists show it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SkillInfo {
@@ -85,6 +97,9 @@ pub struct SkillInfo {
     /// The set that brought it (docs/plans/connections.md, §4): it goes with the set.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub set: Option<String>,
+    /// It is a kind of answer: on, the agent takes it by itself; off, only when it is asked for by name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answer: Option<Answer>,
 }
 
 /// A connection of the home, by its category (docs/plans/connections.md, §4 «~~»): a skill of a set that says
@@ -137,6 +152,32 @@ const BUILTIN: &[Builtin] = &[
         name: "duowave-cards",
         description: None,
         files: &[(SKILL_MD, include_str!("../../../skills/duowave-cards/SKILL.md"))],
+    },
+    // The kinds of answers (`Answer`), in the order the task's note and the screens name them.
+    Builtin {
+        name: "duowave-pages",
+        description: None,
+        files: &[(SKILL_MD, include_str!("../../../skills/duowave-pages/SKILL.md"))],
+    },
+    Builtin {
+        name: "duowave-tables",
+        description: None,
+        files: &[(SKILL_MD, include_str!("../../../skills/duowave-tables/SKILL.md"))],
+    },
+    Builtin {
+        name: "duowave-pdf",
+        description: None,
+        files: &[(SKILL_MD, include_str!("../../../skills/duowave-pdf/SKILL.md"))],
+    },
+    Builtin {
+        name: "duowave-widgets",
+        description: None,
+        files: &[(SKILL_MD, include_str!("../../../skills/duowave-widgets/SKILL.md"))],
+    },
+    Builtin {
+        name: "duowave-windows",
+        description: None,
+        files: &[(SKILL_MD, include_str!("../../../skills/duowave-windows/SKILL.md"))],
     },
     // The Workshop's skill and its references, as files of it (docs/plugins/).
     Builtin {
@@ -445,6 +486,7 @@ impl SkillStore {
         for builtin in BUILTIN {
             let fields = front_matter(builtin.files[0].1);
             let description = builtin.description.map(str::to_string).or_else(|| fields.get("description").cloned());
+            let answer = fields.get("metadata.answer").zip(fields.get("metadata.when"));
             all.push(SkillInfo {
                 name: builtin.name.to_string(),
                 description: description.unwrap_or_default(),
@@ -453,6 +495,7 @@ impl SkillStore {
                 made: None,
                 on: !off.iter().any(|name| name == builtin.name),
                 set: None,
+                answer: answer.map(|(kind, when)| Answer { kind: kind.clone(), when: when.clone() }),
             });
         }
         if let Some(files) = self.recipes_files() {
@@ -465,6 +508,7 @@ impl SkillStore {
                 made: None,
                 on: !off.iter().any(|name| name == RECIPES),
                 set: None,
+                answer: None,
             });
         }
         let catalog = self.catalog_skills();
@@ -478,6 +522,7 @@ impl SkillStore {
                 made: None,
                 on: !off.contains(name),
                 set: set_of(folder),
+                answer: None,
             });
         }
         for (name, folder) in self.on_disk() {
@@ -498,9 +543,17 @@ impl SkillStore {
                 made: fields.get("metadata.made").cloned(),
                 on: !off.contains(&name),
                 set: None,
+                answer: None,
                 name,
             });
         }
+        all
+    }
+
+    /// The kinds of answers, the switched off ones too: what the note of a task is written by.
+    pub fn answers(&self) -> Vec<SkillInfo> {
+        let mut all = self.all();
+        all.retain(|skill| skill.answer.is_some());
         all
     }
 
@@ -531,6 +584,7 @@ impl SkillStore {
                     made: fields.get("metadata.made").cloned(),
                     on: false,
                     set: None,
+                    answer: None,
                     name,
                 })
             })

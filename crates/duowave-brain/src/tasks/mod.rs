@@ -14,6 +14,9 @@
 //!   whether to begin again;
 //! - a task never travels: its table is not in the settings package, a move to another computer leaves it behind.
 //!
+//! What stays for whoever looks back later is in the one log of events: `app.task` as a task begins and as it ends,
+//! in the course of the call it was begun in.
+//!
 //! Who uses it: an app's program through its Host API (`/api/v1/apps/host/tasks…`, apps/host_http.rs), the panel
 //! through `/api/v1/tasks` (routes.rs), an app's window through `useTask` (panel/src/frame).
 
@@ -28,6 +31,7 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use crate::core::events::{EventBus, GatewayEvent};
+use crate::course::{self, How};
 use crate::storage::Db;
 use crate::utils::time::now_ms;
 
@@ -218,6 +222,8 @@ struct Entry {
     told_at: u64,
     /// Its progress changed since the panel was last told, and a word of that is on its way.
     tell_pending: bool,
+    /// The course of the call it was begun in. In memory: a restart ends the task anyway.
+    course: Option<String>,
 }
 
 impl Entry {
@@ -226,7 +232,7 @@ impl Entry {
         if task.state != TaskState::Running {
             cancel.cancel();
         }
-        Entry { task, log, cancel, cancel_asked_at: None, saved_at: now, told_at: 0, tell_pending: false }
+        Entry { task, log, cancel, cancel_asked_at: None, saved_at: now, told_at: 0, tell_pending: false, course: None }
     }
 
     fn note(&mut self, at: u64, percent: Option<u8>, text: &str) {
@@ -285,10 +291,17 @@ pub struct Tasks {
     me: Weak<Tasks>,
     /// The conversations whose calls an app is answering now: a task it starts meanwhile is that conversation's
     /// (docs/plans/long-tools.md, point 4) — its «Готово» is said where the phrase was.
-    calling: Mutex<HashMap<String, Vec<(u64, crate::talk::Origin)>>>,
+    calling: Mutex<HashMap<String, Vec<Call>>>,
     /// Where each task begun in a conversation was asked; in memory — a restart interrupts them anyway.
     origins: Mutex<HashMap<String, crate::talk::Origin>>,
     calls: std::sync::atomic::AtomicU64,
+}
+
+/// A conversation's call an app is answering: where it was said and the course it belongs to.
+struct Call {
+    id: u64,
+    origin: crate::talk::Origin,
+    course: Option<String>,
 }
 
 /// An app answers a conversation's call while this lives (`Tasks::calling`).
@@ -303,7 +316,7 @@ impl Drop for Calling {
         let Some(tasks) = self.tasks.upgrade() else { return };
         let mut calling = tasks.calling.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(calls) = calling.get_mut(&self.app) {
-            calls.retain(|(call, _)| *call != self.call);
+            calls.retain(|call| call.id != self.call);
             if calls.is_empty() {
                 calling.remove(&self.app);
             }
@@ -327,6 +340,7 @@ impl Tasks {
                     if entry.task.state == TaskState::Running {
                         entry.close(TaskState::Interrupted, None, Some(restarted()), now);
                         save(&db, &mut entry, now);
+                        note(&db, &entry, How::Seen);
                         tracing::info!(target: "tasks", "{}: «{}» was cut short by the restart", entry.task.app, entry.task.title);
                     }
                     entries.insert(entry.task.id.clone(), entry);
@@ -372,10 +386,10 @@ impl Tasks {
     /// An app answers a conversation's call (a tool of its, the model's): a task it starts until the guard drops is
     /// that conversation's.
     pub fn calling(&self, app: &str, origin: crate::talk::Origin) -> Calling {
-        let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let id = self.calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut calling = self.calling.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        calling.entry(app.to_string()).or_default().push((call, origin));
-        Calling { tasks: self.me.clone(), app: app.to_string(), call }
+        calling.entry(app.to_string()).or_default().push(Call { id, origin, course: course::current() });
+        Calling { tasks: self.me.clone(), app: app.to_string(), call: id }
     }
 
     /// Where a task was asked for: the conversation whose call began it; None — begun by the app itself.
@@ -398,6 +412,13 @@ impl Tasks {
         }
         let limit = at_once.clamp(1, MAX_AT_ONCE);
         let now = now_ms();
+        // Begun while the app answers a conversation: that conversation's («Готово» there), and in its course.
+        let asked = self
+            .calling
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(app)
+            .and_then(|calls| calls.last().map(|call| (call.origin.clone(), call.course.clone())));
         let task = {
             let mut entries = self.entries();
             let mut running =
@@ -425,18 +446,13 @@ impl Tasks {
             let line = if task.text.is_empty() { task.title.clone() } else { task.text.clone() };
             entry.note(now, task.percent, &line);
             entry.told_at = now;
+            entry.course = asked.as_ref().and_then(|(_, course)| course.clone());
             save(&self.db, &mut entry, now);
+            note(&self.db, &entry, How::Told);
             entries.insert(task.id.clone(), entry);
             task
         };
-        // Begun while the app answers a conversation: that conversation's («Готово» there).
-        let asked = self
-            .calling
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(app)
-            .and_then(|calls| calls.last().map(|(_, origin)| origin.clone()));
-        if let Some(origin) = asked {
+        if let Some((origin, _)) = asked {
             self.origins.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(task.id.clone(), origin);
         }
         self.sweep_at(now);
@@ -554,6 +570,7 @@ impl Tasks {
             }
             entry.close(state, result, error, now);
             save(&self.db, entry, now);
+            note(&self.db, entry, How::Told);
             entry.task.clone()
         };
         self.tell(app, id, state.name());
@@ -642,6 +659,7 @@ impl Tasks {
                 .map(|entry| {
                     entry.close(TaskState::Interrupted, None, Some(cut(why, ERROR)), now);
                     save(&self.db, entry, now);
+                    note(&self.db, entry, How::Seen);
                     entry.task.id.clone()
                 })
                 .collect()
@@ -680,6 +698,7 @@ impl Tasks {
                 if let Some(mut entry) = entries.remove(id) {
                     if entry.task.state == TaskState::Running {
                         entry.close(TaskState::Interrupted, None, Some(forgotten()), now_ms());
+                        note(&self.db, &entry, How::Seen);
                     }
                 }
             }
@@ -719,6 +738,7 @@ impl Tasks {
                 };
                 if closed {
                     save(&self.db, entry, now);
+                    note(&self.db, entry, How::Seen);
                     told.push((entry.task.app.clone(), entry.task.id.clone(), entry.task.state.name()));
                 }
             }
@@ -759,10 +779,89 @@ fn save(db: &Db, entry: &mut Entry, now: u64) {
     }
 }
 
+/// A task as it began or ended, into the log of events (`app.task`): by the app's own word, or closed by the hub.
+fn note(db: &Db, entry: &Entry, how: How) {
+    let task = &entry.task;
+    let mut data = serde_json::json!({ "app": task.app, "task": task.id, "state": task.state.name() });
+    let mut text = task.title.clone();
+    if let Some(ended) = task.ended_at {
+        data["ms"] = ended.saturating_sub(task.started_at).into();
+        // The last line of its journal: «Готово», «Отменено» or why not.
+        if let Some(last) = entry.log.back() {
+            text = format!("{text}: {}", last.text);
+        }
+    }
+    let who = if how == How::Told { course::app(&task.app) } else { course::DUOWAVE.to_string() };
+    let course = entry.course.clone().unwrap_or_else(|| course::NONE.to_string());
+    db.course().write(course::Event::new(course, course::kinds::APP_TASK, who, how).text(text).data(data));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// What the log of events has of the tasks: the course, who, how, the text and the state.
+    fn noted(db: &Db) -> Vec<(String, String, How, String, String)> {
+        let filter = course::Filter { kinds: vec![course::kinds::APP_TASK.into()], ..course::Filter::default() };
+        let events = course::read(db, &filter).unwrap().into_iter().map(|stored| stored.event);
+        events
+            .map(|event| {
+                let state = event.field("state").unwrap_or_default().to_string();
+                (event.course, event.who, event.how, event.text.unwrap_or_default(), state)
+            })
+            .collect()
+    }
+
+    /// The one log of events has a task's beginning and its end, in the course of the call it was begun in, and says
+    /// whose word it is: the app's, or the hub's that closed it.
+    #[tokio::test]
+    async fn a_task_is_in_the_log_of_events_with_the_course_of_its_call() {
+        let (tasks, _, db) = tasks();
+        let asked = course::new_course();
+        let origin = crate::talk::Origin::computer(crate::talk::Activator::Text);
+        let calling = course::scope(asked.clone(), async { tasks.calling("feed", origin) }).await;
+        let first = tasks.start("feed", "Серия 2", None, None, 1).unwrap();
+        drop(calling);
+        tasks.progress("feed", &first.id, Some(50.0), Some("Озвучка")).unwrap();
+        tasks.finish("feed", &first.id, Outcome::Done(None)).unwrap();
+        let own = tasks.start("feed", "Серия 3", None, None, 1).unwrap();
+        tasks.finish("feed", &own.id, Outcome::Failed("Сбился.".into())).unwrap();
+        tasks.start("feed", "Серия 4", None, None, 1).unwrap();
+        tasks.interrupt_app("feed", "Программа упала.");
+        let line = |course: &str, who: &str, how: How, text: &str, state: &str| {
+            (course.to_string(), who.to_string(), how, text.to_string(), state.to_string())
+        };
+        let app = course::app("feed");
+        assert_eq!(
+            noted(&db),
+            [
+                line(&asked, &app, How::Told, "Серия 2", "running"),
+                line(&asked, &app, How::Told, "Серия 2: Готово", "done"),
+                line(course::NONE, &app, How::Told, "Серия 3", "running"),
+                line(course::NONE, &app, How::Told, "Серия 3: Сбился.", "failed"),
+                line(course::NONE, &app, How::Told, "Серия 4", "running"),
+                line(course::NONE, course::DUOWAVE, How::Seen, "Серия 4: Программа упала.", "interrupted"),
+            ]
+        );
+
+        // Closed by the hub: a cancel the app did not answer, a restart, the app removed.
+        let silent = tasks.start("feed", "Серия 5", None, None, 1).unwrap();
+        tasks.cancel(&silent.id).unwrap();
+        tasks.sweep_at(now_ms() + 60_000);
+        tasks.start("feed", "Серия 6", None, None, 1).unwrap();
+        let after = Tasks::new(db.clone(), EventBus::new());
+        after.start("feed", "Серия 7", None, None, 1).unwrap();
+        after.forget_app("feed");
+        let ends: Vec<_> = noted(&db)
+            .into_iter()
+            .skip(6)
+            .filter(|(.., state)| state != "running")
+            .map(|(_, who, how, _, state)| (who, how, state))
+            .collect();
+        let hub = |state: &str| (course::DUOWAVE.to_string(), How::Seen, state.to_string());
+        assert_eq!(ends, [hub("cancelled"), hub("interrupted"), hub("interrupted")]);
+    }
 
     fn tasks() -> (Arc<Tasks>, EventBus, Arc<Db>) {
         let (db, events) = (Arc::new(Db::memory()), EventBus::new());

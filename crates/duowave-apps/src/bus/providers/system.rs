@@ -117,6 +117,7 @@ impl Provider for System {
         match address.as_str() {
             VOICE => vec![
                 Handle::new("say", Level::Call).titled(&crate::tr!(plugins::say_aloud_with)),
+                Handle::new("now", Level::Call).titled(&crate::tr!(plugins::whether_home_is_quiet)),
                 Handle::new("synth", Level::Call).titled(&crate::tr!(plugins::voice_line_into)),
                 Handle::new("voices", Level::Call).titled(&crate::tr!(plugins::voices_and_their)),
                 Handle::new("providers", Level::Call).titled(&crate::tr!(plugins::who_voices_whether)),
@@ -204,10 +205,11 @@ impl Provider for System {
             let failed = BusError::Failed;
             match (letter.to.as_str(), letter.handle.as_str()) {
                 (VOICE, "say") => services
-                    .say(&id, text("text").unwrap_or_default(), text("device"), text("file"))
+                    .say(&id, crate::plugins::host_api::OwnSpeechOfApp::from_letter(&input))
                     .await
                     .map(Value::Bool)
                     .map_err(failed),
+                (VOICE, "now") => services.voice_now(&id, input.clone()).await.map_err(failed),
                 (VOICE, action @ ("synth" | "voices" | "providers")) => {
                     services.synth(&id, action, input.clone()).await.map_err(failed)
                 }

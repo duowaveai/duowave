@@ -43,3 +43,8 @@
     box-shadow: 0 0 0 100vmax var(--k-scrim), var(--k-shadow-window);
 }
 .k-mcp-view.is-full .k-mcp-view-frame { flex: 1 1 auto; min-height: 0; }
+
+/* An app's page of the whole place (docs/plans/app-places.md): the frame alone, edge to edge. */
+.k-mcp-view.is-fill { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.k-mcp-view.is-fill > .k-small { margin: 16px; }
+.k-mcp-view.is-fill > .k-mcp-view-frame { flex: 1 1 auto; min-height: 0; border-radius: 0; }

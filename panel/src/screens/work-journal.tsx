@@ -10,11 +10,12 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 
-import { FolderRun, FolderWorkView, RunStep, WorkView, api, downloadRunRaw, problemOf } from '../api';
+import { FolderRun, FolderWorkView, RunStep, WorkView, api, fetchRunRaw, problemOf } from '../api';
 import { formatDate, formatNumber, tr } from '../i18n';
 import { Button, ChipButton, Chips, Note, Row, RowGroup, SearchField, Section, SkeletonRows, Toggle } from '../kit/parts';
 import { usePoll } from '../poll';
 import { usePanel } from '../shell/context';
+import { giveFile } from '../ui/give-file';
 import { tokensShort } from './works';
 import '../kit/areas/face.css';
 
@@ -57,15 +58,22 @@ export function Journal({ work }: { work: WorkView }) {
     const [picked, setPicked] = useState<number | null>(null);
     const [trouble, setTrouble] = useState(false);
     const [find, setFind] = useState('');
+    const [said, setSaid] = useState<string | null>(null);
     const last = runs.length > 0 ? runs[runs.length - 1].n : null;
     const n = picked ?? last;
     const run = runs.find((entry) => entry.n === n);
+    const raw = (of: number): void => {
+        setSaid(null);
+        giveFile(`run/${work.id}/${of}`, () => fetchRunRaw(work.id, of))
+            .then(setSaid)
+            .catch((error: unknown) => setSaid(problemOf(error)));
+    };
     return (
         <Section
             title={tr.router.tabJournal}
             aside={
                 run && (
-                    <Button size="sm" onClick={() => void downloadRunRaw(work.id, run.n).catch(() => undefined)}>
+                    <Button size="sm" onClick={() => raw(run.n)}>
                         {tr.router.downloadRaw}
                     </Button>
                 )
@@ -73,6 +81,11 @@ export function Journal({ work }: { work: WorkView }) {
         >
             <p class="k-sub k-face-under">{tr.router.journalLocal}</p>
             {problem && <Note tone="warn">{problem}</Note>}
+            {said && (
+                <Note>
+                    <span role="status">{said}</span>
+                </Note>
+            )}
             {runs.length > 1 && (
                 <Chips label={tr.router.runsTitle}>
                     {runs.map((entry) => (

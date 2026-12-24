@@ -175,6 +175,9 @@ pub fn retire(root: &Path, db: &Db, kept: &BTreeSet<String>) -> Vec<String> {
             c.execute("DELETE FROM plugin_kv WHERE plugin_id = ?1", params![id])?;
             c.execute("DELETE FROM app_settings WHERE app_id = ?1", params![id])?;
             c.execute("DELETE FROM app_tasks WHERE app = ?1", params![id])?;
+            for kind in [super::badges::STORE, super::installer::STORE] {
+                c.execute("DELETE FROM state WHERE kind = ?1 AND device = ?2", params![kind, id])?;
+            }
             c.execute("DELETE FROM packages WHERE id = ?1", params![id]).map(|_| ())
         });
         match forgotten {
@@ -443,6 +446,10 @@ mod tests {
             c.execute(
                 "INSERT INTO app_tasks (id, app, title, state, started_ms, updated_ms) VALUES ('t1', 'radio', 'x', 'done', 1, 1)",
                 [],
+            )?;
+            c.execute(
+                "INSERT INTO state (kind, device, items, updated_at) VALUES (?1, 'radio', '[{\"count\":3}]', 'now')",
+                params![crate::plugins::badges::STORE],
             )
             .map(|_| ())
         })
@@ -471,9 +478,10 @@ mod tests {
             (
                 rows("plugin_kv", "plugin_id", "radio"),
                 rows("app_settings", "app_id", "radio"),
-                rows("app_tasks", "app", "radio")
+                rows("app_tasks", "app", "radio"),
+                rows("state", "device", "radio")
             ),
-            (0, 0, 0)
+            (0, 0, 0, 0)
         );
         for id in ["p-a2fd1d7eb8a4", "core", "my-radio", "arthur"] {
             assert!(dir.path().join(id).is_dir() && choices.contains_key(id), "{id} stays");

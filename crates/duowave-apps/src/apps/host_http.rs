@@ -5,10 +5,21 @@
 //! - `POST /api/v1/apps/host/log` `{level, message}`
 //! - `GET|PUT|DELETE /api/v1/apps/host/kv/{key}` — `PUT` takes the value as JSON
 //! - `GET /api/v1/apps/host/kv?prefix=` — the keys
-//! - `POST /api/v1/apps/host/say` `{text, device?}` → `{said}`
+//! - `POST /api/v1/apps/host/say` `{text, device?, private?, urgent?}` → `{said}`: as `system/voice` → `say`
 //! - `POST /api/v1/apps/host/fetch` `{url, method, headers, body, timeoutMs}` → the answer, by its `net:` rights
+//! - `PUT /api/v1/apps/host/badge` `{count, person?}`: how many new things wait in the app, the count on its row in the
+//!   panel's menu; with `person`, a person's id, theirs alone. 0 takes it off, 400 says what is wrong
 //! - `GET /api/v1/apps/host/settings`
 //! - `GET /api/v1/apps/host/locale` → `{locale, languages}`: the household's language now, the app's own languages
+//! - `GET /api/v1/apps/host/content` → `{id, auto, version, dir, before}`: the texts that update apart from the app
+//!   (plugins/content.rs), where they lie; `version` and `dir` are null until they come, `before` is the version before
+//!   (`{version, dir}`) while it is kept; 404 when the manifest names none. `PUT` `{auto}` holds them as they are or
+//!   lets them update again
+//! - `GET /api/v1/apps/host/people` → `{people}`: the ids of everyone in the home, for an app that keeps each person's
+//!   own (`"personal": true`, plugins/person.rs): whom it still keeps something for. `null` where this gateway is not
+//!   the home's hub: nobody may be taken for gone then
+//! - `POST /api/v1/apps/host/event` `{person, did}` — what such an app did for somebody, into the home's event log
+//!   (plugins/doings.rs): words of a list and numbers, never a text or a name; 429 past 60 a minute
 //!
 //! Long tasks (src/tasks; docs/plugins/AUTHORING.md, «Долгие задачи»): work that takes longer than a call may.
 //!
@@ -27,7 +38,7 @@ use axum::body::Bytes;
 use axum::extract::{ConnectInfo, Path, Query};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde_json::{json, Value};
 
@@ -41,10 +52,14 @@ pub fn routes<S: crate::apps::RouteNeeds>() -> Router<S> {
         .route("/api/v1/apps/host/log", post(log))
         .route("/api/v1/apps/host/kv", get(keys))
         .route("/api/v1/apps/host/kv/{key}", get(kv_get).put(kv_set).delete(kv_delete))
+        .route("/api/v1/apps/host/badge", put(badge))
         .route("/api/v1/apps/host/say", post(say))
         .route("/api/v1/apps/host/fetch", post(fetch))
         .route("/api/v1/apps/host/settings", get(settings))
         .route("/api/v1/apps/host/locale", get(locale))
+        .route("/api/v1/apps/host/content", get(content).put(content_set))
+        .route("/api/v1/apps/host/people", get(people))
+        .route("/api/v1/apps/host/event", post(event))
         .route("/api/v1/apps/host/call/{name}", post(call))
         .route("/api/v1/apps/host/tasks", get(tasks).post(task_start))
         .route("/api/v1/apps/host/tasks/{id}", get(task))
@@ -162,6 +177,26 @@ async fn kv_delete(
     }
 }
 
+async fn badge(
+    Uses(plugins): Uses<Arc<PluginHost>>,
+    ConnectInfo(peer): Peer,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    match app_of(&plugins, peer, &headers) {
+        Ok((_, host)) => {
+            let Ok(body) = serde_json::from_slice::<Value>(&body) else {
+                return refused(StatusCode::BAD_REQUEST, crate::tr!(services::value_is_json));
+            };
+            match host.badge(body["count"].clone(), body.get("person").cloned()) {
+                Ok(()) => StatusCode::NO_CONTENT.into_response(),
+                Err(why) => refused(StatusCode::BAD_REQUEST, &why),
+            }
+        }
+        Err(response) => *response,
+    }
+}
+
 async fn say(
     Uses(plugins): Uses<Arc<PluginHost>>,
     ConnectInfo(peer): Peer,
@@ -172,7 +207,15 @@ async fn say(
         Ok((_, host)) => {
             let text = body.get("text").and_then(Value::as_str).unwrap_or_default().to_string();
             let device = body.get("device").and_then(Value::as_str).map(str::to_string);
-            match host.say(text, device).await {
+            // The same letter whichever way it is sent; the marks of the words go with it.
+            let marked = ["private", "urgent"].iter().any(|mark| body.get(mark).is_some());
+            let said = if marked {
+                let letter = json!({ "to": "system/voice", "handle": "say", "input": body });
+                host.call("bus.call", letter).await.map(|said| said.as_bool().unwrap_or(false))
+            } else {
+                host.say(text, device).await
+            };
+            match said {
                 Ok(said) => Json(json!({ "said": said })).into_response(),
                 Err(why) => refused(StatusCode::FORBIDDEN, &why),
             }
@@ -228,6 +271,69 @@ async fn settings(Uses(plugins): Uses<Arc<PluginHost>>, ConnectInfo(peer): Peer,
 async fn locale(Uses(plugins): Uses<Arc<PluginHost>>, ConnectInfo(peer): Peer, headers: HeaderMap) -> Response {
     match app_of(&plugins, peer, &headers) {
         Ok((_, host)) => Json(json!({ "locale": host.locale(), "languages": host.languages() })).into_response(),
+        Err(response) => *response,
+    }
+}
+
+/// Where the texts that update apart from the app lie now.
+async fn content(Uses(plugins): Uses<Arc<PluginHost>>, ConnectInfo(peer): Peer, headers: HeaderMap) -> Response {
+    match app_of(&plugins, peer, &headers) {
+        Ok((id, _)) => match crate::plugins::content::of(&plugins, &id) {
+            Some(texts) => Json(texts).into_response(),
+            None => refused(StatusCode::NOT_FOUND, crate::tr!(plugins::app_has_no_texts)),
+        },
+        Err(response) => *response,
+    }
+}
+
+/// The switch «update by themselves» of the app's own page: a person pressed it there.
+async fn content_set(
+    Uses(plugins): Uses<Arc<PluginHost>>,
+    ConnectInfo(peer): Peer,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    match app_of(&plugins, peer, &headers) {
+        Ok((id, _)) => {
+            let Some(auto) = body.get("auto").and_then(Value::as_bool) else {
+                return refused(StatusCode::BAD_REQUEST, crate::tr!(plugins::content_auto_is));
+            };
+            match crate::plugins::content::set_auto(&plugins, &id, auto, None) {
+                Ok(texts) => Json(texts).into_response(),
+                Err(error) => refused(error.status, &error.message),
+            }
+        }
+        Err(response) => *response,
+    }
+}
+
+/// Who is in the home, by id and nothing more: only for an app that keeps each person's own, which is told these ids
+/// with its calls anyway.
+async fn people(Uses(plugins): Uses<Arc<PluginHost>>, ConnectInfo(peer): Peer, headers: HeaderMap) -> Response {
+    match app_of(&plugins, peer, &headers) {
+        Ok((id, _)) if !plugins.personal(&id) => {
+            refused(StatusCode::FORBIDDEN, crate::tr!(services::app_is_not_personal))
+        }
+        Ok(_) => Json(json!({ "people": plugins.people() })).into_response(),
+        Err(response) => *response,
+    }
+}
+
+/// What an app that keeps each person's own did for one of them (plugins/doings.rs).
+async fn event(
+    Uses(plugins): Uses<Arc<PluginHost>>,
+    ConnectInfo(peer): Peer,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    match app_of(&plugins, peer, &headers) {
+        Ok((id, _)) if !plugins.personal(&id) => {
+            refused(StatusCode::FORBIDDEN, crate::tr!(services::app_is_not_personal))
+        }
+        Ok((id, _)) => match plugins.note_doing(&id, body) {
+            Ok(()) => StatusCode::NO_CONTENT.into_response(),
+            Err((status, why)) => refused(StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_REQUEST), why),
+        },
         Err(response) => *response,
     }
 }

@@ -29,8 +29,6 @@ const fr: PartialTranslation<typeof ru> = {
     connecting: 'Connexion',
     connect: 'Connecter',
 
-    aboutProgramMac: 'Un programme sur ce Mac',
-    aboutServerInternet: 'Un serveur sur internet',
     aboutServerAddress: 'Un serveur à une adresse',
     aboutBuiltIn: 'Fonctionne dans DuoWave',
     haAddress: 'Adresse de Home Assistant',
@@ -42,7 +40,6 @@ const fr: PartialTranslation<typeof ru> = {
     modelNoteField: 'Indice pour le modèle : pourquoi ce serveur est dans la maison',
     secretsNote: 'Les clés sont stockées chiffrées. Vous activez vous-même les outils qui modifient des données.',
     ownKey: 'Votre propre clé',
-    ownKeyClose: 'Sans votre propre clé',
     ownKeyOnly: 'Ce service n’accepte que les applications enregistrées.',
     ownKeyAbout: 'Créez une application dans votre compte du service et collez ici ses données.',
     ownKeyWhere: 'Où créer l’application',

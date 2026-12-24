@@ -1,4 +1,5 @@
 // Tagalog (Filipino): a draft by scripts/i18n/draft-panel.mjs from en/wizard.ts (a person who checked it writes «// checked» here).
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/wizard';
 
@@ -8,7 +9,6 @@ const tl: PartialTranslation<typeof ru> = {
     lead: 'I-i-install ko lahat ng kailangan at sasabihan kita kapag pwede mo nang tawagin.',
     what: 'Ano ang ii-install',
     rights: 'Payagan agad',
-    rightsNote: 'Ang “I-install lahat” ay pwede rin ang “oo” mo rito: hindi ka na tatanungin mamaya.',
     cancel: 'Hindi ngayon',
     start: 'I-install lahat',
     close: 'Isara',
@@ -18,38 +18,17 @@ const tl: PartialTranslation<typeof ru> = {
     later: 'Ipatuloy mula sa card ng App — ipapakita ng wizard kung saan ito huminto.',
     resume: 'Ipatuloy ang install',
 
-    itemVoice: 'Ang Boses ng character — sa computer',
-    itemVoiceSize: (mb: number) => `mga ${mb} MB ang i-download`,
     sizeMb: (mb: number) => `${mb} MB`,
 
-    stepPackage: (name: string) => `Ini-install ang ${name}`,
     stepCharacter: (name: string) => `Sasagot si ${name} sa bahay`,
     stepVoice: 'Ang Boses sa computer',
     stepApp: (name: string) => `Sinisimulan ang ${name}`,
 
-    donePackage: 'na-install',
-    donePackageRightsLater: 'na-install. Hihingin ng App ang mga karapatan nito sa unang takbo nito, at masasagot mo ito sa bahay',
-    doneCharacter: 'sumasagot na',
-    doneVoice: (voice: string | null) => (voice ? `handa na: ${voice}` : 'handa na'),
-    doneApp: 'tumatakbo',
-    runningVoice: 'ini-install sa computer — maaaring tumagal ng ilang minuto',
-    runningApp: 'sinisimulan',
-    laterVoice: 'ini-install pa rin sa computer. Samantala, ang Boses ng Speaker ang sumasagot, at ang sarili niya ay papalit nang mag-isa',
-    waitingVoiceAway: 'offline ang computer — mai-install ang Boses kapag bumalik na ito',
-    skipVoiceNoComputer: 'walang computer na may Boses sa bahay — fallback voice ang nagsasalita',
-    failedApp: 'hindi nasimulan',
-    failedTimeout: 'matagal na hindi natapos — subukan ulit',
 
     sayWord: (word: string) => `Sabihin: “${word}, kumusta ka?”`,
     sayPhrase: (word: string, phrase: string) => `Sabihin: “${word}, ${phrase}”`,
     vpnPhrase: 'i-on ang VPN',
-    useAirplay: (station: string) => `Piliin ang “${station}” sa AirPlay sa iPhone o Mac — magtutugtog ang Speaker.`,
-    useAirplayAny: 'Piliin ang Speaker sa AirPlay sa iPhone o Mac — magtutugtog ito.',
-    sayAlice: (name: string) => `Sabihin: “Kumusta ka?” at sasagot si ${name}`,
     readyApp: (name: string) => `Tapos na: tumatakbo na ang ${name}`,
-    readyLater: 'Malapit nang matapos: susunod ang Boses kapag bumalik na ang computer.',
-    busyTitle: (name: string) => `Ini-install ang ${name}`,
-    pill: (name: string, done: number, total: number) => `Ini-install ang ${name} · ${done} sa ${total}`,
     settling: (name: string) => `Nag-aayos pa ang ${name}`,
     settlingModel: (name: string, percent: number) => `Nag-aayos pa ang ${name} · model ${percent} %`,
     settlingVoice: (name: string, percent: number) => `Nag-aayos pa ang ${name} · boses ${percent} %`,
@@ -76,8 +55,10 @@ const tl: PartialTranslation<typeof ru> = {
     blockedAny: 'hindi sumasagot ang feed',
     blockedDrop: 'Huwag i-install',
     blockedKeep: 'Maghintay',
+    pillGoing: (name: string, percent: number) => `Ini-install ang ${name}, ${percent}%`,
+    pillMany: (count: number, percent: number) => `Ini-install ang ${count} ${plural(count, { one: 'App', other: 'App' })}, ${percent}%`,
+    pillStopped: (how: string, name: string) => `${how}: ${name}`,
     pillDone: (name: string) => `Tapos na: ${name}`,
-    itemVoiceOn: (name: string, computer: string) => `Boses ni ${name} — sa computer na “${computer}”`,
     engineSection: 'Voice model',
     engineOnReady: (engine: string) => `Ang Boses sa ${engine} — naka-install na ito`,
     engineOther: 'Pumili ng iba',
@@ -89,25 +70,13 @@ const tl: PartialTranslation<typeof ru> = {
     diskSome: (names: string[], free: string, fit: string, size: string | null) =>
         `${free} GB ang libre sa computer: ${names.join(' at ')} ay hindi kakasya. ${fit} ${size ? `kakasya — ${size} GB` : 'ay naka-install na'}.`,
     diskNone: (free: string, smallest: string, need: string, more: string) =>
-        `${free} GB ang libre sa computer — walang model na kakasya. Ang pinakamaliit, ang ${smallest}, ay kailangan ng ${need} GB: mag-free up pa ng ${more} GB. Samantala, fallback voice ang nagsasalita.`,
-    voiceNoRoom: (fallback: string | null) => (fallback ? `kulang ang space sa computer — fallback voice na “${fallback}” ang nagsasalita` : 'kulang ang space sa computer, kaya Boses ng Speaker ang nagsasalita'),
+        `May ${free} GB na libre sa computer. Kailangan ng pinakamaliit na model, ang ${smallest}, ng ${need} GB. Mag-free up pa ng ${more} GB.`,
     ramShort: (need: string, free: string) => `Siksik ang RAM: kailangan ng Boses mga ${need} GB, ${free} GB ang libre — maaaring mag-lag.`,
     turboAway: (computer: string) => `Offline ang computer na “${computer}” — mai-install ang Boses kapag gumising na ito. Naka-save ang pinili mo.`,
     stepModel: (engine: string, computer: string) => `Model na ${engine} sa “${computer}”`,
-    modelProgress: (percent: number, done: string, total: string) => `${percent} % · ${done} sa ${total} GB`,
-    modelPercent: (percent: number) => `${percent} %`,
     stepVoiceOn: (name: string, computer: string) => `Boses ni ${name} sa “${computer}”`,
-    meanwhile: (fallback: string | null) => (fallback ? `fallback voice na “${fallback}” ang sumasagot samantala — ang sarili nito ay papalit nang mag-isa` : 'Boses ng Speaker ang sumasagot samantala, at ang sarili nito ay papalit nang mag-isa'),
-    voiceOnDone: 'naka-on',
-    voiceSwitchFailed: (problem: string) => `hindi lumipat ang Speaker sa Boses ng computer: ${problem}`,
-    voiceNotOffered: 'walang Binibigay na Boses ang computer sa Speaker — i-on ang “Boses” sa “Itong computer” → “Binibigay”, at susunod ito nang mag-isa',
-    voiceSwitching: 'nililipat ang Speaker sa Boses ng computer',
-    voiceNotSwitched: 'hindi pa nagsasalita ang Speaker gamit ang Boses ng computer — “Mga Setting” → “Boses” → “Kaninong Boses ang sumasagot”',
-    pillDetail: (name: string, detail: string) => `Ini-install ang ${name} · ${detail}`,
-    pillModel: (percent: number) => `model ${percent} %`,
     doneTitle: 'Tapos na',
     alice: 'Speaker',
-    callAsBefore: (words: string[]) => `Walang sariling wake word ang character — tawagin mo tulad ng dati: ${words.map((word) => `“${word}”`).join(' o ')}.`,
 };
 
 export default tl;

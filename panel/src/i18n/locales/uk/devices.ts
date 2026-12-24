@@ -69,7 +69,6 @@ export default {
     apps: 'Додатки',
     cloud: 'Хмари',
     yandex: 'Колонка',
-    runsOn: (name: string) => `працює: ${name}`,
     needsComputer: 'потрібен комп’ютер Turbo',
     needsStation: 'потрібна колонка',
     inNetwork: 'у мережі',

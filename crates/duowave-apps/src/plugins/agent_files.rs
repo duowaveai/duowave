@@ -1,6 +1,7 @@
 //! The gateway's file tools of an app's agent (`list_files`, `read_file`, `write_file`): its own folder only. The
 //! agent's work in the gateway (links/plugins.rs) and Claude Code through the app's MCP (`/mcp/apps/<id>`, routes.rs)
-//! use the same.
+//! use the same. Neither is a person of the home: what the folder keeps for each of them (`people/<id>`, person.rs)
+//! is not there for these tools.
 
 use serde_json::{json, Value};
 
@@ -40,12 +41,26 @@ pub fn agent_file_tools() -> Vec<crate::dialog::llm::LlmTool> {
     ]
 }
 
+/// A path of the app's common files, not of a person's part of its folder.
+fn common(path: &str) -> Result<(), String> {
+    match super::person::whose_file(path) {
+        Some(_) => Err(format!("нет файла {path}")),
+        None => Ok(()),
+    }
+}
+
 pub fn agent_list(files: &PluginFiles, app: &str, path: &str) -> Result<String, String> {
+    common(path)?;
+    let top = path.trim_matches('/').is_empty();
     let dir = if path.trim_matches('/').is_empty() { files.root().join(app) } else { files.inside(app, path)? };
     let mut names: Vec<String> = std::fs::read_dir(&dir)
         .map_err(|_| format!("нет папки {path}"))?
         .flatten()
-        .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
+        .filter(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            !name.starts_with('.') && !(top && super::person::whose_file(&name).is_some())
+        })
         .map(|entry| {
             let name = entry.file_name().to_string_lossy().into_owned();
             match entry.metadata() {
@@ -60,6 +75,7 @@ pub fn agent_list(files: &PluginFiles, app: &str, path: &str) -> Result<String, 
 }
 
 pub fn agent_read(files: &PluginFiles, app: &str, path: &str) -> Result<String, String> {
+    common(path)?;
     let file = files.inside(app, path)?;
     let bytes = std::fs::read(&file).map_err(|_| format!("нет файла {path}"))?;
     if bytes.len() > AGENT_READ_MAX {
@@ -72,6 +88,7 @@ pub fn agent_write(files: &PluginFiles, app: &str, path: &str, text: &str) -> Re
     if text.len() > AGENT_WRITE_MAX {
         return Err(format!("{path}: больше 256 КБ"));
     }
+    common(path)?;
     let file = files.place(app, path)?;
     std::fs::write(&file, text).map_err(|error| format!("{path}: {error}"))?;
     Ok(format!("записано: {path}, {} Б", text.len()))
@@ -98,6 +115,13 @@ mod tests {
             assert!(agent_read(&files, "feed", bad).is_err(), "{bad}");
         }
         assert!(!dir.path().join("other").exists());
+        // A person's part of the folder is theirs: these tools neither see nor touch it.
+        std::fs::create_dir_all(dir.path().join("feed/people/anna-id")).unwrap();
+        std::fs::write(dir.path().join("feed/people/anna-id/note.txt"), "личное").unwrap();
+        assert_eq!(agent_list(&files, "feed", "").unwrap(), "episodes/");
+        assert!(agent_list(&files, "feed", "people").is_err() && agent_list(&files, "feed", "People/anna-id").is_err());
+        assert!(agent_read(&files, "feed", "people/anna-id/note.txt").is_err());
+        assert!(agent_write(&files, "feed", "people/anna-id/note.txt", "x").is_err());
         assert!(agent_write(&files, "feed", "big.txt", &"x".repeat(AGENT_WRITE_MAX + 1)).is_err());
     }
 }

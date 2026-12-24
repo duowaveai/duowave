@@ -3,11 +3,7 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/catalog';
 
 const uk: PartialTranslation<typeof ru> = {
-    listenTitle: 'Послухати',
     needsTitle: 'Що знадобиться',
-    licenseTitle: 'Ліцензія',
-    authorTitle: 'Автор',
-    authorPage: 'Сторінка автора',
     authorUnknown: 'Не вказано',
     kindCharacter: 'персонаж',
     kindPlugin: 'у DuoWave',
@@ -28,15 +24,7 @@ const uk: PartialTranslation<typeof ru> = {
     pillUnverified: 'не перевірено',
     pillNeedsModel: 'потрібна модель',
     pillNeedsModelSize: (size: string) => `потрібна модель · ${size}`,
-    needVoiceModel: (title: string) => `модель голосу ${title}`,
-    needFile: (title: string) => `файл ${title}`,
-    needLine: (what: string, size: string | null, optional: boolean) =>
-        `Знадобиться ${what}${size ? ` — ~${size} на диску` : ''}${optional ? '; без неї говорить запасний голос' : ''}.`,
-    installedNote: 'Установлено.',
-    installedOnNote: 'Установлено й увімкнено.',
-    installedRightsLaterNote: 'Установлено. Додаток запитає свої права під час першого запуску, а відповісти можна вдома.',
     switchedOnNote: 'Увімкнено.',
-    updatedNote: 'Оновлено.',
     removedNote: 'Видалено.',
     removeCharacterWhat: 'Персонаж зникне разом зі своїми голосами.',
     removeWhat: 'Його файли й налаштування зникнуть.',
@@ -47,8 +35,6 @@ const uk: PartialTranslation<typeof ru> = {
     install: 'установити',
     phraseLabel: (title: string, n: number) => `${title}, фраза ${n}`,
     phrase: (n: number) => `фраза ${n}`,
-    builtByComputer: (node: boolean, signed: boolean) =>
-        `Збирає комп’ютер: власна програма${node ? ' на Node' : ''} працює на комп’ютері з правами користувача${signed ? ' — код перевірено й підписано DuoWave' : ''}.`,
     onlyCharacterEditor: 'Установлювати персонажів може той, хто може змінювати характер.',
     onlyAdmin: 'Установлювати такі додатки може адміністратор.',
     statusAbsent: 'Цей хаб поки без каталогу — показано встановлене.',
@@ -81,25 +67,12 @@ const uk: PartialTranslation<typeof ru> = {
     noCatalogTitle: 'Не завантажувати каталог',
     noCatalogNote: 'Запит каталогу повідомляє нашому сайту адресу хаба. Вимкніть — і хаб не ходитиме за ним.',
     openCharacter: 'Відкрити персонажа',
-    pairTitle: (name: string) => `Установити й «${name}»?`,
     installTitle: (name: string) => `Установити «${name}»?`,
-    installRights: (list: string) => `Права: ${list}. «Установити» — це і ваше «так» на них: потім не запитуватиме.`,
-    pairCost: (sizeMb: number | null, memoryMb: number | null, station: boolean) =>
-        [sizeMb ? `близько ${sizeMb} МБ пам’яті` : null, memoryMb ? `до ${memoryMb} МБ ОЗП${station ? ' колонки' : ''}` : null]
-            .filter(Boolean)
-            .join(' і ')
-            .replace(/^./, (first) => `Займе ${first}`)
-            .concat(sizeMb || memoryMb ? '.' : ''),
-    pairOk: 'Установити',
     pairLater: 'Не зараз',
-    pairCannot: (name: string, reason: string) => `«${name}» поки не установити: ${reason}`,
     pairRemoveTitle: (name: string) => `Прибрати й «${name}»?`,
     pairRemoveText: 'Він ішов у парі з видаленим. Повернути можна з каталогу.',
-    pairHead: 'У парі',
     pairOn: 'установлено',
     pairOff: 'вимкнено',
-    pairAsleep: 'спить: не вистачає ОЗП — прокинеться сам',
-    pairMissing: 'не встановлено',
 };
 
 export default uk;

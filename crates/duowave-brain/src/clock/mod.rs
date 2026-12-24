@@ -15,6 +15,7 @@
 //!   them, and «Расписание» switches and removes them through their source.
 
 pub mod connector;
+pub mod last;
 pub mod rhythm;
 pub mod routes;
 pub mod rows;
@@ -38,6 +39,7 @@ use crate::router::budgets::Act;
 use crate::storage::Db;
 use crate::utils::ids::random_hex;
 use crate::utils::time::now_ms;
+use last::{LastRun, CHECK_FAILED};
 use rhythm::{next_after, When};
 
 /// The tick.
@@ -108,7 +110,7 @@ pub struct Timer {
     pub until_at: Option<u64>,
     pub next_at: Option<u64>,
     pub last_at: Option<u64>,
-    /// A short summary of the last run.
+    /// What the last run came to, or why it did not come (last.rs).
     pub last: Option<String>,
     pub per_day: u32,
     /// The day's runs: the day (`YYYY-MM-DD` on the home's clock) and how many.
@@ -223,6 +225,27 @@ impl NewTimer {
     }
 }
 
+/// What of a timer changes; none: it stays as it was.
+#[derive(Debug, Clone, Default)]
+pub struct Change {
+    pub rhythm: Option<When>,
+    /// A once: when (ms).
+    pub at: Option<u64>,
+    pub until_at: Option<u64>,
+    pub task: Option<String>,
+    pub title: Option<String>,
+}
+
+impl Change {
+    pub fn nothing(&self) -> bool {
+        self.rhythm.is_none()
+            && self.at.is_none()
+            && self.until_at.is_none()
+            && self.task.is_none()
+            && self.title.is_none()
+    }
+}
+
 /// A timer's title from its task: its first words.
 pub fn title_of(task: &str) -> String {
     let line = task.lines().next().unwrap_or_default().trim();
@@ -233,9 +256,6 @@ pub fn title_of(task: &str) -> String {
     title.push('…');
     title
 }
-
-/// A turn's result that says its check could not be done (talk/background.rs, `nothing_to_tell` with `failed`).
-pub const CHECK_FAILED: &str = "check failed: ";
 
 /// How a run went, as the turn's end tells it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -425,6 +445,54 @@ impl Clock {
         Ok(set)
     }
 
+    /// Changes a timer in its place (the hand check of 23.12: «по средам и субботам в девять» set a second regular task
+    /// beside the first one): its id, its conversation and its runs stay, its next time is counted from now when the
+    /// time changes. One that is off stays off.
+    pub fn change(&self, id: &str, change: Change, now: u64) -> Result<Timer, String> {
+        let was = self.get(id).ok_or_else(|| crate::tr!(always_on::there_is_no_such))?;
+        let moves = change.rhythm.is_some() || change.at.is_some();
+        let changed = Timer {
+            rhythm: change.rhythm.or(was.rhythm),
+            task: change.task.unwrap_or(was.task),
+            title: change.title.unwrap_or(was.title),
+            until_at: change.until_at.or(was.until_at),
+            ..was
+        };
+        let next_at = match (moves, change.at) {
+            (false, _) => changed.next_at,
+            (true, Some(at)) => Some(at),
+            (true, None) => self.next_of(&changed, now),
+        };
+        if next_at.is_none() {
+            return Err(crate::tr!(always_on::this_time_will));
+        }
+        if changed.until_at.is_some_and(|until| until <= now) {
+            return Err(crate::tr!(always_on::end_date_has));
+        }
+        let rhythm = changed.rhythm.as_ref().and_then(|rhythm| serde_json::to_string(rhythm).ok());
+        self.db
+            .with(|c| {
+                c.execute(
+                    "UPDATE agent_timers SET rhythm = ?2, task = ?3, title = ?4, until_at = ?5, next_at = ?6,
+                         failures = 0, updated_at = ?7 WHERE id = ?1",
+                    params![
+                        id,
+                        rhythm,
+                        changed.task,
+                        changed.title,
+                        changed.until_at.map(|at| at as i64),
+                        next_at.map(|at| at as i64),
+                        now as i64,
+                    ],
+                )
+            })
+            .map_err(|error| error.to_string())?;
+        tracing::info!(target: "clock", "timer {id} of {} changed", changed.owner);
+        let changed = self.get(id).ok_or_else(|| crate::tr!(always_on::there_is_no_such))?;
+        self.told(&changed);
+        Ok(changed)
+    }
+
     /// A timer.
     pub fn get(&self, id: &str) -> Option<Timer> {
         self.db
@@ -442,11 +510,6 @@ impl Clock {
     /// The timers of an owner.
     pub fn of_owner(&self, owner: &str) -> Vec<Timer> {
         self.select("owner = ?1", &[owner])
-    }
-
-    /// The timers an agent sees: its own and those of its conversations (`keys`).
-    pub fn seen_by(&self, owner: &str, keys: &[String]) -> Vec<Timer> {
-        self.all().into_iter().filter(|timer| timer.owner == owner || keys.contains(&timer.key)).collect()
     }
 
     fn select(&self, filter: &str, values: &[&str]) -> Vec<Timer> {
@@ -719,23 +782,25 @@ impl Clock {
     ) {
         let now = now_ms() as i64;
         let runs = runs.map(|(day, runs)| format!("{day}:{runs}"));
+        let said = last.is_some() && last != timer.last;
         let _ = self.db.with(|c| {
             c.execute(
                 "UPDATE agent_timers SET next_at = ?2, enabled = ?3, last = COALESCE(?4, last),
+                     last_at = CASE WHEN ?4 IS NULL THEN last_at ELSE ?6 END,
                      day_runs = COALESCE(?5, day_runs), updated_at = ?6 WHERE id = ?1",
                 params![timer.id, next.map(|at| at as i64), enabled as i64, last, runs, now],
             )
         });
-        // Its next time moves at every run; only its turning off is something the screens show.
-        if enabled != timer.enabled {
+        // Its next time moves at every run; the screens show its turning off, and why a run did not come.
+        if enabled != timer.enabled || said {
             if let Some(timer) = self.get(&timer.id) {
                 self.told(&timer);
             }
         }
     }
 
-    /// A run ended: its summary is the timer's `last`. Five failures in a row turn it off, with a line to the person.
-    /// A once that ran is removed.
+    /// A run ended: its summary is the timer's `last`, and the screens read it again. Five failures in a row turn it
+    /// off, with a line to the person. A once that ran is removed.
     pub fn ran(&self, id: &str, ran: Ran) {
         let Some(timer) = self.get(id) else { return };
         let now = now_ms();
@@ -769,6 +834,7 @@ impl Clock {
                 }
             }
         }
+        self.told(&timer);
     }
 
     /// The worker's turn ended: the runs of its timers are noted. A turn done whose check could not be done
@@ -977,6 +1043,9 @@ pub struct TimerView {
     pub next: Option<String>,
     pub last: Option<String>,
     pub last_at: Option<u64>,
+    /// The last run for a person's screen; none: it has not run yet. `last` is its line as the log keeps it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ran: Option<LastRun>,
     pub until_at: Option<u64>,
     pub enabled: bool,
     pub failures: u32,
@@ -1005,6 +1074,7 @@ impl TimerView {
             next: timer.next_at.and_then(|at| local_time(at, zone)),
             last: timer.last.clone(),
             last_at: timer.last_at,
+            ran: LastRun::of(&timer),
             until_at: timer.until_at,
             enabled: timer.enabled,
             failures: timer.failures,
@@ -1296,9 +1366,18 @@ mod tests {
         clock.tick(watch.next_at.unwrap() + 1000);
         let events = inbox.take("thread-t1", now_ms() + 3_600_000);
         let turn = Turn::of("thread-t1", events);
-        clock.settled(&turn, &Ended::Done("3200, не дешевле".into()));
-        assert_eq!(clock.get(&watch.id).unwrap().last.as_deref(), Some("3200, не дешевле"));
+        assert_eq!(clock.views()[0].ran, None, "it has not run yet");
+        let heard = Arc::new(std::sync::Mutex::new(0));
+        let into = heard.clone();
+        clock.set_changed(Arc::new(move |_: &Timer| *into.lock().unwrap() += 1));
+        clock.settled(&turn, &Ended::Done(last::told("written", "3200, не дешевле")));
+        assert_eq!(clock.get(&watch.id).unwrap().last.as_deref(), Some("written: 3200, не дешевле"));
         assert!(inbox.list(None, 10).iter().all(|event| event.state == RowState::Taken));
+        // A person's screen reads it again and tells what came of the run, not the log's words.
+        assert_eq!(*heard.lock().unwrap(), 1);
+        let ran = clock.views()[0].ran.clone().unwrap();
+        assert_eq!((ran.how, ran.words.as_deref()), (last::RunEnd::Told, Some("3200, не дешевле")));
+        assert!(ran.at.is_some_and(|at| at >= now));
     }
 
     /// A move carries the timers but the apps' (they go with their plugins' state) and they replace the other side's.

@@ -73,7 +73,6 @@ export default {
     apps: 'Приложения',
     cloud: 'Облака',
     yandex: 'Алиса',
-    runsOn: (name: string) => `работает: ${name}`,
     needsComputer: 'нужен компьютер-Турбо',
     needsStation: 'нужна колонка',
     inNetwork: 'в сети',

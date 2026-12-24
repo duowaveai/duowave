@@ -77,7 +77,6 @@ const words: PartialTranslation<typeof ru> = {
     agentTitle: 'ایجنٹ کیسے انسٹال کریں',
     catalogChecked: 'کیٹلاگ جانچا جا رہا ہے',
     settingsAbout: 'کیٹلاگ کہاں سے ایپس، کردار اور تھیمیں لاتا ہے۔',
-    turnOffRow: (title: string) => `”${title}“ بند کریں`,
     removeRow: (title: string) => `”${title}“ ہٹائیں`,
 };
 

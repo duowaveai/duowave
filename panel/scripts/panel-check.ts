@@ -9,7 +9,11 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 
+import ts from 'typescript';
+
+import { phoneFiles, SAMPLES as PHONE_SAMPLES, written } from './phone-cards.ts';
 import type { BrainView, MeetingLine, ProviderView, RequestStep } from '../src/api.ts';
 import { pendingOf } from '../src/screens/onb/trip.ts';
 import { paintedAround } from '../src/shell/backdrop-around.ts';
@@ -22,6 +26,7 @@ import { INLINE_BYTES, PART_FAMILIES, PARTS, PLACE_TABLE, PLACES, cardBytes, fit
 import { helpsSomeone, homeWindowKey, roleOf } from '../src/shell/role.ts';
 import { chosenDevice, dotOf, placeDevice, thisDeviceOf, viewsOf } from '../src/home-model.ts';
 import { endedStillShown } from '../src/shell/plaque-model.ts';
+import { RESERVED } from '../src/shell/addresses.ts';
 import { hashOf, lastPlace, parsePlace, rememberPlace } from '../src/shell/links.ts';
 import { waitPage, waitShownOn } from '../src/voice/waiting-model.ts';
 import { speakerTurn } from '../src/voice/pill-model.ts';
@@ -35,15 +40,15 @@ import type { HelperView, HelpersView, HomeDevice, HomeDevices } from '../src/ap
 import { type Cells, type GridItem, SIZES, cellOrder, convert, firstFree, fits, flowed, resized, rightOf, settle } from '../src/screens/desk-cells.ts';
 import { stationOfferOf, stationUpdatePressable, stationUpdateStep } from '../src/station-update.ts';
 import type { StationUpdatePlan } from '../src/api.ts';
-import { bannerOffer } from '../src/update-offer.ts';
+import { bannerOffer, notOlder } from '../src/update-offer.ts';
 import { branchOf, resumeAt, stepNamed, stepsOf } from '../src/screens/onb/steps.ts';
-import { connectedApart, offWeb, ownAgentEvery, ownAgentMoving, ownAgentPercent, ownAgentShown } from '../src/screens/own-agent-model.ts';
+import { connectedApart, offWeb, ownAgentEvery, ownAgentInFirstSteps, ownAgentMoving, ownAgentPercent, ownAgentPlace, ownAgentShown } from '../src/screens/own-agent-model.ts';
 import type { AgentLinkView, ListedAgent, OwnAgentStatus } from '../src/api.ts';
 import { inviteCode } from '../src/invite-code.ts';
 import { blockedOf, sameFeed } from '../src/magicplace/pending-feed.ts';
 import { repeats, workLookOf, workPlacesOf, type WorkCardView } from '../src/chat/work.ts';
 import { floatsOf, glassPaletteFromAnchors } from '../src/shell/theme-colors.ts';
-import { answerOf, answerable, answersOf, cardOfWork } from '../src/cards/answers-model.ts';
+import { answerOf, answerable, answersOf, cardOfWork, cardRows } from '../src/cards/answers-model.ts';
 import type { ClientCardView, ClientNowView } from '../src/api.ts';
 import type { CatalogSource } from '../src/api.ts';
 import { tripOfHome } from '../src/screens/trip-of-home.ts';
@@ -81,10 +86,15 @@ import * as voiceActions from '../src/voice/actions.ts';
 import { switchProjects } from '../src/screens/desk-switch-model.ts';
 import { WINDOW_TILE, asToolResult, refusal, toolRoute, windowContributions, windowOfManifest } from '../src/mcp-view/app-window-model.ts';
 import type { PanelPart } from '../src/api.ts';
+import { appPlaceOf, noteAppWord, onAppWord } from '../src/plugins/words.ts';
 import * as chatLines from '../src/chat/lines.ts';
+import * as chatTask from '../src/chat/task.ts';
+import * as chatPath from '../src/chat/path.ts';
+import * as chatStory from '../src/chat/story.ts';
+import type { CourseEvent, ResultView, PathStage, PathStep, RunPath, TaskRow, TaskRun, TaskState, TaskStep } from '../src/api.ts';
 import * as reveal from '../src/chat/reveal.ts';
-import { doneAnswer, withPhrase } from '../src/chat/joined.ts';
-import { parseInline, parseMarkdown, pathAt, plainOf, safeHref, type Block, type Inline } from '../src/chat/markdown.ts';
+import { doneAnswer, shownOf, withPhrase } from '../src/chat/joined.ts';
+import { isAmount, parseInline, parseMarkdown, pathAt, plainOf, safeHref, type Block, type Inline } from '../src/chat/markdown.ts';
 import { thresholdAbout, thresholdMove, thresholdName, thresholdNumber } from '../src/screens/set/sense-words.ts';
 import senseRu from '../src/i18n/locales/ru/sense.ts';
 import senseEn from '../src/i18n/locales/en/sense.ts';
@@ -96,8 +106,9 @@ import { merged } from '../src/i18n/merge.ts';
 import { LANGUAGES } from '../src/i18n/languages.ts';
 import { draftGroups } from '../src/screens/workshop-groups.ts';
 
-const checks: Array<[string, () => void]> = [];
-const check = (name: string, run: () => void): void => void checks.push([name, run]);
+type Run = () => void | Promise<void>;
+const checks: Array<[string, Run]> = [];
+const check = (name: string, run: Run): void => void checks.push([name, run]);
 function expect(condition: unknown, message: string): asserts condition {
     if (!condition) throw new Error(message);
 }
@@ -113,6 +124,242 @@ function sources(folder: string): string[] {
         return /\.tsx?$/.test(entry.name) ? [path] : [];
     });
 }
+
+// ─── What the browser loads by itself ───────────────────────────────────────────────────────────────────────────────
+
+/** The attributes and properties by which the browser loads an address, or goes to it, by itself. */
+const LOADS = new Set(['src', 'srcSet', 'srcset', 'href', 'poster', 'data', 'action', 'formAction']);
+
+/** What `node` gives the browser to load: the value of such an attribute or property, an address it is sent to. */
+function givenToLoad(node: ts.Node): ts.Node[] {
+    if (ts.isJsxAttribute(node)) return LOADS.has(node.name.getText()) && node.initializer ? [node.initializer] : [];
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+        const to = node.left.getText();
+        return (to.includes('.') && LOADS.has(to.split('.').pop() ?? '')) || /(^|\.)location$/.test(to) ? [node.right] : [];
+    }
+    if (ts.isNewExpression(node)) return node.expression.getText() === 'EventSource' ? [...(node.arguments ?? [])] : [];
+    if (!ts.isCallExpression(node)) return [];
+    const called = node.expression.getText();
+    if (/(^|\.)location\.(assign|replace)$/.test(called) || /(^|\.)open$/.test(called)) return node.arguments.slice(0, 1);
+    return called.endsWith('.setAttribute') && LOADS.has(node.arguments[0]?.getText().slice(1, -1) ?? '') ? node.arguments.slice(1, 2) : [];
+}
+
+// 23.12, the phones' session: in the apps for phones the hub takes every request of the panel's page as the person's
+// own, so the apps answer what the web view loads by itself (a picture, a frame, a link) only outside `/api/`: a page an
+// agent made stands in a frame there and could ask the hub too. The panel asks its API by its script, with the sign-in.
+check('no address of the API is given to the browser to load', () => {
+    const wrong: string[] = [];
+    let places = 0;
+    for (const path of sources(join(ROOT, 'src'))) {
+        const text = readFileSync(path, 'utf8');
+        const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+        const named = new Map<string, string>();
+        const names = (node: ts.Node): void => {
+            if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) named.set(node.name.text, node.initializer.getText());
+            ts.forEachChild(node, names);
+        };
+        names(file);
+        const visit = (node: ts.Node): void => {
+            for (const given of givenToLoad(node)) {
+                places += 1;
+                const own = given.getText();
+                const inner = ts.isJsxExpression(given) ? given.expression : given;
+                const meant = inner && ts.isIdentifier(inner) ? (named.get(inner.text) ?? '') : '';
+                if (own.includes('/api/') || (meant.includes('/api/') && !/\bawait\b|fetch/i.test(meant))) {
+                    wrong.push(`${relative(ROOT, path)}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}`);
+                }
+            }
+            ts.forEachChild(node, visit);
+        };
+        visit(file);
+    }
+    expect(places > 100, `the places are found: ${places}`);
+    expect(wrong.length === 0, `an address of the API is loaded: ${wrong.join(' | ')}`);
+});
+
+// The apps on the phones put their «+» over the desk alone, by these marks of the page (docs/plans/phone-tasks/README.md,
+// «The apps read the page»): a change of one is told to them first.
+check('the marks the phones\' apps read are on the page', () => {
+    const marks: Array<[string, string]> = [
+        ['src/kit/frame.tsx', 'data-dock="bottom"'],
+        ['src/screens/call-panel.tsx', 'class="k-talk-panel"'],
+        ['src/ui/sheet.tsx', 'role="dialog" aria-modal="true"'],
+        ['src/ui/sheet.tsx', 'role="alertdialog" aria-modal="true"'],
+        ['src/ui/sheet.tsx', 'role="menu"'],
+        ['src/media/viewer.tsx', 'role="dialog" aria-modal="true"'],
+        ['src/shell/links.ts', "case 'desk':"],
+        ['src/shell/links.ts', "if (!tab || tab === 'desk') return ['desk',"],
+    ];
+    const gone = marks.filter(([file, mark]) => !source(file).includes(mark)).map(([file, mark]) => `${file}: ${mark}`);
+    expect(gone.length === 0, `the phones look for what is gone: ${gone.join(' | ')}`);
+});
+
+// ─── A file given to the person (ui/give-file.ts) ───────────────────────────────────────────────────────────────────
+
+type Given = { giveFile: (of: string, read: () => Promise<File>) => Promise<string | null> };
+
+/** `giveFile` on a device of the check's own. `share`: the system's window, none in a browser or an app without one. */
+function giver({ app = false, phone = true, share }: { app?: boolean; phone?: boolean; share?: () => Promise<void> }) {
+    const { outputText } = ts.transpileModule(source('src/ui/give-file.ts'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+    const done: string[] = [];
+    const tr = { common: { fileReady: 'press again', appSavesNothing: 'update the app' }, share: { menuFailed: (why: string) => `no window: ${why}` } };
+    const parts: Record<string, unknown> = { '../chat/state': { onPhone: () => phone }, '../i18n': { tr }, '../phone-app': { inPhoneApp: () => app } };
+    const link = { href: '', download: '', remove: () => undefined, click: () => void done.push(`downloaded ${link.download}`) };
+    const shared = async ({ files }: { files: File[] }) => {
+        await share?.();
+        done.push(`shared ${files[0].name}`);
+    };
+    const exports = {} as Given;
+    runInNewContext(outputText, {
+        exports,
+        require: (name: string) => parts[name],
+        document: { createElement: () => link, body: { appendChild: () => undefined } },
+        window: { setTimeout: () => 0 },
+        URL: { createObjectURL: () => 'blob:here' },
+        navigator: share ? { canShare: () => true, share: shared } : {},
+    });
+    const give = (name: string): Promise<string | null> =>
+        exports.giveFile(name, () => {
+            done.push(`read ${name}`);
+            return Promise.resolve(new File(['x'], name));
+        });
+    return { give, told: () => done.splice(0).join(', ') };
+}
+
+// 24.12, the phones' session: «Сохранить» did nothing in the app on Android, and on an iPhone when the file was longer on
+// its way than a press lasts. An app's web view downloads nothing: there a file goes by the system's window alone.
+check('a file goes by the phone\'s own window, and in the app never by a download', async () => {
+    const works = () => Promise.resolve();
+    const fails = (name: string) => () => Promise.reject(new DOMException('why', name));
+    const cases: Array<[string, Parameters<typeof giver>[0], string | null, string]> = [
+        ['a computer', { phone: false, share: works }, null, 'read a.zip, downloaded a.zip'],
+        ['a phone\'s browser', { share: works }, null, 'read a.zip, shared a.zip'],
+        ['a phone\'s browser with no such window', {}, null, 'read a.zip, downloaded a.zip'],
+        ['a phone\'s browser, too late for the press', { share: fails('NotAllowedError') }, null, 'read a.zip, downloaded a.zip'],
+        ['the app', { app: true, share: works }, null, 'read a.zip, shared a.zip'],
+        ['the app on a tablet', { app: true, phone: false, share: works }, null, 'read a.zip, shared a.zip'],
+        ['the app, its window closed', { app: true, share: fails('AbortError') }, null, 'read a.zip'],
+        ['the app, its window broken', { app: true, share: fails('DataError') }, 'no window: why', 'read a.zip'],
+        ['the app before it had a window', { app: true }, 'update the app', 'read a.zip'],
+    ];
+    for (const [where, device, said, told] of cases) {
+        const one = giver(device);
+        const words = await one.give('a.zip');
+        expect(words === said, `${where}: said ${JSON.stringify(words)}`);
+        const went = one.told();
+        expect(went === told, `${where}: ${went}`);
+    }
+});
+
+check('a file that came too late for its press goes by the next one, unread again', async () => {
+    let late = true;
+    const { give, told } = giver({ app: true, share: () => (late ? Promise.reject(new DOMException('', 'NotAllowedError')) : Promise.resolve()) });
+    expect((await give('a.zip')) === 'press again' && told() === 'read a.zip', 'the first press');
+    late = false;
+    expect((await give('a.zip')) === null && told() === 'shared a.zip', 'the second one gives what was read');
+    expect((await give('a.zip')) === null && told() === 'read a.zip, shared a.zip', 'and forgets it');
+    late = true;
+    await give('a.zip');
+    late = false;
+    told();
+    expect((await give('b.zip')) === null && told() === 'read b.zip, shared b.zip', 'another file is read');
+    await give('a.zip');
+    expect(told() === 'read a.zip, shared a.zip', 'the late one is not kept behind it');
+});
+
+check('nothing but these two has the browser download a file', () => {
+    const own = ['src/ui/give-file.ts', 'src/media/original.tsx'];
+    const found: string[] = [];
+    for (const path of sources(join(ROOT, 'src'))) {
+        const text = readFileSync(path, 'utf8');
+        if (!text.includes('download')) continue;
+        const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+        const visit = (node: ts.Node): void => {
+            const attribute = ts.isJsxAttribute(node) && node.name.getText() === 'download' && node.parent.parent.tagName.getText() === 'a';
+            const property = ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && node.left.getText().endsWith('.download');
+            if (attribute || property) found.push(relative(ROOT, path));
+            ts.forEachChild(node, visit);
+        };
+        visit(file);
+    }
+    expect(found.sort().join() === own.sort().join(), `a file is given by ui/give-file.ts, or an app's web view gives nothing: ${found.join(' | ')}`);
+});
+
+// ─── What stands in the brackets of `told?.( )` ─────────────────────────────────────────────────────────────────────
+
+/** What is worked out the moment `node` is: calls, `new`, `await`, assignments, not those of a function inside it. */
+function worksOut(node: ts.Node): string[] {
+    if (ts.isFunctionLike(node)) return [];
+    const changes =
+        (ts.isBinaryExpression(node) && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment) ||
+        ((ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) && (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken));
+    const mine = changes || ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isAwaitExpression(node) ? [node.getText()] : [];
+    const within: string[] = [];
+    ts.forEachChild(node, (child) => void within.push(...worksOut(child)));
+    return [...mine, ...within];
+}
+
+// 23.12, the owner's third check of the tasks: words typed in a chat were lost. The line said `onSent?.(sendLine(…))`,
+// and where nobody had asked to be told, `sendLine` was never called: JavaScript works out what stands in the brackets
+// of `told?.( )` only when there is somebody to tell. So it is worked out on a line of its own, before.
+check('what is told to whoever may listen is worked out before it is told', () => {
+    const wrong: string[] = [];
+    for (const path of sources(join(ROOT, 'src'))) {
+        const text = readFileSync(path, 'utf8');
+        if (!text.includes('?.(')) continue;
+        const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+        const visit = (node: ts.Node): void => {
+            if (ts.isCallExpression(node) && node.questionDotToken) {
+                const found = node.arguments.flatMap(worksOut);
+                if (found.length > 0) wrong.push(`${relative(ROOT, path)}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1} ${found[0].slice(0, 50)}`);
+            }
+            ts.forEachChild(node, visit);
+        };
+        visit(file);
+    }
+    expect(wrong.length === 0, `inside ?.( ): ${wrong.join(' | ')}`);
+});
+
+// ─── The addresses an app may not take (shell/addresses.ts, docs/plans/app-places.md) ────────────────────────────────
+
+/** The names the panel itself answers to: its places, and the former names that lead to one. */
+function ownNames(): Set<string> {
+    const names = new Set<string>();
+    const walk = (path: string, look: (node: ts.Node) => void): void => {
+        const file = ts.createSourceFile(path, source(path), ts.ScriptTarget.Latest, true, path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+        const visit = (node: ts.Node): void => (look(node), ts.forEachChild(node, visit));
+        visit(file);
+    };
+    const idOf = (item: ts.Node): string | undefined => {
+        if (!ts.isObjectLiteralExpression(item)) return undefined;
+        const id = item.properties.find((one) => one.name?.getText() === 'id');
+        return id && ts.isPropertyAssignment(id) && ts.isStringLiteral(id.initializer) ? id.initializer.text : undefined;
+    };
+    walk('src/builtin.tsx', (node) => {
+        if (!ts.isPropertyAssignment(node) || node.name.getText() !== 'sections' || !ts.isArrayLiteralExpression(node.initializer)) return;
+        for (const item of node.initializer.elements) names.add(idOf(item) ?? `? ${item.getText().slice(0, 40)}`);
+    });
+    walk('src/shell/links.ts', (node) => {
+        if (ts.isSwitchStatement(node) && node.expression.getText() === 'section') {
+            for (const clause of node.caseBlock.clauses) if (ts.isCaseClause(clause) && ts.isStringLiteral(clause.expression)) names.add(clause.expression.text);
+        }
+        if (ts.isVariableDeclaration(node) && node.name.getText() === 'SECTION_ALIASES' && node.initializer && ts.isObjectLiteralExpression(node.initializer)) {
+            for (const one of node.initializer.properties) names.add(one.name!.getText());
+        }
+    });
+    return names;
+}
+
+// An app named its page `chat`, and the first of two pages of one name wins: it would have taken the chat's address.
+check('every name the panel answers to is kept from the apps', () => {
+    const own = ownNames();
+    expect(own.has('chat') && own.has('projects') && own.has('brain'), `the names were not found: ${[...own].join(' ')}`);
+    const missing = [...own].filter((name) => !RESERVED.has(name));
+    expect(missing.length === 0, `not in RESERVED: ${missing.join(', ')}`);
+    // The cube and the first steps open by an address without being a place.
+    const stale = [...RESERVED].filter((name) => !own.has(name) && name !== 'cube' && name !== 'onboarding');
+    expect(stale.length === 0, `in RESERVED and nowhere else: ${stale.join(', ')}`);
+});
 
 // ─── The theme's backdrop in a page of the computer inside the station's panel (`?own=`) ─────────────────────────────
 
@@ -252,7 +499,7 @@ check('only_the_panels_own_sign_in_marks_a_field_as_this_sites_password', () => 
 
 /** A function's text in a source file: from its line to the first closing brace at the line's start. */
 function textOf(path: string, name: string): string {
-    const found = new RegExp(`\\n(export )?function ${name}\\([^]*?\\n\\}`).exec(source(path))?.[0];
+    const found = new RegExp(`\\n(export )?(async )?function ${name}\\([^]*?\\n\\}`).exec(source(path))?.[0];
     expect(found, `${name} is not found in ${path}`);
     return found;
 }
@@ -818,6 +1065,19 @@ check('a_work_with_an_agent_s_card_has_one_desk_action', () => {
     expect(card && !/pinToDesk|PinToDesk|KPin/.test(card), 'the card itself carries no button');
 });
 
+check('a_thing_only_tried_is_not_called_taken_off_the_desk', () => {
+    // «Применить тему или пока примерить?» → «Примерить»: the thing never was on the desk (docs/plans/task-threads-fixes.md).
+    const at = (end: ClientCardView['end']) => workLookOf(workLine({ state: 'done', end, card: {} }, { draft: DRAFT, placed: 'draft' }), '', drawnParts);
+    const says = (end: ClientCardView['end']) => {
+        const { head, body } = at(end);
+        return `${'state' in head.says ? head.says.state : ''}/${body?.puts}`;
+    };
+    expect(says('fitting') === 'fitting/first' && says('parked') === 'parked/first', 'one tried or kept says so and is put there for the first time');
+    expect(says('desk') === 'offDesk/again' && says(undefined) === 'offDesk/again', 'one that stood there was taken off and is put back');
+    const ask = /\nfunction TaskAsk\([^]*?\n\}\n/.exec(source('src/screens/chat.tsx'))?.[0] ?? '';
+    expect(/puts: null/.test(ask), 'a task\'s page asks nothing about it: the thing is on its shelf');
+});
+
 check('a_work_given_back_by_a_quick_answer_says_no_stop', () => {
     // Finding 15: «Ответить быстро» ends the work `stopped` with `end: "handback"`: its look is the question answered on.
     const back = workLookOf(workLine({ state: 'stopped', end: 'handback', card: { rows: [{ text: 'Остановлено.' }] } }), 'Передаю Claude Code.', drawnParts);
@@ -841,8 +1101,7 @@ check('an_app_s_right_to_call_a_home_mcp_connection_names_the_connection', () =>
     for (const right of ['call:system/brain', 'call:app/notes', 'net:mcp.example.com', 'call:mcp/', 'call:mcp/*', 'call:mcp/a/b/c', 'call:mcpx/notion'])
         expect(mcpAddressOf(right) === null, `not a connection: ${right}`);
     // Worded wherever rights are shown or asked: the bus's words, the catalog's and the share sheet's, «Связи».
-    expect(/mcpRightWords\(name\)/.test(source('src/bus/rights.ts')), 'the bus words');
-    expect(/mcpRightWords\(right\)/.test(source('src/plugins/rights.ts')), 'the catalog words');
+    expect(/mcpRightWords\(name\)/.test(source('src/bus/rights.ts')), 'the one dictionary of rights');
     expect(/mcpPatternTitle\(pattern\)/.test(source('src/bus/links-block.tsx')), '«Связи»');
     // The switch «Приложениям можно» beside «Агенту можно», through the same call.
     const mcp = source('src/screens/mcp.tsx');
@@ -960,11 +1219,13 @@ check('the_panel_shows_the_computers_way_not_only_its_own_build', () => {
 
 check('the_pairs_of_an_app_are_looked_up_in_the_catalog_of_the_device_it_went_to', () => {
     // 20.11: installing at the home's centre through the computer, the pair was offered (and removed) by the computer's
-    // own catalog. The pairs look where the app went: the actions' `installApi(station)`.
+    // own catalog. The pairs look where the app went: the run's and the actions' `installApi(station)`.
     const catalog = source('src/screens/catalog.tsx');
     expect(/async function catalogNow\(at: CatalogApi\)/.test(catalog), 'the catalog is the one given');
     expect(!/catalogNow\(\)/.test(catalog), 'never this panel’s own by default');
-    expect(/offerPairs\(entry, install, say, api\)/.test(catalog) && /tr\.catalog\.removedNote\), api\)/.test(catalog), 'both pass the actions’ api');
+    expect(/tr\.catalog\.removedNote\), api\)/.test(catalog), 'the removal passes the actions’ api');
+    const prepare = textOf('src/magicplace/plan.ts', 'prepare');
+    expect(/const api = installApi\(station\)/.test(prepare) && /api\s*\.packagesCatalog\(\)/.test(prepare), 'what comes with it is read where it goes');
 });
 
 check('an_app_for_both_is_placed_where_its_gateway_is', () => {
@@ -974,10 +1235,23 @@ check('an_app_for_both_is_placed_where_its_gateway_is', () => {
     const view = { centre: 's', devices: [station] } as unknown as HomeDevices;
     expect(placeDevice('station', view).device === station, 'the station that is the centre');
     expect(placeDevice('computer', view).missing === 'computer', 'an app for a computer still asks for one');
-    for (const file of ['src/magicplace/section.tsx', 'src/magicplace/wizard.tsx']) {
+    for (const file of ['src/magicplace/section.tsx', 'src/apppage/app.tsx']) {
         expect(source(file).includes('entry.runs, entry.place)'), `${file} passes the gateway’s place to its word`);
     }
-    expect(source('src/screens/plugins.tsx').includes('view.runs, view.place)'), 'the installed app’s word too');
+    expect(source('src/apppage/folds.tsx').includes('view?.place ?? entry?.place)'), 'the installed app’s word too');
+});
+
+check('what_needs_a_newer_duowave_offers_the_update_only_when_it_is_enough', () => {
+    expect(notOlder('0.42.0', '0.42.0') && notOlder('0.43.1', '0.42.9') && notOlder('1.0.0', '0.99.9'), 'the version it needs, or a later one');
+    expect(!notOlder('0.41.9', '0.42.0') && !notOlder('0.9.0', '0.10.0'), 'an older one is not enough, by numbers and not by letters');
+    expect(!notOlder('0.42.0-beta.2', '0.42.0') && notOlder('0.42.0', '0.42.0-beta.2'), 'a release comes after its previews');
+    expect(notOlder('0.42.0-beta.10', '0.42.0-beta.2'), 'previews by their numbers');
+    expect(!notOlder('soon', '0.42.0') && !notOlder('0.42.0', ''), 'what is no version offers nothing');
+    // The button is about the hub whose catalog it is: never this computer's version in a speaker's window.
+    const updates = source('src/updates.ts');
+    expect(/useHubOffered\(\): string \| null \{\s*return offeredVersion\(pult\.use\(\)\);/.test(updates), 'the hub’s own offer');
+    expect(source('src/magicplace/newer.tsx').includes('useHubOffered()'), 'the button reads the hub’s offer');
+    expect(source('src/apppage/shared.tsx').includes('!page.station && <UpdateHub'), 'a speaker’s package seen from the computer has none');
 });
 
 check('the_update_line_speaks_of_this_computer_first_in_the_stations_window', () => {
@@ -1138,6 +1412,12 @@ check('the_built_in_agent_is_read_often_only_while_it_moves_and_shows_once_in_it
     expect(ownAgentShown(status({ phase: 'stopping' })), 'stopping: its line until it is off');
     expect(!ownAgentShown(status({ supported: false, phase: 'unsupported', on: true })), 'not on this computer: only «Подключить своего»');
 
+    const step = { id: 'wsl-install', text: 'WSL', button: 'Install WSL', running: true };
+    const before = status({ supported: false, phase: 'unsupported', machine: 'wslc', setup: [step] });
+    expect(ownAgentMoving(before) && !ownAgentMoving({ ...before, setup: [{ ...step, running: false }] }), 'the installer of a set-up step at work: read often');
+    expect(ownAgentPlace(status()) === 'inVm' && ownAgentPlace(status({ machine: 'krun' })) === 'inOwnVm' && ownAgentPlace(status({ machine: 'wslc' })) === 'inWindowsVm', 'where the machine runs, by its kind; an older gateway is a Mac');
+    expect(ownAgentPlace(status({ machine: 'container' })) === null, 'a container on a server is not called a machine');
+    expect(ownAgentInFirstSteps(status()) && !ownAgentInFirstSteps(status({ machine: 'krun' })) && !ownAgentInFirstSteps(status({ machine: 'wslc' })) && !ownAgentInFirstSteps(before), 'on Windows and Linux the first steps do not offer it yet');
     expect(ownAgentPercent(status({ on: true, phase: 'downloading', bytes: 603, total: 1206 })) === 50, 'the download in per cent');
     expect(ownAgentPercent(status({ on: true, phase: 'unpacking', bytes: 1, total: 4 })) === 25, 'the unpacking has its own bar');
     expect(ownAgentPercent(status({ on: true, phase: 'downloading', bytes: 5 })) === null, 'size unknown: no bar');
@@ -1203,7 +1483,7 @@ check('a_choice_whose_feed_the_speaker_cannot_read_says_why_instead_of_waiting_f
     expect(blockedOf([feed({ closed: true, problem: 'закрыт' })], demo, 'x') === 'закрыт', 'an own source taken down');
     const pending = source('src/magicplace/pending-install.tsx');
     expect(pending.includes('blockedOf(view?.feeds, chosen.url') && pending.includes('BLOCKED_RETRY_MS'), 'the wait asks it and tries again rarely');
-    expect(source('src/magicplace/wizard.tsx').includes('t.pillBlocked('), 'the pill says it');
+    expect(source('src/magicplace/pill.tsx').includes('t.pillBlocked('), 'the pill says it');
 });
 
 check('the_stations_window_on_a_turbo_asks_this_computers_ear_not_the_station', () => {
@@ -1470,6 +1750,15 @@ check('a_question_s_yes_is_the_lime_button_and_its_choices_stop_at_three', () =>
     });
     expect(choice.buttons.length === 3 && choice.moreChoices, 'three choices, the rest in DuoWave');
     expect(JSON.stringify(choice.buttons[1].with) === '{"id":"1"}', 'a choice taps with its id');
+    const later = cardButtons({
+        buttons: [{ text: 'Не сейчас', tap: 'answer', with: { answer: 'later' } }],
+        choice: { tap: 'answer', options: [{ id: '0', text: 'У реки' }, { id: '1', text: 'В центре' }] },
+    });
+    expect(later.buttons.map((button) => button.label).join() === 'У реки,В центре,Не сейчас', 'what does not answer the choice stands after it');
+    // What it asks to allow stands over the buttons: the command, the sum; a row with no words is no line.
+    expect(cardRows({ cap: 'Можно?', rows: [{ text: 'rm -rf build' }] }).join('|') === 'rm -rf build', 'the command');
+    expect(cardRows({ rows: [{ text: 'Два места', value: '24 $' }, { text: ' ' }, {}] }).join('|') === 'Два места · 24 $', 'the sum');
+    expect(cardRows({ cap: 'Что делать?' }).length === 0, 'nothing to show');
     const dangerous = cardButtons({ buttons: [{ text: 'Подтвердить на компьютере', tap: 'panel' }] });
     expect(!dangerous.buttons[0].main, 'a dangerous «yes» is never the lime button here');
 });
@@ -1512,7 +1801,7 @@ check('a_narrow_window_leaves_the_talk_its_room', () => {
     // Since the simpler hub (docs/plans/simpler-hub.md, decision 5) the name is the menu, on a phone as on a computer.
     expect(/class="k-proj-phone-head"/.test(screen) && /<MoreMenu title=\{title\} items=\{menu\} face=\{words\(top\)\}/.test(screen), 'on a phone one row, the name opens the menu');
     expect(/label: t\.folderChip\(total\)/.test(screen) && /label: tr\.desk\.projectDesk/.test(screen) && /label: tr\.hub\.pause/.test(screen), 'the folder, the desk and the pause are in the name\'s menu');
-    expect(/<PlanButton card=\{card\}/.test(screen), '«План и результаты» stand at the top bar\'s right');
+    expect(/end=\{card && <PlanButton /.test(screen), '«План и результаты» stand at the top bar\'s right');
     const projects = source('src/kit/areas/projects.css');
     expect(/\.k-proj-sub \{[^}]*flex: 0 100 auto/.test(projects), 'the line under the name gives way first');
     const frame = source('src/kit/frame.tsx');
@@ -2079,7 +2368,7 @@ check('the_board_draws_in_the_theme_s_tokens_and_the_state_s_marks_only', () => 
     const card = source('src/screens/project-card.tsx');
     expect(/<AskSheet card=\{sheet\} \/>/.test(card), 'a question with a sheet is the chat\'s sheet');
     expect(/class="k-chat-round"/.test(card), 'the stop is the chat\'s round button');
-    expect(/placesAny\(card\.work\.card\.parts, 'work'\)/.test(card), 'no heading over nothing');
+    expect(/placesAny\(made\.parts, 'work'\)/.test(card), 'no heading over nothing');
 });
 
 check('an_app_window_brings_a_screen_and_a_tile_and_panel_js_stays_framed', () => {
@@ -2103,9 +2392,20 @@ check('an_app_window_brings_a_screen_and_a_tile_and_panel_js_stays_framed', () =
     // The panel.js path is untouched: a module is still framed, a window joins the same plugin and the signature.
     const loader = source('src/plugins/loader.ts');
     expect(/if \(!part\.module\) return \{ id: pluginKey\(part\.id\) \};/.test(loader), 'no module, no frame');
-    expect(/return framedPlugin\(pluginKey\(part\.id\), part\.id, module, styles, shape\);/.test(loader), 'panel.js stays framed');
+    expect(/return framedPlugin\(pluginKey\(part\.id\), part\.id, module, styles, shape, fills\(part\)\);/.test(loader), 'panel.js stays framed');
     expect(/part\.window \?\? null/.test(loader), 'the window is in the signature');
-    expect(/h\(AppWindow, \{ \.\.\.props, mode: 'screen' \}\)/.test(loader) && /h\(AppWindow, \{ \.\.\.props, mode: 'tile' \}\)/.test(loader), 'a screen and a tile');
+    expect(/h\(AppWindow, \{ \.\.\.props, mode: 'screen', fill \}\)/.test(loader) && /h\(AppWindow, \{ \.\.\.props, mode: 'tile' \}\)/.test(loader), 'a screen and a tile');
+});
+
+check('an_apps_page_is_told_its_place_and_asks_for_the_menu_as_itself_only', () => {
+    // docs/plans/app-places.md, stage 3. Both kinds of a page may take the whole place.
+    const loader = source('src/plugins/loader.ts');
+    expect(/const fills = \(part: PanelPart\): boolean => !!part\.menu && part\.menu\.fill === true;/.test(loader), '`fill` is the manifest’s');
+    const host = source('src/frame/host.tsx');
+    expect(/part\.kind === 'section' && !draft && isPageOf\(id, part\.id, panel\.section\) \? panel\.link : null/.test(host), 'the address is told to the page open now, not to a tile and not to a draft');
+    expect(/if \(!draft\) openPlacesOf\(id\);/.test(host), 'the setup opens at the row of the app whose frame asked, a draft has none');
+    expect(/if \(message\.replace && isPageOf\(id, String\(message\.section\), now\.section\)\)/.test(host), 'only a page itself takes the step it is at');
+    expect(/plugin\.app && plugin\.app\.menu !== false && appPageOf/.test(source('src/shell/sections.ts')), '`menu: false` is offered nowhere');
 });
 
 check('an_app_windows_tools_go_to_its_own_app_or_to_the_panel', () => {
@@ -2167,6 +2467,408 @@ check('the_workshop_and_an_apps_tab_are_no_desk_and_scroll', () => {
 
 // ─── The chat's column (chat/lines.ts, docs/plans/landing-chat-tasks.md, §1, §2, §9) ─────────────────────────────────
 
+// ─── A task's own talk (docs/plans/task-threads.md) ─────────────────────────────────────────
+
+const HOUR = 3_600_000;
+const taskRow = (id: string, state: TaskRow['state'], more: Partial<TaskRow> = {}): TaskRow =>
+    ({
+        id,
+        title: id,
+        state,
+        at: 0,
+        startedAt: 0,
+        work: id,
+        results: [],
+        made: 0,
+        fresh: false,
+        said: 0,
+        talk: true,
+        can: { pause: state === 'going', resume: state === 'paused', stop: state === 'going', again: state === 'failed' },
+        ...more,
+    }) as TaskRow;
+const talkLine = (id: number, who: 'person' | 'agent', more: Partial<ChatLineView> = {}): ChatLineView => ({ id, at: id * 1000, who, text: `${id}`, ...more }) as ChatLineView;
+const talkItem = (id: number, who: 'person' | 'agent') => ({ kind: 'line', line: talkLine(id, who) }) as never;
+
+check('the_list_of_tasks_puts_what_waits_first_and_older_ones_by_the_day_they_ended', () => {
+    const now = new Date(2026, 11, 23, 12).getTime();
+    const groups = chatTask.groupsOf(
+        [
+            taskRow('goes', 'going'),
+            taskRow('waits', 'asking'),
+            taskRow('held', 'paused'),
+            taskRow('ready', 'done', { endedAt: now - HOUR }),
+            taskRow('broke', 'failed', { endedAt: now - 30 * HOUR }),
+            taskRow('older', 'done', { endedAt: now - 31 * HOUR }),
+            taskRow('oldest', 'stopped', { endedAt: now - 80 * HOUR }),
+        ],
+        now,
+    );
+    expect(groups.map((group) => `${group.id}:${group.rows.map((row) => row.id)}`).join(' ') === 'waits:waits goes:goes,held today:ready day:broke,older day:oldest', JSON.stringify(groups.map((group) => [group.id, group.rows.map((row) => row.id)])));
+    expect(chatTask.groupsOf([], now).length === 0, 'an empty group has no heading');
+});
+
+check('what_a_task_made_waits_for_a_check_in_a_group_of_its_own', () => {
+    const now = new Date(2026, 11, 23, 12).getTime();
+    const can = { pause: false, resume: false, stop: false, again: false, check: true };
+    const old = taskRow('old', 'done', { endedAt: now - 60 * HOUR, check: 'waits', can });
+    const said = (rows: TaskRow[]) => chatTask.groupsOf(rows, now).map((group) => `${group.id}:${group.rows.map((row) => row.id)}`).join(' ');
+    const rest = [taskRow('goes', 'going'), taskRow('words', 'done', { endedAt: now - HOUR }), taskRow('passed', 'done', { endedAt: now - HOUR, check: 'passed', can })];
+    expect(said([...rest, old, taskRow('asks', 'asking')]) === 'waits:asks check:old goes:goes today:words,passed', said([...rest, old]));
+    expect(chatTask.ringOf(old) === 'check' && chatTask.wordOf(old) === 'toCheck' && chatTask.toneOfTask(old) === 'ok', 'it waits, looked at or not');
+    expect(chatTask.ringOf(rest[2]) === 'done' && chatTask.wordOf(rest[2]) === 'checked' && chatTask.toneOfTask(rest[2]) === null, 'said done, it is quiet');
+    expect(chatTask.wordOf(rest[1]) === 'done' && chatTask.wordOf(taskRow('broke', 'failed', { check: 'waits' })) === 'failed', 'words alone, and a run that failed since');
+    // Ticked off under the pointer, it stays where it stood and can be ticked back.
+    const [held] = chatTask.heldGroups(chatTask.groupsOf([old], now), chatTask.groupsOf([{ ...old, check: 'passed' }], now));
+    expect(held.id === 'check' && held.rows[0].check === 'passed' && !!held.rows[0].can.check, 'it does not jump away from the pointer');
+});
+
+check('each_kind_of_answer_of_the_hub_has_its_name_in_the_panel', () => {
+    // A kind the panel has no name for would stand among «Скиллы» under its file's name (docs/plans/task-threads.md, section 16).
+    const skills = join(ROOT, '..', 'skills');
+    const kinds = readdirSync(skills)
+        .map((name) => join(skills, name, 'SKILL.md'))
+        .flatMap((path) => (existsSync(path) ? (/^  answer: (\w+)$/m.exec(readFileSync(path, 'utf8')) ?? []).slice(1) : []));
+    expect(kinds.length === 5, `the kinds: ${kinds}`);
+    for (const lang of readdirSync(join(ROOT, 'src/i18n/locales'))) {
+        const words = source(`src/i18n/locales/${lang}/setAgent.ts`);
+        for (const kind of kinds) expect(new RegExp(`^        ${kind}: \\{ title: '[^']+', note: '[^']+' \\},$`, 'm').test(words), `${lang}: ${kind}`);
+    }
+});
+
+check('the_list_of_tasks_stands_still_under_the_pointer', () => {
+    // The hand check of 23.12: a task ended and the rows moved up between the look and the press, so «Стоп» of one task
+    // was pressed on another.
+    const now = new Date(2026, 11, 23, 12).getTime();
+    const said = (groups: ReturnType<typeof chatTask.groupsOf>) => groups.map((group) => `${group.id}:${group.rows.map((row) => row.id)}`).join(' ');
+    const old = taskRow('old', 'done', { endedAt: now - 30 * HOUR });
+    const before = chatTask.groupsOf([taskRow('mine', 'going'), taskRow('theirs', 'going'), old], now);
+    const made = [{ id: 'r' }] as TaskRow['results'];
+    const ended = taskRow('mine', 'done', { endedAt: now, fresh: true, results: made, line: 'Готово.' });
+    const after = chatTask.groupsOf([taskRow('new', 'asking'), taskRow('theirs', 'going'), ended, old], now);
+    expect(said(after) === 'waits:new goes:theirs today:mine day:old', said(after));
+    const held = chatTask.heldGroups(before, after);
+    expect(said(held) === 'goes:mine,theirs day:old', said(held));
+    const mine = held[0].rows[0];
+    expect(mine.state === 'done' && mine.line === 'Готово.', 'it says what is so now');
+    expect(!mine.fresh && mine.results.length === 0, 'and is as high as it was: what it made is drawn once the list may move');
+    expect(before[0].rows[0].state === 'going', 'what stood is not changed');
+    const [broke] = chatTask.heldGroups(before, chatTask.groupsOf([taskRow('mine', 'failed', { endedAt: now })], now))[0].rows;
+    expect(broke.state === 'failed' && !Object.values(broke.can).some(Boolean), '«Again» does not come to where «Stop» stood');
+    const [goes] = chatTask.heldGroups(before, chatTask.groupsOf([taskRow('mine', 'going')], now))[0].rows;
+    expect(goes.can.pause && goes.can.stop, 'and what can still be done stays');
+    // Deleted, it is gone; what «Раньше» loaded comes after all; another project's list is there at once.
+    const rest = [taskRow('theirs', 'going'), old, taskRow('older', 'done', { endedAt: now - 31 * HOUR }), taskRow('oldest', 'done', { endedAt: now - 80 * HOUR })];
+    expect(said(chatTask.heldGroups(before, chatTask.groupsOf(rest, now))) === 'goes:theirs day:old,older day:oldest', 'older ones');
+    expect(said(chatTask.heldGroups(before, chatTask.groupsOf([taskRow('other', 'going')], now))) === 'goes:other', 'nothing of it stands here');
+    expect(chatTask.heldGroups([], []).length === 0 && said(chatTask.heldGroups([], before)) === said(before), 'an empty list');
+});
+
+check('a_tasks_ring_says_its_state_and_a_seen_one_is_quiet', () => {
+    const ring = (state: TaskRow['state'], fresh = false) => chatTask.ringOf({ state, fresh });
+    expect(ring('asking') === 'asks' && ring('going') === 'going' && ring('queued') === 'queued' && ring('paused') === 'paused', 'an open task');
+    expect(ring('failed') === 'failed' && ring('unfinished') === 'failed' && ring('stopped') === 'stopped', 'an ended one that did not come out');
+    expect(ring('done') === 'done' && ring('done', true) === 'fresh', 'a done one, and one not looked at yet');
+    expect(chatTask.toneOfTask({ state: 'done', fresh: false }) === null && chatTask.toneOfTask({ state: 'asking', fresh: false }) === 'warn', 'only what needs the person has a colour');
+    expect(chatTask.shareOf({ plan: { done: 3, total: 5 } }) === 0.6 && chatTask.shareOf({}) === 0, 'the share of the plan');
+});
+
+check('a_task_goes_since_its_run_of_now_and_took_what_its_runs_did', () => {
+    const now = 100 * HOUR;
+    expect(chatTask.goingFor(taskRow('again', 'going', { startedAt: now - 58 * HOUR, at: now - 1000 }), now) === 1000, 'an old task that goes on has just begun');
+    expect(chatTask.goingFor(taskRow('ahead', 'going', { at: now + 5 }), now) === 0, 'a clock that differs a little');
+    const runs = [{ at: 0, endedAt: 2 * HOUR }, { at: 90 * HOUR, endedAt: 91 * HOUR }];
+    expect(chatTask.tookInAll(runs) === 3 * HOUR && chatTask.tookInAll([{ at: 7 }]) === 0, 'the days between two runs are not work');
+});
+
+const pathStage = (text: string | undefined, state: PathStage['state'], count = 0, more: Partial<PathStage> = {}): PathStage => ({ ...(text ? { text } : {}), state, count, ...more });
+const pathSteps = (count: number, from = 1) => Array.from({ length: count }, (_, at) => ({ id: from + at, at: from + at, kind: 'act', state: 'done' }) as PathStep);
+const runPath = (state: RunPath['state'], stages: PathStage[], more: Partial<RunPath> = {}): RunPath => ({ v: 1, work: 'w', task: 'w', system: 'touch', name: 'ScreenWave', title: 'Письмо', state, startedAt: 0, took: 0, asOf: 0, acts: 0, stages, ...more });
+
+check('the_path_of_a_screen_run_opens_the_stage_that_goes_and_folds_the_rest', () => {
+    const stages = [pathStage(undefined, 'done', 1), pathStage('Открыть', 'done', 2), pathStage('Написать', 'working', 5, { steps: pathSteps(5) }), pathStage('Отправить', 'pending')];
+    const going = runPath('going', stages);
+    const views = (path: RunPath, asked?: boolean) => path.stages.map((_, at) => chatPath.stageView(path, at, asked)).join(' ');
+    expect(views(going) === 'closed closed tail closed', views(going));
+    expect(views(going, true) === 'open open open closed', 'a stage opens by a press, one with no steps has nothing to open');
+    const tail = chatPath.shownSteps(stages[2], 'tail');
+    expect(tail.steps.map((step) => step.id).join() === '3,4,5' && tail.earlier === 2, 'its last three steps, and how many before them');
+    expect(chatPath.shownSteps(stages[2], 'open').steps.length === 5 && chatPath.shownSteps(stages[2], 'closed').steps.length === 0, 'all of them, none of them');
+    const asks = pathStage('Написать', 'working', 5, { steps: [...pathSteps(4), { id: 5, at: 5, kind: 'ask', state: 'waits' }] });
+    expect(chatPath.shownSteps(asks, 'tail').steps.map((step) => step.id).join() === '2,3,4' && chatPath.shownSteps(asks, 'tail').earlier === 1, 'the question that waits is said once, above');
+    const failed = runPath('failed', [pathStage('Открыть', 'done', 2), pathStage('Написать', 'left', 3)]);
+    expect(views(failed) === 'closed open', 'an ended run shows where it stopped');
+    expect(views(runPath('done', [pathStage(undefined, 'done', 3)])) === 'open', 'without a plan the steps are all there is');
+    expect(chatPath.piecesOf(going).join() === 'done,working,pending', 'the bar has a piece per entry of the plan');
+    expect(chatPath.piecesOf(runPath('going', [pathStage(undefined, 'working', 1)])).length === 0, 'and none without one');
+});
+
+check('the_path_of_a_screen_run_counts_its_time_and_takes_the_later_of_two_readings', () => {
+    expect(chatPath.workedBy({ state: 'going', took: 5000 }, 1000, 4000) === 8000, 'it counts on while it goes');
+    expect(chatPath.workedBy({ state: 'paused', took: 5000 }, 1000, 4000) === 5000 && chatPath.workedBy({ state: 'going', took: 5000 }, 4000, 1000) === 5000, 'it stands, and a clock never goes back');
+    const line = runPath('going', [pathStage('Открыть', 'working', 1)], { asOf: 10 });
+    const whole = runPath('going', [pathStage('Открыть', 'working', 2, { steps: pathSteps(2) })], { asOf: 20 });
+    expect(chatPath.pathOf(line, null) === line && chatPath.pathOf(line, whole) === whole, 'the later one');
+    const ended = runPath('done', [pathStage('Открыть', 'done', 2)], { asOf: 30, title: 'Новое имя' });
+    const kept = chatPath.pathOf(ended, whole);
+    expect(kept.state === 'done' && kept.stages[0].state === 'done' && kept.stages[0].steps?.length === 2, 'the chat knows of the end first: the steps stay until the path is read again');
+    const over = chatPath.pathOf(ended, { ...ended, title: 'Старое имя', stages: whole.stages });
+    expect(over.title === 'Новое имя' && over.stages[0].steps?.length === 2, 'the name is the one of now');
+    expect(chatPath.pathOf(line, { ...whole, work: 'other' }) === line, 'another run is not this one');
+    expect([...(['going', 'asking', 'paused', 'queued'] as const)].every(chatPath.underWay) && !chatPath.underWay('unfinished'), 'what is under way');
+});
+
+check('a_step_of_a_screen_run_moves_its_card_and_not_the_chat', () => {
+    const app = source('src/app.tsx');
+    const heard = app.indexOf("if (name === 'work.path') return notePathMove(subject);");
+    expect(heard > 0 && heard < app.indexOf('noteTalkChange(name, change)') && heard < app.indexOf('setVersion((value) => value + 1)'), 'nothing else of the panel is read again at a step');
+});
+
+check('a_task_and_the_pages_beside_it_scroll_themselves_and_a_runs_page_does_not', () => {
+    expect(chatTask.taskOfTab(chatTask.taskTab('abc')) === 'abc' && chatTask.taskOfTab('abc') === null && chatTask.taskOfTab('w-') === null, 'a task by its address');
+    expect(['', undefined, 'results', 'timed', 'w-abc'].every((tab) => chatTask.scrollsItself(tab)), 'the list, the results, the schedule, a task');
+    expect(!chatTask.scrollsItself('folders') && !chatTask.scrollsItself('abc'), 'the work folders and a run');
+});
+
+/** Events of the log for a run's story, one a second: [kind, data, text]. */
+const logged = (work: string, from: number, ...events: Array<[string, Record<string, unknown>?, string?]>): CourseEvent[] =>
+    events.map(([kind, data, text], n) => ({ id: from + n, at: (from + n) * 1000, course: 'c', kind, work, data, text }) as unknown as CourseEvent);
+const runOf = (work: string, state: TaskState, at: number, endedAt?: number): TaskRun => ({ work, at: at * 1000, endedAt: endedAt && endedAt * 1000, state, agent: 'a', words: `ask ${work}` });
+/** A story in short: each entry by its name, with what tells it from another of its kind. */
+const toldOf = (entries: chatStory.Entry[]): string =>
+    entries
+        .map((entry) => {
+            switch (entry.is) {
+                case 'step':
+                    return `${entry.text}:${entry.state}${entry.uses.length ? `(${entry.uses.map((use) => use.kind).join('+')})` : ''}`;
+                case 'deeds':
+                    return `(${entry.uses.map((use) => use.kind).join('+')})`;
+                case 'question':
+                    return `question:${entry.reply}`;
+                case 'end':
+                    return entry.state;
+                default:
+                    return entry.is;
+            }
+        })
+        .join(' ');
+
+check('the_story_of_a_run_keeps_what_was_done_with_the_entry_of_the_plan_it_was_done_in', () => {
+    const plan = (...states: string[]) => ({ entries: states.map((state, n) => ({ n: n + 1, text: `s${n + 1}`, state })) });
+    const events = logged(
+        'w',
+        1,
+        ['step.tool', { tool: 'read', path: '/a' }],
+        ['work.plan', plan('working', 'pending')],
+        ['step.tool', { tool: 'fetch', title: 'hotels in Lisbon' }],
+        ['step.tool', { tool: 'fetch', title: 'https://example.com/a' }],
+        ['step.tool', { tool: 'fetch', title: 'https://example.com/a' }],
+        ['step.tool', { tool: 'think' }],
+        ['work.plan', plan('done', 'working')],
+        ['step.says', undefined, 'Here is the answer'],
+        ['work.end', { outcome: 'done' }],
+    );
+    const run = runOf('w', 'done', 0, 12);
+    const story = chatStory.storyOf([run], events);
+    expect(toldOf(story) === 'asked (read) s1:done(search+page+page) s2:open done', `a step left open, and the last words are the answer's: ${toldOf(story)}`);
+    const first = story[2] as Extract<chatStory.Entry, { is: 'step' }>;
+    expect(first.took === 7000, `how long it took, from its run's beginning: ${first.took}`);
+    expect(chatStory.countsOf(first.uses).map(({ kind, count }) => `${kind}${count}`).join() === 'search1,page1' && chatStory.usesShown(first.uses).length === 2, 'the same page twice is one');
+    expect(toldOf(chatStory.storyOf([runOf('w', 'going', 0)], events.slice(0, 7))) === 'asked (read) s1:done(search+page+page) s2:working', 'a run that goes has no end, and what waits its turn is not told');
+    expect(toldOf(chatStory.storyOf([run], logged('other', 1, ['work.plan', plan('done')]))) === 'asked done', 'another work of the talk is not told');
+});
+
+check('a_steps_time_in_the_story_is_without_the_time_its_run_stood', () => {
+    // The moments of the hub's own test (`talk/task_tests.rs`, a_steps_time_is_without_the_time_its_run_stood).
+    const plan = (...states: string[]) => ({ entries: states.map((state, n) => ({ n: n + 1, text: `s${n + 1}`, state })) });
+    const at = (second: number, kind: string, data: Record<string, unknown>) => ({ ...logged('w', second, [kind, data])[0] });
+    const events = [
+        at(0, 'work.plan', plan('working', 'pending')),
+        at(5, 'work.plan', plan('done', 'working')),
+        at(7, 'work.question', { gate: 'command' }),
+        at(10, 'work.state', { change: 'paused', from: 'working:stop' }),
+        at(100, 'work.answer', { change: 'answered', reply: 'yes' }),
+        at(100, 'work.state', { change: 'resumed', from: 'working:stop' }),
+        at(101, 'work.plan', plan('done', 'pending')),
+        at(102, 'work.plan', plan('done', 'working')),
+        at(103, 'work.answer', {}),
+        at(104, 'work.state', { change: 'paused', from: 'working' }),
+        at(204, 'work.state', { change: 'resumed', from: 'working' }),
+        at(207, 'work.plan', plan('done', 'done')),
+    ];
+    const steps = (story: chatStory.Entry[]) => story.filter((entry): entry is Extract<chatStory.Entry, { is: 'step' }> => entry.is === 'step');
+    const took = steps(chatStory.storyOf([runOf('w', 'done', 0, 210)], events)).map((step) => step.took);
+    expect(took.join() === '5000,9000', `the wait for an answer, the hub's stop and a pause are not its time: ${took}`);
+    const together = steps(chatStory.storyOf([runOf('w', 'done', 0, 9)], logged('w', 1, ['work.plan', plan('done', 'done')])));
+    expect(together.length === 2 && together.every((step) => step.took === 0), 'of two ticked off at once nobody knows');
+    const next = steps(chatStory.storyOf([runOf('w', 'done', 0, 9)], logged('w', 1, ['work.plan', { ...plan('done', 'working'), from: 'carried' }], ['work.plan', plan('done', 'done')])));
+    expect(next.map((step) => `${step.text}:${step.took}`).join() === 's2:2000', 'what the run before did is told there');
+});
+
+check('a_question_is_one_entry_of_the_story_with_its_command_and_its_answer', () => {
+    const run = runOf('w', 'done', 0, 90);
+    const asks: [string, Record<string, unknown>, string] = ['work.question', { gate: 'command', code: 'python3 x.py', wants: 'run a command' }, 'It wants to run a command'];
+    const uses: [string, Record<string, unknown>] = ['step.tool', { tool: 'execute', command: 'python3 x.py' }];
+    const one = (events: CourseEvent[]) => {
+        const story = chatStory.storyOf([run], events);
+        return { short: toldOf(story), question: story.find((entry) => entry.is === 'question') as Extract<chatStory.Entry, { is: 'question' }> };
+    };
+    const yes = one(logged('w', 1, uses, asks, ['work.answer', { change: 'answered', reply: 'yes' }], ['work.outcome', { word: 'allowed' }], uses));
+    expect(yes.short === 'asked question:yes done' && yes.question.code === 'python3 x.py' && yes.question.waited === 1000, `its command stands with it once: ${yes.short}`);
+    const kept = one(logged('w', 1, uses, asks, ['work.answer', { change: 'later' }], ['work.state', { change: 'paused' }], asks, ['work.answer', { change: 'answered', reply: 'no' }]));
+    expect(kept.short === 'asked question:no done', `put off and asked again it is the same one, and its pause is its own: ${kept.short}`);
+    expect(one(logged('w', 1, asks)).short === 'asked question:none done', 'no answer came');
+    const words = one(logged('w', 1, ['work.question', {}, 'Which one?'], ['work.answer', { change: 'answered', reply: 'choice' }, 'The second'], ['work.answer', {}, 'And by the river']));
+    expect(words.short === 'asked question:words added done' && words.question.words === 'The second', `a choice is the question's, words added are the person's own: ${words.short}`);
+    expect(toldOf(chatStory.storyOf([runOf('w', 'asking', 0)], logged('w', 1, asks))) === 'asked question:waits', 'one that waits is the last thing said');
+});
+
+check('the_story_goes_through_the_runs_and_tells_a_thing_a_pause_and_a_move_once', () => {
+    const first = logged(
+        '1',
+        1,
+        ['work.state', { change: 'moved', thread: 't-1' }],
+        ['work.project', { project: 't-1', title: 'Lisbon' }],
+        ['work.state', { change: 'paused' }],
+        ['work.state', { change: 'resumed' }],
+        ['work.made', { id: 'p-1', kind: 'app' }, 'Boat'],
+        ['work.made', { id: 'p-1', kind: 'widget' }, 'Boat'],
+        ['step.chore', { chore: 'check', command: 'lint', ok: true }],
+        ['step.chore', { chore: 'check', command: 'test', ok: false }],
+    );
+    const story = chatStory.storyOf([runOf('1', 'done', 0, 9), runOf('2', 'stopped', 20, 25)], [...first, ...logged('2', 21, ['work.end', { outcome: 'stopped' }, 'You stopped it'])]);
+    expect(toldOf(story) === 'asked moved paused made checked done asked stopped', toldOf(story));
+    const find = <K extends chatStory.Entry['is']>(is: K) => story.find((entry) => entry.is === is) as Extract<chatStory.Entry, { is: K }>;
+    expect(find('moved').title === 'Lisbon' && find('paused').for === 1000 && find('made').kind === 'widget', 'the project by its name, the pause with its time, the thing as it came out');
+    expect(find('checked').passed === 1 && find('checked').failed.join() === 'test', 'the checks are one line');
+    const cut = chatStory.storyOf([runOf('1', 'done', 0, 9)], logged('1', 1, ['work.state', { change: 'paused', from: 'working:stop' }], ['work.state', { change: 'resumed', from: 'working:stop' }]));
+    const pause = cut.find((entry) => entry.is === 'paused') as Extract<chatStory.Entry, { is: 'paused' }>;
+    expect(pause.restart === true && pause.for === 1000 && find('paused').restart === undefined, "the hub's own stop is not a person's pause");
+    const held = chatStory.storyOf([runOf('1', 'stopped', 0, 9)], logged('1', 1, ['work.state', { change: 'paused' }]));
+    const last = held.find((entry) => entry.is === 'paused') as Extract<chatStory.Entry, { is: 'paused' }>;
+    expect(last.last === true && last.for === 8000, `a pause nobody ended lasts until the end: ${last.for}`);
+    const stands = chatStory.storyOf([runOf('1', 'paused', 0)], logged('1', 1, ['work.state', { change: 'paused' }]));
+    expect(stands.some((entry) => entry.is === 'paused' && entry.for === undefined), 'and one of a run that goes still stands');
+    const handed = chatStory.storyOf([runOf('1', 'stopped', 0, 5), runOf('2', 'done', 5, 9)], logged('1', 1, ['handoff', { to_system: 'agent:b' }]));
+    expect(toldOf(handed) === 'asked handed done', `a run handed over goes on, it is not asked anew: ${toldOf(handed)}`);
+});
+
+check('the_steps_of_a_task_stand_between_its_lines_by_time', () => {
+    const step = (at: number): TaskStep => ({ work: 'w', at, text: `${at}`, took: 1 });
+    const items = chatTask.withSteps([talkItem(1, 'person'), talkItem(4, 'agent')], [step(2000), step(3000), step(5000)]);
+    expect(items.map((item) => (item.kind === 'steps' ? item.steps.map((one) => one.at / 1000).join('+') : 'line')).join(' ') === 'line 2+3 line 5', 'two between the lines, one after them');
+    const counted = chatTask.countOf(items);
+    expect(counted.said === 2 && counted.steps === 3, 'what a fold holds');
+});
+
+check('a_long_talk_of_a_task_folds_its_beginning_and_opens_from_the_persons_words', () => {
+    const talk = (count: number) => Array.from({ length: count }, (_, at) => talkItem(at + 1, at % 2 === 0 ? 'person' : 'agent'));
+    expect(chatTask.foldAt(talk(4)) === 0, 'a short talk stands whole');
+    expect(chatTask.foldAt(talk(6)) === 0, 'two messages are not worth a fold');
+    expect(chatTask.foldAt(talk(8)) === 4, 'the newest four stay');
+    const items = talk(9);
+    const at = chatTask.foldAt(items);
+    expect(at === 4 && (items[at] as { line: ChatLineView }).line.who === 'person', 'the answer is not cut from its question');
+});
+
+check('a_result_s_talk_has_the_words_about_it_and_all_they_made', () => {
+    const runLine = (id: number, work: string, made: string[], request?: string) =>
+        talkLine(id, 'agent', { request, card: { kind: 'run', work, agent: 'a', results: made.map((one) => ({ id: one })) } as never });
+    const talk = [
+        // The run that made the thing and a second one beside it, one that has nothing to do with it, and one the words began.
+        runLine(1, '1', ['r-page', 'r-plan']),
+        runLine(2, '2', ['r-other']),
+        talkLine(3, 'person', { request: 'q', about: { result: 'r-page', version: 1, title: 'x', kind: 'page' } as never }),
+        runLine(4, '3', ['r-new'], 'q'),
+        runLine(5, '3', ['r-new', 'r-page']),
+    ];
+    expect(chatTask.linesAbout(talk, 'r-page').map((line) => line.id).join() === '1,3,4,5', 'the lines about it');
+    expect([...chatTask.runsAbout(talk, 'r-page')].join() === '3', 'only the run its words began shows all it made');
+    expect(/result\.id === where\.about \|\| \(!!workId && !!where\.begun\?\.has\(workId\)\)/.test(source('src/screens/chat.tsx')), 'the chat draws them so');
+});
+
+check('a_thing_drawn_in_an_answer_has_no_chip_and_a_bare_file_is_its_chip', () => {
+    const made = [{ id: 'a', kind: 'card' }, { id: 'b', kind: 'file' }, { id: 'c', kind: 'widget', draft: 'd-1' }] as ResultView[];
+    const left = (drawn: Parameters<typeof chatTask.chipsOf>[1]) => chatTask.chipsOf(made, drawn).map((one) => one.id).join('');
+    expect(left({}) === 'abc' && left({ card: true }) === 'bc' && left({ draft: 'd-1' }) === 'ab', 'each thing stands once');
+    expect(chatTask.onlyAFile({ file: {}, say: 'x', buttons: [] }) && !chatTask.onlyAFile({ file: {}, rows: [] }) && !chatTask.onlyAFile({ say: 'x' }) && !chatTask.onlyAFile(undefined), 'a card that only hands a file over');
+});
+
+check('a_task_has_one_row_in_a_chat_and_a_runs_line_is_its_agents', () => {
+    const work = (id: number, row?: string) => talkLine(id, 'agent', { card: { kind: 'work', work: `w${id}`, row: row ? taskRow(row, 'going') : undefined } as never });
+    expect([...chatTask.rowsOf([work(1), work(2, 't'), talkLine(3, 'person')])].join() === 't', 'the row stands once');
+    const said = chatTask.saidByAgent(talkLine(1, 'agent', { card: { kind: 'run', agent: 'Codex' } as never }));
+    expect(said.thought?.kind === 'agent' && said.thought.name === 'Codex', 'who did it is said');
+    // The home's own agent hands a task over and ends it: one agent, named by the panel's word and not twice.
+    const handed = talkLine(1, 'agent', { thought: { by: 'agent', kind: 'agent', name: 'Agent', place: 'box' } });
+    const ended = chatTask.saidByAgent(talkLine(2, 'agent', { card: { kind: 'run', agent: 'Агент', place: 'box' } as never }));
+    expect(chatLines.metaOf(ended.thought).who?.t === 'agent', 'by the word of the panel');
+    expect(chatLines.namedAnswers([handed, ended]).size === 0, 'the same agent is not named again');
+});
+
+check('a_tasks_end_in_words_alone_is_read_in_its_chat_and_what_it_made_is_opened', () => {
+    const work = (id: number, row: TaskRow) => talkLine(id, 'agent', { task: row.id, card: { kind: 'work', work: row.id, row } as never });
+    const row = (id: string, more: Partial<TaskRow>) => ({ ...taskRow(id, 'done'), fresh: true, made: 0, ...more });
+    const lines = [
+        work(1, row('words', {})),
+        work(2, row('page', { made: 1 })),
+        work(3, row('read', { fresh: false })),
+        talkLine(4, 'agent', { task: 'words' }),
+        talkLine(5, 'agent', { task: 'page' }),
+        talkLine(6, 'agent', { task: 'read' }),
+        talkLine(7, 'person', { task: 'words' }),
+        talkLine(8, 'agent'),
+    ];
+    expect([...chatTask.endsToRead(lines)].join() === '4,words', JSON.stringify([...chatTask.endsToRead(lines)]));
+});
+
+// The gateway's page_helper.js over a page of made-up parts. What only an engine can say was measured in the engines
+// (docs/plans/task-threads.md, «Built and checked»).
+check('a_link_out_of_a_page_asks_wherever_it_stands_and_showing_a_place_leaves_nothing_behind', () => {
+    type Heard = (event: unknown) => void;
+    const ears = () => {
+        const on = new Map<string, Set<Heard>>();
+        return {
+            on,
+            addEventListener: (name: string, run: Heard) => void on.set(name, (on.get(name) ?? new Set()).add(run)),
+            removeEventListener: (name: string, run: Heard) => void on.get(name)?.delete(run),
+        };
+    };
+    const told: Array<{ is: string; href?: string }> = [];
+    const parent = { postMessage: (said: { duowavePage: { is: string } }) => void told.push(said.duowavePage) };
+    const at = 'http://hub.local/app-window/result/key/index.html';
+    const location = { href: at, host: 'hub.local' };
+    const put: Array<{ textContent?: string }> = [];
+    const root = { ...ears(), appendChild: (one: { textContent?: string }) => void put.push(one) };
+    const made = () => ({ style: {}, setAttribute: () => undefined, remove: () => void put.pop() });
+    const window = { ...ears(), parent };
+    const document = { ...ears(), documentElement: root, baseURI: at, createElement: made };
+    runInNewContext(source('../crates/duowave-apps/src/client/page_helper.js'), { window, document, location, URL, CSS: { supports: () => true } });
+    const press = (name: string, href: unknown, target: unknown = '') => {
+        const event = {
+            defaultPrevented: false,
+            button: 0,
+            target: { closest: (names: string) => (names.split(',').some((one) => one.trim().replace('[href]', '') === name) ? { href, target } : null) },
+            preventDefault: () => void (event.defaultPrevented = true),
+        };
+        window.on.get('click')?.forEach((run) => run(event));
+        return event.defaultPrevented;
+    };
+    const drawn = (words: string) => ({ baseVal: words });
+    for (const [name, href] of [['a', 'https://text.example/'], ['area', 'https://map.example/'], ['a', drawn('https://drawing.example/')]] as const) {
+        expect(press(name, href), `the page would leave by ${JSON.stringify(href)}`);
+        expect(told.pop()?.href === (typeof href === 'string' ? href : href.baseVal), `the panel is not asked about ${JSON.stringify(href)}`);
+    }
+    expect(!press('a', '') && !press('a', drawn('')) && !press('a', drawn('#part')), 'no address, or a part of the page: the engine\'s own');
+    expect(press('a', drawn('more.html'), drawn('_blank')) && location.href === new URL('more.html', at).href, 'a page beside it opens in the same frame');
+    expect(told.length === 0, 'nothing of these is the panel\'s');
+
+    const pick = (on: boolean) => window.on.get('message')?.forEach((run) => run({ source: parent, data: { duowavePick: on, accent: 'red' } }));
+    pick(true);
+    expect(root.on.get('click')?.size === 1 && put.some((one) => one.textContent?.includes('cursor: pointer')), 'without both a finger on plain words is no press in WebKit');
+    pick(false);
+    expect(root.on.get('click')?.size === 0 && put.length === 0, 'something of it stays on the page');
+});
+
 check('the_meta_says_who_thought_and_where_and_the_said_mark_how_a_phrase_came', () => {
     const { metaOf, modelShown, saidOf } = chatLines;
     const show = (view: ReturnType<typeof metaOf>) => `${view.dot}|${view.who ? (view.who.t === 'name' ? view.who.name : view.who.t) : '-'}|${view.where}`;
@@ -2206,6 +2908,46 @@ check('a_pack_line_that_does_not_fit_shows_english', () => {
     expect(LANGUAGES.filter((language) => language.builtIn).map((language) => language.code).join(' ') === 'ru en', 'only ru and en are built in');
 });
 
+// An app's window has no network: it is told the panel's language and the pack it comes from, or it speaks English in the
+// twelve languages of the packs, whatever words the app has of its own (24.12).
+check('an_apps_window_is_told_the_language_and_its_pack', () => {
+    const [host, boot, words] = ['src/frame/host.tsx', 'src/frame/boot.tsx', 'src/i18n/index.ts'].map((file) => source(file));
+    const told = [...host.matchAll(/^\s+locale(?:: language\(\))?,\n\s+pack: offeredLanguage\((?:locale|language\(\))\),$/gm)];
+    expect(told.length === 2, `the page's state and the probe's name the pack: ${told.length}`);
+    expect((boot.match(/setWindowLanguage\(message\.state\.locale, message\.state\.pack\)/g) ?? []).length === 2, 'at the start and when it changes');
+    expect(!/\bsetLanguage\(/.test(boot), 'the window does not ask the gateway');
+    const own = words.slice(words.indexOf('export async function setWindowLanguage'), words.indexOf('/** Язык, который сейчас загружается'));
+    expect(/setOffered\(\[pack\]\)/.test(own) && !/languageAnswer|waitForPack/.test(own), 'it takes the pack as told');
+});
+
+// «p-8711b037a2db asks: Remove the series?» (24.12): a person knows an app by its name, not by its package's id.
+check('a_question_of_an_app_calls_it_by_its_name', () => {
+    const host = source('src/frame/host.tsx');
+    expect(/title: tr\.frame\.asks\(appTitle\(id\), /.test(host) && /frame\.title = tr\.frame\.frameTitle\(appTitle\(id\)\)/.test(host), 'the question and the frame say the name');
+    expect(!/tr\.frame\.\w+\(id[,)]/.test(host.replace(/tr\.frame\.probe\w+\(id\)/g, '')), 'nothing a person reads says the id');
+});
+
+// «Открой Ленту», «пауза» (24.12): an app's answer to a person's words opens its page and gives a word to its windows.
+check('an_apps_answer_opens_its_page_and_its_word_reaches_only_its_own_windows', () => {
+    const heard: string[] = [];
+    const stop = onAppWord('p-0123456789ab', (word) => heard.push(word));
+    noteAppWord('packages.word', 'p-0123456789ab', 'pause');
+    noteAppWord('packages.word', 'p-ffffffffffff', 'next');
+    noteAppWord('packages.data', 'p-0123456789ab', 'badge');
+    noteAppWord('packages.word', 'p-0123456789ab');
+    stop();
+    noteAppWord('packages.word', 'p-0123456789ab', 'play');
+    expect(heard.join() === 'pause', `its own words, while it listens: ${heard.join()}`);
+    expect(/draft \? null : onAppWord\(id, \(word\) => started && post\(frame, \{ type: 'duowave:word', word \}\)\)/.test(source('src/frame/host.tsx')), 'a frame hears the words of its own app');
+
+    const place = (asked: string): string => JSON.stringify(appPlaceOf(asked));
+    expect(place('app:p-0123456789ab/watch/x-01') === '{"app":"p-0123456789ab","tab":"watch","item":"x-01"}', 'the page and the place in it');
+    expect(place('app:p-0123456789ab') === '{"app":"p-0123456789ab"}' && place('chat') === 'null' && place('app:') === 'null', 'the page alone, another place, no app');
+    const app = source('src/app.tsx');
+    expect(/onAppAsked\(\(app, tab, item\) => goRef\.current\(`app-\$\{app\}`, tab, item\)\)/.test(app), 'the panel goes to the page wherever it stands');
+    expect(/const page = appPlaceOf\(asked\);/.test(source('src/chat/state.ts')), 'asked for by voice as any other place');
+});
+
 check('the_meta_names_who_thought_only_where_it_changed', () => {
     const { namedAnswers } = chatLines;
     const qwen = { by: 'own', kind: 'model', name: 'qwen3:8b' } as const;
@@ -2240,6 +2982,11 @@ check('a_card_joins_the_answer_above_it_inside_when_short_and_one_inside_at_most
     expect(alone.inline === alone.line, 'a card with no answer above stands inside its own bubble');
     const sheet = line('character', { kind: 'sheet', work: 'w1', ask: 'a', state: 'waiting', sheet: { head: 'h', yes: 'allow', facts: [] }, folded: false, dangerous: false, always: false, asks: true });
     expect(columnOf([line('character'), sheet], fits)[1].kind === 'line', 'a sheet is a line of its own');
+    // The phones' request of 23.12: a question before an action is two lines, and the chat said it twice.
+    const asks = (work: string) => line('character', { kind: 'work', work, title: 'Стоимость', then: 'working', folded: false, asked: true });
+    const [question, after] = columnOf([asks('w1'), sheet, line('character', result(true))], fits) as chatLines.AnswerGroup[];
+    expect(question.sheet === sheet && !after.sheet && after.inline === after.line, 'its sheet says a question, and closes it');
+    expect(columnOf([asks('w2'), sheet], fits).length === 2, 'another work\'s sheet says nothing of it');
     expect(chatLines.newestWaitingQuestion([sheet, line('character')]) === sheet, 'the newest waiting question is pinned on a narrow window');
     // The hand check of 11.12, finding 32: a file's sheet is no question and stays in the talk.
     const file = line('character', { kind: 'sheet', work: 'w1', ask: 'file-x', state: 'waiting', sheet: { head: 'план-переезда.md', yes: 'open', facts: [] }, folded: false, dangerous: false, always: false, asks: false });
@@ -2458,8 +3205,8 @@ check('settings_are_six_groups_with_fine_settings_at_the_bottom', () => {
     const ids = [...pages.matchAll(/\{ id: '(\w+)', icon: \w+, group: '(\w+)'/g)].map((found) => `${found[2]}:${found[1]}`);
     const want = [
         'divi:persona', 'divi:thinking', 'divi:memory', 'divi:time', 'talk:talk', 'features:dictation', 'features:meetings',
-        'features:touch', 'agent:agent', 'agent:connections', 'agent:sense', 'home:devices', 'home:access', 'app:look', 'app:language', 'app:privacy',
-        'app:updates', 'fine:journal', 'fine:developer',
+        'features:touch', 'agent:agent', 'agent:connections', 'agent:sense', 'home:devices', 'home:access', 'home:menu', 'app:look', 'app:language',
+        'app:privacy', 'app:updates', 'fine:journal', 'fine:developer',
     ];
     expect(ids.join() === want.join(), `the pages in their groups, not ${ids.join()}`);
     expect(/id: 'connections'[^\n]*link: 'mine'/.test(pages) && /id: 'devices'[^\n]*link: 'home'/.test(pages), '«Подключения» and «Устройства» are link rows');
@@ -2589,6 +3336,23 @@ check('markdown_headings_lists_quotes_code_and_links_are_read_and_unsafe_links_a
     expect(one('\\*not\\*').t === 'text', 'an escaped star is a star');
 });
 
+check('markdown_tables_are_read_with_their_sides_and_a_bar_in_a_sentence_is_a_bar', () => {
+    type Table = Extract<Block, { t: 'table' }>;
+    const words = (cells: Inline[][]) => cells.map((cell) => cell.map((node) => (node.t === 'text' ? node.text : node.t)).join('')).join(',');
+    const kinds = (text: string, live = false) => parseMarkdown(text, live).map((block) => block.t).join(' ');
+    const read = parseMarkdown('Три отеля:\n| Отель | Ночь |\n|:---|---:|\n| **Riverside** | 92 € |\n| a \\| b |\n\nafter');
+    expect(read.map((block) => block.t).join(' ') === 'p table p', `a table ends a paragraph and a blank line ends it: ${read.map((block) => block.t).join(' ')}`);
+    const table = read[1] as Table;
+    expect(words(table.head) === 'Отель,Ночь' && table.sides.join() === 'left,right', 'its head and sides');
+    expect(table.rows.length === 2 && words(table.rows[0]) === 'strong,92 €' && words(table.rows[1]) === 'a | b,', 'a row short of cells has empty ones, and an escaped bar is a bar');
+    expect(kinds('a | b\n---|---\n1 | 2') === 'table', 'bars at the ends may be left out');
+    expect(kinds('a | b\nand more') === 'p' && kinds('| a | b |\n|---|') === 'p' && kinds('text\n---') !== 'table', 'no rule of as many columns: words');
+    expect(kinds('| Отель | Но', true) === 'table' && kinds('| Отель | Ночь |\n|--', true) === 'table', 'its head is a table at once while it streams');
+    expect(kinds('| Отель | Но') === 'p', 'a finished answer without the rule is words');
+    const amounts = parseMarkdown('| a | b | c | d | e |\n|--|--|--|--|--|\n| 118 € | **2 ч 30 мин** | Alfama Terrace | трамвай 28 до самого верха | 8,9 |')[0] as Table;
+    expect(amounts.rows[0].map((cell) => +isAmount(cell)).join('') === '11001', 'a cell with one amount never breaks, words do');
+});
+
 check('a_streaming_answer_s_unclosed_marks_hold_to_the_end_and_a_finished_one_keeps_them_as_characters', () => {
     const streaming = parseInline('**Суб', true);
     expect(streaming.length === 1 && streaming[0].t === 'strong', `live: bold already: ${JSON.stringify(streaming)}`);
@@ -2692,7 +3456,7 @@ check('the_talk_sticks_to_its_end_offers_a_way_down_and_types_only_what_came_whi
     const talk = chat.slice(chat.indexOf('export function Conversation('), chat.indexOf('function EmptyChat('));
     expect(talk.includes("behavior: glide && !reducedMotion() ? 'smooth' : 'auto'"), 'a glide to the end, a jump with less motion');
     expect(talk.includes('toEnd(false)') && talk.includes('landed.current = true'), 'opening lands at the end at once');
-    expect(talk.includes('if (pending.length > sent.current) toEnd(true)'), "one's own message always goes to the end");
+    expect(/if \(pending\.length > sent\.current\) \{[^}]*toEnd\(true\)/.test(talk), "one's own message always goes to the end");
     expect(talk.includes('else if (grew) setNews(true)') && talk.includes('k-chat-down-dot'), 'read higher up: not pulled, the «↓» gets a dot');
     expect(talk.includes('openedWith.current = Math.max(0, ...next.lines.map((line) => line.id))'), 'the lines the chat opened with are known');
     expect(chat.includes("reveal={fresh ? 'new' : undefined}") && chat.includes('reveal="stream"'), 'new answers and the stream are typed');
@@ -2724,7 +3488,20 @@ check('a_streamed_answer_joins_its_written_pieces_as_they_are_and_keeps_its_mark
     expect(doneAnswer('what came', '', undefined) === 'what came', 'nothing said: what came stays');
     const send = source('src/chat/send.ts');
     expect(send.includes('withPhrase(item.answer, event.text, event.written)') && send.includes('doneAnswer(item.answer, event.said, event.written)'), 'the chat joins by them');
-    expect(source('src/voice/speak.ts').includes('answer.phrases.push({ text: event.text })'), 'the voice still says the cleaned text');
+    expect(source('src/voice/speak.ts').includes('answer.phrases.push({ text: event.text, '), 'the voice still says the cleaned text');
+});
+
+// 23.12: an app reads somebody's message aloud (docs/plugins/AUTHORING.md, «Личные слова»). The strip shows one line in
+// place of all of it, and the voice is asked for with the mark, so no cloud gets words kept from it.
+check('private_words_are_said_and_the_strip_has_their_line', () => {
+    const said = [{ text: 'Читаю.' }, { text: 'Анна: пароль семь.', private: true }, { text: 'Это всё.', private: true }, { text: 'Виджет ставить?' }];
+    expect(shownOf(said, 'Личное.') === 'Читаю. Личное. Виджет ставить?', `shown: ${shownOf(said, 'Личное.')}`);
+    expect(shownOf(said) === 'Читаю. Виджет ставить?', 'without a line they are not shown either');
+    expect(shownOf([{ text: 'Сейчас' }, { text: 'пять.' }]) === 'Сейчас пять.', 'an ordinary answer as before');
+    const speak = source('src/voice/speak.ts');
+    expect(!speak.includes('phrases.map((phrase) => phrase.text).join') || speak.split('phrases.map((phrase) => phrase.text).join').length === 2, 'the words join once, to hear a question in them');
+    expect(speak.split('shownOf(answer.phrases, answer.private?.instead)').length === 3, 'both places of the strip show the line');
+    expect(speak.includes('talkSpeech(phrase.text, answer.abort.signal, undefined, phrase.private)'), 'the voice is asked for with the mark');
 });
 
 // 19.12, the owner's variant В: on a screen the voice says the answer's first part, the details are only shown. The
@@ -2794,6 +3571,31 @@ check('the voice list shows the speaking internet voice first, four at most', ()
     expect(cloudVoicesShown(all, 'cedar').join() === 'cedar,alloy,ash,coral', 'the speaking one first');
 });
 
+// A module that imports a name `panel-sdk.js` does not give does not load at all, and its app is gone from the panel: the
+// neon snake was (21.12). The frame's SDK, the module's names and the authors' types hold the same names.
+check('every_name_of_the_apps_sdk_is_given_by_name_and_typed', () => {
+    const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
+    const object = /export const sdk = \{([\s\S]*?)\n\};/.exec(read('src/frame/sdk.tsx'))?.[1] ?? '';
+    const names = [...object.matchAll(/^ {4}(\w+)(?::|,)/gm)].map((found) => found[1]);
+    const given = new Set([...read('public/sdk/panel-sdk.js').matchAll(/^export const \{([^}]*)\} = sdk;/gm)].flatMap((found) => found[1].split(',').map((name) => name.trim())));
+    const typed = new Set([...read('../docs/plugins/panel-sdk.d.ts').matchAll(/export (?:function|const) (\w+)/g)].map((found) => found[1]));
+    expect(names.includes('definePlugin') && names.includes('useTileBox'), `the names were read: ${names.join()}`);
+    expect(names.filter((name) => !given.has(name)).join() === '', `not given by name: ${names.filter((name) => !given.has(name)).join()}`);
+    expect([...given].filter((name) => !names.includes(name)).join() === '', `given, but not in the SDK: ${[...given].filter((name) => !names.includes(name)).join()}`);
+    expect(names.filter((name) => !typed.has(name)).join() === '', `not typed for authors: ${names.filter((name) => !typed.has(name)).join()}`);
+});
+
+// The number on an app's row (docs/plans/app-places.md, «A count on the row») changes many times a day. Among what tells
+// one state of an app from another it would load the app anew, and lose what stood open in its page.
+check('a new number or picture of an app draws its row anew and loads no app', () => {
+    const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
+    const signature = /const signature = JSON\.stringify\(\[(.*?)\]\);/.exec(read('src/plugins/loader.ts'))?.[1] ?? '';
+    expect(signature.includes('part.module') && signature.includes('part.menu'), `the signature was read: ${signature}`);
+    expect(!/part\.(badge|picture)/.test(signature), `a mark of the row is in the signature: ${signature}`);
+    const news = read('src/app.tsx').split('\n').filter((line) => line.includes("'packages.data'"));
+    expect(news.length === 1 && news[0].includes("change === 'badge') void syncMarks()"), `the list is read again for a count alone: ${news.join(' ')}`);
+});
+
 // «Первая фраза»: the spinner stands on the step under way, from the key to the last word (onb/trip.ts).
 check('the first phrase shows a spinner on the step that goes on', () => {
     const step = (phase: RequestStep['phase'], ms?: number): RequestStep => ({ phase, at: 0, ms });
@@ -2807,9 +3609,19 @@ check('the first phrase shows a spinner on the step that goes on', () => {
     expect(pendingOf(trip([], 'привет', 'Привет!', 'answered'), false) === null, 'answered');
 });
 
+// docs/plans/phone-cards/README.md: the phones draw a card's sizes, the desk's cells and the skies by these files.
+check('the_phones_rules_of_cards_and_the_desk_are_the_panel_s', () => {
+    // The public tree has no plans.
+    if (!existsSync(PHONE_SAMPLES)) return;
+    for (const [name, value] of Object.entries(phoneFiles())) {
+        const kept = readFileSync(join(PHONE_SAMPLES, name), 'utf8');
+        expect(kept === written(value), `${name} is not what the panel does now: node panel/scripts/phone-cards.ts`);
+    }
+});
+
 for (const [name, run] of checks) {
     try {
-        run();
+        await run();
         console.log(`ok   ${name}`);
     } catch (error) {
         failed++;

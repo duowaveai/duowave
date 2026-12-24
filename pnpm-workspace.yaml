@@ -7,3 +7,6 @@ packages:
   - mascot
 allowBuilds:
   esbuild: true
+# pdf.js (the panel's PDF pages) wants a canvas of its own under Node: 30 MB of a platform's binary nobody here runs.
+ignoredOptionalDependencies:
+  - "@napi-rs/canvas"

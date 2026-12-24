@@ -26,6 +26,19 @@ export function onWorkChange(listener: Listener): () => void {
     return () => listeners.delete(listener);
 }
 
+const pathListeners = new Set<(work: string) => void>();
+
+/** `work.path`: a run did a step (docs/plans/screen-path.md). */
+export function notePathMove(work?: string): void {
+    for (const listener of [...pathListeners]) listener(work ?? '');
+}
+
+/** Listen to the steps of runs. Returns how to stop. */
+export function onPathMove(listener: (work: string) => void): () => void {
+    pathListeners.add(listener);
+    return () => pathListeners.delete(listener);
+}
+
 /** Фраза этого пульта начала или дополнила работу (`work` в ответе разговора). */
 export function startedHere(work: string): void {
     here.add(work);

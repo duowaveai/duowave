@@ -54,6 +54,8 @@ pub const RELAYED: &[&str] = &[
     "packages.changed",
     // A plugin's data changed (its kv): its widgets read theirs again.
     "packages.data",
+    // An app's word to its own open windows (src/plugins/page.rs): the panel hands it to them.
+    "packages.word",
     "packages.catalog",
     // MagicPlace asked for by voice (src/talk/store.rs): the panel opens it, on the package named.
     "magicplace.open",
@@ -71,6 +73,8 @@ pub const RELAYED: &[&str] = &[
     "tasks.changed",
     // A work of the talk changed (src/talk): the panel reads the works again, the computer says «Готово».
     "work.changed",
+    // A run's step (src/talk/path.rs): its card reads its path again, and nothing else does.
+    "work.path",
     // The clients' feed «Сейчас» changed (src/client): the panel and the phone read it again.
     "client.now",
     "talk.changed",
@@ -259,7 +263,11 @@ fn nameless(timers: &[Value]) -> Vec<Value> {
 fn subject_of(event: &GatewayEvent) -> (Option<String>, Option<String>) {
     match event {
         GatewayEvent::PackagesChanged { package_id, change, .. } => (Some(package_id.clone()), Some(change.clone())),
-        GatewayEvent::PackageDataChanged { package } => (Some(package.clone()), None),
+        // With `badge` the panel reads the app's count anew, not its data alone (docs/plans/app-places.md).
+        GatewayEvent::PackageDataChanged { package, badge } => {
+            (Some(package.clone()), badge.then(|| "badge".to_string()))
+        }
+        GatewayEvent::PackageWord { package, word } => (Some(package.clone()), Some(word.clone())),
         // A draft and what happened to it (docs/plans/voice-creation.md): `made`, `ready`, `parked`, `open:fitting`…
         GatewayEvent::WorkshopChanged { draft, change } => (Some(draft.clone()), Some(change.clone())),
         // MagicPlace by voice: on which package, and `install` with its sheet or `open` (src/talk/store.rs).
@@ -268,6 +276,7 @@ fn subject_of(event: &GatewayEvent) -> (Option<String>, Option<String>) {
         }
         // Which work changed and how (src/talk): `started`, `ready`, `decided`…
         GatewayEvent::WorkChanged { work, change, .. } => (Some(work.clone()), Some(change.clone())),
+        GatewayEvent::WorkPath { work } => (Some(work.clone()), None),
         GatewayEvent::ClientNow { why } => (Some(why.clone()), None),
         // Which chat got a line, or which project changed (src/talk/chat.rs).
         GatewayEvent::TalkChanged { thread } => (Some(thread.clone()), None),
@@ -275,7 +284,7 @@ fn subject_of(event: &GatewayEvent) -> (Option<String>, Option<String>) {
         GatewayEvent::TalkDropped { files } => (Some(files.clone()), None),
         // Which place of the panel the voice asked for: `chat`, `projects`, `desk`.
         GatewayEvent::TalkPlace { place, .. } => (Some(place.clone()), None),
-        // Which project's desk was written, and when it was kept (empty: taken away).
+        // Which desk was written, and when it was kept (empty: taken away).
         GatewayEvent::DeskChanged { desk, at } => (Some(desk.clone()), Some(at.clone())),
         // Which pinned card changed, and when.
         GatewayEvent::DeskCard { card, at } => (Some(card.clone()), Some(at.clone())),
@@ -867,7 +876,8 @@ mod tests {
         let (live, events, _) = hub();
         let panel = Arc::new(Recorder::default());
         let _panel = live.join(&person(&["station.view"]), Box::new(panel.clone()));
-        events.emit(GatewayEvent::PackageDataChanged { package: "shopping".into() });
+        events.emit(GatewayEvent::PackageDataChanged { package: "shopping".into(), badge: false });
+        events.emit(GatewayEvent::PackageDataChanged { package: "shopping".into(), badge: true });
         events.emit(GatewayEvent::PackagesChanged {
             change: "unloaded".into(),
             package_id: "weather".into(),
@@ -879,6 +889,8 @@ mod tests {
         events.emit(GatewayEvent::WorkshopChanged { draft: "widget-1".into(), change: "ready".into() });
         // An app's long task and how it moved (src/tasks): the app's window reads its tasks again.
         events.emit(GatewayEvent::TasksChanged { app: "feed".into(), task: "t1".into(), change: "progress".into() });
+        // A run's step, by a name of its own (docs/plans/screen-path.md): only its path is read again.
+        events.emit(GatewayEvent::WorkPath { work: "w1".into() });
         tick().await;
         let changes: Vec<Value> =
             panel.messages()[1..].iter().map(|message| serde_json::to_value(message).unwrap()).collect();
@@ -886,9 +898,11 @@ mod tests {
             changes,
             [
                 serde_json::json!({"type": "changed", "name": "packages.data", "subject": "shopping"}),
+                serde_json::json!({"type": "changed", "name": "packages.data", "subject": "shopping", "change": "badge"}),
                 serde_json::json!({"type": "changed", "name": "packages.changed", "subject": "weather", "change": "unloaded"}),
                 serde_json::json!({"type": "changed", "name": "workshop.changed", "subject": "widget-1", "change": "ready"}),
                 serde_json::json!({"type": "changed", "name": "tasks.changed", "subject": "feed", "change": "progress"}),
+                serde_json::json!({"type": "changed", "name": "work.path", "subject": "w1"}),
             ]
         );
     }

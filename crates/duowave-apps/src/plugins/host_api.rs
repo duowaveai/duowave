@@ -6,6 +6,8 @@
 //!   gateway's HTTP client (rustls, the same on the station).
 //! - `kv` is its own store in the gateway's database, as big as its `budget.storageMb`; a write that changes it or a
 //!   removal tells the panel (`packages.data`): the package's widgets read their data again.
+//! - `badge` is the count on its row in the panel's menu (badges.rs): everyone's or one person's, told the panel the
+//!   same way.
 //! - `settings` are the values of the settings its manifest declares, as the admin set them.
 //! - `log` goes to the gateway's log under its name, a burst cut short.
 use std::collections::HashMap;
@@ -19,6 +21,7 @@ use futures::StreamExt;
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Map, Value};
 
+use super::badges::Badges;
 use super::key_refusal;
 use super::manifest::{host_allowed, Manifest};
 use super::runtime::HostApi;
@@ -48,14 +51,16 @@ const DATA_NEWS_EVERY: Duration = Duration::from_secs(1);
 
 /// A plugin's data changed (`kv`): the panel's widgets of its package read theirs again (`packages.data`) — a list
 /// filled by voice shows without a reload. Told at once, then at most once per `every` for the package: the writes
-/// within it are told once at its end, so the last of a burst is never lost. One for all the plugins (the host's).
+/// within it are told once at its end, so the last of a burst is never lost. The count on its row is told the same way,
+/// marked. One for all the plugins (the host's).
 pub struct DataNews {
     events: EventBus,
     /// Where the end of a second is waited for; none (a tool, a test without a runtime) — each write told.
     handle: Option<tokio::runtime::Handle>,
     every: Duration,
-    /// The packages told within the last `every`, and whether a write came since (told at its end).
-    cooling: Arc<Mutex<HashMap<String, bool>>>,
+    /// The packages told within the last `every`, and what came since (told at its end): nothing, or a change, with the
+    /// count among it or not.
+    cooling: Arc<Mutex<HashMap<String, Option<bool>>>>,
 }
 
 impl DataNews {
@@ -69,19 +74,28 @@ impl DataNews {
 
     /// A write of the package's: told now, or at the end of the `every` it falls in.
     pub fn changed(&self, package: &str) {
+        self.note(package, false);
+    }
+
+    /// The count on the package's row changed: told the same way.
+    pub fn badge_changed(&self, package: &str) {
+        self.note(package, true);
+    }
+
+    fn note(&self, package: &str, badge: bool) {
         let Some(handle) = &self.handle else {
-            tell(&self.events, package);
+            tell(&self.events, package, badge);
             return;
         };
         {
             let mut cooling = self.cooling.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             if let Some(again) = cooling.get_mut(package) {
-                *again = true;
+                *again = Some(again.unwrap_or_default() || badge);
                 return;
             }
-            cooling.insert(package.to_string(), false);
+            cooling.insert(package.to_string(), None);
         }
-        tell(&self.events, package);
+        tell(&self.events, package, badge);
         let (events, cooling, every, package) =
             (self.events.clone(), self.cooling.clone(), self.every, package.to_string());
         handle.spawn(async move {
@@ -89,28 +103,21 @@ impl DataNews {
                 tokio::time::sleep(every).await;
                 let again = {
                     let mut cooling = cooling.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                    match cooling.get_mut(&package) {
-                        Some(again) if *again => {
-                            *again = false;
-                            true
-                        }
-                        _ => {
-                            cooling.remove(&package);
-                            false
-                        }
+                    let again = cooling.get_mut(&package).and_then(Option::take);
+                    if again.is_none() {
+                        cooling.remove(&package);
                     }
+                    again
                 };
-                if !again {
-                    return;
-                }
-                tell(&events, &package);
+                let Some(badge) = again else { return };
+                tell(&events, &package, badge);
             }
         });
     }
 }
 
-fn tell(events: &EventBus, package: &str) {
-    events.emit(GatewayEvent::PackageDataChanged { package: package.to_string() });
+fn tell(events: &EventBus, package: &str, badge: bool) {
+    events.emit(GatewayEvent::PackageDataChanged { package: package.to_string(), badge });
 }
 
 /// The addresses a plugin never reaches whatever its rights: this machine, its link-local neighbours, nowhere.
@@ -354,6 +361,34 @@ pub type SpeakerSource = Arc<dyn Fn() -> Option<Arc<dyn Speaker>> + Send + Sync>
 /// Where a plugin's log lines go besides the gateway's log: the plugin's own journal for the panel and the workshop.
 pub type LogSink = Arc<dyn Fn(&str, &str, &str) + Send + Sync>;
 
+/// What an app says by itself, without a request (`system/voice` → `say`).
+#[derive(Clone, Default)]
+pub struct OwnSpeechOfApp {
+    pub text: String,
+    /// The station that says it; none — whichever is on the line.
+    pub device: Option<String>,
+    /// An Ogg/Opus recording in the app's own folder, played after the words (a voice message).
+    pub file: Option<String>,
+    /// `true` or `"home"`: the words are only said, no log or journal has them (src/core/private.rs).
+    pub private: Option<Value>,
+    /// Said in the home's quiet hours too: an alarm, a leak.
+    pub urgent: bool,
+}
+
+impl OwnSpeechOfApp {
+    /// The letter's input.
+    pub fn from_letter(input: &Value) -> OwnSpeechOfApp {
+        let text = |key: &str| input.get(key).and_then(Value::as_str).map(str::to_string);
+        OwnSpeechOfApp {
+            text: text("text").unwrap_or_default(),
+            device: text("device"),
+            file: text("file"),
+            private: input.get("private").cloned(),
+            urgent: input.get("urgent").and_then(Value::as_bool).unwrap_or(false),
+        }
+    }
+}
+
 /// The gateway's services behind the bus's `system/…` participants (src/bus/providers/system.rs) and the bus itself:
 /// a plugin reaches them only by letters (`host.bus`, Host API 2), each decided by the bus.
 pub trait HostServices: Send + Sync {
@@ -400,17 +435,17 @@ pub trait HostServices: Send + Sync {
         Box::pin(async move { crate::operations::device_state::shared().answer(&action, &input).await })
     }
     /// Said aloud by a station without a request, for the plugin `caller` (`system/voice`): whether it was said —
-    /// no station on the line, nothing is. `file`: an Ogg/Opus recording in the app's own folder, played after the
-    /// words (a voice message).
-    fn say(
-        &self,
-        caller: &str,
-        text: String,
-        device: Option<String>,
-        file: Option<String>,
-    ) -> BoxFuture<'static, Result<bool, String>> {
-        let _ = (caller, text, device, file);
+    /// no station on the line, nothing is; nor in the home's quiet hours, unless it is urgent.
+    fn say(&self, caller: &str, says: OwnSpeechOfApp) -> BoxFuture<'static, Result<bool, String>> {
+        let _ = (caller, says);
         Box::pin(async { Ok(false) })
+    }
+    /// How the home would take the plugin's own speech now (`system/voice` → `now`): `{quiet}` — it is not said (the
+    /// quiet hours, «Не беспокоить»); asked with `{reader: true}`, also who would say private words — `home`, `cloud`
+    /// or null, nobody.
+    fn voice_now(&self, caller: &str, input: Value) -> BoxFuture<'static, Result<Value, String>> {
+        let _ = (caller, input);
+        Box::pin(async { Ok(json!({ "quiet": false, "reader": null })) })
     }
     /// The app `caller` plays by itself on a station, stands paused or stopped (`system/player` → `playing`): the
     /// device it is kept for. Its start pauses the station's own player; while it plays, the player's voice commands
@@ -535,6 +570,8 @@ pub struct PluginHostApi {
     services: Option<Arc<dyn HostServices>>,
     /// Who tells the panel that the plugin's data changed.
     data: Option<Arc<DataNews>>,
+    /// The counts on the apps' rows in the panel's menu.
+    badges: Option<Arc<Badges>>,
     /// The gateway's safe: the plugin's private settings, and what its log lines must not show.
     secrets: Option<Arc<crate::secrets::SecretsService>>,
 }
@@ -557,6 +594,7 @@ impl PluginHostApi {
             sink: None,
             services: None,
             data: None,
+            badges: None,
             secrets: None,
         }
     }
@@ -582,6 +620,12 @@ impl PluginHostApi {
     /// The same, its writes to `kv` told the panel (`packages.data`).
     pub fn with_data_news(mut self, data: Arc<DataNews>) -> PluginHostApi {
         self.data = Some(data);
+        self
+    }
+
+    /// The same, with the count on its row in the panel's menu.
+    pub fn with_badges(mut self, badges: Arc<Badges>) -> PluginHostApi {
+        self.badges = Some(badges);
         self
     }
 
@@ -836,6 +880,17 @@ impl HostApi for PluginHostApi {
         Ok(keys)
     }
 
+    /// Its own row's count: no right needed.
+    fn badge(&self, count: Value, person: Option<Value>) -> Result<(), String> {
+        let badges = self.badges.as_ref().ok_or_else(|| crate::tr!(plugins::there_are_no_duowave))?;
+        if badges.set(&self.id, &count, person.as_ref())? {
+            if let Some(data) = &self.data {
+                data.badge_changed(&self.id);
+            }
+        }
+        Ok(())
+    }
+
     /// Speech without a request is a letter to `system/voice` (Host API 2): the bus decides it like any other.
     fn say(&self, text: String, device: Option<String>) -> BoxFuture<'static, Result<bool, String>> {
         let letter = json!({ "to": "system/voice", "handle": "say", "input": { "text": text, "device": device } });
@@ -931,8 +986,8 @@ mod tests {
     fn told(heard: &mut tokio::sync::broadcast::Receiver<Arc<GatewayEvent>>) -> Vec<String> {
         let mut packages = Vec::new();
         while let Ok(event) = heard.try_recv() {
-            if let GatewayEvent::PackageDataChanged { package } = event.as_ref() {
-                packages.push(package.clone());
+            if let GatewayEvent::PackageDataChanged { package, badge } = event.as_ref() {
+                packages.push(format!("{package}{}", if *badge { " and its count" } else { "" }));
             }
         }
         packages
@@ -970,6 +1025,57 @@ mod tests {
         plain.changed("radio");
         plain.changed("radio");
         assert_eq!(told(&mut heard), ["radio", "radio"]);
+    }
+
+    /// The count on an app's row (docs/plans/app-places.md) is told with its mark, so that a panel reads the counts anew
+    /// for it alone and not for every write; a burst keeps the mark whatever came after it.
+    #[tokio::test(start_paused = true)]
+    async fn a_count_is_told_with_its_mark_and_a_burst_keeps_it() {
+        let events = EventBus::new();
+        let mut heard = events.subscribe();
+        let news = DataNews::new(events.clone(), Some(tokio::runtime::Handle::current()));
+        news.badge_changed("feed");
+        news.changed("feed");
+        assert_eq!(told(&mut heard), ["feed and its count"]);
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        assert_eq!(told(&mut heard), ["feed"], "a write alone: no mark");
+        news.badge_changed("feed");
+        news.changed("feed");
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        assert_eq!(told(&mut heard), ["feed and its count"], "the last of a burst never loses the count");
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        assert!(told(&mut heard).is_empty());
+    }
+
+    /// An app counts without any right, its own row alone; the same count again tells the panel nothing.
+    #[test]
+    fn an_app_counts_on_its_own_row_and_the_same_count_tells_nothing() {
+        let events = EventBus::new();
+        let mut heard = events.subscribe();
+        let manifest = crate::plugins::manifest::check(&json!({
+            "schema": 1, "kind": "plugin", "id": "feed", "version": "1.0.0", "title": "Лента", "api": "^2",
+            "runs": ["pc", "station"], "permissions": []
+        }))
+        .unwrap();
+        let db = Arc::new(Db::memory());
+        let settings = Arc::new(SettingsService::new(db.clone(), events.clone()));
+        let badges = Arc::new(Badges::open(db.clone()));
+        let api = PluginHostApi::new(Arc::new(manifest), db, settings, None)
+            .with_data_news(DataNews::new(events.clone(), None))
+            .with_badges(badges.clone());
+        let anyone = crate::core::identity::principal::household_principal(crate::core::identity::Role::Member, None);
+
+        api.badge(json!(5), None).unwrap();
+        api.badge(json!(5), None).unwrap();
+        assert_eq!(told(&mut heard), ["feed and its count"]);
+        assert_eq!((badges.of("feed", &anyone), badges.of("other", &anyone)), (Some(5), None));
+        api.badge(json!(0), None).unwrap();
+        assert_eq!(told(&mut heard), ["feed and its count"], "nothing new: the number goes off the row");
+        assert_eq!(badges.of("feed", &anyone), Some(0));
+        assert!(api.badge(json!("many"), None).unwrap_err().contains("many"));
+        assert!(api.badge(json!(1), Some(json!("nobody"))).unwrap_err().contains("nobody"));
+        assert!(told(&mut heard).is_empty(), "a refusal changes nothing");
+        assert!(api.kv_keys("").unwrap().is_empty(), "the count is not among its keys");
     }
 
     /// Review (packages-data-loop): a widget that wrote what it had read made every widget on the desk read again each

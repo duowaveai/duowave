@@ -622,7 +622,7 @@ async fn starts_a_widget_that_passes_the_check_installs_and_shows_its_preview_by
     assert_eq!(app.plugins.panel_call("widget-wash", "panelData", json!({})).await.unwrap()["big"], json!("1"));
     let mut told = Vec::new();
     while let Ok(event) = heard.try_recv() {
-        if let crate::core::events::GatewayEvent::PackageDataChanged { package } = event.as_ref() {
+        if let crate::core::events::GatewayEvent::PackageDataChanged { package, .. } = event.as_ref() {
             told.push(package.clone());
         }
     }

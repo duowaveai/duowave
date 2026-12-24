@@ -162,6 +162,9 @@ html[data-backdrop='on'] .desk-grid-page { background-color: transparent; backgr
 /* An app's tile in a box (frame/host.tsx): it fills the box; a skeleton or its error stands over it until it draws. */
 .app-frame-box.is-boxed { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .app-frame-box.is-boxed > .app-frame-spot { flex: 1 1 auto; min-height: 0; }
+.is-fill > .app-frame-box > .app-frame-spot { position: absolute; inset: 0; }
+.is-fill > .app-frame-box > .app-frame-over { padding: 24px; text-align: center; }
+.is-fill > .app-frame-box > .app-frame-over > .widget-state { align-items: center; }
 .app-frame-box.is-waiting > .app-frame-spot { visibility: hidden; }
 .app-frame-over { position: absolute; inset: 0; display: flex; flex-direction: column; }
 
@@ -874,6 +877,10 @@ html[data-theme='dark'] .draft-outline-line { stroke: #3a3734; }
 .draft-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .draft-title.is-wait { color: var(--sub); font-weight: 400; }
 .draft-rows { display: flex; flex-direction: column; }
+/* A theme by its own colours: the light half and the dark one. */
+.draft-theme { display: flex; height: 112px; border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px var(--row-line); }
+.draft-theme > span { flex: 1; display: flex; align-items: flex-end; justify-content: space-between; padding: 12px 14px; font-size: 28px; line-height: 32px; font-weight: 600; }
+.draft-theme i { width: 24px; height: 24px; margin-bottom: 3px; border-radius: 50%; }
 .draft-row { display: flex; align-items: center; gap: 10px; min-height: 34px; font-size: 13px; line-height: 18px; min-width: 0; }
 .draft-row + .draft-row { border-top: 1px solid var(--row-line); }
 .draft-row.is-new { animation: draft-reveal 0.6s cubic-bezier(0.16, 1, 0.3, 1) both; }
@@ -1031,6 +1038,8 @@ html[data-theme='dark'] .draft-slot { border-color: #3a3734; }
 .fit-dot.is-agent { background: var(--bar-agent); }
 /* Окно приложения в «Примерке» («Развернуть», docs/plans/midi.md): во всю ширину стенда, длинное — прокруткой. */
 .fitting-window { max-height: 60vh; overflow: auto; }
+/* A page of the whole place (`contributes.panel.menu.fill`) has no height of its own: here it is the stand's. */
+.fitting-window.is-fill { height: 60vh; overflow: hidden; display: flex; flex-direction: column; }
 
 /* «Помощники» и «Этот компьютер» (screens/helpers.tsx, screens/helper-pc.tsx; docs/plans/home-and-helpers.md, блок 1).
    Имя `.helper-row` занято placement.tsx — отсюда `helpers-`. На телефоне строка переносится: стрелки и меню уходят вниз. */
@@ -1238,6 +1247,8 @@ span.waiting-pill:hover { border-color: var(--glass-border); }
 /* System cards: a row with its answers under it, times at the right, the shares of «Что ушло из дома». */
 .desk-sys-row { gap: 8px; }
 .desk-sys-row > .w-row { padding: 0; }
+/* What «Разрешить» would allow: a command, the sum of a purchase. */
+.desk-sys-asked { margin: 0; max-height: 72px; overflow: auto; font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .desk-sys-time { flex: none; white-space: nowrap; }
 .desk-away-bar { display: flex; gap: 2px; height: 10px; border-radius: 999px; overflow: hidden; background: var(--track); }
 .desk-away-bar > span { min-width: 4px; }

@@ -1,0 +1,25 @@
+/* A choice as a chip with a menu of pictures (kit/pick.tsx). The menu is the kit's own (`k-menu`). */
+/* More than one line of them only when that much is chosen; a long name is cut. */
+.k-picks { position: relative; flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.k-pick { flex: 0 1 auto; min-width: 32px; max-width: min(200px, 100%); display: flex; }
+.k-pick-face { min-width: 32px; max-width: 100%; height: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 11px 0 9px; border: 0; border-radius: 999px; background: var(--k-chip); color: var(--k-text); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.k-pick-face:is(:hover, [aria-expanded='true']) { background: var(--k-chat-btn-hover); }
+.k-pick-face:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+.k-pick-face > svg { flex: none; }
+.k-pick:not(.is-chosen) > .k-pick-face > svg { color: var(--k-sub); }
+.k-pick-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A picture alone: nothing is chosen in it, or the row is tight and it is as usual. */
+.k-pick.is-bare, .k-picks.is-tight > .k-pick:not(.is-chosen) { flex: none; }
+:is(.k-pick.is-bare, .k-picks.is-tight > .k-pick:not(.is-chosen)) > .k-pick-face { width: 32px; padding: 0; }
+:is(.k-pick.is-bare, .k-picks.is-tight > .k-pick:not(.is-chosen)) .k-pick-words { display: none; }
+
+.k-menu.k-pick-menu { left: 0; right: auto; width: min(300px, 100%); min-width: 0; max-height: min(400px, 60vh); box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.k-pick-part { display: flex; flex-direction: column; }
+.k-pick-part + .k-pick-part { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--k-line-soft); }
+.k-pick-menu .k-menu-item { padding: 5px 10px; }
+.k-pick-menu .k-menu-item > svg { flex: none; }
+.k-pick-menu .k-menu-label { margin: 0; padding: 6px 10px 4px; }
+.k-pick-note { margin: 0; padding: 0 10px 8px; font-size: 12px; line-height: 16px; color: var(--k-sub); }
+.k-pick-icon { flex: none; display: grid; place-items: center; width: 20px; height: 20px; }
+.k-pick-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.k-pick-sub { font-size: 12px; line-height: 16px; color: var(--k-sub); white-space: normal; overflow-wrap: anywhere; }

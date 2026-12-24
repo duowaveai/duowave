@@ -48,6 +48,7 @@ const es: PartialTranslation<typeof ru> = {
         sense: { title: 'Criterio', lead: 'Decide si responder sola o dar la tarea al agente, y aprende de tus correcciones.' },
         devices: { title: 'Dispositivos', lead: 'Qué hay en el hogar y qué hace cada uno.' },
         access: { title: 'Personas y acceso', lead: 'Quién inicia sesión en el panel y qué puede hacer.' },
+        menu: { title: 'Menú', lead: 'Qué apps ves a la izquierda y abajo. Cada lugar tiene sus propias apps y su propio orden.' },
         look: { title: 'Apariencia', lead: 'Tema, idioma y el inicio.' },
         privacy: { title: 'Privacidad', lead: 'Qué sale del hogar y cuánto tiempo se guarda la conversación.' },
         updates: { title: 'Actualizaciones y copias', lead: 'Nuevas versiones y copias de seguridad.' },

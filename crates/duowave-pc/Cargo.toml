@@ -6,6 +6,11 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+# The agent's machine alone, for its check (src/own_agent/machine_check.rs).
+[[example]]
+name = "agent_machine_worker"
+required-features = ["agent-machine"]
+
 [features]
 # The floor itself: without it the crate is empty (lib.rs), so a station's build of the whole workspace leaves it out.
 # The gateway's feature `pc` turns it on. It stands on the computer's own ear: «Управление экраном» opens its session
@@ -19,6 +24,8 @@ livekit = ["pc", "dep:livekit", "duowave-apps/livekit"]
 # as GGUF through transcribe.cpp, in a worker process of the program. transcribe.cpp compiles from C++ source: cmake
 # and a C++ toolchain.
 local-asr = ["pc", "duowave-base/local-asr", "duowave-hearing/local"]
+# The built-in agent's Linux machine through libkrun (own_agent/worker.rs): Linux, and a Mac for a developer's try.
+agent-machine = ["pc", "dep:libkrun", "dep:landlock"]
 yandex-station = ["duowave-ears/yandex-station", "duowave-apps/yandex-station", "duowave-home/yandex-station"]
 # What the tests of the program take from this one.
 testing = ["duowave-base/testing", "duowave-rights/testing", "duowave-voice/testing", "duowave-brain/testing", "duowave-ears/testing", "duowave-apps/testing", "duowave-home/testing"]
@@ -80,6 +87,8 @@ tokio-util.workspace = true
 tower.workspace = true
 tracing.workspace = true
 # One program out of a wheel (touch/install.rs), as the plugins' packages are read (duowave-apps).
+# The agent's machine comes compressed (agent-box/<box>/Dockerfile, own_agent/install.rs).
+zstd = "0.14.5"
 zip = { version = "9.4.1", default-features = false, features = ["deflate-flate2"] }
 regex.workspace = true
 sha2.workspace = true
@@ -90,6 +99,7 @@ uuid.workspace = true
 webrtc = { version = "0.21.1", optional = true }
 
 [dev-dependencies]
+duowave-line.workspace = true
 duowave-base = { path = "../duowave-base", features = ["testing"] }
 duowave-rights = { path = "../duowave-rights", features = ["testing"] }
 duowave-voice = { path = "../duowave-voice", features = ["testing"] }
@@ -116,9 +126,18 @@ objc2-foundation = "0.3.2"
 objc2-virtualization = "0.3.2"
 block2 = "0.6.2"
 dispatch2 = "0.3.1"
-# The machine's disk comes compressed (agent-box/<box>/Dockerfile, own_agent/install.rs).
-zstd = "0.14.5"
+
+# The built-in agent's machine as a virtual machine of our own (own_agent/worker.rs): pure Rust, on KVM. Pinned whole:
+# its devices are what the box's kernel is built for (agent-box/kernel).
+[target."cfg(unix)".dependencies]
+libkrun = { version = "=2.0.0", default-features = false, features = ["blk"], optional = true }
+
+[target."cfg(target_os = \"linux\")".dependencies]
+# What holds the machine's worker to its own files (own_agent/fence_linux.rs).
+landlock = { version = "0.4.8", optional = true }
 
 [target."cfg(windows)".dependencies]
+# The line to the agent's WSL container over one pipe (own_agent/machine_wslc.rs).
+duowave-line.workspace = true
 # The voice lab's processes on Windows (voice_lab/platform.rs).
 windows-sys.workspace = true

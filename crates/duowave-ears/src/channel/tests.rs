@@ -52,9 +52,10 @@ impl Hear for FakeHear {
     }
 }
 
-/// A voice: every phrase is 100 ms of quiet sound; how many were made.
+/// A voice: every phrase is 100 ms of quiet sound; how many were made. Beside them the private ones, which the voice of
+/// one answer said, each with whether only a voice of the home might.
 #[derive(Default)]
-struct FakeSpeak(Mutex<Vec<String>>);
+struct FakeSpeak(Mutex<Vec<String>>, Arc<Mutex<Vec<(String, bool)>>>);
 
 impl Speak for FakeSpeak {
     fn ready(&self) -> bool {
@@ -63,6 +64,24 @@ impl Speak for FakeSpeak {
 
     fn synthesize(&self, text: &str, _cancel: &CancellationToken) -> BoxFuture<'static, Option<(Vec<i16>, u32)>> {
         self.0.lock().unwrap().push(text.to_string());
+        Box::pin(async { Some((vec![1; 1600], 16_000)) })
+    }
+
+    fn for_private(&self, only_home: bool) -> Arc<dyn Speak> {
+        Arc::new(FakePrivate(self.1.clone(), only_home))
+    }
+}
+
+/// The voice of one private answer.
+struct FakePrivate(Arc<Mutex<Vec<(String, bool)>>>, bool);
+
+impl Speak for FakePrivate {
+    fn ready(&self) -> bool {
+        true
+    }
+
+    fn synthesize(&self, text: &str, _cancel: &CancellationToken) -> BoxFuture<'static, Option<(Vec<i16>, u32)>> {
+        self.0.lock().unwrap().push((text.to_string(), self.1));
         Box::pin(async { Some((vec![1; 1600], 16_000)) })
     }
 }
@@ -1156,6 +1175,64 @@ async fn a_shown_answer_opens_the_window_after_it_without_a_second_sound() {
     .await;
     assert_eq!(count(&rig, &shown), 1, "the answer's soft sound");
     assert_eq!(count(&rig, &listen), 1, "«слушаю» only at the session's start");
+}
+
+/// An answer that reads somebody's message aloud: words that are only said (core/private.rs).
+fn reads_a_message() -> Script {
+    Script::answering(|_| {
+        vec![
+            Does::Event(What::Private { instead: "Личное.".into(), home: true, shown: false }),
+            Does::say("Анна: пароль семь."),
+            Does::say("Больше ничего."),
+            Does::end(Outcome::Answered),
+        ]
+    })
+}
+
+/// Words only said: the voice of that answer says them, and the pill, the journal of requests and the event log have
+/// their line, whatever cut them.
+#[tokio::test(start_paused = true)]
+async fn private_words_are_said_and_everything_written_has_their_line() {
+    let rig = rig(reads_a_message(), &["прочитай сообщения"]);
+    // Each phrase sounds for 2.5 s: there is time to look at the pill and to cut the second.
+    *rig.port.speed.lock().unwrap() = 25.0;
+    rig.channel.press();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(900));
+    until_in(&rig, "the pill has the line", || rig.channel.view().saying.as_deref() == Some("Личное.")).await;
+    until_in(&rig, "the first ends, the second sounds", || rig.lines().len() == 1).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    rig.channel.press();
+    until_in(&rig, "it is cut", || rig.lines().len() == 2).await;
+
+    let by_home = |text: &str| (text.to_string(), true);
+    assert_eq!(*rig.speak.1.lock().unwrap(), [by_home("Анна: пароль семь."), by_home("Больше ничего.")]);
+    assert!(spoken(&rig).is_empty(), "the usual voice, a cloud's perhaps, was given none of them");
+    let written: Vec<Option<String>> = {
+        let course = rig.course.lock().unwrap();
+        let lines = course.iter().filter(|event| event.kind == crate::course::kinds::TALK_LINE);
+        lines.map(|event| event.text.clone()).collect()
+    };
+    assert_eq!(written, [Some("Личное.".to_string()), Some("Личное.".to_string())]);
+    let trips = format!("{:?}", rig.trips.all());
+    assert!(trips.contains("Личное.") && !trips.contains("пароль") && !trips.contains("ничего"), "{trips}");
+}
+
+/// With «Отвечать голосом» off an answer is shown on the island: private words are not, a line tells they are to be
+/// heard.
+#[tokio::test(start_paused = true)]
+async fn private_words_are_never_shown_in_place_of_being_said() {
+    let rig = rig(reads_a_message(), &["прочитай сообщения"]);
+    rig.settings.set(&TALK_VOICE, &TalkVoice { aloud: false, ..TalkVoice::default() }, None).unwrap();
+    rig.channel.press();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(900));
+    until_in(&rig, "the island says why", || rig.channel.view().shown.is_some()).await;
+    assert_eq!(rig.channel.view().shown, Some(crate::tr!(services::private_not_aloud)));
+    until_in(&rig, "the trip ends", || rig.trips.all().iter().all(|trip| trip.ms.is_some())).await;
+    assert!(spoken(&rig).is_empty() && rig.speak.1.lock().unwrap().is_empty());
+    let trips = format!("{:?}", rig.trips.all());
+    assert!(!trips.contains("пароль") && !trips.contains("ничего"), "{trips}");
 }
 
 /// ScreenWave's key tapped (docs/plans/screenwave-look.md, decision 7): its mode, every phrase a command to the part,

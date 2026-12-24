@@ -192,8 +192,6 @@ button.k-face-row-words:focus-visible::after { outline: 2px solid var(--k-ink); 
 .k-face-setup .k-chips .k-sub { margin: 0 4px; }
 
 /* ─── The page of one work ─────────────────────────────────── */
-.k-face-work-head { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.k-face-work-state > .k-dot { margin-right: 8px; vertical-align: 1px; }
 .k-face-work-note { display: flex; flex-direction: column; gap: 8px; }
 .k-face-pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .k-face-under { margin: 0 4px; }

@@ -3,11 +3,7 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/catalog';
 
 const bn: PartialTranslation<typeof ru> = {
-    listenTitle: 'শুনুন',
     needsTitle: 'কী কী লাগবে',
-    licenseTitle: 'লাইসেন্স',
-    authorTitle: 'লেখক',
-    authorPage: 'লেখকের পাতা',
     authorUnknown: 'নাম দেওয়া নেই',
     kindCharacter: 'চরিত্র',
     kindPlugin: 'DuoWave-এ',
@@ -28,15 +24,7 @@ const bn: PartialTranslation<typeof ru> = {
     pillUnverified: 'যাচাই করা নয়',
     pillNeedsModel: 'মডেল দরকার',
     pillNeedsModelSize: (size: string) => `মডেল দরকার · ${size}`,
-    needVoiceModel: (title: string) => `${title} ভয়েস মডেল`,
-    needFile: (title: string) => `${title} ফাইল`,
-    needLine: (what: string, size: string | null, optional: boolean) =>
-        `দরকার হবে ${what}${size ? ` — ডিস্কে ~${size}` : ''}${optional ? '; এটি ছাড়া বিকল্প ভয়েস বলবে' : ''}।`,
-    installedNote: 'ইনস্টল করা হয়েছে।',
-    installedOnNote: 'ইনস্টল করা ও চালু করা হয়েছে।',
-    installedRightsLaterNote: 'ইনস্টল করা হয়েছে। অ্যাপ প্রথমবার চলার সময় তার অনুমতিগুলো চাইবে, বাড়িতে বসে উত্তর দিতে পারবেন।',
     switchedOnNote: 'চালু করা হয়েছে।',
-    updatedNote: 'আপডেট করা হয়েছে।',
     removedNote: 'সরানো হয়েছে।',
     removeCharacterWhat: 'চরিত্রটি তার ভয়েসগুলোসহ চলে যাবে।',
     removeWhat: 'এর ফাইল ও সেটিংস চলে যাবে।',
@@ -47,8 +35,6 @@ const bn: PartialTranslation<typeof ru> = {
     install: 'ইনস্টল করুন',
     phraseLabel: (title: string, n: number) => `${title}, বাক্য ${n}`,
     phrase: (n: number) => `বাক্য ${n}`,
-    builtByComputer: (node: boolean, signed: boolean) =>
-        `কম্পিউটার বানায়: নিজের প্রোগ্রাম${node ? ' Node-এ' : ''} ব্যবহারকারীর অনুমতিতে কম্পিউটারে চলে${signed ? ' — কোড DuoWave যাচাই করে স্বাক্ষর করেছে' : ''}।`,
     onlyCharacterEditor: 'যিনি ব্যক্তিত্ব বদলাতে পারেন, শুধু তিনিই চরিত্র ইনস্টল করতে পারবেন।',
     onlyAdmin: 'এ রকম অ্যাপ শুধু অ্যাডমিনই ইনস্টল করতে পারবেন।',
     statusAbsent: 'এই হাবে এখনো ক্যাটালগ নেই: ইনস্টল করা জিনিসগুলো দেখানো হচ্ছে।',
@@ -81,25 +67,12 @@ const bn: PartialTranslation<typeof ru> = {
     noCatalogTitle: 'ক্যাটালগ লোড করবেন না',
     noCatalogNote: 'ক্যাটালগ চাইলে আমাদের সাইট হাবের ঠিকানা জানে। বন্ধ করলে হাব আর সেটি আনবে না।',
     openCharacter: 'চরিত্র খুলুন',
-    pairTitle: (name: string) => `“${name}”-ও ইনস্টল করবেন?`,
     installTitle: (name: string) => `“${name}” ইনস্টল করবেন?`,
-    installRights: (list: string) => `অনুমতি: ${list}। “ইনস্টল করুন” মানে এগুলোতেও আপনার হ্যাঁ: পরে আর জিজ্ঞেস করবে না।`,
-    pairCost: (sizeMb: number | null, memoryMb: number | null, station: boolean) =>
-        [sizeMb ? `প্রায় ${sizeMb} MB স্টোরেজ` : null, memoryMb ? `${station ? 'স্পিকারের ' : ''}সর্বোচ্চ ${memoryMb} MB RAM` : null]
-            .filter(Boolean)
-            .join(' এবং ')
-            .replace(/^./, (first) => `লাগবে ${first}`)
-            .concat(sizeMb || memoryMb ? '।' : ''),
-    pairOk: 'ইনস্টল করুন',
     pairLater: 'এখন নয়',
-    pairCannot: (name: string, reason: string) => `“${name}” এখনই ইনস্টল করা যাবে না: ${reason}`,
     pairRemoveTitle: (name: string) => `“${name}”-ও সরাবেন?`,
     pairRemoveText: 'এটি সরানোটির সঙ্গে জোড়া ছিল। ক্যাটালগ থেকে আবার ফেরানো যাবে।',
-    pairHead: 'জোড়ায়',
     pairOn: 'ইনস্টল করা',
     pairOff: 'বন্ধ',
-    pairAsleep: 'ঘুমিয়ে: RAM কম — নিজে নিজে জেগে উঠবে',
-    pairMissing: 'ইনস্টল করা নয়',
 };
 
 export default bn;

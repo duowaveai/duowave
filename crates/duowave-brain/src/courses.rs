@@ -1,6 +1,6 @@
 //! The reader of the event log (docs/plans/course-and-lessons.md, «The reader and the panel»): a course's events by
-//! time, a work's course with every work it went through, a request's course, a folder's events. One table, one SQL
-//! (crate::course). Reading is the admin's: the events hold the works' tasks, paths and commands. A person with the
+//! time, a work's course with every work it went through, a task's runs, a request's course, a folder's events. One
+//! table, one SQL (crate::course). Reading is the admin's: the events hold the works' tasks, paths and commands. A person with the
 //! journal's right sees the courses their own phrases began.
 //!
 //! The story people read is the kinds the list marks as shown (`kinds::in_story`): the system's own bookkeeping stays
@@ -69,6 +69,11 @@ pub fn of_work(db: &Db, work: &str) -> rusqlite::Result<CourseView> {
     }
 }
 
+/// The steps of these works and of no other: a task's runs, whichever courses they went through.
+pub fn of_works(db: &Db, works: Vec<String>, after: Option<i64>) -> rusqlite::Result<CourseView> {
+    Ok(view(None, course::read(db, &Filter { works, after, limit: PAGE, ..Filter::default() })?))
+}
+
 /// A request's course; none when the request began none (older than the event log).
 pub fn of_request(db: &Db, request: &str) -> rusqlite::Result<Option<CourseView>> {
     match course::course_of(db, Owner::Request, request) {
@@ -106,8 +111,8 @@ fn named(mut view: CourseView, names: &HashMap<String, String>) -> CourseView {
         let event = &stored.event;
         let to = event.data.as_ref().and_then(|data| data.get("to_system")).and_then(serde_json::Value::as_str);
         for id in event.system.as_deref().into_iter().chain(to) {
-            if let Some(name) = names.get(id) {
-                view.names.insert(id.to_string(), name.clone());
+            if let Some(name) = names.get(id).cloned().or_else(|| crate::talk::systems::called_aside(id)) {
+                view.names.insert(id.to_string(), name);
             }
         }
     }
@@ -140,7 +145,8 @@ async fn one(
     checked(principal, named(view, &talk.system_names()))
 }
 
-/// `?work=<id>`, `?request=<id>` or `?folder=<id>`: the course of a work or a request, a folder's last events.
+/// `?work=<id>`, `?request=<id>`, `?task=<id>` or `?folder=<id>`: the course of a work or a request, the steps of a
+/// task's runs (paged with `after`), a folder's last events.
 async fn find(
     Uses(db): Uses<Arc<Db>>,
     Uses(talk): Uses<Arc<TalkLayer>>,
@@ -154,6 +160,13 @@ async fn find(
     } else if let Some(request) = given("request") {
         let found = blocking(move || of_request(&db, &request)).await?;
         found.ok_or_else(|| ApiError::not_found(crate::tr!(works::this_request_has)))?
+    } else if let Some(task) = given("task") {
+        let after = query.get("after").and_then(|after| after.parse().ok());
+        let runs = talk.works().in_task(&task).into_iter().map(|run| run.id).collect::<Vec<_>>();
+        if runs.is_empty() {
+            return Err(ApiError::not_found(crate::tr!(works::no_such_course)));
+        }
+        blocking(move || of_works(&db, runs, after)).await?
     } else if let Some(folder) = given("folder") {
         let limit = query.get("limit").and_then(|limit| limit.parse().ok()).unwrap_or(500);
         blocking(move || of_folder(&db, &folder, limit)).await?
@@ -220,6 +233,19 @@ mod tests {
         assert_eq!(old.events.len(), 1);
         assert_eq!(of_folder(&db, "f1", 10).unwrap().events.len(), 1);
         assert_eq!(of_request(&db, "r-none").unwrap(), None);
+    }
+
+    /// The page of a task tells of its own runs: another task of the same talk is in the same course.
+    #[test]
+    fn a_tasks_steps_are_its_runs_alone() {
+        let (db, id) = db_with_a_course();
+        let runs = of_works(&db, vec!["7".into(), "8".into()], None).unwrap();
+        let works: Vec<_> = runs.events.iter().map(|stored| stored.event.work.clone().unwrap()).collect();
+        assert_eq!((works, runs.course), (vec!["7".to_string(), "7".into(), "8".into()], None));
+        assert_eq!(runs.works, ["7", "8"]);
+        assert!(course(&db, &id, None).unwrap().works.contains(&"9".to_string()), "the course has another's");
+        let after = runs.events[1].id;
+        assert_eq!(of_works(&db, vec!["7".into(), "8".into()], Some(after)).unwrap().events.len(), 1);
     }
 
     /// The hand check of 11.12, N40: «Шаги» showed `pick` as it is written, and «agent-4941e145d195» under the steps. The

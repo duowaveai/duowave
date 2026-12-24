@@ -55,8 +55,8 @@ const hi: PartialTranslation<typeof ru> = {
     speakAlice: 'स्पीकर की आवाज़ में जवाब देता है',
     speakNone: 'अभी कोई ज़ोर से जवाब नहीं दे रहा',
     // Agent
-    agentBox: 'इस Mac पर अपनी Linux मशीन में',
-    agentElsewhere: 'बिल्ट-इन एजेंट Mac पर चलता है। अपना एजेंट आप «एजेंट» पेज पर कनेक्ट कर सकते हैं।',
+    agentBox: 'इस कंप्यूटर पर अपनी Linux मशीन में',
+    agentElsewhere: 'इस कंप्यूटर के लिए अभी कोई बिल्ट-इन एजेंट नहीं है। अपना एजेंट आप «एजेंट» पेज पर कनेक्ट कर सकते हैं।',
     // Connections
     connectedNone: 'अभी कुछ भी कनेक्ट नहीं है',
     connectedMore: (names: string, more: number) => `${names} और ${more} और`,

@@ -9,7 +9,7 @@ const uk: PartialTranslation<typeof ru> = {
     count: (n: number, total: number) => `${n} із ${total}`,
     wake: { station: 'слово колонки', computer: 'ДіВі' },
     readyTitle: 'Ще не все готово',
-    setupInstalling: (title: string, done: number, total: number) => `${title} ще встановлюється: готово ${done} із ${total}.`,
+    setupGoing: (title: string, percent: number) => `${title} ще встановлюється, готово ${percent} %.`,
     setupWakeMeanwhile: (wake: string) => `Тим часом скажіть «${wake}».`,
     setupWordWaits: (word: string) => `Слово «${word}» запрацює, коли виберете Мислення: його чутно лише в режимі «Колонка + ваш ШІ».`,
     setupNoThinking: (name: string) => `Персонаж «${name}» вибрано, але поки відповідає колонка. Він заговорить, коли виберете Мислення.`,

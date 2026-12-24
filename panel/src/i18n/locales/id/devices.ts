@@ -69,7 +69,6 @@ export default {
     apps: 'Aplikasi',
     cloud: 'Cloud',
     yandex: 'Speaker',
-    runsOn: (name: string) => `berjalan di: ${name}`,
     needsComputer: 'butuh komputer Turbo',
     needsStation: 'butuh speaker',
     inNetwork: 'di jaringan',

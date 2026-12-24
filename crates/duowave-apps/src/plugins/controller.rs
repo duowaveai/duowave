@@ -36,7 +36,7 @@ use crate::config::PluginsConfig;
 use crate::core::availability::Placement;
 use crate::core::events::{Actor, EventBus, GatewayEvent};
 use crate::core::identity::permissions::{use_of, AGENT_APPS};
-use crate::dialog::connectors::{LineUse, Mark, ModelWords, ToolContext, ToolContribution};
+use crate::dialog::connectors::{Asks, LineUse, Mark, ModelWords, Told, ToolContext, ToolContribution};
 use crate::dialog::llm::LlmTool;
 use crate::operations::system_memory::Pressure;
 use crate::platform::http::ApiError;
@@ -91,6 +91,9 @@ pub trait HomeLink: Send + Sync {
 
 /// A face whose code the Турбо refused is asked for again no sooner than this after the refusal.
 const TURBO_ASK_AGAIN_MS: u64 = 5 * 60_000;
+
+/// The ids of everyone in the home; None — this gateway cannot say: it is not the home's hub, or it is only starting.
+pub type People = Arc<dyn Fn() -> Option<Vec<String>> + Send + Sync>;
 
 /// A call to the Турбо that failed: its HTTP status when it answered, and why in words.
 #[derive(Debug, Clone, PartialEq)]
@@ -435,12 +438,23 @@ pub struct PluginHost {
     asleep: Mutex<Vec<(String, u64)>>,
     /// Each plugin's own journal, the last lines.
     journals: Mutex<HashMap<String, VecDeque<JournalLine>>>,
+    /// Told when an app that has texts of its own is switched on, or a person lets them update again (content.rs): the
+    /// catalog's shelf looks for them at once.
+    texts_asked: Arc<tokio::sync::Notify>,
     /// The plugins' writes to their `kv`, told the panel (`packages.data`): its widgets read their data again.
     data_news: Arc<DataNews>,
+    /// The counts on the apps' rows in the panel's menu.
+    badges: Arc<super::badges::Badges>,
+    /// Who installed which app (installer.rs).
+    installers: super::installer::Installers,
+    /// Held while the word that listens changes: two words switched on at once do not both stay.
+    wording: tokio::sync::Mutex<()>,
     /// The apps' history (src/plugins/history): set once it stands.
     history: std::sync::OnceLock<Arc<super::history::History>>,
     /// The apps' long tasks (src/tasks): set once they stand.
     long_tasks: std::sync::OnceLock<Arc<crate::tasks::Tasks>>,
+    /// The apps' own skill, whose dialogs an app's question by its tool joins (`question`).
+    skill: OnceLock<Weak<super::skill::PluginSkill>>,
     /// The gateway's safe: the plugins' private settings.
     secrets: Arc<SecretsService>,
     /// The bus's word on an app reaching a participant outside a letter (its speech by schedule, the model's answer
@@ -451,6 +465,10 @@ pub struct PluginHost {
     cloud_model: std::sync::OnceLock<Arc<dyn Fn() -> bool + Send + Sync>>,
     /// What the audience of an app's widgets is computed from (audience.rs): the home's connections and projects.
     audience: std::sync::OnceLock<Arc<dyn super::audience::Facts>>,
+    /// The home's people by their ids, for an app that keeps each person's own (person.rs).
+    people: std::sync::OnceLock<People>,
+    /// How much the personal apps wrote into the event log lately (doings.rs).
+    doings: super::doings::Doings,
     /// The faces whose code the Турбо did not install (home/apps.rs): why in its words, and when (ms) — said when
     /// the face is called, and the install not asked again for a while.
     turbo_notes: Mutex<HashMap<String, (String, u64)>>,
@@ -459,6 +477,8 @@ pub struct PluginHost {
     /// The home's devices (`door::Devices`): the stations on the line, which an app's tool that plays outside a
     /// station's own turn plays on (`station_for`). Set once the stations stand.
     devices: std::sync::OnceLock<Arc<dyn crate::door::Devices>>,
+    /// The way to the screens for an app's answer that asks for its page (page.rs). Set once the chat stands.
+    screens: std::sync::OnceLock<super::page::Screens>,
 }
 
 /// The gateway's own packages of an earlier build that are not among `kept` go whole (`bundled::retire`): folder, row,
@@ -548,13 +568,18 @@ impl PluginHost {
         }
         let handle = tokio::runtime::Handle::try_current().ok();
         let data_news = DataNews::new(events.clone(), handle.clone());
+        let badges = Arc::new(super::badges::Badges::open(db.clone()));
+        let installers = super::installer::Installers::open(db.clone());
         let host = Arc::new_cyclic(|me| PluginHost {
             gate: std::sync::OnceLock::new(),
             cloud_model: std::sync::OnceLock::new(),
             audience: std::sync::OnceLock::new(),
+            people: std::sync::OnceLock::new(),
+            doings: super::doings::Doings::default(),
             turbo_notes: Mutex::new(HashMap::new()),
             wake_offer: std::sync::OnceLock::new(),
             devices: std::sync::OnceLock::new(),
+            screens: std::sync::OnceLock::new(),
             config,
             db,
             settings,
@@ -589,9 +614,14 @@ impl PluginHost {
             told: Mutex::new(None),
             asleep: Mutex::new(Vec::new()),
             journals: Mutex::new(HashMap::new()),
+            texts_asked: Arc::default(),
             data_news,
+            badges,
+            installers,
+            wording: tokio::sync::Mutex::new(()),
             history: std::sync::OnceLock::new(),
             long_tasks: std::sync::OnceLock::new(),
+            skill: OnceLock::new(),
             secrets,
         });
         let _ = give_up_to.set(Arc::downgrade(&host));
@@ -954,13 +984,35 @@ impl PluginHost {
         self.list().iter().filter_map(|plugin| registry::newest_ready(&plugin.state().found)).collect()
     }
 
-    /// The installed packages a person sees: the ones their feeds hide left out.
+    /// The installed packages a person sees: the ones their feeds hide left out, and the texts of an app, a part of it.
     pub fn visible_all(&self) -> Vec<Arc<Package>> {
         self.list()
             .iter()
             .filter(|plugin| !plugin.state().hidden)
             .filter_map(|plugin| registry::newest_ready(&plugin.state().found))
+            .filter(|package| package.manifest.kind != PackageKind::Content)
             .collect()
+    }
+
+    /// The versions of a package on disk that read as one, the newest first (as of the last scan).
+    pub fn versions_of(&self, id: &str) -> Vec<Arc<Package>> {
+        let Some(plugin) = self.plugin(id) else { return Vec::new() };
+        let state = plugin.state();
+        let ready = state.found.iter().filter_map(|candidate| match candidate {
+            Candidate::Ready(package) => Some(package.clone()),
+            Candidate::Broken { .. } => None,
+        });
+        ready.collect()
+    }
+
+    /// The texts of the apps are looked for now (content.rs).
+    pub fn ask_for_texts(&self) {
+        self.texts_asked.notify_one();
+    }
+
+    /// What the catalog's shelf waits on between its looks.
+    pub fn texts_asked(&self) -> Arc<tokio::sync::Notify> {
+        self.texts_asked.clone()
     }
 
     /// The installed packages their feeds hide.
@@ -1075,11 +1127,21 @@ impl PluginHost {
                     .filter(|spec| spec.waited(settings.contains_key(&spec.key)))
                     .map(|spec| spec.title)
                     .collect();
+                let (origin, vouched) = {
+                    let state = plugin.state();
+                    (Origin::of(&state.source), state.verified)
+                };
+                let menu = MenuPart::of(package.manifest.menu_in(&languages), origin == Origin::Catalog && vouched);
                 (module.is_some() || styles.is_some() || window.is_some() || !cards.is_empty()).then(|| PanelPart {
                     id: plugin.id.clone(),
                     title: package.manifest.title_in(&languages),
                     languages: package.manifest.languages.clone(),
                     version: package.version(),
+                    origin,
+                    menu,
+                    picture: None,
+                    badge: None,
+                    others: false,
                     module,
                     styles,
                     window,
@@ -1109,9 +1171,11 @@ impl PluginHost {
         if !allowed {
             return Err(ApiError::forbidden(crate::tr!(plugins::plugin_panel_calls, function = function)));
         }
-        self.call(id, function, input, CallKind::Tool)
-            .await
-            .map_err(|error| ApiError::bad_request(crate::tr!(placement::app_did_not, error = error)))
+        self.call(id, function, input, CallKind::Tool).await.map_err(|error| match error {
+            // It did answer, with a no in its own words: they stand in its window as they are.
+            PluginError::Refused(words) => ApiError::bad_request(words),
+            error => ApiError::bad_request(crate::tr!(placement::app_did_not, error = error)),
+        })
     }
 
     /// The agents' cards installed here from the catalog (docs/plans/router-and-works.md, 7б): a card names a program
@@ -1290,10 +1354,14 @@ impl PluginHost {
         // Its keys go with it, and their refusal marks.
         self.secrets.delete_all(&crate::secrets::plugin_secrets(id))?;
         super::key_refusal::forget(id);
+        super::content::forget(self, id);
+        self.badges.forget(id);
+        self.installers.forget(id);
         Ok(())
     }
 
-    /// The connection an app was switched off for, while the note stands.
+    /// What the hub switched an app off for, while the note stands: a connection of its kind, or the word that listens
+    /// instead of its own.
     fn off_for(&self, id: &str) -> Option<String> {
         let notes = self.settings.get(&PACKAGES_OFF_FOR, None).unwrap_or_default();
         notes.get(id)?.get("by")?.as_str().map(str::to_string)
@@ -1327,17 +1395,100 @@ impl PluginHost {
         }
     }
 
-    /// Switched on by the person after the hub switched it off for a connection: it stays on from now on.
+    /// Switched on after the hub switched it off by itself. For a connection of its kind — by the person: it stays on
+    /// from now on. For another word — by the person or with its character: it listens, and rests again when another
+    /// word is called.
     fn keep_on(&self, id: &str, actor: Option<&Actor>) {
         let mut notes = self.settings.get(&PACKAGES_OFF_FOR, None).unwrap_or_default();
-        let Some(by) = notes.get(id).and_then(|note| note.get("by")).and_then(Value::as_str).map(str::to_string) else {
-            return;
-        };
-        notes.insert(id.to_string(), json!({ "kept": true }));
+        let Some(note) = notes.get(id) else { return };
+        let Some(by) = note.get("by").and_then(Value::as_str).map(str::to_string) else { return };
+        let word = note.get("word").is_some();
+        if word {
+            notes.remove(id);
+        } else {
+            notes.insert(id.to_string(), json!({ "kept": true }));
+        }
         if let Err(error) = self.settings.set(&PACKAGES_OFF_FOR, &notes, None) {
             tracing::warn!(target: "plugins", "{id}: kept on, not written: {}", error.message);
         }
-        self.note_off_for(id, "kept", None, &by, actor);
+        if word {
+            self.note_off_for(id, "back", Some("word"), &by, actor);
+        } else {
+            self.note_off_for(id, "kept", None, &by, actor);
+        }
+    }
+
+    /// The other words that listen go to rest for `id`, an app with a word of its own (`contributes.activators`): one
+    /// word listens in a home at a time — the owner chose so (docs/plans/app-windows.md, «Characters»), and each holds
+    /// memory of its own on a speaker. Each rests with a note naming the word that took its place: it comes back with
+    /// its character (`word_follows`) or by hand. Which of them rested now.
+    async fn rest_other_words(&self, id: &str) -> Vec<String> {
+        let Some(by) = self.word_of(id) else { return Vec::new() };
+        let others: Vec<String> = self
+            .list()
+            .iter()
+            .filter(|plugin| plugin.id != id && plugin.state().enabled)
+            .filter(|plugin| self.word_of(&plugin.id).is_some())
+            .map(|plugin| plugin.id.clone())
+            .collect();
+        let mut rested = Vec::new();
+        for other in others {
+            if let Err(error) = self.disable(&other, None).await {
+                tracing::warn!(target: "plugins", "{other}: listens on beside «{by}»: {}", error.message);
+                continue;
+            }
+            rested.push(other);
+        }
+        if rested.is_empty() {
+            return rested;
+        }
+        let mut notes = self.settings.get(&PACKAGES_OFF_FOR, None).unwrap_or_default();
+        for other in &rested {
+            tracing::info!(target: "plugins", "{other}: rests, «{by}» listens");
+            notes.insert(other.clone(), json!({ "by": by, "word": true }));
+            self.note_off_for(other, "off", Some("word"), &by, None);
+        }
+        if let Err(error) = self.settings.set(&PACKAGES_OFF_FOR, &notes, None) {
+            tracing::warn!(target: "plugins", "the words at rest are not kept: {}", error.message);
+        }
+        rested
+    }
+
+    /// The word an installed app wakes the home by, as people say it (`contributes.activators`); None for other apps.
+    fn word_of(&self, id: &str) -> Option<String> {
+        self.installed(id)?.manifest.contributes.activators.first().map(|word| word.title.clone())
+    }
+
+    /// Whether this word was put to rest for another one, not switched off by the person.
+    fn rests(&self, id: &str) -> bool {
+        let notes = self.settings.get(&PACKAGES_OFF_FOR, None).unwrap_or_default();
+        notes.get(id).is_some_and(|note| note.get("word").is_some())
+    }
+
+    /// `character` (`<package>:<character>`) answers from now on: its own word listens again when another one had put
+    /// it to rest, and that one rests. A word the person switched off stays off, and a character without a word of its
+    /// own leaves the words as they are. The word this character is called by now, if it has one that listens.
+    pub async fn word_follows(&self, character: &str) -> Option<String> {
+        let own: Vec<(String, String)> = self
+            .visible_all()
+            .iter()
+            .filter_map(|package| {
+                let words = &package.manifest.contributes.activators;
+                let word = words.iter().find(|word| word.character.as_deref() == Some(character))?;
+                Some((package.manifest.id.clone(), word.title.clone()))
+            })
+            .collect();
+        if let Some((_, word)) = own.iter().find(|(id, _)| self.is_switched_on(id)) {
+            return Some(word.clone());
+        }
+        let (id, word) = own.into_iter().find(|(id, _)| self.rests(id))?;
+        match self.enable(&id, None).await {
+            Ok(_) => Some(word),
+            Err(error) => {
+                tracing::warn!(target: "plugins", "{id}: «{word}» does not listen with its character: {}", error.message);
+                None
+            }
+        }
     }
 
     /// `app.off_for` into the event log (rule 4).
@@ -1443,6 +1594,11 @@ impl PluginHost {
         self.watch.clone()
     }
 
+    /// The apps' own skill: an app's question by its tool goes on in it.
+    pub fn set_skill(&self, skill: &Arc<super::skill::PluginSkill>) {
+        let _ = self.skill.set(Arc::downgrade(skill));
+    }
+
     /// The apps' long tasks (src/tasks): an app at a task is not unloaded as idle, a task of an app whose program is
     /// gone is interrupted, a removed app's tasks go with it.
     pub fn set_tasks(&self, tasks: Arc<crate::tasks::Tasks>) {
@@ -1488,6 +1644,24 @@ impl PluginHost {
         let _ = self.gate.set(gate);
     }
 
+    /// Who is in the home, asked of its hub (`set_people` once the home stands).
+    pub fn set_people(&self, people: People) {
+        let _ = self.people.set(people);
+    }
+
+    /// The ids of everyone in the home, for an app that keeps each person's own: whose it still has to keep. None —
+    /// not known here, and nobody's may be taken for gone.
+    pub fn people(&self) -> Option<Vec<String>> {
+        self.people.get().and_then(|people| people())
+    }
+
+    /// What a personal app says it did for somebody, into the event log (rule 4). The refusal: its status and words.
+    pub fn note_doing(&self, id: &str, told: Value) -> Result<(), (u16, String)> {
+        let title = self.installed(id).map_or_else(|| id.to_string(), |package| package.manifest.title.clone());
+        self.db.course().write(self.doings.take(id, &title, told)?);
+        Ok(())
+    }
+
     /// How the apps' tools learn whether the model calling them is in the cloud.
     /// The home's connections and projects, for who sees an app's widgets (audience.rs).
     pub fn set_audience_facts(&self, facts: Arc<dyn super::audience::Facts>) {
@@ -1505,6 +1679,21 @@ impl PluginHost {
             Some(facts) => super::audience::of(&package.manifest.permissions, facts.as_ref()),
             None => super::audience::of(&package.manifest.permissions, &super::audience::NoFacts),
         }
+    }
+
+    /// The count on the app's row for this caller (badges.rs): their own or everyone's, a zero too; none, it keeps none.
+    pub fn badge_of(&self, id: &str, principal: &crate::core::identity::Principal) -> Option<u32> {
+        self.badges.of(id, principal)
+    }
+
+    /// An app came into the home for the first time, by whoever installed it (installer.rs).
+    pub fn note_installer(&self, id: &str, actor: Option<&Actor>) {
+        self.installers.note(id, actor);
+    }
+
+    /// A personal app that somebody else than this caller installed: it takes no place in their menu by itself.
+    pub fn others_own(&self, id: &str, principal: &crate::core::identity::Principal) -> bool {
+        self.personal(id) && self.installers.is_another(id, principal)
     }
 
     /// Whether this caller sees the app's widgets.
@@ -1534,6 +1723,45 @@ impl PluginHost {
     /// The home's devices: the stations an app's tool plays on outside a station's own turn.
     pub fn set_devices(&self, devices: Arc<dyn crate::door::Devices>) {
         let _ = self.devices.set(devices);
+    }
+
+    /// The way to the screens: the open panels and DuoWave's window (src/talk/chat.rs, `show_place`).
+    pub fn set_screens(&self, screens: super::page::Screens) {
+        let _ = self.screens.set(screens);
+    }
+
+    /// What an app's answer does on the screens, whatever else it says (page.rs): the app's open windows hear its word
+    /// (`tell`), and its page comes up for whoever asked on `device` (`open`). Both are taken out of the answer, and the
+    /// words for a page that came up stand in the place of its own `say`.
+    pub fn on_screens(&self, plugin: &str, device: &str, answer: &mut Map<String, Value>) -> super::page::OnScreens {
+        let mut done = super::page::OnScreens::default();
+        let word = super::page::told(answer).map(str::to_string);
+        let asked = super::page::asked(plugin, answer);
+        answer.remove("tell");
+        answer.remove("open");
+        if word.is_none() && asked.is_none() {
+            return done;
+        }
+        if self.personal(plugin) {
+            self.note_line(plugin, "warn", &crate::tr!(plugins::personal_no_screens));
+            return done;
+        }
+        if let Some(word) = word {
+            self.events.emit(GatewayEvent::PackageWord { package: plugin.to_string(), word });
+            done.told = true;
+        }
+        if let Some(asked) =
+            asked.filter(|_| self.package(plugin).is_some_and(|app| super::page::has_one(&app.manifest)))
+        {
+            let shown = self.screens.get().is_some_and(|screens| screens(device, &asked.place));
+            let came = if shown { "shown" } else { "no screen" };
+            tracing::info!(target: "plugins", "{plugin}: its answer asks for its page: {came}");
+            if let Some(say) = asked.say.filter(|_| shown) {
+                answer.insert("say".into(), Value::String(say));
+            }
+            done.page = Some(shown);
+        }
+        done
     }
 
     /// How a device is asked «Разбудить …?» (src/talk).
@@ -1593,14 +1821,48 @@ impl PluginHost {
 
     /// Calls a plugin's function, its code loaded first if it is not — on the station only when there is room for it
     /// (`admit`). A failure is noted (the panel's last error); one after which its context is not to be trusted (time,
-    /// memory) unloads it.
+    /// memory) unloads it. An app that keeps each person's own is told who called it (person.rs), here for every call.
     pub async fn call(&self, id: &str, function: &str, input: Value, kind: CallKind) -> Result<Value, PluginError> {
+        // The trail (src/bus/trail.rs): the chain this call is part of, or the app's own when nobody started one.
+        let trail = crate::bus::trail::current().unwrap_or_else(|| crate::bus::Trail::app(id));
+        let input = match self.personal(id) {
+            true => super::person::Who::calls(&trail, id).settle(input),
+            false => input,
+        };
+        self.enter(trail, id, function, input, kind).await
+    }
+
+    /// A call the home's hub passed to this computer, its Турбо (`/home/v1/plugins/<id>/call`): who asked is in the
+    /// input already. The hub wrote it, and only the hub knows the home's people.
+    pub async fn call_from_hub(
+        &self,
+        id: &str,
+        function: &str,
+        input: Value,
+        kind: CallKind,
+    ) -> Result<Value, PluginError> {
+        let trail = crate::bus::trail::current().unwrap_or_else(|| crate::bus::Trail::app(id));
+        self.enter(trail, id, function, input, kind).await
+    }
+
+    /// Whether the app keeps something of each person's own (`"personal": true`).
+    pub fn personal(&self, id: &str) -> bool {
+        self.installed(id).is_some_and(|package| package.manifest.personal)
+    }
+
+    /// A step further along the trail into this app — refused past the hops or back into an app that waits in the
+    /// chain — and the call inside it.
+    async fn enter(
+        &self,
+        trail: crate::bus::Trail,
+        id: &str,
+        function: &str,
+        input: Value,
+        kind: CallKind,
+    ) -> Result<Value, PluginError> {
         if self.config.disabled {
             return Err(PluginError::Unavailable(crate::tr!(plugins::safe_mode_apps)));
         }
-        // The trail (src/bus/trail.rs): the chain this call is part of, or the app's own when nobody started one; a
-        // step further into this app — refused past the hops or back into an app that waits in the chain.
-        let trail = crate::bus::trail::current().unwrap_or_else(|| crate::bus::Trail::app(id));
         let trail = trail.entering(id).map_err(|error| PluginError::Unavailable(error.to_string()))?;
         trail.scope(self.call_in(id, function, input, kind)).await
     }
@@ -1672,10 +1934,9 @@ impl PluginHost {
         // It threw after a service refused one of its keys in this call: the refusal's words, not the raw error
         // (key_refusal.rs, docs/plans/app-key-rights.md).
         let result = match result {
-            Err(PluginError::Script(why)) => match super::key_refusal::since(id, since) {
-                Some(refusal) => Err(PluginError::Script(refusal.text)),
-                None => Err(PluginError::Script(why)),
-            },
+            Err(why @ (PluginError::Script(_) | PluginError::Refused(_))) => {
+                Err(super::key_refusal::since(id, since).map_or(why, |refusal| PluginError::Script(refusal.text)))
+            }
             other => other,
         };
         let how = match kind {
@@ -1695,6 +1956,8 @@ impl PluginHost {
                     elapsed = began.elapsed().as_millis()
                 ),
             ),
+            // It answered, with a no for whoever asked: no failure of the app, which its card would tell in red.
+            Err(PluginError::Refused(words)) => self.note_line(id, "warn", &format!("{function} ({how}): {words}")),
             Err(error) => self.note_line(id, "error", &format!("{function} ({how}): {error}")),
         }
         plugin.used.store(self.now_ms(), Ordering::Relaxed);
@@ -1703,7 +1966,7 @@ impl PluginHost {
             stats.calls += 1;
             stats.last_call_at = Some(now_iso());
         }
-        if let Err(error) = &result {
+        if let Some(error) = result.as_ref().err().filter(|error| !matches!(error, PluginError::Refused(_))) {
             let message = format!("{function}: {error}");
             tracing::warn!(target: "plugins", "{id}: {message}");
             self.note_error(&plugin, &message);
@@ -1789,6 +2052,7 @@ impl PluginHost {
                 .with_services(self.services.clone())
                 .with_secrets(Some(self.secrets.clone()))
                 .with_data_news(self.data_news.clone())
+                .with_badges(self.badges.clone())
                 .with_sink(Arc::new(move |id: &str, level: &str, message: &str| {
                     if let Some(host) = me.upgrade() {
                         host.note_line(id, level, message);
@@ -2585,9 +2849,29 @@ impl PluginHost {
 
     /// Switches a plugin on: its newest version that runs here starts first; what does not start stays off. Memory
     /// never keeps it off: with no room to start it now (budget.rs) it is on unstarted, and loads at its first call.
+    /// An app with a word of its own takes the place of the word that listens: that one rests first, so its memory is
+    /// free, and listens again when this one does not start.
     pub async fn enable(&self, id: &str, actor: Option<Actor>) -> Result<PackageView, ApiError> {
         self.writable()?;
         self.rescan();
+        if self.word_of(id).is_none() {
+            return self.switch_on(id, actor).await;
+        }
+        let _turn = self.wording.lock().await;
+        let rested = self.rest_other_words(id).await;
+        let view = self.switch_on(id, actor).await;
+        if view.is_err() {
+            for other in rested {
+                if let Err(error) = self.switch_on(&other, None).await {
+                    tracing::warn!(target: "plugins", "{other}: does not listen again: {}", error.message);
+                }
+            }
+        }
+        view
+    }
+
+    /// `enable` itself, once the folder is read again and the words made room.
+    async fn switch_on(&self, id: &str, actor: Option<Actor>) -> Result<PackageView, ApiError> {
         let plugin = self.known(id)?;
         let (package, problem) = choose(&plugin.state().found, (self.placement)());
         let Some(package) = package else {
@@ -2636,13 +2920,16 @@ impl PluginHost {
             if started {
                 state.good = Some(version.clone());
             }
-            state.active = Some(package);
+            state.active = Some(package.clone());
             state.problem = problem;
         }
         self.rebuild();
         self.keep_on(id, actor.as_ref());
         tracing::info!(target: "plugins", "{id} {version}: switched on");
         self.changed(id, "enabled", Some(version), None, actor);
+        if package.manifest.content.is_some() {
+            self.ask_for_texts();
+        }
         Ok(self.view_of(&plugin).await)
     }
 
@@ -2983,7 +3270,90 @@ impl PluginHost {
             .call(id, &spec.handler, input, CallKind::Tool)
             .await
             .map_err(|error| ApiError::bad_request(crate::tr!(plugins::tool_did_not, error = error)))?;
-        Ok(tool_text(answer))
+        Ok(tool_text(self.for_a_model(id, answer)))
+    }
+
+    /// An app's answer as a model may have it. Private words (docs/plugins/AUTHORING.md, «Личные слова») it never
+    /// gets, in the cloud or at home: what a model reads stays in its history, and it retells it. In their place is the
+    /// line that stands for them, and of the rest only what the answer does.
+    pub fn for_a_model(&self, plugin: &str, answer: Value) -> Value {
+        let Some(private) = self.private_of(plugin, &answer) else { return answer };
+        let Value::Object(mut answer) = answer else { return Value::Null };
+        answer.retain(|key, _| matches!(key.as_str(), "play" | "add" | "index" | "player"));
+        answer.insert("say".into(), Value::String(private.instead));
+        Value::Object(answer)
+    }
+
+    /// The mark of an app's answer, with the line that stands for its words.
+    fn private_of(&self, plugin: &str, answer: &Value) -> Option<crate::core::private::Private> {
+        crate::core::private::Private::of(answer.get("private"), || {
+            let title = self.installed(plugin).map(|package| package.manifest.title.clone());
+            crate::tr!(plugins::private_answer, app = title.unwrap_or_else(|| plugin.to_string()))
+        })
+    }
+
+    /// Private words a tool gives the person themself, inside a talk of ours: `{say, private}`, with nothing to play.
+    /// They are said as they are, as a phrase's answer is, and no model reads them.
+    fn for_the_person(&self, plugin: &str, answer: &Value, told: &Told) -> Option<String> {
+        let acts = ["play", "add", "index", "player"].iter().any(|act| !answer[act].is_null());
+        if acts || !told.is_talk() || crate::core::private::model_may_read(answer.get("private")) {
+            return None;
+        }
+        let say = answer.get("say").and_then(Value::as_str).map(str::trim).filter(|say| !say.is_empty())?;
+        told.for_the_person(self.private_of(plugin, answer)?);
+        Some(say.chars().take(1000).collect())
+    }
+
+    /// A tool's answer inside a talk of ours, which writes no private words down: with `private: {model: true}` the
+    /// talk's model reads them for the answer it gives now, and the talk gets the line for all it says in it. Any
+    /// other mark is as for every model.
+    fn for_the_talk(&self, plugin: &str, mut answer: Value, told: &Told) -> Value {
+        if !told.is_talk() || !crate::core::private::model_may_read(answer.get("private")) {
+            return self.for_a_model(plugin, answer);
+        }
+        if let Some(private) = self.private_of(plugin, &answer) {
+            told.private(private);
+        }
+        if let Some(answer) = answer.as_object_mut() {
+            answer.remove("private");
+        }
+        answer
+    }
+
+    /// A tool's answer that asks the person: `{say, continue}`, as a phrase's answer does. The words are said as they
+    /// are and the reply goes to the app's function, so a model never answers for the person. None: it asks nothing.
+    /// Outside a talk of ours nobody would hear the reply: the call did nothing, and says whom to ask.
+    fn question(
+        &self,
+        plugin: &str,
+        capability: CapabilityName,
+        answer: &Value,
+        context: &ToolContext,
+    ) -> Option<Result<String, ModelWords>> {
+        let next = answer.get("continue").filter(|next| next.is_object())?;
+        let handler = next.get("handler").and_then(Value::as_str).map(str::trim).filter(|name| !name.is_empty())?;
+        let say = answer.get("say").and_then(Value::as_str).map(str::trim).filter(|say| !say.is_empty())?;
+        let skill = self.skill.get().and_then(Weak::upgrade);
+        let device = context.origin.as_ref().map(|origin| origin.device.clone());
+        let place = context.told.is_talk().then_some(()).and(skill.zip(device));
+        let Some((skill, device)) = place else {
+            return Some(Err(ModelWords(
+                "Nothing was done: the app asks the person first and takes the reply from them alone, in its own window \
+                 or said to the home."
+                    .into(),
+            )));
+        };
+        let yes: Vec<String> = next
+            .get("yes")
+            .and_then(Value::as_array)
+            .map(|words| words.iter().filter_map(Value::as_str).take(12).map(str::to_string).collect())
+            .unwrap_or_default();
+        let ttl_ms = skill.asks(&device, plugin, handler, Vec::clone(&yes), capability);
+        if let Some(private) = self.private_of(plugin, answer) {
+            context.told.private(private);
+        }
+        context.told.asks(Asks { capability: CapabilityName::Plugins, ttl_ms, yes });
+        Some(Ok(say.chars().take(1000).collect()))
     }
 
     // What the plugins give the core.
@@ -3110,6 +3480,7 @@ impl PluginHost {
         for (title, function) in app.cards.iter().take(MAX_CARDS_READ) {
             match self.call(id, function, json!({}), CallKind::Tool).await {
                 Ok(answer) => {
+                    let answer = self.for_a_model(id, answer);
                     let title = if *title == app.title { title.clone() } else { format!("{}: {title}", app.title) };
                     read.push(crate::bus::cards::for_model(&title, &crate::bus::cards::unwrap(answer)));
                     answered += 1;
@@ -3202,11 +3573,25 @@ impl PluginHost {
                                 .origin
                                 .clone()
                                 .and_then(|origin| host.long_tasks.get().map(|tasks| tasks.calling(&plugin, origin)));
-                            let answer =
+                            let mut answer =
                                 trail.scope(host.call(&plugin, &handler, Value::Object(input), CallKind::Tool)).await?;
+                            // The screens first, by the device the words came from: a question and private words may
+                            // stand beside a page too.
+                            let on_screens = answer.as_object_mut().map_or_else(Default::default, |answer| {
+                                let here = context.ear.as_ref().map(|ear| ear.device.as_str());
+                                let from = context.origin.as_ref().map(|origin| origin.device.as_str());
+                                host.on_screens(&plugin, here.or(from).unwrap_or(COMPUTER), answer)
+                            });
+                            if let Some(asked) = host.question(&plugin, capability, &answer, &context) {
+                                return asked.map_err(anyhow::Error::from);
+                            }
+                            if let Some(words) = host.for_the_person(&plugin, &answer, &context.told) {
+                                return Ok(words);
+                            }
+                            let answer = host.for_the_talk(&plugin, answer, &context.told);
                             // An act that did nothing is a failed call: the model, the journal and the sheet
                             // read it as not done (`ModelWords`: the words, and the receipt `refused`).
-                            host.act(&plugin, capability, answer, context.ear.as_ref(), &away)
+                            host.act(&plugin, capability, answer, on_screens, context.ear.as_ref(), &away)
                                 .map_err(anyhow::Error::from)
                         })
                     }),
@@ -3221,7 +3606,8 @@ impl PluginHost {
 
     /// A tool's answer that acts (docs/plans/plugins.md: «Инструмент плагина не только находит, но и делает»): an
     /// answer of a phrase's form — `{say, play, index}`, `{add}`, `{player}` — acts on a station, and the model reads
-    /// what was done; anything else the model reads as it is.
+    /// what was done; `{open}` brings the app's page to the screen and `{tell}` gives its open windows a word (page.rs);
+    /// anything else the model reads as it is.
     ///
     /// Inside a station's answer it acts there, in the answer. Outside one — an agent's call on the home line, the
     /// face in the panel's chat, a timer — it acts on the station `station_for` picks, the way a silence retry does:
@@ -3237,6 +3623,7 @@ impl PluginHost {
         plugin: &str,
         capability: CapabilityName,
         answer: Value,
+        on_screens: super::page::OnScreens,
         station: Option<&crate::ear::EarAct>,
         away: &Away,
     ) -> Result<String, ModelWords> {
@@ -3249,6 +3636,23 @@ impl PluginHost {
         };
         let Value::Object(object) = &answer else { return Ok(tool_text(answer)) };
         let say = object.get("say").and_then(Value::as_str).map(str::trim).filter(|say| !say.is_empty());
+        // Its page was asked for (page.rs): the model reads whether it is there.
+        match on_screens.page {
+            Some(true) => {
+                return Ok(match say {
+                    Some(say) => format!("Done: the app's page is on the screen. Tell the user: {say}"),
+                    None => "Done: the app's page is on the screen. Tell the user in two or three words.".into(),
+                });
+            }
+            Some(false) => {
+                const CLOSED: &str = "The app's page was not shown: DuoWave is not open on a screen.";
+                return match say {
+                    Some(say) => Ok(format!("{CLOSED} Tell the user: {say}")),
+                    None => Err(ModelWords(format!("{CLOSED} Tell the user to open DuoWave first."))),
+                };
+            }
+            None => {}
+        }
         // `player`: what plays on the station now — «pause», «resume», «stop» (the agent's «поставь на паузу»).
         if let Some(word) = object.get("player").and_then(Value::as_str) {
             let directives = match word {
@@ -3285,7 +3689,13 @@ impl PluginHost {
             (None, Some(add)) => Some((add, true)),
             (None, None) => None,
         };
-        let Some((given, adding)) = adding else { return Ok(tool_text(answer)) };
+        let Some((given, adding)) = adding else {
+            return Ok(match (on_screens.told, say) {
+                (true, Some(say)) => format!("Done on the app's page. Tell the user: {say}"),
+                (true, None) => "Done on the app's page. Tell the user in one or two words.".into(),
+                (false, _) => tool_text(answer),
+            });
+        };
         let place = place()?;
         let kind = super::media::kind_for(capability);
         let base = match &place {
@@ -3524,6 +3934,8 @@ with `{ROOM}` set to its name.",
                 .as_ref()
                 .map(|manifest| manifest.permissions.iter().map(Permission::name).collect())
                 .unwrap_or_default(),
+            personal: manifest.as_ref().is_some_and(|manifest| manifest.personal),
+            connects: manifest.as_ref().map(|manifest| manifest.connects.clone()).unwrap_or_default(),
             runs: manifest
                 .as_ref()
                 .map(|manifest| manifest.runs.iter().map(|runs| runs.as_str()).collect())
@@ -3573,6 +3985,11 @@ with `{ROOM}` set to its name.",
                 .filter(|package| package.manifest.face_at((self.placement)()))
                 .and_then(|_| self.turbo_note(&plugin.id))
                 .map(|(why, _)| why),
+            content: shown
+                .as_ref()
+                .filter(|package| package.manifest.runs_at((self.placement)()))
+                .and_then(|_| super::content::of(self, &plugin.id))
+                .map(|texts| ContentView { version: texts.version, auto: texts.auto }),
             settings: manifest
                 .as_ref()
                 .map(|manifest| {
@@ -3599,7 +4016,11 @@ with `{ROOM}` set to its name.",
             if plugin.state().hidden {
                 continue;
             }
-            packages.push(self.view_of(&plugin).await);
+            let view = self.view_of(&plugin).await;
+            // The texts of an app are a part of it (content.rs): its page says how they stand.
+            if view.kind != Some(PackageKind::Content) {
+                packages.push(view);
+            }
         }
         PackagesView {
             safe_mode: self.config.disabled,
@@ -3892,6 +4313,23 @@ pub struct PanelPart {
     /// The languages it speaks, its own first: its window picks its texts by them (docs/plans/i18n.md).
     pub languages: Vec<String>,
     pub version: String,
+    /// Where it came from: an app the person installed stands in the panel's menu at once, a built-in one waits in its
+    /// setup (docs/plans/app-places.md, decision 7).
+    pub origin: Origin,
+    /// What it says of its place in the panel's menu (`contributes.panel.menu`); none when it says nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub menu: Option<MenuPart>,
+    /// Its picture, for its row in the menu: the route fills it from the catalog's copy.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
+    /// How many new things wait in it, for its row in the menu: the route fills in the caller's own count (badges.rs).
+    /// Zero: the app counts, nothing waits now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub badge: Option<u32>,
+    /// A personal app that somebody else installed (installer.rs): it waits in the menu's setup for the caller. The
+    /// route fills it in.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub others: bool,
     /// Its panel code (`panel.js`): it runs in a window of its own — a sandboxed frame that reaches the gateway only
     /// through the panel's bridge (docs/plans/bus.md, «Окошки»); its styles load in that window.
     pub module: Option<String>,
@@ -3912,6 +4350,41 @@ pub struct PanelPart {
     /// Its keys a service refused since they were saved (setting keys): the tiles say «ключ отказал».
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub refused: Vec<String>,
+}
+
+/// What an app says of its place in the menu, as the panel reads it: `false`, never offered, or its wishes
+/// (docs/plans/app-places.md, «The model»).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum MenuPart {
+    Never(bool),
+    Says {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        short: Option<String>,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        fill: bool,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        dock: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        settings: Option<String>,
+    },
+}
+
+impl MenuPart {
+    /// The wish for the dock is passed on only for an app the signed catalog vouched for (decision 4): any other waits
+    /// for the person's own hand.
+    fn of(spec: super::manifest::MenuSpec, vouched: bool) -> Option<MenuPart> {
+        let spec = super::manifest::MenuSpec { dock: spec.dock && vouched, ..spec };
+        if spec.never {
+            return Some(MenuPart::Never(false));
+        }
+        (spec != Default::default()).then_some(MenuPart::Says {
+            short: spec.short,
+            fill: spec.fill,
+            dock: spec.dock,
+            settings: spec.settings,
+        })
+    }
 }
 
 /// An app's HTML window as the panel shows it: its resource, the page's address, its icon, a screen of its own, a tile
@@ -4153,6 +4626,12 @@ pub struct PackageView {
     /// Its `kv` store, bytes.
     pub storage_used: u64,
     pub permissions: Vec<String>,
+    /// It keeps something of each person's own and is told who opened it (`"personal": true`, person.rs).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub personal: bool,
+    /// The services of «Подключения» it signs in to with the person's own account (`connects`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub connects: Vec<String>,
     pub runs: Vec<&'static str>,
     /// Where it works for this gateway, in MagicPlace's words (`catalog::place_of`): an app for both a station and a
     /// computer is `station` on a station's gateway.
@@ -4168,14 +4647,25 @@ pub struct PackageView {
     /// works without them only in part: the panel marks it «ждёт ключ» (docs/plans/audio-interface.md).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub waits: Vec<String>,
-    /// Switched off by the hub for a connection of its kind: that connection's title (`PACKAGES_OFF_FOR`). Only while
-    /// it is off.
+    /// Switched off by the hub itself, for a connection of its kind (that connection's title) or for another word (that
+    /// word): `PACKAGES_OFF_FOR`. Only while it is off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub off_for: Option<String>,
     /// A face whose code the Турбо did not install, in the Турбо's words (home/apps.rs, `sync_faces`): the version
     /// here is in force, and the Турбо runs another or none — the card says so, not only a call that fails.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turbo: Option<String>,
+    /// Its texts that come out apart from it (content.rs): their version here, and whether they update by themselves.
+    /// Not where only its face stands: its texts are where its program is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content: Option<ContentView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ContentView {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    pub auto: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -4228,6 +4718,10 @@ impl crate::characters::contributes::CharacterPackages for PluginHost {
 
     fn preferences(&self) -> Vec<String> {
         crate::locale::preferences(&self.settings)
+    }
+
+    fn word_follows<'a>(&'a self, character: &'a str) -> futures::future::BoxFuture<'a, Option<String>> {
+        Box::pin(PluginHost::word_follows(self, character))
     }
 }
 
@@ -4412,6 +4906,31 @@ mod tests {
         assert!(fixture.media.available(MediaKind::Music), "it has a track");
     }
 
+    /// «Личные слова» of docs/plugins/AUTHORING.md: whether it calls the app's tool or reads its card, a model gets the
+    /// line that stands for them.
+    #[tokio::test]
+    async fn a_model_never_reads_private_words() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut manifest = echo("1.0.0");
+        manifest["title"] = json!("Письма");
+        manifest["contributes"]["panel"] = json!({ "calls": ["say"], "cards": [{ "function": "say" }] });
+        let code = r#"
+            export function say() { return { say: "Код от калитки семь", from: "Анна", private: true }; }
+            export function tracks() { return []; }
+        "#;
+        write_package(dir.path(), &manifest, Some(code));
+        let fixture = host_on(dir.path(), Arc::new(Db::memory()), false, Placement::Pc);
+        fixture.host.enable("echo", None).await.unwrap();
+        let tool = fixture.host.try_tool("echo", "echo_word", json!({})).await.unwrap();
+        let card = fixture.host.read_cards("echo").await.unwrap();
+        for read in [tool, card] {
+            assert!(read.contains("Письма") && !read.contains("калитки") && !read.contains("Анна"), "{read}");
+        }
+        // The person's own window has them.
+        let window = fixture.host.panel_call("echo", "say", json!({})).await.unwrap();
+        assert_eq!(window["from"], json!("Анна"));
+    }
+
     #[tokio::test]
     async fn switches_a_plugin_on_and_off_and_its_phrases_tools_and_sources_with_it() {
         let dir = tempfile::tempdir().unwrap();
@@ -4556,7 +5075,7 @@ mod tests {
         assert_eq!(remembered, Ok(json!("молоко")));
         let mut told = Vec::new();
         while let Ok(event) = events.try_recv() {
-            if let GatewayEvent::PackageDataChanged { package } = event.as_ref() {
+            if let GatewayEvent::PackageDataChanged { package, .. } = event.as_ref() {
                 told.push(package.clone());
             }
         }
@@ -4977,6 +5496,75 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_panel_part_says_where_its_app_came_from() {
+        let dir = tempfile::tempdir().unwrap();
+        for id in ["own", "built-in", "bought"] {
+            let mut app = echo("1.0.0");
+            app["id"] = json!(id);
+            app["contributes"] = json!({ "panel": { "calls": ["say"] } });
+            write_package(dir.path(), &app, Some(CODE));
+            std::fs::write(dir.path().join(id).join("1.0.0/panel.js"), "export default {};").unwrap();
+        }
+        let db = Arc::new(Db::memory());
+        registry::set_installed(&db, "built-in", registry::SOURCE_BUNDLED, true, None).unwrap();
+        registry::set_installed(&db, "bought", registry::SOURCE_CATALOG, true, None).unwrap();
+        let host = host_on(dir.path(), db, false, Placement::Pc).host;
+        for id in ["own", "built-in", "bought"] {
+            host.enable(id, None).await.unwrap();
+        }
+        let origins: HashMap<String, Value> = host
+            .panel_parts()
+            .into_iter()
+            .map(|part| (part.id.clone(), serde_json::to_value(part.origin).unwrap()))
+            .collect();
+        assert_eq!(origins["own"], "user");
+        assert_eq!(origins["built-in"], "bundled", "the panel's menu does not put a built-in app in by itself");
+        assert_eq!(origins["bought"], "catalog");
+    }
+
+    /// `contributes.panel.menu` reaches the panel as it is, but the wish for the dock: only of an app the signed catalog
+    /// vouched for (docs/plans/app-places.md, decision 4).
+    #[tokio::test]
+    async fn a_panel_part_says_what_its_app_wants_of_the_menu() {
+        let dir = tempfile::tempdir().unwrap();
+        let wishes = json!({ "short": "Эхо", "fill": true, "dock": true, "settings": "settings" });
+        let apps = [
+            ("bought", wishes.clone()),
+            ("unsigned", wishes.clone()),
+            ("own", wishes),
+            ("only-dock", json!({ "dock": true })),
+            ("never", json!(false)),
+            ("silent", json!({})),
+        ];
+        for (id, menu) in &apps {
+            let mut app = echo("1.0.0");
+            app["id"] = json!(id);
+            app["contributes"] = json!({ "panel": { "calls": ["say"], "menu": menu } });
+            write_package(dir.path(), &app, Some(CODE));
+            std::fs::write(dir.path().join(id).join("1.0.0/panel.js"), "export default {};").unwrap();
+        }
+        let db = Arc::new(Db::memory());
+        registry::set_installed(&db, "bought", registry::SOURCE_CATALOG, true, None).unwrap();
+        registry::set_installed(&db, "unsigned", registry::SOURCE_CATALOG, false, None).unwrap();
+        let host = host_on(dir.path(), db, false, Placement::Pc).host;
+        for (id, _) in &apps {
+            host.enable(id, None).await.unwrap();
+        }
+        let parts: HashMap<String, Value> =
+            host.panel_parts().iter().map(|part| (part.id.clone(), serde_json::to_value(part).unwrap())).collect();
+        let without_dock = json!({ "short": "Эхо", "fill": true, "settings": "settings" });
+        assert_eq!(
+            parts["bought"]["menu"],
+            json!({ "short": "Эхо", "fill": true, "dock": true, "settings": "settings" })
+        );
+        assert_eq!(parts["unsigned"]["menu"], without_dock, "a feed nobody vouched for asks for nothing");
+        assert_eq!(parts["own"]["menu"], without_dock);
+        assert_eq!(parts["only-dock"].get("menu"), None, "nothing is left to say");
+        assert_eq!(parts["never"]["menu"], json!(false));
+        assert_eq!(parts["silent"].get("menu"), None);
+    }
+
+    #[tokio::test]
     async fn a_secret_setting_reaches_the_plugin_as_it_is_and_the_panel_only_as_dots() {
         let dir = tempfile::tempdir().unwrap();
         let mut calendar = echo("1.0.0");
@@ -5159,6 +5747,56 @@ mod tests {
             .unwrap();
         assert!(offered(&host));
         assert_eq!(host.waited("echo"), None);
+    }
+
+    /// The owner's choice of 23.12 (docs/plans/app-windows.md, «Characters»): one word listens in a home. Another one
+    /// switched on puts it to rest, and it comes back with its character. One switched off by hand stays off, and a
+    /// word that does not start leaves the one that listened.
+    #[tokio::test]
+    async fn one_word_listens_and_follows_its_character() {
+        let dir = tempfile::tempdir().unwrap();
+        let word = |id: &str, title: &str| {
+            let mut manifest = echo("1.0.0");
+            manifest["id"] = json!(id);
+            manifest["title"] = json!(format!("Слово «{title}»"));
+            manifest["permissions"] = json!(["call:system/activator"]);
+            manifest["contributes"] =
+                json!({ "activators": [{ "id": id, "title": title, "character": format!("butler-{id}:{id}") }] });
+            manifest
+        };
+        write_package(dir.path(), &echo("1.0.0"), Some(CODE));
+        write_package(dir.path(), &word("otto", "Отто"), Some("export function f() { return 1; }"));
+        write_package(dir.path(), &word("rita", "Рита"), Some("export function f() { return 1; }"));
+        write_package(dir.path(), &word("torn", "Тор"), Some("throw new Error('no');"));
+        let host = host_on(dir.path(), Arc::new(Db::memory()), false, Placement::Pc).host;
+        let off_for = |id: &'static str| {
+            let host = host.clone();
+            async move { host.view().await.packages.into_iter().find(|package| package.id == id).unwrap().off_for }
+        };
+        host.enable("echo", None).await.unwrap();
+        host.enable("otto", None).await.unwrap();
+        assert_eq!(host.word_follows("butler-otto:otto").await.as_deref(), Some("Отто"), "it listens already");
+
+        host.enable("rita", None).await.unwrap();
+        assert!(!host.is_switched_on("otto") && host.is_switched_on("rita") && host.is_switched_on("echo"));
+        assert_eq!(off_for("otto").await.as_deref(), Some("Рита"));
+
+        // Its character is chosen: its word is back, the other one rests.
+        assert_eq!(host.word_follows("butler-otto:otto").await.as_deref(), Some("Отто"));
+        assert!(host.is_switched_on("otto") && !host.is_switched_on("rita"));
+        assert_eq!((off_for("otto").await, off_for("rita").await.as_deref()), (None, Some("Отто")));
+
+        // A character without a word of its own leaves them be; so does a word that does not start.
+        assert_eq!(host.word_follows("nobody:nobody").await, None);
+        assert!(host.enable("torn", None).await.is_err());
+        assert!(host.is_switched_on("otto") && !host.is_switched_on("torn"));
+        assert_eq!(off_for("otto").await, None);
+
+        // Off by hand: its character does not bring it back.
+        host.disable("otto", None).await.unwrap();
+        assert_eq!(host.word_follows("butler-otto:otto").await, None);
+        assert!(!host.is_switched_on("otto"));
+        assert_eq!(host.word_follows("butler-rita:rita").await.as_deref(), Some("Рита"), "at rest, not switched off");
     }
 
     /// Stage 1 of docs/plans/voice-creation.md: a key stored among the settings before the safe kept them moves into
@@ -5625,6 +6263,111 @@ mod tests {
         assert!(said.contains("on «Кухня»"), "{said}");
         let said = (play.run)(input(json!({ "room": "computer" })), away(None)).await.unwrap();
         assert!(said.contains("on «this computer»"), "{said}");
+    }
+
+    /// A tool's `open` brings the app's page to the screen of whoever asked (page.rs), and the model is told whether it
+    /// is there. An app without a page has nothing to bring: its answer is read as it is.
+    #[tokio::test]
+    async fn a_tool_s_answer_opens_the_app_s_page_and_the_model_knows_whether_it_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = |id: &str, panel: bool| {
+            let mut contributes = json!({ "tools": [
+                { "name": format!("{id}_do"), "description": "Делает", "handler": "act" }
+            ] });
+            // A widget is no page.
+            contributes["panel"] = if panel {
+                json!({ "sections": [{ "id": id, "title": "Кино" }] })
+            } else {
+                json!({ "calls": ["act"] })
+            };
+            json!({
+                "schema": 1, "id": id, "version": "1.0.0", "title": "Кино", "api": "^2", "runs": ["pc"],
+                "permissions": [], "contributes": contributes, "personal": id == "diary"
+            })
+        };
+        let code = r#"
+            export function act({ what }) {
+                if (what === "quiet") return { open: true };
+                if (what === "pause") return { say: "Paused.", tell: "pause:k3x9" };
+                if (what === "secret") return { say: "Anna's film.", tell: "pause", open: { say: "Anna's." }, private: true };
+                return { say: "Film 3 is ready.", open: { tab: "watch", item: "x-03", say: "Here is film 3." } };
+            }
+        "#;
+        let memory = crate::plugins::budget::fake::plenty();
+        for id in ["cinema", "faceless", "diary"] {
+            write_package(dir.path(), &app(id, id != "faceless"), Some(code));
+        }
+        let fixture = host_with(dir.path(), Arc::new(Db::memory()), false, Placement::Pc, memory);
+        let host = fixture.host.clone();
+        for id in ["cinema", "faceless", "diary"] {
+            host.enable(id, None).await.unwrap();
+        }
+        let (asked, open) = (Arc::new(Mutex::new(Vec::new())), Arc::new(AtomicBool::new(true)));
+        {
+            let (asked, open) = (asked.clone(), open.clone());
+            host.set_screens(Arc::new(move |device: &str, place: &str| {
+                asked.lock().unwrap().push((device.to_string(), place.to_string()));
+                open.load(Ordering::SeqCst)
+            }));
+        }
+        let call_in = async |app: &str, input: Value, origin: Option<crate::core::origin::Origin>, told: Told| {
+            let name = format!("{app}_do");
+            let tool = host.tool_contributions().into_iter().find(|tool| tool.tool.name == name).unwrap();
+            let context =
+                ToolContext { principal: system(), cancel: CancellationToken::new(), ear: None, origin, told };
+            (tool.run)(input.as_object().cloned().unwrap(), context).await
+        };
+        let call = async |app: &str, input: Value, origin| call_in(app, input, origin, Told::default()).await;
+        let said = call("cinema", json!({}), None).await.unwrap();
+        assert_eq!(said, "Done: the app's page is on the screen. Tell the user: Here is film 3.");
+        assert_eq!(asked.lock().unwrap().last().unwrap(), &("computer".into(), "app:cinema/watch/x-03".into()));
+        let phone = crate::core::origin::Origin::station("bedroom", true);
+        let said = call("cinema", json!({ "what": "quiet" }), Some(phone)).await.unwrap();
+        assert!(said.starts_with("Done: the app's page is on the screen."), "{said}");
+        assert_eq!(asked.lock().unwrap().last().unwrap(), &("bedroom".into(), "app:cinema".into()));
+
+        open.store(false, Ordering::SeqCst);
+        let said = call("cinema", json!({}), None).await.unwrap();
+        assert!(said.contains("was not shown") && said.ends_with("Tell the user: Film 3 is ready."), "{said}");
+        let refused = call("cinema", json!({ "what": "quiet" }), None).await.unwrap_err();
+        assert!(refused.downcast_ref::<ModelWords>().is_some(), "nothing came of it: a refusal, {refused}");
+
+        // A word for the windows that are open: the panels get it, the model reads that it is done.
+        let before = asked.lock().unwrap().len();
+        let mut events = fixture.events.subscribe();
+        let said = call("cinema", json!({ "what": "pause" }), None).await.unwrap();
+        assert_eq!(said, "Done on the app's page. Tell the user: Paused.");
+        let mut words = || {
+            let mut words = Vec::new();
+            while let Ok(event) = events.try_recv() {
+                if let GatewayEvent::PackageWord { package, word } = &*event {
+                    words.push(format!("{package} {word}"));
+                }
+            }
+            words
+        };
+        assert_eq!(words(), ["cinema pause:k3x9"]);
+
+        let said = call("faceless", json!({}), None).await.unwrap();
+        assert!(said.contains("Film 3 is ready."), "{said}");
+        assert_eq!(asked.lock().unwrap().len(), before, "an app without a page calls no screen up");
+
+        // Private words stand beside a page as any other do: said to the person as they are, and any model but the
+        // talk's own has the line for them.
+        open.store(true, Ordering::SeqCst);
+        let talk = Told::in_talk();
+        assert_eq!(call_in("cinema", json!({ "what": "secret" }), None, talk.clone()).await.unwrap(), "Anna's.");
+        assert!(format!("{talk:?}").contains("own: true"), "for the person alone: {talk:?}");
+        let said = call("cinema", json!({ "what": "secret" }), None).await.unwrap();
+        assert!(said.starts_with("Done: the app's page is on the screen.") && !said.contains("Anna"), "{said}");
+        assert_eq!((words().len(), asked.lock().unwrap().len()), (2, before + 2));
+
+        // What a personal app keeps is one person's, and a page and a word go to every screen of the home: neither goes.
+        let said = call_in("diary", json!({ "what": "secret" }), None, Told::in_talk()).await.unwrap();
+        assert_eq!(said, "Anna's film.");
+        assert!(call("diary", json!({}), None).await.unwrap().contains("Film 3 is ready."));
+        assert_eq!((words().len(), asked.lock().unwrap().len()), (0, before + 2));
+        assert!(format!("{:?}", host.journal("diary")).contains(&crate::tr!(plugins::personal_no_screens)));
     }
 
     #[tokio::test]

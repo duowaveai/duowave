@@ -10,8 +10,10 @@ use serde_json::{json, Map, Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::bus::Trail;
+use crate::core::helpers::Reach;
+use crate::core::private::Private;
 use crate::plugins::agent_files::{agent_file_tools, agent_list, agent_read, agent_write, AGENT_READ_MAX};
-use crate::plugins::host_api::HostServices;
+use crate::plugins::host_api::{HostServices, OwnSpeechOfApp};
 use crate::plugins::PluginHost;
 use crate::skills::smart_home::home_assistant::HomeAssistantProvider;
 use crate::skills::smart_home::provider::{HomeAction, SmartHomeProvider};
@@ -880,7 +882,7 @@ impl HostServices for PluginServices {
             };
             let mut answer = match own.split_once('/') {
                 Some((model, voice)) if provider.id() == crate::capabilities::voices::COMPUTER => {
-                    crate::capabilities::voices::computer_card(model, voice)
+                    crate::capabilities::voices::computer_card(model, voice, None)
                 }
                 _ => json!({ "id": chosen, "provider": card.id }),
             };
@@ -957,17 +959,11 @@ impl HostServices for PluginServices {
         })
     }
 
-    fn say(
-        &self,
-        caller: &str,
-        text: String,
-        device: Option<String>,
-        file: Option<String>,
-    ) -> BoxFuture<'static, Result<bool, String>> {
+    fn say(&self, caller: &str, says: OwnSpeechOfApp) -> BoxFuture<'static, Result<bool, String>> {
         let speaker = self.skills.upgrade().and_then(|skills| skills.speaker());
         // A recording from the app's own folder (`files/app/<id>`, DUOWAVE_APP_FILES): only an Ogg/Opus file, as
         // a station plays a voice message — a Telegram voice message is one as it is.
-        let clip = match file.as_deref().map(str::trim).filter(|file| !file.is_empty()) {
+        let clip = match says.file.as_deref().map(str::trim).filter(|file| !file.is_empty()) {
             None => None,
             Some(file) => {
                 let Some(files) = self.files.get() else { return Box::pin(async { Ok(false) }) };
@@ -977,15 +973,31 @@ impl HostServices for PluginServices {
                 }
             }
         };
+        let private = Private::of(says.private.as_ref(), || {
+            let plugins = self.plugins.get().and_then(Weak::upgrade);
+            let title = plugins.and_then(|plugins| {
+                let package = plugins.package(caller)?;
+                Some(package.manifest.title_in(&crate::locale::preferences(plugins.settings())))
+            });
+            crate::tr!(plugins::private_said, app = title.unwrap_or_else(|| caller.to_string()))
+        });
+        let hushed = self.app.get().and_then(Weak::upgrade).is_some_and(|app| app.outbox.hushed());
         let caller = caller.to_string();
         Box::pin(async move {
-            let text: String = text.trim().chars().take(500).collect();
+            let text: String = says.text.trim().chars().take(500).collect();
             if text.is_empty() {
                 return Err(crate::tr!(services::nothing_to_say));
             }
+            // The log has who speaks and how long, never the words: an app reads people's messages aloud.
+            let length = text.chars().count();
             // «Не беспокоить» set by voice: an app's own speech waits for another time (do_not_disturb_skill.rs).
             if crate::skills::own::do_not_disturb_skill::is_on() {
-                tracing::info!(target: "plugins", "{caller}: «{text}» not said: «Не беспокоить» is on");
+                tracing::info!(target: "plugins", "{caller}: {length} characters not said: «Не беспокоить» is on");
+                return Ok(false);
+            }
+            // The home's quiet hours («Время и расписание»): DuoWave and its apps do not speak first.
+            if hushed && !says.urgent {
+                tracing::info!(target: "plugins", "{caller}: {length} characters not said: the home's quiet hours");
                 return Ok(false);
             }
             let clip = match clip {
@@ -994,9 +1006,26 @@ impl HostServices for PluginServices {
             };
             // No station on the line, or no station link at all: nothing is said, and the plugin is told so.
             let Some(speaker) = speaker else { return Ok(false) };
-            tracing::info!(target: "plugins", "{caller}: says «{text}»{}", if clip.is_some() { " + a recording" } else { "" });
-            let device = device.filter(|device| !device.is_empty()).unwrap_or_else(|| "*".into());
-            Ok(speaker.say(device, text, clip).await)
+            let recording = if clip.is_some() { " + a recording" } else { "" };
+            tracing::info!(target: "plugins", "{caller}: says {length} characters{recording}");
+            let device = says.device.filter(|device| !device.is_empty()).unwrap_or_else(|| "*".into());
+            Ok(match private {
+                Some(private) => speaker.say_private(device, text, clip, private).await,
+                None => speaker.say(device, text, clip).await,
+            })
+        })
+    }
+
+    fn voice_now(&self, _caller: &str, input: Value) -> BoxFuture<'static, Result<Value, String>> {
+        let app = self.app.get().and_then(Weak::upgrade);
+        Box::pin(async move {
+            let Some(app) = app else { return Ok(json!({ "quiet": false, "reader": null })) };
+            let mut now = json!({ "quiet": app.outbox.hushed() });
+            if input.get("reader").and_then(Value::as_bool) == Some(true) {
+                let reader = app.voice.private_reader(app.modes.yandex_allowed()).await;
+                now["reader"] = json!(reader.map(|reach| if reach == Reach::Home { "home" } else { "cloud" }));
+            }
+            Ok(now)
         })
     }
 
@@ -1188,12 +1217,15 @@ mod model_and_voice_tests {
         assert_eq!(json_in("```json\n[1, 2]\n```"), Some(json!([1, 2])));
         assert_eq!(json_in("Вот серия: {\"title\": \"Компас\"} — готово."), Some(json!({"title": "Компас"})));
         assert_eq!(json_in("нет тут ничего"), None);
-        assert_eq!(crate::capabilities::voices::computer_card("piper", "denis")["publish"], json!(true));
-        assert_eq!(crate::capabilities::voices::computer_card("piper", "dmitri")["license"], json!("CC0"));
-        assert_eq!(crate::capabilities::voices::computer_card("piper", "ruslan")["publish"], json!(false));
-        assert_eq!(crate::capabilities::voices::computer_card("silero", "baya")["license"], json!("CC BY-NC 4.0"));
+        assert_eq!(crate::capabilities::voices::computer_card("piper", "denis", None)["publish"], json!(true));
+        assert_eq!(crate::capabilities::voices::computer_card("piper", "dmitri", None)["license"], json!("CC0"));
+        assert_eq!(crate::capabilities::voices::computer_card("piper", "ruslan", None)["publish"], json!(false));
         assert_eq!(
-            crate::capabilities::voices::computer_card("piper", "irina")["publish"],
+            crate::capabilities::voices::computer_card("silero", "baya", None)["license"],
+            json!("CC BY-NC 4.0")
+        );
+        assert_eq!(
+            crate::capabilities::voices::computer_card("piper", "irina", None)["publish"],
             json!(false),
             "a licence not found out is for oneself"
         );

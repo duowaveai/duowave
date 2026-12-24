@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::release::BoxFile;
+use super::release::{BoxFile, Form};
 use crate::core::settings::{SettingDefinition, SettingScope};
 
 /// One box.
@@ -26,6 +26,11 @@ pub struct BoxKind {
     pub number: &'static str,
     /// The release's files of that number, one per processor; none until it is released.
     pub files: &'static [BoxFile],
+    /// The same number as a container image, one per processor (a WSL container session takes this form); none until
+    /// it is released.
+    pub images: &'static [BoxFile],
+    /// The first number whose kernel knows libkrun's devices (agent-box/kernel): an older one does not start there.
+    pub krun_from: u32,
     /// RAM given to its machine, in MB.
     pub ram_mb: u64,
     /// What it takes on the disk when its release is not known yet, in MB.
@@ -67,6 +72,8 @@ pub const HERMES: BoxKind = BoxKind {
             sha256: "31928c8a88209e2596d1b44823ad24adc27b6aa401a49467d4d98e8c8b4829ed",
         },
     ],
+    images: &[],
+    krun_from: 3,
     // The Mac keeps every page the machine once touched (the balloon gives nothing back), so this is what the agent
     // can take from it at most; Hermes with its browser peaked under 1.5 GB (docs/plans/own-agent/hermes-slim.md).
     ram_mb: 2048,
@@ -101,6 +108,8 @@ pub const LIGHT: BoxKind = BoxKind {
             sha256: "3ac4f3e00f22c7c4b1130991f866dc99b01b3fbcfdfb3441f9c55d1c63b51c83",
         },
     ],
+    images: &[],
+    krun_from: 2,
     ram_mb: 700,
     disk_mb: 600,
     boxes: "light/box",
@@ -150,14 +159,18 @@ impl BoxKind {
         agent.join(self.home)
     }
 
-    /// The release's file for this Mac, when there is one.
-    pub fn file_here(&self) -> Option<&'static BoxFile> {
-        self.files.iter().find(|file| file.arch == super::release::this_arch())
+    /// The release's file of this form for this computer, when there is one.
+    pub fn file_here(&self, form: Form) -> Option<&'static BoxFile> {
+        let files = match form {
+            Form::Disk => self.files,
+            Form::Image => self.images,
+        };
+        files.iter().find(|file| file.arch == super::release::this_arch())
     }
 
     /// What it takes on the disk: the release's file, unpacked; the descriptor's guess before its release.
-    pub fn disk_mb_here(&self) -> u64 {
-        self.file_here().map(|file| file.size * 4 / (1024 * 1024)).unwrap_or(self.disk_mb)
+    pub fn disk_mb_here(&self, form: Form) -> u64 {
+        self.file_here(form).map(|file| file.size * 4 / (1024 * 1024)).unwrap_or(self.disk_mb)
     }
 }
 
@@ -168,13 +181,13 @@ pub struct BoxView {
     pub id: String,
     pub agent: String,
     pub version: String,
-    /// The download, in MB; 0 when there is no file for this Mac.
+    /// The download, in MB; 0 when there is no file for this computer.
     pub download_mb: u64,
     pub disk_mb: u64,
     pub ram_mb: u64,
-    /// Its files are on this Mac: switching to it downloads nothing.
+    /// Its files are on this computer: switching to it downloads nothing.
     pub downloaded: bool,
-    /// A file for it: released for this Mac, or built here (AGENT_BOX_FILE).
+    /// A file for it: released for this computer, or built here (AGENT_BOX_FILE).
     pub available: bool,
     pub needs_strong_model: bool,
 }

@@ -100,8 +100,8 @@ export interface WorkBody {
     parts: CardData | null;
     /** The fields of what the thing waits for: keys and required settings. */
     fields: number;
-    /** The thing was taken off the desk: it can be put back. */
-    offDesk: boolean;
+    /** The thing is not on the desk and can be put there: `again` after it was taken off, `first` when it was only tried or kept. */
+    puts: 'again' | 'first' | null;
 }
 
 /** What the message's «⋯» holds for the work besides the work's page, its steps and its journal. */
@@ -175,7 +175,7 @@ function without(parts: CardData, names: string[]): CardData {
 /** The hub's taps that stop a going work. */
 const STOPS = ['stop', 'cancel'];
 
-const NOTHING: WorkBody = { texts: [], shown: false, draft: false, question: false, ask: null, parts: null, fields: 0, offDesk: false };
+const NOTHING: WorkBody = { texts: [], shown: false, draft: false, question: false, ask: null, parts: null, fields: 0, puts: null };
 
 /**
  * The look of a work's line. `line`: the words the line says already, which a text of the work does not say again.
@@ -197,8 +197,12 @@ export function workLookOf(card: WorkCardView, line: string, drawable: (parts: C
     // The thing as it is now, not as the work left it: deleted, or taken off the desk (07.12, variant А).
     if (card.placed === 'gone' && !going) return { head: headOf('thingGone', title), body: null, more: still };
     if (card.placed === 'off' && state === 'done') return { head: headOf('notOn', title), body: null, more: still };
-    if (card.placed === 'draft' && state === 'done') return { head: headOf('offDesk', title), body: { ...NOTHING, offDesk: true }, more: { ...still, fix: draft } };
     const end = going || asking ? undefined : ENDS.find((one) => one === item.end);
+    if (card.placed === 'draft' && state === 'done') {
+        // One tried or kept was never on the desk: its own end says where it is, and nothing is put «again».
+        const never = end === 'fitting' || end === 'parked';
+        return { head: headOf(never ? end : 'offDesk', title), body: { ...NOTHING, puts: never ? 'first' : 'again' }, more: { ...still, fix: draft } };
+    }
     const stateSaid: WorkSaid = end ?? state;
     const step = (going || held) && typeof parts.cap === 'string' && parts.cap.trim() ? parts.cap.trim() : null;
     // A `panel` tap opens the work's page: in the chat «⋯» does that («Открыть работу», the owner's notes of 11.12).
@@ -234,7 +238,7 @@ export function workLookOf(card: WorkCardView, line: string, drawable: (parts: C
         ask,
         parts: restShown ? rest : null,
         fields: card.draft?.fields?.length ?? 0,
-        offDesk: false,
+        puts: null,
     };
     const holds = body.texts.length > 0 || body.shown || body.draft || body.question || body.fields > 0;
     // An agent's card drawn by the kit can be pinned as it is. A work that made a thing of the workshop puts the thing

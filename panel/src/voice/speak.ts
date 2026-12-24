@@ -6,13 +6,14 @@
 // говорит по одной. Звучат они по порядку, следующая — по концу предыдущей. Новое «Сказать», «×» на полосе или
 // ошибка обрывают всё: и ответ «Мозга», и голос. Кончился ответ вопросом — зовётся `after`: микрофон слушает сам.
 
-import { TalkEvent, TalkTurn, WindowWhy, problemOf, talk, talkSpeech } from '../api';
+import { PrivateWords, TalkEvent, TalkTurn, WindowWhy, problemOf, talk, talkSpeech } from '../api';
 import { startedHere } from './works';
 import { runAction } from './actions';
 import { playToEnd, stopAudio } from '../audio';
 import { tr } from '../i18n';
 import { hideStrip, onStripClosed, showStrip, updateStrip } from './strip';
-import { onPhone, talkThread } from '../chat/state';
+import { shownOf } from '../chat/joined';
+import { onPhone, talkAt } from '../chat/state';
 
 /** После вопроса микрофон слушает столько без нажатия. */
 export const ANSWER_WAIT_MS = 6_000;
@@ -25,11 +26,15 @@ interface Phrase {
     text: string;
     /** Голос фразы: просится, когда до неё осталась одна. */
     voice?: Promise<Blob | null>;
+    /** Only said: the strip has the answer's `instead` in its place. */
+    private?: PrivateWords;
 }
 
 interface Answer {
     abort: AbortController;
     phrases: Phrase[];
+    /** The answer's words from here on are only said: the line for the strip, and who may say them. */
+    private?: { instead: string; by: PrivateWords };
     /** Сколько фраз уже сказано (или пропущено без голоса). */
     spoken: number;
     /** «Мозг» дописал ответ. */
@@ -90,7 +95,7 @@ export function endsWithQuestion(text: string): boolean {
 function ask(answer: Answer): void {
     if (answer.mute) return;
     for (const phrase of answer.phrases.slice(answer.spoken, answer.spoken + 2)) {
-        phrase.voice ??= talkSpeech(phrase.text, answer.abort.signal).catch((error) => {
+        phrase.voice ??= talkSpeech(phrase.text, answer.abort.signal, undefined, phrase.private).catch((error) => {
             // Голоса нет — ответ остаётся на полосе текстом, и сказано почему. Оборвали — молча.
             if (current === answer && !answer.abort.signal.aborted && !answer.mute) {
                 answer.mute = true;
@@ -177,16 +182,18 @@ export function answerTo(turn: TalkTurn, after?: (why: WindowWhy) => void, voice
         stopAnswer();
         showStrip({ kind: 'note', head: tr.voice.failedTry, caps: turn.text, text: message }, 8000);
     };
-    // Чат, в который сказано: открытый проект (chat/state.ts); с телефона — подпись «Телефон».
-    talk({ ...turn, voice, thread: turn.thread ?? talkThread(), from: turn.from ?? (onPhone() ? 'phone' : undefined) }, (event) => {
+    // Куда сказано: открытые проект, задача или результат (chat/state.ts); с телефона — подпись «Телефон».
+    talk({ ...talkAt(), ...turn, voice, from: turn.from ?? (onPhone() ? 'phone' : undefined) }, (event) => {
         if (current !== answer) return;
         // Начало ответа — шлюз принял фразу: теперь её можно показать.
         if (event.type === 'start') updateStrip('answer', { chip: chipOf(event.by), caps: turn.text });
         if (event.type === 'tool') updateStrip('answer', { head: tr.voice.looking(event.name) });
+        // Nobody hears them (`shown`): the strip has the words then, as it has every answer without a voice.
+        if (event.type === 'private' && !event.shown) answer.private = { instead: event.instead, by: event.home ? 'home' : true };
         if (event.type === 'phrase') {
-            answer.phrases.push({ text: event.text });
+            answer.phrases.push({ text: event.text, private: answer.private?.by });
             if (answer.phrases.length === 1) tell();
-            updateStrip('answer', { head: tr.voice.answering, text: answer.phrases.map((phrase) => phrase.text).join(' ') });
+            updateStrip('answer', { head: tr.voice.answering, text: shownOf(answer.phrases, answer.private?.instead) });
             ask(answer);
             void speak(answer);
         }
@@ -199,7 +206,7 @@ export function answerTo(turn: TalkTurn, after?: (why: WindowWhy) => void, voice
             // Вопрос работы, на который не ответили, — ещё раз, после этого ответа.
             if (event.remind) {
                 answer.phrases.push({ text: event.remind });
-                updateStrip('answer', { head: tr.voice.answering, text: answer.phrases.map((phrase) => phrase.text).join(' ') });
+                updateStrip('answer', { head: tr.voice.answering, text: shownOf(answer.phrases, answer.private?.instead) });
                 ask(answer);
                 void speak(answer);
             }

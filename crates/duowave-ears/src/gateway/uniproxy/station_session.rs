@@ -59,6 +59,7 @@ use crate::activator::{Activation, Starter, Wake, WakeOutcome};
 use crate::config::{GatewayConfig, ListenMode, ModelProfile, TtsProvider};
 use crate::core::events::{EventBus, GatewayEvent};
 use crate::core::identity::Principal;
+use crate::core::private::Private;
 use crate::core::requests::{
     Owner, Place, RequestHandle, RequestKind, RequestPhase, RequestStart, RequestStarter, RequestStatus,
 };
@@ -1151,6 +1152,12 @@ impl StationSession {
         self.say_in(text, clip, None).await
     }
 
+    /// The same for words that are only said (core/private.rs): the request, the logs and the session's journal have
+    /// their line, and a voice of the home says them when there is one.
+    pub async fn say_private(self: &Arc<Self>, text: String, clip: Option<AudioClip>, private: Private) -> SayOutcome {
+        self.say_as(text, clip, None, Some(private)).await
+    }
+
     /// Whether a typed phrase can be said in that voice now; Err — why not, in plain words.
     pub fn can_say_in(&self, voice: SayVoice) -> Result<(), String> {
         match voice {
@@ -1167,8 +1174,18 @@ impl StationSession {
         clip: Option<AudioClip>,
         voice: Option<SayVoice>,
     ) -> SayOutcome {
+        self.say_as(text, clip, voice, None).await
+    }
+
+    async fn say_as(
+        self: &Arc<Self>,
+        text: String,
+        clip: Option<AudioClip>,
+        voice: Option<SayVoice>,
+        private: Option<Private>,
+    ) -> SayOutcome {
         let session = self.clone();
-        match tokio::spawn(async move { session.speak(text, clip, voice).await }).await {
+        match tokio::spawn(async move { session.speak(text, clip, voice, private).await }).await {
             Ok(outcome) => outcome,
             Err(error) => {
                 tracing::error!(target: "session", "Session {}: the speech failed: {error}", tag8(&self.id));
@@ -1177,14 +1194,23 @@ impl StationSession {
         }
     }
 
-    async fn speak(self: Arc<Self>, text: String, clip: Option<AudioClip>, voice: Option<SayVoice>) -> SayOutcome {
-        let label = match &clip {
-            Some(clip) => format!("say \"{text}\" + {}", clip.label),
-            None => format!("say \"{text}\""),
+    async fn speak(
+        self: Arc<Self>,
+        text: String,
+        clip: Option<AudioClip>,
+        voice: Option<SayVoice>,
+        private: Option<Private>,
+    ) -> SayOutcome {
+        // Of private words, their line; a recording's own name may tell as much as they do.
+        let shown = private.as_ref().map_or(&text, |private| &private.instead);
+        let recording = clip.as_ref().map(|clip| if private.is_some() { "a recording" } else { clip.label.as_str() });
+        let label = match recording {
+            Some(recording) => format!("say \"{shown}\" + {recording}"),
+            None => format!("say \"{shown}\""),
         };
-        let asked = match &clip {
-            Some(clip) => format!("{text} [{}]", clip.label),
-            None => text.clone(),
+        let asked = match (recording, &private) {
+            (Some(recording), None) => format!("{shown} [{recording}]"),
+            _ => shown.clone(),
         };
         let answer = self
             .ask_by_push(&label, asked, |inner, r#ref, request| {
@@ -1193,7 +1219,11 @@ impl StationSession {
                 options.hold_response_ms = 0;
                 // Said through our push already (a reminder, a deferred answer): past the wait it stops.
                 options.deferrable = false;
-                self.start_answer_in(inner, options, voice)
+                let answer = self.start_answer_in(inner, options, voice);
+                if let Some(private) = private {
+                    self.only_say(inner, &answer, private);
+                }
+                answer
             })
             .await;
         let Some(answer) = answer else { return SayOutcome::Failed };
@@ -2504,7 +2534,7 @@ impl StationSession {
         // question.
         if let Some(trip) = inner.trip(r#ref) {
             let who = input.principal.as_ref().map(|principal| principal.name.clone());
-            trip.set_origin(self.origin(inner.activation(r#ref).as_ref(), request).by(who));
+            trip.set_origin(self.origin(inner.activation(r#ref).as_ref(), request, text).by(who));
         }
         // «На компьютере …» (docs/plans/touch-voice.md): the computer's own part takes it before Yandex and the
         // station's routes, and says itself whether this station may command that screen.
@@ -2755,15 +2785,32 @@ impl StationSession {
     }
 
     /// Where a phrase of this station came from: an activator's word (src/activator), the station's own wake word, or
-    /// neither — the answer to its question.
-    pub fn origin(&self, activation: Option<&Activation>, request: &AliceRequest) -> crate::talk::Origin {
-        match activation {
+    /// neither — the answer to its question. Its place with it (talk/place.rs): the project its words name, else the
+    /// general chat of whoever said it.
+    pub fn origin(&self, activation: Option<&Activation>, request: &AliceRequest, text: &str) -> crate::talk::Origin {
+        let origin = match activation {
             Some(activation) => {
                 crate::talk::Origin::station_word(&self.device_tag, &activation.title, activation.character.clone())
             }
             None => {
                 crate::talk::Origin::station(&self.device_tag, request.activation_type.as_deref() == Some("spotter"))
             }
+        };
+        match &self.deps.talk {
+            Some(talk) => talk.placed(origin, &self.speaker(text), text),
+            None => origin,
+        }
+    }
+
+    /// The short memory a phrase of this station goes to: the station's own, or the project's its words named.
+    fn talk_key(&self, text: &str) -> crate::dialog::TalkKey {
+        match &self.deps.talk {
+            Some(talk) => {
+                let speaker = self.speaker(text);
+                let origin = talk.placed(crate::talk::Origin::station(&self.device_tag, true), &speaker, text);
+                talk.key_at(&origin, true, &speaker)
+            }
+            None => self.device_tag.as_str().into(),
         }
     }
 
@@ -2875,7 +2922,7 @@ impl StationSession {
         self.deps.door.prepare(
             &turn,
             crate::talk::thinking::Prepared {
-                key: self.device_tag.clone(),
+                key: self.talk_key(text),
                 context: self.words_context(inner, request),
                 cancel: answer.token(),
                 work: crate::talk::thinking::StationWork::Skill {
@@ -2928,6 +2975,8 @@ impl StationSession {
 
     /// An outcome's commands join the response; then its speech, or, for a lookup's data, the model's words for it
     /// (`on_data`: the model that called the tool goes on; otherwise a new answer with the data as facts).
+    ///
+    /// Private speech is said and kept nowhere (`only_say`).
     fn apply_outcome(
         self: &Arc<Self>,
         answer: &Arc<SpokenAnswer>,
@@ -2949,6 +2998,7 @@ impl StationSession {
             on_spoken,
             to_yandex: _,
             card,
+            private,
         } = outcome;
         crate::skills::skill::show_card(&self.device_tag, card);
         if let Some(on_spoken) = on_spoken {
@@ -3002,14 +3052,28 @@ impl StationSession {
                 device: Some(self.device_tag.clone()),
                 ..DialogContext::default()
             };
-            return self.deps.dialog.answer(&self.device_tag, text, context, answer.token(), None);
+            return self.deps.dialog.answer(self.talk_key(text), text, context, answer.token(), None);
         }
         if let Some(speech) = speech {
-            let remembered = kept.as_deref().unwrap_or(&speech);
-            self.deps.dialog.remember(&self.device_tag, text, remembered, AnsweredBy::Skill, done.as_deref());
+            let line = private.as_ref().map(|private| private.instead.as_str());
+            let remembered = line.or(kept.as_deref()).unwrap_or(&speech);
+            self.deps.dialog.remember(self.talk_key(text), text, remembered, AnsweredBy::Skill, done.as_deref());
+            if let Some(private) = private {
+                self.only_say(&self.lock(), answer, private);
+            }
             return phrase_stream(split_phrases(&speech));
         }
         futures::stream::empty().boxed()
+    }
+
+    /// The answer's words from here on are only said (core/private.rs): its request, the logs, the session's journal
+    /// and the text the station gets beside the sound have the line in their place. Before their first phrase.
+    fn only_say(&self, inner: &Inner, answer: &SpokenAnswer, private: Private) {
+        if let Some(trip) = inner.trip(&answer.options.r#ref) {
+            trip.private(&private.instead);
+        }
+        let voice = self.private_synthesizer(inner, private.home);
+        answer.make_private(private, voice);
     }
 
     /// The talk's reader, when this phrase is about the works (src/talk/reader.rs).
@@ -3041,7 +3105,7 @@ impl StationSession {
         let answer = self.start_answer(inner, options);
         let context = self.model_context(inner, request, text, profile);
         let activation = inner.activation(r#ref);
-        let origin = self.origin(activation.as_ref(), request).of(&self.speaker(text));
+        let origin = self.origin(activation.as_ref(), request, text).of(&self.speaker(text));
         let capability = Arc::new(Mutex::new(CapabilityName::Chat));
         let then = if command {
             self.command_work(inner, &answer, r#ref, request, text, profile, capability.clone())
@@ -3057,7 +3121,7 @@ impl StationSession {
         self.deps.door.prepare(
             &turn,
             crate::talk::thinking::Prepared {
-                key: self.device_tag.clone(),
+                key: self.talk_key(text),
                 context,
                 cancel: answer.token(),
                 work: crate::talk::thinking::StationWork::Read { reader, origin, then: Box::new(then) },
@@ -3095,7 +3159,7 @@ impl StationSession {
         self.deps.door.prepare(
             &turn,
             crate::talk::thinking::Prepared {
-                key: self.device_tag.clone(),
+                key: self.talk_key(text),
                 context: self.model_context(inner, request, text, profile),
                 cancel: answer.token(),
                 work,
@@ -3329,6 +3393,9 @@ impl StationSession {
                     answer.respond_early();
                 }
                 match event.what {
+                    What::Private { instead, home, .. } => {
+                        session.only_say(&session.lock(), &answer, Private { instead, home });
+                    }
                     What::Say { text, .. } => {
                         if let Some((_, timer)) = &early {
                             timer.cancel();
@@ -3589,7 +3656,7 @@ impl StationSession {
         self.deps.door.prepare(
             &turn,
             crate::talk::thinking::Prepared {
-                key: self.device_tag.clone(),
+                key: self.talk_key(text),
                 context,
                 cancel: answer.token(),
                 work: crate::talk::thinking::StationWork::Converse { toolbox, start: None },
@@ -3613,7 +3680,7 @@ impl StationSession {
         activation: Option<&Activation>,
     ) -> crate::door::Phrase {
         use crate::door::{Budget, By, Context, Kind, Opened, Phrase, Place, To, Who, V};
-        let origin = self.origin(activation, request);
+        let origin = self.origin(activation, request, text);
         let word = origin.activator == crate::talk::Activator::Word;
         let language = inner.decided_language(text);
         Phrase {
@@ -3687,7 +3754,7 @@ impl StationSession {
         without_doubles(&mut tools);
         // Where the phrase came from: this station, by its wake word (or an activator's) or as the answer to its
         // question.
-        let origin = self.origin(activation, request).of(&principal);
+        let origin = self.origin(activation, request, text).of(&principal);
         let session = self.clone();
         let (r#ref, request, text) = (r#ref.to_string(), request.clone(), text.to_string());
         let (tool_answer, tool_mcp, tool_contributed) = (answer.clone(), mcp.clone(), contributed.clone());
@@ -3913,6 +3980,20 @@ impl StationSession {
             }
         };
         let outcome = offer.run_for(call, principal, cancel, Some(station), Some(origin)).await;
+        // Private words the model reads now: from here on the answer is only said (core/private.rs).
+        if let Some(private) = &outcome.private {
+            self.only_say(&self.lock(), answer, private.clone());
+        }
+        // An app's question («Отправить Анне: …?»): the station listens on, and the next phrase is the app's.
+        if let Some(asks) = &outcome.asks {
+            self.lock().continuation = Some(Continuation {
+                capability: asks.capability,
+                executor: RouteStep::Own,
+                until: now_ms() + asks.ttl_ms,
+            });
+            // The answer is out already: a question at its end opens the listening by itself.
+            let _ = answer.set_listen(ListenMode::Always);
+        }
         let failed = if outcome.is_error { " failed" } else { "" };
         self.note("tool", &format!("{}{failed}", call.name), None);
         let brain = self.brain_of(Some(profile));
@@ -4102,6 +4183,7 @@ impl StationSession {
             cancel,
             speaker: Some(self.speaker(text)),
             language: inner.language_of(text),
+            aloud: true,
         }
     }
 
@@ -5051,7 +5133,7 @@ impl StationSession {
         }
         let deferred = outcome == SayOutcome::Answer(AnswerOutcome::Deferred);
         let errors = answer.errors();
-        let text = answer.text();
+        let text = answer.noted_text();
         {
             let mut inner = self.lock();
             if inner.answer.as_ref().is_some_and(|current| Arc::ptr_eq(current, &answer)) {
@@ -5193,10 +5275,13 @@ impl StationSession {
                 (RequestStatus::Cancelled, Some(why))
             }
             Ok(text) => {
-                self.note_deferred(&answer, "saying", &format!("\"{}\"", without_markup(&text)));
-                let said = self.say(text.clone(), None).await;
+                // Private words are private still when they come later.
+                let private = answer.private();
+                let noted = private.as_ref().map_or_else(|| without_markup(&text), |private| private.instead.clone());
+                self.note_deferred(&answer, "saying", &format!("\"{noted}\""));
+                let said = self.say_as(text, None, None, private).await;
                 self.lock().delivering = false;
-                self.note_deferred(&answer, said.as_str(), &format!("\"{}\"", without_markup(&text)));
+                self.note_deferred(&answer, said.as_str(), &format!("\"{noted}\""));
                 let failed =
                     (said != SayOutcome::Answer(AnswerOutcome::Spoken)).then(|| format!("deferred: {}", said.as_str()));
                 (status_of(said, failed.is_some(), false), failed)
@@ -5284,6 +5369,30 @@ impl StationSession {
         } else {
             "no SynchronizeState from the station yet: no credentials for Yandex speech".into()
         })
+    }
+
+    /// Who says private words (core/private.rs): a voice of the home, whatever voice is chosen, so their text goes to
+    /// no cloud. Without one, the voice as set; where the app keeps them from the clouds (`only_home`), nobody says
+    /// them, and the voice as set says why, once. No word of them, nor of a voice's own complaint, goes to a log.
+    fn private_synthesizer(&self, inner: &Inner, only_home: bool) -> Synthesize {
+        let provider = self.tts_provider();
+        if provider == TtsProvider::None {
+            return failing("speech is off (TTS_PROVIDER=none)".into());
+        }
+        let at_home = self.deps.voice.at_home();
+        let mut voices: Vec<Synthesize> = at_home.iter().cloned().map(own_synthesizer).collect();
+        if !only_home {
+            if matches!(provider, TtsProvider::Mixed | TtsProvider::Own) {
+                let ours = self.deps.voice.speaker();
+                let other = ours.filter(|ours| !at_home.as_ref().is_some_and(|home| Arc::ptr_eq(home, ours)));
+                voices.extend(other.map(own_synthesizer));
+            }
+            voices.extend(inner.yandex.clone().map(|yandex| -> Synthesize {
+                Arc::new(move |text: String, cancel: CancellationToken| yandex.synthesize_private(&text, &cancel))
+            }));
+        }
+        let why = only_home.then(|| (self.synthesizer(inner), crate::tr!(services::private_needs_home_voice)));
+        first_of(voices, why)
     }
 
     /// Speech in the voice chosen for one phrase (the panel's «Сказать»): ours or Alice's, whatever TTS_PROVIDER says —
@@ -5928,11 +6037,86 @@ fn with_alice_after(own: Synthesize, yandex: Arc<YandexSession>) -> Synthesize {
     })
 }
 
+/// The first of these voices that takes a private phrase; none — `why` in its own voice, once, and the rest unsaid.
+fn first_of(voices: Vec<Synthesize>, why: Option<(Synthesize, String)>) -> Synthesize {
+    let voices: Arc<[Synthesize]> = voices.into();
+    let told = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    Arc::new(move |text: String, cancel: CancellationToken| -> BoxFuture<'static, anyhow::Result<Synthesis>> {
+        let (voices, why, told) = (voices.clone(), why.clone(), told.clone());
+        async move {
+            for voice in voices.iter() {
+                match voice(text.clone(), cancel.clone()).await {
+                    Ok(synthesis) => return Ok(synthesis),
+                    Err(_) if cancel.is_cancelled() => break,
+                    Err(_) => tracing::info!(target: "session", "a voice did not take private words"),
+                }
+            }
+            match why.filter(|_| !cancel.is_cancelled() && !told.swap(true, Ordering::Relaxed)) {
+                Some((voice, why)) => voice(why, cancel).await,
+                None => Err(anyhow::anyhow!("no voice for private words")),
+            }
+        }
+        .boxed()
+    })
+}
+
 fn failing(reason: String) -> Synthesize {
     Arc::new(move |_text: String, _cancel: CancellationToken| -> BoxFuture<'static, anyhow::Result<Synthesis>> {
         let reason = reason.clone();
         async move { Err(anyhow::anyhow!(reason)) }.boxed()
     })
+}
+
+#[cfg(test)]
+mod private_tests {
+    use super::*;
+
+    /// A voice that writes down what it was asked and takes it or refuses it.
+    fn voice(name: &'static str, takes: bool, asked: &Arc<Mutex<Vec<String>>>) -> Synthesize {
+        let asked = asked.clone();
+        Arc::new(move |text: String, _: CancellationToken| -> BoxFuture<'static, anyhow::Result<Synthesis>> {
+            asked.lock().unwrap().push(format!("{name}: {text}"));
+            let sound = Synthesis { format: "audio/opus".into(), audio: futures::stream::empty().boxed() };
+            let answer = if takes { Ok(sound) } else { Err(anyhow::anyhow!("refused «{text}»")) };
+            async move { answer }.boxed()
+        })
+    }
+
+    fn asked(of: &Arc<Mutex<Vec<String>>>) -> Vec<String> {
+        std::mem::take(&mut *of.lock().unwrap())
+    }
+
+    /// A voice of the home says private words; the next is asked only when it cannot.
+    #[tokio::test]
+    async fn private_words_go_to_the_first_voice_that_takes_them() {
+        let log = Arc::default();
+        let say = first_of(vec![voice("home", true, &log), voice("cloud", true, &log)], None);
+        assert!(say("Пароль семь.".into(), CancellationToken::new()).await.is_ok());
+        assert_eq!(asked(&log), ["home: Пароль семь."]);
+
+        let say = first_of(vec![voice("home", false, &log), voice("cloud", true, &log)], None);
+        assert!(say("Пароль семь.".into(), CancellationToken::new()).await.is_ok());
+        assert_eq!(asked(&log), ["home: Пароль семь.", "cloud: Пароль семь."]);
+
+        // Cancelled (a new wake word): the words go no further.
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+        assert!(say("Пароль семь.".into(), cancel).await.is_err());
+        assert_eq!(asked(&log), ["home: Пароль семь."]);
+    }
+
+    /// For the home's voice alone and it does not take them: the voice as set gets the reason, once, and no word of
+    /// theirs, and the error has none either.
+    #[tokio::test]
+    async fn words_for_the_home_alone_are_not_said_by_another_voice() {
+        let log = Arc::default();
+        let why = (voice("cloud", true, &log), "Голос дома не готов.".to_string());
+        let say = first_of(vec![voice("home", false, &log)], Some(why));
+        assert!(say("Пароль семь.".into(), CancellationToken::new()).await.is_ok());
+        let error = say("Код девять.".into(), CancellationToken::new()).await.err().unwrap();
+        assert_eq!(asked(&log), ["home: Пароль семь.", "cloud: Голос дома не готов.", "home: Код девять."]);
+        assert!(!format!("{error:#}").contains("девять"), "{error:#}");
+    }
 }
 
 #[cfg(test)]

@@ -1,0 +1,123 @@
+# The built-in agent's machine on Linux and Windows, started for real (docs/plans/own-agent/agent-on-windows-linux.md):
+# the list every kind of machine must pass (crates/duowave-pc/src/own_agent/machine_check.rs) against the light box as
+# this branch has it. On Linux through libkrun on the runner's KVM, with either fence alone. The image over one pipe in
+# Docker. On Windows through a WSL container session, as far as the runner lets it: that job is a probe and may fail
+# without failing the run, but its log says what the computer has.
+#
+# It starts on the owner's push of a branch trial/agent-machine<anything>, or by hand once main has it. It reads no
+# secret and publishes nothing.
+name: Agent machine
+
+on:
+  push:
+    branches: ['trial/agent-machine*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-machine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    # GitHub gives KVM to its x86_64 Linux runners only.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: What this computer has
+        run: |
+          uname -r
+          ls -l /dev/kvm || echo "no /dev/kvm"
+          cat /sys/kernel/security/lsm; echo
+          sysctl kernel.apparmor_restrict_unprivileged_userns || true
+          lscpu | grep -i -E "model name|virtual|hypervisor" || true
+          free -m; df -h /
+      # What a desktop's login gives its person by itself.
+      - name: KVM for this user
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: The light box, both forms
+        run: agent-box/build.sh light amd64 agent-box/dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: light-box-image
+          path: agent-box/dist/*-image.tar
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable, 10.11.2026
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - name: The check and the worker
+        run: |
+          cargo build -p duowave-pc --features agent-machine --example agent_machine_worker
+          cargo test -p duowave-pc --features agent-machine --lib --no-run
+      - name: The agent's own tests
+        run: cargo test -p duowave-pc --features agent-machine --lib -- own_agent::
+      - name: The machine, as Ubuntu lets a program without a profile
+        run: |
+          export AGENT_MACHINE=krun AGENT_MACHINE_WORKER="$PWD/target/debug/examples/agent_machine_worker"
+          export AGENT_BOX_FILE="$(ls "$PWD"/agent-box/dist/*.tar | grep -v -- -image)"
+          cargo test -p duowave-pc --features agent-machine --lib -- --ignored --nocapture this_computers_machine
+      - name: The machine, with user namespaces
+        if: ${{ !cancelled() }}
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          export AGENT_MACHINE=krun AGENT_MACHINE_WORKER="$PWD/target/debug/examples/agent_machine_worker"
+          export AGENT_BOX_FILE="$(ls "$PWD"/agent-box/dist/*.tar | grep -v -- -image)"
+          cargo test -p duowave-pc --features agent-machine --lib -- --ignored --nocapture this_computers_machine
+      - name: The image over one pipe
+        if: ${{ !cancelled() }}
+        run: |
+          export AGENT_BOX_FILE="$(ls "$PWD"/agent-box/dist/*-image.tar)"
+          cargo test -p duowave-pc --features agent-machine --lib -- --ignored --nocapture the_image_over_one_pipe
+
+  windows:
+    needs: linux
+    runs-on: windows-2025
+    timeout-minutes: 90
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: What this computer has
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          [System.Environment]::OSVersion.VersionString
+          Get-CimInstance Win32_Processor | Format-List Name, VirtualizationFirmwareEnabled, SecondLevelAddressTranslationExtensions
+          (Get-CimInstance Win32_ComputerSystem).HypervisorPresent
+          wsl --version
+          wsl --status
+      - name: The newest WSL
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          wsl --update
+          wsl --version
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: light-box-image
+          path: box
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable, 10.11.2026
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: The agent's own tests
+        run: cargo test -p duowave-pc --features pc --lib -- own_agent::
+      # The library lies beside the program that asks for it: here the tests' own.
+      - name: The machine
+        shell: bash
+        run: |
+          python scripts/release/fetch-wslc.py
+          cp desktop/src-tauri/binaries/wslcsdk.dll target/debug/deps/
+          export AGENT_MACHINE=wslc AGENT_BOX_FILE="$(ls "$PWD"/box/*-image.tar | head -n 1)"
+          case "$AGENT_BOX_FILE" in /[a-z]/*) AGENT_BOX_FILE="$(cygpath -w "$AGENT_BOX_FILE")" ;; esac
+          cargo test -p duowave-pc --features pc --lib -- --ignored --nocapture this_computers_machine

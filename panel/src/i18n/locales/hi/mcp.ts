@@ -29,8 +29,6 @@ const hi: PartialTranslation<typeof ru> = {
     connecting: 'कनेक्ट हो रहा है',
     connect: 'कनेक्ट करें',
 
-    aboutProgramMac: 'इस Mac पर प्रोग्राम',
-    aboutServerInternet: 'इंटरनेट पर सर्वर',
     aboutServerAddress: 'पते पर सर्वर',
     aboutBuiltIn: 'DuoWave के अंदर चलता है',
     haAddress: 'Home Assistant का पता',
@@ -42,7 +40,6 @@ const hi: PartialTranslation<typeof ru> = {
     modelNoteField: 'मॉडल के लिए हिंट: यह सर्वर घर में क्यों है',
     secretsNote: 'कुंजियाँ एन्क्रिप्टेड रखी जाती हैं। जो टूल डेटा बदलते हैं, वे आप खुद चालू करते हैं।',
     ownKey: 'अपनी कुंजी',
-    ownKeyClose: 'अपनी कुंजी के बिना',
     ownKeyOnly: 'यह सर्विस सिर्फ़ रजिस्टर्ड ऐप को अंदर आने देती है।',
     ownKeyAbout: 'सर्विस के अपने अकाउंट में एक ऐप बनाएँ और उसकी डिटेल यहाँ पेस्ट करें।',
     ownKeyWhere: 'ऐप कहाँ बनाएँ',

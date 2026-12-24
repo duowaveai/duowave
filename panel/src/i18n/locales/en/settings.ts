@@ -17,7 +17,6 @@ const en: Translation<typeof ru> = {
     grantsMore: (n: number) => `${n} more`,
     voiceDenied: 'Not allowed by voice',
     title: 'Settings',
-    tabAccess: 'Access',
     tabLook: 'Appearance',
 
     deskTitle: 'Desk',

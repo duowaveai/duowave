@@ -9,6 +9,8 @@ import { Back, Frame, FrameNav, type FrameNavEntry } from '../../kit/frame';
 import { Badge } from '../../kit/parts';
 import { useNarrow } from '../../chat/state';
 import { usePanel } from '../../shell/context';
+import { type MenuEntry, useMenuApps } from '../../shell/menu-apps';
+import { AppIcon } from '../../ui/app-icon';
 import { tapDev } from '../../shell/dev';
 import { useOfferedVersion } from '../../updates';
 import { useVoiceAttention } from '../../voice/pending-voice';
@@ -18,25 +20,31 @@ import { useTouch, useTouchShown } from '../../voice/touch';
 import { useStationOffer } from '../desk-widgets';
 import { Boundary } from '../../shell/slot';
 import { pageTitle } from './page';
-import { SET_PAGES, groupTitle, isDeeper, isSetPage, type SetPageId } from './pages';
+import { SET_GROUPS, SET_PAGES, groupTitle, isDeeper, isSetPage, type SetPageDef, type SetPageId } from './pages';
 import { KExternal, KLogout, KSliders } from '../../kit/icons';
 import { SearchField, Toggle } from '../../kit/parts';
 import { openCube } from '../../shell/cube';
 import { useFineMode, setFineMode } from '../../shell/dev';
 import { ask } from '../../ui/confirm';
 
-/** A page matches what is asked: its title, its lead or its words (`tr.hub.settingWords`), case and «ё» aside. */
-function matches(id: SetPageId, asked: string): boolean {
+/** Every word asked for is among these, case and «ё» aside. */
+function said(words: string, asked: string): boolean {
     const plain = (text: string) => text.toLocaleLowerCase().replace(/ё/g, 'е');
-    const page = tr.one.pages[id];
-    // A page with a name of its own (ScreenWave) is found by it and by its plain words.
-    const words = `${pageTitle(id)} ${page.title} ${page.lead} ${tr.hub.settingWords[id] ?? ''}`;
     return plain(asked)
         .split(/\s+/)
         .filter(Boolean)
         .every((part) => plain(words).includes(part));
 }
 
+/** A page matches what is asked: its title, its lead or its words (`tr.hub.settingWords`). */
+function matches(id: SetPageId, asked: string): boolean {
+    const page = tr.one.pages[id];
+    // A page with a name of its own (ScreenWave) is found by it and by its plain words.
+    return said(`${pageTitle(id)} ${page.title} ${page.lead} ${tr.hub.settingWords[id] ?? ''}`, asked);
+}
+
+/** The row of an app that keeps its settings on a tab of its own page (`contributes.panel.menu.settings`). */
+const APP_ROW = 'app:';
 
 export function SettingsPlace() {
     const panel = usePanel();
@@ -76,7 +84,12 @@ export function SettingsPlace() {
     useEffect(() => {
         if (asked && !isSetPage(asked) && !small) panel.openItem('settings', pages[0].id, null, {}, true);
     }, [asked]);
+    const apps = [...useMenuApps().values()]
+        .filter((app) => app.settings && (!asked_ || said(app.title, asked_)))
+        .sort((one, two) => one.title.localeCompare(two.title));
     const open = (id: string) => {
+        const app = id.startsWith(APP_ROW) ? apps.find((entry) => id === APP_ROW + entry.id) : undefined;
+        if (app) return panel.go(app.page, app.settings);
         const link = SET_PAGES.find((page) => page.id === id)?.link;
         if (link === 'mine') return openCube('mine');
         if (link === 'home') return panel.go('home');
@@ -86,8 +99,7 @@ export function SettingsPlace() {
         }
         panel.openItem('settings', id, null, {});
     };
-    const entries: FrameNavEntry[] = listed.map((page, at) => {
-        const group = page.group !== listed[at - 1]?.group ? groupTitle(page.group) : undefined;
+    const rowOf = (page: SetPageDef): FrameNavEntry => {
         const dot = (page.id === 'updates' && offered) || (page.id === 'persona' && voiceAsks);
         const dotSaid = page.id === 'persona' ? tr.voiceHome.waitDot : tr.places.newVersion;
         const on = onOf[page.id];
@@ -97,7 +109,6 @@ export function SettingsPlace() {
             id: page.id,
             title: pageTitle(page.id),
             icon: page.icon,
-            group,
             said: dot ? dotSaid : away ? tr.hub.leadsAway(away) : on !== undefined ? (on ? tr.hub.on : tr.hub.off) : undefined,
             hint: away ? tr.hub.leadsAway(away) : undefined,
             accent: page.id === 'updates' && offered,
@@ -114,6 +125,20 @@ export function SettingsPlace() {
                     <Badge dot accent={page.id === 'updates'} label={dotSaid} />
                 ) : undefined,
         };
+    };
+    const appRow = (app: MenuEntry): FrameNavEntry => ({
+        id: APP_ROW + app.id,
+        title: app.title,
+        icon: app.icon,
+        picture: <AppIcon id={app.id} title={app.title} icon={app.icon} image={app.picture} size={18} quiet />,
+        said: tr.hub.leadsAway(app.title),
+        hint: tr.hub.leadsAway(app.title),
+        end: <KExternal size={15} class="k-nav-away" />,
+    });
+    // «Возможности» end with the apps that keep settings of their own; each group's first row carries its caption.
+    const entries: FrameNavEntry[] = SET_GROUPS.flatMap((group) => {
+        const rows = [...listed.filter((page) => page.group === group).map(rowOf), ...(group === 'features' ? apps.map(appRow) : [])];
+        return rows.map((row, at) => (at === 0 ? { ...row, group: groupTitle(group) } : row));
     });
     const top = (
         <>
@@ -124,7 +149,7 @@ export function SettingsPlace() {
             <div class="k-nav-find">
                 <SearchField value={find} onInput={setFind} placeholder={tr.hub.findSetting} label={tr.hub.findSetting} />
             </div>
-            {asked_ && listed.length === 0 && <p class="k-sub k-nav-none">{tr.hub.findNothing}</p>}
+            {asked_ && entries.length === 0 && <p class="k-sub k-nav-none">{tr.hub.findNothing}</p>}
         </>
     );
     const bottom = (

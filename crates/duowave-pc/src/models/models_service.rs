@@ -866,6 +866,12 @@ impl ModelsService {
         })
     }
 
+    /// The voice of ours the home speaks with now: the chosen one, unless Alice speaks or nobody does.
+    pub fn speaking_voice(&self) -> Option<ChosenVoice> {
+        let ours = matches!(self.chosen_provider(), TtsProvider::Own | TtsProvider::Mixed);
+        self.chosen_voice().filter(|_| ours)
+    }
+
     /// The recognition card chosen in the panel; its `model` is what the recognition server loads.
     pub fn chosen_asr(&self) -> Option<AsrModelRecord> {
         lock(&self.asr_chosen).clone()
@@ -2347,7 +2353,8 @@ impl ModelsService {
         Some((chosen, choice.route))
     }
 
-    fn has_own_speech(&self) -> bool {
+    /// A voice server of ours is set up here: without one no voice of ours is chosen (`choose`).
+    pub fn has_own_speech(&self) -> bool {
         self.links.voice.as_ref().is_some_and(|voice| voice.has_own_speech())
     }
 

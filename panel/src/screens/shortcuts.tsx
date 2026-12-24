@@ -13,11 +13,10 @@ import { IconFolder, IconPlus } from '../icons';
 import { UpdatesBadge } from '../magicplace/widget';
 import { useStoreView } from '../magicplace/state';
 import { usePanel } from '../shell/context';
-import type { Icon } from '../shell/sections';
+import { appPageOf, type Icon } from '../shell/sections';
 import { DeskActions, DeskLayout, SHORTCUT_WHEN_INSTALLED, STARTING_SHORTCUTS } from '../shell/widgets';
 import { AppIcon } from '../ui/app-icon';
 import { useVoiceAction } from '../voice/phrases';
-import { appSectionOf } from './plugins';
 
 /** Что может стоять ярлыком: встроенное (магазин, «Папки») и включённые приложения. */
 interface Candidate {
@@ -60,12 +59,12 @@ export function useShortcutCandidates(): Candidate[] | null {
     const own = apps
         .filter((entry) => !builtIn.some((known) => known.id === entry.id))
         .map((entry): Candidate => {
-            const section = appSectionOf(entry.id);
+            const page = appPageOf(entry.id);
             return {
                 id: entry.id,
                 title: entry.title,
                 image: pictures.get(entry.id),
-                open: () => (section ? panel.go(section) : panel.go('skills', 'installed', entry.id)),
+                open: () => (page ? panel.go(page.id) : panel.go('skills', 'installed', entry.id)),
             };
         });
     return [...builtIn, ...own];

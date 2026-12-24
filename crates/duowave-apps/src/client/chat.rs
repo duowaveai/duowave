@@ -10,16 +10,22 @@
 //!   the person or go on.
 //! - `POST /api/v1/talk/threads {title}` — a new project, with its folder `Projects/<name>` in DuoWave's home folder.
 //! - `PATCH /api/v1/talk/threads/{id} {title?, archived?}` — a project renamed, archived or brought back.
-//! - `DELETE /api/v1/talk/threads/{id}` — a project goes with its chat; its folder stays.
+//! - `DELETE /api/v1/talk/threads/{id}` — a project goes with its chat, its tasks and their results; its folder stays.
+//!   `GET …/holds` → `{tasks, results}`: how many of them, for the question before it.
 //! - `GET /api/v1/talk/threads/{id}/messages?before=&limit=` → `{thread, lines, more, kept}`: the newest lines
-//!   before a line, in time order; `kept` false — the memory is paused, the chat keeps no words now.
+//!   before a line, in time order; `kept` false — the memory is paused, the chat keeps no words now. What was said
+//!   inside a task is not among them (docs/plans/task-threads.md, section 3): a task has one row here, on the line that
+//!   says a run of it began, as it stands now, and the line of a run's end with what it made. A task's own talk is
+//!   `GET /api/v1/talk/tasks/{task}/messages` (tasks.rs).
 //! - `POST /api/v1/talk/threads/{id}/settings {draft, values: {key: value}}` — what a thing of the workshop waits for,
 //!   all at once: the keys into the safe, the plain ones among the apps' settings. The chat gets the line «Ключ …
 //!   сохранён» or «Сохранено: …»; once nothing waits, the work's question asks to put it on the desk (talk/ready.rs).
 //!   `POST …/key {draft, key, value}` is the same for one key.
 //!
-//! - `PUT /api/v1/talk/focus {thread}` — the project the panel shows (null — none): the computer's own ear says its
-//!   phrases there for 10 minutes; the panel says it again while the project stays open.
+//! - `PUT /api/v1/talk/focus {thread, task?, about?, timer?}` — the project a screen shows, the task, the result and the
+//!   regular task open there
+//!   (null — none): the computer's own ear says its phrases there for 10 minutes; the panel says it again while they
+//!   stay open.
 //! - `POST /api/v1/talk/offers/{line} {start: n | decline: true | resume: true}` — the person's answer to a card of
 //!   things to do an app put into their chat (docs/plans/day-offers.md, src/talk/offers.rs), once. «Начать» says the
 //!   item's phrase first, as typed, then answers here.
@@ -28,6 +34,7 @@
 //! `talk.changed` says a chat changed. The right is the talk's (`use:chat`); a key is the admin's (`plugins.manage`).
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::{Path, Query};
@@ -38,7 +45,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::{card_handed, Client, ClientCard};
-use crate::bus::{Bus, BusFolders};
+use crate::bus::Bus;
 use crate::core::identity::permissions::{use_of, PLUGINS_MANAGE};
 use crate::core::identity::Principal;
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses};
@@ -48,9 +55,12 @@ use crate::skills::capabilities::CapabilityName;
 use crate::skills::own::timers_skill::TimersSkill;
 use crate::skills::SkillsService;
 use crate::stations::StationsService;
-use crate::talk::chat::{Chat, ProjectFolders};
+use crate::talk::chat::{names_a_rule, Chat, ProjectFolders};
+use crate::talk::path::Path as RunPath;
+use crate::talk::result_view::{AboutView, ResultView, Views};
+use crate::talk::tasks::{TaskRow, Tasks};
 use crate::talk::threads::{self, Message, NewMessage, Thread, ThreadKind, Who};
-use crate::talk::works::{Work, WORKSHOP};
+use crate::talk::works::{Work, WorkState, WORKSHOP};
 use crate::talk::TalkLayer;
 use crate::utils::time::now_ms;
 
@@ -60,13 +70,15 @@ crate::route_needs!(
     Arc<Workshop>,
     Arc<PluginHost>,
     Arc<StationsService>,
-    Arc<SkillsService>
+    Arc<SkillsService>,
+    Arc<Bus>
 );
 
 pub fn routes<S: RouteNeeds>() -> Router<S> {
     Router::new()
         .route("/api/v1/talk/threads", get(list).post(create))
         .route("/api/v1/talk/threads/{id}", axum::routing::patch(update).delete(remove))
+        .route("/api/v1/talk/threads/{id}/holds", get(holds))
         .route("/api/v1/talk/threads/{id}/messages", get(lines))
         .route("/api/v1/talk/threads/{id}/key", post(key))
         .route("/api/v1/talk/threads/{id}/settings", post(fill))
@@ -79,36 +91,39 @@ const PAGE: usize = 60;
 /// A line's words in the list of projects.
 const LAST_CHARS: usize = 120;
 
-/// A project's folder in the home folder: `Projects/<name>`, the name made safe for a disk.
-pub struct HomeProjects(pub Arc<Bus>);
+/// The projects' folders on the disk: the home folder's `Projects` at this path.
+pub struct HomeProjects(pub PathBuf);
 
 impl ProjectFolders for HomeProjects {
-    fn make(&self, name: &str) -> Result<String, String> {
-        let files = self.0.files().ok_or_else(|| "the home folder is not up".to_string())?;
-        let safe = folder_name(name);
-        std::fs::create_dir_all(files.places().projects().join(&safe)).map_err(|error| error.to_string())?;
-        Ok(safe)
+    fn make(&self, names: &[String]) -> Result<String, String> {
+        std::fs::create_dir_all(&self.0).map_err(|error| error.to_string())?;
+        for name in names {
+            match std::fs::create_dir(self.0.join(name)) {
+                Ok(()) => return Ok(name.clone()),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error.to_string()),
+            }
+        }
+        Err("every name is taken".into())
     }
-}
 
-/// A name a folder can bear on any disk: no slashes, colons, control characters or leading dots; not empty.
-pub fn folder_name(name: &str) -> String {
-    let cleaned: String =
-        name.chars()
-            .map(|c| {
-                if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
-                    ' '
-                } else {
-                    c
-                }
-            })
+    fn names(&self) -> Vec<String> {
+        let entries = std::fs::read_dir(&self.0).into_iter().flatten().flatten();
+        let mut names: Vec<String> = entries
+            .filter(|entry| entry.path().is_dir())
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
             .collect();
-    let joined = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
-    let trimmed = joined.trim_start_matches('.').trim().chars().take(60).collect::<String>();
-    if trimmed.is_empty() {
-        "Project".into()
-    } else {
-        trimmed
+        names.sort();
+        names
+    }
+
+    fn rename(&self, from: &str, to: &str) -> Result<(), String> {
+        let to = self.0.join(to);
+        // A rename would take the place of an empty folder.
+        if to.symlink_metadata().is_ok() {
+            return Err("the name is taken".into());
+        }
+        std::fs::rename(self.0.join(from), to).map_err(|error| error.to_string())
     }
 }
 
@@ -191,6 +206,21 @@ pub struct LineView {
     /// The request of a phrase or its answer: «Шаги ответа» read its steps, «Все шаги» its course.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub request: Option<String>,
+    /// The task it belongs to (docs/plans/task-threads.md, section 2).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    /// Said inside the task: the chat's own column does not show it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub side: bool,
+    /// The result the words are about.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub about: Option<AboutView>,
+    /// The result this line was kept as («В результаты»).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kept: Option<String>,
+    /// This quick answer may go to the task's agent instead: «Передать агенту».
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub give: bool,
 }
 
 /// What a line carries.
@@ -224,6 +254,41 @@ pub enum LineCard {
         /// then, not «передано» of a work that went (the hand check of 11.12, R3).
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         asked: bool,
+        /// The task's row as it stands now, on the last line of the chat that says a run of it began: the row changes
+        /// in place, whatever is said inside the task (docs/plans/task-threads.md, section 3).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        row: Option<Box<TaskRow>>,
+        /// At a run's end: what it made, as each thing is now.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        results: Vec<ResultView>,
+        /// The path of a screen run, on the line that tells of it first (docs/plans/screen-path.md).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        path: Option<Box<RunPath>>,
+    },
+    /// A run of a task, in the task's own talk (docs/plans/task-threads.md, section 14): its beginning, its question or
+    /// its end.
+    #[serde(rename_all = "camelCase")]
+    Run {
+        work: String,
+        /// Its state when the line was written.
+        then: String,
+        /// The line was its question.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        asked: bool,
+        /// Who leads it, for people.
+        agent: String,
+        /// Where that agent stands, when it is the home's (`Leader::place`).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        place: Option<&'static str>,
+        /// At its end: its whole answer, when the line says less.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        answer: Option<String>,
+        /// At its end: what it made, at the version it left.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        results: Vec<ResultView>,
+        /// As the chat's.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        path: Option<Box<RunPath>>,
     },
     /// A day of the general chat in one line.
     Day { day: String },
@@ -257,6 +322,9 @@ pub enum LineCard {
     /// The sentence that took back a claim of the answer above it (stage 6 of docs/plans/agent-first-decisions.md):
     /// the panel marks it as a correction.
     Correction,
+    /// A task of this chat became a project (docs/plans/projects-board.md, §12): its talk went there, and the line has
+    /// the way to it. None once the project is gone, or for a person who does not see it: the words stay.
+    Promoted { project: String, title: String },
     /// A card under an answer (docs/architecture/cards.md, «The sources and their doors»): Thinking's `show_card`, a
     /// built-in skill's card, an app's card, a tool server's card. Its parts as this client draws them. With `app`, an
     /// app's card (its title now, and whether it stands on the desk); with `from`, the server whose card it is: the
@@ -544,8 +612,21 @@ async fn update(
 
 async fn remove(Uses(chat): Uses<Arc<Chat>>, caller: Caller, Path(id): Path<String>) -> ApiResult<Value> {
     let principal = signed_in(&caller)?;
-    chat.delete_project(&principal, &id)?;
+    chat.delete_project(&principal, &super::origin_of(&caller), &id).await?;
     Ok(ok(json!({ "deleted": true })))
+}
+
+/// What goes with a project.
+async fn holds(
+    Uses(chat): Uses<Arc<Chat>>,
+    Uses(talk): Uses<Arc<TalkLayer>>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> ApiResult<Value> {
+    let thread = [chat.own_project(&signed_in(&caller)?, &id)?.id];
+    let tasks = talk.works().count_tasks(&thread).remove(&thread[0]).unwrap_or_default();
+    let results = talk.results().and_then(|results| results.counts(&thread).remove(&thread[0])).unwrap_or_default();
+    Ok(ok(json!({ "tasks": tasks, "results": results })))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -566,6 +647,7 @@ async fn lines(
     Uses(workshop): Uses<Arc<Workshop>>,
     Uses(stations): Uses<Arc<StationsService>>,
     Uses(skills): Uses<Arc<SkillsService>>,
+    Uses(bus): Uses<Arc<Bus>>,
     caller: Caller,
     headers: HeaderMap,
     Path(id): Path<String>,
@@ -581,139 +663,198 @@ async fn lines(
     };
     let more = found.len() > limit;
     let found: Vec<Message> = found.into_iter().skip(usize::from(more)).collect();
-    let client = Client::from_headers(&headers);
-    let drawn = draw(&chat, &talk, &workshop, &stations, &skills.timers, &principal, &client, &found);
+    let client = Client::of(&headers, &bus);
+    let by = Drawer {
+        chat: &chat,
+        talk: &talk,
+        workshop: &workshop,
+        stations: &stations,
+        timers: &skills.timers,
+        principal: &principal,
+        client: &client,
+    };
+    let mut drawn = by.draw(&found);
+    by.tasks_in(&found, &mut drawn);
     let counted = counts(&chat, &talk, &principal);
     Ok(ok(Page { thread: view_of(&chat, thread, &counted), lines: drawn, more, kept: chat.words_kept() }))
 }
 
-/// The lines as the panel draws them: a work's latest line whole, its earlier ones folded.
-#[allow(clippy::too_many_arguments)]
-fn draw(
-    chat: &Chat,
-    talk: &TalkLayer,
-    workshop: &Workshop,
-    stations: &StationsService,
-    timers: &TimersSkill,
-    principal: &Principal,
-    client: &Client,
-    found: &[Message],
-) -> Vec<LineView> {
-    talk.settle();
-    let asking: Vec<String> = talk.waiting().into_iter().map(|work| work.id).collect();
-    let latest: HashMap<String, i64> = found
-        .iter()
-        .filter(|line| kind_of(line) == Some("work"))
-        .filter_map(|line| work_of_line(line).map(|(work, _)| (work, line.id)))
-        .collect();
-    // A work whose later line is past this page is folded here too.
-    let later = |work: &str, id: i64| -> bool {
-        threads::work_lines(chat.db(), work).map(|lines| lines.iter().any(|line| line.id > id)).unwrap_or(false)
-    };
-    let me = principal.name.clone();
-    let titled = |app: &str| app_title(workshop.host(), app);
-    // What became of the person's words said into a work (docs/plans/continuous-talk-b9.md, step 5), by request.
-    let requests: std::collections::HashSet<String> =
-        found.iter().filter(|line| line.who == Who::Person).filter_map(|line| line.request.clone()).collect();
-    let went = talk.went_of(&requests);
-    found
-        .iter()
-        .map(|line| {
-            let card = match line.card.as_ref().and_then(|card| card.get("kind")).and_then(Value::as_str) {
-                Some("work") => work_of_line(line).map(|(id, started)| {
-                    let work = talk.works().get(&id).filter(|work| started.is_none_or(|at| at == work.started_at));
-                    let folded = work.is_none() || latest.get(&id) != Some(&line.id) || later(&id, line.id);
-                    let then = line
+/// What drawing a chat's lines, or a task's talk (client/tasks.rs), stands on.
+pub(super) struct Drawer<'a> {
+    pub chat: &'a Chat,
+    pub talk: &'a TalkLayer,
+    pub workshop: &'a Workshop,
+    pub stations: &'a StationsService,
+    pub timers: &'a TimersSkill,
+    pub principal: &'a Principal,
+    pub client: &'a Client,
+}
+
+impl Drawer<'_> {
+    /// The lines as the panel draws them: a work's latest line whole, its earlier ones folded.
+    pub fn draw(&self, found: &[Message]) -> Vec<LineView> {
+        let Drawer { chat, talk, workshop, stations, timers, principal, client } = *self;
+        talk.settle();
+        let asking: Vec<String> = talk.waiting().into_iter().map(|work| work.id).collect();
+        let latest: HashMap<String, i64> = found
+            .iter()
+            .filter(|line| kind_of(line) == Some("work"))
+            .filter_map(|line| work_of_line(line).map(|(work, _)| (work, line.id)))
+            .collect();
+        // A work whose later line is past this page is folded here too.
+        let later = |work: &str, id: i64| -> bool {
+            threads::work_lines(chat.db(), work).map(|lines| lines.iter().any(|line| line.id > id)).unwrap_or(false)
+        };
+        let me = principal.name.clone();
+        let titled = |app: &str| app_title(workshop.host(), app);
+        // What became of the person's words said into a work (docs/plans/continuous-talk-b9.md, step 5), by request.
+        let requests: std::collections::HashSet<String> =
+            found.iter().filter(|line| line.who == Who::Person).filter_map(|line| line.request.clone()).collect();
+        let went = talk.went_of(&requests);
+        let answers: Vec<i64> = found.iter().filter(|line| line.who == Who::Character).map(|line| line.id).collect();
+        let mut kept = talk.results().map(|results| results.of_lines(&answers)).unwrap_or_default();
+        let about = |line: &Message| Views::new(talk, talk.results()?, &principal.id).about(line.about.as_ref()?);
+        found
+            .iter()
+            .map(|line| {
+                let card = match line.card.as_ref().and_then(|card| card.get("kind")).and_then(Value::as_str) {
+                    Some("work") => work_of_line(line).map(|(id, started)| {
+                        let work = talk.works().get(&id).filter(|work| started.is_none_or(|at| at == work.started_at));
+                        let folded = work.is_none() || latest.get(&id) != Some(&line.id) || later(&id, line.id);
+                        let then = line
+                            .card
+                            .as_ref()
+                            .and_then(|card| card.get("state"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("working")
+                            .to_string();
+                        let asked =
+                            line.card.as_ref().and_then(|card| card.get("asks")).and_then(Value::as_bool) == Some(true);
+                        let title = work.as_ref().map(|work| talk.works().name_of_task(work)).unwrap_or_default();
+                        let drawn = work.as_ref().filter(|_| !folded).map(|work| {
+                            let handed = talk.handover_of(&work.id).is_some();
+                            card_handed(work, asking.contains(&work.id), talk.work_notes(work), client, handed)
+                        });
+                        let draft = work.as_ref().filter(|_| !folded).and_then(|work| draft_of(workshop, work));
+                        let placed = work.as_ref().filter(|_| !folded).and_then(|work| placed_of(workshop, work));
+                        let sheet = !folded
+                            && work
+                                .as_ref()
+                                .and_then(|work| work.question.as_ref())
+                                .is_some_and(|question| question.sheet.is_some() && question.waits());
+                        let path = crate::talk::path::on_line(talk, chat.db(), line, work.as_ref());
+                        LineCard::Work {
+                            work: id,
+                            title,
+                            then,
+                            folded,
+                            card: drawn.map(Box::new),
+                            draft: draft.map(Box::new),
+                            placed,
+                            sheet,
+                            asked,
+                            row: None,
+                            results: Vec::new(),
+                            path: path.map(Box::new),
+                        }
+                    }),
+                    Some("day") => line
                         .card
                         .as_ref()
-                        .and_then(|card| card.get("state"))
+                        .and_then(|card| card.get("day"))
                         .and_then(Value::as_str)
-                        .unwrap_or("working")
-                        .to_string();
-                    let asked =
-                        line.card.as_ref().and_then(|card| card.get("asks")).and_then(Value::as_bool) == Some(true);
-                    let title = work.as_ref().map(|work| work.title.clone()).unwrap_or_default();
-                    let drawn = work.as_ref().filter(|_| !folded).map(|work| {
-                        let (step, opens) = talk.work_notes(work);
-                        let handed = talk.handover_of(&work.id).is_some();
-                        card_handed(work, asking.contains(&work.id), step, opens, client, handed)
-                    });
-                    let draft = work.as_ref().filter(|_| !folded).and_then(|work| draft_of(workshop, work));
-                    let placed = work.as_ref().filter(|_| !folded).and_then(|work| placed_of(workshop, work));
-                    let sheet = !folded
-                        && work
-                            .as_ref()
-                            .and_then(|work| work.question.as_ref())
-                            .is_some_and(|question| question.sheet.is_some() && question.waits());
-                    LineCard::Work {
-                        work: id,
-                        title,
-                        then,
-                        folded,
-                        card: drawn.map(Box::new),
-                        draft: draft.map(Box::new),
-                        placed,
-                        sheet,
-                        asked,
+                        .map(|day| LineCard::Day { day: day.to_string() }),
+                    Some("key") => line
+                        .card
+                        .as_ref()
+                        .and_then(|card| card.get("title"))
+                        .and_then(Value::as_str)
+                        .map(|title| LineCard::Key { title: title.to_string() }),
+                    Some(crate::talk::offers::KIND) => offers_of(chat, line),
+                    Some(crate::talk::chat::VIEW) => view_of_line(chat, line),
+                    Some(crate::talk::chat::CORRECTION) => Some(LineCard::Correction),
+                    Some(crate::talk::chat::PROMOTED) => line
+                        .card
+                        .as_ref()
+                        .and_then(|card| card.get("thread"))
+                        .and_then(Value::as_str)
+                        .and_then(|id| chat.own_project(principal, id).ok())
+                        .map(|project| LineCard::Promoted { project: project.id, title: project.title }),
+                    Some(crate::talk::chat::TIMER) => timer_of_line(timers, line, client),
+                    Some(crate::talk::sheet::KIND) => sheet_of_line(chat.db(), talk, line),
+                    Some(crate::mcp::thinking_card::RESULT) => {
+                        let on_desk = |app: &str| crate::talk::desks::app_on(chat.db(), &principal.id, app);
+                        result_of(&titled, line, client, &on_desk)
                     }
-                }),
-                Some("day") => line
-                    .card
-                    .as_ref()
-                    .and_then(|card| card.get("day"))
-                    .and_then(Value::as_str)
-                    .map(|day| LineCard::Day { day: day.to_string() }),
-                Some("key") => line
-                    .card
-                    .as_ref()
-                    .and_then(|card| card.get("title"))
-                    .and_then(Value::as_str)
-                    .map(|title| LineCard::Key { title: title.to_string() }),
-                Some(crate::talk::offers::KIND) => offers_of(chat, line),
-                Some(crate::talk::chat::VIEW) => view_of_line(chat, line),
-                Some(crate::talk::chat::CORRECTION) => Some(LineCard::Correction),
-                Some(crate::talk::chat::TIMER) => timer_of_line(timers, line, client),
-                Some(crate::talk::sheet::KIND) => sheet_of_line(chat.db(), talk, line),
-                Some(crate::mcp::thinking_card::RESULT) => {
-                    let on_desk = |app: &str| crate::talk::desks::app_on(chat.db(), &principal.id, app);
-                    result_of(&titled, line, client, &on_desk)
+                    Some("outbox") => outbox_of_line(line),
+                    Some(crate::talk::attach::CARD) => line
+                        .card
+                        .as_ref()
+                        .and_then(|card| card.get("files"))
+                        .and_then(Value::as_array)
+                        .map(|files| LineCard::Files { files: files.clone() }),
+                    _ => None,
+                };
+                let place = (line.channel.as_deref() == Some("speaker"))
+                    .then(|| {
+                        line.device.as_deref().and_then(|device| stations.find(device)).map(|station| station.name)
+                    })
+                    .flatten();
+                let by = line.said_by.clone().filter(|by| line.who == Who::Person && *by != me);
+                let (via, thought, voice) = meta_of(&titled, line);
+                LineView {
+                    id: line.id,
+                    at: line.at,
+                    who: line.who,
+                    text: line.text.clone(),
+                    channel: line.channel.clone(),
+                    place,
+                    by,
+                    card,
+                    via,
+                    thought,
+                    voice,
+                    went: line
+                        .request
+                        .as_ref()
+                        .filter(|_| line.who == Who::Person)
+                        .and_then(|request| went.get(request))
+                        .map(|went| went.as_str()),
+                    request: line.request.clone(),
+                    task: line.task.clone(),
+                    side: line.side,
+                    about: about(line),
+                    kept: kept.remove(&line.id),
+                    give: false,
                 }
-                Some("outbox") => outbox_of_line(line),
-                Some(crate::talk::attach::CARD) => line
-                    .card
-                    .as_ref()
-                    .and_then(|card| card.get("files"))
-                    .and_then(Value::as_array)
-                    .map(|files| LineCard::Files { files: files.clone() }),
-                _ => None,
-            };
-            let place = (line.channel.as_deref() == Some("speaker"))
-                .then(|| line.device.as_deref().and_then(|device| stations.find(device)).map(|station| station.name))
-                .flatten();
-            let by = line.said_by.clone().filter(|by| line.who == Who::Person && *by != me);
-            let (via, thought, voice) = meta_of(&titled, line);
-            LineView {
-                id: line.id,
-                at: line.at,
-                who: line.who,
-                text: line.text.clone(),
-                channel: line.channel.clone(),
-                place,
-                by,
-                card,
-                via,
-                thought,
-                voice,
-                went: line
-                    .request
-                    .as_ref()
-                    .filter(|_| line.who == Who::Person)
-                    .and_then(|request| went.get(request))
-                    .map(|went| went.as_str()),
-                request: line.request.clone(),
+            })
+            .collect()
+    }
+
+    /// The tasks among a chat's lines (docs/plans/task-threads.md, section 3): the row on the line that holds it, and
+    /// at a run's end what it made, as each thing is now.
+    fn tasks_in(&self, found: &[Message], drawn: &mut [LineView]) {
+        let Some(mut tasks) = Tasks::new(self.talk, self.principal) else { return };
+        let ended: Vec<String> = drawn.iter().filter_map(|line| run_ended(line).map(str::to_string)).collect();
+        let mut made = tasks.made_by(&ended, true);
+        for (line, view) in found.iter().zip(drawn) {
+            let over = run_ended(view).is_some();
+            let Some(LineCard::Work { work, asked, row, results, .. }) = view.card.as_mut() else { continue };
+            if over {
+                *results = made.remove(work.as_str()).unwrap_or_default();
+            } else if let Some(task) = line.task.as_deref().filter(|_| !*asked) {
+                let holds = threads::row_line(self.chat.db(), task).ok().flatten() == Some(line.id);
+                *row = holds.then(|| tasks.of(task)).flatten().map(Box::new);
             }
-        })
-        .collect()
+        }
+    }
+}
+
+/// The run whose end a line says; none: the line is no work's, or the run went on after it.
+pub(super) fn run_ended(line: &LineView) -> Option<&str> {
+    let Some(LineCard::Work { work, then, asked: false, .. }) = &line.card else { return None };
+    let state = WorkState::parse(then)?;
+    (!state.going() && !state.queued() && !state.paused()).then_some(work)
 }
 
 /// An app's name for people, in the reader's language; none when it is not installed.
@@ -723,26 +864,30 @@ fn app_title(plugins: &PluginHost, app: &str) -> Option<String> {
 }
 
 /// What a line keeps of how it came and who thought it (docs/plans/landing-chat-tasks.md, §1): a person's `via`, the
-/// character's `thought`, an app's id turned into its title now, and what the voice said of the answer. A line with
-/// none has none of them.
+/// character's `thought`, an app's id turned into its title now and a skill's name into the reader's language, and what
+/// the voice said of the answer. A line with none has none of them.
 fn meta_of(titled: &dyn Fn(&str) -> Option<String>, line: &Message) -> (Option<String>, Option<Value>, Option<String>) {
     let Some(meta) = line.meta.as_ref() else { return (None, None, None) };
     let via = meta.get("via").and_then(Value::as_str).filter(|_| line.who == Who::Person).map(str::to_string);
     let character = line.who == Who::Character;
     let voice = meta.get("voice").and_then(Value::as_str).filter(|_| character).map(str::to_string);
-    let thought = meta.get("by").filter(|_| character).map(|_| {
-        let mut thought = meta.clone();
-        if let Some(fields) = thought.as_object_mut() {
-            fields.remove("voice");
-        }
-        if thought.get("kind").and_then(Value::as_str) == Some("app") {
-            let app = thought.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
-            if let Some(title) = titled(&app) {
-                thought["name"] = Value::String(title);
+    let mut thought = meta.get("by").filter(|_| character).map(|_| meta.clone());
+    if let Some(fields) = thought.as_mut().and_then(Value::as_object_mut) {
+        fields.remove("voice");
+        let text = |field: &str| fields.get(field).and_then(Value::as_str).unwrap_or_default().to_string();
+        let name = text("name");
+        match text("kind").as_str() {
+            "app" => {
+                fields.insert("name".into(), Value::String(titled(&name).unwrap_or(name)));
             }
+            // An older line named the talk's own rule: nobody thought that answer.
+            "skill" if names_a_rule(&name) => return (via, None, voice),
+            "skill" => {
+                fields.insert("name".into(), Value::String(crate::locale::text::translate_str(&name)));
+            }
+            _ => {}
         }
-        thought
-    });
+    }
     (via, thought, voice)
 }
 
@@ -785,7 +930,7 @@ fn result_of(
     let on_desk = app.as_deref().map(on_desk);
     Some(LineCard::Result {
         title: text("title"),
-        parts: super::drawn_for(parts, client),
+        parts: super::drawn_of(parts, client, app.as_deref()),
         text: text("text"),
         app,
         app_title,
@@ -886,7 +1031,7 @@ fn kind_of(line: &Message) -> Option<&str> {
 
 /// A sheet's line (docs/plans/landing-chat-tasks.md §6, §7): as the hub wrote it, its state and outcome as they came.
 /// A sheet still waiting whose work is no longer going had no answer. It folds when a later line of its work comes
-/// (the work's own, or another sheet), or the work is gone.
+/// (the work's own, or another sheet), or the work is gone; never while its question waits.
 fn sheet_of_line(db: &crate::storage::Db, talk: &crate::talk::TalkLayer, line: &Message) -> Option<LineCard> {
     use crate::talk::sheet::{self, state, Word};
     let card = line.card.as_ref()?;
@@ -921,11 +1066,12 @@ fn sheet_of_line(db: &crate::storage::Db, talk: &crate::talk::TalkLayer, line: &
     let later = |lines: rusqlite::Result<Vec<Message>>| {
         lines.map(|lines| lines.iter().any(|later| later.id > line.id)).unwrap_or(false)
     };
-    let folded = (going.is_none() && !opens)
-        || later(crate::talk::threads::work_lines(db, &work))
-        || later(crate::talk::threads::sheet_lines(db, &work));
+    let asks = asked.is_some() && kept_state == state::WAITING;
+    let folded = !asks
+        && ((going.is_none() && !opens)
+            || later(crate::talk::threads::work_lines(db, &work))
+            || later(crate::talk::threads::sheet_lines(db, &work)));
     let later = later_offered && kept_state == state::WAITING;
-    let asks = asked.is_some() && kept_state == state::WAITING && !folded;
     Some(LineCard::Sheet {
         ask,
         work,
@@ -957,7 +1103,7 @@ fn thing_of(work: &Work) -> Option<&str> {
 }
 
 /// The workshop's draft a work makes, as the chat draws it.
-fn draft_of(workshop: &Workshop, work: &Work) -> Option<DraftCard> {
+pub(super) fn draft_of(workshop: &Workshop, work: &Work) -> Option<DraftCard> {
     let id = thing_of(work)?;
     let draft = workshop.draft(id).ok()?;
     let stage = serde_json::to_value(draft.meta.stage).ok().and_then(|stage| stage.as_str().map(str::to_string))?;
@@ -990,7 +1136,7 @@ fn fields_of(id: &str, needs: &[crate::plugins::workshop::meta::Need]) -> Vec<Fi
 }
 
 /// Where a workshop work's thing is now: on the desk, only a draft, or gone. None for another executor's work.
-fn placed_of(workshop: &Workshop, work: &Work) -> Option<&'static str> {
+pub(super) fn placed_of(workshop: &Workshop, work: &Work) -> Option<&'static str> {
     let id = thing_of(work)?;
     let installed = workshop.host().installed(id);
     // An app put in that is off is not on the desk: the card says so (the hand check of 13.12).
@@ -1009,9 +1155,20 @@ fn placed_of(workshop: &Workshop, work: &Work) -> Option<&'static str> {
     })
 }
 
+/// What a screen shows now: a project (`thread`), or a task (`task`) wherever it is open, or a regular task (`timer`) on
+/// its page; none — nothing. A phone says it of its own screen, for the talk through it.
 async fn focus(Uses(chat): Uses<Arc<Chat>>, caller: Caller, Body(body): Body<Value>) -> ApiResult<Value> {
     let principal = signed_in(&caller)?;
-    chat.set_focus(&principal, body.get("thread").and_then(Value::as_str))?;
+    let named = |key: &str| body.get(key).and_then(Value::as_str).filter(|id| !id.is_empty()).map(str::to_string);
+    let shown = crate::talk::place::Place {
+        thread: named("thread"),
+        task: named("task"),
+        about: body.get("about").and_then(|about| serde_json::from_value(about.clone()).ok()),
+        timed: named("timer"),
+        ..Default::default()
+    };
+    let device = caller.phone_device().unwrap_or_else(|| crate::talk::COMPUTER.to_string());
+    chat.set_focus(&principal, &device, shown)?;
     Ok(ok(json!({ "ok": true })))
 }
 
@@ -1163,12 +1320,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_folder_name_fits_any_disk() {
-        assert_eq!(folder_name("Переезд"), "Переезд");
-        assert_eq!(folder_name("  ../Ремонт: кухня/ванная  "), "Ремонт кухня ванная");
-        assert_eq!(folder_name("..."), "Project");
-        assert_eq!(folder_name("a\u{0}b"), "a b");
-        assert_eq!(folder_name(&"я".repeat(90)).chars().count(), 60);
+    fn a_projects_folder_is_never_one_that_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let folders = HomeProjects(dir.path().join("Projects"));
+        let names = ["trip_a1b2c3".to_string(), "trip_a1b2c3d4e5f6".to_string()];
+        assert!(folders.names().is_empty());
+        assert_eq!(folders.make(&names).unwrap(), names[0]);
+        assert_eq!(folders.make(&names).unwrap(), names[1]);
+        assert!(folders.make(&names).is_err() && folders.rename(&names[0], &names[1]).is_err());
+        folders.rename(&names[0], "trip").unwrap();
+        assert_eq!(folders.names(), ["trip", names[1].as_str()]);
     }
 
     /// Stage 6 of docs/plans/agent-first-decisions.md: the sentence that took back a claim is marked for the panel.
@@ -1230,6 +1391,9 @@ mod tests {
             request: Some("r-1".into()),
             episode_id: None,
             meta,
+            task: None,
+            side: false,
+            about: None,
         }
     }
 
@@ -1238,7 +1402,7 @@ mod tests {
     #[test]
     fn a_result_line_is_drawn_with_its_parts() {
         let plugins = |_: &str| -> Option<String> { None };
-        let panel = Client { name: "panel".into(), parts: None };
+        let panel = Client { name: "panel".into(), parts: None, pictures: None };
         let parts = json!({ "big": "92,40 ₽", "delta": { "text": "+2%", "tone": "up" } });
         let card = json!({ "kind": "result", "title": "Курс", "parts": parts, "text": "Курс вырос." });
         let line = line_with(Who::Character, Some(card), None);
@@ -1251,7 +1415,7 @@ mod tests {
         let empty = json!({ "kind": "result", "parts": {} });
         assert!(result_of(&plugins, &line_with(Who::Character, Some(empty), None), &panel, &|_| false).is_none());
         // Another client gets a part it does not draw as a caption.
-        let phone = Client { name: "ios".into(), parts: Some(vec!["cap".into(), "buttons".into()]) };
+        let phone = Client { name: "ios".into(), parts: Some(vec!["cap".into(), "buttons".into()]), pictures: None };
         let card = json!({ "kind": "result", "parts": parts });
         let drawn =
             serde_json::to_value(result_of(&plugins, &line_with(Who::Character, Some(card), None), &phone, &|_| false))
@@ -1272,7 +1436,7 @@ mod tests {
         intent.params.insert("name".into(), json!("чай"));
         let context = ExecutionContext::new(crate::talk::COMPUTER, chrono::Utc::now());
         let card = timers.execute(&intent, &context).await.unwrap().card.unwrap();
-        let panel = Client { name: "panel".into(), parts: None };
+        let panel = Client { name: "panel".into(), parts: None, pictures: None };
         let drawn =
             serde_json::to_value(timer_of_line(&timers, &line_with(Who::Character, Some(card.clone()), None), &panel))
                 .unwrap();
@@ -1337,6 +1501,9 @@ mod tests {
             request: None,
             episode_id: None,
             meta: None,
+            task: None,
+            side: false,
+            about: None,
         };
         let drawn = |chat: &Chat| serde_json::to_value(view_of_line(chat, &line)).unwrap();
         assert_eq!(drawn(&chat), gone);
@@ -1361,6 +1528,9 @@ mod tests {
             request: None,
             episode_id: None,
             meta: None,
+            task: None,
+            side: false,
+            about: None,
         };
         let asked = line(json!({ "kind": "outbox", "id": "o1", "source": "dispatch", "card": { "ask": "dispatch" } }));
         assert_eq!(

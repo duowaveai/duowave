@@ -30,11 +30,14 @@ const RIGHTS = new Set(['listen:device/midi']);
 /** Что приложение может приносить в манифесте: окошко пульта и входы снаружи (их витрина просто не зовёт). */
 const CONTRIBUTES = new Set(['panel', 'intents', 'tools']);
 
-/** Что в `contributes.panel` витрина рисует: окошко (разделы и вклады в слоты) и функции, которые оно зовёт. */
-const PANEL = new Set(['sections', 'slots', 'calls']);
+/**
+ * Что в `contributes.panel` витрина рисует: окошко (разделы и вклады в слоты) и функции, которые оно зовёт. `menu` — о
+ * месте в меню пульта: здесь от него только своя высота страницы (`fill`).
+ */
+const PANEL = new Set(['sections', 'slots', 'calls', 'menu']);
 
 /** Чем бэкенд может пользоваться у `host`: хранилище, настройки, язык, журнал, кто он. */
-const HOST = new Set(['kv', 'settings', 'i18n', 'log', 'plugin', 'api']);
+const HOST = new Set(['kv', 'badge', 'settings', 'i18n', 'log', 'plugin', 'api']);
 
 /** Детали SDK пульта, которые веб-хозяин даёт по-настоящему. Остальное — шлюза: папки, медиа, «Поделиться», задачи. */
 export const WEB_SDK = new Set([
@@ -65,6 +68,8 @@ export const WEB_SDK = new Set([
     'useLocale',
     'useT',
     'useTileBox',
+    'openPlaces',
+    'useWord',
     't',
     'pick',
 ]);

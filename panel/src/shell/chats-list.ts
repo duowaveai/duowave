@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from 'preact/hooks';
 
+import type { Edge } from './edge';
 import { remember, useRecalled } from './memory';
 
 const PINNED = 'chats-pinned';
@@ -43,48 +44,5 @@ export function useChatsList(): { open: boolean; pinned: boolean } {
     return { open, pinned: useRecalled<boolean>(PINNED) === true };
 }
 
-const WIDTH = 'chats-width';
-/** The list's width: the person drags its edge between these, and it is remembered (owner 18.12). */
-export const SIDE_MIN = 220;
-export const SIDE_MAX = 420;
-const SIDE_FIRST = 272;
-
-const fit = (width: number): number => Math.round(Math.min(SIDE_MAX, Math.max(SIDE_MIN, width)));
-
-/** The list's width as remembered. */
-export function useSideWidth(): number {
-    const kept = useRecalled<number>(WIDTH);
-    return typeof kept === 'number' ? fit(kept) : SIDE_FIRST;
-}
-
-/**
- * A drag on the list's edge: the width follows the pointer at once through `--k-side-w` on the page, and is remembered
- * when the pointer lets go.
- */
-export function dragSideWidth(start: PointerEvent, from: number): void {
-    const grip = start.currentTarget as HTMLElement | null;
-    grip?.setPointerCapture?.(start.pointerId);
-    const root = document.documentElement;
-    let width = from;
-    const move = (event: PointerEvent) => {
-        width = fit(from + event.clientX - start.clientX);
-        root.style.setProperty('--k-side-w', `${width}px`);
-    };
-    const up = () => {
-        window.removeEventListener('pointermove', move);
-        window.removeEventListener('pointerup', up);
-        window.removeEventListener('pointercancel', up);
-        root.classList.remove('k-side-dragging');
-        remember(WIDTH, width);
-    };
-    root.classList.add('k-side-dragging');
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
-    start.preventDefault();
-}
-
-/** A key on the edge moves the width by 16 points: the edge works without a pointer too. */
-export function stepSideWidth(from: number, by: number): void {
-    remember(WIDTH, fit(from + by));
-}
+/** The list's edge: the person drags its width, and it is remembered (owner 18.12). */
+export const LIST_EDGE: Edge = { key: 'chats-width', style: '--k-side-w', min: 220, max: 420, side: 'left' };

@@ -52,30 +52,55 @@ const PENDING_MS: u64 = 60_000;
 /// The skills' own dialogs going on, by device (a game's next move, «На сколько?» of a timer): the next phrase there
 /// goes on with the same skill while it lasts, as the station's session keeps it from `follow` today.
 #[derive(Default)]
-pub struct Dialogs(Mutex<HashMap<String, (CapabilityName, u64)>>);
+pub struct Dialogs(Mutex<HashMap<String, Going>>);
+
+struct Going {
+    capability: CapabilityName,
+    until: u64,
+    /// An app's question by its tool (`Asks`): only a yes or a no is its answer. The words that are a yes to it.
+    asked: Option<Vec<String>>,
+}
 
 impl Dialogs {
+    fn going(&self) -> std::sync::MutexGuard<'_, HashMap<String, Going>> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     /// A skill's outcome: its dialog goes on for `ttl_ms`; none (an empty capability, 0) — what went on is over.
     pub fn follow(&self, device: &str, capability: &str, ttl_ms: u64) {
-        let mut dialogs = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut going = self.going();
         match crate::skills::capabilities::is_capability(capability).filter(|_| ttl_ms > 0) {
             Some(capability) => {
-                dialogs.insert(device.to_string(), (capability, crate::utils::time::now_ms() + ttl_ms));
+                let until = crate::utils::time::now_ms() + ttl_ms;
+                going.insert(device.to_string(), Going { capability, until, asked: None });
             }
             None => {
-                dialogs.remove(device);
+                going.remove(device);
             }
         }
+    }
+
+    /// An app asked the person on the device by its tool.
+    pub fn asks(&self, device: &str, asks: &crate::dialog::connectors::Asks) {
+        let until = crate::utils::time::now_ms() + asks.ttl_ms;
+        let asked = Some(asks.yes.clone());
+        self.going().insert(device.to_string(), Going { capability: asks.capability, until, asked });
+    }
+
+    /// The words that are a yes to the question an app asked on the device by its tool, while it waits. None: no app
+    /// waits there for a yes.
+    pub fn asked(&self, device: &str) -> Option<Vec<String>> {
+        let now = crate::utils::time::now_ms();
+        self.going().get(device).filter(|going| going.until > now).and_then(|going| going.asked.clone())
     }
 
     /// The dialog going on on the device, as the router of the skills reads it.
     pub fn of(&self, device: &str) -> Option<Continuation> {
         let now = crate::utils::time::now_ms();
-        let dialogs = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        dialogs.get(device).filter(|(_, until)| *until > now).map(|(capability, until)| Continuation {
-            capability: *capability,
+        self.going().get(device).filter(|going| going.until > now).map(|going| Continuation {
+            capability: going.capability,
             executor: RouteStep::Own,
-            until: *until,
+            until: going.until,
         })
     }
 }
@@ -492,6 +517,7 @@ pub fn context_on(
         cancel: cancel.clone(),
         speaker: Some(principal.clone()),
         language: crate::talk::thinking::language_of(phrase),
+        aloud: phrase.budget.voice,
         ..crate::skills::skill::ExecutionContext::new(device, chrono::Utc::now())
     }
 }
@@ -563,6 +589,27 @@ pub fn ringing_stop(ctx: &Ctx<'_>) -> Option<Quick> {
     })
 }
 
+/// What the phrase is to the question an app asked on its device by its tool: `yes` or `no`. None — neither.
+pub fn reply_to_app(ctx: &Ctx<'_>, yes: &[String]) -> Option<&'static str> {
+    let said = super::words::plain(&ctx.turn.text);
+    if yes.iter().map(|word| super::words::plain(word)).any(|word| !word.is_empty() && said == word) {
+        return Some("yes");
+    }
+    match (ctx.sense)(crate::sense::Kind::Answer, &ctx.turn.text, super::sense::yes_no()).pick.as_deref() {
+        Some("yes") => Some("yes"),
+        Some("no") => Some("no"),
+        _ => None,
+    }
+}
+
+/// The app's turn with the person's answer to its question, on any device, whatever steps it runs: the dialog the
+/// router of the skills reads, with the answer as it was understood (`reply`).
+pub fn answer_to_app(ctx: &Ctx<'_>, reply: &str) -> Option<Quick> {
+    let Decision::Intent { mut intent, resolution: Resolution::Own(skill), .. } = decided(ctx) else { return None };
+    intent.params.insert("reply".into(), Value::String(reply.to_string()));
+    Some(Quick { skill, intent, device: ctx.phrase.place.device.clone() })
+}
+
 /// The question a station's own listening opens (a game's next move): the talk layer's name for it.
 pub const STATION_LISTENS: &str = crate::talk::thinking::STATION_LISTENS;
 
@@ -622,9 +669,11 @@ pub async fn skill_turn(
     use crate::core::requests::RequestStatus;
     use crate::door::{Expects, Failure, Outcome};
     use futures::StreamExt;
-    // Every turn is a request of the journal: this one our skill answers, by the quick rule.
+    // Every turn is a request of the journal: this one our skill answers, by the quick rule. Its step is named as the
+    // station's own is, by the skill: the chat shows that name under the answer.
     let origin = turn.origin.clone().of(principal);
-    let trip = crate::talk::journal(parts, turn, &origin, quick.intent.capability.as_str(), "quick");
+    let skill = quick.intent.capability.info();
+    let trip = crate::talk::journal(parts, turn, &origin, skill.name.as_str(), skill.title);
     out.begun(&trip.id(), "home");
     let context = context_on(parts, &quick.device, phrase, principal, cancel);
     let pack = crate::talk::pack::of(context.language.as_str());
@@ -633,7 +682,7 @@ pub async fn skill_turn(
         Err(error) => {
             out.say(pack.failed);
             let message = format!("{error:#}");
-            trip.finish_unclaimed(RequestStatus::Failed, Some(&message));
+            crate::talk::broke_off(&trip, pack, "", None, &message);
             out.end(Outcome::Failed, Some(Failure::Error), Some(message.clone()));
             return super::out::Ended {
                 outcome: Outcome::Failed,
@@ -656,6 +705,7 @@ pub async fn skill_turn(
         on_spoken,
         to_yandex,
         card,
+        private,
     } = outcome;
     crate::skills::skill::show_card(&quick.device, card);
     // Nothing of ours after all: the device's assistant takes it where it can; where it cannot, our words are said.
@@ -685,7 +735,7 @@ pub async fn skill_turn(
         .unwrap_or_default();
     leaves.dialogs.follow(&phrase.place.device, &capability, ttl_ms);
     out.send(What::Follow { capability, ttl_ms });
-    let key = super::turn::history_key(phrase, principal);
+    let key = parts.talk.key_of(turn, principal);
     if let Some(mut phrases) = phrases {
         while let Some(Ok(text)) = phrases.next().await {
             out.say(&text);
@@ -708,7 +758,13 @@ pub async fn skill_turn(
             out.say(&text);
         }
     } else if let Some(speech) = speech.filter(|speech| !speech.is_empty()) {
-        let remembered = kept.as_deref().unwrap_or(&speech);
+        // Private words are for whoever asked: heard, or read on the screen the phrase was typed on while it is open.
+        if let Some(private) = &private {
+            trip.private(&private.instead);
+            out.private(private, !phrase.budget.voice);
+        }
+        let line = private.as_ref().map(|private| private.instead.as_str());
+        let remembered = line.or(kept.as_deref()).unwrap_or(&speech);
         parts.dialog.remember(&key, &phrase.text, remembered, crate::dialog::AnsweredBy::Skill, done.as_deref());
         for text in crate::dialog::split_phrases(&speech) {
             out.say(&text);

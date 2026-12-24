@@ -1,5 +1,8 @@
 {
   "apps_host_api": "Host-API der Apps — nur von diesem Computer",
+  "app_is_not_personal": "Wer im Zuhause wohnt, erfährt nur eine App, in der jede Person ihr Eigenes hat: personal in ihrem Manifest.",
+  "private_needs_home_voice": "Privates liest nur die Stimme des Zuhauses vor, und sie ist gerade nicht bereit.",
+  "private_not_aloud": "Die Antwort ist privat und kann nur angehört werden, und Sprachantworten sind gerade ausgeschaltet.",
   "no_such_app": "keine solche App: der Token ist falsch",
   "value_is_json": "der Wert ist JSON",
   "task_title_started": "Aufgabe „{title}“ gestartet",
@@ -1041,5 +1044,6 @@
   "linux_firewall_none": "Keine Firewall schützt diesen Computer, es gibt nichts zu öffnen.",
   "linux_firewall_declined": "Das Passwortfenster wurde geschlossen. Die Firewall ist unverändert.",
   "linux_firewall_failed": "Die Firewall hat die Regel nicht übernommen: {said}",
-  "linux_firewall_no_pkexec": "Das Passwortfenster (pkexec) hat sich nicht geöffnet: {error}"
+  "linux_firewall_no_pkexec": "Das Passwortfenster (pkexec) hat sich nicht geöffnet: {error}",
+  "window_not_again": "Dieses Fenster lässt sich nicht aktualisieren: Sein Werkzeug ist ausgeschaltet, kostet Geld oder ändert Daten."
 }

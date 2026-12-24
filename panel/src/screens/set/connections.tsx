@@ -1,8 +1,8 @@
 // «Подключения» (docs/plans/one-interface.md, stage 7; board `SetConnections`): services, MCP servers, AI tools and
 // agents in one list, joined here from four routes of the gateway (`/api/v1/connectors`, `/api/v1/mcp`,
 // `/api/v1/harnesses`, `/api/v1/agent-links`) and the systems of works (one-interface-later.md, item 12). «Подключено ·
-// Доступно» choose the half, the search narrows it. Each row opens the thing's window (screens/connectors.tsx,
-// screens/mcp.tsx); `#/settings/connections/<id>` opens it by address. The list shows what the gateway returns:
+// Доступно» choose the half, the search narrows it. Each row opens the thing's window (screens/connectors.tsx) or a
+// service's page (apppage/connection.tsx); `#/settings/connections/<id>` opens it by address. The list shows what the gateway returns:
 // nothing is added by name here (item 10).
 
 import { useEffect, useState } from 'preact/hooks';
@@ -21,6 +21,7 @@ import {
     can,
     problemOf,
 } from '../../api';
+import { ConnectionPage } from '../../apppage/connection';
 import { tr } from '../../i18n';
 import { KPlus } from '../../kit/icons';
 import { Button, Empty, Note, Row, SearchField, Section, Segments, SkeletonRows, State, Tile, type Tone } from '../../kit/parts';
@@ -29,7 +30,6 @@ import { usePanel } from '../../shell/context';
 import { openCube } from '../../shell/cube';
 import { onComputer } from '../../voice-input';
 import { AgentConnectSheet, ownAgentLine, useAgentLinks, useOwnAgent } from '../agent-connect';
-import { ConnectionCard } from '../connection-card';
 import {
     AgentLinkWindow,
     ConnectionTile,
@@ -43,7 +43,8 @@ import {
     connectorState,
     harnessLine,
 } from '../connectors';
-import { AddMcpWindows, McpServerWindow, McpWindowsRow, RegistrySearch, cardFrom, mcpState, serverFrom, serverLine, withFrom } from '../mcp';
+import { AddMcpWindows, McpWindowsRow, RegistrySearch, serverLine } from '../mcp';
+import { cardFrom, mcpState, serverFrom, withFrom } from '../mcp-parts';
 import { connectedApart, offWeb } from '../own-agent-model';
 import { useHarnesses, useWorkSystems } from '../work-folders';
 import { SetPage } from './page';
@@ -195,17 +196,14 @@ function join({ connectors, mcp, harnesses, links, own, systems }: Sources): Ite
 /** The cube's item that names a connection (`#/cube/mine/connection:<key>`). */
 export const LINKED = 'connection:';
 
-/** A connected MCP server opens its card first; anything else its window. */
-const cardOr = (key: string): string => (key.startsWith('mcp:') ? `card:${key}` : key);
-
 /** Words for the search: lower case, «ё» as «е». */
 const plain = (text: string): string => text.toLocaleLowerCase().replace(/ё/g, 'е');
 
 /**
  * The list of «Подключения» with its windows: the former «Приложения» of a Turbo's panel, and (`mine`) the group
  * «Подключения» of «Мои» (docs/plans/simpler-hub.md, decision 10): only what is connected, and «Добавить подключение»
- * to the catalog's shelf. A connected MCP server opens its card (screens/connection-card.tsx), the card «Подробнее» its
- * window. `#/cube/mine/connection:<key>` opens one by address.
+ * to the catalog's shelf. A connected MCP server opens the service's page (docs/plans/app-windows.md), its tools and keys
+ * are one press further. `#/cube/mine/connection:<key>` opens one by address.
  */
 export function ConnectionsList({ mine = false, agents: onlyAgents = false }: { mine?: boolean; agents?: boolean } = {}) {
     const t = tr.setAgent;
@@ -269,13 +267,13 @@ export function ConnectionsList({ mine = false, agents: onlyAgents = false }: { 
         const asked = panel.openConnector;
         // «Агенты» of «Дом» stand beside the cube's «Подключения»: the cube's list answers a link.
         if (!asked || onlyAgents) return;
-        if (mayManage || asked.startsWith('mcp:')) setOpen(cardOr(asked));
+        if (mayManage || asked.startsWith('mcp:')) setOpen(asked);
         panel.connectorOpened();
     }, [panel.openConnector]);
     // In «Мои» the cube's address names it: `#/cube/mine/connection:<key>` (shell/links.ts leads the old one here).
     const linkedItem = mine && !onlyAgents && panel.link.section === 'cube' && panel.link.item?.startsWith(LINKED) ? panel.link.item.slice(LINKED.length) : null;
     useEffect(() => {
-        if (linkedItem && (mayManage || linkedItem.startsWith('mcp:'))) setOpen(cardOr(linkedItem));
+        if (linkedItem && (mayManage || linkedItem.startsWith('mcp:'))) setOpen(linkedItem);
     }, [linkedItem]);
 
     const items = join({ connectors, mcp, harnesses: tools.harnesses, links: agents.links, own: own.status, systems: systems.systems });
@@ -326,7 +324,7 @@ export function ConnectionsList({ mine = false, agents: onlyAgents = false }: { 
                     title={item.title}
                     sub={withFrom(item.sub, item.from)}
                     value={item.state && <State tone={item.state.tone}>{item.state.word}</State>}
-                    onClick={item.opens ? () => setOpen(cardOr(item.key)) : undefined}
+                    onClick={item.opens ? () => setOpen(item.key) : undefined}
                 />
             );
         const dark = item.opens && !item.soon && firstConnect;
@@ -580,14 +578,10 @@ function Windows({
 }) {
     const panel = usePanel();
     const close = () => onOpen(null);
-    // `add-mcp` and `connect-agent` add a thing; `<kind>:<id>` is a thing of a kind; a plain id is a connector's;
-    // `card:mcp:<id>` is a server's card (screens/connection-card.tsx), its «Подробнее» the window.
-    const card = !!open?.startsWith('card:mcp:');
+    // `add-mcp` and `connect-agent` add a thing; `<kind>:<id>` is a thing of a kind; a plain id is a connector's.
     const [kind, id] = !open
         ? [null, '']
-        : card
-          ? ['mcp', open.slice('card:mcp:'.length)]
-          : open === 'add-mcp' || open === 'connect-agent'
+        : open === 'add-mcp' || open === 'connect-agent'
           ? [open, '']
           : open.includes(':')
             ? [open.slice(0, open.indexOf(':')), open.slice(open.indexOf(':') + 1)]
@@ -609,34 +603,25 @@ function Windows({
         if (gone) onOpen(null);
     }, [gone]);
     if (!open || gone) return null;
-    if (card && server)
-        return (
-            <ConnectionCard
-                server={server}
-                card={server.card ?? (server.preset ? mcp?.presets.find((entry) => entry.id === server.preset) : undefined)}
-                onMore={() => onOpen(`mcp:${server.id}`)}
-                onClose={close}
-                onChanged={onServer}
-            />
-        );
     if (open === 'connect-agent') return <AgentConnectSheet onClose={close} onConnected={onChanged} />;
-    if (open === 'add-mcp') return mcp ? <AddMcpWindows presets={mcp.presets} callback={mcp.callback} onClose={close} onAdded={onAdded} /> : null;
+    if (open === 'add-mcp') return mcp ? <AddMcpWindows presets={mcp.presets} callback={mcp.callback} onClose={close} onAdded={onAdded} onChanged={onChanged} /> : null;
     if (kind === 'connector') {
         const item = items.find((entry) => entry.key === id);
         const view = connectors?.find((entry) => entry.manifest.id === id);
         return <ConnectorWindow id={id} title={item?.title} brand={item?.brand} cloud={view?.manifest.cloud} onClose={close} onChanged={onChanged} />;
     }
-    if (server)
+    if (server || preset)
         return (
-            <McpServerWindow
+            <ConnectionPage
+                key={open}
                 server={server}
-                card={server.card ?? (server.preset ? mcp?.presets.find((entry) => entry.id === server.preset) : undefined)}
-                callback={mcp?.callback ?? ''}
+                card={preset ?? server?.card ?? (server?.preset ? mcp?.presets.find((entry) => entry.id === server.preset) : undefined)}
+                callback={mcp?.callback}
                 onClose={close}
+                onAdded={onChanged}
                 onChanged={onServer}
             />
         );
-    if (preset) return <AddMcpWindows presets={mcp?.presets ?? []} callback={mcp?.callback ?? ''} start={preset} onClose={close} onAdded={onAdded} />;
     if (harness)
         return (
             <HarnessWindow

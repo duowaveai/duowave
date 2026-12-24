@@ -306,8 +306,9 @@ impl Computer {
     }
 }
 
-/// A computer's voice as an app sees it: its id, its licence, and whether a video with it may be published.
-pub fn computer_card(model: &str, voice: &str) -> Value {
+/// A computer's voice as an app sees it: its id, its licence, whether a video with it may be published, and the language
+/// it speaks (`lang`), when that is known.
+pub fn computer_card(model: &str, voice: &str, language: Option<&str>) -> Value {
     let (license, publish) = match (model, voice) {
         ("piper", "denis" | "dmitri") => ("CC0", true),
         ("piper", "ruslan") => ("CC BY-NC-SA 4.0", false),
@@ -315,7 +316,7 @@ pub fn computer_card(model: &str, voice: &str) -> Value {
         _ => ("", false),
     };
     let license = if license.is_empty() { crate::tr!(services::licence_not_found) } else { license.to_string() };
-    json!({
+    let mut card = json!({
         "id": format!("{model}/{voice}"),
         "title": voice,
         "provider": COMPUTER,
@@ -325,7 +326,11 @@ pub fn computer_card(model: &str, voice: &str) -> Value {
         "publish": publish,
         "cloud": false,
         "paid": false,
-    })
+    });
+    if let Some(language) = language {
+        card["lang"] = json!(language);
+    }
+    card
 }
 
 /// No voice server at all: an app goes on without a voice (the feed's silent draft knows these words).
@@ -362,10 +367,7 @@ impl VoiceProvider for Computer {
                 .computer_voices()
                 .await
                 .map_err(|error| crate::tr!(services::voice_server_error, error = error))?;
-            Ok(voices
-                .iter()
-                .flat_map(|(model, voices)| voices.iter().map(move |voice| computer_card(model, voice)))
-                .collect())
+            Ok(voices.iter().map(|one| computer_card(&one.model, &one.voice, one.language.as_deref())).collect())
         })
     }
 

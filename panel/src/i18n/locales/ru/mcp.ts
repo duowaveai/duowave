@@ -27,8 +27,6 @@ export default {
     connecting: 'Подключаю',
     connect: 'Подключить',
 
-    aboutProgramMac: 'Программа на этом Mac',
-    aboutServerInternet: 'Сервер в интернете',
     aboutServerAddress: 'Сервер по адресу',
     aboutBuiltIn: 'Работает внутри DuoWave',
     haAddress: 'Адрес Home Assistant',
@@ -41,7 +39,6 @@ export default {
     secretsNote: 'Ключи хранятся зашифрованными. Инструменты, которые меняют данные, включаете вы сами.',
     // «Свой ключ» (docs/plans/connections.md, §1 «Sign-in»): приложение человека в его аккаунте сервиса.
     ownKey: 'Свой ключ',
-    ownKeyClose: 'Без своего ключа',
     ownKeyOnly: 'Этот сервис пускает только зарегистрированные приложения.',
     ownKeyAbout: 'Создайте приложение в своём аккаунте сервиса и вставьте сюда его данные.',
     ownKeyWhere: 'Где создать приложение',

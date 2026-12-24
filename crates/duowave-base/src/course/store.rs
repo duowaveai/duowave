@@ -20,6 +20,8 @@ pub struct Filter {
     /// Several courses at once (a work's chain).
     pub courses: Vec<String>,
     pub work: Option<String>,
+    /// Several works at once (a task's runs).
+    pub works: Vec<String>,
     pub folder: Option<String>,
     /// Kinds, exact (`work.end`) or by start (`step.`).
     pub kinds: Vec<String>,
@@ -72,6 +74,10 @@ pub(super) fn read(connection: &Connection, filter: &Filter) -> rusqlite::Result
     if let Some(work) = &filter.work {
         wheres.push("work = ?".into());
         values.push(Sql::Text(work.clone()));
+    }
+    if !filter.works.is_empty() {
+        wheres.push(format!("work IN ({})", vec!["?"; filter.works.len()].join(", ")));
+        values.extend(filter.works.iter().cloned().map(Sql::Text));
     }
     if let Some(folder) = &filter.folder {
         wheres.push("folder = ?".into());

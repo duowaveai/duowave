@@ -42,6 +42,8 @@ export interface AppWindowProps {
     page: string;
     title: string;
     mode: 'screen' | 'tile';
+    /** A screen of the whole place between the top bar and the dock (`contributes.panel.menu.fill`): no card, no head. */
+    fill?: boolean;
     prefersBorder?: boolean;
     /** The app's languages, for `duowave_language`. */
     languages?: string[];
@@ -70,6 +72,7 @@ function themeNow(mode: string, theme: string, glass: boolean): Record<string, u
 /** An app's window: a screen of its own or a desk tile (the desk widget gives the head). */
 export function AppWindow(props: AppWindowProps) {
     const { app, page, title, mode: place, prefersBorder } = props;
+    const fill = place === 'screen' && !!props.fill;
     const t = tr.mcpView;
     const theme = useTheme();
     const language = useLanguage();
@@ -78,7 +81,8 @@ export function AppWindow(props: AppWindowProps) {
     const [problem, setProblem] = useState<string | null>(null);
     const [height, setHeight] = useState(limits.first);
     const kept = useContext(DeskTall);
-    const [mode, setMode] = useState<Mode>('inline');
+    // A page of the whole place is told it has the full screen, with the height it got: it lays itself out by that.
+    const [mode, setMode] = useState<Mode>(fill ? 'fullscreen' : 'inline');
     const [fullHeight, setFullHeight] = useState(0);
     const frame = useRef<HTMLIFrameElement>(null);
     const bridge = useRef<WindowBridge | null>(null);
@@ -140,16 +144,16 @@ export function AppWindow(props: AppWindowProps) {
         log: () => undefined,
         size: (next) => setHeight(next <= 0 ? limits.fill : Math.min(limits.most, Math.max(LEAST, Math.ceil(next)))),
         displayMode: (asked) => {
-            const next: Mode = asked === 'fullscreen' ? 'fullscreen' : 'inline';
+            const next: Mode = fill || asked === 'fullscreen' ? 'fullscreen' : 'inline';
             setMode(next);
             return next;
         },
-        closeAsked: () => setMode('inline'),
+        closeAsked: () => !fill && setMode('inline'),
     };
     const hostRef = useRef(host);
     hostRef.current = host;
 
-    const context = () => hostContext({ mode, dark: theme.mode === 'dark', language, fullHeight });
+    const context = () => hostContext({ mode, only: fill, dark: theme.mode === 'dark', language, fullHeight });
 
     // The bridge: its chunk loads, it listens to the frame's own window, and only then the frame gets its page.
     useEffect(() => {
@@ -200,25 +204,29 @@ export function AppWindow(props: AppWindowProps) {
         return () => watch.disconnect();
     }, [mode]);
 
-    const full = mode === 'fullscreen';
+    const full = mode === 'fullscreen' && !fill;
     const toggle = (
         <Button kind="ghost" size="sm" onClick={() => setMode(full ? 'inline' : 'fullscreen')}>
             {full ? t.inline : t.fullscreen}
         </Button>
     );
-    const head = place === 'screen' || full;
+    const head = !fill && (place === 'screen' || full);
     return (
-        <div class={`k-mcp-view${full ? ' k-card is-full' : place === 'screen' ? ' k-card' : ' is-flat'}`} role="group" aria-label={t.appFrameTitle(title)}>
+        <div class={`k-mcp-view${fill ? ' is-fill' : full ? ' k-card is-full' : place === 'screen' ? ' k-card' : ' is-flat'}`} role="group" aria-label={t.appFrameTitle(title)}>
             {head && <CardHead title={title} end={<div class="k-card-actions">{toggle}</div>} />}
-            {problem && <p class="k-small">{t.appFailed(problem)}</p>}
+            {problem && (
+                <p class="k-small" role="alert">
+                    {t.appFailed(problem)}
+                </p>
+            )}
             <iframe
                 ref={frame}
-                class={`k-mcp-view-frame${prefersBorder === false || place === 'tile' ? ' is-bare' : ''}`}
+                class={`k-mcp-view-frame${prefersBorder === false || place === 'tile' || fill ? ' is-bare' : ''}`}
                 title={t.appFrameTitle(title)}
                 sandbox="allow-scripts allow-forms"
                 referrerpolicy="no-referrer"
                 src={src}
-                style={full ? undefined : { height: `${place === 'tile' && kept ? kept : height}px` }}
+                style={full || fill ? undefined : { height: `${place === 'tile' && kept ? kept : height}px` }}
             />
         </div>
     );

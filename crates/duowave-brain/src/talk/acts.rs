@@ -15,12 +15,13 @@ use crate::course::{self, kinds, Event, How};
 use crate::sense::{Act, Moment, Now, StepNow, WorkNow};
 use crate::utils::time::now_ms;
 
+use super::focus::Spot;
 use super::layer::TalkLayer;
 use super::origin::Origin;
 use super::pack::{self, fill};
 use super::plans::EntryState;
 use super::windows::Channel;
-use super::work_tools::{in_sentence, Refusal};
+use super::work_tools::Refusal;
 use super::works::{Work, WorkResult, WorkState};
 
 /// A work's line in the moment at most.
@@ -88,6 +89,19 @@ impl TalkLayer {
         works
     }
 
+    /// The works a phrase said here may act on, as the moment shows them. Inside a task it is that task's run, talked
+    /// about now, and no other: «какую?» has nothing to choose from (docs/plans/task-threads.md, section 4). With none,
+    /// typed words act on nothing there, and words said aloud act on the device's works (talk/focus.rs).
+    fn works_of(&self, at: Spot<'_>) -> Vec<WorkNow> {
+        if let Some(live) = at.task.and_then(|task| self.live_of_task(task)) {
+            return vec![self.work_now_at(at.device, &live, true, Some(0))];
+        }
+        if at.task.is_some() && at.channel == Channel::Typed {
+            return Vec::new();
+        }
+        self.works_now(at.device).iter().map(|work| self.work_now(at.device, at.channel, work)).collect()
+    }
+
     /// A work as the moment shows it to a phrase of this channel: when the device talked about it, and whether that
     /// is near (layer 2 of docs/plans/continuous-talk-b9-fixes.md).
     pub fn work_now(&self, device: &str, channel: Channel, work: &Work) -> WorkNow {
@@ -146,15 +160,16 @@ impl TalkLayer {
         }
     }
 
-    /// A device's moment (step 1 of Б9): its works, a question of ours open there, and what the audio side tells of our
-    /// voice and a turn.
-    pub fn moment(&self, device: &str, channel: Channel, speaking: bool, thinking: bool) -> Moment {
+    /// The moment of a phrase (step 1 of Б9): the works it may act on, a question of ours open on its device, and what
+    /// the audio side tells of our voice and a turn.
+    pub fn moment<'a>(&self, at: impl Into<Spot<'a>>, speaking: bool, thinking: bool) -> Moment {
+        let at = at.into();
         Moment {
             speaking,
             thinking,
             // A question waits, or an offer is kept (open or past its time): a bare «да» is its answer, never a nod.
-            asked: self.asked.open_any(device).is_some() || self.asked.offer_now(device).is_some(),
-            works: self.works_now(device).iter().map(|work| self.work_now(device, channel, work)).collect(),
+            asked: self.asked.open_any(at.device).is_some() || self.asked.offer_now(at.device).is_some(),
+            works: self.works_of(at),
         }
     }
 
@@ -216,7 +231,7 @@ impl TalkLayer {
         let lang = self.lang_of_origin(origin);
         let say = &pack::of(lang).work.say;
         let who = origin.who.as_deref().map(course::person).unwrap_or_else(|| course::HOUSEHOLD.into());
-        let title = in_sentence(&work.title);
+        let title = self.works.name_of_task(work);
         let label = self.label_of(&origin.device, work);
         let from = work.state;
         // A stop by meaning holds where the work can be held, and ends it where it cannot (rule 2 of Б9). Said to a work
@@ -228,7 +243,7 @@ impl TalkLayer {
             act => act,
         };
         let said = match act {
-            Act::Pause if work.ended() => return Err(Refusal::Said(fill(say.not_going, &[("title", &work.title)]))),
+            Act::Pause if work.ended() => return Err(Refusal::Said(fill(say.not_going, &[("title", &title)]))),
             // «На паузе: …», not «Остановлено»: a held work goes on by «продолжай» (variant А of 20.12).
             Act::Pause => {
                 self.pause_work(&work.id, &who, false).map_err(Refusal::Said)?;
@@ -239,10 +254,10 @@ impl TalkLayer {
                 self.resume_work_saying(&work.id, &who, words).map_err(Refusal::Said)?;
                 fill(say.resumed, &[("title", &title)])
             }
-            Act::Resume if work.ended() => return Err(Refusal::Said(fill(say.not_going, &[("title", &work.title)]))),
-            Act::Resume => return Err(Refusal::Said(fill(say.going_already, &[("title", &work.title)]))),
+            Act::Resume if work.ended() => return Err(Refusal::Said(fill(say.not_going, &[("title", &title)]))),
+            Act::Resume => return Err(Refusal::Said(fill(say.going_already, &[("title", &title)]))),
             Act::Add | Act::Correct | Act::Insert => self.add(origin.clone(), text, Some(&label), false).await?,
-            Act::Cancel if work.ended() => return Err(Refusal::Said(fill(say.not_going, &[("title", &work.title)]))),
+            Act::Cancel if work.ended() => return Err(Refusal::Said(fill(say.not_going, &[("title", &title)]))),
             Act::Cancel if work.state.paused() => {
                 self.end_held(work, &who);
                 fill(say.cancelled, &[("title", &title)])
@@ -251,7 +266,7 @@ impl TalkLayer {
                 self.act_on_work(origin, "stop", work.clone()).await?;
                 fill(say.cancelled, &[("title", &title)])
             }
-            Act::Status if !work.going() => super::work_tools::state_line(work, say),
+            Act::Status if !work.going() => super::work_tools::state_line(work, &title, say),
             Act::Status => self.act_on_work(origin, "status", work.clone()).await?,
             Act::Home | Act::Quiet | Act::NotUs | Act::Nod | Act::New | Act::Empty => {
                 return Err(Refusal::UnknownAction)
@@ -273,7 +288,7 @@ impl TalkLayer {
             .map(str::trim)
             .filter(|said| !said.is_empty())
             .map(str::to_string)
-            .unwrap_or_else(|| fill(pack::of(lang).work.say.held, &[("title", &in_sentence(&held.title))]));
+            .unwrap_or_else(|| fill(pack::of(lang).work.say.held, &[("title", &self.works.name_of_task(&held))]));
         let held = self
             .works
             .update(id, |work| {
@@ -478,15 +493,15 @@ pub(super) mod tests {
         let (layer, keeper) = layer();
         let work = going(&layer, "Письмо Ане");
         let said = futures::executor::block_on(layer.apply(&voice(), Act::Pause, &work, "стоп", ActBy::Words));
-        assert_eq!(said.unwrap(), "На паузе: письмо Ане.", "a hold, not a stop (variant А of 20.12)");
+        assert_eq!(said.unwrap(), "На паузе: Письмо Ане.", "a hold, not a stop (variant А of 20.12)");
         let held = layer.works.get(&work.id).unwrap();
         assert_eq!(held.state, WorkState::Paused, "held, not ended");
         assert_eq!(*keeper.paused.lock().unwrap(), std::slice::from_ref(&work.id));
-        let moment = layer.moment(&voice().device, Channel::Voice, false, false);
+        let moment = layer.moment(&voice(), false, false);
         assert_eq!(moment.works.len(), 1);
         assert_eq!(moment.works[0].now, Now::Held);
         let said = futures::executor::block_on(layer.apply(&voice(), Act::Resume, &held, "продолжай", ActBy::Words));
-        assert_eq!(said.unwrap(), "Продолжаю: письмо Ане.");
+        assert_eq!(said.unwrap(), "Продолжаю: Письмо Ане.");
         assert_eq!(layer.works.get(&work.id).unwrap().state, WorkState::Working);
         assert_eq!(*keeper.went_on.lock().unwrap(), [(work.id.clone(), None)]);
     }
@@ -507,10 +522,10 @@ pub(super) mod tests {
         let say = &pack::of(crate::memory::text::Lang::Ru).work.say;
         let line = |state: WorkState| {
             let work = layer.works.update(&work.id, |work| work.state = state).unwrap();
-            super::super::work_tools::state_line(&work, say)
+            super::super::work_tools::state_line(&work, "Письмо Ане", say)
         };
         assert_eq!(line(WorkState::Paused), "Письмо Ане: на паузе, сделано 1 из 3.");
-        assert_eq!(line(WorkState::Stopped), "Остановлено: письмо Ане.");
+        assert_eq!(line(WorkState::Stopped), "Остановлено: Письмо Ане.");
         assert_eq!(line(WorkState::Interrupted), "Письмо Ане: работа прервалась.");
         for state in
             [WorkState::Paused, WorkState::Stopped, WorkState::Failed, WorkState::Interrupted, WorkState::Unfinished]
@@ -546,7 +561,7 @@ pub(super) mod tests {
         let (layer, keeper) = layer();
         let work = going(&layer, "Письмо Ане");
         let said = futures::executor::block_on(layer.act_by_button(&voice(), "stop", &work.id)).unwrap();
-        assert_eq!(said, "Остановлено: письмо Ане.");
+        assert_eq!(said, "Остановлено: Письмо Ане.");
         assert_eq!(layer.works.get(&work.id).unwrap().state, WorkState::Stopped);
         assert_eq!(*keeper.stopped.lock().unwrap(), std::slice::from_ref(&work.id));
     }
@@ -559,7 +574,7 @@ pub(super) mod tests {
         futures::executor::block_on(layer.apply(&voice(), Act::Pause, &work, "стоп", ActBy::Words)).unwrap();
         let label = layer.label_of(&voice().device, &work);
         let said = futures::executor::block_on(layer.act(&voice(), "stop", Some(&label))).unwrap();
-        assert_eq!(said, "Остановлено: письмо Ане.");
+        assert_eq!(said, "Остановлено: Письмо Ане.");
         assert_eq!(layer.works.get(&work.id).unwrap().state, WorkState::Stopped, "ended, not left held");
         assert_eq!(*keeper.stopped.lock().unwrap(), std::slice::from_ref(&work.id));
     }
@@ -573,14 +588,14 @@ pub(super) mod tests {
         futures::executor::block_on(layer.apply(&voice(), Act::Pause, &work, "стоп", ActBy::Words)).unwrap();
         let held = layer.works.get(&work.id).unwrap();
         let said = futures::executor::block_on(layer.apply(&voice(), Act::Pause, &held, "останови", ActBy::Words));
-        assert_eq!(said.unwrap(), "Отменено: письмо Ане.", "never its state again");
+        assert_eq!(said.unwrap(), "Отменено: Письмо Ане.", "never its state again");
         assert_eq!(layer.works.get(&work.id).unwrap().state, WorkState::Stopped);
         assert!(keeper.went_on.lock().unwrap().is_empty(), "never goes on");
 
         let other = going(&layer, "Отчёт за неделю");
         futures::executor::block_on(layer.apply(&voice(), Act::Pause, &other, "стоп", ActBy::Words)).unwrap();
         let said = futures::executor::block_on(layer.act(&voice(), "pause", None)).unwrap();
-        assert_eq!(said, "Отменено: отчёт за неделю.", "nothing going: the work held just now ends");
+        assert_eq!(said, "Отменено: Отчёт за неделю.", "nothing going: the work held just now ends");
         assert_eq!(layer.works.get(&other.id).unwrap().state, WorkState::Stopped);
     }
 
@@ -626,7 +641,7 @@ pub(super) mod tests {
         futures::executor::block_on(layer.apply(&voice(), Act::Pause, &work, "стоп", ActBy::Words)).unwrap();
         let label = layer.label_of(&voice().device, &work);
         let said = futures::executor::block_on(layer.add(voice(), "на Пхукете", Some(&label), false)).unwrap();
-        assert_eq!(said, "Продолжаю: отели.");
+        assert_eq!(said, "Продолжаю: Отели.");
         assert_eq!(*keeper.went_on.lock().unwrap(), [(work.id.clone(), Some("на Пхукете".to_string()))]);
         assert_eq!(layer.works.get(&work.id).unwrap().state, WorkState::Working);
     }
@@ -642,7 +657,7 @@ pub(super) mod tests {
         assert!(futures::executor::block_on(layer.run_offer(&voice(), "Да.")).is_none(), "nothing offered");
         layer.asked.offer(&device, "Продолжить поиск отелей в Сочи?", "искать отели в Сочи", Some(&work.id));
         let (said, id) = futures::executor::block_on(layer.run_offer(&voice(), "Да.")).unwrap().unwrap();
-        assert_eq!((said.as_str(), id.as_str()), ("Продолжаю: отели.", work.id.as_str()));
+        assert_eq!((said.as_str(), id.as_str()), ("Продолжаю: Отели.", work.id.as_str()));
         assert_eq!(*keeper.went_on.lock().unwrap(), [(work.id.clone(), Some("искать отели в Сочи".to_string()))]);
         assert!(layer.asked.offer_open(&device).is_none(), "the offer is taken");
     }
@@ -665,15 +680,12 @@ pub(super) mod tests {
         futures::executor::block_on(layer.apply(&voice(), Act::Pause, &work, "стоп", ActBy::Words)).unwrap();
         let held = layer.works.get(&work.id).unwrap();
         let said = futures::executor::block_on(layer.apply(&voice(), Act::Cancel, &held, "отмени", ActBy::Words));
-        assert_eq!(said.unwrap(), "Отменено: письмо Ане.");
+        assert_eq!(said.unwrap(), "Отменено: Письмо Ане.");
         let ended = layer.works.get(&work.id).unwrap();
         assert_eq!(ended.state, WorkState::Stopped);
         assert!(ended.ended());
         assert_eq!(*keeper.stopped.lock().unwrap(), std::slice::from_ref(&work.id));
-        assert!(
-            layer.moment(&voice().device, Channel::Voice, false, false).works.is_empty(),
-            "an ended work is not in the moment"
-        );
+        assert!(layer.moment(&voice(), false, false).works.is_empty(), "an ended work is not in the moment");
     }
 
     #[test]
@@ -692,7 +704,7 @@ pub(super) mod tests {
         let (layer, keeper) = layer_with(Keeper { stiff: true, ..Keeper::default() });
         let work = going(&layer, "Письмо Ане");
         let said = futures::executor::block_on(layer.apply(&voice(), Act::Pause, &work, "стоп", ActBy::Words));
-        assert_eq!(said.unwrap(), "Отменено: письмо Ане.");
+        assert_eq!(said.unwrap(), "Отменено: Письмо Ане.");
         assert_eq!(layer.works.get(&work.id).unwrap().state, WorkState::Stopped);
         assert_eq!(*keeper.stopped.lock().unwrap(), std::slice::from_ref(&work.id));
         assert!(keeper.paused.lock().unwrap().is_empty());

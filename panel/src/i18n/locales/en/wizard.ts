@@ -1,4 +1,5 @@
-// Texts of the install wizard (magicplace/wizard.tsx).
+// Texts of an install on its way: its steps, the voice of a character, the pill (magicplace/plan.ts, pill.tsx).
+import { plural } from '../../format';
 import type { Translation } from '../../types';
 import type ru from '../ru/wizard';
 
@@ -8,7 +9,6 @@ const en: Translation<typeof ru> = {
     lead: 'I will install everything it needs and tell you when you can call it.',
     what: 'What will be installed',
     rights: 'Allow at once',
-    rightsNote: '“Install all” is also your “yes” to these: you will not be asked later.',
     cancel: 'Not now',
     start: 'Install all',
     close: 'Close',
@@ -18,38 +18,17 @@ const en: Translation<typeof ru> = {
     later: 'Continue from the app’s card — the wizard shows where it stopped.',
     resume: 'Continue the install',
 
-    itemVoice: 'The character’s voice — on the computer',
-    itemVoiceSize: (mb: number) => `about ${mb} MB to download`,
     sizeMb: (mb: number) => `${mb} MB`,
 
-    stepPackage: (name: string) => `Installing ${name}`,
     stepCharacter: (name: string) => `${name} will answer at home`,
     stepVoice: 'The voice on the computer',
     stepApp: (name: string) => `${name} is starting`,
 
-    donePackage: 'installed',
-    donePackageRightsLater: 'installed. The app asks for its rights the first time it runs, and you answer at home',
-    doneCharacter: 'answers now',
-    doneVoice: (voice: string | null) => (voice ? `ready: ${voice}` : 'ready'),
-    doneApp: 'running',
-    runningVoice: 'installing on the computer — this may take a few minutes',
-    runningApp: 'starting',
-    laterVoice: 'still installing on the computer. The speaker’s voice answers meanwhile, and its own follows by itself',
-    waitingVoiceAway: 'the computer is offline — the voice installs when it is back',
-    skipVoiceNoComputer: 'no computer with a voice at home — a fallback voice speaks',
-    failedApp: 'did not start',
-    failedTimeout: 'waited too long — try again',
 
     sayWord: (word: string) => `Say: “${word}, how are you?”`,
     sayPhrase: (word: string, phrase: string) => `Say: “${word}, ${phrase}”`,
     vpnPhrase: 'turn on the VPN',
-    useAirplay: (station: string) => `Pick “${station}” in AirPlay on an iPhone or Mac — the speaker starts playing.`,
-    useAirplayAny: 'Pick the speaker in AirPlay on an iPhone or Mac — it starts playing.',
-    sayAlice: (name: string) => `Say: “How are you?” and ${name} answers`,
     readyApp: (name: string) => `Done: ${name} is running`,
-    readyLater: 'Almost done: the voice follows as soon as the computer is back.',
-    busyTitle: (name: string) => `Installing ${name}`,
-    pill: (name: string, done: number, total: number) => `Installing ${name} · ${done} of ${total}`,
     settling: (name: string) => `${name} is still settling in`,
     settlingModel: (name: string, percent: number) => `${name} is settling in · model ${percent} %`,
     settlingVoice: (name: string, percent: number) => `${name} is settling in · voice ${percent} %`,
@@ -76,8 +55,10 @@ const en: Translation<typeof ru> = {
     blockedAny: 'the feed does not answer',
     blockedDrop: 'Do not install',
     blockedKeep: 'Wait',
+    pillGoing: (name: string, percent: number) => `Installing ${name}, ${percent}%`,
+    pillMany: (count: number, percent: number) => `Installing ${count} ${plural(count, { one: 'app', other: 'apps' })}, ${percent}%`,
+    pillStopped: (how: string, name: string) => `${how}: ${name}`,
     pillDone: (name: string) => `Done: ${name}`,
-    itemVoiceOn: (name: string, computer: string) => `${name}’s voice — on the computer “${computer}”`,
     engineSection: 'Voice model',
     engineOnReady: (engine: string) => `The voice on ${engine} — it is already installed`,
     engineOther: 'Choose another',
@@ -89,25 +70,13 @@ const en: Translation<typeof ru> = {
     diskSome: (names: string[], free: string, fit: string, size: string | null) =>
         `${free} GB free on the computer: ${names.join(' and ')} won’t fit. ${fit} ${size ? `fits — ${size} GB` : 'is already installed'}.`,
     diskNone: (free: string, smallest: string, need: string, more: string) =>
-        `${free} GB free on the computer — no model fits. The smallest, ${smallest}, needs ${need} GB: free up ${more} GB more. A fallback voice speaks meanwhile.`,
-    voiceNoRoom: (fallback: string | null) => (fallback ? `little room on the computer — the fallback voice “${fallback}” speaks` : 'little room on the computer, so the speaker’s voice speaks'),
+        `The computer has ${free} GB free. The smallest model, ${smallest}, needs ${need} GB. Free up ${more} GB more.`,
     ramShort: (need: string, free: string) => `RAM is tight: the voice needs about ${need} GB, ${free} GB free — it may lag.`,
     turboAway: (computer: string) => `The computer “${computer}” is offline — the voice installs when it wakes up. The choice is kept.`,
     stepModel: (engine: string, computer: string) => `${engine} model on “${computer}”`,
-    modelProgress: (percent: number, done: string, total: string) => `${percent} % · ${done} of ${total} GB`,
-    modelPercent: (percent: number) => `${percent} %`,
     stepVoiceOn: (name: string, computer: string) => `${name}’s voice on “${computer}”`,
-    meanwhile: (fallback: string | null) => (fallback ? `the fallback voice “${fallback}” answers meanwhile — its own switches on by itself` : 'the speaker’s voice answers meanwhile, and its own switches on by itself'),
-    voiceOnDone: 'on',
-    voiceSwitchFailed: (problem: string) => `the speaker did not switch to the computer’s voice: ${problem}`,
-    voiceNotOffered: 'the computer gives the speaker no voice — switch on “Voice” in “This computer” → “Gives”, and it follows by itself',
-    voiceSwitching: 'switching the speaker to the computer’s voice',
-    voiceNotSwitched: 'the speaker does not speak with the computer’s voice yet — “Settings” → “Voice” → “Whose voice answers”',
-    pillDetail: (name: string, detail: string) => `Installing ${name} · ${detail}`,
-    pillModel: (percent: number) => `model ${percent} %`,
     doneTitle: 'Done',
     alice: 'Speaker',
-    callAsBefore: (words: string[]) => `The character has no word of its own — call it as before: ${words.map((word) => `“${word}”`).join(' or ')}.`,
 };
 
 export default en;

@@ -483,6 +483,12 @@ pub trait CharacterPackages: Send + Sync {
     fn preferences(&self) -> Vec<String> {
         Vec::new()
     }
+    /// `character` (`<package>:<character>`) answers from now on: its own word, at rest while another one listened,
+    /// listens again. One the person switched off stays off; without a word of its own the words stay as they are. The
+    /// word it is called by now, if any.
+    fn word_follows<'a>(&'a self, _character: &'a str) -> futures::future::BoxFuture<'a, Option<String>> {
+        Box::pin(std::future::ready(None))
+    }
 }
 
 /// The characters of a package of the kind `character`: each checked, or why not.

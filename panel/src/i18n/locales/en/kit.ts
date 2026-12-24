@@ -14,8 +14,6 @@ const en: Translation<typeof ru> = {
     },
     waitingWord: (n: number) => (n === 1 ? 'waits for you' : 'wait for you'),
     runningWords: (n: number) => `${n} running`,
-    stepGo: (step: string) => `Running: ${step} Show in the chat`,
-    waitingGo: (n: number) => `${things(n)} ${n === 1 ? 'waits' : 'wait'} for you. Show in the chat`,
     backTo: (label: string) => `Back: ${label}`,
     close: 'Close',
     more: 'More',

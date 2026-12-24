@@ -110,6 +110,8 @@ pub struct App {
     pub files: Arc<crate::plugins::files::PluginFiles>,
     /// «Смотри и выбирай»: an app's video with its fork on a page of this gateway (plugins/watch.rs).
     pub watch: Arc<crate::plugins::watch::WatchPages>,
+    /// The addresses results' pages are open at now (client/result_pages.rs).
+    pub result_pages: Arc<crate::client::result_pages::ResultPages>,
     /// Publishers (capabilities/publish.rs): where a file can go — the gateway's own and the platforms' upload pages.
     pub publishers: Arc<crate::capabilities::publish::Publishers>,
     /// Voices' providers (capabilities/voices.rs): the computer's and the cloud's behind `system/voice`.
@@ -219,6 +221,11 @@ impl App {
         // the journal retention.
         self.stations.start();
         self.presence.start();
+        // An app that keeps each person's own asks who is in the home (plugins/person.rs): the home's hub knows.
+        {
+            let parts = crate::links::http::home_parts(self);
+            self.plugins.set_people(Arc::new(move || parts().and_then(|parts| crate::home::join::people(&parts))));
+        }
         // The devices of the home: the panel's top line hears when they move.
         crate::home::watch(&self.events);
         // The home's character and its voice: the Турбо that speaks hears it (stage 2).
@@ -301,8 +308,9 @@ impl App {
         }
         self.worker.start();
         self.clock.start();
-        // The works the stop cut (section 10), once the helpers and the speakers had their minute: one that resumes its
-        // own session goes on, a thing of the workshop is asked about.
+        // The works the stop cut (section 10): held from the start, and once the helpers and the speakers had their minute,
+        // one that resumes its own session goes on, a thing of the workshop is asked about.
+        self.talk.hold_cut();
         {
             let talk = Arc::downgrade(&self.talk);
             tokio::spawn(async move {
@@ -1016,6 +1024,7 @@ impl App {
                 skills.player.clone(),
             ));
             skills.register(skill.clone());
+            host.set_skill(&skill);
             (host, skill)
         };
         let (plugins, plugin_skill) = plugins;
@@ -1067,6 +1076,12 @@ impl App {
             .with_home(config.files.home.clone());
             let host = Arc::downgrade(&plugins);
             let folders_places = places.clone();
+            // Before anyone reads the base: the projects' folders of before `folder_names`, and every path into them.
+            {
+                let named = crate::plugins::registry::projects_named(&config.plugins.packages_dir);
+                let folders = crate::client::chat::HomeProjects(places.projects());
+                crate::talk::folder_moves::name_anew(&db, &folders, &|name| named.contains(name));
+            }
             let files = Arc::new(crate::bus::providers::files::Files::new(
                 places,
                 Arc::new(move |id: &str| {
@@ -1077,6 +1092,14 @@ impl App {
                 }),
             ));
             files.set_bus(Arc::downgrade(&bus));
+            {
+                let db = db.clone();
+                files.set_project_titles(Arc::new(move |name: &str| {
+                    let folder = format!("{}/{name}", crate::talk::chat::PROJECTS);
+                    let mut projects = crate::talk::threads::projects_of_folder(&db, &folder).ok()?.into_iter();
+                    projects.next().map(|project| project.title)
+                }));
+            }
             // The household's word on its folders and what is attached (docs/plans/shared-folders.md); drives are
             // watched by a computer's gateway with FOLDERS on.
             let folders =
@@ -1234,24 +1257,47 @@ impl App {
         workshop.resume_trials();
         workshop.after_restart();
         // The talk layer (docs/plans/audio-interface.md): the works the workshop does, what the brain knows now.
-        let talk = crate::talk::TalkLayer::new(Some(db.clone()), events.clone());
+        // A station has little room: its works go after a month, a computer's stay until they are deleted.
+        let kept = match placement.role() {
+            crate::placement::service::Role::Station => crate::talk::works::Kept::Month,
+            _ => crate::talk::works::Kept::Always,
+        };
+        let talk = crate::talk::TalkLayer::keeping(Some(db.clone()), events.clone(), kept);
         // The chat (docs/plans/own-agent/home-agent.md, stages 6 and 8): the talk and the works' cards, by threads; a
         // project's folder is made in the home folder.
         let chat = crate::talk::chat::Chat::new(db.clone(), events.clone(), talk.clone(), Some(memory.clone()));
-        chat.set_folders(Arc::new(crate::client::chat::HomeProjects(bus.clone())));
+        if let Some(files) = bus.files() {
+            chat.set_folders(Arc::new(crate::client::chat::HomeProjects(files.places().projects())));
+        }
         // Our skills' cards (the weather, a station's timer, the alarms) stand under their answers.
         chat.take_skill_cards();
+        // What tasks made and a person kept (docs/plans/task-threads.md, section 5), its copies beside the base; a
+        // station keeps the list alone.
+        let on_station = placement.role() == crate::placement::service::Role::Station;
+        let results = {
+            let data = config.data_dir.clone().unwrap_or_else(|| std::path::PathBuf::from("data"));
+            crate::talk::results::Results::new(db.clone(), events.clone(), (!on_station).then(|| data.join("results")))
+        };
+        results.set_windows(mcp.windows());
+        talk.set_results(results.clone());
         // Files attached at the chat's line (docs/plans/chat-attach.md): a station's own gateway takes none.
-        if placement.role() != crate::placement::service::Role::Station {
+        if !on_station {
             let dialog = dialog.clone();
             let sight = Arc::new(move || dialog.sees_pictures(&crate::talk::answer_context()));
-            chat.set_files(crate::client::attach::HomeTalkFiles::new(bus.clone(), sight));
+            let files = crate::client::attach::HomeTalkFiles::new(bus.clone(), sight);
+            results.set_files(files.clone());
+            chat.set_files(files);
+        }
+        {
+            let talk = talk.clone();
+            std::thread::spawn(move || talk.keep_older());
         }
         // The home's search (docs/architecture/search.md): each floor's source of what was there — the works and the
         // chat of «Мозг», the journal of «Уши». The journal's words go to it while the memory keeps words, as the chat.
         let search = crate::search::Search::new(db.clone());
         search.add(crate::talk::search_sources::WorksSource::new(&talk));
         search.add(crate::talk::search_sources::ChatSource::new(db.clone()));
+        search.add(crate::talk::search_sources::ResultsSource::new(results.clone()));
         search.add(crate::requests::search_source::JournalSource::new(db.clone()));
         {
             let memory = Arc::downgrade(&memory);
@@ -1260,6 +1306,13 @@ impl App {
         {
             let live = live.clone();
             chat.set_panels(Arc::new(move || live.size() > 0));
+        }
+        {
+            // An app's answer that asks for its page: the open panels and DuoWave's window (src/plugins/page.rs).
+            let chat = Arc::downgrade(&chat);
+            plugins.set_screens(Arc::new(move |device: &str, place: &str| {
+                chat.upgrade().is_some_and(|chat| chat.show_place(device, place))
+            }));
         }
         // A sleeping Турбо is woken on a «да» (docs/plans/turbo-devices.md, owner 20.11, 5): «…а Mac спит. Разбудить?» —
         // asked where an app's code at the Турбо could not be reached; the answer read by sense (talk/reader.rs).
@@ -1418,26 +1471,28 @@ impl App {
             }));
             // Beside it, the picture of the device: the face's and the window reader's, with the hot result.
             let layer = Arc::downgrade(&talk);
-            dialog.attach_recent(Arc::new(move |device: &str| {
-                layer.upgrade().map(|layer| layer.recent(device, crate::talk::recent::Reader::Face)).unwrap_or_default()
+            dialog.attach_recent(Arc::new(move |key: &crate::dialog::TalkKey| {
+                let (Some(layer), Some(device)) = (layer.upgrade(), key.device.as_deref()) else {
+                    return String::new();
+                };
+                layer.recent_in(&key.of, device, crate::talk::recent::Reader::Face)
             }));
-            // What the device said or showed after an answer (a work's result) goes into its conversations' history
-            // after that answer: the history reads in the order the person saw (the re-check of 11.12, N48).
+            // What was said or shown in a talk after an answer (a work's result) goes into its history after that
+            // answer: the history reads in the order the person saw (the re-check of 11.12, N48).
             let layer = Arc::downgrade(&talk);
-            dialog.attach_shown(Arc::new(move |device: &str, since: u64| {
-                let Some(layer) = layer.upgrade() else { return Vec::new() };
-                let label = crate::talk::pack::of(layer.lang(device)).work.label;
-                crate::talk::recent::said_since(&layer.works().all(None, None), device, since, label)
+            dialog.attach_shown(Arc::new(move |key: &crate::dialog::TalkKey, since: u64| {
+                layer.upgrade().map(|layer| layer.shown_in(key, since)).unwrap_or_default()
+            }));
+            // What a project's or a task's talk had before the program started, from the chat's lines.
+            let lines = Arc::downgrade(&chat);
+            dialog.attach_past(Arc::new(move |key: &crate::dialog::TalkKey| {
+                lines.upgrade().map(|chat| chat.past_of(key)).unwrap_or_default()
             }));
             // A phrase about the works is read by the brain's model before the talk (src/talk/reader.rs).
             talk.set_reader(crate::talk::reader::Reader::new(&talk, &dialog));
-            // A device's conversation is remembered while its work goes on, and half an hour after.
-            let dialog_hold = Arc::downgrade(&dialog);
-            talk.set_hold(Arc::new(move |device: &str, until: u64| {
-                if let Some(dialog) = dialog_hold.upgrade() {
-                    dialog.hold(device, until);
-                }
-            }));
+            // A talk is remembered while the work asked for in it goes on, and half an hour after.
+            let memory: Arc<dyn crate::dialog::ShortMemory> = dialog.clone();
+            talk.set_memory(&memory);
             // What the model spent, round by round: the workshop's agent on its work, a conversation on the device's
             // request in the journal (docs/plans/audio-interface.md, «Счёт токенов»). Each answer once it is over: a
             // deal of the router, with the request or the work it belongs to (src/router).
@@ -1449,11 +1504,9 @@ impl App {
                     crate::router::Usage::Answer(spent) => spent.key.as_str(),
                 };
                 let draft = key.strip_prefix("workshop:make:");
-                let device = if key.starts_with("panel:") {
-                    Some(crate::talk::COMPUTER)
-                } else {
-                    (!key.is_empty() && !key.contains(':')).then_some(key)
-                };
+                // The device whose request in the journal it is: none for a history that is no person's talk.
+                let device = (!key.is_empty()).then(|| crate::dialog::TalkKey::from(key).device).flatten();
+                let device = device.as_deref();
                 // An agent's turn through the model door (`agent:<key id>`) is on its going work; the simple agent's
                 // (`agent:<key id>:<work>`, src/agents/simple.rs) on that very work.
                 let agent_task = |key: &str| -> Option<crate::talk::works::Work> {
@@ -1663,11 +1716,14 @@ impl App {
             talk.set_store(Arc::downgrade(&store), settings.clone(), Arc::new(move || live.size() > 0));
         }
         // The catalog's connection cards (docs/plans/connections.md, §1): read in place from its copies, beside the
-        // built-in cards.
+        // built-in cards; those for a newer DuoWave apart, for the panel to name.
         {
-            let catalog = Arc::downgrade(&catalog);
+            let (cards, later) = (Arc::downgrade(&catalog), Arc::downgrade(&catalog));
             mcp.set_catalog_cards(Arc::new(move || {
-                catalog.upgrade().map(|catalog| catalog.connection_cards()).unwrap_or_default()
+                cards.upgrade().map(|catalog| catalog.connection_cards()).unwrap_or_default()
+            }));
+            mcp.set_later_cards(Arc::new(move || {
+                later.upgrade().map(|catalog| catalog.later_cards()).unwrap_or_default()
             }));
         }
         let characters = CharactersService::new(db.clone(), events.clone(), personas.clone(), plugins.clone());
@@ -1731,7 +1787,8 @@ impl App {
                 }
             }));
         }
-        // The clock's tools for the model: `follow_up`, `watch`, `timers`, `cancel_timer` (src/clock/connector.rs).
+        // The clock's tools for the model: `follow_up`, `watch`, `every`, `timers`, `change_timer`, `cancel_timer`
+        // (src/clock/connector.rs).
         {
             let chat = Arc::downgrade(&chat);
             let thread_of: crate::clock::connector::ThreadOf = Arc::new(move |principal| {
@@ -1886,12 +1943,15 @@ impl App {
                 door: station_door.clone(),
                 // Thinking takes the station's phrases while the setting gives it the station (docs/plans/thinking.md).
                 thinking: Some(crate::gateway::uniproxy::StationThinking {
-                    door: Arc::new(crate::thinking::Switch::with_parts(
-                        station_door,
-                        thinking.clone(),
-                        settings.clone(),
-                        own_parts.clone(),
-                    )),
+                    door: Arc::new(
+                        crate::thinking::Switch::with_parts(
+                            station_door,
+                            thinking.clone(),
+                            settings.clone(),
+                            own_parts.clone(),
+                        )
+                        .placing(crate::links::thinking::places(&chat, &access)),
+                    ),
                     takes: {
                         let settings = settings.clone();
                         Arc::new(move || crate::thinking::settings::Settings::of(&settings).takes_station())
@@ -2204,7 +2264,7 @@ impl App {
         if let Some(files) = bus.files() {
             let media =
                 crate::mcp::agent_media::AgentMedia::new(files.places().clone(), crate::computer::own_addresses);
-            let kept = talk.works().all(None, None).into_iter().map(|work| work.id).collect();
+            let kept = talk.works().ids();
             // A project's work keeps its cards' files in the project's `output` (docs/plans/projects-board.md,
             // decision 10); the sweep never touches it.
             let layer = Arc::downgrade(&talk);
@@ -2515,6 +2575,7 @@ impl App {
             schedules,
             files,
             watch,
+            result_pages: Arc::default(),
             publishers,
             voices,
             midi,
@@ -2622,6 +2683,9 @@ impl App {
     /// The gateway stops: what would hold the server's graceful close ends now (the station clients' polls and
     /// streams, the calls' sockets) and the bridges leave.
     pub fn before_shutdown(&self) {
+        // From here on a work's cut run is no end of it, and the agents leave before what they work through goes.
+        self.talk.close();
+        self.agent_links.leave();
         // A computer's calls end; the homes' links hear that this helper stops, its own links close (src/computer).
         self.pc.before_shutdown();
         self.helpers.stop_links();
@@ -2694,6 +2758,12 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(crate::client::chat::routes())
         .merge(crate::client::attach::routes())
         .merge(crate::client::files::routes())
+        .merge(crate::client::pictures::routes())
+        .merge(crate::client::desk::routes())
+        .merge(crate::client::tasks::routes())
+        .merge(crate::client::results::routes())
+        .merge(crate::client::result_pages::routes())
+        .merge(crate::client::result_shots::routes())
         .merge(crate::bus::providers::files::routes::routes())
         .merge(crate::screen::routes::routes())
         .merge(crate::skills::media::here::routes())
@@ -2704,6 +2774,7 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(crate::talk::listen::routes())
         .merge(crate::talk::routes())
         .merge(crate::talk::board_routes::routes())
+        .merge(crate::talk::task_routes::routes())
         .merge(crate::talk::systems::routes())
         .merge(crate::locale::routes())
         .merge(crate::egress::routes::routes())

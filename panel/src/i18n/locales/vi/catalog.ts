@@ -3,11 +3,7 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/catalog';
 
 const vi: PartialTranslation<typeof ru> = {
-    listenTitle: 'Nghe thử',
     needsTitle: 'Những gì cần có',
-    licenseTitle: 'Giấy phép',
-    authorTitle: 'Tác giả',
-    authorPage: 'Trang của tác giả',
     authorUnknown: 'Chưa ghi rõ',
     kindCharacter: 'nhân vật',
     kindPlugin: 'trong DuoWave',
@@ -28,15 +24,7 @@ const vi: PartialTranslation<typeof ru> = {
     pillUnverified: 'chưa xác minh',
     pillNeedsModel: 'cần Mô hình',
     pillNeedsModelSize: (size: string) => `cần Mô hình · ${size}`,
-    needVoiceModel: (title: string) => `Mô hình Giọng nói ${title}`,
-    needFile: (title: string) => `tệp ${title}`,
-    needLine: (what: string, size: string | null, optional: boolean) =>
-        `Sẽ cần ${what}${size ? ` — ~${size} trên đĩa` : ''}${optional ? '; nếu không có, Giọng nói dự phòng sẽ đọc' : ''}.`,
-    installedNote: 'Đã cài.',
-    installedOnNote: 'Đã cài và đã bật.',
-    installedRightsLaterNote: 'Đã cài. Ứng dụng sẽ hỏi quyền lần đầu chạy, bạn trả lời tại Ngôi nhà.',
     switchedOnNote: 'Đã bật.',
-    updatedNote: 'Đã cập nhật.',
     removedNote: 'Đã gỡ.',
     removeCharacterWhat: 'Nhân vật sẽ đi cùng các Giọng nói của nó.',
     removeWhat: 'Các tệp và cài đặt của nó sẽ bị xóa.',
@@ -47,8 +35,6 @@ const vi: PartialTranslation<typeof ru> = {
     install: 'cài',
     phraseLabel: (title: string, n: number) => `${title}, câu ${n}`,
     phrase: (n: number) => `câu ${n}`,
-    builtByComputer: (node: boolean, signed: boolean) =>
-        `Máy tính tự build: chương trình riêng${node ? ' trên Node' : ''} chạy trên máy tính với quyền của người dùng${signed ? ' — mã đã được DuoWave kiểm tra và ký' : ''}.`,
     onlyCharacterEditor: 'Chỉ người được phép thay đổi tính cách mới cài được nhân vật.',
     onlyAdmin: 'Chỉ quản trị viên mới cài được các Ứng dụng kiểu này.',
     statusAbsent: 'Hub này chưa có danh mục: đang hiển thị những gì đã cài.',
@@ -81,25 +67,12 @@ const vi: PartialTranslation<typeof ru> = {
     noCatalogTitle: 'Không tải danh mục',
     noCatalogNote: 'Yêu cầu danh mục sẽ cho trang web của chúng tôi biết địa chỉ của Hub. Tắt đi thì Hub sẽ không tải nữa.',
     openCharacter: 'Mở nhân vật',
-    pairTitle: (name: string) => `Cài cả “${name}”?`,
     installTitle: (name: string) => `Cài “${name}”?`,
-    installRights: (list: string) => `Quyền: ${list}. “Cài” cũng là lời đồng ý của bạn với các quyền đó: sẽ không hỏi lại sau.`,
-    pairCost: (sizeMb: number | null, memoryMb: number | null, station: boolean) =>
-        [sizeMb ? `khoảng ${sizeMb} MB bộ nhớ` : null, memoryMb ? `tối đa ${memoryMb} MB RAM${station ? ' của Loa' : ''}` : null]
-            .filter(Boolean)
-            .join(' và ')
-            .replace(/^./, (first) => `Chiếm ${first}`)
-            .concat(sizeMb || memoryMb ? '.' : ''),
-    pairOk: 'Cài',
     pairLater: 'Để sau',
-    pairCannot: (name: string, reason: string) => `Chưa cài được “${name}”: ${reason}`,
     pairRemoveTitle: (name: string) => `Gỡ cả “${name}”?`,
     pairRemoveText: 'Nó đi kèm với cái vừa gỡ. Có thể lấy lại từ danh mục.',
-    pairHead: 'Đi kèm',
     pairOn: 'đã cài',
     pairOff: 'đã tắt',
-    pairAsleep: 'đang ngủ: không đủ RAM — nó sẽ tự thức dậy',
-    pairMissing: 'chưa cài',
 };
 
 export default vi;

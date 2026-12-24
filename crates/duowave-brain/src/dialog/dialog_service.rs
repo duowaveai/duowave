@@ -30,9 +30,12 @@ use super::llm::{
 use super::persona_service::PersonaService;
 use super::phrase_splitter::{Cut, PhraseSplitter};
 use super::system_prompt::time_context;
+use super::talk_key::{ShortMemory, TalkKey, TalkOf};
 use super::voice_part::{Aloud, VoiceGate};
 use crate::characters::catchphrases::{Catchphrases, PhraseAt, Picker};
 use crate::config::{DialogConfig, DialogProvider, ModelProfile};
+use crate::core::private::Private;
+use crate::dialog::connectors::Asks;
 use crate::router::policy::Ask;
 use crate::router::{Answerer, Outcome, Reason, Seat, Tally};
 
@@ -182,6 +185,13 @@ pub struct ToolOutcome {
     /// it was said and never tells an act in words of its own. None: the call has no such line — a lookup, whose
     /// result the model puts into words.
     pub told: Option<String>,
+    /// `content` is what somebody wrote to a person of the home: from here on the answer is as private as it is, and
+    /// the history, the receipts and the journals get the line it carries. The model reads it for this answer alone
+    /// (core/private.rs, `model_may_read`), or not at all when the app says it itself (`spoken`).
+    pub private: Option<Private>,
+    /// `content` is an app's question to the person («Отправить Анне: …?»), said as it is: the reply on this device is
+    /// the app's.
+    pub asks: Option<Asks>,
 }
 
 /// A window of an MCP server's tool call (MCP Apps, docs/plans/mcp-apps.md, stage 1): the view the panel opens it by
@@ -402,10 +412,14 @@ pub struct Called {
     /// None: it went through. Else how not: `error`, `refused` (it did nothing: a refusal, a hand only asked first,
     /// no way here) or `not_run`.
     pub failed: Option<&'static str>,
-    /// What the model read of it: the result, or why not.
+    /// What the model read of it: the result, or why not. Of private words, the line kept for them.
     pub result: String,
     /// The act's own line the answer said of it (`ToolOutcome::told`).
     pub told: Option<String>,
+    /// What it gave is private, and so is the rest of the answer (`ToolOutcome::private`).
+    pub private: Option<Private>,
+    /// An app asked by it and waits for the reply (`ToolOutcome::asks`).
+    pub asks: Option<Asks>,
 }
 
 impl Called {
@@ -421,8 +435,10 @@ impl Called {
             name: call.name.clone(),
             input: call.input.clone(),
             failed,
-            result: ran.result.content.clone(),
+            result: ran.private.as_ref().map_or(&ran.result.content, |private| &private.instead).clone(),
             told: ran.told.clone(),
+            private: ran.private.clone(),
+            asks: ran.asks.clone(),
         }
     }
 
@@ -434,6 +450,8 @@ impl Called {
             failed: Some("not_run"),
             result: NOT_RUN_LAST.into(),
             told: None,
+            private: None,
+            asks: None,
         }
     }
 }
@@ -568,8 +586,9 @@ pub struct DialogContext {
     pub profile: Option<ModelProfile>,
     /// Data for this answer (a lookup's result) that the model puts into words.
     pub facts: Option<String>,
-    /// What a project's desk shows (docs/plans/widgets-apps.md, stage 2): its apps, for a turn in that project's chat
-    /// (talk/chat.rs, `desk_note`). Apart from `facts`, which also go into the history's note.
+    /// What stands in front of the person where they speak (`TalkLayer::in_front`): the apps of the project's desk
+    /// (docs/plans/widgets-apps.md, stage 2), the timers set there, the result open there. Apart from `facts`, which
+    /// also go into the history's note.
     pub desk: Option<String>,
     /// Instructions of its own in place of the household's character: the workshop's agent writes code, not answers
     /// for a voice (src/plugins/workshop).
@@ -783,6 +802,10 @@ struct Ran {
     refused: bool,
     /// The act's own line, when it went through (`ToolOutcome::told`).
     told: Option<String>,
+    /// It gave private words (`ToolOutcome::private`).
+    private: Option<Private>,
+    /// An app's question (`ToolOutcome::asks`).
+    asks: Option<Asks>,
 }
 
 /// Phrases of an answer: cut as the text comes, said through the stream, kept for the history — a ready phrase as
@@ -798,6 +821,8 @@ struct Speaker<'a> {
     round_ended: bool,
     said: Vec<String>,
     kept: Vec<String>,
+    /// The answer's words are private (`only_said`): `kept` has the line for all of them, and nothing joins it.
+    private: bool,
     /// A catchphrase said just before the first phrase of the answer — never alone: an answer that fails before its
     /// first phrase stays the error phrase.
     opening: Option<String>,
@@ -813,6 +838,7 @@ impl<'a> Speaker<'a> {
             round_ended: false,
             said: Vec::new(),
             kept: Vec::new(),
+            private: false,
             opening: None,
         }
     }
@@ -825,8 +851,26 @@ impl<'a> Speaker<'a> {
 
     /// The history keeps `fact` in place of what was said since `from` (a length of `kept`).
     fn keep_instead(&mut self, from: usize, fact: &str) {
+        if self.private {
+            return;
+        }
         self.kept.truncate(from);
         self.kept.push(fact.to_string());
+    }
+
+    /// The model has read private words: whatever it says from here on may tell them, so the history keeps `line` for
+    /// the whole answer (core/private.rs).
+    fn only_said(&mut self, line: &str) {
+        if !self.private {
+            self.private = true;
+            self.kept = vec![line.to_string()];
+        }
+    }
+
+    fn keep(&mut self, phrase: &str) {
+        if !self.private {
+            self.kept.push(phrase.to_string());
+        }
     }
 
     async fn push(&mut self, text: &str) {
@@ -877,11 +921,11 @@ impl<'a> Speaker<'a> {
     async fn say(&mut self, phrase: String) {
         if let Some(opening) = self.opening.take() {
             self.said.push(opening.clone());
-            self.kept.push(opening.clone());
+            self.keep(&opening);
             self.yielder.send(Ok(opening)).await;
         }
         self.said.push(phrase.clone());
-        self.kept.push(phrase.clone());
+        self.keep(&phrase);
         self.yielder.send(Ok(phrase)).await;
     }
 
@@ -977,6 +1021,8 @@ fn run_tool(
             opens: Vec::new(),
             refused: false,
             told: None,
+            private: None,
+            asks: None,
         };
         if let Some(content) = refused {
             return failed(id, content);
@@ -991,6 +1037,8 @@ fn run_tool(
                 kept: outcome.kept,
                 opens: outcome.opens,
                 refused: outcome.refused,
+                private: outcome.private,
+                asks: outcome.asks,
             },
             Ok(Err(error)) => failed(id, format!("error: {error}")),
             Err(error) => failed(id, format!("error: {error}")),
@@ -1016,11 +1064,12 @@ pub struct DialogService {
     memory: std::sync::OnceLock<Arc<crate::memory::MemoryService>>,
     /// What goes on now (src/talk, the block «Сейчас»): for a device, in a language.
     now: std::sync::OnceLock<NowSource>,
-    /// The picture of the device (src/talk/recent.rs): what was said there lately, the hot result, what it can do.
-    recent: std::sync::OnceLock<NowSource>,
-    /// What a device said or showed since a time (src/talk/recent.rs, `said_since`): kept in its conversations'
-    /// history after the answer it came after.
+    /// The picture of the talk (src/talk/recent.rs): what was said on its device lately, the hot result, what it can do.
+    recent: std::sync::OnceLock<RecentSource>,
+    /// What was said or shown in a talk since a time: kept in its history after the answer it came after.
     shown: std::sync::OnceLock<ShownSource>,
+    /// A project's or a task's talk as the chat's lines keep it, for one the program does not hold.
+    past: std::sync::OnceLock<PastSource>,
     /// Where each round's spending goes (the journal's requests, the works).
     usage: std::sync::OnceLock<UsageSink>,
     /// The router's door (src/router): every answer's model goes through it once attached.
@@ -1062,9 +1111,17 @@ fn same_letters(catchphrase: &str, question: &str) -> bool {
 /// on.
 pub type NowSource = Arc<dyn Fn(&str) -> String + Send + Sync>;
 
-/// What a device said or showed after a time (ms since the epoch) outside a conversation's own answers — a work's
-/// result said on the speaker or shown in the chat —, the oldest first (src/talk/recent.rs, `said_since`).
-pub type ShownSource = Arc<dyn Fn(&str, u64) -> Vec<super::dialog_history::Shown> + Send + Sync>;
+/// The picture a talk's answer sees (src/talk/recent.rs): of the device its words were said on, and of the project or
+/// the task it is.
+pub type RecentSource = Arc<dyn Fn(&TalkKey) -> String + Send + Sync>;
+
+/// What was said or shown in a talk after a time (ms since the epoch) outside its own answers — a work's result said on
+/// the speaker or shown in the chat —, the oldest first (src/talk/place.rs, `shown_since`).
+pub type ShownSource = Arc<dyn Fn(&TalkKey, u64) -> Vec<super::dialog_history::Shown> + Send + Sync>;
+
+/// A project's or a task's talk as the chat's lines keep it, the oldest first (src/talk/place.rs, `past_of`): read once,
+/// when the program does not hold it.
+pub type PastSource = Arc<dyn Fn(&TalkKey) -> Vec<super::dialog_history::Line> + Send + Sync>;
 
 /// Where the model's spending goes: each round with its conversation's key, provider, model and seat; each answer,
 /// once it is over, as the deal to close (src/router).
@@ -1086,7 +1143,23 @@ pub fn speech_cut_note(cut: &ToolCallCut) -> String {
     )
 }
 
-use super::dialog_history::device_of;
+/// The works reach the talks they were asked for in (talk/layer.rs).
+impl ShortMemory for DialogService {
+    /// docs/plans/audio-interface.md, «Разговор помнится».
+    fn hold(&self, talk: &TalkOf, until: u64) {
+        self.history().hold(talk, until);
+    }
+
+    fn so_far(&self, key: &TalkKey) -> Vec<LlmMessage> {
+        let mut turns = self.turns(key);
+        turns.extend(self.history().waiting(key).map(LlmMessage::User));
+        turns
+    }
+
+    fn reread(&self, talk: &TalkOf) {
+        self.history().reread(talk);
+    }
+}
 
 impl DialogService {
     /// The dialog with the panel's brain; without one it reads .env.
@@ -1107,6 +1180,7 @@ impl DialogService {
             now: std::sync::OnceLock::new(),
             recent: std::sync::OnceLock::new(),
             shown: std::sync::OnceLock::new(),
+            past: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -1117,17 +1191,17 @@ impl DialogService {
         service
     }
 
-    /// An MCP window's text for the next answer of a conversation (docs/plans/mcp-apps.md, stage 3): its phrase comes
-    /// next (`note` none: the panel says it right after), or its context (`note`: the latest only, `from` the view
+    /// An MCP window's text for the person's next answer, in whichever of their talks it is (`TalkKey::waits`;
+    /// docs/plans/mcp-apps.md, stage 3): its phrase comes next (`note` none: the panel says it right after), or its context (`note`: the latest only, `from` the view
     /// that left it). Either way that answer begins tainted.
-    pub fn from_outside(&self, key: &str, from: &str, note: Option<String>) {
+    pub fn from_outside(&self, key: impl Into<TalkKey>, from: &str, note: Option<String>) {
         let mut outside = self.outside.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let now = Instant::now();
         outside.retain(|_, waiting| {
             waiting.note.as_ref().is_some_and(|(_, _, until)| *until > now)
                 || waiting.taint_until.is_some_and(|until| until > now)
         });
-        let waiting = outside.entry(key.to_string()).or_default();
+        let waiting = outside.entry(key.into().waits()).or_default();
         match note {
             Some(note) => waiting.note = Some((from.to_string(), note, now + OUTSIDE_NOTE_WAIT)),
             None => waiting.taint_until = Some(now + OUTSIDE_PHRASE_WAIT),
@@ -1135,9 +1209,9 @@ impl DialogService {
     }
 
     /// A window closed: the context it left waits no more.
-    pub fn forget_outside(&self, key: &str, from: &str) {
+    pub fn forget_outside(&self, key: impl Into<TalkKey>, from: &str) {
         let mut outside = self.outside.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(waiting) = outside.get_mut(key) {
+        if let Some(waiting) = outside.get_mut(&key.into().waits()) {
             if waiting.note.as_ref().is_some_and(|(by, _, _)| by == from) {
                 waiting.note = None;
             }
@@ -1145,8 +1219,8 @@ impl DialogService {
     }
 
     /// What waits for this answer, once: the note to read with the question, and whether it begins tainted.
-    fn take_outside(&self, key: &str) -> (Option<String>, bool) {
-        let waiting = self.outside.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(key);
+    fn take_outside(&self, key: &TalkKey) -> (Option<String>, bool) {
+        let waiting = self.outside.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&key.waits());
         let Some(waiting) = waiting else { return (None, false) };
         let now = Instant::now();
         let note = waiting.note.filter(|(_, _, until)| *until > now).map(|(_, note, _)| note);
@@ -1487,14 +1561,16 @@ impl DialogService {
     /// kept. Its words come back whole, as phrases are cleaned, and the history keeps them after the answer.
     pub async fn once_more(
         &self,
-        key: &str,
+        key: &TalkKey,
         context: &DialogContext,
         note: &str,
         cancel: CancellationToken,
     ) -> anyhow::Result<String> {
         let said = self.asked_once(key, context, note, cancel).await?;
         if !said.is_empty() {
-            self.history().add_to_answer(key, &said);
+            for key in key.kept_in() {
+                self.history().add_to_answer(key, &said);
+            }
         }
         Ok(said)
     }
@@ -1504,7 +1580,7 @@ impl DialogService {
     /// kept. Its words come back whole, and the history keeps them as the answer to `question`, which it had not.
     pub async fn in_words(
         &self,
-        key: &str,
+        key: &TalkKey,
         question: &str,
         context: &DialogContext,
         note: &str,
@@ -1520,16 +1596,15 @@ impl DialogService {
     /// The face asked once more, no tools: its words as phrases are cleaned.
     async fn asked_once(
         &self,
-        key: &str,
+        key: &TalkKey,
         context: &DialogContext,
         note: &str,
         cancel: CancellationToken,
     ) -> anyhow::Result<String> {
         let slot = self.slot_for(context).ok_or_else(|| anyhow!("модель не выбрана"))?;
         let (slot, asked) = self.opened(context, slot, profile_seat(context), false);
-        let tally = self.tally(key, asked);
-        let mut messages = self.turns(key);
-        messages.push(LlmMessage::User(note.to_string()));
+        let tally = self.tally(&key.id(), asked);
+        let messages = self.asking(key, note);
         let request = self.request(&slot, key, &messages, context, None);
         tally.asking();
         let mut events = self.round(&slot, request, cancel.clone(), Until::Phrase);
@@ -1592,19 +1667,48 @@ impl DialogService {
         self.history.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// The conversation's turns, with what its device said or showed since the last answer kept as that answer's
-    /// end (`weave`): the history reads in the order the person saw (the re-check of 11.12, N48).
-    fn turns(&self, key: &str) -> Vec<LlmMessage> {
+    /// The conversation's turns, with what was shown in it since the last answer kept as that answer's end (`weave`):
+    /// the history reads in the order the person saw (the re-check of 11.12, N48).
+    fn turns(&self, key: &TalkKey) -> Vec<LlmMessage> {
         self.weave(key);
         self.history().turns(key)
     }
 
-    /// What the conversation's device said or showed since the dialog last saw it, into the history after the last
-    /// answer. The source is asked with the history let go of: it reads the works.
-    fn weave(&self, key: &str) {
-        let (Some(source), Some(device)) = (self.shown.get(), device_of(key)) else { return };
+    /// The conversation as the model is asked in it: its turns, then `text`, with the words that still wait for an
+    /// answer before it.
+    fn asking(&self, key: &TalkKey, text: &str) -> Vec<LlmMessage> {
+        let mut messages = self.turns(key);
+        messages.push(LlmMessage::User(self.after_waiting(key, text)));
+        messages
+    }
+
+    /// `text` after what waits in the talk: the person's words with no answer yet, what was shown before its first
+    /// question.
+    fn after_waiting(&self, key: &TalkKey, text: &str) -> String {
+        match self.history().waiting(key) {
+            Some(waiting) => format!("{waiting}\n\n{text}"),
+            None => text.to_string(),
+        }
+    }
+
+    /// A project's or a task's talk the program does not hold (it began before the program did, or was not used for
+    /// long): read from the chat's lines, once. The source is asked with the history let go of.
+    fn wake(&self, key: &TalkKey) {
+        let Some(source) = self.past.get() else { return };
+        if !self.history().asleep(key) {
+            return;
+        }
+        let lines = source(key);
+        self.history().begin(key, lines);
+    }
+
+    /// What was shown in the talk since the dialog last saw it, into the history after the last answer. The source is
+    /// asked with the history let go of: it reads the works.
+    fn weave(&self, key: &TalkKey) {
+        self.wake(key);
+        let Some(source) = self.shown.get().filter(|_| key.device.is_some()) else { return };
         let Some(since) = self.history().seen(key) else { return };
-        let shown = source(device, since);
+        let shown = source(key, since);
         if !shown.is_empty() {
             self.history().weave(key, &shown);
         }
@@ -1648,23 +1752,22 @@ impl DialogService {
     /// `fresh` starts the history over.
     pub fn roleplay(
         self: &Arc<Self>,
-        key: &str,
+        key: impl Into<TalkKey>,
         system: &str,
         text: &str,
         cancel: CancellationToken,
         fresh: bool,
     ) -> PhraseStream {
         let service = self.clone();
-        let (key, system, text) = (key.to_string(), system.to_string(), text.to_string());
+        let (key, system, text) = (key.into(), system.to_string(), text.to_string());
         generate(move |y| async move {
             let Some(slot) = service.brain.slot(ModelProfile::Smart) else { return };
             let (slot, asked) = service.opened(&DialogContext::default(), slot, Seat::Smart, false);
-            let tally = service.tally(&key, asked);
+            let tally = service.tally(&key.id(), asked);
             if fresh {
                 service.forget(&key);
             }
-            let mut messages = service.turns(&key);
-            messages.push(LlmMessage::User(text.clone()));
+            let messages = service.asking(&key, &text);
             let request = LlmRequest {
                 system,
                 system_tail: Some(time_context(Utc::now(), None)),
@@ -1704,17 +1807,22 @@ impl DialogService {
         let _ = self.now.set(now);
     }
 
-    /// The picture of the device (decision 2 of docs/plans/agent-first-decisions.md): from now on it goes into the part
-    /// of the prompt that changes, beside «Сейчас», for the same answers — the face's and the window reader's.
-    pub fn attach_recent(&self, recent: NowSource) {
+    /// The picture of the talk (decision 2 of docs/plans/agent-first-decisions.md): from now on it goes into the part of
+    /// the prompt that changes, beside «Сейчас», for the same answers — the face's and the window reader's.
+    pub fn attach_recent(&self, recent: RecentSource) {
         let _ = self.recent.set(recent);
     }
 
-    /// What a device said or showed outside the conversation's own answers (a work's result): from now on its
-    /// conversations' history keeps it after the answer it came after, so the history reads in the order the person
-    /// saw (the re-check of 11.12, N48).
+    /// What was said or shown in a talk outside its own answers (a work's result): from now on its history keeps it
+    /// after the answer it came after, so the history reads in the order the person saw (the re-check of 11.12, N48).
     pub fn attach_shown(&self, shown: ShownSource) {
         let _ = self.shown.set(shown);
+    }
+
+    /// Where a project's and a task's talk are read from when the program does not hold them: the chat's lines
+    /// (docs/plans/task-threads.md, section 4, «The short memory»).
+    pub fn attach_past(&self, past: PastSource) {
+        let _ = self.past.set(past);
     }
 
     /// Where the model's spending goes from now on: every round, with its conversation's key, provider and seat; every
@@ -1769,27 +1877,26 @@ impl DialogService {
         Tally::new(self.usage.get().cloned(), key, asked)
     }
 
-    /// An exchange into the short history, and into the memory's episodes when it keeps them.
-    fn remember_turn(&self, key: &str, question: &str, answer: &str, source: Option<&str>) {
-        self.history().remember(key, question, answer, source);
+    /// An exchange into the short history of its talk — and of the one its words were said at, when they named a project
+    /// (`TalkKey::beside`) —, and into the memory's episodes when it keeps them, once.
+    fn remember_turn(&self, key: &TalkKey, question: &str, answer: &str, source: Option<&str>) {
+        for key in key.kept_in() {
+            self.wake(&key);
+            self.history().remember(&key, question, answer, source);
+        }
         if let Some(memory) = self.memory.get() {
             memory.episode(key, question, answer);
         }
     }
 
-    /// Keeps a device's conversation past the pause until `until` (ms since the epoch): a work started from it goes on
-    /// (docs/plans/audio-interface.md, «Разговор помнится»).
-    pub fn hold(&self, device: &str, until: u64) {
-        self.history().hold(device, until);
-    }
-
     /// Starts a dialog over: the panel's test chat on «Новый разговор».
-    pub fn forget(&self, key: &str) {
+    pub fn forget(&self, key: impl Into<TalkKey>) {
         self.history().forget(key);
     }
 
     /// Remembers an exchange answered without the model (a command), so a follow-up question has its context.
-    pub fn remember(&self, key: &str, question: &str, answer: &str, by: AnsweredBy, done: Option<&str>) {
+    pub fn remember(&self, key: impl Into<TalkKey>, question: &str, answer: &str, by: AnsweredBy, done: Option<&str>) {
+        let key = key.into();
         // A skill's answer is marked as from real data, with what it did, so the model stands by it.
         let source = match (by, done.filter(|done| !done.is_empty())) {
             (AnsweredBy::Skill, Some(done)) => Some(format!("{SKILL_SOURCE} Сделано: {done}.")),
@@ -1797,8 +1904,8 @@ impl DialogService {
             (AnsweredBy::Model, _) => None,
         };
         // Answered with no model and no read of the history: what was shown before this question goes before it.
-        self.weave(key);
-        self.remember_turn(key, question, answer, source.as_deref());
+        self.weave(&key);
+        self.remember_turn(&key, question, answer, source.as_deref());
     }
 
     /// The answer to a question as phrases ready for speech, while the model is still writing. With a toolbox the
@@ -1807,7 +1914,7 @@ impl DialogService {
     /// phrase within LLM_TIMEOUT_MS fails a round; the exchange is remembered once the answer is complete.
     pub fn answer(
         self: &Arc<Self>,
-        key: &str,
+        key: impl Into<TalkKey>,
         question: &str,
         context: DialogContext,
         cancel: CancellationToken,
@@ -1819,7 +1926,7 @@ impl DialogService {
     /// The same answer, its rounds watched by a turn of Thinking (`Steer`).
     pub fn answer_steered(
         self: &Arc<Self>,
-        key: &str,
+        key: impl Into<TalkKey>,
         question: &str,
         context: DialogContext,
         cancel: CancellationToken,
@@ -1827,11 +1934,11 @@ impl DialogService {
         steer: Steer,
     ) -> PhraseStream {
         let service = self.clone();
-        let (key, question) = (key.to_string(), question.to_string());
+        let (key, question) = (key.into(), question.to_string());
         generate(move |y| async move {
             let Some(slot) = service.slot_for(&context) else { return };
             let (slot, asked) = service.opened(&context, slot, profile_seat(&context), toolbox.is_some());
-            let tally = service.tally(&key, asked);
+            let tally = service.tally(&key.id(), asked);
             let mut messages = service.turns(&key);
             // The pictures go only to a model that sees them; a blind one gets their names and places instead.
             let (question, pictures) = match &context.pictures {
@@ -1845,6 +1952,7 @@ impl DialogService {
                 Some(note) => format!("{}\n\n{question}", outside_note(&note)),
                 None => question.clone(),
             };
+            let text = service.after_waiting(&key, &text);
             messages.push(if pictures.is_empty() {
                 LlmMessage::User(text)
             } else {
@@ -1866,7 +1974,7 @@ impl DialogService {
         &self,
         slot: &ModelSlot,
         tally: &Tally,
-        key: &str,
+        key: &TalkKey,
         question: &str,
         mut messages: Vec<LlmMessage>,
         context: &DialogContext,
@@ -2254,6 +2362,10 @@ impl DialogService {
                     .map(|(call, ran)| Called::of(call, ran))
                     .collect::<Vec<_>>());
             }
+            // Private words the model reads now, or an app's question with them: the history has their line.
+            if let Some(private) = outcomes.iter().find_map(|outcome| outcome.private.as_ref()) {
+                speaker.only_said(&private.instead);
+            }
             // Ready phrases (the works' «Делаю: …») are the answer: said as they are, no round to retell them.
             if !outcomes.is_empty() && outcomes.iter().all(|outcome| outcome.spoken) {
                 for outcome in &outcomes {
@@ -2272,6 +2384,16 @@ impl DialogService {
             let mut outcomes = outcomes;
             let mut told: Vec<String> = Vec::new();
             for outcome in outcomes.iter_mut() {
+                // An app's own words to the person among other calls, private ones or a question: said as they are, in
+                // their turn. Of private ones the model reads the line.
+                if outcome.spoken && (outcome.private.is_some() || outcome.asks.is_some()) {
+                    speaker.push(&outcome.result.content).await;
+                    speaker.flush().await;
+                    if let Some(private) = &outcome.private {
+                        outcome.result.content = private.instead.clone();
+                    }
+                    continue;
+                }
                 let Some(line) = outcome.told.take() else { continue };
                 if !told.contains(&line) {
                     let from = speaker.kept.len();
@@ -2318,21 +2440,21 @@ impl DialogService {
     /// results (the model puts them into words, on the same model).
     pub async fn decide(
         self: &Arc<Self>,
-        key: &str,
+        key: impl Into<TalkKey>,
         question: &str,
         context: DialogContext,
         cancel: CancellationToken,
         tools: Vec<LlmTool>,
         instructions: Option<String>,
     ) -> anyhow::Result<ModelChoice> {
+        let key = key.into();
         let Some(slot) = self.slot_for(&context) else {
             return Ok(ModelChoice { text: String::new(), calls: Vec::new(), resume: None });
         };
         // One deal for the choice and the words after it (`continue_with`, `proceed`): the last of them closes it.
         let (slot, asked) = self.opened(&context, slot, profile_seat(&context), !tools.is_empty());
-        let tally = self.tally(key, asked);
-        let mut messages = self.turns(key);
-        messages.push(LlmMessage::User(question.to_string()));
+        let tally = self.tally(&key.id(), asked);
+        let messages = self.asking(&key, question);
         let offered = if slot.client.tools() { tools } else { Vec::new() };
         let offer = (!offered.is_empty()).then_some(Offer {
             tools: offered,
@@ -2343,7 +2465,7 @@ impl DialogService {
         });
         let mut text = String::new();
         let mut turn = None;
-        let request = self.request(&slot, key, &messages, &context, offer.as_ref());
+        let request = self.request(&slot, &key, &messages, &context, offer.as_ref());
         tally.asking();
         let mut events = self.round(&slot, request, cancel.clone(), Until::Event);
         while let Some(event) = events.next().await {
@@ -2371,7 +2493,7 @@ impl DialogService {
                 service: self.clone(),
                 slot,
                 tally,
-                key: key.to_string(),
+                key,
                 question: question.to_string(),
                 messages,
                 context,
@@ -2388,7 +2510,7 @@ impl DialogService {
         self: &Arc<Self>,
         slot: ModelSlot,
         tally: Arc<Tally>,
-        key: String,
+        key: TalkKey,
         question: String,
         messages: Vec<LlmMessage>,
         context: DialogContext,
@@ -2433,7 +2555,7 @@ impl DialogService {
     /// them whole (thinking/live.rs).
     pub fn instructions(
         &self,
-        key: &str,
+        key: impl Into<TalkKey>,
         context: &DialogContext,
         offered: &[LlmTool],
         instructions: Option<&str>,
@@ -2445,10 +2567,10 @@ impl DialogService {
             deferred: Vec::new(),
             tool_search: false,
         };
-        self.system_of(key, context, Some(&offer))
+        self.system_of(&key.into(), context, Some(&offer))
     }
 
-    fn system_of(&self, key: &str, context: &DialogContext, offer: Option<&Offer>) -> (String, String) {
+    fn system_of(&self, key: &TalkKey, context: &DialogContext, offer: Option<&Offer>) -> (String, String) {
         let prompt = match &context.persona {
             Some(text) => super::system_prompt::SystemPrompt { text: text.clone(), problem: None },
             None => self.personas.system_prompt_in(context.device.as_deref(), context.channel),
@@ -2469,13 +2591,13 @@ impl DialogService {
             .map(|facts| format!("Data for the answer (retell it briefly, the way people talk):\n{facts}"));
         let own_system = context.system.as_deref().is_some_and(|system| !system.is_empty());
         // What goes on now, for the device of this conversation: not for an instruction of its own (the workshop's).
-        let now = match (self.now.get(), device_of(key)) {
+        let now = match (self.now.get(), key.device.as_deref()) {
             (Some(now), Some(device)) if !own_system => Some(now(device)).filter(|block| !block.is_empty()),
             _ => None,
         };
-        // The device's picture beside it: what was said there lately, the result said last whole, what it can do.
-        let recent = match (self.recent.get(), device_of(key)) {
-            (Some(recent), Some(device)) if !own_system => Some(recent(device)).filter(|block| !block.is_empty()),
+        // The talk's picture beside it: what was said there lately, the result said last whole, what it can do.
+        let recent = match self.recent.get() {
+            Some(recent) if !own_system && key.device.is_some() => Some(recent(key)).filter(|block| !block.is_empty()),
             _ => None,
         };
         // The project's desk, for its chat: not for an instruction of its own (the workshop's).
@@ -2531,7 +2653,7 @@ impl DialogService {
     fn request(
         &self,
         slot: &ModelSlot,
-        key: &str,
+        key: &TalkKey,
         messages: &[LlmMessage],
         context: &DialogContext,
         offer: Option<&Offer>,
@@ -2772,7 +2894,7 @@ struct Resume {
     slot: ModelSlot,
     /// The answer's tally: closed once the choice and the words after it are over.
     tally: Arc<Tally>,
-    key: String,
+    key: TalkKey,
     question: String,
     messages: Vec<LlmMessage>,
     context: DialogContext,
@@ -3196,6 +3318,7 @@ pub mod tests {
             now: std::sync::OnceLock::new(),
             recent: std::sync::OnceLock::new(),
             shown: std::sync::OnceLock::new(),
+            past: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -3367,8 +3490,8 @@ pub mod tests {
         let source = shown.clone();
         let asked = Arc::new(Mutex::new(Vec::<String>::new()));
         let heard = asked.clone();
-        service.attach_shown(Arc::new(move |device: &str, since: u64| {
-            heard.lock().unwrap().push(device.to_string());
+        service.attach_shown(Arc::new(move |key: &TalkKey, since: u64| {
+            heard.lock().unwrap().push(key.device.clone().unwrap_or_default());
             source.lock().unwrap().iter().filter(|shown| shown.at > since).cloned().collect()
         }));
         shown
@@ -3937,6 +4060,7 @@ pub mod tests {
             now: std::sync::OnceLock::new(),
             recent: std::sync::OnceLock::new(),
             shown: std::sync::OnceLock::new(),
+            past: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -4010,6 +4134,7 @@ pub mod tests {
             now: std::sync::OnceLock::new(),
             recent: std::sync::OnceLock::new(),
             shown: std::sync::OnceLock::new(),
+            past: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -4103,6 +4228,7 @@ pub mod tests {
             now: std::sync::OnceLock::new(),
             recent: std::sync::OnceLock::new(),
             shown: std::sync::OnceLock::new(),
+            past: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -4285,6 +4411,7 @@ pub mod tests {
             now: std::sync::OnceLock::new(),
             recent: std::sync::OnceLock::new(),
             shown: std::sync::OnceLock::new(),
+            past: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -4350,6 +4477,7 @@ pub mod tests {
             now: std::sync::OnceLock::new(),
             recent: std::sync::OnceLock::new(),
             shown: std::sync::OnceLock::new(),
+            past: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -4475,6 +4603,7 @@ pub mod tests {
             now: std::sync::OnceLock::new(),
             recent: std::sync::OnceLock::new(),
             shown: std::sync::OnceLock::new(),
+            past: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -4497,6 +4626,7 @@ pub mod tests {
             now: std::sync::OnceLock::new(),
             recent: std::sync::OnceLock::new(),
             shown: std::sync::OnceLock::new(),
+            past: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -4703,6 +4833,55 @@ pub mod tests {
                 if turn.content == "(Таймер на 10 минут.) Скажу, когда прозвенит.")),
             "the history keeps the line marked as ours: {messages:?}"
         );
+    }
+
+    /// An app's private words (core/private.rs) called among others: the person hears them as they are, once, and the
+    /// model, which answers about the other call, reads the line that stands for them. The history has the line for the
+    /// whole answer.
+    #[tokio::test]
+    async fn private_words_of_an_app_among_other_calls_are_for_the_person_alone() {
+        let call = |id: &str, name: &str| ToolCall {
+            id: id.into(),
+            name: name.into(),
+            input: Map::new(),
+            error: None,
+            written: None,
+        };
+        let first = vec![call("c1", "letters_read"), call("c2", "get_weather")];
+        let (llm, service) = scripted(Box::new(move |n, _| match n {
+            0 => vec![Ok(LlmEvent::Turn(AssistantTurn { tool_calls: first.clone(), ..AssistantTurn::default() }))],
+            _ => words("На улице дождь."),
+        }));
+        let line = "Ответ приложения личный.";
+        let toolbox = ToolBox::new(vec![tool("letters_read"), tool("get_weather")], move |call, _| async move {
+            Ok(match call.name.as_str() {
+                "letters_read" => ToolOutcome {
+                    private: Some(Private { instead: line.into(), home: false }),
+                    ..ToolOutcome::spoken("Анна пишет. Буду в семь.")
+                },
+                _ => ToolOutcome::from("rain, 7 degrees"),
+            })
+        });
+        let said = collect(service.answer(
+            "device-43",
+            "Прочитай, что пишет Анна, и какая погода",
+            DialogContext::default(),
+            CancellationToken::new(),
+            Some(toolbox),
+        ))
+        .await;
+        assert_eq!(said.join(" "), "Анна пишет. Буду в семь. На улице дождь.");
+        collect(service.answer("device-43", "Как там?", DialogContext::default(), CancellationToken::new(), None))
+            .await;
+        let requests = llm.requests.lock().unwrap();
+        assert!(!format!("{:?}", requests[1].messages).contains("Буду в семь"), "{:?}", requests[1].messages);
+        assert!(format!("{:?}", requests[1].messages).contains(line), "{:?}", requests[1].messages);
+        let messages = &requests[2].messages;
+        assert!(
+            messages.iter().any(|message| matches!(message, LlmMessage::Assistant(turn) if turn.content == line)),
+            "the history keeps the line for the whole answer: {messages:?}"
+        );
+        assert!(!format!("{messages:?}").contains("дождь"), "{messages:?}");
     }
 
     /// Stage 6 of docs/plans/agent-first-decisions.md: the watcher hears each call of the turn with what came of it —
@@ -5401,6 +5580,7 @@ pub mod tests {
             now: std::sync::OnceLock::new(),
             recent: std::sync::OnceLock::new(),
             shown: std::sync::OnceLock::new(),
+            past: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),

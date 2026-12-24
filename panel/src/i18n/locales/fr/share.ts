@@ -1,5 +1,5 @@
 // French: a draft by scripts/i18n/draft-panel.mjs from en/share.ts (a person who checked it writes «// checked» here).
-// from an app's window); an app's rights in words.
+// from an app's window).
 
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/share';
@@ -53,19 +53,6 @@ const fr: PartialTranslation<typeof ru> = {
     allowAll: 'Tout autoriser',
     notNow: 'Pas maintenant',
     leavesHouseShort: 'quitte la maison',
-    rightBrain: 'le modèle de DuoWave : écrit des textes',
-    rightVoice: 'voix : parler et enregistrer des répliques dans son propre dossier',
-    rightVoiceCloud: 'voix cloud (ElevenLabs) : le texte des répliques part chez le fournisseur et consomme votre forfait',
-    rightNotify: 'messages au propriétaire',
-    rightSchedule: 'son propre programme',
-    rightMemory: 'les centres d’intérêt de la famille depuis la mémoire, sur votre « oui »',
-    rightPublish: 'publication vers ce qui est connecté dans DuoWave : Telegram, le lien « regarde et choisis », les pages des plateformes',
-    rightHearing: 'ouïe : reconnaître la parole dans ses propres fichiers, les mots avec leur timing',
-    rightSmartHome: 'maison connectée',
-    rightContent: 'la musique et les contes de la famille',
-    rightMic: 'le micro de l’enceinte : entend la pièce en permanence',
-    rightActivator: 'réveille l’enceinte avec son propre mot',
-    rightNet: (host: string) => `réseau : ${host}`,
 };
 
 export default fr;

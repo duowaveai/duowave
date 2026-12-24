@@ -48,6 +48,7 @@ const id: PartialTranslation<typeof ru> = {
         sense: { title: 'Intuisi', lead: 'Memutuskan menjawab sendiri atau menyerahkan tugas ke agen, dan belajar dari koreksi Anda.' },
         devices: { title: 'Perangkat', lead: 'Apa saja yang ada di rumah dan apa fungsi masing-masing.' },
         access: { title: 'Orang dan akses', lead: 'Siapa yang masuk ke panel dan apa yang boleh dilakukannya.' },
+        menu: { title: 'Menu', lead: 'Aplikasi mana yang terlihat di kiri dan di bawah. Tiap tempat punya aplikasi dan urutannya sendiri.' },
         look: { title: 'Tampilan', lead: 'Tema, bahasa, dan layar utama.' },
         privacy: { title: 'Privasi', lead: 'Apa yang keluar dari rumah dan berapa lama percakapan disimpan.' },
         updates: { title: 'Pembaruan dan cadangan', lead: 'Versi baru dan cadangan.' },

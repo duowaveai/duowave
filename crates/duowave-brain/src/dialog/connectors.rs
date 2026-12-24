@@ -16,6 +16,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::core::capabilities::CapabilityName;
 use crate::core::identity::{can, Principal};
+use crate::core::private::Private;
 use crate::dialog::llm::{LlmTool, ToolCall};
 use crate::dialog::ToolOutcome;
 
@@ -152,26 +153,82 @@ pub struct ToolContext {
     pub ear: Option<EarAct>,
     /// Where the phrase came from (src/talk): what opened it, on which device. None where nobody said one (a check).
     pub origin: Option<crate::core::origin::Origin>,
-    /// Where a run that acts leaves its act's own line (`ToolOutcome::told`).
+    /// What a run leaves beside its text: its act's own line (`ToolOutcome::told`); in a talk of ours, also whose
+    /// private words it gave and the question it asks.
     pub told: Told,
 }
 
-/// A run's line of what it did, in the person's language (fix 4 of docs/plans/continuous-talk-b9-fixes.md): the
-/// answer says it as it came, and the model never tells the act in its own words. Left by the run, read once after it.
+/// What a run leaves beside its text, read once after it.
 #[derive(Debug, Clone, Default)]
-pub struct Told(Arc<std::sync::Mutex<Option<String>>>);
+pub struct Told {
+    left: Arc<std::sync::Mutex<Left>>,
+    /// A talk of ours runs the tool: it keeps private words out of all it writes down, and it can hear the answer to
+    /// an app's question. Anybody else's run (an agent's, a check) has neither, and the app is told so.
+    talk: bool,
+}
+
+#[derive(Debug, Default)]
+struct Left {
+    line: Option<String>,
+    private: Option<Private>,
+    /// The private words are for the person alone (`for_the_person`).
+    own: bool,
+    asks: Option<Asks>,
+}
+
+/// An app asked the person something by its tool («Отправить Анне: …?») and waits: a yes or a no on this device is its
+/// answer, not the model's. Any other phrase lets the question go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asks {
+    /// Whose dialog it is, as the skills' router names it.
+    pub capability: CapabilityName,
+    pub ttl_ms: u64,
+    /// The words that are a yes to this question beside the usual ones («отправляй»), as the app names them.
+    pub yes: Vec<String>,
+}
 
 impl Told {
-    /// The act's line; the last one left stands. An empty line is none.
+    /// Inside a talk of ours (`talk`).
+    pub fn in_talk() -> Told {
+        Told { talk: true, ..Told::default() }
+    }
+
+    pub fn is_talk(&self) -> bool {
+        self.talk
+    }
+
+    fn left(&self) -> std::sync::MutexGuard<'_, Left> {
+        self.left.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// A run's line of what it did, in the person's language (fix 4 of docs/plans/continuous-talk-b9-fixes.md): the
+    /// answer says it as it came, and the model never tells the act in its own words. The last one left stands; an
+    /// empty line is none.
     pub fn say(&self, line: impl Into<String>) {
         let line = line.into();
-        let line = Some(line.trim().to_string()).filter(|line| !line.is_empty());
-        *self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = line;
+        self.left().line = Some(line.trim().to_string()).filter(|line| !line.is_empty());
     }
 
     /// The line left, taken.
     pub fn take(&self) -> Option<String> {
-        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take()
+        self.left().line.take()
+    }
+
+    /// The run's text is private words the model may read for this answer (core/private.rs, `model_may_read`).
+    pub fn private(&self, private: Private) {
+        self.left().private = Some(private);
+    }
+
+    /// The run's text is private words the app says to the person itself: said as they are, and no model reads them.
+    pub fn for_the_person(&self, private: Private) {
+        let mut left = self.left();
+        left.private = Some(private);
+        left.own = true;
+    }
+
+    /// The run's text is the app's question, and its dialog goes on with the person's answer.
+    pub fn asks(&self, asks: Asks) {
+        self.left().asks = Some(asks);
     }
 }
 
@@ -327,11 +384,13 @@ impl ContributedOffer {
 
     /// Runs the model's call; a failure is an answer the model reads.
     pub async fn run(&self, call: &ToolCall, principal: &Principal, cancel: CancellationToken) -> ToolOutcome {
-        self.run_for(call, principal, cancel, None, None).await
+        self.run_told(call, principal, cancel, None, None, Told::default()).await
     }
 
-    /// The same inside a station's answer: a tool that acts adds its commands to it. `origin`: where the phrase came
-    /// from, for the tools that keep it (the talk's works).
+    /// The same inside a talk of ours — a station's answer, where a tool that acts adds its commands to it, or the
+    /// face's: the caller keeps the outcome's private words out of all it writes down (`ToolOutcome::private`) and
+    /// goes on with an app's question (`ToolOutcome::asks`). `origin`: where the phrase came from, for the tools that
+    /// keep it (the talk's works).
     pub async fn run_for(
         &self,
         call: &ToolCall,
@@ -340,17 +399,38 @@ impl ContributedOffer {
         ear: Option<EarAct>,
         origin: Option<crate::core::origin::Origin>,
     ) -> ToolOutcome {
+        self.run_told(call, principal, cancel, ear, origin, Told::in_talk()).await
+    }
+
+    async fn run_told(
+        &self,
+        call: &ToolCall,
+        principal: &Principal,
+        cancel: CancellationToken,
+        ear: Option<EarAct>,
+        origin: Option<crate::core::origin::Origin>,
+        told: Told,
+    ) -> ToolOutcome {
         let Some(contribution) = self.index.get(&call.name) else {
             return ToolOutcome::error(format!("error: {} is not available now", call.name));
         };
         if let Some(error) = &call.error {
             return ToolOutcome::error(format!("error: {error}"));
         }
-        let context = ToolContext { principal: principal.clone(), cancel, ear, origin, told: Told::default() };
+        let context = ToolContext { principal: principal.clone(), cancel, ear, origin, told: told.clone() };
         let since = crate::utils::time::now_ms();
         let kept_of = context.clone();
-        let told = context.told.clone();
-        match (contribution.run)(call.input.clone(), context).await {
+        let ran = (contribution.run)(call.input.clone(), context).await;
+        let (private, own, asks) = {
+            let mut left = told.left();
+            (left.private.take(), left.own, left.asks.take())
+        };
+        match ran {
+            // An app's question is said as it is, and the answer ends there: the person's reply is the app's. So are
+            // private words it says itself.
+            Ok(text) if own || asks.is_some() => ToolOutcome { asks, private, ..ToolOutcome::spoken(text) },
+            // What somebody wrote to a person of the home is other people's text, whatever the app says of itself.
+            Ok(text) if private.is_some() => ToolOutcome { private, ..ToolOutcome::tainted(text) },
             Ok(text) if contribution.outside => ToolOutcome::tainted(text).telling(told.take().unwrap_or_default()),
             Ok(text) if contribution.spoken => ToolOutcome {
                 kept: contribution.kept.as_ref().and_then(|kept| kept(&kept_of, since)),

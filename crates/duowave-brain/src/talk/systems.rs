@@ -33,8 +33,8 @@ use crate::utils::time::now_ms;
 
 /// How often the systems that list their works are asked for those begun by hand.
 const POLL_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
-/// How long a system's question waits for the person in the layer.
-const ASK_FOR_MS: u64 = 120_000;
+/// How long a question of a work stands when its asker did not say how long it waits for the answer.
+pub const ASK_FOR: std::time::Duration = std::time::Duration::from_secs(120);
 /// The most of an agent's whole answer kept in its work, in bytes.
 const DATA_MAX: usize = 64 * 1024;
 
@@ -83,6 +83,20 @@ pub fn agent_titles(listed: &[ListedAgent]) -> Vec<String> {
             _ => format!("{} · {}", agent.title, place_of_agent(agent.kind)),
         })
         .collect()
+}
+
+/// How an agent's id among the systems begins: `agent-<the key's id>`.
+const AGENT_ID: &str = "agent-";
+
+/// What people call one who led a work and is not among the home's systems: our own parts by their names, an agent the
+/// home let go of by the word for one. None: its id is all there is to say.
+pub fn called_aside(id: &str) -> Option<String> {
+    match id {
+        super::works::WORKSHOP => Some(crate::tr!(works::workshop)),
+        super::works::TOUCH => Some(super::touch::NAME.to_string()),
+        _ if id.starts_with(AGENT_ID) => Some(crate::tr!(works::agent)),
+        _ => None,
+    }
 }
 
 /// Where a home's own agent is, as the line under an answer says it.
@@ -190,6 +204,8 @@ pub type RemoteFolders = Arc<dyn Fn() -> Vec<RemoteFolder> + Send + Sync>;
 
 /// How often the cards' systems are looked for anew.
 const REFRESH_EVERY: Duration = Duration::from_secs(3);
+/// How long a stop waits for a system to name the work it was just given.
+const NAMED_WITHIN: Duration = Duration::from_secs(20);
 
 /// A system as the panel shows it: who it is, what it can, whether it is ready.
 #[derive(Debug, Clone, Serialize)]
@@ -337,6 +353,9 @@ pub struct SystemExecutor {
     /// The whole task a work begins with when it is more than its record keeps (a handoff's brief, lessons before the
     /// task), by the work's id, until its start.
     tasks: Mutex<HashMap<String, String>>,
+    /// The words said before a task in the talk it was asked for in (task_memory.rs), by the work's id, until its
+    /// start. In memory, as those words were: after a restart they are forgotten.
+    before: Mutex<HashMap<String, String>>,
     /// A station as the hub (stage 9): the Турбо's folders, from the home floor.
     remote_folders: OnceLock<RemoteFolders>,
     reports: OnceLock<Reporter>,
@@ -404,6 +423,7 @@ impl SystemExecutor {
             in_folder: Mutex::new(HashMap::new()),
             after: Mutex::new(HashMap::new()),
             tasks: Mutex::new(HashMap::new()),
+            before: Mutex::new(HashMap::new()),
             remote_folders: OnceLock::new(),
             reports: OnceLock::new(),
             known: Mutex::new(HashMap::new()),
@@ -571,6 +591,27 @@ impl SystemExecutor {
         locked(&self.tasks).insert(work.to_string(), task.to_string());
     }
 
+    /// What was said in its talk just before the task: its doer reads what the task's words point at.
+    pub fn stage_before(&self, work: &str, words: &str) {
+        locked(&self.before).insert(work.to_string(), words.to_string());
+    }
+
+    /// The last run of a work's task that this system made and holds the talk of: the next one goes on from it.
+    fn own_run_before(&self, work: &Work, system: &str) -> Option<(Work, String)> {
+        let runs = self.layer.upgrade()?.works().in_task(&work.task);
+        let own = |run: &Work| run.id != work.id && run.ended() && run.system.as_deref() == Some(system);
+        runs.into_iter().rev().filter(own).find_map(|run| {
+            let (_, id) = run.target.as_deref().and_then(|target| self.resolve(target))?;
+            Some((run, id))
+        })
+    }
+
+    /// Whether the system of an ended work takes its task on after the end: it is there, and goes on so.
+    pub fn takes_on(&self, work: &Work) -> bool {
+        let system = work.system.as_deref().and_then(|system| self.systems.get(system));
+        system.is_some_and(|system| system.present() && system.can().anywhere && system.can().start)
+    }
+
     /// The work is handed to the home's agent, not to one named: if that agent turns out away at the start, the work
     /// goes on to the next.
     pub fn handed_home(&self, work: &str) {
@@ -579,14 +620,20 @@ impl SystemExecutor {
 
     /// A work handed to the home's agent whose start found it away (`from`): it begins again at the next ready agent of
     /// «Кто берёт задачи», with `route` «away» written. False when there is none, and the work ends failed as before.
-    fn fall_through(&self, work: &str, from: &str) -> bool {
+    /// `began`: what it was to begin with; the next agent gets the same.
+    fn fall_through(&self, work: &str, from: &str, began: Begun) -> bool {
         let Some(next) = self.home_agent().agent.filter(|agent| agent.id != from) else { return false };
         let Some(layer) = self.layer.upgrade() else { return false };
         let Some(work) = layer.works.update(work, |work| work.system = Some(next.id.clone())) else { return false };
         tracing::info!(target: "talk", "{}: {from} is away at the start, the work goes to {}", work.id, next.id);
         self.record_skipped(&work);
-        if let Some(note) = self.away_note(&next.id) {
-            self.stage_task(&work.id, &format!("{}\n\n{note}", work.brief));
+        let task = match self.away_note(&next.id) {
+            Some(note) => format!("{}\n\n{note}", began.task),
+            None => began.task,
+        };
+        self.stage_task(&work.id, &task);
+        if let Some(before) = &began.before {
+            self.stage_before(&work.id, before);
         }
         match Executor::start(self, &work) {
             Ok(started) => {
@@ -1007,7 +1054,7 @@ impl SystemExecutor {
 
     /// The names people read for the systems and agents by their ids: an agent of «Кто берёт задачи» as its chip on
     /// «Кто ведёт» names it (`agent_titles`), any other system by its title. A system the home no longer has is not
-    /// here: its id is no name.
+    /// here (`called_aside`): its id is no name.
     pub fn names(&self) -> std::collections::HashMap<String, String> {
         let mut names: std::collections::HashMap<String, String> =
             self.systems.all().into_iter().map(|system| (system.id(), system.about().title)).collect();
@@ -1016,9 +1063,10 @@ impl SystemExecutor {
         names
     }
 
-    /// A system's title by its id; the id when it is gone.
+    /// A system's title by its id; of one that is not among them the word for it (`called_aside`), else the id.
     pub fn title_of(&self, id: &str) -> String {
-        self.systems.get(id).map(|system| system.about().title).unwrap_or_else(|| id.to_string())
+        let title = self.systems.get(id).map(|system| system.about().title);
+        title.or_else(|| called_aside(id)).unwrap_or_else(|| id.to_string())
     }
 
     /// The system takes words into a work: now or after its turn.
@@ -1038,6 +1086,25 @@ impl SystemExecutor {
             None => id.to_string(),
         };
         Some((self.systems.get(system)?, id))
+    }
+
+    /// The same once the system has answered: a work given to it a moment ago has no id there yet, and a stop pressed at
+    /// once waits for it. None: no such system, or the work ended before it had one.
+    async fn resolved(&self, work: &Work) -> Option<(Arc<dyn WorkSystem>, String)> {
+        let target = work.target.as_deref()?;
+        let given = std::time::Instant::now();
+        loop {
+            if let Some(found) = self.resolve(target) {
+                return Some(found);
+            }
+            let goes =
+                || self.layer.upgrade().and_then(|layer| layer.works().get(&work.id)).is_some_and(|work| work.going());
+            let system = system_of(target).and_then(|system| self.systems.get(system));
+            if system.is_none() || given.elapsed() > NAMED_WITHIN || !goes() {
+                return None;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
 
     /// What is known of a work by the layer's target of it (its own or the system's).
@@ -1126,14 +1193,7 @@ impl SystemExecutor {
             SystemEvent::Step { work, line } => {
                 let at = target(&work);
                 self.step_event(&at, course::kinds::STEP_SAYS, Some(&line), None);
-                // News of a step done, read in the line of a work that keeps no plan (layer 4 of
-                // docs/plans/continuous-talk-b9-fixes.md).
-                if let Some(layer) = self.layer.upgrade() {
-                    if let Some(id) = layer.work_of(SYSTEM_EXECUTOR, &at) {
-                        layer.line_news(&id, &line);
-                    }
-                }
-                self.keep(&at, |known| known.line = Some(line))
+                self.is_at(&at, line);
             }
             SystemEvent::Spent { work, usd_micro, .. } => {
                 self.keep(&target(&work), |known| known.usd_micro = Some(usd_micro))
@@ -1147,6 +1207,8 @@ impl SystemExecutor {
                     known.state = state;
                     known.outcome = Some(outcome);
                 });
+                // Its run is over: nobody there takes an answer any more.
+                locked(&self.questions).remove(&at);
                 self.report(Report::Ended { target: at, state: work_state(state), line, title: None });
             }
             SystemEvent::Asks { work, question } => {
@@ -1175,6 +1237,9 @@ impl SystemExecutor {
                     return;
                 };
                 if let Some(id) = layer.work_of(SYSTEM_EXECUTOR, &at) {
+                    if word == super::sheet::Word::None && !layer.unanswered(&id, &ask) {
+                        return;
+                    }
                     layer.sheet_ended(&id, &ask, word, error.as_deref());
                 }
             }
@@ -1195,6 +1260,14 @@ impl SystemExecutor {
             }
             // The person's words were read: the layer marks them so, and the work's next plan places them.
             SystemEvent::Read { work } => self.report(Report::Read { target: target(&work) }),
+            SystemEvent::Used { work, used, refused, line } => {
+                let at = target(&work);
+                let kind = if refused { course::kinds::STEP_DENIED } else { course::kinds::STEP_TOOL };
+                self.write_step(&at, kind, course::How::Seen, Some(&used.line()), serde_json::to_value(&used).ok());
+                if let Some(line) = line {
+                    self.is_at(&at, line);
+                }
+            }
             SystemEvent::Unknown { .. } => {
                 self.unknown.fetch_add(1, Ordering::Relaxed);
             }
@@ -1203,15 +1276,32 @@ impl SystemExecutor {
 }
 
 impl SystemExecutor {
-    /// A system's step of a work as an event of the work's course (stage 3 of docs/plans/course-and-lessons.md): what
-    /// the system told of itself, `how` = told. A work the layer does not know has no course: nothing is written.
+    /// What a work is at now, in people's words.
+    fn is_at(&self, at: &str, line: String) {
+        // News of a step done, read in the line of a work that keeps no plan (layer 4 of
+        // docs/plans/continuous-talk-b9-fixes.md).
+        if let Some(layer) = self.layer.upgrade() {
+            if let Some(id) = layer.work_of(SYSTEM_EXECUTOR, at) {
+                layer.line_news(&id, &line);
+            }
+        }
+        self.keep(at, |known| known.line = Some(line))
+    }
+
+    /// A step a system told of itself (`how` = told): its words, its limit.
     fn step_event(&self, at: &str, kind: &str, text: Option<&str>, data: Option<serde_json::Value>) {
+        self.write_step(at, kind, course::How::Told, text, data);
+    }
+
+    /// A system's step of a work as an event of the work's course (stage 3 of docs/plans/course-and-lessons.md). A work
+    /// the layer does not know has no course: nothing is written.
+    fn write_step(&self, at: &str, kind: &str, how: course::How, text: Option<&str>, data: Option<serde_json::Value>) {
         let Some(layer) = self.layer.upgrade() else { return };
         let Some(db) = layer.works.db() else { return };
         let Some(work) = self.work_at(at) else { return };
         let system = system_of(at).unwrap_or_default();
         let course = work.course.clone().unwrap_or_else(|| course::NONE.to_string());
-        let mut event = course::Event::new(course, kind, course::system(system), course::How::Told)
+        let mut event = course::Event::new(course, kind, course::system(system), how)
             .work(work.id.clone())
             .system(system.to_string());
         if let Some(folder) = self.folder_of(&work.id) {
@@ -1266,7 +1356,8 @@ impl Executor for SystemExecutor {
     }
 
     /// A work a stop cut goes on by itself where its system is an agent of its own that takes words after a work
-    /// ended: in the same session (`follow_up`). A work its system never answered for has no id there to go on with.
+    /// ended: the same work in the same session (`go_on`). A work its system never answered for has no id there to go
+    /// on with.
     fn resumes(&self, work: &Work) -> bool {
         let Some((system, _)) = work.target.as_deref().and_then(|target| self.resolve(target)) else { return false };
         let can = system.can();
@@ -1331,13 +1422,25 @@ impl Executor for SystemExecutor {
         let id = work.system.clone().ok_or_else(|| "no system for the work".to_string())?;
         let system = self.systems.get(&id).ok_or_else(|| format!("no system «{id}»"))?;
         let provisional = format!("{id}/~{}", work.id);
-        let task = locked(&self.tasks).remove(&work.id).unwrap_or_else(|| work.brief.clone());
+        let begun = Begun {
+            task: locked(&self.tasks).remove(&work.id).unwrap_or_else(|| work.brief.clone()),
+            before: locked(&self.before).remove(&work.id),
+        };
         let after = locked(&self.after).remove(&work.id);
         // The same work going on after its turn (held, or answered after its end) takes its plan as it stood: the
         // agent goes on from the first entry not done (layer 1 of docs/plans/continuous-talk-b9-fixes.md).
         let goes_on = after.is_some() && work.target.is_some();
+        // The run whose talk its system holds, and what it is told of the task besides (task_memory.rs). A new run
+        // goes on from this system's last one in the task.
+        let own = if goes_on { None } else { self.own_run_before(work, &id) };
+        let run = if goes_on { Some(work) } else { own.as_ref().map(|(run, _)| run) };
+        let told = self.layer.upgrade().map(|layer| layer.memory_of(work, run)).unwrap_or_default();
+        let after = after.or_else(|| own.as_ref().map(|(_, id)| id.clone()));
+        // Words added while it waited for its turn; a held one's are in its resume note (`go_on`).
+        let task = if goes_on { begun.task.clone() } else { work.to_begin(&begun.task) };
         let mut start = Start {
             task,
+            memory: super::system::Memory { before: begun.before.clone(), ..told },
             title: Some(work.title.clone()).filter(|title| !title.trim().is_empty()),
             who: work.origin.who.clone(),
             model: self.model_for(&id),
@@ -1352,13 +1455,19 @@ impl Executor for SystemExecutor {
                 .as_ref()
                 .filter(|plan| plan.from == super::plans::PlanFrom::Carried || (goes_on && plan.total > 0))
                 .map(|plan| plan.for_agent()),
-            project: self.layer.upgrade().and_then(|layer| layer.project_of(work)).map(|thread| {
-                super::system::StartProject {
+            project: self.layer.upgrade().and_then(|layer| {
+                let thread = layer.project_of(work)?;
+                // Its task became the project, and nothing writes the task's files now: they are there first.
+                let before = layer.chat().and_then(|chat| chat.files_before(work, &thread));
+                Some(super::system::StartProject {
+                    before,
                     folder: thread.folder_name(),
                     way: super::chat::way_of(&thread).map(str::to_string),
+                    made: layer.made_beside(work, &thread),
                     title: thread.title,
-                }
+                })
             }),
+            own_folder: self.layer.upgrade().and_then(|layer| layer.own_folder_of(work)),
             ..Start::default()
         };
         let folder = locked(&self.staged).remove(&work.id);
@@ -1388,7 +1497,7 @@ impl Executor for SystemExecutor {
             let Some(me) = me.upgrade() else { return };
             let to_home = locked(&me.home_handed).remove(&work_id);
             match started {
-                Err(refusal) if refusal.away && to_home && me.fall_through(&work_id, &id) => {}
+                Err(refusal) if refusal.away && to_home && me.fall_through(&work_id, &id, begun) => {}
                 Ok(seen) => {
                     let real = format!("{id}/{}", seen.id);
                     locked(&me.ids).insert(at, seen.id.clone());
@@ -1516,10 +1625,15 @@ impl Executor for SystemExecutor {
         true
     }
 
+    /// As its system says of itself; what one that is not here now can do is not known.
+    fn stoppable(&self, work: &Work) -> bool {
+        let named = work.target.as_deref().and_then(system_of).or(work.system.as_deref());
+        named.and_then(|system| self.systems.get(system)).is_none_or(|system| system.can().stop)
+    }
+
     fn stop_waiting<'a>(&'a self, work: &'a Work) -> BoxFuture<'a, Result<bool, String>> {
-        let resolved = work.target.as_deref().and_then(|target| self.resolve(target));
         Box::pin(async move {
-            let Some((system, id)) = resolved else { return Ok(false) };
+            let Some((system, id)) = self.resolved(work).await else { return Ok(false) };
             if !system.can().stop {
                 return Ok(false);
             }
@@ -1694,6 +1808,12 @@ async fn place_of(
     }
 }
 
+/// What a work was to begin with, for the next agent when the first is away (`fall_through`).
+struct Begun {
+    task: String,
+    before: Option<String>,
+}
+
 /// How a work of an agent with no folder begins (`begin_anywhere`).
 #[derive(Default)]
 pub struct Begin<'a> {
@@ -1713,6 +1833,8 @@ pub struct Begin<'a> {
     /// The task is the person's words heard by ear, by this recognition: the agent hears they may hold misheard words
     /// (the hand check of 11.12, V2).
     pub heard: Option<&'a str>,
+    /// What was said just before it in the talk it was asked for in (task_memory.rs).
+    pub before: Option<String>,
 }
 
 impl super::TalkLayer {
@@ -1911,7 +2033,7 @@ impl super::TalkLayer {
         task: &str,
         begin: Begin<'_>,
     ) -> Result<Work, super::work_tools::Refusal> {
-        let Begin { title, to_home, said, asked, due, carry, heard } = begin;
+        let Begin { title, to_home, said, asked, due, carry, heard, before } = begin;
         use super::work_tools::Refusal;
         let executor = self.systems().ok_or_else(|| Refusal::Failed("no work systems".into()))?;
         let task = task.trim();
@@ -1940,18 +2062,15 @@ impl super::TalkLayer {
                 work.system = Some(system.to_string());
                 work.said = said;
                 work.asked = asked;
-                // A follow-up the face began: it names the work before, and its own agent gives its plan (the hand
-                // check of 11.12, finding 11).
+                // A follow-up the face began: it names the work before and is the same task, and its own agent gives
+                // its plan (the hand check of 11.12, finding 11). Its system goes on from its own last run in the task
+                // (`SystemExecutor::start`), whoever made the run between.
                 if let Some(continued) = &continued {
                     work.from_work = Some(continued.id.clone());
+                    work.task = continued.task.clone();
                 }
             })
             .unwrap_or(work);
-        if let Some(continued) = continued.filter(|continued| continued.system.as_deref() == Some(system)) {
-            if let Some((_, id)) = continued.target.as_deref().and_then(|target| executor.resolve(target)) {
-                executor.follow(&work.id, &id);
-            }
-        }
         let work = match carry {
             Some(carry) => {
                 self.works.link(&work.id, carry.course.clone(), Some(carry.from.clone()), true).unwrap_or(work)
@@ -1970,12 +2089,21 @@ impl super::TalkLayer {
         if whole != task {
             executor.stage_task(&work.id, &whole);
         }
+        if let Some(before) = before {
+            executor.stage_before(&work.id, &before);
+        }
         if to_home {
             executor.handed_home(&work.id);
         }
         // A time later than now (finding 25): it waits, and its timer starts it then (due.rs).
         if let Some((due_at, from)) = due {
             return Ok(self.wait_until_due(&work, due_at, from));
+        }
+        // A task has one run at a time (docs/plans/task-threads.md, section 4): this one waits for the end of the one
+        // that goes (`run_queue`).
+        if self.run_before(&work).is_some() {
+            self.enqueue(&work, None);
+            return Ok(self.works.get(&work.id).unwrap_or(work));
         }
         let started = Executor::start(executor.as_ref(), &work).map_err(Refusal::Failed)?;
         let work = self.works.update(&work.id, |work| work.target = Some(started.target.clone())).unwrap_or(work);
@@ -2078,7 +2206,13 @@ impl super::TalkLayer {
         shown: &str,
         origin: Origin,
     ) -> Option<Result<(String, Option<Work>), super::work_tools::Refusal>> {
-        if work.state == WorkState::Done && super::works::repeats_task(work, text) {
+        // The same words about another version or another place are a new wish.
+        let about_the_same = match (&work.origin.about, &origin.about) {
+            (Some(then), Some(now)) => then.same(now),
+            (None, None) => true,
+            _ => false,
+        };
+        if work.state == WorkState::Done && about_the_same && super::works::repeats_task(work, text) {
             let note = super::works::note_of(shown, origin.clone(), now_ms());
             if let Some(noted) = self.works.update(&work.id, |work| work.notes.push(note)) {
                 self.told(&noted, "note");
@@ -2148,13 +2282,19 @@ impl super::TalkLayer {
         let course = linked.then(|| work.course.clone()).flatten();
         let next = self.works.link(&next.id, course, Some(work.id.clone()), linked).unwrap_or(next);
         executor.follow(&next.id, &id);
+        let who = executor.to_in(&next, pack).unwrap_or(system);
+        // A run of the task goes already (docs/plans/task-threads.md, section 4): this one waits for its end.
+        if self.run_before(&next).is_some() {
+            self.enqueue(&next, None);
+            let next = self.works.get(&next.id).unwrap_or(next);
+            return Some(Ok((fill(pack.work.say.queued_next, &[("title", &next.title)]), next)));
+        }
         let started = match Executor::start(executor.as_ref(), &next) {
             Ok(started) => started,
             Err(why) => return Some(Err(Refusal::Failed(why))),
         };
         let next = self.works.update(&next.id, |next| next.target = Some(started.target.clone())).unwrap_or(next);
         self.told(&next, "started");
-        let who = executor.to_in(&next, pack).unwrap_or(system);
         // «Передала … дополнение к «…»»: the work it adds to.
         Some(Ok((fill(pack.work.system.follows, &[("system", &who), ("title", &work.title)]), next)))
     }
@@ -2192,17 +2332,14 @@ impl super::TalkLayer {
         // Its own question about its task is kept as one, not as a question of rights (the hand check of 11.12,
         // finding 24).
         let kind = if question.own { Kind::Question } else { Kind::Permission };
-        self.ask_work(
-            SYSTEM_EXECUTOR,
-            target,
-            system,
-            &question.text,
+        let asking = Asking {
             expects,
-            question.dangerous,
+            dangerous: question.dangerous,
             sheet,
-            kind,
-            question.own,
-        );
+            wait: question.wait_ms.map(std::time::Duration::from_millis).unwrap_or(ASK_FOR),
+            step: question.step.as_deref().map(super::gates::digest),
+        };
+        self.ask_work(SYSTEM_EXECUTOR, target, system, &question.text, asking, kind, question.own);
     }
 
     /// The person's answer to a work system's own question that stayed open past the system's call (the hand check of
@@ -2232,11 +2369,13 @@ impl super::TalkLayer {
     /// work's question, said aloud and in «как там»; the home's admin answers it, and the answer goes to the
     /// executor's `answer_question`.
     pub fn ask_yes_no_on(&self, executor: &str, target: &str, who: &str, what: &str) {
-        self.ask_on(executor, target, who, what, None, false);
+        self.ask_on(executor, target, who, what, None, false, ASK_FOR);
     }
 
     /// The same for a question that expects a choice or words (`expects`), and one whose «yes» is dangerous: the
-    /// panel and the phone show its options or a field (docs/plans/onboarding-computer.md, part I).
+    /// panel and the phone show its options or a field (docs/plans/onboarding-computer.md, part I). `wait`: how long
+    /// its asker waits for the answer — the question stands as long.
+    #[allow(clippy::too_many_arguments)]
     pub fn ask_on(
         &self,
         executor: &str,
@@ -2245,43 +2384,21 @@ impl super::TalkLayer {
         what: &str,
         expects: Option<Expects>,
         dangerous: bool,
-    ) {
-        self.ask_with_sheet(executor, target, who, what, expects, dangerous, None);
-    }
-
-    /// The same with the sheet before the action (docs/plans/landing-chat-tasks.md §5): its words are the question
-    /// said aloud — the head and the sum, «Разрешить?», or «Ответьте на экране.» for a dangerous one.
-    #[allow(clippy::too_many_arguments)]
-    pub fn ask_with_sheet(
-        &self,
-        executor: &str,
-        target: &str,
-        who: &str,
-        what: &str,
-        expects: Option<Expects>,
-        dangerous: bool,
-        sheet: Option<serde_json::Value>,
+        wait: std::time::Duration,
     ) {
         // Words or a choice it waits for are its own question; a yes or no may be a step to allow.
         let own = expects.as_ref().is_some_and(|expects| !matches!(expects, Expects::YesNo));
-        self.ask_work(executor, target, who, what, expects, dangerous, sheet, Kind::Permission, own);
+        let asking = Asking { expects, dangerous, sheet: None, wait, step: None };
+        self.ask_work(executor, target, who, what, asking, Kind::Permission, own);
     }
 
     /// The same, kept as a question of its kind: a permission, or a system's own question. `own` — it asks for words or
-    /// a choice about its task, not for a step to be allowed.
+    /// a choice about its task, not for a step to be allowed. With the sheet before the action
+    /// (docs/plans/landing-chat-tasks.md §5) its words are the question said aloud: the head and the sum,
+    /// «Разрешить?», or «Ответьте на экране.» for a dangerous one.
     #[allow(clippy::too_many_arguments)]
-    fn ask_work(
-        &self,
-        executor: &str,
-        target: &str,
-        who: &str,
-        what: &str,
-        expects: Option<Expects>,
-        dangerous: bool,
-        sheet: Option<serde_json::Value>,
-        kind: Kind,
-        own: bool,
-    ) {
+    fn ask_work(&self, executor: &str, target: &str, who: &str, what: &str, asking: Asking, kind: Kind, own: bool) {
+        let Asking { expects, dangerous, sheet, wait, step } = asking;
         let Some(work) = self.works.going_on(executor, target) else { return };
         let words = &pack::of(self.lang_of_work(&work)).work.system;
         // A question that is one already (an agent's «Купить за 3000?») is said as it is; a command to allow asks
@@ -2293,10 +2410,12 @@ impl super::TalkLayer {
             None => fill(pattern, &[("system", who), ("what", what.trim_end())]),
         };
         let changed = self.works.update(&work.id, |work| {
-            let mut question = super::works::Question::new(text.clone(), now_ms() + ASK_FOR_MS, kind);
+            let mut question = super::works::Question::new(text.clone(), now_ms() + wait.as_millis() as u64, kind);
+            question.bare = sheet.is_none().then(|| what.trim().to_string());
             question.expects = expects.clone();
             question.dangerous = dangerous;
             question.sheet = sheet.clone();
+            question.step = step.clone();
             // A gate of the work's plan (docs/plans/projects-board.md, §4): its kind and the entry it holds.
             let own_words = expects.as_ref().is_some_and(|expects| !matches!(expects, Expects::YesNo));
             let gate = super::gates::of_sheet(sheet.as_ref(), own_words);
@@ -2307,6 +2426,17 @@ impl super::TalkLayer {
             self.told(&work, "asks");
         }
     }
+}
+
+/// What a question of a work asks beside its words.
+struct Asking {
+    expects: Option<Expects>,
+    dangerous: bool,
+    sheet: Option<serde_json::Value>,
+    /// How long its asker waits for the answer.
+    wait: std::time::Duration,
+    /// The digest of the step it asks to let through (`gates::digest`).
+    step: Option<String>,
 }
 
 /// The systems' API (docs/plans/work-systems.md, stage 1): for whoever may change the gateway's settings.
@@ -2624,7 +2754,7 @@ mod stage_3 {
         for (expects, leave) in
             [(Some(Expects::Free), false), (Some(Expects::Choice { options }), false), (Some(Expects::YesNo), true)]
         {
-            layer.ask_on(SYSTEM_EXECUTOR, &target, "ScreenWave", what, expects, false);
+            layer.ask_on(SYSTEM_EXECUTOR, &target, "ScreenWave", what, expects, false, ASK_FOR);
             let work = layer.works().of_target(SYSTEM_EXECUTOR, &target).unwrap();
             let text = work.question.unwrap().text;
             assert!(text.starts_with(&format!("ScreenWave спрашивает: {what}")), "{text}");
@@ -2668,6 +2798,117 @@ mod stage_3 {
         until("the refusal", || system.replies().contains(&(dangerous.clone(), Reply::No))).await;
     }
 
+    /// The hand check of 23.12: an agent's question about its command left every screen after two minutes, while the
+    /// agent waited five for the answer. A question stands as long as its asker waits, and ends when the asker says it
+    /// went on without one.
+    #[tokio::test]
+    async fn a_question_stands_as_long_as_its_asker_waits() {
+        let (layer, system) = env(StandIn::full("bb"));
+        let id = system.begin_outside("Сборка сайта");
+        let target = format!("bb/{id}");
+        let work = || layer.works().of_target(SYSTEM_EXECUTOR, &target);
+        until("the work", || work().is_some()).await;
+        let question = || work().and_then(|work| work.question);
+        let on_screens = || layer.waiting().iter().any(|waiting| work().is_some_and(|work| work.id == waiting.id));
+
+        let asked = now_ms();
+        system.ask(&id, "Bash: npm test", false);
+        until("the question", || question().is_some()).await;
+        let stands = question().unwrap().until - asked;
+        assert!((ASK_FOR.as_millis() as u64..200_000).contains(&stands), "its asker did not say how long: {stands}");
+
+        let asked = now_ms();
+        let deploy = system.ask_step(&id, "npm run deploy", Duration::from_secs(280));
+        until("the step's question", || question().is_some_and(|question| question.step.is_some())).await;
+        assert!(question().unwrap().until - asked >= 280_000);
+        assert!(on_screens());
+        system.settled(&id, "q-another", "none");
+        assert!(question().is_some(), "another question's end is not this one's");
+        system.settled(&id, &deploy, "none");
+        until("the question ends with its asker's wait", || question().is_none()).await;
+        assert!(!on_screens() && work().is_some_and(|work| work.going()), "the work goes on without it");
+
+        system.ask_step(&id, "npm run clean", Duration::from_millis(80));
+        until("a short one", || question().is_some()).await;
+        until("it leaves the screens in its own time", || !on_screens()).await;
+    }
+
+    /// A gate nobody answered in its time (docs/plans/projects-board.md, §4, «The wait») is kept on its paused work,
+    /// however long that takes. A yes lets that very step through once in the work's next run, with no new question: it
+    /// is the work's, not the run's that asked (the person was asked twice before 23.12). A no lets nothing through.
+    #[tokio::test]
+    async fn a_yes_after_the_wait_lets_that_very_step_through_once() {
+        for yes in [true, false] {
+            let can = Can { anywhere: true, hold: crate::talk::system::Hold::Cut, ..StandIn::full("bb").can };
+            let (layer, system) = env(StandIn::new("bb", can));
+            let begin = super::super::systems::Begin::default();
+            let id = layer.begin_anywhere(admin(), "bb", "Собери сайт", begin).unwrap().id;
+            let work = || layer.works().get(&id).unwrap();
+            let run = || {
+                let target = work().target?;
+                target.strip_prefix("bb/").filter(|run| !run.starts_with('~')).map(str::to_string)
+            };
+            until("its run", || run().is_some()).await;
+            let first = run().unwrap();
+            let ask = system.ask_step(&first, "npm run deploy", Duration::from_secs(280));
+            until("the question", || work().question.is_some()).await;
+
+            assert!(layer.hold_unanswered("bb", &first));
+            // The run cut by the hold ends with no answer, and the held work grows old: neither ends the question.
+            system.settled(&first, &ask, "none");
+            layer.settle_at(now_ms() + 3 * super::super::pause::HELD_FOR);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let held = work();
+            assert_eq!(held.state, WorkState::Paused);
+            assert!(held.question.as_ref().is_some_and(super::super::works::Question::kept), "{:?}", held.question);
+            assert!(layer.waiting().iter().any(|waiting| waiting.id == id), "«Ждёт вас»");
+
+            // «Продолжить» answers nothing: the question is said again, and the work waits on.
+            let why = layer.resume_work(&id, "person:admin").unwrap_err();
+            assert_eq!(why, held.question.as_ref().unwrap().text);
+            assert!(TalkLayer::keeps_a_gate(&work()));
+
+            let mut by_voice = admin();
+            by_voice.via = crate::talk::Via::Voice;
+            let said = layer.answer_work(by_voice, &id, Answer::Yes).await;
+            assert_eq!(said.as_deref(), Some("Это разрешают только кнопкой в пульте."));
+            assert!(layer.answer_work(admin(), &id, if yes { Answer::Yes } else { Answer::No }).await.is_some());
+            until("its next run", || run().is_some_and(|run| run != first)).await;
+            let next = run().unwrap();
+            assert!(work().going() && work().question.is_none());
+            let told = system.tasks().pop().unwrap();
+            let word = if yes { "yes, do it now" } else { "no, do not do it" };
+            assert!(told.contains(&format!("«npm run deploy»: {word}")), "{told}");
+
+            assert!(layer.let_through("bb", &next, "npm run deploy --force").is_none(), "another step asks again");
+            assert_eq!(layer.let_through("bb", &next, "npm run deploy").is_some(), yes);
+            assert!(layer.let_through("bb", &next, "npm run deploy").is_none(), "once");
+        }
+    }
+
+    /// Other words than an answer go round a kept gate: the work goes on with them and asks no longer, and the step
+    /// waits for a yes again when the agent comes to it.
+    #[tokio::test]
+    async fn other_words_for_a_work_that_waits_for_a_yes_take_its_question_back() {
+        let can = Can { anywhere: true, hold: crate::talk::system::Hold::Cut, ..StandIn::full("bb").can };
+        let (layer, system) = env(StandIn::new("bb", can));
+        let begin = super::super::systems::Begin::default();
+        let id = layer.begin_anywhere(admin(), "bb", "Собери сайт", begin).unwrap().id;
+        let work = || layer.works().get(&id).unwrap();
+        let run = || work().target.and_then(|target| Some(target.strip_prefix("bb/")?.to_string()));
+        until("its run", || run().is_some_and(|run| !run.starts_with('~'))).await;
+        let first = run().unwrap();
+        system.ask_step(&first, "npm run deploy", Duration::from_secs(280));
+        until("the question", || work().question.is_some()).await;
+        assert!(layer.hold_unanswered("bb", &first));
+
+        layer.resume_work_saying(&id, "person:admin", Some("пока только собери")).unwrap();
+        until("its next run", || run().is_some_and(|run| run != first && !run.starts_with('~'))).await;
+        assert!(work().going() && work().question.is_none());
+        assert!(system.tasks().pop().unwrap().contains("пока только собери"));
+        assert!(layer.let_through("bb", &run().unwrap(), "npm run deploy").is_none());
+    }
+
     /// A work begun outside is quiet: its end is kept, not said; «следи за этой» makes the next one said aloud.
     #[tokio::test]
     async fn a_work_begun_outside_is_quiet_unless_watched() {
@@ -2702,15 +2943,38 @@ mod stage_3 {
         until("the work", || layer.works().of_target(SYSTEM_EXECUTOR, &target).is_some()).await;
         let work = layer.works().of_target(SYSTEM_EXECUTOR, &target).unwrap();
         let label = format!("{}{}", pack::of(crate::memory::text::Lang::Ru).work.label, work.id);
-        let said = layer.act(&admin(), "stop", Some(&label)).await.unwrap();
-        assert_eq!(said, "Остановить отсюда не могу. Откройте Stand-in t3.");
+        // A stop that stopped nothing is a refusal, by words and by a button, never «Остановлено»; and no button offers it.
+        let words = "Остановить отсюда не могу. Откройте Stand-in t3.";
+        for by in
+            [layer.act(&admin(), "stop", Some(&label)).await, layer.act_by_button(&admin(), "stop", &work.id).await]
+        {
+            assert_eq!(by, Err(super::super::work_tools::Refusal::Said(words.into())));
+        }
         assert!(layer.works().get(&work.id).unwrap().going(), "it goes on");
+        assert!(!layer.can_stop(&work) && !layer.work_notes(&work).stops);
         let said = layer.add(admin(), "и ещё кнопку", Some(&label), false).await.unwrap();
         assert!(said.starts_with("Stand-in t3 не принимает дополнений к заданию."), "{said}");
         // Going, it says where it stands (layer 8 of docs/plans/continuous-talk-b9-fixes.md).
         let said = layer.act(&admin(), "show", Some(&label)).await.unwrap();
         assert!(said.starts_with("Новая страница: идёт"), "{said}");
-        assert_eq!(layer.work_notes(&work).1, None, "so its card offers no «Открыть в …»");
+        assert_eq!(layer.work_notes(&work).opens, None, "so its card offers no «Открыть в …»");
+    }
+
+    /// A stop pressed before the system answered the start waits for its answer and stops the work there: the system
+    /// knows the work by its own id alone.
+    #[tokio::test]
+    async fn a_stop_pressed_at_once_stops_the_work_once_its_system_names_it() {
+        let system = StandIn::new("bb", Can { start: true, list: true, stop: true, anywhere: true, ..Can::default() });
+        system.start_after(Duration::from_millis(300));
+        let (layer, system) = env(system);
+        let begin = super::super::systems::Begin::default();
+        let work = layer.begin_anywhere(admin(), "bb", "Сделай футер", begin).unwrap();
+        assert_eq!(layer.works().get(&work.id).unwrap().target, Some(format!("bb/~{}", work.id)), "not named yet");
+        assert!(system.starts().is_empty());
+        let said = layer.act_by_button(&admin(), "stop", &work.id).await;
+        assert_eq!(said, Ok("Остановлено: Сделай футер.".to_string()));
+        assert_eq!(system.state_of("w1"), Some(crate::talk::system::SystemState::Stopped));
+        until("stopped", || layer.works().get(&work.id).is_some_and(|work| work.state == WorkState::Stopped)).await;
     }
 
     /// «Где они?» about an agent's work (layer 8 of docs/plans/continuous-talk-b9-fixes.md; check 84 of 20.12 got
@@ -2785,7 +3049,7 @@ mod stage_3 {
         let said = layer.act(&admin(), "show", Some(&label)).await.unwrap();
         assert_eq!(said, "Открыла в Stand-in bb.");
         assert_eq!(
-            layer.work_notes(&work).1.as_deref(),
+            layer.work_notes(&work).opens.as_deref(),
             Some("Stand-in bb"),
             "its card offers «Открыть в Stand-in bb»"
         );
@@ -3190,6 +3454,8 @@ mod own_agent {
                 dangerous: false,
                 sheet: None,
                 own: true,
+                wait_ms: None,
+                step: None,
             };
             [
                 SystemEvent::Plan { work: work.clone(), entries, sub: None, own: false },
@@ -3660,18 +3926,119 @@ mod words_taken {
 
     fn env(system: StandIn) -> (Arc<TalkLayer>, Arc<StandIn>, Arc<crate::storage::Db>) {
         let db = Arc::new(crate::storage::Db::memory());
+        let (layer, system) = start(&db, system);
+        (layer, system, db)
+    }
+
+    /// A start of the hub on a base.
+    fn start(db: &Arc<crate::storage::Db>, system: StandIn) -> (Arc<TalkLayer>, Arc<StandIn>) {
         let layer = TalkLayer::new(Some(db.clone()), EventBus::new());
         let systems = Systems::new();
         let system = Arc::new(system);
         systems.add(system.clone());
         SystemExecutor::new(&layer, &systems, false);
-        (layer, system, db)
+        (layer, system)
     }
 
     fn admin() -> Origin {
         let mut origin = Origin::computer(Activator::Text);
         origin.role = Some(Role::Admin);
         origin
+    }
+
+    /// The page of a task told «Ответ получен» of a question kept past its wait: the course had no yes nor no of it.
+    #[tokio::test]
+    async fn an_answer_to_a_kept_question_is_in_the_course_once_with_what_it_was() {
+        let can = Can { anywhere: true, hold: crate::talk::system::Hold::Cut, ..StandIn::full("bb").can };
+        let (layer, system, db) = env(StandIn::new("bb", can));
+        let id = layer.begin_anywhere(admin(), "bb", "Собери сайт", Default::default()).unwrap().id;
+        let run = || {
+            let target = layer.works().get(&id)?.target?;
+            target.strip_prefix("bb/").filter(|run| !run.starts_with('~')).map(str::to_string)
+        };
+        until("its run", || run().is_some()).await;
+        let first = run().unwrap();
+        system.ask_step(&first, "npm run deploy", std::time::Duration::from_secs(280));
+        until("the question", || layer.works().get(&id).unwrap().question.is_some()).await;
+        assert!(layer.hold_unanswered("bb", &first));
+        layer.answer_work(admin(), &id, crate::talk::ready::Answer::No).await;
+        course::flush(&db);
+        let filter = Filter { work: Some(id), kinds: vec![kinds::WORK_ANSWER.into()], ..Filter::default() };
+        let answers = course::read(&db, &filter).unwrap();
+        assert_eq!(answers.iter().map(|stored| stored.event.field("reply")).collect::<Vec<_>>(), [Some("no")]);
+    }
+
+    /// The hand check of 23.12: the hub was started again while a task waited for a yes, and the task ended «не
+    /// получилось» over a lost connection. What the hub's own stop cuts is no end: at the next start the work that
+    /// waited stands in «Ждёт вас» with its question, and the one that went goes on, with nobody asked. What came to
+    /// its result as the hub closed is done.
+    #[tokio::test]
+    async fn what_the_hubs_own_stop_cuts_goes_on_at_the_next_start() {
+        let agent = || {
+            let can = Can { anywhere: true, hold: crate::talk::system::Hold::Cut, ..StandIn::full("bb").can };
+            StandIn::new("bb", can)
+        };
+        let (layer, system, db) = env(agent());
+        layer.works().set_at_once(3);
+        let begin = |task: &str| layer.begin_anywhere(admin(), "bb", task, Default::default()).unwrap().id;
+        let (asks, goes, done) = (begin("Собери сайт"), begin("Проверь ссылки"), begin("Почини меню"));
+        let run = |id: &str| {
+            let target = layer.works().get(id)?.target?;
+            target.strip_prefix("bb/").filter(|run| !run.starts_with('~')).map(str::to_string)
+        };
+        until("their runs", || [&asks, &goes, &done].iter().all(|id| run(id).is_some())).await;
+        let ask = system.ask_step(&run(&asks).unwrap(), "npm run deploy", std::time::Duration::from_secs(280));
+        until("the question", || layer.works().get(&asks).unwrap().question.is_some()).await;
+
+        layer.close();
+        system.settled(&run(&asks).unwrap(), &ask, "none");
+        system.end(&run(&asks).unwrap(), SystemState::Failed, "The connection to the agent broke off.");
+        system.end(&run(&goes).unwrap(), SystemState::Interrupted, "");
+        system.end(&run(&done).unwrap(), SystemState::Ready, "Меню починено.");
+        until("the result is taken", || !layer.works().get(&done).unwrap().going()).await;
+        assert!([&asks, &goes].iter().all(|id| layer.works().get(id).unwrap().going()));
+        drop(layer);
+
+        let (layer, system) = start(&db, agent());
+        layer.hold_cut();
+        let held = layer.works().get(&asks).unwrap();
+        assert!(TalkLayer::keeps_a_gate(&held), "{held:?}");
+        assert!(layer.waiting().iter().any(|work| work.id == asks), "«Ждёт вас»");
+        assert_eq!(layer.works().get(&goes).unwrap().state, WorkState::Paused, "nothing of it is lost");
+        layer.restarted().await;
+        until("the one that went goes on", || system.tasks().len() == 1).await;
+        assert!(
+            layer.works().get(&goes).unwrap().going() && layer.works().all(None, None).len() == 3,
+            "as the same work"
+        );
+        let words = pack::of(crate::memory::text::Lang::Ru).work.folder.resume_prompt;
+        assert!(system.tasks()[0].starts_with(words), "{:?}", system.tasks());
+
+        layer.answer_work(admin(), &asks, crate::talk::ready::Answer::Yes).await;
+        until("the one that waited goes on with the yes", || system.tasks().len() == 2).await;
+        assert!(system.tasks()[1].contains("«npm run deploy»: yes, do it now"), "{:?}", system.tasks());
+        assert!(layer.works().get(&asks).unwrap().going());
+    }
+
+    /// A tool with a name for people is what the work is at now, and in its course a tool, not words of the agent.
+    #[tokio::test]
+    async fn a_tool_with_a_name_is_the_works_line_and_a_step_of_its_course() {
+        let (layer, system, db) = env(StandIn::full("bb"));
+        let id = system.begin_outside("Кино на вечер");
+        let (work, _) = outside(&layer, "bb", &id).await;
+        let used = crate::talk::system::ToolUse {
+            tool: "other".into(),
+            name: "todo_add".into(),
+            title: Some("Дела: Добавить дело".into()),
+            ..Default::default()
+        };
+        let line = Some("Дела: Добавить дело".to_string());
+        layer.systems().unwrap().heard("bb", SystemEvent::Used { work: id, used, refused: false, line: line.clone() });
+        assert_eq!(layer.systems().unwrap().details(&work), line);
+        course::flush(&db);
+        let filter = Filter { work: Some(work.id), kinds: vec!["step.".into()], ..Filter::default() };
+        let steps = course::read(&db, &filter).unwrap();
+        assert_eq!(steps.iter().map(|stored| stored.event.kind.as_str()).collect::<Vec<_>>(), [kinds::STEP_TOOL]);
     }
 
     /// The work begun outside under `id`, once the layer has it, and its label.

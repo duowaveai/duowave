@@ -16,8 +16,6 @@ const pt: PartialTranslation<typeof ru> = {
     },
     waitingWord: (n: number) => `${waits(n)} por você`,
     runningWords: (n: number) => `${n} ${runs(n)}`,
-    stepGo: (step: string) => `Rodando: ${step} Ver no chat`,
-    waitingGo: (n: number) => `${things(n)} ${waits(n)} por você. Ver no chat`,
     backTo: (label: string) => `Voltar: ${label}`,
     close: 'Fechar',
     more: 'Mais',

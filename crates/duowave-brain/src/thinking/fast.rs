@@ -130,7 +130,7 @@ impl FastStep for Answer {
         // answer to a question is the window's. Its reader there is the turn's own, not the window's: nothing is let go.
         let station = matches!(ctx.phrase.place.kind, Kind::Station | Kind::Box);
         let in_window = ctx.turn.origin.activator == Activator::Answer;
-        let sift = in_window.then(|| window::sift(ctx.parts, &ctx.turn.text, &ctx.turn.origin.device));
+        let sift = in_window.then(|| window::sift(ctx.parts, &ctx.turn.text, &ctx.turn.origin));
         if station && matches!(sift, Some(window::Sift::Drop | window::Sift::Close | window::Sift::Read)) {
             return None;
         }
@@ -168,7 +168,7 @@ impl FastStep for Works {
 
     fn take(&self, ctx: &Ctx<'_>) -> Option<Taken> {
         let rules = rules::TalkRules::new(&ctx.parts.talk);
-        let heard = rules.hear(&ctx.normalized, &ctx.turn.origin.device)?;
+        let heard = rules.hear(&ctx.normalized, &ctx.turn.origin)?;
         Some(Taken::Talk(crate::talk::by_heard(ctx.parts, ctx.principal, ctx.turn, rules, heard)))
     }
 }

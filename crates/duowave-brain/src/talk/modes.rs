@@ -201,14 +201,14 @@ mod tests {
         let origin = Origin::computer(Activator::Answer);
         let phrase = "Можешь больше не слушать и не разговаривать";
         let cancel = tokio_util::sync::CancellationToken::new();
-        let read = reader.read("computer:test", origin, phrase, Default::default(), cancel.clone()).await;
+        let read = reader.read(&"computer:test".into(), origin, phrase, Default::default(), cancel.clone()).await;
         assert_eq!(read.map(|read| read.said), Some(super::super::pack::of("ru").talk.off.to_string()));
         assert_eq!(layer.take_talk(device), Some(false), "the door's `talk` off at the turn's end");
         assert!(offered.lock().unwrap()[0].as_array().unwrap().iter().any(|act| act == END));
 
         // Typed: the talk is the voice's, no mode is offered.
         let typed = Origin::computer(Activator::Text);
-        let _ = reader.read("computer:test", typed, phrase, Default::default(), cancel).await;
+        let _ = reader.read(&"computer:test".into(), typed, phrase, Default::default(), cancel).await;
         assert!(!offered.lock().unwrap()[1].as_array().unwrap().iter().any(|act| act == END));
     }
 }

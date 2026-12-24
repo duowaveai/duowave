@@ -16,8 +16,6 @@ const words: PartialTranslation<typeof ru> = {
     },
     waitingWord: (n: number) => `${waits(n)} آپ کا انتظار`,
     runningWords: (n: number) => `${n} کام ${runs(n)}`,
-    stepGo: (step: string) => `چل رہا ہے: ${step} چیٹ میں دکھائیں`,
-    waitingGo: (n: number) => `${things(n)} ${waits(n)}۔ چیٹ میں دکھائیں`,
     backTo: (label: string) => `واپس: ${label}`,
     close: 'بند کریں',
     more: 'مزید',

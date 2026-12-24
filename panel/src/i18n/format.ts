@@ -57,6 +57,16 @@ export function formatList(items: string[], type: 'conjunction' | 'disjunction' 
 }
 
 /**
+ * A name inside a sentence («Просит: голос, интернет»): its first letter small. German writes every noun large, and an
+ * abbreviation stays as it is.
+ */
+export function lower(text: string): string {
+    const code = language();
+    if (code === 'de' || /^\p{Lu}{2}/u.test(text)) return text;
+    return text.charAt(0).toLocaleLowerCase(code) + text.slice(1);
+}
+
+/**
  * Текст из вариантов по языкам — для того, что пришло со шлюза или из приложения: `{ru: '…', en: '…'}`. Нет
  * текущего — английский, затем русский, затем первый попавшийся.
  */

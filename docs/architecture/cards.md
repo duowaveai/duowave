@@ -36,6 +36,7 @@ What is not built yet is marked «planned» with its stage of that plan.
 | An agent | `show_card` on its work: format 1 (`mcp/agent_cards.rs`), and the kit's parts themselves (format 2) | yes, formats 1 and 2 |
 | A tool whose server knows the language | a card in the result's `_meta`, under the key `app.duowave/card` | yes |
 | A tool whose server does not know it | a model reads the result and fills a card, or the server's own window (MCP Apps) | yes |
+| The hub's own widgets, for a phone that draws the desk itself | the parts, made from what the panel's widgets show (`client/desk_own.rs`; the phones' contract is `docs/plans/phone-cards/README.md`) | yes: timers, music, tasks, questions, what is not supported yet, memory, character, mode |
 | The hub | its frame: the line under an answer, a work's row, the question, the outcome, «⋯» | yes. The model's reasoning under «Шаги ответа» is drawn when given, and the hub does not give it yet |
 
 - **One check for every door:** the parts and their limits, pictures by `https` or from the home's folders and taken
@@ -86,6 +87,8 @@ their one place.
 | An agent's card at its work | under the answer, at its width; a small one (the inline rule) inside the answer as an inline card (plans/chat-look.md, D1) | not drawn | its words |
 | A question's peek | inline, and `items` too: at most 2 things, the picked one first, then «и ещё N» | not drawn | its words; a `table` says its picked row, else its first two rows |
 | A narrow window, a phone | the row's width | as in its place | as in its place |
+| A card kept as a result, opened | the width of its place | not drawn | none: every part is drawn |
+| Its small view: a chip in an answer, a shelf, the gallery | the same drawing, scaled by its width | not drawn | none |
 | The voice, a station, the search | words: the card's `say`, or words made from its parts | none | none |
 
 - **Each part has a line for each place:** how it is drawn there, or that its words stand. A part is never left out
@@ -141,6 +144,24 @@ Telegram». A phrase typed on this computer has no mark.
   item: the thing goes on the desk by the hub's answer, so there is one «Поставить на стол».
 - The character's own cards (a skill's, Thinking's) carry no such line.
 
+### A task's row
+
+An agent's work is a run of a task, and the chat shows the task, not the run
+(plans/task-threads.md, section 3; `TaskInChat` in `panel/src/screens/task-row.tsx`).
+
+- **One row for a task,** on the last line of the chat that says a run of it began (`threads::row_line`). It changes in
+  place: the ring of its state, its name, one line, how many messages its talk has. A press opens the talk.
+- **What else of the task stands in the chat:** its question, with the buttons of the question below, and its end with
+  the agent's card and the chips of what the task made. Words said inside the task stay in its talk.
+- **«⋯» of the row's line** has the answer's items. Renaming, moving and deleting are inside the task.
+
+- **A screen run has its path instead of the row** (plans/screen-path.md; `RunPathCard` in
+  `panel/src/screens/run-path.tsx`): the plan as stages, what happens now, the steps of each stage. It stands on the
+  first line that tells of the run, in a chat, a project and the task's own talk, and stays there when the run ended and
+  the event log has forgotten it (`crates/duowave-brain/src/talk/path.rs`). The phones draw the same `path`.
+
+A line with no row (the task was moved to another chat, or a hub before the tasks) draws the work's card, as follows.
+
 ### A work's card
 
 A work has one card in the chat, whatever it does (the stage's hand check of 11.12, finding 8; `panel/src/chat/work.ts`).
@@ -152,11 +173,11 @@ It stands inside its line's bubble, on the chip.
   («Весь ответ») is not drawn: «⋯» opens the work. The panel adds no verb and picks no look by a button's name.
 - **Under the head only what the work has:** the words of its end that the line has not said already, the agent's
   card, the workshop's thing alive, the question with the hub's answers, the fields of keys, «Поставить снова» for a
-  thing taken off the desk. A text that only repeats the line is not drawn: a stopped work says «Остановлено» once,
+  thing taken off the desk («Поставить на стол», «Включить» for one only tried or kept). A text that only repeats the line is not drawn: a stopped work says «Остановлено» once,
   in its head.
-- **States:** it goes, waits in the queue, waits for the person («Ждёт вас»), done («Готово»), failed («Не
-  получилось»), stopped («Остановлено»). How a person ended it, when the hub sends `end`, says more: on the desk, on
-  the try-on, put off, declined, removed.
+- **States:** it goes, waits in the queue, waits for the person («Ждёт вас»), is on pause («На паузе · 1 из 3», with
+  «Продолжить»), done («Готово»), not finished («Не доделано»), failed («Не получилось»), stopped («Остановлено»). How a
+  person ended it, when the hub sends `end`, says more: on the desk, on the try-on, put off, declined, removed.
 - **«Ответить быстро»** gives the phrase back to the face: the work ends `stopped` with `end: "handback"`, and its
   head says «Быстрый ответ» with no mark — the question goes on being answered, nothing says it stopped (finding 15).
   «Отменить» stays «Остановлено».
@@ -183,7 +204,8 @@ It stands inside its line's bubble, on the chip.
   is room.
 - «Сейчас» (`/api/v1/client/now`) gives each person the works they have a claim on (`TalkLayer::claims`): an admin
   all of them, a project's leader its works, else who began it. A work that is anyone's needs the right to use the
-  apps. Taps reach only those works.
+  apps. Taps reach only those works. Its section is by whether the work is over (`Work::ended`), never by a list of
+  states: «Идёт» holds one on pause too, «Готово» only what ended.
 - «Подробнее» holds only what the hub knows: the server, the action, the call's data. «Всегда можно» is there, so it
   is not pressed by chance.
 
@@ -250,6 +272,7 @@ when needed. They lead where they lead today: a work's page, its steps and its j
 | The panel's drawing of the parts | `panel/src/cards/parts.tsx` |
 | The desk's `look` and scenes | `panel/src/cards/look.tsx` |
 | The table of places | `panel/src/cards/places.ts` |
+| Results: what a card is kept as, its small view and its opening | `crates/duowave-brain/src/talk/results.rs`, `panel/src/results/{small,view,parts}.tsx` |
 | The card's key in an MCP result | `_meta["app.duowave/card"]` |
 | What an app's author reads: a card or a window | `docs/plugins/cards.md` |
 | What the home's agents read | `skills/duowave-cards/SKILL.md` (on the branch `stage`) |

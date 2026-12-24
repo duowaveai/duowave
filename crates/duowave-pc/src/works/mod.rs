@@ -57,6 +57,7 @@ crate::route_needs!(
     Arc<crate::settings::SettingsService>,
     Option<Arc<FolderWorks>>,
     Arc<crate::talk::TalkLayer>,
+    Arc<crate::talk::chat::Chat>,
     Arc<crate::secrets::SecretsService>,
     Option<Arc<plugs::claude::ClaudeByHand>>,
     Arc<crate::config::Config>,
@@ -876,11 +877,15 @@ impl FolderWorks {
     }
 
     /// What the record tells of its end.
+    /// An agent's name; its id when it is gone.
+    fn title_of(&self, agent: &str) -> String {
+        self.harness(agent).map(|harness| harness.title()).unwrap_or_else(|| agent.to_string())
+    }
+
     pub(crate) fn told_of(&self, record: &Record) -> FolderTold {
-        let agent = self.harness(&record.agent).map(|harness| harness.title()).unwrap_or_else(|| record.agent.clone());
         FolderTold {
             folder: record.folder_name.clone(),
-            agent,
+            agent: self.title_of(&record.agent),
             branch: record.branch.clone(),
             fetched: record.fetched,
             changed: record.changed,
@@ -898,7 +903,7 @@ impl FolderWorks {
 
 impl WorksPort for FolderWorks {
     fn folder_name(&self, folder: &str) -> Option<String> {
-        folders::get(&self.settings, folder).map(|folder| folder.name)
+        folders::tied(&self.settings, home().as_deref(), folder).map(|folder| folder.name)
     }
 
     fn folders(&self) -> Vec<(String, String)> {
@@ -1005,6 +1010,11 @@ impl WorksPort for FolderWorks {
 
     fn folder_of(&self, id: &str) -> Option<String> {
         self.record(id).map(|record| record.folder)
+    }
+
+    fn agent_of(&self, id: &str) -> Option<(String, String)> {
+        let agent = self.record(id)?.agent;
+        Some((agent.clone(), self.title_of(&agent)))
     }
 
     /// A work's changed files: in its copy, the commits since its base and what is changed now; with the copy gone,

@@ -27,9 +27,9 @@ const words: PartialTranslation<typeof ru> = {
     open: 'Відкрити',
     saveToDocuments: 'Зберегти в «Документи»',
     fileOpened: 'Відкрито',
+    fileShown: 'Показано в папці',
     fileSaved: (name: string) => `Збережено в «Документи» як «${name}»`,
     fileGone: 'Файлу вже немає',
-    fileOpensHere: 'Цей файл відкривається на комп’ютері, де стоїть DuoWave.',
     fileKinds: {
         pdf: 'PDF',
         table: 'таблиця',

@@ -85,11 +85,8 @@ html[data-theme='light'] .k-set-agent-card-mark { color: var(--k-card-light, cur
 .k-set-agent-find > .k-search,
 .k-set-agent-find > .k-input { flex: 1; min-width: 0; }
 .k-set-agent-address { overflow-wrap: anywhere; }
-/* «Наборы» (screens/set/agent-sets.tsx): a set's green line (§4 «Text only»), and one category of «Работает с». */
+/* «Наборы» (screens/set/agent-sets.tsx): a set's green line (§4 «Text only»). */
 .k-note.k-set-agent-green { background: color-mix(in srgb, var(--k-ok) 12%, var(--k-surface)); }
-.k-set-agent-works { display: flex; flex-direction: column; gap: 8px; }
-.k-set-agent-works + .k-set-agent-works { margin-top: 8px; }
-.k-set-agent-works > p { margin: 0; }
 
 /* ─── Windows: radio rows, key rows, copy blocks, contacts ─────── */
 .k-set-agent-radios { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -112,6 +109,7 @@ html[data-theme='light'] .k-set-agent-card-mark { color: var(--k-card-light, cur
 .k-set-agent-radio[aria-disabled='true'] { opacity: 0.5; cursor: default; }
 
 .k-set-agent-copy { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.k-row .k-set-agent-copy { margin-top: 8px; }
 .k-set-agent-copy .k-textarea { min-height: 0; resize: none; font-family: var(--k-font-mono); font-size: 13px; line-height: 20px; }
 .k-set-agent-copy .k-btn { align-self: flex-start; }
 

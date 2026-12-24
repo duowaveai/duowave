@@ -29,6 +29,8 @@ const uk: PartialTranslation<typeof ru> = {
     errorCode: (status: number) => `Помилка ${status}`,
     gatewayUnavailable: 'Хаб недоступний — спробуйте ще раз.',
     notFromGateway: 'Файл не з хаба',
+    fileReady: 'Файл готовий. Натисніть ще раз.',
+    appSavesNothing: 'Щоб зберігати файли, оновіть додаток DuoWave на телефоні.',
     stationAnswersAgain: 'Колонка знову відповідає — спробуйте ще раз.',
     more: 'Більше',
     show: 'Показати',

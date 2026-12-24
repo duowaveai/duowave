@@ -20,7 +20,7 @@ use crate::core::events::{Actor, EventBus, GatewayEvent};
 use crate::core::identity::principal::{Principal, PrincipalKind};
 use crate::course::How;
 use crate::dialog::system_prompt::ALICE;
-use crate::dialog::PersonaService;
+use crate::dialog::{PersonaService, TalkKey, TalkOf};
 use crate::platform::http::ApiError;
 use crate::settings::definitions::{MEMORY, MEMORY_IN_PASSING, MEMORY_PAUSE};
 use crate::settings::SettingsService;
@@ -737,26 +737,22 @@ impl MemoryService {
 
     // ───────── Episodes ─────────
 
-    /// One exchange of a conversation, word for word for 7 days: a station's (its device tag is the key) or a
-    /// person's in the panel (`panel:<user>`). The workshop's talk is not the household's. Nothing while the memory
-    /// is off or paused.
-    pub fn episode(&self, key: &str, question: &str, answer: &str) {
+    /// One exchange of a conversation, word for word for 7 days: a person's, in their chat, in a project or in a task,
+    /// or what a speaker heard. Whose words they are says the talk's key, wherever they were said. Nothing while the
+    /// memory is off or paused.
+    pub fn episode(&self, key: impl Into<TalkKey>, question: &str, answer: &str) {
+        let key = key.into();
         // The workshop's agent and apps asking each other in words (src/links/bus_words.rs) are no episodes of a life.
-        if key.starts_with("workshop:")
-            || key.starts_with("bus:")
-            || key.starts_with("agent:")
-            || question.trim().is_empty()
-            || answer.trim().is_empty()
-        {
+        if matches!(key.of, TalkOf::Own(_)) || question.trim().is_empty() || answer.trim().is_empty() {
             return;
         }
         if self.writing().is_err() {
             return;
         }
         let character = self.answering().id;
-        let (station, origin) = match key.strip_prefix("panel:") {
-            Some(user) => (None, Origin::panel_user(user)),
-            None => (Some(key.to_string()), Origin::station_voice(Some(key), Some(&character))),
+        let (station, origin) = match (&key.person, &key.device) {
+            (Some(person), _) => (None, Origin::panel_user(person)),
+            (None, device) => (device.clone(), Origin::station_voice(device.as_deref(), Some(&character))),
         };
         let episode = NewEpisode {
             station,

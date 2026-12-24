@@ -800,7 +800,7 @@ fn table_problem(value: &Value) -> Option<String> {
 }
 
 /// Whether a card's field is a part of the kit.
-fn is_part(name: &str) -> bool {
+pub fn is_part(name: &str) -> bool {
     PARTS.iter().any(|(part, _)| *part == name)
 }
 
@@ -1308,6 +1308,26 @@ mod tests {
 
     /// docs/plans/landing-chat-tasks.md, stage 1: every part of the kit has words for the voice, or is named silent
     /// (`SILENT`) — a new part comes with its words, or the station and the search would lose it.
+    /// The cards the phones test their drawing on (docs/plans/phone-cards/samples/cards.json): each passes the check, and
+    /// together they have every part of the kit.
+    #[test]
+    fn the_phones_sample_cards_are_cards_and_have_every_part() {
+        let file = "../../docs/plans/phone-cards/samples/cards.json";
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
+        // The public tree has no plans.
+        let Ok(samples) = std::fs::read_to_string(file) else { return };
+        let samples: Vec<Value> = serde_json::from_str(&samples).unwrap();
+        let mut seen = std::collections::BTreeSet::new();
+        for sample in &samples {
+            let card = &sample["card"];
+            assert_eq!(check(card), Vec::<String>::new(), "{}", sample["name"]);
+            seen.extend(card.as_object().unwrap().keys().cloned());
+        }
+        for (part, _) in PARTS {
+            assert!(seen.contains(*part), "no sample has the part «{part}»");
+        }
+    }
+
     #[test]
     fn every_part_has_words_for_the_voice_or_is_named_silent() {
         let samples = json!({

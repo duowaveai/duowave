@@ -854,9 +854,9 @@ export function useDeskRefusal(key: DeskKey): number | null {
 }
 
 /**
- * The live channel (app.tsx): `desk.changed` names a project desk written elsewhere (its subject is the key, its change
- * the new time, or empty after a delete): this panel reads it again, unless that write is the one it knows. After
- * `hello` (the channel opened again) every project desk is read again: a change may have been missed.
+ * The live channel (app.tsx): `desk.changed` names a desk written elsewhere, a phone's change too (its subject is the
+ * key, its change the new time, or empty after a delete): this panel reads it again, unless that write is the one it
+ * knows. After `hello` (the channel opened again) every desk is read again: a change may have been missed.
  */
 export function noteDeskChange(name: string, subject?: string | null, change?: string | null): void {
     if (name === 'desk.changed') {
@@ -865,7 +865,7 @@ export function noteDeskChange(name: string, subject?: string | null, change?: s
         if (markOf(key).at !== (change || null)) resume(key);
         return;
     }
-    if (name === 'hello') for (const key of [...syncs.keys()]) if (isProjectDesk(key)) resume(key);
+    if (name === 'hello') for (const key of [...syncs.keys()]) resume(key);
 }
 
 // ─── The desk on screen ──────────────────────────────────────────

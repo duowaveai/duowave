@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
-use crate::dialog::{Called, DialogContext, Seen, Steer};
+use crate::dialog::{Called, DialogContext, Seen, Steer, TalkKey};
 use crate::talk::{Origin, Parts};
 
 use super::line::{Record, Shadow};
@@ -204,7 +204,7 @@ pub fn unsaid_note(phrase: &str, calls: &[Called], lang: &str) -> String {
 pub struct Unsaid<'a> {
     pub parts: &'a Parts,
     /// The conversation's key in the short history, and the face's context: the sentence is the same face's.
-    pub key: &'a str,
+    pub key: &'a TalkKey,
     pub context: &'a DialogContext,
     pub phrase: &'a str,
     /// The person's language.
@@ -286,7 +286,7 @@ pub fn steer(receipts: &Arc<Receipts>, record: &Record) -> Steer {
 pub struct Answered<'a> {
     pub parts: &'a Parts,
     /// The conversation's key in the short history, and the face's context: the correction is the same face's.
-    pub key: &'a str,
+    pub key: &'a TalkKey,
     pub context: &'a DialogContext,
     pub phrase: &'a str,
     pub answer: &'a str,
@@ -410,7 +410,7 @@ mod tests {
     fn called(name: &str, failed: Option<&'static str>, result: &str) -> Called {
         let mut input = Map::new();
         input.insert("time".into(), json!("07:00"));
-        Called { name: name.into(), input, failed, result: result.into(), told: None }
+        Called { name: name.into(), input, failed, result: result.into(), told: None, private: None, asks: None }
     }
 
     #[test]

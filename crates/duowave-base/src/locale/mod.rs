@@ -138,6 +138,12 @@ pub async fn with_language<F: std::future::Future>(language: Option<String>, wor
     REQUEST.scope(language, work).await
 }
 
+/// Words made in a language of their own, whatever the request's is: a phrase is answered in the language it was said
+/// in.
+pub fn in_language<T>(language: &str, words: impl FnOnce() -> T) -> T {
+    REQUEST.sync_scope(Some(language.to_string()), words)
+}
+
 /// The languages DuoWave speaks: Russian and English in the build, the other twelve as packs from our server.
 pub const PRODUCT: [&str; 14] = ["ru", "en", "bn", "de", "es", "fr", "hi", "id", "pt", "tl", "tr", "uk", "ur", "vi"];
 

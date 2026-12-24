@@ -265,9 +265,40 @@ function record(options: { title?: string; text?: string; maxSeconds?: number } 
     return request<{ file: string; seconds: number }>((id) => ({ type: 'duowave:record', seq: id, options }));
 }
 
-function usePanelState(): { version: number; go: (section: string, tab?: string, item?: string) => void } {
+/** `tab` and `item`: the address inside the app's own page (`#/<page>/<tab>/<item>`), null on its first place and in a tile. */
+function usePanelState(): { version: number; tab: string | null; item: string | null; go: (section: string, tab?: string, item?: string, options?: { replace?: boolean }) => void } {
     const now = useFrameState();
-    return { version: now?.version ?? 0, go: (section, tab, item) => send({ type: 'duowave:go', section, tab, item }) };
+    return {
+        version: now?.version ?? 0,
+        tab: now?.place?.tab ?? null,
+        item: now?.place?.item ?? null,
+        go: (section, tab, item, options) => send({ type: 'duowave:go', section, tab, item, replace: options?.replace }),
+    };
+}
+
+/** The panel's own small window where the person sets the app's place in the menu; it opens at this app's row. */
+function openPlaces(): void {
+    send({ type: 'duowave:places' });
+}
+
+const wordListeners = new Set<(word: string) => void>();
+
+/** The panel brought a word of the app's own answer (boot.tsx). */
+export function wordCame(word: string): void {
+    for (const listener of [...wordListeners]) listener(word);
+}
+
+/** A word the app's code gave its open windows in the answer to what a person said: `{ say: "Пауза.", tell: "pause" }`. */
+function useWord(listener: (word: string) => void): void {
+    const now = hooks.useRef(listener);
+    now.current = listener;
+    hooks.useEffect(() => {
+        const hear = (word: string): void => now.current(word);
+        wordListeners.add(hear);
+        return () => {
+            wordListeners.delete(hear);
+        };
+    }, []);
 }
 
 /** Живой канал — только открыт ли он и как слышно колонки: запросы людей окошку не видны. */
@@ -467,6 +498,8 @@ export const sdk = {
     saveSettings,
     useFolderFile,
     usePanelState,
+    openPlaces,
+    useWord,
     useLive,
     useStation,
     useTileBox,
@@ -501,9 +534,9 @@ export const sdk = {
 
 /**
  * Чего у хозяина нет: деталь SDK — `null`. Веб-хозяин сайта (web-host/) так убирает `readMidiFile` — файлы `.mid`
- * читает шлюз, а его там нет; приложение видит `null` и прячет кнопку.
+ * читает шлюз, а его там нет; приложение видит `null` и прячет кнопку. `openPlaces` — тоже: меню на сайте нет.
  */
-export type FrameSdkOverrides = Partial<Record<'readMidiFile', null>>;
+export type FrameSdkOverrides = Partial<Record<'readMidiFile' | 'openPlaces', null>>;
 
 /** Отдать модулю приложения Preact и SDK окошка — до его загрузки (import map ведёт к public/sdk/*). */
 export function installFrameSdk(overrides: FrameSdkOverrides = {}): void {

@@ -1,0 +1,174 @@
+/* Results (docs/plans/task-threads.md, sections 5, 6 and 9): a thing drawn small, its chip in an answer, its card on a
+   task's shelf and in the gallery, and the thing opened with its talk and its versions. The panel around a result keeps
+   the theme; a page, a paper and a picture keep their own colours. */
+
+/* A result drawn small: the thing itself, scaled. */
+.k-rs-mini { position: absolute; top: 0; left: 0; display: block; width: var(--w); transform: scale(tan(atan2(100cqw, var(--w)))); transform-origin: 0 0; pointer-events: none; text-align: left; }
+.k-rs-thumb, .k-tk-thumb, .k-rs-pic, .k-tk-view { container-type: inline-size; }
+.k-rs-thumb, .k-tk-thumb, .k-rs-pic, .k-tk-view { position: relative; display: block; overflow: hidden; background: var(--k-surface); box-shadow: 0 0 0 1px var(--k-line), 0 2px 8px rgba(40, 30, 20, 0.08); }
+.k-tk-thumb { width: 44px; height: 44px; border-radius: 9px; }
+.k-rs-thumb { flex: none; width: 56px; height: 40px; border-radius: 7px; }
+.k-rs-pic { width: 100%; aspect-ratio: 172 / 112; border-radius: 12px; transition: box-shadow 0.15s ease; }
+.k-rs-shot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.k-rs-shot.is-page { object-position: top; background: #fff; }
+/* A kind that is not drawn small, or not yet. */
+.k-rs-mark { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: var(--k-chip); color: var(--k-sub); }
+.k-rs-mark b { font-size: 11px; line-height: 14px; font-weight: 600; letter-spacing: 0.02em; }
+:is(.k-rs-thumb, .k-tk-thumb) .k-rs-mark b { display: none; }
+.k-rs-live { position: absolute; inset: 0; display: block; }
+.k-rs-live.is-made { background: var(--k-chip); }
+.k-rs-live.is-made > .k-rs-mini { padding: 14px; box-sizing: border-box; }
+
+/* ─── A file read by the gateway: a sheet of paper in every theme ─── */
+.k-rs-paper { display: block; box-sizing: border-box; padding: 40px 48px 48px; font-size: 16px; line-height: 1.6; overflow-wrap: anywhere; }
+/* The paper has its own ink: what is drawn on it by the theme's names (a heading, code, a sheet's tab) takes it too. */
+.k-rs-paper:not(.is-card, .is-message), .k-rs-sheet.k-rs-sheet:is(.is-text, .is-markdown, .is-document, .is-table) {
+    --k-text: #1b1a19;
+    --k-sub: #6a6660;
+    --k-chip: #f1eeea;
+    --k-hover: #f4f1ec;
+    --k-line: #ece8e2;
+    --k-line-soft: #ece8e2;
+    background: #fff;
+    color: var(--k-text);
+}
+.k-rs-mini > .k-rs-paper { min-height: var(--w); padding: 18px 20px; }
+.k-rs-paper.is-text { white-space: pre-wrap; font-family: var(--k-font-mono); font-size: 14px; line-height: 1.55; }
+/* These are no paper: the place under them gives the colour. */
+.k-rs-paper.is-card, .k-rs-paper.is-message { background: none; color: var(--k-text); }
+.k-rs-paper :is(h1, h2, h3, h4, h5, h6) { margin: 1.1em 0 0.4em; font-family: var(--k-font-head); font-weight: 600; line-height: 1.25; }
+.k-rs-paper > :first-child { margin-top: 0; }
+.k-rs-paper p { margin: 0 0 0.7em; }
+.k-rs-paper.is-table { padding: 0; }
+.k-rs-grid-scroll { overflow: auto; }
+.k-rs-table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 20px; }
+.k-rs-table :is(td, th) { padding: 9px 14px; border-bottom: 1px solid var(--k-line); text-align: left; vertical-align: top; white-space: nowrap; }
+.k-rs-table :is(td, th).is-long { min-width: 22ch; white-space: normal; }
+.k-rs-table th { font-weight: 500; }
+.k-rs-table :is(td, th).is-num { text-align: right; font-variant-numeric: tabular-nums; }
+.k-rs-cut { margin: 0; padding: 14px 20px; color: var(--k-sub); font-size: 13px; line-height: 18px; }
+.k-rs-sheets { display: flex; gap: 2px; padding: 8px 12px; overflow-x: auto; scrollbar-width: none; }
+.k-rs-paper pre { margin: 0; font: inherit; white-space: pre-wrap; }
+.k-rs-paper.is-document ul { margin: 0 0 0.7em; padding: 0; list-style: none; }
+.k-rs-paper.is-document li { display: grid; grid-template-columns: 1.5em minmax(0, 1fr); margin: 0.2em 0 0.2em calc(var(--level, 0) * 1.5em); }
+.k-rs-bullet { font-variant-numeric: tabular-nums; }
+.k-rs-paper.is-document .k-rs-grid-scroll { margin: 0 0 1em; border: 1px solid var(--k-line); border-radius: 8px; }
+.k-rs-paper.is-document .k-rs-table tr:last-child > :is(td, th) { border-bottom: 0; }
+
+/* ─── A thing opened whole, by its kind ─── */
+.k-rs-frame { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+.k-rs-mini > .k-rs-frame { height: calc(var(--w) * 1.4); }
+.k-rs-net { position: absolute; z-index: 1; left: 12px; right: 12px; bottom: 12px; margin: 0; display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 12px; background: linear-gradient(var(--k-surface), var(--k-surface)), var(--k-ground); color: var(--k-text); box-shadow: 0 0 0 1px var(--k-line), 0 8px 24px rgba(40, 30, 20, 0.16); font-size: 13px; line-height: 18px; }
+.k-rs-net > svg { flex: none; color: var(--k-sub); }
+.k-rs-net > span { flex: 1 1 auto; }
+.k-rs-net > .k-icon-btn { flex: none; width: 32px; height: 32px; margin: -5px -8px -5px 0; background: none; color: inherit; }
+.k-rs-pdf { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.k-rs-pdf-page { position: relative; width: 100%; max-width: 980px; background: #fff; box-shadow: 0 0 0 1px rgba(40, 30, 20, 0.08); }
+.k-rs-pdf-page > canvas { display: block; width: 100%; height: 100%; }
+.k-rs-photo { display: grid; place-items: center; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.k-rs-photo > img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+.k-rs-photo.is-large { width: max-content; min-width: 100%; height: auto; min-height: 100%; cursor: zoom-out; }
+.k-rs-photo.is-large > img { max-width: none; max-height: none; }
+.k-rs-photo:focus-visible { outline: 2px solid var(--k-ink); outline-offset: -2px; }
+.k-rs-first { margin: 0; background: #fff; }
+.k-rs-first > img { display: block; width: 100%; }
+.k-rs-played { display: grid; place-items: center; width: 100%; height: 100%; }
+.k-rs-played.is-film { background: #000; }
+/* A thing of the Workshop on the desk's own ground, the whole of the sheet. */
+.k-rs-sheet > .k-stage { align-items: center; min-height: 100%; box-sizing: border-box; border-radius: 0; box-shadow: none; }
+.k-rs-nothing { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 100%; padding: 32px; box-sizing: border-box; text-align: center; color: var(--k-sub); }
+.k-rs-nothing > b { max-width: 44ch; overflow-wrap: anywhere; font-size: 16px; font-weight: 500; color: var(--k-text); }
+.k-rs-nothing > p { margin: 0; max-width: 44ch; font-size: 14px; line-height: 21px; }
+
+.k-rs-chips { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; width: 300px; max-width: 100%; }
+.k-rs-chip { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; padding: 7px 12px 7px 7px; border: 0; border-radius: var(--k-chat-r-in); background: var(--k-chat-in); color: var(--k-text); font: inherit; text-align: left; cursor: pointer; }
+.k-rs-chip:hover { background: var(--k-chat-btn-hover); }
+.k-rs-chip:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+.k-rs-words { min-width: 0; display: flex; flex-direction: column; }
+.k-rs-words b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 19px; font-weight: 500; }
+.k-rs-words small { font-size: 12px; line-height: 17px; color: var(--k-sub); }
+
+/* ─── An opened result ─── */
+.k-rs-place { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; flex-direction: column; container: result / size; }
+/* The person drags the talk's edge (--k-rs-w, shell/edge.tsx); the result keeps a width it can be read at. */
+.k-rs { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) min(var(--k-rs-w, 372px), max(320px, 100% - 440px)); }
+.k-rs-stage { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 0 18px 8px 20px; }
+.k-rs-head { flex: none; display: flex; align-items: center; gap: 8px; min-height: 44px; container: result-head / inline-size; }
+.k-rs-head .k-tk-back { display: inline-flex; max-width: 220px; margin-left: -6px; }
+.k-rs-head .k-tk-back > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-rs-t { margin: 0; font: inherit; min-width: 0; display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
+.k-rs-t b { overflow: hidden; text-overflow: ellipsis; font-size: 16px; font-weight: 500; }
+.k-rs-t small { font-size: 13px; color: var(--k-sub); }
+.k-rs-how { gap: 7px; background: var(--k-chat-btn); box-shadow: none; }
+.k-rs-note, .k-rs-old { flex: none; margin: 0; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 12px; border-radius: 12px; background: var(--k-chip); font-size: 13px; line-height: 18px; color: var(--k-sub); }
+.k-rs-old { background: var(--k-tint-warn); color: var(--k-text); }
+.k-rs-old > span { flex: 1 1 auto; }
+.k-rs-sheet { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; border-radius: 16px; background: var(--k-surface); box-shadow: 0 0 0 1px var(--k-line), 0 14px 40px rgba(60, 40, 20, 0.12); }
+.k-rs-sheet:is(.is-pdf, .is-window, .is-widget, .is-game, .is-app) { background: var(--k-chip); }
+.k-rs-side { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--k-line); }
+.k-rs-said { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.k-rs-tabs { flex: none; display: flex; align-items: center; gap: 2px; min-height: 44px; padding: 0 14px 0 12px; }
+.k-rs-side .k-chat-lines { min-height: 100%; padding: 10px 14px 6px; }
+.k-rs-side .k-chat-msg-body { max-width: 88%; }
+.k-rs-side .k-line-wrap { padding-inline: 12px; }
+.k-rs-hints { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 2px 8px; }
+.k-rs-hints .k-chat-starter { height: 32px; padding: 0 12px; }
+.k-rs-spot > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-rs-spot > svg { flex: none; }
+.k-rs-spot { max-width: 100%; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; margin: 0 2px 8px; padding: 4px 6px 4px 10px; border-radius: 999px; background: var(--k-ink); color: var(--k-on-ink); font-size: 13px; }
+.k-rs-spot button { display: grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; flex: none; }
+.k-rs-vers { margin: 0; padding: 4px 8px; list-style: none; }
+.k-rs-vers button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 10px; border: 0; border-radius: 12px; background: none; color: var(--k-text); font: inherit; text-align: left; cursor: pointer; }
+.k-rs-vers button:focus-visible { outline: 2px solid var(--k-ink); outline-offset: -2px; }
+.k-rs-vers button:hover { background: color-mix(in srgb, var(--k-text) 4%, transparent); }
+.k-rs-vers [aria-current] button { background: var(--k-surface); box-shadow: var(--k-ring); }
+
+/* ─── Everything that was made ─── */
+.k-kd { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; -webkit-mask-image: linear-gradient(#000 calc(100% - 24px), transparent); mask-image: linear-gradient(#000 calc(100% - 24px), transparent); }
+.k-kd-in { max-width: 1240px; margin: 0 auto; padding: 6px 28px 32px; }
+.k-rs-place > .k-tk-head { padding: 10px 28px 2px 16px; }
+.k-kd-sorts { display: flex; gap: 2px; margin: 0 -12px; overflow-x: auto; scrollbar-width: none; }
+.k-kd-sorts .k-tk-tab { flex: none; }
+.k-kd .k-tk-h { margin: 14px 0 12px; }
+.k-kd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(216px, 1fr)); gap: 26px 20px; }
+.k-kd-grid + .k-tk-h { margin-top: 30px; }
+.k-kd-grid .k-rs-pic { aspect-ratio: 280 / 176; border-radius: 14px; }
+.k-kd-grid .k-rs-card > b { font-size: 15px; line-height: 21px; margin-top: 10px; }
+.k-kd-grid .k-rs-card > small { font-size: 13px; line-height: 18px; }
+.k-kd .k-tk-later { margin-inline: 0; }
+.k-rs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
+.k-kd-none { max-width: 46ch; margin: 0 auto; padding: 60px 0; text-align: center; line-height: 22px; color: var(--k-sub); }
+
+@container result (max-width: 620px) {
+    .k-rs-place > .k-tk-head.k-tk-head { padding: 4px 10px 2px; }
+    .k-kd .k-kd-sorts { padding-inline: 10px; }
+}
+
+/* The name of the thing has the room first: then the way back is its arrow alone, and the button its sign. */
+@container result-head (max-width: 680px) {
+    .k-rs-t small, .k-rs-head .k-tk-back > span { display: none; }
+    .k-rs-head .k-tk-back { padding: 0 6px; }
+}
+@container result-head (max-width: 440px) {
+    .k-rs-how > span { display: none; }
+    .k-rs-how { width: 36px; padding: 0; justify-content: center; }
+}
+
+/* ─── Narrow: the thing keeps the screen, its talk rises over the line when it is asked for ─── */
+@container result (max-width: 900px) {
+    .k-rs { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+    .k-rs-side { border-left: 0; }
+    .k-rs-side > .k-edge { display: none; }
+    .k-rs-said { flex: none; height: 34cqh; }
+    .k-rs:not(.is-up) .k-rs-said { display: none; }
+    .k-rs:not(.is-up) .k-rs-tabs .k-tk-tab { background: none; color: var(--k-sub); }
+}
+@media (max-width: 760px) {
+    .k-rs-stage { padding: 0 10px 4px; }
+    .k-rs-paper { padding: 22px 20px 28px; }
+    .k-rs-tabs { padding: 0 8px; }
+    .k-kd-in { padding-inline: 14px; }
+    .k-rs-place > .k-tk-head { padding: 4px 14px 2px 4px; }
+    .k-kd-sorts { margin-inline: -14px; padding-inline: 4px; }
+    .k-kd-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 12px; }
+}

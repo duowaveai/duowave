@@ -3,11 +3,7 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/catalog';
 
 const pt: PartialTranslation<typeof ru> = {
-    listenTitle: 'Ouvir',
     needsTitle: 'O que precisa',
-    licenseTitle: 'Licença',
-    authorTitle: 'Autor',
-    authorPage: 'Página do autor',
     authorUnknown: 'Não indicado',
     kindCharacter: 'personagem',
     kindPlugin: 'no DuoWave',
@@ -28,15 +24,7 @@ const pt: PartialTranslation<typeof ru> = {
     pillUnverified: 'não verificado',
     pillNeedsModel: 'precisa de um modelo',
     pillNeedsModelSize: (size: string) => `precisa de um modelo · ${size}`,
-    needVoiceModel: (title: string) => `o modelo de voz ${title}`,
-    needFile: (title: string) => `o arquivo ${title}`,
-    needLine: (what: string, size: string | null, optional: boolean) =>
-        `Vai precisar de ${what}${size ? ` — ~${size} no disco` : ''}${optional ? '; sem ele, uma voz reserva fala' : ''}.`,
-    installedNote: 'Instalado.',
-    installedOnNote: 'Instalado e ligado.',
-    installedRightsLaterNote: 'Instalado. O app pede as permissões na primeira vez que rodar, e você responde em casa.',
     switchedOnNote: 'Ligado.',
-    updatedNote: 'Atualizado.',
     removedNote: 'Removido.',
     removeCharacterWhat: 'O personagem vai junto com as vozes dele.',
     removeWhat: 'Os arquivos e as configurações dele vão embora.',
@@ -47,8 +35,6 @@ const pt: PartialTranslation<typeof ru> = {
     install: 'instalar',
     phraseLabel: (title: string, n: number) => `${title}, frase ${n}`,
     phrase: (n: number) => `frase ${n}`,
-    builtByComputer: (node: boolean, signed: boolean) =>
-        `Montado pelo computador: um programa próprio${node ? ' em Node' : ''} roda no computador com os direitos do usuário${signed ? ' — o código foi verificado e assinado pela DuoWave' : ''}.`,
     onlyCharacterEditor: 'Só quem pode mudar a personalidade pode instalar personagens.',
     onlyAdmin: 'Só um administrador pode instalar esses apps.',
     statusAbsent: 'Este hub ainda não tem catálogo: mostrando o que está instalado.',
@@ -81,25 +67,12 @@ const pt: PartialTranslation<typeof ru> = {
     noCatalogTitle: 'Não carregar o catálogo',
     noCatalogNote: 'Pedir o catálogo informa o endereço do hub ao nosso site. Desligue e o hub não vai buscá-lo.',
     openCharacter: 'Abrir o personagem',
-    pairTitle: (name: string) => `Instalar “${name}” também?`,
     installTitle: (name: string) => `Instalar “${name}”?`,
-    installRights: (list: string) => `Permissões: ${list}. “Instalar” também é o seu sim para elas: não vai perguntar depois.`,
-    pairCost: (sizeMb: number | null, memoryMb: number | null, station: boolean) =>
-        [sizeMb ? `cerca de ${sizeMb} MB de armazenamento` : null, memoryMb ? `até ${memoryMb} MB de RAM${station ? ' do alto-falante' : ''}` : null]
-            .filter(Boolean)
-            .join(' e ')
-            .replace(/^./, (first) => `Usa ${first}`)
-            .concat(sizeMb || memoryMb ? '.' : ''),
-    pairOk: 'Instalar',
     pairLater: 'Agora não',
-    pairCannot: (name: string, reason: string) => `“${name}” ainda não pode ser instalado: ${reason}`,
     pairRemoveTitle: (name: string) => `Remover “${name}” também?`,
     pairRemoveText: 'Ele vinha junto com o que foi removido. Dá para trazer de volta pelo catálogo.',
-    pairHead: 'Vai com',
     pairOn: 'instalado',
     pairOff: 'desligado',
-    pairAsleep: 'dormindo: falta RAM — ele acorda sozinho',
-    pairMissing: 'não instalado',
 };
 
 export default pt;

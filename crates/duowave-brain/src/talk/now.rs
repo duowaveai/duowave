@@ -294,6 +294,7 @@ mod tests {
             ended_at: ended,
             course: None,
             from_work: None,
+            task: id.into(),
             said: None,
             language: "ru".into(),
             due_at: None,

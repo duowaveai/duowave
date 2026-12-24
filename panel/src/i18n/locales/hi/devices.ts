@@ -69,7 +69,6 @@ export default {
     apps: 'ऐप',
     cloud: 'क्लाउड',
     yandex: 'स्पीकर',
-    runsOn: (name: string) => `चलता है: ${name}`,
     needsComputer: 'Turbo कंप्यूटर चाहिए',
     needsStation: 'स्पीकर चाहिए',
     inNetwork: 'नेटवर्क पर',

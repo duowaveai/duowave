@@ -1,6 +1,6 @@
 // Модель голоса на компьютере-Турбо (проверка начисто 18.11, п. 40): строка выбора модели, полоса хода и выбор целиком —
-// с местом и ОЗУ до кнопки. Один кусок на всех: мастер «Свой голос» (screens/voice-lab.tsx), мастер установки персонажа
-// (magicplace/wizard.tsx) и окно «нужна модель» (ui/needs.tsx), когда персонажа выбирают позже в «Персонаже».
+// с местом и ОЗУ до кнопки. Один кусок на всех: мастер «Свой голос» (screens/voice-lab.tsx), страница персонажа
+// (apppage/character.tsx) и окно «нужна модель» (ui/needs.tsx), когда персонажа выбирают позже в «Персонаже».
 
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
@@ -21,11 +21,11 @@ export const usableEngines = (plan: HomeVoicePlan | null | undefined): VoicePlan
 /** Помещается на диск компьютера: стоит уже или Турбо не сказал «не влезет». ОЗУ впритык — не запрет, только предупреждение. */
 export const fitsDisk = (engine: VoicePlanEngine): boolean => engine.state === 'ready' || engine.diskFits !== false;
 
+/** Свой голос на этом Турбо зазвучит: подходит хотя бы одна модель, и она помещается. */
+export const voiceFits = (plan: HomeVoicePlan | null | undefined): boolean => usableEngines(plan).some(fitsDisk);
+
 /** Ни одна подходящая модель не помещается: голос не ставить, говорит запасной. */
-export const noRoom = (plan: HomeVoicePlan | null | undefined): boolean => {
-    const list = usableEngines(plan);
-    return list.length > 0 && !list.some(fitsDisk);
-};
+export const noRoom = (plan: HomeVoicePlan | null | undefined): boolean => usableEngines(plan).length > 0 && !voiceFits(plan);
 
 /** Сколько места займёт модель. */
 const needMb = (engine: VoicePlanEngine): number => engine.totalMb ?? engine.diskMb;
@@ -142,8 +142,20 @@ export function EngineRow({
  * Модель уже стоит на компьютере (владелец 18.11): предлагаем голос на ней — одной строкой, а список других — за
  * кнопкой «Выбрать другую»: ничего не качается, голос включается сразу.
  */
-export function EnginePicker({ plan, engine, onSelect }: { plan: HomeVoicePlan | null | undefined; engine: string | null; onSelect: (engine: string) => void }) {
+export function EnginePicker({
+    plan,
+    engine,
+    onSelect,
+    awaySaid,
+}: {
+    plan: HomeVoicePlan | null | undefined;
+    engine: string | null;
+    onSelect: (engine: string) => void;
+    /** The page around it already says that the computer is off the line. */
+    awaySaid?: boolean;
+}) {
     const t = tr.wizard;
+    const away = !awaySaid && plan?.turbo && !plan.turbo.up ? plan.turbo.name : null;
     const choices = usableEngines(plan);
     const picked = choices.find((choice) => choice.id === engine);
     const computer = plan?.plan?.computer ?? plan?.turbo?.name ?? '';
@@ -171,7 +183,7 @@ export function EnginePicker({ plan, engine, onSelect }: { plan: HomeVoicePlan |
                     </WinRow>
                 </WinSection>
                 {offer.ramFits === false && <p class="win-callout m-0">{t.ramShort(planGb(offer.ramMb), planGb(offer.freeRamMb))}</p>}
-                {plan?.turbo && !plan.turbo.up && <p class="win-note m-0">{t.turboAway(plan.turbo.name)}</p>}
+                {away && <p class="win-note m-0">{t.turboAway(away)}</p>}
             </>
         );
     return (
@@ -196,7 +208,7 @@ export function EnginePicker({ plan, engine, onSelect }: { plan: HomeVoicePlan |
             )}
             {room && <p class="win-callout m-0">{room}</p>}
             {picked && picked.ramFits === false && <p class="win-callout m-0">{t.ramShort(planGb(picked.ramMb), planGb(picked.freeRamMb))}</p>}
-            {plan?.turbo && !plan.turbo.up && <p class="win-note m-0">{t.turboAway(plan.turbo.name)}</p>}
+            {away && <p class="win-note m-0">{t.turboAway(away)}</p>}
         </>
     );
 }

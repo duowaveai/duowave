@@ -388,6 +388,15 @@ fn stable(value: &Value) -> Value {
     }
 }
 
+/// A tool's name for people: its title, else its name.
+pub fn tool_title(tool: &ListedTool) -> String {
+    [tool.title.clone(), tool.annotations.as_ref().and_then(|hints| hints.title.clone())]
+        .into_iter()
+        .flatten()
+        .find(|title| !title.trim().is_empty())
+        .unwrap_or_else(|| tool.name.clone())
+}
+
 /// By the server's own word, the tool changes nothing (used for the presets' defaults and after a text from outside).
 pub fn reads_only(tool: &ListedTool) -> bool {
     tool.annotations.as_ref().and_then(|a| a.read_only_hint) == Some(true)

@@ -1,5 +1,5 @@
 // Indonesian: a draft by scripts/i18n/draft-panel.mjs from en/share.ts (a person who checked it writes «// checked» here).
-// from an app's window); an app's rights in words.
+// from an app's window).
 
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/share';
@@ -53,19 +53,6 @@ const id: PartialTranslation<typeof ru> = {
     allowAll: 'Izinkan semua',
     notNow: 'Nanti saja',
     leavesHouseShort: 'keluar dari rumah',
-    rightBrain: 'model DuoWave: menulis teks',
-    rightVoice: 'suara: berbicara dan mengisi suara ke foldernya sendiri',
-    rightVoiceCloud: 'suara cloud (ElevenLabs): teks kalimatnya dikirim ke penyedia dan memakai kuota paket Anda',
-    rightNotify: 'pesan ke pemilik',
-    rightSchedule: 'jadwalnya sendiri',
-    rightMemory: 'minat rumah dari ingatan, atas “ya” Anda',
-    rightPublish: 'publikasi ke yang terhubung di DuoWave: Telegram, tautan “tonton dan pilih”, halaman platform',
-    rightHearing: 'pendengaran: mengenali ucapan di file sendiri, kata-kata dengan waktunya',
-    rightSmartHome: 'rumah pintar',
-    rightContent: 'musik dan cerita keluarga',
-    rightMic: 'mikrofon speaker: mendengar ruangan sepanjang waktu',
-    rightActivator: 'membangunkan speaker dengan kata pengaktifnya sendiri',
-    rightNet: (host: string) => `jaringan: ${host}`,
 };
 
 export default id;

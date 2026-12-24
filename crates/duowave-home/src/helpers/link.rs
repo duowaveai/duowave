@@ -965,9 +965,10 @@ impl Way {
     }
 
     /// The headers a request carries: what its answer depends on — the helper's own a range too (a recording played
-    /// from the middle), and which parts of the cards it draws (`UP_CLIENT`) —, never `authorization`.
+    /// from the middle), what it has already (`if-none-match`), and which parts of the cards it draws (`UP_CLIENT`) —,
+    /// never `authorization`.
     fn carried(self, name: &str) -> bool {
-        CARRIED.contains(&name) || (self == Way::Up && matches!(name, "range" | UP_CLIENT))
+        CARRIED.contains(&name) || (self == Way::Up && matches!(name, "range" | "if-none-match" | UP_CLIENT))
     }
 }
 
@@ -1025,10 +1026,10 @@ pub fn up_path(path: &str, method: &Method) -> bool {
 
 /// What the panel reads by its address, with no key: its page (`panel`, asked without the slash, which `plain_path`
 /// takes for an empty segment) and its files, the plugins' panel parts, the workshop's previews, the media (`/media/v/
-/// <key>`, a package's files) and the windows of the MCP tools and the apps. The phone app shows the whole panel in its
-/// tab «Пульт», every request of it over its line (docs/plans/self-host-phone-spec.md, 10.4): its `HEAD /panel` tells
-/// it the hub serves the panel so. Each route keeps its own rules — the media's «only from home», a window's outside
-/// door —, the same as the station's pass lets through (placement/proxy.rs, `passable`).
+/// <key>`, a package's files) and the windows of the MCP tools and the apps, the results' pages among them. The phone
+/// app shows the whole panel in its tab «Пульт», every request of it over its line (docs/plans/self-host-phone-spec.md,
+/// 10.4): its `HEAD /panel` tells it the hub serves the panel so. Each route keeps its own rules — the media's «only
+/// from home», a window's outside door —, the same as the station's pass lets through (placement/proxy.rs, `passable`).
 fn panel_reading(rest: &str) -> bool {
     rest == "panel"
         || ["panel/", "panel-plugins/", "panel-preview/", "media/", "mcp-view/", "app-window/"]
@@ -3078,7 +3079,10 @@ mod vector_tests {
             super::super::pipes::pipe_piece(&encode_chunk(0xC000_0001, false, b"")),
             "an id with both top bits is a pipe's"
         );
-        assert_eq!(dial_header_of(Way::Up), ["content-type", "accept", "accept-language", "range", "x-duowave-client"]);
+        assert_eq!(
+            dial_header_of(Way::Up),
+            ["content-type", "accept", "accept-language", "range", "if-none-match", "x-duowave-client"]
+        );
     }
 
     /// The request headers that cross the link one way, in a fixed order, from a list of the usual ones.
@@ -3088,6 +3092,7 @@ mod vector_tests {
             "accept",
             "accept-language",
             "range",
+            "if-none-match",
             "x-duowave-client",
             "authorization",
             "cookie",

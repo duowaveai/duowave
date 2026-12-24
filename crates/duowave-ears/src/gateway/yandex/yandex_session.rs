@@ -265,6 +265,9 @@ const DROPPED_KEPT: usize = 64;
 /// The station session ended: nothing of ours goes up any more.
 const SESSION_ENDED: &str = "the station session ended";
 
+/// What the journal has in place of words that are only said (core/private.rs).
+const PRIVATE: &str = "(private words)";
+
 struct PhraseState {
     stream_id: Option<u32>,
     bytes: usize,
@@ -280,19 +283,22 @@ struct PhraseState {
 struct Phrase {
     message_id: String,
     timeout: Duration,
+    /// Its words are only said: the journal has none of them, nor what Yandex answers about them.
+    private: bool,
     /// Ended or failed: its watcher stops.
     released: CancellationToken,
     state: Mutex<PhraseState>,
 }
 
 impl Phrase {
-    fn new(timeout_ms: u64) -> (Arc<Phrase>, oneshot::Receiver<std::result::Result<Synthesis, String>>) {
+    fn new(timeout_ms: u64, private: bool) -> (Arc<Phrase>, oneshot::Receiver<std::result::Result<Synthesis, String>>) {
         let (start, started) = oneshot::channel();
         let (audio, waiting) = mpsc::unbounded_channel();
         let timeout = Duration::from_millis(timeout_ms);
         let phrase = Arc::new(Phrase {
             message_id: new_message_id(),
             timeout,
+            private,
             released: CancellationToken::new(),
             state: Mutex::new(PhraseState {
                 stream_id: None,
@@ -547,7 +553,25 @@ impl YandexSession {
         text: &str,
         cancel: &CancellationToken,
     ) -> BoxFuture<'static, Result<Synthesis>> {
-        let (phrase, started) = Phrase::new(self.options.tts.timeout_ms);
+        self.phrase(text, cancel, false)
+    }
+
+    /// The same for private words (core/private.rs): the session's journal has no word of them.
+    pub fn synthesize_private(
+        self: &Arc<Self>,
+        text: &str,
+        cancel: &CancellationToken,
+    ) -> BoxFuture<'static, Result<Synthesis>> {
+        self.phrase(text, cancel, true)
+    }
+
+    fn phrase(
+        self: &Arc<Self>,
+        text: &str,
+        cancel: &CancellationToken,
+        private: bool,
+    ) -> BoxFuture<'static, Result<Synthesis>> {
+        let (phrase, started) = Phrase::new(self.options.tts.timeout_ms, private);
         let unsent = Unsent { phrase, text: text.to_string(), cancel: cancel.clone() };
         let waits = {
             let mut state = self.lock();
@@ -601,7 +625,10 @@ impl YandexSession {
         if let Value::Object(fields) = generate {
             data.extend(fields);
         }
-        let quoted: String = text.chars().take(60).collect();
+        if phrase.private {
+            data.insert("text".into(), json!(PRIVATE));
+        }
+        let quoted: String = if phrase.private { PRIVATE.to_string() } else { text.chars().take(60).collect() };
         self.journal.record(
             EventDirection::ToYandex,
             "ttsGenerate",
@@ -996,6 +1023,7 @@ impl YandexSession {
         let exchange = {
             let mut state = self.lock();
             let phrase = r#ref.and_then(|r#ref| state.by_message.get(r#ref).cloned());
+            let private = phrase.as_ref().is_some_and(|phrase| phrase.private);
             if let Some(r#ref) = r#ref.filter(|r#ref| state.dropped_messages.contains(&r#ref.to_string())) {
                 let summary = format!("ref={}: of a dropped phrase, not played", short(r#ref));
                 self.journal.record(EventDirection::FromYandex, &kind, Some(summary), Some(decoded.clone()));
@@ -1023,7 +1051,11 @@ impl YandexSession {
             }
             let exchange = r#ref.and_then(|r#ref| state.exchanges.get(r#ref).cloned());
             // Events our schema does not describe, errors among them, are kept raw to study the protocol.
-            let data = if kind == "unknown" { json!({ "frame": bytes_value(&frame[4..]) }) } else { decoded.clone() };
+            let data = match kind.as_str() {
+                _ if private => json!({ "text": PRIVATE }),
+                "unknown" => json!({ "frame": bytes_value(&frame[4..]) }),
+                _ => decoded.clone(),
+            };
             self.journal.record(
                 EventDirection::FromYandex,
                 &kind,

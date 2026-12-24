@@ -29,6 +29,8 @@ const ur: PartialTranslation<typeof ru> = {
     errorCode: (status: number) => `خرابی ${status}`,
     gatewayUnavailable: 'ہب تک رسائی نہیں ہو سکی — براہ کرم دوبارہ کوشش کریں۔',
     notFromGateway: 'یہ فائل ہب سے نہیں ہے',
+    fileReady: 'فائل تیار ہے۔ ایک بار اور ٹیپ کریں۔',
+    appSavesNothing: 'فائلیں محفوظ کرنے کے لیے فون پر DuoWave ایپ اپڈیٹ کریں۔',
     stationAnswersAgain: 'اسپیکر دوبارہ جواب دے رہا ہے — براہ کرم دوبارہ کوشش کریں۔',
     more: 'مزید',
     show: 'دکھائیں',

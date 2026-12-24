@@ -33,6 +33,19 @@ pub fn get(settings: &SettingsService, id: &str) -> Option<WorkFolder> {
     list(settings).into_iter().find(|folder| folder.id == id)
 }
 
+/// The folder a project is tied to: by its id, or by its path. Until 24.12 a project's window asked for a path in words
+/// and kept it as it was typed («~/Projects/site»), which no lookup by an id ever found.
+pub fn tied(settings: &SettingsService, home: Option<&Path>, named: &str) -> Option<WorkFolder> {
+    get(settings, named).or_else(|| {
+        let path = match (named.strip_prefix("~/"), home) {
+            (Some(rest), Some(home)) => home.join(rest),
+            _ => PathBuf::from(named),
+        };
+        // `Path` compares by its parts, so a slash at the end changes nothing.
+        list(settings).into_iter().find(|folder| Path::new(&folder.path) == path)
+    })
+}
+
 /// A folder as the panel sends it: everything but its id.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -475,6 +488,14 @@ mod tests {
                 .unwrap();
         assert_eq!((added.id.as_str(), added.name.as_str(), added.kind.as_str()), ("sayt", "Сайт", "git"));
         assert_eq!(added.checks, vec!["npm test".to_string()]);
+        // A project names it by its id; one tied before 24.12, by the path as it was typed.
+        let project = |named: &str| {
+            tied(&settings, Some(&crate::utils::files::canonical(&home).unwrap()), named).map(|folder| folder.id)
+        };
+        assert_eq!(project("sayt").as_deref(), Some("sayt"));
+        assert_eq!(project("~/Сайт/").as_deref(), Some("sayt"));
+        assert_eq!(project(&added.path).as_deref(), Some("sayt"));
+        assert_eq!(project("~/notes"), None);
         assert!(add(&settings, &guarded, asked(&site), None).await.is_err(), "added already");
         let changed = update(
             &settings,

@@ -3,11 +3,7 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/catalog';
 
 const hi: PartialTranslation<typeof ru> = {
-    listenTitle: 'सुनें',
     needsTitle: 'क्या चाहिए',
-    licenseTitle: 'लाइसेंस',
-    authorTitle: 'लेखक',
-    authorPage: 'लेखक का पेज',
     authorUnknown: 'नाम नहीं दिया',
     kindCharacter: 'किरदार',
     kindPlugin: 'DuoWave में',
@@ -28,15 +24,7 @@ const hi: PartialTranslation<typeof ru> = {
     pillUnverified: 'जाँचा नहीं गया',
     pillNeedsModel: 'मॉडल चाहिए',
     pillNeedsModelSize: (size: string) => `मॉडल चाहिए · ${size}`,
-    needVoiceModel: (title: string) => `${title} की आवाज़ का मॉडल`,
-    needFile: (title: string) => `${title} फ़ाइल`,
-    needLine: (what: string, size: string | null, optional: boolean) =>
-        `इसके लिए ${what} चाहिए${size ? ` — डिस्क पर ~${size}` : ''}${optional ? '; इसके बिना बैकअप आवाज़ बोलती है' : ''}.`,
-    installedNote: 'इंस्टॉल हो गया.',
-    installedOnNote: 'इंस्टॉल और चालू है.',
-    installedRightsLaterNote: 'इंस्टॉल हो गया. ऐप पहली बार चलने पर अपने अधिकार माँगेगा, आप घर पर जवाब दे सकते हैं.',
     switchedOnNote: 'चालू है.',
-    updatedNote: 'अपडेट हो गया.',
     removedNote: 'हटा दिया गया.',
     removeCharacterWhat: 'किरदार उसकी आवाज़ों के साथ हट जाएगा.',
     removeWhat: 'इसकी फ़ाइलें और सेटिंग्स हट जाएँगी.',
@@ -47,8 +35,6 @@ const hi: PartialTranslation<typeof ru> = {
     install: 'इंस्टॉल करें',
     phraseLabel: (title: string, n: number) => `${title}, फ़्रेज़ ${n}`,
     phrase: (n: number) => `फ़्रेज़ ${n}`,
-    builtByComputer: (node: boolean, signed: boolean) =>
-        `कंप्यूटर बनाता है: इसका अपना प्रोग्राम${node ? ' Node पर' : ''} यूज़र के अधिकारों से कंप्यूटर पर चलता है${signed ? ' — कोड जाँचा और DuoWave ने साइन किया है' : ''}.`,
     onlyCharacterEditor: 'किरदार सिर्फ़ वही इंस्टॉल कर सकता है जिसे पर्सनैलिटी बदलने की इजाज़त है.',
     onlyAdmin: 'ऐसे ऐप सिर्फ़ एडमिन इंस्टॉल कर सकता है.',
     statusAbsent: 'इस हब में अभी कैटलॉग नहीं है — दिखाया जा रहा है जो इंस्टॉल है.',
@@ -81,25 +67,12 @@ const hi: PartialTranslation<typeof ru> = {
     noCatalogTitle: 'कैटलॉग लोड न करें',
     noCatalogNote: 'कैटलॉग माँगने से हमारी साइट को हब का पता पता चलता है. बंद करें तो हब उसे लेने नहीं जाएगा.',
     openCharacter: 'किरदार खोलें',
-    pairTitle: (name: string) => `“${name}” भी इंस्टॉल करें?`,
     installTitle: (name: string) => `“${name}” इंस्टॉल करें?`,
-    installRights: (list: string) => `अधिकार: ${list}. “इंस्टॉल करें” इन पर आपकी हाँ भी है: बाद में नहीं पूछेगा.`,
-    pairCost: (sizeMb: number | null, memoryMb: number | null, station: boolean) =>
-        [sizeMb ? `लगभग ${sizeMb} MB स्टोरेज` : null, memoryMb ? `${station ? 'स्पीकर की ' : ''}RAM ${memoryMb} MB तक` : null]
-            .filter(Boolean)
-            .join(' और ')
-            .replace(/^./, (first) => `लगेगा ${first}`)
-            .concat(sizeMb || memoryMb ? '.' : ''),
-    pairOk: 'इंस्टॉल करें',
     pairLater: 'अभी नहीं',
-    pairCannot: (name: string, reason: string) => `“${name}” अभी इंस्टॉल नहीं हो सकता: ${reason}`,
     pairRemoveTitle: (name: string) => `“${name}” भी हटाएँ?`,
     pairRemoveText: 'यह हटाए गए के साथ आया था. इसे कैटलॉग से वापस लाया जा सकता है.',
-    pairHead: 'साथ में',
     pairOn: 'इंस्टॉल है',
     pairOff: 'बंद है',
-    pairAsleep: 'सो रहा है: RAM कम है — अपने आप जाग जाएगा',
-    pairMissing: 'इंस्टॉल नहीं है',
 };
 
 export default hi;

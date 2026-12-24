@@ -16,6 +16,9 @@ const vi: PartialTranslation<typeof ru> = {
     minutesAgo: (n: number) => `${n} phút trước`,
     yesterdayAt: (time: string) => `hôm qua ${time}`,
     fromYesterday: (time: string) => `${time} hôm qua`,
+    todayAt: (time: string) => `hôm nay lúc ${time}`,
+    tomorrowAt: (time: string) => `ngày mai lúc ${time}`,
+    dayAt: (day: string, time: string) => `${day} lúc ${time}`,
 
     // via.ts
     saveLabel: 'Lưu',

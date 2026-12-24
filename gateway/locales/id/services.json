@@ -1,5 +1,8 @@
 {
   "apps_host_api": "Host API aplikasi — hanya dari komputer ini",
+  "app_is_not_personal": "Siapa saja yang ada di rumah hanya diberitahukan ke aplikasi tempat setiap orang punya datanya sendiri: personal di manifesnya.",
+  "private_needs_home_voice": "Hanya suara rumah yang membacakan hal pribadi, dan sekarang suara itu belum siap.",
+  "private_not_aloud": "Jawabannya pribadi dan hanya bisa didengar, sedangkan jawaban lewat suara sedang dimatikan.",
   "no_such_app": "tidak ada aplikasi itu: token salah",
   "value_is_json": "nilainya JSON",
   "task_title_started": "tugas “{title}” dimulai",
@@ -1041,5 +1044,6 @@
   "linux_firewall_none": "Tidak ada firewall yang menutup komputer ini, tidak ada yang perlu dibuka.",
   "linux_firewall_declined": "Jendela kata sandi ditutup. Firewall tidak berubah.",
   "linux_firewall_failed": "Firewall tidak menerima aturan: {said}",
-  "linux_firewall_no_pkexec": "Jendela kata sandi (pkexec) tidak terbuka: {error}"
+  "linux_firewall_no_pkexec": "Jendela kata sandi (pkexec) tidak terbuka: {error}",
+  "window_not_again": "Jendela ini tidak bisa disegarkan: alatnya mati, berbayar, atau mengubah data."
 }

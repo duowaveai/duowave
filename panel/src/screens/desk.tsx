@@ -9,7 +9,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 
-import { useProjectFocus } from '../chat/state';
+import { useTalkAt } from '../chat/state';
 import { usePanel } from '../shell/context';
 import {
     DeskContext,
@@ -145,7 +145,7 @@ export function DeskScreen({ ways, project }: { ways?: DeskWays; project?: strin
         };
     }, [desk]);
     // The app's own ear says its phrases into the project whose desk is open.
-    useProjectFocus(thread);
+    useTalkAt(thread ? { thread } : null);
     // «Стол / Список» — посередине верхней строки (app.tsx), не здесь: в обоих видах на одном месте (владелец, 28.11).
     // На узком экране и телефоне стол — лента со сценой, список — первым. Где есть три места (решение 9), «Стол /
     // Список» ушёл: список открывает полоска «Сейчас» в чате, и широкий стол — всегда стол.

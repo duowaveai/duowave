@@ -51,15 +51,26 @@ fn link_clang_rt_osx() {
     println!("cargo:rustc-link-lib=static=clang_rt.osx");
 }
 
+/// How the files begin that a station's panel goes without: the PDF library and its worker (panel/src/results/pdf.tsx),
+/// about 0.55 MB compressed, more than a block may add there.
+const NOT_ON_A_STATION: [&str; 2] = ["assets/pdf-", "assets/pdf.worker"];
+
 /// The panel's files for the program (src/panel/controller.rs): all of panel/dist in one blob, with a table of where
 /// each file lies. A file that gzip makes smaller by an eighth or more — scripts, styles, pages, SVG — is kept
 /// compressed at the best level, as a browser takes it; fonts in woff2 and PNG pictures are compressed already and stay
 /// as they are. The station keeps the program on a small flash (docs/plans/home-and-helpers.md: +300 KB a block at
 /// most), and the panel's 1.5 MB of text goes in as about 0.45 MB. An empty panel/dist packs to nothing.
+///
+/// A station's program goes without what only a big screen needs (`NOT_ON_A_STATION`), and says in `LEFT_OUT` what that
+/// is: the panel asks for those files at the first PDF and shows its mark when they are not there.
 fn panel_files(dist: &Path, out: &Path) -> Result<String, Box<dyn std::error::Error>> {
     let mut files = Vec::new();
     panel_folder(dist, dist, &mut files)?;
     files.sort();
+    let station = std::env::var_os("CARGO_FEATURE_STATION").is_some();
+    let (left_out, files): (Vec<_>, Vec<_>) = files
+        .into_iter()
+        .partition(|(path, _)| station && NOT_ON_A_STATION.iter().any(|start| path.starts_with(start)));
     let mut blob = Vec::new();
     let mut code = String::from(
         "/// The panel's files packed from panel/dist, by path: where each lies in `BLOB` and whether it is gzip.\n\
@@ -74,8 +85,15 @@ fn panel_files(dist: &Path, out: &Path) -> Result<String, Box<dyn std::error::Er
         blob.extend_from_slice(if gzip { &compressed } else { &bytes });
         writeln!(code, "    Packed {{ path: {path:?}, gzip: {gzip}, start: {start}, end: {} }},", blob.len())?;
     }
+    let names: Vec<&String> = left_out.iter().map(|(path, _)| path).collect();
+    writeln!(
+        code,
+        "];\n\n/// The panel's files this program goes without.\n\
+         #[cfg_attr(not(test), allow(dead_code))]\n\
+         pub static LEFT_OUT: &[&str] = &{names:?};"
+    )?;
     code.push_str(
-        "];\n\n/// Every packed file's bytes, one after another.\n\
+        "\n/// Every packed file's bytes, one after another.\n\
          pub static BLOB: &[u8] = include_bytes!(concat!(env!(\"OUT_DIR\"), \"/panel.bin\"));\n",
     );
     std::fs::write(out.join("panel.bin"), blob)?;

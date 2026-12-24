@@ -185,7 +185,7 @@ flowchart TB
     named --> ap
     rd --> th
     rd --> ag
-    th -- "follow_up, watch, every" --> timers
+    th -- "follow_up, watch, every, change_timer" --> timers
     ag -- "through /mcp/home" --> timers
     th --> outbox
     ag --> outbox
@@ -195,7 +195,11 @@ flowchart TB
 - **A restart:** a `taken` row goes back to `pending`; an `at_most_once` one (an app's code, an outward act) fails with
   a line to the person; a `waiting` one keeps waiting for its answer.
 - **The same watch is not set twice in a chat:** `watch` names the watches that are on, and the model changes one
-  (`replace`) or adds another thing's (`also`).
+  (`replace`) or adds another thing's (`also`). A regular task of the same name neither: `every` names the one that is
+  on, and `change_timer` gives any timer another time or other words where it stands, with its id and its runs.
+- **Whose timers a tool reaches** (`Reach` in `clock/tools.rs`): an agent its own; the face, for a person, those of
+  their chain, whoever set them, and those said into this chat; for the household's voice and an admin, all the face
+  set.
 - **A timer's title** is what the chat, the Schedule and the agent's work show; the task is what the executor reads.
 
 ## 4. The outbox: what the home says first

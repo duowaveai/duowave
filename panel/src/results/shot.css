@@ -1,0 +1,11 @@
+/* The page of a result's small picture (shot.tsx): as wide as a phone, as high as the thing, 300 to 520 px of it. */
+/* The window sees the top of a high one: no bars for scrolling in the picture. */
+:root:has(.k-shot), :root:has(.k-shot) body { overflow: hidden; }
+.k-shot { box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; width: 100vw; min-height: 300px; padding: 20px; background: var(--k-chip); }
+.k-shot.is-whole { position: relative; height: 100vh; padding: 0; background: #fff; }
+.k-shot.is-bare { padding: 0; background: #fff; }
+.k-shot-drawing { display: block; width: 100%; max-height: 100vh; object-fit: contain; background: #fff; }
+.k-shot .fitting-window { max-height: none; overflow: visible; }
+/* An app's own window without the panel's frame and buttons around it. */
+.k-shot .k-mcp-view { padding: 0; border: 0; background: none; box-shadow: none; }
+.k-shot .k-mcp-view > :not(iframe, [role="alert"]) { display: none; }

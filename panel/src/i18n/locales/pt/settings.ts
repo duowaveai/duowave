@@ -16,7 +16,6 @@ const pt: PartialTranslation<typeof ru> = {
     grantsMore: (n: number) => `mais ${n}`,
     voiceDenied: 'Não permitido por voz',
     title: 'Configurações',
-    tabAccess: 'Acesso',
     tabLook: 'Aparência',
 
     deskTitle: 'Início',

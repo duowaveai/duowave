@@ -55,8 +55,8 @@ const ur: PartialTranslation<typeof ru> = {
     speakAlice: 'اسپیکر کی آواز میں جواب دیتا ہے',
     speakNone: 'ابھی کوئی زبانی جواب نہیں دیتا',
     // Agent
-    agentBox: 'اس Mac پر اپنی Linux مشین میں',
-    agentElsewhere: 'بلٹ اِن ایجنٹ Mac پر چلتا ہے۔ آپ اپنا ایجنٹ «ایجنٹ» کے صفحے سے جوڑ سکتے ہیں۔',
+    agentBox: 'اس کمپیوٹر پر اپنی Linux مشین میں',
+    agentElsewhere: 'اس کمپیوٹر کے لیے ابھی کوئی بلٹ اِن ایجنٹ نہیں ہے۔ آپ اپنا ایجنٹ «ایجنٹ» کے صفحے سے جوڑ سکتے ہیں۔',
     // Connections
     connectedNone: 'ابھی کچھ جڑا نہیں',
     connectedMore: (names: string, more: number) => `${names} اور ${more} مزید`,

@@ -1,4 +1,5 @@
 // Urdu: a draft by scripts/i18n/draft-panel.mjs from en/wizard.ts (a person who checked it writes «// checked» here).
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/wizard';
 
@@ -8,7 +9,6 @@ const ur: PartialTranslation<typeof ru> = {
     lead: 'میں سب کچھ خود انسٹال کروں گا اور آپ کو بتاؤں گا جب آپ اسے بلا سکیں۔',
     what: 'کیا انسٹال ہوگا',
     rights: 'سب کو ایک ساتھ اجازت دیں',
-    rightsNote: '“سب انسٹال کریں” کا مطلب ان کے لیے بھی “ہاں” ہے: بعد میں دوبارہ نہیں پوچھا جائے گا۔',
     cancel: 'ابھی نہیں',
     start: 'سب انسٹال کریں',
     close: 'بند کریں',
@@ -18,38 +18,17 @@ const ur: PartialTranslation<typeof ru> = {
     later: 'ایپ کے کارڈ سے جاری رکھیں — وزرڈ دکھائے گا کہ کہاں رکا تھا۔',
     resume: 'انسٹالیشن جاری رکھیں',
 
-    itemVoice: 'کیریکٹر کی آواز — کمپیوٹر پر',
-    itemVoiceSize: (mb: number) => `تقریباً ${mb} MB ڈاؤن لوڈ ہوں گے`,
     sizeMb: (mb: number) => `${mb} MB`,
 
-    stepPackage: (name: string) => `${name} انسٹال ہو رہا ہے`,
     stepCharacter: (name: string) => `${name} گھر میں جواب دے گا`,
     stepVoice: 'کمپیوٹر پر آواز',
     stepApp: (name: string) => `${name} شروع ہو رہا ہے`,
 
-    donePackage: 'انسٹال ہوگیا',
-    donePackageRightsLater: 'انسٹال ہوگیا۔ ایپ پہلی بار چلنے پر اپنی اجازتیں مانگے گی، آپ گھر میں جواب دے سکتے ہیں',
-    doneCharacter: 'اب جواب دیتا ہے',
-    doneVoice: (voice: string | null) => (voice ? `تیار: ${voice}` : 'تیار'),
-    doneApp: 'چل رہا ہے',
-    runningVoice: 'کمپیوٹر پر انسٹال ہو رہی ہے — اس میں چند منٹ لگ سکتے ہیں',
-    runningApp: 'شروع ہو رہا ہے',
-    laterVoice: 'ابھی کمپیوٹر پر انسٹال ہو رہی ہے۔ اس دوران اسپیکر کی آواز جواب دیتی ہے، اس کی اپنی آواز خود آن ہو جائے گی',
-    waitingVoiceAway: 'کمپیوٹر آف لائن ہے — آواز انسٹال ہوگی جب یہ واپس آئے',
-    skipVoiceNoComputer: 'گھر میں آواز والا کوئی کمپیوٹر نہیں — متبادل آواز بولتی ہے',
-    failedApp: 'شروع نہیں ہوا',
-    failedTimeout: 'بہت انتظار ہوا — دوبارہ کوشش کریں',
 
     sayWord: (word: string) => `کہیں: “${word}، کیا حال ہے؟”`,
     sayPhrase: (word: string, phrase: string) => `کہیں: “${word}، ${phrase}”`,
     vpnPhrase: 'VPN آن کریں',
-    useAirplay: (station: string) => `iPhone یا Mac پر AirPlay میں “${station}” چنیں — اسپیکر بجانا شروع کر دے گا۔`,
-    useAirplayAny: 'iPhone یا Mac پر AirPlay میں اسپیکر چنیں — وہ بجانا شروع کر دے گا۔',
-    sayAlice: (name: string) => `کہیں: “کیا حال ہے؟” اور ${name} جواب دے گا`,
     readyApp: (name: string) => `ہوگیا: ${name} چل رہا ہے`,
-    readyLater: 'تقریباً ہوگیا: آواز خود آ جائے گی جیسے ہی کمپیوٹر واپس آئے۔',
-    busyTitle: (name: string) => `${name} انسٹال ہو رہا ہے`,
-    pill: (name: string, done: number, total: number) => `${name} انسٹال ہو رہا ہے · ${total} میں سے ${done}`,
     settling: (name: string) => `${name} ابھی ترتیب پکڑ رہا ہے`,
     settlingModel: (name: string, percent: number) => `${name} ترتیب پکڑ رہا ہے · ماڈل ${percent} %`,
     settlingVoice: (name: string, percent: number) => `${name} ترتیب پکڑ رہا ہے · آواز ${percent} %`,
@@ -76,8 +55,10 @@ const ur: PartialTranslation<typeof ru> = {
     blockedAny: 'فیڈ جواب نہیں دیتی',
     blockedDrop: 'انسٹال نہ کریں',
     blockedKeep: 'انتظار کریں',
+    pillGoing: (name: string, percent: number) => `${name} انسٹال ہو رہا ہے، ${percent}%`,
+    pillMany: (count: number, percent: number) => `${count} ${plural(count, { one: 'ایپ انسٹال ہو رہی ہے', other: 'ایپس انسٹال ہو رہی ہیں' })}، ${percent}%`,
+    pillStopped: (how: string, name: string) => `${how}: ${name}`,
     pillDone: (name: string) => `ہوگیا: ${name}`,
-    itemVoiceOn: (name: string, computer: string) => `${name} کی آواز — کمپیوٹر “${computer}” پر`,
     engineSection: 'آواز کا ماڈل',
     engineOnReady: (engine: string) => `${engine} پر آواز — پہلے ہی انسٹال ہے`,
     engineOther: 'کوئی اور چنیں',
@@ -89,25 +70,13 @@ const ur: PartialTranslation<typeof ru> = {
     diskSome: (names: string[], free: string, fit: string, size: string | null) =>
         `کمپیوٹر پر ${free} GB خالی ہے: ${names.join(' اور ')} کی جگہ نہیں۔ ${fit} ${size ? `آ جاتا ہے — ${size} GB` : 'پہلے ہی انسٹال ہے'}۔`,
     diskNone: (free: string, smallest: string, need: string, more: string) =>
-        `کمپیوٹر پر ${free} GB خالی ہے — کوئی ماڈل آ ہی نہیں سکتا۔ سب سے چھوٹے، ${smallest}، کو ${need} GB چاہیے: ${more} GB اور خالی کریں۔ اس دوران متبادل آواز بولتی ہے۔`,
-    voiceNoRoom: (fallback: string | null) => (fallback ? `کمپیوٹر پر جگہ کم ہے — متبادل آواز “${fallback}” بولتی ہے` : 'کمپیوٹر پر جگہ کم ہے، اس لیے اسپیکر کی آواز بولتی ہے'),
+        `کمپیوٹر پر ${free} GB خالی ہے۔ سب سے چھوٹے ماڈل، ${smallest}، کو ${need} GB چاہیے۔ ${more} GB اور خالی کریں۔`,
     ramShort: (need: string, free: string) => `RAM کم ہے: آواز کو تقریباً ${need} GB چاہیے، ${free} GB خالی ہے — ایک دم پھنس سکتی ہے۔`,
     turboAway: (computer: string) => `کمپیوٹر “${computer}” آف لائن ہے — آواز انسٹال ہوگی جب یہ جاگے۔ آپ کی پسند محفوظ رہے گی۔`,
     stepModel: (engine: string, computer: string) => `“${computer}” پر ${engine} ماڈل`,
-    modelProgress: (percent: number, done: string, total: string) => `${percent} % · ${total} GB میں سے ${done}`,
-    modelPercent: (percent: number) => `${percent} %`,
     stepVoiceOn: (name: string, computer: string) => `“${computer}” پر ${name} کی آواز`,
-    meanwhile: (fallback: string | null) => (fallback ? `اس دوران متبادل آواز “${fallback}” جواب دیتی ہے — اس کی اپنی آواز خود آن ہو جائے گی` : 'اس دوران اسپیکر کی آواز جواب دیتی ہے، اور اس کی اپنی آواز خود آن ہو جائے گی'),
-    voiceOnDone: 'آن',
-    voiceSwitchFailed: (problem: string) => `اسپیکر کمپیوٹر کی آواز پر نہیں گیا: ${problem}`,
-    voiceNotOffered: 'کمپیوٹر اسپیکر کو آواز نہیں دیتا — “یہ کمپیوٹر” → “دیتا ہے” میں “آواز” آن کریں، اور وہ خود آ جائے گی',
-    voiceSwitching: 'اسپیکر کو کمپیوٹر کی آواز پر لے جا رہا ہوں',
-    voiceNotSwitched: 'اسپیکر ابھی کمپیوٹر کی آواز سے نہیں بولتا — “ترتیبات” → “آواز” → “کس کی آواز جواب دیتی ہے”',
-    pillDetail: (name: string, detail: string) => `${name} انسٹال ہو رہا ہے · ${detail}`,
-    pillModel: (percent: number) => `ماڈل ${percent} %`,
     doneTitle: 'ہوگیا',
     alice: 'اسپیکر',
-    callAsBefore: (words: string[]) => `کیریکٹر کا اپنا کوئی ویک ورڈ نہیں — پہلے جیسے ہی بلائیں: ${words.map((word) => `“${word}”`).join(' یا ')}۔`,
 };
 
 export default ur;

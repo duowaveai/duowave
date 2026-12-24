@@ -214,6 +214,7 @@ async fn the_small_model_on_aim_is_on_only_once_its_check_passed() {
         total: 50,
         sure_wrong: 0,
         agent_wrong: 0,
+        inside: None,
         passed: true,
         ms: 1,
         at: 1,

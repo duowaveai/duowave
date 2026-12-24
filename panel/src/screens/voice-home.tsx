@@ -434,7 +434,7 @@ export function WordWindow({ onClose }: { onClose: () => void }) {
                                         size="sm"
                                         busy={busy === word.id}
                                         disabled={busy !== null}
-                                        onClick={() => void run(word.id, () => (word.enabled ? aliceOnly(station, [word]) : chooseWord(station, words, word.id)))}
+                                        onClick={() => void run(word.id, () => (word.enabled ? aliceOnly(station, [word]) : chooseWord(station, word.id)))}
                                     >
                                         {word.enabled ? t.wordTurnOff : t.wordTurnOn}
                                     </Button>

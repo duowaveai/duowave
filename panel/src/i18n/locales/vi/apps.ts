@@ -77,7 +77,6 @@ const words: PartialTranslation<typeof ru> = {
     agentTitle: 'Cách cài Agent',
     catalogChecked: 'Đang kiểm tra danh mục',
     settingsAbout: 'Nơi danh mục lấy Ứng dụng, nhân vật và chủ đề.',
-    turnOffRow: (title: string) => `Tắt “${title}”`,
     removeRow: (title: string) => `Xóa “${title}”`,
 };
 

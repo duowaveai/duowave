@@ -1,4 +1,5 @@
 // Vietnamese: a draft by scripts/i18n/draft-panel.mjs from en/wizard.ts (a person who checked it writes «// checked» here).
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/wizard';
 
@@ -8,7 +9,6 @@ const words: PartialTranslation<typeof ru> = {
     lead: 'Tôi sẽ cài mọi thứ cần thiết và báo bạn khi có thể gọi nó.',
     what: 'Những gì sẽ được cài',
     rights: 'Cho phép ngay',
-    rightsNote: '“Cài tất cả” cũng là lời “đồng ý” của bạn cho các quyền này: sẽ không hỏi lại sau.',
     cancel: 'Để sau',
     start: 'Cài tất cả',
     close: 'Đóng',
@@ -18,38 +18,17 @@ const words: PartialTranslation<typeof ru> = {
     later: 'Tiếp tục từ thẻ của Ứng dụng — trình hướng dẫn sẽ hiện chỗ đã dừng.',
     resume: 'Tiếp tục cài',
 
-    itemVoice: 'Giọng nói của nhân vật — trên máy tính',
-    itemVoiceSize: (mb: number) => `tải xuống khoảng ${mb} MB`,
     sizeMb: (mb: number) => `${mb} MB`,
 
-    stepPackage: (name: string) => `Đang cài ${name}`,
     stepCharacter: (name: string) => `${name} sẽ trả lời tại nhà`,
     stepVoice: 'Giọng nói trên máy tính',
     stepApp: (name: string) => `${name} đang khởi động`,
 
-    donePackage: 'đã cài',
-    donePackageRightsLater: 'đã cài. Ứng dụng sẽ xin quyền ở lần chạy đầu tiên, bạn có thể trả lời tại nhà',
-    doneCharacter: 'giờ đã trả lời',
-    doneVoice: (voice: string | null) => (voice ? `sẵn sàng: ${voice}` : 'sẵn sàng'),
-    doneApp: 'đang chạy',
-    runningVoice: 'đang cài trên máy tính — có thể mất vài phút',
-    runningApp: 'đang khởi động',
-    laterVoice: 'vẫn đang cài trên máy tính. Trong lúc đó Loa trả lời bằng giọng của mình, giọng riêng sẽ tự bật theo',
-    waitingVoiceAway: 'máy tính đang ngoại tuyến — giọng nói sẽ cài khi máy trở lại',
-    skipVoiceNoComputer: 'không có máy tính với giọng nói nào trong nhà — sẽ dùng giọng dự phòng',
-    failedApp: 'không khởi động được',
-    failedTimeout: 'chờ quá lâu — hãy thử lại',
 
     sayWord: (word: string) => `Hãy nói: “${word}, bạn khỏe không?”`,
     sayPhrase: (word: string, phrase: string) => `Hãy nói: “${word}, ${phrase}”`,
     vpnPhrase: 'bật VPN',
-    useAirplay: (station: string) => `Chọn “${station}” trong AirPlay trên iPhone hoặc Mac — Loa sẽ phát nhạc.`,
-    useAirplayAny: 'Chọn Loa trong AirPlay trên iPhone hoặc Mac — Loa sẽ phát nhạc.',
-    sayAlice: (name: string) => `Hãy nói: “Bạn khỏe không?” — ${name} sẽ trả lời`,
     readyApp: (name: string) => `Xong: ${name} đang chạy`,
-    readyLater: 'Gần xong: giọng nói sẽ theo sau ngay khi máy tính trở lại.',
-    busyTitle: (name: string) => `Đang cài ${name}`,
-    pill: (name: string, done: number, total: number) => `Đang cài ${name} · ${done}/${total}`,
     settling: (name: string) => `${name} vẫn đang hoàn tất`,
     settlingModel: (name: string, percent: number) => `${name} đang hoàn tất · mô hình ${percent} %`,
     settlingVoice: (name: string, percent: number) => `${name} đang hoàn tất · giọng nói ${percent} %`,
@@ -76,8 +55,10 @@ const words: PartialTranslation<typeof ru> = {
     blockedAny: 'nguồn dữ liệu không phản hồi',
     blockedDrop: 'Không cài',
     blockedKeep: 'Chờ',
+    pillGoing: (name: string, percent: number) => `Đang cài ${name}, ${percent}%`,
+    pillMany: (count: number, percent: number) => `Đang cài ${count} ${plural(count, { one: 'ứng dụng', other: 'ứng dụng' })}, ${percent}%`,
+    pillStopped: (how: string, name: string) => `${how}: ${name}`,
     pillDone: (name: string) => `Xong: ${name}`,
-    itemVoiceOn: (name: string, computer: string) => `Giọng nói của ${name} — trên máy tính “${computer}”`,
     engineSection: 'Mô hình giọng nói',
     engineOnReady: (engine: string) => `Giọng nói trên ${engine} — đã được cài sẵn`,
     engineOther: 'Chọn mô hình khác',
@@ -89,25 +70,13 @@ const words: PartialTranslation<typeof ru> = {
     diskSome: (names: string[], free: string, fit: string, size: string | null) =>
         `Còn trống ${free} GB trên máy tính: ${names.join(' và ')} không vừa. ${fit} ${size ? `vừa — ${size} GB` : 'đã được cài sẵn'}.`,
     diskNone: (free: string, smallest: string, need: string, more: string) =>
-        `Còn trống ${free} GB trên máy tính — không mô hình nào vừa. Mô hình nhỏ nhất, ${smallest}, cần ${need} GB: hãy giải phóng thêm ${more} GB. Trong lúc đó sẽ dùng giọng dự phòng.`,
-    voiceNoRoom: (fallback: string | null) => (fallback ? `ít chỗ trên máy tính — sẽ dùng giọng dự phòng “${fallback}”` : 'ít chỗ trên máy tính nên Loa trả lời bằng giọng của mình'),
+        `Máy tính còn trống ${free} GB. Mô hình nhỏ nhất, ${smallest}, cần ${need} GB. Hãy giải phóng thêm ${more} GB.`,
     ramShort: (need: string, free: string) => `RAM khá căng: giọng nói cần khoảng ${need} GB, còn trống ${free} GB — có thể bị giật.`,
     turboAway: (computer: string) => `Máy tính “${computer}” đang ngoại tuyến — giọng nói sẽ cài khi máy thức dậy. Lựa chọn vẫn được giữ.`,
     stepModel: (engine: string, computer: string) => `Mô hình ${engine} trên “${computer}”`,
-    modelProgress: (percent: number, done: string, total: string) => `${percent} % · ${done}/${total} GB`,
-    modelPercent: (percent: number) => `${percent} %`,
     stepVoiceOn: (name: string, computer: string) => `Giọng nói của ${name} trên “${computer}”`,
-    meanwhile: (fallback: string | null) => (fallback ? `trong lúc đó giọng dự phòng “${fallback}” trả lời — giọng riêng sẽ tự bật` : 'trong lúc đó Loa trả lời bằng giọng của mình, giọng riêng sẽ tự bật'),
-    voiceOnDone: 'đã bật',
-    voiceSwitchFailed: (problem: string) => `Loa không chuyển được sang giọng nói của máy tính: ${problem}`,
-    voiceNotOffered: 'máy tính không cung cấp giọng nói cho Loa — bật “Giọng nói” trong “Máy tính này” → “Cung cấp”, giọng nói sẽ tự theo sau',
-    voiceSwitching: 'đang chuyển Loa sang giọng nói của máy tính',
-    voiceNotSwitched: 'Loa chưa nói bằng giọng của máy tính — “Cài đặt” → “Giọng nói” → “Giọng nào trả lời”',
-    pillDetail: (name: string, detail: string) => `Đang cài ${name} · ${detail}`,
-    pillModel: (percent: number) => `mô hình ${percent} %`,
     doneTitle: 'Xong',
     alice: 'Loa',
-    callAsBefore: (words: string[]) => `Nhân vật chưa có từ khóa riêng — hãy gọi như trước: ${words.map((word) => `“${word}”`).join(' hoặc ')}.`,
 };
 
 export default words;

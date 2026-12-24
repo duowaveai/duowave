@@ -16,7 +16,6 @@ const tr: PartialTranslation<typeof ru> = {
     grantsMore: (n: number) => `${n} daha`,
     voiceDenied: 'Sesle izinli değil',
     title: 'Ayarlar',
-    tabAccess: 'Erişim',
     tabLook: 'Görünüm',
 
     deskTitle: 'Ana ekran',

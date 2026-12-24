@@ -9,7 +9,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { tr } from '../i18n';
 import { KCheck, KCopy } from '../kit/icons';
 
-import { parseMarkdown, type Block, type Inline } from './markdown';
+import { isAmount, parseMarkdown, type Block, type Inline } from './markdown';
 import { noteShown, reducedMotion, revealFrom, revealed, shownOf, startOf, step, type Reveal } from './reveal';
 
 /** The lines that came while this chat is open: they are typed, the ones it opened with are not. */
@@ -89,6 +89,34 @@ function block(node: Block, at: number) {
             return <blockquote key={at}>{node.blocks.map(block)}</blockquote>;
         case 'code':
             return <CodeBlock key={at} text={node.text} lang={node.lang} />;
+        case 'table':
+            // A wide one is scrolled inside itself: the talk keeps its width.
+            return (
+                <div key={at} class="k-md-table" tabIndex={0}>
+                    <table>
+                        <thead>
+                            <tr>
+                                {node.head.map((cell, n) => (
+                                    <th key={n} scope="col" class={`is-${node.sides[n]}`}>
+                                        {cell.map(inline)}
+                                    </th>
+                                ))}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {node.rows.map((row, n) => (
+                                <tr key={n}>
+                                    {row.map((cell, column) => (
+                                        <td key={column} class={`is-${node.sides[column]}${isAmount(cell) ? ' is-amount' : ''}`}>
+                                            {cell.map(inline)}
+                                        </td>
+                                    ))}
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            );
         case 'hr':
             return <hr key={at} />;
     }

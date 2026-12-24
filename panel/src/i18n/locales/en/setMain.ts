@@ -55,8 +55,8 @@ const en: Translation<typeof ru> = {
     speakAlice: 'Answers in the speaker’s voice',
     speakNone: 'Nobody answers aloud now',
     // Agent
-    agentBox: 'In its own Linux machine on this Mac',
-    agentElsewhere: 'The built-in agent runs on a Mac. You can connect your own agent on the “Agent” page.',
+    agentBox: 'In its own Linux machine on this computer',
+    agentElsewhere: 'There is no built-in agent for this computer yet. You can connect your own agent on the “Agent” page.',
     // Connections
     connectedNone: 'Nothing is connected yet',
     connectedMore: (names: string, more: number) => `${names} and ${more} more`,

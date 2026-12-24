@@ -19,6 +19,7 @@
     "come_back": "Tôi sẽ quay lại việc này {when}.",
     "watching": "Tôi sẽ tiếp tục theo dõi. Lần kiểm tra đầu tiên là {when}.",
     "every": "Tôi sẽ làm việc này thường xuyên. Lần đầu tiên là {when}.",
+    "changed": "Đã đổi. Lần tới là {when}.",
     "cancelled": "Đã hủy."
   },
   "tools": {

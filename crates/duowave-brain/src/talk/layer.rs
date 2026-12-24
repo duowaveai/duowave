@@ -7,8 +7,9 @@ use std::sync::{Arc, OnceLock, RwLock, Weak};
 use super::executor::{Began, Executor, Presence, Report};
 use super::now::{self, Sources};
 use super::pack;
-pub use super::works::{End, NewWork, Outcome, Work, WorkResult, WorkState, Works, APP};
+pub use super::works::{End, Kept, NewWork, Outcome, Work, WorkResult, WorkState, Works, APP};
 use crate::core::events::{EventBus, GatewayEvent};
+use crate::dialog::{ShortMemory, TalkOf};
 use crate::memory::text::Lang;
 use crate::storage::Db;
 use crate::utils::time::now_ms;
@@ -33,9 +34,6 @@ pub struct DeskApp {
 /// The language a device's character speaks: its pack's words for the phrases and the block.
 pub type Langs = Arc<dyn Fn(&str) -> Lang + Send + Sync>;
 
-/// Who keeps a device's conversation past its pause, until when (ms).
-pub type Hold = Arc<dyn Fn(&str, u64) + Send + Sync>;
-
 /// The house's Турбо as the talk wakes one («Разбудить?», src/home/turbo_devices.rs gives it — a floor above).
 pub trait TurboWake: Send + Sync {
     /// A Турбо's name in the house.
@@ -46,6 +44,21 @@ pub trait TurboWake: Send + Sync {
 
 /// Switches an agent's skill on or off by its name; why not, in words.
 pub type SkillSwitch = Arc<dyn Fn(&str, bool) -> Result<(), String> + Send + Sync>;
+
+/// What a card shows of a work beside its record (`TalkLayer::work_notes`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WorkNotes {
+    /// Its task's name, as the person sees it in «Задачи»: a later run's own title is made of the words it was given.
+    pub name: String,
+    /// Where a going work is, in its executor's own words.
+    pub step: Option<String>,
+    /// The work system that shows it in its own window: its title (docs/plans/onboarding-computer.md, part I).
+    pub opens: Option<String>,
+    /// It can be stopped from here.
+    pub stops: bool,
+    /// What an ended one came to, or why it did not come out.
+    pub came_to: Option<String>,
+}
 
 pub struct TalkLayer {
     /// Itself, for what it does later: the queue moves on its own timer.
@@ -77,8 +90,9 @@ pub struct TalkLayer {
     pub(super) edits: std::sync::Mutex<std::collections::HashMap<String, (String, u64)>>,
     /// Phrases to keep ahead in our own voice (a work's «…: готово.»), once the voice stands.
     warm: OnceLock<Arc<dyn Fn(Vec<String>) + Send + Sync>>,
-    /// Who keeps a device's conversation past its pause (the dialog), until when.
-    hold: OnceLock<Hold>,
+    /// The short memory of the talks (the dialog's): kept past its pause while a work asked for in it goes, read for a
+    /// task's doer (task_memory.rs).
+    memory: OnceLock<Weak<dyn ShortMemory>>,
     /// The work a device's phrase began or added to last, and when: the panel's talk answers with it (`work`).
     touched: std::sync::Mutex<std::collections::HashMap<String, (String, u64)>>,
     /// The work a device's phrase acted on last (began, added to, asked about, put on the desk), and when: the history
@@ -98,6 +112,11 @@ pub struct TalkLayer {
     /// The works that wait for an agent (docs/plans/agent-first.md, §6): the work's id → the agent's system. Kept in
     /// memory: after a restart a queued work is interrupted like any.
     waiting_for: std::sync::Mutex<std::collections::HashMap<String, String>>,
+    /// The works whose kept gate the person said yes to: their next try of that step goes through (`gates.rs`). In
+    /// memory: the work goes on at once, and its agent tries again in a moment.
+    pub(super) let_through: std::sync::Mutex<std::collections::HashMap<String, super::gates::Let>>,
+    /// The hub stops (`close`): what its own stop cuts is no end of a work.
+    closing: std::sync::atomic::AtomicBool,
     /// The home's devices: a sleeping Турбо is woken from here on a «да» (docs/plans/turbo-devices.md).
     house: OnceLock<Weak<dyn TurboWake>>,
     /// MagicPlace by voice (store.rs): its rule, its questions.
@@ -110,6 +129,8 @@ pub struct TalkLayer {
     systems: OnceLock<Weak<super::systems::SystemExecutor>>,
     /// The chat (chat.rs): projects by voice, once it stands.
     chat: OnceLock<Weak<super::chat::Chat>>,
+    /// What tasks made and a person kept, with its versions (talk/results.rs).
+    results: OnceLock<Arc<super::results::Results>>,
     /// The outbox (docs/plans/always-on.md, section 5): a work's «Готово» on a station goes through rules A.
     pub(super) outbox: OnceLock<Weak<crate::outbox::Outbox>>,
     /// «Чутьё»'s answer on a device's last phrase, waited for while it decides (docs/plans/agent-first.md, §3).
@@ -195,15 +216,26 @@ pub const REMEMBERED_MS: u64 = super::windows::REMEMBERED;
 /// time a run takes to show itself after its work began, with room to spare.
 pub const SETTLE_AFTER_MS: u64 = 60_000;
 
+/// An end the hub's own stop makes (`TalkLayer::close`). A run that came to its result as the hub closed, or one the
+/// person stopped, has ended.
+fn cut_by_the_stop(state: WorkState) -> bool {
+    matches!(state, WorkState::Failed | WorkState::Unfinished | WorkState::Interrupted)
+}
+
 /// A work begun this long after files were attached on its device gets their places in its brief.
 pub const FILES_FOR_WORK_MS: u64 = 30 * 60_000;
 
 impl TalkLayer {
     /// The layer over the works the table keeps: what went on when the gateway stopped is interrupted.
     pub fn new(db: Option<Arc<Db>>, events: EventBus) -> Arc<TalkLayer> {
+        TalkLayer::keeping(db, events, Kept::Always)
+    }
+
+    /// The same, on a gateway that keeps the works that ended for `kept`.
+    pub fn keeping(db: Option<Arc<Db>>, events: EventBus, kept: Kept) -> Arc<TalkLayer> {
         let layer = Arc::new_cyclic(|me| TalkLayer {
             me: me.clone(),
-            works: Works::open(db),
+            works: Works::open_kept(db, kept),
             own_words: RwLock::new(Vec::new()),
             last_heard: std::sync::Mutex::new(std::collections::HashMap::new()),
             files: std::sync::Mutex::new(std::collections::HashMap::new()),
@@ -217,7 +249,7 @@ impl TalkLayer {
             turns: RwLock::new(None),
             edits: std::sync::Mutex::new(std::collections::HashMap::new()),
             warm: OnceLock::new(),
-            hold: OnceLock::new(),
+            memory: OnceLock::new(),
             touched: std::sync::Mutex::new(std::collections::HashMap::new()),
             acted: std::sync::Mutex::new(std::collections::HashMap::new()),
             talked_about: std::sync::Mutex::new(std::collections::HashMap::new()),
@@ -226,11 +258,14 @@ impl TalkLayer {
             hinted: std::sync::Mutex::new(std::collections::HashMap::new()),
             notes: std::sync::Mutex::new(std::collections::HashMap::new()),
             waiting_for: std::sync::Mutex::new(std::collections::HashMap::new()),
+            let_through: std::sync::Mutex::new(std::collections::HashMap::new()),
+            closing: std::sync::atomic::AtomicBool::new(false),
             house: OnceLock::new(),
             background: OnceLock::new(),
             folders: OnceLock::new(),
             systems: OnceLock::new(),
             chat: OnceLock::new(),
+            results: OnceLock::new(),
             outbox: OnceLock::new(),
             beside: OnceLock::new(),
             skills: OnceLock::new(),
@@ -486,7 +521,7 @@ impl TalkLayer {
         self.systems.get().and_then(Weak::upgrade)
     }
 
-    /// An executor joins: from now on it reports here.
+    /// An executor joins: from now on it reports here. One of the same name leaves: the works of a name have one doer.
     pub fn add_executor(self: &Arc<Self>, executor: Arc<dyn Executor>) {
         let me = Arc::downgrade(self);
         executor.listen(Arc::new(move |name: &'static str, report: Report| {
@@ -494,7 +529,9 @@ impl TalkLayer {
                 layer.heard(name, report);
             }
         }));
-        self.executors.write().unwrap_or_else(|poisoned| poisoned.into_inner()).push(executor);
+        let mut executors = self.executors.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+        executors.retain(|known| known.name() != executor.name());
+        executors.push(executor);
     }
 
     pub(super) fn executor(&self, name: &str) -> Option<Arc<dyn Executor>> {
@@ -519,9 +556,35 @@ impl TalkLayer {
 
     /// A thing a work made or changed (`Work.made`), told: the chat draws the work's card again with it.
     pub fn made(&self, work: &str, thing: super::works::Made) -> Option<Work> {
-        let work = self.works.made(work, thing)?;
+        let work = self.keep_made(work, thing)?;
         self.told(&work, "made");
         Some(work)
+    }
+
+    /// The work's record of a thing it made, and the result it is.
+    fn keep_made(&self, work: &str, thing: super::works::Made) -> Option<Work> {
+        let work = self.works.made(work, thing.clone())?;
+        if let Some(results) = self.results() {
+            results.made(&work, &thing);
+        }
+        Some(work)
+    }
+
+    /// The home's results, once the gateway has given them.
+    pub fn results(&self) -> Option<&Arc<super::results::Results>> {
+        self.results.get()
+    }
+
+    pub fn set_results(&self, results: Arc<super::results::Results>) {
+        let _ = self.results.set(results);
+    }
+
+    /// What the works of an older version made is kept as results (`older.rs`), once the results can read the files.
+    pub fn keep_older(&self) {
+        let Some(results) = self.results() else { return };
+        for work in self.works.take_older().iter().filter_map(|id| self.works.get(id)) {
+            results.of_older(&work);
+        }
     }
 
     /// The apps on the desk, once the plugins stand.
@@ -638,6 +701,12 @@ impl TalkLayer {
         self.agent_refused(origin, AgentReach::NoFolder, "").is_none()
     }
 
+    /// Why this origin may not give one, in the person's words. None: it may.
+    pub(super) fn may_not_give(&self, origin: &super::Origin) -> Option<String> {
+        let words = &pack::of(self.lang_of_origin(origin)).work.system;
+        self.agent_refused(origin, AgentReach::NoFolder, words.agent_admin_only)
+    }
+
     /// The agents a task with no folder can go to, as «Распределитель»'s cards (talk/systems.rs).
     pub fn agents(&self) -> Vec<super::systems::AgentCard> {
         self.systems().map(|executor| executor.agents()).unwrap_or_default()
@@ -646,6 +715,11 @@ impl TalkLayer {
     /// «Кто берёт задачи» (docs/plans/agent-first.md, §4), first first.
     pub fn listed_agents(&self) -> Vec<super::systems::ListedAgent> {
         self.systems().map(|executor| executor.listed_agents()).unwrap_or_default()
+    }
+
+    /// One of the home's agents by its id. None — a system of another kind, or an agent that is gone.
+    pub fn agent_at_home(&self, id: &str) -> Option<super::systems::ListedAgent> {
+        self.listed_agents().into_iter().find(|agent| agent.id == id)
     }
 
     /// The names people read for the systems and agents by their ids (`SystemExecutor::names`): «Шаги» name who did a
@@ -743,6 +817,11 @@ impl TalkLayer {
             })
             .unwrap_or(work);
         let work = self.made_draft(work);
+        // It began with the words added while it waited (`Work::brief_to_begin`): its doer has read them.
+        let work = match work.unread().is_empty() {
+            true => work,
+            false => self.works.update(&work.id, |work| work.read_notes(now_ms())).unwrap_or(work),
+        };
         if let Some(note) = started.note {
             self.notes.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(work.id.clone(), note);
         }
@@ -867,9 +946,20 @@ impl TalkLayer {
         }
     }
 
+    /// The run of an agent's task that goes now, before this one: a task has one at a time
+    /// (docs/plans/task-threads.md, section 4). The things made (the Workshop, a folder) have their own turns.
+    pub(super) fn run_before(&self, work: &Work) -> Option<Work> {
+        let runs = self.works.held_in_task(&work.task);
+        runs.into_iter().find(|run| run.id != work.id && run.going()).filter(|_| work.kind == super::works::SYSTEM)
+    }
+
     /// The queue moves: each work waiting starts when the limits let it — when a work ends (two at once), or once
     /// its device's two minutes passed (a new one by voice).
     pub(super) fn run_queue(&self) {
+        // The hub stops: what waits its turn begins at the next start.
+        if self.closing() {
+            return;
+        }
         let mut waiting = self.works.all(None, Some(WorkState::Queued));
         waiting.sort_by_key(|work| (work.started_at, work.id.parse::<u64>().unwrap_or(0)));
         for work in waiting {
@@ -879,6 +969,10 @@ impl TalkLayer {
             }
             // A work with a time starts by its own timer when due (due.rs), not with the limits.
             if work.due_at.is_some() {
+                continue;
+            }
+            // The next run of a task waits for the end of the one that goes.
+            if self.run_before(&work).is_some() {
                 continue;
             }
             // A desk's widget after the first waits for the one before, and holds nothing back (shape.rs).
@@ -1182,8 +1276,8 @@ impl TalkLayer {
             if !kind.answers(work.face).taken_by(work) {
                 return false;
             }
-            // A system's question of rights and «Делаю?» of a plan are answered in their time (docs/plans/work-systems.md,
-            // stages 3 and 6): after it, the system asks in its own place.
+            // A question of rights and «Делаю?» of a plan are answered in their time, the asker's own (`gates.rs`, «The
+            // wait»): after it, the asker asks in a place of its own or went on without the person.
             !matches!(kind, Kind::Permission | Kind::Plan) || question.until == 0 || question.until > now_ms()
         };
         self.works.all(None, None).into_iter().filter(asks).collect()
@@ -1217,13 +1311,24 @@ impl TalkLayer {
         Some(pack::fill(say.remind, &[("title", &work.title), ("ask", &ask)]))
     }
 
-    /// Who keeps a device's conversation past its pause: the dialog's history.
-    pub fn set_hold(&self, hold: Hold) {
-        let _ = self.hold.set(hold);
+    /// The short memory of the talks: the dialog's history.
+    pub fn set_memory(&self, memory: &Arc<dyn ShortMemory>) {
+        let _ = self.memory.set(Arc::downgrade(memory));
     }
 
-    /// The panel hears a work change: `started`, `working`, `ready`, `failed`, `decided`… The device's conversation is
-    /// remembered while the work goes on and half an hour after its last change.
+    pub(super) fn short_memory(&self) -> Option<Arc<dyn ShortMemory>> {
+        self.memory.get()?.upgrade()
+    }
+
+    /// A task's lines have words its short memory has not.
+    pub(super) fn reread(&self, task: &str) {
+        if let Some(memory) = self.short_memory() {
+            memory.reread(&TalkOf::Task(task.to_string()));
+        }
+    }
+
+    /// The panel hears a work change: `started`, `working`, `ready`, `failed`, `decided`… The talk it was asked for in
+    /// is remembered while the work goes on and half an hour after its last change.
     pub(super) fn told(&self, work: &Work, change: &str) {
         if change == "stopped" || change == "paused" {
             self.aim_stopped(&work.id);
@@ -1242,8 +1347,12 @@ impl TalkLayer {
         if work.ended() {
             self.news.take_marks(&work.id);
         }
-        if let Some(hold) = self.hold.get() {
-            hold(work.device(), if work.going() { u64::MAX } else { now_ms() + REMEMBERED_MS });
+        if let Some(memory) = self.short_memory() {
+            let until = if work.going() { u64::MAX } else { now_ms() + REMEMBERED_MS };
+            memory.hold(&self.talk_of(&work.origin), until);
+        }
+        if let Some(results) = self.results().filter(|_| matches!(change, "started" | "queued" | "note")) {
+            results.words_went(work);
         }
         if matches!(change, "started" | "note") {
             let mut touched = self.touched.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -1251,6 +1360,12 @@ impl TalkLayer {
             drop(touched);
             self.acted_on(work.device(), &work.id);
         }
+        self.redrawn(work, change);
+        self.course_event(work, change);
+    }
+
+    /// The screens show a work anew: its record changed, and the work itself did nothing (another name, another chat).
+    pub(super) fn redrawn(&self, work: &Work, change: &str) {
         self.events.emit(GatewayEvent::WorkChanged {
             work: work.id.clone(),
             device: work.device().to_string(),
@@ -1258,7 +1373,11 @@ impl TalkLayer {
         });
         // The clients' feed «Сейчас» is made of the works (src/client): it changed with this one.
         self.events.emit(GatewayEvent::ClientNow { why: "work".into() });
-        self.course_event(work, change);
+    }
+
+    /// A run did a step or does something else now: only its path is read again (`path.rs`), not the chat nor «Сейчас».
+    pub fn path_moved(&self, work: &str) {
+        self.events.emit(GatewayEvent::WorkPath { work: work.to_string() });
     }
 
     /// Whether a change is the work's end told for the first time, or no end at all. A work ends once: the end it
@@ -1317,6 +1436,10 @@ impl TalkLayer {
                     }
                     if let Some(gate) = &question.gate {
                         data.insert("gate".into(), gate.clone().into());
+                    }
+                    // What was asked, without «ScreenWave asks:»: a run's path stands under that name already.
+                    if let Some(bare) = &question.bare {
+                        data.insert("bare".into(), bare.clone().into());
                     }
                 }
                 Event::new(course::NONE, kinds::WORK_QUESTION, doer(), How::Told)
@@ -1456,6 +1579,9 @@ impl TalkLayer {
         let card =
             super::works::Made { kind: super::works::made::CARD.into(), id: work.id.clone(), title, at: now_ms() };
         let work = self.works.made(&work.id, card).unwrap_or(work);
+        if let Some(results) = self.results() {
+            results.card(&work);
+        }
         self.told(&work, "card");
         Some(work)
     }
@@ -1466,19 +1592,37 @@ impl TalkLayer {
         self.works.of_target(super::systems::SYSTEM_EXECUTOR, target)
     }
 
-    /// What the clients' «Сейчас» shows of a work beside its record (docs/plans/onboarding-computer.md, part I): the
-    /// executor's own words of where a going work is, and the work system that shows it in its own window (its title),
-    /// when there is one.
-    pub fn work_notes(&self, work: &Work) -> (Option<String>, Option<String>) {
+    /// What a card shows of a work beside its record.
+    pub fn work_notes(&self, work: &Work) -> WorkNotes {
         let executor = self.executor(&work.executor);
-        let step = executor.as_ref().filter(|_| work.going()).and_then(|executor| executor.details(work));
-        let opens = executor.as_ref().and_then(|executor| executor.opens(work));
-        (step, opens)
+        WorkNotes {
+            name: self.works.name_of_task(work),
+            step: executor.as_ref().filter(|_| work.going()).and_then(|executor| executor.details(work)),
+            opens: executor.as_ref().and_then(|executor| executor.opens(work)),
+            stops: self.can_stop(work),
+            came_to: self.came_to(work).filter(|_| work.ended()),
+        }
+    }
+
+    /// The hub is about to stop, and takes away what its works run on: their agents' machine, their connections, its
+    /// own doors. A run cut by that ends nothing: its work stays going in its record, the next start finds it cut
+    /// (`Works::cut_at_start`) and goes on with it. On 23.12 a task that waited for a yes as the hub was started again
+    /// ended «не получилось», with words about a lost connection.
+    pub fn close(&self) {
+        self.closing.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// The hub is stopping.
+    pub(super) fn closing(&self) -> bool {
+        self.closing.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// An executor's message.
     pub fn heard(self: &Arc<Self>, executor: &'static str, report: Report) {
         match report {
+            Report::Ended { target, state, .. } if self.closing() && cut_by_the_stop(state) => {
+                tracing::info!(target: "talk", "{executor}: the run on {target} is cut by the hub's stop ({})", state.as_str());
+            }
             Report::Working(began) => self.began(executor, began),
             Report::Ended { target, state, line, title } => {
                 // A thing has one run at a time: when it ends, no work on it goes on. The newest one going takes the
@@ -1547,11 +1691,7 @@ impl TalkLayer {
                 let Some(work) = self.works.going_on(executor, &target) else { return };
                 let now = now_ms();
                 let unread = work.notes.iter().any(|note| note.read_at.is_none());
-                let changed = self.works.update(&work.id, |work| {
-                    for note in work.notes.iter_mut().filter(|note| note.read_at.is_none()) {
-                        note.read_at = Some(now);
-                    }
-                });
+                let changed = self.works.update(&work.id, |work| work.read_notes(now));
                 // Its doer took the person's words: what its next plan adds is theirs, and what that plan leaves out
                 // the home puts at its end (step 4 of docs/plans/continuous-talk-b9.md; every executor since layer 3
                 // of docs/plans/continuous-talk-b9-fixes.md, a folder work's alone before).
@@ -1679,7 +1819,7 @@ impl TalkLayer {
             title: work.title.clone(),
             at: now_ms(),
         };
-        self.works.made(&work.id, draft).unwrap_or(work)
+        self.keep_made(&work.id, draft).unwrap_or(work)
     }
 
     /// A new version of a thing began: the questions its older works still ask («Доделать?», «На стол или
@@ -1841,7 +1981,13 @@ impl TalkLayer {
     /// The picture of a device for a model's decision (talk/recent.rs): «Чутьё»'s, or the face's and the window
     /// reader's with the hot result. The labels are «Сейчас»'s in the device's language.
     pub fn recent(&self, device: &str, reader: super::recent::Reader) -> String {
-        let works = self.works.all(None, None);
+        self.recent_in(&TalkOf::Device(device.to_string()), device, reader)
+    }
+
+    /// The same for a phrase said in this talk: a project's and a task's own works come first (talk/place.rs).
+    pub fn recent_in(&self, talk: &TalkOf, device: &str, reader: super::recent::Reader) -> String {
+        let works = self.pictured(talk);
+        let ours = |work: &Work| self.shows(talk, work);
         let step = |work: &Work| self.executor(&work.executor).and_then(|executor| executor.details(work));
         let question = self.asked.open_any(device).map(|question| {
             let text = question.pending.as_ref().and_then(|pending| pending.question.clone()).or_else(|| {
@@ -1885,6 +2031,12 @@ impl TalkLayer {
                 .map(|systems| systems.listed_agents().into_iter().map(|agent| agent.title).collect())
                 .unwrap_or_default(),
             talks: self.talked_on(device),
+            within: talk.stays().then(|| super::recent::Within {
+                head: self.head_of(talk, label, reader),
+                ours: &ours,
+                always: matches!(talk, TalkOf::Task(_)),
+            }),
+            inside: self.said_inside(talk, label),
         };
         // The modes on here and their acts (М2 of docs/plans/continuous-talk-b9-fixes.md): the face and «Чутьё» read
         // «можешь больше не слушать» by its sense and do the act, never say it done with nothing done.
@@ -1894,8 +2046,9 @@ impl TalkLayer {
     }
 
     /// The works the device's picture names (`recent::ids`), for the course's `pick`.
-    pub fn picture_ids(&self, device: &str) -> Vec<String> {
-        let works = self.works.all(None, None);
+    pub fn picture_ids(&self, talk: &TalkOf, device: &str) -> Vec<String> {
+        let works = self.pictured(talk);
+        let ours = |work: &Work| self.shows(talk, work);
         let question = self.asked.open_any(device).map(|question| super::recent::Open {
             text: None,
             work: Some(question.work.clone()).filter(|work| !work.is_empty()),
@@ -1918,15 +2071,27 @@ impl TalkLayer {
             ear: None,
             agents: Vec::new(),
             talks: self.talked_on(device),
+            within: talk.stays().then_some(super::recent::Within {
+                head: None,
+                ours: &ours,
+                always: matches!(talk, TalkOf::Task(_)),
+            }),
+            inside: Vec::new(),
         };
         super::recent::ids(&sources)
     }
 
-    /// What the face is shown of the works on a device, as their records have them now (`recent::shown`): taken before
+    /// What the face is shown of the works in a talk, as their records have them now (`recent::shown`): taken before
     /// its turn, for the check of its words (thinking/receipts.rs).
-    pub fn shown(&self, device: &str) -> String {
+    pub fn shown(&self, talk: &TalkOf, device: &str) -> String {
+        let works = self.pictured(talk);
+        super::recent::shown(&works, &self.picture_ids(talk, device), pack::of(self.lang(device)).work.label)
+    }
+
+    /// The work whose result was said last on a device, while it is hot.
+    pub fn hot_on(&self, device: &str) -> Option<Work> {
         let works = self.works.all(None, None);
-        super::recent::shown(&works, &self.picture_ids(device), pack::of(self.lang(device)).work.label)
+        super::recent::hot(&works, device, now_ms()).cloned()
     }
 
     /// A work whole for the face's `work_open`: by its id or its label («[р3]», «р3», «3»).

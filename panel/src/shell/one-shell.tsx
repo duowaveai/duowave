@@ -18,7 +18,7 @@ import { useUpdatesCount } from '../magicplace/widget';
 import { recordingSupport } from '../recorder';
 import { useStationOffer } from '../screens/desk-widgets';
 import { DeviceLine } from '../screens/device-window';
-import { useSetupRunning } from '../screens/now';
+import { moves, useSetupRunning } from '../screens/now';
 import { QuickSettings } from '../screens/quick-settings';
 import { useOfferedVersion } from '../updates';
 import { micOn, onMic } from '../voice/mic';
@@ -28,14 +28,15 @@ import { useMicHeld, useVoiceAction } from '../voice/phrases';
 import { VoiceStrip } from '../voice/strip';
 import { keyLabel, useTalkKeyChoice } from '../voice/talk-key';
 import { onWorkChange } from '../voice/works';
-import { PIN_WIDTH, closeChatsList, openChatsList, useChatsList, useSideWidth } from './chats-list';
+import { useDockApps, useListWaits } from './app-rows';
+import { PIN_WIDTH, closeChatsList, openChatsList, useChatsList } from './chats-list';
 import { openSearch, searchKeyLabel } from './search-open';
 import { ChatsSide } from '../screens/projects';
 import '../kit/areas/side.css';
 import { usePanel } from './context';
 import { openCube } from './cube';
 import { CharacterMark } from '../face/mark';
-import { CallPanel, beginCall } from '../screens/call-panel';
+import { CallPanel, beginCall, useLineShown } from '../screens/call-panel';
 import { useCall } from '../voice/call';
 import { VIA } from '../via';
 
@@ -53,12 +54,14 @@ export interface OneShellProps {
     dock: ComponentChildren;
     /** The place scrolls itself (the chat, the desk): the body does not. */
     ownScroll?: boolean;
+    /** The place alone: no top bar, no dock, no voice strip and no list at the side (one widget in the phone's app). */
+    bare?: boolean;
     /** Windows floating over the place. */
     floating?: ComponentChildren;
     children: ComponentChildren;
 }
 
-export function OneShell({ start, face, extras, end, notice, dock, ownScroll, floating, children }: OneShellProps) {
+export function OneShell({ start, face, extras, end, notice, dock, ownScroll, floating, bare, children }: OneShellProps) {
     const panel = usePanel();
     const body = useRef<HTMLDivElement>(null);
     const list = useChatsList();
@@ -69,16 +72,12 @@ export function OneShell({ start, face, extras, end, notice, dock, ownScroll, fl
         body.current?.scrollTo({ top: 0 });
     }, [panel.section, panel.link.tab, panel.link.item]);
     const small = useMedia('(max-width: 760px)');
-    const width = useSideWidth();
-    // The list's width, for the list and the drawer alike (a drag sets it at once, shell/chats-list.ts).
-    useEffect(() => {
-        document.documentElement.style.setProperty('--k-side-w', `${width}px`);
-    }, [width]);
     // Pinned, the list stands at the side of every place, the desk too (owner 18.12); ☰ goes away while it stands.
-    const pinnedHere = list.pinned && pinRoom && !small;
+    const pinnedHere = list.pinned && pinRoom && !small && !bare;
     // A call goes on on every place (screens/call-panel.tsx); the desk's own voice button gives way to it.
     const talk = useTalk();
     const call = useCall();
+    const inTalk = useLineShown();
     useEffect(() => {
         document.documentElement.classList.toggle('k-side-pinned', pinnedHere);
         return () => document.documentElement.classList.remove('k-side-pinned');
@@ -90,12 +89,12 @@ export function OneShell({ start, face, extras, end, notice, dock, ownScroll, fl
                     <ChatsSide pinned />
                 </aside>
             )}
-        <div class="k-shell">
-            <TopBar
+        <div class={`k-shell${bare ? ' is-bare' : ''}`}>
+            {!bare && <TopBar
                 lend
                 start={
                     <>
-                        {!pinnedHere && <IconButton label={tr.hub.chatsList} icon={KMenu} aria-expanded={list.open} onClick={() => (list.open ? closeChatsList() : openChatsList())} />}
+                        {!pinnedHere && <ListButton open={list.open} />}
                         <span class="k-desk-only">{start}</span>
                     </>
                 }
@@ -106,20 +105,27 @@ export function OneShell({ start, face, extras, end, notice, dock, ownScroll, fl
                         {end}
                     </>
                 }
-            />
+            />}
             <div ref={body} class={`k-shell-body${ownScroll ? ' is-own-scroll' : ''}`}>
                 <div class="k-shell-notice">{notice}</div>
                 {children}
             </div>
             {floating}
-            {/* In the chat the answers stand in the talk already: the pill shows only the rest. */}
-            <VoiceStrip chatOpen={panel.section === 'chat'} calling={call.on || call.ending} />
+            {/* In a chat and in a task the answers stand in the talk already: the pill shows only the rest. */}
+            {!bare && <VoiceStrip chatOpen={panel.section === 'chat' || inTalk} calling={call.on || call.ending} />}
             {panel.section === 'desk' && !talk.on && <DeskVoice />}
             <CallPanel />
-            {dock}
+            {!bare && dock}
         </div>
         </div>
     );
+}
+
+/** ☰: the list of the chats and the apps. A dot while an app there has something new that the dock does not show. */
+function ListButton({ open }: { open: boolean }) {
+    const dot = useListWaits();
+    const label = dot ? `${tr.hub.chatsList}. ${tr.appPlaces.hasNews}` : tr.hub.chatsList;
+    return <IconButton label={label} icon={KMenu} badge={<Badge dot={dot} corner />} aria-expanded={open} onClick={() => (open ? closeChatsList() : openChatsList())} />;
 }
 
 /** A media query, redrawn when it changes. */
@@ -176,8 +182,9 @@ function DeskVoice() {
 }
 
 /**
- * The dock (decision 1): «Чат · Задачи · Стол» and the round «Дом». The voice phrases change with the cells: «чат»,
- * «задачи», «стол», «дом»; «каталог» opens the cube at the catalog, «настройки» the settings.
+ * The dock (decision 1): «Чат · Задачи · Стол», the apps the person put there (app-rows.tsx) and the round «Дом». The
+ * voice phrases change with the cells: «чат», «задачи», «стол», «дом»; «каталог» opens the cube at the catalog,
+ * «настройки» the settings; the apps have their own.
  */
 export function PanelDock() {
     const panel = usePanel();
@@ -193,6 +200,7 @@ export function PanelDock() {
         { id: 'desk', title: t.desk, icon: KApps, current: section === 'desk', onClick: () => panel.go('desk', ownDesks ? (projectNow() ?? '') : '') },
     ];
     const round: DockItem = { id: 'home', title: h.home, icon: KHome, current: section === 'home', onClick: () => panel.go('home') };
+    const apps = useDockApps();
     return (
         <>
             {[...items, round].map((item) => (
@@ -200,7 +208,9 @@ export function PanelDock() {
             ))}
             <Phrase word={t.settings} act={() => panel.go('settings', '')} />
             <Phrase word={t.catalog} act={() => openCube('catalog')} />
-            <Dock label={tr.shell.dock} items={items} round={round} />
+            <Dock label={tr.shell.dock} items={[...items, ...apps.cells]} round={round}>
+                {apps.more}
+            </Dock>
         </>
     );
 }
@@ -260,8 +270,8 @@ function useFaceCounts(version: number, allowed: boolean): FaceNow {
                 .then((now) => {
                     if (!alive) return;
                     const cards = (id: string) => now.sections.find((entry) => entry.id === id)?.cards ?? [];
-                    // Timers are not the chip's: a ringing one is the voice strip's island (§9).
-                    const going = cards('going').filter((card) => card.from.kind !== 'timer');
+                    // Timers are not the chip's: a ringing one is the voice strip's island (§9). A work on pause does not run.
+                    const going = cards('going').filter(moves);
                     const asking = cards('asking').filter((card) => card.from.kind !== 'timer');
                     setCounts({ waiting: asking.length, running: going.length, going: going.length === 1 ? going[0] : null, asking: asking[0] ?? null });
                 })

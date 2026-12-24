@@ -350,7 +350,7 @@ pub fn keep_pictures(root: &Path, pictures: &[Picture], plugins: &BTreeMap<Strin
 
 /// A plugin's state that lives where the gateway runs: whether it is on, and its own data (`plugin_kv`). Never its
 /// code: the package itself stays on each side as it was installed there.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginState {
     pub enabled: bool,
@@ -363,6 +363,12 @@ pub struct PluginState {
     /// passes it by.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub jobs: Vec<Value>,
+    /// The counts on its row in the panel's menu (plugins/badges.rs). A build before them passes them by.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub badges: Vec<Value>,
+    /// Who installed it (plugins/installer.rs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub installer: Vec<Value>,
 }
 
 /// One row of a plugin's own key-value store.
@@ -555,6 +561,10 @@ pub fn timers(db: &Db) -> rusqlite::Result<Vec<Value>> {
 
 /// The plugins' schedules in the `state` table (plugins/schedule.rs): they travel with a move as the plugins' data.
 const SCHEDULES: &str = crate::plugins::schedule::STORE;
+/// The counts on the apps' rows there (plugins/badges.rs): they travel the same way.
+const BADGES: &str = crate::plugins::badges::STORE;
+/// Who installed the apps there (plugins/installer.rs): the same way.
+const INSTALLERS: &str = crate::plugins::installer::STORE;
 
 /// The plugins' state here (`PluginState`), for a move: each package with a row of its own — every built-in has one,
 /// and so has every package installed or switched on once — and its data.
@@ -565,12 +575,7 @@ pub fn plugins(db: &Db) -> rusqlite::Result<BTreeMap<String, PluginState>> {
             .query_map([], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
-                    PluginState {
-                        enabled: row.get::<_, i64>(1)? != 0,
-                        at: row.get(2)?,
-                        kv: Vec::new(),
-                        jobs: Vec::new(),
-                    },
+                    PluginState { enabled: row.get::<_, i64>(1)? != 0, at: row.get(2)?, ..PluginState::default() },
                 ))
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -600,13 +605,18 @@ pub fn plugins(db: &Db) -> rusqlite::Result<BTreeMap<String, PluginState>> {
                 state.jobs.push(job);
             }
         }
-        let mut statement = connection.prepare("SELECT device, items FROM state WHERE kind = ?1")?;
-        let jobs =
-            statement.query_map(params![SCHEDULES], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?;
-        for row in jobs {
-            let (id, items) = row?;
+        let mut statement = connection.prepare("SELECT kind, device, items FROM state WHERE kind IN (?1, ?2, ?3)")?;
+        let kept = statement.query_map(params![SCHEDULES, BADGES, INSTALLERS], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?))
+        })?;
+        for row in kept {
+            let (kind, id, items) = row?;
             if let (Some(state), Ok(items)) = (found.get_mut(&id), serde_json::from_str::<Vec<Value>>(&items)) {
-                state.jobs = items;
+                match kind.as_str() {
+                    BADGES => state.badges = items,
+                    INSTALLERS => state.installer = items,
+                    _ => state.jobs = items,
+                }
             }
         }
         Ok(found)
@@ -654,12 +664,14 @@ fn apply_plugins(
             "DELETE FROM agent_timers WHERE executor = ?1 AND key = ?2",
             params![crate::clock::rows::APPS, format!("{}{id}", crate::clock::rows::APP_PREFIX)],
         )?;
-        connection.execute("DELETE FROM state WHERE kind = ?1 AND device = ?2", params![SCHEDULES, id])?;
-        if !state.jobs.is_empty() {
-            connection.execute(
-                "INSERT INTO state (kind, device, items, updated_at) VALUES (?1, ?2, ?3, ?4)",
-                params![SCHEDULES, id, Value::Array(state.jobs.clone()).to_string(), now_iso()],
-            )?;
+        for (kind, items) in [(SCHEDULES, &state.jobs), (BADGES, &state.badges), (INSTALLERS, &state.installer)] {
+            connection.execute("DELETE FROM state WHERE kind = ?1 AND device = ?2", params![kind, id])?;
+            if !items.is_empty() {
+                connection.execute(
+                    "INSERT INTO state (kind, device, items, updated_at) VALUES (?1, ?2, ?3, ?4)",
+                    params![kind, id, Value::Array(items.clone()).to_string(), now_iso()],
+                )?;
+            }
         }
         connection.execute("DELETE FROM plugin_kv WHERE plugin_id = ?1", params![id])?;
         for entry in &state.kv {
@@ -2337,7 +2349,7 @@ mod tests {
         assert_eq!(pictures(here.path(), None).len(), 2);
         let there = tempfile::tempdir().unwrap();
         let mut states = BTreeMap::new();
-        states.insert("day".to_string(), PluginState { enabled: true, at: None, kv: Vec::new(), jobs: Vec::new() });
+        states.insert("day".to_string(), PluginState { enabled: true, ..PluginState::default() });
         let mut carried = fit.clone();
         carried.push(Picture { plugin: "other".into(), name: "x.png".into(), data: fit[0].data.clone(), written: 0 });
         carried.push(Picture {
@@ -2388,6 +2400,44 @@ mod tests {
         back.plugins = Some(theirs);
         import(&pc, &pc_secrets, &back, false).unwrap();
         assert_eq!(jobs(&pc, "repeat"), None);
+    }
+
+    /// The counts on the apps' rows (docs/plans/app-places.md) go with a move as the apps' data does, everyone's and each
+    /// person's: the panel shows the same numbers there. Back without them, this side's old ones go. With them goes who
+    /// installed the app.
+    #[test]
+    fn a_move_carries_the_counts_on_the_apps_rows_and_who_installed_them() {
+        let counts = |db: &Db| plugins(db).unwrap()["repeat"].badges.clone();
+        let installer = |db: &Db| plugins(db).unwrap()["repeat"].installer.clone();
+        let set = |db: &Db, kind: &str, items: &Value| {
+            db.with(|c| {
+                c.execute(
+                    "INSERT INTO state (kind, device, items, updated_at) VALUES (?1, 'repeat', ?2, 'now')",
+                    params![kind, items.to_string()],
+                )
+            })
+            .unwrap();
+        };
+        let (pc, pc_secrets, _) = gateway();
+        plugin(&pc, "repeat", true, &[]);
+        let said = json!([{ "count": 5 }, { "person": "anna", "count": 0 }]);
+        set(&pc, BADGES, &said);
+        let by = json!([{ "person": "anna" }]);
+        set(&pc, INSTALLERS, &by);
+        let (station, station_secrets, _) = gateway();
+        plugin(&station, "repeat", false, &[]);
+        let mut moved = export(&pc, &pc_secrets, "pc").unwrap();
+        moved.plugins = Some(plugins(&pc).unwrap());
+        import(&station, &station_secrets, &moved, true).unwrap();
+        assert_eq!(json!(counts(&station)), said);
+        assert_eq!(json!(installer(&station)), by);
+        let mut back = export(&station, &station_secrets, "station").unwrap();
+        let mut theirs = plugins(&station).unwrap();
+        theirs.get_mut("repeat").unwrap().badges.clear();
+        theirs.get_mut("repeat").unwrap().installer.clear();
+        back.plugins = Some(theirs);
+        import(&pc, &pc_secrets, &back, false).unwrap();
+        assert!(counts(&pc).is_empty() && installer(&pc).is_empty());
     }
 
     /// The clock's timers run where the gateway is (docs/plans/always-on.md, stage 5): a move carries them both ways

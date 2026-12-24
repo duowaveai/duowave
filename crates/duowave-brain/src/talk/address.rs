@@ -15,10 +15,13 @@
 use serde_json::json;
 
 use super::asked::{offer_for, Mark};
+use super::folder::FolderAsk;
+use super::handover::{Handed, SaidWith, Why};
 use super::layer::TalkLayer;
 use super::origin::Origin;
 use super::work_tools::{Found, Refusal};
-use super::works::SYSTEM;
+use super::works::{Work, SYSTEM};
+use crate::core::identity::Principal;
 use crate::utils::time::now_ms;
 
 /// The face's `work_add` named no work (the model's words, never said).
@@ -34,6 +37,10 @@ pub const NO_WORDS: &str = "Not added: that work takes no words, its system only
 pub const NOTHING_OPEN: &str =
     "Nothing done: their bare yes answers nothing, no offer or question of yours waits here \
                                 now. Do not start or add anything; ask briefly what they want.";
+
+/// Who decided where the words go: the person, by «Передать агенту» under the quick answer to them, by «Сделать
+/// задачей» in a message's menu, by «Поручить задачу».
+pub const TAP: &str = "tap";
 
 /// A correction moves the device's last phrase's words when it comes this soon after them (`windows.rs`).
 pub const MOVED_MS: u64 = super::windows::MOVED;
@@ -114,8 +121,12 @@ impl TalkLayer {
             .or_else(|| db.course().now_of(device))
             .unwrap_or_else(|| course::NONE.into());
         let who = origin.who.as_deref().map(course::person).unwrap_or_else(|| course::HOUSEHOLD.into());
-        let how = if pick.by == "rules" { How::Seen } else { How::Guessed };
-        let mut data = json!({ "by": pick.by, "to": pick.to, "ids": self.picture_ids(device), "device": device });
+        let how = match pick.by {
+            "rules" => How::Seen,
+            TAP => How::Said,
+            _ => How::Guessed,
+        };
+        let mut data = json!({ "by": pick.by, "to": pick.to, "ids": self.picture_ids(&self.talk_of(origin), device), "device": device });
         if let Some(p) = pick.p {
             data["p"] = json!((f64::from(p) * 100.0).round() / 100.0);
         }
@@ -238,8 +249,7 @@ impl TalkLayer {
             }
             None => {
                 let asked = super::works::Asked { continues: pending.thing.clone(), ..Default::default() };
-                let handed =
-                    self.give_to_agent(origin.clone(), &task, None, None, super::handover::Why::Face, None, asked);
+                let handed = self.give_to_agent(origin.clone(), &task, None, None, Why::Face, None, asked);
                 handed.map(|handed| (handed.said, handed.work.id))
             }
         };
@@ -293,7 +303,7 @@ impl TalkLayer {
         };
         // A work that takes no words is no place for them: the face is told so, and the phrase stays its own to give
         // as a new task or to answer (N44).
-        if let Found::One(named) = self.find(&device, Some(work)) {
+        if let Found::One(named) = self.find(&origin, Some(work)) {
             if !self.takes_words(&named) {
                 self.picked(&origin, &phrase, Pick::nowhere("face", "no_words"));
                 return Err(Refusal::ForModel(NO_WORDS.into()));
@@ -318,9 +328,160 @@ impl TalkLayer {
     /// Whether words said to a work can go into it: as the answer to its question that takes words (`words_answer`),
     /// else as its executor says of it (`Executor::takes_words`). Only an executor's word takes the work out: one
     /// that is gone is said so where the words are added.
-    pub fn takes_words(&self, work: &super::works::Work) -> bool {
+    pub fn takes_words(&self, work: &Work) -> bool {
         let asks = work.question.as_ref().is_some_and(|question| question.waits() && question.takes_words());
         asks || self.executor(&work.executor).is_none_or(|executor| executor.takes_words(work))
+    }
+
+    /// The task of a work by its label («р3», «[w3]», «3»): what the face's `continues` names. None: no such work, a
+    /// word («new»).
+    pub fn task_labelled(&self, label: &str) -> Option<String> {
+        let label = label.trim().trim_matches(['[', ']', '«', '»']).trim();
+        let id = label.trim_start_matches(|c: char| c.is_alphabetic());
+        let letters = label.chars().count() - id.chars().count();
+        (letters <= 1).then(|| self.works().task_of(id)).flatten()
+    }
+
+    /// More work on a task (docs/plans/task-threads.md, section 4, «Who answers inside a task»): the one way of every
+    /// door — «Чутьё»'s verdict, an agent's name, the face's `work_start`, «Передать агенту». A task has one run at a
+    /// time, however long ago the last one ended:
+    ///
+    /// - its run goes, waits or is held: the words go into it (its question's answer, «вдогонку», «go on with it»);
+    ///   another agent named takes the next run, after this one ends, and words for it while it waits are its notes;
+    /// - it ended: whoever made it goes on. A thing of the Workshop or of a folder gets its new version, a coding
+    ///   agent's folder its next work with the brief, an agent its next run with the task's memory (task_memory.rs).
+    ///   An agent that is gone gives way to the home's.
+    pub async fn go_on_in(&self, origin: Origin, task: &str, text: &str, more: More<'_>) -> Result<Handed, Refusal> {
+        use super::works::{APP, FOLDER};
+        let device = origin.device.clone();
+        let live = self.all_live_of_task(task);
+        let its = |run: &Work| more.named.is_none_or(|named| run.system.as_deref() == Some(named));
+        if let Some(run) = live.iter().find(|run| its(run) && self.takes_words(run)) {
+            let since = now_ms();
+            let said = self.add(origin, text, Some(&run.id), false).await?;
+            let went = self.touched_since(&device, since).and_then(|id| self.works().get(&id));
+            let work = went.unwrap_or_else(|| run.clone());
+            return Ok(Handed { began: work.id != run.id, work, said, away: false });
+        }
+        let last = live.into_iter().next().or_else(|| self.works().in_task(task).pop()).ok_or(Refusal::NoThing)?;
+        // The maker of a thing makes its next version: not the face's own choice of an agent (`work_start`).
+        let made_here = matches!(last.kind.as_str(), APP | FOLDER) && last.target.is_some() && last.ended();
+        if made_here && more.named.is_none() && more.why != Why::Face {
+            let since = now_ms();
+            let said = self.add(origin, text, Some(&last.id), false).await?;
+            let went = self.touched_since(&device, since).and_then(|id| self.works().get(&id));
+            return Ok(Handed { work: went.unwrap_or(last), said, away: false, began: true });
+        }
+        if last.kind == SYSTEM && last.ended() && self.work_folder(&last).is_some() {
+            return self.go_on_in_folder(&origin, last, text, more.named).await;
+        }
+        let asked = super::works::Asked { continues: Some(last.id.clone()), ..more.asked };
+        self.give(origin, text, More { asked, ..more })
+    }
+
+    /// «Передать агенту» under a quick answer of a task's talk (docs/plans/task-threads.md, section 4): the words it
+    /// answered go to the task's agent. The person's correction, so «Чутьё» learns from it: their `pick`, by a tap.
+    /// `line`: the answer's line, or the phrase's. The words for the person, and the run they went to.
+    pub async fn give_answered(&self, origin: Origin, task: &str, line: i64) -> Result<(String, String), Refusal> {
+        let chat = self.chat().ok_or(Refusal::NoThing)?;
+        let asked = chat.phrase_of(task, line).ok_or(Refusal::NoText)?;
+        let origin = origin.in_thread(Some(asked.thread.clone())).in_task(Some(task.to_string()));
+        let more = More { said: Some(chat.said_with(&asked)), ..More::by(Why::Tap) };
+        let handed = self.go_on_in(origin.clone(), task, &asked.text, more).await?;
+        let pick = match handed.began {
+            true => Pick::new_task(TAP, None).began(&handed.work.id),
+            false => Pick::work(TAP, &handed.work.id),
+        };
+        self.picked(&origin, &asked.text, pick.why("continues"));
+        chat.given_line(&origin, &handed.work, &handed.said, handed.began.then_some(&handed.work));
+        Ok((handed.said, handed.work.id))
+    }
+
+    /// «Сделать задачей» in a message's menu (docs/plans/task-threads.md, section 1): the phrase of a chat's line as a
+    /// new task of its own, with the files and the talk it was said with. The phrase and the quick answer it got become
+    /// the task's first lines; one that is another task's already stays there. The person's correction, as «Передать
+    /// агенту» is. The words for the person, and the task.
+    pub fn task_of_line(&self, origin: Origin, principal: &Principal, line: i64) -> Result<(String, String), Refusal> {
+        let chat = self.chat().ok_or(Refusal::NoThing)?;
+        let asked = chat.phrase_behind(principal, line).ok_or(Refusal::NoText)?;
+        // Said inside a task: it is asked for there, and is a task of its own.
+        let inside = asked.task.clone().filter(|_| asked.side);
+        let origin = origin.in_thread(Some(asked.thread.clone())).in_task(inside);
+        let more = More { said: Some(chat.said_with(&asked)), ..More::by(Why::Tap) };
+        let Handed { work, said, .. } = self.give(origin.clone(), &asked.text, more)?;
+        self.picked(&origin, &asked.text, Pick::new_task(TAP, None).began(&work.id));
+        chat.begins(&asked, &work);
+        chat.given_line(&origin.in_task(None), &work, &said, Some(&work));
+        Ok((said, work.id))
+    }
+
+    /// «Поручить задачу» on the page «Задачи» (section 10): a new task in these words, in the chat chosen there
+    /// (`origin.thread`), by the agent chosen or by the one the home's tasks go to. Its words stand in that chat, as
+    /// said there; what the chat's talk was about is not before the person's eyes, so its agent is not told of it.
+    pub fn new_task(
+        &self,
+        origin: Origin,
+        text: &str,
+        named: Option<&str>,
+        files: &[super::attach::AttachedFile],
+    ) -> Result<(String, String), Refusal> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(Refusal::NoText);
+        }
+        let chat = self.chat().ok_or(Refusal::NoThing)?;
+        let with = files.iter().map(|file| super::attach::ChatFile::of(file, now_ms())).collect();
+        let said = Some(SaidWith { files: with, before: None });
+        let Handed { work, said, .. } = self.give(origin.clone(), text, More { named, said, ..More::by(Why::Tap) })?;
+        self.picked(&origin, text, Pick::new_task(TAP, None).began(&work.id));
+        if !files.is_empty() {
+            self.attached(&origin.device, files);
+        }
+        let card = (!files.is_empty()).then(|| super::attach::card(files));
+        chat.task_given(&origin, &work, text, card, &said);
+        Ok((said, work.id))
+    }
+
+    /// «Поручить задачу» with a work folder chosen: the task goes to a coding agent, who does it in its own copy of
+    /// that folder. Its words stand in the chat as those of any other task given there.
+    pub fn new_task_in_folder(&self, origin: Origin, ask: FolderAsk) -> Result<(String, Work), Refusal> {
+        let chat = self.chat().ok_or(Refusal::NoThing)?;
+        let text = ask.task.trim().to_string();
+        let (said, work) = self.start_folder(origin.clone(), ask)?;
+        self.picked(&origin, &text, Pick::new_task(TAP, None).began(&work.id));
+        chat.task_given(&origin, &work, &text, None, &said);
+        Ok((said, work))
+    }
+
+    /// An ended run of a coding agent goes on in its work folder: the words are added to it, and its next run begins
+    /// with the brief that carries them (handoff.rs) — by the agent named, else by its own, else by the first that
+    /// takes briefs now.
+    async fn go_on_in_folder(
+        &self,
+        origin: &Origin,
+        last: Work,
+        text: &str,
+        named: Option<&str>,
+    ) -> Result<Handed, Refusal> {
+        if let Some(refused) = self.hand_refused(origin, &last) {
+            return Err(Refusal::Said(refused));
+        }
+        let takers = self.takers_of(&last);
+        let own = takers.iter().find(|taker| last.system.as_deref() == Some(taker.id.as_str()));
+        let to = named.map(str::to_string).or_else(|| own.or(takers.first()).map(|taker| taker.id.clone()));
+        let note = super::works::note_of(text, origin.clone(), now_ms());
+        self.works().update(&last.id, |work| work.notes.push(note));
+        let said = self.hand(origin.clone(), &last.id, to.as_deref(), false).await?;
+        let next = self.works().in_task(&last.task).pop().filter(|next| next.id != last.id);
+        // Titled by its own words, as any next run (the hand check of 09.12, finding 19).
+        let next = next.and_then(|next| {
+            self.works().update(&next.id, |next| {
+                next.title = super::folder::title_of(text);
+                next.said = Some(text.to_string());
+            })
+        });
+        let began = next.is_some();
+        Ok(Handed { work: next.unwrap_or(last), said, away: false, began })
     }
 
     /// «Чутьё»'s `to` (stage 5): the phrase goes on with an agent's work the device's picture shows — going, or ended
@@ -328,7 +489,7 @@ impl TalkLayer {
     /// old task. The phrase said and the work it went to; None: `to` names no such work, the phrase is a new task.
     pub async fn go_on_with(&self, origin: Origin, text: &str, to: &str) -> Option<Result<(String, String), Refusal>> {
         let device = origin.device.clone();
-        let Found::One(work) = self.find(&device, Some(to)) else { return None };
+        let Found::One(work) = self.find(&origin, Some(to)) else { return None };
         let lately = work.ended_at.is_some_and(|ended| now_ms().saturating_sub(ended) < super::recent::SAID_MS);
         // A work that takes no words (a session its system only watches) is not where the phrase goes on: it is a new
         // task, as if that work were not there (N44).
@@ -346,6 +507,28 @@ impl TalkLayer {
             Ok(said) => Ok((said, self.touched_since(&device, since).unwrap_or(work.id))),
             Err(refusal) => Err(refusal),
         })
+    }
+}
+
+/// What came with the words of a task (`give`, `go_on_in`).
+pub struct More<'a> {
+    /// The run's name, when a model gave one.
+    pub title: Option<&'a str>,
+    /// The agent the phrase names, by its id.
+    pub named: Option<&'a str>,
+    pub why: Why,
+    /// «Чутьё»'s question it came of (the journal's `about`).
+    pub about: Option<String>,
+    /// The face's fields.
+    pub asked: super::works::Asked,
+    /// What the words were said with, when they are not the device's own just now.
+    pub said: Option<SaidWith>,
+}
+
+impl More<'_> {
+    /// Nothing came with the words but who decided.
+    pub fn by(why: Why) -> Self {
+        More { title: None, named: None, why, about: None, asked: Default::default(), said: None }
     }
 }
 

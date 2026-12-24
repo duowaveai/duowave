@@ -15,6 +15,7 @@
 //!
 //! Removing a file of the household's, a person's or a project's puts it in the bin for a week.
 
+pub mod document;
 pub mod drives;
 pub mod find;
 pub mod path;
@@ -146,6 +147,9 @@ fn previews_of(places: &Places) -> PathBuf {
     places.files.parent().map(|data| data.join("folder-previews")).unwrap_or_else(|| PathBuf::from("folder-previews"))
 }
 
+/// A project's title by its folder's name.
+pub type ProjectTitle = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
 /// The folders' provider.
 pub struct Files {
     places: Places,
@@ -162,6 +166,8 @@ pub struct Files {
     cloud_model: OnceLock<Arc<dyn Fn() -> bool + Send + Sync>>,
     /// The Турбо whose folders are the home's too, by name (docs/plans/turbo-devices.md, «Папки Турбо»).
     turbo: OnceLock<Arc<dyn Fn() -> Option<String> + Send + Sync>>,
+    /// A project's title by its folder's name, which is for the disk (`talk::folder_names`).
+    projects: OnceLock<ProjectTitle>,
     /// The folders' walks for «найди».
     finder: find::Finder,
     /// The one engine that shows and plays (gateway/media): the keys to one file each — for the station's player, the
@@ -183,6 +189,7 @@ impl Files {
             own_voice: OnceLock::new(),
             cloud_model: OnceLock::new(),
             turbo: OnceLock::new(),
+            projects: OnceLock::new(),
             finder: find::Finder::default(),
             media,
         }
@@ -291,6 +298,16 @@ impl Files {
         self.folders.get().cloned()
     }
 
+    /// How a project's title is found by its folder's name.
+    pub fn set_project_titles(&self, titles: ProjectTitle) {
+        let _ = self.projects.set(titles);
+    }
+
+    /// A project's folder for people: the project's title; the folder's name where no project has it any more.
+    pub fn project_title(&self, folder: &str) -> String {
+        self.projects.get().and_then(|titles| titles(folder)).unwrap_or_else(|| folder.to_string())
+    }
+
     /// The drives' watcher, where something may be attached.
     pub fn set_drives(&self, drives: Arc<Drives>) {
         let _ = self.drives.set(drives);
@@ -348,7 +365,11 @@ impl Files {
         Ok(())
     }
 
+    /// The folder's news to whoever listens to it: never of a person's part of an app's folder, whose names are theirs.
     fn tell(&self, letter: &Letter, folder: &Address, event: &str, file: &Address) {
+        if self.places.spot(file).is_some_and(|spot| person_of(&spot).is_some()) {
+            return;
+        }
         if let Some(bus) = self.bus() {
             bus.tell(letter.trail.clone(), folder.clone(), event, json!({ "file": file.to_string() }));
         }
@@ -381,7 +402,7 @@ impl Files {
             ["home", name] => places::label(name).unwrap_or_else(|| name.to_string()),
             ["home", _, item] => item.to_string(),
             ["person", id] => crate::tr!(plugins::personal_id, id = id),
-            ["project", id] => crate::tr!(plugins::project_id, id = id),
+            ["project", name] => crate::tr!(plugins::project_id, id = self.project_title(name)),
             [WORKS, id] => crate::tr!(plugins::work_id, id = id),
             _ => folder.to_string(),
         }
@@ -488,9 +509,33 @@ impl Files {
         Ok(())
     }
 
+    /// `people/<id>` in an app's own folder is that person's alone (plugins/person.rs): a letter there goes in their
+    /// own chain or in the app's own. Anyone else is told there is no such folder, its names neither.
+    fn theirs(&self, spot: &Spot, letter: &Letter) -> Result<(), BusError> {
+        let refused = match person_of(spot) {
+            Some(person) => !sees_as(person, spot, letter),
+            // The app's whole folder copied out would take everybody's part of it along.
+            None => {
+                let whole = spot.kind == Kind::App && spot.rest.is_empty() && letter.handle == "copy";
+                whole && spot.root.join(crate::plugins::person::PEOPLE).exists() && !sees_as("", spot, letter)
+            }
+        };
+        if refused {
+            return Err(BusError::NotFound(letter.to.to_string()));
+        }
+        Ok(())
+    }
+
     fn act(&self, letter: &Letter) -> Result<Value, BusError> {
         let spot = self.places.spot(&letter.to).ok_or_else(|| self.unknown(&letter.to))?;
         self.word(&spot, letter)?;
+        self.theirs(&spot, letter)?;
+        // A move and a copy put into another folder: into another person's neither.
+        if let Some(to) = letter.input.get("to").and_then(Value::as_str).and_then(|to| Address::parse(to).ok()) {
+            if let Some(target) = self.places.spot(&to) {
+                self.theirs(&target, letter)?;
+            }
+        }
         // A change in a folder: its walk for «найди» is made again.
         if matches!(letter.handle.as_str(), "write" | "remove" | "move" | "mkdir" | "copy") {
             self.finder.forget(&spot.root);
@@ -570,6 +615,8 @@ impl Files {
                     .into_iter()
                     .filter_map(|hit| {
                         let address = letter.to.join(&hit.path).ok()?;
+                        // Found below an app's folder, in a person's own part of it: theirs to find.
+                        self.theirs(&self.places.spot(&address)?, letter).ok()?;
                         let kind = kind_of(&hit.name, hit.folder);
                         Some(json!({ "address": address, "name": hit.name, "folder": hit.folder, "kind": kind, "score": hit.score }))
                     })
@@ -926,6 +973,29 @@ impl Provider for Files {
     }
 }
 
+/// Whose part of an app's own folder a place is (`people/<id>/…`, plugins/person.rs); none for the rest of it and for
+/// every other folder.
+fn person_of(spot: &Spot) -> Option<&str> {
+    (spot.kind == Kind::App).then(|| crate::plugins::person::whose(spot.rest.iter().map(String::as_str))).flatten()
+}
+
+/// Whether a letter's chain may see a person's part of an app's own folder: the chain is that person's, or the app's on
+/// its own. Another app in the chain sees none of it, whoever opened that one and whatever folders it was given.
+/// `person` empty is the list of the people who have something there: the app's alone.
+fn sees_as(person: &str, spot: &Spot, letter: &Letter) -> bool {
+    use crate::core::identity::PrincipalKind;
+    let owners = |app: &String| spot.owner.as_ref().is_some_and(|owner| owner == &Address::app(app));
+    if !letter.trail.chain.iter().all(owners) {
+        return false;
+    }
+    match &*letter.trail.root {
+        crate::bus::trail::Root::App(id) => owners(id),
+        crate::bus::trail::Root::Principal(principal) => {
+            principal.kind == PrincipalKind::User && !person.is_empty() && principal.id == person
+        }
+    }
+}
+
 /// What a folder can do, on the ladder (a Турбо's flash drive at the centre too: `home::turbo_devices::files`).
 pub fn handles_of(spot: &Spot) -> Vec<Handle> {
     let mut handles = vec![
@@ -1030,6 +1100,68 @@ mod tests {
             run(&files, "files/home/Music/x.mp3", "write", json!({"text": "x"})).await,
             Err(BusError::Denied(_))
         ));
+    }
+
+    /// `people/<id>` in an app's own folder (plugins/person.rs): the app on its own and that very person are given it.
+    /// Another person, the admin, the voice of the house and a key are told there is nothing, whatever the verb; so is
+    /// another app, even opened by that person.
+    #[tokio::test]
+    async fn a_persons_part_of_an_apps_folder_is_for_them_and_the_app() {
+        use crate::bus::Trail;
+        use crate::core::identity::principal::{household_principal, user_principal};
+        use crate::core::identity::{Principal, PrincipalKind, Role};
+        let (files, _dir) = made(false);
+        let letter_of = "files/app/paint/people/anna-id/letter.txt";
+        run(&files, letter_of, "write", json!({"text": "ключ под ковриком"})).await.unwrap();
+        run(&files, "files/app/paint/common.txt", "write", json!({"text": "ключ от краски"})).await.unwrap();
+        let by = |trail: &Trail, to: &str, handle: &str, input: Value| {
+            files.call(Letter { trail: trail.clone(), ..letter(to, handle, input) })
+        };
+        let anna = user_principal("anna-id", "Анна", Role::Member, None);
+        let read = json!({"as": "text"});
+        for hers in [Trail::principal(&anna), Trail::principal(&anna).entering("paint").unwrap(), Trail::app("paint")] {
+            let text = by(&hers, letter_of, "read", read.clone()).await.unwrap();
+            assert_eq!(text["text"], "ключ под ковриком");
+        }
+        let people = by(&Trail::app("paint"), "files/app/paint/people", "list", json!({})).await.unwrap();
+        assert_eq!(people["items"][0]["name"], "anna-id", "the app itself knows for whom it keeps something");
+
+        let key = Principal { kind: PrincipalKind::ApiKey, ..anna.clone() };
+        let others = [
+            ("another person", Trail::principal(&user_principal("boris-id", "Борис", Role::Admin, None))),
+            ("the voice of the house", Trail::principal(&household_principal(Role::Member, None))),
+            ("her key", Trail::principal(&key)),
+            ("another app she opened", Trail::principal(&anna).entering("other").unwrap()),
+            ("the app opened from another app", Trail::app("other").entering("paint").unwrap()),
+        ];
+        let documents = json!({"to": "files/home/Documents/mine.txt"});
+        for (who, trail) in &others {
+            for (to, handle, input) in [
+                (letter_of, "read", read.clone()),
+                ("files/app/paint/People/anna-id/letter.txt", "read", read.clone()),
+                ("files/app/paint/people/anna-id", "list", json!({})),
+                ("files/app/paint/people", "list", json!({})),
+                (letter_of, "copy", documents.clone()),
+                (letter_of, "move", documents.clone()),
+                (letter_of, "remove", json!({})),
+                (letter_of, "write", json!({"text": "чужое"})),
+                ("files/app/paint/common.txt", "copy", json!({"to": "files/app/paint/people/anna-id/x.txt"})),
+                ("files/app/paint", "copy", json!({"to": "files/home/Documents/all"})),
+            ] {
+                let answer = by(trail, to, handle, input).await;
+                assert!(matches!(answer, Err(BusError::NotFound(_))), "{who}: {handle} {to}: {answer:?}");
+            }
+            // A search of the app's folder brings its common files alone.
+            let found = by(trail, "files/app/paint", "find", json!({"query": "letter"})).await.unwrap();
+            assert_eq!(found["items"], json!([]), "{who}");
+            let found = by(trail, "files/app/paint", "find", json!({"query": "common"})).await.unwrap();
+            assert_eq!(found["items"][0]["name"], "common.txt", "{who}");
+        }
+        let hers = by(&Trail::principal(&anna), "files/app/paint", "find", json!({"query": "letter"})).await.unwrap();
+        assert_eq!(hers["items"][0]["address"], letter_of);
+        assert!(!files.places.home.join("Documents/mine.txt").exists());
+        assert!(!files.places.home.join("Documents/all").exists());
+        assert_eq!(run(&files, letter_of, "read", read).await.unwrap()["text"], "ключ под ковриком", "as it was");
     }
 
     #[tokio::test]

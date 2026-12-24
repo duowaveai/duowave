@@ -3,11 +3,7 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/catalog';
 
 const ur: PartialTranslation<typeof ru> = {
-    listenTitle: 'سنیں',
     needsTitle: 'کیا چاہیے',
-    licenseTitle: 'لائسنس',
-    authorTitle: 'مصنف',
-    authorPage: 'مصنف کا صفحہ',
     authorUnknown: 'نام نہیں بتایا',
     kindCharacter: 'کردار',
     kindPlugin: 'DuoWave میں',
@@ -28,15 +24,7 @@ const ur: PartialTranslation<typeof ru> = {
     pillUnverified: 'تصدیق نہیں',
     pillNeedsModel: 'ماڈل درکار',
     pillNeedsModelSize: (size: string) => `ماڈل درکار · ${size}`,
-    needVoiceModel: (title: string) => `${title} کی آواز کا ماڈل`,
-    needFile: (title: string) => `${title} فائل`,
-    needLine: (what: string, size: string | null, optional: boolean) =>
-        `اسے چاہیے ہوگا: ${what}${size ? ` — ڈسک پر تقریباً ${size}` : ''}${optional ? '؛ اس کے بغیر متبادل آواز بولتی ہے' : ''}۔`,
-    installedNote: 'انسٹال ہوگیا۔',
-    installedOnNote: 'انسٹال اور آن ہوگیا۔',
-    installedRightsLaterNote: 'انسٹال ہوگیا۔ ایپ پہلی بار چلنے پر اپنے حقوق مانگتی ہے، اور آپ کا جواب گھر میں دینا ہوگا۔',
     switchedOnNote: 'آن ہوگیا۔',
-    updatedNote: 'اپڈیٹ ہوگیا۔',
     removedNote: 'ہٹا دیا گیا۔',
     removeCharacterWhat: 'کردار اپنی آوازوں سمیت ہٹ جائے گا۔',
     removeWhat: 'اس کی فائلیں اور ترتیبات ہٹ جائیں گی۔',
@@ -47,8 +35,6 @@ const ur: PartialTranslation<typeof ru> = {
     install: 'انسٹال کریں',
     phraseLabel: (title: string, n: number) => `${title}، جملہ ${n}`,
     phrase: (n: number) => `جملہ ${n}`,
-    builtByComputer: (node: boolean, signed: boolean) =>
-        `کمپیوٹر بناتا ہے: اس کا اپنا پروگرام${node ? ' Node پر' : ''} صارف کے حقوق کے ساتھ کمپیوٹر پر چلتا ہے${signed ? ' — کوڈ DuoWave نے جانچ کر دستخط کیا ہے' : ''}۔`,
     onlyCharacterEditor: 'کردار صرف وہ انسٹال کر سکتا ہے جسے شخصیت بدلنے کی اجازت ہو۔',
     onlyAdmin: 'ایسی ایپیں صرف ایڈمن انسٹال کر سکتا ہے۔',
     statusAbsent: 'اس ہب میں ابھی کوئی کیٹلاگ نہیں: انسٹالڈ چیزیں دکھائی جا رہی ہیں۔',
@@ -81,25 +67,12 @@ const ur: PartialTranslation<typeof ru> = {
     noCatalogTitle: 'کیٹلاگ لوڈ نہ کریں',
     noCatalogNote: 'کیٹلاگ کی درخواست سے ہمارے سائٹ کو ہب کا پتہ معلوم ہوتا ہے۔ اسے بند کریں تو ہب اسے لینے نہیں جائے گا۔',
     openCharacter: 'کردار کھولیں',
-    pairTitle: (name: string) => `«${name}» بھی انسٹال کریں؟`,
     installTitle: (name: string) => `«${name}» انسٹال کریں؟`,
-    installRights: (list: string) => `حقوق: ${list}۔ «انسٹال کریں» کا مطلب ان پر آپ کا «ہاں» بھی ہے: بعد میں نہیں پوچھے گا۔`,
-    pairCost: (sizeMb: number | null, memoryMb: number | null, station: boolean) =>
-        [sizeMb ? `تقریباً ${sizeMb} MB اسٹوریج` : null, memoryMb ? `${station ? 'اسپیکر کی ' : ''}RAM میں ${memoryMb} MB تک` : null]
-            .filter(Boolean)
-            .join(' اور ')
-            .replace(/^./, (first) => `${first} لیگا`)
-            .concat(sizeMb || memoryMb ? '۔' : ''),
-    pairOk: 'انسٹال کریں',
     pairLater: 'ابھی نہیں',
-    pairCannot: (name: string, reason: string) => `«${name}» ابھی انسٹال نہیں ہو سکتا: ${reason}`,
     pairRemoveTitle: (name: string) => `«${name}» بھی ہٹائیں؟`,
     pairRemoveText: 'یہ ہٹائی گئی چیز کے ساتھ جوڑی میں تھا۔ اسے کیٹلاگ سے واپس لایا جا سکتا ہے۔',
-    pairHead: 'جوڑی میں',
     pairOn: 'انسٹالڈ',
     pairOff: 'بند ہے',
-    pairAsleep: 'سو رہا ہے: RAM کم ہے — خود جاگ جائے گا',
-    pairMissing: 'انسٹال نہیں',
 };
 
 export default ur;

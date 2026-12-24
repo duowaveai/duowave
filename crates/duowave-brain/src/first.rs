@@ -12,6 +12,13 @@
 //!   the device's picture shows — going, or ended lately —, which the phrase goes on with: its words go to that work
 //!   (added, or a follow-up), never a new work with the old task. An answer without `to` is a new task. Where the
 //!   words went is the course's `pick`.
+//! - **Inside a task** (docs/plans/task-threads.md, section 4): the phrase was said in the talk of a task the person
+//!   has open. The question carries that task (`inside`), the result the person points at (`about`), and the talk's
+//!   lines; an agent's name and `agent` give its next run (`TalkLayer::go_on_in`). A new task begins only for a
+//!   separate one asked for in words: the model copies those words out of the phrase, and they are looked for there
+//!   (`asks_apart`). A small model whose check had no such phrases, or did not pass them, is not asked there.
+//! - **On a regular task's page** (section 10 there) nothing is asked: its time and its words are the clock's, which the
+//!   face sets, and the task itself is done when its time comes.
 //! - **Rights.** Who may not give tasks to agents gets `self` or `think` only.
 //! - **The background.** The inbox's Picker asks the same question for a batch that names nobody, with 10 s.
 //! - **Tuned from the record** (stage 7 of docs/plans/agent-first-decisions.md): with «Чутьё учится» on, the bar of
@@ -51,6 +58,10 @@ const KEPT_MS: u64 = 120_000;
 const LINES: usize = 3;
 /// The characters of a line it reads.
 const LINE_CHARS: usize = 200;
+/// The context's key of the task the phrase was said in.
+pub const INSIDE: &str = "inside";
+/// The question's field with the result the phrase points at, and the place in it (section 9).
+pub const ABOUT: &str = "about";
 
 /// A phrase or a batch to decide on.
 #[derive(Debug, Clone)]
@@ -150,7 +161,7 @@ impl AgentFirst {
             self.settle(&device);
             return;
         }
-        if task.text.trim().is_empty() {
+        if task.text.trim().is_empty() || task.origin.timed.is_some() {
             self.settle(&device);
             return;
         }
@@ -258,7 +269,11 @@ impl AgentFirst {
                     return Verdict::Free;
                 }
                 self.write_words(&question);
-                let verdict = self.hand(talk, origin.clone(), &task.text, None, named.as_deref(), Why::Named, &id);
+                let given = Given { title: None, named: named.as_deref(), why: Why::Named, id: &id };
+                if let Some(inside) = origin.task.as_deref() {
+                    return self.go_on(talk, &origin, inside, &task.text, given, None).await;
+                }
+                let verdict = self.hand(talk, origin.clone(), &task.text, given);
                 return picked_new(talk, &origin, &task.text, verdict, address::Pick::new_task("rules", None));
             }
         }
@@ -292,8 +307,23 @@ impl AgentFirst {
                 return Verdict::Free;
             }
             Some("agent") if may && sure >= agent_sure(talk) => {
+                let title = title_of(&answer);
+                let given = Given { title: title.as_deref(), named: None, why: Why::Sense, id: &id };
+                let to = address_in(&answer, &origin, &task.text);
+                // Said inside a task: more work is that task's, unless a separate one is asked for or another task's
+                // work is named.
+                let own = |to: &str| talk.task_labelled(to).is_some_and(|its| origin.task.as_ref() == Some(&its));
+                if let Some(inside) = origin.task.as_deref() {
+                    if match &to {
+                        To::Unsaid => true,
+                        To::New => false,
+                        To::Work(to) => own(to),
+                    } {
+                        return self.go_on(talk, &origin, inside, &task.text, given, Some(sure)).await;
+                    }
+                }
                 // `to` a work the phrase goes on with: its words go there, not to a new work with the old task.
-                if let Some(to) = address_of(&answer) {
+                if let To::Work(to) = to {
                     match talk.go_on_with(origin.clone(), &task.text, &to).await {
                         Some(Ok((said, work))) => {
                             if let Some(journal) = &journal {
@@ -318,8 +348,7 @@ impl AgentFirst {
                         }
                     }
                 }
-                let title = title_of(&answer);
-                let verdict = self.hand(talk, origin.clone(), &task.text, title.as_deref(), None, Why::Sense, &id);
+                let verdict = self.hand(talk, origin.clone(), &task.text, given);
                 return picked_new(talk, &origin, &task.text, verdict, address::Pick::new_task("sense", Some(sure)));
             }
             // `self` and `think`: the face's, and its picture says so, with the home's corrections «Чутьё» read — the
@@ -356,18 +385,49 @@ impl AgentFirst {
         verdict
     }
 
-    /// The hand-over, and the journal's `acted`. Refused (no rights, no agent): the face answers.
-    #[allow(clippy::too_many_arguments)]
-    fn hand(
+    /// More work on the task the phrase was said in: the words go to its run or begin its next one
+    /// (`TalkLayer::go_on_in`). Refused: the face answers. `sure`: «Чутьё»'s, none for an agent named.
+    async fn go_on(
         &self,
         talk: &TalkLayer,
-        origin: Origin,
+        origin: &Origin,
+        task: &str,
         text: &str,
-        title: Option<&str>,
-        named: Option<&str>,
-        why: Why,
-        id: &str,
+        given: Given<'_>,
+        sure: Option<f32>,
     ) -> Verdict {
+        let Given { title, named, why, id } = given;
+        let acted = |what: &str| {
+            if let Some(journal) = self.sense.journal() {
+                journal.acted(Kind::Agent, id, what);
+            }
+        };
+        let more = address::More { title, named, about: Some(id.to_string()), ..address::More::by(why) };
+        match talk.go_on_in(origin.clone(), task, text, more).await {
+            Ok(handed) => {
+                acted(if handed.away { "handed_away" } else { "continued" });
+                let by = if why == Why::Named { "rules" } else { "sense" };
+                let pick = match handed.began {
+                    true => address::Pick::new_task(by, sure).began(&handed.work.id),
+                    false => match sure {
+                        Some(sure) => address::Pick::work(by, &handed.work.id).sure(sure),
+                        None => address::Pick::work(by, &handed.work.id),
+                    },
+                };
+                talk.picked(origin, text, pick.why("continues"));
+                Verdict::Handed { work: handed.work.id, said: handed.said }
+            }
+            Err(refusal) => {
+                tracing::info!(target: "first", "more work on the task {task} was refused: {refusal:?}; the face answers");
+                acted("refused");
+                Verdict::Free
+            }
+        }
+    }
+
+    /// The hand-over, and the journal's `acted`. Refused (no rights, no agent): the face answers.
+    fn hand(&self, talk: &TalkLayer, origin: Origin, text: &str, given: Given<'_>) -> Verdict {
+        let Given { title, named, why, id } = given;
         let acted = |what: &str| {
             if let Some(journal) = self.sense.journal() {
                 journal.acted(Kind::Agent, id, what);
@@ -405,9 +465,14 @@ impl AgentFirst {
     /// began, what the device cannot do — in place of the titles of the agent's works.
     fn context(&self, talk: &TalkLayer, task: &Task, thread: Option<&str>) -> Value {
         let mut lines = Vec::new();
-        if let (Some(chat), Some(thread)) = (talk.chat(), thread) {
-            let mut said = chat.lines(&[thread.to_string()], None, LINES).unwrap_or_default();
-            said.sort_by_key(|line| line.at);
+        let inside = task.origin.task.as_deref();
+        if let Some(chat) = talk.chat() {
+            let mut said = match (inside, thread) {
+                (Some(inside), _) => chat.lines_of_task(inside, None, LINES).unwrap_or_default(),
+                (None, Some(thread)) => chat.lines(&[thread.to_string()], None, LINES).unwrap_or_default(),
+                (None, None) => Vec::new(),
+            };
+            said.sort_by_key(|line| (line.at, line.id));
             lines = said
                 .iter()
                 .rev()
@@ -422,13 +487,20 @@ impl AgentFirst {
             .systems()
             .and_then(|executor| executor.home_agent().agent)
             .map(|agent| json!({ "title": agent.title, "computer": agent.computer }));
-        let recent = talk.recent(&task.origin.device, crate::talk::recent::Reader::Sense);
+        let reader = crate::talk::recent::Reader::Sense;
+        let recent = talk.recent_in(&talk.talk_of(&task.origin), &task.origin.device, reader);
         let mut context = json!({
             "lines": lines,
             "device": if task.speaker { "a speaker without a screen" } else { "a computer with the panel" },
             "agent": agent,
             "recent": recent,
         });
+        if let Some(inside) = inside.and_then(|inside| talk.inside(inside)) {
+            context[INSIDE] = inside;
+        }
+        if let Some(thing) = task.origin.about.as_ref().and_then(|about| about.words.as_deref()) {
+            context[ABOUT] = json!(thing);
+        }
         // Said over the answer and cut it (stage 5): it answers nothing said before it.
         if task.live && talk.asked.mark_of(&task.origin.device, &task.text).cut {
             context["cut"] = json!(true);
@@ -481,11 +553,50 @@ fn thinking() -> Pick {
     Pick::Executor { id: THINKING.to_string(), how: None }
 }
 
-/// `to` of «Чутьё»'s `agent` (stage 5): the work the phrase goes on with, by its label; none — or `new` — a new task.
-fn address_of(answer: &Answer) -> Option<String> {
-    let to = answer.detail.as_ref()?.get("to")?.as_str()?;
-    let to = to.trim().trim_matches(['[', ']', '«', '»']).trim();
-    (!to.is_empty() && !to.eq_ignore_ascii_case("new")).then(|| to.to_string())
+/// Where «Чутьё»'s `agent` sends the phrase (stage 5).
+enum To {
+    /// No `to`: a new task in the chat, this same task inside one.
+    Unsaid,
+    /// `new`: a new task, a separate one.
+    New,
+    /// The work the phrase goes on with, by its label.
+    Work(String),
+}
+
+/// The same for a phrase said inside a task: a new one only with the words that ask for it.
+fn address_in(answer: &Answer, origin: &Origin, text: &str) -> To {
+    match address_of(answer) {
+        to if origin.task.is_none() => to,
+        _ if asks_apart(answer, text) => To::New,
+        To::New => To::Unsaid,
+        to => to,
+    }
+}
+
+/// Whether a phrase said inside a task asks for a separate one (docs/plans/task-threads.md, section 4): the words that
+/// ask for it, copied by the model (`apart`), stand in the phrase. Words that are not there ask for nothing.
+pub fn asks_apart(answer: &Answer, text: &str) -> bool {
+    let copied = answer.detail.as_ref().and_then(|detail| detail.get("apart")).and_then(Value::as_str);
+    let copied = copied.map(crate::memory::text::normalize).filter(|copied| !copied.is_empty());
+    copied.is_some_and(|copied| crate::memory::text::normalize(text).contains(&copied))
+}
+
+fn address_of(answer: &Answer) -> To {
+    let to = answer.detail.as_ref().and_then(|detail| detail.get("to")).and_then(Value::as_str).unwrap_or_default();
+    match to.trim().trim_matches(['[', ']', '«', '»']).trim() {
+        "" => To::Unsaid,
+        to if to.eq_ignore_ascii_case("new") => To::New,
+        to => To::Work(to.to_string()),
+    }
+}
+
+/// A task given to an agent: how, and the journal's id of the answer it came of.
+#[derive(Clone, Copy)]
+struct Given<'a> {
+    title: Option<&'a str>,
+    named: Option<&'a str>,
+    why: Why,
+    id: &'a str,
 }
 
 /// `title` of «Чутьё»'s `agent` for a new task: the work's name, the model's own words in the person's language (the
@@ -614,7 +725,8 @@ pub fn check_when_new(
     use crate::dialog::sense_models::SenseModels;
     let models = SenseModels::of(settings);
     let Some(small) = models.small.as_ref() else { return };
-    if small.check.as_ref().is_some_and(|check| check.of(small)) {
+    // A check of before the phrases said inside a task says nothing of them: it is made anew, once.
+    if small.check.as_ref().is_some_and(|check| check.of(small) && check.inside.is_some()) {
         return;
     }
     let (dialog, settings) = (dialog.clone(), settings.clone());

@@ -1,18 +1,43 @@
-/* «Папки» (screens/folders.tsx): домашняя папка DuoWave. Только токены темы; янтарь — то, что уходит из дома. */
+/* «Папки» (screens/folders.tsx) and the tile «Подключено…» (screens/folder-offers.tsx). Only the theme's tokens. */
 
-.folders-page {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
+.k-folders { width: 100%; max-width: 760px; margin: 0 auto; }
+.k-fd-who { font-size: 13px; color: var(--k-sub); }
+.k-fd-back { max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-fd-path { overflow-wrap: anywhere; user-select: text; }
+
+.k-fd-trail { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; color: var(--k-sub); }
+.k-fd-trail button { max-width: 28ch; min-height: 32px; padding: 0 6px; border: 0; border-radius: 8px; background: none; color: var(--k-sub); font: inherit; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.k-fd-trail button:hover { background: var(--k-hover); color: var(--k-text); }
+.k-fd-trail button[aria-current] { color: var(--k-text); font-weight: 500; }
+.k-fd-count { margin: 0 4px; }
+
+.k-fd-grid { list-style: none; margin: 0 -8px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 8px; }
+.k-fd-item { width: 100%; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; padding: 8px 8px 10px; border: 0; border-radius: 14px; background: none; color: var(--k-text); font: inherit; text-align: start; cursor: pointer; }
+.k-fd-item:hover { background: var(--k-hover); }
+.k-fd-item:active { background: var(--k-chip); }
+:is(.k-fd-item, .k-fd-trail button):focus-visible { outline: 2px solid var(--k-ink); outline-offset: 1px; }
+.k-fd-face { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 4 / 3; margin-bottom: 8px; border-radius: 10px; background: var(--k-chip); color: var(--k-sub); overflow: hidden; }
+.k-fd-face > img { width: 100%; height: 100%; object-fit: cover; }
+/* A sheet of paper with its kind on it, as the chat draws a file (kit/file-thumb.tsx). */
+.k-fd-sheet { display: flex; align-items: flex-end; justify-content: center; width: 46px; height: 58px; box-sizing: border-box; padding-bottom: 8px; border: 1px solid var(--k-line); border-radius: 8px; background: var(--k-surface); }
+.k-fd-sheet > b { font-size: 11px; line-height: 14px; font-weight: 600; color: var(--k-sub); }
+.k-fd-sheet > svg { margin: auto; }
+.k-fd-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; line-height: 18px; font-weight: 500; overflow: hidden; overflow-wrap: anywhere; }
+.k-fd-sub { min-height: 16px; font-size: 12px; line-height: 16px; color: var(--k-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-fd-play, .k-fd-length { position: absolute; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; background: rgb(0 0 0 / 0.58); color: #fff; pointer-events: none; }
+.k-fd-play { top: 50%; left: 50%; width: 28px; height: 28px; transform: translate(-50%, -50%); }
+.k-fd-length { right: 6px; bottom: 6px; padding: 1px 6px; font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.k-fd-said { margin: 0 4px; }
+.k-fd-said:empty { display: none; }
+.k-fd-more { align-self: flex-start; }
+
+@media (max-width: 480px) {
+    .k-fd-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 .folders-icon {
     display: inline-flex;
     color: var(--pill-own-fg, currentColor);
-}
-
-.folders-amber {
-    color: var(--pill-yandex-fg);
 }
 
 .link-button {
@@ -26,95 +51,6 @@
     cursor: pointer;
 }
 
-.folders-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
-    gap: 10px;
-    margin-bottom: 8px;
-}
-
-.folders-item {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    padding: 8px;
-    border: 0;
-    border-radius: 14px;
-    background: var(--pill-off-bg);
-    color: inherit;
-    font: inherit;
-    cursor: pointer;
-    min-width: 0;
-}
-
-.folders-item:disabled {
-    cursor: default;
-}
-
-.folders-thumb,
-.folders-kind {
-    width: 96px;
-    height: 72px;
-    border-radius: 10px;
-    object-fit: cover;
-}
-
-.folders-kind {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 12px;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--pill-off-fg);
-}
-
-/* Плитка фото, видео, звука: кадр и длительность поверх (media/viewer.tsx открывает их). */
-.folders-tile {
-    position: relative;
-    display: block;
-    width: 96px;
-}
-
-.folders-play,
-.folders-length {
-    position: absolute;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 999px;
-    background: rgb(0 0 0 / 0.58);
-    color: #fff;
-    pointer-events: none;
-}
-
-.folders-play {
-    top: 50%;
-    left: 50%;
-    width: 28px;
-    height: 28px;
-    transform: translate(-50%, -50%);
-}
-
-.folders-length {
-    right: 6px;
-    bottom: 6px;
-    padding: 1px 6px;
-    font-size: 11px;
-    line-height: 16px;
-    font-variant-numeric: tabular-nums;
-}
-
-.folders-name {
-    font-size: 12.5px;
-    line-height: 16px;
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
 .folder-offer {
     display: flex;
     flex-wrap: wrap;
@@ -125,15 +61,4 @@
 .folder-offer-text {
     flex: 1;
     min-width: 200px;
-}
-
-@media (max-width: 480px) {
-    .folders-grid {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-    .folders-tile,
-    .folders-thumb,
-    .folders-kind {
-        width: 100%;
-    }
 }

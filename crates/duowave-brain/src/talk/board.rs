@@ -5,21 +5,26 @@
 //!
 //! - **A row of a project** is a thread of kind `project`. Its current work is the first of: one that asks, one that
 //!   goes, one in the queue, one paused, the last one ended (§3).
-//! - **A row of a task** is a work with no project thread, of any kind but a tool's call, and not a work begun outside
-//!   DuoWave nobody watches. It stays while it waits in the queue, goes, asks or is paused, and after its end until the
-//!   end of the next day.
+//! - **A row of a task** is its works with no project thread, of any kind but a tool's call, and not a work begun outside
+//!   DuoWave nobody watches: one row for the task, however many runs it had (docs/plans/task-threads.md, section 1),
+//!   and its current work is chosen as a project's. It stays while it waits in the queue, goes, asks or is paused, and
+//!   after its end until the end of the next day.
 //! - **The order never follows the state:** projects as the chat's list has them (by their last line), then tasks by
 //!   their start. A row never moves because its work changed its state.
 //! - **Seeing a row:** a project as its thread is seen; a task by who began it, or an admin; a task with no person (a
 //!   station's voice, a timer) by anyone who may use the talk.
 
+use std::collections::HashMap;
+
 use serde::Serialize;
 
+use super::folder::FOLDER_EXECUTOR;
 use super::layer::TalkLayer;
+use super::system::DUOWAVE;
 use super::threads::{Thread, ThreadKind};
 use super::works::{Work, WorkState, TOOL};
 
-/// A task's row id: `w-` and the work's id. A project's is its thread's.
+/// A task's row id: `w-` and the task's, its first work's id. A project's is its thread's.
 pub const TASK: &str = "w-";
 
 /// The kind of a row.
@@ -61,6 +66,9 @@ pub struct Leader {
     pub title: String,
     /// The system's id, for its mark (`claude-code`, `duowave`); a person's initial for a person.
     pub mark: String,
+    /// Where one of the home's agents stands (`ListedAgent::kind`): a screen names the home's own in its own language.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<&'static str>,
 }
 
 /// One row of the board.
@@ -130,14 +138,15 @@ pub fn works_of_thread(layer: &TalkLayer, thread: &str) -> Vec<Work> {
 }
 
 /// The work that stands for a row: one that asks, one that goes, one in the queue, one paused, the last one ended.
-pub fn current<'a>(works: &'a [Work], asking: &[String]) -> Option<&'a Work> {
-    works
-        .iter()
-        .find(|work| asking.contains(&work.id))
-        .or_else(|| works.iter().find(|work| work.going()))
-        .or_else(|| works.iter().find(|work| work.state.queued()))
-        .or_else(|| works.iter().find(|work| work.state == WorkState::Paused))
-        .or_else(|| works.iter().max_by_key(|work| (work.ended_at.unwrap_or(work.updated_at), work.started_at)))
+pub fn current<'a>(works: impl IntoIterator<Item = &'a Work> + Clone, asking: &[String]) -> Option<&'a Work> {
+    let first = |wanted: fn(&Work) -> bool| works.clone().into_iter().find(|work| wanted(work));
+    let asks = works.clone().into_iter().find(|work| asking.contains(&work.id));
+    asks.or_else(|| first(Work::going))
+        .or_else(|| first(|work| work.state.queued()))
+        .or_else(|| first(|work| work.state == WorkState::Paused))
+        .or_else(|| {
+            works.clone().into_iter().max_by_key(|work| (work.ended_at.unwrap_or(work.updated_at), work.started_at))
+        })
 }
 
 /// Under way: it goes, waits in the queue, asks or is paused.
@@ -174,7 +183,7 @@ fn end_of_next_day(at: u64) -> u64 {
 /// A work that is a task of the board: no project thread, not a tool's call, not a work begun outside that nobody
 /// watches; under way, ended no earlier than the day before, or with its own timer on (`watched`, §9).
 pub fn is_task(work: &Work, projects: &[String], asking: &[String], watched: &[String], now: u64) -> bool {
-    if work.kind == TOOL || (work.outside && !work.watched) {
+    if work.kind == TOOL || work.quiet() {
         return false;
     }
     if work.origin.thread.as_deref().is_some_and(|thread| projects.iter().any(|project| project == thread)) {
@@ -210,7 +219,7 @@ pub fn leader_of(layer: &TalkLayer, id: &str, people: &dyn Fn(&str) -> Option<St
         "person" => {
             let title = people(key)?;
             let mark = title.chars().next().map(|letter| letter.to_uppercase().collect()).unwrap_or_default();
-            Some(Leader { id: id.to_string(), kind: "person", title, mark })
+            Some(Leader { id: id.to_string(), kind: "person", title, mark, place: None })
         }
         "agent" | "system" => {
             let title = layer.systems().map(|systems| systems.title_of(key)).unwrap_or_else(|| key.to_string());
@@ -219,23 +228,26 @@ pub fn leader_of(layer: &TalkLayer, id: &str, people: &dyn Fn(&str) -> Option<St
                 kind: if kind == "agent" { "agent" } else { "system" },
                 title,
                 mark: key.to_string(),
+                place: layer.agent_at_home(key).map(|agent| agent.kind),
             })
         }
         _ => None,
     }
 }
 
-/// The leader of a work: its system (an agent or a work system), else the executor's own.
+/// The leader of a work: its system (an agent or a work system); of a work our own system does in a folder, the coding
+/// agent at it, else our system; else the executor's own.
 pub fn leader_of_work(layer: &TalkLayer, work: &Work) -> Leader {
+    if work.system.is_none() && work.executor == FOLDER_EXECUTOR {
+        let at_it = || layer.folders()?.port()?.agent_of(work.target.as_deref()?);
+        let (mark, title) = at_it().unwrap_or_else(|| (DUOWAVE.into(), "DuoWave".into()));
+        return Leader { id: format!("system:{mark}"), kind: "system", title, mark, place: None };
+    }
     let system = work.system.clone().unwrap_or_else(|| work.executor.clone());
     let title = layer.systems().map(|systems| systems.title_of(&system)).unwrap_or_else(|| system.clone());
-    let agent = layer.systems().is_some_and(|systems| systems.listed_agents().iter().any(|agent| agent.id == system));
-    Leader {
-        id: format!("{}:{system}", if agent { "agent" } else { "system" }),
-        kind: if agent { "agent" } else { "system" },
-        title,
-        mark: system,
-    }
+    let agent = layer.agent_at_home(&system);
+    let kind = if agent.is_some() { "agent" } else { "system" };
+    Leader { id: format!("{kind}:{system}"), kind, title, mark: system, place: agent.map(|agent| agent.kind) }
 }
 
 /// The rows a person sees: their projects and the home's, then their tasks; archived projects last, marked.
@@ -264,10 +276,14 @@ pub fn rows(
         .collect();
     rows.sort_by_key(|row| (row.archived, std::cmp::Reverse(row.at)));
     let watched = layer.watched_tasks();
-    let mut tasks: Vec<Row> = all
-        .iter()
-        .filter(|work| is_task(work, &project_ids, &asking, &watched, now) && sees_task(work, reader))
-        .map(|work| task_row(layer, reader, work, &asking))
+    let mut runs: HashMap<&str, Vec<Work>> = HashMap::new();
+    for work in all.iter().filter(|work| work.kind != TOOL && sees_task(work, reader)) {
+        runs.entry(&work.task).or_default().push(work.clone());
+    }
+    let mut tasks: Vec<Row> = runs
+        .into_values()
+        .filter(|runs| runs.iter().any(|work| is_task(work, &project_ids, &asking, &watched, now)))
+        .filter_map(|runs| Some(task_row(layer, reader, current(&runs, &asking)?, &asking)))
         .collect();
     tasks.sort_by_key(|row| std::cmp::Reverse(row.at));
     rows.extend(tasks);
@@ -321,15 +337,15 @@ pub fn project_row(
     }
 }
 
-/// A task's row.
+/// The row of a task by its current work.
 pub fn task_row(layer: &TalkLayer, reader: &Reader, work: &Work, asking: &[String]) -> Row {
     let plan = work.plan.as_ref();
     let state = state_of(Some(work), asking);
     let may_answer = state == RowState::Asking && (reader.admin || sees_task(work, reader));
     Row {
-        id: format!("{TASK}{}", work.id),
+        id: format!("{TASK}{}", work.task),
         kind: RowKind::Task,
-        title: work.title.clone(),
+        title: layer.works.name_of_task(work),
         sub: plan.and_then(|plan| plan.sub.clone()),
         state,
         done: plan.map(|plan| plan.done),
@@ -378,9 +394,18 @@ pub fn rhythm_of(layer: &TalkLayer, thread: &Thread) -> Option<String> {
     layer.thread_rhythm(&thread.id)
 }
 
-/// A task's row id to the work's id.
+/// The work a task's row id names; none: it is a project's.
 pub fn task_work(row: &str) -> Option<&str> {
     row.strip_prefix(TASK).filter(|id| !id.is_empty())
+}
+
+/// The work a row's id stands for: a task's id for its current work, a later run's for that run.
+pub fn work_of_row(layer: &TalkLayer, id: &str, asking: &[String]) -> Option<Work> {
+    let work = layer.works.get(id)?;
+    if work.task != work.id {
+        return Some(work);
+    }
+    current(&layer.works.in_task(&work.task), asking).cloned()
 }
 
 impl TalkLayer {
@@ -395,6 +420,16 @@ impl TalkLayer {
             return None;
         }
         thread.folder_name()
+    }
+
+    /// The folder a work's task has for itself in the home folder's `Agent`; none — it is in a project, whose folder it
+    /// writes to.
+    pub(super) fn own_folder_of(&self, work: &Work) -> Option<String> {
+        if self.project_of(work).is_some() {
+            return None;
+        }
+        let name = super::folder_names::of_task(&self.works.name_of_task(work), &work.task);
+        super::threads::folder_of_task(self.works.db()?, &work.task, &name).ok()
     }
 }
 

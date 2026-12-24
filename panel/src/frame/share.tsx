@@ -9,11 +9,12 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { PublisherCard, api, can, problemOf, uploadAppRecording, uploadFolderRecording } from '../api';
 import { tr } from '../i18n';
-import { rightWords as busRightWords } from '../bus/rights';
-import { rightWords } from '../plugins/rights';
+import { rightLines, rightWords } from '../bus/rights';
 import { mcpTitlesFor } from '../bus/mcp-titles';
+import { inPhoneApp } from '../phone-app';
 import { Recorder, recordingSupport } from '../recorder';
 import { Button, Chip, Note } from '../kit/parts';
+import { downloadFile } from '../ui/give-file';
 import { Sheet, WinRow, WinSection } from '../ui/sheet';
 import { mediaUrl } from './media';
 import '../kit/areas/windows.css';
@@ -85,7 +86,8 @@ export async function rightsOfApp(app: string): Promise<AppRights & { title: str
             const [level, to] = [right.slice(0, at), right.slice(at + 1)];
             const link = links.links.find((entry) => entry.from === `app/${app}` && entry.to === to);
             const allowed = !!link && LEVELS.indexOf(link.level) >= LEVELS.indexOf(level);
-            return { right, to, level, words: rightWords(right), allowed, out: busRightWords(right).out };
+            const words = rightWords(right);
+            return { right, to, level, words: words.title, allowed, out: words.out };
         });
     return { asked, pending: asked.filter((right) => !right.allowed).length, title: own?.title ?? app };
 }
@@ -274,14 +276,8 @@ function ShareSheet({ pending, close }: { pending: PendingShare; close: (result:
     };
     const download = async (): Promise<void> => {
         if (!file) return;
-        const url = URL.createObjectURL(file);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = file.name;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        if (inPhoneApp()) return setProblem(tr.common.appSavesNothing);
+        downloadFile(file);
         await note('download');
         setSaid(tr.share.downloaded);
     };
@@ -375,9 +371,12 @@ function ShareSheet({ pending, close }: { pending: PendingShare; close: (result:
                             {tr.share.saveToVideos}
                         </Button>
                     )}
-                    <Button disabled={!file && !preparing} busy={preparing} onClick={() => void download()}>
-                        {tr.share.download}
-                    </Button>
+                    {/* The phone's app downloads nothing: its file goes by the system's menu, the dark button below. */}
+                    {!(inPhoneApp() && menuReady) && (
+                        <Button disabled={!file && !preparing} busy={preparing} onClick={() => void download()}>
+                            {tr.share.download}
+                        </Button>
+                    )}
                 </div>
             )}
             {senders.length > 0 && (
@@ -503,9 +502,9 @@ function RightsSheet({ pending, close }: { pending: PendingRights; close: (allow
             }
         >
             <WinSection group>
-                {pending.rights.map((right) => (
-                    <WinRow key={right.right} title={right.words}>
-                        {right.out && <Chip tone="warn">{tr.share.leavesHouseShort}</Chip>}
+                {rightLines(pending.rights.map((right) => right.right)).map((line) => (
+                    <WinRow key={line.raw.join(' ')} icon={<line.icon size={18} />} title={line.title} sub={line.note}>
+                        {line.out && <Chip tone="warn">{tr.share.leavesHouseShort}</Chip>}
                     </WinRow>
                 ))}
             </WinSection>

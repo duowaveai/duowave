@@ -121,10 +121,13 @@ pub enum PackageKind {
     /// A set (docs/plans/connections.md, §4): skills for the home's agents, the apps it installs and the services it
     /// works with. Text only: the agents read its skills, its apps install as packages of their own.
     Set,
+    /// The texts of an app that come out apart from it (content.rs): stories, rules, words. Data: the app whose
+    /// manifest names it reads them, the host never runs anything of it, and it is no app of its own to people.
+    Content,
 }
 
 impl PackageKind {
-    pub const ALL: [PackageKind; 9] = [
+    pub const ALL: [PackageKind; 10] = [
         PackageKind::Plugin,
         PackageKind::App,
         PackageKind::Character,
@@ -134,6 +137,7 @@ impl PackageKind {
         PackageKind::Skill,
         PackageKind::Connection,
         PackageKind::Set,
+        PackageKind::Content,
     ];
 
     pub fn parse(text: &str) -> Option<PackageKind> {
@@ -151,11 +155,12 @@ impl PackageKind {
             PackageKind::Skill => "skill",
             PackageKind::Connection => "connection",
             PackageKind::Set => "set",
+            PackageKind::Content => "content",
         }
     }
 
     /// Data, nothing of it runs in the host: a character, a theme, an agent's card, the recipes, a skill, a connection
-    /// card, a set.
+    /// card, a set, an app's texts.
     pub fn is_data(self) -> bool {
         matches!(
             self,
@@ -166,6 +171,7 @@ impl PackageKind {
                 | PackageKind::Skill
                 | PackageKind::Connection
                 | PackageKind::Set
+                | PackageKind::Content
         )
     }
 
@@ -181,6 +187,7 @@ impl PackageKind {
             PackageKind::Skill => Some(crate::tr!(plugins::skill_is_not)),
             PackageKind::Connection => Some(crate::tr!(plugins::connection_is_not_app)),
             PackageKind::Set => Some(crate::tr!(plugins::set_is_not)),
+            PackageKind::Content => Some(crate::tr!(plugins::content_is_not)),
         }
     }
 }
@@ -574,6 +581,43 @@ fn companions(root: &Map<String, Value>, id: &str, problems: &mut Vec<String>) -
     }
     out
 }
+
+/// The texts of an app that come out apart from it (`content`; content.rs): the package they are in, and the versions
+/// the app can read. The range's major number is the layout: texts laid out anew are a new major, and an app that does
+/// not know it stays with the ones it knows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContentNeed {
+    pub id: String,
+    pub version: semver::VersionReq,
+}
+
+/// `content`: `{ "id": "p-…", "version": "^1" }`, an app's alone — its program reads the folder; never itself.
+fn content_need(
+    root: &Map<String, Value>,
+    kind: PackageKind,
+    id: &str,
+    problems: &mut Vec<String>,
+) -> Option<ContentNeed> {
+    let given = match root.get("content") {
+        None | Some(Value::Null) => return None,
+        Some(given) => given,
+    };
+    if kind != PackageKind::App {
+        problems.push(crate::tr!(plugins::content_only_app));
+        return None;
+    }
+    let field = |key: &str| given.get(key).and_then(Value::as_str).map(str::trim).unwrap_or_default();
+    let (other, version) = (field("id"), field("version"));
+    let version = (!version.is_empty()).then(|| semver::VersionReq::parse(version).ok()).flatten();
+    match version {
+        Some(version) if valid_id(other) && other != id => Some(ContentNeed { id: other.to_string(), version }),
+        _ => {
+            problems.push(crate::tr!(plugins::content_id_and_version));
+            None
+        }
+    }
+}
+
 /// How recognition may write one word, at most.
 const MAX_HEARD: usize = 12;
 
@@ -654,10 +698,15 @@ pub struct Manifest {
     /// and when the gateway starts, never unloaded for idling or to make room. A receiver (AirPlay) that a phone finds
     /// by itself is no use started at the first call.
     pub resident: bool,
+    /// `"personal": true` (docs/plans/duogram-page.md, part 1): it keeps something of each person's own — their
+    /// account, their messages. The hub tells such an app, and no other, who called it (`request.person`, person.rs).
+    pub personal: bool,
     /// `companions`: packages that go with this one — a character and its word that wakes the station, later its voice
     /// apart. Each names the other; installing one offers the other, and its card shows it (docs/plugins/AUTHORING.md,
     /// «Пакеты-пара»).
     pub companions: Vec<Companion>,
+    /// `content` (an app only): the package its texts come in, updated apart from it (content.rs).
+    pub content: Option<ContentNeed>,
     pub budget: Budget,
     pub permissions: Vec<Permission>,
     pub settings: Vec<SettingSpec>,
@@ -669,6 +718,9 @@ pub struct Manifest {
     /// that still waits for its setting is switched off when a connection of the same kind comes up, and the hub's
     /// hint names both ways (docs/plans/connections.md, «Apps and connections of one kind»).
     pub covers: Vec<String>,
+    /// `connects`: the services of «Подключения» (their ids there: `telegram`) the app signs in to with the person's own
+    /// account. The service's window offers the app beside the hub's own way (docs/plans/duogram-page.md).
+    pub connects: Vec<String>,
     /// `languages` (docs/plans/i18n.md): the languages it speaks, the first the one its own texts are in. Not given —
     /// `["ru"]`, the household's first language.
     pub languages: Vec<String>,
@@ -1054,6 +1106,8 @@ pub struct LocaleTexts {
     pub schedules: std::collections::BTreeMap<String, String>,
     /// By card id (`contributes.panel.cards`): its title.
     pub cards: std::collections::BTreeMap<String, String>,
+    /// Its short name for the panel's dock (`contributes.panel.menu.short`).
+    pub short: Option<String>,
     /// By character id (`contributes.characters`): its title, description and tones' words, as the package gives
     /// them (`{title, description, tones: {<tone id>: {title, options: [labels]}}}`); the characters read them.
     pub characters: std::collections::BTreeMap<String, Value>,
@@ -1154,6 +1208,23 @@ impl Manifest {
     pub fn window(&self) -> Option<WindowSpec> {
         let panel = self.contributes.panel.as_ref()?;
         window_of(panel, &mut Vec::new())
+    }
+
+    /// It has a page of its own in the panel (`contributes.panel.sections`) and lets it stand in the menu.
+    pub fn has_page(&self) -> bool {
+        let panel = self.contributes.panel.as_ref();
+        let sections = panel.and_then(|panel| panel.get("sections")).and_then(Value::as_array);
+        sections.is_some_and(|sections| !sections.is_empty()) && !self.menu_in(&[]).never
+    }
+
+    /// What it says of its place in the panel's menu, its short name in the language of `preferences`. A language with a
+    /// title of its own and no short name has none: the short name of another language would not be this title's.
+    pub fn menu_in(&self, preferences: &[String]) -> MenuSpec {
+        let mut menu = self.contributes.panel.as_ref().map(|panel| menu_of(panel, &mut Vec::new())).unwrap_or_default();
+        if let Some(texts) = self.texts(preferences) {
+            menu.short = texts.short.clone().or(menu.short.filter(|_| texts.title.is_none()));
+        }
+        menu
     }
 
     /// Its cards (`contributes.panel.cards`) with their titles in the language of `preferences`.
@@ -1617,7 +1688,16 @@ pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
             false
         }
     };
+    let personal = match root.get("personal") {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => false,
+        Some(Value::Bool(true)) if matches!(kind, PackageKind::App | PackageKind::Plugin) => true,
+        Some(_) => {
+            problems.push(crate::tr!(plugins::personal_true_or));
+            false
+        }
+    };
     let companions = companions(root, &id, &mut problems);
+    let content = content_need(root, kind, &id, &mut problems);
     let covers = match root.get("covers") {
         None => Vec::new(),
         Some(Value::Array(list))
@@ -1632,6 +1712,16 @@ pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
         Some(_) => {
             problems
                 .push(crate::tr!(plugins::covers_up_to, kinds = crate::mcp::mcp_cards::CATEGORIES[..13].join(", ")));
+            Vec::new()
+        }
+    };
+    let connects = match root.get("connects") {
+        None => Vec::new(),
+        Some(Value::Array(list)) if list.len() <= 4 && list.iter().all(|id| id.as_str().is_some_and(valid_id)) => {
+            list.iter().filter_map(Value::as_str).map(str::to_string).collect()
+        }
+        Some(_) => {
+            problems.push(crate::tr!(plugins::connects_up_to));
             Vec::new()
         }
     };
@@ -1760,6 +1850,14 @@ pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
     {
         problems.push(crate::tr!(plugins::set_and_connection));
     }
+    // An app's texts are read by that app: no rights, no settings, nothing on the desk or for the voice.
+    if kind == PackageKind::Content
+        && (!permissions.is_empty()
+            || !settings.is_empty()
+            || root.get("contributes").is_some_and(|given| given.as_object().is_none_or(|given| !given.is_empty())))
+    {
+        problems.push(crate::tr!(plugins::content_has_no));
+    }
     let agent = (kind == PackageKind::Agent).then(|| agent_card(root, &mut problems)).flatten();
     if !problems.is_empty() {
         return Err(ManifestError { problems });
@@ -1782,13 +1880,16 @@ pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
         runs,
         prefer_home,
         resident,
+        personal,
         companions,
+        content,
         budget,
         permissions,
         settings,
         contributes,
         data_version,
         covers,
+        connects,
         languages,
         locales,
     })
@@ -1935,6 +2036,14 @@ fn languages(
                     }
                 }
                 None => problems.push(crate::tr!(plugins::at_cards_object, at = at)),
+            }
+        }
+        if let Some(given) = texts.get("menu") {
+            match given.as_object() {
+                Some(given) if given.keys().all(|key| key == "short") => {
+                    out.short = given.get("short").and_then(|short| short_name(short, &format!("{at}.menu"), problems));
+                }
+                _ => problems.push(crate::tr!(plugins::at_menu_object, at = at)),
             }
         }
         if let Some(given) = texts.get("characters") {
@@ -2382,6 +2491,73 @@ fn window_of(panel: &Value, problems: &mut Vec<String>) -> Option<WindowSpec> {
     (problems.len() == before).then_some(WindowSpec { icon, screen, tile, prefers_border })
 }
 
+/// The longest short name (`contributes.panel.menu.short`): a cell of the panel's dock is so wide.
+const MAX_SHORT: usize = 12;
+
+/// What an app says of its place in the panel's menu (`contributes.panel.menu`, docs/plans/app-places.md): the list at
+/// the left and the dock at the bottom. An app that says nothing stands there all the same, by its page.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MenuSpec {
+    /// `menu: false`: its page is never offered for the menu.
+    pub never: bool,
+    /// Its short name for the dock, in its own language (`locales.<code>.menu.short` in the others).
+    pub short: Option<String>,
+    /// Its page takes the whole place between the top bar and the dock and scrolls by itself.
+    pub fill: bool,
+    /// It asks for a cell of the dock at its install.
+    pub dock: bool,
+    /// The tab of its page that holds its settings.
+    pub settings: Option<String>,
+}
+
+/// A short name for the dock: a word or two of at most `MAX_SHORT` characters. A longer one is told, not cut: half a
+/// name in the dock is worse than none.
+fn short_name(value: &Value, at: &str, problems: &mut Vec<String>) -> Option<String> {
+    let name = value.as_str().map(str::trim).filter(|name| !name.is_empty() && name.chars().count() <= MAX_SHORT);
+    if name.is_none() {
+        problems.push(crate::tr!(plugins::at_menu_short, at = at, MAX_SHORT = MAX_SHORT));
+    }
+    name.map(str::to_string)
+}
+
+/// `contributes.panel.menu` read, its problems told; none said reads as `{}`.
+fn menu_of(panel: &Value, problems: &mut Vec<String>) -> MenuSpec {
+    let fields = match panel.get("menu") {
+        None | Some(Value::Bool(true)) => return MenuSpec::default(),
+        Some(Value::Bool(false)) => return MenuSpec { never: true, ..MenuSpec::default() },
+        Some(Value::Object(fields)) => fields,
+        Some(_) => {
+            problems.push(crate::tr!(plugins::contributes_panel_menu));
+            return MenuSpec::default();
+        }
+    };
+    let mut menu = MenuSpec::default();
+    for (key, value) in fields {
+        match key.as_str() {
+            "short" => menu.short = short_name(value, "contributes.panel.menu", problems),
+            "fill" | "dock" => match value.as_bool() {
+                Some(on) if key == "fill" => menu.fill = on,
+                Some(on) => menu.dock = on,
+                None => problems.push(crate::tr!(plugins::at_key_true, at = "contributes.panel.menu", key = key)),
+            },
+            "settings" => {
+                // It stands in the address of the panel: `#/<page>/<tab>`.
+                menu.settings = value.as_str().filter(|tab| tab_name(tab)).map(str::to_string);
+                if menu.settings.is_none() {
+                    problems.push(crate::tr!(plugins::contributes_panel_menu_settings));
+                }
+            }
+            other => problems.push(crate::tr!(plugins::contributes_panel_menu_there, other = other)),
+        }
+    }
+    menu
+}
+
+/// The name of a tab of an app's page, as it stands in the panel's address.
+fn tab_name(tab: &str) -> bool {
+    !tab.is_empty() && tab.len() <= 40 && tab.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
 fn list<'a>(contributes: &'a Map<String, Value>, key: &str, problems: &mut Vec<String>) -> &'a [Value] {
     match contributes.get(key) {
         None => &[],
@@ -2407,6 +2583,7 @@ fn contributes(value: Option<&Value>, permissions: &[Permission], problems: &mut
     };
     if let Some(panel) = &out.panel {
         window_of(panel, problems);
+        menu_of(panel, problems);
     }
 
     let intents = list(contributes, "intents", problems);
@@ -2717,6 +2894,74 @@ mod tests {
 
     fn problems(manifest: Value) -> Vec<String> {
         check(&manifest).unwrap_err().problems
+    }
+
+    /// What an app says of its place in the menu (docs/plans/app-places.md): nothing said, `true` and `{}` are the same;
+    /// `false` is the only «no»; a wrong kind, a long short name and an unknown field are told.
+    #[test]
+    fn the_menu_field() {
+        let menu = |menu: Value| with(radio(), "/contributes/panel", json!({ "menu": menu }));
+        let read =
+            |menu: Value| check(&with(radio(), "/contributes/panel", json!({ "menu": menu }))).unwrap().menu_in(&[]);
+        let says_nothing = MenuSpec::default();
+        assert_eq!(check(&radio()).unwrap().menu_in(&[]), says_nothing);
+        assert_eq!((read(json!({})), read(json!(true))), (says_nothing.clone(), says_nothing.clone()));
+        assert_eq!(read(json!(false)), MenuSpec { never: true, ..says_nothing.clone() });
+        assert_eq!(
+            read(json!({ "short": " Покупки ", "fill": true, "dock": true, "settings": "settings" })),
+            MenuSpec {
+                never: false,
+                short: Some("Покупки".into()),
+                fill: true,
+                dock: true,
+                settings: Some("settings".into())
+            }
+        );
+        for wrong in [json!("left"), json!(["dock"]), json!(null), json!(1)] {
+            assert_eq!(
+                problems(menu(wrong)),
+                ["contributes.panel.menu: false или объект {short, fill, dock, settings}"]
+            );
+        }
+        let short = "contributes.panel.menu.short: короткое имя для кнопки внизу, до 12 знаков";
+        for wrong in [json!("Список покупок"), json!(""), json!("  "), json!(7)] {
+            assert_eq!(problems(menu(json!({ "short": wrong }))), [short]);
+        }
+        assert!(check(&menu(json!({ "short": "Двенадцать12" }))).is_ok());
+        assert_eq!(problems(menu(json!({ "fill": "yes" }))), ["contributes.panel.menu.fill: true или false"]);
+        assert_eq!(problems(menu(json!({ "dock": 1 }))), ["contributes.panel.menu.dock: true или false"]);
+        for wrong in [json!("настройки"), json!("a/b"), json!(""), json!("x".repeat(41)), json!(true)] {
+            assert_eq!(
+                problems(menu(json!({ "settings": wrong }))),
+                ["contributes.panel.menu.settings: имя вкладки латиницей, например settings"]
+            );
+        }
+        assert_eq!(
+            problems(menu(json!({ "side": true }))),
+            ["contributes.panel.menu: поля «side» нет. Есть short, fill, dock, settings."]
+        );
+    }
+
+    /// The short name follows the title's language: a translated title without a short name of its own has none.
+    #[test]
+    fn the_short_name_is_of_the_titles_language() {
+        let mut manifest = with(radio(), "/contributes/panel", json!({ "menu": { "short": "Покупки" } }));
+        manifest["languages"] = json!(["ru", "en", "de", "fr"]);
+        manifest["locales"] = json!({
+            "en": { "title": "Shopping list", "menu": { "short": "Shopping" } },
+            "de": { "title": "Gemeinsame Einkaufsliste" },
+            "fr": { "description": "La liste des courses" }
+        });
+        let read = check(&manifest).unwrap();
+        let short = |code: &str| read.menu_in(&[code.to_string()]).short;
+        assert_eq!(short("ru").as_deref(), Some("Покупки"));
+        assert_eq!(short("en").as_deref(), Some("Shopping"));
+        assert_eq!(short("de"), None, "«Покупки» is not the short of a German title");
+        assert_eq!(short("fr").as_deref(), Some("Покупки"), "the title itself is the source's here");
+        manifest["locales"]["en"]["menu"] = json!({ "short": "Shopping list" });
+        assert_eq!(problems(manifest.clone()), ["locales.en.menu.short: короткое имя для кнопки внизу, до 12 знаков"]);
+        manifest["locales"]["en"]["menu"] = json!({ "dock": true });
+        assert_eq!(problems(manifest), ["locales.en.menu: только short"]);
     }
 
     /// An app's HTML window (docs/plans/widgets-apps.md, stage 6): `true`, `{}` and the whole form read; a window
@@ -3198,7 +3443,7 @@ mod tests {
         let unknown = with(character.clone(), "/kind", json!("skin"));
         assert_eq!(
             problems(unknown),
-            ["kind «skin»: такого вида пакетов нет; есть plugin, app, character, theme, agent, recipes, skill, connection, set"]
+            ["kind «skin»: такого вида пакетов нет; есть plugin, app, character, theme, agent, recipes, skill, connection, set, content"]
         );
         let mut talking = character.clone();
         talking["permissions"] = json!([]);
@@ -3231,6 +3476,40 @@ mod tests {
         let mut process = radio();
         process["runtime"] = json!("process");
         assert!(problems(process)[0].starts_with("runtime «process» не подходит"), "a plugin's code is not a program");
+    }
+
+    /// An app that keeps each person's own is told who called it; any other is not (person.rs).
+    #[test]
+    fn an_app_says_it_keeps_each_persons_own() {
+        let mut app = radio();
+        assert!(!check(&app).unwrap().personal, "told nothing unless it says");
+        app["personal"] = json!(true);
+        assert!(check(&app).unwrap().personal);
+        app["personal"] = json!("yes");
+        assert_eq!(problems(app), [crate::tr!(plugins::personal_true_or)]);
+    }
+
+    /// An app that signs in to a service of «Подключения» with the person's own account stands in that service's window.
+    #[test]
+    fn an_app_names_the_services_it_signs_in_to() {
+        let mut app = radio();
+        assert!(check(&app).unwrap().connects.is_empty());
+        app["connects"] = json!(["telegram"]);
+        assert_eq!(check(&app).unwrap().connects, ["telegram"]);
+        for wrong in [json!("telegram"), json!([1]), json!(["../x"]), json!(["one", "two", "three", "four", "five"])] {
+            app["connects"] = wrong;
+            assert_eq!(problems(app.clone()), [crate::tr!(plugins::connects_up_to)]);
+        }
+    }
+
+    /// The line under an answer opens an app's page: there is one, and it may stand in the menu.
+    #[test]
+    fn an_app_has_a_page_unless_it_keeps_it_out_of_the_menu() {
+        let page = |panel: Value| check(&with(radio(), "/contributes/panel", panel)).unwrap().has_page();
+        assert!(!page(json!({})), "a panel part without a page of its own");
+        assert!(!page(json!({ "sections": [] })));
+        assert!(page(json!({ "sections": [{ "id": "radio", "title": "Радио" }] })));
+        assert!(!page(json!({ "sections": [{ "id": "radio", "title": "Радио" }], "menu": false })));
     }
 
     /// The VPN on a Station Mini 2 (test 21.11): 24 MB for everything did not fit 23 free, while only WireGuard and
@@ -3437,6 +3716,54 @@ mod tests {
                 let problems = check(&given).unwrap_err().problems;
                 assert!(problems.iter().any(|problem| problem.contains("это данные")), "{kind} {field}: {problems:?}");
             }
+        }
+    }
+
+    /// An app names the package its texts come in and the versions it can read; the texts themselves are data.
+    #[test]
+    fn an_app_names_the_package_of_its_texts_and_the_texts_are_data() {
+        let app = json!({ "schema": 1, "kind": "app", "runtime": "node", "id": "p-0a1b2c3d4e5f", "version": "1.0.0",
+            "title": "Feed", "api": "^2", "runs": ["pc"], "content": { "id": "p-f5e4d3c2b1a0", "version": "^1.2" } });
+        let need = check(&app).unwrap().content.unwrap();
+        assert_eq!(need.id, "p-f5e4d3c2b1a0");
+        let fits = |version: &str| need.version.matches(&semver::Version::parse(version).unwrap());
+        assert_eq!((fits("1.2.0"), fits("1.9.3"), fits("1.1.9"), fits("2.0.0")), (true, true, false, false));
+        let without = json!({ "schema": 1, "kind": "app", "runtime": "node", "id": "p-0a1b2c3d4e5f",
+            "version": "1.0.0", "title": "Feed", "api": "^2", "runs": ["pc"] });
+        assert_eq!(check(&without).unwrap().content, None);
+        for wrong in [
+            json!("p-f5e4d3c2b1a0"),
+            json!({ "id": "p-f5e4d3c2b1a0" }),
+            json!({ "id": "p-f5e4d3c2b1a0", "version": "newest" }),
+            json!({ "id": "../feed", "version": "^1" }),
+            json!({ "id": "p-0a1b2c3d4e5f", "version": "^1" }),
+        ] {
+            let mut given = app.clone();
+            given["content"] = wrong.clone();
+            assert!(check(&given).is_err(), "{wrong}");
+        }
+        // Only a program can read a folder: a plugin and a theme name none.
+        for kind in ["plugin", "theme"] {
+            let mut given = without.clone();
+            given["kind"] = json!(kind);
+            given["runtime"] = json!("js");
+            given["content"] = json!({ "id": "p-f5e4d3c2b1a0", "version": "^1" });
+            assert!(check(&given).is_err(), "{kind}");
+        }
+
+        let texts = json!({ "schema": 1, "kind": "content", "id": "p-f5e4d3c2b1a0", "version": "1.2.0",
+            "title": "Stories", "api": "^2", "runs": ["pc", "station", "stationServer"] });
+        let manifest = check(&texts).unwrap();
+        assert_eq!((manifest.kind, PackageKind::parse("content")), (PackageKind::Content, Some(PackageKind::Content)));
+        assert!(manifest.kind.is_data() && manifest.kind.not_a_plugin().is_some());
+        for (field, value) in [
+            ("permissions", json!(["net:example.com"])),
+            ("settings", json!([{ "key": "city", "type": "string", "title": "City" }])),
+            ("contributes", json!({ "voice": [{ "id": "hello", "phrases": ["hello"] }] })),
+        ] {
+            let mut given = texts.clone();
+            given[field] = value;
+            assert!(check(&given).is_err(), "{field}");
         }
     }
 

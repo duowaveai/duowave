@@ -14,13 +14,18 @@ body {
     display: flow-root;
 }
 
-/* In a box on the desk's grid (frame/boot.tsx, `applyBox`): the box never grows, what is taller scrolls inside. */
-html.is-boxed,
-html.is-boxed body {
+/* In a box on the desk's grid and on the whole place (frame/boot.tsx, `applyBox`): the frame never grows, what is taller
+   scrolls inside. */
+html:is(.is-boxed, .is-filled),
+html:is(.is-boxed, .is-filled) body {
     height: 100%;
 }
-html.is-boxed body {
+html:is(.is-boxed, .is-filled) body {
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
+}
+/* A page of the whole place may lay itself out by `height: 100%`. */
+html.is-filled #root {
+    height: 100%;
 }

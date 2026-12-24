@@ -252,6 +252,8 @@ pub mod process {
             ("duowave-home/src/updates/install.rs", "current", "the gateway itself again, in the terminal it had"),
             ("duowave-pc/src/platform/terminal.rs", "\"cmd\"", "a terminal the person asked for"),
             ("duowave-pc/src/platform/terminal.rs", "terminal", "Linux only"),
+            ("duowave-pc/src/own_agent/machine_krun.rs", "exe", "Unix only: this program as a machine's worker"),
+            ("duowave-line/src/main.rs", "program", "in the agent's Linux box only"),
         ];
 
         fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
@@ -282,7 +284,10 @@ pub mod process {
             let mut loud = Vec::new();
             for file in files {
                 let name = file.to_string_lossy().replace('\\', "/");
-                if ["tests.rs", "testing.rs", "test_stub.rs"].iter().any(|test| name.ends_with(test)) {
+                if ["tests.rs", "testing.rs", "test_stub.rs", "machine_check.rs"]
+                    .iter()
+                    .any(|test| name.ends_with(test))
+                {
                     continue;
                 }
                 let text = std::fs::read_to_string(&file).unwrap().replace("\r\n", "\n");

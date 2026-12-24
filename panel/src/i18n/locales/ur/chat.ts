@@ -20,6 +20,8 @@ const ur: PartialTranslation<typeof ru> = {
     retry: 'دوبارہ کوشش کریں',
     empty: 'پوری بات چیت یہاں ہوگی: جو آپ اسپیکر یا کمپیوٹر سے کہیں گے، جو یہاں لکھیں گے، اور جوابات۔ کام یہاں کارڈز کی صورت میں آتے ہیں۔',
     emptyTry: 'کہیں یا لکھیں، مثلاً:',
+    /** Under the words of a private answer an app gave (chat/private.ts). */
+    onlyNow: 'نجی: یہ صفحہ کھلا رہنے تک نظر آتا ہے۔ چیٹ میں صرف ایک لائن رہتی ہے۔',
     notKept: 'حافظہ رکا ہوا ہے: بات چیت کے الفاظ ابھی محفوظ نہیں ہوتے، صرف کاموں کے کارڈز رہتے ہیں۔',
     older: 'پہلے والا دکھائیں',
     today: 'آج',
@@ -35,8 +37,8 @@ const ur: PartialTranslation<typeof ru> = {
 
     lineLabel: 'عمومی چیٹ میں لکھیں',
     lineProjectLabel: (title: string) => `پروجیکٹ «${title}» میں لکھیں`,
-    placeholder: 'لکھیں یا کہیں…',
-    projectPlaceholder: 'پروجیکٹ میں لکھیں یا کہیں…',
+    placeholder: (name: string) => `${name} کو لکھیں یا کہیں`,
+    projectPlaceholder: (title: string) => `“${title}” میں پیغام`,
     message: 'پیغام',
     projectMessage: (title: string) => `پروجیکٹ «${title}» کا پیغام`,
     attach: 'فائل شامل کریں',
@@ -90,8 +92,6 @@ const ur: PartialTranslation<typeof ru> = {
     stateStopped: 'روک دیا گیا',
     statePaused: 'روکا ہوا',
     stateUnfinished: 'مکمل نہیں ہوا',
-    ranMinutes: (minutes: number) => (minutes < 1 ? 'ایک منٹ سے کم' : `${minutes} منٹ`),
-    ranHours: (hours: number, minutes: number) => (minutes > 0 ? `${hours} گھنٹے ${minutes} منٹ` : `${hours} گھنٹے`),
     progressLabel: (title: string) => `«${title}» کیسے چل رہا ہے`,
     foldedWorking: 'سپرد کر دیا',
     foldedAsked: 'آپ سے پوچھا',

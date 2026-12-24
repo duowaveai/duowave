@@ -106,6 +106,18 @@ export const KDots = make(
     </>,
     true,
 );
+/** Six dots: what a row is dragged by. */
+export const KGrip = make(
+    <>
+        <circle cx="9" cy="6" r="1.5" />
+        <circle cx="15" cy="6" r="1.5" />
+        <circle cx="9" cy="12" r="1.5" />
+        <circle cx="15" cy="12" r="1.5" />
+        <circle cx="9" cy="18" r="1.5" />
+        <circle cx="15" cy="18" r="1.5" />
+    </>,
+    true,
+);
 export const KCheck = make(<path d="M5 12.5l4.5 4.5L19 7.5" />);
 export const KComputer = make(
     <>
@@ -197,6 +209,32 @@ export const KInfo = make(
     </>,
 );
 export const KWarn = make(<path d="M12 4l9 16H3l9-16zM12 10v4M12 17v.5" />);
+export const KBell = make(<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2.5h-15L6 16zM10 21h4" />);
+export const KMusic = make(
+    <>
+        <path d="M9 18V6l10-2v12" />
+        <circle cx="6.5" cy="18" r="2.5" />
+        <circle cx="16.5" cy="16" r="2.5" />
+    </>,
+);
+/** «Включить», «Выключить». */
+export const KPower = make(<path d="M12 3v8M6.8 6.8a7.5 7.5 0 1 0 10.4 0" />);
+/** An app with a window of its own. */
+export const KWindow = make(
+    <>
+        <rect x="3" y="5" width="18" height="14" rx="2" />
+        <path d="M3 9.5h18" />
+    </>,
+);
+/** A widget on the desk. */
+export const KWidget = make(
+    <>
+        <rect x="4" y="4" width="16" height="16" rx="4" />
+        <path d="M8 14.5l2.5-3 2 2 3.5-4.5" />
+    </>,
+);
+/** Words: a character's text, a set's skills. */
+export const KText = make(<path d="M5 6h14M5 12h14M5 18h9" />);
 export const KGlobe = make(
     <>
         <circle cx="12" cy="12" r="8.5" />
@@ -314,5 +352,36 @@ export const KCommand = make(
     <>
         <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
         <path d="M7.5 10l2.5 2-2.5 2M12.5 15h4" />
+    </>,
+);
+
+// Tasks and what they make (docs/plans/task-threads.md, section 10)
+export const KBulb = make(<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.7 10.7c.6.5.9 1.2.9 2h5.6c0-.8.3-1.5.9-2A6 6 0 0 0 12 3z" />);
+/** «Показать место»: a sight over a page. */
+export const KSpot = make(
+    <>
+        <circle cx="12" cy="12" r="6" />
+        <path d="M12 3v4M12 17v4M3 12h4M17 12h4" />
+    </>,
+);
+export const KSave = make(<path d="M5 5h11l3 3v11H5V5zM8 5v5h7V5M8 19v-5h8v5" />);
+export const KFilter = make(<path d="M4 7h16M7 12h10M10 17h4" />);
+export const KPage = make(
+    <>
+        <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+        <path d="M3.5 9h17M6.8 6.8h.01M9.3 6.8h.01" />
+    </>,
+);
+export const KTable = make(
+    <>
+        <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+        <path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10" />
+    </>,
+);
+export const KPicture = make(
+    <>
+        <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+        <circle cx="9" cy="10" r="1.5" />
+        <path d="M4 17l5-4 3.5 2.5L16 12l4.5 4" />
     </>,
 );

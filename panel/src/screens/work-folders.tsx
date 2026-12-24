@@ -1,9 +1,10 @@
-// «Рабочие папки» (docs/plans/router-and-works.md, «Устройство: пульт», этап 3) — `#/works/folders`, со страницы
-// «Работы» (решение владельца 16.11.2026: папки и работы — в одном месте). Папки на этом компьютере, где агент делает
-// работы: добавить (только папка с git), агент и модель папки, потолок запуска, подготовка, проверки, разрешённые
-// команды; убрать из списка. Агенты (Claude Code и карточки) и системы работ стоят в «Подключениях» (docs/plans/
-// one-interface.md, stage 7; screens/set/connections.tsx): здесь — их чтение для папок и «Новой работы».
+// «Рабочие папки» (docs/plans/router-and-works.md, stage 3), `#/tasks/folders`: the projects of this computer the agent
+// may work in. The page of 24.12 (the owner's word: pleasant, clear, less technical): the found folders are a question
+// with two answers, the ready ones are rows that open a window, and how much to spend is a choice of a few cards. In a
+// folder's window what a person decides stands first; the branch, the commands and the checks are folded «Для
+// разработчика». The agents and the works' systems themselves stand in «Подключения» (screens/set/connections.tsx).
 
+import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 
 import {
@@ -21,11 +22,15 @@ import {
     can,
     problemOf,
 } from '../api';
-import { IconChevronLeft } from '../icons';
 import { tr } from '../i18n';
+import { KBackIcon, KCheck, KChevron, KFolder, KPlus } from '../kit/icons';
+import { Button, ChoiceCard, Choices, Empty, Field, Input, Note, PageHead, Row, RowGroup, Section, Select, SkeletonRows, TextArea, Tile } from '../kit/parts';
 import { usePoll } from '../poll';
 import { usePanel } from '../shell/context';
 import { ask } from '../ui/confirm';
+import { SaveBar, Sheet, WinSection } from '../ui/sheet';
+import '../kit/areas/work-page.css';
+import '../kit/areas/work-folders.css';
 
 /**
  * Агенты шлюза — для папок, «Новой работы» и «Подключений»; null — ещё не прочитаны, `problem` — не прочитать. `on`:
@@ -141,74 +146,6 @@ function setModels(set: ModelSet, harnesses: HarnessView[] | null): string {
 }
 
 /**
- * Наборы моделей (этап 5): набор решает, на какой модели агент делает работу. Набор дома — здесь; папка и фраза
- * («сделай подешевле …») выбирают свой. Свои наборы — через API (`PUT /api/v1/work-sets`).
- */
-function Sets({ harnesses }: { harnesses: HarnessView[] | null }) {
-    const [sets, setSets] = useState<SetsView | null>(null);
-    const [problem, setProblem] = useState<string | null>(null);
-    useEffect(() => {
-        const abort = new AbortController();
-        api.workSets(abort.signal)
-            .then(setSets)
-            .catch((e) => {
-                if (!abort.signal.aborted) setProblem(problemOf(e));
-            });
-        return () => abort.abort();
-    }, []);
-    if (!sets && !problem) return null;
-    const choose = (id: string) => {
-        if (!sets) return;
-        setProblem(null);
-        api.setWorkSets({ default: id || undefined, own: sets.own })
-            .then(setSets)
-            .catch((e) => setProblem(problemOf(e)));
-    };
-    return (
-        <section class="card glass card-list" aria-labelledby="wf-sets-h">
-            <div class="card-head">
-                <h2 id="wf-sets-h" class="t-title-xs m-0">
-                    {tr.router.setsTitle}
-                </h2>
-            </div>
-            <p class="w-cap m-0 wk-under">{tr.router.setsAbout}</p>
-            {problem && (
-                <p class="w-cap m-0 c-dot-offline" role="alert">
-                    {problem}
-                </p>
-            )}
-            {sets && (
-                <>
-                    <label class="flex flex-col gap-4 wk-under">
-                        <span class="w-cap">{tr.router.setsDefault}</span>
-                        <select class="field" value={sets.default ?? ''} onChange={(e) => choose((e.target as HTMLSelectElement).value)}>
-                            <option value="">{tr.router.setNone}</option>
-                            {sets.sets.map((set) => (
-                                <option key={set.id} value={set.id}>
-                                    {setTitle(sets, set.id)}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
-                    <ul class="wk-rows">
-                        {sets.sets.map((set) => (
-                            <li key={set.id} class="wk-row">
-                                <div class="wk-row-main">
-                                    <span class="wk-row-title">
-                                        <b>{setTitle(sets, set.id)}</b>
-                                    </span>
-                                    <span class="wk-meta">{setModels(set, harnesses)}</span>
-                                </div>
-                            </li>
-                        ))}
-                    </ul>
-                </>
-            )}
-        </section>
-    );
-}
-
-/**
  * Системы работ, что начинают работы, кроме нашей, и кому что поручать; null — ещё не прочитаны. Для «Кто делает» у
  * папки и для окон систем в «Подключениях». `on`: false — не читать.
  */
@@ -242,197 +179,381 @@ function folderSystem(setup: WorkSystemsSetup | null, folder: string): string {
     return setup?.folders?.[folder] ?? setup?.default ?? OURS;
 }
 
-export function WorkFoldersPage() {
-    const panel = usePanel();
-    const { folders, problem, reread } = useWorkFolders();
-    const agents = useHarnesses();
-    const systems = useWorkSystems();
-    const lessons = useFolderLessons();
-    const [adding, setAdding] = useState(false);
+/** «~/Projects/site»: a long path by its end, which tells one folder from another. */
+export function shortPath(path: string): string {
+    const home = path.replace(/^(\/Users|\/home|[A-Z]:\\Users)[\\/][^\\/]+/, '~');
+    const parts = home.split(/[\\/]/).filter(Boolean);
+    return home.length > 40 && parts.length > 3 ? `…/${parts.slice(-3).join('/')}` : home;
+}
+
+const folderSign = (
+    <Tile>
+        <KFolder size={18} />
+    </Tile>
+);
+
+/** A part that is folded until it is asked for: what only a developer needs. */
+function Fold({ title, children }: { title: string; children: ComponentChildren }) {
+    const [open, setOpen] = useState(false);
     return (
-        <div class="wk-page">
-            <button type="button" class="deeper-back" onClick={() => panel.go('works', '')}>
-                <IconChevronLeft size={16} />
-                {tr.router.foldersBack}
+        <div class="k-wf-fold">
+            <button type="button" class="k-run-tech-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+                <KChevron size={16} />
+                {title}
             </button>
-            <section class="card glass card-list" aria-labelledby="wf-folders-h">
-                <div class="card-head">
-                    <h2 id="wf-folders-h" class="t-title-xs m-0">
-                        {tr.router.foldersTitle}
-                    </h2>
-                    {!adding && folders && (
-                        <button type="button" class="pill pill-own" onClick={() => setAdding(true)}>
-                            {tr.router.folderAdd}
-                        </button>
-                    )}
-                </div>
-                <p class="w-cap m-0 wk-under">
-                    {tr.router.foldersAbout}{' '}
-                    <button type="button" class="sp-link" onClick={() => panel.go('settings', 'connections')}>
-                        {tr.connectors.agentsMoved}
-                    </button>
-                </p>
-                {problem && (
-                    <p class="w-cap m-0 c-dot-offline" role="alert">
-                        {problem}
-                    </p>
-                )}
-                {adding && (
-                    <FolderForm
-                        harnesses={agents.harnesses}
-                        onCancel={() => setAdding(false)}
-                        onSaved={() => {
-                            setAdding(false);
-                            reread();
-                        }}
-                    />
-                )}
-                {folders && folders.length === 0 && !adding && <p class="w-cap m-0 wk-empty">{tr.router.foldersEmpty}</p>}
-                {folders && folders.length > 0 && (
-                    <ul class="wk-rows">
-                        {folders.map((folder) => (
-                            <FolderRow
-                                key={folder.id}
-                                folder={folder}
-                                harnesses={agents.harnesses}
-                                systems={systems}
-                                lessons={lessons.lessons?.filter((lesson) => lesson.folder === folder.id) ?? null}
-                                onLessons={lessons.reread}
-                                onChanged={reread}
-                            />
-                        ))}
-                    </ul>
-                )}
-            </section>
-            <Sets harnesses={agents.harnesses} />
+            {open && children}
         </div>
     );
 }
 
-function FolderRow({
+export function WorkFoldersPage() {
+    const t = tr.router;
+    const panel = usePanel();
+    const { folders, problem, reread } = useWorkFolders();
+    const { harnesses } = useHarnesses();
+    const systems = useWorkSystems();
+    const lessons = useFolderLessons();
+    const [opened, setOpened] = useState<string | null>(null);
+    const [adding, setAdding] = useState(false);
+    const [wrong, setWrong] = useState<string | null>(null);
+    const confirm = (folder: WorkFolderView, yes: boolean) => {
+        setWrong(null);
+        api.updateWorkFolder(folder.id, { confirm: yes })
+            .then(reread)
+            .catch((e) => setWrong(problemOf(e)));
+    };
+    const found = folders?.filter((folder) => folder.found && !folder.hidden) ?? [];
+    const hidden = folders?.filter((folder) => folder.hidden) ?? [];
+    const ready = folders?.filter((folder) => !folder.found && !folder.hidden) ?? [];
+    const now = folders?.find((folder) => folder.id === opened);
+    /** Who works there, in a word: its system when it is another's, else its agent. */
+    const whoIn = (folder: WorkFolderView): string => {
+        const system = folderSystem(systems.setup, folder.id);
+        return system === OURS ? agentTitle(harnesses, folder.agent) : (systems.systems?.find((one) => one.id === system)?.title ?? system);
+    };
+    return (
+        <div class="k-page k-wf">
+            <button type="button" class="k-work-back" onClick={() => panel.openItem('tasks', '', null)}>
+                <KBackIcon size={16} />
+                {tr.hub.tasks}
+            </button>
+            <PageHead
+                title={t.foldersTitle}
+                lead={t.foldersAbout}
+                end={
+                    folders && (
+                        <Button kind="dark" size="sm" icon={<KPlus size={16} />} onClick={() => setAdding(true)}>
+                            {t.folderAdd}
+                        </Button>
+                    )
+                }
+            />
+            {(problem || wrong) && <Note tone="warn">{problem ?? wrong}</Note>}
+            {!folders && !problem && <SkeletonRows rows={3} icon label={t.reading} />}
+            {found.length > 0 && (
+                <Section title={t.foundTitle}>
+                    <p class="k-field-note">{t.folderFoundAbout}</p>
+                    <RowGroup>
+                        {found.map((folder) => (
+                            <div key={folder.id} class="k-row k-wf-found">
+                                {folderSign}
+                                <span class="k-row-main">
+                                    <span class="k-row-t">{folder.name}</span>
+                                    <span class="k-row-s">{shortPath(folder.path)}</span>
+                                </span>
+                                <span class="k-row-end">
+                                    <Button size="sm" onClick={() => confirm(folder, false)}>
+                                        {t.folderHide}
+                                    </Button>
+                                    <Button size="sm" kind="outline" onClick={() => confirm(folder, true)}>
+                                        {t.folderConfirm}
+                                    </Button>
+                                </span>
+                            </div>
+                        ))}
+                    </RowGroup>
+                </Section>
+            )}
+            {ready.length > 0 && (
+                <Section title={t.readyTitle} group>
+                    {ready.map((folder) => (
+                        <Row key={folder.id} icon={folderSign} title={folder.name} sub={folder.git ? shortPath(folder.path) : t.folderNoGit} value={whoIn(folder)} onClick={() => setOpened(folder.id)} />
+                    ))}
+                </Section>
+            )}
+            {folders && ready.length === 0 && found.length === 0 && <Empty title={t.foldersEmpty} />}
+            <Spending harnesses={harnesses} />
+            {hidden.length > 0 && (
+                <Fold title={t.hiddenTitle}>
+                    <RowGroup>
+                        {hidden.map((folder) => (
+                            <Row
+                                key={folder.id}
+                                icon={folderSign}
+                                title={folder.name}
+                                sub={shortPath(folder.path)}
+                                end={
+                                    <Button size="sm" onClick={() => confirm(folder, true)}>
+                                        {t.folderUnhide}
+                                    </Button>
+                                }
+                            />
+                        ))}
+                    </RowGroup>
+                </Fold>
+            )}
+            <button type="button" class="k-link k-link-button k-small" onClick={() => panel.go('settings', 'connections')}>
+                {tr.connectors.agentsMoved}
+            </button>
+            {(adding || now) && (
+                <FolderWindow
+                    key={now?.id ?? 'new'}
+                    folder={now}
+                    harnesses={harnesses}
+                    systems={systems}
+                    lessons={(now && lessons.lessons?.filter((lesson) => lesson.folder === now.id)) ?? null}
+                    onLessons={lessons.reread}
+                    onChanged={reread}
+                    onClose={() => {
+                        setAdding(false);
+                        setOpened(null);
+                    }}
+                />
+            )}
+        </div>
+    );
+}
+
+/**
+ * «Сколько тратить на работу»: the home's set of models (docs/plans/work-systems.md, stage 5) as a choice of a few
+ * cards; a folder and a phrase («сделай подешевле …») choose their own. Own sets come by the API
+ * (`PUT /api/v1/work-sets`).
+ */
+function Spending({ harnesses }: { harnesses: HarnessView[] | null }) {
+    const t = tr.router;
+    const [sets, setSets] = useState<SetsView | null>(null);
+    const [problem, setProblem] = useState<string | null>(null);
+    useEffect(() => {
+        const abort = new AbortController();
+        api.workSets(abort.signal)
+            .then(setSets)
+            .catch((e) => {
+                if (!abort.signal.aborted) setProblem(problemOf(e));
+            });
+        return () => abort.abort();
+    }, []);
+    if (!sets) return problem ? <Note tone="warn">{problem}</Note> : null;
+    const choose = (id: string) => {
+        setProblem(null);
+        api.setWorkSets({ default: id || undefined, own: sets.own })
+            .then(setSets)
+            .catch((e) => setProblem(problemOf(e)));
+    };
+    const notes: Record<string, string> = { economy: t.setEconomyNote, usual: t.setUsualNote, quality: t.setQualityNote };
+    return (
+        <Section title={t.setsTitle}>
+            <p class="k-field-note">{t.setsAbout}</p>
+            {problem && <Note tone="warn">{problem}</Note>}
+            <Choices label={t.setsTitle}>
+                <ChoiceCard selected={!sets.default} title={setTitle(sets, undefined)} sub={t.setNoneNote} onClick={() => choose('')} />
+                {sets.sets.map((set) => (
+                    <ChoiceCard key={set.id} selected={sets.default === set.id} title={setTitle(sets, set.id)} sub={notes[set.id]} onClick={() => choose(set.id)} />
+                ))}
+            </Choices>
+            <Fold title={t.setsModels}>
+                <RowGroup>
+                    {sets.sets.map((set) => (
+                        <Row key={set.id} compact title={setTitle(sets, set.id)} sub={setModels(set, harnesses)} />
+                    ))}
+                </RowGroup>
+            </Fold>
+        </Section>
+    );
+}
+
+/** A folder's window, and a new folder's: who does its works, how it is called, its lessons; the rest is folded. */
+function FolderWindow({
     folder,
     harnesses,
     systems,
     lessons,
     onLessons,
     onChanged,
+    onClose,
 }: {
-    folder: WorkFolderView;
+    folder?: WorkFolderView;
     harnesses: HarnessView[] | null;
     systems: ReturnType<typeof useWorkSystems>;
     /** The folder's current lessons; null: not read. */
     lessons: Lesson[] | null;
     onLessons: () => void;
     onChanged: () => void;
+    onClose: () => void;
 }) {
-    const [editing, setEditing] = useState(false);
+    const t = tr.router;
+    const first = {
+        path: '',
+        name: folder?.name ?? '',
+        names: (folder?.names ?? []).join(', '),
+        agent: folder?.agent ?? '',
+        model: folder?.model ?? '',
+        set: folder?.set ?? '',
+        maxUsd: folder?.maxUsd ? String(folder.maxUsd) : '',
+        prepare: (folder?.prepare ?? []).join('\n'),
+        checks: (folder?.checks ?? []).join('\n'),
+        allow: (folder?.allow ?? []).join('\n'),
+    };
+    const [draft, setDraft] = useState(first);
+    const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
-    // «Кто делает»: своя система папки — когда кроме DuoWave есть другие.
+    const sets = useWorkSets();
+    const put = (change: Partial<typeof first>) => setDraft((now) => ({ ...now, ...change }));
+    const dirty = (Object.keys(first) as Array<keyof typeof first>).some((key) => draft[key] !== first[key]);
     const others = systems.systems ?? [];
-    const who = folderSystem(systems.setup, folder.id);
+    const who = folder ? folderSystem(systems.setup, folder.id) : OURS;
     const setWho = (id: string) => {
+        if (!folder) return;
         setProblem(null);
-        const folders = { ...(systems.setup?.folders ?? {}), [folder.id]: id };
-        api.setWorkSystemsSetup({ ...(systems.setup ?? {}), folders })
+        api.setWorkSystemsSetup({ ...(systems.setup ?? {}), folders: { ...(systems.setup?.folders ?? {}), [folder.id]: id } })
             .then(systems.setSetup)
             .catch((e) => setProblem(problemOf(e)));
     };
-    const remove = async () => {
-        const sure = await ask({ title: tr.router.folderRemoveTitle, text: tr.router.folderRemoveText(folder.name), ok: tr.router.folderRemove, danger: true });
-        if (!sure) return;
-        api.removeWorkFolder(folder.id)
-            .then(onChanged)
-            .catch((e) => setProblem(problemOf(e)));
-    };
-    const confirm = (yes: boolean) => {
+    const save = () => {
+        const usd = draft.maxUsd.trim() === '' ? 0 : Number(draft.maxUsd.replace(',', '.'));
+        const input: WorkFolderInput = {
+            name: draft.name.trim() || undefined,
+            agent: draft.agent,
+            model: draft.model,
+            set: draft.set,
+            maxUsd: Number.isFinite(usd) ? usd : -1,
+            prepare: lines(draft.prepare),
+            checks: lines(draft.checks),
+            allow: lines(draft.allow),
+            names: draft.names
+                .split(',')
+                .map((other) => other.trim())
+                .filter(Boolean),
+        };
+        if (!folder) input.path = draft.path.trim();
+        setBusy(true);
         setProblem(null);
-        api.updateWorkFolder(folder.id, { confirm: yes })
-            .then(onChanged)
+        (folder ? api.updateWorkFolder(folder.id, input) : api.addWorkFolder(input))
+            .then(() => {
+                onChanged();
+                onClose();
+            })
+            .catch((e) => {
+                setProblem(problemOf(e));
+                setBusy(false);
+            });
+    };
+    const remove = async () => {
+        if (!folder || !(await ask({ title: t.folderRemoveTitle, text: t.folderRemoveText(folder.name), ok: t.folderRemove, danger: true }))) return;
+        api.removeWorkFolder(folder.id)
+            .then(() => {
+                onChanged();
+                onClose();
+            })
             .catch((e) => setProblem(problemOf(e)));
     };
-    const facts = [
-        folder.git ? (folder.branch ? tr.router.folderBranchNow(folder.branch) : null) : tr.router.folderNoGit,
-        `${tr.router.folderAgent}: ${agentTitle(harnesses, folder.agent)}${folder.model ? ` · ${folder.model}` : ''}`,
-        folder.maxUsd ? tr.router.folderCeiling(String(folder.maxUsd)) : null,
-    ].filter(Boolean);
+    const line = (key: keyof typeof first, label: string, note?: string, placeholder?: string, mono = false) => (
+        <Field label={label} note={note}>
+            {(id) => <Input id={id} mono={mono} autocomplete="off" spellcheck={!mono} placeholder={placeholder} value={draft[key]} onInput={(e) => put({ [key]: e.currentTarget.value })} />}
+        </Field>
+    );
+    const area = (key: 'prepare' | 'checks' | 'allow', label: string, note: string) => (
+        <Field label={label} note={note}>
+            {(id) => <TextArea id={id} class="k-wf-lines" rows={2} spellcheck={false} value={draft[key]} onInput={(e) => put({ [key]: e.currentTarget.value })} />}
+        </Field>
+    );
+    const agent = harnesses?.find((one) => one.id === draft.agent);
     return (
-        <li class={`wk-row wf-folder${folder.hidden ? ' is-muted' : ''}`}>
-            <div class="wf-folder-head">
-                <span class={`wk-dot ${folder.git ? 'is-own' : 'is-failed'}`} aria-hidden="true" />
-                <div class="wk-row-main">
-                    <span class="wk-row-title">
-                        <b>{folder.name}</b>
-                        {folder.found && <span class="wk-meta">{` · ${tr.router.folderFound}`}</span>}
-                        {folder.hidden && <span class="wk-meta">{` · ${tr.router.folderHidden}`}</span>}
-                    </span>
-                    <code class="wk-code wf-path">{folder.path}</code>
-                    {folder.found && <span class="wk-meta">{tr.router.folderFoundAbout}</span>}
-                    {folder.names && folder.names.length > 0 && <span class="wk-meta">{tr.router.folderNamesNow(folder.names.join(', '))}</span>}
-                    {folder.about && <span class="wk-meta">{folder.about}</span>}
-                    <span class="wk-meta">{facts.join(' · ')}</span>
-                    {folder.allow.some((rule) => rule.includes('git push')) && <span class="wk-meta">{tr.router.folderPushOn}</span>}
-                    {lessons && <FolderLessons folder={folder} lessons={lessons} onChanged={onLessons} />}
-                    {others.length > 0 && (
-                        <label class="flex items-center gap-8 wk-meta">
-                            <span>{tr.router.folderSystem}</span>
-                            <select class="field" value={who} onChange={(e) => setWho((e.target as HTMLSelectElement).value)}>
-                                <option value={OURS}>DuoWave</option>
-                                {others.map((system) => (
-                                    <option key={system.id} value={system.id}>
-                                        {system.title}
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
+        <Sheet
+            title={folder?.name ?? t.folderAdd}
+            about={folder ? shortPath(folder.path) : undefined}
+            menu={folder ? [{ label: t.folderRemove, act: () => void remove(), danger: true }] : undefined}
+            onClose={onClose}
+            footer={
+                folder ? (
+                    dirty || busy ? <SaveBar dirty={dirty} busy={busy} onRevert={() => setDraft(first)} onSave={save} /> : undefined
+                ) : (
+                    <Button kind="dark" busy={busy} disabled={!draft.path.trim()} onClick={save}>
+                        {t.folderAdd}
+                    </Button>
+                )
+            }
+        >
+            {problem && <Note tone="warn">{problem}</Note>}
+            {folder && !folder.git && <Note tone="warn">{t.folderNoGit}</Note>}
+            {folder?.about && <p class="k-sub k-wf-about">{folder.about}</p>}
+            {!folder && line('path', t.folderPath, t.folderPathHint, undefined, true)}
+            {others.length > 0 && folder && (
+                <Field label={t.folderSystem}>
+                    {(id) => (
+                        <Select id={id} value={who} onChange={(e) => setWho(e.currentTarget.value)}>
+                            <option value={OURS}>DuoWave</option>
+                            {others.map((system) => (
+                                <option key={system.id} value={system.id}>
+                                    {system.title}
+                                </option>
+                            ))}
+                        </Select>
                     )}
+                </Field>
+            )}
+            {who === OURS && (
+                <Field label={t.folderAgent} note={agent?.card?.asks === false ? t.agentNoQuestions : undefined}>
+                    {(id) => (
+                        <Select id={id} value={draft.agent} onChange={(e) => put({ agent: e.currentTarget.value })}>
+                            <option value="">{`${agentTitle(harnesses, undefined)}, ${t.folderAgentSeat}`}</option>
+                            {(harnesses ?? []).map((harness) => (
+                                <option key={harness.id} value={harness.id}>
+                                    {harness.title}
+                                </option>
+                            ))}
+                        </Select>
+                    )}
+                </Field>
+            )}
+            {sets && (
+                <Field label={t.setsTitle}>
+                    {(id) => (
+                        <Select id={id} value={draft.set} onChange={(e) => put({ set: e.currentTarget.value })}>
+                            <option value="">{t.setOfHome(setTitle(sets, sets.default))}</option>
+                            {sets.sets.map((set) => (
+                                <option key={set.id} value={set.id}>
+                                    {setTitle(sets, set.id)}
+                                </option>
+                            ))}
+                        </Select>
+                    )}
+                </Field>
+            )}
+            {line('name', t.folderName, undefined, t.folderNameHint)}
+            {line('names', t.folderNames, t.folderNamesHint)}
+            {folder && lessons && <Lessons folder={folder} lessons={lessons} onChanged={onLessons} />}
+            <Fold title={t.folderTech}>
+                <div class="k-wf-tech">
+                    {folder && (
+                        <p class="k-field-note k-wf-path">
+                            {folder.path}
+                            {folder.git && folder.branch && <span>{t.folderBranchNow(folder.branch)}</span>}
+                        </p>
+                    )}
+                    {line('model', t.folderModel, t.folderModelHint, undefined, true)}
+                    {line('maxUsd', t.folderMaxUsd, t.folderMaxUsdHint)}
+                    {area('prepare', t.folderPrepare, t.folderPrepareHint)}
+                    {area('checks', t.folderChecks, t.folderChecksHint)}
+                    {area('allow', t.folderAllow, t.folderAllowHint)}
+                    {draft.allow.includes('git push') && <Note tone="warn">{t.folderPushOn}</Note>}
+                    <Note>{t.folderRisk}</Note>
                 </div>
-                {!editing && (
-                    <div class="wk-actions">
-                        {folder.found && (
-                            <button type="button" class="pill pill-own" onClick={() => confirm(true)}>
-                                {tr.router.folderConfirm}
-                            </button>
-                        )}
-                        {folder.found && (
-                            <button type="button" class="pill" onClick={() => confirm(false)}>
-                                {tr.router.folderHide}
-                            </button>
-                        )}
-                        {folder.hidden && (
-                            <button type="button" class="pill" onClick={() => confirm(true)}>
-                                {tr.router.folderUnhide}
-                            </button>
-                        )}
-                        <button type="button" class="pill" onClick={() => setEditing(true)}>
-                            {tr.router.folderEdit}
-                        </button>
-                        <button type="button" class="pill" onClick={() => void remove()}>
-                            {tr.router.folderRemove}
-                        </button>
-                    </div>
-                )}
-            </div>
-            {problem && (
-                <p class="w-cap m-0 c-dot-offline" role="alert">
-                    {problem}
-                </p>
-            )}
-            {editing && (
-                <FolderForm
-                    folder={folder}
-                    harnesses={harnesses}
-                    onCancel={() => setEditing(false)}
-                    onSaved={() => {
-                        setEditing(false);
-                        onChanged();
-                    }}
-                />
-            )}
-        </li>
+            </Fold>
+        </Sheet>
     );
 }
 
-/** Вид урока словами. */
+/** A lesson's kind in a word. */
 function kindWord(kind: LessonKind): string {
     const words: Record<LessonKind, string> = {
         workflow: tr.router.lessonWorkflow,
@@ -445,17 +566,15 @@ function kindWord(kind: LessonKind): string {
 }
 
 /**
- * «Уроки» папки: сколько их, список по нажатию, «Принять» и «Отклонить» у предложенных, «Больше не так» у принятых,
- * поле «Записать урок». Урок человека принят сразу.
+ * The folder's lessons (docs/plans/course-and-lessons.md, section 4): «Принять» and «Отклонить» on a proposed one,
+ * «Больше не так» on an approved one, and a line to write one. A person's lesson is approved at once.
  */
-function FolderLessons({ folder, lessons, onChanged }: { folder: WorkFolderView; lessons: Lesson[]; onChanged: () => void }) {
+function Lessons({ folder, lessons, onChanged }: { folder: WorkFolderView; lessons: Lesson[]; onChanged: () => void }) {
+    const t = tr.router;
     const manage = can('memory.manage');
-    const [open, setOpen] = useState(false);
     const [text, setText] = useState('');
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
-    const approved = lessons.filter((lesson) => lesson.review === 'approved').length;
-    const waiting = lessons.filter((lesson) => lesson.review === 'proposed').length;
     const act = (job: () => Promise<unknown>, then?: () => void) => {
         setBusy(true);
         setProblem(null);
@@ -468,233 +587,105 @@ function FolderLessons({ folder, lessons, onChanged }: { folder: WorkFolderView;
             .finally(() => setBusy(false));
     };
     const shown = lessons.filter((lesson) => lesson.review !== 'rejected');
+    if (shown.length === 0 && !manage) return null;
     return (
-        <div class="flex flex-col gap-6 mt-6">
-            <button type="button" class="sp-link wk-meta" aria-expanded={open} onClick={() => setOpen(!open)}>
-                {tr.router.folderLessons(approved, waiting)}
-            </button>
-            {open && (
-                <>
-                    {shown.length === 0 && <span class="wk-meta">{tr.router.folderLessonsNone}</span>}
-                    {shown.length > 0 && (
-                        <ul class="m-0 flex flex-col gap-6">
-                            {shown.map((lesson) => (
-                                <li key={lesson.id} class="flex flex-col gap-2">
-                                    <span>{lesson.text}</span>
-                                    <span class="wk-meta">
-                                        {[
-                                            kindWord(lesson.kind),
-                                            lesson.review === 'proposed'
-                                                ? tr.router.lessonWaits
-                                                : lesson.how === 'said'
-                                                  ? tr.router.lessonSaid
-                                                  : tr.router.lessonApproved,
-                                        ].join(' · ')}
-                                    </span>
-                                    {manage && (
-                                        <span class="flex flex-wrap gap-6">
-                                            {lesson.review === 'proposed' && (
-                                                <button
-                                                    type="button"
-                                                    class="pill pill-own"
-                                                    disabled={busy}
-                                                    onClick={() => act(() => api.reviewMemoryLesson(lesson.id, 'approved'))}
-                                                >
-                                                    {tr.router.lessonApprove}
-                                                </button>
-                                            )}
-                                            {lesson.review === 'proposed' && (
-                                                <button
-                                                    type="button"
-                                                    class="pill"
-                                                    disabled={busy}
-                                                    onClick={() => act(() => api.reviewMemoryLesson(lesson.id, 'rejected'))}
-                                                >
-                                                    {tr.router.lessonReject}
-                                                </button>
-                                            )}
-                                            {lesson.review === 'approved' && (
-                                                <button
-                                                    type="button"
-                                                    class="pill"
-                                                    disabled={busy}
-                                                    onClick={() => act(() => api.closeMemoryLesson(lesson.id))}
-                                                >
-                                                    {tr.router.lessonClose}
-                                                </button>
-                                            )}
-                                        </span>
-                                    )}
-                                </li>
-                            ))}
-                        </ul>
+        <div class="k-section">
+            <WinSection title={t.lessonsTitle} group={shown.length > 0}>
+                {shown.map((lesson) => (
+                    <div key={lesson.id} class="k-row k-wf-lesson">
+                        <span class="k-row-main">
+                            <span class="k-wf-said">{lesson.text}</span>
+                            <span class="k-row-s">{[kindWord(lesson.kind), lesson.review === 'proposed' ? t.lessonWaits : lesson.how === 'said' ? t.lessonSaid : t.lessonApproved].join(' · ')}</span>
+                        </span>
+                        {manage && (
+                            <span class="k-row-end">
+                                {lesson.review === 'proposed' && (
+                                    <>
+                                        <Button size="sm" kind="outline" disabled={busy} onClick={() => act(() => api.reviewMemoryLesson(lesson.id, 'rejected'))}>
+                                            {t.lessonReject}
+                                        </Button>
+                                        <Button size="sm" disabled={busy} onClick={() => act(() => api.reviewMemoryLesson(lesson.id, 'approved'))}>
+                                            {t.lessonApprove}
+                                        </Button>
+                                    </>
+                                )}
+                                {lesson.review === 'approved' && (
+                                    <Button size="sm" kind="outline" disabled={busy} onClick={() => act(() => api.closeMemoryLesson(lesson.id))}>
+                                        {t.lessonClose}
+                                    </Button>
+                                )}
+                            </span>
+                        )}
+                    </div>
+                ))}
+            </WinSection>
+            {manage && (
+                <form
+                    class="k-wf-write"
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        const said = text.trim();
+                        if (said) act(() => api.addMemoryLesson(folder.id, said), () => setText(''));
+                    }}
+                >
+                    <Input aria-label={t.lessonWrite} placeholder={t.lessonPlaceholder} maxLength={300} value={text} onInput={(event) => setText(event.currentTarget.value)} />
+                    {text.trim() && (
+                        <Button type="submit" busy={busy}>
+                            {t.lessonWrite}
+                        </Button>
                     )}
-                    {manage && (
-                        <form
-                            class="flex items-center gap-8"
-                            onSubmit={(event) => {
-                                event.preventDefault();
-                                const said = text.trim();
-                                if (said) act(() => api.addMemoryLesson(folder.id, said), () => setText(''));
-                            }}
-                        >
-                            <input
-                                class="field min-w-0"
-                                aria-label={tr.router.lessonWrite}
-                                placeholder={tr.router.lessonPlaceholder}
-                                maxLength={300}
-                                value={text}
-                                onInput={(event) => setText(event.currentTarget.value)}
-                            />
-                            <button type="submit" class="pill pill-own" disabled={busy || !text.trim()}>
-                                {tr.router.lessonWrite}
-                            </button>
-                        </form>
-                    )}
-                    {problem && (
-                        <p class="w-cap m-0 c-dot-offline" role="alert">
-                            {problem}
-                        </p>
-                    )}
-                </>
+                </form>
             )}
+            <p class="k-field-note">{t.lessonsNote}</p>
+            {problem && <Note tone="warn">{problem}</Note>}
         </div>
     );
 }
 
-/** Новая папка или правка папки: путь — только у новой, остальное — у обеих. */
-function FolderForm({
-    folder,
-    harnesses,
-    onCancel,
-    onSaved,
-}: {
-    folder?: WorkFolderView;
-    harnesses: HarnessView[] | null;
-    onCancel: () => void;
-    onSaved: () => void;
-}) {
-    const [name, setName] = useState(folder?.name ?? '');
-    const [names, setNames] = useState((folder?.names ?? []).join(', '));
-    const [path, setPath] = useState('');
-    const [agent, setAgent] = useState(folder?.agent ?? '');
-    const [model, setModel] = useState(folder?.model ?? '');
-    const [set, setSet] = useState(folder?.set ?? '');
-    const sets = useWorkSets();
-    const [maxUsd, setMaxUsd] = useState(folder?.maxUsd ? String(folder.maxUsd) : '');
-    const [prepare, setPrepare] = useState((folder?.prepare ?? []).join('\n'));
-    const [checks, setChecks] = useState((folder?.checks ?? []).join('\n'));
-    const [allow, setAllow] = useState((folder?.allow ?? []).join('\n'));
+/** «Папка с кодом» of a project: which of the work folders its tasks go to. The choice is the folder's id. */
+export function ProjectFolderSheet({ current, onPick, onClose }: { current?: string; onPick: (id: string) => Promise<void>; onClose: () => void }) {
+    const t = tr.router;
+    const p = tr.projects;
+    const panel = usePanel();
+    const { folders, problem } = useWorkFolders();
+    const [wrong, setWrong] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
-    const [problem, setProblem] = useState<string | null>(null);
-    const save = () => {
-        const usd = maxUsd.trim() === '' ? 0 : Number(maxUsd.replace(',', '.'));
-        const input: WorkFolderInput = {
-            name: name.trim() || undefined,
-            agent,
-            model,
-            set,
-            maxUsd: Number.isFinite(usd) ? usd : -1,
-            prepare: lines(prepare),
-            checks: lines(checks),
-            allow: lines(allow),
-            names: names
-                .split(',')
-                .map((other) => other.trim())
-                .filter(Boolean),
-        };
-        if (!folder) input.path = path.trim();
+    const offered = folders?.filter((folder) => !folder.hidden && !folder.found) ?? [];
+    const chosen = offered.find((folder) => folder.id === current)?.id ?? '';
+    const pick = (id: string) => {
         setBusy(true);
-        setProblem(null);
-        (folder ? api.updateWorkFolder(folder.id, input) : api.addWorkFolder(input))
-            .then(onSaved)
-            .catch((e) => setProblem(problemOf(e)))
-            .finally(() => setBusy(false));
+        setWrong(null);
+        onPick(id).catch((e) => {
+            setWrong(problemOf(e));
+            setBusy(false);
+        });
     };
-    const area = (label: string, hint: string, value: string, set: (value: string) => void) => (
-        <label class="flex flex-col gap-4">
-            <span class="t-caption">{label}</span>
-            <textarea class="field wf-lines" rows={2} spellcheck={false} value={value} onInput={(e) => set((e.currentTarget as HTMLTextAreaElement).value)} />
-            <span class="t-meta">{hint}</span>
-        </label>
-    );
+    const mark = (id: string) => (id === chosen ? <KCheck size={18} /> : undefined);
     return (
-        <form
-            class="wf-form"
-            onSubmit={(event) => {
-                event.preventDefault();
-                save();
-            }}
-        >
-            {!folder && (
-                <label class="flex flex-col gap-4">
-                    <span class="t-caption">{tr.router.folderPath}</span>
-                    <input class="field" autocomplete="off" spellcheck={false} value={path} autoFocus onInput={(e) => setPath((e.target as HTMLInputElement).value)} />
-                    <span class="t-meta">{tr.router.folderPathHint}</span>
-                </label>
+        <Sheet title={p.workFolder} onClose={onClose}>
+            <p class="k-sub k-wf-about">{p.workFolderAbout}</p>
+            {(problem || wrong) && <Note tone="warn">{problem ?? wrong}</Note>}
+            {!folders && !problem && <SkeletonRows rows={3} icon label={t.reading} />}
+            {folders && (
+                <RowGroup>
+                    {offered.length > 0 && <Row title={p.workFolderNone} end={mark('')} chevron={false} disabled={busy} onClick={() => pick('')} />}
+                    {offered.map((folder) => (
+                        <Row key={folder.id} icon={folderSign} title={folder.name} sub={folder.git ? shortPath(folder.path) : t.folderNoGit} end={mark(folder.id)} chevron={false} disabled={busy || !folder.git} onClick={() => pick(folder.id)} />
+                    ))}
+                    <Row
+                        icon={
+                            <Tile>
+                                <KPlus size={18} />
+                            </Tile>
+                        }
+                        title={t.folderAdd}
+                        onClick={() => {
+                            onClose();
+                            panel.go('works', 'folders');
+                        }}
+                    />
+                </RowGroup>
             )}
-            <label class="flex flex-col gap-4">
-                <span class="t-caption">{tr.router.folderName}</span>
-                <input class="field" autocomplete="off" value={name} placeholder={tr.router.folderNameHint} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
-            </label>
-            <label class="flex flex-col gap-4">
-                <span class="t-caption">{tr.router.folderNames}</span>
-                <input class="field" autocomplete="off" value={names} onInput={(e) => setNames((e.target as HTMLInputElement).value)} />
-                <span class="t-meta">{tr.router.folderNamesHint}</span>
-            </label>
-            <div class="wf-pair">
-                <label class="flex flex-col gap-4">
-                    <span class="t-caption">{tr.router.folderAgent}</span>
-                    <select class="field" value={agent} onChange={(e) => setAgent((e.target as HTMLSelectElement).value)}>
-                        <option value="">{`${tr.router.folderAgentSeat} — ${agentTitle(harnesses, undefined)}`}</option>
-                        {(harnesses ?? []).map((harness) => (
-                            <option key={harness.id} value={harness.id}>
-                                {harness.title}
-                            </option>
-                        ))}
-                    </select>
-                </label>
-                <label class="flex flex-col gap-4">
-                    <span class="t-caption">{tr.router.folderModel}</span>
-                    <input class="field" autocomplete="off" spellcheck={false} value={model} placeholder={tr.router.folderModelHint} onInput={(e) => setModel((e.target as HTMLInputElement).value)} />
-                </label>
-            </div>
-            {sets && (
-                <label class="flex flex-col gap-4">
-                    <span class="t-caption">{tr.router.folderSet}</span>
-                    <select class="field" value={set} onChange={(e) => setSet((e.target as HTMLSelectElement).value)}>
-                        <option value="">{tr.router.setOfHome(setTitle(sets, sets.default))}</option>
-                        {sets.sets.map((entry) => (
-                            <option key={entry.id} value={entry.id}>
-                                {setTitle(sets, entry.id)}
-                            </option>
-                        ))}
-                    </select>
-                </label>
-            )}
-            <label class="flex flex-col gap-4 wf-usd">
-                <span class="t-caption">{tr.router.folderMaxUsd}</span>
-                <input class="field" inputMode="decimal" autocomplete="off" value={maxUsd} placeholder={tr.router.folderMaxUsdHint} onInput={(e) => setMaxUsd((e.target as HTMLInputElement).value)} />
-            </label>
-            {area(tr.router.folderPrepare, tr.router.folderPrepareHint, prepare, setPrepare)}
-            {area(tr.router.folderChecks, tr.router.folderChecksHint, checks, setChecks)}
-            {area(tr.router.folderAllow, tr.router.folderAllowHint, allow, setAllow)}
-            {allow.includes('git push') && <p class="t-meta m-0 wf-warn">{tr.router.folderPushOn}</p>}
-            {harnesses?.find((harness) => harness.id === agent)?.card?.asks === false && <p class="t-meta m-0 wf-warn">{tr.router.agentNoQuestions}</p>}
-            <p class="t-meta m-0 wf-warn">{tr.router.folderRisk}</p>
-            {problem && (
-                <p class="w-cap m-0 c-dot-offline" role="alert">
-                    {problem}
-                </p>
-            )}
-            <div class="wk-actions">
-                <button type="submit" class="pill pill-own" disabled={busy || (!folder && !path.trim())}>
-                    {busy ? (folder ? tr.router.folderSaving : tr.router.folderAdding) : folder ? tr.router.folderSave : tr.router.folderAdd}
-                </button>
-                <button type="button" class="pill" disabled={busy} onClick={onCancel}>
-                    {tr.router.folderCancel}
-                </button>
-            </div>
-        </form>
+        </Sheet>
     );
 }

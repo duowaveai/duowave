@@ -20,6 +20,8 @@ const es: PartialTranslation<typeof ru> = {
     retry: 'Intentar de nuevo',
     empty: 'Aquí estará toda la conversación: lo que le digas al altavoz o al computador, lo que escribas aquí y las respuestas. Las tareas llegan aquí como tarjetas.',
     emptyTry: 'Di o escribe, por ejemplo:',
+    /** Under the words of a private answer an app gave (chat/private.ts). */
+    onlyNow: 'Privado: se ve mientras esta página esté abierta. En el chat queda solo una línea.',
     notKept: 'La memoria está en pausa: ahora no se guardan las palabras, solo las tarjetas de tareas.',
     older: 'Mostrar anteriores',
     today: 'Hoy',
@@ -35,8 +37,8 @@ const es: PartialTranslation<typeof ru> = {
 
     lineLabel: 'Escribir al chat general',
     lineProjectLabel: (title: string) => `Escribir al proyecto «${title}»`,
-    placeholder: 'Escribe o di…',
-    projectPlaceholder: 'Escribe o di al proyecto…',
+    placeholder: (name: string) => `Escribe o habla con ${name}`,
+    projectPlaceholder: (title: string) => `Mensaje en «${title}»`,
     message: 'Mensaje',
     projectMessage: (title: string) => `Mensaje al proyecto «${title}»`,
     attach: 'Agregar un archivo',
@@ -90,8 +92,6 @@ const es: PartialTranslation<typeof ru> = {
     stateStopped: 'detenido',
     statePaused: 'en pausa',
     stateUnfinished: 'sin terminar',
-    ranMinutes: (minutes: number) => (minutes < 1 ? 'menos de un minuto' : `${minutes} min`),
-    ranHours: (hours: number, minutes: number) => (minutes > 0 ? `${hours} h ${minutes} min` : `${hours} h`),
     progressLabel: (title: string) => `Cómo va «${title}»`,
     foldedWorking: 'entregado',
     foldedAsked: 'te preguntó',

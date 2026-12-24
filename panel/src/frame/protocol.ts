@@ -3,6 +3,8 @@
 // В шлюз и к другим он ходит только через пульт: сообщения ниже. Пульт знает, чьё окошко, по самому фрейму, а не по
 // словам в сообщении: приложение говорит только за себя.
 
+import type { OfferedLanguage } from '../i18n/languages';
+
 /** Что показать в окошке: узнать, что приложение приносит (разведка), его раздел или вклад в слот. */
 export type FramePart = { kind: 'probe' } | { kind: 'section'; id: string } | { kind: 'slot'; name: string; id: string };
 
@@ -23,10 +25,28 @@ export interface FrameState {
     /** Язык пульта (docs/plans/i18n.md): код BCP 47 — `ru`, `en`… Окошко говорит на нём (`useLocale`, `useT`). */
     locale: string;
     /**
+     * The pack that language comes from, as the panel knows it (docs/plans/panel-languages.md): the window has no network
+     * to ask the gateway, only the pack's module is let in. None for a language of the panel's own build.
+     */
+    pack?: OfferedLanguage | null;
+    /**
      * A tile on the desk's grid or on the computer's screen (docs/plans/desk-widgets.md, stage 3): its size and the box
      * it draws in, in points. The box never grows: what is taller scrolls inside. None outside a box.
      */
     box?: TileBox;
+    /**
+     * A page of the whole place (`contributes.panel.menu.fill`, docs/plans/app-places.md): the frame is as tall as the
+     * place between the top bar and the dock, what is taller scrolls inside.
+     */
+    fill?: boolean;
+    /** The address inside the app's own page, `#/<page>/<tab>/<item>`: which of its places is open. None for a tile. */
+    place?: FramePlace;
+}
+
+/** A place inside an app's page: a chat of a messenger, an episode of a feed. */
+export interface FramePlace {
+    tab: string | null;
+    item: string | null;
 }
 
 /** A tile's size on the desk and the box it draws in. */
@@ -78,7 +98,9 @@ export type ToFrame =
     | { type: 'duowave:answer'; seq: number; ok: boolean; value?: unknown; error?: string }
     | { type: 'duowave:midi-state'; state: FrameMidiState }
     | { type: 'duowave:midi-event'; event: unknown }
-    | { type: 'duowave:tasks-state'; tasks: FrameTask[] };
+    | { type: 'duowave:tasks-state'; tasks: FrameTask[] }
+    /** A word of the app's own answer to what a person said (`tell`, plugins/words.ts). */
+    | { type: 'duowave:word'; word: string };
 
 /** Окошко → пульт. */
 export type FromFrame =
@@ -97,7 +119,8 @@ export type FromFrame =
     | { type: 'duowave:record'; seq: number; options: { title?: string; text?: string; maxSeconds?: number } }
     | { type: 'duowave:midi-file'; seq: number; file: Blob }
     | { type: 'duowave:ask'; seq: number; options: { title: string; text?: string; ok?: string; danger?: boolean } }
-    | { type: 'duowave:go'; section: string; tab?: string; item?: string }
+    | { type: 'duowave:go'; section: string; tab?: string; item?: string; replace?: boolean }
+    | { type: 'duowave:places' }
     | { type: 'duowave:midi'; op: string; args?: unknown[] }
     | { type: 'duowave:tasks'; op: 'retain' | 'release' }
     | { type: 'duowave:task-cancel'; seq: number; id: string };

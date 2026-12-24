@@ -26,8 +26,8 @@ export default {
     ranHours: (hours: number, minutes: number) => (minutes ? `${hours} ч ${minutes} мин` : `${hours} ч`),
     // Таймер компьютера в «Идёт» (этап 6 docs/plans/agent-first-decisions.md).
     timerLeft: (clock: string) => `Осталось ${clock}`,
-    // Установка и голос в «Идёт»
-    installStep: (done: number, total: number) => `Ставится, готово ${done} из ${total}.`,
+    installGoing: (percent: number) => `Ставится, ${percent} %.`,
+    installStopped: 'Установка остановилась. Откройте и попробуйте ещё раз.',
     installDone: 'Установлено.',
     pendingWaits: 'Установлю, когда колонка будет готова.',
     pendingPreparing: 'Готовлю установку у колонки.',
@@ -46,7 +46,7 @@ export default {
     canPrivacy: 'Что уходит из дома и сколько хранится разговор',
     agentTitle: 'Агент',
     agentName: 'Агент',
-    agentRuns: 'работает на этом Mac',
+    agentRuns: 'работает на этом компьютере',
     agentStarting: 'запускается',
     agentFailed: 'не запустился',
     agentOff: 'выключен',
@@ -61,12 +61,10 @@ export default {
     ownAgents: 'Свои агенты',
     ownAgentSub: 'Берёт ваши задания. Что ему можно, решают его собственные настройки.',
     noAgent: 'Агент не подключён',
-    noAgentSub: 'Включите агента на этом Mac или подключите своего.',
+    noAgentSub: 'Включите агента на этом компьютере или подключите своего.',
     // «История»
     recent: 'Недавние работы',
     start: 'Начать работу',
-    newWork: 'Новая работа в папке',
-    newWorkSub: 'Агент сделает её в рабочей папке на этом компьютере.',
     giveAgent: 'Поручить задачу',
     giveTo: (title: string) => `Поручить «${title}»`,
     giveSub: 'Задание уйдёт агенту так, как вы его напишете.',

@@ -1,0 +1,9 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "resources": {
+      "binaries/wslcsdk.dll": "wslcsdk.dll",
+      "binaries/wslcsdk-NOTICE.txt": "wslcsdk-NOTICE.txt"
+    }
+  }
+}

@@ -67,6 +67,7 @@ pub fn routes<S: crate::plugins::RouteNeeds>() -> Router<S> {
         .route("/api/v1/packages/{id}/reload", post(reload))
         .route("/api/v1/packages/{id}/rollback", post(rollback))
         .route("/api/v1/packages/{id}/settings", put(settings))
+        .route("/api/v1/packages/{id}/content", put(content))
         .route("/api/v1/packages/{id}/tools/{name}/try", post(try_tool))
         .route("/api/v1/packages/schedules", get(schedules_switch).put(schedules_set))
         .route("/api/v1/packages/files", get(files_summary))
@@ -108,16 +109,18 @@ pub fn admin_anywhere(caller: &Caller) -> Result<Option<Actor>, ApiError> {
 }
 
 /// Who may install, update or remove a package of this kind; an unknown one is the admin's at home. Code — a plugin,
-/// an app — comes only from the signed main feed or pinned there by its hash, the recipes from the signed main feed
-/// alone (`catalog::signed_kind_allowed`), so the admin may handle them from outside too; a connection may come from
-/// an own source nobody checked: at home.
+/// an app — comes only from the signed main feed or pinned there by its hash, the recipes and an app's texts from the
+/// signed main feed alone (`catalog::signed_kind_allowed`), so the admin may handle them from outside too; a connection
+/// may come from an own source nobody checked: at home.
 fn may_handle(caller: &Caller, kind: Option<PackageKind>) -> Result<Option<Actor>, ApiError> {
     match kind {
         Some(PackageKind::Character) => caller.permitted(PERSONA_EDIT)?,
         Some(PackageKind::Theme | PackageKind::Agent | PackageKind::Skill | PackageKind::Set) => {
             caller.permitted(SETTINGS_EDIT)?
         }
-        Some(PackageKind::Plugin | PackageKind::App | PackageKind::Recipes) => return admin_anywhere(caller),
+        Some(PackageKind::Plugin | PackageKind::App | PackageKind::Recipes | PackageKind::Content) => {
+            return admin_anywhere(caller)
+        }
         Some(PackageKind::Connection) | None => return admin(caller),
     };
     Ok(caller.actor())
@@ -266,9 +269,12 @@ pub fn approve_rights(
     // version in force (`package`) is none until then — the «да» was dropped without a word (clean-path check 18.11,
     // items 8, 13, 23: the wake word asked for each right again after «Поставить всё»).
     let Some(package) = plugins.installed(id) else { return false };
-    let rights: Vec<_> = package
-        .manifest
-        .permissions
+    approve(bus, caller, id, &package.manifest.permissions, actor)
+}
+
+/// These rights of a package approved with the press that brings them (`approve_rights`).
+fn approve(bus: &crate::bus::Bus, caller: &Caller, id: &str, permissions: &[Permission], actor: Option<Actor>) -> bool {
+    let rights: Vec<_> = permissions
         .iter()
         .filter_map(|permission| match permission {
             Permission::Bus { level, pattern } => Some((*level, pattern.clone())),
@@ -294,17 +300,34 @@ pub fn approve_rights(
     }
 }
 
-/// The newest version from the catalog over the installed one.
+#[derive(Debug, Default, Deserialize)]
+pub struct UpdateBody {
+    /// The person saw what the new version asks for besides, in words, and pressed «Обновить» there.
+    #[serde(default)]
+    rights: bool,
+}
+
+/// The newest version from the catalog over the installed one: `{rights?}` — what it asks for besides is approved with
+/// it, before it first runs, as at an install. Without that — an automatic update, a card's button — it is asked at
+/// first use. The package as the panel shows it, with `rightsLater: true` as an install's.
 pub async fn update(
     Uses(catalog): Uses<Arc<PackageCatalog>>,
+    Uses(bus): Uses<Arc<crate::bus::Bus>>,
     Uses(characters): Uses<Arc<CharactersService>>,
     caller: Caller,
     Path(id): Path<String>,
-) -> ApiResult<PackageView> {
+    Body(body): Body<UpdateBody>,
+) -> ApiResult<Value> {
     let actor = may_handle(&caller, catalog.kind_of(&id).await)?;
+    // Only what is new: a right it had and the person closed since stays closed.
+    let rights_later = body.rights && approve(&bus, &caller, &id, &catalog.new_rights(&id).await, actor.clone());
     let view = catalog.install(&id, None, true, actor).await?;
     characters.sync();
-    Ok(created(view))
+    let mut answer = serde_json::to_value(&view).map_err(ApiError::internal)?;
+    if rights_later {
+        answer["rightsLater"] = json!(true);
+    }
+    Ok(created(answer))
 }
 
 /// The work folders' seats (src/works, a computer's; links/http.rs gives them): an agent's card removed, the folders
@@ -397,8 +420,10 @@ pub async fn list(
         let hidden = catalog.hidden_in_app();
         view.packages.retain(|package| !hidden.contains(&package.id));
     }
+    let ids: Vec<&str> = view.packages.iter().map(|package| package.id.as_str()).collect();
+    let mut icons = catalog.icon_urls(&ids);
     for package in &mut view.packages {
-        package.icon_url = catalog.icon_url(&package.id);
+        package.icon_url = icons.remove(&package.id);
     }
     Ok(ok(view))
 }
@@ -409,12 +434,23 @@ async fn themes(Uses(plugins): Uses<Arc<PluginHost>>, caller: Caller) -> ApiResu
     Ok(ok(json!({ "themes": plugins.themes() })))
 }
 
-/// The plugins' panel parts to load: every panel that sees the station loads them.
-/// An app whose widgets are not for this person is left out (docs/plans/widgets-apps.md, §8).
-pub async fn panel_parts(Uses(plugins): Uses<Arc<PluginHost>>, caller: Caller) -> ApiResult<Value> {
+/// The plugins' panel parts to load: every panel that sees the station loads them, each with its app's picture from the
+/// catalog and the count of what waits in it for this person. An app whose widgets are not for this person is left out
+/// (docs/plans/widgets-apps.md, §8).
+pub async fn panel_parts(
+    Uses(plugins): Uses<Arc<PluginHost>>,
+    Uses(catalog): Uses<Arc<PackageCatalog>>,
+    caller: Caller,
+) -> ApiResult<Value> {
     let principal = caller.permitted(STATION_VIEW)?.clone();
-    let parts: Vec<_> =
+    let mut parts: Vec<_> =
         plugins.panel_parts().into_iter().filter(|part| plugins.seen_by(&part.id, &principal)).collect();
+    let mut pictures = catalog.pictures(&parts.iter().map(|part| part.id.as_str()).collect::<Vec<_>>());
+    for part in &mut parts {
+        part.picture = pictures.remove(&part.id);
+        part.badge = plugins.badge_of(&part.id, &principal);
+        part.others = plugins.others_own(&part.id, &principal);
+    }
     Ok(ok(json!({ "parts": parts })))
 }
 
@@ -426,12 +462,23 @@ pub async fn panel_call(
     Path((id, function)): Path<(String, String)>,
     Body(input): Body<Value>,
 ) -> ApiResult<Value> {
+    Ok(ok(json!({ "result": call_of(&plugins, &caller, &id, &function, input).await? })))
+}
+
+/// The same, for a card a phone draws itself (client/desk.rs): one door to an app's functions for the people's screens.
+pub async fn call_of(
+    plugins: &PluginHost,
+    caller: &Caller,
+    id: &str,
+    function: &str,
+    input: Value,
+) -> Result<Value, ApiError> {
     let principal = caller.permitted(&use_of(CapabilityName::Plugins))?.clone();
-    seen(&plugins, &principal, &id)?;
-    let call = plugins.panel_call(&id, &function, input);
+    seen(plugins, &principal, id)?;
+    let call = plugins.panel_call(id, function, input);
     // Outside the home the household's folders are closed unless ticked «и вне дома».
     let trail = crate::bus::Trail::principal(&principal).from_afar(caller.zone == crate::platform::http::Zone::Remote);
-    Ok(ok(json!({ "result": trail.scope(call).await? })))
+    trail.scope(call).await
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -484,24 +531,12 @@ async fn app_window_page(
 ) -> Response {
     let served = if caller.outside_door().is_err() { None } else { plugins.window_page(&id, &version) }
         .map(|html| super::app_window::served(&html, &id, &version));
-    let Some((page, policy)) = served else {
+    let Some((page, fence)) = served else {
         let mut gone = (axum::http::StatusCode::NOT_FOUND, crate::tr!(services::window_is_already)).into_response();
         gone.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"));
         return gone;
     };
-    let mut response = page.into_response();
-    let headers = response.headers_mut();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    match HeaderValue::from_str(&policy) {
-        Ok(policy) => {
-            headers.insert(header::CONTENT_SECURITY_POLICY, policy);
-        }
-        // A policy that cannot be a header is no page at all.
-        Err(_) => return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-    }
-    response
+    fence.page(page)
 }
 
 /// The plugins' tools as the gateway's MCP server (docs/plans/plugins.md, «MCP в обе стороны»): what the plugins that
@@ -641,6 +676,23 @@ async fn settings(
     Ok(ok(plugins.set_settings(&id, &values, actor).await?))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct ContentBody {
+    auto: bool,
+}
+
+/// An app's texts held as they are, or let update by themselves again (content.rs).
+async fn content(
+    Uses(plugins): Uses<Arc<PluginHost>>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Body(ContentBody { auto }): Body<ContentBody>,
+) -> ApiResult<PackageView> {
+    let actor = admin_anywhere(&caller)?;
+    super::content::set_auto(&plugins, &id, auto, actor)?;
+    Ok(ok(plugins.view_one(&id).await?))
+}
+
 #[derive(Debug, Default, Deserialize)]
 pub struct TryBody {
     #[serde(default)]
@@ -690,10 +742,14 @@ async fn file(
     Path((id, name)): Path<(String, String)>,
     request: axum::extract::Request,
 ) -> Result<Response, ApiError> {
-    seen(&plugins, caller.permitted(&use_of(CapabilityName::Plugins))?, &id)?;
-    let picture = files
-        .picture(&id, &name)
-        .ok_or_else(|| ApiError::not_found(crate::tr!(plugins::no_picture_name, name = name)))?;
+    let principal = caller.permitted(&use_of(CapabilityName::Plugins))?;
+    seen(&plugins, principal, &id)?;
+    // An app that keeps each person's own (person.rs): the pictures of whoever asks, and of nobody else.
+    let picture = match plugins.personal(&id) {
+        true => files.picture_of(&id, &principal.id, &name),
+        false => files.picture(&id, &name),
+    };
+    let picture = picture.ok_or_else(|| ApiError::not_found(crate::tr!(plugins::no_picture_name, name = name)))?;
     let engine = crate::gateway::media::Allow::Media;
     crate::gateway::media::engine::serve(picture, engine, request, "private, max-age=300").await
 }
@@ -728,7 +784,8 @@ async fn share(
 }
 
 /// A recording from an app's window (SDK `record()`, «Записать своим голосом»): the panel opened the microphone, the
-/// window never did; the WAV goes into the app's folder, `recordings/<время>.wav`, and the window gets its name.
+/// window never did; the WAV goes into the app's folder, `recordings/<время>.wav`, and the window gets its name. In an
+/// app that keeps each person's own (person.rs) it goes into the part of whoever spoke: `people/<id>/recordings/…`.
 async fn recording(
     Uses(plugins): Uses<Arc<PluginHost>>,
     Uses(files): Uses<Arc<PluginFiles>>,
@@ -736,13 +793,17 @@ async fn recording(
     Path(id): Path<String>,
     body: axum::body::Bytes,
 ) -> ApiResult<Value> {
-    seen(&plugins, caller.permitted(&use_of(CapabilityName::Plugins))?, &id)?;
+    let principal = caller.permitted(&use_of(CapabilityName::Plugins))?;
+    seen(&plugins, principal, &id)?;
     if plugins.installed(&id).is_none() {
         return Err(ApiError::not_found(format!("Нет приложения «{id}».")));
     }
     let wav = crate::speech::audio::pcm::decode_wav(&body).map_err(|_| ApiError::bad_request("Запись — не WAV."))?;
     let seconds = wav.pcm.len() as f64 / f64::from(wav.sample_rate.max(1));
-    let name = format!("recordings/{}.wav", chrono::Utc::now().format("%Y%m%d-%H%M%S-%3f"));
+    let mut name = format!("recordings/{}.wav", chrono::Utc::now().format("%Y%m%d-%H%M%S-%3f"));
+    if plugins.personal(&id) {
+        name = format!("{}/{}/{name}", super::person::PEOPLE, principal.id);
+    }
     let file = files.place(&id, &name).map_err(ApiError::bad_request)?;
     std::fs::write(&file, &body).map_err(ApiError::internal)?;
     plugins.note_line(&id, "info", &format!("запись своим голосом: {name}, {seconds:.1} с"));
@@ -968,7 +1029,7 @@ mod tests {
     fn outside_the_home_the_admin_handles_the_catalog_s_code() {
         let owner = user_principal("u1", "Администратор", Role::Admin, None);
         let outside = caller(&owner, Zone::Remote);
-        for kind in [PackageKind::Plugin, PackageKind::App, PackageKind::Recipes] {
+        for kind in [PackageKind::Plugin, PackageKind::App, PackageKind::Recipes, PackageKind::Content] {
             assert!(may_handle(&outside, Some(kind)).is_ok(), "{kind:?}");
         }
         for kind in [Some(PackageKind::Connection), None] {

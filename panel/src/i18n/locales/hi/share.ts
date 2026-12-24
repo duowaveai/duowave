@@ -1,5 +1,5 @@
 // Hindi: a draft by scripts/i18n/draft-panel.mjs from en/share.ts (a person who checked it writes «// checked» here).
-// from an app's window); an app's rights in words.
+// from an app's window).
 
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/share';
@@ -53,19 +53,6 @@ const hi: PartialTranslation<typeof ru> = {
     allowAll: 'सब अनुमति दें',
     notNow: 'अभी नहीं',
     leavesHouseShort: 'घर से बाहर जाता है',
-    rightBrain: 'DuoWave का मॉडल: टेक्स्ट लिखता है',
-    rightVoice: 'आवाज़: बोलना और आवाज़ की लाइनें अपने फ़ोल्डर में डालना',
-    rightVoiceCloud: 'क्लाउड आवाज़ें (ElevenLabs): लाइनों का टेक्स्ट प्रोवाइडर को जाता है और आपका प्लान खर्च होता है',
-    rightNotify: 'मालिक को मैसेज',
-    rightSchedule: 'अपना शेड्यूल',
-    rightMemory: 'घर के शौक मेमोरी से, आपके “हाँ” पर',
-    rightPublish: 'DuoWave में जुड़ी चीज़ों पर पब्लिश: Telegram, “देखें और चुनें” लिंक, प्लेटफ़ॉर्म के पेज',
-    rightHearing: 'सुनना: अपनी फ़ाइलों में बोली पहचानना, शब्द उनके समय के साथ',
-    rightSmartHome: 'स्मार्ट होम',
-    rightContent: 'परिवार का म्यूज़िक और कहानियाँ',
-    rightMic: 'स्पीकर का माइक्रोफ़ोन: कमरे को पूरे समय सुनता है',
-    rightActivator: 'अपने शब्द से स्पीकर जगाता है',
-    rightNet: (host: string) => `नेटवर्क: ${host}`,
 };
 
 export default hi;

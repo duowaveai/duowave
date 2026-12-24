@@ -9,6 +9,8 @@ mod appimage;
 mod audio_port;
 mod awake;
 mod border;
+// Other people's pages inside the windows: the ways out of them that only the app can close.
+mod closed_pages;
 // Dictation's hands: the key, the microphone, the field and the paste (docs/plans/dictation.md).
 mod dictation;
 mod engine;
@@ -34,6 +36,7 @@ mod pill;
 mod place;
 mod player;
 mod screen;
+mod shots;
 mod spot;
 // The strip over the windows while a talk goes on («К8»).
 mod strip;
@@ -92,6 +95,12 @@ struct Tray {
 }
 
 fn main() {
+    // The worker of the agent's Linux machine (the gateway's own_agent/worker.rs): first of all, as its fence takes a
+    // process of one thread.
+    #[cfg(target_os = "linux")]
+    if let Some(ended) = duowave::computer::agent_machine_worker() {
+        std::process::exit(ended);
+    }
     // A recognition worker of the gateway in this app (the gateway's src/speech/asr/local): this same program started
     // with `--asr-worker`. Nothing else starts in it — no window, no tray, no second-instance check.
     if duowave::speech::asr::local::is_worker_invocation() {
@@ -140,6 +149,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         // The key «Сказать» from any program (hotkey.rs).
         .plugin(hotkey::plugin())
+        // What other people's pages may not do in any window (closed_pages.rs).
+        .plugin(closed_pages::plugin())
         .invoke_handler(tauri::generate_handler![
             gateway_status,
             gateway_restart,
@@ -202,6 +213,8 @@ fn main() {
             floats::watch_screens(&handle);
             // The computer's own player: the radio, music and tales asked of the computer sound in a hidden window.
             player::follow(&handle);
+            // Small pictures of pages, widgets and windows for the phones, taken in a window nobody sees.
+            shots::follow(&handle);
             // The computer's own ear and voice: the gateway's voice channel stands on this port (audio_port.rs).
             // Windows and Linux stand on cpal (pc_port.rs); a Mac on it too when DUOWAVE_PC_PORT is set.
             #[cfg(target_os = "macos")]

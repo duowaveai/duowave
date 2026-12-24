@@ -5,7 +5,7 @@ use axum::http::{header, StatusCode};
 use serde_json::json;
 
 use crate::config::{Config, Env};
-use crate::core::identity::principal::user_principal;
+use crate::core::identity::principal::{household_principal, user_principal};
 use crate::core::identity::Role;
 use crate::platform::http::{ApiResult, Body, Caller, Uses};
 use crate::plugins::catalog::tests::{arthur, site};
@@ -163,7 +163,17 @@ async fn installs_and_removes_by_the_packages_kind_and_never_code_from_an_unsign
         .unwrap();
     assert!(!off.1.enabled);
     assert_eq!(
-        status(update(Uses::of(&app), Uses::of(&app), admin(), Path("arthur".into())).await),
+        status(
+            update(
+                Uses::of(&app),
+                Uses::of(&app),
+                Uses::of(&app),
+                admin(),
+                Path("arthur".into()),
+                Body(UpdateBody::default())
+            )
+            .await
+        ),
         StatusCode::CONFLICT
     );
     let switched =
@@ -290,7 +300,7 @@ async fn an_apps_widgets_are_shown_and_called_only_inside_its_audience() {
     let parts = |caller: Caller| {
         let app = app.clone();
         async move {
-            let answer = panel_parts(Uses::of(&app), caller).await.unwrap().1;
+            let answer = panel_parts(Uses::of(&app), Uses::of(&app), caller).await.unwrap().1;
             let mut ids: Vec<String> = answer["parts"]
                 .as_array()
                 .unwrap()
@@ -338,6 +348,73 @@ async fn an_apps_widgets_are_shown_and_called_only_inside_its_audience() {
     let open: McpServerInput = serde_json::from_value(json!({ "adminOnly": false })).unwrap();
     app.mcp.update(&cash.id, &open, None).unwrap();
     assert_eq!(call(barista(), "p-0000000000a1").await, StatusCode::OK);
+}
+
+/// docs/plans/app-places.md, «A count on the row»: an app says how many new things wait in it, for everyone or for one
+/// person. A person's own count is in their parts alone; a zero is kept, an app that never counted has no count.
+#[tokio::test]
+async fn an_apps_count_is_in_its_part_and_one_persons_in_nobody_elses() {
+    use crate::plugins::registry::tests::write_package;
+    use crate::plugins::runtime::CallKind;
+    let dir = tempfile::tempdir().unwrap();
+    let text = |sub: &str| dir.path().join(sub).to_string_lossy().into_owned();
+    let env = Env::from_pairs([
+        ("STATE_DIR", String::new()),
+        ("PACKAGES_DIR", text("packages")),
+        ("VOICE_LAB_DIR", text("voice-lab")),
+        ("TTS_MODELS_DIR", text("voices")),
+        ("DATA_DIR", text("data")),
+    ]);
+    let app = crate::app::App::build(Config::for_tests(&env)).unwrap();
+    for id in ["u-cook", "u-barista"] {
+        let person = |c: &rusqlite::Connection| {
+            c.execute(
+                "INSERT INTO users (id, name, role, status, created_at, updated_at) VALUES (?1, ?1, 'member', 'active', 'now', 'now')",
+                [id],
+            )
+        };
+        app.db.with(person).unwrap();
+    }
+    let manifest = |id: &str| {
+        json!({
+            "schema": 1, "id": id, "version": "1.0.0", "title": id, "api": "^2",
+            "runs": ["pc", "station", "stationServer"], "permissions": [],
+            "contributes": { "panel": { "calls": ["count"], "cards": [{ "id": "new", "function": "count" }] } }
+        })
+    };
+    let code = "export function count({ value, person }) { host.badge(value, person ? { person } : {}); return {}; }";
+    for id in ["p-0000000000a1", "p-0000000000b2"] {
+        write_package(&dir.path().join("packages"), &manifest(id), Some(code));
+    }
+    app.plugins.rescan();
+    for id in ["p-0000000000a1", "p-0000000000b2"] {
+        app.plugins.enable(id, None).await.unwrap();
+    }
+    let person = |id: &str| Caller::local(app.clone(), Some(user_principal(id, id, Role::Member, None)));
+    let shared = || Caller::local(app.clone(), Some(household_principal(Role::Member, None)));
+    let badge = |caller: Caller, id: &'static str| {
+        let app = app.clone();
+        async move {
+            let answer = panel_parts(Uses::of(&app), Uses::of(&app), caller).await.unwrap().1;
+            answer["parts"].as_array().unwrap().iter().find(|part| part["id"] == json!(id)).unwrap()["badge"].clone()
+        }
+    };
+    let count = |input: serde_json::Value| app.plugins.call("p-0000000000a1", "count", input, CallKind::Background);
+
+    assert_eq!(badge(person("u-cook"), "p-0000000000a1").await, json!(null), "it never counted");
+    count(json!({ "value": 5 })).await.unwrap();
+    count(json!({ "value": 2, "person": "u-cook" })).await.unwrap();
+    assert_eq!(badge(person("u-cook"), "p-0000000000a1").await, json!(2), "their own");
+    assert_eq!(badge(person("u-barista"), "p-0000000000a1").await, json!(5), "everyone's");
+    assert_eq!(badge(shared(), "p-0000000000a1").await, json!(5));
+    assert_eq!(badge(shared(), "p-0000000000b2").await, json!(null), "another app's row is its own");
+    count(json!({ "value": 0, "person": "u-cook" })).await.unwrap();
+    assert_eq!(badge(person("u-cook"), "p-0000000000a1").await, json!(0), "nothing new for them, and it counts");
+    assert!(count(json!({ "value": 1, "person": "u-stranger" })).await.is_err());
+
+    // Taken away with the app: put back, it has counted nothing yet.
+    app.plugins.forget("p-0000000000a1").await.unwrap();
+    assert_eq!(app.plugins.badge_of("p-0000000000a1", &household_principal(Role::Member, None)), None);
 }
 
 /// docs/plans/widgets-apps.md, stage 6: an app's HTML window is served to the panel's frame without a key, under a
@@ -403,6 +480,7 @@ async fn an_app_window_has_no_network_and_reaches_only_its_own_functions() {
     assert_eq!(code, StatusCode::OK, "{served}");
     assert_eq!(headers[header::CONTENT_TYPE], "text/html; charset=utf-8");
     let policy = headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap().to_string();
+    assert_eq!(headers["connection-allowlist"], "(response-origin)");
     for directive in
         ["sandbox allow-scripts allow-forms", "default-src 'none'", "connect-src 'none'", "frame-src 'none'"]
     {
@@ -412,7 +490,7 @@ async fn an_app_window_has_no_network_and_reaches_only_its_own_functions() {
     let hashes: Vec<&str> = scripts.split(' ').collect();
     assert!(hashes.len() == 3 && hashes.iter().all(|hash| hash.starts_with("'sha256-")), "{scripts}");
     let head = served.split("<head>").nth(1).unwrap();
-    assert!(head.starts_with("<script>(function(){function S()"), "the storage first: {head}");
+    assert!(head.starts_with("<script>(function(){function S()"), "the room's script first: {head}");
     assert!(
         head.contains("window.duowave=duowave") && head.find("window.duowave").unwrap() < head.find("<title>").unwrap()
     );
@@ -454,7 +532,7 @@ async fn an_app_window_has_no_network_and_reaches_only_its_own_functions() {
     assert_eq!(call(barista(), tally, "list").await, StatusCode::OK);
     assert_eq!(call(barista(), tally, "other").await, StatusCode::FORBIDDEN, "not among its calls");
     assert_eq!(call(barista(), till, "list").await, StatusCode::FORBIDDEN, "the admins' connection");
-    let answer = panel_parts(Uses::of(&app), barista()).await.unwrap().1;
+    let answer = panel_parts(Uses::of(&app), Uses::of(&app), barista()).await.unwrap().1;
     let windows: Vec<&str> = answer["parts"]
         .as_array()
         .unwrap()

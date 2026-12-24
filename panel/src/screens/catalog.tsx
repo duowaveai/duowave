@@ -1,26 +1,22 @@
 // Пакеты и общий каталог: «Приложения» → «Список» показывает, что стоит (screens/apps-list.tsx); сам каталог — магазин
 // (magicplace/*, docs/plans/magicplace.md; в пульте он «Каталог», имя MagicPlace осталось у сайта), «Персонаж» →
-// «Персонажи» — он же, отфильтрованный по виду character. Хуки, метки, окно пакета и «Свои источники» — отсюда, общие
-// для них. Каталог сам ничего не ставит и не обновляет: только кнопка человека с правом на этот вид (шлюз всё равно
-// проверяет каждое действие сам). The windows are laid out with the kit (docs/plans/one-interface.md, stage 5).
+// «Персонажи» — он же, отфильтрованный по виду character. Хуки, метки и «Свои источники» — отсюда, общие для них;
+// страница пакета — apppage/. Каталог сам ничего не ставит и не обновляет: только кнопка человека с правом на этот вид
+// (шлюз всё равно проверяет каждое действие сам).
 
 import { useEffect, useState } from 'preact/hooks';
 
-import { ApiError, CatalogEntry, CatalogPlace, CatalogSource, CatalogView, HomeVoicePlan, PackageAuthor, PackageKind, VoiceLabEngine, api, can, installApi, problemOf, sessionStore } from '../api';
-import { busChanged } from '../bus/state';
-import { openInstallWizard, unfinishedInstall } from '../magicplace/wizard-state';
+import { ApiError, CatalogEntry, CatalogPlace, CatalogSource, CatalogView, PackageKind, VoiceLabEngine, api, can, installApi, problemOf, sessionStore } from '../api';
 import { tr } from '../i18n';
+import { soonAsked } from '../magicplace/runs';
 import { KApps } from '../kit/icons';
-import { Button, Chip, Chips, DangerRow, Input, Note } from '../kit/parts';
+import { Button, Chip, Input } from '../kit/parts';
 import { usePanel } from '../shell/context';
 import { timeAgo } from '../time';
 import { CardNote } from '../ui/cards';
-import { PlayButton, useMediaUrl } from '../ui/media';
+import { useMediaUrl } from '../ui/media';
 import { needsSize } from '../ui/needs';
-import { defaultEngine, planGb, usableEngines } from '../ui/voice-plan';
-import { rightWords } from '../plugins/rights';
-import { mcpTitlesFor, useMcpTitles } from '../bus/mcp-titles';
-import { Sheet, WinRow, WinSection } from '../ui/sheet';
+import { WinRow, WinSection } from '../ui/sheet';
 import { ask } from '../ui/confirm';
 import '../kit/areas/apps.css';
 
@@ -105,31 +101,10 @@ export interface CatalogState {
     setView: (view: CatalogView) => void;
 }
 
-/** Каталог пакетов с состоянием каждого; перечитывается, когда шлюз говорит о переменах (packages.changed). */
-/** `station` — каталог центра дома через проход помощника (первые шаги на компьютере-помощнике, п. 46). */
-/** DuoWave's own page: the author of what DuoWave's catalog brings without a name of its own. */
-const DUOWAVE_SITE = 'https://duowave.ai';
-
 /**
- * «Автор» of a package in the store: the one its manifest names (`author`), with their page; DuoWave for a package of
- * DuoWave's catalogs that names nobody; «Не указан» for one of an own source that names nobody, since who made it is
- * not known there.
+ * Каталог пакетов с состоянием каждого; перечитывается, когда шлюз говорит о переменах (packages.changed). `station` —
+ * каталог центра дома через проход помощника (первые шаги на компьютере-помощнике, п. 46).
  */
-export function AuthorSection({ author, own }: { author?: PackageAuthor | null; own?: boolean }) {
-    const who: PackageAuthor | null = author?.name ? author : own ? null : { name: 'DuoWave', url: DUOWAVE_SITE };
-    return (
-        <WinSection title={tr.catalog.authorTitle} group>
-            <WinRow title={who?.name ?? tr.catalog.authorUnknown}>
-                {who?.url?.startsWith('https://') && (
-                    <a class="k-link" href={who.url} target="_blank" rel="noopener noreferrer">
-                        {tr.catalog.authorPage}
-                    </a>
-                )}
-            </WinRow>
-        </WinSection>
-    );
-}
-
 export function useCatalog(station?: string): CatalogState {
     const panel = usePanel();
     const api = installApi(station);
@@ -207,100 +182,37 @@ export function entryPills(entry: CatalogEntry, engines: Record<string, VoiceLab
     return pills;
 }
 
-export function rightsLines(entry: CatalogEntry): string[] {
-    return (entry.permissions ?? []).map(rightWords);
-}
-
-/** Права на шине (`call:system/mic`, `see:files/*`) — их пульт спрашивает при установке, одним вопросом. */
+/** Права на шине (`call:system/mic`, `see:files/*`): они стоят на странице приложения, и нажатие «Установить» — «да» на них. */
 export function busRights(entry: CatalogEntry): string[] {
     return (entry.permissions ?? []).filter((right) => /^(see|listen|call|edit):/.test(right));
-}
-
-/** Ставится только на колонку: ОЗУ в цене — колонки. */
-function stationOnly(entry: CatalogEntry): boolean {
-    return entry.place === 'station' || (!!entry.runs?.length && !entry.runs.includes('pc'));
-}
-
-/** Один вопрос при установке: зачем (у пары), сколько займёт памяти и ОЗУ, какие права — словами. */
-function installText(entry: CatalogEntry, why?: string | null): string {
-    const rights = rightsLines(entry);
-    return [
-        why ? `${why}.` : null,
-        tr.catalog.pairCost(entry.sizeMb ?? null, entry.memoryMb ?? null, stationOnly(entry)),
-        rights.length ? tr.catalog.installRights(rights.join(' · ')) : null,
-    ]
-        .filter(Boolean)
-        .join(' ');
-}
-
-/**
- * «Нужна модель OmniVoice — на диске ~4 ГБ (можно и без неё)». Есть план голоса от Турбо (п. 40) — модель и размер
- * берутся из него, как в мастере установки: одно число на одну модель, а не каталожное рядом с Турбовым.
- */
-function needsLines(entry: CatalogEntry, plan?: HomeVoicePlan | null): string[] {
-    // Не помещается ни одна — всё равно число Турбо (советуемой), не каталожное: мастер покажет то же.
-    const list = usableEngines(plan);
-    const picked = list.find((engine) => engine.id === defaultEngine(plan)) ?? list.find((engine) => engine.recommended) ?? list[0];
-    const engines = (entry.needs ?? []).filter((need) => need.kind === 'engine');
-    if (picked && engines.length > 0) {
-        // Число — тем же счётом, что в мастере (planGb), а уже стоящая модель — без числа: качать нечего.
-        const line =
-            picked.state === 'ready'
-                ? `${tr.wizard.engineOnReady(picked.title)}.`
-                : tr.catalog.needLine(tr.catalog.needVoiceModel(picked.title), tr.ui.sizeGb(planGb(picked.totalMb ?? picked.diskMb)), engines.some((need) => !!need.optional));
-        return [line, ...needsLines({ ...entry, needs: (entry.needs ?? []).filter((need) => need.kind !== 'engine') })];
-    }
-    return (entry.needs ?? []).map((need) => {
-        const size = needsSize(need);
-        const what = need.kind === 'engine' ? tr.catalog.needVoiceModel(need.title ?? need.id) : tr.catalog.needFile(need.title ?? need.id);
-        return tr.catalog.needLine(what, size || null, !!need.optional);
-    });
 }
 
 export interface PackageActions {
     busy: Record<string, string>;
     notes: Record<string, CardNote>;
-    say: (id: string, note: CardNote) => void;
-    /**
-     * Поставить; приложение или плагин из магазина — сразу и включить. Просит права на шине — сначала один вопрос: цена
-     * и права словами, «Поставить» — и «да» на них, шлюз даёт их до первого запуска (`approved` — уже спросили, как у пары).
-     */
-    install: (entry: CatalogEntry, approved?: boolean) => Promise<boolean>;
     /** Включить поставленное, но выключенное приложение. */
     switchOn: (entry: CatalogEntry) => Promise<boolean>;
-    update: (id: string, title: string) => Promise<boolean>;
     remove: (id: string, title: string, kind?: PackageKind | null) => Promise<boolean>;
 }
 
-/** Поставить, обновить, удалить: у каждого пакета своя занятость и свой итог; после — перечитать экран. */
 /**
- * Приложение только что поставили или включили: его программа стартует и в первые секунды тянется к тому, что
- * попросила (сеть, плеер). Если «да» не дали с установкой (её делал не администратор дома или окно колонки открыто
- * через компьютер), шлюз спрашивает, а лист «да» узнаёт о вопросе по живому каналу. Канал мог не донести (окно колонки
- * `?via=`) — лист перечитывает вопросы сам, чтобы «да» было видно сразу (проверка начисто 18.11, п. 8).
+ * Включить и удалить: у каждого пакета своя занятость и свой итог; после — перечитать экран. Установка и обновление идут
+ * сами по себе, без окна (magicplace/runs.ts). `station` — у центра дома через проход помощника (п. 46).
  */
-function soonAsked(): void {
-    for (const after of [2000, 5000, 10_000]) window.setTimeout(busChanged, after);
-}
-
-/** `station` — ставит, включает, обновляет и удаляет у центра дома через проход помощника (п. 46). */
 export function usePackageActions(onChanged: () => void, station?: string): PackageActions {
     const api = installApi(station);
     const [busy, setBusy] = useState<Record<string, string>>({});
     const [notes, setNotes] = useState<Record<string, CardNote>>({});
-    const say = (id: string, note: CardNote) => setNotes((all) => ({ ...all, [id]: note }));
     const run = async <T,>(id: string, what: string, action: () => Promise<T>, done: string | ((result: T) => string)): Promise<boolean> => {
+        const say = (note: CardNote) => setNotes((all) => ({ ...all, [id]: note }));
         setBusy((all) => ({ ...all, [id]: what }));
-        say(id, {});
+        say({});
         try {
             const result = await action();
-            say(id, { notice: typeof done === 'string' ? done : done(result) });
-            onChanged();
+            say({ notice: typeof done === 'string' ? done : done(result) });
             return true;
         } catch (e) {
-            say(id, { error: problemOf(e) });
-            // Поставлено, но не включилось — экран всё равно перечитать: пакет уже стоит.
-            onChanged();
+            say({ error: problemOf(e) });
             return false;
         } finally {
             setBusy((all) => {
@@ -308,44 +220,17 @@ export function usePackageActions(onChanged: () => void, station?: string): Pack
                 delete next[id];
                 return next;
             });
+            onChanged();
         }
-    };
-    const install = async (entry: CatalogEntry, approved = false): Promise<boolean> => {
-        // «Установить» человека — мастер (magicplace/wizard.tsx): что поставится и какие права одним вопросом, потом
-        // шаги до «Скажите: …». Без мастера на экране (его нет только в тестах) — прежний вопрос.
-        if (!approved) {
-            const done = await openInstallWizard(entry, onChanged, false, station);
-            if (done !== null) {
-                if (done) soonAsked();
-                onChanged();
-                return done;
-            }
-        }
-        const rights = busRights(entry).length > 0;
-        // A right to call a home's MCP connection is worded with the connection's title.
-        if (rights && !approved) await mcpTitlesFor(entry.permissions ?? []);
-        if (rights && !approved && !(await ask({ title: tr.catalog.installTitle(entry.title), text: installText(entry), ok: tr.catalog.pairOk })))
-            return false;
-        const done = await run(entry.id, 'install', () => api.installPackage(entry.id, entry.version, true, rights), (view) =>
-            view.rightsLater ? tr.catalog.installedRightsLaterNote : view.enabled ? tr.catalog.installedOnNote : tr.catalog.installedNote,
-        );
-        if (done) {
-            soonAsked();
-            await offerPairs(entry, install, say, api);
-        }
-        return done;
     };
     return {
         busy,
         notes,
-        say,
-        install,
         switchOn: async (entry) => {
             const done = await run(entry.id, 'on', () => api.enablePackage(entry.id), tr.catalog.switchedOnNote);
             if (done) soonAsked();
             return done;
         },
-        update: (id) => run(id, 'update', () => api.updatePackage(id), tr.catalog.updatedNote),
         remove: async (id, title, kind) => {
             const what = kind === 'character' ? tr.catalog.removeCharacterWhat : tr.catalog.removeWhat;
             if (!(await ask({ title: tr.catalog.removeTitle(title), text: tr.catalog.removeText(what), ok: tr.catalog.remove, danger: true })))
@@ -358,9 +243,8 @@ export function usePackageActions(onChanged: () => void, station?: string): Pack
     };
 }
 
-/** Каталог сейчас: что стоит и что можно поставить — пары смотрят в него после установки и удаления. Каталог того, у
- *  кого ставили (`at` — у центра дома через проход, п. 46), а не этого пульта: иначе пару предлагали и удаляли по чужому
- *  каталогу (20.11). */
+/** Каталог сейчас: пара удалённого смотрится в нём. Каталог того, у кого удаляли (`at` — у центра дома через проход,
+ *  п. 46), а не этого пульта: иначе пару удаляли по чужому каталогу (20.11). */
 async function catalogNow(at: CatalogApi): Promise<CatalogEntry[]> {
     try {
         return (await at.packagesCatalog()).packages;
@@ -371,33 +255,6 @@ async function catalogNow(at: CatalogApi): Promise<CatalogEntry[]> {
 
 /** Чей каталог смотрят пары: `installApi(station)`. */
 type CatalogApi = Pick<ReturnType<typeof installApi>, 'packagesCatalog'>;
-
-/**
- * Поставили один из пары (`companions`: персонаж и его слово) — бесшовно предложить другой: зачем, сколько займёт
- * (память и ОЗУ), какие права. Отказались или нельзя (не влезло, не закреплено) — вернуться можно из карточки: строка
- * «В паре». Вторая установка предлагает свою пару сама — первую, уже стоящую, пропустит.
- */
-async function offerPairs(
-    entry: CatalogEntry,
-    install: (entry: CatalogEntry, approved?: boolean) => Promise<boolean>,
-    say: (id: string, note: CardNote) => void,
-    at: CatalogApi,
-) {
-    if (!entry.companions?.length) return;
-    const all = await catalogNow(at);
-    for (const pair of entry.companions) {
-        const other = all.find((item) => item.id === pair.id);
-        if (!other || isInstalled(other) || !canManage(other.kind)) continue;
-        if (other.state !== 'available') {
-            if (other.reason) say(entry.id, { warning: tr.catalog.pairCannot(other.title, other.reason) });
-            continue;
-        }
-        // Тот же один вопрос, что у установки: «Поставить» — и «да» на его права.
-        await mcpTitlesFor(other.permissions ?? []);
-        if (await ask({ title: tr.catalog.pairTitle(other.title), text: installText(other, pair.why), ok: tr.catalog.pairOk, cancel: tr.catalog.pairLater }))
-            await install(other, true);
-    }
-}
 
 /** Удалили один из пары — спросить про другой, если он стоит: сам по себе он может быть и не нужен. */
 async function removePairs(id: string, remove: (other: CatalogEntry) => Promise<boolean>, at: CatalogApi) {
@@ -415,42 +272,6 @@ async function removePairs(id: string, remove: (other: CatalogEntry) => Promise<
         });
         if (yes) await remove(other);
     }
-}
-
-/** Пакеты-пара в карточке: стоит ли, выключен, спит — или «Установить»: вернуться к отказу и к тому, что не влезло. */
-export function Companions({ entry, all, actions }: { entry?: CatalogEntry; all?: CatalogEntry[]; actions: PackageActions }) {
-    const pairs = (entry?.companions ?? []).flatMap((pair) => {
-        const other = all?.find((item) => item.id === pair.id);
-        return other ? [{ pair, other }] : [];
-    });
-    if (!pairs.length) return null;
-    return (
-        <WinSection title={tr.catalog.pairHead} group>
-            {pairs.map(({ pair, other }) => {
-                const installed = isInstalled(other);
-                const status = !installed ? tr.catalog.pairMissing : other.asleep ? tr.catalog.pairAsleep : other.on === false ? tr.catalog.pairOff : tr.catalog.pairOn;
-                const busy = actions.busy[other.id];
-                return (
-                    <WinRow
-                        key={other.id}
-                        title={other.title}
-                        sub={
-                            <>
-                                {[status, !installed && isBlocked(other) ? other.reason : null, pair.why].filter(Boolean).join('. ')}
-                                <NoteLine note={actions.notes[other.id]} />
-                            </>
-                        }
-                    >
-                        {!installed && !isBlocked(other) && canManage(other.kind) && (
-                            <Button size="sm" busy={busy === 'install'} disabled={!!busy} onClick={() => void actions.install(other)}>
-                                {tr.magicplace.install}
-                            </Button>
-                        )}
-                    </WinRow>
-                );
-            })}
-        </WinSection>
-    );
 }
 
 /** Картинка превью пакета во всю свою рамку (плитка строки, круг окна), без неё — значок приложения. */
@@ -476,175 +297,6 @@ export function NoteLine({ note }: { note?: CardNote }) {
                 </span>
             )}
         </>
-    );
-}
-
-/** Chip tone of a catalog pill (`entryPills`): signed and own are calm green, a source of one's own and a missing model amber. */
-export function pillTone(cls: string): 'ok' | 'warn' | 'outline' | undefined {
-    if (cls === 'pill-own') return 'ok';
-    if (cls === 'pill-yandex') return 'warn';
-    if (cls === 'pill-agent') return 'outline';
-    return undefined;
-}
-
-const cap = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
-
-/**
- * Пакет каталога в своём окне (холст «Окна DuoWave», 17.11; доска `PcWindow`): шапка — значок, имя и метки (подпись,
- * откуда, версия); почему не ставится — плашкой сверху; описание, «Послушать», что понадобится, что берёт, лицензия —
- * разделами; «Установить», «Обновить» или «Открыть» — одна главная, тёмная, внизу справа; «Удалить» — в «Опасном».
- */
-export function CatalogEntrySheet({
-    entry,
-    actions,
-    engines,
-    all,
-    onClose,
-    open,
-    children,
-    place,
-}: {
-    entry: CatalogEntry;
-    actions: PackageActions;
-    engines: Record<string, VoiceLabEngine['status']> | null;
-    /** Весь каталог: строка «В паре» находит в нём пакеты-пару. */
-    all?: CatalogEntry[];
-    onClose: () => void;
-    /** Куда открыть поставленное: окно приложения, карточку персонажа. */
-    open?: { label: string; go: () => void } | null;
-    /** Что ещё сказать в окне: факты агента, что скачается, «после установки…». */
-    children?: preact.ComponentChildren;
-    /** Where it will run in this home, a chip next to the others (the catalog gives it). */
-    place?: preact.ComponentChildren;
-}) {
-    const samples = entry.preview?.samples ?? [];
-    const pills = entryPills(entry, engines);
-    const busy = actions.busy[entry.id];
-    const manage = canManage(entry.kind);
-    const installed = isInstalled(entry);
-    const blocked = isBlocked(entry) && !installed;
-    const rights = entry.permissions ?? [];
-    useMcpTitles(rights);
-    const words = rightsLines(entry);
-    // Персонаж: размер модели — из плана Турбо через центр, тот же, что покажет мастер. Плана нет — каталожный.
-    const [voicePlan, setVoicePlan] = useState<HomeVoicePlan | null>(null);
-    useEffect(() => {
-        if (entry.kind !== 'character' || !(entry.needs ?? []).some((need) => need.kind === 'engine') || !can('station.view')) return;
-        let alive = true;
-        void api
-            .homeVoicePlan({ package: entry.id })
-            .then((fresh) => alive && setVoicePlan(fresh.plan ? fresh : null))
-            .catch(() => undefined);
-        return () => void (alive = false);
-    }, [entry.id]);
-    const needs = needsLines(entry, voicePlan);
-    const openButton = (main: boolean) => open && <Button kind={main ? 'dark' : 'plain'} onClick={open.go}>{open.label}</Button>;
-    // The main button stands on the right of the window's foot (board `PcWindow`).
-    const main = !manage ? (
-        openButton(true)
-    ) : blocked ? (
-        <Button kind="dark" disabled>
-            {cap(tr.catalog.install)}
-        </Button>
-    ) : !installed ? (
-        <Button kind="dark" busy={busy === 'install'} disabled={!!busy} onClick={() => void actions.install(entry)}>
-            {cap(tr.catalog.install)}
-        </Button>
-    ) : entry.state === 'update' ? (
-        <>
-            {openButton(false)}
-            <Button kind="dark" busy={busy === 'update'} disabled={!!busy} onClick={() => void actions.update(entry.id, entry.title)}>
-                {cap(tr.catalog.update)}
-            </Button>
-        </>
-    ) : unfinishedInstall(entry.id) ? (
-        // Мастер установки закрыли посреди: продолжить — мастер покажет, где остановились.
-        <>
-            {openButton(false)}
-            <Button kind="dark" onClick={() => void openInstallWizard(entry, undefined, true)}>
-                {tr.wizard.resume}
-            </Button>
-        </>
-    ) : (
-        openButton(true)
-    );
-    const footer = main ? (
-        <>
-            <span class="k-win-grow" />
-            {main}
-        </>
-    ) : undefined;
-    return (
-        <Sheet
-            title={entry.title}
-            icon={<PackageThumb url={entry.preview?.image} />}
-            meta={
-                <>
-                    {pills.map((pill) => (
-                        <Chip key={pill.text} tone={pillTone(pill.cls)}>
-                            {pill.text}
-                        </Chip>
-                    ))}
-                    {/* Где работает — как на плитке (тест 26.11: у YouTube Lite для колонки окно писало «на компьютере»). */}
-                    <Chip>{placeOf(entry.kind, entry.runtime, entry.runs, entry.place)}</Chip>
-                    {place}
-                    {entry.version && <Chip>{entry.version}</Chip>}
-                </>
-            }
-            onClose={onClose}
-            footer={footer}
-        >
-            {entry.reason && <Note tone="warn">{entry.reason}</Note>}
-            {entry.description && <p class="k-text">{entry.description}</p>}
-            {samples.length > 0 && (
-                <WinSection title={tr.catalog.listenTitle}>
-                    <Chips>
-                        {samples.map((url, at) => (
-                            <span key={url} class="k-apps-sample">
-                                <PlayButton id={`catalog:${entry.id}:${at}`} url={url} label={tr.catalog.phraseLabel(entry.title, at + 1)} className="k-apps-play" />
-                                {tr.catalog.phrase(at + 1)}
-                            </span>
-                        ))}
-                    </Chips>
-                </WinSection>
-            )}
-            {needs.length > 0 && (
-                <WinSection title={tr.catalog.needsTitle} group>
-                    {needs.map((line) => (
-                        <WinRow key={line} title={line} />
-                    ))}
-                </WinSection>
-            )}
-            <Companions entry={entry} all={all} actions={actions} />
-            {children}
-            {rights.length > 0 && (
-                <WinSection title={tr.plugins.takesTitle} group>
-                    {rights.map((right, at) => (
-                        <WinRow key={right} title={words[at] ?? right}>
-                            <span class="k-apps-code">{right}</span>
-                        </WinRow>
-                    ))}
-                </WinSection>
-            )}
-            <AuthorSection author={entry.author} own={entry.own} />
-            {(entry.license || entry.runtime === 'node' || entry.runtime === 'process') && (
-                <WinSection title={tr.catalog.licenseTitle} group>
-                    {entry.license && <WinRow title={entry.license} />}
-                    {(entry.runtime === 'node' || entry.runtime === 'process') && !onStationOnly(entry.runs) && (
-                        <WinRow title={tr.catalog.builtByComputer(entry.runtime === 'node', !!entry.signed)} />
-                    )}
-                </WinSection>
-            )}
-            {manage && installed && (
-                <WinSection title={tr.ui.danger} group>
-                    <DangerRow disabled={!!busy} onClick={() => void actions.remove(entry.id, entry.title, entry.kind)}>
-                        {tr.apps.removeRow(entry.title)}
-                    </DangerRow>
-                </WinSection>
-            )}
-            {!manage && <p class="k-small">{entry.kind === 'character' ? tr.catalog.onlyCharacterEditor : tr.catalog.onlyAdmin}</p>}
-            <NoteLine note={actions.notes[entry.id]} />
-        </Sheet>
     );
 }
 

@@ -27,9 +27,9 @@ const ur: PartialTranslation<typeof ru> = {
     open: 'کھولیں',
     saveToDocuments: '”دستاویزات“ میں محفوظ کریں',
     fileOpened: 'کھل گیا',
+    fileShown: 'فولڈر میں دکھائی گئی',
     fileSaved: (name: string) => `”دستاویزات“ میں ”${name}“ کے طور پر محفوظ ہوا`,
     fileGone: 'فائل اب نہیں ہے',
-    fileOpensHere: 'یہ فائل اس کمپیوٹر پر کھلتی ہے جس پر DuoWave چل رہا ہے۔',
     fileKinds: {
         pdf: 'PDF',
         table: 'اسپریڈ شیٹ',

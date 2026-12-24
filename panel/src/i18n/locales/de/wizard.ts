@@ -1,4 +1,5 @@
 // German: a draft by scripts/i18n/draft-panel.mjs from en/wizard.ts (a person who checked it writes «// checked» here).
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/wizard';
 
@@ -8,7 +9,6 @@ const words: PartialTranslation<typeof ru> = {
     lead: 'Ich installiere alles, was nötig ist, und sage Ihnen, wenn Sie es rufen können.',
     what: 'Was installiert wird',
     rights: 'Auf einmal erlauben',
-    rightsNote: '„Alles installieren“ ist auch Ihr „Ja“ dazu: Später frage ich nicht mehr.',
     cancel: 'Nicht jetzt',
     start: 'Alles installieren',
     close: 'Schließen',
@@ -18,38 +18,17 @@ const words: PartialTranslation<typeof ru> = {
     later: 'Machen Sie auf der Karte der App weiter — der Assistent zeigt, wo er stehen geblieben ist.',
     resume: 'Installation fortsetzen',
 
-    itemVoice: 'Die Stimme der Figur — auf dem Computer',
-    itemVoiceSize: (mb: number) => `rund ${mb} MB Download`,
     sizeMb: (mb: number) => `${mb} MB`,
 
-    stepPackage: (name: string) => `${name} wird installiert`,
     stepCharacter: (name: string) => `${name} antwortet bald zu Hause`,
     stepVoice: 'Die Stimme auf dem Computer',
     stepApp: (name: string) => `${name} startet`,
 
-    donePackage: 'installiert',
-    donePackageRightsLater: 'installiert. Die App fragt beim ersten Start nach ihren Rechten, antworten können Sie zu Hause',
-    doneCharacter: 'antwortet jetzt',
-    doneVoice: (voice: string | null) => (voice ? `bereit: ${voice}` : 'bereit'),
-    doneApp: 'läuft',
-    runningVoice: 'wird auf dem Computer installiert — das kann ein paar Minuten dauern',
-    runningApp: 'startet',
-    laterVoice: 'wird noch auf dem Computer installiert. Der Lautsprecher antwortet unterdessen mit seiner Stimme, die eigene kommt von selbst',
-    waitingVoiceAway: 'der Computer ist offline — die Stimme wird installiert, sobald er zurück ist',
-    skipVoiceNoComputer: 'kein Computer mit Stimme zu Hause — eine Ersatzstimme spricht',
-    failedApp: 'ist nicht gestartet',
-    failedTimeout: 'zu lange gewartet — bitte erneut versuchen',
 
     sayWord: (word: string) => `Sagen Sie: „${word}, wie geht es dir?“`,
     sayPhrase: (word: string, phrase: string) => `Sagen Sie: „${word}, ${phrase}“`,
     vpnPhrase: 'schalte das VPN ein',
-    useAirplay: (station: string) => `Wählen Sie „${station}“ in AirPlay auf einem iPhone oder Mac — der Lautsprecher spielt ab.`,
-    useAirplayAny: 'Wählen Sie den Lautsprecher in AirPlay auf einem iPhone oder Mac — er spielt ab.',
-    sayAlice: (name: string) => `Sagen Sie: „Wie geht es dir?“ — ${name} antwortet`,
     readyApp: (name: string) => `Fertig: ${name} läuft`,
-    readyLater: 'Fast fertig: Die Stimme kommt, sobald der Computer zurück ist.',
-    busyTitle: (name: string) => `${name} wird installiert`,
-    pill: (name: string, done: number, total: number) => `${name} wird installiert · ${done} von ${total}`,
     settling: (name: string) => `${name} richtet sich noch ein`,
     settlingModel: (name: string, percent: number) => `${name} richtet sich ein · Modell ${percent} %`,
     settlingVoice: (name: string, percent: number) => `${name} richtet sich ein · Stimme ${percent} %`,
@@ -76,8 +55,10 @@ const words: PartialTranslation<typeof ru> = {
     blockedAny: 'der Feed antwortet nicht',
     blockedDrop: 'Nicht installieren',
     blockedKeep: 'Warten',
+    pillGoing: (name: string, percent: number) => `${name} wird installiert, ${percent} %`,
+    pillMany: (count: number, percent: number) => `${count} ${plural(count, { one: 'App wird', other: 'Apps werden' })} installiert, ${percent} %`,
+    pillStopped: (how: string, name: string) => `${how}: ${name}`,
     pillDone: (name: string) => `Fertig: ${name}`,
-    itemVoiceOn: (name: string, computer: string) => `Stimme von ${name} — auf dem Computer „${computer}“`,
     engineSection: 'Stimmmodell',
     engineOnReady: (engine: string) => `Die Stimme auf ${engine} — sie ist schon installiert`,
     engineOther: 'Andere wählen',
@@ -89,25 +70,13 @@ const words: PartialTranslation<typeof ru> = {
     diskSome: (names: string[], free: string, fit: string, size: string | null) =>
         `${free} GB frei auf dem Computer: ${names.join(' und ')} passt nicht. ${fit} ${size ? `passt — ${size} GB` : 'ist schon installiert'}.`,
     diskNone: (free: string, smallest: string, need: string, more: string) =>
-        `${free} GB frei auf dem Computer — kein Modell passt. Dem kleinsten, ${smallest}, fehlen ${need} GB: Geben Sie ${more} GB mehr frei. Unterdes(s) spricht eine Ersatzstimme.`,
-    voiceNoRoom: (fallback: string | null) => (fallback ? `wenig Platz auf dem Computer — die Ersatzstimme „${fallback}“ spricht` : 'wenig Platz auf dem Computer — die Stimme des Lautsprechers spricht'),
+        `Auf dem Computer sind ${free} GB frei. Das kleinste Modell, ${smallest}, braucht ${need} GB. Geben Sie noch ${more} GB frei.`,
     ramShort: (need: string, free: string) => `RAM ist knapp: Die Stimme braucht etwa ${need} GB, ${free} GB frei — es könnte ruckeln.`,
     turboAway: (computer: string) => `Der Computer „${computer}“ ist offline — die Stimme wird installiert, sobald er aufwacht. Die Auswahl bleibt erhalten.`,
     stepModel: (engine: string, computer: string) => `Modell ${engine} auf „${computer}“`,
-    modelProgress: (percent: number, done: string, total: string) => `${percent} % · ${done} von ${total} GB`,
-    modelPercent: (percent: number) => `${percent} %`,
     stepVoiceOn: (name: string, computer: string) => `Stimme von ${name} auf „${computer}“`,
-    meanwhile: (fallback: string | null) => (fallback ? `unterdessen antwortet die Ersatzstimme „${fallback}“ — die eigene schaltet sich von selbst ein` : 'unterdessen antwortet die Stimme des Lautsprechers, die eigene schaltet sich von selbst ein'),
-    voiceOnDone: 'eingeschaltet',
-    voiceSwitchFailed: (problem: string) => `der Lautsprecher ist nicht auf die Computerstimme umgeschaltet: ${problem}`,
-    voiceNotOffered: 'der Computer gibt dem Lautsprecher keine Stimme — schalten Sie „Stimme“ unter „Dieser Computer“ → „Gibt“ ein, dann kommt sie von selbst',
-    voiceSwitching: 'der Lautsprecher wird auf die Computerstimme umgeschaltet',
-    voiceNotSwitched: 'der Lautsprecher spricht noch nicht mit der Computerstimme — „Einstellungen“ → „Stimme“ → „Wessen Stimme antwortet“',
-    pillDetail: (name: string, detail: string) => `${name} wird installiert · ${detail}`,
-    pillModel: (percent: number) => `Modell ${percent} %`,
     doneTitle: 'Fertig',
     alice: 'Lautsprecher',
-    callAsBefore: (words: string[]) => `Die Figur hat kein eigenes Wort — rufen Sie sie wie bisher: ${words.map((word) => `„${word}“`).join(' oder ')}.`,
 };
 
 export default words;

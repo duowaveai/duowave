@@ -349,6 +349,41 @@ async fn says_a_phrase_with_the_households_own_voice_as_a_wav_and_refuses_in_wor
     gateway.stop().await;
 }
 
+/// A phrase that is only said (docs/plugins/AUTHORING.md, «Личные слова»): a voice of the home says it whatever voice
+/// is chosen, and with none ready the refusal has no word of it.
+#[tokio::test]
+async fn says_a_private_phrase_with_the_homes_voice_and_refuses_without_its_words() {
+    let speech = "/api/v1/talk/speech";
+    let asks = |private: Value| json!({ "text": "Пароль семь.", "private": private });
+
+    // Alice's voice is chosen, and ours stands beside it: it says the private phrase.
+    let url = voice_server().await;
+    let gateway = Gateway::start(&[("TTS_OWN_URL", url.as_str())]).await;
+    let admin = setup(&gateway).await;
+    let usual = send(gateway.post(speech).signed(&admin).json(&json!({ "text": "Привет." }))).await;
+    assert_eq!(usual.0, StatusCode::CONFLICT, "Alice cannot speak here");
+    for private in [json!(true), json!("home")] {
+        let response = gateway.post(speech).signed(&admin).json(&asks(private)).send().await.unwrap();
+        assert_eq!(
+            (response.status(), &response.headers()["content-type"]),
+            (StatusCode::OK, &"audio/wav".parse().unwrap())
+        );
+    }
+    gateway.stop().await;
+
+    // Set up and not running.
+    let gateway = Gateway::start(&[("TTS_PROVIDER", "own"), ("TTS_OWN_URL", "http://127.0.0.1:9/v1")]).await;
+    let admin = setup(&gateway).await;
+    for (private, why) in [(json!(true), duowave::talk::routes::NO_VOICE), (json!("home"), "только голос дома")]
+    {
+        let (status, body) = send(gateway.post(speech).signed(&admin).json(&asks(private))).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        let body = body.to_string();
+        assert!(body.contains(why) && !body.contains("Пароль"), "{body}");
+    }
+    gateway.stop().await;
+}
+
 /// The shop is a computer's (the station's build has none).
 #[tokio::test]
 async fn the_shop_sends_no_card_of_yandex_while_the_microphone_is_chosen() {

@@ -354,7 +354,7 @@ async fn an_activators_word_wakes_the_station_and_its_request_starts_with_the_wo
         };
         assert!(inner.by_wake_word("woken-1", &request));
         assert_eq!(
-            session.origin(inner.activation("woken-1").as_ref(), &request).character.as_deref(),
+            session.origin(inner.activation("woken-1").as_ref(), &request, "").character.as_deref(),
             Some("butler:otto")
         );
     }

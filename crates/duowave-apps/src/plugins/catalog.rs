@@ -53,11 +53,14 @@ use sha2::Digest;
 use super::catalog_pages::{self, Wanted};
 use super::controller::{PackageView, PlacementNow, PluginHost};
 use super::install::{self, Expected, MAX_ARCHIVE};
-use super::manifest::{agent_card, author_of, valid_id, AgentCard, Author, PackageKind, HOST_API, MAX_LICENSE};
+use super::manifest::{
+    agent_card, author_of, valid_id, AgentCard, Author, PackageKind, Permission, HOST_API, MAX_LICENSE,
+};
 use super::registry;
 use crate::config::PluginsConfig;
 use crate::core::availability::Placement;
 use crate::core::events::{Actor, EventBus, GatewayEvent};
+use crate::mcp::mcp_cards::{Card, Later, Source};
 use crate::platform::http::ApiError;
 use crate::settings::definitions::{PACKAGES_CATALOG, PACKAGES_SHOW_HIDDEN};
 use crate::settings::SettingsService;
@@ -94,6 +97,10 @@ const PAGES_AT_ONCE: usize = 4;
 const MAX_IMAGE: u64 = 256 * 1024;
 const MAX_SAMPLE: u64 = 64 * 1024;
 const MAX_SAMPLES: usize = 3;
+/// What its page shows of the phrases to say and of «Что нового» (docs/plans/app-windows.md): so many, so long each.
+const MAX_PHRASES: usize = 12;
+const MAX_NEWS: usize = 6;
+const MAX_LINE: usize = 200;
 /// A preview that did not come (no network, a timeout, a full disk) is asked again at a later read of its feed, not
 /// sooner than this: «check now» pressed again and again does not ask it each time.
 const PREVIEW_AGAIN: Duration = Duration::from_secs(15 * 60);
@@ -152,6 +159,15 @@ pub fn same_origin(base: &url::Url, reference: &str) -> Option<url::Url> {
     (url.origin() == base.origin()).then_some(url)
 }
 
+/// A package's texts in one language of its feed's `locales`; what is missing there is its own language's.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EntryTexts {
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub phrases: Vec<String>,
+    pub news: Vec<String>,
+}
+
 /// A package in the feed, checked.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
@@ -164,6 +180,10 @@ pub struct Entry {
     pub runs: Vec<Placement>,
     /// `prefer: home` from the feed: on a station with a Турбо, it runs there (docs/plans/home-and-devices.md, 5б).
     pub prefer_home: bool,
+    /// `personal: true` from the feed: it keeps something of each person's own and is told who opened it (person.rs).
+    pub personal: bool,
+    /// `connects` from the feed: the services of «Подключения» it signs in to with the person's own account.
+    pub connects: Vec<String>,
     pub min_gateway: Option<semver::Version>,
     pub url: url::Url,
     pub sha256: String,
@@ -189,10 +209,14 @@ pub struct Entry {
     pub publisher: Option<String>,
     /// The extra feed it comes from; None — the main one.
     pub extra: Option<ExtraFeed>,
-    /// The languages it speaks, its own first (`languages`), and its title and description in the others (`locales`):
-    /// the catalog shows it in the person's language (docs/plans/i18n.md).
+    /// The languages it speaks, its own first (`languages`), and its texts in the others (`locales`): the catalog
+    /// shows it in the person's language (docs/plans/i18n.md).
     pub languages: Vec<String>,
-    pub locales: BTreeMap<String, (Option<String>, Option<String>)>,
+    pub locales: BTreeMap<String, EntryTexts>,
+    /// What to say to it (`phrases`, from its manifest's intents) and what this version brings (`news`), a sentence
+    /// each, in its own language: its page shows them before it is here (docs/plans/app-windows.md).
+    pub phrases: Vec<String>,
+    pub news: Vec<String>,
     /// An app's faces (`faces`: widget, skill, window, schedule): MagicPlace filters by them
     /// (docs/plans/magicplace.md). None for a character or a theme.
     pub faces: Vec<String>,
@@ -278,14 +302,24 @@ impl Entry {
             if code == own {
                 break;
             }
-            if let Some((title, description)) = self.locales.get(code) {
+            if let Some(texts) = self.locales.get(code) {
                 return (
-                    title.clone().unwrap_or_else(|| self.title.clone()),
-                    description.clone().or_else(|| self.description.clone()),
+                    texts.title.clone().unwrap_or_else(|| self.title.clone()),
+                    texts.description.clone().or_else(|| self.description.clone()),
                 );
             }
         }
         (self.title.clone(), self.description.clone())
+    }
+
+    /// The lines `own` of its texts in the first language of `preferences` that has them, else in its own language.
+    fn lines_in(&self, preferences: &[String], own: &[String], lines: fn(&EntryTexts) -> &Vec<String>) -> Vec<String> {
+        let source = self.languages.first().map(String::as_str).unwrap_or(crate::locale::SOURCE);
+        let given = preferences
+            .iter()
+            .take_while(|code| code.as_str() != source)
+            .find_map(|code| self.locales.get(code).map(lines).filter(|lines| !lines.is_empty()));
+        given.cloned().unwrap_or_else(|| own.to_vec())
     }
 
     /// Its title and description in every language it has, its own first: MagicPlace searches them all. A language
@@ -293,14 +327,14 @@ impl Entry {
     pub fn all_texts(&self) -> Vec<(String, String, Option<String>)> {
         let own = self.languages.first().map(String::as_str).unwrap_or(crate::locale::SOURCE).to_string();
         let mut texts = vec![(own.clone(), self.title.clone(), self.description.clone())];
-        for (code, (title, description)) in &self.locales {
+        for (code, given) in &self.locales {
             if *code == own {
                 continue;
             }
             texts.push((
                 code.clone(),
-                title.clone().unwrap_or_else(|| self.title.clone()),
-                description.clone().or_else(|| self.description.clone()),
+                given.title.clone().unwrap_or_else(|| self.title.clone()),
+                given.description.clone().or_else(|| self.description.clone()),
             ));
         }
         texts
@@ -538,6 +572,13 @@ fn feed_folder(url: &url::Url) -> String {
     format!("{host}-{}", hex::encode(&sha2::Sha256::digest(url.as_str().as_bytes())[..4]))
 }
 
+/// A list of short lines in a feed's entry or its translation; what is not a line is left out.
+fn lines(value: &Value, key: &str, most: usize) -> Vec<String> {
+    let given = value.get(key).and_then(Value::as_array).into_iter().flatten();
+    let read = given.filter_map(Value::as_str).map(str::trim).filter(|line| !line.is_empty());
+    read.take(most).map(|line| line.chars().take(MAX_LINE).collect()).collect()
+}
+
 fn entry(value: &Value, base: &url::Url) -> Result<Entry, String> {
     let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty());
     let id = text("id").filter(|id| valid_id(id)).ok_or_else(|| crate::tr!(plugins::id_lower_case))?.to_string();
@@ -552,7 +593,7 @@ fn entry(value: &Value, base: &url::Url) -> Result<Entry, String> {
         .and_then(Value::as_array)
         .map(|codes| codes.iter().filter_map(Value::as_str).filter_map(crate::locale::normalize).take(40).collect())
         .unwrap_or_default();
-    let locales: BTreeMap<String, (Option<String>, Option<String>)> = value
+    let locales: BTreeMap<String, EntryTexts> = value
         .get("locales")
         .and_then(Value::as_object)
         .map(|locales| {
@@ -568,7 +609,15 @@ fn entry(value: &Value, base: &url::Url) -> Result<Entry, String> {
                             .filter(|text| !text.is_empty())
                             .map(|text| text.chars().take(limit).collect::<String>())
                     };
-                    Some((code, (field("title", 80), field("description", 500))))
+                    Some((
+                        code,
+                        EntryTexts {
+                            title: field("title", 80),
+                            description: field("description", 500),
+                            phrases: lines(texts, "phrases", MAX_PHRASES),
+                            news: lines(texts, "news", MAX_NEWS),
+                        },
+                    ))
                 })
                 .take(40)
                 .collect()
@@ -671,6 +720,9 @@ fn entry(value: &Value, base: &url::Url) -> Result<Entry, String> {
         })
         .take(crate::plugins::manifest::MAX_COMPANIONS)
         .collect();
+    let connects = value.get("connects").and_then(Value::as_array).into_iter().flatten();
+    let connects =
+        connects.filter_map(Value::as_str).filter(|service| valid_id(service)).take(4).map(str::to_string).collect();
     let unpacked = value.get("unpacked").and_then(Value::as_u64).filter(|bytes| *bytes > 0);
     // An agent's card says what it is: one without a whole card is not listed.
     let agent = match kind {
@@ -705,6 +757,8 @@ fn entry(value: &Value, base: &url::Url) -> Result<Entry, String> {
         api,
         runs,
         prefer_home: text("prefer") == Some("home"),
+        personal: value.get("personal").and_then(Value::as_bool).unwrap_or(false),
+        connects,
         min_gateway,
         url,
         sha256,
@@ -723,6 +777,8 @@ fn entry(value: &Value, base: &url::Url) -> Result<Entry, String> {
         extra: None,
         languages,
         locales,
+        phrases: lines(value, "phrases", MAX_PHRASES),
+        news: lines(value, "news", MAX_NEWS),
         faces,
         recommended,
         added_at,
@@ -1016,12 +1072,14 @@ pub fn code_allowed(entry: &Entry, signed: bool) -> bool {
 }
 
 /// Whether what needs the signature may come from where this entry comes: code as `code_allowed` says; an agent's card
-/// — it names a program to run on this computer — and the recipes — every builder of the home reads them as its
-/// instructions — only from the signed main feed, never pinned from another; the rest from anywhere.
+/// — it names a program to run on this computer — and what a model reads as its instructions — the recipes, a skill, an
+/// app's texts — only from the signed main feed, never pinned from another; the rest from anywhere.
 fn signed_kind_allowed(entry: &Entry, signed: bool) -> bool {
     match entry.kind {
         PackageKind::Plugin | PackageKind::App => code_allowed(entry, signed),
-        PackageKind::Agent | PackageKind::Recipes | PackageKind::Skill => signed && entry.extra.is_none(),
+        PackageKind::Agent | PackageKind::Recipes | PackageKind::Skill | PackageKind::Content => {
+            signed && entry.extra.is_none()
+        }
         _ => true,
     }
 }
@@ -1049,6 +1107,34 @@ pub fn entry_state_at(
     free_mb: Option<u64>,
     turbo_apps: bool,
 ) -> (EntryState, Option<String>) {
+    let stands = standing(entry, installed, placement, signed, free_mb, turbo_apps);
+    (stands.state, stands.reason)
+}
+
+/// How a package of the feed stands here, and what is in its way.
+struct Standing {
+    state: EntryState,
+    /// Why it cannot be installed here.
+    reason: Option<String>,
+    /// The DuoWave it needs, when only this one's version is in the way: an update of DuoWave opens it.
+    needs_gateway: Option<semver::Version>,
+}
+
+/// The DuoWave a package needs, when it is newer than this one.
+fn newer_needed(entry: &Entry) -> Option<&semver::Version> {
+    let gateway = semver::Version::parse(crate::VERSION).unwrap_or_else(|_| semver::Version::new(0, 0, 0));
+    entry.min_gateway.as_ref().filter(|min| **min > gateway)
+}
+
+fn standing(
+    entry: &Entry,
+    installed: Option<&semver::Version>,
+    placement: Placement,
+    signed: bool,
+    free_mb: Option<u64>,
+    turbo_apps: bool,
+) -> Standing {
+    let stands = |state, reason| Standing { state, reason, needs_gateway: None };
     let face = is_face(entry, placement, turbo_apps);
     if !signed_kind_allowed(entry, signed) {
         // What is installed stays installed; a new version of code waits for a signed feed or our look at it.
@@ -1059,8 +1145,8 @@ pub fn entry_state_at(
             _ => needs_signature(),
         };
         return match installed {
-            Some(installed) if *installed >= entry.version => (EntryState::Installed, None),
-            _ => (EntryState::NeedsSignature, Some(why)),
+            Some(installed) if *installed >= entry.version => stands(EntryState::Installed, None),
+            _ => stands(EntryState::NeedsSignature, Some(why)),
         };
     }
     if entry.kind == PackageKind::App
@@ -1075,40 +1161,36 @@ pub fn entry_state_at(
         } else {
             crate::tr!(plugins::no_build_for, platform = super::manifest::platform())
         };
-        return (EntryState::Incompatible, Some(why));
+        return stands(EntryState::Incompatible, Some(why));
     }
     if placement.on_station() && !face && matches!(entry.kind, PackageKind::Plugin | PackageKind::App) {
         if let (Some(need), Some(free)) = (entry.memory_mb, free_mb) {
             if need > free && installed.is_none() {
-                return (
+                return stands(
                     EntryState::Incompatible,
                     Some(crate::tr!(plugins::speaker_will_not, need = need, free = free)),
                 );
             }
         }
     }
-    let gateway = semver::Version::parse(crate::VERSION).unwrap_or_else(|_| semver::Version::new(0, 0, 0));
+    if !super::manifest::fits(&entry.runs, placement) && !face {
+        let why = crate::tr!(plugins::does_not_work, placement = placement.title_text());
+        return stands(EntryState::Incompatible, Some(why));
+    }
+    if let Some(min) = newer_needed(entry) {
+        let why = crate::tr!(plugins::duowave_min_or, min = min, gateway = crate::VERSION);
+        return Standing { needs_gateway: Some(min.clone()), ..stands(EntryState::Incompatible, Some(why)) };
+    }
     // The Host API is code's: a character or a theme is data, any version of it reads.
     let coded = matches!(entry.kind, PackageKind::Plugin | PackageKind::App);
-    let why = if coded && !semver::VersionReq::parse(&entry.api).is_ok_and(|requirement| requirement.matches(&HOST_API))
-    {
-        Some(crate::tr!(plugins::host_api_api, api = entry.api, HOST_API = HOST_API))
-    } else if !super::manifest::fits(&entry.runs, placement) && !face {
-        Some(crate::tr!(plugins::does_not_work, placement = placement.title_text()))
-    } else {
-        entry
-            .min_gateway
-            .as_ref()
-            .filter(|min| **min > gateway)
-            .map(|min| crate::tr!(plugins::duowave_min_or, min = min, gateway = gateway))
-    };
-    if let Some(why) = why {
-        return (EntryState::Incompatible, Some(why));
+    if coded && !semver::VersionReq::parse(&entry.api).is_ok_and(|requirement| requirement.matches(&HOST_API)) {
+        let why = crate::tr!(plugins::host_api_api, api = entry.api, HOST_API = HOST_API);
+        return stands(EntryState::Incompatible, Some(why));
     }
     match installed {
-        Some(installed) if *installed < entry.version => (EntryState::Update, None),
-        Some(_) => (EntryState::Installed, None),
-        None => (EntryState::Available, None),
+        Some(installed) if *installed < entry.version => stands(EntryState::Update, None),
+        Some(_) => stands(EntryState::Installed, None),
+        None => stands(EntryState::Available, None),
     }
 }
 
@@ -1172,6 +1254,9 @@ pub struct CatalogEntryView {
     pub state: EntryState,
     /// Why it cannot be installed here.
     pub reason: Option<String>,
+    /// The DuoWave it needs to come in here, when only this one's version is in the way.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub needs_gateway: Option<String>,
     /// Who puts it out: an extra feed's declared publisher, else the package's own.
     pub publisher: Option<String>,
     /// The title of the extra feed it comes from; None — the main feed.
@@ -1190,12 +1275,24 @@ pub struct CatalogEntryView {
     /// …and whether on a station with a Турбо it runs there (`prefer: home`)…
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub prefer_home: bool,
+    /// …it keeps something of each person's own and is told who opened it (`personal`, person.rs)…
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub personal: bool,
+    /// …the services of «Подключения» it signs in to with the person's own account (`connects`)…
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub connects: Vec<String>,
     /// …the catalog recommends it…
     pub recommended: bool,
     /// …when it came into the catalog…
     pub added_at: Option<String>,
     /// …its title and description in every language it has, its own first — the search reads them all…
     pub texts: Vec<TextsView>,
+    /// …what to say to it and what its version brings, in the request's language: its page shows them before the
+    /// install and the update (docs/plans/app-windows.md)…
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub phrases: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub news: Vec<String>,
     /// …what it will download, in the request's language, our Node first when an app on Node will need it…
     pub downloads: Vec<DownloadView>,
     /// …and, when its newer version needs a newer gateway than this one, that version: «после обновления DuoWave».
@@ -1251,8 +1348,7 @@ fn waits_for(entry: &Entry, installed: Option<&semver::Version>, state: EntrySta
     if state != EntryState::Incompatible || *installed >= entry.version {
         return None;
     }
-    let gateway = semver::Version::parse(crate::VERSION).ok()?;
-    entry.min_gateway.as_ref().filter(|min| **min > gateway).map(ToString::to_string)
+    newer_needed(entry).map(ToString::to_string)
 }
 
 /// An extra feed for the panel: whose it is, what it is called, how its last read went.
@@ -1652,36 +1748,63 @@ impl PackageCatalog {
             .unwrap_or_default()
     }
 
-    /// An installed package's icon as a picture (docs/plans/mobile-app.md): its preview from the feed when the picture
-    /// is here, else a built-in app's emoji.
-    pub fn icon_url(&self, id: &str) -> Option<String> {
-        let picture = self.copy_here().and_then(|feed| {
-            let newest = feed.newest();
-            let entry = newest.into_iter().find(|entry| entry.id == id)?;
-            let dir = self.preview_dir(entry);
-            self.preview_file(&dir, "image")
-                .map(|_| format!("/api/v1/packages/catalog/{}/preview/image?v={}", entry.id, entry.version))
+    /// The installed packages' icons as pictures by their id (docs/plans/mobile-app.md): each one's preview from the feed
+    /// when the picture is here, else a built-in app's emoji. The feed is read once for all of them.
+    pub fn icon_urls(&self, ids: &[&str]) -> HashMap<String, String> {
+        let mut icons = self.pictures(ids);
+        let built_in = ids.iter().filter_map(|id| Some(((*id).to_string(), crate::icons::app_url(id)?)));
+        for (id, url) in built_in {
+            icons.entry(id).or_insert(url);
+        }
+        icons
+    }
+
+    /// The pictures of these packages by their id: the previews from the feed that are here. The feed is read once.
+    pub fn pictures(&self, ids: &[&str]) -> HashMap<String, String> {
+        let Some(feed) = self.copy_here().filter(|_| !ids.is_empty()) else { return HashMap::new() };
+        let newest = feed.newest();
+        let pictured = newest.into_iter().filter(|entry| ids.contains(&entry.id.as_str())).filter_map(|entry| {
+            self.preview_file(&self.preview_dir(entry), "image")?;
+            let url = format!("/api/v1/packages/catalog/{}/preview/image?v={}", entry.id, entry.version);
+            Some((entry.id.clone(), url))
         });
-        picture.or_else(|| crate::icons::app_url(id))
+        pictured.collect()
     }
 
     /// The catalog's connection cards as its copies have them (docs/plans/connections.md, §1): read in place, nothing
     /// downloaded. A card of the signed main feed is DuoWave's; one of an extra feed or an own source is checked for
-    /// what such a source may not bring, and one that brings it is left out. A card for a newer DuoWave, a hidden one,
-    /// and an unlisted one unless «Показывать скрытые пакеты» is on, are left out too.
-    pub fn connection_cards(&self) -> Vec<crate::mcp::mcp_cards::Card> {
-        use crate::mcp::mcp_cards::{Card, Source};
+    /// what such a source may not bring, and one that brings it is left out. A hidden card is left out too, and an
+    /// unlisted one unless «Показывать скрытые пакеты» is on; one for a newer DuoWave is in `later_cards`.
+    pub fn connection_cards(&self) -> Vec<Card> {
+        self.connections(|entry, card, source| {
+            if newer_needed(entry).is_some() {
+                return None;
+            }
+            Card::read(card, source)
+                .map_err(|why| {
+                    tracing::info!(target: "catalog", "{}: the connection card is left out: {why}", entry.id);
+                })
+                .ok()
+        })
+    }
+
+    /// The connection cards that need a newer DuoWave than this one, by the same rules: named with the version, never
+    /// read whole.
+    pub fn later_cards(&self) -> Vec<Later> {
+        self.connections(|entry, card, source| Later::read(card, newer_needed(entry)?.clone(), source))
+    }
+
+    /// Each connection entry of the copies that is not hidden, read by `read` as the card's own shape and its source.
+    fn connections<T>(&self, read: impl Fn(&Entry, &Value, Source) -> Option<T>) -> Vec<T> {
         let Some(Ok(url)) = self.url() else { return Vec::new() };
         if !self.enabled() {
             return Vec::new();
         }
         let Some((feed, _)) = self.merged(&url) else { return Vec::new() };
-        let gateway = semver::Version::parse(crate::VERSION).unwrap_or_else(|_| semver::Version::new(0, 0, 0));
         let show_hidden = self.settings.get(&PACKAGES_SHOW_HIDDEN, None).unwrap_or(false);
         feed.newest()
             .into_iter()
             .filter(|entry| entry.kind == PackageKind::Connection && (show_hidden || !entry.unlisted))
-            .filter(|entry| entry.min_gateway.as_ref().is_none_or(|min| *min <= gateway))
             .filter_map(|entry| {
                 let source = match &entry.extra {
                     None => Source::Main { signed: feed.signed },
@@ -1694,11 +1817,12 @@ impl PackageCatalog {
                 let locales: serde_json::Map<String, Value> = entry
                     .locales
                     .iter()
-                    .map(|(code, (title, description))| {
-                        (code.clone(), serde_json::json!({ "title": title, "description": description }))
+                    .map(|(code, texts)| {
+                        let texts = serde_json::json!({ "title": texts.title, "description": texts.description });
+                        (code.clone(), texts)
                     })
                     .collect();
-                let value = serde_json::json!({
+                let card = serde_json::json!({
                     "id": entry.id,
                     "version": entry.version.to_string(),
                     "title": entry.title,
@@ -1708,13 +1832,7 @@ impl PackageCatalog {
                     "connection": entry.connection,
                     "hideInApp": entry.hide_in_app,
                 });
-                match Card::read(&value, source) {
-                    Ok(card) => Some(card),
-                    Err(why) => {
-                        tracing::info!(target: "catalog", "{}: the connection card is left out: {why}", entry.id);
-                        None
-                    }
-                }
+                read(entry, &card, source)
             })
             .collect()
     }
@@ -2993,6 +3111,10 @@ impl PackageCatalog {
     fn announce(&self, feed: &Feed) {
         let mut fresh = Vec::new();
         for package in self.host.installed_all() {
+            // The texts of an app update by themselves (content.rs): nothing to tell a person.
+            if package.manifest.kind == PackageKind::Content {
+                continue;
+            }
             let Some(entry) = feed.find(&package.manifest.id, None) else { continue };
             if entry.version > package.manifest.version {
                 let update = format!("{} {}", entry.id, entry.version);
@@ -3049,13 +3171,16 @@ impl PackageCatalog {
                     // A connection's card is listed by «Подключения» (`/api/v1/mcp`), with the built-in ones: it is
                     // connected there, never installed (docs/plans/connections.md, §1).
                     .filter(|entry| entry.kind != PackageKind::Connection)
+                    // The texts of an app come with it and update by themselves (content.rs): no card of their own.
+                    .filter(|entry| entry.kind != PackageKind::Content)
                     // An unlisted package shows while the hidden developer option is on, or once it is installed
                     // here: its updates and its card are the household's.
                     .filter(|entry| !entry.unlisted || show_hidden || installed.contains_key(&entry.id))
                     .filter(|entry| !(in_app && entry.hide_in_app))
                     .map(|entry| {
                         let mine = installed.get(&entry.id);
-                        let (state, reason) = entry_state_at(entry, mine, placement, signed, free_mb, turbo_apps);
+                        let Standing { state, reason, needs_gateway } =
+                            standing(entry, mine, placement, signed, free_mb, turbo_apps);
                         let dir = self.preview_dir(entry);
                         let base = format!("/api/v1/packages/catalog/{}/preview", entry.id);
                         // The version in the address: a new version is a new address, the panel's cache can't
@@ -3109,6 +3234,7 @@ impl PackageCatalog {
                             installed: mine.map(ToString::to_string),
                             state,
                             reason,
+                            needs_gateway: needs_gateway.filter(|_| mine.is_none()).map(|min| min.to_string()),
                             publisher: entry.publisher.clone(),
                             source: entry.extra.as_ref().map(|extra| extra.title.clone()),
                             own: entry.extra.as_ref().is_some_and(|extra| extra.own),
@@ -3119,6 +3245,8 @@ impl PackageCatalog {
                             faces: entry.faces.clone(),
                             place: entry.place_at(placement),
                             prefer_home: entry.prefer_home,
+                            personal: entry.personal,
+                            connects: entry.connects.clone(),
                             recommended: entry.recommended,
                             added_at: entry.added_at.clone(),
                             texts: entry
@@ -3126,6 +3254,8 @@ impl PackageCatalog {
                                 .into_iter()
                                 .map(|(lang, title, description)| TextsView { lang, title, description })
                                 .collect(),
+                            phrases: entry.lines_in(&languages, &entry.phrases, |texts| &texts.phrases),
+                            news: entry.lines_in(&languages, &entry.news, |texts| &texts.news),
                             downloads,
                             waits: waits_for(entry, mine, state),
                             on: (mine.is_some() && matches!(entry.kind, PackageKind::Plugin | PackageKind::App))
@@ -3239,7 +3369,7 @@ impl PackageCatalog {
         let mut best: Option<(usize, String)> = None;
         let show_hidden = self.show_hidden();
         for entry in feed.newest() {
-            if character && entry.kind != PackageKind::Character {
+            if character && entry.kind != PackageKind::Character || entry.kind == PackageKind::Content {
                 continue;
             }
             // Unlisted: the voice does not find it either, unless it is installed or the developer option is on.
@@ -3283,6 +3413,16 @@ impl PackageCatalog {
         (main.as_ref().map(url::Url::as_str) != Some(from.as_str())).then_some(from)
     }
 
+    /// What the newest version in the catalog asks for besides what the installed one does: the rights an update's page
+    /// names before the press.
+    pub async fn new_rights(&self, id: &str) -> Vec<Permission> {
+        let Some(feed) = self.feed(false).await else { return Vec::new() };
+        let Some(entry) = feed.find(id, None) else { return Vec::new() };
+        let had = self.host.installed(id).map(|package| package.manifest.permissions.clone()).unwrap_or_default();
+        let asked = entry.permissions.iter().filter_map(|right| Permission::parse(right));
+        asked.filter(|right| !had.contains(right)).collect()
+    }
+
     /// The package from the feed: downloaded, checked against its size and hash, installed. `update` takes the newest
     /// version over the installed one and removes the older ones once the new one is in place.
     pub async fn install(
@@ -3309,6 +3449,10 @@ impl PackageCatalog {
             return Err(ApiError::not_found(crate::tr!(plugins::id_is_not, id = id)));
         }
         let _turn = self.installing.lock().await;
+        // The texts of an app come with the app that reads them, and by themselves (`update_shelf`).
+        if self.kind_of(id).await == Some(PackageKind::Content) && !super::content::named(&self.host, id) {
+            return Err(ApiError::bad_request(crate::tr!(plugins::content_comes_with)));
+        }
         // By the copy of the feed; read again, once, when the file it names is not on the site — or when the version
         // asked for is not in the copy: the home's centre read its feed since and asks the Турбо for its face's newer
         // version (before 20.11 «В каталоге нет …» until the copy here was six hours old).
@@ -3483,10 +3627,21 @@ impl PackageCatalog {
                 return Err(ApiError::bad_request(crate::tr!(plugins::not_installed_skill, why = why)));
             }
         }
+        // The texts of an app are read by its program, and by a model through it: only whole ones are kept.
+        if placed.kind == PackageKind::Content {
+            if let Err(why) = super::content::check(&placed.dir) {
+                tracing::warn!(target: "plugins", "{id} {version} from the catalog: the texts do not pass: {why}");
+                let _ = std::fs::remove_dir_all(&placed.dir);
+                self.host.rescan();
+                return Err(ApiError::bad_request(crate::tr!(plugins::not_installed_content, why = why)));
+            }
+        }
         // Vouched for: the feed says so (an extra one's only when the main allows), and code only from a signed main.
         // Noted before the history: on the station a catalog's version is kept there without its big files.
         let signed = match entry.kind {
-            PackageKind::Agent | PackageKind::Recipes | PackageKind::Skill => signed && entry.extra.is_none(),
+            PackageKind::Agent | PackageKind::Recipes | PackageKind::Skill | PackageKind::Content => {
+                signed && entry.extra.is_none()
+            }
             _ => code_allowed(&entry, signed),
         };
         let vouched = entry.verified
@@ -3498,6 +3653,7 @@ impl PackageCatalog {
                         | PackageKind::Agent
                         | PackageKind::Recipes
                         | PackageKind::Skill
+                        | PackageKind::Content
                 ));
         // A built-in keeps its source: a newer version of it from the catalog does not make it removable, and no feed
         // hides it.
@@ -3510,6 +3666,9 @@ impl PackageCatalog {
             None => (registry::SOURCE_CATALOG, vouched),
         };
         registry::set_installed(&self.db, id, source, vouched, actor.as_ref().map(|actor| actor.name.as_str()))?;
+        if installed.is_none() {
+            self.host.note_installer(id, actor.as_ref());
+        }
         // The version in the app's history (docs/plans/package-history.md), with the plugin's data just before it;
         // on the station with the archive it came from, where its big files are taken from again.
         if let Some(history) = self.host.history() {
@@ -3571,6 +3730,10 @@ impl PackageCatalog {
             crate::sets::note_change(&self.db, id, &version, change, actor.as_ref(), more);
         }
         self.host.announce(id, change, Some(version), actor);
+        // A new version of an app may read other texts than the one before.
+        if self.host.package(id).is_some_and(|package| package.manifest.content.is_some()) {
+            self.host.ask_for_texts();
+        }
         self.host.view_one(id).await
     }
 
@@ -3866,15 +4029,89 @@ impl PackageCatalog {
         Ok(self.view(false).await)
     }
 
-    /// A package removed, every version of it and its row; a plugin's code stops first.
-    /// The shelf (docs/plans/widgets-apps.md, stage 6): a system package of a kind in `SHELF_KINDS` takes a newer
-    /// version from the signed main feed by itself, vouched for there; it stays a system one. Nothing while the catalog
-    /// is not configured or is switched off. The ids brought to a newer version; what fails is logged, and the version
-    /// there stays.
+    /// The shelf: what takes a newer version from the signed main feed by itself, vouched for there. A system package of
+    /// a kind in `SHELF_KINDS` (docs/plans/widgets-apps.md, stage 6), which stays a system one, and the texts of the
+    /// apps that are on (content.rs): brought with their app, kept up to date, gone with the last app that names them.
+    /// Nothing while the catalog is not configured or is switched off. The ids brought to a newer version; what fails
+    /// is logged, and the version there stays.
     pub async fn update_shelf(&self) -> Vec<String> {
         if !matches!(self.source, FeedSource::Url(_)) || !self.enabled() {
             return Vec::new();
         }
+        let mut brought = self.update_system().await;
+        brought.extend(self.update_texts().await);
+        let _turn = self.installing.lock().await;
+        self.drop_orphans().await;
+        brought
+    }
+
+    /// The newest version of each app's texts that every app naming them can read, and this DuoWave too.
+    async fn update_texts(&self) -> Vec<String> {
+        self.host.rescan();
+        let wanted = super::content::wanted(&self.host);
+        if wanted.is_empty() {
+            return Vec::new();
+        }
+        let Some(feed) = self.feed(false).await.filter(|feed| feed.signed) else { return Vec::new() };
+        let mut brought = Vec::new();
+        for (id, needs) in wanted {
+            let reads = |version: &semver::Version| needs.iter().all(|need| need.version.matches(version));
+            let newest = feed
+                .packages
+                .iter()
+                .filter(|entry| entry.id == id && entry.kind == PackageKind::Content)
+                .filter(|entry| entry.extra.is_none() && entry.verified)
+                .filter(|entry| reads(&entry.version) && newer_needed(entry).is_none())
+                .max_by(|one, other| one.version.cmp(&other.version));
+            let Some(entry) = newest else { continue };
+            let here = self.host.versions_of(&id);
+            if here.iter().any(|package| reads(&package.manifest.version) && package.manifest.version >= entry.version)
+            {
+                continue;
+            }
+            // Never as an update of the newest one here: that one may be laid out for another app than these.
+            let version = entry.version.to_string();
+            if self.take_to_shelf(&id, &version, false).await {
+                brought.push(id);
+            }
+        }
+        brought
+    }
+
+    /// The texts whose apps are gone, removed whole. The caller holds `installing`.
+    async fn drop_orphans(&self) {
+        let root = self.host.packages_dir().to_path_buf();
+        for id in super::content::orphans(&self.host) {
+            let gone = match self.host.forget(&id).await {
+                Ok(()) => install::remove_package(&root, &id).map_err(|error| error.to_string()),
+                Err(error) => Err(error.message),
+            };
+            match gone {
+                Ok(()) => tracing::info!(target: "plugins", "{id}: removed, no app reads these texts any more"),
+                Err(error) => {
+                    tracing::warn!(target: "plugins", "{id}: no app reads these texts, and they stay: {error}")
+                }
+            }
+            self.host.rescan();
+        }
+    }
+
+    /// One of the shelf's from the catalog; not taken, the log says why and the version here stays.
+    async fn take_to_shelf(&self, id: &str, version: &str, update: bool) -> bool {
+        match self.install(id, Some(version), update, None).await {
+            Ok(_) => {
+                tracing::info!(target: "plugins", "{id} {version}: the shelf took it from the catalog");
+                true
+            }
+            Err(error) => {
+                tracing::warn!(target: "plugins", "{id} {version} from the catalog: not taken, the version here stays: {}", error.message);
+                false
+            }
+        }
+    }
+
+    /// The system packages of the shelf.
+    async fn update_system(&self) -> Vec<String> {
         let shelf: Vec<String> = super::bundled::packages()
             .into_iter()
             .filter(|package| package.source == registry::SOURCE_SYSTEM)
@@ -3902,39 +4139,35 @@ impl PackageCatalog {
                 continue;
             }
             let version = entry.version.to_string();
-            match self.install(&id, Some(&version), installed.is_some(), None).await {
-                Ok(_) => {
-                    tracing::info!(target: "plugins", "{id} {version}: the shelf took it from the catalog");
-                    brought.push(id);
-                }
-                Err(error) => {
-                    tracing::warn!(target: "plugins", "{id} {version} from the catalog: not taken, the version here stays: {}", error.message)
-                }
+            if self.take_to_shelf(&id, &version, installed.is_some()).await {
+                brought.push(id);
             }
         }
         brought
     }
 
-    /// `update_shelf` in the background: first a while after the start, then as often as the feed may be read again.
+    /// `update_shelf` in the background: first a while after the start, then as often as the feed may be read again —
+    /// and at once when an app that has texts of its own was switched on, or a person let them update again.
     pub fn spawn_shelf(self: &Arc<Self>) {
         let me = Arc::downgrade(self);
+        let asked = self.host.texts_asked();
         tokio::spawn(async move {
-            tokio::time::sleep(SHELF_FIRST).await;
+            let mut wait = SHELF_FIRST;
             loop {
+                let _ = tokio::time::timeout(wait, asked.notified()).await;
                 let Some(catalog) = me.upgrade() else { return };
                 // A move of the hub holds the home: the shelf is taken again a minute later, by whoever is the hub.
                 if catalog.db.held() {
-                    drop(catalog);
-                    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                    wait = Duration::from_secs(60);
                     continue;
                 }
                 catalog.update_shelf().await;
-                drop(catalog);
-                tokio::time::sleep(FRESH).await;
+                wait = FRESH;
             }
         });
     }
 
+    /// A package removed, every version of it and its row; a plugin's code stops first. The texts only it read go too.
     pub async fn remove(&self, id: &str, actor: Option<Actor>) -> Result<(), ApiError> {
         let _turn = self.installing.lock().await;
         self.host.rescan();
@@ -3953,6 +4186,7 @@ impl PackageCatalog {
         self.host.forget(id).await?;
         install::remove_package(&root, id).map_err(ApiError::internal)?;
         self.host.rescan();
+        self.drop_orphans().await;
         tracing::info!(target: "plugins", "{id}: removed");
         self.host.announce(id, "removed", None, actor);
         Ok(())
@@ -4450,9 +4684,24 @@ pub mod tests {
         assert_eq!(entry_state(&agent, None, Placement::Pc, true, None).0, EntryState::Available);
         let mut newer = character.clone();
         newer.min_gateway = Some(semver::Version::new(99, 0, 0));
-        let (state, why) = entry_state(&newer, None, Placement::Pc, false, None);
-        assert_eq!(state, EntryState::Incompatible);
-        assert!(why.unwrap().starts_with("нужен DuoWave 99.0.0"));
+        let stands = standing(&newer, None, Placement::Pc, false, None, false);
+        assert_eq!(stands.state, EntryState::Incompatible);
+        assert_eq!(stands.reason, Some(format!("нужен DuoWave 99.0.0 или новее, а здесь {}", crate::VERSION)));
+        assert_eq!(stands.needs_gateway, Some(semver::Version::new(99, 0, 0)));
+        // An update of DuoWave opens it only when nothing else is in its way: not the place, not the signature.
+        let mut elsewhere = newer.clone();
+        elsewhere.runs = vec![Placement::Pc];
+        let stands = standing(&elsewhere, None, Placement::Station, false, None, false);
+        assert_eq!((stands.state, stands.needs_gateway), (EntryState::Incompatible, None));
+        let mut unsigned = newer.clone();
+        unsigned.kind = PackageKind::Plugin;
+        let stands = standing(&unsigned, None, Placement::Pc, false, None, false);
+        assert_eq!((stands.state, stands.needs_gateway), (EntryState::NeedsSignature, None));
+        // Code for a newer Host API that names the DuoWave it comes with says that one.
+        let mut newer_api = unsigned;
+        newer_api.api = "^3".into();
+        let stands = standing(&newer_api, None, Placement::Pc, true, None, false);
+        assert_eq!(stands.needs_gateway, Some(semver::Version::new(99, 0, 0)));
         let mut pc_only = character.clone();
         pc_only.runs = vec![Placement::Pc];
         assert!(entry_state(&pc_only, None, Placement::Station, false, None).1.unwrap().contains("На колонке"));
@@ -4966,8 +5215,12 @@ pub mod tests {
         let phone = catalog.view_for(false, true).await;
         assert_eq!(ids(&phone), ["arthur"], "the phone app does not get it");
         assert_eq!(catalog.hidden_in_app(), HashSet::from(["freeman".to_string()]));
-        assert_eq!(catalog.icon_url("arthur"), arthur.icon_url, "an installed one finds the same picture");
-        assert_eq!(catalog.icon_url("nobody"), None);
+        let icons = catalog.icon_urls(&["arthur", "nobody"]);
+        assert_eq!(icons.get("arthur").cloned(), arthur.icon_url, "an installed one finds the same picture");
+        assert_eq!(icons.get("nobody"), None);
+        let pictures = catalog.pictures(&["arthur", "nobody"]);
+        assert_eq!(pictures, HashMap::from([("arthur".to_string(), arthur.icon_url.clone().unwrap())]));
+        assert!(catalog.pictures(&[]).is_empty());
     }
 
     #[tokio::test]
@@ -5026,8 +5279,16 @@ pub mod tests {
             "id": "feed", "kind": "app", "version": "0.4.1", "title": "Лента", "description": "Мини-сериалы.",
             "api": "^2", "runs": ["pc"], "url": "packages/feed-0.4.1.vgp", "sha256": "a".repeat(64), "size": 1000,
             "runtime": "node", "languages": ["ru", "en"],
-            "locales": { "en": { "title": "Feed", "description": "Mini-series.", "downloads": { "render": "Remotion and a browser" } } },
+            "locales": {
+                "en": {
+                    "title": "Feed", "description": "Mini-series.", "phrases": ["play the feed"],
+                    "downloads": { "render": "Remotion and a browser" }
+                },
+                "de": { "title": "Feed", "news": ["Neue Staffel."] }
+            },
+            "phrases": ["включи ленту", " ", 7, "следующая серия {name}"], "news": ["Серии стали короче."],
             "faces": ["window", "widget", "dance", "skill"], "recommended": true, "addedAt": "2026-11-13T20:42:34Z",
+            "personal": true,
             "downloads": [
                 { "id": "render", "title": "Remotion и браузер", "mb": 250, "when": "first-use" },
                 { "id": "broken", "title": "", "mb": 0, "when": "sometime" }
@@ -5036,6 +5297,7 @@ pub mod tests {
         let feed = entry(&value, &base).unwrap();
         assert_eq!(feed.faces, ["widget", "skill", "window"], "known faces in their order, an unknown one left out");
         assert!(feed.recommended);
+        assert!(feed.personal, "the card says it knows who opened it before it is installed");
         assert_eq!(feed.added_at.as_deref(), Some("2026-11-13T20:42:34Z"));
         assert_eq!(feed.downloads.len(), 1, "a download that does not read is left out");
         assert_eq!(feed.download_title(&feed.downloads[0], &["en".into()]), "Remotion and a browser");
@@ -5051,13 +5313,31 @@ pub mod tests {
         assert_eq!(both.place_at(Placement::StationServer), Some("station"), "a station with a Турбо runs it itself");
         assert_eq!(feed.place_at(Placement::StationServer), Some("computer"), "an app for a computer stays one");
         let texts: Vec<(String, String)> = feed.all_texts().into_iter().map(|(lang, title, _)| (lang, title)).collect();
-        assert_eq!(texts, [("ru".to_string(), "Лента".to_string()), ("en".to_string(), "Feed".to_string())]);
+        assert_eq!(texts[0], ("ru".to_string(), "Лента".to_string()));
+        assert_eq!(texts[2], ("en".to_string(), "Feed".to_string()));
+
+        // What to say and what is new, in the person's language; a translation without them takes the next one's.
+        let phrases = |codes: &[&str]| {
+            let codes: Vec<String> = codes.iter().map(|code| code.to_string()).collect();
+            feed.lines_in(&codes, &feed.phrases, |texts| &texts.phrases)
+        };
+        assert_eq!(
+            phrases(&["ru", "en"]),
+            ["включи ленту", "следующая серия {name}"],
+            "what is not a line is left out"
+        );
+        assert_eq!(phrases(&["en"]), ["play the feed"]);
+        assert_eq!(phrases(&["de", "en"]), ["play the feed"], "no phrases in German: the next language of the person");
+        assert_eq!(phrases(&["fr"]), feed.phrases, "no translation: its own language");
+        assert_eq!(feed.lines_in(&["de".into()], &feed.news, |texts| &texts.news), ["Neue Staffel."]);
 
         let mut odd = value.clone();
         odd["addedAt"] = json!("вчера");
         odd["faces"] = json!("widget");
         odd["downloads"] = json!({ "id": "render" });
+        odd["personal"] = json!("yes");
         let odd = entry(&odd, &base).unwrap();
+        assert!(!odd.personal);
         assert!(odd.added_at.is_none() && odd.faces.is_empty() && odd.downloads.is_empty(), "the package stays");
 
         let plain = json!({ "id": "arthur", "kind": "character", "version": "1.0.0", "title": "Артур", "api": "^1",
@@ -5254,6 +5534,7 @@ pub mod tests {
         character["sha256"] = json!("a".repeat(64));
         character["size"] = json!(3 * 1024 * 1024);
         character["unpacked"] = json!(5 * 1024 * 1024 + 1);
+        character["connects"] = json!(["telegram", "../x", 1]);
         character["companions"] =
             json!([{ "id": "arthur-word", "why": "своё слово" }, { "id": "arthur" }, { "id": "Bad" }]);
         let feed = parse_feed(&json!({ "format": 1, "packages": [character] }).to_string(), &base).unwrap();
@@ -5263,6 +5544,7 @@ pub mod tests {
             [crate::plugins::manifest::Companion { id: "arthur-word".into(), why: Some("своё слово".into()) }]
         );
         assert_eq!(entry.unpacked, Some(5 * 1024 * 1024 + 1));
+        assert_eq!(entry.connects, ["telegram"]);
     }
 
     /// An own source's app built per platform (src/activator's words on the station): code only by the pin of the
@@ -5368,6 +5650,24 @@ pub mod tests {
         let unsigned = fixture_keyed(FeedSource::Url(main.url.clone()), Placement::Pc, Some(keys.pk.to_base64()));
         let view = unsigned.catalog.add_source(&own.url, None).await.unwrap();
         assert_eq!(of(&view, "tube").state, EntryState::NeedsSignature);
+    }
+
+    /// docs/plans/app-windows.md, «Rights»: an update's press gives what its page named — the rights the new version asks
+    /// for besides, not the ones the installed one had already.
+    #[tokio::test]
+    async fn an_updates_new_rights_are_what_its_version_adds() {
+        let entry = |id: &str, version: &str, rights: &[&str]| json!({ "schema": 1, "id": id, "version": version, "title": id, "api": "^2", "runs": ["pc"], "permissions": rights });
+        let site = site().await;
+        let newer = ["call:system/voice", "call:system/mic", "net:a.example", "no such right"];
+        site.publish(&[(entry("tube", "1.1.0", &newer), b"archive".to_vec())]);
+        let fixture = fixture(FeedSource::Url(site.url.clone()), Placement::Pc);
+        let here = entry("tube", "1.0.0", &["call:system/voice"]);
+        crate::plugins::registry::tests::write_package(fixture.host.packages_dir(), &here, Some("export const a = 1;"));
+        fixture.host.rescan();
+        let rights =
+            |names: &[&str]| -> Vec<Permission> { names.iter().filter_map(|name| Permission::parse(name)).collect() };
+        assert_eq!(fixture.catalog.new_rights("tube").await, rights(&["call:system/mic", "net:a.example"]));
+        assert!(fixture.catalog.new_rights("nobody").await.is_empty());
     }
 
     /// The clean-path check of 19.11: YouTube came to the station from a demo feed its admin added there; the Mac, its
@@ -5849,6 +6149,54 @@ pub mod tests {
         let refused = catalog.install("p-0123456789ab", None, false, None).await.unwrap_err();
         assert!(refused.message.contains("«Подключить»"), "{}", refused.message);
         assert_eq!(lock(&main.asked).get("packages/p-0123456789ab-1.0.0.vgp"), None, "nothing downloaded");
+    }
+
+    /// A card that needs a newer DuoWave is named with the version, even when this hub cannot read how it connects; it
+    /// is never among the cards the hub adds. A hidden one waits for «Показывать скрытые пакеты».
+    #[tokio::test]
+    async fn names_the_cards_for_a_newer_duowave_apart_whether_or_not_they_read() {
+        let (main, store) = (site().await, site().await);
+        let plain = json!({ "transport": "http", "url": "https://mcp.linear.app/mcp", "auth": "oauth" });
+        let newer = |id: &str, title: &str, connection: Value| {
+            let mut card = connection_card(id, title, connection);
+            card.0["minGateway"] = json!("99.0.0");
+            card
+        };
+        // What a later DuoWave may bring: a field of another shape, an address with a word this one does not know.
+        let unread = json!({ "transport": "http", "url": "{TENANT}/mcp", "auth": { "kind": "passkey" }, "brand": "n8n",
+            "category": "code", "icon": { "path": "M0 0h24v24H0z" }, "replaces": "n8n" });
+        let mut hidden = newer("p-222222222222", "Hidden", plain.clone());
+        hidden.0["unlisted"] = json!(true);
+        main.publish(&[
+            connection_card("p-0123456789ab", "Linear", plain.clone()),
+            newer("p-333333333333", "n8n", unread.clone()),
+            hidden,
+        ]);
+        // Another's feed: a card by address is named, a program is not, no DuoWave would start it.
+        let program = json!({ "transport": "stdio", "command": "npx", "args": ["-y", "crm"] });
+        store.publish(&[newer("p-444444444444", "CRM", plain), newer("p-555555555555", "Program", program)]);
+        main.name_feeds(json!([{ "url": store.url, "publisher": "firm", "title": "Firm" }]));
+        let fixture = fixture(FeedSource::Url(main.url.clone()), Placement::Pc);
+        let catalog = &fixture.catalog;
+        catalog.view(false).await;
+
+        let value = json!({ "id": "p-333333333333", "version": "1.0.0", "title": "n8n", "connection": unread });
+        assert!(Card::read(&value, Source::Main { signed: true }).is_err(), "this hub cannot read how it connects");
+        let later: Vec<Value> = catalog.later_cards().iter().map(Later::view).collect();
+        let ids: Vec<&str> = later.iter().filter_map(|card| card["id"].as_str()).collect();
+        assert_eq!(ids, ["p-333333333333", "p-444444444444"]);
+        let n8n = &later[0];
+        assert_eq!((&n8n["title"], &n8n["needsGateway"]), (&json!("n8n"), &json!("99.0.0")));
+        assert_eq!((&n8n["description"], &n8n["source"]), (&json!("Задачи и проекты"), &json!("catalog")));
+        assert_eq!((&n8n["brand"], &n8n["category"]), (&json!("n8n"), &json!("code")));
+        assert_eq!(n8n["icon"]["path"], json!("M0 0h24v24H0z"));
+        let known: Vec<String> = catalog.connection_cards().into_iter().map(|card| card.id).collect();
+        assert_eq!(known, ["p-0123456789ab"], "the hub adds none of them");
+
+        fixture.settings.set(&PACKAGES_SHOW_HIDDEN, &true, None).unwrap();
+        assert!(catalog.later_cards().iter().any(|card| card.is("p-222222222222")), "shown when asked");
+        catalog.set_enabled(false, None).unwrap();
+        assert!(catalog.later_cards().is_empty(), "the catalog is off");
     }
 
     #[tokio::test]
@@ -6748,14 +7096,23 @@ pub mod tests {
         for (path, text) in more {
             std::fs::write(dir.path().join(path), text).unwrap();
         }
+        let entry = json!({
+            "id": crate::plugins::recipes::ID, "kind": "recipes", "version": version, "title": "Рецепты",
+            "api": "^2", "runs": ["pc", "station", "stationServer"], "verified": true
+        });
+        (entry, packed(dir.path()))
+    }
+
+    /// A package's folder as its archive.
+    fn packed(dir: &Path) -> Vec<u8> {
         let mut files = Vec::new();
-        let mut stack = vec![dir.path().to_path_buf()];
+        let mut stack = vec![dir.to_path_buf()];
         while let Some(at) = stack.pop() {
             for entry in std::fs::read_dir(at).unwrap().flatten() {
                 if entry.file_type().unwrap().is_dir() {
                     stack.push(entry.path());
                 } else {
-                    let inside = entry.path().strip_prefix(dir.path()).unwrap().to_string_lossy().replace('\\', "/");
+                    let inside = entry.path().strip_prefix(dir).unwrap().to_string_lossy().replace('\\', "/");
                     files.push((inside, std::fs::read(entry.path()).unwrap()));
                 }
             }
@@ -6769,11 +7126,7 @@ pub mod tests {
             header.set_cksum();
             builder.append_data(&mut header, path, bytes.as_slice()).unwrap();
         }
-        let entry = json!({
-            "id": crate::plugins::recipes::ID, "kind": "recipes", "version": version, "title": "Рецепты",
-            "api": "^2", "runs": ["pc", "station", "stationServer"], "verified": true
-        });
-        (entry, builder.into_inner().unwrap().finish().unwrap())
+        builder.into_inner().unwrap().finish().unwrap()
     }
 
     /// The site's feed signed by `keys`.
@@ -6891,6 +7244,254 @@ pub mod tests {
         assert!(shelf.catalog.update_shelf().await.is_empty());
         assert_eq!(Recipes::of(&shelf.host).ids(), built_in());
         assert!(updates(&shelf.host).is_empty());
+    }
+
+    /// An app and its texts that come out apart from it (content.rs).
+    const FEED: &str = "p-0a1b2c3d4e5f";
+    const TEXTS: &str = "p-f5e4d3c2b1a0";
+
+    /// A version of the texts for the catalog, and its feed entry.
+    fn texts_release(version: &str, more: &[(&str, &str)]) -> (Value, Vec<u8>) {
+        let dir = tempfile::tempdir().unwrap();
+        let files = [&[("content/stories/ru.json", "[]"), ("content/rules.md", version)], more].concat();
+        crate::plugins::content::lay(dir.path(), TEXTS, version, &files);
+        let entry = json!({
+            "id": TEXTS, "kind": "content", "version": version, "title": "Stories", "api": "^2",
+            "runs": ["pc", "station", "stationServer"], "verified": true
+        });
+        (entry, packed(dir.path()))
+    }
+
+    /// An app on Node put in by hand and switched on, its program never asked for; `reads` — its texts and versions.
+    fn lay_app(shelf: &Fixture, id: &str, version: &str, reads: Option<&str>) {
+        let dir = shelf.root.join(id).join(version);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut manifest = json!({ "schema": 1, "kind": "app", "runtime": "node", "id": id, "version": version,
+            "title": "Feed", "api": "^2", "runs": ["pc"] });
+        if let Some(reads) = reads {
+            manifest["content"] = json!({ "id": TEXTS, "version": reads });
+        }
+        std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
+        std::fs::write(dir.join("index.js"), "").unwrap();
+        registry::set_enabled(shelf.host.db(), id, true, None, None).unwrap();
+        shelf.host.rescan();
+        assert!(shelf.host.is_active(id));
+    }
+
+    /// The texts of the app here: the version in force, and the one before it.
+    fn texts_here(shelf: &Fixture, app: &str) -> (Option<String>, Option<String>) {
+        let texts = crate::plugins::content::of(&shelf.host, app).unwrap();
+        assert_eq!(texts.id, TEXTS);
+        for (version, dir) in
+            texts.version.iter().zip(&texts.dir).chain(texts.before.iter().map(|before| (&before.version, &before.dir)))
+        {
+            assert_eq!(std::fs::read_to_string(dir.join("rules.md")).unwrap(), *version, "its own folder");
+        }
+        (texts.version, texts.before.map(|before| before.version))
+    }
+
+    fn versions(newest: &str, before: Option<&str>) -> (Option<String>, Option<String>) {
+        (Some(newest.to_string()), before.map(str::to_string))
+    }
+
+    /// The texts of an app (content.rs) come with it and update without a question, two versions kept: a version laid
+    /// out for a newer app is left alone, a person may hold them, and they go with their app. People see no app of that
+    /// kind anywhere.
+    #[tokio::test]
+    async fn the_texts_of_an_app_come_and_update_by_themselves_and_go_with_it() {
+        use crate::plugins::content;
+        let keys = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let site = site().await;
+        let publish = |releases: &[(Value, Vec<u8>)]| {
+            site.publish(releases);
+            sign_feed(&site, &keys);
+        };
+        publish(&[texts_release("1.0.0", &[])]);
+        let shelf = fixture_keyed(FeedSource::Url(site.url.clone()), Placement::Pc, Some(keys.pk.to_base64()));
+
+        // Nobody reads them: neither brought nor installed by hand.
+        assert!(shelf.catalog.update_shelf().await.is_empty());
+        let refused = shelf.catalog.install(TEXTS, None, false, None).await.unwrap_err();
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+        assert!(refused.message.contains("вместе с приложением"), "{}", refused.message);
+
+        lay_app(&shelf, FEED, "1.0.0", Some("^1"));
+        assert_eq!(texts_here(&shelf, FEED), (None, None), "none came yet");
+        assert_eq!(shelf.catalog.update_shelf().await, [TEXTS]);
+        assert_eq!(texts_here(&shelf, FEED), versions("1.0.0", None));
+        assert!(shelf.catalog.update_shelf().await.is_empty(), "once");
+        let row = registry::choices(shelf.host.db())[TEXTS].clone();
+        assert_eq!((row.source.as_str(), row.verified), (registry::SOURCE_CATALOG, true));
+        assert_eq!(updates(&shelf.host), [(Value::Null, json!("catalog"))]);
+
+        // A part of the app, no app of its own: not in the store, not in the list, not by voice, no news of updates.
+        assert!(!ids(&shelf.catalog.view(false).await).contains(&TEXTS));
+        let listed = shelf.host.view().await.packages;
+        assert_eq!(listed.iter().map(|package| package.id.as_str()).collect::<Vec<_>>(), [FEED]);
+        let line = listed[0].content.clone().unwrap();
+        assert_eq!((line.version.as_deref(), line.auto), (Some("1.0.0"), true));
+        assert!(shelf.host.visible_all().iter().all(|package| package.manifest.id != TEXTS));
+        assert_eq!(shelf.catalog.named("stories", false), None);
+
+        // The newest one the app reads; the one before stays, an older goes.
+        publish(&[texts_release("1.1.0", &[]), texts_release("2.0.0", &[])]);
+        let mut news = shelf.events.subscribe();
+        shelf.catalog.feed(true).await.unwrap();
+        while let Ok(event) = news.try_recv() {
+            assert!(!matches!(event.as_ref(), GatewayEvent::PackagesCatalog { .. }), "nothing for a person to press");
+        }
+        assert_eq!(shelf.catalog.update_shelf().await, [TEXTS]);
+        assert_eq!(texts_here(&shelf, FEED), versions("1.1.0", Some("1.0.0")));
+        publish(&[texts_release("1.2.0", &[])]);
+        shelf.catalog.feed(true).await.unwrap();
+        assert_eq!(shelf.catalog.update_shelf().await, [TEXTS]);
+        assert_eq!(texts_here(&shelf, FEED), versions("1.2.0", Some("1.1.0")));
+        assert!(!shelf.root.join(TEXTS).join("1.0.0").exists());
+
+        // Held by a person: the ones here stay. Let go: looked for at once.
+        assert!(!content::set_auto(&shelf.host, FEED, false, None).unwrap().auto);
+        publish(&[texts_release("1.3.0", &[])]);
+        shelf.catalog.feed(true).await.unwrap();
+        assert!(shelf.catalog.update_shelf().await.is_empty());
+        assert_eq!(texts_here(&shelf, FEED), versions("1.2.0", Some("1.1.0")));
+        let asked = shelf.host.texts_asked();
+        let told = |wait: u64| tokio::time::timeout(Duration::from_millis(wait), asked.notified());
+        assert!(told(20).await.is_err(), "nobody asked");
+        assert!(content::set_auto(&shelf.host, FEED, true, None).unwrap().auto);
+        assert!(told(1000).await.is_ok(), "the shelf is woken");
+        assert_eq!(shelf.catalog.update_shelf().await, [TEXTS]);
+        assert_eq!(texts_here(&shelf, FEED), versions("1.3.0", Some("1.2.0")));
+
+        // Another app without texts has nothing to hold; the texts go with the app, and the word on them too.
+        lay_app(&shelf, "p-111111111111", "1.0.0", None);
+        assert_eq!(content::of(&shelf.host, "p-111111111111"), None);
+        let refused = content::set_auto(&shelf.host, "p-111111111111", false, None).unwrap_err();
+        assert_eq!(refused.status, StatusCode::NOT_FOUND);
+        content::set_auto(&shelf.host, FEED, false, None).unwrap();
+        shelf.catalog.remove(FEED, None).await.unwrap();
+        assert!(!shelf.root.join(TEXTS).exists() && shelf.host.installed(TEXTS).is_none());
+        assert!(!registry::choices(shelf.host.db()).contains_key(TEXTS));
+        lay_app(&shelf, FEED, "1.0.0", Some("^1"));
+        assert!(content::of(&shelf.host, FEED).unwrap().auto, "installed again, they update again");
+    }
+
+    /// Two apps that read the same texts get the newest version both can read; an app that is off is not asked, and
+    /// the version it alone could read comes once it is on. The texts stay while one of the two is here.
+    #[tokio::test]
+    async fn the_texts_two_apps_read_suit_them_both() {
+        let keys = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let site = site().await;
+        let releases: Vec<_> = ["1.4.0", "1.9.0", "2.1.0"].iter().map(|version| texts_release(version, &[])).collect();
+        site.publish(&releases);
+        sign_feed(&site, &keys);
+        let shelf = fixture_keyed(FeedSource::Url(site.url.clone()), Placement::Pc, Some(keys.pk.to_base64()));
+        let other = "p-222222222222";
+        lay_app(&shelf, FEED, "1.0.0", Some("^1"));
+        lay_app(&shelf, other, "1.0.0", Some(">=1.2, <1.5"));
+        assert_eq!(shelf.catalog.update_shelf().await, [TEXTS]);
+        assert_eq!(texts_here(&shelf, FEED), versions("1.4.0", None));
+        assert_eq!(texts_here(&shelf, other), versions("1.4.0", None));
+
+        // The other one is off: the newest of the first app's. The other still has its own beside.
+        shelf.host.disable(other, None).await.unwrap();
+        assert_eq!(shelf.catalog.update_shelf().await, [TEXTS]);
+        assert_eq!(texts_here(&shelf, FEED), versions("1.9.0", Some("1.4.0")));
+        assert_eq!(texts_here(&shelf, other), versions("1.4.0", None));
+        shelf.catalog.remove(other, None).await.unwrap();
+        assert_eq!(texts_here(&shelf, FEED), versions("1.9.0", Some("1.4.0")), "the first app reads them still");
+
+        // The app's next version reads another layout. It lies beside and is not in force: nothing comes for it. Once it
+        // is, its texts come beside, and the version before it, back in force, still has its own.
+        lay_app(&shelf, FEED, "2.0.0", Some("^2"));
+        assert!(shelf.catalog.update_shelf().await.is_empty());
+        shelf.host.disable(FEED, None).await.unwrap();
+        lay_app(&shelf, FEED, "2.0.0", Some("^2"));
+        assert_eq!(shelf.catalog.update_shelf().await, [TEXTS]);
+        assert_eq!(texts_here(&shelf, FEED), versions("2.1.0", None), "the one before is of another layout");
+        std::fs::remove_dir_all(shelf.root.join(FEED).join("2.0.0")).unwrap();
+        shelf.host.rescan();
+        assert_eq!(texts_here(&shelf, FEED), versions("1.9.0", None));
+    }
+
+    /// The shelf takes no texts that are not whole, vouched for by the signed main feed and made for this DuoWave; the
+    /// ones here stay. None while the catalog or the app is off, and none where only the app's face stands.
+    #[tokio::test]
+    async fn broken_or_foreign_texts_are_not_taken() {
+        let keys = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let shelf_of =
+            |site: &Site| fixture_keyed(FeedSource::Url(site.url.clone()), Placement::Pc, Some(keys.pk.to_base64()));
+        // Unsigned.
+        let unsigned = site().await;
+        unsigned.publish(&[texts_release("1.0.0", &[])]);
+        let shelf = shelf_of(&unsigned);
+        lay_app(&shelf, FEED, "1.0.0", Some("^1"));
+        assert!(shelf.catalog.update_shelf().await.is_empty());
+        assert_eq!(texts_here(&shelf, FEED), (None, None));
+
+        // Good ones, then a version that does not read: refused and removed, the good ones stay.
+        let main = site().await;
+        main.publish(&[texts_release("1.0.0", &[])]);
+        sign_feed(&main, &keys);
+        let shelf = shelf_of(&main);
+        lay_app(&shelf, FEED, "1.0.0", Some("^1"));
+        assert_eq!(shelf.catalog.update_shelf().await, [TEXTS]);
+        for broken in [("content/stories/en.json", "[{"), ("content/run.js", "1")] {
+            main.publish(&[texts_release("1.1.0", &[broken])]);
+            sign_feed(&main, &keys);
+            shelf.catalog.feed(true).await.unwrap();
+            assert!(shelf.catalog.update_shelf().await.is_empty());
+            let refused = shelf.catalog.install(TEXTS, Some("1.1.0"), false, None).await.unwrap_err();
+            assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+            assert!(refused.message.contains("не прошли проверку"), "{}", refused.message);
+            assert!(!shelf.root.join(TEXTS).join("1.1.0").exists());
+            assert_eq!(texts_here(&shelf, FEED), versions("1.0.0", None));
+        }
+
+        // Made for a newer DuoWave: the newest one this DuoWave may have is taken instead.
+        let mut later = texts_release("1.9.0", &[]);
+        later.0["minGateway"] = json!("90.0.0");
+        main.publish(&[later, texts_release("1.2.0", &[])]);
+        sign_feed(&main, &keys);
+        shelf.catalog.feed(true).await.unwrap();
+        assert_eq!(shelf.catalog.update_shelf().await, [TEXTS]);
+        assert_eq!(texts_here(&shelf, FEED), versions("1.2.0", Some("1.0.0")));
+
+        // Not vouched for, and of an extra feed.
+        let mut unknown = texts_release("1.3.0", &[]);
+        unknown.0["verified"] = json!(false);
+        main.publish(&[unknown]);
+        sign_feed(&main, &keys);
+        shelf.catalog.feed(true).await.unwrap();
+        assert!(shelf.catalog.update_shelf().await.is_empty());
+        let store = site().await;
+        store.publish(&[texts_release("1.4.0", &[])]);
+        main.publish(&[]);
+        main.name_feeds(json!([{ "url": store.url, "publisher": "duowave", "verified": true }]));
+        sign_feed(&main, &keys);
+        shelf.catalog.feed(true).await.unwrap();
+        assert!(shelf.catalog.update_shelf().await.is_empty());
+        assert_eq!(texts_here(&shelf, FEED), versions("1.2.0", Some("1.0.0")));
+
+        // Put in by hand, they are not what the catalog vouched for: the app is not given them.
+        registry::set_installed(shelf.host.db(), TEXTS, registry::SOURCE_LOCAL, false, None).unwrap();
+        shelf.host.rescan();
+        assert_eq!(texts_here(&shelf, FEED), (None, None));
+
+        // The catalog off, the app off, and a station where only the app's face stands.
+        main.publish(&[texts_release("1.5.0", &[])]);
+        sign_feed(&main, &keys);
+        let shelf = shelf_of(&main);
+        lay_app(&shelf, FEED, "1.0.0", Some("^1"));
+        shelf.catalog.set_enabled(false, None).unwrap();
+        assert!(shelf.catalog.update_shelf().await.is_empty());
+        shelf.catalog.set_enabled(true, None).unwrap();
+        shelf.host.disable(FEED, None).await.unwrap();
+        assert!(shelf.catalog.update_shelf().await.is_empty());
+        let station =
+            fixture_keyed(FeedSource::Url(main.url.clone()), Placement::StationServer, Some(keys.pk.to_base64()));
+        lay_app(&station, FEED, "1.0.0", Some("^1"));
+        assert!(station.catalog.update_shelf().await.is_empty());
+        assert!(station.host.view().await.packages[0].content.is_none(), "its texts are where its program is");
     }
 
     impl Site {

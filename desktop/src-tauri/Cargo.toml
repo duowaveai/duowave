@@ -1,6 +1,6 @@
 [package]
 name = "duowave-desktop"
-version = "0.42.0"
+version = "0.43.0"
 description = "The voice gateway in the tray: runs the gateway (the Rust engine, crate duowave, inside the app) and shows its panel"
 edition = "2021"
 publish = false
@@ -48,6 +48,17 @@ tempfile = "3"
 # The user's locale on Windows, which has no LANG (src/lang.rs): the home's first language.
 [target.'cfg(windows)'.dependencies]
 sys-locale = "0.3"
+# The picture of a web view (src/shots.rs): the versions Tauri brings, both in the tree already.
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage"] }
+
+# The same on Linux: Tauri's own GTK and WebKitGTK.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
+webkit2gtk = "2.0"
+# The built-in agent's Linux machine: libkrun over KVM (docs/plans/own-agent/agent-on-windows-linux.md, stage 2). A Mac
+# has its own, Windows runs it through WSL (wslcsdk.dll, tauri.windows.conf.json).
+duowave = { path = "../../gateway", features = ["local-asr", "midi", "agent-machine"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -75,6 +86,8 @@ objc2-core-audio-types = "0.3"
 block2 = "0.6"
 # «Уведомления» in «Разрешения»: the app's state and the system's question (permissions.rs).
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "bitflags", "block2", "UNUserNotificationCenter", "UNNotificationSettings"] }
+# The rules WebKit holds other people's pages by (src/closed_pages.rs); in the tree already, wry's.
+objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "block2", "WKContentRuleList", "WKContentRuleListStore", "WKUserContentController"] }
 # The guide window beside System Settings (src/guide.rs): the window server's list of windows. Both are in the tree
 # already (Tauri's).
 # «highsierra»: the wheel event of instant commands (src/hands.rs).

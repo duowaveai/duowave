@@ -30,6 +30,7 @@ use crate::core::events::Actor;
 use crate::core::identity::permissions::title_of;
 use crate::core::identity::principal::PrincipalKind;
 use crate::core::identity::{can, Principal};
+use crate::core::origin::PHONE_PREFIX;
 
 /// A request a home sent over the link (src/helpers/link_serve.rs): which client of this computer it is, whether its
 /// home key proved it this computer's own home, and who it named. Only the link server inserts it, as an extension —
@@ -316,6 +317,11 @@ impl Caller {
         self.up.as_ref().is_some_and(|up| up.phone)
     }
 
+    /// The phone whose own request this is, as the talk names a device (`core::origin::PHONE_PREFIX`).
+    pub fn phone_device(&self) -> Option<String> {
+        self.up.as_ref().filter(|up| up.phone).map(|up| format!("{PHONE_PREFIX}{}", up.entry))
+    }
+
     /// The hub's entry of the device whose own request this is (`up`): a Турбо's, a phone's. None for anyone else.
     pub fn own_entry(&self) -> Option<&str> {
         self.up.as_ref().map(|up| up.entry.as_str())
@@ -473,7 +479,7 @@ mod tests {
         let person = user_principal("u1", "Администратор", Role::Admin, None);
         let phone = device(bound_origin("dial-1", person.clone(), "phone", true));
         assert!(phone.phone() && !phone.trusted_for_danger());
-        assert_eq!(phone.own_entry(), Some("dial-1"));
+        assert_eq!((phone.own_entry(), phone.phone_device().as_deref()), (Some("dial-1"), Some("phone:dial-1")));
         assert_eq!(phone.principal().map(|principal| principal.name.as_str()), Some("Телефон (Администратор)"));
         let turbo = device(bound_origin("dial-2", person.clone(), "turbo", true));
         assert!(!turbo.phone() && turbo.trusted_for_danger());

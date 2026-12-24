@@ -39,8 +39,8 @@ kinds! {
         also system and text (the builder and its title), data waits, big, kind=build; a task that went past agents \
         away also system and text (the taker and who was away), data skipped, why=away, kind=agent. The hand-over \
         (docs/plans/agent-first.md, §3): system, text (the taker's title), data executor, why (first, named, \
-        leader), by (sense, face, named, background), kind=agent; taken back: data why (handback, cancelled), \
-        kind=agent.";
+        leader, continues), by (sense, face, named, background, tap: the person gave it by a tap, docs/plans/\
+        task-threads.md, section 4), kind=agent; taken back: data why (handback, cancelled), kind=agent.";
     SENSE = "sense", Shown => "«Чутьё» judged a phrase or a message. how=guessed, text: the phrase, data: question, pick, \
         p, by, ms, acted, about, detail; for a phrase also device, lang and top (the option the numbers favour when no \
         pick stood).";
@@ -59,12 +59,20 @@ kinds! {
         data: due_at (ms), from (face, phrase: where the time was read).";
     WORK_DUE = "work.due", Shown => "A waiting work's time came: it starts, or is let go when the gateway was off past it by \
         more than half an hour. how=seen, work, system, data: due_at, late_ms, started (true, false).";
-    WORK_STATE = "work.state", Shown => "A work's state changed. how=seen or told, work, data: from, to. A person's pause \
-        and its end (docs/plans/projects-board.md, §6): how=said, who, to paused, or to the state it had (resumed).";
+    WORK_STATE = "work.state", Shown => "A work's state changed. how=seen or told, work, data: from, to (from with \
+        `:stop` at its end: a pause the gateway made as it stopped, and it goes on by itself after the start). A \
+        person's pause and its end (docs/plans/projects-board.md, §6): how=said, who, to paused, or to the state it had (resumed). A \
+        whole task's (docs/plans/task-threads.md, section 1), on its first work: how=said, who, to moved (thread: the \
+        chat it went to) or deleted.";
     WORK_MADE = "work.made", Shown => "A work made or changed a thing: a draft at the bench (widget, game, theme, app), an \
         agent's skill written for the task (docs/plans/agent-first-decisions.md, stage 3), or a folder work's branch \
         fetched into the folder (kind branch, docs/plans/projects-board.md, §8). how=seen, work, system, text: the \
         thing's title, data: kind, id.";
+    RESULT_CHANGE = "result.change", Hidden => "A result changed (docs/plans/task-threads.md, section 5): what a task made \
+        or a person kept. how=said (a person's tap) or seen (the hub: a task's run, a file changed in its folder), \
+        who=person-…, agent-… or household, work: the run its newest version is of, text: its title, data: result (its \
+        id), kind (file, page, card, window, message, or a thing with a home of its own), version, what (kept, version, \
+        restored: an old version made the newest, refreshed, renamed, removed, back: a removed one put back).";
     WORK_PLAN = "work.plan", Shown => "The plan of a work was set or changed, whole (docs/plans/projects-board.md, §2). \
         how=seen (the harness's own, carried from the work before, or the hub's entry) or told (the agent's \
         task_plan), work, system, text: the entry that became current; data: from (native, tool, carried, hub), done, \
@@ -74,12 +82,15 @@ kinds! {
         person) or told (an agent), who, data: thread, field, from, to.";
     WORK_PROJECT = "work.project", Shown => "A work was put into a new project by its agent: the task leaves files and \
         was in no project (docs/plans/agent-first.md, §11). how=told, who=agent-…, work, data: project, title.";
+    WORK_FILES = "work.files", Hidden => "The files of a task that became a project went to the project's folder \
+        (docs/plans/task-threads-fixes.md, item 72). how=seen, who=duowave, work: the task, data: project, from and to: \
+        the folders' names, moved: how many things.";
     WORK_RULE = "work.rule", Shown => "A rule of a task's rule line was switched (docs/plans/projects-board.md, §5): \
         ask.send, ask.publish, aloud, or timer (the task's own timer on or off, §9). how=said, who, work, data: rule, \
         on.";
     WORK_QUESTION = "work.question", Shown => "A work asked a person (a limit, a budget, a permission, a choice). \
-        how=told, work, text: the question, data: kind, and with a sheet before an action its wants, sum and yes; a \
-        gate of the plan (docs/plans/projects-board.md, §4) its entry and gate.";
+        how=told, work, text: the question, data: kind, and with a sheet before an action its wants, sum, yes and code \
+        (the first 300 characters of a command); a gate of the plan (docs/plans/projects-board.md, §4) its entry and gate.";
     WORK_OUTCOME = "work.outcome", Shown => "How a sheet before an action ended (docs/plans/landing-chat-tasks.md §7): the \
         hub's first word, or the agent's tail. how=seen (the hub's word, who=duowave) or told (the tail, who=the \
         system), work, data: ask, word (allowed, done, failed, declined, none, opened, saved), error, or tail.";
@@ -98,7 +109,9 @@ kinds! {
     STEP_BEGIN = "step.begin", Shown => "A run of a work began. how=seen, work, system, data: run, model.";
     STEP_SAYS = "step.says", Shown => "A run said something (a line of text). how=told, work, text.";
     STEP_THINKS = "step.thinks", Shown => "A run's retelling of its thinking. how=told, work, text.";
-    STEP_TOOL = "step.tool", Shown => "A run used a tool. how=seen, work, data: tool, path, command, ok; ref steps:….";
+    STEP_TOOL = "step.tool", Shown => "A run used a tool. how=seen, work, data: tool (read, edit, search, execute, \
+        fetch, think, other), path, command, title (what it looked for, an address), name (its own name at an agent of \
+        its own: web_search), ok; ref steps:….";
     STEP_DENIED = "step.denied", Shown => "A tool call was refused (a permission, a watch rule). how=seen, work, \
         data: tool, why.";
     STEP_RETRY = "step.retry", Shown => "A run retried after an error. how=seen, work, data: why, attempt.";
@@ -149,6 +162,10 @@ kinds! {
     AGENT_STATE = "agent.state", Hidden => "An agent of «Кто берёт задачи» became ready or away, or was put in or out of the \
         list (docs/plans/agent-first.md, §4). how=seen, who=duowave, data: agent, ready (true, false) and why; or \
         takes (true, false) when the person changed «Брать задачи».";
+    AGENT_MACHINE = "agent.machine", Hidden => "The built-in agent's machine (docs/plans/own-agent/\
+        agent-on-windows-linux.md): how=seen, who=duowave or person-… (a set-up step begun), text: why, when it did not \
+        go, data: what (setup, setup.end, started, failed, removed), machine (vm, krun, wslc, container), box, and for \
+        a start fences (namespace, landlock: what holds its worker on Linux), for a set-up step step (its id) and ok.";
     SENSE_CHECK = "sense.check", Hidden => "A small model was checked for «Чутьё»'s question `agent` (docs/plans/agent-first.md, \
         decision 14), or for `aim` and `act` (docs/plans/continuous-talk-b.md, Б5: data kind aim or act, agent_wrong \
         then its wrong stops); or the seat for `line` (layer 4 of docs/plans/continuous-talk-b9-fixes.md: data kind \
@@ -176,13 +193,29 @@ kinds! {
     APP_UPDATE = "app.update", Shown => "An app was installed or got a new version. how=seen, who=person-… or duowave, \
         system: the builder, work when a build installed it, data: app, from (null for a first install), to, by \
         (person, builder, catalog, bundled).";
+    APP_TASK = "app.task", Shown => "A long task of an app began or ended (docs/plans/big-apps.md, point 2). how=told (the \
+        app's own word), or seen when the hub closed it: the app fell, was silent too long or did not answer a cancel. \
+        who=app-… or duowave, text: the task's title, at its end also how it ended, data: app, task, state (running, \
+        done, failed, cancelled, interrupted), and ms at its end. Its course is the one of the call it began in.";
     APP_FILLED = "app.filled", Shown => "A person filled in what an app or a draft waits for (keys, fields) from the chat's \
         form. how=said, who=person-…, work when it is a work's thing, data: app, keys (the settings filled in, never \
         their values), waits (how many still wait).";
-    APP_OFF_FOR = "app.off_for", Shown => "An app that waited for its setting was switched off because a connection \
-        of its kind came up (docs/plans/connections.md, «Apps and connections of one kind»), or the person switched such \
-        an app on again. how=seen (switched off) or said (on again), who=duowave or person-…, data: app, what (off, \
-        kept), kind, by (the connection's title).";
+    APP_OFF_FOR = "app.off_for", Shown => "The hub switched an app off by itself, or it came back: an app that waited \
+        for its setting, because a connection of its kind came up (docs/plans/connections.md, «Apps and connections of \
+        one kind»); an app with a word of its own, because another word listens (docs/plans/app-windows.md, \
+        «Characters»). how=seen (switched off, back with its character) or said (on again by a person), who=duowave or \
+        person-…, data: app, what (off, kept, back), kind (the connection's, or word), by (the connection's title, or \
+        the word that took its place).";
+    APP_ACCOUNT = "app.account", Hidden => "An app that keeps each person's own signed one in to an account of a \
+        service, or out of it (docs/plans/duogram-page.md, «Events»). how=told (the app's word), who=person-…, \
+        household, or duowave when nobody asked, text: the app's title, data: app, what (in, out), key (ours, own: \
+        whose key of the service), why (asked, gone: they left the home, whose: it was not known, ended: by the \
+        service). Never a name or a number.";
+    APP_AI = "app.ai", Hidden => "A model was let into what an app keeps of a person's, or closed off it. how=told, \
+        who=person-…, household or duowave, text: the app's title, data: app, what (on, off), chats (how many; none — \
+        all of them).";
+    APP_SENT = "app.sent", Hidden => "An app sent something in a person's name. how=told, who=person-… or household, \
+        text: the app's title, data: app, by (hand, voice, ai), length (characters). Never the words, nor to whom.";
     APP_OFFER = "app.offer", Shown => "The night offered to fix, restyle or remove a home-made app. how=guessed, \
         who=duowave, data: app, what (fix, look, remove), why, night.";
     LINE_DROPPED = "line.dropped", Shown => "A work's line for a station or the computer's door, not said in time (busy, no \
@@ -200,7 +233,8 @@ kinds! {
     PICK = "pick", Hidden => "Where a phrase's words went: a work named, a new task, or nowhere \
         (docs/plans/agent-first-decisions.md, stage 5). how=guessed (a model: «Чутьё», the face, the reader) or seen (a \
         rule), who=person-…, work: the work the words went to, or the one a new task began, text: the phrase, data: by \
-        (sense, face, reader, rules), to (new, a work's id, none), work (the work a new task began), p when a model \
+        (sense, face, reader, rules, or tap with how=said: «Передать агенту», «Сделать задачей», «Поручить задачу» of \
+        docs/plans/task-threads.md), to (new, a work's id, none), work (the work a new task began), p when a model \
         gave one, ids (the works the device's picture showed), why (cut, no_work, unknown_work, no_words, \
         nothing_open, continues; М1 and М2 of docs/plans/continuous-talk-b9-fixes.md: which — «какую?» asked by the \
         code with the act waiting, acted — the phrase's one act was taken by another decider, offer — a yes to the \
@@ -281,8 +315,9 @@ kinds! {
         device (its entry), why (removed: in the panel; left: the phone said «bye» itself).";
     TOUCH_STEP = "touch.step", Shown => "«Управление экраном» (touch) acted on this computer's \
         screen (docs/plans/touch.md): one step of a command — Dexter-1's actions, the typing, an app opened. how=seen, \
-        who=duowave, work, text: the step's words for the person, data: app (the id of the one in front), effect \
-        (none, send, pay, publish, delete), actions (how many), failed, ms.";
+        who=duowave, work, text: the step's words for the person, data: what (act, look, type, open), app \
+        (the id of the one in front, or opened), name (that app's name for people), effect (none, send, pay, publish, \
+        delete), actions (how many), failed, ms.";
     TOUCH_INSTANT = "touch.instant", Shown => "An instant command of «Управление экраном» (touch) ran with no model \
         (docs/plans/touch-ux.md, item 6): a scroll, keys, an app opened. how=said, who=duowave, text: the command as \
         said, data: app (the id of the one in front or opened), failed, ms.";

@@ -20,6 +20,8 @@ import '../kit/areas/face.css';
 export interface TapWays {
     /** The chat a phrase given back goes to («Ответить быстро»); none — the general chat. */
     thread?: string;
+    /** The task it was said in. */
+    task?: string;
     /** The work's own place: a `panel` tap, or the hub's answer that only the panel gives it. */
     onOpen?: () => void;
     /** The hub's words about the tap. */
@@ -39,7 +41,7 @@ export function useCardTap(item: ClientCardView | null | undefined, ways: TapWay
             .then((tapped) => {
                 if (tapped.open === 'panel') ways.onOpen?.();
                 // «Ответить быстро»: the phrase again, now the face's (docs/plans/agent-first.md, decision 9).
-                if (tapped.again) sendLine(tapped.again, ways.thread, undefined, true);
+                if (tapped.again) sendLine(tapped.again, { thread: ways.thread, task: ways.task }, { again: true });
                 ways.onSaid?.(tapped.said ?? '');
                 noteTalkChange('talk.changed');
             })
@@ -50,9 +52,10 @@ export function useCardTap(item: ClientCardView | null | undefined, ways: TapWay
 }
 
 /**
- * The answers of a hub's card: its buttons in its order and words (the first dark when `main`), a choice's options, a
- * field. `onAnswer` sees a button before the hub does and may take it (true). `verb`: with no answers at all, the
- * card's one button («Сейчас»). `extra`: the place's own way to answer, after the hub's.
+ * The answers of a hub's card: a field or a choice's options, then its buttons in its order and words, the first dark when
+ * `main`. Beside a field or a choice the buttons are not its answers («Не сейчас»): they stand after them, and quiet.
+ * `onAnswer` sees a button before the hub does and may take it (true). `verb`: with no answers at all, the card's one
+ * button («Сейчас»). `extra`: the place's own way to answer, after the hub's.
  */
 export function Answers({
     item,
@@ -76,32 +79,12 @@ export function Answers({
         if (onAnswer?.(button)) return;
         tap(key, button.tap, button.with ?? {});
     };
-    const kind = (at: number): ButtonKind => (at === 0 ? (main ? 'dark' : 'plain') : 'outline');
-    const none = answers.buttons.length === 0 && !answers.choice && !answers.input;
-    // The place's own way stands last in the row of the hub's answers, or in a row of its own after a field.
-    const extraAt = answers.buttons.length > 0 ? 'buttons' : answers.choice ? 'choice' : 'alone';
+    const { buttons, choice } = answers;
+    const lead = !choice && !answers.input;
+    const kind = (at: number): ButtonKind => (!lead ? 'ghost' : at > 0 ? 'outline' : main ? 'dark' : 'plain');
+    const none = buttons.length === 0 && lead;
     return (
         <>
-            {answers.buttons.length > 0 && (
-                <div class="k-card-actions">
-                    {answers.buttons.map((button, at) => (
-                        <Button key={`b${at}`} kind={kind(at)} busy={busy === `b${at}`} disabled={busy !== null} onClick={() => press(`b${at}`, button)}>
-                            {button.text}
-                        </Button>
-                    ))}
-                    {extraAt === 'buttons' && extra}
-                </div>
-            )}
-            {answers.choice && (
-                <div class="k-card-actions" role="group" aria-label={label}>
-                    {answers.choice.options.map((option) => (
-                        <Button key={option.id} busy={busy === `c${option.id}`} disabled={busy !== null} onClick={() => tap(`c${option.id}`, answers.choice!.tap, { id: option.id })}>
-                            {option.text}
-                        </Button>
-                    ))}
-                    {extraAt === 'choice' && extra}
-                </div>
-            )}
             {answers.input && (
                 <form
                     class="k-face-ask-field"
@@ -123,7 +106,21 @@ export function Answers({
                     </Button>
                 </form>
             )}
-            {extraAt === 'alone' && extra && <div class="k-card-actions">{extra}</div>}
+            {(choice || buttons.length > 0 || extra) && (
+                <div class="k-card-actions" role={choice ? 'group' : undefined} aria-label={choice ? label : undefined}>
+                    {choice?.options.map((option) => (
+                        <Button key={option.id} busy={busy === `c${option.id}`} disabled={busy !== null} onClick={() => tap(`c${option.id}`, choice.tap, { id: option.id })}>
+                            {option.text}
+                        </Button>
+                    ))}
+                    {buttons.map((button, at) => (
+                        <Button key={`b${at}`} kind={kind(at)} busy={busy === `b${at}`} disabled={busy !== null} onClick={() => press(`b${at}`, button)}>
+                            {button.text}
+                        </Button>
+                    ))}
+                    {extra}
+                </div>
+            )}
             {none && verb && item.verb && (
                 <div class="k-card-actions">
                     <Button kind={main ? 'dark' : 'plain'} busy={busy === 'verb'} disabled={busy !== null} onClick={() => tap('verb', item.verb!.tap, item.verb!.with ?? {})}>

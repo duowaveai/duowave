@@ -48,6 +48,7 @@ const vi: PartialTranslation<typeof ru> = {
         sense: { title: 'Cảm nhận', lead: 'Quyết định tự trả lời hay giao việc cho agent, và học từ sự sửa của bạn.' },
         devices: { title: 'Thiết bị', lead: 'Trong nhà có gì và mỗi cái làm gì.' },
         access: { title: 'Con người và truy cập', lead: 'Ai đăng nhập vào bảng điều khiển và được làm gì.' },
+        menu: { title: 'Menu', lead: 'Những ứng dụng hiện ở bên trái và phía dưới. Mỗi nơi có ứng dụng và thứ tự riêng.' },
         look: { title: 'Giao diện', lead: 'Chủ đề, ngôn ngữ và màn hình chính.' },
         privacy: { title: 'Riêng tư', lead: 'Cái gì rời khỏi ngôi nhà và cuộc trò chuyện được giữ bao lâu.' },
         updates: { title: 'Cập nhật và sao lưu', lead: 'Phiên bản mới và bản sao lưu.' },

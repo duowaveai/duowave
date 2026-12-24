@@ -18,6 +18,7 @@
 //! (search_sources.rs), and a work dropped after a month leaves it. An agent's card of a work is kept with it (`card`,
 //! migration 0023, docs/plans/own-agent/result-cards.md).
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -212,6 +213,13 @@ pub struct Note {
     /// The number of the plan's entry its doer made of it (step 5): «учтено», and «сделано» once that entry is done.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub n: Option<u32>,
+}
+
+impl Note {
+    /// The words as the work's doer reads them: with the result they point at.
+    pub fn told(&self) -> String {
+        self.origin.told(&self.text)
+    }
 }
 
 /// How a person decided about a thing that is ready.
@@ -460,6 +468,10 @@ impl Work {
 #[serde(rename_all = "camelCase")]
 pub struct Question {
     pub text: String,
+    /// What is asked, alone, in its asker's words: `text` says before it who asks, as the voice and the chat say it.
+    /// None: `text` names nobody.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bare: Option<String>,
     pub until: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<super::asked::Kind>,
@@ -510,6 +522,10 @@ pub struct Question {
     /// once they are filled in (`TalkLayer::filled`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fill: Option<Fill>,
+    /// The step a gate holds, as a digest of its exact words (`gates::digest`): a yes given to it once it was kept lets
+    /// the next try of this very step through, and no other. The words themselves are the sheet's to show.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
 }
 
 /// What a ready thing waits for to be filled in: the settings' titles, and whether all of them are keys.
@@ -535,6 +551,17 @@ impl Question {
     /// Kept past its wait, by «Не сейчас» or by silence: its answer goes to the work as words when it goes on.
     pub fn kept(&self) -> bool {
         self.later_at.is_some() || self.held_at.is_some()
+    }
+
+    /// Whether a reply lets a gate's step through: a yes, or any of its options but the last. A gate's options are the
+    /// hub's own words, and the last of them is the no («Да», «Всегда можно», «Нет»: mcp/home_line.rs, `allow_tool`).
+    pub fn lets(&self, reply: &super::system::Reply) -> bool {
+        use super::system::{Expects, Reply};
+        match (reply, &self.expects) {
+            (Reply::Yes, _) => true,
+            (Reply::Choice(at), Some(Expects::Choice { options })) => at + 1 < options.len(),
+            _ => false,
+        }
     }
 
     /// Words said or typed answer it: it expects a choice or words, and its yes is no dangerous one (that is a tap's,
@@ -571,6 +598,7 @@ impl Question {
     pub fn new(text: String, until: u64, kind: super::asked::Kind) -> Question {
         Question {
             text,
+            bare: None,
             until,
             kind: Some(kind),
             asked_at: None,
@@ -586,6 +614,16 @@ impl Question {
             held_at: None,
             reply: None,
             fill: None,
+            step: None,
+        }
+    }
+
+    /// It in one line of a screen, after a word that somebody asks: the question alone, or the head of its sheet and the
+    /// sum. `text` has words for the voice there: who asks, «… Ответьте на экране.».
+    pub fn line(&self) -> String {
+        match &self.sheet {
+            Some(sheet) => super::sheet::line_of(sheet),
+            None => self.bare.clone().unwrap_or_else(|| self.text.clone()),
         }
     }
 
@@ -688,6 +726,9 @@ pub struct Work {
     /// The work it continues, when it was handed over from another (a handoff) or followed up.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from_work: Option<String>,
+    /// The task it is a part of (docs/plans/task-threads.md, section 1): the first work and every work that went on from
+    /// it are one task, named by the first one's id. A work that goes on from nothing is a task of its own.
+    pub task: String,
     /// The person's own phrase, as said (docs/plans/agent-first-decisions.md, stage 1); `brief` is what the executor
     /// gets. None for a work no phrase began.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -712,8 +753,9 @@ pub struct Work {
     /// The rule line of a task, which has no project (docs/plans/projects-board.md, §5); none — the home decides.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rules: Option<serde_json::Value>,
-    /// What a paused work was before its pause (docs/plans/projects-board.md, §6): `queued` or `working`, and
-    /// `:project` when its project's pause paused it. «Продолжить» brings it back to that.
+    /// What a paused work was before its pause (docs/plans/projects-board.md, §6): `queued` or `working`, and who
+    /// paused it when it was not a person: `:project` with its project, `:stop` by the hub's own stop. «Продолжить»
+    /// brings it back to that.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paused_from: Option<String>,
 }
@@ -726,6 +768,18 @@ impl Work {
     /// The executor is at it now.
     pub fn going(&self) -> bool {
         self.state.going()
+    }
+
+    /// It has begun and not ended: going, or paused on its way; not one paused before its turn came.
+    pub fn under_way(&self) -> bool {
+        let begun = || self.paused_from.as_deref().is_some_and(|from| from.starts_with(super::pause::WORKING));
+        self.going() || (self.state.paused() && begun())
+    }
+
+    /// Begun by hand in its own program, and nobody asked to follow it: it is listed and answers «как там», and its end
+    /// is told to no one (D1 of docs/plans/work-systems.md).
+    pub fn quiet(&self) -> bool {
+        self.outside && !self.watched
     }
 
     /// Its run is over: not going, not waiting for its turn, not paused. What its executor tells of it going on comes
@@ -814,7 +868,36 @@ pub enum Refused {
     Enough,
 }
 
-/// The works, as the table has them, all in memory: there are few.
+/// How long a gateway keeps the works that ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kept {
+    /// Until the person deletes them: a computer, a server.
+    Always,
+    /// A month: a station, which has little room.
+    Month,
+}
+
+/// Which works a list of them is read for.
+#[derive(Debug, Clone, Copy)]
+pub enum Of<'a> {
+    Any,
+    /// Asked for in this chat.
+    Thread(&'a str),
+    /// Begun by this timer.
+    Timer(&'a str),
+}
+
+impl Of<'_> {
+    pub fn has(&self, work: &Work) -> bool {
+        match self {
+            Of::Any => true,
+            Of::Thread(thread) => work.origin.thread.as_deref() == Some(*thread),
+            Of::Timer(timer) => work.origin.timer.as_deref() == Some(*timer),
+        }
+    }
+}
+
+/// The works, as the table has them; those of the last month in memory: there are few.
 pub struct Works {
     db: Option<Arc<Db>>,
     list: Mutex<Vec<Work>>,
@@ -823,6 +906,8 @@ pub struct Works {
     at_once: AtomicU64,
     /// The works the last stop cut, by id: the layer takes them once (`cut_at_start`).
     cut: Mutex<Vec<String>>,
+    /// The works of an older version that got their tasks at this start, by id: the layer takes them once.
+    older: Mutex<Vec<String>>,
     /// The language of each device's latest phrase (the talk's rules hear it first): what the talk says follows it,
     /// and a work begun keeps it in its origin.
     spoken: Mutex<std::collections::HashMap<String, &'static str>>,
@@ -853,12 +938,22 @@ fn short(text: &str, max: usize) -> String {
 }
 
 impl Works {
-    /// The works the table keeps: what was going on when the gateway stopped is interrupted now, ended works older
-    /// than a month are gone. Without a database (a check) only memory.
+    /// The works the table keeps: what was going on when the gateway stopped is interrupted now. The program holds
+    /// those of the last month; an older one is read from the table when it is asked for (`get`, `in_task`). Without a
+    /// database (a check) only memory.
     pub fn open(db: Option<Arc<Db>>) -> Works {
+        Works::open_kept(db, Kept::Always)
+    }
+
+    /// The same, on a gateway that keeps its works for `kept`.
+    pub fn open_kept(db: Option<Arc<Db>>, kept: Kept) -> Works {
         let now = now_ms();
-        let mut list = db.as_deref().map(load).unwrap_or_default();
-        list.retain(|work| work.ended_at.is_none_or(|ended| now.saturating_sub(ended) < KEPT_MS));
+        let old = now.saturating_sub(KEPT_MS) as i64;
+        let older = db.as_deref().map(super::older::adopt).unwrap_or_default();
+        let mut list = db
+            .as_deref()
+            .map(|db| read(db, "WHERE ended_at IS NULL OR ended_at >= ?1 ORDER BY started_at, id", &[&old]))
+            .unwrap_or_default();
         let mut cut = Vec::new();
         // A work going on, or waiting in the queue, does not outlive the gateway: interrupted, as a person sees it. One
         // that waits for its time (`due_at`) still waits: the layer starts it then (talk/due.rs).
@@ -870,13 +965,24 @@ impl Works {
         }
         if let Some(db) = &db {
             let _ = db.with(|c| {
-                let gone = c.execute(
-                    "DELETE FROM works WHERE ended_at IS NOT NULL AND ended_at < ?1",
-                    params![(now.saturating_sub(KEPT_MS)) as i64],
-                )?;
-                // The search keeps no work the table dropped.
-                super::search_sources::prune_works(c);
-                Ok(gone)
+                let changed = match kept {
+                    Kept::Month => {
+                        let gone =
+                            c.execute("DELETE FROM works WHERE ended_at IS NOT NULL AND ended_at < ?1", params![old])?;
+                        // The search keeps no work the table dropped, nor who looked at its task.
+                        super::search_sources::prune_works(c);
+                        super::threads::prune_seen(c)?;
+                        gone
+                    }
+                    // A task stays until the person deletes it (docs/plans/task-threads.md, decision 2). What goes after
+                    // a month is the heavy part of an old answer: its words, its card and its talk stay.
+                    Kept::Always => c.execute(
+                        "UPDATE works SET result = json_remove(result, '$.data')
+                         WHERE ended_at < ?1 AND json_valid(result) AND json_type(result, '$.data') IS NOT NULL",
+                        params![old],
+                    )?,
+                };
+                Ok(changed)
             });
             for work in &cut {
                 save(db, work);
@@ -885,7 +991,9 @@ impl Works {
         if !cut.is_empty() {
             tracing::info!(target: "talk", "{} work(s) were going on when the gateway stopped: interrupted", cut.len());
         }
-        let next = list.iter().filter_map(|work| work.id.parse::<u64>().ok()).max().unwrap_or(0) + 1;
+        // The next number is after every work of the table, those the program does not hold too.
+        let last = db.as_deref().map(last_id).unwrap_or_default();
+        let next = list.iter().filter_map(|work| work.id.parse::<u64>().ok()).max().unwrap_or(0).max(last) + 1;
         let cut = Mutex::new(cut.into_iter().map(|work| work.id).collect());
         Works {
             db,
@@ -893,11 +1001,17 @@ impl Works {
             next: AtomicU64::new(next),
             at_once: AtomicU64::new(AT_ONCE as u64),
             cut,
+            older: Mutex::new(older),
             spoken: Mutex::new(std::collections::HashMap::new()),
             langs: std::sync::OnceLock::new(),
             phrases: Mutex::new(std::collections::HashMap::new()),
             ears: Mutex::new(std::collections::HashMap::new()),
         }
+    }
+
+    /// The works of an older version that got their tasks at this start, told once (`older.rs`).
+    pub(super) fn take_older(&self) -> Vec<String> {
+        std::mem::take(&mut *self.older.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
     }
 
     /// The language of a device's character, once the personas stand.
@@ -974,8 +1088,15 @@ impl Works {
     /// The works the last stop cut (docs/plans/always-on.md, section 10), as they are now: once, for the layer that
     /// decides whether each goes on by itself or is asked about.
     pub fn cut_at_start(&self) -> Vec<Work> {
-        let ids = std::mem::take(&mut *self.cut.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
-        ids.iter().filter_map(|id| self.get(id)).collect()
+        self.cut_where(|_| true)
+    }
+
+    /// Those of them `which` takes; the others are left for later.
+    pub(super) fn cut_where(&self, which: impl Fn(&Work) -> bool) -> Vec<Work> {
+        let mut cut = self.cut.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let works: Vec<Work> = cut.iter().filter_map(|id| self.get(id)).filter(which).collect();
+        cut.retain(|id| !works.iter().any(|work| work.id == *id));
+        works
     }
 
     fn list(&self) -> MutexGuard<'_, Vec<Work>> {
@@ -1101,6 +1222,7 @@ impl Works {
             ended_at: None,
             course: None,
             from_work: None,
+            task: String::new(),
             said: None,
             language,
             due_at: None,
@@ -1118,7 +1240,11 @@ impl Works {
             Some(db) => db.course().now_of(&work.origin.device),
             None => crate::course::current(),
         };
-        let work = Work { course: Some(crate::course::course_or_new(course.as_deref())), ..work };
+        let course = Some(crate::course::course_or_new(course.as_deref()));
+        // The same thing made again (a new version, a folder's work going on) is the same task.
+        let before = work.target.as_deref().filter(|_| work.again);
+        let before = before.and_then(|target| self.last_of_target(&work.executor, target)).map(|before| before.task);
+        let work = Work { course, task: before.unwrap_or_else(|| work.id.clone()), ..work };
         self.list().push(work.clone());
         self.keep(&work);
         work
@@ -1134,13 +1260,19 @@ impl Works {
     /// (docs/plans/projects-board.md, §2). A follow-up continues a work but is a matter of its own: its plan is its own
     /// agent's (`task_plan`; the hand check of 11.12, finding 11: a shopping list took the recipes' plan).
     pub fn link(&self, id: &str, course: Option<String>, from_work: Option<String>, carry: bool) -> Option<Work> {
-        let carried = from_work.as_deref().filter(|_| carry).and_then(|from| self.get(from)).and_then(|from| from.plan);
+        let from = from_work.as_deref().and_then(|from| self.get(from));
+        let task = from.as_ref().map(|from| from.task.clone());
+        let carried = from.filter(|_| carry).and_then(|from| from.plan);
         self.update(id, |work| {
             if let Some(course) = course.filter(|course| crate::course::valid_course(course)) {
                 work.course = Some(course);
             }
             if from_work.is_some() {
                 work.from_work = from_work;
+            }
+            // One task goes on in it: it is seen, talked to and kept as one.
+            if let Some(task) = task {
+                work.task = task;
             }
             if work.plan.is_none() {
                 work.plan = carried.map(|plan| plan.carried(false, now_ms()));
@@ -1179,6 +1311,7 @@ impl Works {
     /// Changes a work's spoken lines and keeps it — not a change of the work itself: its `updated_at` stays, so a line
     /// dropped late never brings an old work back into a device's focus. None when there is no such work.
     pub fn change_lines(&self, id: &str, change: impl FnOnce(&mut Vec<WorkLine>)) -> Option<Work> {
+        self.hold(id);
         let work = {
             let mut list = self.list();
             let work = list.iter_mut().find(|work| work.id == id)?;
@@ -1195,12 +1328,148 @@ impl Works {
         }
     }
 
+    /// A work by its id; one the program does not hold (it ended over a month ago) is read from the table.
     pub fn get(&self, id: &str) -> Option<Work> {
         let id = id.trim().trim_start_matches('[').trim_end_matches(']');
+        self.held(id).or_else(|| one(self.db.as_deref()?, id))
+    }
+
+    fn held(&self, id: &str) -> Option<Work> {
         self.list().iter().find(|work| work.id == id).cloned()
     }
 
-    /// Changes a record and keeps it; None when there is no such work.
+    /// A work about to change is held from now on.
+    fn hold(&self, id: &str) {
+        if self.held(id).is_some() {
+            return;
+        }
+        if let Some(old) = self.db.as_deref().and_then(|db| one(db, id)) {
+            self.list().push(old);
+        }
+    }
+
+    /// The works of one task, the oldest first: the first one, and every one that went on from it.
+    pub fn in_task(&self, task: &str) -> Vec<Work> {
+        let mut works: Vec<Work> = self.list().iter().filter(|work| work.task == task).cloned().collect();
+        if let Some(db) = self.db.as_deref() {
+            let kept = read(db, "WHERE task = ?1 ORDER BY started_at, id", &[&task]);
+            works.extend(kept.into_iter().filter(|old| self.held(&old.id).is_none()));
+        }
+        works.sort_by_key(|work| (work.started_at, work.id.parse::<u64>().unwrap_or(0)));
+        works
+    }
+
+    /// The task's works the program holds: those of the last month, and any that goes.
+    pub fn held_in_task(&self, task: &str) -> Vec<Work> {
+        self.list().iter().filter(|work| work.task == task).cloned().collect()
+    }
+
+    /// The name of a work's task, as the person sees it in «Задачи»: its first run's.
+    pub fn name_of_task(&self, work: &Work) -> String {
+        let first = (work.task != work.id).then(|| self.get(&work.task)).flatten();
+        first.map_or_else(|| work.title.clone(), |first| first.title)
+    }
+
+    /// The task a work is a part of.
+    pub fn task_of(&self, id: &str) -> Option<String> {
+        self.get(id).map(|work| work.task)
+    }
+
+    /// Works that ended before `before` (ms since the epoch, and the id of the work read last among those that ended
+    /// then), the newest end first, `limit` at most: what the page of tasks reads as it is scrolled down, held or not.
+    pub fn ended_before(&self, before: (u64, &str), limit: usize, of: Of<'_>) -> Vec<Work> {
+        let Some(db) = self.db.as_deref() else {
+            let mut works = self.all(None, None);
+            works.retain(|work| work.ended_at.is_some_and(|at| (at, work.id.as_str()) < before) && of.has(work));
+            works.sort_by(|a, b| (b.ended_at, &b.id).cmp(&(a.ended_at, &a.id)));
+            works.truncate(limit);
+            return works;
+        };
+        let (field, value) = match of {
+            Of::Any => ("'1'", "1"),
+            Of::Thread(thread) => ("json_extract(origin, '$.thread')", thread),
+            Of::Timer(timer) => ("json_extract(origin, '$.timer')", timer),
+        };
+        let which =
+            format!("WHERE (ended_at, id) < (?1, ?4) AND {field} = ?3 ORDER BY ended_at DESC, id DESC LIMIT ?2");
+        read(db, &which, &[&(before.0 as i64), &(limit as i64), &value, &before.1])
+    }
+
+    /// The tasks asked for in a chat, by their ids: what goes with a project that is deleted.
+    pub fn tasks_of_thread(&self, thread: &str) -> Vec<String> {
+        let Some(db) = self.db.as_deref() else {
+            let mut tasks: Vec<String> = self
+                .all(None, None)
+                .into_iter()
+                .filter(|work| Of::Thread(thread).has(work))
+                .map(|work| work.task)
+                .collect();
+            tasks.sort();
+            tasks.dedup();
+            return tasks;
+        };
+        let read = db.with(|c| {
+            let mut statement =
+                c.prepare("SELECT DISTINCT task FROM works WHERE json_extract(origin, '$.thread') = ?1")?;
+            let rows = statement.query_map([thread], |row| row.get::<_, Option<String>>(0))?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+        });
+        read.unwrap_or_default().into_iter().flatten().collect()
+    }
+
+    /// How many tasks each of these chats has.
+    pub fn count_tasks(&self, threads: &[String]) -> HashMap<String, usize> {
+        let Some(db) = self.db.as_deref().filter(|_| !threads.is_empty()) else { return HashMap::new() };
+        let marks = vec!["?"; threads.len()].join(", ");
+        let counted = db.with(|c| {
+            let mut statement = c.prepare(&format!(
+                "SELECT json_extract(origin, '$.thread') AS chat, COUNT(DISTINCT task) FROM works
+                 WHERE chat IN ({marks}) GROUP BY chat"
+            ))?;
+            let rows = statement.query_map(rusqlite::params_from_iter(threads), |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?.max(0) as usize))
+            })?;
+            rows.collect::<rusqlite::Result<HashMap<_, _>>>()
+        });
+        counted.unwrap_or_default()
+    }
+
+    /// A page of every work of the table, the oldest first: what the search's rows are written from again.
+    pub fn page(&self, from: usize, count: usize) -> Vec<Work> {
+        let Some(db) = self.db.as_deref() else {
+            return self.all(None, None).into_iter().rev().skip(from).take(count).collect();
+        };
+        read(db, "ORDER BY started_at, id LIMIT ?1 OFFSET ?2", &[&(count as i64), &(from as i64)])
+    }
+
+    /// The ids of every work of the table: whose files stay (mcp/agent_media.rs, `sweep`).
+    pub fn ids(&self) -> std::collections::HashSet<String> {
+        let mut ids: std::collections::HashSet<String> = self.list().iter().map(|work| work.id.clone()).collect();
+        if let Some(db) = self.db.as_deref() {
+            let kept = db.with(|c| {
+                let mut statement = c.prepare("SELECT id FROM works")?;
+                let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()
+            });
+            ids.extend(kept.unwrap_or_default());
+        }
+        ids
+    }
+
+    /// The works of a task go, with everything the table has of them. The works taken away.
+    pub fn forget_task(&self, task: &str) -> Vec<Work> {
+        let gone = self.in_task(task);
+        self.list().retain(|work| work.task != task);
+        if let Some(db) = self.db.as_deref() {
+            let _ = db.with(|c| {
+                let count = c.execute("DELETE FROM works WHERE task = ?1", [task])?;
+                super::search_sources::prune_works(c);
+                Ok(count)
+            });
+        }
+        gone
+    }
+
     /// Changes a record as it is, its times too: a test's work of long ago.
     #[cfg(test)]
     pub(crate) fn rewrite(&self, id: &str, change: impl FnOnce(&mut Work)) {
@@ -1209,7 +1478,23 @@ impl Works {
         }
     }
 
+    /// The table was changed past `save` at these rows: the records held here are the table's again.
+    pub(super) fn reread(&self, rows: &[i64]) {
+        let Some(db) = self.db.as_deref() else { return };
+        for row in rows {
+            let mut list = self.list();
+            for work in read(db, "WHERE rowid = ?1", &[row]) {
+                if let Some(held) = list.iter_mut().find(|held| held.id == work.id) {
+                    *held = work;
+                }
+            }
+        }
+        index_again(db, rows);
+    }
+
+    /// Changes a record and keeps it; None when there is no such work.
     pub fn update(&self, id: &str, change: impl FnOnce(&mut Work)) -> Option<Work> {
+        self.hold(id);
         let work = {
             let mut list = self.list();
             let work = list.iter_mut().find(|work| work.id == id)?;
@@ -1261,6 +1546,14 @@ impl Works {
         self.all(None, None)
             .into_iter()
             .find(|work| work.executor == executor && work.target.as_deref() == Some(target))
+    }
+
+    /// The newest work of an executor's thing, held or not.
+    fn last_of_target(&self, executor: &str, target: &str) -> Option<Work> {
+        self.of_target(executor, target).or_else(|| {
+            let of = "WHERE executor = ?1 AND target = ?2 ORDER BY started_at DESC, id DESC LIMIT 1";
+            read(self.db.as_deref()?, of, &[&executor, &target]).pop()
+        })
     }
 
     /// The works of another executor that made or changed this draft at the bench (an agent's), the newest first.
@@ -1331,6 +1624,42 @@ pub fn repeats_task(work: &Work, text: &str) -> bool {
     same_words(&work.brief, text) || work.said.as_deref().is_some_and(|said| same_words(said, text))
 }
 
+impl Work {
+    /// The person's words that wait for its doer: said before it began, or while it stood.
+    pub fn unread(&self) -> Vec<String> {
+        self.notes.iter().filter(|note| note.read_at.is_none()).map(Note::told).collect()
+    }
+
+    /// Its doer took the words that waited.
+    pub(super) fn read_notes(&mut self, now: u64) {
+        for note in self.notes.iter_mut().filter(|note| note.read_at.is_none()) {
+            note.read_at = Some(now);
+        }
+    }
+
+    /// What its doer begins with: the task and the words added before it began (a work that waits for its turn, its
+    /// time or an agent takes words too).
+    pub fn brief_to_begin(&self) -> String {
+        self.to_begin(&self.brief)
+    }
+
+    /// The same for the text its executor made of the task: with the result the person's words point at.
+    pub fn to_begin(&self, task: &str) -> String {
+        with_added(&self.origin.told(task), &self.unread())
+    }
+}
+
+/// How a doer reads the words added to a task before it began.
+const ADDED_BEFORE: &str = "The person added to it before you began:";
+
+/// A task with the words added before it began.
+fn with_added(task: &str, added: &[String]) -> String {
+    match super::plans::added_words(added) {
+        Some(words) => format!("{task}\n\n{ADDED_BEFORE} {words}"),
+        None => task.to_string(),
+    }
+}
+
 /// A record's note: its text kept short.
 pub fn note_of(text: &str, origin: Origin, at: u64) -> Note {
     Note { text: short(text, NOTE), at, origin, read_at: None, request: None, n: None }
@@ -1349,9 +1678,9 @@ fn save(db: &Db, work: &Work) {
             "INSERT INTO works (id, kind, face, executor, target, title, state, brief, notes, result, question, origin,
                  device, said_at, tokens_in, tokens_out, tokens_cache_read, tokens_cache_write, rounds, started_at,
                  updated_at, ended_at, again, system, outside, watched, card, course, from_work, said, due_at, made,
-                 lines, asked, plan, rules, paused_from)
+                 lines, asked, plan, rules, paused_from, task)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22,
-                 ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37)
+                 ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38)
              ON CONFLICT (id) DO UPDATE SET face = excluded.face, target = excluded.target, title = excluded.title,
                  system = excluded.system, outside = excluded.outside, watched = excluded.watched,
                  state = excluded.state, brief = excluded.brief, notes = excluded.notes, result = excluded.result,
@@ -1362,7 +1691,8 @@ fn save(db: &Db, work: &Work) {
                  updated_at = excluded.updated_at, ended_at = excluded.ended_at, course = excluded.course,
                  from_work = excluded.from_work, origin = excluded.origin, said = excluded.said,
                  due_at = excluded.due_at, made = excluded.made, lines = excluded.lines, asked = excluded.asked,
-                 plan = excluded.plan, rules = excluded.rules, paused_from = excluded.paused_from",
+                 plan = excluded.plan, rules = excluded.rules, paused_from = excluded.paused_from,
+                 task = excluded.task",
             params![
                 work.id,
                 work.kind,
@@ -1401,6 +1731,7 @@ fn save(db: &Db, work: &Work) {
                 work.plan.as_ref().map(json),
                 work.rules.as_ref().map(json),
                 work.paused_from,
+                work.task,
             ],
         )?;
         // The search's row of the work, on the same connection (docs/architecture/search.md).
@@ -1412,15 +1743,42 @@ fn save(db: &Db, work: &Work) {
     }
 }
 
-fn load(db: &Db) -> Vec<Work> {
+/// One work of the table.
+fn one(db: &Db, id: &str) -> Option<Work> {
+    read(db, "WHERE id = ?1", &[&id]).pop()
+}
+
+/// The works at these rows of the table put into the search again: the table was changed past `save`.
+pub(super) fn index_again(db: &Db, rows: &[i64]) {
+    for row in rows {
+        for work in read(db, "WHERE rowid = ?1", &[row]) {
+            let _ = db.with(|c| {
+                super::search_sources::index_work(c, &work);
+                Ok(())
+            });
+        }
+    }
+}
+
+/// The greatest number a work of the table has.
+fn last_id(db: &Db) -> u64 {
+    db.with(|c| c.query_row("SELECT MAX(CAST(id AS INTEGER)) FROM works", [], |row| row.get::<_, Option<i64>>(0)))
+        .ok()
+        .flatten()
+        .map_or(0, |id| id.max(0) as u64)
+}
+
+/// The works of the table that `which` picks (its `WHERE`, order and limit).
+fn read(db: &Db, which: &str, values: &[&dyn rusqlite::ToSql]) -> Vec<Work> {
     let read = db.with(|c| {
-        let mut statement = c.prepare(
+        let mut statement = c.prepare(&format!(
             "SELECT id, kind, face, executor, target, title, state, brief, notes, result, question, origin, said_at,
                  tokens_in, tokens_out, tokens_cache_read, tokens_cache_write, rounds, started_at, updated_at, ended_at, again,
-                 system, outside, watched, card, course, from_work, said, due_at, made, lines, asked, plan, rules, paused_from
-             FROM works ORDER BY started_at, id",
-        )?;
-        let rows = statement.query_map([], |row| {
+                 system, outside, watched, card, course, from_work, said, due_at, made, lines, asked, plan, rules,
+                 paused_from, task
+             FROM works {which}"
+        ))?;
+        let rows = statement.query_map(values, |row| {
             let number = |index: usize| row.get::<_, i64>(index).map(|value| value.max(0) as u64);
             let maybe = |index: usize| row.get::<_, Option<i64>>(index).map(|value| value.map(|value| value.max(0) as u64));
             let text = |index: usize| row.get::<_, Option<String>>(index);
@@ -1441,7 +1799,7 @@ fn load(db: &Db) -> Vec<Work> {
                 (text(22)?, row.get::<_, bool>(23)?, row.get::<_, bool>(24)?, text(25)?),
                 (text(26)?, text(27)?),
                 (text(28)?, maybe(29)?, text(30)?, text(31)?, text(32)?),
-                (text(33)?, text(34)?, text(35)?),
+                (text(33)?, text(34)?, text(35)?, text(36)?),
             ))
         })?;
         rows.collect::<rusqlite::Result<Vec<_>>>()
@@ -1472,13 +1830,16 @@ fn load(db: &Db) -> Vec<Work> {
                 (system, outside, watched, card),
                 (course, from_work),
                 (said, due_at, made, lines, asked),
-                (plan, rules, paused_from),
+                (plan, rules, paused_from, task),
             )| {
                 let origin: Origin = serde_json::from_str(&origin).ok()?;
                 // A work kept before its language was its own: the one its origin has, if any; else the device's, later.
                 let language = origin.language.clone().unwrap_or_default();
+                // A work with no task named is one of its own.
+                let task = task.filter(|task| !task.is_empty()).unwrap_or_else(|| id.clone());
                 Some(Work {
                     id,
+                    task,
                     kind,
                     face: face.as_deref().and_then(Face::parse),
                     executor,
@@ -1741,7 +2102,55 @@ mod tests {
         assert!(crate::course::valid_course(&course) && course != recipes, "its own: {course}");
     }
 
-    /// Words that only repeat a work's task are the same task; new words to it are not.
+    /// docs/plans/task-threads.md, section 1: the first work and every one that went on from it are one task, a month
+    /// later and after a restart too; deleted, the task takes all of them.
+    #[test]
+    fn works_that_go_on_from_each_other_are_one_task_for_good() {
+        let db = Arc::new(Db::memory());
+        let works = Works::open(Some(db.clone()));
+        let new = |title: &str| NewWork {
+            kind: SYSTEM,
+            face: None,
+            executor: "system".into(),
+            target: None,
+            title: title.into(),
+            brief: title.into(),
+            origin: Origin::computer(crate::talk::Activator::Text),
+            again: false,
+        };
+        let first = works.create(new("Меню"));
+        assert_eq!(first.task, first.id, "a work that goes on from nothing is a task of its own");
+        let second = works.create(new("Крупнее цены"));
+        works.link(&second.id, None, Some(first.id.clone()), false);
+        let third = works.create(new("Добавь чай"));
+        works.link(&third.id, None, Some(second.id.clone()), false);
+        let other = works.create(new("Афиша"));
+        let done = |work: &mut Work| {
+            work.state = WorkState::Done;
+            work.ended_at = Some(1);
+        };
+        for id in [&first.id, &second.id, &third.id, &other.id] {
+            works.update(id, done);
+        }
+        let works = Works::open(Some(db));
+        assert!(works.all(None, None).is_empty(), "the program holds the last month's");
+        let titles = |works: Vec<Work>| works.into_iter().map(|work| work.title).collect::<Vec<_>>();
+        assert_eq!(titles(works.in_task(&first.id)), ["Меню", "Крупнее цены", "Добавь чай"]);
+        assert_eq!(works.task_of(&third.id).as_deref(), Some(first.id.as_str()));
+        assert_eq!(titles(works.ended_before((10, ""), 2, Of::Any)).len(), 2);
+        assert_eq!(works.page(0, 10).len(), 4);
+        // Its next run is held again, and the number after it is new.
+        let next = works.create(new("Ещё крупнее"));
+        assert_eq!(next.id, "5");
+        works.link(&next.id, None, Some(third.id.clone()), false);
+        assert_eq!(works.in_task(&first.id).len(), 4);
+        works.update(&first.id, |work| work.title = "Меню кофейни".into());
+        assert_eq!(works.get(&first.id).unwrap().title, "Меню кофейни");
+        assert_eq!(works.forget_task(&first.id).len(), 4);
+        assert!(works.in_task(&first.id).is_empty() && works.get(&second.id).is_none());
+        assert_eq!(works.ids().into_iter().collect::<Vec<_>>(), [other.id]);
+    }
+
     #[test]
     fn the_same_words_are_the_same_task_and_new_ones_are_not() {
         assert!(same_words("Найди три фильма на вечер", "найди три фильма на вечер."));
@@ -2005,7 +2414,7 @@ mod folders {
 /// on at once, and each gets its own words added on the way.
 #[cfg(test)]
 mod many {
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, Mutex, OnceLock, Weak};
 
     use futures::future::BoxFuture;
 
@@ -2022,6 +2431,8 @@ mod many {
         added: Mutex<Vec<(String, String)>>,
         /// Each «на стол»: whether it was said at home.
         put_home: Mutex<Vec<bool>>,
+        /// Set — a work is ready, and asked about, before its beginning was said.
+        quick: OnceLock<Weak<TalkLayer>>,
     }
 
     impl Executor for Keeper {
@@ -2030,6 +2441,9 @@ mod many {
         }
         fn listen(&self, _reports: Reporter) {}
         fn start(&self, work: &Work) -> Result<Started, String> {
+            if let Some(layer) = self.quick.get().and_then(Weak::upgrade) {
+                layer.asked.ask(work.device(), &work.id, crate::talk::asked::Kind::Ready, false);
+            }
             Ok(Started { target: format!("thing-{}", work.id), title: work.title.clone(), note: None })
         }
         fn add(&self, work: &Work, text: &str) -> bool {
@@ -2101,7 +2515,7 @@ mod many {
         }
         assert_eq!(layer.works().going(), 5);
         let sixth = layer.start(typed(), "ещё одно", None, Some("Ещё"), true).unwrap();
-        assert_eq!(sixth, "Сейчас делается другое — начну следом: ещё.", "the sixth waits in the queue");
+        assert_eq!(sixth, "Сейчас делается другое — начну следом: Ещё.", "the sixth waits in the queue");
         assert_eq!(layer.works().all(None, Some(WorkState::Queued)).len(), 1);
         for (n, title) in titles.iter().enumerate() {
             let label = format!("р{}", n + 1);
@@ -2123,6 +2537,24 @@ mod many {
         let crate::talk::work_tools::Refusal::Which(things) = asked else { panic!("{asked:?}") };
         let labels: Vec<&str> = things.iter().map(|(_, label)| label.as_str()).collect();
         assert_eq!(labels, ["р5", "р4", "р3"]);
+    }
+
+    /// A work quicker than the words of its beginning (24.12, a test under load): «На стол или примерить?» was asked
+    /// first, «Что-то ещё добавить?» came after and took its place, so «да» was answered «Что добавить?».
+    #[tokio::test]
+    async fn a_work_ready_before_its_beginning_was_said_keeps_its_own_question() {
+        use crate::talk::asked::Kind;
+        use crate::talk::origin::COMPUTER;
+
+        let layer = TalkLayer::new(None, EventBus::new());
+        let keeper = Arc::new(Keeper::default());
+        let _ = keeper.quick.set(Arc::downgrade(&layer));
+        layer.add_executor(keeper);
+        let said = layer.start(Origin::computer(Activator::Text), "сделай часы", None, Some("Часы"), true).unwrap();
+        assert!(said.starts_with("Делаю: "), "{said}");
+        let id = layer.works().all(None, None)[0].id.clone();
+        let open = layer.asked.open(COMPUTER).map(|question| (question.work, question.kind));
+        assert_eq!(open, Some((id, Kind::Ready)));
     }
 
     /// 20.11: «Делаю: … Что-то ещё добавить?» is the device's question. «Нет, не надо» answers it — the work goes on;

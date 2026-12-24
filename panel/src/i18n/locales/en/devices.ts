@@ -70,7 +70,6 @@ export default {
     apps: 'Apps',
     cloud: 'Clouds',
     yandex: 'Speaker',
-    runsOn: (name: string) => `runs on: ${name}`,
     needsComputer: 'needs a Turbo computer',
     needsStation: 'needs a speaker',
     inNetwork: 'on the network',

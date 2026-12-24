@@ -253,7 +253,7 @@ export function LinksBlock({ id }: { id: string }) {
                     <WinRow title={tr.bus.noOwnLinks} />
                 )}
             </WinSection>
-            {view.asked.length > 0 && <p class="k-sub">{tr.bus.asksInManifest(view.asked.map((right) => askedWords(right, titles)).join(', '))}</p>}
+            {view.asked.length > 0 && <p class="k-sub">{tr.bus.asksFor(view.asked.map((right) => askedWords(right, titles)).join(', '))}</p>}
             {reaches.length > 0 && (
                 <p class="k-sub">
                     {tr.bus.seesNow(

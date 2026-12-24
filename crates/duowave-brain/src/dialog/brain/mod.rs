@@ -7,4 +7,4 @@ pub mod helper_models;
 pub mod local;
 pub mod presets;
 
-pub use brain_service::{BrainService, BrainView, ProviderCheck, ProviderInput, ProviderView};
+pub use brain_service::{known_problem, BrainService, BrainView, ProviderCheck, ProviderInput, ProviderView};

@@ -86,13 +86,14 @@ impl Words for BrainWords {
                 let (bus, trail, asker, app) = (bus.clone(), trail.clone(), asker.clone(), app.clone());
                 move |call: ToolCall, _cancel| {
                     let (bus, trail, asker, app) = (bus.clone(), trail.clone(), asker.clone(), app.clone());
+                    let (plugins, id) = (plugins.clone(), id.clone());
                     async move {
                         if let Some(error) = call.error {
                             return Ok(ToolOutcome::error(error));
                         }
                         let input = Value::Object(call.input);
                         Ok(match bus.call(trail, asker, app, &call.name, input, Vec::new()).await {
-                            Ok(answer) => ToolOutcome::from(text_of(answer)),
+                            Ok(answer) => ToolOutcome::from(text_of(plugins.for_a_model(&id, answer))),
                             Err(error) => ToolOutcome::error(error.to_string()),
                         })
                     }

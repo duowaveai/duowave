@@ -203,6 +203,10 @@ pub trait Executor: Send + Sync {
     fn status(&self, work: &Work) -> Option<Doing>;
     /// What was done, in the executor's last words.
     fn details(&self, work: &Work) -> Option<String>;
+    /// What it does at this moment, in words for the person, with no number of the step (`path.rs`).
+    fn says(&self, _work: &Work) -> Option<String> {
+        None
+    }
     /// What the finished thing asks of the person before it goes on the desk.
     fn facts<'a>(&'a self, work: &'a Work) -> BoxFuture<'a, Facts>;
     /// Puts the finished thing where the person said: on the desk (by voice — `by`), to try on, into the drafts,
@@ -210,6 +214,11 @@ pub trait Executor: Send + Sync {
     fn put<'a>(&'a self, work: &'a Work, end: End, by: ByVoice) -> BoxFuture<'a, Result<Put, String>>;
     /// Stops the work; false when nothing went on.
     fn stop(&self, work: &Work) -> bool;
+    /// Whether it can stop a work that goes: a work system DuoWave only watches does not let go of its own (a session of
+    /// Claude Code begun by hand ends in its own window).
+    fn stoppable(&self, _work: &Work) -> bool {
+        true
+    }
     /// Stops the work and waits for the word of whoever runs it: false — nothing to stop there, an error — why it did
     /// not stop, in its words (a work system's refusal, the hand check of 27.11). By default as `stop`.
     fn stop_waiting<'a>(&'a self, work: &'a Work) -> BoxFuture<'a, Result<bool, String>> {

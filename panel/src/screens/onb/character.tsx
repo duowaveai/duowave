@@ -7,7 +7,7 @@
 // — голос и его модель, на колонке — характер.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { InstallProgress } from '../../magicplace/wizard-state';
+import type { InstallProgress } from '../../magicplace/install-state';
 
 import { CatalogEntry, CharacterView, CharactersView, api, can, hubCall, installApi, isTight, needsOf, problemOf } from '../../api';
 import { VoiceWizard } from '../voice-lab';
@@ -16,9 +16,9 @@ import { tr } from '../../i18n';
 import { usePanel } from '../../shell/context';
 import { useMediaUrl } from '../../ui/media';
 import { useNeedsFlow } from '../../ui/needs';
-import { installProgress, onInstallProgress, showInstallWizard } from '../../magicplace/wizard-state';
+import { installProgress, onInstallProgress, openInstallPage, showInstall } from '../../magicplace/install-state';
 import { goesHere, recommendedHere, shownAlone } from '../../magicplace/filters';
-import { canManage, isBlocked, isInstalled, useCatalog, usePackageActions } from '../catalog';
+import { canManage, isBlocked, isInstalled, useCatalog } from '../catalog';
 import { linkActive, linkNow, moveNow, useSpeakerLink } from './speaker';
 import { useOnboarding, useStepNav } from './nav';
 import '../../ui/onb-character.css';
@@ -131,21 +131,23 @@ function useMoving(kick = 0): boolean {
     return moving;
 }
 
-/** Свёрнутая установка персонажа (мастер п. 40): её ход — тот же, что на пилюле у дока (п. 45). */
+/** Установка персонажа, чья страница закрыта: её ход — тот же, что на пилюле у дока (п. 45). */
 function useInstalling(): InstallProgress | null {
     const [now, setNow] = useState<InstallProgress | null>(installProgress);
     useEffect(() => onInstallProgress(() => setNow(installProgress())), []);
     return now;
 }
 
-/** Карточка установки, пока мастер свёрнут: имя, ход («модель 37 %» или «2 из 5»); нажатие разворачивает мастер. */
+/** Как идёт установка: сколько готово или что она остановилась. */
+const howFar = (progress: InstallProgress): string => (progress.failed ? tr.face.installStopped : tr.onbCharacter.installingNow(progress.percent));
+
+/** Карточка установки, пока её страница закрыта: имя и ход («Ставится, 37 %»); нажатие открывает страницу. */
 function InstallingCard({ progress }: { progress: InstallProgress }) {
     const t = tr.onbCharacter;
     const name = progress.title.replace(/\s*\([^)]*\)\s*$/, '').trim() || progress.title;
-    const how = progress.detail ?? t.installingSteps(progress.done, progress.total);
     return (
         <div class="pcard is-busy onb-ch-installing">
-            <button type="button" class="pcard-pick" aria-label={t.installingOpen(name)} onClick={showInstallWizard}>
+            <button type="button" class="pcard-pick" aria-label={t.installingOpen(name)} onClick={() => showInstall(progress.key)}>
                 <span class={`face face-cool${progress.image ? ' onb-ch-has-img' : ''}`}>
                     <FaceImage src={progress.image} />
                     <span class="face-line">{t.installingFace}</span>
@@ -154,20 +156,18 @@ function InstallingCard({ progress }: { progress: InstallProgress }) {
                     {name}
                     <span class="mark mark-busy onb-inv-spin" aria-hidden="true" />
                 </span>
-                <span class="pcard-about">{t.installing(how)}</span>
+                <span class="pcard-about">{howFar(progress)}</span>
             </button>
         </div>
     );
 }
 
-/** Персонаж каталога, которого здесь ещё нет: нажатие ставит его (мастер установки), «Послушать» — фраза из каталога. */
+/** Персонаж каталога, которого здесь ещё нет: нажатие открывает его страницу с «Установить», «Послушать» — фраза из каталога. */
 function OfferCard(props: {
     entry: CatalogEntry;
     face: Face;
     image: string | null;
-    busy: boolean;
     disabled: boolean;
-    problem: string | null;
     sounding: boolean;
     onInstall: () => void;
     onListen: (sample: string) => void;
@@ -176,16 +176,16 @@ function OfferCard(props: {
     const { entry } = props;
     const sample = entry.preview?.samples?.[0];
     return (
-        <div class={`pcard onb-ch-offer${props.busy ? ' is-busy' : ''}`}>
+        <div class="pcard onb-ch-offer">
             <button type="button" class="pcard-pick" aria-label={t.offerAria(entry.title)} disabled={props.disabled} onClick={props.onInstall}>
                 <span class={`face ${props.face}${props.image ? ' onb-ch-has-img' : ''}`}>
                     {props.image ? <FaceImage src={props.image} /> : <Monogram title={entry.title} />}
                 </span>
                 <span class="pcard-name">
                     <span class="onb-ch-title">{entry.title}</span>
-                    <span class="onb-ch-get">{props.busy ? t.offerInstalling : t.offerInstall}</span>
+                    <span class="onb-ch-get">{t.offerInstall}</span>
                 </span>
-                <span class={`pcard-about${props.problem ? ' onb-ch-bad' : ''}`}>{props.problem ?? entry.description}</span>
+                <span class="pcard-about">{entry.description}</span>
             </button>
             {sample && (
                 <button
@@ -316,13 +316,17 @@ export function CharacterStep() {
         }
     };
     // Персонажи каталога, которых здесь ещё нет (тест 26.11: на свежей установке шаг показывал одну Алису, а в
-    // MagicPlace их восемь): карточкой с «Поставить». Ставит тот же мастер, что в MagicPlace; персонаж встал — он в ряду
+    // MagicPlace их восемь): карточкой с «Поставить». Ставит та же страница, что в каталоге; персонаж встал — он в ряду
     // поставленных, и шаг отмечает выбранного (свёрнутая установка, п. 45).
     const catalog = useCatalog(stationKey);
-    const actions = usePackageActions(() => {
-        void catalog.reload();
-        void read();
-    }, stationKey);
+    const install = (entry: CatalogEntry) =>
+        openInstallPage(entry, {
+            station: stationKey,
+            onChanged: () => {
+                void catalog.reload();
+                void read();
+            },
+        });
     const media = installApi(stationKey).mediaPath;
     const needs = useNeedsFlow((message) => {
         const left = missed.current;
@@ -537,12 +541,12 @@ export function CharacterStep() {
                                     </span>
                                     <span class="pcard-about">
                                         {going && character.package?.id === going.id
-                                            ? tr.onbCharacter.installing(going.detail ?? tr.onbCharacter.installingSteps(going.done, going.total))
+                                            ? howFar(going)
                                             : character.description}
                                     </span>
                                 </button>
                                 {going && character.package?.id === going.id && (
-                                    <button type="button" class="listen" onClick={showInstallWizard}>
+                                    <button type="button" class="listen" onClick={() => showInstall(going.key)}>
                                         {tr.onbCharacter.installingShow}
                                     </button>
                                 )}
@@ -585,11 +589,9 @@ export function CharacterStep() {
                             entry={entry}
                             face={CYCLE[(others + at) % CYCLE.length]}
                             image={entry.preview?.image ? media(entry.preview.image) : null}
-                            busy={!!actions.busy[entry.id]}
-                            disabled={moving || !!actions.busy[entry.id]}
-                            problem={actions.notes[entry.id]?.error ?? null}
+                            disabled={moving}
                             sounding={audio.playing === SOUND + entry.id}
-                            onInstall={() => void actions.install(entry)}
+                            onInstall={() => void install(entry)}
                             onListen={(sample) => void audio.toggle(SOUND + entry.id, () => api.media(media(sample)))}
                         />
                     ))}

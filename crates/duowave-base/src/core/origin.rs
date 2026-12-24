@@ -103,6 +103,41 @@ pub enum Via {
     Text,
 }
 
+/// A result a phrase points at, and the place in it the person showed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct About {
+    pub result: String,
+    pub version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<Shown>,
+    /// The thing in words for a model, written where the phrase comes in (`TalkLayer::pointed`, talk/result_view.rs):
+    /// whoever does something with the phrase reads it from here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<String>,
+}
+
+impl About {
+    /// Words as a model reads them: with the thing they are about. Told twice, it is said once.
+    pub fn told(&self, words: &str) -> String {
+        match self.words.as_deref().filter(|thing| !words.contains(*thing)) {
+            Some(thing) => format!("{}\n[These words are about {thing}.]", words.trim_end()),
+            None => words.to_string(),
+        }
+    }
+
+    /// The same thing pointed at, however it was told.
+    pub fn same(&self, other: &About) -> bool {
+        (&self.result, self.version, &self.place) == (&other.result, other.version, &other.place)
+    }
+}
+
+/// A place in a page: what it says and its path there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shown {
+    pub text: String,
+    pub path: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Origin {
     pub activator: Activator,
@@ -125,6 +160,15 @@ pub struct Origin {
     /// reports back in the same chat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread: Option<String>,
+    /// The task it was said in (docs/plans/task-threads.md, section 4): typed in the open task, or heard while the task
+    /// was open on this computer. Its answer stays in that task's talk. None — said in the chat itself. The task's own
+    /// chat is `thread`; the task a work is a part of is `Work::task`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    /// The result it points at (docs/plans/task-threads.md, section 9): the one open under the line it was typed in, or
+    /// in front of the person as it was said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<About>,
     /// The language of the phrase, a code (`ru`, `de`): a work keeps it with its origin, so what it says later, with
     /// no phrase behind it, is said in the language it was asked in (docs/plans/multilingual-speech.md).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -133,6 +177,10 @@ pub struct Origin {
     /// rule line read it. None — a phrase, a person's task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timer: Option<String>,
+    /// The regular task open in front of the person as they said it (docs/plans/task-threads.md, section 10), by its
+    /// timer: what they change is this one. Not kept in the records.
+    #[serde(skip)]
+    pub timed: Option<String>,
     /// The role of who said it, as the phrase came (`of`): a work in a folder begins only an admin's (router-and-works,
     /// stage 5). Not kept in the records: read back, it is unknown.
     #[serde(skip)]
@@ -161,8 +209,11 @@ impl Origin {
             via,
             why: None,
             thread: None,
+            task: None,
+            about: None,
             language: None,
             timer: None,
+            timed: None,
             role: None,
             household: false,
             home: false,
@@ -181,8 +232,11 @@ impl Origin {
             via: Via::Voice,
             why: None,
             thread: None,
+            task: None,
+            about: None,
             language: None,
             timer: None,
+            timed: None,
             role: None,
             household: false,
             // A station hears its own room.
@@ -204,8 +258,11 @@ impl Origin {
             via: Via::Voice,
             why: None,
             thread: None,
+            task: None,
+            about: None,
             language: None,
             timer: None,
+            timed: None,
             role: None,
             household: false,
             // A station hears its own room.
@@ -219,6 +276,17 @@ impl Origin {
         self
     }
 
+    /// The result it points at.
+    pub fn pointing_at(mut self, about: Option<About>) -> Origin {
+        self.about = about;
+        self
+    }
+
+    /// Words said here as a model reads them: with the result they point at.
+    pub fn told(&self, words: &str) -> String {
+        self.about.as_ref().map_or_else(|| words.to_string(), |about| about.told(words))
+    }
+
     /// Said inside the home, or not: as the caller's zone says.
     pub fn at_home(mut self, home: bool) -> Origin {
         self.home = home;
@@ -228,6 +296,12 @@ impl Origin {
     /// Said in a chat: a project's. None or empty — the general chat.
     pub fn in_thread(mut self, thread: Option<String>) -> Origin {
         self.thread = thread.filter(|thread| !thread.is_empty());
+        self
+    }
+
+    /// Said inside a task: its answer stays there. None or empty — in the chat itself.
+    pub fn in_task(mut self, task: Option<String>) -> Origin {
+        self.task = task.filter(|task| !task.is_empty());
         self
     }
 
@@ -283,5 +357,15 @@ mod tests {
         let read: Origin =
             serde_json::from_value(serde_json::json!({"activator": "word", "device": "hall", "via": "voice"})).unwrap();
         assert_eq!((read.name, read.character, read.who), (None, None, None), "the places are empty when unknown");
+    }
+
+    #[test]
+    fn a_phrase_keeps_the_chat_and_the_task_it_was_said_in() {
+        let said = Origin::computer(Activator::Text).in_thread(Some("t-1".into())).in_task(Some("12".into()));
+        let kept = serde_json::to_value(&said).unwrap();
+        assert_eq!((kept["thread"].as_str(), kept["task"].as_str()), (Some("t-1"), Some("12")));
+        assert_eq!(serde_json::from_value::<Origin>(kept).unwrap(), said);
+        let nowhere = Origin::computer(Activator::Text).in_task(Some(String::new()));
+        assert_eq!(nowhere.task, None, "an empty name is no task");
     }
 }

@@ -18,7 +18,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::ask_controller::AskDialog;
 use super::mcp_address::{with_address, AddressProblem};
-use super::mcp_cards::{self, Card, Cards, Install, Ours};
+use super::mcp_cards::{self, Card, Cards, Install, Later, Ours};
 use super::mcp_connection::{
     open_connection, probe_login, program_dir, CallError, ClientHooks, ConnectError, ConnectionAuth, ConnectionEvent,
     ConnectionSpec, Form, LogSink, McpConnection, Probe, ServerVersion,
@@ -31,8 +31,8 @@ use super::mcp_oauth::{
 use super::mcp_presets::{filled, AuthKind, TransportKind};
 use super::mcp_prompt::{mcp_guide, GuideServer};
 use super::mcp_tools::{
-    fingerprint, is_mcp_name, model_name, normalize_schema, reads_only, result_text, server_slug, ListedTool,
-    ToolCallResult, RESULT_LIMIT,
+    fingerprint, is_mcp_name, model_name, normalize_schema, reads_only, result_text, server_slug, tool_title,
+    ListedTool, ToolCallResult, RESULT_LIMIT,
 };
 use super::mcp_views::{self, Domains, Message, NewView, Page, View, Views};
 use super::microsoft365::{GraphLink, GraphLogin, Microsoft};
@@ -381,6 +381,10 @@ pub struct OwnKeyView {
 pub struct McpView {
     /// The connection cards this hub can add (built-in and the catalog's), in the reader's language.
     pub presets: Vec<Value>,
+    /// The catalog's cards for a newer DuoWave than this one, each with the version it needs (`needsGateway`): shown,
+    /// never added here.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub later: Vec<Value>,
     /// This hub's return address: «Свой ключ» asks the person to put it into their app at the service.
     pub callback: String,
     /// DuoWave's sign-in exchange is on in this release (decision 18).
@@ -737,6 +741,9 @@ pub type HaUrlSource = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 /// The catalog's connection cards as its copies have them now (plugins/catalog.rs): linked at the build.
 pub type CatalogCards = Arc<dyn Fn() -> Vec<Card> + Send + Sync>;
 
+/// The catalog's cards for a newer DuoWave, the same way.
+pub type LaterCards = Arc<dyn Fn() -> Vec<Later> + Send + Sync>;
+
 /// How long the cards read are taken as they are: the catalog's copies change seldom, a change says so at once.
 const CARDS_FRESH: Duration = Duration::from_secs(60);
 
@@ -770,6 +777,9 @@ pub struct McpService {
     catalog_cards: RwLock<Option<CatalogCards>>,
     /// The cards as last read, and when.
     cards: Mutex<(Option<Instant>, Arc<Cards>)>,
+    /// The catalog's cards for a newer DuoWave: linked at the build, read only for the panel's list, and kept as long.
+    catalog_later: RwLock<Option<LaterCards>>,
+    later: Mutex<(Option<Instant>, Arc<Vec<Later>>)>,
     /// DuoWave's sign-in exchange: this release's (`DUOWAVE_SIGNIN_EXCHANGE`), or a test's; none — off.
     exchange: RwLock<Option<url::Url>>,
     /// Told when a server with a card is ready: its card's kind and its title (an app of that kind that waits for its
@@ -839,6 +849,8 @@ impl McpService {
             talk: RwLock::new(None),
             catalog_cards: RwLock::new(None),
             cards: Mutex::new((None, Arc::new(Cards::default()))),
+            catalog_later: RwLock::new(None),
+            later: Mutex::new((None, Arc::default())),
             exchange: RwLock::new(mcp_cards::exchange_address()),
             on_ready: std::sync::OnceLock::new(),
             registry: RwLock::new(super::mcp_registry::REGISTRY.to_string()),
@@ -880,9 +892,16 @@ impl McpService {
         self.cards_changed();
     }
 
+    /// The catalog's cards for a newer DuoWave come from here.
+    pub fn set_later_cards(&self, read: LaterCards) {
+        *self.catalog_later.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(read);
+        self.later_lock().0 = None;
+    }
+
     /// The catalog was read again or its sources changed: the cards are read anew, each row finds its card, and a
     /// newer card updates what the person left as the card had it.
     pub fn cards_changed(&self) {
+        self.later_lock().0 = None;
         self.cards_lock().0 = None;
         let cards = self.cards();
         self.follow_cards(&cards);
@@ -1008,6 +1027,20 @@ impl McpService {
             }
         }
         cards
+    }
+
+    fn later_lock(&self) -> MutexGuard<'_, (Option<Instant>, Arc<Vec<Later>>)> {
+        self.later.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The catalog's cards for a newer DuoWave than this one, read again after a while.
+    fn later(&self) -> Arc<Vec<Later>> {
+        let mut cache = self.later_lock();
+        if !cache.0.is_some_and(|at| at.elapsed() < CARDS_FRESH) {
+            let read = self.catalog_later.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+            *cache = (Some(Instant::now()), Arc::new(read.map(|read| read()).unwrap_or_default()));
+        }
+        cache.1.clone()
     }
 
     /// Each row with its card now; a row whose card is newer than the one it was made from takes the card's changes
@@ -1252,7 +1285,18 @@ impl McpService {
             .filter(|card| !(in_app && card.hide_in_app))
             .map(|card| card.view(ha.as_deref(), exchange.as_ref()))
             .collect();
+        let later = self.later();
         let inner = self.lock();
+        // What needs a newer DuoWave stands under the same rules, and not beside itself: a service the home connected
+        // by an earlier version of its card is among the servers, a built-in card among the cards.
+        let mut later: Vec<&Later> = later
+            .iter()
+            .filter(|card| programs || !card.program())
+            .filter(|card| !(in_app && card.hide_in_app()))
+            .filter(|card| !cards.all().iter().any(|known| card.is(&known.id)))
+            .filter(|card| !inner.rows.iter().any(|row| row.preset.as_deref().is_some_and(|preset| card.is(preset))))
+            .collect();
+        later.sort_by(|a, b| a.place().cmp(&b.place()));
         let servers: Vec<McpServerView> = inner
             .rows
             .iter()
@@ -1261,6 +1305,7 @@ impl McpService {
             .collect();
         McpView {
             presets,
+            later: later.into_iter().map(Later::view).collect(),
             callback: self.callback.clone(),
             exchange: exchange.is_some(),
             tools_on: servers
@@ -2140,24 +2185,129 @@ impl McpService {
 
     /// The view of a call with a window: its record kept for the panel; the view as the talk carries it.
     fn make_view(&self, made: Made<'_>, result: &ToolCallResult, text: &str, page: Page) -> ToolView {
+        let entry = made.entry;
         let approved = self
             .lock()
-            .row(&made.entry.server_id)
-            .and_then(|row| row.tools.get(&made.entry.tool.name))
+            .row(&entry.server_id)
+            .and_then(|row| row.tools.get(&entry.tool.name))
             .and_then(|setting| setting.domains.clone());
         let id = self.views.add(NewView {
             principal: made.principal.clone(),
             device: made.device.to_string(),
-            server: made.entry.server_id.clone(),
-            server_title: made.entry.title.clone(),
-            tool: made.entry.tool.clone(),
+            server: entry.server_id.clone(),
+            server_title: entry.title.clone(),
+            tool: entry.tool.clone(),
             arguments: made.arguments,
             result: mcp_views::result_for_window(&result.whole, text, result.is_error),
             text: text.to_string(),
             page,
             approved,
         });
-        ToolView { id, server: made.entry.title.clone(), tool: tool_title(&made.entry.tool), text: text.to_string() }
+        ToolView { id, server: entry.title.clone(), tool: tool_title(&entry.tool), text: text.to_string() }
+    }
+
+    /// The open windows, for the home's results: what one of them holds is kept with its card.
+    pub fn windows(&self) -> Arc<dyn crate::talk::results::Windows> {
+        self.views.clone()
+    }
+
+    /// «Обновить» on a kept window (docs/plans/task-threads.md, section 8): its tool asked again what it was asked
+    /// then, with this person's rights; the window as it is now and its words. Only a tool that is on, says now too that
+    /// it only reads, and costs nothing: one that sends or orders never runs because somebody opened an old result.
+    pub async fn window_again(
+        &self,
+        kept: &Value,
+        caller: &Principal,
+    ) -> Result<(crate::talk::results::Shown, String), ApiError> {
+        let (row, connection, tool, uri) = self.again_for(kept, caller)?;
+        let arguments = kept.get("arguments").and_then(Value::as_object).cloned().unwrap_or_default();
+        let never = CancellationToken::new();
+        let (called, page) = tokio::join!(
+            connection.call(&tool.name, arguments.clone(), &never, CALL_TIMEOUT),
+            self.page_of(&row.id, &connection, &uri)
+        );
+        let result = called.map_err(|error| {
+            let why: String = self.secrets.redact(&error.to_string()).chars().take(200).collect();
+            tracing::warn!(target: "mcp", "{}: a kept window's call of {} failed: {why}", row.title, tool.name);
+            ApiError::bad_gateway(crate::tr!(services::server_did_not, why = why))
+        })?;
+        let text = result_text(&result, RESULT_LIMIT);
+        let Some(page) = page.filter(|_| !result.is_error) else {
+            let why: String = text.content.chars().take(200).collect();
+            return Err(ApiError::bad_gateway(crate::tr!(services::server_did_not, why = why)));
+        };
+        let approved = row.tools.get(&tool.name).and_then(|setting| setting.domains.clone());
+        let (view, page) = View::of(NewView {
+            principal: caller.clone(),
+            device: crate::talk::COMPUTER.to_string(),
+            server: row.id.clone(),
+            server_title: row.title.clone(),
+            tool,
+            arguments,
+            result: mcp_views::result_for_window(&result.whole, &text.content, result.is_error),
+            text: text.content.clone(),
+            page,
+            approved,
+        });
+        Ok((view.held(&page.html), text.content))
+    }
+
+    /// Whether «Обновить» would ask a kept window's tool now.
+    pub fn window_may_again(&self, kept: &Value, caller: &Principal) -> bool {
+        self.again_for(kept, caller).is_ok()
+    }
+
+    /// The tool of a kept window that may be asked again: its server as it runs now, the tool and its window's address.
+    fn again_for(
+        &self,
+        kept: &Value,
+        caller: &Principal,
+    ) -> Result<(ServerRow, Arc<McpConnection>, ListedTool, String), ApiError> {
+        if !can(Some(caller), MCP_USE) {
+            return Err(ApiError::forbidden(crate::tr!(services::this_window_is)));
+        }
+        let field = |name: &str| kept.get(name).and_then(Value::as_str).unwrap_or_default();
+        let (row, connection, tools) = self.server_for(field("server"), caller)?;
+        let again =
+            |tool: &ListedTool| is_on(&row, tool) && tool.for_model() && reads_only(tool) && !paid_of(&row, tool);
+        let tool = tools.into_iter().find(|tool| tool.name == field("tool")).filter(again);
+        let Some((tool, uri)) = tool.and_then(|tool| tool.window().map(str::to_string).map(|uri| (tool, uri))) else {
+            return Err(ApiError::conflict(crate::tr!(services::window_not_again)));
+        };
+        Ok((row, connection, tool, uri))
+    }
+
+    /// A kept window as the panel opens it: what a live one is opened with (`view_info`), and the addresses its page may
+    /// reach now.
+    pub fn kept_view(&self, kept: &Value) -> ViewDetails {
+        let field = |name: &str| kept.get(name).and_then(Value::as_str).unwrap_or_default().to_string();
+        let whole = |name: &str| kept.get(name).cloned().unwrap_or_default();
+        ViewDetails {
+            server: field("serverTitle"),
+            server_id: field("server"),
+            tool: field("tool"),
+            tool_title: field("toolTitle"),
+            tool_info: whole("toolInfo"),
+            arguments: whole("arguments").as_object().cloned().unwrap_or_default(),
+            result: whole("result"),
+            text: field("words"),
+            domains: ViewDomains { allowed: self.kept_domains(kept), asked: Vec::new() },
+            prefers_border: kept.get("prefersBorder").and_then(Value::as_bool),
+            stopped: false,
+            said: Vec::new(),
+            device: crate::talk::COMPUTER.to_string(),
+        }
+    }
+
+    /// The addresses a kept window's page may reach when it is shown again: of those it was shown with, the ones the
+    /// owner lets its tool's window reach now. A server that is off or gone lets none.
+    fn kept_domains(&self, kept: &Value) -> Domains {
+        let field = |name: &str| kept.get(name).and_then(Value::as_str).unwrap_or_default();
+        let shown = kept.get("allowed").cloned().and_then(|allowed| serde_json::from_value::<Domains>(allowed).ok());
+        let inner = self.lock();
+        let row = inner.row(field("server")).filter(|row| row.enabled);
+        let approved = row.and_then(|row| row.tools.get(field("tool"))).and_then(|setting| setting.domains.clone());
+        shown.unwrap_or_default().only(&approved.unwrap_or_default())
     }
 
     /// Whether a view is open (kept, not stopped).
@@ -2193,21 +2343,20 @@ impl McpService {
         })
     }
 
-    /// The page of an open view as it is served, with its content policy; None — no such open view.
-    pub fn view_page(&self, id: &str) -> Option<(String, String)> {
+    /// The page of an open view as it is served, with its fence; None — no such open view.
+    pub fn view_page(&self, id: &str) -> Option<(String, mcp_views::Fence)> {
         self.views.served(id)
     }
 
-    /// A view's server as it runs now, for a call of its window by this person: on, connected, open to them.
-    fn view_server(
+    /// A window's server as it runs now, for a call by this person: on, connected, open to them.
+    fn server_for(
         &self,
-        view: &View,
+        server: &str,
         caller: &Principal,
     ) -> Result<(ServerRow, Arc<McpConnection>, Vec<ListedTool>), ApiError> {
         let inner = self.lock();
-        let row =
-            inner.row(&view.server).cloned().ok_or_else(|| ApiError::not_found(crate::tr!(services::mcp_server_is)))?;
-        let live = inner.live.get(&view.server).filter(|live| row.enabled && live.state == ServerState::Ready);
+        let row = inner.row(server).cloned().ok_or_else(|| ApiError::not_found(crate::tr!(services::mcp_server_is)))?;
+        let live = inner.live.get(server).filter(|live| row.enabled && live.state == ServerState::Ready);
         let (connection, tools) = live
             .and_then(|live| live.connection.clone().map(|connection| (connection, live.tools.clone())))
             .ok_or_else(|| ApiError::conflict(crate::tr!(services::mcp_server_is_not)))?;
@@ -2234,7 +2383,7 @@ impl McpService {
         confirmed: bool,
     ) -> Result<ViewCall, ApiError> {
         let view = self.open_view(id, caller)?;
-        let (row, connection, tools) = self.view_server(&view, caller)?;
+        let (row, connection, tools) = self.server_for(&view.server, caller)?;
         let Some(tool) = tools.iter().find(|tool| tool.name == name) else {
             return Err(ApiError::forbidden(crate::tr!(services::window_calls_only)));
         };
@@ -2270,7 +2419,7 @@ impl McpService {
     /// A resource read by a window (`resources/read`): only of its own server, at most a page's size.
     pub async fn view_read(&self, id: &str, caller: &Principal, uri: &str) -> Result<Value, ApiError> {
         let view = self.open_view(id, caller)?;
-        let (row, connection, _) = self.view_server(&view, caller)?;
+        let (row, connection, _) = self.server_for(&view.server, caller)?;
         match connection.read_resource(uri, PAGE_WAIT).await {
             Ok(read) => {
                 let size = serde_json::to_string(&read).map(|text| text.len()).unwrap_or(usize::MAX);
@@ -2322,7 +2471,7 @@ impl McpService {
                     return self.to_the_agent(&view, work, caller, &text);
                 }
                 if let Some(dialog) = self.dialog_of_talk() {
-                    dialog.from_outside(&talk_key(caller), id, None);
+                    dialog.from_outside(talk_key(caller), id, None);
                 }
                 Ok(ViewMessage {
                     phrase: Some(crate::tr!(services::from_server_window, server = server, text = text)),
@@ -2344,9 +2493,9 @@ impl McpService {
         }
         let Some(dialog) = self.dialog_of_talk() else { return Ok(()) };
         if text.is_empty() {
-            dialog.forget_outside(&talk_key(caller), id);
+            dialog.forget_outside(talk_key(caller), id);
         } else {
-            dialog.from_outside(&talk_key(caller), id, Some(format!("{}: {text}", view.server_title)));
+            dialog.from_outside(talk_key(caller), id, Some(format!("{}: {text}", view.server_title)));
         }
         Ok(())
     }
@@ -2381,7 +2530,7 @@ impl McpService {
         seeing(&view, caller)?;
         self.views.remove(id);
         if let Some(dialog) = self.dialog_of_talk() {
-            dialog.forget_outside(&talk_key(caller), id);
+            dialog.forget_outside(talk_key(caller), id);
         }
         Ok(())
     }
@@ -3598,20 +3747,13 @@ fn gone() -> ApiError {
     ApiError::not_found(crate::tr!(services::window_is_already))
 }
 
-/// The person's talk on the computer: the dialog's key their panel's phrases go by (thinking/turn.rs).
-fn talk_key(caller: &Principal) -> String {
-    format!("panel:{}", caller.id)
+/// The person whose next answer reads what a window left (dialog/talk_key.rs, `waits`): it is kept by them, whichever
+/// talk that answer is in.
+fn talk_key(caller: &Principal) -> crate::dialog::TalkKey {
+    crate::dialog::TalkKey::new(crate::dialog::TalkOf::Person(caller.id.clone()))
 }
 
 /// A tool's name for people: its title, else its name.
-fn tool_title(tool: &ListedTool) -> String {
-    [tool.title.clone(), tool.annotations.as_ref().and_then(|hints| hints.title.clone())]
-        .into_iter()
-        .flatten()
-        .find(|title| !title.trim().is_empty())
-        .unwrap_or_else(|| tool.name.clone())
-}
-
 fn missing() -> ApiError {
     ApiError::not_found(crate::tr!(services::there_is_no_such_server))
 }
@@ -4495,10 +4637,10 @@ pub mod tests {
         assert_eq!(info["domains"]["allowed"]["connect"], json!(["https://api.example.com"]));
         assert_eq!(info["domains"]["asked"], json!([]));
         assert_eq!(info["prefersBorder"], json!(true));
-        let (page, policy) = s.mcp.view_page(&view.id).unwrap();
-        let (storage, own) = (page.find(mcp_views::STORAGE_SCRIPT).unwrap(), page.find("document.title").unwrap());
-        assert!(storage < own, "the storage first");
-        assert!(policy.contains("connect-src https://api.example.com;"), "{policy}");
+        let (page, fence) = s.mcp.view_page(&view.id).unwrap();
+        let (room, own) = (page.find(mcp_views::ROOM_SCRIPT).unwrap(), page.find("document.title").unwrap());
+        assert!(room < own, "the room's script first");
+        assert!(fence.policy.contains("connect-src https://api.example.com;"), "{fence:?}");
 
         let refused = |result: Result<ViewCall, ApiError>| result.err().map(|error| error.message).unwrap_or_default();
         let none = Map::new;
@@ -4840,6 +4982,58 @@ pub mod tests {
         let server = panel.servers.iter().find(|server| server.id == added.id).unwrap();
         assert_eq!(server.icon_url, Some(format!("/api/v1/icons/brand/notion?v={}", crate::VERSION)));
         assert_eq!(ids(&s.mcp.view_for(true)), (false, false), "the phone app gets neither");
+    }
+
+    /// The catalog's cards for a newer DuoWave stand in a list of their own, under the rules of the cards: never among
+    /// those the hub adds, not in the phone app when the feed keeps it out, a program only where programs run, and not
+    /// beside the same service already connected or built in.
+    #[test]
+    fn a_card_for_a_newer_duowave_is_named_apart_and_never_added() {
+        let s = setup();
+        let later = |id: &str, title: &str, more: Value, connection: Value| {
+            let mut entry = card_entry(id, "2.0.0", connection);
+            entry["title"] = json!(title);
+            entry.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            Later::read(&entry, semver::Version::new(99, 0, 0), mcp_cards::Source::Main { signed: true }).unwrap()
+        };
+        let by_address = |more: Value| {
+            let mut body = json!({ "transport": "http", "url": "{TENANT}/mcp", "auth": "oauth", "category": "tasks" });
+            body.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            body
+        };
+        let none = || json!({});
+        let home = mcp_cards::built_in()[0].id.clone();
+        let cards = vec![
+            later("p-333333333333", "Snowflake", none(), by_address(none())),
+            later("p-222222222222", "n8n", none(), by_address(json!({ "order": 7 }))),
+            later("p-444444444444", "Kept out", json!({ "hideInApp": true }), by_address(none())),
+            later("p-0123456789ab", "Linear", none(), by_address(none())),
+            later("p-555555555555", "Notion", none(), by_address(json!({ "replaces": "notion" }))),
+            later(&home, "Home Assistant", none(), by_address(none())),
+            later("p-666666666666", "Program", none(), json!({ "transport": "stdio", "command": "npx" })),
+        ];
+        // The home has Linear by the card's earlier version, and a Notion of the presets of before.
+        let linear = json!({ "transport": "http", "url": "https://mcp.linear.app/mcp", "auth": "oauth" });
+        let source = mcp_cards::Source::Main { signed: true };
+        let linear = Card::read(&card_entry("p-0123456789ab", "1.0.0", linear), source).unwrap();
+        s.mcp.set_catalog_cards(Arc::new(move || vec![linear.clone()]));
+        s.mcp.add(&input(json!({ "preset": "p-0123456789ab", "enabled": false })), None).unwrap();
+        s.mcp.set_catalog_cards(Arc::new(Vec::new));
+        old_row(&s.mcp, "notion", "notion", "https://mcp.notion.com/mcp");
+        s.mcp.set_later_cards(Arc::new(move || cards.clone()));
+
+        let titles = |view: &McpView| -> Vec<String> {
+            view.later.iter().filter_map(|card| card["title"].as_str().map(str::to_string)).collect()
+        };
+        let panel = s.mcp.view_for(false);
+        let mut expected = vec!["n8n", "Kept out", "Program", "Snowflake"];
+        expected.retain(|title| *title != "Program" || crate::mcp::mcp_connection::programs_here());
+        assert_eq!(titles(&panel), expected, "by the catalog's order, then by name");
+        assert_eq!(panel.later[0]["needsGateway"], json!("99.0.0"));
+        assert!(!panel.presets.iter().any(|card| card["id"] == "p-222222222222"), "not among the cards to add");
+        assert!(!titles(&s.mcp.view_for(true)).contains(&"Kept out".to_string()), "the phone app does not get it");
+        let refused = s.mcp.add(&input(json!({ "preset": "p-222222222222" })), None);
+        assert!(refused.is_err(), "the hub does not know how to connect it");
     }
 
     /// The connection events written, as JSON.

@@ -65,6 +65,23 @@ One number is drawn big; two to four are tiles. A trend with labels and up to 12
  "file": {"path": "/opt/data/DuoWave/Agent/films.pdf", "title": "Фильмы на вечер"}}
 ```
 
+## A page you made
+
+A page (HTML) opens inside DuoWave, large, in a closed frame: no network, no forms sent, nothing remembered between
+openings. Its scripts run. When a page is the right answer, the task's line says; how to make a good one is the skill
+`duowave-pages`.
+
+- Everything the page needs is in the one file, or beside it: a folder of its own whose start is `index.html`, with
+  its styles, scripts, fonts and pictures. Name them by a relative path (`img/porto.jpg`).
+- Download the pictures into the folder first. An `https://` address in the page shows nothing.
+- It must read well at 380 pixels wide and in the dark (`prefers-color-scheme`).
+- Asked to change a page, change the same file: the person sees the next version of it and can go back.
+
+```json
+{"task": "dw-1a2b3c4d", "say": "Собрал план поездки страницей.",
+ "file": {"path": "/opt/data/DuoWave/Agent/lisbon/index.html", "title": "Лиссабон на четыре дня"}}
+```
+
 ## The kit's parts themselves (format 2)
 
 Instead of `items`, `numbers` and `trend`, a card may give DuoWave's own parts in `parts`: they are drawn as an app's

@@ -14,8 +14,6 @@ const hi: PartialTranslation<typeof ru> = {
     },
     waitingWord: (n: number) => (n === 1 ? 'आपका इंतज़ार है' : 'आपका इंतज़ार हैं'),
     runningWords: (n: number) => `${n} चल रहे हैं`,
-    stepGo: (step: string) => `चल रहा है: ${step} चैट में दिखाएँ`,
-    waitingGo: (n: number) => `${things(n)} आपका ${n === 1 ? 'इंतज़ार है' : 'इंतज़ार हैं'}. चैट में दिखाएँ`,
     backTo: (label: string) => `वापस: ${label}`,
     close: 'बंद करें',
     more: 'और',

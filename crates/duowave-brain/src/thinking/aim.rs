@@ -18,6 +18,7 @@
 //! it acts. The ear listens while the turn thinks; words said meanwhile stop this turn, and its phrase goes on with
 //! them («стоп… нет, не эту, а письмо» is one phrase), read afresh. Typed words and phrases outside a talk act at once.
 
+use crate::dialog::TalkKey;
 use crate::door::{Expects, Kind as Place, Outcome};
 use crate::sense::{act, Act, By, Choice, Kind};
 use crate::talk::acts::ActBy;
@@ -38,8 +39,7 @@ pub const SECOND_LOOK_MS: u64 = 800;
 /// model's pick against the focus does not win; the owner's checks 84 and 85 of 20.12, where an old held work of the
 /// same title was picked).
 fn focused(parts: &crate::talk::Parts, device: &str, origin: &Origin, text: &str, what: Act, picked: String) -> String {
-    let channel = crate::talk::windows::Channel::of(origin);
-    let crate::sense::Pick::Near(near) = parts.talk.meant(device, channel, Some(what)) else { return picked };
+    let crate::sense::Pick::Near(near) = parts.talk.meant(origin, Some(what)) else { return picked };
     if near.id == picked {
         return picked;
     }
@@ -73,7 +73,7 @@ fn asked_of(parts: &crate::talk::Parts, phrase: &crate::door::Phrase, turn: &cra
     // Said over our voice, a stop quiets it. Over a turn stopped before its first word (the ear's join, Б1) no voice
     // was cut: «стоп… стоп» is a stop of the work.
     let over = phrase.context.over.is_some() && parts.talk.asked.mark_of(device, &turn.text).cut;
-    let moment = parts.talk.moment(device, crate::talk::windows::Channel::of(&turn.origin), over, false);
+    let moment = parts.talk.moment(&turn.origin, over, false);
     if moment.works.is_empty() {
         return None;
     }
@@ -104,7 +104,7 @@ pub fn reflex(parts: &crate::talk::Parts, phrase: &crate::door::Phrase, turn: &c
 /// A yes to the face's open offer (М1, fix 3 of the recheck of 21.12): the offer is a pending act, and the yes runs it
 /// here, in code — no face, no router. The exchange goes into the history as any answer's. None — no offer open on the
 /// device, or the phrase is no bare yes.
-pub async fn offer(ctx: &Ctx<'_>, out: &Out, record: &super::line::Record, key: &str) -> Option<Ended> {
+pub async fn offer(ctx: &Ctx<'_>, out: &Out, record: &super::line::Record, key: &TalkKey) -> Option<Ended> {
     let (parts, turn) = (ctx.parts, ctx.turn);
     let device = turn.origin.device.as_str();
     if !parts.talk.asked.mark_of(device, &turn.text).yes {
@@ -557,6 +557,7 @@ mod tests {
             ended_at: None,
             course: None,
             from_work: None,
+            task: String::new(),
             said: None,
             language: lang.into(),
             due_at: None,
@@ -649,6 +650,7 @@ mod tests {
             "work_start" => "new".into(),
             "work_add" => format!("add:{}", label_of(field("work"))),
             "work_open" => format!("status:{}", label_of(field("work"))),
+            "project_make" => format!("project:{}", label_of(field("work"))),
             "work_do" => match field("action").unwrap_or_default() {
                 "stop" | "pause" => format!("pause:{}", label_of(field("thing"))),
                 "status" | "details" => format!("status:{}", label_of(field("thing"))),

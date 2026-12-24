@@ -39,7 +39,6 @@ use crate::talk::layer::TalkLayer;
 use crate::talk::origin::{Activator, Origin};
 use crate::talk::pack::{self, fill};
 use crate::talk::system::{Expects, Reply};
-use crate::talk::work_tools::in_sentence;
 use crate::talk::works::{End, NewWork, Work, WorkState, TOOL};
 use crate::utils::time::now_ms;
 
@@ -406,7 +405,7 @@ impl ToolExecutor {
             return Ok(fill(words.queued, &[("title", &title)]));
         }
         let work = layer.launch(work).map_err(|refusal| format!("{refusal:?}"))?;
-        Ok(fill(words.started, &[("title", &in_sentence(&work.title))]))
+        Ok(fill(words.started, &[("title", &work.title)]))
     }
 
     /// The answer to «Запуск платный: … Запускать?»: the run on «да», nothing on anything else.
@@ -538,7 +537,7 @@ impl ToolExecutor {
         }
         let (answer, answered) = tokio::sync::oneshot::channel();
         locked(&self.waiting).insert(target.to_string(), Waiting { expects: expects.clone(), default, answer });
-        layer.ask_on(TOOL_EXECUTOR, target, who, text, expects, false);
+        layer.ask_on(TOOL_EXECUTOR, target, who, text, expects, false, ELICIT_WAIT);
         let reply = tokio::time::timeout(ELICIT_WAIT, answered).await;
         locked(&self.waiting).remove(target);
         reply.ok()?.ok()
@@ -671,7 +670,7 @@ impl BackgroundRunner for ToolExecutor {
         let words = &pack::of(layer.lang(&origin.device)).work.background;
         if call.paid {
             let key = format!("run{}", self.next.fetch_add(1, Ordering::Relaxed));
-            let question = fill(words.paid, &[("title", &in_sentence(&title_of(&call)))]);
+            let question = fill(words.paid, &[("title", &title_of(&call))]);
             locked(&self.asked).retain(|_, (_, asked)| asked.elapsed() < ASKED_FOR);
             locked(&self.asked).insert(key.clone(), (call, Instant::now()));
             let pending = Pending { question: Some(question.clone()), ..Pending::default() };
@@ -913,7 +912,7 @@ mod tests {
         let outcome = offer.run(&slow_call(), &CancellationToken::new(), Some(origin)).await.unwrap();
         assert!(began.elapsed() < Duration::from_secs(2), "not awaited: the server takes three seconds");
         assert!(outcome.spoken);
-        assert_eq!(outcome.content, "Запущено: медленное дело. Скажу, когда будет готово.");
+        assert_eq!(outcome.content, "Запущено: Медленное дело. Скажу, когда будет готово.");
         let work = layer.works().all(None, None).remove(0);
         assert_eq!((work.kind.as_str(), work.executor.as_str()), (TOOL, TOOL_EXECUTOR));
         assert!(work.going());
@@ -971,7 +970,7 @@ mod tests {
         let (s, layer) = background(json!({ "background": true, "paid": true })).await;
         let origin = Origin::computer(Activator::Text);
         let outcome = offer(&s).run(&slow_call(), &CancellationToken::new(), Some(origin.clone())).await.unwrap();
-        assert_eq!(outcome.content, "Запуск платный: медленное дело. Запускать?");
+        assert_eq!(outcome.content, "Запуск платный: Медленное дело. Запускать?");
         assert!(layer.works().all(None, None).is_empty(), "no work until «да»");
         let question = layer.asked.open(COMPUTER).unwrap();
         assert_eq!(question.kind, Kind::Run);
@@ -982,12 +981,12 @@ mod tests {
         offer(&s).run(&slow_call(), &CancellationToken::new(), Some(origin.clone())).await.unwrap();
         let question = layer.asked.open(COMPUTER).unwrap();
         let said = layer.answer(origin.clone(), &question.work, Kind::Run, false, Answer::Yes).await;
-        assert_eq!(said, "Запущено: медленное дело. Скажу, когда будет готово.");
+        assert_eq!(said, "Запущено: Медленное дело. Скажу, когда будет готово.");
         let work = layer.works().all(None, None).remove(0);
         let status = layer.act(&origin, "status", None).await.unwrap();
         assert!(status.starts_with("Медленное дело: идёт"), "{status}");
         let stopped = layer.act(&origin, "stop", None).await.unwrap();
-        assert_eq!(stopped, "Остановлено: медленное дело.");
+        assert_eq!(stopped, "Остановлено: Медленное дело.");
         let id = work.id.clone();
         let stopped = || layer.works().get(&id).is_some_and(|work| work.state == WorkState::Stopped);
         until("the work is stopped", stopped, Duration::from_secs(5)).await;

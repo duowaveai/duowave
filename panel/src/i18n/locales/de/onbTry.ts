@@ -9,7 +9,7 @@ const de: PartialTranslation<typeof ru> = {
     count: (n: number, total: number) => `${n} von ${total}`,
     wake: { station: 'das Wort des Lautsprechers', computer: 'Deevi' },
     readyTitle: 'Noch ist nicht alles bereit',
-    setupInstalling: (title: string, done: number, total: number) => `${title} wird noch installiert: ${done} von ${total} fertig.`,
+    setupGoing: (title: string, percent: number) => `${title} wird noch installiert, ${percent} % fertig.`,
     setupWakeMeanwhile: (wake: string) => `Sagen Sie unterdessen „${wake}“.`,
     setupWordWaits: (word: string) => `Das Wort „${word}“ funktioniert, sobald Sie Denken wählen: Es wird nur im Modus „Lautsprecher + Ihre KI“ gehört.`,
     setupNoThinking: (name: string) => `Die Figur „${name}“ ist gewählt, aber vorerst antwortet der Lautsprecher. Sie spricht, sobald Sie Denken wählen.`,

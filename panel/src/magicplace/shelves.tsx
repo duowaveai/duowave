@@ -1,26 +1,31 @@
 // The catalog's shelves (docs/plans/connections.md, §6; the approved scheme docs/plans/connections/magicplace-scheme.html):
 // Обзор, Приложения, Подключения, Наборы, Персонажи, Темы, Языки, one row of tabs under the search. Apps, characters
 // and themes are the catalog's parts as before (section.tsx); this file holds what is new: the tabs, «Подключения» from
-// the hub's cards (`GET /api/v1/mcp` presets: connection entries are no longer in the catalog's list), «Наборы» and a
-// set's page (screen 3), «Языки». Three buttons by what happens (decision 11): «Установить» puts files on a device,
+// the hub's cards (`GET /api/v1/mcp` presets: connection entries are no longer in the catalog's list), «Наборы»,
+// «Языки». Three buttons by what happens (decision 11): «Установить» puts files on a device,
 // «Подключить» a service, «Добавить» a set; then «Установлено ✓», «Подключено ✓», «Добавлено ✓».
 
+import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 
-import { CatalogEntry, CatalogSkillText as SkillText, McpCardCategory, McpPreset, McpServer, McpView, SpeechLanguage, api, can } from '../api';
+import { CatalogEntry, McpCardCategory, McpLater, McpPreset, McpServer, SpeechLanguage, api, can } from '../api';
+import { ConnectionPage } from '../apppage/connection';
 import { formatList, tr } from '../i18n';
-import { KCheck, KDown, KPlus } from '../kit/icons';
+import { KCheck, KPlus } from '../kit/icons';
 import { Button, Chip, ChipButton, IconButton, Row, Segments, SkeletonRows, Tile } from '../kit/parts';
 import { usePanel } from '../shell/context';
-import { Sheet, WinSection } from '../ui/sheet';
 import { AppTile } from '../screens/apps-list';
-import { AuthorSection, NoteLine, PackageActions, canManage, isBlocked, isInstalled } from '../screens/catalog';
+import { PackageActions, isInstalled } from '../screens/catalog';
 import { ConnectionTile } from '../screens/connectors';
-import { AddMcpWindows, RegistrySearch, cardFrom } from '../screens/mcp';
-import { GreenLine, ImportWindow, skillName } from '../screens/set/agent-sets';
+import { AddMcpWindows, RegistrySearch } from '../screens/mcp';
+import { McpRead, cardFrom } from '../screens/mcp-parts';
+import { ImportWindow } from '../screens/set/agent-sets';
 import { ownName } from '../screens/settings';
+import { CardButton, CardSaid, Done } from './card-button';
+import { goesHere } from './filters';
+import { UpdateHub, whyNot } from './newer';
+import { useCardRun } from './runs';
 import '../kit/areas/apps.css';
-import '../kit/areas/set-agent.css';
 
 export type Shelf = 'overview' | 'apps' | 'connections' | 'sets' | 'characters' | 'themes' | 'languages';
 
@@ -86,46 +91,41 @@ export function ShelfHead({ id, title, all, onAll }: { id: string; title: string
     );
 }
 
-/** «Подключено ✓», «Добавлено ✓»: the end of something done. */
-function Done({ text }: { text: string }) {
+/** What does not go in here, at the end of its shelf: folded behind a button; `found` by a search, it is open. */
+export function NotHere({ count, found, children }: { count: number; found?: boolean; children: ComponentChildren }) {
+    const t = tr.apps;
+    const [open, setOpen] = useState(false);
+    if (count === 0) return null;
+    if (!found && !open)
+        return (
+            <div>
+                <Button kind="ghost" onClick={() => setOpen(true)}>
+                    {t.blockedMore(count)}
+                </Button>
+            </div>
+        );
     return (
-        <span class="k-apps-done">
-            <KCheck size={14} />
-            {text}
-        </span>
+        <section class="k-section k-apps-nothere" aria-label={t.blockedTitle}>
+            <h2 class="k-apps-part">{t.blockedTitle}</h2>
+            {children}
+            {!found && (
+                <div>
+                    <Button kind="ghost" onClick={() => setOpen(false)}>
+                        {tr.magicplace.blockedHide}
+                    </Button>
+                </div>
+            )}
+        </section>
     );
 }
 
 // ─── The hub's cards ──────────────────────────────────────────
 
-export interface McpRead {
-    view: McpView | null;
-    failed: boolean;
-    reread: () => void;
-}
-
-/** The hub's cards and servers, read again on every change at the hub. */
-export function useMcpView(): McpRead {
-    const panel = usePanel();
-    const [view, setView] = useState<McpView | null>(null);
-    const [failed, setFailed] = useState(false);
-    const reread = () =>
-        void api.mcp().then(
-            (fresh) => {
-                setView(fresh);
-                setFailed(false);
-            },
-            () => setFailed(true),
-        );
-    useEffect(reread, [panel.version]);
-    return { view, failed, reread };
-}
-
 /** Text to compare: lower case, «ё» as «е». */
 const plain = (text: string): string => text.toLocaleLowerCase().replace(/ё/g, 'е');
 
 /** Whether the search finds a card: by its name, its words or its category. */
-export const cardMatches = (card: McpPreset, query: string): boolean =>
+export const cardMatches = (card: Pick<McpPreset, 'title' | 'description' | 'category'>, query: string): boolean =>
     plain(`${card.title} ${card.description} ${tr.mcp.categories[card.category] ?? ''}`).includes(plain(query.trim()));
 
 /** What a card asks before it works, in the scheme's small words: who signed it, how it signs in, a key, a computer. */
@@ -148,8 +148,7 @@ function usesLine(server: McpServer): string {
 }
 
 /** A card on a shelf: its mark, title, line and small words; «Подключить», or «Подключено ✓» when the home has it. */
-function CardCell({ card, server, mayAdd, onConnect }: { card: McpPreset; server?: McpServer; mayAdd: boolean; onConnect: () => void }) {
-    const panel = usePanel();
+function CardCell({ card, server, mayAdd, onOpen }: { card: McpPreset; server?: McpServer; mayAdd: boolean; onOpen: () => void }) {
     const may = mayAdd && card.ready;
     const body = (
         <>
@@ -163,17 +162,12 @@ function CardCell({ card, server, mayAdd, onConnect }: { card: McpPreset; server
             </span>
         </>
     );
-    // A press opens what the button does: the add step of a card (its fields and sign-in), the window of a server.
-    const open = server ? () => panel.go('settings', 'connections', `mcp:${server.id}`) : may ? onConnect : null;
+    // A press opens the service's page, the same before and after it is connected (apppage/connection.tsx).
     return (
         <div class="k-apps-cell">
-            {open ? (
-                <button type="button" class="k-apps-cell-open" onClick={open}>
-                    {body}
-                </button>
-            ) : (
-                <span class="k-apps-cell-main">{body}</span>
-            )}
+            <button type="button" class="k-apps-cell-open" onClick={onOpen}>
+                {body}
+            </button>
             {/* Three to a row on a wide screen: a round «+» leaves the words their room (owner's check 16.12). */}
             <span class="k-apps-cell-end">
                 {server ? (
@@ -182,24 +176,47 @@ function CardCell({ card, server, mayAdd, onConnect }: { card: McpPreset; server
                         <span class="k-hide">{tr.magicplace.connected}</span>
                     </span>
                 ) : may ? (
-                    <IconButton label={tr.magicplace.connect} icon={KPlus} onClick={onConnect} />
+                    <IconButton label={tr.magicplace.connect} icon={KPlus} onClick={onOpen} />
                 ) : null}
             </span>
         </div>
     );
 }
 
+/** A card for a newer DuoWave: pale, with the reason. There is no page to open, its only button is the update. */
+function LaterCell({ card }: { card: McpLater }) {
+    return (
+        <div class="k-apps-cell is-dim">
+            <div class="k-apps-cell-open">
+                <ConnectionTile brand={card.brand} cardIcon={card.icon} title={card.title} />
+                <span class="k-row-main">
+                    <span class="k-row-t">{card.title}</span>
+                    <span class="k-row-s k-apps-clamp" title={card.description}>
+                        {card.description}
+                    </span>
+                    <span class="k-row-s">{tr.magicplace.needsNewer(card.needsGateway)}</span>
+                </span>
+            </div>
+            <span class="k-apps-cell-end">
+                <UpdateHub needs={card.needsGateway} />
+            </span>
+        </div>
+    );
+}
+
 /**
- * «Подключения» (screen 2): category chips, «Уже подключено», the cards by category, «Не нашли нужное?» (the open MCP
- * catalog, searched only when asked) and «Свой сервер». On «Обзор» (`preview`): three cards the home does not have yet,
- * and «Все». A card added here opens its server's window in «Настройки → Подключения», where its sign-in is.
+ * «Подключения» (screen 2): category chips, «Уже подключено», the cards by category, those for a newer DuoWave folded
+ * after them, «Не нашли нужное?» (the open MCP catalog, searched only when asked) and «Свой сервер». On «Обзор»
+ * (`preview`): three cards the home does not have yet, and «Все». A card opens the service's page, and a server found or
+ * added by hand opens the same page once it stands.
  */
 export function ConnectionsShelf({ mcp, query, preview, onAll }: { mcp: McpRead; query: string; preview?: boolean; onAll?: () => void }) {
     const t = tr.magicplace;
     const panel = usePanel();
     const mayAdd = can('connectors.manage');
     const [category, setCategory] = useState<McpCardCategory | null>(null);
-    const [adding, setAdding] = useState<McpPreset | 'own' | null>(null);
+    const [own, setOwn] = useState(false);
+    const [opened, setOpened] = useState<{ card?: McpPreset; server?: McpServer } | null>(null);
     const view = mcp.view;
     if (!view) {
         if (preview) return null;
@@ -208,29 +225,36 @@ export function ConnectionsShelf({ mcp, query, preview, onAll }: { mcp: McpRead;
     const words = plain(query.trim());
     const serverOf = (card: McpPreset) => view.servers.find((server) => server.preset === card.id);
     const cards = [...view.presets].sort((a, b) => a.order - b.order).filter((card) => cardMatches(card, query));
+    const later = (view.later ?? []).filter((card) => cardMatches(card, query));
     const added = (server?: McpServer) => {
-        setAdding(null);
+        setOwn(false);
         mcp.reread();
-        if (server) panel.go('settings', 'connections', `mcp:${server.id}`);
+        if (server) setOpened({ server });
     };
-    const windows = adding && (
-        <AddMcpWindows
-            presets={adding === 'own' ? [] : view.presets}
+    const windows = own ? (
+        <AddMcpWindows presets={[]} callback={view.callback} onClose={() => setOwn(false)} onAdded={added} onChanged={mcp.reread} />
+    ) : opened ? (
+        <ConnectionPage
+            key={opened.card?.id ?? opened.server?.id}
+            card={opened.card}
+            server={opened.server}
             callback={view.callback}
-            start={adding === 'own' ? undefined : adding}
-            onClose={() => setAdding(null)}
-            onAdded={added}
+            onClose={() => setOpened(null)}
+            onAdded={mcp.reread}
+            onChanged={mcp.reread}
         />
-    );
-    const cell = (card: McpPreset) => <CardCell key={card.id} card={card} server={serverOf(card)} mayAdd={mayAdd} onConnect={() => setAdding(card)} />;
+    ) : null;
+    const cell = (card: McpPreset) => <CardCell key={card.id} card={card} server={serverOf(card)} mayAdd={mayAdd} onOpen={() => setOpened({ card })} />;
+
+    const laterCell = (card: McpLater) => <LaterCell key={card.id} card={card} />;
 
     if (preview) {
-        const shown = (words ? cards : cards.filter((card) => !serverOf(card) && card.ready)).slice(0, words ? 6 : OVERVIEW_ROW);
+        const shown = words ? [...cards.map(cell), ...later.map(laterCell)].slice(0, 6) : cards.filter((card) => !serverOf(card) && card.ready).slice(0, OVERVIEW_ROW).map(cell);
         if (shown.length === 0) return null;
         return (
             <section class="k-section" aria-labelledby="k-apps-shelf-connections">
                 <ShelfHead id="k-apps-shelf-connections" title={t.shelfConnections} all={t.all} onAll={onAll} />
-                <div class="k-apps-cells">{shown.map(cell)}</div>
+                <div class="k-apps-cells">{shown}</div>
                 {windows}
             </section>
         );
@@ -240,6 +264,7 @@ export function ConnectionsShelf({ mcp, query, preview, onAll }: { mcp: McpRead;
     const open = cards.filter((card) => !serverOf(card));
     const present = CATEGORIES.filter((one) => open.some((card) => card.category === one));
     const groups = (category ? [category] : present).map((one) => ({ category: one, cards: open.filter((card) => card.category === one) }));
+    const notYet = category ? later.filter((card) => card.category === category) : later;
     return (
         <>
             {present.length > 1 && (
@@ -260,7 +285,7 @@ export function ConnectionsShelf({ mcp, query, preview, onAll }: { mcp: McpRead;
                     <div class="k-apps-cells">
                         {connected.map((server) => (
                             <div key={server.id} class="k-apps-cell">
-                                <button type="button" class="k-apps-cell-open" onClick={() => panel.go('settings', 'connections', `mcp:${server.id}`)}>
+                                <button type="button" class="k-apps-cell-open" onClick={() => setOpened({ server })}>
                                     <ConnectionTile brand={server.brand} cardIcon={server.card?.icon} title={server.title} />
                                     <span class="k-row-main">
                                         <span class="k-row-t">{server.title}</span>
@@ -286,10 +311,13 @@ export function ConnectionsShelf({ mcp, query, preview, onAll }: { mcp: McpRead;
                     <div class="k-apps-cells">{(category ? group.cards : group.cards.slice(0, OVERVIEW_ROW)).map(cell)}</div>
                 </section>
             ))}
-            {groups.length === 0 && connected.length === 0 && <p class="k-sub k-apps-pad">{t.connectionsNone}</p>}
+            {groups.length === 0 && connected.length === 0 && !(words && notYet.length > 0) && <p class="k-sub k-apps-pad">{t.connectionsNone}</p>}
+            <NotHere count={notYet.length} found={!!words}>
+                <div class="k-apps-cells">{notYet.map(laterCell)}</div>
+            </NotHere>
             {mayAdd && (
                 <>
-                    <RegistrySearch title={t.notFound} cards={view.presets} servers={view.servers} onCard={(id) => setAdding(view.presets.find((card) => card.id === id) ?? null)} onAdded={added} />
+                    <RegistrySearch title={t.notFound} cards={view.presets} servers={view.servers} onCard={(id) => setOpened({ card: view.presets.find((card) => card.id === id) })} onAdded={added} />
                     <div class="k-group">
                         <Row
                             icon={
@@ -300,7 +328,7 @@ export function ConnectionsShelf({ mcp, query, preview, onAll }: { mcp: McpRead;
                             title={t.ownServer}
                             sub={t.ownServerSub}
                             chevron={false}
-                            onClick={() => setAdding('own')}
+                            onClick={() => setOwn(true)}
                         />
                     </div>
                 </>
@@ -321,30 +349,27 @@ function worksCards(entry: CatalogEntry, cards: McpPreset[]): McpPreset[] {
 
 const skillCount = (entry: CatalogEntry): number => (Array.isArray(entry.set?.skills) ? entry.set.skills.length : 0);
 
-/** «Добавить», «Обновить», or «Добавлено ✓»: a set is added, not installed (decision 11). */
-export function SetAction({ entry, actions, kind = 'plain' }: { entry: CatalogEntry; actions: PackageActions; kind?: 'plain' | 'dark' | 'outline' }) {
-    const busy = actions.busy[entry.id];
-    const manage = canManage('set');
-    if (manage && entry.state === 'update')
-        return (
-            <Button kind={kind} busy={busy === 'update'} disabled={!!busy} onClick={() => void actions.update(entry.id, entry.title)}>
-                {tr.magicplace.update}
-            </Button>
-        );
-    if (isInstalled(entry)) return <Done text={tr.magicplace.added} />;
-    if (!manage || isBlocked(entry)) return null;
-    return (
-        <Button kind={kind} busy={busy === 'install'} disabled={!!busy} onClick={() => void actions.install(entry)}>
-            {tr.magicplace.add}
-        </Button>
-    );
-}
-
 /** A set's card: its tile and «Набор · N скиллов», title, line, the marks of what it works with, «Добавить». */
-function SetCard({ entry, cards, actions, first, onOpen }: { entry: CatalogEntry; cards: McpPreset[]; actions: PackageActions; first: boolean; onOpen: (id: string) => void }) {
+function SetCard({
+    entry,
+    cards,
+    actions,
+    first,
+    onOpen,
+    onChanged,
+}: {
+    entry: CatalogEntry;
+    cards: McpPreset[];
+    actions: PackageActions;
+    first: boolean;
+    onOpen: (id: string) => void;
+    onChanged: () => void;
+}) {
+    const run = useCardRun(entry.id);
     const works = worksCards(entry, cards);
+    const dim = !goesHere(entry);
     return (
-        <article class="k-apps-pick">
+        <article class={`k-apps-pick${dim ? ' is-dim' : ''}`}>
             <button type="button" class="k-apps-pick-open" onClick={() => onOpen(entry.id)}>
                 <span class="k-apps-pick-top">
                     <AppTile id={entry.id} title={entry.title} image={entry.preview?.image} kind="set" large />
@@ -352,6 +377,7 @@ function SetCard({ entry, cards, actions, first, onOpen }: { entry: CatalogEntry
                 </span>
                 <span class="k-apps-pick-title">{entry.title}</span>
                 <span class="k-apps-pick-text">{entry.description}</span>
+                {dim && whyNot(entry) && <span class="k-row-s">{whyNot(entry)}</span>}
                 {works.length > 0 && (
                     <span class="k-apps-marks">
                         <span class="k-hide">{tr.magicplace.worksWith(formatList(works.map((card) => card.title)))}</span>
@@ -362,49 +388,60 @@ function SetCard({ entry, cards, actions, first, onOpen }: { entry: CatalogEntry
                 )}
             </button>
             <div class="k-apps-pick-foot">
-                <SetAction entry={entry} actions={actions} kind={first ? 'dark' : 'outline'} />
-                <NoteLine note={actions.notes[entry.id]} />
+                <CardButton entry={entry} run={run} actions={actions} kind={first ? 'dark' : 'outline'} onOpen={onOpen} onChanged={onChanged} />
+                <CardSaid entry={entry} run={run} actions={actions} />
             </div>
         </article>
     );
 }
 
 /**
- * «Наборы» (§4, §6): the catalog's sets as cards, «Добавить» opens the install wizard on the set and its apps. On the
- * shelf itself «Добавить плагин Claude» brings a person's plugin in as a set (§5); it opens in «Настройки → Агент».
+ * «Наборы» (§4, §6): the catalog's sets as cards, «Добавить» opens the set's page (apppage/set.tsx) with its skills and
+ * apps. Those that do not go in here are folded after them, pale; a search shows them at once. On the shelf itself
+ * «Добавить плагин Claude» brings a person's plugin in as a set (§5); it opens in «Настройки → Агент».
  */
 export function SetsShelf({
     entries,
     mcp,
+    query,
     actions,
     preview,
     onAll,
     onOpen,
+    onChanged,
 }: {
     entries: CatalogEntry[];
     mcp: McpRead;
+    query: string;
     actions: PackageActions;
     preview?: boolean;
     onAll?: () => void;
     onOpen: (id: string) => void;
+    onChanged: () => void;
 }) {
     const t = tr.magicplace;
     const panel = usePanel();
     const [importing, setImporting] = useState(false);
     const cards = mcp.view?.presets ?? [];
-    if (preview && entries.length === 0) return null;
-    const shown = preview ? entries.slice(0, OVERVIEW_ROW) : entries;
+    const words = !!query.trim();
+    const [here, notYet] = [entries.filter(goesHere), entries.filter((entry) => !goesHere(entry))];
+    const shown = preview ? [...here, ...(words ? notYet : [])].slice(0, OVERVIEW_ROW) : here;
+    if (preview && shown.length === 0) return null;
+    const card = (entry: CatalogEntry, at: number) => (
+        <SetCard key={entry.id} entry={entry} cards={cards} actions={actions} first={at === 0 && goesHere(entry) && !isInstalled(entry)} onOpen={onOpen} onChanged={onChanged} />
+    );
     return (
         <section class="k-section" aria-labelledby="k-apps-shelf-sets">
             <ShelfHead id="k-apps-shelf-sets" title={t.setsTitle} all={preview ? t.setsAll : undefined} onAll={onAll} />
             {shown.length > 0 ? (
-                <div class="k-apps-picks">
-                    {shown.map((entry, at) => (
-                        <SetCard key={entry.id} entry={entry} cards={cards} actions={actions} first={at === 0 && !isInstalled(entry)} onOpen={onOpen} />
-                    ))}
-                </div>
+                <div class="k-apps-picks">{shown.map(card)}</div>
             ) : (
-                <p class="k-sub k-apps-pad">{t.setsNone}</p>
+                !(words && notYet.length > 0) && <p class="k-sub k-apps-pad">{t.setsNone}</p>
+            )}
+            {!preview && (
+                <NotHere count={notYet.length} found={words}>
+                    <div class="k-apps-picks">{notYet.map(card)}</div>
+                </NotHere>
             )}
             {!preview && can('settings.edit') && (
                 <div class="k-group">
@@ -432,153 +469,6 @@ export function SetsShelf({
                 />
             )}
         </section>
-    );
-}
-
-/**
- * A set's page in the catalog (screen 3): what it is, «Добавить» and the green line, «Работает с» (one of a group is
- * enough), the apps it installs, each once, with what the home has, its skills. A connection added from here opens its
- * window in «Настройки → Подключения»; for a set already added it is noted as the set's.
- */
-/**
- * A skill of a set on its page: its name and one line of what it is for; a press opens the whole of it (the feed's
- * `skillTexts`, from its SKILL.md), as the skill's author wrote it (owner's choice 16.12: as is).
- */
-function SkillRow({ skill, text }: { skill: string | { name: string; title?: string; description?: string }; text?: SkillText }) {
-    const title = typeof skill === 'string' ? skill : (skill.title ?? skill.name);
-    const line = text?.description ?? (typeof skill === 'string' ? undefined : skill.description);
-    if (!text?.about) return <Row title={title} sub={line} />;
-    return (
-        <details class="k-apps-skill">
-            <summary class="k-row">
-                <span class="k-row-main">
-                    <span class="k-row-t">{title}</span>
-                    {line && <span class="k-row-s k-apps-line">{line}</span>}
-                </span>
-                <KDown size={16} />
-            </summary>
-            <p class="k-row-s k-apps-skill-about">{text.about}</p>
-        </details>
-    );
-}
-
-export function SetPage({ entry, all, mcp, actions, onClose }: { entry: CatalogEntry; all: CatalogEntry[]; mcp: McpRead; actions: PackageActions; onClose: () => void }) {
-    const t = tr.magicplace;
-    const s = tr.sets;
-    const panel = usePanel();
-    const [adding, setAdding] = useState<McpPreset | null>(null);
-    const list = entry.set ?? {};
-    const skills = Array.isArray(list.skills) ? list.skills : [];
-    const texts = Array.isArray(list.skillTexts) ? list.skillTexts : [];
-    const cards = mcp.view?.presets ?? [];
-    const servers = mcp.view?.servers ?? [];
-    const added = isInstalled(entry);
-    const mayConnect = can('connectors.manage');
-    const works = (list.worksWith ?? [])
-        .map((group) => ({ category: group.category, cards: group.cards.map((id) => cards.find((card) => card.id === id)).filter((card): card is McpPreset => !!card) }))
-        .filter((group) => group.cards.length > 0);
-    const apps = [...new Set(list.apps ?? [])].map((id) => ({ id, entry: all.find((item) => item.id === id) }));
-    const appSub = (app: { entry?: CatalogEntry }): string =>
-        !app.entry
-            ? s.appMissing
-            : isInstalled(app.entry)
-              ? s.appThere
-              : isBlocked(app.entry)
-                ? [s.appNoFit, app.entry.reason].filter(Boolean).join(': ')
-                : t.setAppWill;
-    const head = [s.meta(skills.length), entry.publisher ? t.setFrom(entry.publisher) : ''].filter(Boolean).join(' · ');
-    return (
-        <>
-            <Sheet
-                title={entry.title}
-                about={head}
-                icon={<AppTile id={entry.id} title={entry.title} image={entry.preview?.image} kind="set" large />}
-                onClose={onClose}
-                footer={
-                    <>
-                        <span class="k-win-grow" />
-                        {added && (
-                            <Button
-                                onClick={() => {
-                                    onClose();
-                                    panel.go('settings', 'agent', `set:${entry.id}`);
-                                }}
-                            >
-                                {t.setOpen}
-                            </Button>
-                        )}
-                        <SetAction entry={entry} actions={actions} kind="dark" />
-                    </>
-                }
-            >
-                <GreenLine />
-                <NoteLine note={actions.notes[entry.id]} />
-                {entry.description && <p class="k-lead">{entry.description}</p>}
-                {works.length > 0 && (
-                    <WinSection title={s.worksTitle} aside={s.worksAside}>
-                        {works.map((group) => (
-                            <div key={group.category} class="k-set-agent-works">
-                                <p class="k-field-label">{tr.mcp.categories[group.category] ?? group.category}</p>
-                                <div class="k-group">
-                                    {group.cards.map((card) => (
-                                        <Row
-                                            key={card.id}
-                                            icon={<ConnectionTile brand={card.brand} cardIcon={card.icon} title={card.title} />}
-                                            title={card.title}
-                                            sub={card.description}
-                                            end={
-                                                servers.some((server) => server.preset === card.id) ? (
-                                                    <Done text={t.connected} />
-                                                ) : mayConnect && card.ready ? (
-                                                    <Button onClick={() => setAdding(card)}>{t.connect}</Button>
-                                                ) : undefined
-                                            }
-                                        />
-                                    ))}
-                                </div>
-                            </div>
-                        ))}
-                    </WinSection>
-                )}
-                {apps.length > 0 && (
-                    <WinSection title={t.setAppsTitle} aside={t.setAppsAside} group>
-                        {apps.map((app) => (
-                            <Row
-                                key={app.id}
-                                icon={<AppTile id={app.id} title={app.entry?.title ?? app.id} image={app.entry?.preview?.image} kind={app.entry?.kind} />}
-                                title={app.entry?.title ?? app.id}
-                                sub={appSub(app)}
-                            />
-                        ))}
-                    </WinSection>
-                )}
-                {skills.length > 0 && (
-                    <WinSection title={s.skillsTitle(skills.length)} group>
-                        {skills.map((skill) => (
-                            <SkillRow key={skillName(skill)} skill={skill} text={texts.find((one) => one.name === skillName(skill))} />
-                        ))}
-                    </WinSection>
-                )}
-                <AuthorSection author={entry.author} own={entry.own} />
-                <p class="k-small">{t.setSkillsNote}</p>
-            </Sheet>
-            {adding && mcp.view && (
-                <AddMcpWindows
-                    presets={mcp.view.presets}
-                    callback={mcp.view.callback}
-                    start={adding}
-                    onClose={() => setAdding(null)}
-                    onAdded={(server) => {
-                        setAdding(null);
-                        mcp.reread();
-                        if (!server) return;
-                        if (added) void api.noteSetMember(entry.id, 'connection', server.id).catch(() => undefined);
-                        onClose();
-                        panel.go('settings', 'connections', `mcp:${server.id}`);
-                    }}
-                />
-            )}
-        </>
     );
 }
 

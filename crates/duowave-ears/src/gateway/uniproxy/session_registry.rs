@@ -15,6 +15,7 @@ use super::spoken_answer::AnswerOutcome;
 use super::station_session::{SayOutcome, SessionDeps, SessionSnapshot, StationSession};
 use super::uniproxy_server::Handshake;
 use crate::core::events::{EventBus, GatewayEvent};
+use crate::core::private::Private;
 use crate::ear::mode::{ModeService, SessionKind};
 use crate::ear::ScheduleStation;
 use crate::ear::StationSessions;
@@ -421,6 +422,25 @@ impl Speaker for RegistrySpeaker {
         async move {
             match session {
                 Some(session) => session.say(text, clip).await == SayOutcome::Answer(AnswerOutcome::Spoken),
+                None => false,
+            }
+        }
+        .boxed()
+    }
+
+    fn say_private(
+        &self,
+        device_tag: String,
+        text: String,
+        clip: Option<AudioClip>,
+        private: Private,
+    ) -> BoxFuture<'static, bool> {
+        let session = self.0.upgrade().and_then(|registry| registry.speaking_on(&device_tag));
+        async move {
+            match session {
+                Some(session) => {
+                    session.say_private(text, clip, private).await == SayOutcome::Answer(AnswerOutcome::Spoken)
+                }
                 None => false,
             }
         }

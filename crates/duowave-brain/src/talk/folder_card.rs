@@ -96,9 +96,7 @@ impl TalkLayer {
             let branch =
                 Made { kind: made::BRANCH.into(), id: told.branch.clone(), title: told.branch.clone(), at: now_ms() };
             // Into the course as any made thing (rule 4): `work.made`, kind `branch`.
-            if let Some(changed) = self.works.made(&work.id, branch) {
-                self.told(&changed, "made");
-            }
+            self.made(&work.id, branch);
         }
         self.works.get(&work.id)
     }

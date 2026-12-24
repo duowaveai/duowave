@@ -11,13 +11,19 @@ import { KPlay, KStop } from '../kit/icons';
 import '../kit/areas/windows.css';
 
 const cache = new Map<string, Promise<string | null>>();
+/** The pictures that are here already: one drawn again stands at once. */
+const here = new Map<string, string>();
 
 function load(url: string): Promise<string | null> {
     let entry = cache.get(url);
     if (!entry) {
         entry = api
             .media(url)
-            .then((blob) => URL.createObjectURL(blob))
+            .then((blob) => {
+                const made = URL.createObjectURL(blob);
+                here.set(url, made);
+                return made;
+            })
             .catch(() => {
                 cache.delete(url); // не вышло — попробуем при следующем показе
                 return null;
@@ -29,17 +35,23 @@ function load(url: string): Promise<string | null> {
 
 /** Адрес картинки шлюза, годный для `<img src>`; null — пока грузится, не загрузилась или адреса нет. */
 export function useMediaUrl(url?: string | null): string | null {
-    const [src, setSrc] = useState<string | null>(null);
+    return useMedia(url).src;
+}
+
+/** The same, and whether it is still on its way. */
+export function useMedia(url?: string | null): { src: string | null; coming: boolean } {
+    const [got, setGot] = useState<{ url: string; src: string | null } | null>(null);
     useEffect(() => {
-        setSrc(null);
-        if (!url) return;
+        if (!url || here.has(url)) return;
         let alive = true;
-        void load(url).then((value) => alive && setSrc(value));
+        void load(url).then((src) => alive && setGot({ url, src }));
         return () => {
             alive = false;
         };
     }, [url]);
-    return src;
+    if (!url) return { src: null, coming: false };
+    const src = here.get(url) ?? null;
+    return { src, coming: !src && got?.url !== url };
 }
 
 /** Цвет из пакета — только #RGB…#RRGGBBAA: значение идёт в стиль. */

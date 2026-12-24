@@ -2,13 +2,13 @@
 // bar, the dock with the microphone, the conversation line, the settings frame and the side panel. Drawn as on the
 // boards `Main`, `Settings`, `PcFace` and `PcDesk`.
 
-import type { ComponentChildren, JSX, VNode } from 'preact';
+import type { ComponentChildren, ComponentType, JSX, RefObject, VNode } from 'preact';
 import { createPortal } from 'preact/compat';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { tr } from '../i18n';
 import { Overlay, useDialogFocus } from '../ui/sheet';
-import { KBackIcon, KChevron, KMic, KMicOff, type KIcon } from './icons';
+import { KBackIcon, KChevron, KMic, KMicOff } from './icons';
 import { Badge } from './parts';
 
 /**
@@ -61,7 +61,7 @@ export function Face({
     icon?: ComponentChildren;
     /** The step of the one work that goes, cut already: shown while nothing waits and one work runs. */
     step?: string;
-    /** A tap on the pill: to the work's row or to the sheet that waits. */
+    /** A tap on the pill. It is named by what it says. */
     onLine?: () => void;
 }) {
     const t = tr.kit;
@@ -78,7 +78,7 @@ export function Face({
             <>
                 {waiting > 0 && (
                     <>
-                        <Badge count={waiting} />
+                        <Badge count={waiting} label={`${waiting}`} />
                         <span class="k-face-wait">{t.waitingWord(waiting)}</span>
                     </>
                 )}
@@ -89,7 +89,7 @@ export function Face({
     ) : null;
     const pill =
         busy && onLine ? (
-            <button type="button" class="k-face-line is-button" aria-label={stepShown ? t.stepGo(step!) : t.waitingGo(waiting)} onClick={onLine}>
+            <button type="button" class="k-face-line is-button" onClick={onLine}>
                 {words}
             </button>
         ) : busy ? (
@@ -199,12 +199,18 @@ export function TopTitle({ children }: { children: ComponentChildren }) {
 export interface DockItem {
     id: string;
     title: string;
-    icon: KIcon;
+    icon: ComponentType<{ size?: number }>;
     current?: boolean;
     /** A count (updates of the apps) or a dot (a new version, a voice waits). */
     count?: number;
     dot?: boolean;
     badgeLabel?: string;
+    /** The whole name where the title may be short or cut: an app's (docs/plans/app-places.md). */
+    full?: string;
+    /** Drawn instead of the icon: an app's own picture. */
+    picture?: ComponentChildren;
+    /** A cell that opens what stands over the dock: whether it is open. */
+    expanded?: boolean;
     onClick: () => void;
 }
 
@@ -223,21 +229,34 @@ export interface DockMic {
 function Cell({ item }: { item: DockItem }) {
     const { icon: Icon } = item;
     return (
-        <button type="button" class="k-dock-cell" aria-current={item.current ? 'page' : undefined} onClick={item.onClick}>
+        <button
+            type="button"
+            class={item.full === undefined ? 'k-dock-cell is-own' : 'k-dock-cell'}
+            data-cell={item.id}
+            aria-current={item.current ? 'page' : undefined}
+            aria-label={item.full && item.full !== item.title ? [item.full, item.badgeLabel].filter(Boolean).join('. ') : undefined}
+            aria-haspopup={item.expanded === undefined ? undefined : 'dialog'}
+            aria-expanded={item.expanded}
+            title={item.full}
+            onClick={item.onClick}
+        >
             <span class="k-dock-icon">
-                <Icon size={18} />
+                {item.picture ?? <Icon size={18} />}
                 <Badge count={item.count} dot={item.dot && !item.count} label={item.badgeLabel} />
             </span>
-            {item.title}
+            <span class="k-dock-label" data-name={item.title}>
+                {item.title}
+            </span>
         </button>
     );
 }
 
 /**
  * The dock (docs/plans/simpler-hub.md, decision 1): «Чат · Задачи · Стол» on every screen, and beside it the round
- * «Дом». The microphone left the dock: the chat's line has dictation and the call, the desk its own voice button.
+ * «Дом». The microphone left the dock: the chat's line has dictation and the call, the desk its own voice button. The
+ * apps the person put here stand after the three (docs/plans/app-places.md).
  */
-export function Dock({ items, round, label }: { items: DockItem[]; round: DockItem; label: string }) {
+export function Dock({ items, round, label, children }: { items: DockItem[]; round: DockItem; label: string; children?: ComponentChildren }) {
     const { icon: Round } = round;
     return (
         <div class="k-dock-wrap">
@@ -258,6 +277,8 @@ export function Dock({ items, round, label }: { items: DockItem[]; round: DockIt
                     <Round size={22} />
                     <Badge count={round.count} dot={round.dot && !round.count} label={round.badgeLabel} />
                 </button>
+                {/* What a cell opened over the dock: beside its glass, not in it, where a second blur draws nothing. */}
+                {children}
             </div>
         </div>
     );
@@ -286,6 +307,32 @@ export function VoiceButton({ mic }: { mic: DockMic }) {
 /** One line of words in the pill is 44 tall (4 + 36 + 4; 50 on a phone): taller, and the words wrapped. */
 const PILL_ONE_LINE = 56;
 
+/** Files dropped on a part of the page: whether some are over it now, and what it listens to. None: it takes no files. */
+export function useFileDrop(onFiles?: (files: File[]) => void) {
+    const [over, setOver] = useState(false);
+    const carries = (event: DragEvent) => !!onFiles && !!event.dataTransfer && [...event.dataTransfer.types].includes('Files');
+    return {
+        over,
+        on: {
+            onDragOver: (event: DragEvent) => {
+                if (!carries(event)) return;
+                event.preventDefault();
+                setOver(true);
+            },
+            onDragLeave: (event: DragEvent) => {
+                if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) setOver(false);
+            },
+            onDrop: (event: DragEvent) => {
+                if (!carries(event)) return;
+                event.preventDefault();
+                setOver(false);
+                const dropped = [...(event.dataTransfer?.files ?? [])];
+                if (dropped.length > 0) onFiles?.(dropped);
+            },
+        },
+    };
+}
+
 /**
  * The conversation line: «Напишите или скажите…» above the dock in the chat and in a project. `pill` (the chat's line,
  * docs/plans/landing-chat-tasks.md, §8) is a capsule while the words fit one line and takes the dock's corners once
@@ -299,6 +346,7 @@ export function Line({
     over: above,
     beside,
     onDropFiles,
+    onUse,
     shape,
 }: {
     children: ComponentChildren;
@@ -313,9 +361,11 @@ export function Line({
     chips?: ComponentChildren;
     /** Files dropped on the line's area in a browser; the desktop app's window gives them to the gateway instead. */
     onDropFiles?: (files: File[]) => void;
+    /** The person came to this line: a press on it, the focus in it. */
+    onUse?: () => void;
     shape?: 'pill';
 }) {
-    const [over, setOver] = useState(false);
+    const drop = useFileDrop(onDropFiles);
     const [tall, setTall] = useState(false);
     const box = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {
@@ -325,26 +375,8 @@ export function Line({
         watch.observe(node);
         return () => watch.disconnect();
     }, [shape]);
-    const carries = (event: DragEvent) => !!onDropFiles && !!event.dataTransfer && [...event.dataTransfer.types].includes('Files');
     return (
-        <div
-            class={`k-line-wrap${over ? ' is-drop' : ''}`}
-            onDragOver={(event) => {
-                if (!carries(event)) return;
-                event.preventDefault();
-                setOver(true);
-            }}
-            onDragLeave={(event) => {
-                if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) setOver(false);
-            }}
-            onDrop={(event) => {
-                if (!carries(event)) return;
-                event.preventDefault();
-                setOver(false);
-                const dropped = [...(event.dataTransfer?.files ?? [])];
-                if (dropped.length > 0) onDropFiles?.(dropped);
-            }}
-        >
+        <div class={`k-line-wrap${drop.over ? ' is-drop' : ''}`} onPointerDownCapture={onUse} onFocusCapture={onUse} {...drop.on}>
             {above && <div class="k-line-over">{above}</div>}
             {chips && <div class="k-line-chips">{chips}</div>}
             <div class="k-line-row">
@@ -377,26 +409,27 @@ export function LineInput({
     placeholder: string;
     label: string;
     disabled?: boolean;
-    inputRef?: preact.Ref<HTMLTextAreaElement>;
+    inputRef?: RefObject<HTMLTextAreaElement>;
 }) {
-    const grow = (node: HTMLTextAreaElement) => {
+    const own = useRef<HTMLTextAreaElement>(null);
+    const input = inputRef ?? own;
+    // The field grows with the words, whoever puts them there, and shrinks back when they are sent.
+    useLayoutEffect(() => {
+        const node = input.current;
+        if (!node) return;
         node.style.height = 'auto';
         node.style.height = `${Math.min(node.scrollHeight, 200)}px`;
-    };
+    }, [value]);
     return (
         <textarea
-            ref={inputRef}
+            ref={input}
             rows={1}
             class="k-line-input"
             aria-label={label}
             placeholder={placeholder}
             value={value}
             disabled={disabled}
-            onInput={(event) => {
-                const node = event.currentTarget as HTMLTextAreaElement;
-                grow(node);
-                onInput(node.value);
-            }}
+            onInput={(event) => onInput(event.currentTarget.value)}
             onPaste={(event) => {
                 const pasted = [...(event.clipboardData?.files ?? [])];
                 if (!onPasteFiles || pasted.length === 0) return;
@@ -415,7 +448,7 @@ export function LineInput({
 export interface FrameNavEntry {
     id: string;
     title: string;
-    icon: KIcon;
+    icon: ComponentType<{ size?: number }>;
     /** A caption above this entry starts a new group: «Агент», «Дом», «Система». */
     group?: string;
     end?: ComponentChildren;
@@ -425,6 +458,8 @@ export interface FrameNavEntry {
     hint?: string;
     /** Asks to be opened (a new version waits): its picture in the theme's colour (owner 19.12). */
     accent?: boolean;
+    /** Drawn instead of the icon: an app's own picture. */
+    picture?: ComponentChildren;
 }
 
 /**
@@ -474,7 +509,7 @@ export function FrameNav({
                                     title={entry.hint}
                                     onClick={() => onPick(entry.id)}
                                 >
-                                    <Icon size={18} />
+                                    {entry.picture ?? <Icon size={18} />}
                                     <span class="k-nav-title">{entry.title}</span>
                                     {entry.end && <span class="k-nav-end">{entry.end}</span>}
                                     <KChevron size={16} class="k-nav-chev" />

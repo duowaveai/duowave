@@ -16,6 +16,9 @@ const uk: PartialTranslation<typeof ru> = {
     minutesAgo: (n: number) => `${n} хв тому`,
     yesterdayAt: (time: string) => `вчора ${time}`,
     fromYesterday: (time: string) => `${time} вчора`,
+    todayAt: (time: string) => `сьогодні о ${time}`,
+    tomorrowAt: (time: string) => `завтра о ${time}`,
+    dayAt: (day: string, time: string) => `${day} о ${time}`,
 
     // via.ts
     saveLabel: 'Зберегти',

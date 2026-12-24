@@ -10,7 +10,7 @@
 //! `?package=<id>` before the package is installed here) asks the Турбо how each model would stand there
 //! (`POST /home/v1/character/plan`); `PUT /api/v1/home/voice` keeps the owner's choice here (`home_voice_engines`, by
 //! the character, or by its package before it is installed) and names it to the Турбо — now, and each time it comes
-//! back.
+//! back. A voice left out is kept the same way, as [`WITHOUT_VOICE`].
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,6 +29,10 @@ use crate::helpers::contract::Ability;
 use crate::helpers::remote::RemoteHelper;
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses};
 use crate::settings::definitions::{HOME_VOICE_ENGINES, PERSONA};
+
+/// Named in place of a model: the owner left the character's own voice out, so the Турбо takes the character and its
+/// voice stays as it is. An older Турбо knows no such model and refuses, so there too nothing is downloaded.
+pub const WITHOUT_VOICE: &str = "none";
 
 /// The events after which the Турбо hears the character again.
 fn tells(name: &str) -> bool {
@@ -383,10 +387,12 @@ async fn voice(Uses(parts): Uses<Parts>, caller: Caller, Query(which): Query<Whi
 }
 
 /// The owner's model for a character's voice (or a package's, before it is installed): kept here and named to the
-/// Турбо at once, in the background — its package may be downloaded there first.
+/// Турбо at once, in the background — its package may be downloaded there first. `WITHOUT_VOICE` leaves the voice out; an
+/// empty name forgets the choice, and the Турбо picks a model itself.
 async fn choose(Uses(parts): Uses<Parts>, caller: Caller, Body(choice): Body<Choice>) -> ApiResult<Value> {
     caller.permitted(MODELS_MANAGE)?;
-    if !KNOWN_ENGINES.contains(&choice.engine.as_str()) {
+    let model = !choice.engine.is_empty() && choice.engine != WITHOUT_VOICE;
+    if model && !KNOWN_ENGINES.contains(&choice.engine.as_str()) {
         return Err(ApiError::bad_request(crate::tr!(placement::engine_one_of, engines = KNOWN_ENGINES.join(", "))));
     }
     let key = match (&choice.character, &choice.package) {
@@ -397,7 +403,7 @@ async fn choose(Uses(parts): Uses<Parts>, caller: Caller, Body(choice): Body<Cho
     let which = Which { character: choice.character.clone(), package: choice.package.clone() };
     let (request, _) = asked(&parts.characters, &parts.settings, &parts.catalog, &which).await?;
     // A model that would not fit on the Турбо's disk is refused, and not kept: its plan says so while it is on the line.
-    if let Some(remote) = voice_turbo(&parts).filter(|remote| remote.up()) {
+    if let Some(remote) = voice_turbo(&parts).filter(|remote| model && remote.up()) {
         if let Some(plan) = plan_of(&remote, &request).await {
             let row = plan["engines"].as_array().into_iter().flatten().find(|row| row["id"] == choice.engine.as_str());
             if let Some(row) = row.filter(|row| row["diskFits"] == false) {
@@ -409,6 +415,7 @@ async fn choose(Uses(parts): Uses<Parts>, caller: Caller, Body(choice): Body<Cho
     }
     let mut chosen = parts.settings.get(&HOME_VOICE_ENGINES, None).unwrap_or_default();
     keep_choice(&mut chosen, &key, choice.character.is_some(), &choice.engine);
+    chosen.retain(|_, engine| !engine.is_empty());
     parts.settings.set(&HOME_VOICE_ENGINES, &chosen, caller.actor())?;
     let told = parts.clone();
     tokio::spawn(async move {

@@ -1,5 +1,5 @@
 // Urdu: a draft by scripts/i18n/draft-panel.mjs from en/share.ts (a person who checked it writes «// checked» here).
-// from an app's window); an app's rights in words.
+// from an app's window).
 
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/share';
@@ -53,19 +53,6 @@ const ur: PartialTranslation<typeof ru> = {
     allowAll: 'سب اجازت دیں',
     notNow: 'ابھی نہیں',
     leavesHouseShort: 'گھر سے باہر جاتا ہے',
-    rightBrain: 'DuoWave کا ماڈل: متن لکھتا ہے',
-    rightVoice: 'آواز: بولنا اور آواز کی لائنیں اپنے فولڈر میں بنانا',
-    rightVoiceCloud: 'کلاؤڈ آوازیں (ElevenLabs): لائنوں کا متن فراہم کنندہ کو جاتا ہے اور آپ کا پلان استعمال ہوتا ہے',
-    rightNotify: 'مالک کو پیغامات',
-    rightSchedule: 'اپنا شیڈول',
-    rightMemory: 'گھر کی دلچسپیاں حافظے سے، آپ کے ”ہاں“ پر',
-    rightPublish: 'DuoWave میں جو جڑا ہے وہیں اشاعت: Telegram، ”دیکھیں اور چنیں“ لنک، پلیٹفارمز کے صفحات',
-    rightHearing: 'سماعت: اپنی فائلوں میں گفتار پہچاننا، الفاظ ان کے وقت کے ساتھ',
-    rightSmartHome: 'سمارٹ گھر',
-    rightContent: 'خاندان کی موسیقی اور کہانیاں',
-    rightMic: 'اسپیکر کا مائیکروفون: کمرہ ہر وقت سنتا ہے',
-    rightActivator: 'اپنے لفظ سے اسپیکر جگاتا ہے',
-    rightNet: (host: string) => `نیٹ ورک: ${host}`,
 };
 
 export default ur;

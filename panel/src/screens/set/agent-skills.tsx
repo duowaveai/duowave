@@ -1,6 +1,7 @@
 // «Скиллы» on the page «Агент» (docs/plans/agent-first.md, §8): the home's skills agents read. The build's and the
 // catalog's are switched off and on; the person's and an agent's are removed, and the removed ones put back. An older
-// gateway answers 404: the section is not shown.
+// gateway answers 404: the section is not shown. The kinds of answers (docs/plans/task-threads.md, section 16) are
+// skills too: they stand first, on their own, called as people call them.
 
 import { useEffect, useState } from 'preact/hooks';
 
@@ -49,23 +50,35 @@ export function SkillsSection({ sets = [] }: { sets?: SetView[] }) {
         const yes = await ask({ title: t.skillRemoveTitle(skill.name), text: t.skillRemoveText, ok: t.skillRemove });
         if (yes) await act(skill.name, () => api.removeSkill(skill.name));
     };
+    const called = (skill: SkillView) => (skill.answer && skill.answer in t.answers ? t.answers[skill.answer as keyof typeof t.answers] : null);
+    const answers = skills.flatMap((skill) => {
+        const name = called(skill);
+        return name ? [{ skill, name }] : [];
+    });
+    const rest = skills.filter((skill) => !called(skill));
+    const toggle = (skill: SkillView, label: string) => (
+        <Toggle checked={skill.on} label={label} busy={busy === skill.name} onChange={(on) => void act(skill.name, () => api.switchSkill(skill.name, on))} />
+    );
     return (
         <>
+            {answers.length > 0 && (
+                <Section title={t.answersTitle} group>
+                    <Note>{t.answersNote}</Note>
+                    {answers.map(({ skill, name }) => (
+                        <Row key={skill.name} title={name.title} sub={name.note} end={toggle(skill, name.title)} />
+                    ))}
+                </Section>
+            )}
             <Section title={t.skillsTitle} group>
                 <Note>{t.skillsNote}</Note>
-                {skills.map((skill) => (
+                {rest.map((skill) => (
                     <Row
                         key={skill.name}
                         title={skill.name}
                         sub={`${originOf(skill)}. ${skill.description}`}
                         end={
                             skill.origin === 'bundled' || skill.origin === 'catalog' ? (
-                                <Toggle
-                                    checked={skill.on}
-                                    label={skill.name}
-                                    busy={busy === skill.name}
-                                    onChange={(on) => void act(skill.name, () => api.switchSkill(skill.name, on))}
-                                />
+                                toggle(skill, skill.name)
                             ) : (
                                 <Button disabled={busy !== null} onClick={() => void remove(skill)}>
                                     {t.skillRemove}

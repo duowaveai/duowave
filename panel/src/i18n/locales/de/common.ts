@@ -29,6 +29,8 @@ const de: PartialTranslation<typeof ru> = {
     errorCode: (status: number) => `Fehler ${status}`,
     gatewayUnavailable: 'Der Hub ist nicht erreichbar — bitte versuchen Sie es erneut.',
     notFromGateway: 'Die Datei stammt nicht vom Hub',
+    fileReady: 'Die Datei ist bereit. Tippen Sie erneut.',
+    appSavesNothing: 'Um Dateien zu speichern, aktualisieren Sie die DuoWave-App auf dem Telefon.',
     stationAnswersAgain: 'Der Lautsprecher antwortet wieder — bitte versuchen Sie es erneut.',
     more: 'Mehr',
     show: 'Anzeigen',

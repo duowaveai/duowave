@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use crate::dialog::{Channel, PersonaService};
+use crate::dialog::{Channel, PersonaService, TalkKey};
 use crate::door::{By, Kind, Opened, Phrase};
 use crate::settings::SettingsService;
 
@@ -130,11 +130,11 @@ pub fn pick(
     Agent { id: home, by: "home", title: None, prompt: None }
 }
 
-/// The history's key of a turn: the place's, or the agent's own beside it.
-pub fn history_key(place_key: &str, agent: &Agent, settings: &Settings) -> String {
+/// The history's key of a turn: the talk's (`TalkLayer::key_of`), or the agent's own beside it.
+pub fn history_key(talk: TalkKey, agent: &Agent, settings: &Settings) -> TalkKey {
     match (settings.agents.history, agent.own(), &agent.id) {
-        (HistoryView::Own, true, Some(id)) => format!("{place_key}#{id}"),
-        _ => place_key.to_string(),
+        (HistoryView::Own, true, Some(id)) => talk.of_agent(id),
+        _ => talk,
     }
 }
 
@@ -185,10 +185,10 @@ mod tests {
         let unknown =
             pick(&phrase(Some("nobody:x"), Opened::Word), &settings, &store, &personas, Some(&characters), &talks);
         assert_eq!(unknown.by, "home", "an agent not installed: the home's");
-        assert_eq!(history_key("kitchen", &otto, &settings), "kitchen", "shared by default");
+        assert_eq!(history_key("kitchen".into(), &otto, &settings).id(), "kitchen", "shared by default");
         let mut own = Settings::default();
         own.agents.history = HistoryView::Own;
-        assert_eq!(history_key("kitchen", &otto, &own), "kitchen#butler:otto");
+        assert_eq!(history_key("kitchen".into(), &otto, &own).id(), "kitchen#butler:otto");
         assert_eq!(note_of(&otto).as_deref(), Some("Ответил(а) Отто."));
     }
 }

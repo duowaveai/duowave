@@ -77,6 +77,7 @@ import outside from './outside';
 import dial from './dial';
 import cloudVoices from './cloudVoices';
 import router from './router';
+import run from './run';
 import egress from './egress';
 import cloudSpeech from './cloudSpeech';
 import voiceHome from './voiceHome';
@@ -98,6 +99,11 @@ import course from './course';
 import sense from './sense';
 import sets from './sets';
 import hub from './hub';
+import tasks from './tasks';
+import results from './results';
+import appPlaces from './appPlaces';
+import rights from './rights';
+import appPage from './appPage';
 
 const ru = {
     common,
@@ -176,6 +182,7 @@ const ru = {
     dial,
     cloudVoices,
     router,
+    run,
     egress,
     cloudSpeech,
     voiceHome,
@@ -197,6 +204,11 @@ const ru = {
     sense,
     sets,
     hub,
+    tasks,
+    results,
+    appPlaces,
+    rights,
+    appPage,
 };
 
 export type Messages = typeof ru;

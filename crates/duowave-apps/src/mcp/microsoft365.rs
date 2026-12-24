@@ -25,6 +25,7 @@ use sha2::{Digest, Sha256};
 
 use super::mcp_connection::{ConnectError, ConnectionSpec, Opened, RunningProgram};
 use super::mcp_oauth::OwnKeyValue;
+use crate::bus::providers::files::text::text_of_html;
 use crate::secrets::SecretsService;
 
 /// The built-in card's `builtIn`.
@@ -929,53 +930,9 @@ fn urlencoding_path(words: &str) -> String {
     url::form_urlencoded::byte_serialize(words.as_bytes()).collect::<String>().replace('+', "%20")
 }
 
-/// A page's or a message's text: the tags taken away, line breaks where blocks end, the common entities read.
-pub fn text_of_html(html: &str) -> String {
-    let mut text = String::new();
-    let mut rest = html;
-    while let Some(open) = rest.find('<') {
-        text.push_str(&rest[..open]);
-        let Some(close) = rest[open..].find('>') else {
-            rest = "";
-            break;
-        };
-        let tag = rest[open + 1..open + close].trim_start_matches('/').to_ascii_lowercase();
-        let name: String = tag.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
-        if matches!(name.as_str(), "br" | "p" | "div" | "li" | "tr" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
-            text.push('\n');
-        }
-        let after = &rest[open + close + 1..];
-        rest = if matches!(name.as_str(), "script" | "style") && !rest[open + 1..].starts_with('/') {
-            after.find(&format!("</{name}")).map(|end| &after[end..]).unwrap_or("")
-        } else {
-            after
-        };
-    }
-    text.push_str(rest);
-    let text = text
-        .replace("&nbsp;", " ")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&amp;", "&");
-    let lines: Vec<String> = text
-        .lines()
-        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
-        .filter(|line| !line.is_empty())
-        .collect();
-    lines.join("\n")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_page_reads_as_text() {
-        let html = "<html><head><style>p{}</style></head><body><h1>Plan</h1><p>One &amp; two</p><div>Three<br>Four</div></body></html>";
-        assert_eq!(text_of_html(html), "Plan\nOne & two\nThree\nFour");
-    }
 
     #[test]
     fn a_directory_is_an_id_a_domain_or_a_kind_of_account() {

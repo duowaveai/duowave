@@ -5,19 +5,20 @@
 // windows of the servers' tools (MCP Apps, docs/plans/mcp-apps.md) have one switch for all servers, «Окна
 // MCP-серверов», in that list; a tool with a window shows the addresses its page reaches and those it asks for anew.
 
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 
-import { McpCardSignIn, McpFind, McpOwnKey, McpPreset, McpServer, McpServerInput, McpState, McpTool, McpToolWindow, SetServerOffer, api, can, problemOf } from '../api';
+import { McpFind, McpOwnKey, McpPreset, McpServer, McpServerInput, McpTool, McpToolWindow, SetServerOffer, api, can, problemOf } from '../api';
+import { ConnectionPage } from '../apppage/connection';
 import { CAPABILITIES } from '../capabilities';
 import { formatList, tr } from '../i18n';
-import { useFineMode } from '../shell/dev';
 import { KCode, KGlobe } from '../kit/icons';
-import { Button, Chip, ChipButton, DangerRow, Field, Input, Note, Row, SearchField, Select, State, TextArea, Tile, Toggle, type Tone } from '../kit/parts';
+import { Button, Chip, ChipButton, DangerRow, Field, Input, Note, Row, SearchField, Select, State, TextArea, Tile, Toggle } from '../kit/parts';
 import { ask } from '../ui/confirm';
 import { SaveBar, Sheet, type SheetMenuItem, WinSection } from '../ui/sheet';
 import { byMode } from '../words';
 import { AskSheet } from './ask';
-import { ConnectionMark, ConnectionTile, CopyBlock, KeySection, Problem } from './connectors';
+import { ConnectionMark, ConnectionTile, KeySection, Problem } from './connectors';
+import { AreaInput, OwnKeyFields, TextInput, cardFrom, mcpState, openSignIn, ownKeyOf, serverFrom, useAdd, useValues, whereOf, withFrom } from './mcp-parts';
 import '../kit/areas/set-agent.css';
 
 /**
@@ -45,23 +46,6 @@ export function McpWindowsRow({ on, onChanged }: { on: boolean; onChanged: (on: 
     );
 }
 
-/** A server's state in words with its tone. */
-export function mcpState(state: McpState): { tone: Tone; word: string } {
-    const t = tr.mcp;
-    switch (state) {
-        case 'ready':
-            return { tone: 'ok', word: t.stateReady };
-        case 'connecting':
-            return { tone: 'run', word: t.stateConnecting };
-        case 'login':
-            return { tone: 'warn', word: t.stateLogin };
-        case 'error':
-            return { tone: 'danger', word: t.stateError };
-        default:
-            return { tone: 'off', word: t.stateOff };
-    }
-}
-
 /** «NAME=value» by line into variables; empty lines and lines without the separator are skipped. */
 function pairs(text: string, separator: '=' | ':'): Record<string, string> {
     const out: Record<string, string> = {};
@@ -72,18 +56,6 @@ function pairs(text: string, separator: '=' | ':'): Record<string, string> {
     }
     return out;
 }
-
-const hostOf = (url?: string): string => {
-    try {
-        return new URL(url ?? '').host;
-    } catch {
-        return url ?? '';
-    }
-};
-
-/** Where a server is: the program's command or the address's host; one inside the hub (Microsoft 365) has neither. */
-export const whereOf = (server: McpServer): string =>
-    server.card?.builtIn ? tr.mcp.aboutBuiltIn : server.transport === 'stdio' ? [server.command, ...(server.args ?? [])].join(' ') : hostOf(server.url);
 
 /** A server in a row: its tools when it works, else its trouble or where it is. */
 export function serverLine(server: McpServer): string {
@@ -97,68 +69,38 @@ export function serverLine(server: McpServer): string {
     return parts.join('. ');
 }
 
-/**
- * Where a card comes from when it is not built in (docs/plans/connections.md, §9), in the catalog's words: «Подписано
- * DuoWave» for the signed main feed, the publisher of an extra feed, «свой источник» for a source the admin added.
- */
-export function cardFrom(card: McpPreset): string | undefined {
-    switch (card.source) {
-        case 'catalog':
-            return card.signed ? tr.catalog.pillSigned : undefined;
-        case 'extra':
-            return card.publisher || undefined;
-        case 'own':
-            return tr.catalog.pillOwnSource;
-        default:
-            return undefined;
-    }
-}
-
-/** Where a server comes from: its card's source, or «не проверено DuoWave» for a find of the open registry (§3). */
-export function serverFrom(server: McpServer, card?: McpPreset): string | undefined {
-    if (card) return cardFrom(card);
-    return server.source === 'registry' ? tr.mcp.notChecked : undefined;
-}
-
-/** The line under a row with where its card comes from, small, under the row's own line. */
-export const withFrom = (sub: string, from: string | undefined): preact.ComponentChildren =>
-    from ? (
-        <>
-            {sub}
-            <span class="k-row-note">{from}</span>
-        </>
-    ) : (
-        sub
-    );
-
 // ─── Adding a server ──────────────────────────────────────────
 
 type Mode = { kind: 'pick' } | { kind: 'preset'; preset: McpPreset } | { kind: 'program' } | { kind: 'address' } | { kind: 'json' };
 
-/**
- * «Добавить сервер MCP»: ready ones with their marks, an own program, an own address, pasted JSON. Opened at a ready
- * server (its «Подключить» in the list), it is that step alone.
- */
+/** «Добавить сервер MCP»: ready ones with their marks, an own program, an own address, pasted JSON. */
 export function AddMcpWindows({
     presets,
     callback,
-    start,
     onClose,
     onAdded,
+    onChanged,
 }: {
     presets: McpPreset[];
     /** This hub's OAuth return address, for «Свой ключ». */
     callback: string;
-    start?: McpPreset;
     onClose: () => void;
+    /** A server of one's own stands: whoever opened the windows shows it. */
     onAdded: (server?: McpServer) => void;
+    /** A ready server was connected on its page, which stays with the sign-in: the list under it is read again. */
+    onChanged: () => void;
 }) {
     const t = tr.mcp;
-    const [mode, setMode] = useState<Mode>(start ? { kind: 'preset', preset: start } : { kind: 'pick' });
-    const back = start ? onClose : () => setMode({ kind: 'pick' });
+    const [mode, setMode] = useState<Mode>({ kind: 'pick' });
+    const [connected, setConnected] = useState(false);
+    const back = () => setMode({ kind: 'pick' });
+    const stands = () => {
+        setConnected(true);
+        onChanged();
+    };
     const step =
         mode.kind === 'preset' ? (
-            <PresetStep preset={mode.preset} callback={callback} onClose={back} onAdded={onAdded} />
+            <ConnectionPage card={mode.preset} callback={callback} onClose={connected ? onClose : back} onAdded={stands} onChanged={onChanged} />
         ) : mode.kind === 'program' ? (
             <ProgramStep onClose={back} onAdded={onAdded} />
         ) : mode.kind === 'address' ? (
@@ -166,7 +108,6 @@ export function AddMcpWindows({
         ) : mode.kind === 'json' ? (
             <JsonStep onClose={back} onAdded={onAdded} />
         ) : null;
-    if (start) return step;
     return (
         <>
             <Sheet title={t.addTitle} about={t.addAbout} onClose={onClose}>
@@ -212,27 +153,6 @@ export function AddMcpWindows({
     );
 }
 
-/** Values of a step's fields by name. */
-function useValues(initial: Record<string, string> = {}): [(name: string) => string, (name: string, value: string) => void] {
-    const [values, setValues] = useState<Record<string, string>>(initial);
-    return [(name) => values[name] ?? '', (name, value) => setValues((all) => ({ ...all, [name]: value }))];
-}
-
-/** Adding: the request, its busy state and its problem. */
-function useAdd(onAdded: (server?: McpServer) => void): { busy: boolean; error: string | null; submit: (input: McpServerInput) => void } {
-    const [busy, setBusy] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-    const submit = (input: McpServerInput) => {
-        setBusy(true);
-        setError(null);
-        api.addMcpServer(input)
-            .then(onAdded)
-            .catch((e) => setError(problemOf(e)))
-            .finally(() => setBusy(false));
-    };
-    return { busy, error, submit };
-}
-
 /** The dark button at the bottom of a step: one, on the right; `under` is a quiet link under it. */
 function StepButton({ label, busy, ready, onClick, under }: { label: string; busy: boolean; ready: boolean; onClick: () => void; under?: preact.ComponentChildren }) {
     const button = (
@@ -252,215 +172,6 @@ function StepButton({ label, busy, ready, onClick, under }: { label: string; bus
                 button
             )}
         </>
-    );
-}
-
-function TextInput({ label, value, onInput, placeholder, secret, note }: { label: string; value: string; onInput: (value: string) => void; placeholder?: string; secret?: boolean; note?: preact.ComponentChildren }) {
-    return (
-        <Field label={label} note={note}>
-            {(id) => (
-                <Input
-                    id={id}
-                    type={secret ? 'password' : 'text'}
-                    autocomplete="off"
-                    spellcheck={false}
-                    placeholder={placeholder}
-                    value={value}
-                    onInput={(event) => onInput(event.currentTarget.value)}
-                />
-            )}
-        </Field>
-    );
-}
-
-function AreaInput({ label, value, onInput, placeholder, mono }: { label: string; value: string; onInput: (value: string) => void; placeholder?: string; mono?: boolean }) {
-    return (
-        <Field label={label}>
-            {(id) => (
-                <TextArea
-                    id={id}
-                    class={mono ? 'k-set-agent-mono is-text' : undefined}
-                    spellcheck={false}
-                    placeholder={placeholder}
-                    value={value}
-                    onInput={(event) => onInput(event.currentTarget.value)}
-                />
-            )}
-        </Field>
-    );
-}
-
-/** «Свой ключ» to send: the client id, the secret when it was asked and given, the directory when given. */
-const ownKeyOf = (clientId: string, clientSecret: string, tenant = ''): McpOwnKey => ({
-    clientId: clientId.trim(),
-    ...(clientSecret.trim() ? { clientSecret: clientSecret.trim() } : {}),
-    ...(tenant.trim() ? { tenant: tenant.trim() } : {}),
-});
-
-/**
- * «Свой ключ» (docs/plans/connections.md, §1 «Sign-in»): the person's own app at the service. What to do, the card's
- * guide (where to make the app, its steps), this hub's return address to paste there, then the app's Client ID, the
- * app's directory where the card asks (Microsoft's tenant, optional) and its Client Secret when asked. `only`: the
- * service lets in no other way. `focus`: opened by a press, the cursor goes into the Client ID.
- */
-function OwnKeyFields({
-    guide,
-    callback,
-    only,
-    focus,
-    askSecret,
-    clientId,
-    clientSecret,
-    onClientId,
-    onClientSecret,
-    tenant = '',
-    onTenant,
-}: {
-    guide: McpCardSignIn['ownKey'];
-    callback: string;
-    only?: boolean;
-    focus?: boolean;
-    askSecret: boolean;
-    clientId: string;
-    clientSecret: string;
-    onClientId: (value: string) => void;
-    onClientSecret: (value: string) => void;
-    tenant?: string;
-    onTenant?: (value: string) => void;
-}) {
-    const t = tr.mcp;
-    const box = useRef<HTMLDivElement>(null);
-    useEffect(() => {
-        if (focus) box.current?.querySelector('input')?.focus();
-    }, [focus]);
-    return (
-        <div ref={box} class="k-set-agent-fields">
-            <p class="k-sub">{only ? `${t.ownKeyOnly} ${t.ownKeyAbout}` : t.ownKeyAbout}</p>
-            {guide && (
-                <p class="k-sub">
-                    <a class="k-link" href={guide.url} target="_blank" rel="noopener noreferrer">
-                        {t.ownKeyWhere}
-                    </a>
-                </p>
-            )}
-            {guide && guide.steps.length > 0 && (
-                <ol class="k-set-agent-points">
-                    {guide.steps.map((step, at) => (
-                        <li key={at}>{step}</li>
-                    ))}
-                </ol>
-            )}
-            {callback && (
-                <div class="k-field">
-                    <p class="k-field-label">{t.ownKeyCallback}</p>
-                    <CopyBlock text={callback} label={t.ownKeyCallbackLabel} rows={1} />
-                </div>
-            )}
-            <TextInput label={t.clientId} value={clientId} onInput={onClientId} />
-            {guide?.tenant && onTenant && <TextInput label={t.ownKeyTenant} note={t.ownKeyTenantNote} value={tenant} onInput={onTenant} />}
-            {askSecret && <TextInput label={t.clientSecret} secret value={clientSecret} onInput={onClientSecret} />}
-        </div>
-    );
-}
-
-function PresetStep({ preset, callback, onClose, onAdded }: { preset: McpPreset; callback: string; onClose: () => void; onAdded: (server?: McpServer) => void }) {
-    const t = tr.mcp;
-    const fine = useFineMode();
-    const [value, set] = useValues({ note: preset.note ?? '' });
-    const { busy, error, submit } = useAdd(onAdded);
-    const asked = preset.address;
-    const needsUrl = !preset.ready && !asked;
-    // «Свой ключ»: where no other way signs in, its fields at once; else a quiet link under the button opens them, for
-    // companies that keep their own app at the service. An older gateway sends no `signIn`: nothing of it.
-    const guide = preset.auth === 'oauth' ? (preset.signIn?.ownKey ?? null) : null;
-    const keyOnly = !!guide && !preset.signIn.self && !preset.signIn.ours && !preset.signIn.exchange;
-    const [keyAsked, setKeyAsked] = useState(false);
-    const withKey = !!guide && (keyOnly || keyAsked);
-    const keyMissing = withKey && (!value('clientId').trim() || (!!guide?.secret && !value('clientSecret').trim()));
-    const missing = preset.fields.some((entry) => entry.secret && !value(entry.name).trim()) || ((needsUrl || !!asked) && !value('url').trim()) || keyMissing;
-    const go = () =>
-        submit({
-            preset: preset.id,
-            ...(needsUrl || asked ? { url: value('url').trim() } : {}),
-            env: Object.fromEntries(preset.fields.filter((entry) => entry.name !== 'token').map((entry) => [entry.name, value(entry.name).trim()])),
-            ...(preset.fields.some((entry) => entry.name === 'token') ? { token: value('token').trim() } : {}),
-            ...(withKey ? { ownKey: ownKeyOf(value('clientId'), value('clientSecret'), guide?.tenant ? value('tenant') : '') } : {}),
-            note: value('note'),
-        });
-    const from = cardFrom(preset);
-    // A server at an address says nothing to a person: the card's own words stand under the title instead.
-    const kind = preset.builtIn ? t.aboutBuiltIn : preset.transport === 'stdio' ? t.aboutProgramMac : preset.outside ? t.aboutServerInternet : null;
-    return (
-        <Sheet
-            title={preset.title}
-            about={kind ?? preset.description}
-            meta={from && <Chip>{from}</Chip>}
-            icon={<ConnectionMark brand={preset.brand} cardIcon={preset.icon} title={preset.title} large />}
-            onClose={onClose}
-            footer={
-                <StepButton
-                    label={t.connect}
-                    busy={busy}
-                    ready={!missing}
-                    onClick={go}
-                    under={
-                        guide && !keyOnly ? (
-                            <button type="button" class="k-link k-link-button k-small" aria-expanded={keyAsked} onClick={() => setKeyAsked(!keyAsked)}>
-                                {keyAsked ? t.ownKeyClose : t.ownKey}
-                            </button>
-                        ) : undefined
-                    }
-                />
-            }
-        >
-            {kind && <p class="k-lead">{preset.description}</p>}
-            {!preset.ready && preset.why && <Note tone="warn">{preset.why}</Note>}
-            {(preset.replaces ?? preset.id) === 'homeassistant' && <Note>{t.haSetup}</Note>}
-            {needsUrl && <TextInput label={t.haAddress} placeholder="http://homeassistant.local:8123" value={value('url')} onInput={(next) => set('url', next)} />}
-            {asked && <TextInput label={asked.title} placeholder={asked.placeholder} value={value('url')} onInput={(next) => set('url', next)} note={asked.hint} />}
-            {preset.fields.map((entry) => (
-                <TextInput
-                    key={entry.name}
-                    label={entry.title}
-                    secret={entry.secret}
-                    placeholder={entry.placeholder}
-                    value={value(entry.name)}
-                    onInput={(next) => set(entry.name, next)}
-                    note={
-                        entry.url && (
-                            <a class="k-link" href={entry.url} target="_blank" rel="noopener noreferrer">
-                                {t.whereToGet}
-                            </a>
-                        )
-                    }
-                />
-            ))}
-            {withKey && (
-                <WinSection title={t.ownKey}>
-                    <OwnKeyFields
-                        guide={guide}
-                        callback={callback}
-                        only={keyOnly}
-                        focus={keyAsked}
-                        askSecret={!!guide?.secret}
-                        clientId={value('clientId')}
-                        clientSecret={value('clientSecret')}
-                        onClientId={(next) => set('clientId', next)}
-                        onClientSecret={(next) => set('clientSecret', next)}
-                        tenant={value('tenant')}
-                        onTenant={(next) => set('tenant', next)}
-                    />
-                </WinSection>
-            )}
-            {preset.auth === 'oauth' && <p class="k-sub">{t.oauthNote}</p>}
-            {preset.install && <p class="k-sub">{t.firstRunDownload(preset.install.package, preset.install.runner)}</p>}
-            {/* The model's hint is a fine setting: the connection's window keeps it for later. */}
-            {(fine || value('note')) && <AreaInput label={t.modelNoteField} value={value('note')} onInput={(next) => set('note', next)} />}
-            <p class="k-small">{t.secretsNote}</p>
-            {/* An own source's card (§9): what goes through it reaches that server, said right above «Подключить». */}
-            {preset.source === 'own' && preset.url && <Note tone="warn">{t.ownSourceWarning(hostOf(preset.url))}</Note>}
-            <Problem text={error} />
-        </Sheet>
     );
 }
 
@@ -947,27 +658,22 @@ export function McpServerWindow({
         setBusy('login');
         setError(null);
         setNotice(null);
-        // The window opens at once, on the press: one opened later the browser takes for a popup and closes.
-        const page = window.open('about:blank', '_blank');
         try {
-            if (key) {
-                onChanged(await api.setMcpOwnKey(server.id, key));
-                setKeyId('');
-                setKeySecret('');
-                setKeyTenant('');
-            }
-            const result = await api.loginMcp(server.id, again);
-            if (result.url) {
-                if (page) page.location.href = result.url;
-                else window.location.assign(result.url);
-                setLoginOpen(true);
-            } else {
-                page?.close();
+            const how = await openSignIn(async () => {
+                if (key) {
+                    onChanged(await api.setMcpOwnKey(server.id, key));
+                    setKeyId('');
+                    setKeySecret('');
+                    setKeyTenant('');
+                }
+                return api.loginMcp(server.id, again);
+            });
+            if (how === 'opened') setLoginOpen(true);
+            else {
                 setNotice(t.loginExists);
                 onChanged();
             }
         } catch (e) {
-            page?.close();
             setError(problemOf(e));
         } finally {
             setBusy(null);

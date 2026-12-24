@@ -226,6 +226,11 @@ impl WorksPort for Routed {
         })
     }
 
+    fn agent_of(&self, id: &str) -> Option<(String, String)> {
+        let (port, id, _) = self.target(id)?;
+        port.agent_of(id)
+    }
+
     fn changed_counts(&self, id: &str) -> Vec<(String, u32, u32)> {
         self.target(id).map(|(port, id, _)| port.changed_counts(id)).unwrap_or_default()
     }

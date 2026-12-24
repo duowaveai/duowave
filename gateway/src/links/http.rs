@@ -43,6 +43,10 @@ impl Gate for App {
     }
 
     fn authenticate(&self, authorization: Option<&str>) -> Result<Option<Principal>, ApiError> {
+        // The app's window that takes a result's small picture: nobody of the home (talk/result_shots.rs).
+        if let Some(window) = self.talk.results().and_then(|results| results.shot_principal(authorization)) {
+            return Ok(Some(window));
+        }
         self.access.try_authenticate(authorization)
     }
 
@@ -98,6 +102,28 @@ impl Provides<crate::talk::Parts> for App {
                 offers.take(&start.device).unwrap_or_else(|| requests.begin_in(start, "own"))
             }),
             connector_tools: Arc::new(move |principal| connectors.tools(principal)),
+        }
+    }
+}
+
+impl Provides<crate::client::desk::Parts> for App {
+    fn provide(&self) -> crate::client::desk::Parts {
+        crate::client::desk::Parts {
+            db: self.db.clone(),
+            chat: self.chat.clone(),
+            talk: self.talk.clone(),
+            plugins: self.plugins.clone(),
+            catalog: self.catalog.clone(),
+            bus: self.bus.clone(),
+            settings: self.settings.clone(),
+            screen: self.screen.clone(),
+            skills: self.skills.clone(),
+            #[cfg(feature = "yandex-station")]
+            sessions: self.sessions.clone(),
+            modes: self.modes.clone(),
+            requests: self.requests.clone(),
+            memory: self.memory.clone(),
+            characters: self.characters.clone(),
         }
     }
 }
@@ -281,6 +307,7 @@ provides! {
     files: Arc<crate::plugins::files::PluginFiles>,
     schedules: Arc<crate::plugins::schedule::Scheduler>,
     watch: Arc<crate::plugins::watch::WatchPages>,
+    result_pages: Arc<crate::client::result_pages::ResultPages>,
     publishers: Arc<crate::capabilities::publish::Publishers>,
     voices: Arc<crate::capabilities::voices::Voices>,
     connectors: Arc<crate::connectors::ConnectorsService>,

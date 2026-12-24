@@ -29,8 +29,6 @@ const id: PartialTranslation<typeof ru> = {
     connecting: 'Menghubungkan',
     connect: 'Hubungkan',
 
-    aboutProgramMac: 'Program di Mac ini',
-    aboutServerInternet: 'Server di internet',
     aboutServerAddress: 'Server di sebuah alamat',
     aboutBuiltIn: 'Berjalan di dalam DuoWave',
     haAddress: 'Alamat Home Assistant',
@@ -42,7 +40,6 @@ const id: PartialTranslation<typeof ru> = {
     modelNoteField: 'Petunjuk untuk model: kenapa server ini ada di rumah',
     secretsNote: 'Kunci disimpan terenkripsi. Alat yang mengubah data Anda aktifkan sendiri.',
     ownKey: 'Kunci sendiri',
-    ownKeyClose: 'Tanpa kunci sendiri',
     ownKeyOnly: 'Layanan ini hanya menerima aplikasi terdaftar.',
     ownKeyAbout: 'Buat aplikasi di akun Anda di layanan itu dan tempel datanya di sini.',
     ownKeyWhere: 'Di mana membuat aplikasi',

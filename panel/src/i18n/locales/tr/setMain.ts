@@ -55,8 +55,8 @@ const tr: PartialTranslation<typeof ru> = {
     speakAlice: 'Hoparlörün sesiyle yanıtlıyor',
     speakNone: 'Şu anda sesli kimse yanıtlamıyor',
     // Agent
-    agentBox: 'Bu Mac üzerindeki kendi Linux makinesinde',
-    agentElsewhere: 'Yerleşik Ajan bir Mac üzerinde çalışır. Kendi Ajanınızı «Ajan» sayfasında bağlayabilirsiniz.',
+    agentBox: 'Bu bilgisayardaki kendi Linux makinesinde',
+    agentElsewhere: 'Bu bilgisayar için henüz yerleşik ajan yok. Kendi Ajanınızı «Ajan» sayfasında bağlayabilirsiniz.',
     // Connections
     connectedNone: 'Henüz hiçbir şey bağlı değil',
     connectedMore: (names: string, more: number) => `${names} ve ${more} tane daha`,

@@ -48,6 +48,7 @@ const tr: PartialTranslation<typeof ru> = {
         sense: { title: 'Sezgi', lead: 'Kendi mi cevap vereceğine yoksa işi Ajana mı vereceğine karar verir ve düzeltmelerinizden öğrenir.' },
         devices: { title: 'Cihazlar', lead: 'Evde neler olduğu ve her birinin ne yaptığı.' },
         access: { title: 'Kişiler ve erişim', lead: 'Panele kimin girdiği ve neler yapabileceği.' },
+        menu: { title: 'Menü', lead: 'Solda ve altta hangi uygulamaları göreceğiniz. Her yerin kendi uygulamaları ve kendi sırası var.' },
         look: { title: 'Görünüm', lead: 'Tema, dil ve Ana ekran.' },
         privacy: { title: 'Gizlilik', lead: 'Evden neyin çıktığı ve sohbetin ne kadar süreyle saklandığı.' },
         updates: { title: 'Güncellemeler ve yedekler', lead: 'Yeni sürümler ve yedekler.' },

@@ -94,12 +94,15 @@ export function Toggle({
     label,
     disabled,
     busy,
+    autofocus,
 }: {
     checked: boolean;
     onChange: (next: boolean) => void;
     label: string;
     disabled?: boolean;
     busy?: boolean;
+    /** The window it stands in opens with the focus here (ui/sheet.tsx `useDialogFocus`). */
+    autofocus?: boolean;
 }) {
     return (
         <button
@@ -109,6 +112,7 @@ export function Toggle({
             aria-checked={checked}
             aria-label={label}
             aria-busy={busy || undefined}
+            data-autofocus={autofocus || undefined}
             disabled={disabled || busy}
             onClick={() => onChange(!checked)}
         >

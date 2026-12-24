@@ -5,6 +5,7 @@
 
 import { useLayoutEffect, useRef } from 'preact/hooks';
 
+import type { TalkAt } from '../api';
 import { tr } from '../i18n';
 import { IconButton } from '../kit/parts';
 import { KCall, KClose, KMic, KSend, KStop } from '../kit/icons';
@@ -70,7 +71,7 @@ export function DictationCard({
 }
 
 /** The two voice buttons of the line: the microphone (dictation) and, while the field is empty, the lime call. */
-export function LineVoiceButtons({ empty, onDictate, thread }: { empty: boolean; onDictate: () => void; thread?: string }) {
+export function LineVoiceButtons({ empty, onDictate, at }: { empty: boolean; onDictate: () => void; at: TalkAt }) {
     const t = tr.chat;
     const call = useCall();
     return (
@@ -83,7 +84,7 @@ export function LineVoiceButtons({ empty, onDictate, thread }: { empty: boolean;
                     aria-label={t.callStart}
                     title={call.problem ?? t.callStart}
                     onClick={() => {
-                        callBeganIn(thread);
+                        callBeganIn(at);
                         void startCall();
                     }}
                 >

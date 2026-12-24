@@ -16,6 +16,9 @@ const hi: PartialTranslation<typeof ru> = {
     minutesAgo: (n: number) => `${n} मिनट पहले`,
     yesterdayAt: (time: string) => `कल ${time}`,
     fromYesterday: (time: string) => `${time} कल`,
+    todayAt: (time: string) => `आज ${time} बजे`,
+    tomorrowAt: (time: string) => `कल ${time} बजे`,
+    dayAt: (day: string, time: string) => `${day} को ${time} बजे`,
 
     // via.ts
     saveLabel: 'सेव करें',

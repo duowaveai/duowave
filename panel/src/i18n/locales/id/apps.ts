@@ -77,7 +77,6 @@ const id: PartialTranslation<typeof ru> = {
     agentTitle: 'Cara memasang agen',
     catalogChecked: 'Memeriksa katalog',
     settingsAbout: 'Dari mana katalog mengambil aplikasi, karakter, dan tema.',
-    turnOffRow: (title: string) => `Matikan \u201c${title}\u201d`,
     removeRow: (title: string) => `Hapus \u201c${title}\u201d`,
 };
 

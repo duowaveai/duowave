@@ -23,9 +23,9 @@ import type { PanelPlugin } from '../shell/registry';
 import type { SectionDef } from '../shell/sections';
 import type { SlotContribution } from '../shell/slot';
 import { FRAME_SLOTS, FrameShape, FrameState, ToFrame, ours } from './protocol';
-import { answered, iconName, installFrameSdk, midiEvent, send, setMidiState, setState, setTasks } from './sdk';
+import { answered, iconName, installFrameSdk, midiEvent, send, setMidiState, setState, setTasks, wordCame } from './sdk';
 import type { FrameSdkOverrides } from './sdk';
-import { FALLBACK_LANGUAGE, setLanguage, tr, useLanguage } from '../i18n';
+import { setWindowLanguage, tr, useLanguage } from '../i18n';
 
 class Boundary extends Component<{ children: ComponentChildren }, { failed: string | null }> {
     state = { failed: null as string | null };
@@ -101,9 +101,9 @@ async function start(message: Extract<ToFrame, { type: 'duowave:init' }>, allowe
     started = true;
     setState(message.state);
     applyTheme(message.state.theme);
-    applyBox(message.state.box);
+    applyBox(message.state);
     // Язык пульта — до кода приложения: его тексты и детали SDK говорят на нём (docs/plans/i18n.md).
-    await setLanguage(message.state.locale ?? FALLBACK_LANGUAGE, false);
+    await setWindowLanguage(message.state.locale, message.state.pack);
     const module = allowed(message.module);
     if (!module) {
         send({ type: 'duowave:failed', message: tr.frame.moduleNotHere });
@@ -151,10 +151,11 @@ async function start(message: Extract<ToFrame, { type: 'duowave:init' }>, allowe
     reportSize();
 }
 
-/** In a box (the desk's grid): the page scrolls inside it, and says its size to its own styles (`data-tile`). */
-function applyBox(box: FrameState['box']): void {
+/** In a box (the desk's grid) or on the whole place: the page scrolls inside; a tile says its size to its own styles (`data-tile`). */
+function applyBox({ box, fill }: FrameState): void {
     const html = document.documentElement;
     html.classList.toggle('is-boxed', !!box);
+    html.classList.toggle('is-filled', !!fill);
     if (box) html.dataset.tile = box.size;
     else delete html.dataset.tile;
 }
@@ -202,8 +203,8 @@ export function bootFrame(options: FrameBoot): void {
             case 'duowave:state':
                 setState(message.state);
                 applyTheme(message.state.theme);
-                applyBox(message.state.box);
-                if (message.state.locale) void setLanguage(message.state.locale, false);
+                applyBox(message.state);
+                void setWindowLanguage(message.state.locale, message.state.pack);
                 break;
             case 'duowave:answer':
                 answered(message.seq, message.ok, message.value, message.error);
@@ -216,6 +217,9 @@ export function bootFrame(options: FrameBoot): void {
                 break;
             case 'duowave:tasks-state':
                 setTasks(message.tasks);
+                break;
+            case 'duowave:word':
+                wordCame(message.word);
                 break;
         }
     });

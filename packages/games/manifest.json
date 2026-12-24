@@ -2,9 +2,9 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-1d5783476a25",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "title": "Игры",
-  "description": "Голосовые игры с моделью шлюза: викторина, города, загадки. Колонка слушает ходы без «Алиса», пока игрок не скажет «хватит». Встроенное приложение: если оно выключено, игры ведёт встроенный навык.",
+  "description": "Голосовые игры: викторина, города и загадки. Колонка слушает ходы без слова «Алиса», пока игрок не скажет «хватит». Если приложение выключить, игры проведёт сам хаб.",
   "api": "^2",
   "runs": [
     "pc",
@@ -37,7 +37,7 @@
   "locales": {
     "en": {
       "title": "Games",
-      "description": "Voice games with the gateway’s model: quiz, cities, riddles. The speaker listens to moves without “Alice” until the player says “stop”. A built-in app: when it is off, the built-in skill runs the games.",
+      "description": "Voice games: a quiz, cities and riddles. The speaker listens to your moves without “Alice” until you say “stop”. If you turn the app off, the hub runs the games itself.",
       "intents": {
         "start": [
           "let's play",
@@ -52,7 +52,7 @@
     },
     "de": {
       "title": "Spiele",
-      "description": "Sprachspiele mit dem Modell des Gateways: Quiz, Städte, Rätsel. Der Lautsprecher hört die Züge ohne „Alice“, bis der Spieler „stopp“ sagt. Eine eingebaute App: Ist sie aus, leitet der eingebaute Skill die Spiele.",
+      "description": "Sprachspiele: Quiz, Städte und Rätsel. Der Lautsprecher hört Ihre Züge ohne „Alice“, bis Sie „stopp“ sagen. Wenn Sie die App ausschalten, leitet der Hub die Spiele selbst.",
       "intents": {
         "start": [
           "lass uns spielen",
@@ -66,7 +66,7 @@
     },
     "es": {
       "title": "Juegos",
-      "description": "Juegos de voz con el modelo del gateway: preguntas, ciudades, adivinanzas. El altavoz escucha las jugadas sin «Alice» hasta que el jugador dice «basta». Una app integrada: si está apagada, los juegos los lleva la habilidad integrada.",
+      "description": "Juegos de voz: preguntas, ciudades y adivinanzas. El altavoz escucha tus jugadas sin «Alice» hasta que digas «basta». Si desactivas la app, el hub se encarga de los juegos.",
       "intents": {
         "start": [
           "vamos a jugar",
@@ -80,7 +80,7 @@
     },
     "fr": {
       "title": "Jeux",
-      "description": "Jeux vocaux avec le modèle de la passerelle : quiz, villes, devinettes. L’enceinte écoute les coups sans « Alice » jusqu’à ce que le joueur dise « stop ». Une app intégrée : éteinte, c’est la compétence intégrée qui anime les jeux.",
+      "description": "Jeux à la voix : un quiz, les villes et des devinettes. L’enceinte écoute vos coups sans « Alice » jusqu’à ce que vous disiez « stop ». Si vous désactivez l’application, le hub anime les jeux lui-même.",
       "intents": {
         "start": [
           "on joue",
@@ -94,7 +94,7 @@
     },
     "pt": {
       "title": "Jogos",
-      "description": "Jogos de voz com o modelo do gateway: quiz, cidades, adivinhas. A coluna ouve as jogadas sem «Alice» até o jogador dizer «chega». Um app integrado: quando está desligado, a habilidade integrada conduz os jogos.",
+      "description": "Jogos de voz: quiz, cidades e adivinhas. O alto-falante ouve as suas jogadas sem “Alice” até você dizer “chega”. Se você desligar o app, o próprio hub conduz os jogos.",
       "intents": {
         "start": [
           "vamos jogar",
@@ -108,7 +108,7 @@
     },
     "uk": {
       "title": "Ігри",
-      "description": "Голосові ігри з моделлю шлюзу: вікторина, міста, загадки. Колонка слухає ходи без «Аліса», доки гравець не скаже «досить». Вбудований застосунок: якщо його вимкнено, ігри веде вбудована навичка.",
+      "description": "Голосові ігри: вікторина, міста й загадки. Колонка слухає ваші ходи без слова «Аліса», доки ви не скажете «досить». Якщо вимкнути додаток, ігри проведе сам хаб.",
       "intents": {
         "start": [
           "давай пограємо",
@@ -122,7 +122,7 @@
     },
     "tr": {
       "title": "Oyunlar",
-      "description": "Ağ geçidinin modeliyle sesli oyunlar: bilgi yarışması, şehirler, bilmeceler. Hoparlör, oyuncu “dur” diyene kadar hamleleri “Alice” olmadan dinler. Yerleşik bir uygulama: kapalıyken oyunları yerleşik beceri yönetir.",
+      "description": "Sesli oyunlar: bilgi yarışması, şehirler ve bilmeceler. Siz “dur” diyene kadar hoparlör hamlelerinizi “Alice” demenize gerek kalmadan dinler. Uygulamayı kapatırsanız oyunları Hub kendisi yönetir.",
       "intents": {
         "start": [
           "hadi oynayalım",
@@ -136,7 +136,7 @@
     },
     "bn": {
       "title": "খেলা",
-      "description": "গেটওয়ের মডেলের সঙ্গে কণ্ঠের খেলা: কুইজ, শহর, ধাঁধা। খেলোয়াড় “থামো” না বলা পর্যন্ত স্পিকার “Alice” ছাড়াই চাল শোনে। এটি বিল্ট-ইন অ্যাপ: বন্ধ থাকলে খেলা চালায় বিল্ট-ইন স্কিল।",
+      "description": "ভয়েসে খেলা: কুইজ, শহর আর ধাঁধা। আপনি “থামো” না বলা পর্যন্ত স্পিকার “Alice” ছাড়াই আপনার চাল শোনে। অ্যাপটি বন্ধ করলে হাব নিজেই খেলা চালায়।",
       "intents": {
         "start": [
           "চলো খেলি",
@@ -149,7 +149,7 @@
     },
     "hi": {
       "title": "खेल",
-      "description": "गेटवे के मॉडल के साथ आवाज़ वाले खेल: क्विज़, शहर, पहेलियाँ। जब तक खिलाड़ी “बस” न कहे, स्पीकर बिना “Alice” के चालें सुनता है। यह बिल्ट-इन ऐप है: बंद होने पर खेल बिल्ट-इन स्किल चलाती है।",
+      "description": "आवाज़ वाले खेल: क्विज़, शहर और पहेलियाँ। जब तक आप “बस” न कहें, स्पीकर बिना “Alice” के आपकी चालें सुनता है। अगर आप ऐप बंद कर दें, तो खेल हब खुद चलाता है।",
       "intents": {
         "start": [
           "चलो खेलते हैं",
@@ -163,7 +163,7 @@
     },
     "id": {
       "title": "Permainan",
-      "description": "Permainan suara dengan model gateway: kuis, kota, teka-teki. Speaker mendengar langkah tanpa “Alice” sampai pemain bilang “berhenti”. Aplikasi bawaan: saat dimatikan, permainan dipandu keterampilan bawaan.",
+      "description": "Permainan suara: kuis, kota, dan teka-teki. Speaker mendengarkan giliran Anda tanpa “Alice” sampai Anda bilang “berhenti”. Jika Anda mematikan aplikasi ini, hub sendiri yang memandu permainannya.",
       "intents": {
         "start": [
           "ayo main",
@@ -177,7 +177,7 @@
     },
     "tl": {
       "title": "Mga laro",
-      "description": "Mga larong boses kasama ang model ng gateway: quiz, mga lungsod, mga bugtong. Nakikinig ang speaker sa mga tira nang walang “Alice” hanggang sabihin ng manlalaro ang “tama na”. Built-in na app: kapag naka-off, ang built-in na skill ang nagpapatakbo ng mga laro.",
+      "description": "Mga larong nilalaro gamit ang boses: quiz, mga lungsod at mga bugtong. Nakikinig ang Speaker sa mga tira mo nang walang “Alice” hanggang sabihin mo ang “tama na”. Kapag in-off mo ang App, ang Hub mismo ang magpapatakbo ng mga laro.",
       "intents": {
         "start": [
           "maglaro tayo",
@@ -190,7 +190,7 @@
     },
     "ur": {
       "title": "کھیل",
-      "description": "گیٹ وے کے ماڈل کے ساتھ آواز کے کھیل: کوئز، شہر، پہیلیاں۔ جب تک کھلاڑی “بس” نہ کہے، اسپیکر “Alice” کے بغیر چالیں سنتا ہے۔ یہ بلٹ اِن ایپ ہے: بند ہو تو کھیل بلٹ اِن اسکل چلاتی ہے۔",
+      "description": "آواز کے کھیل: کوئز، شہر اور پہیلیاں۔ جب تک آپ ”بس“ نہ کہیں، اسپیکر ”Alice“ کے بغیر آپ کی چالیں سنتا ہے۔ اگر آپ ایپ بند کر دیں تو کھیل ہب خود چلاتا ہے۔",
       "intents": {
         "start": [
           "چلو کھیلتے ہیں",
@@ -204,7 +204,7 @@
     },
     "vi": {
       "title": "Trò chơi",
-      "description": "Trò chơi bằng giọng nói với mô hình của gateway: đố vui, nối tên thành phố, câu đố. Loa nghe lượt chơi không cần “Alice” cho đến khi người chơi nói “dừng”. Ứng dụng có sẵn: khi tắt, kỹ năng có sẵn sẽ dẫn trò chơi.",
+      "description": "Trò chơi bằng giọng nói: đố vui, nối tên thành phố và câu đố. Loa nghe các lượt chơi của bạn mà không cần “Alice” cho đến khi bạn nói “dừng”. Nếu bạn tắt ứng dụng, Hub sẽ tự dẫn trò chơi.",
       "intents": {
         "start": [
           "chơi trò chơi nhé",

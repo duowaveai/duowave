@@ -48,6 +48,45 @@ pub fn preview(source: &Path, side: u32, kept: &Path) -> Result<Vec<u8>, String>
     Ok(bytes)
 }
 
+/// A picture for a phone's card (docs/plans/phone-cards/README.md): as `preview`, but a see-through one stays so, as a
+/// PNG: a site's mark or a cut-out photo lies on a card of any colour there. Its bytes and their type.
+pub fn clear(source: &Path, side: u32, kept: &Path) -> Result<(Vec<u8>, &'static str), String> {
+    let side = side.clamp(64, SIDE_MOST);
+    let meta = std::fs::metadata(source).map_err(|error| error.to_string())?;
+    if meta.len() > SOURCE_MOST {
+        return Err(crate::tr!(plugins::picture_is_larger_than, max = SOURCE_MOST / 1024 / 1024));
+    }
+    if !see_through(source) {
+        return preview(source, side, kept).map(|bytes| (bytes, "image/jpeg"));
+    }
+    let modified = meta.modified().ok().and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok());
+    let key = format!("clear|{}|{}|{:?}|{side}", source.display(), meta.len(), modified);
+    let file = kept.join(format!("{}.png", hex::encode(&Sha256::digest(key.as_bytes())[..16])));
+    if let Ok(bytes) = std::fs::read(&file) {
+        return Ok((bytes, "image/png"));
+    }
+    let picture = opened(source)?;
+    // A mark smaller than asked stays as it is: the phone scales it better than a second copy would.
+    let small = if picture.width().max(picture.height()) > side { picture.thumbnail(side, side) } else { picture };
+    let mut out = Cursor::new(Vec::new());
+    small.write_to(&mut out, image::ImageFormat::Png).map_err(|error| error.to_string())?;
+    let bytes = out.into_inner();
+    if std::fs::create_dir_all(kept).is_ok() && std::fs::write(&file, &bytes).is_ok() {
+        trim(kept);
+    }
+    Ok((bytes, "image/png"))
+}
+
+/// Whether the picture's kind keeps see-through points here, by its head alone.
+fn see_through(source: &Path) -> bool {
+    use image::ImageDecoder;
+    let decoder = image::ImageReader::open(source)
+        .ok()
+        .and_then(|reader| reader.with_guessed_format().ok())
+        .and_then(|reader| reader.into_decoder().ok());
+    decoder.is_some_and(|decoder| decoder.color_type().has_alpha())
+}
+
 /// The documents a Mac shows small by its own Quick Look (`qlmanage`): «Результаты» of the board
 /// (docs/plans/projects-board.md, §8). Elsewhere the panel shows the kind's mark.
 pub fn document(name: &str) -> bool {
@@ -116,6 +155,11 @@ pub fn for_model(source: &Path) -> Result<Vec<u8>, String> {
 }
 
 fn made_small(source: &Path, side: u32) -> Result<Vec<u8>, String> {
+    jpeg(&on_white(&opened(source)?.thumbnail(side, side)))
+}
+
+/// The picture of a file, turned as its camera says.
+fn opened(source: &Path) -> Result<image::DynamicImage, String> {
     use image::ImageDecoder;
     let reader = image::ImageReader::open(source)
         .map_err(|error| error.to_string())?
@@ -126,12 +170,68 @@ fn made_small(source: &Path, side: u32) -> Result<Vec<u8>, String> {
     let mut picture =
         image::DynamicImage::from_decoder(decoder).map_err(|_| crate::tr!(plugins::this_picture_cannot))?;
     picture.apply_orientation(orientation);
-    let small = picture.thumbnail(side, side).to_rgb8();
+    Ok(picture)
+}
+
+fn jpeg(picture: &image::RgbImage) -> Result<Vec<u8>, String> {
     let mut out = Cursor::new(Vec::new());
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 82)
-        .encode_image(&small)
+        .encode_image(picture)
         .map_err(|error| error.to_string())?;
     Ok(out.into_inner())
+}
+
+/// What a window's web view gave of itself.
+pub enum Taken {
+    /// A PNG or a JPEG.
+    File(Vec<u8>),
+    /// Four bytes a pixel: red, green, blue, how solid it is.
+    Pixels { width: u32, height: u32, rgba: Vec<u8> },
+}
+
+/// Colours of one picture closer than this are one colour.
+const ONE_COLOUR: u8 = 8;
+
+/// A JPEG of a window `wide` CSS px wide, `tall` of them from its top, two pixels to one at most. A window that shows
+/// nothing, all of it one colour, is no picture.
+pub fn of_window(taken: Taken, wide: u32, tall: u32) -> Result<Vec<u8>, String> {
+    let picture = match taken {
+        Taken::File(bytes) => image::load_from_memory(&bytes).map_err(|error| error.to_string())?,
+        Taken::Pixels { width, height, rgba } => {
+            let pixels = image::RgbaImage::from_raw(width, height, rgba);
+            pixels.ok_or("not as many pixels as it says")?.into()
+        }
+    };
+    if picture.width() == 0 || picture.height() == 0 {
+        return Err("the window has no size".into());
+    }
+    let rows = (u64::from(tall) * u64::from(picture.width())).div_ceil(u64::from(wide.max(1)));
+    let picture = picture.crop_imm(0, 0, picture.width(), (rows as u32).clamp(1, picture.height()));
+    let picture = if picture.width() > wide * 2 { picture.thumbnail(wide * 2, u32::MAX) } else { picture };
+    let picture = on_white(&picture);
+    let (mut low, mut high) = ([u8::MAX; 3], [0; 3]);
+    for pixel in picture.pixels() {
+        for (at, of) in pixel.0.into_iter().enumerate() {
+            (low[at], high[at]) = (low[at].min(of), high[at].max(of));
+        }
+    }
+    if low.iter().zip(high).all(|(low, high)| high - low < ONE_COLOUR) {
+        return Err("the window shows nothing".into());
+    }
+    jpeg(&picture)
+}
+
+/// A JPEG has nothing see-through: such places stand on white, as on a page.
+fn on_white(picture: &image::DynamicImage) -> image::RgbImage {
+    if !picture.color().has_alpha() {
+        return picture.to_rgb8();
+    }
+    let picture = picture.to_rgba8();
+    image::RgbImage::from_fn(picture.width(), picture.height(), |x, y| {
+        let [red, green, blue, alpha] = picture.get_pixel(x, y).0;
+        let alpha = u16::from(alpha);
+        image::Rgb([red, green, blue].map(|of| ((u16::from(of) * alpha + 255 * (255 - alpha)) / 255) as u8))
+    })
 }
 
 /// HEIC by the Mac's own `sips`; elsewhere it is not shown.
@@ -202,5 +302,54 @@ mod tests {
         std::fs::write(dir.path().join("битое.jpg"), "not a picture").unwrap();
         assert!(preview(&dir.path().join("битое.jpg"), 400, &kept).is_err());
         assert!(picture("IMG_0001.HEIC") && !picture("doc.pdf"));
+    }
+
+    #[test]
+    fn a_window_is_taken_from_its_top_at_two_pixels_to_one() {
+        // Three pixels to one: a line of words at the top, the rest white.
+        let drawn = image::RgbaImage::from_fn(1170, 1560, |_, y| {
+            image::Rgba(if y < 90 { [20, 20, 20, 255] } else { [255, 255, 255, 255] })
+        });
+        let taken = |picture: &image::RgbaImage| Taken::Pixels {
+            width: picture.width(),
+            height: picture.height(),
+            rgba: picture.as_raw().clone(),
+        };
+        let size = |bytes: &[u8]| image::load_from_memory(bytes).map(|of| (of.width(), of.height())).unwrap();
+        assert_eq!(size(&of_window(taken(&drawn), 390, 520).unwrap()), (780, 1040));
+        assert_eq!(size(&of_window(taken(&drawn), 390, 240).unwrap()), (780, 480), "cut from below");
+        let mut png = Cursor::new(Vec::new());
+        image::imageops::thumbnail(&drawn, 390, 520).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        assert_eq!(size(&of_window(Taken::File(png.into_inner()), 390, 900).unwrap()), (390, 520), "never made bigger");
+        let empty = image::RgbaImage::from_pixel(780, 1040, image::Rgba([250, 250, 250, 255]));
+        assert!(of_window(taken(&empty), 390, 520).is_err(), "nothing in it");
+        assert!(of_window(Taken::File(b"no".to_vec()), 390, 520).is_err());
+    }
+
+    #[test]
+    fn what_is_see_through_stands_on_white() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("знак.png");
+        image::RgbaImage::from_pixel(64, 64, image::Rgba([0, 0, 0, 0])).save(&source).unwrap();
+        let bytes = preview(&source, 64, &dir.path().join("kept")).unwrap();
+        let small = image::load_from_memory(&bytes).unwrap().to_rgb8();
+        assert!(small.pixels().all(|pixel| pixel.0.iter().all(|of| *of > 250)));
+        let half = image::DynamicImage::from(image::RgbaImage::from_pixel(1, 1, image::Rgba([0, 0, 0, 128])));
+        assert_eq!(on_white(&half).get_pixel(0, 0).0, [127, 127, 127]);
+    }
+
+    #[test]
+    fn a_phones_card_keeps_what_is_see_through() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mark, photo, kept) = (dir.path().join("знак.png"), dir.path().join("фото.png"), dir.path().join("kept"));
+        image::RgbaImage::from_pixel(200, 100, image::Rgba([9, 9, 9, 0])).save(&mark).unwrap();
+        image::RgbImage::from_pixel(200, 100, image::Rgb([9, 9, 9])).save(&photo).unwrap();
+        let (bytes, mime) = clear(&mark, 100, &kept).unwrap();
+        let small = image::load_from_memory(&bytes).unwrap().to_rgba8();
+        assert_eq!((mime, small.dimensions(), small.get_pixel(0, 0).0[3]), ("image/png", (100, 50), 0));
+        // A small one is not blown up; one with nothing see-through is a JPEG, as anywhere.
+        let (bytes, _) = clear(&mark, 512, &kept).unwrap();
+        assert_eq!(image::load_from_memory(&bytes).unwrap().width(), 200);
+        assert_eq!(clear(&photo, 100, &kept).unwrap().1, "image/jpeg");
     }
 }

@@ -29,6 +29,8 @@ const tr: PartialTranslation<typeof ru> = {
     errorCode: (status: number) => `Hata ${status}`,
     gatewayUnavailable: "Hub'a ulaşılamıyor — lütfen yeniden deneyin.",
     notFromGateway: 'Dosya Hubdan gelmiyor',
+    fileReady: 'Dosya hazır. Tekrar dokunun.',
+    appSavesNothing: 'Dosya kaydetmek için telefonunuzdaki DuoWave uygulamasını güncelleyin.',
     stationAnswersAgain: 'Hoparlör yeniden yanıt veriyor — lütfen yeniden deneyin.',
     more: 'Daha fazla',
     show: 'Göster',

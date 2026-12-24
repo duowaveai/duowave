@@ -11,6 +11,10 @@
 //!   one line (`system`). A line may carry a card (JSON): `{kind: work, work, state}` — a work's card, drawn from the
 //!   work as it is now. While the memory is paused the words are not kept: the line keeps its card only.
 //! - A request of the journal writes its words once: the pair (request, who) is unique.
+//! - A line may belong to a task (`task`, migration 0035; docs/plans/task-threads.md, section 2): the task's talk is
+//!   lines of this same table, so its question or its end is one line, seen in the chat and in the task. A line said
+//!   inside the task has `side`: the task shows it, the chat's column does not. Whatever reads the chat's column here
+//!   leaves such lines out (`COLUMN`).
 //! - A line with words is in the home's search (search_sources.rs): written, moved, emptied, folded and deleted there
 //!   in the same transaction as here.
 
@@ -176,6 +180,15 @@ pub struct Message {
     /// old line, or a work's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub meta: Option<Value>,
+    /// The task it belongs to (migration 0035); none — a line of the chat alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    /// Said inside the task: the chat's column does not show it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub side: bool,
+    /// What it points at: `{result, version, place?}`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub about: Option<Value>,
 }
 
 /// A line to keep.
@@ -192,11 +205,17 @@ pub struct NewMessage {
     pub request: Option<String>,
     pub episode_id: Option<String>,
     pub meta: Option<Value>,
+    pub task: Option<String>,
+    pub side: bool,
+    pub about: Option<Value>,
 }
 
 const THREAD_COLUMNS: &str =
     "id, kind, owner, title, folder, archived, created_at, updated_at, sub, leader, rules, paused_at, work_folder, made_by";
-const MESSAGE_COLUMNS: &str = "id, thread_id, at, who, text, card, channel, device, said_by, request, episode_id, meta";
+const MESSAGE_COLUMNS: &str =
+    "id, thread_id, at, who, text, card, channel, device, said_by, request, episode_id, meta, task, side, about";
+/// The lines a chat's column shows: those said inside a task are the task's alone.
+const COLUMN: &str = "side = 0";
 
 fn number(row: &Row, index: usize) -> rusqlite::Result<u64> {
     row.get::<_, i64>(index).map(|value| value.max(0) as u64)
@@ -236,6 +255,9 @@ fn message_of(row: &Row) -> rusqlite::Result<Message> {
         request: row.get(9)?,
         episode_id: row.get(10)?,
         meta: row.get::<_, Option<String>>(11)?.and_then(|meta| serde_json::from_str(&meta).ok()),
+        task: row.get(12)?,
+        side: row.get(13)?,
+        about: row.get::<_, Option<String>>(14)?.and_then(|about| serde_json::from_str(&about).ok()),
     })
 }
 
@@ -469,11 +491,12 @@ pub fn append(db: &Db, line: NewMessage) -> rusqlite::Result<Option<Message>> {
     let who = line.who.unwrap_or(Who::Character);
     let card = line.card.as_ref().map(|card| card.to_string());
     let meta = line.meta.as_ref().filter(|meta| !meta.is_null()).map(|meta| meta.to_string());
+    let about = line.about.as_ref().filter(|about| !about.is_null()).map(|about| about.to_string());
     db.transaction(|t| {
         let added = t.execute(
             "INSERT INTO talk_messages
-                 (thread_id, at, who, text, card, channel, device, said_by, request, episode_id, meta)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                 (thread_id, at, who, text, card, channel, device, said_by, request, episode_id, meta, task, side, about)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
              ON CONFLICT DO NOTHING",
             params![
                 line.thread,
@@ -487,6 +510,9 @@ pub fn append(db: &Db, line: NewMessage) -> rusqlite::Result<Option<Message>> {
                 line.request,
                 line.episode_id,
                 meta,
+                line.task,
+                line.side,
+                about,
             ],
         )?;
         if added == 0 {
@@ -511,7 +537,7 @@ pub fn messages(db: &Db, threads: &[String], before: Option<i64>, limit: usize) 
     db.with(|c| {
         let mut statement = c.prepare(&format!(
             "SELECT {MESSAGE_COLUMNS} FROM talk_messages
-             WHERE thread_id IN ({marks}) AND (?1 IS NULL OR id < ?1)
+             WHERE thread_id IN ({marks}) AND {COLUMN} AND (?1 IS NULL OR id < ?1)
              ORDER BY at DESC, id DESC LIMIT ?2"
         ))?;
         let mut values: Vec<rusqlite::types::Value> =
@@ -525,8 +551,8 @@ pub fn messages(db: &Db, threads: &[String], before: Option<i64>, limit: usize) 
     })
 }
 
-/// The lines of one work in the threads (docs/plans/projects-board.md, §12, `?work=`): those whose card names it, the
-/// newest `limit`, before `before`.
+/// The chat's lines of one work in the threads (docs/plans/projects-board.md, §12, `?work=`): those whose card names
+/// it, the newest `limit`, before `before`.
 pub fn messages_of_work(
     db: &Db,
     threads: &[String],
@@ -541,7 +567,7 @@ pub fn messages_of_work(
     db.with(|c| {
         let mut statement = c.prepare(&format!(
             "SELECT {MESSAGE_COLUMNS} FROM talk_messages
-             WHERE thread_id IN ({marks}) AND (?1 IS NULL OR id < ?1)
+             WHERE thread_id IN ({marks}) AND {COLUMN} AND (?1 IS NULL OR id < ?1)
                AND card IS NOT NULL AND json_valid(card) AND json_extract(card, '$.work') = ?3
              ORDER BY at DESC, id DESC LIMIT ?2"
         ))?;
@@ -557,12 +583,222 @@ pub fn messages_of_work(
     })
 }
 
-/// The last line of a thread.
+/// The lines of a task, those of the chat and those said inside it, in time order: the newest `limit` before the line
+/// `before` (docs/plans/task-threads.md, section 2).
+pub fn messages_of_task(db: &Db, task: &str, before: Option<i64>, limit: usize) -> rusqlite::Result<Vec<Message>> {
+    db.with(|c| {
+        let mut statement = c.prepare(&format!(
+            "SELECT {MESSAGE_COLUMNS} FROM talk_messages
+             WHERE task = ?1 AND (?2 IS NULL OR (at, id) < (SELECT at, id FROM talk_messages WHERE id = ?2))
+             ORDER BY at DESC, id DESC LIMIT ?3"
+        ))?;
+        let rows = statement.query_map(params![task, before, limit as i64], message_of)?;
+        let mut found: Vec<Message> = rows.collect::<rusqlite::Result<_>>()?;
+        found.reverse();
+        Ok(found)
+    })
+}
+
+/// The person's last words inside each task of these chats since `since`, the newest first, `limit` tasks at most.
+pub fn said_inside(db: &Db, threads: &[String], since: u64, limit: usize) -> rusqlite::Result<Vec<Message>> {
+    if threads.is_empty() {
+        return Ok(Vec::new());
+    }
+    db.with(|c| {
+        let mut statement = c.prepare(&format!(
+            "SELECT {MESSAGE_COLUMNS} FROM talk_messages
+             WHERE id IN (
+                 SELECT MAX(id) FROM talk_messages
+                 WHERE side = 1 AND task IS NOT NULL AND who = 'person' AND text != '' AND at >= ?1
+                   AND thread_id IN ({})
+                 GROUP BY task
+             )
+             ORDER BY at DESC, id DESC LIMIT ?2",
+            marks(3, threads.len())
+        ))?;
+        let mut values: Vec<rusqlite::types::Value> = vec![(since as i64).into(), (limit as i64).into()];
+        values.extend(threads.iter().map(|thread| thread.clone().into()));
+        let rows = statement.query_map(rusqlite::params_from_iter(values), message_of)?;
+        rows.collect()
+    })
+}
+
+/// How many lines with words the talk of each of these tasks has: the task's row in the chat says it.
+pub fn sizes_of_tasks(db: &Db, tasks: &[String]) -> rusqlite::Result<std::collections::HashMap<String, u64>> {
+    if tasks.is_empty() {
+        return Ok(Default::default());
+    }
+    db.with(|c| {
+        let mut statement = c.prepare(&format!(
+            "SELECT task, COUNT(*) FROM talk_messages WHERE task IN ({}) AND text != '' GROUP BY task",
+            marks(1, tasks.len())
+        ))?;
+        let rows = statement.query_map(rusqlite::params_from_iter(tasks.iter()), |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?.max(0) as u64))
+        })?;
+        rows.collect()
+    })
+}
+
+/// The chat's line that holds a task's row: the last one that says a run of it began. None: the chat has no such line
+/// (the task began by itself, or the chat folded that day).
+pub fn row_line(db: &Db, task: &str) -> rusqlite::Result<Option<i64>> {
+    db.with(|c| {
+        c.query_row(
+            "SELECT MAX(id) FROM talk_messages
+             WHERE task = ?1 AND side = 0 AND json_extract(card, '$.kind') = 'work'
+               AND json_extract(card, '$.state') IN ('queued', 'working', 'paused')
+               AND json_extract(card, '$.asks') IS NULL",
+            [task],
+            |row| row.get(0),
+        )
+    })
+}
+
+/// The lines of a request are a task's: the phrase that began the task, words said to it in the chat.
+pub fn give_to_task(db: &Db, request: &str, task: &str) -> rusqlite::Result<usize> {
+    db.with(|c| c.execute("UPDATE talk_messages SET task = ?2 WHERE request = ?1 AND task IS NULL", [request, task]))
+}
+
+/// One line is a task's: a phrase no request carried.
+pub fn give_line_to_task(db: &Db, line: i64, task: &str) -> rusqlite::Result<usize> {
+    db.with(|c| c.execute("UPDATE talk_messages SET task = ?2 WHERE id = ?1 AND task IS NULL", params![line, task]))
+}
+
+/// A task goes on in another chat: its lines go along.
+pub fn move_task(db: &Db, task: &str, thread: &str) -> rusqlite::Result<usize> {
+    db.transaction(|t| {
+        let moved = t.execute("UPDATE talk_messages SET thread_id = ?2 WHERE task = ?1", [task, thread])?;
+        super::search_sources::index_thread(t, thread);
+        Ok(moved)
+    })
+}
+
+/// In a mark of who saw a thing: everyone. It was there before the marks were kept, so it is no news for anyone.
+pub const EVERYONE: &str = "*";
+
+/// This person looked at a task: its end until now is no news for them.
+pub fn see_task(db: &Db, task: &str, who: &str, at: u64) -> rusqlite::Result<usize> {
+    db.with(|c| {
+        c.execute(
+            "INSERT INTO talk_task_seen (task, who, at) VALUES (?1, ?2, ?3)
+             ON CONFLICT (task, who) DO UPDATE SET at = MAX(at, excluded.at)",
+            params![task, who, at as i64],
+        )
+    })
+}
+
+/// When this person looked at a task last, ms since the epoch. 0: never.
+pub fn task_seen_at(db: &Db, task: &str, who: &str) -> rusqlite::Result<u64> {
+    db.with(|c| {
+        c.query_row(
+            "SELECT COALESCE(MAX(at), 0) FROM talk_task_seen WHERE task = ?1 AND who IN (?2, ?3)",
+            [task, who, EVERYONE],
+            |row| number(row, 0),
+        )
+    })
+}
+
+/// This person said of a task's results that they are fine: what its runs made until now waits for nobody.
+pub fn check_task(db: &Db, task: &str, who: &str, at: u64) -> rusqlite::Result<usize> {
+    db.with(|c| {
+        c.execute(
+            "INSERT INTO talk_task_checks (task, who, at) VALUES (?1, ?2, ?3)
+             ON CONFLICT (task) DO UPDATE SET who = excluded.who, at = excluded.at",
+            params![task, who, at as i64],
+        )
+    })
+}
+
+/// It was said too early: the task's results wait again.
+pub fn uncheck_task(db: &Db, task: &str) -> rusqlite::Result<usize> {
+    db.with(|c| c.execute("DELETE FROM talk_task_checks WHERE task = ?1", [task]))
+}
+
+/// Who said that a task's results are fine (`EVERYONE`: nobody was asked), and when. None: nobody yet.
+pub fn task_checked(db: &Db, task: &str) -> rusqlite::Result<Option<(String, u64)>> {
+    db.with(|c| {
+        c.query_row("SELECT who, at FROM talk_task_checks WHERE task = ?1", [task], |row| {
+            Ok((row.get(0)?, number(row, 1)?))
+        })
+        .optional()
+    })
+}
+
+/// A task's own folder in the home folder's `Agent`: the one it has, else `name` from now on.
+pub fn folder_of_task(db: &Db, task: &str, name: &str) -> rusqlite::Result<String> {
+    db.with(|c| {
+        c.execute("INSERT OR IGNORE INTO talk_task_folders (task, folder) VALUES (?1, ?2)", [task, name])?;
+        c.query_row("SELECT folder FROM talk_task_folders WHERE task = ?1", [task], |row| row.get(0))
+    })
+}
+
+/// The folder of a task's own and where its files go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskFolder {
+    pub task: String,
+    pub folder: String,
+    /// The project the task became.
+    pub project: Option<String>,
+    /// When its files went there; none with a project: they still wait.
+    pub moved_at: Option<u64>,
+}
+
+const TASK_FOLDER: &str = "SELECT task, folder, project, moved_at FROM talk_task_folders";
+
+fn task_folder_of(row: &rusqlite::Row) -> rusqlite::Result<TaskFolder> {
+    Ok(TaskFolder {
+        task: row.get(0)?,
+        folder: row.get(1)?,
+        project: row.get(2)?,
+        moved_at: row.get::<_, Option<i64>>(3)?.map(|at| at.max(0) as u64),
+    })
+}
+
+/// What is known of a task's own folder; none: it was never told of one.
+pub fn task_folder(db: &Db, task: &str) -> rusqlite::Result<Option<TaskFolder>> {
+    db.with(|c| c.query_row(&format!("{TASK_FOLDER} WHERE task = ?1"), [task], task_folder_of).optional())
+}
+
+/// Every task's own folder.
+pub fn task_folders(db: &Db) -> rusqlite::Result<Vec<TaskFolder>> {
+    db.with(|c| c.prepare(TASK_FOLDER)?.query_map([], task_folder_of)?.collect())
+}
+
+/// The task became this project: its files are to go there. None: they stay where they are.
+pub fn files_go_to(db: &Db, task: &str, project: Option<&str>) -> rusqlite::Result<usize> {
+    let to = "UPDATE talk_task_folders SET project = ?2, moved_at = NULL WHERE task = ?1";
+    db.with(|c| c.execute(to, params![task, project]))
+}
+
+/// The marks and the folders' names of tasks whose works are gone: out with them. The folders stay, the files are the
+/// person's.
+pub fn prune_seen(c: &Connection) -> rusqlite::Result<usize> {
+    c.execute("DELETE FROM talk_task_folders WHERE task NOT IN (SELECT task FROM works WHERE task IS NOT NULL)", [])?;
+    c.execute("DELETE FROM talk_task_checks WHERE task NOT IN (SELECT task FROM works WHERE task IS NOT NULL)", [])?;
+    c.execute("DELETE FROM talk_task_seen WHERE task NOT IN (SELECT task FROM works WHERE task IS NOT NULL)", [])
+}
+
+/// A task is deleted: the lines said inside it go, those of the chat stay the chat's.
+pub fn forget_task(db: &Db, task: &str) -> rusqlite::Result<usize> {
+    db.transaction(|t| {
+        let gone = t.execute("DELETE FROM talk_messages WHERE task = ?1 AND side = 1", [task])?;
+        t.execute("UPDATE talk_messages SET task = NULL WHERE task = ?1", [task])?;
+        t.execute("DELETE FROM talk_task_seen WHERE task = ?1", [task])?;
+        t.execute("DELETE FROM talk_task_checks WHERE task = ?1", [task])?;
+        t.execute("DELETE FROM talk_task_folders WHERE task = ?1", [task])?;
+        super::search_sources::prune_lines(t);
+        Ok(gone)
+    })
+}
+
+/// The last words of a thread: a sheet, or a card alone, has none.
 pub fn last_line(db: &Db, thread: &str) -> rusqlite::Result<Option<Message>> {
     db.with(|c| {
         c.query_row(
             &format!(
-                "SELECT {MESSAGE_COLUMNS} FROM talk_messages WHERE thread_id = ?1 ORDER BY at DESC, id DESC LIMIT 1"
+                "SELECT {MESSAGE_COLUMNS} FROM talk_messages
+                 WHERE thread_id = ?1 AND {COLUMN} AND text <> '' ORDER BY at DESC, id DESC LIMIT 1"
             ),
             [thread],
             message_of,
@@ -616,7 +852,7 @@ pub fn own_lines(db: &Db, threads: &[String], since: u64, limit: usize) -> rusql
     db.with(|c| {
         let mut statement = c.prepare(&format!(
             "SELECT {MESSAGE_COLUMNS} FROM talk_messages
-             WHERE thread_id IN ({}) AND who = 'person' AND at >= ?1 AND text != ''
+             WHERE thread_id IN ({}) AND {COLUMN} AND who = 'person' AND at >= ?1 AND text != ''
              ORDER BY at DESC, id DESC LIMIT ?2",
             marks(3, threads.len())
         ))?;
@@ -636,7 +872,8 @@ pub fn newest_own(db: &Db, threads: &[String]) -> rusqlite::Result<i64> {
     db.with(|c| {
         c.query_row(
             &format!(
-                "SELECT COALESCE(MAX(id), 0) FROM talk_messages WHERE thread_id IN ({}) AND who = 'person'",
+                "SELECT COALESCE(MAX(id), 0) FROM talk_messages
+                 WHERE thread_id IN ({}) AND {COLUMN} AND who = 'person'",
                 marks(1, threads.len())
             ),
             rusqlite::params_from_iter(threads.iter()),
@@ -666,8 +903,8 @@ pub fn app_cards(
     })
 }
 
-/// The lines that carry a card of this work, in time order: the last one is drawn whole, the earlier ones fold. Only
-/// the work's own cards: a sheet of its question (`sheet`) is a line beside them.
+/// The lines that carry a card of this work, in the chat or inside its task, in time order: the last one is drawn whole,
+/// the earlier ones fold. Only the work's own cards: a sheet of its question (`sheet`) is a line beside them.
 pub fn work_lines(db: &Db, work: &str) -> rusqlite::Result<Vec<Message>> {
     db.with(|c| {
         let mut statement = c.prepare(&format!(
@@ -690,6 +927,17 @@ pub fn outbox_lines(db: &Db, item: &str) -> rusqlite::Result<Vec<Message>> {
         ))?;
         let rows = statement.query_map([item], message_of)?;
         rows.collect()
+    })
+}
+
+/// The person's phrase a request came of, if the chat kept it.
+pub fn asked_by(db: &Db, request: &str) -> rusqlite::Result<Option<Message>> {
+    db.with(|c| {
+        let mut statement = c.prepare(&format!(
+            "SELECT {MESSAGE_COLUMNS} FROM talk_messages WHERE request = ?1 AND who = 'person' ORDER BY id LIMIT 1"
+        ))?;
+        let asked = statement.query_map([request], message_of)?.next().transpose();
+        asked
     })
 }
 
@@ -781,7 +1029,8 @@ pub fn old_main_days(
     let lines: Vec<Message> = db.with(|c| {
         let mut statement = c.prepare(&format!(
             "SELECT {} FROM talk_messages m JOIN talk_threads t ON t.id = m.thread_id
-             WHERE t.kind = 'main' AND m.at < ?1 AND m.who != 'system' ORDER BY m.thread_id, m.at, m.id",
+             WHERE t.kind = 'main' AND m.{COLUMN} AND m.at < ?1 AND m.who != 'system'
+             ORDER BY m.thread_id, m.at, m.id",
             MESSAGE_COLUMNS.split(", ").map(|column| format!("m.{column}")).collect::<Vec<_>>().join(", ")
         ))?;
         let rows = statement.query_map([before as i64], message_of)?;
@@ -798,11 +1047,19 @@ pub fn old_main_days(
     Ok(days)
 }
 
-/// One day of a general chat folds: its lines go, one line of the day stays in their place.
+/// One day of a general chat folds: its lines go, one line of the day stays in their place. A task's lines leave the
+/// chat's column and stay in the task (docs/plans/task-threads.md, section 3).
 pub fn fold_day(db: &Db, thread: &str, ids: &[i64], line: NewMessage) -> rusqlite::Result<()> {
     db.transaction(|t| {
         for id in ids {
-            t.execute("DELETE FROM talk_messages WHERE id = ?1 AND thread_id = ?2", params![id, thread])?;
+            t.execute(
+                "UPDATE talk_messages SET side = 1 WHERE id = ?1 AND thread_id = ?2 AND task IS NOT NULL",
+                params![id, thread],
+            )?;
+            t.execute(
+                "DELETE FROM talk_messages WHERE id = ?1 AND thread_id = ?2 AND task IS NULL",
+                params![id, thread],
+            )?;
         }
         let card = line.card.as_ref().map(|card| card.to_string());
         t.execute(
@@ -851,6 +1108,61 @@ mod tests {
         assert!(!delete_project(&db, &mine.id).unwrap(), "a general chat is never deleted");
         assert!(delete_project(&db, &moving.id).unwrap());
         assert_eq!(thread(&db, &moving.id).unwrap(), None);
+    }
+
+    /// docs/plans/task-threads.md, sections 2 and 3: a task's lines are the chat's and those said inside it; whatever
+    /// reads the chat's column leaves the inside ones out, and a day that folds keeps a task's lines in the task.
+    #[test]
+    fn a_tasks_lines_are_the_chats_and_its_own_and_the_column_shows_only_the_chats() {
+        let db = Db::memory();
+        let mine = main_of(&db, "u-1", 10).unwrap().id;
+        let task = |line: NewMessage, side: bool| NewMessage { task: Some("7".into()), side, ..line };
+        let card = json!({ "kind": "work", "work": "7" });
+        let began =
+            NewMessage { request: Some("r-1".into()), ..line(&mine, 100, Who::Person, "Сделай меню") };
+        append(&db, task(began, false)).unwrap();
+        let end =
+            NewMessage { card: Some(card.clone()), ..line(&mine, 200, Who::Character, "Готово: меню.") };
+        append(&db, task(end, false)).unwrap();
+        append(&db, line(&mine, 250, Who::Person, "Который час?")).unwrap();
+        append(&db, task(line(&mine, 300, Who::Person, "Крупнее цены"), true)).unwrap();
+        let end = NewMessage {
+            card: Some(card), ..line(&mine, 400, Who::Character, "Готово: цены крупнее.")
+        };
+        let last = append(&db, task(end, true)).unwrap().unwrap();
+        let texts = |lines: Vec<Message>| lines.into_iter().map(|line| line.text).collect::<Vec<_>>();
+        let here = std::slice::from_ref(&mine);
+
+        let column = ["Сделай меню", "Готово: меню.", "Который час?"];
+        assert_eq!(texts(messages(&db, here, None, 50).unwrap()), column);
+        assert_eq!(last_line(&db, &mine).unwrap().unwrap().text, "Который час?");
+        assert_eq!(texts(messages_of_work(&db, here, "7", None, 50).unwrap()), ["Готово: меню."]);
+        assert_eq!(texts(work_lines(&db, "7").unwrap()), ["Готово: меню.", "Готово: цены крупнее."]);
+        assert_eq!(own_lines(&db, here, 0, 50).unwrap().len(), 2);
+        let talk = ["Сделай меню", "Готово: меню.", "Крупнее цены", "Готово: цены крупнее."];
+        assert_eq!(texts(messages_of_task(&db, "7", None, 50).unwrap()), talk);
+        assert_eq!(texts(messages_of_task(&db, "7", Some(last.id), 2).unwrap()), talk[1..3], "older ones by pages");
+        assert_eq!(texts(said_inside(&db, here, 0, 3).unwrap()), ["Крупнее цены"]);
+        assert!(said_inside(&db, here, 301, 3).unwrap().is_empty());
+        assert_eq!(sizes_of_tasks(&db, &["7".into()]).unwrap()["7"], 4);
+
+        let days = old_main_days(&db, 1_000, |_| "1970-01-01".into()).unwrap();
+        let (thread, _, lines) = &days[0];
+        assert_eq!(lines.len(), 3, "the inside lines are no part of the chat's day");
+        let ids: Vec<i64> = lines.iter().map(|line| line.id).collect();
+        fold_day(&db, thread, &ids, line(&mine, 100, Who::System, "Меню и время.")).unwrap();
+        assert_eq!(texts(messages(&db, here, None, 50).unwrap()), ["Меню и время."]);
+        assert_eq!(texts(messages_of_task(&db, "7", None, 50).unwrap()), talk, "the task keeps its beginning");
+
+        // The task goes to a project with its talk; deleted, it leaves nothing of its own.
+        let cafe = create_project(&db, "u-1", "Кофейня", None, 30).unwrap().id;
+        assert_eq!(move_task(&db, "7", &cafe).unwrap(), 4);
+        assert!(messages_of_task(&db, "7", None, 50).unwrap().iter().all(|line| line.thread == cafe));
+        assert_eq!(folder_of_task(&db, "7", "plan_w7").unwrap(), "plan_w7");
+        assert_eq!(folder_of_task(&db, "7", "another_name_w7").unwrap(), "plan_w7", "a renamed task keeps its folder");
+        assert_eq!(forget_task(&db, "7").unwrap(), 4);
+        assert_eq!(folder_of_task(&db, "7", "anew_w7").unwrap(), "anew_w7", "a deleted task's name goes");
+        assert!(messages_of_task(&db, "7", None, 50).unwrap().is_empty());
     }
 
     /// A work asked for in a project's chat is a work thing; one of the general chat, of a station or of nothing known

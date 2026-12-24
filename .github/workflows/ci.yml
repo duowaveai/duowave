@@ -174,6 +174,9 @@ jobs:
       # MIDI keyboards (src/midi): midir needs ALSA's headers on Linux (installed above).
       - name: Lints, with MIDI
         run: cargo clippy --workspace --all-targets --features midi -- -D warnings
+      # The built-in agent's Linux machine (libkrun): in the app for Linux and the Linux archives.
+      - name: Lints, with the agent's machine
+        run: cargo clippy -p duowave -p duowave-pc --all-targets --features duowave/agent-machine -- -D warnings
       # The gateway and the floors below it, crates of their own (crates/, docs/plans/modular-gateway.md).
       - name: Tests
         run: cargo test --workspace --no-fail-fast

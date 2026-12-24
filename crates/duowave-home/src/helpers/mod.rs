@@ -2704,6 +2704,13 @@ impl crate::speech::voice_service::HomeVoice for Helpers {
     fn leans(&self) -> bool {
         self.profile.station
     }
+
+    fn speaks_at_home(&self) -> bool {
+        self.pick_remote(Ability::Voice)
+            .and_then(|helper| helper.status())
+            .and_then(|status| status.contract.get(Ability::Voice)?.details.get("home")?.as_bool())
+            .unwrap_or(false)
+    }
 }
 
 /// The unit tests of the helpers, and the stand-ins other modules' tests share: a helper's `/home/v1`, a station —

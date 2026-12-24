@@ -77,7 +77,6 @@ const words: PartialTranslation<typeof ru> = {
     agentTitle: 'এজেন্ট কীভাবে ইনস্টল করবেন',
     catalogChecked: 'ক্যাটালগ পরীক্ষা করা হচ্ছে',
     settingsAbout: 'ক্যাটালগ কোথা থেকে অ্যাপ, চরিত্র আর থিম আনে।',
-    turnOffRow: (title: string) => `“${title}” বন্ধ করুন`,
     removeRow: (title: string) => `“${title}” সরান`,
 };
 

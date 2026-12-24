@@ -1000,6 +1000,16 @@ impl WorksPort for RemoteWorks {
         Some(self.follow(id)?.folder)
     }
 
+    /// The agent the work was asked of, else the one that told of its end.
+    fn agent_of(&self, id: &str) -> Option<(String, String)> {
+        let follow = self.follow(id)?;
+        let told = follow.told.map(|told| told.agent);
+        self.agents().into_iter().find(|(id, title)| match follow.agent.is_empty() {
+            true => told.as_ref() == Some(title),
+            false => *id == follow.agent,
+        })
+    }
+
     fn changed_counts(&self, id: &str) -> Vec<(String, u32, u32)> {
         self.follow(id).map(|follow| follow.changes.counts).unwrap_or_default()
     }

@@ -27,6 +27,7 @@
     "come_back": "Saya akan kembali ke hal ini {when}.",
     "watching": "Saya akan terus memantau. Pemeriksaan pertama {when}.",
     "every": "Saya akan melakukannya secara teratur. Yang pertama {when}.",
+    "changed": "Sudah diubah. Berikutnya {when}.",
     "cancelled": "Dibatalkan."
   },
   "tools": {

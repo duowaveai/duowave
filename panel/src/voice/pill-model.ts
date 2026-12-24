@@ -256,10 +256,13 @@ export interface CardButton {
     main: boolean;
 }
 
-/** Кнопки и варианты выбора карточки ленты «Сейчас» (crates/duowave-apps/src/client): не больше трёх вариантов. */
+/**
+ * Варианты выбора и кнопки карточки ленты «Сейчас» (crates/duowave-apps/src/client): не больше трёх вариантов. Кнопка
+ * рядом с выбором («Не сейчас») его не решает и стоит последней, как в чате (cards/answers.tsx).
+ */
 export function cardButtons(card: ClientCardView['card']): { buttons: CardButton[]; moreChoices: boolean; free: boolean } {
     const raw = (card.buttons as Array<{ text: string; tap: string; with?: unknown }> | undefined) ?? [];
-    const buttons: CardButton[] = raw.slice(0, 4).map((button) => ({
+    const own: CardButton[] = raw.slice(0, 4).map((button) => ({
         label: button.text,
         tap: button.tap,
         with: button.with ?? {},
@@ -267,10 +270,8 @@ export function cardButtons(card: ClientCardView['card']): { buttons: CardButton
     }));
     const choice = card.choice as { options: Array<{ id: string; text: string }>; tap: string } | undefined;
     const options = choice?.options ?? [];
-    for (const option of options.slice(0, 3)) {
-        buttons.push({ label: option.text, tap: choice!.tap, with: { id: option.id }, main: false });
-    }
-    return { buttons, moreChoices: options.length > 3, free: !!card.input };
+    const offered = options.slice(0, 3).map((option) => ({ label: option.text, tap: choice!.tap, with: { id: option.id }, main: false }));
+    return { buttons: [...offered, ...own], moreChoices: options.length > 3, free: !!card.input };
 }
 
 /** The device of the computer's own ear in the journal (the gateway's `core::origin::COMPUTER`). */

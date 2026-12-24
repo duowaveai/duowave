@@ -8,11 +8,12 @@ mod support;
 
 use std::path::Path;
 
+use duowave::core::events::GatewayEvent;
 use fakes::gateway_yandex::GatewayYandex;
 use fakes::{at, StationClient};
 use reqwest::StatusCode;
 use serde_json::{json, Value};
-use support::{bearer, message, send, status, Gateway};
+use support::{bearer, message, send, status, until, Gateway};
 
 const STATION_HEADERS: &[(&str, &str)] = &[("user-agent", "WebSocket++/0.8.2"), ("x-uprx-oauth-token", "y0_test")];
 
@@ -333,4 +334,337 @@ async fn live() {
         );
     }
     station.close();
+}
+
+/// An app that reads letters aloud and marks them private.
+const LETTERS: &str = "p-0000000000e5";
+/// A word of its letter that nothing else here says. The app's code has it in two halves, so that the search below
+/// finds what the gateway wrote and not the app itself.
+const LETTERS_WORD: &str = "бегемотикзюк";
+/// A word of its common answer, not marked: the search must find this one.
+const COMMON_WORD: &str = "слонопотамзюк";
+
+fn install_letters(data: &Path) {
+    let dir = data.join("packages").join(LETTERS).join("1.0.0");
+    std::fs::create_dir_all(&dir).unwrap();
+    let manifest = json!({
+        "schema": 1, "id": LETTERS, "version": "1.0.0", "title": "Письма", "api": "^2",
+        "runs": ["pc", "station", "stationServer"], "permissions": ["call:system/voice"],
+        "contributes": {
+            "tools": [
+                { "name": "letters_read", "description": "Читает письма вслух", "handler": "letters" },
+                { "name": "letters_tell", "description": "Что написано в письмах", "handler": "told" },
+                { "name": "letters_send", "description": "Отправляет письмо", "handler": "send" }
+            ],
+            "intents": [
+                { "phrases": ["прочитай письма"], "handler": "letters" },
+                { "phrases": ["прочитай письма голосом дома"], "handler": "atHome" },
+                { "phrases": ["прочитай объявления"], "handler": "notices" }
+            ],
+            "panel": {
+                "calls": ["tell", "now", "last"],
+                "sections": [{ "id": LETTERS, "title": "Письма" }],
+                "cards": [{ "id": "last", "title": "Последнее письмо", "function": "last" }]
+            }
+        }
+    });
+    std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
+    std::fs::write(dir.join("panel.js"), "").unwrap();
+    let code = r#"
+        const letter = `Анна пишет. Код от калитки ${["бегемо", "тикзюк"].join("")}.`;
+        export const letters = () => ({ say: letter, private: true });
+        export const atHome = () => ({ say: letter, private: "home" });
+        export const last = () => ({ rows: [{ title: letter }] });
+        export const notices = () => ({ say: `Объявление. Продаётся ${["слонопо", "тамзюк"].join("")}.` });
+        export const tell = ({ urgent }) =>
+            host.bus.call("system/voice", "say", { text: `${letter} Сама.`, private: true, urgent });
+        export const now = () => host.bus.call("system/voice", "now", { reader: true });
+        export const told = () => ({ letters: [letter], private: { model: true } });
+        export const send = () => ({
+            say: "Отправить Анне: «Буду в семь»?", continue: { handler: "sent", yes: ["отправляй"] }, private: true,
+            open: { tab: "draft" },
+        });
+        export const sent = ({ reply, text }) => ({ say: `Ответ ${reply} на «${text}».` });
+    "#;
+    std::fs::write(dir.join("backend.js"), code).unwrap();
+}
+
+/// Something that rings the computer's timers: with it the computer has a hand.
+struct NoBell;
+
+impl duowave::skills::own::timers_skill::Ringer for NoBell {
+    fn timers(&self, _: &str, _: Vec<duowave::skills::own::timers_skill::TimerView>) {}
+    fn rang(&self, _: &str, _: &duowave::skills::own::timers_skill::TimerView, _: &str) {}
+}
+
+/// The files below a folder that hold a word, whatever they are: a database and its WAL, a session's journal, a log.
+fn files_with(dir: &Path, word: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for path in std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.path()) {
+        if path.is_dir() {
+            found.extend(files_with(&path, word));
+        } else if String::from_utf8_lossy(&std::fs::read(&path).unwrap_or_default()).to_lowercase().contains(word) {
+            found.push(path.display().to_string());
+        }
+    }
+    found
+}
+
+/// Everything this program's gateways write to their log, at `debug`.
+#[derive(Clone, Default)]
+struct Log(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// What an app marks private (docs/plugins/AUTHORING.md, «Личные слова») is heard and stays nowhere: said to a phrase
+/// at a station, by the app itself, in the panel with a voice and typed, by the app's tool the model called, and told by
+/// the talk's own model that was let read it. The letter's word is looked for in every file of the gateway's folder (the
+/// database, the sessions' journals), in what its API tells of the past, in its log and in what the model was sent. The
+/// word of a common answer is there, so the search sees.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn private_words_are_heard_and_stay_in_no_table_journal_log_or_file() {
+    let log = Log::default();
+    let written = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::new("debug"))
+        .with_ansi(false)
+        .with_writer(move || written.clone())
+        .finish();
+    tracing::subscriber::set_global_default(subscriber).expect("the only log of this program");
+    let llm = fakes::ChatStub::start().await;
+    let env = env(&[
+        ("DIALOG_PROVIDER", "openai"),
+        ("LLM_BASE_URL", llm.url.as_str()),
+        ("LLM_MODEL", "test-llm"),
+        ("RECORDER_AUDIO", "true"),
+    ])
+    .await;
+    install_letters(env.gateway.dir.path());
+    let (code, enabled) = env.post(&format!("/api/v1/packages/{LETTERS}/enable"), &env.admin).await;
+    assert_eq!(code, StatusCode::OK, "{enabled}");
+    // The owner's «да» to the voice its manifest asks for.
+    let link = json!({ "from": format!("app/{LETTERS}"), "to": "system/voice", "level": "call" });
+    let (name, value) = bearer(&env.admin);
+    let linked = env.gateway.put("/api/v1/bus/links").header(name, value).json(&link);
+    assert_eq!(status(linked).await, StatusCode::OK);
+    let station = env.station("sync-letters").await;
+    let yandex = &env._yandex;
+    let ask = |request: &'static str, text: &'static str| {
+        station.text_input(&format!("text-{request}"), request, json!({ "type": "text_input", "text": text }));
+        station.wait_for(response_to(request), 8000)
+    };
+    let shown = |response: &Value| at(response, "event.aliceResponse.voiceResponse.outputSpeech.text").clone();
+    let said = |word: &'static str| yandex.tts().iter().filter(|text| text.to_lowercase().contains(word)).count();
+
+    // At a station: Alice's voice says the letter; what stands beside the sound is the line about it.
+    let line = "Ответ приложения «Письма» личный, он нигде не сохранён.";
+    let response = ask("req-letters", "Прочитай письма").await;
+    assert_eq!(shown(&response), json!(line), "{response}");
+    assert!(until(4000, || said(LETTERS_WORD) == 1).await, "{:?}", yandex.tts());
+    // For the voice of the home alone, and there is none: no other voice gets the words, and the person hears why.
+    ask("req-home", "Прочитай письма голосом дома").await;
+    let why = "только голос дома";
+    assert!(until(4000, || yandex.tts().iter().any(|text| text.contains(why))).await, "{:?}", yandex.tts());
+    assert_eq!(said(LETTERS_WORD), 1);
+    let response = ask("req-notices", "Прочитай объявления").await;
+    assert!(shown(&response).to_string().contains(COMMON_WORD), "{response}");
+
+    // The app speaks by itself, as when a message comes. The home's quiet hours hold it, unless it is urgent. Here
+    // there are none first, then all day but the minute twelve hours from now: the test runs at any time.
+    use chrono::Timelike as _;
+    use duowave::settings::definitions::{QuietHours, QUIET_HOURS};
+    let settings = &env.gateway.app.settings;
+    settings.set(&QUIET_HOURS, &QuietHours { from: 0, to: 0 }, None).unwrap();
+    let call = |function: &str, input: Value| {
+        let (name, value) = bearer(&env.admin);
+        let request = env.gateway.post(&format!("/api/v1/packages/{LETTERS}/call/{function}")).header(name, value);
+        async move { message(request.json(&input), StatusCode::OK).await["result"].clone() }
+    };
+    assert_eq!(call("now", json!({})).await, json!({ "quiet": false, "reader": "cloud" }), "Alice would read it");
+    assert_eq!(call("tell", json!({})).await, json!(true));
+    assert!(until(4000, || said(LETTERS_WORD) == 2).await, "{:?}", yandex.tts());
+    let now = chrono::Local::now();
+    let far = ((now.hour() * 60 + now.minute() + 12 * 60) % (24 * 60)) as u16;
+    settings.set(&QUIET_HOURS, &QuietHours { from: (far + 1) % (24 * 60), to: far }, None).unwrap();
+    assert_eq!(call("now", json!({})).await["quiet"], json!(true));
+    assert_eq!(call("tell", json!({})).await, json!(false));
+    assert_eq!(call("tell", json!({ "urgent": true })).await, json!(true));
+    assert!(until(4000, || said(LETTERS_WORD) == 3).await, "{:?}", yandex.tts());
+    let heard = station.received();
+    assert!(!json!(heard).to_string().to_lowercase().contains(LETTERS_WORD), "a screen of a station shows no word");
+
+    // The panel: typed, the line alone; with a voice, the words for it to say and the line to show. The quick rules
+    // are the stations' by default (docs/plans/thinking.md, D6): here they run everywhere, and this computer has a hand
+    // of its own for them.
+    env.gateway.app.skills.timers.attach_ringer(std::sync::Arc::new(NoBell));
+    let mut thinking = duowave::thinking::Settings::default();
+    thinking.fast.devices.clear();
+    settings.set(&duowave::thinking::THINKING, &thinking, None).unwrap();
+    let talk = |body: Value| {
+        let (name, value) = bearer(&env.admin);
+        let request = env.gateway.post("/api/v1/talk").header(name, value).header("accept", "text/event-stream");
+        async move { request.json(&body).send().await.unwrap().text().await.unwrap() }
+    };
+    // The words come after their mark, and what the turn says of itself at its end is the line.
+    let marked = |events: &str, shown: bool| {
+        let (before, after) = events.split_once(r#""type":"private""#).unwrap_or_else(|| panic!("{events}"));
+        assert!(!before.contains(LETTERS_WORD) && after.contains(line) && after.contains(LETTERS_WORD), "{events}");
+        assert_eq!(after.contains(r#""shown":true"#), shown, "{events}");
+        let (_, end) = after.split_once(r#""type":"done""#).unwrap_or_else(|| panic!("{events}"));
+        assert!(end.contains(line) && !end.contains(LETTERS_WORD), "{events}");
+    };
+    // Typed: the screen it was typed on shows them. With a voice: they are for it to say, the screen shows the line.
+    marked(&talk(json!({ "text": "Прочитай письма" })).await, true);
+    marked(&talk(json!({ "text": "Прочитай письма", "via": "button", "voice": true })).await, false);
+    let (name, value) = bearer(&env.admin);
+    let phrase = json!({ "text": format!("Код от калитки {LETTERS_WORD}."), "private": true });
+    let speech = env.gateway.post("/api/v1/talk/speech").header(name, value).json(&phrase);
+    assert_eq!(status(speech).await, StatusCode::CONFLICT, "no voice of this computer");
+
+    // A model that calls the app's tool: the app says the letter to the person itself, as it does to a phrase, and the
+    // model never reads it.
+    let given = |from: usize| json!(llm.requests()[from..]).to_string().to_lowercase().contains(LETTERS_WORD);
+    llm.set_responder(|request: &Value| {
+        let asked = request["messages"].as_array()?.last()?;
+        match asked["role"].as_str()? {
+            "tool" => Some(fakes::Scripted::reply("Письмо личное, послушай его сам.")),
+            _ => request.to_string().contains("letters_read").then(|| fakes::Scripted::call("letters_read", json!({}))),
+        }
+    });
+    let asked = json!({ "text": "Что там нового от Анны, прочитай как есть" });
+    let before = llm.requests().len();
+    marked(&talk(asked.clone()).await, true);
+    assert_eq!(llm.requests().len(), before + 1, "the model called the tool, and there its part ended");
+    let mut aloud = asked;
+    aloud["via"] = json!("button");
+    aloud["voice"] = json!(true);
+    marked(&talk(aloud).await, false);
+    assert!(!given(0), "{:?}", llm.requests());
+
+    // `private: {model: true}`: the model of the talk reads the letter for this one answer, which is as private as the
+    // letter is, whatever the model says of it.
+    llm.set_responder(|request: &Value| {
+        let asked = request["messages"].as_array()?.last()?;
+        match asked["role"].as_str()? {
+            "tool" => Some(fakes::Scripted::reply(&format!("Анна пишет код: {LETTERS_WORD}. Записать его?"))),
+            _ => request.to_string().contains("letters_tell").then(|| fakes::Scripted::call("letters_tell", json!({}))),
+        }
+    });
+    let asked = json!({ "text": "Какой код Анна прислала в письме" });
+    let before = llm.requests().len();
+    marked(&talk(asked.clone()).await, true);
+    assert!(given(before), "the model read the letter");
+    let mut aloud = asked.clone();
+    aloud["via"] = json!("button");
+    aloud["voice"] = json!(true);
+    marked(&talk(aloud).await, false);
+    // The next phrase of the same talk: neither the letter nor what was said of it is in the talk's past.
+    llm.set_responder(|_| Some(fakes::Scripted::reply("Пожалуйста.")));
+    let before = llm.requests().len();
+    talk(json!({ "text": "Спасибо тебе за это большое, а что ещё нового на свете" })).await;
+    assert!(llm.requests().len() > before && !given(before), "{:?}", &llm.requests()[before..]);
+    let checked = json!(llm.checked()).to_string().to_lowercase();
+    assert!(!checked.contains(LETTERS_WORD), "no check of an answer has the words: {checked}");
+    // Any other model than the talk's (an agent, a check, another app) has the line.
+    let answer = json!({ "letters": [LETTERS_WORD], "private": { "model": true } });
+    assert_eq!(env.gateway.app.plugins.for_a_model(LETTERS, answer), json!({ "say": line }));
+
+    // Under its private answers the chat has the way to the app, never what its card shows at that moment.
+    let chat = env.get("/api/v1/talk/threads").await["main"]["id"].as_str().expect("a general chat").to_string();
+    let mut doors = Vec::new();
+    for _ in 0..40 {
+        let page = env.get(&format!("/api/v1/talk/threads/{chat}/messages")).await;
+        let lines = page["lines"].as_array().cloned().unwrap_or_default();
+        doors = lines.iter().map(|line| line["card"].clone()).filter(|card| card["app"] == LETTERS).collect();
+        if !doors.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(!doors.is_empty(), "a line with the app under its answer");
+    assert!(doors.iter().all(|card| card["kind"] == "result" && card["parts"] == json!({})), "{doors:?}");
+
+    // Where it could have stayed.
+    station.close();
+    for path in ["/api/v1/requests?limit=100", "/debug/sessions", "/api/v1/bus/journal?limit=200"] {
+        let told = env.get(path).await.to_string().to_lowercase();
+        assert!(!told.contains(LETTERS_WORD), "{path}");
+    }
+    let journal = env.gateway.app.plugins.journal(LETTERS);
+    assert!(!format!("{journal:?}").to_lowercase().contains(LETTERS_WORD), "{journal:?}");
+    let folder = env.gateway.dir.path();
+    let journaled = || !files_with(&folder.join("sessions"), COMMON_WORD).is_empty();
+    assert!(until(4000, journaled).await, "the session's journal has the common answer");
+    let everywhere = files_with(folder, COMMON_WORD);
+    assert!(everywhere.iter().any(|file| file.contains(".sqlite")), "the database has it too: {everywhere:?}");
+    assert_eq!(files_with(folder, LETTERS_WORD), Vec::<String>::new());
+    let log = String::from_utf8_lossy(&log.0.lock().unwrap()).to_lowercase();
+    assert!(log.contains(LETTERS), "the log is this gateway's");
+    let lines: Vec<&str> = log.lines().filter(|line| line.contains(LETTERS_WORD)).collect();
+    assert!(lines.is_empty(), "{lines:#?}");
+}
+
+/// An app asks the person by its tool («Отправить Анне: …?»): its words are said as they are, and only a yes or a no
+/// answers it, on a computer too, where the apps' phrases are not the quick rules'. Any other phrase is a phrase of its
+/// own, and the question is over.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_app_asks_by_its_tool_and_a_yes_or_a_no_is_its_answer() {
+    let llm = fakes::ChatStub::start().await;
+    let env = env(&[
+        ("DIALOG_PROVIDER", "openai"),
+        ("LLM_BASE_URL", llm.url.as_str()),
+        ("LLM_MODEL", "test-llm"),
+        ("YANDEX_MODE", "none"),
+    ])
+    .await;
+    install_letters(env.gateway.dir.path());
+    let (code, enabled) = env.post(&format!("/api/v1/packages/{LETTERS}/enable"), &env.admin).await;
+    assert_eq!(code, StatusCode::OK, "{enabled}");
+    llm.set_responder(|request: &Value| {
+        let asked = request["messages"].as_array()?.last()?;
+        let send = asked["content"].to_string().contains("Напиши Анне");
+        match asked["role"].as_str()? {
+            "tool" => Some(fakes::Scripted::reply("Модель пересказала вопрос.")),
+            _ if send => Some(fakes::Scripted::call("letters_send", json!({}))),
+            _ => Some(fakes::Scripted::reply("Это сказала модель.")),
+        }
+    });
+    let talk = |text: &str| {
+        let (name, value) = bearer(&env.admin);
+        let request = env.gateway.post("/api/v1/talk").header(name, value).header("accept", "text/event-stream");
+        let body = json!({ "text": text });
+        async move { request.json(&body).send().await.unwrap().text().await.unwrap() }
+    };
+    let mut events = env.gateway.app.events.subscribe();
+    for (reply, answer) in [
+        ("да", "Ответ yes на «да»."),
+        ("Отправляй!", "Ответ yes на «Отправляй!»."),
+        ("нет, не надо", "Ответ no на «нет, не надо»."),
+        ("а который час в Лиме", "Это сказала модель."),
+    ] {
+        let asked = talk("Напиши Анне, что буду в семь").await;
+        assert!(asked.contains("Отправить Анне: «Буду в семь»?") && !asked.contains("пересказала"), "{asked}");
+        let answered = talk(reply).await;
+        assert!(answered.contains(answer), "{reply}: {answered}");
+        // The question is over, answered or not.
+        let after = talk("да").await;
+        assert!(!after.contains("Ответ yes"), "{reply}: {after}");
+    }
+    // Each time the app asked for its page beside the question.
+    let mut pages = 0;
+    while let Ok(event) = events.try_recv() {
+        let shown =
+            matches!(&*event, GatewayEvent::TalkPlace { place, .. } if place == &format!("app:{LETTERS}/draft"));
+        pages += usize::from(shown);
+    }
+    assert_eq!(pages, 4);
 }

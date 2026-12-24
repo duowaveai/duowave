@@ -14,8 +14,6 @@ const bn: PartialTranslation<typeof ru> = {
     },
     waitingWord: (n: number) => 'আপনার জন্য অপেক্ষা করছে',
     runningWords: (n: number) => `${n} কাজ চলছে`,
-    stepGo: (step: string) => `চলছে: ${step} চ্যাটে দেখুন`,
-    waitingGo: (n: number) => `${things(n)} কাজ আপনার জন্য অপেক্ষা করছে. চ্যাটে দেখুন`,
     backTo: (label: string) => `ফিরে যান: ${label}`,
     close: 'বন্ধ করুন',
     more: 'আরও',

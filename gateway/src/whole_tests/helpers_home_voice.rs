@@ -8,8 +8,9 @@ use crate::config::{Config, Env};
 use crate::helpers::home_voice::*;
 use crate::helpers::tests::{stand, KEY};
 use crate::helpers::{AddInput, HelperKind};
+use crate::home::character::WITHOUT_VOICE;
 use crate::platform::http::Provides;
-use crate::settings::definitions::PERSONA;
+use crate::settings::definitions::{HOME_VOICE_ENGINES, PERSONA};
 
 fn gateway(dir: &std::path::Path, role: &str) -> Arc<App> {
     let data = dir.to_string_lossy().into_owned();
@@ -78,9 +79,14 @@ async fn the_station_switches_to_the_computers_voice_once_the_characters_voice_i
     assert!(!follow_voice(&station.provide()));
     assert_eq!(current(&station.provide()).chosen, "alice");
 
-    // The character's own voice came up there: the station speaks the computer's voice, by itself.
+    // The character's own voice came up there: the station speaks the computer's voice, by itself — unless the owner
+    // chose the character without its voice.
     *server.status.lock().unwrap() = contract("own:c-p-0a1b2c3d4e5f-demo-omnivoice/c-p-0a1b2c3d4e5f-demo-omnivoice");
     station.helpers.check(&id).await.unwrap();
+    let left_out = std::collections::BTreeMap::from([(demo.to_string(), WITHOUT_VOICE.to_string())]);
+    station.settings.set(&HOME_VOICE_ENGINES, &left_out, None).unwrap();
+    assert!(!follow_voice(&station.provide()));
+    station.settings.set(&HOME_VOICE_ENGINES, &Default::default(), None).unwrap();
     assert!(follow_voice(&station.provide()));
     assert_eq!(current(&station.provide()).chosen, "computer");
     assert!(!follow_voice(&station.provide()), "once");

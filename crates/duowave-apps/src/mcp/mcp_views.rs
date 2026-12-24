@@ -7,26 +7,31 @@
 //! capped (2 MB on a computer, 512 KB on the station), and kept in memory by their sha256 — never on a disk, so the
 //! station's small flash keeps none. A page is served with a content policy built only from what its server declares
 //! in `_meta.ui.csp` and the owner approved: nothing declared is the spec's default, no connection anywhere
-//! (`connect-src 'none'`). An in-memory `localStorage` and `sessionStorage` go first in its `<head>`, allowed by their
-//! hash: the frame has no origin of its own, so the page's code that touches storage on start does not fail, and
-//! nothing stays after the window closes.
+//! (`connect-src 'none'`). The room's own script goes first in its `<head>`, allowed by its hash (`ROOM_SCRIPT`): an
+//! in-memory storage, for the frame has no origin of its own, so the page's code that touches storage on start does not
+//! fail and nothing stays after the window closes. Every closed page, whoever made it, is answered with its `Fence`.
 //!
 //! What a window may write into the talk is limited here too (stage 3): one message per touch, three a minute; over
 //! that the window is stopped.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use axum::http::{header, HeaderName, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
 use base64::Engine as _;
-use serde::Serialize;
-use serde_json::{Map, Value};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use super::mcp_connection::UI_MIME;
-use super::mcp_tools::ListedTool;
+use super::mcp_tools::{reads_only, tool_title, ListedTool};
+use crate::connectors::page::{attribute, spans};
 use crate::core::identity::{Principal, PrincipalKind, Role};
 use crate::core::settings::{SettingDefinition, SettingScope};
+use crate::talk::results::{Shown, Windows};
 
 /// «Окна MCP-серверов» (docs/plans/mcp-apps.md, decision 3): one switch for all servers, off until the owner's hand
 /// check. On, the servers hear that the gateway shows windows, and a tool's call with a window makes a view.
@@ -63,20 +68,22 @@ pub const TOUCH_MS: u64 = 3000;
 /// A window's log lines a minute at most; the rest is dropped.
 const LOGS_A_MINUTE: usize = 20;
 
-/// The in-memory storage put first into a window's page: `localStorage` and `sessionStorage` that work in a frame
-/// of no origin and are forgotten with it.
-pub const STORAGE_SCRIPT: &str = "(function(){function S(){var d=new Map();return{get length(){return d.size},\
+/// What goes first into every closed page: `localStorage` and `sessionStorage` that work in a frame of no origin and are
+/// forgotten with it, and no WebRTC, for which a content policy has no word: by it a page would send anything anywhere.
+pub const ROOM_SCRIPT: &str = "(function(){function S(){var d=new Map();return{get length(){return d.size},\
 key:function(i){var k=Array.from(d.keys());return i>=0&&i<k.length?k[i]:null},\
 getItem:function(k){k=String(k);return d.has(k)?d.get(k):null},\
 setItem:function(k,v){d.set(String(k),String(v))},removeItem:function(k){d.delete(String(k))},\
 clear:function(){d.clear()}}}[\"localStorage\",\"sessionStorage\"].forEach(function(n){\
-try{Object.defineProperty(window,n,{value:S(),configurable:true,enumerable:true})}catch(e){}})})();";
+try{Object.defineProperty(window,n,{value:S(),configurable:true,enumerable:true})}catch(e){}});\
+[\"RTCPeerConnection\",\"webkitRTCPeerConnection\"].forEach(function(n){\
+try{Object.defineProperty(window,n,{value:undefined,writable:false,configurable:false})}catch(e){}})})();";
 
 /// The addresses a window's page declares it needs (`_meta.ui.csp`), each kind as the spec maps it: `connect` for
 /// fetch and sockets, `resource` for scripts, styles, pictures, fonts and media, `frame` for frames inside it,
 /// `baseUri` for its base address. Only plain origins over https or wss, never this house's own addresses.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Domains {
     pub connect: Vec<String>,
     pub resource: Vec<String>,
@@ -250,24 +257,72 @@ fn is_window_type(mime: &str) -> bool {
     plain == UI_MIME
 }
 
-/// The page with the storage first in its `<head>` (or right after `<html>`, or the doctype, or at the start).
-pub fn with_storage(html: &str) -> String {
-    with_scripts(html, &[])
+/// A fence's headers. Whoever makes such an answer anew on its way carries them on (placement/proxy.rs).
+pub const FENCE: [&str; 3] = [POLICY, ALLOWLIST, LOOKUPS];
+const POLICY: &str = "content-security-policy";
+const ALLOWLIST: &str = "connection-allowlist";
+const LOOKUPS: &str = "x-dns-prefetch-control";
+
+/// The panel's address in the phone's app on an iPhone: a scheme of the app's own, which nothing on a network answers.
+/// There WebKit finds nothing by `'self'` in the policy of a page in a sandboxed frame, though under http it does. So a
+/// policy that lets such a page load the gateway's own files says where they are.
+pub const PHONE_PANEL: &str = "duowave-panel://panel";
+
+/// What a closed page may reach, as its answer says it to the browser.
+///
+/// A content policy has no word for two ways out: WebRTC, and a connection or a name looked up ahead of time
+/// (`rel="preconnect"`, `dns-prefetch`). Chrome and its kin have one, `Connection-Allowlist` (tried in Chrome 159): the
+/// page opens nothing but the address it came from. It refuses every redirect as well, so a window that was let reach
+/// addresses of its own goes without it. No other browser has such a word. There `ROOM_SCRIPT` takes WebRTC away and
+/// `with_scripts` takes the early links out, which is enough for a page that means no harm; one that sets out to send
+/// something is held by the apps that show the panel (desktop/src-tauri/src/closed_pages.rs, docs/plans/phone-tasks).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fence {
+    pub policy: String,
+    /// It was let reach no address but this gateway's own.
+    pub alone: bool,
 }
 
-/// The page as a window is served: the storage first in its `<head>` and each of `extra` right after it, line ends
-/// as the browser reads them (`\n`, so the hashes are of what it reads), and its content policy from `domains` and
-/// the inline scripts' hashes.
-pub fn page_and_policy(html: &str, domains: &Domains, extra: &[&str]) -> (String, String) {
+impl Fence {
+    /// The page as it is answered: a page, kept by nobody, with its fence.
+    pub fn page(&self, html: String) -> Response {
+        let mut response = html.into_response();
+        let headers = response.headers_mut();
+        headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+        self.around(response)
+    }
+
+    /// The answer with the fence on it. A policy that cannot be a header is no answer at all.
+    pub fn around(&self, mut response: Response) -> Response {
+        let Ok(policy) = HeaderValue::from_str(&self.policy) else {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        };
+        let headers = response.headers_mut();
+        headers.insert(HeaderName::from_static(POLICY), policy);
+        headers.insert(HeaderName::from_static(LOOKUPS), HeaderValue::from_static("off"));
+        if self.alone {
+            headers.insert(HeaderName::from_static(ALLOWLIST), HeaderValue::from_static("(response-origin)"));
+        }
+        response
+    }
+}
+
+/// The page as a window is served: the room's script first in its `<head>` and each of `extra` right after it, line ends
+/// as the browser reads them (`\n`, so the hashes are of what it reads), and its fence from `domains` and the inline
+/// scripts' hashes.
+pub fn page_and_fence(html: &str, domains: &Domains, extra: &[&str]) -> (String, Fence) {
     let page = with_scripts(html, extra).replace("\r\n", "\n").replace('\r', "\n");
-    let scripts = script_hashes(&page);
-    let policy = policy(domains, &scripts);
-    (page, policy)
+    let policy = policy(domains, &script_hashes(&page));
+    (page, Fence { policy, alone: domains.all().is_empty() })
 }
 
-/// The page with the storage and then `extra`, each an inline script, first in its `<head>`.
-fn with_scripts(html: &str, extra: &[&str]) -> String {
-    let mut script = format!("<script>{STORAGE_SCRIPT}</script>");
+/// The page with the room's script and then `extra`, each an inline script, first in its `<head>` (or right after
+/// `<html>`, or the doctype, or at the start), and without its early links.
+pub fn with_scripts(html: &str, extra: &[&str]) -> String {
+    let html = &*without_early_links(html);
+    let mut script = format!("<script>{ROOM_SCRIPT}</script>");
     for more in extra {
         script.push_str(&format!("<script>{more}</script>"));
     }
@@ -287,6 +342,30 @@ fn with_scripts(html: &str, extra: &[&str]) -> String {
     };
     let at = after("<head").or_else(|| after("<html")).or_else(|| after("<!doctype")).unwrap_or(0);
     format!("{}{script}{}", &html[..at], &html[at..])
+}
+
+/// The page without the links that only open a connection ahead of time. Pages are full of them (a font's far server), and
+/// what they lead to is closed to the page anyway. What a script holds is no markup and stays.
+fn without_early_links(html: &str) -> Cow<'_, str> {
+    let lower = html.to_ascii_lowercase();
+    let scripts = spans(&lower, "script");
+    let mut kept = String::new();
+    let (mut from, mut at) = (0, 0);
+    while let Some(start) = lower[at..].find("<link").map(|found| at + found) {
+        let Some(end) = lower[start..].find('>').map(|found| start + found + 1) else { break };
+        at = end;
+        let rel = attribute(&html[start..end], "rel").unwrap_or_default().to_ascii_lowercase();
+        let early = rel.split_ascii_whitespace().any(|word| matches!(word, "preconnect" | "dns-prefetch"));
+        if early && !scripts.iter().any(|(open, _, close)| (*open..*close).contains(&start)) {
+            kept.push_str(&html[from..start]);
+            from = end;
+        }
+    }
+    if from == 0 {
+        return Cow::Borrowed(html);
+    }
+    kept.push_str(&html[from..]);
+    Cow::Owned(kept)
 }
 
 /// The hashes of a page's inline scripts (those without `src`), as a content policy names them.
@@ -421,6 +500,58 @@ pub struct NewView {
 }
 
 impl View {
+    /// A view of a call, and its page: the page is kept apart, by its hash.
+    pub fn of(new: NewView) -> (View, Page) {
+        let approved = new.approved.unwrap_or_default();
+        let asked: Vec<String> =
+            new.page.domains.all().into_iter().filter(|origin| !approved.contains(origin)).collect();
+        let view = View {
+            id: crate::utils::ids::random_hex(16),
+            principal: new.principal,
+            device: new.device,
+            server: new.server,
+            server_title: new.server_title,
+            tool: new.tool,
+            arguments: new.arguments,
+            result: new.result,
+            text: new.text,
+            uri: new.page.uri.clone(),
+            page: new.page.hash.clone(),
+            allowed: new.page.domains.only(&approved),
+            asked,
+            prefers_border: new.page.prefers_border,
+            said: Vec::new(),
+            stopped: false,
+            work: None,
+            context: None,
+            made: Instant::now(),
+            sent: VecDeque::new(),
+            asks: VecDeque::new(),
+            touch: None,
+            logs: VecDeque::new(),
+        };
+        (view, new.page)
+    }
+
+    /// What it holds, for the home's results (docs/plans/task-threads.md, section 8): its page, what it was given, the
+    /// addresses it could reach, and whether its tool only reads, so that «Обновить» may ask the server again.
+    pub fn held(self, page: &str) -> Shown {
+        let data = json!({
+            "server": self.server,
+            "serverTitle": self.server_title,
+            "tool": self.tool.name,
+            "toolTitle": tool_title(&self.tool),
+            "toolInfo": self.tool.whole(),
+            "arguments": self.arguments,
+            "result": self.result,
+            "uri": self.uri,
+            "allowed": self.allowed,
+            "prefersBorder": self.prefers_border,
+            "readOnly": reads_only(&self.tool),
+        });
+        Shown { page: page.to_string(), data, from: Some(self.server_title) }
+    }
+
     /// Whether this person may see the window: its own person, or the admin; a household's view, or an agent's (at its
     /// work in the chat) — anyone of the home.
     pub fn seen_by(&self, caller: &Principal) -> bool {
@@ -436,6 +567,15 @@ impl View {
     /// Whether it is still open.
     pub fn alive(&self) -> bool {
         !self.stopped && self.made.elapsed() < VIEW_LIFE
+    }
+}
+
+/// What an open window holds, for the home's results.
+impl Windows for Views {
+    fn shown(&self, view: &str) -> Option<Shown> {
+        let view = self.get(view)?;
+        let page = self.lock().pages.get(&view.page)?.html.clone();
+        Some(view.held(&page))
     }
 }
 
@@ -565,37 +705,10 @@ impl Views {
 
     /// A new view of a call; its id.
     pub fn add(&self, new: NewView) -> String {
-        let id = crate::utils::ids::random_hex(16);
-        let declared = new.page.domains.all();
-        let approved = new.approved.unwrap_or_default();
-        let asked: Vec<String> = declared.into_iter().filter(|origin| !approved.contains(origin)).collect();
-        let view = View {
-            id: id.clone(),
-            principal: new.principal,
-            device: new.device,
-            server: new.server,
-            server_title: new.server_title,
-            tool: new.tool,
-            arguments: new.arguments,
-            result: new.result,
-            text: new.text,
-            uri: new.page.uri.clone(),
-            page: new.page.hash.clone(),
-            allowed: new.page.domains.only(&approved),
-            asked,
-            prefers_border: new.page.prefers_border,
-            said: Vec::new(),
-            stopped: false,
-            work: None,
-            context: None,
-            made: Instant::now(),
-            sent: VecDeque::new(),
-            asks: VecDeque::new(),
-            touch: None,
-            logs: VecDeque::new(),
-        };
+        let (view, page) = View::of(new);
+        let id = view.id.clone();
         let mut inner = self.lock();
-        inner.pages.entry(new.page.hash.clone()).or_insert(Kept { html: new.page.html, used: Instant::now() });
+        inner.pages.entry(page.hash).or_insert(Kept { html: page.html, used: Instant::now() });
         inner.views.push(view);
         inner.tidy();
         id
@@ -613,8 +726,8 @@ impl Views {
         self.get(id).is_some_and(|view| view.alive())
     }
 
-    /// The page of an open view as it is served: the storage first, and its content policy.
-    pub fn served(&self, id: &str) -> Option<(String, String)> {
+    /// The page of an open view as it is served, and its fence.
+    pub fn served(&self, id: &str) -> Option<(String, Fence)> {
         let (html, allowed) = {
             let mut inner = self.lock();
             inner.tidy();
@@ -624,7 +737,7 @@ impl Views {
             kept.used = Instant::now();
             (kept.html.clone(), allowed)
         };
-        Some(page_and_policy(&html, &allowed, &[]))
+        Some(page_and_fence(&html, &allowed, &[]))
     }
 
     /// The view closed; the view as it was.
@@ -756,7 +869,6 @@ pub fn text_of(content: Option<&Value>, structured: Option<&Value>, max: usize) 
 mod tests {
     use super::*;
     use crate::core::identity::principal::{household_principal, user_principal};
-    use serde_json::json;
 
     fn page(html: &str, ui: Value) -> Page {
         page_of(
@@ -863,23 +975,62 @@ mod tests {
         assert_eq!(bordered.prefers_border, Some(false));
     }
 
+    /// Nothing declared: the browsers that have the word are told to open nothing else. With addresses of its own a window
+    /// goes without it, for it refuses a redirect inside an allowed address too.
     #[test]
-    fn puts_the_storage_first_in_the_head_and_allows_every_inline_script_by_its_hash() {
+    fn a_page_that_reaches_nothing_is_told_so_twice() {
+        let said = |domains: &Domains| {
+            let (page, fence) = page_and_fence("<p>x</p>", domains, &[]);
+            let headers = fence.page(page).headers().clone();
+            FENCE.map(|name| headers.get(name).map(|value| value.to_str().unwrap().to_string()))
+        };
+        let [policy, allowlist, lookups] = said(&Domains::default());
+        assert!(policy.unwrap().contains("connect-src 'none'"));
+        assert_eq!((allowlist.as_deref(), lookups.as_deref()), (Some("(response-origin)"), Some("off")));
+        let api = json!({ "csp": { "connectDomains": ["https://api.example.com"] } });
+        let [policy, allowlist, lookups] = said(&Domains::declared(&api));
+        assert!(policy.unwrap().contains("connect-src https://api.example.com;"));
+        assert_eq!((allowlist, lookups.as_deref()), (None, Some("off")));
+        let broken = Fence { policy: "default-src 'none'\r\nx: y".into(), alone: true };
+        assert_eq!(broken.page("<p>x</p>".into()).status(), StatusCode::INTERNAL_SERVER_ERROR, "no fence, no page");
+    }
+
+    #[test]
+    fn a_link_that_only_connects_early_is_taken_out_and_what_a_script_holds_stays() {
+        for (page, without) in [
+            ("<link rel=\"preconnect\" href=\"https://fonts.example\"><p>a</p>", "<p>a</p>"),
+            ("<p>é</p><LINK href=https://a.example REL='dns-prefetch' crossorigin />é", "<p>é</p>é"),
+            ("<link rel = \"Preconnect stylesheet\" href=\"https://a.example\">b", "b"),
+            ("<link rel=\"stylesheet\" href=\"preconnect.css\">", "<link rel=\"stylesheet\" href=\"preconnect.css\">"),
+            (
+                "<script>w('<link rel=preconnect href=x>')</script>",
+                "<script>w('<link rel=preconnect href=x>')</script>",
+            ),
+            ("<p>no links</p>", "<p>no links</p>"),
+            ("<link rel=preconnect", "<link rel=preconnect"),
+        ] {
+            assert_eq!(without_early_links(page), without, "{page}");
+        }
+        assert!(with_scripts("<head><link rel=preconnect href=//a.example></head>", &[]).ends_with("</script></head>"));
+        assert!(ROOM_SCRIPT.contains("\"RTCPeerConnection\"") && !ROOM_SCRIPT.contains("</"));
+    }
+
+    #[test]
+    fn puts_the_rooms_script_first_in_the_head_and_allows_every_inline_script_by_its_hash() {
         let html = "<!DOCTYPE html><html><HEAD><title>t</title><script type=\"module\">run()</script>\
                     <script src=\"https://cdn.example/a.js\"></script></HEAD><body><header></header></body></html>";
-        let served = with_storage(html);
-        let storage = format!("<script>{STORAGE_SCRIPT}</script>");
-        assert!(served.starts_with(&format!("<!DOCTYPE html><html><HEAD>{storage}<title>")), "{served}");
+        let served = with_scripts(html, &[]);
+        let room = format!("<script>{ROOM_SCRIPT}</script>");
+        assert!(served.starts_with(&format!("<!DOCTYPE html><html><HEAD>{room}<title>")), "{served}");
         let hashes = script_hashes(&served);
         let hash = |text: &str| {
             format!("'sha256-{}'", base64::engine::general_purpose::STANDARD.encode(Sha256::digest(text.as_bytes())))
         };
-        assert_eq!(hashes, [hash(STORAGE_SCRIPT), hash("run()")], "a script with src is not inline");
-        assert!(with_storage("<p>bare</p>").starts_with(&storage));
-        assert!(
-            with_storage("<html lang=\"ru\"><body></body></html>").starts_with(&format!("<html lang=\"ru\">{storage}"))
-        );
-        assert!(with_storage("<!doctype html><p>x</p>").starts_with(&format!("<!doctype html>{storage}")));
+        assert_eq!(hashes, [hash(ROOM_SCRIPT), hash("run()")], "a script with src is not inline");
+        assert!(with_scripts("<p>bare</p>", &[]).starts_with(&room));
+        assert!(with_scripts("<html lang=\"ru\"><body></body></html>", &[])
+            .starts_with(&format!("<html lang=\"ru\">{room}")));
+        assert!(with_scripts("<!doctype html><p>x</p>", &[]).starts_with(&format!("<!doctype html>{room}")));
     }
 
     #[test]
@@ -888,8 +1039,8 @@ mod tests {
         let first = views.add(new_view(page("<p>1</p>", json!({})), None));
         assert_eq!(first.len(), 32);
         assert!(views.alive(&first));
-        let (served, policy) = views.served(&first).unwrap();
-        assert!(served.contains("<p>1</p>") && policy.contains("connect-src 'none'"));
+        let (served, fence) = views.served(&first).unwrap();
+        assert!(served.contains("<p>1</p>") && fence.policy.contains("connect-src 'none'"));
         for n in 0..VIEWS_MAX {
             views.add(new_view(page(&format!("<p>more {n}</p>"), json!({})), None));
         }
@@ -914,8 +1065,9 @@ mod tests {
         assert_eq!(view.allowed.resource, ["https://cdn.example.com"]);
         assert!(view.allowed.connect.is_empty());
         assert_eq!(view.asked, ["https://api.example.com"]);
-        let (_, policy) = views.served(&id).unwrap();
-        assert_eq!(directive(&policy, "connect-src"), "connect-src 'none'");
+        let (_, fence) = views.served(&id).unwrap();
+        assert_eq!(directive(&fence.policy, "connect-src"), "connect-src 'none'");
+        assert!(!fence.alone, "it was let load from one");
         let none = views.add(new_view(page("<p></p>", ui), None));
         assert_eq!(views.get(&none).unwrap().asked, ["https://api.example.com", "https://cdn.example.com"]);
     }

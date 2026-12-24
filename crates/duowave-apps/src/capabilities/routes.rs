@@ -152,10 +152,23 @@ fn bus_error(error: BusError) -> ApiError {
     }
 }
 
-/// The file on disk: the app's own, or a folder's file the person may see (the bus says so, as in «Папки»).
-async fn file_of(plugin_files: &PluginFiles, bus: &Bus, sender: &Sender, file: &str) -> Result<PathBuf, ApiError> {
+/// The file on disk: the app's own, or a folder's file the person may see (the bus says so, as in «Папки»). What an
+/// app keeps for each person (`people/<id>`, plugins/person.rs) is sent by that person's own press only.
+async fn file_of(
+    plugin_files: &PluginFiles,
+    bus: &Bus,
+    sender: &Sender,
+    caller: &Caller,
+    file: &str,
+) -> Result<PathBuf, ApiError> {
     let path = match sender {
-        Sender::App(id) => plugin_files.inside(id, file).map_err(ApiError::bad_request)?,
+        Sender::App(id) => {
+            let whose = crate::plugins::person::whose_file(file);
+            if whose.is_some_and(|person| caller.principal().is_none_or(|principal| principal.id != person)) {
+                return Err(ApiError::not_found(crate::tr!(services::there_is_no_file, file = file)));
+            }
+            plugin_files.inside(id, file).map_err(ApiError::bad_request)?
+        }
         Sender::Person { trail, from } => {
             let to = Address::parse(file).map_err(ApiError::bad_request)?;
             if to.kind() != address::FILES {
@@ -211,7 +224,7 @@ async fn publish_send(
     Body(body): Body<SendBody>,
 ) -> ApiResult<Value> {
     let (sender, who) = sender_of(&plugins, &caller, body.app.as_deref())?;
-    let path = file_of(&files, &bus, &sender, &body.file).await?;
+    let path = file_of(&files, &bus, &sender, &caller, &body.file).await?;
     let request = Request {
         sender: match &sender {
             Sender::App(id) => id.clone(),
@@ -274,7 +287,7 @@ pub async fn noted(
     };
     let mut saved = None;
     if let Some(file) = body.file.as_deref() {
-        let from = file_of(plugin_files, bus, &sender, file).await?;
+        let from = file_of(plugin_files, bus, &sender, caller, file).await?;
         if body.to == "videos" {
             saved = Some(save_to_videos(bus, &from)?);
         }

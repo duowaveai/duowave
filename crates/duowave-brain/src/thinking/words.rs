@@ -90,6 +90,9 @@ pub struct ToldWords {
     /// A task done regularly (`every`): `{when}`, the first time.
     #[serde(default)]
     pub every: String,
+    /// A timer changed (`change_timer`): `{when}`, the next time.
+    #[serde(default)]
+    pub changed: String,
     /// A timer of Thinking's taken away (`cancel_timer`).
     #[serde(default)]
     pub cancelled: String,

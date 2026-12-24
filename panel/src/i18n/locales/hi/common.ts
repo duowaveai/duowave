@@ -29,6 +29,8 @@ const hi: PartialTranslation<typeof ru> = {
     errorCode: (status: number) => `गड़बड़ी ${status}`,
     gatewayUnavailable: 'हब तक नहीं पहुँच सकते — कृपया फिर से कोशिश करें।',
     notFromGateway: 'यह फ़ाइल हब से नहीं है',
+    fileReady: 'फ़ाइल तैयार है। दोबारा टैप करें।',
+    appSavesNothing: 'फ़ाइलें सेव करने के लिए फ़ोन पर DuoWave ऐप अपडेट करें।',
     stationAnswersAgain: 'स्पीकर फिर से जवाब दे रहा है — कृपया फिर से कोशिश करें।',
     more: 'और',
     show: 'दिखाएँ',

@@ -29,8 +29,6 @@ const ur: PartialTranslation<typeof ru> = {
     connecting: 'کنیکٹ ہو رہا ہے',
     connect: 'کنیکٹ کریں',
 
-    aboutProgramMac: 'اس Mac پر پروگرام',
-    aboutServerInternet: 'انٹرنیٹ پر سرور',
     aboutServerAddress: 'پتے پر سرور',
     aboutBuiltIn: 'DuoWave کے اندر چلتا ہے',
     haAddress: 'Home Assistant کا پتہ',
@@ -42,7 +40,6 @@ const ur: PartialTranslation<typeof ru> = {
     modelNoteField: 'ماڈل کے لیے اشارہ: یہ سرور گھر میں کیوں ہے',
     secretsNote: 'کلیدیں خفیہ کردہ رکھی جاتی ہیں۔ ڈیٹا بدلنے والے اوزار آپ خود آن کرتے ہیں۔',
     ownKey: 'آپ کی اپنی کلید',
-    ownKeyClose: 'اپنی کلید کے بغیر',
     ownKeyOnly: 'یہ سروس صرف رجسٹرڈ ایپس کو اندر آن دیتی ہے۔',
     ownKeyAbout: 'سروس پر اپنے اکاؤنٹ میں ایپ بنائیں اور اس کی تفصیلات یہاں پیسٹ کریں۔',
     ownKeyWhere: 'ایپ کہاں بنائیں',

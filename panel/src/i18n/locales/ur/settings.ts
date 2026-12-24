@@ -16,7 +16,6 @@ const ur: PartialTranslation<typeof ru> = {
     grantsMore: (n: number) => `${n} اور`,
     voiceDenied: 'آواز سے اجازت نہیں',
     title: 'ترتیبات',
-    tabAccess: 'رسائی',
     tabLook: 'ظاہری شکل',
 
     deskTitle: 'ڈیسک',

@@ -15,7 +15,7 @@ import { Button, Chip, SkeletonRows } from '../../kit/parts';
 import { sizeText } from '../../ui/needs';
 import { AgentConnectSheet, ownAgentLine, useAgentLinks, useOwnAgent } from '../agent-connect';
 import { boxName, boxSub, boxesOf, chosenBox, useSmartModel } from '../agent-boxes';
-import { connectedApart } from '../own-agent-model';
+import { connectedApart, ownAgentInFirstSteps } from '../own-agent-model';
 import { advisedBox } from './agent';
 import { AgentLoad, agentOnItsWay } from './agent-load';
 import { useStepNav } from './nav';
@@ -33,7 +33,7 @@ export function AgentStep({ machine }: { machine: MachineView | null }) {
     const links = useAgentLinks();
     const found = useFoundTools();
     const { status } = own;
-    const boxes = status?.supported ? boxesOf(status).filter((box) => box.available) : [];
+    const boxes = ownAgentInFirstSteps(status) ? boxesOf(status).filter((box) => box.available) : [];
     const tier = machine?.kind === 'computer' ? machine.tier : null;
     const advised = advisedBox(boxes, tier);
     const smart = useSmartModel(advised === 'light');

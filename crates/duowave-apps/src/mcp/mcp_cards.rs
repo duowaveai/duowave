@@ -270,6 +270,15 @@ impl Card {
     /// A card from its entry (the catalog feed's, or one of `built-in-cards.json`), checked for its source; else what
     /// is wrong with it.
     pub fn read(entry: &Value, source: Source) -> Result<Card, String> {
+        let body = entry.get("connection").cloned().ok_or("connection")?;
+        let body: Connection = serde_json::from_value(body).map_err(|error| format!("connection: {error}"))?;
+        let card = Card::with_body(entry, body, source)?;
+        card.check()?;
+        Ok(card)
+    }
+
+    /// The entry's id, version and words with this body, unchecked.
+    fn with_body(entry: &Value, body: Connection, source: Source) -> Result<Card, String> {
         let text = |key: &str| entry.get(key).and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty());
         let id = text("id").filter(|id| valid_id(id)).ok_or("id")?.to_string();
         let version = text("version").and_then(|v| semver::Version::parse(v).ok()).ok_or("version")?;
@@ -295,12 +304,8 @@ impl Card {
                     .collect()
             })
             .unwrap_or_default();
-        let body = entry.get("connection").cloned().ok_or("connection")?;
-        let body: Connection = serde_json::from_value(body).map_err(|error| format!("connection: {error}"))?;
         let hide_in_app = entry.get("hideInApp").and_then(Value::as_bool).unwrap_or(false);
-        let card = Card { id, version, title, description, languages, locales, body, source, hide_in_app };
-        card.check()?;
-        Ok(card)
+        Ok(Card { id, version, title, description, languages, locales, body, source, hide_in_app })
     }
 
     /// What its source may not bring, and what does not hold together.
@@ -590,6 +595,83 @@ impl Card {
         view["ready"] = json!(!unknown);
         if unknown {
             view["why"] = json!(crate::tr!(services::home_assistant_address_is));
+        }
+        view
+    }
+}
+
+/// A card of the catalog for a newer DuoWave than this one: shown pale with the version it needs, never connected. Its
+/// body may hold what this hub does not know yet, so only its look is read from it, and what does not read of that is
+/// left out. It is kept apart from `Cards`: those the hub connects, puts into sets and knows in the registry's list.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Later {
+    /// Its words and its look; the rest of the body is empty.
+    card: Card,
+    /// The DuoWave it needs.
+    needs: semver::Version,
+}
+
+impl Later {
+    /// None: an entry without an id, a version or a title, or a program of somebody else's feed, which no version of
+    /// DuoWave starts.
+    pub fn read(entry: &Value, needs: semver::Version, source: Source) -> Option<Later> {
+        let body = entry.get("connection")?;
+        let text = |key: &str| body.get(key).and_then(Value::as_str).map(str::to_string);
+        let program = text("transport").as_deref() == Some("stdio");
+        if program && !source.by_duowave() {
+            return None;
+        }
+        let icon = body.get("icon").and_then(|icon| serde_json::from_value::<Icon>(icon.clone()).ok());
+        let look = Connection {
+            brand: text("brand"),
+            category: text("category"),
+            transport: Some(if program { TransportKind::Stdio } else { TransportKind::Http }),
+            icon: icon.filter(|icon| check_icon(icon).is_ok()),
+            order: body.get("order").and_then(Value::as_u64).and_then(|order| order.try_into().ok()),
+            replaces: text("replaces"),
+            ..Connection::default()
+        };
+        Some(Later { card: Card::with_body(entry, look, source).ok()?, needs })
+    }
+
+    /// Whether it runs a program on this computer: shown only where programs run.
+    pub fn program(&self) -> bool {
+        self.card.transport() == TransportKind::Stdio
+    }
+
+    /// The feed keeps it out of the phone app.
+    pub fn hide_in_app(&self) -> bool {
+        self.card.hide_in_app
+    }
+
+    /// Its place on a shelf: the catalog's order, then its name.
+    pub fn place(&self) -> (u32, &str) {
+        (self.card.body.order.unwrap_or(u32::MAX), self.card.title_now())
+    }
+
+    /// Whether a server made from `preset` is this service: from an earlier version of the card, or from the old
+    /// preset it takes the place of.
+    pub fn is(&self, preset: &str) -> bool {
+        self.card.id == preset || self.card.body.replaces.as_deref() == Some(preset)
+    }
+
+    /// The card as the panel shows it, its words in the reader's language.
+    pub fn view(&self) -> Value {
+        let card = &self.card;
+        let mut view = json!({
+            "id": card.id,
+            "version": card.version.to_string(),
+            "title": card.title_now(),
+            "description": card.description_now(),
+            "category": card.category(),
+            "source": card.source.name(),
+            "needsGateway": self.needs.to_string(),
+        });
+        if let Some(brand) = &card.body.brand {
+            view["brand"] = json!(brand);
+        }
+        if let Some(icon) = &card.body.icon {
+            view["icon"] = json!(icon);
         }
         view
     }

@@ -27,6 +27,7 @@ use serde_json::{json, Value};
 
 use super::layer::TalkLayer;
 use super::pack::{self, Pack};
+use super::place::Place as Open;
 use super::rules::Heard;
 use super::threads::{self, Message, NewMessage, Thread, ThreadKind, Who, HOUSEHOLD, TITLE_MAX};
 use super::works::{Work, WorkState};
@@ -51,7 +52,7 @@ const TEXT_MAX: usize = 4000;
 pub const PHONE: &str = "phone";
 /// How many requests said on a phone are remembered until they end.
 const PHONES_KEPT: usize = 64;
-/// How long the panel's open project stays in focus for the computer's own ear without the panel saying it again.
+/// How long an open project stays in focus for the ear of the device it is open on, without the device saying it again.
 pub const FOCUS_MS: u64 = super::windows::PROJECT_FOCUS;
 /// How many words a phrase may have before the words that put it into a project.
 const INTO_WITHIN: usize = 6;
@@ -69,10 +70,15 @@ pub fn way_of(thread: &Thread) -> Option<&'static str> {
     WAYS.into_iter().find(|known| *known == way)
 }
 
-/// A project's folder in DuoWave's home folder, made by the files' floor above (src/bus/providers/files).
+/// The projects' folders in DuoWave's home folder, `Projects`, held by the files' floor above
+/// (src/bus/providers/files).
 pub trait ProjectFolders: Send + Sync {
-    /// Makes `Projects/<name>` for a project's name; the folder's name as it stands on the disk (the name made safe).
-    fn make(&self, name: &str) -> Result<String, String>;
+    /// Makes a new folder under the first of `names` that is free, and says which: never one that is there.
+    fn make(&self, names: &[String]) -> Result<String, String>;
+    /// The folders there now.
+    fn names(&self) -> Vec<String>;
+    /// Gives a folder another name; refused where something has it.
+    fn rename(&self, from: &str, to: &str) -> Result<(), String>;
 }
 
 /// A pack's chat rules, compiled once.
@@ -105,6 +111,8 @@ pub const VIEW: &str = "view";
 /// The kind of the line that takes back a claim of the answer above it (stage 6 of
 /// docs/plans/agent-first-decisions.md).
 pub const CORRECTION: &str = "correction";
+/// A task of this chat became a project: the line it leaves here, with the project it went to.
+pub const PROMOTED: &str = "promoted";
 
 /// The kind of the line of a card of the kit's parts under an answer: a model's `show_card`, a built-in skill's
 /// `Outcome.card` (docs/architecture/cards.md).
@@ -214,18 +222,21 @@ pub struct Chat {
     panels: OnceLock<PanelsOpen>,
     /// Works begun that no line carries yet: their id and when.
     alone: Mutex<HashMap<String, u64>>,
-    /// A project's works while they run: what the project's folder held at their start (`TalkFiles::snapshot`), by
-    /// work, until their end tells what they made. In memory: a work that began before a restart has none.
-    before: Mutex<HashMap<String, super::attach::Snapshot>>,
+    /// The projects' folders the works under way came to, by work, until their end tells what they made there. In
+    /// memory: a work that began before a restart has none.
+    looks: Mutex<HashMap<String, Vec<Look>>>,
+    /// The files of one task at a time go to the project it became (talk/task_files.rs).
+    pub(super) moving: Mutex<()>,
     /// Requests said on a phone's panel, until they end.
     phones: Mutex<Vec<String>>,
     /// The files' card of a request's phrase, until it ends (docs/plans/chat-attach.md).
     cards: Mutex<Vec<(String, Value)>>,
     /// The files' floor: held files placed into a chat's folder and read (none on a station).
     files: OnceLock<Arc<dyn super::attach::TalkFiles>>,
-    /// The project the panel shows now, and until when: the computer's own ear says its phrases there (the focus of
-    /// docs/plans/audio-interface.md, «Задел на несколько дел», rule 2).
-    focus: Mutex<Option<(String, u64)>>,
+    /// The project or the task open on a device's screen now, and until when: the device's own ear says its phrases there
+    /// (the focus of docs/plans/audio-interface.md, «Задел на несколько дел», rule 2; talk/place.rs). By the device: this
+    /// computer, a person's phone.
+    focus: Mutex<HashMap<String, (Open, u64)>>,
     /// The windows of MCP tools' calls, until their request ends (docs/plans/mcp-apps.md).
     views: Mutex<Vec<NotedView>>,
     /// Whether a window's view is still open: the MCP service says.
@@ -235,22 +246,71 @@ pub struct Chat {
     corrections: Mutex<Vec<(String, String)>>,
 }
 
-/// Whether `other` ran while `work` did: from its start to its end, or on while it goes. One with no end that does not
-/// go now — paused, or left so by a restart — ran until its last change, and one still queued has not run: a work that
-/// never ended does not overlap every later one.
-fn ran_beside(other: &Work, work: &Work) -> bool {
-    let until = match other.ended_at {
-        Some(at) => at,
-        None if other.going() => u64::MAX,
-        None if other.state.queued() => return false,
-        None => other.updated_at,
-    };
-    other.started_at <= work.ended_at.unwrap_or(u64::MAX) && until >= work.started_at
+/// What a line points at, as it is kept (`talk_messages.about`).
+fn about_of(origin: &Origin) -> Option<Value> {
+    origin.about.as_ref().map(|about| json!(about))
 }
 
-/// The card a line of a work carries.
+/// Where a line goes: the chat, the task it belongs to, and whether it was said inside the task, where only the task
+/// shows it (docs/plans/task-threads.md, section 2).
+#[derive(Clone, Copy)]
+struct Where<'a> {
+    thread: &'a Thread,
+    task: Option<&'a str>,
+    side: bool,
+}
+
+impl<'a> Where<'a> {
+    /// A work's own lines, what it asks and how it ends: where the work was asked for. A separate task begun from
+    /// inside another has its row in the chat.
+    fn of(work: &'a Work, thread: &'a Thread) -> Where<'a> {
+        Where { thread, task: Some(&work.task), side: work.origin.task.as_ref().is_some_and(|task| *task == work.task) }
+    }
+
+    fn line(&self) -> NewMessage {
+        NewMessage {
+            thread: self.thread.id.clone(),
+            task: self.task.map(str::to_string),
+            side: self.side,
+            ..NewMessage::default()
+        }
+    }
+}
+
+/// A folder a work writes to, as the work found it when it came there.
+struct Look {
+    /// The project's thread; none — the folder is its task's own.
+    project: Option<String>,
+    place: super::attach::Place,
+    /// Since when the work is there.
+    since: u64,
+    /// What the folder held (`TalkFiles::snapshot`). None: too big to see whole.
+    held: Option<super::attach::Snapshot>,
+}
+
+/// Whether a work ran between two moments: from its start to its end, or on while it goes. One with no end that does
+/// not go now — paused, or left so by a restart — ran until its last change, and one still queued has not run: a work
+/// that never ended does not overlap every later one. One that ended as the other began did not run beside it: a
+/// task's next run begins so.
+fn ran_between(work: &Work, from: u64, to: u64) -> bool {
+    let until = match work.ended_at {
+        Some(at) => at,
+        None if work.going() => u64::MAX,
+        None if work.state.queued() => return false,
+        None => work.updated_at,
+    };
+    work.started_at <= to && until > from
+}
+
+/// The card a line of a work carries: the run, and the task it is a part of, whose newest state its row shows.
 pub fn work_card(work: &Work) -> Value {
-    json!({ "kind": "work", "work": work.id, "startedAt": work.started_at, "state": work.state.as_str() })
+    json!({
+        "kind": "work",
+        "work": work.id,
+        "task": work.task,
+        "startedAt": work.started_at,
+        "state": work.state.as_str(),
+    })
 }
 
 /// The card of an MCP tool's window, on a line under the answer (docs/plans/mcp-apps.md, stage 2): the view the panel
@@ -326,11 +386,12 @@ impl Chat {
             folders: OnceLock::new(),
             panels: OnceLock::new(),
             alone: Mutex::new(HashMap::new()),
-            before: Mutex::new(HashMap::new()),
+            looks: Mutex::new(HashMap::new()),
+            moving: Mutex::new(()),
             phones: Mutex::new(Vec::new()),
             cards: Mutex::new(Vec::new()),
             files: OnceLock::new(),
-            focus: Mutex::new(None),
+            focus: Mutex::default(),
             views: Mutex::new(Vec::new()),
             view_alive: OnceLock::new(),
             corrections: Mutex::new(Vec::new()),
@@ -381,6 +442,7 @@ impl Chat {
 
     /// Listens on the bus and folds the old days now and then (inside a tokio runtime).
     pub fn start(self: &Arc<Self>) {
+        self.all_files_follow();
         let me = Arc::downgrade(self);
         self.events.on("chat", move |event| {
             let Some(chat) = me.upgrade() else { return };
@@ -399,6 +461,9 @@ impl Chat {
                 every.tick().await;
                 let Some(chat) = me.upgrade() else { return };
                 chat.fold_old_days(now_ms(), home_zone());
+                if let Some(results) = chat.talk.results() {
+                    results.sweep(now_ms());
+                }
             }
         });
     }
@@ -601,6 +666,16 @@ impl Chat {
         thread.owner == owner_of(principal) || thread.owner == HOUSEHOLD
     }
 
+    /// A chat by its id; none — no such chat.
+    pub fn known(&self, id: Option<&str>) -> Option<Thread> {
+        threads::thread(&self.db, id?).ok().flatten()
+    }
+
+    /// The general chat of an owner, once it is there.
+    pub fn general_of(&self, owner: &str) -> Option<Thread> {
+        threads::main_of(&self.db, owner, now_ms()).ok()
+    }
+
     /// The threads a person sees: their general chat (made now if new), the home's shared one, their projects.
     pub fn threads_of(&self, principal: &Principal) -> Result<Vec<Thread>, ApiError> {
         self.main_of(principal)?;
@@ -636,7 +711,12 @@ impl Chat {
         threads::messages_of_work(&self.db, threads, work, before, limit.clamp(1, 200)).map_err(store_error)
     }
 
-    /// A new project of a person: its chat and its folder `Projects/<name>`.
+    /// The lines of a task's talk, in time order: those of the chat and those said inside it.
+    pub fn lines_of_task(&self, task: &str, before: Option<i64>, limit: usize) -> Result<Vec<Message>, ApiError> {
+        threads::messages_of_task(&self.db, task, before, limit.clamp(1, 400)).map_err(store_error)
+    }
+
+    /// A new project of a person: its chat and its folder `Projects/<name>` (`folder_names`).
     pub fn create_project(&self, principal: &Principal, title: &str) -> Result<Thread, ApiError> {
         let title = clean_title(title);
         if title.is_empty() {
@@ -646,18 +726,21 @@ impl Chat {
         if threads::project_named(&self.db, &owner, &title).map_err(store_error)?.is_some() {
             return Err(ApiError::conflict(crate::tr!(works::there_is_project, title = title)));
         }
-        let folder = match self.folders.get() {
-            Some(folders) => match folders.make(&title) {
-                Ok(name) => Some(format!("{PROJECTS}/{name}")),
-                Err(error) => {
-                    tracing::warn!(target: "chat", "a project's folder is not made: {error}");
-                    None
-                }
-            },
-            None => None,
+        let thread = threads::create_project(&self.db, &owner, &title, None, now_ms()).map_err(store_error)?;
+        // The folder bears a piece of the project's id: it is made after the project.
+        let made = self.folders.get().map(|folders| folders.make(&super::folder_names::of_project(&title, &thread.id)));
+        let thread = match made {
+            Some(Ok(name)) => {
+                threads::update_project(&self.db, &thread.id, None, Some(&format!("{PROJECTS}/{name}")), None)
+                    .map_err(store_error)?
+                    .unwrap_or(thread)
+            }
+            Some(Err(error)) => {
+                tracing::warn!(target: "chat", "a project's folder is not made: {error}");
+                thread
+            }
+            None => thread,
         };
-        let thread =
-            threads::create_project(&self.db, &owner, &title, folder.as_deref(), now_ms()).map_err(store_error)?;
         // Who made it (docs/plans/projects-board.md, §11): a person; a station's or an agent's project has nobody.
         let thread = match principal.kind {
             PrincipalKind::User => {
@@ -686,6 +769,10 @@ impl Chat {
             .map_err(store_error)?
             .ok_or_else(|| ApiError::not_found(crate::tr!(works::there_is_no_such_project)))?;
         self.field_event(principal, &before, &after, &field, how);
+        // Shared with the home, or one's own again: what it made is seen by whoever sees it now.
+        if let (threads::Field::Owner(_), Some(results)) = (&field, self.talk.results()) {
+            results.owned_by(&after);
+        }
         self.changed(&after.id);
         Ok(after)
     }
@@ -711,17 +798,13 @@ impl Chat {
                 threads::Field::Owner(_) => serde_json::json!(thread.shared()),
             }
         };
-        let who = match principal.kind {
-            PrincipalKind::User => course::person(&principal.id),
-            PrincipalKind::ApiKey => course::agent(&principal.id),
-            _ => course::system(&principal.id),
-        };
-        let event = Event::new(course::new_course(), kinds::PROJECT_CHANGE, who, how).data(serde_json::json!({
-            "thread": after.id,
-            "field": field.name(),
-            "from": value(before),
-            "to": value(after),
-        }));
+        let event =
+            Event::new(course::new_course(), kinds::PROJECT_CHANGE, who_did(principal), how).data(serde_json::json!({
+                "thread": after.id,
+                "field": field.name(),
+                "from": value(before),
+                "to": value(after),
+            }));
         self.db.course().write(event);
     }
 
@@ -729,11 +812,18 @@ impl Chat {
     /// under the task's title (a number added when the name is taken), the work's `origin.thread` is set so its later
     /// lines go there, and the chat it was in gets «Задача стала проектом «…»».
     pub fn promote(&self, principal: &Principal, work: &str) -> Result<Thread, ApiError> {
-        self.promote_titled(principal, work, None)
+        self.promote_titled(principal, work, None, None)
     }
 
-    /// The same under a title of its own (the agent's `project_start`); none — the task's title.
-    fn promote_titled(&self, principal: &Principal, work: &str, title: Option<&str>) -> Result<Thread, ApiError> {
+    /// The same under a title of its own (words, the agent's `project_start`); none — the task's title. The task's
+    /// files go along (talk/task_files.rs); `but`: the run whose agent asks for it, and is told where they are.
+    fn promote_titled(
+        &self,
+        principal: &Principal,
+        work: &str,
+        title: Option<&str>,
+        but: Option<&str>,
+    ) -> Result<Thread, ApiError> {
         let work =
             self.talk.works().get(work).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)))?;
         if work
@@ -746,8 +836,8 @@ impl Chat {
             return Err(ApiError::conflict(crate::tr!(works::this_task_is)));
         }
         let before = self.thread_of(&work.origin);
-        let base = clean_title(title.unwrap_or(&work.title));
-        let base = if base.is_empty() { clean_title(&work.title) } else { base };
+        let named = title.map(clean_title).filter(|title| !title.is_empty());
+        let base = named.unwrap_or_else(|| clean_title(&self.talk.works().name_of_task(&work)));
         let base = if base.is_empty() { crate::tr!(own_agent::task) } else { base };
         let owner = owner_of(principal);
         let mut title = base.clone();
@@ -758,10 +848,14 @@ impl Chat {
             title = format!("{base} ({n})");
         }
         let project = self.create_project(principal, &title)?;
-        let moved = self.talk.works().update(&work.id, |work| work.origin.thread = Some(project.id.clone()));
-        if let Some(moved) = moved {
-            self.talk.told(&moved, "promoted");
+        // What the run that asks has made so far is its own before it goes and stands among the project's files.
+        if let (Some(files), Some(run)) = (self.files(), but.and_then(|run| self.talk.works().get(run))) {
+            let looks = locked(&self.looks).remove(&run.id).unwrap_or_default();
+            self.left_by(&*files, run, looks);
         }
+        self.files_go(&work.task, &project, but);
+        // The whole task goes: every run of it, its talk and its results (docs/plans/task-threads.md, section 2).
+        self.talk.move_task(&work.task, &project, &who_did(principal));
         if let Some(thread) = before {
             let text = crate::tr!(works::task_became_project, title = project.title);
             if self.keep(NewMessage {
@@ -769,7 +863,7 @@ impl Chat {
                 at: now_ms(),
                 who: Some(Who::Character),
                 text,
-                card: Some(json!({ "kind": "promoted", "work": work.id, "thread": project.id })),
+                card: Some(json!({ "kind": PROMOTED, "work": work.id, "thread": project.id })),
                 ..NewMessage::default()
             }) {
                 self.changed(&thread.id);
@@ -778,11 +872,30 @@ impl Chat {
         Ok(project)
     }
 
-    /// The agent's `project_start` (docs/plans/agent-first.md, §11): its task leaves files, so it gets a project. The
-    /// project is of whoever the task is for — the owner of the chat it was asked in, else who asked, else the home —
-    /// made under the agent's title, and the work is put in it (as «Сделать проектом»). The event `work.project` names
-    /// the agent. A work already in a project keeps it: `false` says nothing was made.
+    /// The agent's `project_start` (docs/plans/agent-first.md, §11): the person asked it for a project. Made under the
+    /// agent's title, and the work is put in it (as «Сделать проектом») with the files it has. The event `work.project`
+    /// names the agent. A work already in a project keeps it: `false` says nothing was made.
     pub fn start_project_for_agent(&self, agent: &str, work: &str, title: &str) -> Result<(Thread, bool), ApiError> {
+        let (project, made) = self.project_of_work(work, Some(title), Some(work))?;
+        if made {
+            use crate::course::{self, kinds, Event, How};
+            let event = Event::new(course::new_course(), kinds::WORK_PROJECT, course::agent(agent), How::Told)
+                .work(work.to_string())
+                .data(json!({ "project": project.id, "title": project.title }));
+            self.db.course().write(event);
+        }
+        Ok((project, made))
+    }
+
+    /// The project a work's task becomes when nobody pressed a button for it, by words or by its agent: of whoever the
+    /// task is for — the owner of the chat it was asked in, else who asked, else the home. A task in a project keeps
+    /// it: `false`.
+    pub(super) fn project_of_work(
+        &self,
+        work: &str,
+        title: Option<&str>,
+        but: Option<&str>,
+    ) -> Result<(Thread, bool), ApiError> {
         let found =
             self.talk.works().get(work).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)))?;
         if let Some(project) = self.talk.project_of(&found) {
@@ -803,13 +916,7 @@ impl Chat {
         } else {
             user_principal(&owner, &owner, Role::Member, None)
         };
-        let project = self.promote_titled(&principal, work, Some(title))?;
-        use crate::course::{self, kinds, Event, How};
-        let event = Event::new(course::new_course(), kinds::WORK_PROJECT, course::agent(agent), How::Told)
-            .work(work.to_string())
-            .data(json!({ "project": project.id, "title": project.title }));
-        self.db.course().write(event);
-        Ok((project, true))
+        Ok((self.promote_titled(&principal, work, title, but)?, true))
     }
 
     /// The agent's `project_way` (docs/plans/agent-first.md, §11): how things are made in the project of its work —
@@ -884,9 +991,19 @@ impl Chat {
         Ok(thread)
     }
 
-    /// A project of this person goes with its chat; its folder stays: the files are the person's.
-    pub fn delete_project(&self, principal: &Principal, id: &str) -> Result<(), ApiError> {
+    /// A project of this person goes with its chat, its tasks and their results; its folder stays: the files are the
+    /// person's. A task that does not stop keeps the project (`TalkLayer::delete_task`).
+    pub async fn delete_project(&self, principal: &Principal, origin: &Origin, id: &str) -> Result<(), ApiError> {
         let thread = self.own_project(principal, id)?;
+        let who = who_did(principal);
+        for task in self.talk.works().tasks_of_thread(&thread.id) {
+            self.talk.delete_task(origin, &task, &who).await.map_err(|refusal| {
+                ApiError::conflict(refusal.for_person(super::pack::of(self.talk.lang(&origin.device))))
+            })?;
+        }
+        if let Some(results) = self.talk.results() {
+            results.forget_thread(&thread.id);
+        }
         threads::delete_project(&self.db, &thread.id).map_err(store_error)?;
         self.changed(&thread.id);
         Ok(())
@@ -1171,26 +1288,40 @@ impl Chat {
             .collect()
     }
 
-    /// The panel shows a project now (none — it shows none): the computer's own ear says its phrases there.
-    pub fn set_focus(&self, principal: &Principal, thread: Option<&str>) -> Result<(), ApiError> {
-        let mut focus = locked(&self.focus);
-        *focus = match thread {
-            Some(id) => {
-                let thread = self.thread_for(principal, Some(id))?;
-                (thread.kind == ThreadKind::Project).then(|| (thread.id, now_ms() + FOCUS_MS))
+    /// A device shows a project or a task now, and a result or a regular task maybe (none — it shows neither): its own
+    /// ear says its phrases there, about what is open. A phone's screen is not the computer's.
+    pub fn set_focus(&self, principal: &Principal, device: &str, shown: Open) -> Result<(), ApiError> {
+        let about = shown.about.and_then(|about| self.talk.pointing(principal, about));
+        let timed = shown.timed.and_then(|timer| self.talk.timed_of(&timer, principal));
+        let place = match (shown.task, shown.thread) {
+            (Some(task), _) => Some(
+                self.in_task(principal, &task)
+                    .ok_or_else(|| ApiError::not_found(crate::tr!(works::there_is_no_such_chat)))?,
+            ),
+            (None, None) if timed.is_none() => None,
+            // A regular task of no chat is spoken of in the person's general one.
+            (None, id) => {
+                let thread = self.thread_for(principal, id.as_deref())?;
+                // A general chat is where such a phrase goes anyway: only what is open there makes it a place.
+                let place = Open { thread: Some(thread.id), timed: timed.clone(), ..Open::default() };
+                (thread.kind == ThreadKind::Project || about.is_some() || timed.is_some()).then_some(place)
             }
-            None => None,
+        };
+        let now = now_ms();
+        let mut focus = locked(&self.focus);
+        focus.retain(|_, (_, until)| *until >= now);
+        match place {
+            Some(place) => focus.insert(device.to_string(), (Open { about, ..place }, now + FOCUS_MS)),
+            None => focus.remove(device),
         };
         Ok(())
     }
 
-    /// The project in focus on this computer, while it is.
-    fn focus_now(&self) -> Option<Thread> {
-        let focus = locked(&self.focus).clone()?;
-        if focus.1 < now_ms() {
-            return None;
-        }
-        threads::thread(&self.db, &focus.0).ok().flatten()
+    /// The project or the task open on this device, while it is; the result open there as it is now.
+    pub fn open_now(&self, device: &str) -> Option<Open> {
+        let (place, until) = locked(&self.focus).get(device).cloned()?;
+        let about = place.about.map(|about| self.talk.pointed(about));
+        (until >= now_ms() && self.known(place.thread.as_deref()).is_some()).then_some(Open { about, ..place })
     }
 
     /// An outbox item in its chat (docs/plans/always-on.md, section 5), with no sound: the thread its key names (a
@@ -1217,24 +1348,23 @@ impl Chat {
             .strip_prefix("work-")
             .and_then(|id| self.talk.works().get(id))
             .filter(|work| !quiet && super::ready::agent_source(work).is_some());
-        let card = if let Some(work) = own_work {
-            work_card(&work)
-        } else {
-            json!({
-            "kind": "outbox",
-            "id": item.id,
-            "source": item.source,
-            "quiet": quiet,
-            "card": item.card.clone().filter(|card| card.get("telegram").is_none()),
-            })
+        let card = match &own_work {
+            Some(work) => work_card(work),
+            None => json!({
+                "kind": "outbox",
+                "id": item.id,
+                "source": item.source,
+                "quiet": quiet,
+                "card": item.card.clone().filter(|card| card.get("telegram").is_none()),
+            }),
         };
+        let task = own_work.as_ref().map(|work| work.task.as_str());
         let written = self.keep(NewMessage {
-            thread: thread.id.clone(),
             at: now,
             who: Some(Who::Character),
             text,
             card: Some(card),
-            ..NewMessage::default()
+            ..Where { thread: &thread, task, side: false }.line()
         });
         if written {
             self.changed(&thread.id);
@@ -1281,62 +1411,52 @@ impl Chat {
         let names = files.as_ref().map(|card| super::attach::names_of(card).join(", "));
         let text = if names.as_deref() == Some(text.as_str()) { String::new() } else { text };
         let origin = view.origin.clone().unwrap_or_else(|| Origin::station(&view.device, true));
-        let named = origin.thread.as_deref().and_then(|id| threads::thread(&self.db, id).ok().flatten());
-        // A phrase said into the general chat may name a project («в проекте переезд …»); the computer's own ear says
-        // its phrases into the project the panel shows.
-        let moved = match &named {
-            Some(thread) if thread.kind == ThreadKind::Project => None,
-            _ => self
-                .project_in_words(super::pack::of(self.talk.lang(&view.device)), &text)
-                .or_else(|| (named.is_none() && view.device == COMPUTER).then(|| self.focus_now()).flatten()),
-        };
-        let Some(thread) = moved.clone().or(named).or_else(|| self.household().ok()) else { return };
         let started = ms_of(&view.started_at);
         let channel = if self.took_phone(&view.id) { "phone" } else { channel_of(&origin) }.to_string();
-        // The work this phrase began or added to: its card rides on the answer when it is this chat's. A phrase moved
-        // into a project takes its new work along: the work reports there.
-        let mut work = self.talk.touched_since(&view.device, started).and_then(|id| self.talk.works().get(&id));
-        if let (Some(found), Some(project)) = (&work, &moved) {
-            if found.started_at >= started && found.origin.thread.as_deref() != Some(project.id.as_str()) {
-                let id = project.id.clone();
-                work = self.talk.works().update(&found.id, |work| work.origin.thread = Some(id));
-            }
-        }
-        // A work this phrase began reports into the chat its phrase stands in: a voice phrase with no chat stands in the
-        // home's general one, while «Чутьё» gave its work the person's own (the hand check of 09.12, finding 12: the
-        // card of work 331 stood nowhere). Both are the person's general chat on the panel; a project is never left.
-        if let Some(found) = &work {
-            let its = self.thread_of(&found.origin);
-            let general = |thread: &Thread| thread.kind != ThreadKind::Project;
-            if found.started_at >= started
-                && its.as_ref().is_some_and(|its| its.id != thread.id && general(its))
-                && general(&thread)
-            {
-                let id = thread.id.clone();
-                work = self.talk.works().update(&found.id, |work| work.origin.thread = Some(id));
-            }
-        }
-        if let Some(work) = &work {
+        // The work this phrase began or added to: its card rides on the answer when it is this chat's.
+        let work = self.talk.touched_since(&view.device, started).and_then(|id| self.talk.works().get(&id));
+        // Where it was said is settled where a phrase comes in (talk/place.rs): its line stands there, and so does the
+        // work it began. A request that came through no door of the talk has no place: the chat of the work it began,
+        // else the project its words name, else the home's chat.
+        let begun = || self.known(work.as_ref()?.origin.thread.as_deref());
+        let named = || self.project_in_words(super::pack::of(self.talk.lang(&view.device)), &text);
+        let placed = self.known(origin.thread.as_deref()).or_else(begun).or_else(named);
+        let Some(thread) = placed.or_else(|| self.household().ok()) else { return };
+        // The task the lines belong to: the one they were said in, else the one the phrase began or added to.
+        let task = origin.task.clone().or_else(|| work.as_ref().map(|work| work.task.clone()));
+        // One of another task than the phrase was said in keeps its own row in the chat (`alone_for_a_while`).
+        if let Some(work) = work.as_ref().filter(|work| origin.task.as_ref().is_none_or(|task| *task == work.task)) {
             self.claimed(&work.id);
         }
         let card = work
             .as_ref()
             .filter(|work| self.thread_of(&work.origin).is_some_and(|its| its.id == thread.id))
             .map(work_card);
+        let at = Where { thread: &thread, task: task.as_deref(), side: origin.task.is_some() };
         let correction = self.took_correction(&view.id);
         // The agent that took the work this phrase began thought the answer that handed it over (§1).
         let agent = work
             .as_ref()
             .filter(|work| work.started_at >= started)
             .and_then(|work| work.system.as_deref())
-            .and_then(|system| self.talk.listed_agents().into_iter().find(|agent| agent.id == system));
+            .and_then(|system| self.talk.agent_at_home(system));
         let thought = thought_of(view, agent.as_ref().map(|agent| (agent.title.as_str(), agent.kind)));
+        // A separate task asked for from inside another one stands in the chat as any task does: the words that began it,
+        // and its row under our answer.
+        let apart = work.as_ref().filter(|work| {
+            work.started_at >= started && origin.task.as_ref().is_some_and(|inside| *inside != work.task)
+        });
+        if let Some(work) = apart {
+            let said = view.answer.as_deref().unwrap_or_default();
+            self.task_given(&origin.clone().in_task(None), work, &text, files.clone(), said);
+        }
         let answer = Answer { card, correction: correction.as_deref(), thought };
-        let wrote = self.request_lines(view, &thread, Phrase { text, files }, channel.clone(), answer);
-        let corrected = correction.is_some_and(|words| self.correction_line(view, &thread, &channel, &words));
-        let shown = self.view_lines(view, &thread, &channel, u64::from(corrected));
+        let wrote = self.request_lines(view, at, Phrase { text, files }, channel.clone(), answer);
+        let corrected = correction.is_some_and(|words| self.correction_line(view, at, &channel, &words));
+        let shown = self.view_lines(view, at, &channel, u64::from(corrected));
         if wrote || corrected || shown {
             self.changed(&thread.id);
+            self.task_heard(at);
         }
         // An answer with a window: the pill gives it «Открыть», to the place its line stands in.
         if shown {
@@ -1347,28 +1467,27 @@ impl Chat {
 
     /// The face's sentence that took back a claim of the answer (stage 6 of docs/plans/agent-first-decisions.md): a
     /// line right under the answer, marked as a correction. While the words are not kept, none.
-    fn correction_line(&self, view: &RequestView, thread: &Thread, channel: &str, words: &str) -> bool {
+    fn correction_line(&self, view: &RequestView, at: Where<'_>, channel: &str, words: &str) -> bool {
         let words = cut(words);
         if !self.words_kept() || words.is_empty() {
             return false;
         }
         let ended = ms_of(&view.started_at) + view.ms.unwrap_or(0).max(1);
         self.keep(NewMessage {
-            thread: thread.id.clone(),
             at: ended + 1,
             who: Some(Who::Character),
             text: words,
             card: Some(json!({ "kind": CORRECTION })),
             channel: Some(channel.to_string()),
             device: Some(view.device.clone()),
-            ..NewMessage::default()
+            ..at.line()
         })
     }
 
     /// The windows of a request's calls (docs/plans/mcp-apps.md, stage 2): a line each under its answer, in order,
     /// after `before` lines that stand there first. While the words are not kept, a line keeps the window without the
     /// tool's text.
-    fn view_lines(&self, view: &RequestView, thread: &Thread, channel: &str, before: u64) -> bool {
+    fn view_lines(&self, view: &RequestView, place: Where<'_>, channel: &str, before: u64) -> bool {
         let started = ms_of(&view.started_at);
         let ended = started + view.ms.unwrap_or(0).max(1);
         let kept = self.words_kept();
@@ -1378,14 +1497,13 @@ impl Chat {
                 card["text"] = json!("");
             }
             wrote |= self.keep(NewMessage {
-                thread: thread.id.clone(),
                 at: ended + 1 + before + at as u64,
                 who: Some(Who::Character),
                 text: String::new(),
                 card: Some(card),
                 channel: Some(channel.to_string()),
                 device: Some(view.device.clone()),
-                ..NewMessage::default()
+                ..place.line()
             });
         }
         wrote
@@ -1396,7 +1514,7 @@ impl Chat {
     fn request_lines(
         &self,
         view: &RequestView,
-        thread: &Thread,
+        place: Where<'_>,
         phrase: Phrase,
         channel: String,
         answer: Answer<'_>,
@@ -1414,7 +1532,6 @@ impl Chat {
         let wrote_phrase = (kept || with_files)
             && !again
             && self.keep(NewMessage {
-                thread: thread.id.clone(),
                 at: started,
                 who: Some(Who::Person),
                 text: if kept { text } else { String::new() },
@@ -1424,7 +1541,8 @@ impl Chat {
                 said_by,
                 request: Some(view.id.clone()),
                 meta: said_meta(view),
-                ..NewMessage::default()
+                about: view.origin.as_ref().and_then(about_of),
+                ..place.line()
             });
         // A correction said after the answer has its own line under it.
         let answer = view
@@ -1452,7 +1570,6 @@ impl Chat {
         };
         let wrote_answer = (!answer.is_empty() || card.is_some())
             && self.keep(NewMessage {
-                thread: thread.id.clone(),
                 at: ended,
                 who: Some(Who::Character),
                 text: answer,
@@ -1461,7 +1578,7 @@ impl Chat {
                 device: Some(view.device.clone()),
                 request: Some(view.id.clone()),
                 meta,
-                ..NewMessage::default()
+                ..place.line()
             });
         wrote_phrase || wrote_answer
     }
@@ -1512,8 +1629,8 @@ impl Chat {
             };
             let Some(thread) = thread else { continue };
             let answer = Answer { card: None, correction: None, thought: thought_of(view, None) };
-            if self.request_lines(view, &thread, Phrase { text, files: None }, channel_of(&origin).to_string(), answer)
-            {
+            let place = Where { thread: &thread, task: None, side: false };
+            if self.request_lines(view, place, Phrase { text, files: None }, channel_of(&origin).to_string(), answer) {
                 written += 1;
                 if !threads_written.contains(&thread.id) {
                     threads_written.push(thread.id.clone());
@@ -1526,10 +1643,26 @@ impl Chat {
         written
     }
 
-    /// A work changed: a question it asks or its end goes into its chat as a line with its card.
+    /// A work changed: a question it asks or its end goes into its chat as a line with its card. Its end is what the
+    /// files of a task that became a project meanwhile waited for.
     fn on_work(&self, id: &str, change: &str) {
+        // Before its end's line: that line draws the chat again, and the path stands ended there.
+        if let Some(work) = self.talk.works().get(id).filter(|work| work.ended() && self.words_kept()) {
+            super::path::keep(&self.talk, &self.db, &work);
+        }
+        self.line_of_work(id, change);
+        if line_of_change(change) {
+            if let Some(work) = self.talk.works().get(id).filter(Work::ended) {
+                self.files_follow(&work.task, None);
+            }
+        }
+    }
+
+    fn line_of_work(&self, id: &str, change: &str) {
         if change == "started" {
-            self.folder_before(id);
+            if let Some(work) = self.talk.works().get(id) {
+                self.comes_to_folder(&work, work.started_at);
+            }
             self.alone_for_a_while(id);
             return;
         }
@@ -1543,8 +1676,8 @@ impl Chat {
             return;
         }
         let Some(work) = self.talk.works().get(id) else { return };
-        // Its project's folder as it found it, taken at any end, so a work that ends no matter how keeps nothing here.
-        let before = if work.ended() { locked(&self.before).remove(id) } else { None };
+        // The folders as it found them, taken at any end, so a work that ends no matter how keeps nothing here.
+        let looks = work.ended().then(|| locked(&self.looks).remove(id)).flatten().unwrap_or_default();
         self.claimed(id);
         // Given back by «Ответить быстро»: no stop line — the face's answer follows, and the work's card above says it
         // was a quick answer (the hand check of 11.12, finding 15).
@@ -1553,10 +1686,11 @@ impl Chat {
         }
         // A work begun outside DuoWave, in its system by hand, is quiet unless watched (work-systems D1). An agent's own
         // timer's work is its news: only the outbox writes its line, when the agent may speak (hand check 05.12).
-        if (work.outside && !work.watched) || super::ready::agent_source(&work).is_some() {
+        if work.quiet() || super::ready::agent_source(&work).is_some() {
             return;
         }
         let Some(thread) = self.thread_of(&work.origin) else { return };
+        let place = Where::of(&work, &thread);
         let text = if self.words_kept() { line_of(&work, change) } else { String::new() };
         // A question with a sheet before the action (docs/plans/landing-chat-tasks.md §6): the work's row says «Ждёт
         // вас» with no buttons of its own, and the sheet stands under it as a line of its own.
@@ -1564,7 +1698,13 @@ impl Chat {
             .then(|| work.question.as_ref().and_then(|question| super::sheet::line_card(&work, question)))
             .flatten();
         let mut card = work_card(&work);
-        if sheet.is_some() {
+        if let Some(sheet) = &sheet {
+            // Of two questions asked at once the record holds the later one already when the first is told of: its lines
+            // are written once, or a copy of its sheet would wait for good.
+            let written = sheet["ask"].as_str().and_then(|ask| self.sheet_line(id, ask)).and_then(|line| line.card);
+            if written.is_some_and(|card| card["state"] == super::sheet::state::WAITING) {
+                return;
+            }
             card["sheet"] = json!(true);
         }
         let at = now_ms();
@@ -1577,29 +1717,18 @@ impl Chat {
         let unanswered = if asks { self.unanswered_line(&work.id, &thread.id) } else { None };
         let mut wrote = match unanswered {
             Some(line) => threads::set_line(&self.db, line, &text, &card, at).unwrap_or(false),
-            None => self.keep(NewMessage {
-                thread: thread.id.clone(),
-                at,
-                who: Some(Who::Character),
-                text,
-                card: Some(card),
-                ..NewMessage::default()
-            }),
+            None => self.keep(NewMessage { at, who: Some(Who::Character), text, card: Some(card), ..place.line() }),
         };
         // At the work's end, the files it made each get a sheet «Открыть» (§8).
-        let files = if matches!(change, "ready" | "done" | "unfinished") {
-            self.file_sheets(&work, before)
-        } else {
-            Vec::new()
-        };
+        let files =
+            if matches!(change, "ready" | "done" | "unfinished") { self.file_sheets(&work, looks) } else { Vec::new() };
         for (n, sheet) in sheet.into_iter().chain(files).enumerate() {
             wrote |= self.keep(NewMessage {
-                thread: thread.id.clone(),
                 at: at + 1 + n as u64,
                 who: Some(Who::Character),
                 text: String::new(),
                 card: Some(sheet),
-                ..NewMessage::default()
+                ..place.line()
             });
         }
         if wrote {
@@ -1628,18 +1757,17 @@ impl Chat {
         (!answered).then_some(last.id)
     }
 
+    /// The newest line of this question's sheet.
+    fn sheet_line(&self, work: &str, ask: &str) -> Option<threads::Message> {
+        let lines = threads::sheet_lines(&self.db, work).unwrap_or_default();
+        lines.into_iter().rev().find(|line| line.card.as_ref().is_some_and(|card| card["ask"] == ask))
+    }
+
     /// A sheet's question ended (docs/plans/landing-chat-tasks.md §7): its line takes the state and the outcome's first
     /// word, the hub's. Whether a line changed.
     pub fn sheet_ended(&self, work: &str, ask: &str, word: super::sheet::Word, error: Option<&str>) -> bool {
-        let lines = threads::sheet_lines(&self.db, work).unwrap_or_default();
-        let Some(line) = lines
-            .iter()
-            .rev()
-            .find(|line| line.card.as_ref().and_then(|card| card.get("ask")).and_then(Value::as_str) == Some(ask))
-        else {
-            return false;
-        };
-        let Some(mut card) = line.card.clone() else { return false };
+        let Some(line) = self.sheet_line(work, ask) else { return false };
+        let Some(mut card) = line.card else { return false };
         card["state"] = json!(word.state());
         card["outcome"] = super::sheet::outcome(word, error);
         let changed = threads::set_card(&self.db, line.id, &card).unwrap_or(false);
@@ -1649,17 +1777,43 @@ impl Chat {
         changed
     }
 
-    /// A work began: when it is a project's, what the project's folder holds now, to tell at its end what it made
-    /// (decision 10 of docs/plans/projects-board.md). The first start counts: one going on after a pause keeps it.
-    fn folder_before(&self, id: &str) {
-        if locked(&self.before).contains_key(id) {
+    /// A work is at its project's folder from now on, or at its task's own in `Agent`: it began there, or was put into the
+    /// project on its way
+    /// (`TalkLayer::move_task`: the agent's `project_start`, «Сделать проектом», «Перенести»), before its agent is told
+    /// where to write. What the folder holds is kept, to tell at the work's end what it made there (decision 10 of
+    /// docs/plans/projects-board.md). The first time counts: one going on after a pause keeps it.
+    pub(super) fn comes_to_folder(&self, work: &Work, since: u64) {
+        let Some(files) = self.files() else { return };
+        let Some((project, place)) = self.writes_to(work) else { return };
+        let looked = |looks: &[Look]| looks.iter().any(|look| look.place == place);
+        if locked(&self.looks).get(&work.id).is_some_and(|looks| looked(looks)) {
             return;
         }
-        let Some(files) = self.files() else { return };
-        let Some(work) = self.talk.works().get(id) else { return };
-        let Some(project) = self.project_of(&work).as_ref().and_then(Thread::folder_name) else { return };
-        if let Some(snapshot) = files.snapshot(&project) {
-            locked(&self.before).insert(id.to_string(), snapshot);
+        let held = files.snapshot(&place);
+        let mut all = locked(&self.looks);
+        let looks = all.entry(work.id.clone()).or_default();
+        if !looked(looks) {
+            looks.push(Look { project, place, since, held });
+        }
+    }
+
+    /// The folder a work writes to, and the project it is of: its project's, else its task's own, which only an agent we
+    /// gave it to is told of.
+    fn writes_to(&self, work: &Work) -> Option<(Option<String>, super::attach::Place)> {
+        use super::attach::Place;
+        if let Some(project) = self.project_of(work) {
+            return Some((Some(project.id.clone()), Place::Project(project.folder_name()?)));
+        }
+        let told = work.kind == super::works::SYSTEM && !work.outside;
+        told.then(|| self.talk.own_folder_of(work)).flatten().map(|own| (None, Place::Task(own)))
+    }
+
+    /// Files came to a folder that no run at it made: each finds them as if they had been there when it came.
+    pub(super) fn found_there(&self, place: &super::attach::Place, files: &[(String, super::attach::Stamp)]) {
+        for look in locked(&self.looks).values_mut().flatten().filter(|look| look.place == *place) {
+            if let Some(held) = &mut look.held {
+                held.files.extend(files.iter().cloned());
+            }
         }
     }
 
@@ -1669,50 +1823,65 @@ impl Chat {
         threads::thread(&self.db, thread).ok().flatten().filter(|thread| thread.kind == ThreadKind::Project)
     }
 
-    /// The sheets of the files a work made, not shown yet (docs/plans/landing-chat-tasks.md §8): the files new in its
-    /// own folder, which become its things too, and the files it named without showing them. A file the work's card
-    /// shows stands there, with the same «Открыть» and «Сохранить в Документы»: one file, one place in the chat (the
-    /// hand check of 11.12, finding 23). At most three, the newest. `before` — its project's folder at its start.
-    fn file_sheets(&self, work: &Work, before: Option<super::attach::Snapshot>) -> Vec<Value> {
-        use super::works::{made, Made};
-        let Some(files) = self.files() else { return Vec::new() };
-        let mut work = work.clone();
-        // A project's work (decision 10): the files new or changed in the project's folder from its start to its end,
-        // unless another work of the project ran at the same time; then only what its agent named in its card.
-        let project = self.project_of(&work);
-        let output = project.as_ref().and_then(Thread::folder_name).map(|project| super::attach::Output {
-            project,
-            from: work.started_at,
-            to: work.ended_at.unwrap_or_else(now_ms),
-            before,
-        });
-        let alone = project.as_ref().is_none_or(|thread| {
-            !self.talk.works().all(None, None).into_iter().any(|other| {
-                other.id != work.id
-                    && other.origin.thread.as_deref() == Some(thread.id.as_str())
-                    && ran_beside(&other, &work)
-            })
-        });
-        let found = match (&project, alone) {
-            (Some(_), false) => Vec::new(),
-            (Some(_), true) => output.as_ref().map(|output| files.made_in(&work.id, Some(output))).unwrap_or_default(),
-            (None, _) => files.made_in(&work.id, None),
-        };
-        for (address, name) in found {
-            if work.made.iter().any(|thing| thing.id == address) {
-                continue;
-            }
-            let thing = Made { kind: made::FILE.into(), id: address, title: name, at: now_ms() };
-            if let Some(changed) = self.talk.made(&work.id, thing) {
-                work = changed;
+    /// The files a work left, by address and name: what is new in its own folder, where DuoWave keeps what it gave
+    /// before it had a project, and in each folder it came to, its task's own or a project's, what is new or changed
+    /// since (decision 10 of docs/plans/projects-board.md). The runs of a task go one at a time, so in its own folder
+    /// that is this run's. While another work of a project ran beside it nobody can say whose a file there
+    /// is: then only what its agent named in its card.
+    fn files_left(
+        &self,
+        files: &dyn super::attach::TalkFiles,
+        work: &Work,
+        mut looks: Vec<Look>,
+    ) -> Vec<(String, String)> {
+        // Under way since before a restart: how it found its folder is not known. A task that became a project wrote to
+        // its own until now.
+        let own = self.files_wait_in(&work.task).map(|own| (None, super::attach::Place::Task(own)));
+        for (project, place) in self.writes_to(work).into_iter().chain(own) {
+            if looks.iter().all(|look| look.place != place) {
+                looks.push(Look { project, place, since: work.started_at, held: None });
             }
         }
+        let to = work.ended_at.unwrap_or_else(now_ms);
+        let others = self.talk.works().all(None, None);
+        let alone = |look: &Look| {
+            let Some(project) = look.project.as_deref() else { return true };
+            !others.iter().any(|other| {
+                other.id != work.id
+                    && other.origin.thread.as_deref() == Some(project)
+                    && ran_between(other, look.since, to)
+            })
+        };
+        let mut left = files.made_in(&work.id, None);
+        for look in looks.into_iter().filter(alone) {
+            let output = super::attach::Output { place: look.place, from: look.since, to, before: look.held };
+            left.extend(files.made_in(&work.id, Some(&output)));
+        }
+        left
+    }
+
+    /// The sheets of the files a work made, not shown yet (docs/plans/landing-chat-tasks.md §8): the files it left,
+    /// which become its things too, and the files it named without showing them. A file the work's card or a result at
+    /// its end shows stands there, with the same «Открыть» and «Сохранить в Документы»: one file, one place in the chat
+    /// (the hand check of 11.12, finding 23). What only served a result, and the agent did not name, stays in the folder
+    /// (the hand check of 24.12). At most three, the newest.
+    fn file_sheets(&self, work: &Work, looks: Vec<Look>) -> Vec<Value> {
+        use super::works::{made, Made};
+        let Some(files) = self.files() else { return Vec::new() };
+        let named: Vec<String> = work.made.iter().map(|thing| thing.id.clone()).collect();
+        let work = self.left_by(&*files, work.clone(), looks);
         let mut shown: Vec<String> = threads::sheet_lines(&self.db, &work.id)
             .unwrap_or_default()
             .into_iter()
             .filter_map(|line| line.card?.pointer("/sheet/file/path")?.as_str().map(str::to_string))
             .collect();
         shown.extend(work.card.as_ref().map(super::works::WorkCard::files).unwrap_or_default());
+        if let Some(results) = self.talk.results() {
+            results.ended(&work);
+            shown.extend(results.files_shown(&work));
+            let left = work.made.iter().map(|thing| &thing.id).filter(|id| !named.contains(id));
+            shown.extend(left.filter(|id| results.only_served(&work, id)).cloned());
+        }
         let mut things: Vec<&Made> =
             work.made.iter().filter(|thing| thing.kind == made::FILE && !shown.contains(&thing.id)).collect();
         things.sort_by_key(|thing| std::cmp::Reverse(thing.at));
@@ -1721,6 +1890,21 @@ impl Chat {
             .take(3)
             .filter_map(|thing| files.glance(&thing.id).map(|glance| super::sheet::file_line(&work, thing, &glance)))
             .collect()
+    }
+
+    /// The files a work left become its things. The work with them.
+    fn left_by(&self, files: &dyn super::attach::TalkFiles, mut work: Work, looks: Vec<Look>) -> Work {
+        use super::works::{made, Made};
+        for (address, name) in self.files_left(files, &work, looks) {
+            if work.made.iter().any(|thing| thing.id == address) {
+                continue;
+            }
+            let thing = Made { kind: made::FILE.into(), id: address, title: name, at: now_ms() };
+            if let Some(changed) = self.talk.made(&work.id, thing) {
+                work = changed;
+            }
+        }
+        work
     }
 
     /// «Открыть» on a work's file sheet (§8): its newest waiting one says «Открыто». Whether one was there.
@@ -1802,39 +1986,133 @@ impl Chat {
     /// line, which carries the card of the work the reply began (`next`): the new work stands at the bottom at once.
     pub fn card_reply(&self, origin: &Origin, work: &Work, text: &str, answer: &str, next: Option<&Work>) {
         let Some(thread) = self.thread_of(&work.origin) else { return };
-        if let Some(next) = next {
-            self.claimed(&next.id);
-        }
-        let kept = self.words_kept();
         let at = now_ms();
-        let channel = channel_of(origin).to_string();
-        let said = kept
+        // Answered inside the task, the words stay there; at its card in the chat they stand in both.
+        let place = Where { thread: &thread, task: Some(&work.task), side: origin.task.is_some() };
+        let said = self.said_line(origin, place, at, text, None);
+        let answered = self.answer_line(origin, place, at + 1, answer, next);
+        if said || answered {
+            self.changed(&thread.id);
+            self.task_heard(place);
+        }
+    }
+
+    /// An answer pressed on a question a work asks: the person's own words in the task's talk, as if they had typed them.
+    /// The chat keeps the task's row alone, wherever the button stood (docs/plans/task-threads.md, section 3).
+    pub(super) fn pressed_line(&self, origin: &Origin, work: &Work, words: &str) {
+        let Some(thread) = self.thread_of(&work.origin) else { return };
+        let place = Where { thread: &thread, task: Some(&work.task), side: true };
+        if self.said_line(origin, place, now_ms(), words, None) {
+            self.changed(&thread.id);
+            self.talk.reread(&work.task);
+        }
+    }
+
+    /// A task given where no request carries it to its chat, on the page «Задачи» or from inside another task: its words
+    /// stand in its chat as said there, with the card of their files, and under them our answer with the task's row.
+    pub(super) fn task_given(&self, origin: &Origin, work: &Work, text: &str, files: Option<Value>, answer: &str) {
+        let Some(thread) = self.thread_of(&work.origin) else { return };
+        let at = now_ms();
+        let place = Where { thread: &thread, task: Some(&work.task), side: false };
+        let said = self.said_line(origin, place, at, text, files);
+        let answered = self.answer_line(origin, place, at + 1, answer, Some(work));
+        if said || answered {
+            self.changed(&thread.id);
+        }
+    }
+
+    /// A person's words that no request carries: a tap, a phrase typed on a task's page or in the list of tasks. While
+    /// the words are not kept, a line of files keeps its card.
+    fn said_line(&self, origin: &Origin, place: Where<'_>, at: u64, text: &str, files: Option<Value>) -> bool {
+        let kept = self.words_kept();
+        (kept || files.is_some())
             && self.keep(NewMessage {
-                thread: thread.id.clone(),
                 at,
                 who: Some(Who::Person),
-                text: cut(text),
-                channel: Some(channel.clone()),
+                text: if kept { cut(text) } else { String::new() },
+                card: files,
+                channel: Some(channel_of(origin).to_string()),
                 device: Some(origin.device.clone()),
                 // The household's voice is anyone in the room, not a name: the line shows only where it was said.
                 said_by: origin.who.clone().filter(|_| !origin.household),
-                ..NewMessage::default()
-            });
+                about: about_of(origin),
+                ..place.line()
+            })
+    }
+
+    /// The answer to words that stand in the talk already and went to an agent («Передать агенту» under a quick answer,
+    /// «Сделать задачей»): a line of its own, with the card of the run they began.
+    pub fn given_line(&self, origin: &Origin, work: &Work, answer: &str, next: Option<&Work>) {
+        let Some(thread) = self.thread_of(&work.origin) else { return };
+        let place = Where { thread: &thread, task: Some(&work.task), side: origin.task.is_some() };
+        if self.answer_line(origin, place, now_ms(), answer, next) {
+            self.changed(&thread.id);
+        }
+    }
+
+    /// Our line in answer to a tap, with the card of the run it began; whether it was written.
+    fn answer_line(&self, origin: &Origin, place: Where<'_>, at: u64, answer: &str, next: Option<&Work>) -> bool {
+        if let Some(next) = next {
+            self.claimed(&next.id);
+        }
         let card = next.map(work_card);
-        let answer = if kept { cut(answer) } else { String::new() };
-        let answered = (!answer.is_empty() || card.is_some())
+        let answer = if self.words_kept() { cut(answer) } else { String::new() };
+        (!answer.is_empty() || card.is_some())
             && self.keep(NewMessage {
-                thread: thread.id.clone(),
-                at: at + 1,
+                at,
                 who: Some(Who::Character),
                 text: answer,
                 card,
-                channel: Some(channel),
+                channel: Some(channel_of(origin).to_string()),
                 device: Some(origin.device.clone()),
-                ..NewMessage::default()
-            });
-        if said || answered {
-            self.changed(&thread.id);
+                ..place.line()
+            })
+    }
+
+    /// The person's phrase of a line of a task's talk: the line itself, else the one it answers. None: no such line
+    /// there, or its words were not kept.
+    pub fn phrase_of(&self, task: &str, line: i64) -> Option<Message> {
+        let named = threads::line(&self.db, line).ok()?.filter(|named| named.task.as_deref() == Some(task))?;
+        let asked = match named.who {
+            Who::Person => named,
+            // The phrase and its answer share a request; a line with none answers the last phrase before it.
+            _ => threads::messages_of_task(&self.db, task, Some(line), 40)
+                .ok()?
+                .into_iter()
+                .filter(|one| one.who == Who::Person)
+                .max_by_key(|one| (one.request.is_some() && one.request == named.request, one.at, one.id))?,
+        };
+        Some(asked).filter(|asked| !asked.text.trim().is_empty())
+    }
+
+    /// The person's phrase behind a line of any chat they see: the line itself, else the one whose answer it is (they
+    /// share a request). None: no such line, one that answers nobody, or its words were not kept.
+    pub fn phrase_behind(&self, principal: &Principal, line: i64) -> Option<Message> {
+        let named = threads::line(&self.db, line).ok()??;
+        self.known(Some(&named.thread)).filter(|thread| self.sees(principal, thread))?;
+        let asked = match named.who {
+            Who::Person => named,
+            _ => threads::asked_by(&self.db, named.request.as_deref()?).ok()??,
+        };
+        Some(asked).filter(|asked| !asked.text.trim().is_empty())
+    }
+
+    /// A phrase said before begins a task: it and the quick answer it got are the task's first lines. One that is another
+    /// task's already stays there.
+    pub(super) fn begins(&self, asked: &Message, work: &Work) {
+        let given = match asked.request.as_deref() {
+            Some(request) => threads::give_to_task(&self.db, request, &work.task),
+            None => threads::give_line_to_task(&self.db, asked.id, &work.task),
+        };
+        if let Err(error) = given {
+            tracing::warn!(target: "chat", "the phrase of task {} is not marked: {error}", work.task);
+        }
+    }
+
+    /// Words said in the chat went to a task: its short memory reads its lines again before it answers.
+    fn task_heard(&self, place: Where<'_>) {
+        if let (Some(task), false) = (place.task, place.side) {
+            self.talk.reread(task);
         }
     }
 
@@ -1852,7 +2130,7 @@ impl Chat {
                 return;
             }
             let Some(work) = chat.talk.works().get(&id) else { return };
-            if (work.outside && !work.watched) || super::ready::agent_source(&work).is_some() {
+            if work.quiet() || super::ready::agent_source(&work).is_some() {
                 return;
             }
             if threads::work_lines(&chat.db, &id).map(|lines| !lines.is_empty()).unwrap_or(true) {
@@ -1861,12 +2139,11 @@ impl Chat {
             let Some(thread) = chat.thread_of(&work.origin) else { return };
             let text = if chat.words_kept() { work.title.clone() } else { String::new() };
             if chat.keep(NewMessage {
-                thread: thread.id.clone(),
                 at: work.started_at,
                 who: Some(Who::Character),
                 text,
                 card: Some(work_card(&work)),
-                ..NewMessage::default()
+                ..Where::of(&work, &thread).line()
             }) {
                 chat.changed(&thread.id);
             }
@@ -1878,7 +2155,7 @@ impl Chat {
     }
 
     /// Keeps a line; whether it is new.
-    fn keep(&self, line: NewMessage) -> bool {
+    pub(super) fn keep(&self, line: NewMessage) -> bool {
         match threads::append(&self.db, line) {
             Ok(added) => added.is_some(),
             Err(error) => {
@@ -1891,6 +2168,18 @@ impl Chat {
     /// Says on the bus that a chat changed: the panel reads it again.
     pub fn changed(&self, thread: &str) {
         self.events.emit(GatewayEvent::TalkChanged { thread: thread.to_string() });
+    }
+
+    /// This person looked at a task: its end is no news for them (docs/plans/task-threads.md, section 11).
+    pub fn task_seen(&self, task: &str, who: &str) {
+        match threads::see_task(&self.db, task, who, now_ms()) {
+            Ok(_) => {
+                if let Some(thread) = self.thread_of_task(task) {
+                    self.changed(&thread.id);
+                }
+            }
+            Err(error) => tracing::warn!(target: "chat", "a task looked at is not marked: {error}"),
+        }
     }
 
     /// The threads where the person's words said into a work stand, told to draw their marks anew.
@@ -1983,11 +2272,18 @@ fn said_meta(view: &RequestView) -> Option<Value> {
     Some(json!({ "via": via }))
 }
 
+/// Whether a skill's name is the id of a rule of the talk's own, as the journal has it (`talk::journal`): an act on a
+/// work («pause»), «какую?», a taken offer. Nobody thought such an answer, and the id is no word for people.
+pub fn names_a_rule(name: &str) -> bool {
+    name.starts_with("talk:") || matches!(name, "offer" | "which") || crate::sense::Act::parse(name).is_some()
+}
+
 /// Who thought an answer, for the line under it (docs/plans/landing-chat-tasks.md, §1, decision 3B): `{by, kind,
 /// name, place?}`. The agent that took the work the answer handed over, when there is one (`agent`: its name and where
 /// it stands: `box`, `turbo`, `simple`, `linked`). Else the request's own steps: a model that spent tokens (its id), an
 /// app that answered (its id, named when the line is drawn), the home's own skill (its name), Yandex. None: the
-/// journal does not say, and the line shows its time alone. The hub's words, never a source's.
+/// journal does not say, or a rule of the talk answered, and the line shows its time alone. The hub's words, never a
+/// source's.
 pub fn thought_of(view: &RequestView, agent: Option<(&str, &str)>) -> Option<Value> {
     if let Some((name, place)) = agent {
         return Some(json!({ "by": "agent", "kind": "agent", "name": name, "place": place }));
@@ -2018,7 +2314,7 @@ pub fn thought_of(view: &RequestView, agent: Option<(&str, &str)>) -> Option<Val
     let what = last.what.clone().map(|what| what.trim().to_string()).filter(|what| !what.is_empty());
     match by {
         Place::Yandex => named(by, "model", "yandex".into()),
-        Place::Own => named(by, "skill", what?),
+        Place::Own => named(by, "skill", what.filter(|what| !names_a_rule(what))?),
         Place::Cloud => named(by, "model", what?),
         Place::Agent => named(by, "agent", what?),
     }
@@ -2078,6 +2374,16 @@ fn line_of(work: &Work, change: &str) -> String {
     }
 }
 
+/// Who did it, as the event log names them.
+pub fn who_did(principal: &Principal) -> String {
+    use crate::course;
+    match principal.kind {
+        PrincipalKind::User => course::person(&principal.id),
+        PrincipalKind::ApiKey => course::agent(&principal.id),
+        _ => course::system(&principal.id),
+    }
+}
+
 /// Whose general chat a principal's is: a person's own; the household's voice and anyone else — the home's shared.
 pub fn owner_of(principal: &Principal) -> String {
     match principal.kind {
@@ -2126,6 +2432,7 @@ mod tests {
             partial: None,
             answer: Some(answer.into()),
             voice: None,
+            private: false,
             capability: None,
             executor: Some("model".into()),
             steps: Vec::new(),
@@ -2230,6 +2537,11 @@ mod tests {
         assert_eq!(thought_of(&asked, None), Some(json!({ "by": "own", "kind": "skill", "name": "Таймер" })));
         asked.steps = vec![thinking_step(Place::Own, "Плагины", Some("currency"))];
         assert_eq!(thought_of(&asked, None), Some(json!({ "by": "own", "kind": "app", "name": "currency" })));
+        // An act on a work, a question which one, a taken offer: a rule of the talk answered, and nobody thought.
+        for rule in ["pause", "resume", "cancel", "status", "which", "offer", "talk:works"] {
+            asked.steps = vec![thinking_step(Place::Own, rule, None)];
+            assert_eq!(thought_of(&asked, None), None, "{rule}");
+        }
         // The agent that took the work wins over the face's own model.
         assert_eq!(
             thought_of(&asked, Some(("Простой агент", "simple"))),
@@ -2348,43 +2660,49 @@ mod tests {
     /// tail, land on that line.
     /// The hand check of 11.12, finding 24: an agent's question asked again in other words for the same work wrote a
     /// line more each time. Unanswered, the new words take its line's place; once answered, the next question is a new
-    /// line.
+    /// line. In the chat and inside a task alike.
     #[test]
     fn a_question_asked_again_before_its_answer_takes_its_lines_place() {
         use crate::course::{self, kinds, Event, How};
         let chat = chat();
         let anna = person("u-1");
         let mine = chat.main_of(&anna).unwrap();
-        let work = chat.talk.works().create(NewWork {
-            kind: crate::talk::works::SYSTEM,
-            face: None,
-            executor: crate::talk::systems::SYSTEM_EXECUTOR.into(),
-            target: None,
-            title: "Подбери ноутбук".into(),
-            brief: "подбери ноутбук".into(),
-            origin: Origin::computer(Activator::Text).of(&anna).in_thread(Some(mine.id.clone())),
-            again: false,
-        });
-        let ask = |text: &str| {
-            chat.talk.works().update(&work.id, |work| {
-                work.question =
-                    Some(crate::talk::works::Question::new(text.into(), u64::MAX, crate::talk::asked::Kind::Question));
+        for inside in [false, true] {
+            let work = chat.talk.works().create(NewWork {
+                kind: crate::talk::works::SYSTEM,
+                face: None,
+                executor: crate::talk::systems::SYSTEM_EXECUTOR.into(),
+                target: None,
+                title: "Подбери ноутбук".into(),
+                brief: "подбери ноутбук".into(),
+                origin: Origin::computer(Activator::Text).of(&anna).in_thread(Some(mine.id.clone())),
+                again: false,
             });
-            chat.on_work(&work.id, "asks");
-        };
-        let texts = || -> Vec<String> {
-            threads::work_lines(&chat.db, &work.id).unwrap().into_iter().map(|line| line.text).collect()
-        };
-        ask("Какой бюджет?");
-        ask("Сколько вы готовы потратить?");
-        assert_eq!(texts(), ["Сколько вы готовы потратить?"], "one question, one line");
-        chat.db.course().write(
-            Event::new(course::NONE, kinds::WORK_ANSWER, course::HOUSEHOLD, How::Said)
-                .work(work.id.clone())
-                .text("до 100"),
-        );
-        ask("Mac или Windows?");
-        assert_eq!(texts(), ["Сколько вы готовы потратить?", "Mac или Windows?"], "answered: the next is a new line");
+            let ask = |text: &str| {
+                chat.talk.works().update(&work.id, |work| {
+                    work.origin.task = inside.then(|| work.task.clone());
+                    let kind = crate::talk::asked::Kind::Question;
+                    work.question = Some(crate::talk::works::Question::new(text.into(), u64::MAX, kind));
+                });
+                chat.on_work(&work.id, "asks");
+            };
+            let texts = || -> Vec<(String, bool)> {
+                let lines = threads::work_lines(&chat.db, &work.id).unwrap();
+                lines.into_iter().map(|line| (line.text, line.side)).collect()
+            };
+            let (budget, system) = ("Сколько вы готовы потратить?", "Mac или Windows?");
+            ask("Какой бюджет?");
+            ask(budget);
+            assert_eq!(texts(), [(budget.to_string(), inside)], "one question, one line");
+            chat.db.course().write(
+                Event::new(course::NONE, kinds::WORK_ANSWER, course::HOUSEHOLD, How::Said)
+                    .work(work.id.clone())
+                    .text("до 100"),
+            );
+            ask(system);
+            let both = [(budget.to_string(), inside), (system.to_string(), inside)];
+            assert_eq!(texts(), both, "answered: the next is a new line");
+        }
     }
 
     #[test]
@@ -2416,15 +2734,19 @@ mod tests {
                 work.question = Some(question);
             })
             .unwrap();
+        // Told of twice, as when another question came right before it.
+        chat.on_work(&asked.id, "asks");
         chat.on_work(&asked.id, "asks");
         let lines = chat.lines(&chat.view_of(&anna, &mine).unwrap(), None, 50).unwrap();
         let cards: Vec<Value> = lines.iter().filter_map(|line| line.card.clone()).collect();
-        assert_eq!(cards.len(), 2, "{cards:?}");
+        assert_eq!(cards.len(), 2, "one question is two lines, however often it is told of: {cards:?}");
         assert_eq!((cards[0]["kind"].as_str(), cards[0]["sheet"].as_bool()), (Some("work"), Some(true)));
         assert_eq!(cards[1]["kind"], "sheet");
         assert_eq!((cards[1]["state"].as_str(), cards[1]["dangerous"].as_bool()), (Some("waiting"), Some(true)));
         assert_eq!(cards[1]["sheet"]["total"]["sum"], "24 $");
         assert_eq!(threads::work_lines(&chat.db, &work.id).unwrap().len(), 1, "the sheet is not the work's row");
+        let last = threads::last_line(&chat.db, &mine.id).unwrap().map(|line| line.id);
+        assert_eq!(last, Some(lines[0].id), "the chat's last words are not the sheet's, it has none");
 
         assert!(!chat.sheet_tail(&work.id, "ряд 7"), "no answered sheet yet");
         chat.talk.sheet_ended(&work.id, "q-1", Word::Done, None);
@@ -2494,14 +2816,15 @@ mod tests {
     /// The hand check of 11.12, N34, again: what a project's work made comes from its project's folder as the work found
     /// it, taken when it began (once, though «started» is told again) and handed over at its end; and another work of
     /// the project runs beside it only for its own run — one paused before it began does not keep it from its files,
-    /// one going beside it does.
+    /// one going beside it does. The hand check of 23.12: a work put into a project on its way is told that folder as it
+    /// was when it came there, and one put from a project into another is told both.
     #[test]
-    fn a_projects_work_is_told_its_folder_at_its_start_and_only_a_work_that_ran_beside_it_overlaps() {
-        use super::super::attach::{Glance, Held, Output, Snapshot, Stamp, TalkFiles};
+    fn a_work_is_told_each_folder_as_it_came_there_and_only_a_work_that_ran_beside_it_overlaps() {
+        use super::super::attach::{Glance, Held, Output, Place, Snapshot, Stamp, TalkFiles};
         use std::sync::atomic::{AtomicUsize, Ordering};
 
-        /// A project's folder: «план.md» there at each start, and a new «черновики/смета.csv» only for a work told
-        /// its start.
+        /// Projects' folders: «план.md» there when a work comes, and a new «черновики/смета.csv» only for a work told
+        /// how it found the folder.
         #[derive(Default)]
         struct Project {
             snapshots: AtomicUsize,
@@ -2535,7 +2858,7 @@ mod tests {
                 let name = address.rsplit('/').next()?.to_string();
                 Some(Glance { name, folder: "Projects/Ремонт/черновики".into(), lines: Vec::new() })
             }
-            fn snapshot(&self, _: &str) -> Option<Snapshot> {
+            fn snapshot(&self, _: &Place) -> Option<Snapshot> {
                 self.snapshots.fetch_add(1, Ordering::Relaxed);
                 let plan = Stamp { size: 4, written: None };
                 Some(Snapshot { files: [("план.md".to_string(), plan)].into() })
@@ -2545,7 +2868,8 @@ mod tests {
                 else {
                     return Vec::new();
                 };
-                let address = format!("files/project/{}/черновики/смета.csv", output.project);
+                let Place::Project(project) = &output.place else { return Vec::new() };
+                let address = format!("files/project/{project}/черновики/смета.csv");
                 vec![(address, "смета.csv".into())]
             }
         }
@@ -2554,10 +2878,12 @@ mod tests {
         let files = Arc::new(Project::default());
         chat.set_files(files.clone());
         let anna = person("u-1");
-        let folder = format!("{PROJECTS}/Ремонт");
-        let project = threads::create_project(&chat.db, &owner_of(&anna), "Ремонт", Some(&folder), now_ms()).unwrap();
-        let folder = project.folder_name().unwrap();
-        let begin = |title: &str| {
+        let new_project = |title: &str| {
+            let folder = format!("{PROJECTS}/{title}");
+            threads::create_project(&chat.db, &owner_of(&anna), title, Some(&folder), now_ms()).unwrap()
+        };
+        let project = new_project("Ремонт");
+        let begin_in = |thread: &Thread, title: &str| {
             chat.talk.works().create(NewWork {
                 kind: crate::talk::works::SYSTEM,
                 face: None,
@@ -2565,16 +2891,17 @@ mod tests {
                 target: None,
                 title: title.into(),
                 brief: title.into(),
-                origin: Origin::computer(Activator::Text).of(&anna).in_thread(Some(project.id.clone())),
+                origin: Origin::computer(Activator::Text).of(&anna).in_thread(Some(thread.id.clone())),
                 again: false,
             })
         };
+        let begin = |title: &str| begin_in(&project, title);
         let end = |work: &Work| {
             chat.talk.works().update(&work.id, |work| work.state = WorkState::Done);
             chat.on_work(&work.id, "done");
             chat.talk.works().get(&work.id).unwrap().made.into_iter().map(|thing| thing.id).collect::<Vec<_>>()
         };
-        let estimate = format!("files/project/{folder}/черновики/смета.csv");
+        let estimate = |project: &str| format!("files/project/{project}/черновики/смета.csv");
 
         // Paused before this work began, and never ended: it ran until its pause.
         let paused = begin("Обои");
@@ -2584,8 +2911,8 @@ mod tests {
         chat.on_work(&work.id, "started");
         chat.on_work(&work.id, "started");
         assert_eq!(files.snapshots.load(Ordering::Relaxed), 1, "its first start counts");
-        assert_eq!(end(&work), [estimate], "its folder at its start went with its end");
-        assert!(locked(&chat.before).is_empty(), "nothing kept past its end");
+        assert_eq!(end(&work), [estimate("Ремонт")], "its folder at its start went with its end");
+        assert!(locked(&chat.looks).is_empty(), "nothing kept past its end");
 
         // One going beside it: only what its agent names in its card.
         std::thread::sleep(std::time::Duration::from_millis(5));
@@ -2593,6 +2920,30 @@ mod tests {
         let next = begin("Смета ещё раз");
         chat.on_work(&next.id, "started");
         assert!(end(&next).is_empty(), "{beside:?} ran beside it");
+
+        // Asked in the general chat, put into a project on its way, then into another: it may have written in both.
+        let main = chat.main_of(&anna).unwrap();
+        let (trip, winter) = (new_project("Поездка"), new_project("Зима"));
+        let moved = begin_in(&main, "План на четыре дня");
+        chat.on_work(&moved.id, "started");
+        let looked = files.snapshots.load(Ordering::Relaxed);
+        for to in [&trip, &winter, &trip] {
+            assert!(chat.talk.move_task(&moved.task, to, "person-u-1"));
+        }
+        assert_eq!(files.snapshots.load(Ordering::Relaxed), looked + 2, "each folder once, as it came there");
+        assert_eq!(end(&moved), [estimate("Поездка"), estimate("Зима")]);
+
+        // One that waits for its turn has begun nothing: its folder is looked at when it begins.
+        let waits = begin_in(&main, "Список вещей");
+        chat.talk.works().update(&waits.id, |work| work.state = WorkState::Queued);
+        assert!(chat.talk.move_task(&waits.task, &trip, "person-u-1"));
+        assert_eq!(files.snapshots.load(Ordering::Relaxed), looked + 2);
+        chat.talk.works().update(&waits.id, |work| work.state = WorkState::Working);
+        chat.on_work(&waits.id, "started");
+        assert_eq!(files.snapshots.load(Ordering::Relaxed), looked + 3);
+        chat.talk.works().update(&waits.id, |work| work.state = WorkState::Stopped);
+        chat.on_work(&waits.id, "stopped");
+        assert!(locked(&chat.looks).is_empty(), "nothing kept past any end");
     }
 
     /// A thing a work made that is only opened (docs/plans/landing-chat-tasks.md §8): at the work's end each of its
@@ -2726,10 +3077,75 @@ mod tests {
         let answer = lines.iter().find(|line| line.text == "Передаю агенту.").expect("the answer's line");
         let card = answer.card.as_ref().and_then(|card| card.get("work")).and_then(Value::as_str);
         assert_eq!(card, Some(work.id.as_str()), "the card under «Передаю агенту.»");
-        let home = chat.household().unwrap();
-        assert_eq!(answer.thread, home.id, "a voice phrase with no chat stands in the home's");
-        let moved = chat.talk.works().get(&work.id).unwrap();
-        assert_eq!(moved.origin.thread.as_deref(), Some(home.id.as_str()), "the work reports where its phrase is");
+        assert_eq!(answer.thread, mine.id, "a phrase with no place stands where the work it began does");
+        assert_eq!((answer.task.as_deref(), answer.side), (Some(work.id.as_str()), false), "both lines are the task's");
+        let phrase = lines.iter().find(|line| line.who == Who::Person).unwrap();
+        assert_eq!(phrase.task.as_deref(), Some(work.id.as_str()));
+        let kept = chat.talk.works().get(&work.id).unwrap();
+        assert_eq!(kept.origin.thread.as_deref(), Some(mine.id.as_str()), "the work stays where it was asked for");
+    }
+
+    /// docs/plans/task-threads.md, section 3: said inside a task, a phrase, its answer and the end of what it began
+    /// stand in the task only; the chat keeps the task's row and its first end.
+    #[test]
+    fn words_said_inside_a_task_stay_inside_it() {
+        let chat = chat();
+        let anna = person("u-1");
+        let mine = chat.main_of(&anna).unwrap();
+        let typed = Origin::computer(Activator::Text).of(&anna).in_thread(Some(mine.id.clone()));
+        let new = |text: &str, origin: Origin| NewWork {
+            kind: crate::talk::works::SYSTEM,
+            face: None,
+            executor: crate::talk::systems::SYSTEM_EXECUTOR.into(),
+            target: None,
+            title: text.into(),
+            brief: text.into(),
+            origin,
+            again: false,
+        };
+        let works = chat.talk.works();
+        let first = works.create(new("Страница про чай", typed.clone()));
+        let end = |id: &str, line: &str| {
+            works.update(id, |work| {
+                work.state = WorkState::Done;
+                work.result = Some(crate::talk::works::WorkResult { line: line.into(), ..Default::default() });
+            });
+            chat.on_work(id, "done");
+        };
+        end(&first.id, "Готово: страница про чай.");
+        // Inside the task: a question answered at once, then a change the agent makes.
+        let inside = typed.clone().in_task(Some(first.id.clone()));
+        chat.on_request(&request("r-1", COMPUTER, inside.clone(), "Сколько там сортов?", "Пять."));
+        let more = works.create(new("Крупнее заголовок", inside.clone()));
+        let more = works.link(&more.id, None, Some(first.id.clone()), false).unwrap();
+        assert_eq!(more.task, first.id, "one task goes on");
+        end(&more.id, "Готово: заголовок крупнее.");
+        let shown = |lines: Vec<Message>| lines.into_iter().map(|line| line.text).collect::<Vec<_>>();
+        let column = shown(chat.lines(&chat.view_of(&anna, &mine).unwrap(), None, 50).unwrap());
+        assert_eq!(column, ["Готово: Страница про чай."]);
+        let mut talk = shown(chat.lines_of_task(&first.id, None, 50).unwrap());
+        talk.sort();
+        assert_eq!(talk, ["Готово: Крупнее заголовок.", "Готово: Страница про чай.", "Пять.", "Сколько там сортов?"]);
+        // A separate task asked for from inside stands in the chat as any other does: the words that began it, its row
+        // under our answer, its end. The task it was asked in keeps its own two lines of it.
+        let mut asked =
+            request("r-2", COMPUTER, inside.clone(), "Отдельно сделай страницу про кофе", "Передаю агенту.");
+        asked.started_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        let other = works.create(new("Страница про кофе", inside));
+        chat.talk.told(&other, "started");
+        chat.on_request(&asked);
+        end(&other.id, "Готово: страница про кофе.");
+        let words = ["Отдельно сделай страницу про кофе", "Передаю агенту."];
+        let column = chat.lines(&chat.view_of(&anna, &mine).unwrap(), None, 50).unwrap();
+        let of_other: Vec<_> = column.iter().filter(|line| line.task.as_deref() == Some(&other.id)).collect();
+        assert_eq!(of_other[..2].iter().map(|line| line.text.as_str()).collect::<Vec<_>>(), words, "{column:?}");
+        assert_eq!(of_other[1].card.as_ref().unwrap()["work"], other.id.as_str());
+        assert_eq!(of_other.last().unwrap().text, "Готово: Страница про кофе.");
+        assert!(of_other.iter().all(|line| !line.side) && column.len() == 4, "{column:?}");
+        let there = shown(chat.lines_of_task(&other.id, None, 50).unwrap());
+        assert_eq!(there[..2], words, "{there:?}");
+        let here = shown(chat.lines_of_task(&first.id, None, 50).unwrap());
+        assert!(words.iter().all(|word| here.iter().filter(|line| line == word).count() == 1), "{here:?}");
     }
 
     /// Finding 14 of the hand check of 09.12: the smart answer to «подумай…» cut by the next phrase was lost from the
@@ -2904,8 +3320,8 @@ mod tests {
         assert_eq!(kinds, ["outbox", "work"], "kept quiet: the outbox's line; said: the work's card");
     }
 
-    #[test]
-    fn projects_are_named_said_and_kept_apart() {
+    #[tokio::test]
+    async fn projects_are_named_said_and_kept_apart() {
         let chat = chat();
         let anna = person("u-1");
         let moving = chat.create_project(&anna, "Переезд").unwrap();
@@ -2924,7 +3340,7 @@ mod tests {
         let archived = chat.update_project(&anna, &moving.id, None, Some(true)).unwrap();
         assert!(archived.archived);
         assert_eq!(chat.project_said(Some("u-1"), "переезд"), None, "an archived project is not said into");
-        chat.delete_project(&anna, &moving.id).unwrap();
+        chat.delete_project(&anna, &Origin::computer(Activator::Text), &moving.id).await.unwrap();
         assert!(chat.thread_for(&anna, Some(&moving.id)).is_err());
     }
 

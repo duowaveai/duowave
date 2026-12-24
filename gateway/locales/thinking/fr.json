@@ -28,6 +28,7 @@
     "come_back": "J'y reviendrai {when}.",
     "watching": "Je continue de surveiller. La première vérification aura lieu {when}.",
     "every": "Je le ferai régulièrement. La première fois, c'est {when}.",
+    "changed": "C'est modifié. La prochaine fois, c'est {when}.",
     "cancelled": "C'est annulé."
   },
   "tools": {

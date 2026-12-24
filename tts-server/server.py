@@ -355,6 +355,11 @@ class Engines:
             voices.setdefault(engine.name, []).extend(engine.voices[:1] if engine.name == "piper" else engine.voices)
         return voices
 
+    def files(self) -> dict[str, list[str]]:
+        """The files of the Piper voices, in the order of their short names: a file's name says the voice's language."""
+        full = [engine.full for engine in self.engines if engine.name == "piper"]
+        return {"piper": full} if full else {}
+
     def loaded(self) -> dict:
         """What answered with which model file: the panel compares this with the disk to know a rescan is due."""
         out: dict = {"piper": [], "piperFiles": []} if self.scan is not None else {}
@@ -476,8 +481,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return
         if path == "/v1/models":
+            files = self.engines.files()
             voices = self.engines.describe()
-            return self._json(200, {"data": [{"id": name, "object": "model", "voices": names} for name, names in voices.items()]})
+            return self._json(200, {"data": [{"id": name, "object": "model", "voices": names, **({"files": files[name]} if name in files else {})} for name, names in voices.items()]})
         self._json(404, {"error": "not found"})
 
     def do_POST(self) -> None:

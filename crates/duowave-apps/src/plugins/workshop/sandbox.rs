@@ -312,6 +312,19 @@ impl HostApi for SandboxHost {
         Ok(kv.keys().filter(|key| key.starts_with(prefix) && !key.starts_with(FOLDER)).cloned().collect())
     }
 
+    /// The count its row would carry goes to the report; whether such a person is at home the sandbox does not know.
+    fn badge(&self, count: Value, person: Option<Value>) -> Result<(), String> {
+        let (count, person) = crate::plugins::badges::read(&count, person.as_ref())?;
+        self.note(
+            "badge",
+            match person {
+                None => crate::tr!(plugins::badge_would, count = count),
+                Some(person) => crate::tr!(plugins::badge_would_person, count = count, person = person),
+            },
+        );
+        Ok(())
+    }
+
     /// Speech without a request is a letter to `system/voice`: what was said goes to the report.
     fn say(&self, text: String, _device: Option<String>) -> BoxFuture<'static, Result<bool, String>> {
         let allowed = self.reaches("system/voice");
@@ -1522,6 +1535,30 @@ mod tests {
         asked["permissions"] = json!(["call:system/content"]);
         draft(&folder, asked, letter);
         assert!(check(&folder, "jazz", None).await.warnings.is_empty());
+    }
+
+    /// The count on the app's row (docs/plans/app-places.md): the fitting says what it would be, nothing is counted.
+    #[tokio::test]
+    async fn the_count_on_the_row_goes_to_the_fittings_report() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("jazz");
+        let code =
+            "export function play({ count, person }) { host.badge(count, person ? { person } : {}); return {}; }";
+        draft(&folder, manifest(), code);
+        let ran = |input: Value| {
+            let folder = folder.clone();
+            async move {
+                let kv = Arc::new(Mutex::new(Map::new()));
+                run(&folder, "jazz", "play", input, kv, None, &Trying::default()).await.unwrap()
+            }
+        };
+        let everyones = ran(json!({ "count": 3 })).await;
+        assert!(everyones.ok && everyones.kv.is_empty(), "{everyones:?}");
+        assert_eq!(everyones.log[0].message, "на строке приложения было бы число 3");
+        let anna = ran(json!({ "count": 2, "person": "anna" })).await;
+        assert_eq!(anna.log[0].message, "на строке приложения у человека anna было бы число 2");
+        let refused = ran(json!({ "count": "два" })).await;
+        assert!(!refused.ok && refused.error.as_deref().is_some_and(|why| why.contains("два")), "{refused:?}");
     }
 
     /// «Сделай график температуры колонки»: the fitting reads this machine's own state by the draft's `see:` right, a

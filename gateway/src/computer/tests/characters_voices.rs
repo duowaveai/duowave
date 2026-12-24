@@ -73,10 +73,19 @@ async fn lays_out_the_snapshots_that_fit_and_removes_them_with_the_package() {
     let arthur = view.characters.iter().find(|character| character.id == "arthur:arthur").unwrap();
     assert_eq!(arthur.voice.state, VoiceState::Ready);
     assert_eq!(arthur.voice.card_id.as_deref(), Some("own:c-arthur-arthur-omnivoice"));
+    // Its engine is here, and the home speaks with another voice yet.
+    assert_eq!(arthur.voice.speaks, Some(false));
     let body = ChooseBody { anyway: true, ..ChooseBody::default() };
     let answer = app.characters.choose("arthur:arthur", body, true, None).await.unwrap();
     assert_eq!(answer.voice.state, VoiceState::Ready);
     assert_eq!(app.pc.models.chosen_voice().unwrap().model_id, "own:c-arthur-arthur-omnivoice");
+    assert_eq!((answer.character.voice.speaks, answer.character.voice.instead), (Some(true), None));
+    // Alice speaks again: the voice stays chosen for when ours comes back, and it is not the one heard.
+    let alice = crate::models::models_service::VoiceRequest::card("yandex");
+    app.pc.models.choose(alice, None).await.unwrap();
+    let view = app.characters.view().await.unwrap();
+    let arthur = view.characters.iter().find(|character| character.id == "arthur:arthur").unwrap();
+    assert_eq!((arthur.voice.state, arthur.voice.speaks), (VoiceState::Ready, Some(false)));
     assert_eq!(app.characters.before_removal("arthur").unwrap_err().status.as_u16(), 409);
     app.characters.before_removal("palych").unwrap();
 }

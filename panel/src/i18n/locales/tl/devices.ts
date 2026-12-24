@@ -69,7 +69,6 @@ export default {
     apps: 'Mga App',
     cloud: 'Mga Cloud',
     yandex: 'Speaker',
-    runsOn: (name: string) => `tumatakbo sa: ${name}`,
     needsComputer: 'kailangan ng Turbo computer',
     needsStation: 'kailangan ng Speaker',
     inNetwork: 'nasa network',

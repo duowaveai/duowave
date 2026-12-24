@@ -143,7 +143,10 @@ async fn the_live_socket_opens_with_a_ticket_once_says_what_the_stream_says_and_
     let hello = socket.of_type("hello").remove(0);
     assert!(hello["presence"].is_array() && hello["recent"].is_array());
     assert!(chrono::DateTime::parse_from_rfc3339(hello["serverTime"].as_str().unwrap()).is_ok());
-    gateway.app.events.emit(duowave::core::events::GatewayEvent::PackageDataChanged { package: "shopping".into() });
+    gateway
+        .app
+        .events
+        .emit(duowave::core::events::GatewayEvent::PackageDataChanged { package: "shopping".into(), badge: false });
     let changed = || socket.of_type("changed").iter().any(|message| message["subject"] == "shopping");
     assert!(until(2000, changed).await, "{:?}", socket.messages.lock().unwrap());
     let requests: &dyn RequestStarter = gateway.app.requests.as_ref();

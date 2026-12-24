@@ -132,7 +132,16 @@ pub trait HomeVoice: Send + Sync {
     fn leans(&self) -> bool {
         true
     }
+    /// The helper that gives `speech` now says its own voice is at home, not a cloud's: private words may go to it
+    /// (`VoiceService::at_home`). One that does not say so (from before it) is not taken for a home voice.
+    fn speaks_at_home(&self) -> bool {
+        false
+    }
 }
+
+/// The word a voice of the home is tried with, and how long it may take (`VoiceService::private_reader`).
+const TRIED_WITH: &str = "да";
+const TRIED_FOR: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Whose voice answers, decided in one place and read on every answer. The env (TTS_PROVIDER, TTS_OWN_*) gives the
 /// start; the panel's choice (the model shop) overrides it at runtime — nothing writes into the config. Without
@@ -269,6 +278,37 @@ impl VoiceService {
                 lets(reach).then_some(own)
             })
             .or_else(|| self.cloud_speech().filter(|_| lets(Reach::Foreign)))
+    }
+
+    /// The home's own voice, which hands no text to a cloud: the first helper's that says its voice is at home, else
+    /// ours at a home address. It speaks private words (core/private.rs) whatever voice is chosen for the rest; it may
+    /// be asked for with nothing listening there, and then refuses at once.
+    pub fn at_home(&self) -> Option<Arc<OwnSpeech>> {
+        let home = self.home.get();
+        home.filter(|home| home.speaks_at_home())
+            .and_then(|home| home.speech())
+            .or_else(|| self.own_speech.clone().filter(|own| is_local_url(Some(&own.base_url()))))
+    }
+
+    /// Who would say private words now: a voice of the home, tried with one short word (its server may be set up and
+    /// not run, or have no voice chosen), else the voice as set, a cloud's; None — nobody.
+    pub async fn private_reader(&self, yandex_allowed: bool) -> Option<Reach> {
+        if let Some(home) = self.at_home() {
+            let cancel = tokio_util::sync::CancellationToken::new();
+            let _guard = cancel.clone().drop_guard();
+            let tried = tokio::time::timeout(TRIED_FOR, home.synthesize_wav(TRIED_WITH, &cancel)).await;
+            if matches!(tried, Ok(Ok(_))) {
+                return Some(Reach::Home);
+            }
+        }
+        let clouds = match self.provider(yandex_allowed) {
+            TtsProvider::Yandex => true,
+            TtsProvider::Own | TtsProvider::Mixed => {
+                yandex_allowed || self.speaker().is_some_and(|speaker| !is_local_url(Some(&speaker.base_url())))
+            }
+            TtsProvider::None => false,
+        };
+        clouds.then_some(Reach::Foreign)
     }
 
     /// The station's cloud voice now, when its panel set one up.
@@ -714,6 +754,43 @@ mod tests {
         let computer = VoiceService::new(&local, EventBus::new());
         computer.set_home(Arc::new(Helpers { speech: None, allows: true, leans: false }));
         assert!(!computer.has_home() && home.has_home());
+    }
+
+    /// A helper that says where its voice speaks.
+    struct Says(bool);
+
+    impl HomeVoice for Says {
+        fn speech(&self) -> Option<Arc<OwnSpeech>> {
+            Some(home_speech())
+        }
+        fn speaks_at_home(&self) -> bool {
+            self.0
+        }
+    }
+
+    /// Private words (core/private.rs) are for a voice of the home: ours at a home address, a helper's that says it
+    /// speaks at home — whatever voice is chosen for the rest. A helper that does not say so is not taken for one.
+    #[tokio::test]
+    async fn private_words_are_for_a_voice_of_the_home_whatever_voice_is_chosen() {
+        // Nothing listens on the port: set up, not run.
+        let alice = VoiceService::new(&gateway(&[("TTS_OWN_URL", "http://127.0.0.1:9/v1")]), EventBus::new());
+        assert_eq!(alice.provider(true), TtsProvider::Yandex);
+        assert_eq!(alice.at_home().unwrap().base_url(), "http://127.0.0.1:9/v1");
+        assert_eq!(alice.private_reader(true).await, Some(Reach::Foreign), "it does not run: Alice would read");
+        assert_eq!(alice.private_reader(false).await, None, "and without her nobody");
+
+        let cloud = VoiceService::new(
+            &gateway(&[("TTS_OWN_URL", "https://tts.example.invalid/v1"), ("TTS_PROVIDER", "mixed")]),
+            EventBus::new(),
+        );
+        assert!(cloud.at_home().is_none());
+        assert_eq!(cloud.private_reader(false).await, Some(Reach::Foreign));
+
+        for (says, at_home) in [(true, true), (false, false)] {
+            let station = VoiceService::new(&gateway(&[]), EventBus::new());
+            station.set_home(Arc::new(Says(says)));
+            assert_eq!(station.at_home().is_some(), at_home);
+        }
     }
 
     /// A computer's voice through its helpers (stage 6): its built-in helper gives it its own engine, and its «Голос»

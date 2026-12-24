@@ -43,6 +43,7 @@
     "come_back": "I'll come back to it {when}.",
     "watching": "I'll keep watching. The first check is {when}.",
     "every": "I'll do it regularly. The first time is {when}.",
+    "changed": "Changed. The next time is {when}.",
     "cancelled": "Cancelled."
   },
   "tools": {

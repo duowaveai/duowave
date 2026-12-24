@@ -42,6 +42,7 @@ use crate::helpers::builtin::Hearing;
 use crate::helpers::clients::Clients;
 use crate::helpers::contract::{Ability, Contract};
 use crate::helpers::OwnParts;
+use crate::home::character::WITHOUT_VOICE;
 use crate::operations::networks::is_local_url;
 use crate::platform::http::{ApiError, Caller, Uses, Zone};
 use crate::plugins::{PackageCatalog, PluginHost};
@@ -314,8 +315,9 @@ fn speaks_for_own_home(caller: &Caller) -> bool {
 /// gives, checked here) when the centre sends one, else from this computer's catalog —, the character chosen here
 /// with its voice — so the station speaks it through `/home/v1/tts`. `engine`, the model the owner chose at the centre
 /// (clean-path check 18.11, item 40), is kept for the character and its voice goes with it instead of this computer's
-/// pick. Only the computer's own home: another home gets a stock voice only. A character settles in every part it
-/// lives in — the voice lab, the characters, the packages, the catalog, the models — each an extractor of its own.
+/// pick; `WITHOUT_VOICE` there: the owner left its voice out, and the one here stays. Only the computer's own home:
+/// another home gets a stock voice only. A character settles in every part it lives in — the voice lab, the
+/// characters, the packages, the catalog, the models — each an extractor of its own.
 #[allow(clippy::too_many_arguments)]
 async fn character(
     Uses(door): Uses<Door>,
@@ -334,7 +336,9 @@ async fn character(
     if id.is_empty() {
         return Err(ApiError::bad_request("id".to_string()));
     }
-    if let Some(engine) = request.get("engine").and_then(Value::as_str) {
+    let engine = request.get("engine").and_then(Value::as_str);
+    let left_out = engine == Some(WITHOUT_VOICE);
+    if let Some(engine) = engine.filter(|_| !left_out) {
         if crate::voice_lab::clone_engines::EngineId::parse(engine).is_none() {
             return Err(ApiError::bad_request(crate::tr!(placement::no_such_voice, engine = engine)));
         }
@@ -367,7 +371,13 @@ async fn character(
     // with its own voice, as decided on 17.11; «Вернуть голос персонажа» in «Голос» takes the character's back.
     let on_top = models.chosen_voice().is_some_and(|chosen| own_on_top(&chosen.model_id));
     let same = characters.active_id().as_deref() == Some(id.as_str());
-    let body = crate::characters::ChooseBody { voice: Some(!(on_top && same)), install: true, ..Default::default() };
+    // The home's words are its centre's: the ones on this computer stay as they are.
+    let body = crate::characters::ChooseBody {
+        voice: Some(!left_out && !(on_top && same)),
+        install: true,
+        word: Some(false),
+        ..Default::default()
+    };
     let answer = characters.choose(&id, body, true, None).await?;
     Ok(axum::Json(json!({ "character": id, "voice": answer.voice })).into_response())
 }
@@ -526,10 +536,18 @@ async fn plugin_call(
     if !plugins.is_active(&id) {
         return Err(ApiError::conflict(crate::tr!(placement::app_id_is, id = id)));
     }
-    let answer = plugins
-        .call(&id, function, input, kind)
-        .await
-        .map_err(|error| ApiError::bad_gateway(crate::tr!(placement::app_did_not, error = error)))?;
+    // Who asked (plugins/person.rs) is the word of this computer's own home. Anyone else with the right — a person's
+    // own sign-in, another home — comes as themself, whatever the input says.
+    let answer = if speaks_for_own_home(&caller) {
+        plugins.call_from_hub(&id, function, input, kind).await
+    } else {
+        let trail = caller.principal().map(crate::bus::Trail::principal);
+        match trail {
+            Some(trail) => trail.scope(plugins.call(&id, function, input, kind)).await,
+            None => plugins.call(&id, function, input, kind).await,
+        }
+    };
+    let answer = answer.map_err(|error| ApiError::bad_gateway(crate::tr!(placement::app_did_not, error = error)))?;
     Ok(axum::Json(json!({ "result": answer })).into_response())
 }
 

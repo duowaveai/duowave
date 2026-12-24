@@ -310,8 +310,30 @@ impl CharacterVoices {
             })
     }
 
-    /// How a character's voice stands here.
+    /// How a character's voice stands here, and whether it is the one that speaks.
     pub async fn plan(&self, character: &Character) -> VoiceView {
+        let (speaks, instead) = self.now(character);
+        VoiceView { speaks: Some(speaks), instead, ..self.standing(character).await }
+    }
+
+    /// Whether the home speaks with this character's own voice, with whichever engine; if with another voice of ours,
+    /// which one.
+    fn now(&self, character: &Character) -> (bool, Option<String>) {
+        let Some(voice) = self.models.speaking_voice() else { return (false, None) };
+        match voice.model_id.strip_prefix(OWN_PREFIX) {
+            Some(own) if own.starts_with(&format!("c-{}-{}-", character.package, character.local)) => (true, None),
+            Some(own) => (false, self.lab.store.voice(own).map(|voice| voice.name)),
+            None => (false, self.models.voice_card(&voice.model_id).map(|(title, _)| title)),
+        }
+    }
+
+    /// With no voice server of ours (a hub on a home server) neither its own voice nor the fallback one sounds here:
+    /// the character answers in the voice there is.
+    async fn standing(&self, character: &Character) -> VoiceView {
+        if !self.models.has_own_speech() {
+            let state = if character.speaks() { VoiceState::Unsupported } else { VoiceState::None };
+            return VoiceView { state, ..VoiceView::none() };
+        }
         let fallback = self.fallback(character).await;
         if !character.speaks() {
             return match fallback {
@@ -358,7 +380,7 @@ impl CharacterVoices {
             fallback,
             needs,
             progress,
-            reason: None,
+            ..VoiceView::none()
         }
     }
 

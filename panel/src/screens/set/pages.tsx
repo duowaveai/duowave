@@ -17,6 +17,7 @@ import {
     KDevices,
     KGlobe,
     KMemory,
+    KMenu,
     KMic,
     KModel,
     KPalette,
@@ -38,6 +39,7 @@ import { DeveloperPage } from './developer';
 import { LanguageSetPage, LookSetPage } from './look';
 import { JournalSetPage } from './journal';
 import { MemoryPage } from './memory';
+import { MenuSetPage } from './menu';
 import { ModelPage } from './model';
 import { PrivacyPage } from './privacy';
 import { SensePage } from './sense';
@@ -58,6 +60,7 @@ export type SetPageId =
     | 'connections'
     | 'devices'
     | 'access'
+    | 'menu'
     | 'look'
     | 'language'
     | 'privacy'
@@ -66,7 +69,9 @@ export type SetPageId =
     | 'developer'
     | 'sense';
 
-export type SetGroup = 'divi' | 'talk' | 'features' | 'agent' | 'home' | 'app' | 'fine';
+/** The groups in the order of the list. */
+export const SET_GROUPS = ['divi', 'talk', 'features', 'agent', 'home', 'app', 'fine'] as const;
+export type SetGroup = (typeof SET_GROUPS)[number];
 
 export interface SetPageDef {
     id: SetPageId;
@@ -108,6 +113,8 @@ export const SET_PAGES: SetPageDef[] = [
     { id: 'sense', icon: KSparkle, group: 'agent', Page: SensePage, shown: () => can('journal.view'), unlisted: true },
     { id: 'devices', icon: KDevices, group: 'home', Page: NoPage, shown: () => true, link: 'home' },
     { id: 'access', icon: KPeople, group: 'home', Page: AccessSetPage, shown: () => true },
+    // Which apps stand at the left and at the bottom (docs/plans/app-places.md): for whoever has apps at all.
+    { id: 'menu', icon: KMenu, group: 'home', Page: MenuSetPage, shown: () => can('station.view') },
     { id: 'look', icon: KPalette, group: 'app', Page: LookSetPage, shown: () => true },
     { id: 'language', icon: KGlobe, group: 'app', Page: LanguageSetPage, shown: () => true },
     { id: 'privacy', icon: KShield, group: 'app', Page: PrivacyPage, shown: () => can('connectors.view'), deeper: ['away', 'egress'] },

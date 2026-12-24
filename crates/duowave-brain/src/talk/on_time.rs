@@ -52,8 +52,8 @@ impl TalkLayer {
 
     /// A conversation's timers for the face's picture (the hand check of 11.12, finding 31: «отмени напоминание про
     /// пианино» found no work and stopped there, the timer «Пианино» stayed): its follow-ups, watches and regular tasks,
-    /// the newest first, each by its title, when and id — the words a person calls it by find it, and `cancel_timer`
-    /// its id. None — nothing set in it.
+    /// the newest first, each by its title, when and id — the words a person calls it by find it, and `change_timer`
+    /// and `cancel_timer` take its id. None — nothing set in it.
     pub fn timers_here(&self, thread: &str) -> Option<String> {
         let mut here: Vec<Timer> =
             self.timers().into_iter().filter(|timer| timer.thread().as_deref() == Some(thread)).collect();
@@ -61,25 +61,25 @@ impl TalkLayer {
             return None;
         }
         here.sort_by_key(|timer| std::cmp::Reverse(timer.created_at));
-        let items: Vec<String> = here
-            .iter()
-            .take(TIMERS_SHOWN)
-            .map(|timer| {
-                let when = match (timer.kind, timer.next_at) {
-                    (TimerKind::Once, Some(at)) => {
-                        format!("once at {}", super::due::clock_of(at, super::due::zone()))
-                    }
-                    _ => crate::clock::rhythm_title(timer.rhythm.as_ref()),
-                };
-                let off = if timer.enabled { "" } else { ", off" };
-                format!("«{}» ({}, {when}{off}), id {}", timer.title, timer.kind.as_str(), timer.id)
-            })
-            .collect();
+        let items: Vec<String> = here.iter().take(TIMERS_SHOWN).map(named).collect();
         Some(format!(
             "Timers set in this conversation — reminders, regular tasks, watches (the tools of the group `wake`: \
-             `timers` lists them, `cancel_timer` cancels one by its id): {}.",
+             `timers` lists them, `change_timer` changes one by its id, `cancel_timer` cancels it): {}.",
             items.join("; ")
         ))
+    }
+
+    /// The regular task a phrase was said to on its own page (docs/plans/task-threads.md, section 10): it is there, and
+    /// the page shows it to this person.
+    pub fn timed_of(&self, id: &str, principal: &crate::core::identity::Principal) -> Option<String> {
+        let timer = self.timers().into_iter().find(|timer| timer.id == id)?;
+        crate::clock::routes::sees(&timer, principal).then_some(timer.id)
+    }
+
+    /// The regular task open in front of the person as they said it, in words for a model.
+    pub fn timed_words(&self, origin: &super::Origin) -> Option<String> {
+        let id = origin.timed.as_deref()?;
+        self.timers().iter().find(|timer| timer.id == id).map(named)
     }
 
     /// The tasks whose timer is on: they stay on the board (§9).
@@ -90,6 +90,16 @@ impl TalkLayer {
             .filter_map(|timer| timer.work().map(str::to_string))
             .collect()
     }
+}
+
+/// A timer by its title, when and id, for a model.
+fn named(timer: &Timer) -> String {
+    let when = match (timer.kind, timer.next_at) {
+        (TimerKind::Once, Some(at)) => format!("once at {}", super::due::clock_of(at, super::due::zone())),
+        _ => crate::clock::rhythm_title(timer.rhythm.as_ref()),
+    };
+    let off = if timer.enabled { "" } else { ", off" };
+    format!("«{}» ({}, {when}{off}), id {}", timer.title, timer.kind.as_str(), timer.id)
 }
 
 /// The week's card of a timer (§9, the kit's `tiles`): a tile a day, the last seven with today last, «✓» for a day its
@@ -196,6 +206,7 @@ mod tests {
             ended_at: Some(at),
             course: None,
             from_work: None,
+            task: id.into(),
             said: None,
             language: "ru".into(),
             due_at: None,

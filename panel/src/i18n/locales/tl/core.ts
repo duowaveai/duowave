@@ -16,6 +16,9 @@ const tl: PartialTranslation<typeof ru> = {
     minutesAgo: (n: number) => `${n} min ang nakalipas`,
     yesterdayAt: (time: string) => `kahapon ${time}`,
     fromYesterday: (time: string) => `${time} kahapon`,
+    todayAt: (time: string) => `ngayong araw nang ${time}`,
+    tomorrowAt: (time: string) => `bukas nang ${time}`,
+    dayAt: (day: string, time: string) => `${day} nang ${time}`,
 
     // via.ts
     saveLabel: 'I-save',

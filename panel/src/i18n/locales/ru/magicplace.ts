@@ -3,7 +3,6 @@
 import { plural } from '../../format';
 
 export default {
-    downloadTitle: 'Что скачается',
     title: 'Каталог',
     updateAll: 'Обновить всё',
     kindCharacters: 'Персонажи',
@@ -11,9 +10,6 @@ export default {
     kindThemes: 'Темы',
     kindAgents: 'Агенты',
     kindWords: 'Слова',
-    // Карточка агента (docs/plans/router-and-works.md, 7б)
-    agentCardOnly: 'Установка ставит только карточку: программу агента вы ставите сами, DuoWave её не скачивает и не запускает.',
-    agentInstall: (name: string) => `Установите программу ${name} командой в терминале:`,
     agentSignin: (title: string) => `Войдите в ${title} в терминале — вход остаётся в самой программе.`,
     agentNoQuestions: 'В этом режиме агент делает всё без вопросов: разрешённые команды рабочей папки он не спрашивает и может, например, отправить ветку.',
     agentViaDuowave: 'Модель агента ходит через DuoWave: расход считается точно.',
@@ -34,13 +30,13 @@ export default {
     nothingFound: 'Ничего не нашлось. Попробуйте другое слово или уберите фильтр.',
     resetFilters: 'Сбросить',
     blockedHide: 'Скрыть то, что здесь не пойдёт',
+    needsNewer: (version: string) => `Нужен DuoWave ${version} или новее`,
+    updateHub: 'Обновить DuoWave',
     install: 'Установить',
     open: 'Открыть',
     switchOn: 'Включить',
     update: 'Обновить',
     mb: (n: number) => `${n} МБ`,
-    downloadInstall: (title: string, size: string) => `Один раз скачает ${title} — около ${size}.`,
-    downloadFirstUse: (title: string, size: string) => `При первом использовании скачает ${title} — около ${size}.`,
     checkedAgo: (ago: string) => `Каталог проверен ${ago}.`,
     checkNow: 'Проверить сейчас',
     checking: 'Проверяю…',
@@ -106,11 +102,6 @@ export default {
     setsAll: 'Все наборы',
     setsNone: 'Наборов в каталоге пока нет.',
     worksWith: (titles: string) => `работает с ${titles}`,
-    setFrom: (who: string) => `от ${who}`,
-    setAppsTitle: 'Приложения в наборе',
-    setAppsAside: 'каждое ставится один раз',
-    setAppWill: 'установится',
-    setSkillsNote: 'После «Добавить» скиллы появятся в настройках агента, в разделе «Скиллы».',
     setOpen: 'Открыть в настройках',
 
     // Полка «Языки».

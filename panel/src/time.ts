@@ -31,6 +31,15 @@ export function timeAgo(iso: string): string {
     return new Date(iso).toLocaleDateString(locale(), { day: 'numeric', month: 'short' });
 }
 
+/** When a timer comes next, by the home's clock (`2026-12-04 07:30`): «сегодня в 07:30», «завтра в 07:30», «4 дек. в 07:30». */
+export function nextRun(next: string): string {
+    const at = new Date(next.replace(' ', 'T'));
+    const time = at.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+    if (at.toDateString() === new Date().toDateString()) return tr.core.todayAt(time);
+    if (at.toDateString() === new Date(Date.now() + 86_400_000).toDateString()) return tr.core.tomorrowAt(time);
+    return tr.core.dayAt(at.toLocaleDateString(locale(), { day: 'numeric', month: 'short' }), time);
+}
+
 /** A day as a heading: «Сегодня», «Вчера», «28 ноября» (with the year when it is not this one). */
 export function dayTitle(at: number): string {
     const day = new Date(at);

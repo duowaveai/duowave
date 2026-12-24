@@ -254,8 +254,9 @@ jobs:
         uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
         with:
           tool: cargo-zigbuild
+      # With the built-in agent's Linux machine (libkrun over KVM, docs/plans/own-agent/agent-on-windows-linux.md).
       - if: matrix.zig
-        run: cargo zigbuild -p duowave --target ${{ matrix.target }} ${{ matrix.args }}
+        run: cargo zigbuild -p duowave --target ${{ matrix.target }} ${{ matrix.args }} --features agent-machine
       # The Mac and Windows programs hear MIDI keyboards (src/midi); the Linux ones, built for musl with zig, cannot
       # build ALSA — there the keyboard is the app's (docs/plans/midi.md, decision 7).
       - if: ${{ !matrix.zig }}
@@ -390,6 +391,10 @@ jobs:
       - name: uv for the installer
         shell: bash
         run: $(command -v python3 || command -v python) scripts/release/fetch-uv.py ${{ matrix.target || '' }}
+      # The WSL container kit's library beside the program (tauri.windows.conf.json), pinned as uv is.
+      - name: The WSL container kit's library
+        if: runner.os == 'Windows'
+        run: python scripts/release/fetch-wslc.py
       # Without the key and without update archives (createUpdaterArtifacts stays off): the next step makes the update
       # files from the bundles, and sign signs them. On a Mac the app comes out signed ad-hoc (signingIdentity "-") and
       # no Apple key is here: mac-sign signs it with the Developer ID after this job.

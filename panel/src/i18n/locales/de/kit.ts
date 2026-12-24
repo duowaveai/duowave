@@ -16,8 +16,6 @@ const de: PartialTranslation<typeof ru> = {
     },
     waitingWord: (n: number) => `${waits(n)} auf Sie`,
     runningWords: (n: number) => `${n} ${runs(n)}`,
-    stepGo: (step: string) => `Läuft: ${step} Im Chat zeigen`,
-    waitingGo: (n: number) => `${things(n)} ${waits(n)} auf Sie. Im Chat zeigen`,
     backTo: (label: string) => `Zurück: ${label}`,
     close: 'Schließen',
     more: 'Mehr',

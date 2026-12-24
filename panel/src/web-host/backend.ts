@@ -118,6 +118,8 @@ export function makeHost(setup: BackendSetup, log: (level: string, text: string)
             },
             keys: (prefix: unknown = '') => [...store.keys()].filter((key) => key.startsWith(String(prefix ?? ''))).sort(),
         }),
+        // The number on the app's row in the panel's menu: here there is no menu.
+        badge: () => undefined,
         settings: Object.freeze({
             get: (key?: string) => (key === undefined ? clone(setup.settings) : clone(setup.settings[key])),
         }),

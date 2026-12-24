@@ -66,7 +66,10 @@ async fn the_computer_relays_the_stations_channel_to_its_panels_sockets() {
     });
     trip.answered("Добавила.");
     trip.finish(RequestStatus::Answered, None, None);
-    station.app.events.emit(duowave::core::events::GatewayEvent::PackageDataChanged { package: "shopping".into() });
+    station
+        .app
+        .events
+        .emit(duowave::core::events::GatewayEvent::PackageDataChanged { package: "shopping".into(), badge: false });
 
     let answered = |socket: &Socket| {
         socket

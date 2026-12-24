@@ -3,6 +3,77 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.43.0 — 24.12.2026
+
+- **A talk inside every task.** A task given to an agent opens beside the list with all that was said about it: your
+  words, the steps, the questions and the end. Write there or say it, and the agent goes on with the same task: "add a
+  fourth day". A quick question is answered at once, without the agent. The chat keeps one line for a task, its questions
+  and its end. Tasks and what they made stay until you delete them; they used to go after a month.
+- **"Tasks" is new.** What needs you stands first, then what is ready to check, what is going on and what is done, with
+  small views of what each task made. "Give a task" asks where to work, who does it and how. A task can be renamed,
+  deleted, or made a project together with its files.
+- **"Results" keeps whatever was made.** Pages, documents, tables, pictures, films, answers of connections, widgets and
+  answers you kept from the chat open in place, with their versions. Say what to change right there, or press "Show a
+  place" and point at it. A page an agent made runs closed off: it sends nothing out and reads nothing of yours.
+- **ScreenWave's run has a card in the chat.** It shows the plan, the steps and what ScreenWave does now. The card stays
+  in the chat, a project or a task after the run ends.
+- **"Ready to check".** A task that made a page, a file or a table waits until you mark it as done: in the task, by its
+  ring in the list, or in your own words. A new version asks again. Short answers, regular tasks and work begun in a
+  terminal never ask.
+- **An answer in the kind that suits it.** A long answer of the agent comes as a page with a short total in the chat, a
+  calculation as a table, something to print as a PDF. "Kinds of answers" in the agent's settings has a switch for each
+  kind. Pages take the agent longer and more of its limit; with the switch off it answers in words.
+- **"Folders" and "Work folders" are laid out anew.** Who sees a folder and which apps use it stand in its "Access".
+  A project's "Code folder" is chosen from your work folders; a path typed there by hand never worked.
+- **Folders of projects and tasks have plain names.** A new folder is named in Latin letters with a short mark, so that
+  every program opens it. DuoWave renames the ones it made before at its first start and keeps the links to them.
+- **A task goes on after DuoWave restarts.** The restart used to end it.
+- **A paused task no longer stands under "Done"** on the desk and on phones.
+- **The desk for the phone apps.** The hub now gives the desk's widgets to the phone app as cards, so the app can draw them
+  itself: tap a button in a card, change its size, move, add or remove it. The order and the sizes on the phone are its
+  own. A widget that draws itself in its own way opens as a page. This needs a phone app that knows such cards.
+- **Windows of apps are no longer empty in the iPhone app.**
+- **A photo or a film the browser cannot show says so.** Its window stayed empty.
+- **Your apps in the menu.** An app with a page of its own stands in the list on the left as soon as it is installed, and
+  you can put it at the bottom too, beside "Chat", "Tasks" and "Desk". "Customize" on the left sets both: what is shown
+  and in what order. Each person has their own menu. An app can show how many new things it has, and you can turn that
+  number off.
+- **An app's page and its install are new.** Everything in MagicPlace opens the same way: what it does, one button, and
+  what it asks for in plain words. The technical details are one press further. The install shows how far it is, goes on
+  when you close the window, and says what is left to fill in. "Choose" on a character brings its voice and its word too.
+- **What needs a newer DuoWave no longer hides.** A connection or a set that asks for a newer version is shown pale in
+  MagicPlace, with the version it needs, and a search finds it by name. "Update DuoWave" stands beside it once that
+  update is out. Apps, characters and agents have the same button.
+- **Quiet hours are for apps too.** In the home's quiet hours an app no longer speaks first on the speakers, as
+  DuoWave itself does not. What must be heard at any hour, an alarm or a leak, an app can mark as urgent. Questions
+  are answered as before.
+- **Private words are kept nowhere.** An app that reads your messages aloud can mark them as private. Their text is then
+  not in the talk, the memory, the journals or the log, and a voice of the home reads it when there is one. In its place
+  stands a line that the answer was private. If you typed the question, the words are on your screen while the page is
+  open. An AI model gets them only when you let the app show them to it, and for that one answer.
+- **An app asks you before it acts for you.** An app can ask by itself, for example "Send to Anna: …?", and only your own
+  yes or no answers it, by voice or typed, at a speaker, a computer or a phone. Any other phrase drops the question.
+- **"Open …" brings an app's page to the screen.** Say it to a speaker or to the computer, or write it in the chat, and
+  the app's page comes up in DuoWave. An app can also hear "pause" and "next" for its page that is open. An app that
+  keeps something of each person's own never comes up like this, because it would come up on everybody's screen.
+- **An app's texts update by themselves.** Stories, lists of words and the like can now come apart from the app, only
+  from DuoWave's own catalog, and an update of them asks nothing. "Texts update by themselves" in the app's "Versions"
+  turns it off.
+- **Windows of apps speak your language.** In the twelve languages that DuoWave loads as a pack they were in English.
+- **A voice of another language reads its own words.** An English voice on the computer was given its text in Russian
+  letters and read nonsense.
+- **A question of an app is signed with the app's name.** The package's id stood there.
+- **Apps with something of your own.** An app that keeps each person's own, an account or messages, is told who in the
+  home opened it, and nobody else, the admin included, gets the files it keeps for you. Its card says so. It takes a
+  place by itself only in the menu of whoever installed it. The others can add it in "Customize".
+- **An app's refusal is shown in its own words.** When an app says no and why, its window shows just that, without
+  "the app did not answer" before it, and the app's card no longer counts it as an error.
+- **From an app's answer to its page.** When an app that has a page answers in the chat, "Open" stands under the answer
+  and leads there. An app with each person's own shows nothing else in the chat, because the chat is kept.
+- **An app that uses your own account stands beside the service.** A service's window in "Connections" shows the apps
+  that sign in to it with your account, under "With your own account": "Open" for the one you have, "Install" for the
+  one in the catalog.
+
 ## 0.42.0 — 23.12.2026
 
 - **Connect a service that has your company's own address, or one on your own server.** Metabase, n8n and Outline in the

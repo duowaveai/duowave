@@ -28,8 +28,11 @@ pub(crate) mod mcp_controller;
 mod memory_controller;
 mod oauth_controller;
 mod persona_controller;
+mod phone_desk;
+mod phone_samples;
 pub(crate) mod placement_routes;
 mod plugins_routes;
+mod results_routes;
 #[cfg(feature = "yandex-station")]
 mod session_registry;
 #[cfg(feature = "yandex-station")]
@@ -42,6 +45,7 @@ mod talk_ready_gateway;
 mod talk_rules_gateway;
 #[cfg(feature = "pc")]
 mod talk_session_routes;
+mod tasks_routes;
 mod thinking;
 #[cfg(feature = "pc")]
 mod touch_routes;

@@ -1,5 +1,5 @@
 // Turkish: a draft by scripts/i18n/draft-panel.mjs from en/share.ts (a person who checked it writes «// checked» here).
-// from an app's window); an app's rights in words.
+// from an app's window).
 
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/share';
@@ -53,19 +53,6 @@ const tr: PartialTranslation<typeof ru> = {
     allowAll: 'Hepsine izin ver',
     notNow: 'Şimdi değil',
     leavesHouseShort: 'Evden dışarı çıkarır',
-    rightBrain: 'DuoWave Modeli: metin yazar',
-    rightVoice: 'ses: konuşur ve seslendirmeleri kendi klasörüne kaydeder',
-    rightVoiceCloud: 'bulut sesleri (ElevenLabs): repliğin metni sağlayıcıya gider ve tarifenizi tüketir',
-    rightNotify: 'sahibe mesajlar',
-    rightSchedule: 'kendi zamanlaması',
-    rightMemory: 'Hafızadaki ev halkının ilgi alanları, sizin «evet»inizle',
-    rightPublish: 'DuoWave\'e bağlı yerlere yayımlar: Telegram, «izle ve seç» bağlantısı, platform sayfaları',
-    rightHearing: 'duyma: kendi dosyalarındaki konuşmayı tanır, sözcükler ve zamanlarıyla',
-    rightSmartHome: 'akıllı ev',
-    rightContent: 'ailenin müziği ve masalları',
-    rightMic: 'Hoparlörün mikrofonu: odayı hep dinler',
-    rightActivator: 'Hoparlörü kendi kelimesiyle uyandırır',
-    rightNet: (host: string) => `ağ: ${host}`,
 };
 
 export default tr;

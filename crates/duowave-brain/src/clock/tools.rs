@@ -1,8 +1,10 @@
 //! The clock's tools for agents (docs/plans/always-on.md, section 4): `follow_up(when, task)`, `watch(what, every,
 //! until?)`, `every(task, at|every)` — a regular task (stage 5, home-agent.md stage 9) —, `timers()`,
+//! `change_timer(id, …)` — a timer changed where it is, with its history (the hand check of 23.12) —,
 //! `cancel_timer(id)`. Our Thinking gets them as a tool group, not among the steady tools (those
-//! keep to 6000 characters); an outside agent gets them on `/mcp/home` by the grant `agent.timers`. An agent sees and
-//! cancels only its own timers and those of its conversations.
+//! keep to 6000 characters); an outside agent gets them on `/mcp/home` by the grant `agent.timers`. An agent sees,
+//! changes and cancels only its own timers and those of its conversations; the home's face also those set in the chat
+//! the person speaks in, whoever set them.
 //!
 //! Text in events never sets a timer: only these tools do, within the chain's rights (section 11).
 
@@ -10,7 +12,7 @@ use chrono::{NaiveDate, NaiveDateTime, NaiveTime, TimeZone};
 use serde_json::{json, Value};
 
 use super::rhythm::{minutes_of, Days, When};
-use super::{Clock, NewTimer, TimerKind, AGENT_TIMERS, EVERY_MIN_AGENT, PER_DAY, WATCH_MIN};
+use super::{Change, Clock, NewTimer, TimerKind, AGENT_TIMERS, EVERY_MIN_AGENT, PER_DAY, WATCH_MIN};
 use crate::utils::time::now_ms;
 
 pub const FOLLOW_UP: &str = "follow_up";
@@ -21,9 +23,10 @@ pub const BY_AGENT: &str = "agent";
 pub const AGENT_RUN_MIN: u32 = 60;
 pub const EVERY: &str = "every";
 pub const TIMERS: &str = "timers";
+pub const CHANGE_TIMER: &str = "change_timer";
 pub const CANCEL_TIMER: &str = "cancel_timer";
 /// The tools, by name.
-pub const NAMES: [&str; 5] = [FOLLOW_UP, WATCH, EVERY, TIMERS, CANCEL_TIMER];
+pub const NAMES: [&str; 6] = [FOLLOW_UP, WATCH, EVERY, TIMERS, CHANGE_TIMER, CANCEL_TIMER];
 /// A regular task runs at most once an hour: more often is a watch's work, which speaks only when it matters.
 const EVERY_MIN: u32 = 60;
 /// A task's words at most.
@@ -52,9 +55,26 @@ pub struct Asker {
     pub executor: Option<String>,
     /// The conversations whose timers it sees besides its own.
     pub keys: Vec<String>,
+    /// Whose timers besides those of its own conversation.
+    pub reach: Reach,
     /// What its timers keep in their data: the task and the project an agent set them in (`{work, thread}`,
     /// docs/plans/projects-board.md, §9). Null — nothing.
     pub data: Value,
+}
+
+/// Whose timers an asker reaches besides those of its own conversation: the rule of the page «По расписанию»
+/// (clock/routes.rs), for the home's face. A regular task the agent set for a person is that person's (the hand check
+/// of 23.12: the face named it and could not touch it).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Reach {
+    /// An agent: those it set.
+    #[default]
+    Own,
+    /// The face for a person: those of their chain and those said into the chat they speak in, whoever set them.
+    Person { chat: String },
+    /// The face for the household's voice or for the home's admin: all the face set as well; an admin's also any other
+    /// by its id.
+    Home { chat: String, admin: bool },
 }
 
 impl Asker {
@@ -62,6 +82,47 @@ impl Asker {
     fn person_asked(&self) -> bool {
         self.root.starts_with("person-")
     }
+
+    /// Whether the timer says into the conversation it is asked in: a chat's, or the task and project of an agent.
+    fn here(&self, timer: &super::Timer) -> bool {
+        match &self.reach {
+            Reach::Own => timer.key == self.key && timer.data.get("thread") == self.data.get("thread"),
+            Reach::Person { chat } | Reach::Home { chat, .. } => {
+                timer.key == self.key || timer.thread().as_deref() == Some(chat)
+            }
+        }
+    }
+
+    /// Whether the asker sees the timer. An app's rhythm and a command put off are not timers of a conversation.
+    fn sees(&self, clock: &Clock, timer: &super::Timer) -> bool {
+        if timer.key == self.key || self.keys.contains(&timer.key) || self.here(timer) {
+            return true;
+        }
+        match &self.reach {
+            Reach::Own => timer.owner == self.owner,
+            _ if apps_own(clock, timer) => false,
+            Reach::Person { .. } => timer.root == self.root,
+            Reach::Home { .. } => timer.owner == self.owner || timer.root == self.root,
+        }
+    }
+
+    /// The timer named, when it is the asker's to change or cancel.
+    fn held(&self, clock: &Clock, id: &str) -> Result<super::Timer, String> {
+        let timer = clock.get(id).ok_or_else(|| crate::tr!(always_on::there_is_no_such))?;
+        let any = matches!(self.reach, Reach::Home { admin: true, .. });
+        if !any && !self.sees(clock, &timer) {
+            return Err(crate::tr!(always_on::this_timer_was));
+        }
+        if apps_own(clock, &timer) {
+            return Err(crate::tr!(always_on::app_s_rhythm));
+        }
+        Ok(timer)
+    }
+}
+
+/// An app's rhythm, or a row run by its source's own rules.
+fn apps_own(clock: &Clock, timer: &super::Timer) -> bool {
+    timer.owner.starts_with(super::rows::APP_PREFIX) || clock.is_own_rules(timer)
 }
 
 /// The tools' descriptions with their input schemas: the home line offers them as they are, Thinking as its group.
@@ -115,7 +176,8 @@ pub fn specs() -> Vec<Value> {
             "name": EVERY,
             "description": "A regular task in this conversation: «каждое утро в 8 присылай сводку», «по будням в 18:00 \
                             напомни про спорт». Each run does the task and tells its result; use watch instead when it \
-                            should speak only on a condition. Give at, or every.",
+                            should speak only on a condition. Give at, or every. Another time or other words for one \
+                            that is on: change_timer, never a second one.",
             "inputSchema": {
                 "type": "object",
                 "required": ["task"],
@@ -128,18 +190,43 @@ pub fn specs() -> Vec<Value> {
                     "every": text("Instead of at: how often, 1h at least, like 3h."),
                     "from": text("With every: the window's start, HH:MM (default 08:00)."),
                     "to": text("With every: the window's end, HH:MM or 24:00 (default 22:00)."),
+                    "also": { "type": "boolean", "description": "true: a second one of the same title beside the one \
+                                                              that is on, when the person wants both. Optional." },
                 }
             }
         }),
         json!({
             "name": TIMERS,
-            "description": "The follow-ups and watches you set and those of this conversation, with their next time and \
-                            last result. Not the countdown timers that ring (manage_timer).",
+            "description": "The follow-ups, regular tasks and watches of the person and of this conversation, with their \
+                            next time and last result. Not the countdown timers that ring (manage_timer).",
             "inputSchema": { "type": "object", "properties": {} }
         }),
         json!({
+            "name": CHANGE_TIMER,
+            "description": "Change a regular task, a watch or a follow-up by its id from timers: «пусть будет в девять», \
+                            «только по средам и субботам», «проверяй раз в час», «и ещё курс евро». Give only what \
+                            changes, the rest stays. Never cancel one and set another in its place: it keeps its \
+                            history here.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["id"],
+                "properties": {
+                    "id": text("The timer's id."),
+                    "at": text("A regular task: the new time on the home's clock, HH:MM."),
+                    "days": text("A regular task: the new days, daily, weekdays, weekends, or days like mon,wed,fri."),
+                    "every": text("A watch or a regular task by the hour: how often, like 15m or 3h."),
+                    "from": text("With a rhythm by the hour: the window's new start, HH:MM."),
+                    "to": text("With a rhythm by the hour: the window's new end, HH:MM or 24:00."),
+                    "until": text("A watch: the new last day, YYYY-MM-DD, or a span like 7d."),
+                    "when": text("A follow-up: the new moment, a delay like 30m, or HH:MM, or YYYY-MM-DDTHH:MM."),
+                    "task": text("The whole new task in the person's language, only when what it does changes."),
+                    "title": text("The new title, only when the matter changes."),
+                }
+            }
+        }),
+        json!({
             "name": CANCEL_TIMER,
-            "description": "Cancel a follow-up or a watch by its id from timers: «хватит следить за билетами». A bare \
+            "description": "Cancel a follow-up, a regular task or a watch by its id from timers: «хватит следить за билетами». A bare \
                             «хватит следить» is about this conversation's watch. A countdown timer is manage_timer's.",
             "inputSchema": {
                 "type": "object",
@@ -157,6 +244,7 @@ pub fn call(clock: &Clock, asker: &Asker, tool: &str, input: &Value) -> Result<V
         WATCH => watch(clock, asker, input, now_ms()),
         EVERY => every(clock, asker, input, now_ms()),
         TIMERS => Ok(timers(clock, asker)),
+        CHANGE_TIMER => change(clock, asker, input, now_ms()),
         CANCEL_TIMER => cancel(clock, asker, input),
         other => Err(crate::tr!(works::there_is_no_such, tool = other)),
     }
@@ -181,12 +269,7 @@ fn room(clock: &Clock, asker: &Asker) -> Result<(), String> {
 /// `follow_up(when, task)`.
 pub fn follow_up(clock: &Clock, asker: &Asker, input: &Value, now: u64) -> Result<Value, String> {
     let task = crate::inbox::cut(needed(input, "task")?, TASK_MAX);
-    let when = needed(input, "when")?;
-    let at =
-        moment_of(when, now, clock.zone()).ok_or_else(|| crate::tr!(always_on::did_not_understand, when = when))?;
-    if at <= now + 30_000 || at > now + AHEAD_MAX_MS {
-        return Err(crate::tr!(always_on::time_can_be));
-    }
+    let at = ahead(needed(input, "when")?, now, clock.zone())?;
     room(clock, asker)?;
     let mut timer = NewTimer::once(&asker.owner, &asker.key, at, &task);
     titled(&mut timer, input);
@@ -197,37 +280,87 @@ pub fn follow_up(clock: &Clock, asker: &Asker, input: &Value, now: u64) -> Resul
     Ok(json!({ "id": timer.id, "next": super::local_time(at, clock.zone()) }))
 }
 
-/// `watch(what, every, until?)`.
-pub fn watch(clock: &Clock, asker: &Asker, input: &Value, now: u64) -> Result<Value, String> {
-    let what = crate::inbox::cut(needed(input, "what")?, TASK_MAX);
-    let every = needed(input, "every")?;
-    let by_agent = asker.executor.as_deref().is_some_and(|executor| executor.starts_with("agent-"));
-    let least = if by_agent {
+/// A follow-up's moment: from half a minute to a year ahead.
+fn ahead(when: &str, now: u64, zone: chrono_tz::Tz) -> Result<u64, String> {
+    let at = moment_of(when, now, zone).ok_or_else(|| crate::tr!(always_on::did_not_understand, when = when))?;
+    if at <= now + 30_000 || at > now + AHEAD_MAX_MS {
+        return Err(crate::tr!(always_on::time_can_be));
+    }
+    Ok(at)
+}
+
+/// How often a watch of this asker may run at most, in minutes.
+fn watch_least(asker: &Asker, executor: Option<&str>) -> u32 {
+    if executor.is_some_and(|executor| executor.starts_with("agent-")) {
         AGENT_RUN_MIN
     } else if asker.person_asked() {
         EVERY_MIN_AGENT
     } else {
         WATCH_MIN
+    }
+}
+
+/// A rhythm by the hour: how often in a window of the day. What is not given stays as it `was`; `refused` says what is
+/// wrong with how often.
+fn stepped(input: &Value, was: Option<&When>, least: u32, refused: impl Fn() -> String) -> Result<When, String> {
+    let (was_minutes, was_from, was_to) = match was {
+        Some(When::Every { minutes, from, to }) => (Some(*minutes), Some(from.as_str()), Some(to.as_str())),
+        _ => (None, None, None),
     };
-    let minutes = minutes_of(every)
-        .filter(|minutes| (least..=1440).contains(minutes))
-        .ok_or_else(|| crate::tr!(always_on::how_often_from, least = least))?;
-    let from = text(input, "from").unwrap_or(super::rhythm::WINDOW.0).to_string();
-    let to = text(input, "to").unwrap_or(super::rhythm::WINDOW.1).to_string();
+    let minutes = match text(input, "every") {
+        Some(every) => minutes_of(every),
+        None => was_minutes,
+    };
+    let minutes = minutes.filter(|minutes| (least..=1440).contains(minutes)).ok_or_else(refused)?;
+    let from = text(input, "from").or(was_from).unwrap_or(super::rhythm::WINDOW.0).to_string();
+    let to = text(input, "to").or(was_to).unwrap_or(super::rhythm::WINDOW.1).to_string();
     let start = super::rhythm::clock(&from).map(|(hours, minutes)| hours * 60 + minutes);
     if !start.zip(super::rhythm::day_end(&to)).is_some_and(|(start, end)| start < end) {
         return Err(crate::tr!(always_on::day_s_window));
     }
-    let until = match text(input, "until") {
-        Some(until) => Some(
-            until_of(until, now, clock.zone())
-                .ok_or_else(|| crate::tr!(always_on::did_not_understand_until, until = until))?,
-        ),
-        None => None,
+    Ok(When::Every { minutes, from, to })
+}
+
+/// The rhythm of a regular task: a time on some days, or one by the hour. What is not given stays as it `was`.
+fn regular(input: &Value, was: Option<&When>) -> Result<When, String> {
+    let (was_at, was_days) = match was {
+        Some(When::At { at, days }) => (Some(at.as_str()), Some(days)),
+        _ => (None, None),
     };
+    let by_the_hour = text(input, "every").is_some();
+    if let Some(at) = text(input, "at").or(was_at.filter(|_| !by_the_hour)) {
+        if super::rhythm::clock(at).is_none() {
+            return Err(crate::tr!(always_on::give_at_as));
+        }
+        let days = match (text(input, "days"), was_days) {
+            (None, Some(days)) => days.clone(),
+            (days, _) => days_of(days)?,
+        };
+        return Ok(When::At { at: at.to_string(), days });
+    }
+    if !by_the_hour && (was.is_none() || text(input, "days").is_some()) {
+        return Err(crate::tr!(always_on::give_time_at));
+    }
+    stepped(input, was, EVERY_MIN, || crate::tr!(always_on::how_often_from_once))
+}
+
+/// A watch's last day, when it is given.
+fn last_day(input: &Value, now: u64, zone: chrono_tz::Tz) -> Result<Option<u64>, String> {
+    let Some(until) = text(input, "until") else { return Ok(None) };
+    let read = until_of(until, now, zone);
+    read.map(Some).ok_or_else(|| crate::tr!(always_on::did_not_understand_until, until = until))
+}
+
+/// `watch(what, every, until?)`.
+pub fn watch(clock: &Clock, asker: &Asker, input: &Value, now: u64) -> Result<Value, String> {
+    let what = crate::inbox::cut(needed(input, "what")?, TASK_MAX);
+    needed(input, "every")?;
+    let least = watch_least(asker, asker.executor.as_deref());
+    let rhythm = stepped(input, None, least, || crate::tr!(always_on::how_often_from, least = least))?;
+    let until = last_day(input, now, clock.zone())?;
     // The same watch is not set twice (the hand check of 05.12: «следи за ценой биткоина» a second time set a second
     // watch beside the first). Words cannot tell the same thing from another, so the model is shown what is on.
-    let on = watching(clock, asker);
+    let on = on_here(clock, asker, TimerKind::Watch);
     let replaced = match text(input, "replace") {
         Some(id) => {
             Some(on.iter().find(|timer| timer.id == id).map(|timer| timer.id.clone()).ok_or_else(|| {
@@ -244,8 +377,15 @@ pub fn watch(clock: &Clock, asker: &Asker, input: &Value, now: u64) -> Result<Va
             ))
         }
     };
+    // The one it takes the place of is changed where it is, with its history; one another program ran is set anew.
+    if let Some(id) = &replaced {
+        if on.iter().any(|timer| timer.id == *id && timer.executor == asker.executor) {
+            let title = text(input, "title").map(super::title_of).or_else(|| Some(super::title_of(&what)));
+            let change = Change { rhythm: Some(rhythm), until_at: until, task: Some(what), title, at: None };
+            return Ok(told(clock, &clock.change(id, change, now)?));
+        }
+    }
     room(clock, asker)?;
-    let rhythm = When::Every { minutes, from, to };
     let mut timer = NewTimer::every(&asker.owner, &asker.key, TimerKind::Watch, rhythm, &what);
     titled(&mut timer, input);
     tied(&mut timer, asker);
@@ -257,11 +397,52 @@ pub fn watch(clock: &Clock, asker: &Asker, input: &Value, now: u64) -> Result<Va
     if let Some(id) = replaced {
         clock.remove(&id);
     }
-    Ok(json!({
+    Ok(told(clock, &timer))
+}
+
+/// A timer just set or changed, for the model.
+fn told(clock: &Clock, timer: &super::Timer) -> Value {
+    let mut told = json!({
         "id": timer.id,
         "rhythm": super::rhythm_words(timer.rhythm.as_ref()),
         "next": timer.next_at.and_then(|at| super::local_time(at, clock.zone())),
-    }))
+    });
+    if !timer.enabled {
+        told["on"] = json!(false);
+    }
+    told
+}
+
+/// `change_timer(id, …)`: what is given changes, the rest stays.
+pub fn change(clock: &Clock, asker: &Asker, input: &Value, now: u64) -> Result<Value, String> {
+    let timer = asker.held(clock, needed(input, "id")?)?;
+    let has = |keys: &[&str]| keys.iter().any(|key| text(input, key).is_some());
+    let mut change = Change {
+        task: text(input, "task").map(|task| crate::inbox::cut(task, TASK_MAX)),
+        title: text(input, "title").map(super::title_of),
+        ..Change::default()
+    };
+    let by_the_hour = matches!(timer.rhythm, Some(When::Every { .. }));
+    match timer.kind {
+        TimerKind::Once => change.at = text(input, "when").map(|when| ahead(when, now, clock.zone())).transpose()?,
+        TimerKind::Every if has(&["at", "days", "every"]) || (by_the_hour && has(&["from", "to"])) => {
+            change.rhythm = Some(regular(input, timer.rhythm.as_ref())?);
+        }
+        TimerKind::Watch if has(&["every", "from", "to"]) => {
+            let least = watch_least(asker, timer.executor.as_deref());
+            let refused = || crate::tr!(always_on::how_often_from, least = least);
+            change.rhythm = Some(stepped(input, timer.rhythm.as_ref(), least, refused)?);
+        }
+        TimerKind::Every | TimerKind::Watch => {}
+    }
+    if timer.kind == TimerKind::Watch {
+        change.until_at = last_day(input, now, clock.zone())?;
+    }
+    if change.nothing() {
+        return Err("Nothing changed: give what is to change — at, days, every, from, to, until, when, task or title."
+            .to_string());
+    }
+    Ok(told(clock, &clock.change(&timer.id, change, now)?))
 }
 
 /// The task and the project the asker set it in, kept in its data.
@@ -278,13 +459,9 @@ fn titled(timer: &mut NewTimer, input: &Value) {
     }
 }
 
-/// The watches on in the asker's conversation that the asker set.
-fn watching(clock: &Clock, asker: &Asker) -> Vec<super::Timer> {
-    clock
-        .of_owner(&asker.owner)
-        .into_iter()
-        .filter(|timer| timer.kind == TimerKind::Watch && timer.enabled && timer.key == asker.key)
-        .collect()
+/// The timers of a kind that are on in the asker's conversation.
+fn on_here(clock: &Clock, asker: &Asker, kind: TimerKind) -> Vec<super::Timer> {
+    clock.all().into_iter().filter(|timer| timer.kind == kind && timer.enabled && asker.here(timer)).collect()
 }
 
 /// «Проверить цену биткоина… (id tm-…, каждый час с 08:00 до 22:00)», for the model.
@@ -300,40 +477,28 @@ fn listed(timers: &[super::Timer]) -> String {
 /// asked for it).
 pub fn every(clock: &Clock, asker: &Asker, input: &Value, now: u64) -> Result<Value, String> {
     let task = crate::inbox::cut(needed(input, "task")?, TASK_MAX);
-    let rhythm = match (text(input, "at"), text(input, "every")) {
-        (Some(at), _) => {
-            if super::rhythm::clock(at).is_none() {
-                return Err(crate::tr!(always_on::give_at_as));
-            }
-            When::At { at: at.to_string(), days: days_of(text(input, "days"))? }
-        }
-        (None, Some(every)) => {
-            let minutes = minutes_of(every)
-                .filter(|minutes| (EVERY_MIN..=1440).contains(minutes))
-                .ok_or_else(|| crate::tr!(always_on::how_often_from_once))?;
-            let from = text(input, "from").unwrap_or(super::rhythm::WINDOW.0).to_string();
-            let to = text(input, "to").unwrap_or(super::rhythm::WINDOW.1).to_string();
-            let start = super::rhythm::clock(&from).map(|(hours, minutes)| hours * 60 + minutes);
-            if !start.zip(super::rhythm::day_end(&to)).is_some_and(|(start, end)| start < end) {
-                return Err(crate::tr!(always_on::day_s_window));
-            }
-            When::Every { minutes, from, to }
-        }
-        (None, None) => return Err(crate::tr!(always_on::give_time_at)),
-    };
-    room(clock, asker)?;
+    let rhythm = regular(input, None)?;
     let mut timer = NewTimer::every(&asker.owner, &asker.key, TimerKind::Every, rhythm, &task);
     titled(&mut timer, input);
+    // One regular task of a name in a conversation (the hand check of 23.12: a new time for «Погода в Лиссабоне» set a
+    // second one, and the first went on): the model is shown the one that is on.
+    let named = |title: &str| crate::memory::text::normalize(title);
+    let mut on = on_here(clock, asker, TimerKind::Every);
+    on.retain(|known| named(&known.title) == named(&timer.title));
+    if !on.is_empty() && input.get("also").and_then(Value::as_bool) != Some(true) {
+        return Err(format!(
+            "Not set: this conversation already does {}. To give it another time or other words, call change_timer with \
+             its id. If the person wants a second one beside it, call every again with also: true.",
+            listed(&on)
+        ));
+    }
+    room(clock, asker)?;
     tied(&mut timer, asker);
     timer.root = asker.root.clone();
     timer.executor = asker.executor.clone();
     timer.per_day = PER_DAY;
     let timer = clock.set_at(timer, now)?;
-    Ok(json!({
-        "id": timer.id,
-        "rhythm": super::rhythm_words(timer.rhythm.as_ref()),
-        "next": timer.next_at.and_then(|at| super::local_time(at, clock.zone())),
-    }))
+    Ok(told(clock, &timer))
 }
 
 /// The days of a regular task: `daily`, `weekdays`, `weekends`, or days like `mon,wed,fri`.
@@ -353,15 +518,15 @@ fn days_of(text: Option<&str>) -> Result<Days, String> {
 /// `timers()`: what the asker sees.
 pub fn timers(clock: &Clock, asker: &Asker) -> Value {
     let zone = clock.zone();
-    let mut keys = asker.keys.clone();
-    keys.push(asker.key.clone());
     let seen: Vec<Value> = clock
-        .seen_by(&asker.owner, &keys)
+        .all()
         .into_iter()
+        .filter(|timer| asker.sees(clock, timer))
         .map(|timer| {
             json!({
                 "id": timer.id,
                 "kind": timer.kind.as_str(),
+                "title": timer.title,
                 "task": timer.task,
                 "rhythm": super::rhythm_words(timer.rhythm.as_ref()),
                 "next": timer.next_at.and_then(|at| super::local_time(at, zone)),
@@ -373,17 +538,10 @@ pub fn timers(clock: &Clock, asker: &Asker) -> Value {
     json!(seen)
 }
 
-/// `cancel_timer(id)`: only its own, or one of its conversations.
+/// `cancel_timer(id)`: only one it holds (`Asker::held`).
 pub fn cancel(clock: &Clock, asker: &Asker, input: &Value) -> Result<Value, String> {
-    let id = needed(input, "id")?;
-    let timer = clock.get(id).ok_or_else(|| crate::tr!(always_on::there_is_no_such))?;
-    if timer.owner != asker.owner && timer.key != asker.key && !asker.keys.contains(&timer.key) {
-        return Err(crate::tr!(always_on::this_timer_was));
-    }
-    if timer.owner.starts_with("app-") {
-        return Err(crate::tr!(always_on::app_s_rhythm));
-    }
-    clock.remove(id);
+    let timer = asker.held(clock, needed(input, "id")?)?;
+    clock.remove(&timer.id);
     Ok(json!("cancelled"))
 }
 
@@ -443,8 +601,17 @@ mod tests {
             root: "person-p1".into(),
             executor: None,
             keys: Vec::new(),
+            reach: Reach::Own,
             data: Value::Null,
         }
+    }
+
+    /// The home's face as this person speaks in this chat.
+    fn face(person: &str, chat: &str, admin: bool) -> Asker {
+        let chat = chat.to_string();
+        let reach =
+            if admin { Reach::Home { chat: chat.clone(), admin } } else { Reach::Person { chat: chat.clone() } };
+        Asker { root: format!("person-{person}"), reach, ..asker("thinking", &crate::inbox::keys::thread(&chat)) }
     }
 
     fn at(text: &str) -> u64 {
@@ -578,14 +745,7 @@ mod tests {
     #[test]
     fn a_regular_task_runs_at_its_time_on_its_days_and_not_more_often_than_hourly() {
         let clock = clock();
-        let person = Asker {
-            owner: "thinking".into(),
-            key: "thread-t1".into(),
-            root: "person-p1".into(),
-            executor: None,
-            keys: Vec::new(),
-            data: Value::Null,
-        };
+        let person = asker("thinking", "thread-t1");
         let now = now_ms();
         let set = every(&clock, &person, &json!({"task": "Сводка погоды", "at": "08:00", "days": "mon, wed,fri"}), now)
             .unwrap();
@@ -602,5 +762,139 @@ mod tests {
         assert!(every(&clock, &person, &json!({"task": "Плохие дни", "at": "08:00", "days": "someday"}), now).is_err());
         assert!(every(&clock, &person, &json!({"task": "Плохое время", "at": "8 утра"}), now).is_err());
         assert_eq!(days_of(Some("weekdays")).unwrap(), Days::Weekdays);
+    }
+
+    /// The hand check of 23.12, 41: «по средам и субботам в девять» set a second «Погода в Лиссабоне» beside the first,
+    /// which went on. A timer is changed where it is: what is not given stays, and so do its id and its last run.
+    #[test]
+    fn a_timer_is_changed_where_it_is_and_what_is_not_given_stays() {
+        let clock = clock();
+        let face = face("p1", "t1", true);
+        let now = at("2026-12-23T17:46:00+03:00");
+        let given = json!({"task": "Собери погоду в Лиссабоне", "title": "Погода в Лиссабоне", "at": "07:30",
+                           "days": "weekdays"});
+        let id = every(&clock, &face, &given, now).unwrap()["id"].as_str().unwrap().to_string();
+        let with = |more: Value| {
+            let mut input = json!({ "id": id });
+            input.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            input
+        };
+        // A second one of the same title is a new time for the first, unless the person wants both.
+        let again = json!({"task": "Собирай погоду", "title": "Погода в Лиссабоне", "at": "09:00", "days": "wed,sat"});
+        let said = every(&clock, &face, &again, now).unwrap_err();
+        assert!(said.contains(&id) && said.contains(CHANGE_TIMER), "{said}");
+        let changed = change(&clock, &face, &with(json!({"at": "09:00", "days": "wed,sat"})), now).unwrap();
+        assert_eq!(changed["id"], json!(id));
+        let timer = clock.get(&id).unwrap();
+        assert_eq!(timer.rhythm, Some(When::At { at: "09:00".into(), days: Days::On(vec![2, 5]) }));
+        assert_eq!(timer.next_at, Some(at("2026-12-26T09:00:00+03:00")), "Saturday, today's nine is past");
+        assert_eq!((timer.title.as_str(), timer.task.as_str()), ("Погода в Лиссабоне", "Собери погоду в Лиссабоне"));
+        assert_eq!(clock.all().len(), 1, "no second one");
+        // The time alone keeps the days; the task alone moves nothing.
+        change(&clock, &face, &with(json!({"at": "10:15"})), now).unwrap();
+        assert_eq!(clock.get(&id).unwrap().rhythm, Some(When::At { at: "10:15".into(), days: Days::On(vec![2, 5]) }));
+        let next = clock.get(&id).unwrap().next_at;
+        change(&clock, &face, &with(json!({"task": "Собери погоду в Лиссабоне и в Порту"})), now).unwrap();
+        let timer = clock.get(&id).unwrap();
+        assert_eq!((timer.task.as_str(), timer.next_at), ("Собери погоду в Лиссабоне и в Порту", next));
+        // From a time of the day to one by the hour, and its window.
+        change(&clock, &face, &with(json!({"every": "3h"})), now).unwrap();
+        change(&clock, &face, &with(json!({"to": "20:00"})), now).unwrap();
+        assert_eq!(
+            clock.get(&id).unwrap().rhythm,
+            Some(When::Every { minutes: 180, from: "08:00".into(), to: "20:00".into() })
+        );
+        // Refused, with nothing changed: days with no time, too often, nothing given, no such timer.
+        for wrong in [json!({"days": "mon"}), json!({"every": "5m"}), json!({}), json!({"when": "2h"})] {
+            assert!(change(&clock, &face, &with(wrong.clone()), now).is_err(), "{wrong}");
+        }
+        assert!(change(&clock, &face, &json!({"id": "tm-none", "at": "09:00"}), now).is_err());
+        assert_eq!(clock.get(&id).unwrap().rhythm.map(|rhythm| matches!(rhythm, When::Every { .. })), Some(true));
+        // One that is off stays off, and its answer says so.
+        clock.switch(&id, false).unwrap();
+        assert_eq!(change(&clock, &face, &with(json!({"at": "09:00"})), now).unwrap()["on"], json!(false));
+        assert!(!clock.get(&id).unwrap().enabled);
+        // Both, when they are wanted.
+        clock.switch(&id, true).unwrap();
+        let mut both = again.clone();
+        both["also"] = json!(true);
+        assert!(every(&clock, &face, &both, now).is_ok());
+    }
+
+    /// A follow-up and a watch change too; a watch that takes another's place keeps its row.
+    #[test]
+    fn a_follow_up_and_a_watch_are_changed_where_they_are() {
+        let clock = clock();
+        let thinking = asker("thinking", "thread-t1");
+        let now = now_ms();
+        let once = follow_up(&clock, &thinking, &json!({"when": "30m", "task": "Спроси, как встреча"}), now).unwrap();
+        let later = change(&clock, &thinking, &json!({"id": once["id"], "when": "2h"}), now).unwrap();
+        assert_eq!(later["id"], once["id"]);
+        assert_eq!(clock.get(once["id"].as_str().unwrap()).unwrap().next_at, Some(now + 120 * 60_000));
+        assert!(change(&clock, &thinking, &json!({"id": once["id"], "when": "0m"}), now).is_err());
+
+        let first = watch(&clock, &thinking, &json!({"what": "Цена биткоина, больше 2%", "every": "1h"}), now).unwrap();
+        let input = json!({"what": "Цена биткоина, больше 3%", "every": "2h", "replace": first["id"]});
+        assert_eq!(watch(&clock, &thinking, &input, now).unwrap()["id"], first["id"]);
+        let input = json!({"id": first["id"], "every": "30m", "until": "7d"});
+        change(&clock, &thinking, &input, now).unwrap();
+        let kept = clock.get(first["id"].as_str().unwrap()).unwrap();
+        assert_eq!(kept.task, "Цена биткоина, больше 3%");
+        assert!(matches!(kept.rhythm, Some(When::Every { minutes: 30, .. })) && kept.until_at.is_some());
+    }
+
+    /// The face names the timers of the conversation, an agent's among them, so it may change them; another person's are
+    /// not theirs, an admin's reach is the page's (clock/routes.rs), and an agent keeps to its own.
+    #[test]
+    fn the_face_reaches_what_the_agent_set_for_the_person_and_no_other_persons() {
+        let clock = clock();
+        let now = now_ms();
+        let mut agent = asker("agent-k1", "agent-k1");
+        agent.data = json!({ "work": "w1", "thread": "p-porto" });
+        let task = |title: &str| json!({"task": title, "title": title, "at": "08:00"});
+        let set = |asker: &Asker, title: &str| {
+            every(&clock, asker, &task(title), now).unwrap()["id"].as_str().unwrap().to_string()
+        };
+        let agents = set(&agent, "Поезда в Порту");
+        let mine = set(&face("p1", "t1", false), "Моя сводка");
+        let hers = set(&face("p2", "t2", false), "Её сводка");
+        let titles = |asker: &Asker| -> Vec<String> {
+            let mut titles: Vec<String> = timers(&clock, asker)
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|timer| timer["title"].as_str().unwrap().to_string())
+                .collect();
+            titles.sort();
+            titles
+        };
+        let nine = |id: &str| json!({"id": id, "at": "09:00"});
+        // The person: their own and what the agent set for them, from any of their chats.
+        let person = face("p1", "t1", false);
+        assert_eq!(titles(&person), ["Моя сводка", "Поезда в Порту"]);
+        assert!(change(&clock, &person, &nine(&agents), now).is_ok());
+        assert!(
+            change(&clock, &person, &nine(&hers), now).is_err()
+                && cancel(&clock, &person, &json!({"id": hers})).is_err()
+        );
+        // Someone else of the project: what says into its chat.
+        let guest = face("p3", "p-porto", false);
+        assert_eq!(titles(&guest), ["Поезда в Порту"]);
+        // The admin: any by its id.
+        assert!(change(&clock, &face("p9", "t9", true), &nine(&hers), now).is_ok());
+        // The agent: only what it set, though the person at its root has more.
+        assert_eq!(titles(&agent), ["Поезда в Порту"]);
+        assert!(change(&clock, &agent, &nine(&mine), now).is_err());
+        // An app's rhythm is the app's, for an admin too.
+        let app = clock
+            .set(NewTimer::every(
+                "app-weather",
+                "app-weather",
+                TimerKind::Every,
+                When::At { at: "06:00".into(), days: Days::Daily },
+                "x",
+            ))
+            .unwrap();
+        assert!(change(&clock, &face("p9", "t9", true), &nine(&app.id), now).is_err());
     }
 }

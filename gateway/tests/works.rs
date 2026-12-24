@@ -1139,6 +1139,8 @@ async fn the_page_of_works_groups_them_says_why_one_waits_and_answers_a_question
     assert!(deals.iter().all(|deal| deal["work"] == "1" && deal["seat"] == "agent"), "{deals:?}");
     assert_eq!(clock["model"]["model"], "test-llm", "{clock}");
     assert_eq!(clock["spent"]["deals"], json!(deals.len()), "{clock}");
+    let whole = message(gateway.get("/api/v1/works/1/deals?whole=1").signed(&admin), StatusCode::OK).await;
+    assert_eq!(whole["deals"], json!(deals), "its task has this run alone");
     let recent = works(&gateway, &admin, "?group=recent").await;
     assert_eq!(recent[0]["id"], "1");
     let (status, _) = support::send(gateway.get("/api/v1/works/99/deals").signed(&admin)).await;

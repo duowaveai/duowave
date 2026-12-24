@@ -17,9 +17,11 @@ import { IconPackage } from '../icons';
 import { AppWindow } from '../mcp-view/app-window';
 import { windowContributions } from '../mcp-view/app-window-model';
 import { icons } from '../sdk';
+import { type AppMark, setMarks } from '../shell/app-marks';
 import type { SectionDef } from '../shell/sections';
 import type { SlotContribution } from '../shell/slot';
-import { PanelPlugin, registerPlugin, unregisterPlugin } from '../shell/registry';
+import { AppInfo, PanelPlugin, registerPlugin, unregisterPlugin } from '../shell/registry';
+import { whoIsIn } from '../shell/memory';
 import { normalizeTheme } from '../shell/themes';
 import { gw } from '../via';
 import { PluginScope } from './versions';
@@ -57,6 +59,8 @@ const pluginKey = (id: string): string => `package.${id}`;
 /** The list of the apps' parts was read once; the last read failed (the hub is away). */
 let listRead = false;
 let listFailed = false;
+/** For whom the list was read: the hub leaves out the apps a person is outside of. */
+let listFor: string | null = null;
 /** The parts as the last read said, by the plugin they come as: `package.<id>`. */
 const listed = new Set<string>();
 const partsListeners = new Set<() => void>();
@@ -70,6 +74,15 @@ export function partStateOf(key: string): PartState {
     if ([...listed].some((plugin) => key.startsWith(`${plugin}.`))) return 'here';
     if (listFailed) return 'away';
     return listRead ? 'off' : 'reading';
+}
+
+/**
+ * How the apps' parts stand for whoever is signed in: read once, so what is not in the registry is not here; still
+ * coming; the hub did not answer and is asked again.
+ */
+export function partsNow(): 'here' | 'coming' | 'away' {
+    if (panelSafeMode() || (listRead && listFor === whoIsIn())) return 'here';
+    return listFailed ? 'away' : 'coming';
 }
 
 /** Told when the list of the apps' parts was read, or was not. */
@@ -153,6 +166,9 @@ function cardWidgets(part: PanelPart): SlotContribution[] {
         }));
 }
 
+/** Its pages take the whole place between the top bar and the dock (`menu.fill`). */
+const fills = (part: PanelPart): boolean => !!part.menu && part.menu.fill === true;
+
 /** An app's HTML window (`window.html`): a screen of its own, opened by a link, and a desk tile. */
 function windowParts(part: PanelPart): { sections: SectionDef[]; widgets: SlotContribution[] } {
     const own = part.window;
@@ -160,9 +176,11 @@ function windowParts(part: PanelPart): { sections: SectionDef[]; widgets: SlotCo
     if (!own) return { sections: [], widgets: [] };
     const icon = (own.icon && (icons as Record<string, SlotContribution['icon']>)[own.icon]) || undefined;
     const props = { app: part.id, page: own.page, title: part.title, prefersBorder: own.prefersBorder, languages: part.languages };
+    const fill = fills(part);
+    const Screen: FunctionComponent = () => h(AppWindow, { ...props, mode: 'screen', fill });
     return {
         sections: section
-            ? [{ id: section.id, title: section.title, icon: (icon ?? IconPackage) as SectionDef['icon'], order: 500, nav: section.nav, Screen: () => h(AppWindow, { ...props, mode: 'screen' }) }]
+            ? [{ id: section.id, title: section.title, icon: (icon ?? IconPackage) as SectionDef['icon'], iconName: own.icon, order: 500, nav: section.nav, fill, Screen }]
             : [],
         widgets: tile
             ? [
@@ -188,7 +206,7 @@ async function moduleOf(part: PanelPart): Promise<PanelPlugin> {
     const module = gw(part.module);
     const styles = part.styles ? gw(part.styles) : null;
     const shape = await probeShape(part.id, module, styles, probeState(part.id, part.settings ?? {}));
-    return framedPlugin(pluginKey(part.id), part.id, module, styles, shape);
+    return framedPlugin(pluginKey(part.id), part.id, module, styles, shape, fills(part));
 }
 
 /**
@@ -210,10 +228,55 @@ function retryLater(): void {
     }, RETRY_MS[retries]);
 }
 
+/** What the menu knows of an app (shell/app-places.ts); an older hub does not say where it came from. */
+function infoOf(part: PanelPart): AppInfo {
+    const from = part.origin ? { builtIn: part.origin === 'bundled' || part.origin === 'system' } : {};
+    return { id: part.id, title: part.title, menu: part.menu, ...(part.others ? { others: true } : {}), ...from };
+}
+
+/** The reads of the list in the order they were asked: an answer that comes after a newer one is late. */
+let asked = 0;
+let answered = 0;
+
+/** The hub's list of the apps' parts, and what the rows of the menu show of them. */
+async function readParts(): Promise<PanelPart[]> {
+    const who = whoIsIn();
+    const turn = ++asked;
+    const { parts } = await api.packagePanelParts();
+    if (turn > answered) {
+        answered = turn;
+        setMarks(who, new Map(parts.map((part): [string, AppMark] => [part.id, { picture: part.picture, badge: part.badge }])));
+    }
+    return parts;
+}
+
+/** Several apps that count at once are one read. */
+const MARKS_MS = 300;
+let marksReading = false;
+let marksAgain = false;
+
+/**
+ * An app counted anew (`packages.data` with the change `badge`): the marks are read again, one read at a time and the
+ * last change never lost. The apps themselves stay as they are.
+ */
+export async function syncMarks(): Promise<void> {
+    marksAgain = true;
+    if (marksReading || panelSafeMode()) return;
+    marksReading = true;
+    while (marksAgain) {
+        await new Promise((done) => setTimeout(done, MARKS_MS));
+        marksAgain = false;
+        // The hub is away: the list is read whole when it is back.
+        await readParts().catch(() => undefined);
+    }
+    marksReading = false;
+}
+
 async function syncParts(): Promise<void> {
+    const who = whoIsIn();
     let parts;
     try {
-        parts = (await api.packagePanelParts()).parts;
+        parts = await readParts();
     } catch {
         // The hub away with no copy of the list yet: asked again after a pause.
         listFailed = true;
@@ -230,7 +293,7 @@ async function syncParts(): Promise<void> {
         if (JSON.stringify(packageSettings.get(part.id) ?? null) !== JSON.stringify(values)) settingsChanged = true;
         packageSettings.set(part.id, values);
         // Язык пульта — в подписи: сменили язык — разведка окошка заново, подписи разделов и виджетов на новом языке.
-        const signature = JSON.stringify([language(), part.title, part.module ?? null, part.styles ?? null, part.cards ?? [], part.window ?? null, part.languages ?? []]);
+        const signature = JSON.stringify([language(), part.title, part.module ?? null, part.styles ?? null, part.cards ?? [], part.window ?? null, part.languages ?? [], part.origin ?? null, part.menu ?? null, part.others ?? false]);
         if (loaded.get(part.id) === signature) continue;
         loaded.set(part.id, signature);
         let plugin: PanelPlugin = { id: pluginKey(part.id) };
@@ -248,7 +311,7 @@ async function syncParts(): Promise<void> {
         if (cards.length > 0) plugin = { ...plugin, slots: { ...plugin.slots, 'desk.widgets': [...(plugin.slots?.['desk.widgets'] ?? []), ...cards] } };
         if (windows.sections.length > 0) plugin = { ...plugin, sections: [...(plugin.sections ?? []), ...windows.sections] };
         const brings = (plugin.sections?.length ?? 0) > 0 || Object.values(plugin.slots ?? {}).some((list) => list.length > 0) || (plugin.themes?.length ?? 0) > 0;
-        if (brings) registerPlugin(scoped(part.id, plugin));
+        if (brings) registerPlugin(scoped(part.id, { ...plugin, app: infoOf(part) }));
         else unregisterPlugin(pluginKey(part.id));
     }
     for (const id of [...loaded.keys()]) {
@@ -261,6 +324,7 @@ async function syncParts(): Promise<void> {
     listed.clear();
     for (const id of seen) listed.add(pluginKey(id));
     listRead = true;
+    listFor = who;
     listFailed = false;
     partsTold();
     if (settingsChanged) for (const listener of settingsListeners) listener();

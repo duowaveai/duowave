@@ -26,6 +26,8 @@ const es: PartialTranslation<typeof ru> = {
     tgToken: 'Clave del bot',
     tgTokenHintBefore: 'La emite',
     tgTokenHintAfter: 'en Telegram con el comando /newbot.',
+    ownAccount: 'Con tu propia cuenta',
+    tgTwoWays: 'El bot escribe en su propio nombre y trae notificaciones, la app abre tus propios chats. Puedes tener los dos.',
     tgTargetLabel: 'Chat',
     tgTargetPlaceholder: 'Número de chat',
     lkAbout: 'Llamadas al altavoz desde un navegador y la app, en casa y fuera. Necesita tu propio servidor LiveKit, descrito en deploy/livekit.',

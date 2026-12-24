@@ -9,7 +9,9 @@
 //!   `(ptr: i32, len: i32) -> i64`: its answer's place as `(ptr << 32) | len`, 0 for `null`;
 //! - the host gives, in module `host`: `log(level: i32, ptr, len)` (0 info, 1 warn, 2 error),
 //!   `kv_get(key_ptr, key_len) -> i64` (the value's JSON, 0 when none), `kv_set(key_ptr, key_len, value_ptr,
-//!   value_len) -> i32` (0 — written), `kv_delete(key_ptr, key_len) -> i32`, `fetch(request_ptr, request_len) -> i64`
+//!   value_len) -> i32` (0 — written), `kv_delete(key_ptr, key_len) -> i32`, `badge(count, person_ptr, person_len) ->
+//!   i32` (the count on its row in the panel's menu, with a person's id theirs alone, with none everyone's; 0 — set, 1 —
+//!   refused, why is in the journal), `fetch(request_ptr, request_len) -> i64`
 //!   (`{url, method, headers, body, timeoutMs}` → `{status, url, headers, body}` or `{error}`), `settings() -> i64`,
 //!   `say(text_ptr, text_len) -> i32` (1 — said, 0 — no station, -1 — refused), and Host API 1.1's
 //!   `call(name_ptr, name_len, input_ptr, input_len) -> i64` (`{value}` or `{error}`: `content.search`, `tools.call`,
@@ -136,6 +138,22 @@ fn linker(engine: &Engine) -> Result<Linker<State>, wasmi::Error> {
     linker.func_wrap("host", "kv_delete", |caller: Caller<'_, State>, ptr: i32, len: i32| -> i32 {
         let Some(key) = memory_of(&caller).and_then(|memory| text(&caller, &memory, ptr, len)) else { return 1 };
         i32::from(caller.data().host.kv_delete(&key).is_err())
+    })?;
+    linker.func_wrap("host", "badge", |caller: Caller<'_, State>, count: i32, ptr: i32, len: i32| -> i32 {
+        let person = match len {
+            0 => None,
+            _ => match memory_of(&caller).and_then(|memory| text(&caller, &memory, ptr, len)) {
+                Some(person) => Some(Value::String(person)),
+                None => return 1,
+            },
+        };
+        match caller.data().host.badge(Value::from(count), person) {
+            Ok(()) => 0,
+            Err(why) => {
+                caller.data().host.log("warn", &format!("badge: {why}"));
+                1
+            }
+        }
     })?;
     linker.func_wrap("host", "fetch", |mut caller: Caller<'_, State>, ptr: i32, len: i32| -> i64 {
         let request = memory_of(&caller)
@@ -418,6 +436,11 @@ mod tests {
         fn log(&self, level: &str, message: &str) {
             self.log.lock().unwrap().push(format!("{level}: {message}"));
         }
+        fn badge(&self, count: Value, person: Option<Value>) -> Result<(), String> {
+            let (count, person) = crate::plugins::badges::read(&count, person.as_ref())?;
+            self.log("badge", &format!("{count} {}", person.as_deref().unwrap_or("everyone")));
+            Ok(())
+        }
     }
 
     /// A module by hand: `alloc` bumps a pointer; `greet` writes a constant answer, logs and stores its input;
@@ -444,6 +467,39 @@ mod tests {
           (i64.const 0))
       )
     "#;
+
+    /// The count on the app's row: everyone's, one person's, and one refused, whose reason goes to the journal.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_module_sets_the_count_on_its_row() {
+        const COUNTS: &str = r#"
+          (module
+            (import "host" "badge" (func $badge (param i32 i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (data (i32.const 16) "[0,0,0]")
+            (data (i32.const 128) "anna")
+            (func (export "alloc") (param i32) (result i32) (i32.const 1024))
+            (func $write (param $at i32) (param $answer i32)
+              (i32.store8 (local.get $at) (i32.add (i32.const 48) (local.get $answer))))
+            (func (export "count") (param i32 i32) (result i64)
+              (call $write (i32.const 17) (call $badge (i32.const 5) (i32.const 0) (i32.const 0)))
+              (call $write (i32.const 19) (call $badge (i32.const 100) (i32.const 128) (i32.const 4)))
+              (call $write (i32.const 21) (call $badge (i32.const -1) (i32.const 0) (i32.const 0)))
+              (i64.or (i64.shl (i64.const 16) (i64.const 32)) (i64.const 7))))
+        "#;
+        let host = Arc::new(Host::default());
+        let code = PluginCode {
+            id: "wasm-counts".into(),
+            version: "1.0.0".into(),
+            bytes: COUNTS.as_bytes().to_vec(),
+            memory_mb: 2,
+            ..PluginCode::default()
+        };
+        let instance = Wasm.start(code, host.clone()).await.unwrap();
+        assert_eq!(instance.call("count", json!({}), CallKind::Background).await.unwrap(), json!([0, 0, 1]));
+        let log = host.log.lock().unwrap().clone();
+        assert_eq!(log[..2], ["badge: 5 everyone", "badge: 100 anna"]);
+        assert!(log[2].starts_with("warn: badge: ") && log.len() == 3, "{log:?}");
+    }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn runs_a_modules_handlers_with_the_hosts_store_and_stops_one_that_runs_away() {

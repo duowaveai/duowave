@@ -26,6 +26,8 @@ const uk: PartialTranslation<typeof ru> = {
     tgToken: 'Ключ бота',
     tgTokenHintBefore: 'Його видає',
     tgTokenHintAfter: 'у Telegram командою /newbot.',
+    ownAccount: 'Зі своїм акаунтом',
+    tgTwoWays: 'Бот пише від свого імені й надсилає сповіщення, додаток відкриває ваші власні чати. Можна мати обидва.',
     tgTargetLabel: 'Чат',
     tgTargetPlaceholder: 'Номер чату',
     lkAbout: 'Дзвінки на колонку із браузера й додатка, вдома та поза домом. Потрібен власний сервер LiveKit, описаний у deploy/livekit.',

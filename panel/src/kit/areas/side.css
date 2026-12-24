@@ -1,6 +1,6 @@
 /* The ☰ list as in the sketch (owner 18.12): the whole height of the window, square, on the side's own ground with a
    line at its edge. It slides in over any place or stands pinned at the side of every place, the desk too; its edge
-   drags its width (--k-side-w, shell/chats-list.ts). Rows are quiet: a letter, a name, and only what needs the person. */
+   drags its width (--k-side-w, shell/edge.tsx). Rows are quiet: a letter, a name, and only what needs the person. */
 
 :root {
     --k-side-w: 272px;
@@ -48,7 +48,6 @@ html[data-backdrop='on'] .k-side-col { background: color-mix(in srgb, var(--k-si
 }
 
 .k-side {
-    position: relative;
     height: 100%;
     box-sizing: border-box;
     display: flex;
@@ -81,16 +80,23 @@ html[data-backdrop='on'] .k-side-col { background: color-mix(in srgb, var(--k-si
     font-family: inherit;
     font-size: 14px;
     font-weight: 500;
-    text-align: left;
+    text-align: start;
     cursor: pointer;
 }
 .k-side-item:hover { background: var(--k-hover); }
 .k-side-item[aria-current='page'] { background: var(--k-side-sel); }
 .k-side-item.is-mute { color: var(--k-sub); font-weight: 400; }
 .k-side-item > svg { flex: none; }
+.k-side-item.is-unfolded > svg { rotate: 180deg; }
 .k-side-item:focus-visible, .k-side-home:focus-visible { outline: 2px solid var(--k-ink); outline-offset: -2px; }
 .k-side-l { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .k-side-cap { padding: 14px 4px 4px 10px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--k-sub); }
+/* A caption with a button at its end takes no more room than the others. */
+.k-side-cap.has-button { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-block: 8px 0; padding-inline: 10px 4px; min-height: 26px; }
+.k-side-ib.is-small.k-icon-btn { width: 26px; height: 26px; border-radius: 7px; color: var(--k-sub); }
+.k-side-ib.is-small.k-icon-btn:is(:hover, [aria-expanded='true']) { color: var(--k-text); }
+.k-side-ib.is-small.k-icon-btn[aria-expanded='true'] { background: var(--k-side-sel); }
+@media (pointer: coarse) { .k-side-ib.is-small.k-icon-btn { width: 36px; height: 36px; } }
 .k-side-note { margin: 2px 10px 6px; font-size: 13px; line-height: 18px; color: var(--k-sub); }
 .k-side-tile {
     flex: none;
@@ -131,12 +137,14 @@ html[data-backdrop='on'] .k-side-col { background: color-mix(in srgb, var(--k-si
 .k-side-home-main > b { font-size: 14px; line-height: 19px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .k-side-home-main > small { font-size: 12px; line-height: 16px; color: var(--k-sub); }
 
-/* The edge that drags the width. */
-.k-side-grip { position: absolute; top: 0; bottom: 0; right: -4px; width: 8px; cursor: col-resize; z-index: 2; touch-action: none; }
-.k-side-grip::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; transition: background-color 0.15s ease; }
-.k-side-grip:hover::after, .k-side-grip:focus-visible::after, html.k-side-dragging .k-side-grip::after { background: var(--k-accent); }
-.k-side-grip:focus-visible { outline: none; }
-html.k-side-dragging, html.k-side-dragging * { cursor: col-resize !important; user-select: none !important; }
+/* The edge of a column that drags its width (shell/edge.tsx): the column is what it is placed by. */
+.k-edge { position: absolute; top: 0; bottom: 0; width: 8px; cursor: col-resize; z-index: 2; touch-action: none; }
+.k-edge.is-left { right: -4px; }
+.k-edge.is-right { left: -4px; }
+.k-edge::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; transition: background-color 0.15s ease; }
+.k-edge:hover::after, .k-edge:focus-visible::after, .k-edge:active::after { background: var(--k-accent); }
+.k-edge:focus-visible { outline: none; }
+html.k-edge-dragging, html.k-edge-dragging * { cursor: col-resize !important; user-select: none !important; }
 
 /* A phone's top bar has no room for search: it opens from the list instead. */
 @media (max-width: 760px) { .k-icon-btn.k-top-search { display: none; } }

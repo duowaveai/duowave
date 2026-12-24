@@ -74,6 +74,9 @@ fn the_chat_at_the_hub_is_the_persons_own_and_a_phrase_waits_for_its_answer() {
         "api/v1/talk/offers/42",
         "api/v1/talk/files",
         "api/v1/talk/files/a-0123456789ab",
+        "api/v1/talk/tasks",
+        "api/v1/talk/tasks/12/again",
+        "api/v1/talk/results/r-0123456789ab",
     ] {
         assert!(chat_row(rest) && personal(rest), "{rest}");
         for method in [Method::POST, Method::PUT, Method::PATCH, Method::DELETE] {
@@ -237,10 +240,24 @@ async fn pretend_station_on(asked: Arc<Mutex<Vec<String>>>, port: u16) -> u16 {
     // A window of an MCP server's tool as a station serves it: with its content policy, without one, and gone.
     let page = "<!doctype html><p>chart</p>";
     let fenced = move || async move {
-        ([(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CONTENT_SECURITY_POLICY, WINDOW_POLICY)], page)
+        let allowlist = axum::http::HeaderName::from_static("connection-allowlist");
+        let fence = [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CONTENT_SECURITY_POLICY, WINDOW_POLICY),
+            (allowlist, "(response-origin)"),
+        ];
+        (fence, page)
     };
     let bare = move || async move { ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], page) };
     let gone = || async { (StatusCode::NOT_FOUND, "Окошко уже закрыто.") };
+    let song = || async {
+        let part = [
+            (header::CONTENT_TYPE, "audio/mpeg"),
+            (header::CONTENT_RANGE, "bytes 0-2/9"),
+            (header::CONTENT_SECURITY_POLICY, WINDOW_POLICY),
+        ];
+        (StatusCode::PARTIAL_CONTENT, part, "ID3")
+    };
     let router = Router::new()
         .route("/api/v1/big", axum::routing::get(big))
         .route("/mcp-view/fenced", axum::routing::get(fenced))
@@ -249,6 +266,9 @@ async fn pretend_station_on(asked: Arc<Mutex<Vec<String>>>, port: u16) -> u16 {
         .route("/app-window/p-0123456789ab/1.0.0", axum::routing::get(fenced))
         .route("/app-window/p-0123456789ab/0.9.0", axum::routing::get(bare))
         .route("/panel-preview/t0k3n/window.html", axum::routing::get(fenced))
+        .route("/app-window/result/t0k3n/index.html", axum::routing::get(fenced))
+        .route("/app-window/result/t0k3n/bare.html", axum::routing::get(bare))
+        .route("/app-window/result/t0k3n/song.mp3", axum::routing::get(song))
         .fallback(echo);
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -325,6 +345,7 @@ async fn a_stations_window_passes_by_its_id_and_keeps_its_content_policy() {
     let (status, headers, _) = send(&app, home, "GET", fenced, "").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(headers[header::CONTENT_SECURITY_POLICY], WINDOW_POLICY, "the window's fence goes with it");
+    assert_eq!(headers["connection-allowlist"], "(response-origin)", "the whole of it");
     assert_eq!(headers[header::CONTENT_TYPE], "text/html; charset=utf-8");
     assert!(headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none(), "a frame's page, not a file to fetch");
     let (status, _, body) = send(&app, home, "GET", "/station/h:kitchen/mcp-view/bare", "").await;
@@ -363,6 +384,32 @@ async fn a_stations_app_window_passes_and_keeps_its_content_policy() {
         assert!(headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none(), "{page}");
     }
     let bare = "/station/h:kitchen/app-window/p-0123456789ab/0.9.0";
+    assert_eq!(send(&app, home, "GET", bare, "").await.0, StatusCode::BAD_GATEWAY);
+}
+
+/// docs/plans/task-threads.md, section 7: a result's page at the hub opens in a second computer's panel through the
+/// pass, each of its files with the policy it was given. The room it runs in has no origin, so its own files come to it
+/// across origins; a sound of it is sought in as anywhere.
+#[tokio::test]
+async fn a_results_page_passes_with_its_files_and_their_policy() {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let port = pretend_station(asked.clone()).await;
+    let state = tempfile::tempdir().unwrap();
+    let env = Env::from_pairs([("STATE_DIR", state.path().to_string_lossy().into_owned())]);
+    let app = App::build(Config::for_tests(&env)).unwrap();
+    app.secrets.set(&crate::placement::peer::station_secret("h:kitchen"), Some(PAIR)).unwrap();
+    app.pc.station_gateway.watch("h:kitchen").set_record(Some(&kitchen(port, SettingsHome::Station)), None).unwrap();
+    let home = "192.168.1.20";
+    for (file, answer) in [("index.html", StatusCode::OK), ("song.mp3", StatusCode::PARTIAL_CONTENT)] {
+        let at = format!("/station/h:kitchen/app-window/result/t0k3n/{file}");
+        let (status, headers, _) = send(&app, home, "GET", &at, "").await;
+        assert_eq!(status, answer, "{file}");
+        assert_eq!(headers[header::CONTENT_SECURITY_POLICY], WINDOW_POLICY, "{file}");
+        assert_eq!(headers[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*", "{file}");
+        assert_eq!(headers.contains_key(header::CONTENT_RANGE), file == "song.mp3", "{file}");
+        assert_eq!(send(&app, "8.8.8.8", "GET", &at, "").await.0, StatusCode::FORBIDDEN, "from outside");
+    }
+    let bare = "/station/h:kitchen/app-window/result/t0k3n/bare.html";
     assert_eq!(send(&app, home, "GET", bare, "").await.0, StatusCode::BAD_GATEWAY);
 }
 

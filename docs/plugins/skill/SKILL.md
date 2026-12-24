@@ -150,6 +150,16 @@ is the same in the light and the dark theme; the tile's frame and background sta
 in pieces (`write_file`, then `append_file`).
 A card's function only reads (every write to `kv` re-reads the widgets); a tap's function writes.
 
+**A page** is a section of `panel.js` or a `window.html` with `screen`. It stands in the panel's menu by itself, and the
+person sets where: write nothing for that. `contributes.panel.menu` is for what the app has to say: `short`, its name
+for the button at the bottom when the title is longer than 12 characters (`locales.<code>.menu.short` in the others);
+`fill: true`, the page takes the whole place and scrolls itself (a game, a map, a feed, a talk); `settings`, the tab
+that holds its settings; `"menu": false`, a page that is nothing without its widget. What opens inside a page is an
+address: draw by `tab` and `item` of `usePanelState()` and open with `go(section, tab, item)`, then «Back» works
+(`docs` «authoring», «Страница и место в меню»). When new things wait there for the person (messages, episodes they have
+not seen), the backend says how many: `host.badge(3)` puts the number on the app's row, `host.badge(0)` takes it off once
+they were seen. Never to call attention to the app itself.
+
 ## A window in HTML
 
 Make a window with its own markup as the page `window.html` at the draft's root; `panel.js` only for what the panel
@@ -406,10 +416,11 @@ request; going back and merging are new steps; nothing is erased.
 
 ## Host API 2 in one list
 
-`host.http.fetch` (hosts from `net:`), `host.kv` (its own storage), `host.settings`, `host.log` / `console`,
-`host.bus` (`call`, `ask`, `tell`, `list`), `host.files` (its own folder and the home's folders by links, `download`),
-`host.i18n` (`locale`, `languages`, `t`, `pick`, `plural`: languages, above). `host` has nothing else: everything
-outside the app is a letter on the bus, and the bus decides it by links. The built-in packages (`packages/`: `radio`,
+`host.http.fetch` (hosts from `net:`), `host.kv` (its own storage), `host.badge` (the number on its row in the menu),
+`host.settings`, `host.log` / `console`, `host.bus` (`call`, `ask`, `tell`, `list`), `host.files` (its own folder and
+the home's folders by links, `download`), `host.i18n` (`locale`, `languages`, `t`, `pick`, `plural`: languages, above).
+`host` has nothing else: everything outside the app is a letter on the bus, and the bus decides it by links. The built-in
+packages (`packages/`: `radio`,
 `weather`, `news`, `music`, `tales`, `games`, `morning`, `smart-home`, `currency`, `shopping`, `calendar`, `folders`
 (folders); their ids are random, `packages/bundled.json`) are living examples on Host API 2; they are not edited, you
 make your own copy.

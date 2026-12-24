@@ -294,6 +294,7 @@ mod tests {
                 partial: None,
                 answer: None,
                 voice: None,
+                private: false,
                 capability: None,
                 executor: None,
                 steps: Vec::new(),

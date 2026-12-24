@@ -48,6 +48,7 @@ const pt: PartialTranslation<typeof ru> = {
         sense: { title: 'Percepção', lead: 'Decide se responde sozinha ou entrega a tarefa ao agente, e aprende com as suas correções.' },
         devices: { title: 'Dispositivos', lead: 'O que existe na casa e o que cada um faz.' },
         access: { title: 'Pessoas e acesso', lead: 'Quem entra no painel e o que cada um pode fazer.' },
+        menu: { title: 'Menu', lead: 'Quais apps aparecem à esquerda e embaixo. Cada lugar tem os próprios apps e a própria ordem.' },
         look: { title: 'Aparência', lead: 'Tema, idioma e o início.' },
         privacy: { title: 'Privacidade', lead: 'O que sai da casa e por quanto tempo a conversa é guardada.' },
         updates: { title: 'Atualizações e backups', lead: 'Novas versões e backups.' },

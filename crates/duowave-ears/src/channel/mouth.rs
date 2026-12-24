@@ -23,12 +23,17 @@ const AHEAD: usize = 1;
 const SYNTHESIS_LIMIT: Duration = Duration::from_secs(30);
 
 /// What the channel asks of the mouth.
-#[derive(Debug)]
 pub enum Ask {
     /// A phrase to say after the ones before it.
     Say {
         id: u64,
         text: String,
+    },
+    /// The same in a voice of its own: private words, which not every voice may say (`Speak::for_private`).
+    SayBy {
+        id: u64,
+        text: String,
+        voice: Arc<dyn Speak>,
     },
     /// Silence now: what plays stops, what waits is dropped.
     Stop,
@@ -74,7 +79,7 @@ async fn run(
     mut asks: mpsc::UnboundedReceiver<Ask>,
     told: mpsc::UnboundedSender<Told>,
 ) {
-    let mut waiting: VecDeque<(u64, String)> = VecDeque::new();
+    let mut waiting: VecDeque<(u64, String, Arc<dyn Speak>)> = VecDeque::new();
     let mut ready: HashMap<u64, Option<(Vec<i16>, u32)>> = HashMap::new();
     let mut making: Vec<u64> = Vec::new();
     let (made_by, mut made) = mpsc::unbounded_channel::<Synthesis>();
@@ -86,7 +91,7 @@ async fn run(
     let mut idle = true;
     loop {
         // Synthesize ahead: the next phrases not made yet.
-        for (id, text) in waiting.iter().take(AHEAD + 1) {
+        for (id, text, voice) in waiting.iter().take(AHEAD + 1) {
             if ready.contains_key(id) || making.contains(id) {
                 continue;
             }
@@ -106,7 +111,7 @@ async fn run(
         }
         // The next phrase plays once it is made, in order.
         if playing.is_none() {
-            if let Some((id, _)) = waiting.front() {
+            if let Some((id, _, _)) = waiting.front() {
                 if let Some(sound) = ready.remove(id) {
                     let id = *id;
                     waiting.pop_front();
@@ -140,7 +145,11 @@ async fn run(
                 None => return,
                 Some(Ask::Say { id, text }) => {
                     idle = false;
-                    waiting.push_back((id, text));
+                    waiting.push_back((id, text, voice.clone()));
+                }
+                Some(Ask::SayBy { id, text, voice }) => {
+                    idle = false;
+                    waiting.push_back((id, text, voice));
                 }
                 Some(Ask::Stop) => {
                     paused = None;
@@ -150,7 +159,7 @@ async fn run(
                     if let Some((id, _)) = playing.take() {
                         let _ = told.send(Told::Ended { id, full: false });
                     }
-                    for (id, _) in waiting.drain(..) {
+                    for (id, _, _) in waiting.drain(..) {
                         let _ = told.send(Told::Ended { id, full: false });
                     }
                     ready.clear();
@@ -169,7 +178,7 @@ async fn run(
             },
             Some((id, sound)) = made.recv() => {
                 making.retain(|making| *making != id);
-                if waiting.iter().any(|(waits, _)| *waits == id) {
+                if waiting.iter().any(|(waits, _, _)| *waits == id) {
                     ready.insert(id, sound);
                 }
             }

@@ -29,6 +29,8 @@ const tl: PartialTranslation<typeof ru> = {
     errorCode: (status: number) => `Error ${status}`,
     gatewayUnavailable: 'Hindi makontak ang Hub — subukan muli.',
     notFromGateway: 'Hindi galing sa Hub ang file',
+    fileReady: 'Handa na ang file. I-tap ulit.',
+    appSavesNothing: 'Para makapag-save ng mga file, i-update ang DuoWave app sa phone mo.',
     stationAnswersAgain: 'Sagot ulit ang Speaker — subukan muli.',
     more: 'Pa',
     show: 'Ipakita',

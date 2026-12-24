@@ -108,14 +108,18 @@ pub fn outcome(word: Word, error: Option<&str>) -> Value {
     outcome
 }
 
-/// What a sheet's question says aloud: its head and its sum, then «Разрешить?» — or «Ответьте на экране.» for a
-/// dangerous one, whose yes is a tap only; «Открыть?» for a thing that is only opened.
-pub fn voice_of(sheet: &Value, dangerous: bool) -> String {
+/// What a sheet asks about, as a row says it: its head and its sum.
+pub fn line_of(sheet: &Value) -> String {
     let head = sheet.get("head").and_then(Value::as_str).unwrap_or_default().trim().trim_end_matches('.');
-    let said = match sheet.get("total").and_then(|total| total.get("sum")).and_then(Value::as_str) {
-        Some(sum) if !sum.trim().is_empty() => format!("{head}, {}.", sum.trim()),
-        _ => format!("{head}."),
-    };
+    match sheet.get("total").and_then(|total| total.get("sum")).and_then(Value::as_str) {
+        Some(sum) if !sum.trim().is_empty() => format!("{head}, {}", sum.trim()),
+        _ => head.to_string(),
+    }
+}
+
+/// What a sheet's question says aloud: its line, then «Разрешить?» — or «Ответьте на экране.» for a dangerous one,
+/// whose yes is a tap only; «Открыть?» for a thing that is only opened.
+pub fn voice_of(sheet: &Value, dangerous: bool) -> String {
     let ask = if dangerous {
         crate::tr!(works::answer_on_screen)
     } else if sheet.get("yes").and_then(Value::as_str) == Some("open") {
@@ -123,7 +127,7 @@ pub fn voice_of(sheet: &Value, dangerous: bool) -> String {
     } else {
         crate::tr!(works::allow_it)
     };
-    format!("{said} {ask}")
+    format!("{}. {ask}", line_of(sheet))
 }
 
 /// The chat line of a work's question with a sheet, as it is written when the question is asked. None: no sheet.
@@ -174,10 +178,15 @@ pub fn opens(card: &Value) -> bool {
     card.get("sheet").and_then(|sheet| sheet.get("yes")).and_then(Value::as_str) == Some("open")
 }
 
-/// What `work.question` adds to its data from a sheet: what is wanted, the sum and the yes (§ «Events»). Not the
-/// peek: an agent's words are not kept twice.
+/// The most of a sheet's command the log keeps, in characters.
+const CODE_KEPT: usize = 300;
+
+/// What `work.question` adds to its data from a sheet: what is wanted, the sum, the yes (§ «Events»), and the command
+/// it is about, so that the log says what was allowed. Not the peek: an agent's words are not kept twice.
 pub fn question_data(sheet: &Value) -> Value {
+    let code = sheet.get("code").and_then(Value::as_str).map(|code| crate::course::cut(code.trim(), CODE_KEPT));
     json!({
+        "code": code,
         "wants": sheet.get("wants"),
         "sum": sheet.get("total").and_then(|total| total.get("sum")),
         "yes": sheet.get("yes"),

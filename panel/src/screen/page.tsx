@@ -91,7 +91,6 @@ export function ScreenPage({ id }: { id: string }) {
             </header>
             <main class="screen-content">
                 <MediaStage
-                    key={shown.url}
                     link={screenLink(shown)}
                     autoPlay
                     paused={plays(shown.kind) ? shown.paused : undefined}

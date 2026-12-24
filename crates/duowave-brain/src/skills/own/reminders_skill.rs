@@ -16,6 +16,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::alarms_skill::{zoned_clock, DEFAULT_TIMEZONE};
 use super::clock_skill::{say_day_and_time, say_in, wall_clock};
+use crate::core::private::Private;
 use crate::ear::command::new_timer_id;
 use crate::skills::capabilities::{CapabilityName, Intent};
 use crate::skills::commands::{self, When, Words};
@@ -52,6 +53,19 @@ pub struct AudioClip {
 /// false when no such station is connected (or it could not speak).
 pub trait Speaker: Send + Sync {
     fn say(&self, device_tag: String, text: String, clip: Option<AudioClip>) -> BoxFuture<'static, bool>;
+
+    /// The same for words that are only said (core/private.rs): the request, the logs and the journals get their line.
+    /// A speaker that has no such way says nothing, so the words are never kept by mistake.
+    fn say_private(
+        &self,
+        device_tag: String,
+        text: String,
+        clip: Option<AudioClip>,
+        private: Private,
+    ) -> BoxFuture<'static, bool> {
+        let _ = (device_tag, text, clip, private);
+        Box::pin(async { false })
+    }
 }
 
 const CHECK_MS: u64 = 15_000;

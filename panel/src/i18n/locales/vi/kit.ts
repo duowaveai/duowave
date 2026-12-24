@@ -14,8 +14,6 @@ const vi: PartialTranslation<typeof ru> = {
     },
     waitingWord: (n: number) => (n === 1 ? 'đang chờ bạn' : 'đang chờ bạn'),
     runningWords: (n: number) => `${n} đang chạy`,
-    stepGo: (step: string) => `Đang chạy: ${step} Xem trong Đoạn chat`,
-    waitingGo: (n: number) => `${things(n)} đang chờ bạn. Xem trong Đoạn chat`,
     backTo: (label: string) => `Quay lại: ${label}`,
     close: 'Đóng',
     more: 'Thêm',

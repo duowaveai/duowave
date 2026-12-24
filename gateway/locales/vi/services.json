@@ -1,5 +1,8 @@
 {
   "apps_host_api": "Host API của ứng dụng — chỉ từ máy tính này",
+  "app_is_not_personal": "Chỉ ứng dụng mà mỗi người có phần riêng mới được biết trong nhà có ai: personal trong manifest của ứng dụng.",
+  "private_needs_home_voice": "Chỉ giọng nói của ngôi nhà mới đọc to nội dung riêng tư, và hiện giờ giọng đó chưa sẵn sàng.",
+  "private_not_aloud": "Câu trả lời là riêng tư và chỉ nghe được, mà trả lời bằng giọng nói đang tắt.",
   "no_such_app": "không có ứng dụng này: token sai",
   "value_is_json": "giá trị là JSON",
   "task_title_started": "tác vụ “{title}” đã bắt đầu",
@@ -1041,5 +1044,6 @@
   "linux_firewall_none": "Không có tường lửa nào chặn máy tính này, không cần mở gì cả.",
   "linux_firewall_declined": "Cửa sổ mật khẩu đã bị đóng. Tường lửa không thay đổi.",
   "linux_firewall_failed": "Tường lửa không nhận quy tắc: {said}",
-  "linux_firewall_no_pkexec": "Cửa sổ mật khẩu (pkexec) không mở được: {error}"
+  "linux_firewall_no_pkexec": "Cửa sổ mật khẩu (pkexec) không mở được: {error}",
+  "window_not_again": "Không làm mới được cửa sổ này: công cụ của nó đang tắt, tính phí hoặc thay đổi dữ liệu."
 }

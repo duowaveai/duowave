@@ -55,8 +55,8 @@ const id: PartialTranslation<typeof ru> = {
     speakAlice: 'Menjawab dengan suara speaker',
     speakNone: 'Belum ada yang menjawab dengan suara',
     // Agent
-    agentBox: 'Di mesin Linux sendiri di Mac ini',
-    agentElsewhere: 'Agen bawaan berjalan di Mac. Anda bisa menghubungkan agen Anda sendiri di halaman “Agen”.',
+    agentBox: 'Di mesin Linux sendiri di komputer ini',
+    agentElsewhere: 'Belum ada agen bawaan untuk komputer ini. Anda bisa menghubungkan agen Anda sendiri di halaman “Agen”.',
     // Connections
     connectedNone: 'Belum ada yang terhubung',
     connectedMore: (names: string, more: number) => `${names} dan ${more} lainnya`,

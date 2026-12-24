@@ -9,9 +9,10 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { MediaLink, problemOf } from '../api';
 import { tr } from '../i18n';
-import { IconChevronLeft, IconChevronRight, IconClose, IconDownload, IconExpand, IconShare } from '../icons';
+import { IconChevronLeft, IconChevronRight, IconClose, IconExpand, IconShare } from '../icons';
 import { forgetLink, mediaLink, mediaSrc } from './links';
-import { MediaStage, fileName } from './stage';
+import { Original } from './original';
+import { MediaStage } from './stage';
 import '../kit/areas/windows.css';
 
 /** Что показать: файл по адресу шины (ключ берётся при показе, за приложение — если `app`) или готовая ссылка;
@@ -107,6 +108,9 @@ function Viewer({ opened }: { opened: Opened }) {
     const swipe = useRef<{ x: number; y: number; swiped: boolean } | null>(null);
     // Окно «Поделиться» открыто: просмотрщик не виден и не слышит клавиш — Esc закрывает то окно, не его.
     const [aside, setAside] = useState(false);
+    // Чем кончилось «Скачать оригинал» этой вещи.
+    const [said, setSaid] = useState<string | null>(null);
+    useEffect(() => setSaid(null), [index]);
 
     const resolve = (at: number, again = false): void => {
         const item = items[at];
@@ -204,11 +208,7 @@ function Viewer({ opened }: { opened: Opened }) {
                         <IconShare size={18} />
                     </button>
                 )}
-                {link && (
-                    <a class="k-win-x-media-btn" href={mediaSrc(link)} download={fileName(link)} aria-label={tr.media.original} title={tr.media.original}>
-                        <IconDownload size={18} />
-                    </a>
-                )}
+                {link && <Original link={link} look="k-win-x-media-btn" say={setSaid} />}
                 {canFullscreen() && (
                     <button type="button" class="k-win-x-media-btn" onClick={fullscreen} aria-label={tr.media.fullscreen} title={tr.media.fullscreen}>
                         <IconExpand size={18} />
@@ -218,6 +218,11 @@ function Viewer({ opened }: { opened: Opened }) {
                     <IconClose size={18} />
                 </button>
             </header>
+            {said && (
+                <p class="k-win-x-media-note" role="status">
+                    {said}
+                </p>
+            )}
             <main
                 class="k-win-x-media-stage"
                 onPointerDown={(event) => {
@@ -239,7 +244,6 @@ function Viewer({ opened }: { opened: Opened }) {
             >
                 {link ? (
                     <MediaStage
-                        key={link.url}
                         link={link}
                         autoPlay
                         at={startAt.current[index]}

@@ -140,6 +140,17 @@ pub enum Answers {
     Voice,
 }
 
+impl Answers {
+    /// The words on the button that gives this answer.
+    pub fn word_of(&self, answer: &super::ready::Answer) -> Option<String> {
+        let Answers::Taps { taps, .. } = self else { return None };
+        taps.iter().find_map(|tap| match tap {
+            ByTap::Own(given, text) if given == answer => Some(text.clone()),
+            _ => None,
+        })
+    }
+}
+
 /// One answer of a question by a tap.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ByTap {
@@ -452,8 +463,17 @@ impl Asked {
     }
 
     fn put(&self, device: &str, question: Question) {
+        self.put_unless(device, question, |_| false);
+    }
+
+    /// Puts the question unless one that is open somewhere in the home `stands`: looked at and put under one lock, so
+    /// nothing is asked in between. Whether it was put.
+    fn put_unless(&self, device: &str, question: Question, stands: impl Fn(&Question) -> bool) -> bool {
         let asked = question.asked;
         let mut questions = self.questions();
+        if questions.values().any(stands) {
+            return false;
+        }
         // One window for the home (docs/plans/audio-interface-3.md, part Н, «Н3»): a window opened on one device
         // closes the others — a phrase without the word goes to the one spoken with last. A question so closed was
         // not answered: it ends silent, and its reminder comes after the next talk as for any other.
@@ -468,6 +488,7 @@ impl Asked {
             }
         }
         self.expire_later(device, asked);
+        true
     }
 
     /// The device was asked now: its earlier question, if any, is not awaited any more.
@@ -481,6 +502,15 @@ impl Asked {
             device,
             Question { work: work.to_string(), kind, again: false, pending: Some(pending), asked: Instant::now() },
         );
+    }
+
+    /// The question said with a work's beginning («Что-то ещё добавить?»). The work goes on by itself meanwhile, and a
+    /// quick one may have asked its own by now («На стол или примерить?»): that one is the later and stays, else a «да»
+    /// would answer the wrong question. Whether it was asked.
+    pub fn ask_begun(&self, device: &str, work: &str, kind: Kind, pending: Pending) -> bool {
+        let question =
+            Question { work: work.to_string(), kind, again: false, pending: Some(pending), asked: Instant::now() };
+        self.put_unless(device, question, |open| open.work == work)
     }
 
     /// The answer came: the question, with what waited for it, is not awaited any more.
@@ -716,6 +746,21 @@ mod tests {
         asked.ask("kitchen", "4", Kind::Unfinished, false);
         asked.answered("kitchen");
         assert_eq!(asked.open("kitchen"), None);
+    }
+
+    /// The question of a work's beginning never takes the place of one the work asked since, on this device or another;
+    /// a question about another work gives way, as to any newer one.
+    #[test]
+    fn the_question_of_the_beginning_gives_way_to_the_works_own() {
+        let asked = Asked::default();
+        let open = |device: &str| asked.open(device).map(|question| (question.work, question.kind));
+        asked.ask("kitchen", "3", Kind::Ready, false);
+        assert!(!asked.ask_begun("kitchen", "3", Kind::Extra, Pending::default()));
+        assert_eq!(open("kitchen"), Some(("3".into(), Kind::Ready)));
+        assert!(!asked.ask_begun("hall", "3", Kind::Extra, Pending::default()), "said in the kitchen meanwhile");
+        assert_eq!((open("kitchen"), open("hall")), (Some(("3".into(), Kind::Ready)), None));
+        assert!(asked.ask_begun("kitchen", "4", Kind::Extra, Pending::default()));
+        assert_eq!(open("kitchen"), Some(("4".into(), Kind::Extra)));
     }
 
     #[test]

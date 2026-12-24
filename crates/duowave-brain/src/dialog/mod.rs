@@ -12,6 +12,7 @@ pub mod persona_service;
 pub mod phrase_splitter;
 pub mod sense_models;
 pub mod system_prompt;
+pub mod talk_key;
 pub mod voice_part;
 
 use std::sync::Arc;
@@ -28,6 +29,7 @@ pub use llm::brain::{BrainProfile, BrainSource, BrainStatus, ModelSlot};
 pub use persona_service::PersonaService;
 pub use phrase_splitter::{split_phrases, Cut, PhraseSplitter};
 pub use system_prompt::Channel;
+pub use talk_key::{ShortMemory, TalkKey, TalkOf};
 pub use voice_part::Aloud;
 
 crate::route_needs!(

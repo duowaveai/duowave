@@ -79,7 +79,5 @@ export default {
     agentTitle: 'Как установить агента',
     catalogChecked: 'Проверка каталога',
     settingsAbout: 'Откуда каталог берёт приложения, персонажей и темы.',
-    // Окна приложений
-    turnOffRow: (title: string) => `Выключить «${title}»`,
     removeRow: (title: string) => `Удалить «${title}»`,
 };

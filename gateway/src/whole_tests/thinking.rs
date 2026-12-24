@@ -70,6 +70,7 @@ fn shape(events: &[Event]) -> Vec<String> {
         .map(|event| match &event.what {
             What::Begun { by, .. } => format!("begun {by}"),
             What::Say { text, .. } => format!("say {text}"),
+            What::Private { instead, home, .. } => format!("private {instead} {home}"),
             What::Wait { why, name, .. } => format!("wait {why:?} {}", name.clone().unwrap_or_default()),
             What::Ask { question, expects, .. } => format!("ask {question} {expects:?}"),
             What::Hands { hand, .. } => format!("hands {hand}"),
@@ -238,6 +239,46 @@ async fn a_stop_cancels_the_turn_and_its_request_ends_cancelled() {
     let view = app.requests.recent_views(10).into_iter().find(|view| view.id == request).expect("the request ended");
     assert_eq!(view.status, crate::core::requests::RequestStatus::Cancelled);
     assert_eq!(ours.going(), 0);
+}
+
+/// The voice says of an answer that broke off «Подробности в чате.»: they stand there, under the phrase, after what was
+/// written so far (the checks of 23.12.2026: the phrase stood with nothing under it).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_answer_that_broke_off_says_why_in_the_chat() {
+    use crate::dialog::llm::{LlmEvent, SpokenFailure};
+    use crate::platform::http::Provides;
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), "echo");
+    app.chat.start();
+    let (_llm, dialog) = crate::dialog::dialog_service::tests::scripted(Box::new(|_, request| {
+        if request.messages.last().is_some_and(|message| format!("{message:?}").contains("поезда")) {
+            let begun = LlmEvent::Text("Сейчас посмотрю. Поезда из ".into());
+            return vec![Ok(begun), Err(anyhow::anyhow!("cannot reach http://127.0.0.1:9/v1: Connection refused"))];
+        }
+        let away =
+            SpokenFailure { phrase: "Модель не отвечает.".into(), detail: "connection refused".into() };
+        vec![Err(anyhow::Error::new(away))]
+    }));
+    let parts = crate::talk::Parts { dialog, ..app.provide() };
+    let (access, settings, requests) = (&app.access, app.settings.clone(), app.requests.clone());
+    let ours = crate::links::thinking::ours(parts, app.personas.clone(), access, settings, requests, None, None, None);
+    for (turn, text) in [("t-1", "Как там погода?"), ("t-2", "Когда идут поезда?")] {
+        let said = talk(&*ours, phrase(turn, text, Opened::Button, Context::default())).await;
+        assert!(matches!(&said.last().unwrap().what, What::End { outcome: Outcome::Failed, .. }), "{said:?}");
+    }
+
+    let home = app.chat.household().unwrap();
+    let mut lines = Vec::new();
+    for _ in 0..200 {
+        let page = crate::talk::threads::messages(app.chat.db(), std::slice::from_ref(&home.id), None, 20).unwrap();
+        lines = page.into_iter().map(|line| line.text).collect::<Vec<String>>();
+        if lines.len() == 4 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let told = "Сейчас посмотрю.\n\nНе получилось: адрес не отвечает.";
+    assert_eq!(lines, ["Как там погода?", "Модель не отвечает.", "Когда идут поезда?", told]);
 }
 
 /// A model that answers in words with its usage: what the line's round must show.
@@ -794,6 +835,7 @@ async fn the_panel_s_chat_answers_on_the_card_and_without_it_from_the_next_phras
         voice: false,
         screen: true,
         fresh: false,
+        named: false,
         tools: crate::skills::tools::ToolsKind::Conversation,
         files: Vec::new(),
     };
@@ -1062,7 +1104,7 @@ async fn with_every_built_in_app_the_catalog_and_the_card_s_tools_stay_within_th
         "{} tokens: {catalog}",
         crate::dialog::estimate_tokens(catalog)
     );
-    let works = ["work_start", "work_add", "work_do", "app_card"];
+    let works = ["work_start", "work_add", "work_do", "project_make", "app_card"];
     let tools: Vec<_> = request.tools.iter().filter(|tool| !works.contains(&tool.name.as_str())).cloned().collect();
     assert!(
         crate::thinking::card::tools_tokens(&tools) <= caps.tools,
@@ -1098,6 +1140,7 @@ async fn in_a_project_s_chat_the_desk_s_cards_are_on_the_card() {
         voice: false,
         screen: true,
         fresh: true,
+        named: false,
         tools: crate::skills::tools::ToolsKind::Conversation,
         files: Vec::new(),
     };

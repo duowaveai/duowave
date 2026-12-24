@@ -25,20 +25,66 @@ use crate::core::identity::Principal;
 use crate::dialog::llm::LlmPicture;
 use crate::platform::http::ApiError;
 
-/// A project's folder as one work sees it (decision 10): the project's folder name, the time the work ran, from its
-/// start to its end (now, while it goes), and what the folder held when it began.
+/// A folder a work writes its files to, by its name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Place {
+    /// Its project's, in the home folder's `Projects`.
+    Project(String),
+    /// Its task's own, in `Agent`: a task in no project.
+    Task(String),
+}
+
+/// A folder as one work sees it (decision 10): the folder, the time the work was at it, from its start, or from when it
+/// was put into the project, to its end (now, while it goes), and what the folder held then.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Output {
-    pub project: String,
+    pub place: Place,
     pub from: u64,
     pub to: u64,
-    /// The folder at the work's start (`TalkFiles::snapshot`): none when the hub did not see it begin (a restart since)
+    /// The folder as the work found it (`TalkFiles::snapshot`): none when the hub did not see it come (a restart since)
     /// or the folder was too big to see whole.
     pub before: Option<Snapshot>,
 }
 
+/// What a task takes into the project it became (talk/task_files.rs).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Goes {
+    /// The project's folder, by its name.
+    pub project: String,
+    /// The task's own folder in `Agent`, by its name: it goes whole, if it is there.
+    pub own: String,
+    /// What it made that lies elsewhere, among the things of other tasks: each a file with those it is made of.
+    pub things: Vec<Vec<Loose>>,
+}
+
+/// A file that lies among those of other tasks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Loose {
+    /// Its bus address.
+    pub address: String,
+    /// Its path in the project's folder.
+    pub to: String,
+    /// Another task's thing needs it too: the project gets a copy.
+    pub shared: bool,
+}
+
+/// A file or a whole folder that has another address now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Went {
+    pub from: String,
+    pub to: String,
+}
+
+/// What went into a project's folder.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Taken {
+    pub went: Vec<Went>,
+    /// Each rename on the disk, from and to, for the way back.
+    pub steps: Vec<(PathBuf, PathBuf)>,
+}
+
 /// What a project's folder holds at a moment: each file the folder shows, by its path below the folder, with its size
-/// and when it was last written. Two of them, at a work's start and at its end, tell what the work made or changed.
+/// and when it was last written. Two of them, as a work came there and at its end, tell what it made or changed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Snapshot {
     pub files: HashMap<String, Stamp>,
@@ -152,16 +198,29 @@ pub trait TalkFiles: Send + Sync {
     fn glance(&self, _address: &str) -> Option<Glance> {
         None
     }
-    /// The files new in a work's own folder, or for a project's work those new or changed in the project's folder
-    /// since its start (docs/plans/projects-board.md, decision 10): their addresses and names.
+    /// Where a file of this bus address lies on the disk. None: no such file here.
+    fn file_at(&self, _address: &str) -> Option<PathBuf> {
+        None
+    }
+    /// A file's words, read by its kind; none for a picture, a scan and what has none.
+    fn text_at(&self, _file: &std::path::Path) -> Option<String> {
+        None
+    }
+    /// The files new in a work's own folder, or with `output` those new or changed in that folder since the work came
+    /// there (docs/plans/projects-board.md, decision 10): their addresses and names.
     fn made_in(&self, _work: &str, _output: Option<&Output>) -> Vec<(String, String)> {
         Vec::new()
     }
-    /// What a project's folder holds now, by its folder name, as a work begins in it. None: a folder too big to see
-    /// whole, or no files' floor.
-    fn snapshot(&self, _project: &str) -> Option<Snapshot> {
+    /// What a folder holds now, as a work comes to it. None: a folder too big to see whole, or no files' floor.
+    fn snapshot(&self, _place: &Place) -> Option<Snapshot> {
         None
     }
+    /// A task's files go into its project's folder. Nothing there is written over, and all of them go or none.
+    fn take_to_project(&self, _goes: &Goes) -> Result<Taken, String> {
+        Err("no files' floor".into())
+    }
+    /// The way back: the base did not take their new addresses.
+    fn put_back(&self, _taken: &Taken) {}
     /// How many files a project's `output` holds (docs/plans/projects-board.md, decision 10), by the project's folder
     /// name. None: no such folder yet.
     fn output_count(&self, _project: &str) -> Option<usize> {
@@ -307,6 +366,21 @@ pub fn names_of(card: &Value) -> Vec<String> {
             files.iter().filter_map(|file| file.get("name").and_then(Value::as_str)).map(str::to_string).collect()
         })
         .unwrap_or_default()
+}
+
+/// A message carries no more files than it may.
+pub fn few_enough(ids: &[String]) -> Result<(), ApiError> {
+    match ids.len() > MOST_FILES {
+        true => Err(ApiError::field("files", crate::tr!(plugins::no_more_than_most, most = MOST_FILES))),
+        false => Ok(()),
+    }
+}
+
+/// The files a line's card names, with their bus addresses.
+pub fn addresses_of(card: &Value) -> Vec<(String, String)> {
+    let files = card.get("files").and_then(Value::as_array).filter(|_| card.get("kind") == Some(&json!(CARD)));
+    let text = |file: &Value, key: &str| file.get(key).and_then(Value::as_str).map(str::to_string);
+    files.into_iter().flatten().filter_map(|file| Some((text(file, "name")?, text(file, "address")?))).collect()
 }
 
 /// What the journal and the chat keep of a message without words: its files' names.

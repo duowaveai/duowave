@@ -29,6 +29,8 @@ export default {
     errorCode: (status: number) => `Ошибка ${status}`,
     gatewayUnavailable: 'Хаб недоступен — попробуйте ещё раз.',
     notFromGateway: 'Файл не из хаба',
+    fileReady: 'Файл готов. Нажмите ещё раз.',
+    appSavesNothing: 'Чтобы сохранять файлы, обновите приложение DuoWave на телефоне.',
     stationAnswersAgain: 'Колонка снова отвечает — попробуйте ещё раз.',
     more: 'Ещё',
     show: 'Показать',

@@ -18,6 +18,7 @@ use super::{Giver, Helpers};
 use crate::config::TtsProvider;
 use crate::core::events::EventBus;
 use crate::core::identity::permissions::{MODELS_MANAGE, STATION_VIEW};
+use crate::home::character::{chosen_engine, WITHOUT_VOICE};
 use crate::platform::http::{created, ok, ApiError, ApiResult, Body, Caller, Uses};
 use crate::settings::definitions::{HOME_VOICE_FOLLOW, PERSONA, VOICE_PROVIDER};
 use crate::settings::SettingsService;
@@ -62,6 +63,9 @@ pub struct HomeVoiceView {
     pub voice: Option<String>,
     /// A cloud voice is set up on the station (src/speech/cloud_speech.rs): without the computer it speaks.
     pub cloud: bool,
+    /// A voice server of ours is set up at this gateway: without one, and with no computer that helps it, a character
+    /// has no voice of its own here, and the panel says so before the character is installed.
+    pub own: bool,
     /// The station's choice: «computer», «cloud» or «alice».
     pub chosen: &'static str,
     /// The provider chosen: `own` — Yandex's answers in the helper's voice too, `mixed` — ours only.
@@ -96,6 +100,7 @@ pub fn current(home: &HomeVoice) -> HomeVoiceView {
         reached,
         voice,
         cloud: home.voice.cloud_speech().is_some(),
+        own: home.voice.own_speech().is_some(),
         chosen: chosen(home),
         provider: home.voice.chosen_provider().as_str(),
     }
@@ -184,7 +189,9 @@ pub fn follow_voice(home: &HomeVoice) -> bool {
         set_follow(home, Some(&id), Some(&package), false);
         return false;
     }
-    if !offered(home) {
+    // Chosen without its voice: one that is up there from before is not taken either.
+    let left_out = chosen_engine(&home.settings, &id, &package).is_some_and(|engine| engine == WITHOUT_VOICE);
+    if left_out || !offered(home) {
         return false;
     }
     let Some(giving) = home.helpers.pick_remote(Ability::Voice) else { return false };

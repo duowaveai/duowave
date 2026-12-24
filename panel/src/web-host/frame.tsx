@@ -1,5 +1,6 @@
 // Окошко приложения на витрине сайта (web-host/frame.html): то же окошко, что в пульте (frame/boot.tsx). Модуль — только
-// из соседней папки витрины ../apps/<id>/, и в SDK нет `readMidiFile`: файлы .mid читает шлюз, а его здесь нет.
+// из соседней папки витрины ../apps/<id>/, и в SDK нет `readMidiFile`: файлы .mid читает шлюз, а его здесь нет. Нет и
+// `openPlaces`: меню, в котором приложение стоит, — у пульта.
 
 import { bootFrame } from '../frame/boot';
 
@@ -15,4 +16,4 @@ function allowed(module: string): string | null {
     }
 }
 
-bootFrame({ allowed, sdk: { readMidiFile: null } });
+bootFrame({ allowed, sdk: { readMidiFile: null, openPlaces: null } });

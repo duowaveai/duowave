@@ -5,6 +5,7 @@ import { noteAvailability } from './availability';
 import { homeLanguage, language, tr } from './i18n';
 import { settingsPlace } from './builtin';
 import { useLive, useStationLive } from './live';
+import { inPhoneApp } from './phone-app';
 import { Reach, isReachable, reachOf } from './presence';
 import { AuthScreen } from './screens/auth';
 import { tripOfHome } from './screens/trip-of-home';
@@ -17,7 +18,10 @@ import { Place, hashOf, lastPlace, normalizePlace, parsePlace, rememberPlace, wr
 import { flushPanelMemory, loadPanelMemory } from './shell/memory';
 import { WorkshopEntryButton, pluginOfSection } from './shell/workshop-entry';
 import { SearchPalette, SearchPlace, searchPlaces, useSearchKey, useTalkKey } from './shell/search';
-import { useSections } from './shell/sections';
+import { MenuAppsRunner, PageComes } from './shell/app-rows';
+import { RESERVED } from './shell/addresses';
+import { keptTitle, usePartsNow } from './shell/menu-apps';
+import { sectionAt, useSections, type SectionDef } from './shell/sections';
 import { homeWindowKey, roleOf } from './shell/role';
 import { noteHomeDevicesNews, notePluggedNews } from './home-devices';
 import { noteHomeJoinNews } from './home-join';
@@ -46,10 +50,12 @@ import { DIVI_DRAWING, drawingOf } from './stations';
 import { MovedBanner } from './ui/moved-banner';
 import { UpdateBanner } from './ui/update-banner';
 import { OWN_READ_MS, readOwnUpdateStatus, readUpdateStatus, useOfferedUpdate } from './updates';
-import { syncPackages } from './plugins/loader';
+import { syncMarks, syncPackages } from './plugins/loader';
 import { notePackageChange, runtimeOnly } from './plugins/versions';
+import { noteAppWord } from './plugins/words';
 import { ConsentSheet } from './bus/consent-sheet';
-import { InstallPill, InstallWizard } from './magicplace/wizard';
+import { AppPageHost } from './apppage/host';
+import { InstallPill } from './magicplace/pill';
 import { PendingInstallRunner } from './magicplace/pending-install';
 import { SettlingRunner } from './magicplace/settling';
 import { VoiceWaitingRunner } from './voice/pending-voice';
@@ -61,7 +67,7 @@ import { forgetStationPackages } from './sdk';
 import { AddWidgetPanel } from './screens/add-widget';
 import { WidgetAgent } from './screens/widget-agent';
 import { noteWorkshopChange } from './voice/drafts';
-import { noteWorkChange } from './voice/works';
+import { notePathMove, noteWorkChange } from './voice/works';
 import { CreationFlow } from './voice/flow';
 import { MagicPlaceFlow, noteMagicPlaceOpen } from './magicplace/open';
 import { STORE_TAB } from './magicplace/section';
@@ -79,7 +85,8 @@ import { FloatPage, FloatWaits } from './float/page';
 import { DeskAlone } from './screens/apps';
 import { noteVoice, noteVoiceInput, useOnComputer } from './voice-input';
 import { noteDropped } from './chat/attach';
-import { goDesk, goPlace, notePlaceShown, noteTalkChange, noteTalkOpen, noteTalkPlace, onGoAsked, onPlaceAsked, onPlaceRequest } from './chat/state';
+import { goDesk, goPlace, notePlaceShown, noteTalkChange, noteTalkOpen, noteTalkPlace, onAppAsked, onGoAsked, onPlaceAsked, onPlaceRequest } from './chat/state';
+import { scrollsItself } from './chat/task';
 import { noteDeskChange } from './shell/widgets';
 import { notePinnedCard } from './screens/pinned-card';
 import { windowKey as appWindowKey } from './window-key';
@@ -145,9 +152,11 @@ const isAdmin = (): boolean => can('plugins.manage') && sessionStore.get()?.role
 const DOCK = new Set(['chat', 'tasks', 'desk', 'home', 'character', 'skills', 'settings']);
 /**
  * Places whose tab is exactly what the address names, never a remembered one (docs/plans/simpler-hub.md, stage 2):
- * `#/chat` is the general chat even after a project was open, `#/desk` the person's own desk.
+ * `#/chat` is the general chat even after a project was open, `#/desk` the person's own desk. The page of an app too
+ * (docs/plans/app-places.md): every name that is not the panel's own is one, and its first screen has no tab.
  */
-const EXACT = new Set(['chat', 'tasks', 'desk', 'home']);
+const EXACT = new Set(['chat', 'tasks', 'desk', 'home', 'widget']);
+const exact = (section: string): boolean => EXACT.has(section) || !RESERVED.has(section);
 
 /** Голос открывает и разделы без ячейки в доке: «папки», «открой MagicPlace», «открой мастерскую». */
 function OffDockPhrase({ title, open }: { title: string; open: () => void }) {
@@ -304,14 +313,20 @@ export function App() {
         // дважды в секунду — остальному пульту от него перечитывать нечего.
         noteTasksChange(name, subject);
         if (name === 'tasks.changed') return;
+        // A step of a screen run: its card alone reads its path again (screens/run-path.tsx).
+        if (name === 'work.path') return notePathMove(subject);
         // Новая версия или канал открылся заново (пока его не было, шлюз мог найти версию или поставить её).
         if (name === 'update.available' || name === 'hello') void readUpdateStatus();
         // Ухо приложения этого компьютера: есть ли, его клавиша и выключатели (voice/app-voice.ts).
         if (name === 'hello' || name === 'settings.changed') void readAppVoice();
         // Части плагинов меняются, когда пакеты включают, ставят, обновляют, — не когда их код загрузился или выгрузился.
         if ((name === 'packages.changed' && !runtimeOnly(change)) || name === 'hello') setPackagesVersion((value) => value + 1);
+        // An app counted anew: its row in the menu shows another number.
+        if (name === 'packages.data' && change === 'badge') void syncMarks();
         // Виджеты плагинов перечитывают своё только по переменам своего пакета (plugins/versions.ts).
         notePackageChange(name, subject, change);
+        // An app's word to its own open windows (plugins/words.ts).
+        noteAppWord(name, subject, change);
         // Шина «Связи»: лист «да» и экраны связей перечитывают своё (bus/state.ts).
         noteBusChange(name);
         // Домашняя папка: раздел «Папки» и плитка флешки на столе (folders/state.ts).
@@ -535,8 +550,12 @@ export function App() {
     // Колонка помощника — со своим шлюзом: её голос идёт мимо компьютера, и в его записях колонок её может не быть.
     const helperStation = role.role === 'helper' ? role.station : undefined;
     const sections = useSections();
-    // Раздел, которого этому входу не видно (или его плагин выключили), — первый из видных.
-    const active = sections.find((entry) => entry.id === section) ?? sections[0];
+    // Раздел, которого этому входу не видно (или его плагин выключили), — первый из видных. A page of an app that has not
+    // come yet is none for now (PageComes): the chat does not flash in its place.
+    const parts = usePartsNow();
+    const placeOf = (name: string): SectionDef | undefined =>
+        sectionAt(sections, name) ?? (parts !== 'here' && can('station.view') && !RESERVED.has(name) ? undefined : sections[0]);
+    const active = placeOf(section);
     // The place the settings' window stands over: the last one that was not the settings (the home when the settings
     // were opened first, by their address).
     const behind = useRef<Place>({ section: 'home', query: {} });
@@ -549,6 +568,9 @@ export function App() {
         // Пакеты на колонке поменялись (или канал открылся заново): виджет плагина заново узнает, включён ли тот на ней.
         if ((name === 'packages.changed' && !runtimeOnly(change)) || name === 'hello') forgetStationPackages();
         notePackageChange(name, subject, change);
+        // Said to the station, answered by an app of this home: its word and its page are for the screen here too.
+        noteAppWord(name, subject, change);
+        if (subject?.startsWith('app:')) noteTalkPlace(name, subject);
         // Шаг агента её мастерской — перемена на каждый вызов. Виджеты стола помощника её мастерскую не читают: это
         // слышит только плашка «Делаю виджет» (shell/agent-plaque.tsx, onStationChange).
         if (name === 'workshop.changed') return;
@@ -602,7 +624,7 @@ export function App() {
         const key = tabKey(place.section, place.query);
         setSection(place.section);
         if (tab) setTabs((old) => (old[key] === tab ? old : { ...old, [key]: tab }));
-        else if (EXACT.has(place.section)) setTabs((old) => (key in old ? Object.fromEntries(Object.entries(old).filter(([name]) => name !== key)) : old));
+        else if (exact(place.section)) setTabs((old) => (key in old ? Object.fromEntries(Object.entries(old).filter(([name]) => name !== key)) : old));
         setOpened({ item: tab ? place.item : undefined, query: place.query });
     };
     // Назад и вперёд браузера, ссылка, вставленная в адрес открытого пульта: пульт идёт за адресом.
@@ -657,7 +679,7 @@ export function App() {
             return;
         }
         // Пустая вкладка — раздел как есть, без запомненной (док открывает «Настройки» списком на телефоне).
-        const remembered = tab === '' || EXACT.has(named.section) ? undefined : tabs[tabKey(named.section, query)];
+        const remembered = tab === '' || exact(named.section) ? undefined : tabs[tabKey(named.section, query)];
         const place: Place = { section: named.section, tab: named.tab ?? remembered, item: named.tab ? named.item : undefined, query };
         // Пустая вкладка и забывает запомненную: иначе раздел строился бы по ней же (link.tab) — «Все работы» открывали
         // последнюю открытую работу, а не список (замечание 6 теста 19.11).
@@ -738,6 +760,8 @@ export function App() {
             }),
         [],
     );
+    // An app's answer that asks for its page: wherever the page stands, `app-<package>` leads there (shell/sections.ts).
+    useEffect(() => onAppAsked((app, tab, item) => goRef.current(`app-${app}`, tab, item)), []);
     // «Найти» of the ☰ list opens the search's window (H3).
     useEffect(() => onSearchOpen(() => setSearchOpen(true)), []);
 
@@ -772,7 +796,7 @@ export function App() {
     const workshopOpen = section === 'apps' && link.tab === 'workshop' && !TOP_VIA && isAdmin();
     // «Примерка» too (owner 19.12): the built widget is offered over the place, its desk seen around the window.
     const fittingOpen = section === 'fitting' && !TOP_VIA;
-    if (section !== 'settings' && !workshopOpen && !fittingOpen && sections.some((entry) => entry.id === section)) behind.current = { section, tab: link.tab, item: link.item, query: link.query };
+    if (section !== 'settings' && !workshopOpen && !fittingOpen && sectionAt(sections, section)) behind.current = { section, tab: link.tab, item: link.item, query: link.query };
     const panel: PanelState = {
         section,
         go,
@@ -884,7 +908,7 @@ export function App() {
             {sayOpen && <SaySheet health={health} debug={debug} onClose={() => setSayOpen(false)} />}
             {auth === 'ok' && <CreationFlow />}
             {auth === 'ok' && <MagicPlaceFlow tab={STORE_TAB} />}
-            {auth === 'ok' && <InstallWizard />}
+            {auth === 'ok' && <AppPageHost />}
             {auth === 'ok' && <PendingInstallRunner />}
             {auth === 'ok' && <SettlingRunner />}
             {/* Голос ждёт решения владельца — вопрос с любого экрана (voice/pending-voice.tsx). */}
@@ -959,6 +983,7 @@ export function App() {
                     <OffDockPhrase key={entry.id} title={entry.title} open={() => go(entry.id)} />
                 ))}
             {isAdmin() && <OffDockPhrase title={tr.core.workshop} open={() => go('skills', 'workshop')} />}
+            <MenuAppsRunner />
         </>
     );
     // «Настройки» are a window over the place where the person was (owner 18.12): that place stays drawn under it, as
@@ -967,7 +992,7 @@ export function App() {
     const under = settingsOpen || workshopOpen || fittingOpen ? behind.current : null;
     const place = under?.section ?? section;
     const placeLink = under ?? link;
-    const placeActive = under ? (sections.find((entry) => entry.id === under.section) ?? sections[0]) : active;
+    const placeActive = under ? placeOf(under.section) : active;
     const placePanel: PanelState = under ? { ...panel, section: under.section, link: under } : panel;
     closeWindowRef.current = () => {
         if (under) go(under.section, under.tab ?? '', under.item, under.query);
@@ -977,9 +1002,11 @@ export function App() {
     // On a second computer whose hub's chat does not come through the pass, «Чат» says that the talk goes on at the hub
     // (the owner's decision 5).
     const onHub = second && !hubChat && place === 'chat';
-    // A task's page in «Задачи» is a talk too: it scrolls itself.
-    const talking = !onHub && (place === 'chat' || (place === 'tasks' && !!placeLink.tab?.startsWith('w-')));
-    const title = place === 'chat' ? tr.one.generalChat : (placeActive?.title ?? '');
+    // «Задачи» is a list beside a talk: its columns scroll themselves, as the chat does.
+    const talking = !onHub && (place === 'chat' || (place === 'tasks' && scrollsItself(placeLink.tab)));
+    // An app's page that asked for the whole place (docs/plans/app-places.md): no box around it, it scrolls itself.
+    const fills = !onHub && !!placeActive?.fill;
+    const title = place === 'chat' ? tr.one.generalChat : (placeActive?.title ?? keptTitle(place));
     const own = place === 'chat' || place === 'tasks' || place === 'desk' || place === 'home' || place === 'apps';
     return (
         <PanelContext.Provider value={panel}>
@@ -1009,20 +1036,23 @@ export function App() {
                     </>
                 }
                 dock={<PanelDock />}
-                ownScroll={talking || desk}
+                ownScroll={talking || desk || fills}
+                // The phone's app has a header, a bar and a way back of its own over the page of one widget.
+                bare={place === 'widget' && inPhoneApp()}
                 // The ☰ list slides in from the left over every place, the rest dimmed.
                 floating={chatsList.open && <ChatsDrawer />}
             >
                 {onHub ? (
                     <HubChatPage />
+                ) : !placeActive ? (
+                    <PageComes />
                 ) : (
-                    placeActive &&
                     (own ? (
                         <Boundary key={placeActive.id} name={`раздел ${placeActive.id}`} fallback={<SectionFailed title={placeActive.title} />}>
                             <placeActive.Screen />
                         </Boundary>
                     ) : (
-                        <div class="k-place">
+                        <div class={`k-place${fills ? ' is-fill' : ''}`}>
                             <Boundary key={placeActive.id} name={`раздел ${placeActive.id}`} fallback={<SectionFailed title={placeActive.title} />}>
                                 <placeActive.Screen />
                             </Boundary>

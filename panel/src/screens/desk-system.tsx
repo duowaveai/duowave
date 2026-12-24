@@ -9,7 +9,8 @@ import { useState } from 'preact/hooks';
 
 import { ApiError, api, can, sessionStore, type ClockTimerView, type FolderItem, type RouterPlaces, type WorkView } from '../api';
 import { useCardTap, useWorkCard } from '../cards/answers';
-import { answersOf } from '../cards/answers-model';
+import { answersOf, cardRows } from '../cards/answers-model';
+import { useOpenTask } from '../chat/open';
 import { tr } from '../i18n';
 import { Toggle } from '../kit/parts';
 import { usePoll } from '../poll';
@@ -35,10 +36,11 @@ export function mayAnswer(work: WorkView): boolean {
 /** Refused by the gateway: no right (403) or a gateway without this route (404). The card hides. */
 const refused = (error: unknown): boolean => error instanceof ApiError && (error.status === 403 || error.status === 404);
 
-/** A row's tap: an admin opens the work, anyone else the project's chat («Работы» is the admin's). */
+/** A row's tap opens its task with its talk; of a hub before the tasks, an admin the work, anyone else the project. */
 function useOpenRow(thread: string): (work: WorkView) => void {
     const panel = usePanel();
-    return (work) => (can('settings.edit') ? panel.go('works', work.id) : panel.go('projects', thread));
+    const openTask = useOpenTask();
+    return (work) => (work.task ? openTask(work.task) : can('settings.edit') ? panel.go('works', work.id) : panel.go('projects', thread));
 }
 
 /** The project of the desk on screen; null on a personal desk. */
@@ -83,6 +85,7 @@ function AskingRow({ work, thread, onAnswered }: { work: WorkView; thread: strin
     const { busy, problem, tap } = useCardTap(item, { onOpen: () => open(work), onSaid: onAnswered });
     const t = tr.desk;
     const answers = item ? answersOf(item.card) : null;
+    const asked = item ? cardRows(item.card) : [];
     let acts;
     if (!mayAnswer(work)) acts = <span class="w-cap">{t.waitsFor(work.origin.who ?? '')}</span>;
     else if (!answers || answers.choice || answers.input || answers.buttons.length === 0)
@@ -113,6 +116,7 @@ function AskingRow({ work, thread, onAnswered }: { work: WorkView; thread: strin
                     {work.question?.text && <span class="w-cap">{work.question.text}</span>}
                 </span>
             </button>
+            {asked.length > 0 && <p class="w-cap desk-sys-asked">{asked.join('\n')}</p>}
             <div class="w-actions">{acts}</div>
             {problem && (
                 <p class="w-cap m-0" role="alert">
@@ -171,7 +175,7 @@ export function ProjectTeamCard() {
         <WorkRows
             thread={thread}
             works={team}
-            note={(work) => work.result?.line || progressLine(work) || endWord(work)}
+            note={(work) => (work.group !== 'asking' && (work.result?.line || progressLine(work))) || endWord(work)}
             time={(work) => timeAgo(new Date(when(work)).toISOString())}
         />
     );

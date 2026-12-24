@@ -53,6 +53,12 @@ mod station_memory {
 }
 
 fn main() -> anyhow::Result<()> {
+    // The worker of the agent's Linux machine (duowave-pc, own_agent/worker.rs): this same program, before anything
+    // else, as its fence takes a process of one thread.
+    #[cfg(feature = "agent-machine")]
+    if let Some(ended) = duowave::computer::agent_machine_worker() {
+        std::process::exit(ended);
+    }
     #[cfg(all(feature = "station", target_env = "musl"))]
     let memory_was = station_memory::tune();
     #[cfg(not(all(feature = "station", target_env = "musl")))]

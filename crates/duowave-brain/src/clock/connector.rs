@@ -1,5 +1,6 @@
-//! The clock's tools for our Thinking (docs/plans/always-on.md, section 4): `follow_up`, `watch`, `every`, `timers` and
-//! `cancel_timer`, given the way a connector gives its tools, so the live lane and the background lane have the same.
+//! The clock's tools for our Thinking (docs/plans/always-on.md, section 4): `follow_up`, `watch`, `every`, `timers`,
+//! `change_timer` and `cancel_timer`, given the way a connector gives its tools, so the live lane and the background
+//! lane have the same.
 //! In Thinking's catalog they are a group of their own (`wake`, groups.json), not among the steady tools. An agent gets
 //! the same tools on `/mcp/home` by the grant `agent.timers`.
 //!
@@ -13,7 +14,8 @@ use serde_json::{Map, Value};
 
 use super::tools::{self, Asker};
 use super::Clock;
-use crate::core::identity::permissions::use_of;
+use crate::core::identity::permissions::{use_of, SETTINGS_EDIT};
+use crate::core::identity::policy::can;
 use crate::core::identity::principal::{Principal, PrincipalKind};
 use crate::dialog::connectors::{
     Connector, ConnectorKind, ConnectorManifest, ConnectorStatus, ModelWords, ToolContext, ToolContribution, ToolRun,
@@ -84,6 +86,16 @@ pub fn root_of(principal: &Principal) -> String {
     }
 }
 
+/// Whose timers the face reaches as this person speaks in this chat: as the page «По расписанию» shows them
+/// (clock/routes.rs).
+fn reach_of(principal: &Principal, chat: String) -> tools::Reach {
+    let admin = can(Some(principal), SETTINGS_EDIT);
+    match principal.kind {
+        PrincipalKind::User if !admin => tools::Reach::Person { chat },
+        _ => tools::Reach::Home { chat, admin },
+    }
+}
+
 impl Connector for ClockConnector {
     fn manifest(&self) -> ConnectorManifest {
         ConnectorManifest {
@@ -148,7 +160,7 @@ fn run_of(
         let (clock, thread_of, talk, name) = (clock.clone(), thread_of.clone(), talk.clone(), name.clone());
         Box::pin(async move {
             let clock = clock.upgrade().ok_or_else(|| anyhow::anyhow!("the clock is not running"))?;
-            let sets = matches!(name.as_str(), tools::FOLLOW_UP | tools::WATCH | tools::EVERY);
+            let sets = matches!(name.as_str(), tools::FOLLOW_UP | tools::WATCH | tools::EVERY | tools::CHANGE_TIMER);
             let talk = talk.and_then(|talk| talk.upgrade());
             // A watch on a page only the agent's browser opens: its runs go to the agent, the clock stays ours.
             let by_agent = name == tools::WATCH && input.get("by").and_then(Value::as_str) == Some(tools::BY_AGENT);
@@ -184,6 +196,7 @@ fn run_of(
                 root: root_of(&context.principal),
                 executor,
                 keys: Vec::new(),
+                reach: reach_of(&context.principal, thread),
                 data: Value::Null,
             };
             let answer = tools::call(&clock, &asker, &name, &Value::Object(input)).map_err(ModelWords)?;
@@ -195,9 +208,9 @@ fn run_of(
     })
 }
 
-/// The act's own line of a call that set or took away a timer, in the phrase's language (fix 4 of
+/// The act's own line of a call that set, changed or took away a timer, in the phrase's language (fix 4 of
 /// docs/plans/continuous-talk-b9-fixes.md): when it comes back first, as the home's clock says it. None: the call reads
-/// only (`timers`), or the pack has no line for it.
+/// only (`timers`), the timer changed is off and comes at no time, or the pack has no line for it.
 fn told_of(clock: &Clock, name: &str, answer: &Value, context: &ToolContext) -> Option<String> {
     let lang = context.origin.as_ref().and_then(|origin| origin.language.as_deref());
     let words = &crate::thinking::words::of_phrase(lang, "").told;
@@ -205,6 +218,7 @@ fn told_of(clock: &Clock, name: &str, answer: &Value, context: &ToolContext) -> 
         tools::FOLLOW_UP => &words.come_back,
         tools::WATCH => &words.watching,
         tools::EVERY => &words.every,
+        tools::CHANGE_TIMER if answer.get("on").is_none() => &words.changed,
         tools::CANCEL_TIMER => return Some(words.cancelled.clone()).filter(|line| !line.is_empty()),
         _ => return None,
     };
@@ -251,6 +265,7 @@ mod tests {
             root: "person-u1".into(),
             executor: None,
             keys: Vec::new(),
+            reach: tools::Reach::Own,
             data: Value::Null,
         };
         let input = serde_json::json!({ "task": "Напомнить про чай", "when": "30m" });
@@ -264,6 +279,18 @@ mod tests {
         assert_eq!(told_of(&clock, tools::TIMERS, &listed, &context("ru")), None, "a read is no act");
 
         let id = set["id"].as_str().unwrap();
+        let later = serde_json::json!({ "id": id, "when": "2h" });
+        let changed = tools::call(&clock, &asker, tools::CHANGE_TIMER, &later).unwrap();
+        let ru = told_of(&clock, tools::CHANGE_TIMER, &changed, &context("ru")).expect("a line");
+        assert!(ru.starts_with("Изменено. Следующий раз ") && ru.len() > "Изменено. Следующий раз .".len(), "{ru}");
+        clock.switch(id, false).unwrap();
+        let off = tools::call(&clock, &asker, tools::CHANGE_TIMER, &later).unwrap();
+        assert_eq!(
+            told_of(&clock, tools::CHANGE_TIMER, &off, &context("ru")),
+            None,
+            "one that is off comes at no time"
+        );
+
         let cancelled = tools::call(&clock, &asker, tools::CANCEL_TIMER, &serde_json::json!({ "id": id })).unwrap();
         assert_eq!(told_of(&clock, tools::CANCEL_TIMER, &cancelled, &context("ru")).as_deref(), Some("Отменено."));
     }

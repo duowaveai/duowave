@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use rusqlite::params;
 
-use super::manifest::{self, valid_id, Manifest, ManifestError};
+use super::manifest::{self, valid_id, Manifest, ManifestError, Permission};
 use crate::utils::time::now_iso;
 
 /// A manifest bigger than this is not read; code bigger than this is not loaded.
@@ -284,6 +284,25 @@ impl Default for Choice {
     fn default() -> Choice {
         Choice { enabled: false, good: None, source: SOURCE_LOCAL.into(), verified: false, feed: None, hidden: false }
     }
+}
+
+/// The projects' folders the packages on this disk have rights to, by the folders' names: their manifests are not the
+/// hub's to change.
+pub fn projects_named(root: &Path) -> HashSet<String> {
+    let ready = |candidate: Candidate| match candidate {
+        Candidate::Ready(package) => Some(package),
+        Candidate::Broken { .. } => None,
+    };
+    let packages = scan(root).into_values().flatten().filter_map(ready);
+    packages
+        .flat_map(|package| package.manifest.permissions.clone())
+        .filter_map(|permission| match permission {
+            Permission::Bus { pattern, .. } => {
+                Some(pattern.as_str().strip_prefix("files/project/")?.split('/').next()?.to_string())
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 pub fn choices(db: &crate::storage::Db) -> HashMap<String, Choice> {

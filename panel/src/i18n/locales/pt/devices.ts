@@ -69,7 +69,6 @@ export default {
     apps: 'Apps',
     cloud: 'Nuvens',
     yandex: 'Alto-falante',
-    runsOn: (name: string) => `roda em: ${name}`,
     needsComputer: 'precisa de um computador Turbo',
     needsStation: 'precisa de um alto-falante',
     inNetwork: 'na rede',

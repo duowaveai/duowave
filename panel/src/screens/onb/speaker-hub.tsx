@@ -22,7 +22,7 @@ function CallWords() {
         setBusy(true);
         setProblem(null);
         try {
-            if (id) await chooseWord(station, words, id);
+            if (id) await chooseWord(station, id);
             else await aliceOnly(station, words);
             notePick({ what: 'wake', picked: id ?? 'alice' });
             reload();

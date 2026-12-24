@@ -116,6 +116,8 @@ export function useDialogFocus(panel: RefObject<HTMLElement>, onClose: () => voi
             root?.querySelector<HTMLElement>('[aria-checked="true"]:not([disabled])') ??
             root?.querySelector<HTMLElement>('button:not([disabled]), input:not([disabled])');
         target?.focus();
+        // A name to change is selected whole, so that typing takes its place.
+        if (target instanceof HTMLInputElement && target.dataset.autofocus !== undefined) target.select();
         const onKey = (event: KeyboardEvent) => {
             if (event.key !== 'Escape' || event.defaultPrevented || Math.max(...open) !== self) return;
             event.preventDefault();
@@ -219,7 +221,7 @@ function stackChanged(): void {
 }
 
 /** This window's place in the stack: hidden under a newer one, and the title of the one below it. */
-function useStacked(on: boolean, title: string, onClose: () => void): { hidden: boolean; below: string | null; closeAll: () => void } {
+export function useStacked(on: boolean, title: string, onClose: () => void): { hidden: boolean; below: string | null; closeAll: () => void } {
     const id = useRef(0);
     if (!id.current) id.current = ++stackIds;
     const close = useRef(onClose);
@@ -345,6 +347,8 @@ interface Props<T extends string = string> {
     wide?: boolean;
     /** A window of its own the size of the screen, as «Настройки» (owner 18.12): the cube with «Мои» and «Каталог». */
     big?: boolean;
+    /** What a window opened from this one calls it in its way back («‹ Каталог»); without it, the title. */
+    place?: string;
 }
 
 /** «⋯» в шапке окна и в строке списка: меню редких действий; закрывается нажатием мимо и Esc (Esc не закрывает окно). */
@@ -435,12 +439,13 @@ export function Sheet<T extends string = string>({
     shape = 'window',
     wide,
     big,
+    place,
 }: Props<T>) {
     const panel = useRef<HTMLElement>(null);
     const labelId = useId();
     useDialogFocus(panel, dismissable ? onClose : () => undefined);
     const dialog = shape === 'dialog';
-    const stacked = useStacked(!dialog && layer === 'sheet', title, onClose);
+    const stacked = useStacked(!dialog && layer === 'sheet', place ?? title, onClose);
 
     if (dialog)
         return (

@@ -1,0 +1,21 @@
+/* «Рабочие папки» (screens/work-folders.tsx). */
+
+.k-wf { width: 100%; max-width: 760px; margin: 0 auto; box-sizing: border-box; padding: 6px 28px 40px; }
+.k-wf-found { flex-wrap: wrap; }
+.k-wf-found > .k-row-main { flex: 1 1 180px; }
+.k-wf-found > .k-row-end { flex: none; }
+.k-wf-fold { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.k-wf-fold > :not(.k-run-tech-head) { width: 100%; }
+.k-wf-tech { display: flex; flex-direction: column; gap: 16px; }
+.k-wf-path { display: flex; flex-wrap: wrap; gap: 2px 12px; overflow-wrap: anywhere; user-select: text; }
+.k-wf-about { margin: 0; overflow-wrap: anywhere; }
+.k-wf-lines { font-family: var(--k-font-mono, 'JetBrains Mono', ui-monospace, monospace); font-size: 13px; }
+.k-wf-lesson { flex-wrap: wrap; }
+.k-wf-lesson > .k-row-main { flex: 1 1 200px; }
+.k-wf-said { font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.k-wf-write { display: flex; gap: 8px; margin-top: 4px; }
+.k-wf-write > .k-input { flex: 1 1 auto; min-width: 0; }
+
+@media (max-width: 640px) {
+    .k-wf { padding: 6px 16px 32px; }
+}

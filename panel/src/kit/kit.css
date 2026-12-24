@@ -798,7 +798,7 @@ input::-webkit-caps-lock-indicator { align-self: center; width: 17px; height: 17
 }
 .k-dock-wrap > * { pointer-events: auto; }
 /* The dock and the round «Дом» beside it (docs/plans/simpler-hub.md, decision 1). */
-.k-dock-row { display: flex; align-items: center; gap: 8px; max-width: 100%; }
+.k-dock-row { position: relative; display: flex; align-items: center; gap: 8px; max-width: 100%; }
 .k-dock-round {
     position: relative;
     flex: none;
@@ -839,6 +839,7 @@ input::-webkit-caps-lock-indicator { align-self: center; width: 17px; height: 17
     border-radius: 18px;
     background: var(--k-surface);
     box-shadow: var(--k-shadow-dock);
+    min-width: 0;
     max-width: 100%;
     box-sizing: border-box;
 }
@@ -849,8 +850,11 @@ input::-webkit-caps-lock-indicator { align-self: center; width: 17px; height: 17
     align-items: center;
     justify-content: center;
     gap: 2px;
-    /* One width for every cell: the bold label of the current page does not widen the dock, so it does not move. */
+    /* One width for every cell: the bold label of the current page does not widen the dock, so it does not move. When
+       the row has no room for all of them they give way alike, and a long name is cut. */
     width: 88px;
+    flex: 0 1 auto;
+    min-width: 0;
     height: 100%;
     white-space: nowrap;
     box-sizing: border-box;
@@ -867,9 +871,26 @@ input::-webkit-caps-lock-indicator { align-self: center; width: 17px; height: 17
 }
 .k-dock-cell:hover { background: var(--k-hover); }
 .k-dock-cell[aria-current='page'] { background: var(--k-chip); font-weight: 500; }
+.k-dock-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* The panel's own names stand whole where there is room: a long one («Startbildschirm») widens its cell. The cell is as
+   wide as the bold name at all times, so the dock still does not move. */
+.k-dock-cell.is-own { width: auto; }
+.k-dock-cell.is-own > .k-dock-label { text-align: center; }
+.k-dock-cell.is-own > .k-dock-label::after {
+    content: attr(data-name);
+    display: block;
+    min-width: 72px;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    font-weight: 500;
+}
 .k-dock-icon { position: relative; display: inline-flex; }
-.k-dock-icon .k-badge { position: absolute; top: -6px; right: -12px; }
-.k-dock-icon .k-badge.is-dot { top: -2px; right: -4px; }
+/* An app's picture is a little larger than an icon in a line; the label stays at the height of the others. */
+.k-dock-icon > .app-icon { margin-block: -1px; }
+/* It begins at the icon's edge and a wider one grows outwards: «99+» does not cover an app's picture. */
+.k-dock-icon .k-badge { position: absolute; top: -6px; inset-inline-start: calc(100% - 6px); }
+.k-dock-icon .k-badge.is-dot { top: -2px; inset-inline-start: calc(100% - 4px); }
 .k-mic {
     width: 48px;
     height: 48px;
@@ -946,6 +967,9 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
 }
 /* A footer that sticks to the bottom of a page stops above the dock. */
 .k-shell-body .k-apps-foot { bottom: var(--k-dock-zone); }
+/* The place alone, in the phone's app: no bar and no dock to keep room for or to fade under. */
+.k-shell.is-bare { --k-top-h: env(safe-area-inset-top); --k-dock-zone: env(safe-area-inset-bottom); }
+.k-shell.is-bare > .k-shell-body { -webkit-mask-image: none; mask-image: none; }
 .k-shell-body.is-own-scroll { overflow: hidden; }
 /* A page that scrolls shows a scrollbar (a Mac with a mouse), a short one does not: the centred page moved by half the
    bar from page to page, and the settings' menu jumped (owner 01.12). The bar's room is kept on both sides always. A
@@ -958,6 +982,9 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
 .k-shell-notice { width: 100%; max-width: 1080px; margin: 12px auto 0; padding: 0 24px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; }
 .k-shell-notice:empty { display: none; }
 .k-place { width: 100%; max-width: 1080px; margin: 0 auto; box-sizing: border-box; padding: 24px; display: flex; flex-direction: column; gap: 20px; }
+/* An app's page of the whole place (docs/plans/app-places.md): edge to edge between the top bar and the dock; what is
+   taller scrolls in the page itself. */
+.k-place.is-fill { flex: 1 1 auto; min-height: 0; max-width: none; padding: 0; gap: 0; }
 .k-with-aside { flex: 1 1 auto; min-height: 0; width: 100%; max-width: 1240px; margin: 0 auto; box-sizing: border-box; padding: 16px 24px 0; display: flex; gap: 24px; align-items: stretch; }
 .k-with-aside > .k-with-aside-main { flex: 999 1 480px; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .k-aside {
@@ -1178,7 +1205,7 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
     color: var(--k-text);
     font-family: inherit;
     font-size: 14px;
-    text-align: left;
+    text-align: start;
     text-decoration: none;
     cursor: pointer;
     white-space: nowrap;
@@ -1188,7 +1215,18 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
 .k-menu-words { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .k-menu-item.is-current { font-weight: 500; }
 .k-menu-item:disabled { opacity: 0.4; cursor: default; }
+.k-menu-item.is-mute { color: var(--k-sub); }
+/* An icon where the other rows have an app's picture: the words stand in one line. */
+.k-menu-mark { flex: none; width: 22px; display: inline-flex; justify-content: center; }
 .k-menu-line { height: 1px; margin: 4px 6px; background: var(--k-line-soft); }
+.k-menu-item[aria-current='page'] { background: var(--k-chip); font-weight: 500; }
+/* What is under «Ещё» of the dock (docs/plans/app-places.md): over its last cell; on a phone the same rows in a sheet. */
+.k-menu.k-dock-menu { top: auto; right: auto; bottom: calc(100% + 10px); inset-inline-end: calc(var(--dock-h) + 8px); max-width: min(320px, 100%); box-sizing: border-box; max-height: min(420px, 60vh); overflow-y: auto; }
+.k-dock-more { display: flex; flex-direction: column; margin: 0 -8px; }
+.k-dock-more > .k-menu-item { min-height: 48px; font-size: 15px; }
+/* The page of an app that is still on its way: nothing at first, then a quiet turn, so a page that is quick never blinks. */
+.k-page-comes { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; animation: k-comes 0.4s ease 0.4s both; }
+@keyframes k-comes { from { opacity: 0; } }
 .k-menu-label { padding: 8px 12px 4px; font-size: 12px; line-height: 16px; color: var(--k-sub); }
 
 /* ─── Phone and narrow windows ─────────────────────────────────── */
@@ -1226,11 +1264,11 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
     .k-dock-wrap { padding: 0 8px calc(var(--dock-gap) + env(safe-area-inset-bottom)); }
     .k-dock-row { align-self: stretch; gap: 8px; }
     .k-dock { gap: 2px; padding: 6px; flex: 1 1 auto; min-width: 0; justify-content: space-between; }
-    .k-dock-cell { width: auto; min-width: 0; flex: 1 1 0; padding: 4px 2px; font-size: 11px; }
+    .k-dock-cell { width: auto; flex: 1 1 0; padding: 4px 2px; font-size: 11px; }
     .k-mic { width: 48px; height: 48px; margin: 0 4px; }
     .k-with-aside { padding: 10px 12px 0; gap: 12px; }
     .k-shell { --k-top-h: calc(60px + env(safe-area-inset-top)); --dock-h: 56px; --dock-gap: 8px; }
-    .k-place { padding: 12px; gap: 16px; }
+    .k-place:not(.is-fill) { padding: 12px; gap: 16px; }
     .k-with-aside > .k-aside { display: none; }
     /* On a phone the panel stands between the face and the dock, as before; it rises instead of sliding. */
     .k-drawer {
@@ -1264,6 +1302,10 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
     .k-win-tabs { padding: 0 16px 8px; }
     .k-win-body { padding: 8px 16px 16px; }
     .k-win-foot { padding: 10px 12px; }
+}
+/* The narrowest phones: «99+» on the last cell stays on the dock's glass. */
+@media (max-width: 380px) {
+    .k-dock-icon .k-badge:not(.is-dot) { min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; inset-inline-start: calc(100% - 10px); }
 }
 
 .k-menu-pad { padding: 4px 6px 6px; }

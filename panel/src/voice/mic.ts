@@ -221,9 +221,10 @@ async function listen(answer: boolean, wait: number, why?: WindowWhy, call = fal
         if (current.ended) current.recorder.cancel();
     } catch (error) {
         if (session === current) session = null;
-        if (call) callQuiet?.(error instanceof Error ? error.message : String(error));
+        const problem = error instanceof Error ? error.message : String(error);
+        if (call) callQuiet?.(problem);
         tell();
-        showStrip({ kind: 'note', head: tr.voice.micFailed, text: error instanceof Error ? error.message : String(error) }, 8000);
+        showStrip({ kind: 'note', head: tr.voice.micFailed, text: problem }, 8000);
     }
 }
 

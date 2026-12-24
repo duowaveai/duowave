@@ -68,6 +68,17 @@ impl ModelStep for Script {
             }
             _ if text.contains("билеты") => ("agent", 0.9),
             _ if text.contains("подешевле") => ("agent", 0.6),
+            _ if text.contains("крупнее") => ("agent", 0.95),
+            _ if text.contains("отдельной задачей") || text.contains("продолжай") => {
+                let detail = match text.contains("продолжай") {
+                    false => json!({ "apart": "Отдельной задачей", "title": "Список вещей" }),
+                    // The habits of a model that names a new task by itself: an address, words the phrase has not.
+                    true if text.contains("файлом") => json!({ "to": "new", "title": "Скрипт в папке" }),
+                    true => json!({ "apart": "отдельной задачей", "title": "Таблица" }),
+                };
+                let p = vec![("agent".into(), 0.95)];
+                return Some(Answer { pick: Some("agent".into()), p, detail: Some(detail), ..Answer::default() });
+            }
             _ if text.contains("подумай") => ("think", 0.9),
             _ if text.contains(GIDGET) => {
                 let detail = json!({ "to": "new", "title": "Виджет «Цитата дня»" });
@@ -103,7 +114,7 @@ fn bench() -> Bench {
     let events = EventBus::new();
     let talk = TalkLayer::new(None, events);
     let systems = Systems::new();
-    let can = Can { start: true, list: true, anywhere: true, takes: true, ..Can::default() };
+    let can = Can { start: true, list: true, anywhere: true, takes: true, stop: true, ..Can::default() };
     let stand_in = Arc::new(StandIn::new("agent-k1", can));
     systems.add(stand_in.clone());
     let executor = SystemExecutor::new(&talk, &systems, false);
@@ -171,6 +182,17 @@ async fn a_sure_agent_hands_the_phrase_to_the_homes_agent() {
     assert_eq!((works[0].said.as_deref(), works[0].language.as_str()), (Some(TICKETS), "ru"), "the phrase as said");
     assert_eq!(bench.talk.handover_of(&work).map(|handover| handover.text), Some(TICKETS.to_string()));
     assert_eq!(bench.acted(), ["handed"]);
+}
+
+/// The hand check of 23.12, 40 and 41: on a regular task's page the words are its time and its work, which the face
+/// sets, so nothing is asked and nothing is begun, however sure «Чутьё» would be.
+#[tokio::test]
+async fn words_on_a_regular_tasks_page_are_the_faces() {
+    let bench = bench();
+    let mut task = said(TICKETS);
+    task.origin.timed = Some("tm-1".into());
+    assert_eq!(bench.verdict(task).await, Beside::Free);
+    assert!(bench.agent_works().is_empty() && bench.acted().is_empty());
 }
 
 /// The face hands over its own brief: the work keeps the person's phrase beside it, and «Ответить быстро» gives the
@@ -500,6 +522,65 @@ async fn the_tuned_bar_and_the_examples_are_read_at_each_question() {
     settings.set(&lessons::SENSE_LESSONS, &false, None).unwrap();
     assert!(matches!(bench.verdict(said("найди билеты на поезд")).await, Beside::Handed { .. }));
     assert!(bench.script.context().get("examples").is_none());
+}
+
+/// Inside a task (docs/plans/task-threads.md, section 4, «Who answers inside a task»): a question is the face's; a piece
+/// of work, with no address in the model's answer, is this task's, a month after its end too; only a phrase that asks
+/// for a separate task begins one. The model is told which task is open.
+#[tokio::test]
+async fn inside_a_task_a_piece_of_work_is_that_tasks() {
+    let bench = bench();
+    let Beside::Handed { work: first, .. } = bench.verdict(said(TICKETS)).await else { panic!("handed over") };
+    let task = bench.talk.works().get(&first).unwrap().task;
+    let inside = |text: &str| {
+        let mut phrase = said(text);
+        phrase.origin = phrase.origin.in_task(Some(task.clone()));
+        phrase
+    };
+    let question = bench.verdict(inside(HELLO)).await;
+    assert!(!matches!(question, Beside::Handed { .. }), "a question is answered at once: {question:?}");
+    let context = bench.script.context();
+    assert_eq!(context["inside"]["title"], json!(bench.talk.works().get(&first).unwrap().title), "{context}");
+
+    bench.talk.works().update(&first, |work| work.state = crate::talk::works::WorkState::Done);
+    bench.talk.works().rewrite(&first, |work| work.ended_at = Some(1_000));
+    let Beside::Handed { work: second, .. } = bench.verdict(inside("заголовок крупнее")).await else {
+        panic!("handed over")
+    };
+    let second = bench.talk.works().get(&second).unwrap();
+    assert_eq!((second.task.as_str(), second.from_work.as_deref()), (task.as_str(), Some(first.as_str())));
+
+    // A model that says «new» with no words of the person's for it begins no task (the hand check of 23.12).
+    let mut before = second.id.clone();
+    for text in ["продолжай, но сохрани скрипт файлом", "продолжай и сделай ещё таблицу"]
+    {
+        bench.talk.works().update(&before, |work| work.state = crate::talk::works::WorkState::Done);
+        let Beside::Handed { work, .. } = bench.verdict(inside(text)).await else { panic!("handed over: {text}") };
+        assert_eq!(bench.talk.works().get(&work).unwrap().task, task, "{text}");
+        before = work;
+    }
+
+    let Beside::Handed { work: apart, .. } = bench.verdict(inside("отдельной задачей собери список вещей")).await
+    else {
+        panic!("handed over")
+    };
+    let apart = bench.talk.works().get(&apart).unwrap();
+    assert_eq!((apart.task.as_str(), apart.from_work.as_deref()), (apart.id.as_str(), None), "a task of its own");
+}
+
+/// An agent's name inside a task is that task's next run by it, not a new task.
+#[tokio::test]
+async fn an_agents_name_inside_a_task_is_its_next_run() {
+    let bench = bench();
+    let Beside::Handed { work: first, .. } = bench.verdict(said(TICKETS)).await else { panic!("handed over") };
+    bench.talk.works().update(&first, |work| work.state = crate::talk::works::WorkState::Done);
+    let task = bench.talk.works().get(&first).unwrap().task;
+    let mut phrase = said("агент, проверь цены");
+    phrase.origin = phrase.origin.in_task(Some(task.clone()));
+    let Beside::Handed { work, .. } = bench.verdict(phrase).await else { panic!("handed over") };
+    let next = bench.talk.works().get(&work).unwrap();
+    assert_ne!(next.id, first);
+    assert_eq!(next.task, task);
 }
 
 /// An agent's name hands over by the words, with no model asked.

@@ -6,9 +6,11 @@
 
 import { useEffect, useState } from 'preact/hooks';
 
-import { PackageView, installApi } from '../api';
+import { PackageView, api as here, can, installApi } from '../api';
 import { ACTIVATOR } from '../magicplace/filters';
 import { usePanel } from '../shell/context';
+import { readAppVoice } from '../voice/app-voice';
+import { onComputer } from '../voice-input';
 
 export interface CallWord {
     /** Пакет слова. */
@@ -49,12 +51,32 @@ export function useCallWords(): { words: CallWord[] | null; reload: () => void; 
     return { words, reload: () => setTurn((n) => n + 1), station };
 }
 
-/** Включить это слово, остальные — выключить: слушает одно. */
-export async function chooseWord(station: string | undefined, words: CallWord[], id: string): Promise<void> {
+const wordsOf = async (station: string | undefined): Promise<CallWord[]> =>
+    (await installApi(station).packages()).packages.map(callWordOf).filter((word): word is CallWord => word !== null);
+
+/**
+ * Включить это слово: слушает одно. Прочие хаб укладывает сам — сначала их, чтобы хватило ОЗУ, — и помнит, что уступили
+ * они ему: со своим персонажем слово вернётся. Выключенное отсюда по одному не вернулось бы — это уже «выключил человек».
+ */
+export async function chooseWord(station: string | undefined, id: string): Promise<void> {
     const api = installApi(station);
-    // Сначала выключить прочие — освободить ОЗУ, потом включить выбранное: на Лайт 2 двоим может не хватить.
-    for (const other of words.filter((word) => word.id !== id && word.enabled)) await api.disablePackage(other.id);
-    if (!words.find((word) => word.id === id)?.enabled) await api.enablePackage(id);
+    await api.enablePackage(id);
+    const others = (await wordsOf(station)).filter((word) => word.id !== id && word.enabled);
+    if (others.length === 0) return;
+    // Хаб постарше оставляет слушать все: уложить прочие и включить выбранное ещё раз, уже на свободном ОЗУ.
+    for (const other of others) await api.disablePackage(other.id);
+    await api.enablePackage(id);
+}
+
+/**
+ * This word listens now, whatever stood before: the others go to rest, and on a computer its ear begins to wait for the
+ * word. For a word that was put in or picked by its name; the hub's own list is read anew.
+ */
+export async function listenTo(station: string | undefined, id: string): Promise<void> {
+    if ((await wordsOf(station)).some((word) => (word.id === id) !== word.enabled)) await chooseWord(station, id);
+    if (station || !onComputer() || !can('station.mode')) return;
+    await here.setTalkVoice({ word: true });
+    await readAppVoice();
 }
 
 /** «Только Алиса»: все слова выключены, колонка откликается на «Алиса». */

@@ -10,24 +10,26 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { type DiviMark, type DiviState, mountDivi } from '@duowave/mascot/mark';
 
-import { can } from '../api';
+import { can, type TalkAt } from '../api';
 import { goPlace, openProject } from '../chat/state';
+import { taskTab } from '../chat/task';
 import { useFaceAvatar } from '../face/state';
 import { tr } from '../i18n';
 import { KCall, KClose, KMic, KMicOff, KWalkie } from '../kit/icons';
 import { TalkDots, type TalkLook } from '../kit/voice-wave';
+import { usePanel } from '../shell/context';
 import { useMediaUrl } from '../ui/media';
 import { SCREEN_NAME } from '../voice/touch';
 import { type CallPhase, type CallState, callNow, startCall, toggleCallMute } from '../voice/call';
 import { type TalkState, endTalk, talkLevel, tapTalkFace, useTalk } from '../voice/phrase';
 import { showStrip } from '../voice/strip';
 
-/** The project whose line began the call (null: the general chat): the words over the dock bring the person there. */
-let callThread: string | null = null;
+/** Whose line began the call: a task's, a project's, the general chat's. The words over the dock bring the person there. */
+let began: TalkAt = {};
 
-/** The line of this chat begins a call. */
-export function callBeganIn(thread?: string): void {
-    callThread = thread ?? null;
+/** The line of this chat or this task begins a call. */
+export function callBeganIn(at: TalkAt = {}): void {
+    began = at;
 }
 
 /** A call outside the chat's line: the desk's button, a tap of the key. What stopped it is said on the pill. */
@@ -187,21 +189,29 @@ export function CallEnd({ call }: { call: TalkState }) {
     );
 }
 
-/** The call over the dock, on every place without the chat's line. */
-export function CallPanel() {
-    const call = useTalk();
-    const [inLine, setInLine] = useState(() => lines > 0);
+/** Whether a line to talk in stands on screen: what is said and answered shows in its talk already. */
+export function useLineShown(): boolean {
+    const [shown, setShown] = useState(() => lines > 0);
     useLayoutEffect(() => {
-        const watcher = () => setInLine(lines > 0);
+        const watcher = () => setShown(lines > 0);
         watcher();
         watchers.add(watcher);
         return () => void watchers.delete(watcher);
     }, []);
+    return shown;
+}
+
+/** The call over the dock, on every place without a line to talk in. */
+export function CallPanel() {
+    const panel = usePanel();
+    const call = useTalk();
+    const inLine = useLineShown();
     if (!call.on || inLine) return null;
+    const back = () => (began.task ? panel.go('tasks', taskTab(began.task)) : began.thread ? openProject(began.thread) : goPlace('chat'));
     return (
         <div class="k-talk-panel">
             {call.phrase ? <span class="k-talk-gap" /> : <CallMute call={call} />}
-            <CallStage call={call} onWords={() => (callThread ? openProject(callThread) : goPlace('chat'))} />
+            <CallStage call={call} onWords={back} />
             <CallEnd call={call} />
         </div>
     );

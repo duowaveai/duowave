@@ -1,6 +1,9 @@
 //! The panel's routes of the built-in agent (docs/plans/own-agent/home-agent.md, stage 1): its state and progress,
-//! «Включить агента на этом Mac», «Выключить», «Повторить», «Удалить». Reading takes the right to set up connections;
+//! «Включить агента на этом компьютере», «Выключить», «Повторить», «Удалить». Reading takes the right to set up connections;
 //! changing it, also the right to manage people (as connecting an agent does).
+//!
+//! What the computer lacks for it (setup.rs) comes with the state, `setup`; a step that the system has an installer for
+//! is begun by `POST /api/v1/own-agent/setup {"step": id}`.
 //!
 //! Its page «Агент» (docs/plans/one-interface.md, stage 10) reads, with the same right: its machine's memory and disk
 //! (`GET /api/v1/own-agent/machine`), the end of its logs (`GET /api/v1/own-agent/log?kind=net|console&lines=N`) and
@@ -35,6 +38,7 @@ where
         .route("/api/v1/own-agent/on", post(turn_on))
         .route("/api/v1/own-agent/off", post(turn_off))
         .route("/api/v1/own-agent/retry", post(retry))
+        .route("/api/v1/own-agent/setup", post(set_up))
         .route("/api/v1/own-agent/machine", get(machine))
         .route("/api/v1/own-agent/log", get(log))
         .route("/api/v1/own-agent/rights", get(rights).put(set_rights))
@@ -105,6 +109,7 @@ async fn log(Uses(agent): Uses<Arc<OwnAgent>>, caller: Caller, Query(query): Que
 
 async fn status(Uses(agent): Uses<Arc<OwnAgent>>, caller: Caller) -> ApiResult<OwnAgentStatus> {
     caller.permitted(CONNECTORS_MANAGE)?;
+    agent.looked().await;
     Ok(ok(agent.status()))
 }
 
@@ -116,6 +121,7 @@ fn may_change(caller: &Caller) -> Result<(), ApiError> {
 
 async fn turn_on(Uses(agent): Uses<Arc<OwnAgent>>, caller: Caller) -> ApiResult<OwnAgentStatus> {
     may_change(&caller)?;
+    agent.looked().await;
     agent.turn_on().map_err(|why| ApiError::new(StatusCode::CONFLICT, why))?;
     Ok(ok(agent.status()))
 }
@@ -129,6 +135,20 @@ async fn turn_off(Uses(agent): Uses<Arc<OwnAgent>>, caller: Caller) -> ApiResult
 async fn retry(Uses(agent): Uses<Arc<OwnAgent>>, caller: Caller) -> ApiResult<OwnAgentStatus> {
     may_change(&caller)?;
     agent.retry();
+    Ok(ok(agent.status()))
+}
+
+#[derive(Debug, Deserialize)]
+struct Step {
+    step: String,
+}
+
+/// A set-up step's installer begins (`OwnAgent::set_up`): it is the system's own, with the administrator's prompt.
+async fn set_up(Uses(agent): Uses<Arc<OwnAgent>>, caller: Caller, Body(body): Body<Step>) -> ApiResult<OwnAgentStatus> {
+    may_change(&caller)?;
+    // It puts a part of the system in: only from home, as the agent's rights.
+    caller.zone_at_least(crate::platform::http::Zone::Home)?;
+    agent.set_up(body.step.trim(), caller.actor())?;
     Ok(ok(agent.status()))
 }
 

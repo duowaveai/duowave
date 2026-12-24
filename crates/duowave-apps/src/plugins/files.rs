@@ -18,6 +18,8 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
+use super::person::PEOPLE;
+
 const MB: u64 = 1024 * 1024;
 /// A picture at most, on a computer.
 pub const FILE_MAX: u64 = 10 * MB;
@@ -199,6 +201,16 @@ impl PluginFiles {
     /// Where one of a plugin's pictures is: only a picture at the top of its folder, by its listed name.
     pub fn picture(&self, plugin: &str, name: &str) -> Option<PathBuf> {
         self.files(plugin).iter().any(|(known, _, _)| known == name).then(|| self.folder(plugin).join(name))
+    }
+
+    /// Where a picture of one person's is, in an app that keeps each person's own (person.rs): only at the top of
+    /// `people/<person>` in its folder, by its name there. Another person's is not there for them.
+    pub fn picture_of(&self, plugin: &str, person: &str, name: &str) -> Option<PathBuf> {
+        let folder = self.inside(plugin, &format!("{PEOPLE}/{person}")).ok()?;
+        // One plain segment each: a person or a name with a path in it is nobody's.
+        let plain = |part: &str| !part.is_empty() && !part.starts_with('.') && !part.contains(['/', '\\']);
+        let path = folder.join(name);
+        (plain(person) && plain(name) && path.is_file()).then_some(path)
     }
 
     /// The plugin's pictures replaced whole by those the history kept (history/data.rs): within the station's limits,

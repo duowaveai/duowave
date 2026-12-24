@@ -1673,26 +1673,32 @@ impl BrainService {
             return failure.phrase.clone();
         }
         let message = self.secrets.redact(&error.to_string());
-        if NO_KEY.is_match(&message) {
-            return crate::tr!(services::no_key);
-        }
-        if KEY_REFUSED.is_match(&message) {
-            return crate::tr!(services::key_was_not);
-        }
-        if NOT_FOUND.is_match(&message) {
-            return crate::tr!(services::model_or_address);
-        }
-        if REFUSED.is_match(&message) {
-            return crate::tr!(services::service_refused_limit);
-        }
-        if UNREACHABLE.is_match(&message) {
-            return crate::tr!(services::address_does_not_respond);
+        if let Some(words) = known_problem(&message) {
+            return words;
         }
         if TIMED_OUT.is_match(&message) {
             return crate::tr!(services::no_answer_in_seconds_seconds, seconds = CHECK_TIMEOUT.as_secs());
         }
         crate::tr!(services::error_message, message = head(&message, 200))
     }
+}
+
+/// A model's failure of a known kind in words for people, read from its message: on the provider's card and in the
+/// chat, under the phrase it left without an answer. None: the message itself says the most.
+pub fn known_problem(message: &str) -> Option<String> {
+    if NO_KEY.is_match(message) {
+        return Some(crate::tr!(services::no_key));
+    }
+    if KEY_REFUSED.is_match(message) {
+        return Some(crate::tr!(services::key_was_not));
+    }
+    if NOT_FOUND.is_match(message) {
+        return Some(crate::tr!(services::model_or_address));
+    }
+    if REFUSED.is_match(message) {
+        return Some(crate::tr!(services::service_refused_limit));
+    }
+    UNREACHABLE.is_match(message).then(|| crate::tr!(services::address_does_not_respond))
 }
 
 fn missing() -> ApiError {

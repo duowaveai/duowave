@@ -1,163 +1,245 @@
-// Одна работа (docs/plans/router-and-works.md, «Устройство: пульт», «Работа»; этап 6а) — `#/works/<работа>/<вкладка>`.
-// Сверху — что это и где она: вид, состояние, сколько идёт или чем кончилась, модель и расход; «Остановить» и
-// «Добавить вдогонку»; открытый вопрос — с кнопками ответа. Ниже вкладки:
-// - «Ход» — заявка и заметки вдогонку; у приложения мастерской — шаги агента (`/api/v1/workshop/drafts/{id}/activity`,
-//   тот же «Ход работы», что в мастерской); у задачи приложения — её шаги (`/api/v1/tasks/{id}`); у инструмента — где
-//   он сейчас; у всех — итог.
-// - «Сделки» — сделки роутера этой работы: место, модель, причина, токены, доллары (`/api/v1/works/{id}/deals`).
-// - «Где» — что известно о месте работы: шлюз, где попросили, кто делает, черновик и его папка, сервис или
-//   приложение, модель и где она думает.
-// Работа в рабочей папке (этап 3): в «Ходе» — агент, модель, строка хода, проверки папки и последнее сообщение агента;
-// вкладка «Журнал» (screens/work-journal.tsx) — запуски и журнал выбранного; в «Где» — папка, ветка, рабочая копия,
-// сессия агента и команда, которой она открывается в терминале; у кнопок — «Продолжить» и «Добавить вдогонку» (новый
-// запуск в той же сессии).
-// In the one interface (docs/plans/one-interface.md, stage 4) the page opens from the character's panel and is laid out
-// with the kit; «‹ Работы» goes back to the panel's tab it came from.
+// «Подробности» of a task (docs/plans/task-threads.md, section 10) — `#/tasks/<work>`: what came of it, how it went, and
+// at the side the few facts people ask for: who did it, how it was asked, what it cost. It tells of the whole task,
+// every run of it, whichever run the address names (screens/work-read.ts reads them, chat/story.ts makes the story).
+// What is needed only to look into something (the copy, the session, each call of a model, the log's records) is folded
+// at the end (screens/work-tech.tsx). A work that is no task (an app's, a tool's) has the same page, of itself alone.
 
-import { useEffect, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 
-import { AppTaskLog, ApiError, DraftView, FolderWorkView, ModelDeal, WorkTaker, WorkView, api, problemOf } from '../api';
-import { formatDate, tr } from '../i18n';
-import { KBackIcon, KCheck, KCopy } from '../kit/icons';
-import { Button, Card, CardHead, Chip, Chips, Note, PageHead, Plan, Row, RowGroup, Section, Segments, SkeletonRows, StatusDot, TextArea, type SegmentItem } from '../kit/parts';
+import { api, problemOf, type AppTaskLog, type FolderWorkView, type ModelDeal, type TaskRow, type TaskRun, type TaskState, type TaskView, type WorkTaker, type WorkView } from '../api';
 import { Answers, useWorkCard } from '../cards/answers';
 import { answerOf, answerable, answersOf } from '../cards/answers-model';
+import { Words } from '../chat/markdown-view';
+import { useOpenResult } from '../chat/open';
+import { storyOf } from '../chat/story';
+import { goingFor, isOver, taskTab, tookInAll } from '../chat/task';
+import { agentCalled } from '../chat/who';
+import { tr } from '../i18n';
+import { KBackIcon, KChat, KStop } from '../kit/icons';
+import { Button, Card, CardHead, IconButton, Note, Row, RowGroup, SkeletonRows, TextArea } from '../kit/parts';
 import { usePoll } from '../poll';
-import { elapsed, useSecondTick } from '../shell/agent-plaque';
+import { ResultCard } from '../results/parts';
 import { usePanel } from '../shell/context';
+import { ProjectTile } from '../shell/project-tile';
+import { ranFor, useSlowTick, whenOf } from '../shell/spans';
 import { ask } from '../ui/confirm';
-import { dealsMoney, moneyOf, outcomeWord, reasonWord, seatWord } from './spend';
-import { AgentLog } from './workshop';
-import { CourseStory } from './work-course';
-import { Journal, useFolderRuns } from './work-journal';
-import {
-    ModelChip,
-    WORKS_POLL_MS,
-    dollars,
-    endWord,
-    gatewayNow,
-    kindWord,
-    placeWord,
-    progressLine,
-    spentLine,
-    systemTitle,
-    takeThemeOn,
-    tokensShort,
-    toneOf,
-    useSystems,
-    waitLine,
-} from './works';
+import { MoreMenu, type SheetMenuItem } from '../ui/sheet';
+import { AskSheet, sheetCardOf } from './ask-sheet';
+import { LeaderMark } from './project-card';
+import { GoButton, HaltButtons, Ring, useTaskActs } from './task-row';
+import { useFolderRuns } from './work-journal';
+import { goes, useDeals, useSteps, useTask, useVersions, useWork } from './work-read';
+import { Story } from './work-story';
+import { Tech, techPart } from './work-tech';
+import { dollars, endWord, gatewayNow, kindWord, progressLine, systemTitle, takeThemeOn, useSystems, waitLine } from './works';
+import '../kit/areas/chat.css';
 import '../kit/areas/face.css';
+import '../kit/areas/tasks.css';
+import '../kit/areas/results.css';
 import '../kit/areas/work-page.css';
-
-/** Вкладки работы: у работы в рабочей папке между «Ходом» и «Сделками» — «Журнал» её запусков. */
-type WorkTab = 'progress' | 'journal' | 'deals' | 'where';
-const TABS: WorkTab[] = ['progress', 'deals', 'where'];
-const FOLDER_TABS: WorkTab[] = ['progress', 'journal', 'deals', 'where'];
-
-/** Время шлюза (мс) — по часам этого браузера: «14:05». */
-function at(ms: number, skew: number): string {
-    return formatDate(ms - skew, { hour: '2-digit', minute: '2-digit' });
-}
-
-/** День и время по часам браузера: «15 нояб., 14:05». */
-function dayAt(ms: number, skew: number): string {
-    return formatDate(ms - skew, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-}
-
-/** «‹ Задачи»: back to the list of «Задачи» (docs/plans/simpler-hub.md, decision 4). */
-function useBack(): () => void {
-    const panel = usePanel();
-    return () => panel.go('tasks', '');
-}
 
 export function WorkPage({ id }: { id: string }) {
     const panel = usePanel();
-    const back = useBack();
-    const picked = panel.link.item as WorkTab | undefined;
-    const [work, setWork] = useState<WorkView | null>(null);
-    const tabs = work?.kind === 'folder' ? FOLDER_TABS : TABS;
-    const tab: WorkTab = picked && tabs.includes(picked) ? picked : 'progress';
-    const [problem, setProblem] = useState<string | null>(null);
-    const [missing, setMissing] = useState(false);
-    const live = work?.state === 'working' || work?.state === 'queued';
-    const reread = usePoll({
-        every: live ? WORKS_POLL_MS : 0,
-        version: panel.version,
-        settle: 1000,
-        deps: [id],
-        read: (signal) =>
-            api
-                .work(id, signal)
-                .then((fresh) => {
-                    if (signal.aborted) return;
-                    setWork(fresh);
-                    setProblem(null);
-                })
-                .catch((e) => {
-                    if (signal.aborted) return;
-                    if (e instanceof ApiError && e.status === 404) setMissing(true);
-                    else setProblem(problemOf(e));
-                }),
-    });
-    // «‹ Задачи»: a quiet link back where it came from (owner 18.12), not a pill.
-    const backButton = (
-        <button type="button" class="k-work-back" onClick={back}>
-            <KBackIcon size={16} />
-            {tr.hub.tasks}
-        </button>
-    );
-    if (!work)
+    const named = useWork(id);
+    const live = goes(named.work);
+    const { task, reread: rereadTask } = useTask(named.work && (named.work.task ?? named.work.id), live);
+    // The address may name an earlier run: what came of the task is said by its newest.
+    const next = task && task.row.work !== id ? task.row.work : null;
+    const newest = useWork(next);
+    const work = next ? newest.work : named.work;
+    const problem = named.problem ?? newest.problem;
+    const reread = () => {
+        named.reread();
+        newest.reread();
+        rereadTask();
+    };
+    if (!work || !named.work || task === undefined || named.gone)
         return (
-            <div class="k-page k-work-page">
-                {backButton}
-                {missing ? <Note>{tr.router.notFound}</Note> : problem ? <Note tone="warn">{problem}</Note> : <SkeletonRows rows={4} label={tr.router.reading} />}
+            <div class="k-page k-run">
+                <Back />
+                {named.gone ? <Note>{tr.tasks.gone}</Note> : problem ? <Note tone="warn">{problem}</Note> : <SkeletonRows rows={4} label={tr.router.reading} />}
             </div>
         );
-    const label = (entry: WorkTab) =>
-        entry === 'progress' ? tr.router.tabProgress : entry === 'journal' ? tr.router.tabJournal : entry === 'deals' ? tr.router.tabDeals : tr.router.tabWhere;
-    const items: Array<SegmentItem<WorkTab>> = tabs.map((entry) => ({ id: entry, label: label(entry) }));
+    return <Run named={named.work} work={work} task={task} part={techPart(panel.link.item)} onChanged={reread} />;
+}
+
+function Back({ row }: { row?: TaskRow }) {
+    const panel = usePanel();
     return (
-        <div class="k-page k-work-page">
-            {backButton}
-            <Head work={work} onChanged={reread} />
-            <Segments<WorkTab> size="sm" items={items} value={tab} label={tr.router.tabsLabel} onChange={(next) => panel.openItem('works', id, next === 'progress' ? null : next, {}, true)} />
-            {tab === 'progress' && <Progress work={work} />}
-            {tab === 'journal' && <Journal work={work} />}
-            {tab === 'deals' && <Deals work={work} />}
-            {tab === 'where' && <Where work={work} />}
+        <button type="button" class="k-work-back" onClick={() => panel.go('tasks', row ? taskTab(row.id) : '')}>
+            <KBackIcon size={16} />
+            {row ? tr.run.toTask : tr.hub.tasks}
+        </button>
+    );
+}
+
+/** The state of a work that is no task, as a task's. */
+function stateOf(work: WorkView): TaskState {
+    if (work.group === 'asking') return 'asking';
+    switch (work.state) {
+        case 'working':
+            return 'going';
+        case 'ready':
+            return 'done';
+        case 'interrupted':
+            return 'stopped';
+        default:
+            return work.state;
+    }
+}
+
+/** What was asked: the person's words, else the words the executor got; an app's or a tool's work is its name. */
+const askedOf = (work: WorkView): string => work.said ?? (['app', 'folder', 'system'].includes(work.kind) ? work.brief : work.title);
+
+const ownRun = (work: WorkView): TaskRun => ({ work: work.id, at: work.startedAt, endedAt: work.endedAt, state: stateOf(work), agent: work.system ?? '', words: askedOf(work) });
+
+function Run({ named, work, task, part, onChanged }: { named: WorkView; work: WorkView; task: TaskView | null; part: ReturnType<typeof techPart>; onChanged: () => void }) {
+    const t = tr.run;
+    const live = goes(work);
+    const row = task?.row;
+    const runs = useMemo(() => task?.runs ?? [ownRun(work)], [task, work]);
+    const title = row?.title ?? work.title;
+    const state = row?.state ?? stateOf(work);
+    const over = isOver({ state });
+    const steps = useSteps(work.task ?? work.id, live);
+    const deals = useDeals(work.id);
+    const { folder } = useFolderRuns(work);
+    const story = useMemo(() => (steps ? storyOf(runs, steps.events) : null), [runs, steps]);
+    const openResult = useOpenResult(title);
+    const acts = useRunActs(work, row, onChanged);
+    const results = task?.results ?? [];
+    const versions = useVersions(results);
+    return (
+        <div class="k-page k-run">
+            <div class="k-run-bar">
+                <Back row={row} />
+                <span class="k-tk-gap" />
+                {acts.buttons}
+                {acts.items.length > 0 && <MoreMenu title={title} items={acts.items} />}
+            </div>
+            <div class="k-run-cols">
+                <Head work={work} row={row} runs={runs} state={state} title={title} onChanged={onChanged}>
+                    {acts.below}
+                </Head>
+                <Got work={work} state={state} folder={folder}>
+                    {results.length > 0 && (
+                        <div class="k-tk-shelf" role="group" aria-label={tr.tasks.results}>
+                            {results.map((result) => (
+                                <ResultCard key={result.id} result={result} open={openResult} />
+                            ))}
+                        </div>
+                    )}
+                </Got>
+                <Facts work={work} row={row} runs={runs} deals={deals} folder={folder} />
+                <section class="k-run-how" aria-label={t.steps}>
+                    <h3 class="k-run-cap">{t.steps}</h3>
+                    {!story ? (
+                        <SkeletonRows rows={3} label={tr.router.reading} />
+                    ) : (
+                        <Story
+                            entries={story}
+                            title={title}
+                            results={results}
+                            versions={versions}
+                            open={openResult}
+                            names={steps?.names ?? {}}
+                            unread={work.notes.filter((note) => !note.readAt).map((note) => note.text)}
+                            now={state === 'going' || state === 'queued' ? { state, line: nowLine(work, row) } : undefined}
+                            ahead={over ? [] : (work.plan?.entries ?? []).filter((entry) => entry.state === 'pending').map((entry) => entry.text)}
+                        />
+                    )}
+                    {work.kind === 'task' && work.target && <AppSteps id={work.target} going={work.state === 'working'} />}
+                </section>
+                <Tech named={named} runs={runs} deals={deals} part={part} />
+            </div>
         </div>
     );
 }
 
-/** Название системы работ, что умеет показать свою работу у себя («открой»); не умеет или не система — null. */
-function useOpenIn(system: string | undefined): string | null {
-    const [title, setTitle] = useState<string | null>(null);
-    useEffect(() => {
-        setTitle(null);
-        if (!system) return;
-        const abort = new AbortController();
-        api.workSystems(abort.signal)
-            .then(({ systems }) => {
-                const found = systems.find((entry) => entry.id === system);
-                setTitle(found?.can.open ? found.title : null);
-            })
-            .catch(() => undefined);
-        return () => abort.abort();
-    }, [system]);
-    return title;
+/** What the run is at now, in its own words; one in the queue says what it waits for. */
+function nowLine(work: WorkView, row: TaskRow | undefined): string {
+    if (work.state === 'queued') return waitLine(work.wait, 0);
+    return progressLine(work) || row?.line || '';
 }
 
+// ─── The head ───────────────────────────────────────────────────────────────────────────────
+
+interface HeadProps {
+    work: WorkView;
+    row?: TaskRow;
+    runs: TaskRun[];
+    state: TaskState;
+    title: string;
+    /** What a button of the page opened or answered. */
+    children?: ComponentChildren;
+    onChanged: () => void;
+}
+
+/** What the task is, how it stands, and what it waits for. */
+function Head({ work, row, runs, state, title, children, onChanged }: HeadProps) {
+    const panel = usePanel();
+    const over = isOver({ state });
+    const tick = useSlowTick(!over);
+    const [said, setSaid] = useState<string | null>(null);
+    const time = over ? tr.tasks.tookFor(ranFor(tookInAll(runs))) : state === 'going' ? ranFor(goingFor({ at: row?.at ?? work.startedAt }, gatewayNow(panel.feed.skew, tick))) : null;
+    const ended = over ? (row?.endedAt ?? work.endedAt) : undefined;
+    // What went wrong is the first thing to know of a task that did not come out.
+    const why = state === 'failed' || state === 'unfinished' || state === 'stopped' ? (row?.line ?? work.result?.line) : undefined;
+    const sheet = work.question ? sheetCardOf(work, work.question) : null;
+    return (
+        <header class="k-run-head">
+            <div class="k-tk-name">
+                <h2>{title}</h2>
+                <p>
+                    <span class="k-tk-now">
+                        <Ring row={{ state, fresh: state === 'done', plan: row?.plan }} size={16} />
+                        <b class={TONES[state]}>{row ? tr.tasks.states[state] : endWord(work)}</b>
+                    </span>
+                    {time && <span class="k-num">{time}</span>}
+                    {ended && <span class="k-num">{whenOf(ended, panel.feed.skew)}</span>}
+                </p>
+                {why && <p class="k-run-why">{why}</p>}
+            </div>
+            {children}
+            {/* A step that matters is asked by its sheet here too: nobody allows a command unseen. */}
+            {work.group === 'asking' && (
+                <div class="k-run-ask">
+                    {sheet ? (
+                        <AskSheet card={sheet} />
+                    ) : (
+                        <Card>
+                            <p class="k-text">{work.question?.text ?? work.result?.line}</p>
+                            <WorkAnswers
+                                work={work}
+                                onAnswered={(text) => {
+                                    setSaid(text || null);
+                                    onChanged();
+                                }}
+                            />
+                        </Card>
+                    )}
+                </div>
+            )}
+            {said && (
+                <Note>
+                    <span role="status">{said}</span>
+                </Note>
+            )}
+        </header>
+    );
+}
+
+const TONES: Partial<Record<TaskState, string>> = { asking: 'warn', done: 'ok', failed: 'danger', unfinished: 'danger' };
+
 /**
- * The answers of the work's question: the hub's, as everywhere (the stage's hand check of 11.12, finding 9). Its card
- * comes from the hub's feed; one with no answers says how it is answered (by voice). A yes to a theme takes it onto the
- * panel once installed.
+ * The answers of the work's question: the hub's, as everywhere. Its card comes from the hub's feed; one with no answers
+ * says how it is answered (by voice). A yes to a theme takes it onto the panel once installed.
  */
 function WorkAnswers({ work, onAnswered }: { work: WorkView; onAnswered: (said: string) => void }) {
     const item = useWorkCard(work.id);
     if (!item) return null;
-    if (!answerable(answersOf(item.card)))
-        return typeof item.card.empty === 'string' && item.card.empty ? <p class="k-sub">{item.card.empty}</p> : null;
+    if (!answerable(answersOf(item.card))) return typeof item.card.empty === 'string' && item.card.empty ? <p class="k-sub">{item.card.empty}</p> : null;
     return (
         <Answers
             item={item}
@@ -170,189 +252,122 @@ function WorkAnswers({ work, onAnswered }: { work: WorkView; onAnswered: (said: 
     );
 }
 
-/** Шапка работы: название, состояние и время, кто делает и модель, открытый вопрос, действия. */
-function Head({ work, onChanged }: { work: WorkView; onChanged: () => void }) {
+/** The system a work goes in, as the registry has it: its name, and what it can do. */
+const useSystem = (id: string | undefined) => useSystems(id ?? '')?.find((entry) => entry.id === id);
+
+/**
+ * What can be done with the run: the task's own buttons, and in the menu what is seldom needed. A work that is no task
+ * keeps its stop, and words to it are written here, for it has no talk of its own.
+ */
+function useRunActs(work: WorkView, row: TaskRow | undefined, onChanged: () => void): { items: SheetMenuItem[]; buttons: ComponentChildren; below: ComponentChildren } {
+    const t = tr.router;
     const panel = usePanel();
-    const going = work.state === 'working';
-    const queued = work.state === 'queued';
-    const tick = useSecondTick(going || queued);
-    const now = gatewayNow(panel.feed.skew, tick);
-    const [busy, setBusy] = useState<string | null>(null);
+    const system = useSystem(work.system);
+    const acts = useTaskActs(row ?? { id: work.id, work: work.id });
+    const [open, setOpen] = useState<'hand' | 'note' | null>(null);
+    const [busy, setBusy] = useState(false);
     const [said, setSaid] = useState<{ text: string; failed: boolean } | null>(null);
-    const [noteOpen, setNoteOpen] = useState(false);
-    const [note, setNote] = useState('');
-    // Вдогонку — работе, что делает вещь (мастерская): пока она идёт или ждёт, или ответом на её вопрос — новая версия.
-    // Работе в папке — всегда: идёт — заметка ждёт конца запуска; кончилась — новый запуск в той же сессии.
-    const folder = work.kind === 'folder';
-    // The work's system from the registry: its own name («Hermes», not «система работ») and what it takes.
-    const systems = useSystems(work.kind === 'system' ? (work.system ?? '') : '');
-    const system = systems?.find((entry) => entry.id === work.system);
-    // A system that takes words after its turn (an agent of its own): on the way, or a new work after the end.
-    const mayAdd =
-        (work.kind === 'app' && (going || queued || work.group === 'asking')) ||
-        folder ||
-        (work.kind === 'system' && !!system?.can.tellAfter);
-    // «Продолжить» — работе в папке, которую прервали, остановили или которая не доделана: та же сессия агента.
-    const mayGoOn = folder && ['interrupted', 'stopped', 'unfinished', 'failed'].includes(work.state);
-    // «Открыть в bb»: работу системы — в ней самой, её командой на компьютере, где она стоит (проверка руками 27.11).
-    const openIn = useOpenIn(work.system);
-    // «Передать…» (docs/plans/course-and-lessons.md, section 3): a work in a folder or a system's, to another system or
-    // agent, any time. The new work gets the brief, this one stops. A build is the Workshop's own: not handed.
-    const mayHand = folder || work.kind === 'system';
-    const [handOpen, setHandOpen] = useState(false);
-    const act = (key: string, job: () => Promise<{ said: string }>) => {
-        setBusy(key);
+    const act = (job: () => Promise<{ said: string }>) => {
+        setBusy(true);
         setSaid(null);
         job()
             .then((reply) => setSaid({ text: reply.said, failed: false }))
-            .catch((e) => setSaid({ text: problemOf(e), failed: true }))
+            .catch((error) => setSaid({ text: problemOf(error), failed: true }))
             .finally(() => {
-                setBusy(null);
+                setBusy(false);
+                setOpen(null);
                 onChanged();
             });
     };
+    const folder = work.kind === 'folder';
     const stop = async () => {
-        const sure = await ask({
-            title: tr.router.stopTitle,
-            text: queued ? tr.router.stopQueuedText(work.title) : tr.router.stopText(work.title),
-            ok: tr.router.stop,
-            danger: true,
-        });
-        if (sure) act('stop', () => api.workDo(work.id, 'stop'));
+        const text = work.state === 'queued' ? t.stopQueuedText(work.title) : t.stopText(work.title);
+        if (await ask({ title: t.stopTitle, text, ok: t.stop, danger: true })) act(() => api.workDo(work.id, 'stop'));
     };
-    const send = () => {
-        const text = note.trim();
-        if (!text) return;
-        act('note', () =>
-            api.workNotes(work.id, text).then((reply) => {
-                setNote('');
-                setNoteOpen(false);
-                return reply;
-            }),
-        );
-    };
-    const when = going
-        ? [progressLine(work), tr.router.since(elapsed(now - work.startedAt))]
-        : queued
-          ? [waitLine(work.wait, panel.feed.skew), tr.router.queuedFor(elapsed(now - work.startedAt))]
-          : [endWord(work), work.endedAt ? dayAt(work.endedAt, panel.feed.skew) : null];
-    const lines = [...when, spentLine(work.spent, work)].filter((line): line is string => !!line && line.trim() !== '');
-    const who = work.kind === 'system' && work.system ? systemTitle(work.system, systems) : kindWord(work.kind);
+    // A folder's run that did not come to its end goes on in the agent's own session, with all it knew.
+    const goesOn = folder && ['interrupted', 'stopped', 'unfinished', 'failed'].includes(work.state);
+    // Words are said in the task's own talk; a work that has none takes them here, when its executor hears them.
+    const hears = !row && ((work.kind === 'app' && (goes(work) || work.group === 'asking')) || folder || (work.kind === 'system' && !!system?.can.tellAfter));
+    const items: SheetMenuItem[] = [
+        ...(hears ? [{ label: t.addNote, act: () => setOpen('note') }] : []),
+        // To another agent or system, any time: the new run gets the brief and what is done. A build is the Workshop's own.
+        ...(folder || work.kind === 'system' ? [{ label: t.hand, act: () => setOpen('hand') }] : []),
+        ...(system?.can.open ? [{ label: t.openIn(system.title), act: () => act(() => api.workDo(work.id, 'show')) }] : []),
+    ];
+    const buttons = (
+        <>
+            {row && <HaltButtons row={row} acts={acts} size={18} />}
+            {!row && goes(work) && system?.can.stop !== false && <IconButton label={t.stop} icon={KStop} kind="plain" size={18} disabled={busy} onClick={() => void stop()} />}
+            {goesOn ? (
+                <button type="button" class="k-tk-go is-seen" aria-busy={busy} disabled={busy} onClick={() => act(() => goOn(work, (id) => panel.go('works', id)))}>
+                    {t.goOn}
+                </button>
+            ) : (
+                row && <GoButton row={row} acts={acts} seen />
+            )}
+        </>
+    );
+    const problem = acts.problem ?? (said?.failed ? said.text : null);
+    const below = (
+        <>
+            {open === 'hand' && <HandPicker work={work} busy={busy} onPick={(to) => act(() => handTo(work.id, to))} onCancel={() => setOpen(null)} />}
+            {open === 'note' && <NoteForm busy={busy} onSend={(text) => act(() => api.workNotes(work.id, text))} onCancel={() => setOpen(null)} />}
+            {problem ? (
+                <Note tone="warn">
+                    <span role="alert">{problem}</span>
+                </Note>
+            ) : (
+                said && (
+                    <Note>
+                        <span role="status">{said.text}</span>
+                    </Note>
+                )
+            )}
+        </>
+    );
+    return { items, buttons, below };
+}
+
+function NoteForm({ busy, onSend, onCancel }: { busy: boolean; onSend: (text: string) => void; onCancel: () => void }) {
+    const t = tr.router;
+    const [note, setNote] = useState('');
+    const send = () => note.trim() && onSend(note.trim());
     return (
-        <section class="k-face-work-head" aria-label={work.title}>
-            <PageHead
-                title={work.title}
-                lead={
-                    <span class="k-face-work-state">
-                        <StatusDot tone={toneOf(work)} />
-                        {lines.join(' · ')}
-                    </span>
-                }
-            />
-            <Chips>
-                <Chip tone="outline">{who}</Chip>
-                {work.kind === 'app' && <Chip tone="outline">{tr.workshop.title}</Chip>}
-                {work.outside && <Chip tone="outline">{tr.router.beganOutside}</Chip>}
-                <ModelChip model={work.model} />
-            </Chips>
-            {work.group === 'asking' && (
-                <Card>
-                    <p class="k-text">{work.result?.line ?? work.question?.text}</p>
-                    <WorkAnswers
-                        work={work}
-                        onAnswered={(text) => {
-                            if (text) setSaid({ text, failed: false });
-                            onChanged();
-                        }}
-                    />
-                </Card>
-            )}
-            {(going || queued || mayAdd || mayGoOn || openIn || mayHand) && !noteOpen && !handOpen && (
-                <div class="k-card-actions">
-                    {mayGoOn && (
-                        <Button size="sm" kind="dark" busy={busy === 'goOn'} disabled={busy !== null} onClick={() => act('goOn', () => goOn(work, (id) => panel.go('works', id)))}>
-                            {tr.router.goOn}
-                        </Button>
-                    )}
-                    {(going || queued) && (
-                        <Button size="sm" busy={busy === 'stop'} disabled={busy !== null} onClick={() => void stop()}>
-                            {tr.router.stop}
-                        </Button>
-                    )}
-                    {openIn && (
-                        <Button size="sm" busy={busy === 'show'} disabled={busy !== null} onClick={() => act('show', () => api.workDo(work.id, 'show'))}>
-                            {tr.router.openIn(openIn)}
-                        </Button>
-                    )}
-                    {mayAdd && (
-                        <Button size="sm" kind="outline" disabled={busy !== null} onClick={() => setNoteOpen(true)}>
-                            {tr.router.addNote}
-                        </Button>
-                    )}
-                    {mayHand && (
-                        <Button size="sm" kind="outline" disabled={busy !== null} onClick={() => setHandOpen(true)}>
-                            {tr.router.hand}
-                        </Button>
-                    )}
-                </div>
-            )}
-            {handOpen && (
-                <HandPicker
-                    work={work}
-                    busy={busy}
-                    onPick={(to) => {
-                        setHandOpen(false);
-                        act('hand', () => handTo(work.id, to));
-                    }}
-                    onCancel={() => setHandOpen(false)}
-                />
-            )}
-            {noteOpen && (
-                <form
-                    class="k-face-work-note"
-                    onSubmit={(event) => {
+        <form
+            class="k-face-work-note"
+            onSubmit={(event) => {
+                event.preventDefault();
+                send();
+            }}
+        >
+            <TextArea
+                rows={2}
+                maxLength={1000}
+                placeholder={t.notePlaceholder}
+                aria-label={t.notePlaceholder}
+                value={note}
+                autoFocus
+                onInput={(event) => setNote((event.currentTarget as HTMLTextAreaElement).value)}
+                onKeyDown={(event) => {
+                    if (event.key === 'Enter' && !event.shiftKey) {
                         event.preventDefault();
                         send();
-                    }}
-                >
-                    <TextArea
-                        rows={2}
-                        maxLength={1000}
-                        placeholder={tr.router.notePlaceholder}
-                        aria-label={tr.router.notePlaceholder}
-                        value={note}
-                        autoFocus
-                        onInput={(event) => setNote((event.currentTarget as HTMLTextAreaElement).value)}
-                        onKeyDown={(event) => {
-                            if (event.key === 'Enter' && !event.shiftKey) {
-                                event.preventDefault();
-                                send();
-                            }
-                        }}
-                    />
-                    <div class="k-card-actions">
-                        <Button type="submit" kind="dark" busy={busy === 'note'} disabled={!note.trim()}>
-                            {tr.router.noteSend}
-                        </Button>
-                        <Button disabled={busy !== null} onClick={() => setNoteOpen(false)}>
-                            {tr.router.noteCancel}
-                        </Button>
-                    </div>
-                </form>
-            )}
-            {said && (
-                <Note tone={said.failed ? 'warn' : undefined}>
-                    <span role={said.failed ? 'alert' : 'status'}>{said.text}</span>
-                </Note>
-            )}
-        </section>
+                    }
+                }}
+            />
+            <div class="k-card-actions">
+                <Button type="submit" kind="dark" busy={busy} disabled={!note.trim()}>
+                    {t.noteSend}
+                </Button>
+                <Button disabled={busy} onClick={onCancel}>
+                    {t.noteCancel}
+                </Button>
+            </div>
+        </form>
     );
 }
 
-/**
- * «Продолжить» работу в папке: шлюз заводит ей новую запись с той же целью (та же сессия агента) — страница переходит на
- * неё.
- */
+/** «Продолжить» a folder's work: the hub begins a new run in the same agent's session, and the page goes to it. */
 async function goOn(work: WorkView, open: (id: string) => void): Promise<{ said: string }> {
     const reply = await api.workDo(work.id, 'continue');
     const fresh = (await api.worksIn([]).catch(() => [] as WorkView[]))
@@ -363,7 +378,7 @@ async function goOn(work: WorkView, open: (id: string) => void): Promise<{ said:
 }
 
 /** «Передать…»: who can take the work now (systems of works that take a brief, the panel's agents), one button each. */
-function HandPicker({ work, busy, onPick, onCancel }: { work: WorkView; busy: string | null; onPick: (to: string) => void; onCancel: () => void }) {
+function HandPicker({ work, busy, onPick, onCancel }: { work: WorkView; busy: boolean; onPick: (to: string) => void; onCancel: () => void }) {
     const [takers, setTakers] = useState<WorkTaker[] | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     useEffect(() => {
@@ -377,18 +392,14 @@ function HandPicker({ work, busy, onPick, onCancel }: { work: WorkView; busy: st
         <Card label={tr.router.handTitle}>
             <CardHead title={tr.router.handTitle} sub={tr.router.handAbout} />
             {problem && <Note tone="warn">{problem}</Note>}
-            {!takers ? (
-                !problem && <SkeletonRows rows={2} label={tr.router.reading} />
-            ) : takers.length === 0 ? (
-                <Note>{tr.router.handNone}</Note>
-            ) : null}
+            {!takers ? !problem && <SkeletonRows rows={2} label={tr.router.reading} /> : takers.length === 0 ? <Note>{tr.router.handNone}</Note> : null}
             <div class="k-card-actions">
                 {(takers ?? []).map((taker, at) => (
-                    <Button key={taker.id} kind={at === 0 ? 'dark' : 'outline'} disabled={busy !== null} onClick={() => onPick(taker.id)}>
+                    <Button key={taker.id} kind={at === 0 ? 'dark' : 'outline'} disabled={busy} onClick={() => onPick(taker.id)}>
                         {taker.title}
                     </Button>
                 ))}
-                <Button disabled={busy !== null} onClick={onCancel}>
+                <Button disabled={busy} onClick={onCancel}>
                     {tr.router.handCancel}
                 </Button>
             </div>
@@ -405,123 +416,73 @@ async function handTo(id: string, to: string): Promise<{ said: string }> {
     return api.workHand(id, to, true);
 }
 
-// ─── «Ход» ──────────────────────────────────────────────────────────────────────────────────────────────────────
+// ─── What came of it ────────────────────────────────────────────────────────────────────────
 
-/** Где просили: этот компьютер или колонка по имени. */
-function askedWhere(device: string, stations: { device: string; name: string }[] | null): string {
-    if (device === 'computer') return tr.router.whereComputer;
-    return tr.router.whereStation(stations?.find((station) => station.device === device)?.name ?? device);
+/** The answer in the doer's own words; none while it goes, and none that the head has said already. */
+function answerOfWork(work: WorkView, state: TaskState, folder: FolderWorkView | null): string | null {
+    if (work.kind === 'folder') return folder?.last ?? null;
+    const { data, summary, line } = work.result ?? {};
+    // An agent's answer comes whole; what an app or a tool brought is data, and its retelling is the words.
+    if (work.kind === 'system' && data) return data;
+    return summary ?? (state === 'done' ? (line ?? null) : null);
 }
 
-function Progress({ work }: { work: WorkView }) {
-    const panel = usePanel();
-    const skew = panel.feed.skew;
-    const how = work.origin.activator === 'text' ? tr.router.howText : work.origin.via === 'voice' ? tr.router.howVoice : tr.router.howButton;
-    const plan = work.plan;
+function Got({ work, state, folder, children }: { work: WorkView; state: TaskState; folder: FolderWorkView | null; children?: ComponentChildren }) {
+    const t = tr.run;
+    const words = answerOfWork(work, state, folder);
+    const failed = (folder?.checks ?? []).filter((check) => !check.ok);
+    if (!children && !words && failed.length === 0) return null;
+    return (
+        <section class="k-run-got" aria-label={t.got}>
+            <h3 class="k-run-cap">{t.got}</h3>
+            {children}
+            {words && (
+                <Long key={work.id}>
+                    <Words text={words} />
+                </Long>
+            )}
+            {failed.map((check) => (
+                <details key={check.command} class="k-run-failed">
+                    <summary>
+                        {t.failed} <code>{check.command}</code>
+                    </summary>
+                    {check.tail && <pre class="k-face-code">{check.tail}</pre>}
+                </details>
+            ))}
+        </section>
+    );
+}
+
+/** Words that may be long: their beginning, and all of them on a press. */
+function Long({ children }: { children: ComponentChildren }) {
+    const [open, setOpen] = useState(false);
+    const [cut, setCut] = useState(false);
+    const box = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        const words = box.current;
+        if (!words || open) return;
+        const measure = () => setCut(words.scrollHeight > words.clientHeight + 1);
+        measure();
+        const watch = new ResizeObserver(measure);
+        watch.observe(words);
+        return () => watch.disconnect();
+    }, [children, open]);
     return (
         <>
-            {plan && plan.entries.length > 0 && (
-                // The agent's plan, as on the project's card: where the work is, at a glance (owner 18.12).
-                <Section title={tr.hub.workPlan} aside={plan.total ? `${plan.done} / ${plan.total}` : undefined}>
-                    <Card>
-                        <Plan
-                            entries={plan.entries}
-                            waits={work.group === 'asking' ? work.question?.entry : undefined}
-                            label={tr.hub.workPlan}
-                            words={{ working: tr.projects.entryWorking, waits: tr.projects.entryWaits, skipped: tr.projects.entrySkipped, yours: tr.projects.entryYours }}
-                        />
-                    </Card>
-                </Section>
+            <div ref={box} class={`k-run-long${open ? ' is-open' : cut ? ' is-cut' : ''}`}>
+                {children}
+            </div>
+            {(cut || open) && (
+                <button type="button" class="k-tk-go is-seen k-run-whole" aria-expanded={open} onClick={() => setOpen(!open)}>
+                    {open ? tr.run.fold : tr.run.whole}
+                </button>
             )}
-            <Section title={tr.router.asked}>
-                <Card>
-                    {/* У приложения мастерской заявка — всё желание; у фонового дела — его название, а `brief` — сервис и
-                        инструмент или приложение задачи. */}
-                    <p class="k-text k-face-pre">{['app', 'folder', 'system'].includes(work.kind) ? work.brief : work.title}</p>
-                    {work.kind === 'tool' && <p class="k-sub">{work.brief}</p>}
-                    {work.kind === 'task' && <p class="k-sub">{tr.router.taskOf(work.brief)}</p>}
-                    <p class="k-small">{tr.router.askedHow(how, askedWhere(work.origin.device, panel.stations), dayAt(work.startedAt, skew))}</p>
-                </Card>
-            </Section>
-            {work.notes.length > 0 && (
-                <Section title={tr.router.notes}>
-                    <RowGroup>
-                        {work.notes.map((note) => (
-                            <Row key={note.at} compact title={note.text} sub={note.readAt ? tr.router.noteRead : tr.router.noteUnread} value={at(note.at, skew)} />
-                        ))}
-                    </RowGroup>
-                </Section>
-            )}
-            {work.kind === 'app' && work.target && <AgentLog id={work.target} title={work.title} />}
-            {work.kind === 'folder' && <FolderProgress work={work} />}
-            {work.kind === 'task' && work.target && <TaskSteps id={work.target} going={work.state === 'working'} />}
-            {work.kind === 'tool' && work.state === 'working' && work.step && (
-                <Section title={tr.router.toolStep}>
-                    <Card>
-                        <p class="k-text k-face-pre">{work.step}</p>
-                    </Card>
-                </Section>
-            )}
-            <Result work={work} />
-            <CourseStory work={work.id} />
         </>
     );
 }
 
-/** Работа в рабочей папке: агент и модель, строка хода, проверки папки, последнее сообщение агента. */
-function FolderProgress({ work }: { work: WorkView }) {
-    const { folder } = useFolderRuns(work);
-    if (!folder) return null;
-    const checks = folder.checks ?? [];
-    return (
-        <Section title={folder.agentTitle} aside={[folder.folderName, folder.model].filter(Boolean).join(' · ')}>
-            {work.state === 'working' && work.step && (
-                <Card>
-                    <p class="k-text k-face-pre">{work.step}</p>
-                </Card>
-            )}
-            {(checks.length > 0 || folder.checksSkipped) && (
-                <>
-                    <h3 class="k-section-title k-face-sub-title">{tr.router.folderChecksTitle}</h3>
-                    {folder.checksSkipped ? (
-                        <Note>{tr.router.choreChecksSkipped}</Note>
-                    ) : (
-                        <RowGroup>
-                            {checks.map((check) => (
-                                <div key={check.command} class="k-row is-top">
-                                    <StatusDot tone={check.ok ? 'ok' : 'danger'} />
-                                    <div class="k-row-main">
-                                        <span class="k-row-t">
-                                            <code class="k-mono">{check.command}</code>
-                                        </span>
-                                        <span class="k-row-s">{check.ok ? tr.router.checkPassed : tr.router.checkFailed}</span>
-                                        {!check.ok && check.tail && (
-                                            <details class="k-face-more-text">
-                                                <summary>{tr.router.toolOutput}</summary>
-                                                <pre class="k-face-code">{check.tail}</pre>
-                                            </details>
-                                        )}
-                                    </div>
-                                </div>
-                            ))}
-                        </RowGroup>
-                    )}
-                </>
-            )}
-            {folder.last && (
-                <>
-                    <h3 class="k-section-title k-face-sub-title">{tr.router.folderLast}</h3>
-                    <Card>
-                        <p class="k-text k-face-pre">{folder.last}</p>
-                    </Card>
-                </>
-            )}
-        </Section>
-    );
-}
-
-/** Шаги задачи приложения: проценты и слова по времени; пока идёт — перечитываются. */
-function TaskSteps({ id, going }: { id: string; going: boolean }) {
+/** What an app told of its own work on the way: per cents and words by time. */
+function AppSteps({ id, going }: { id: string; going: boolean }) {
     const panel = usePanel();
     const [task, setTask] = useState<AppTaskLog | null>(null);
     usePoll({
@@ -536,258 +497,88 @@ function TaskSteps({ id, going }: { id: string; going: boolean }) {
     });
     if (!task || task.log.length === 0) return null;
     return (
-        <Section title={tr.router.taskLog}>
+        <>
             <RowGroup>
                 {task.log.map((step, index) => (
-                    <Row key={index} compact title={step.percent !== undefined ? `${step.percent}% ${step.text}` : step.text} value={at(step.at, panel.feed.skew)} />
+                    <Row key={index} compact title={step.percent !== undefined ? `${step.percent}% ${step.text}` : step.text} value={whenOf(step.at, panel.feed.skew)} />
                 ))}
             </RowGroup>
             {task.error && <Note tone="warn">{task.error}</Note>}
-        </Section>
+        </>
     );
 }
 
-/** Итог работы: строка шлюза, пересказ и то, что пришло (фоновые дела). */
-function Result({ work }: { work: WorkView }) {
-    const result = work.result;
-    if (!result) return null;
-    const data = result.data && result.data.length > 4000 ? `${result.data.slice(0, 4000)}…` : result.data;
-    return (
-        <Section title={tr.router.result} aside={endWord(work)}>
-            <Card>
-                <p class="k-text k-face-pre">{result.line}</p>
-                {result.summary && (
-                    <>
-                        <h3 class="k-section-title">{tr.router.retold}</h3>
-                        <p class="k-text k-face-pre">{result.summary}</p>
-                    </>
-                )}
-                {data && (
-                    <details class="k-face-more-text" open={!result.summary}>
-                        <summary>{tr.router.data}</summary>
-                        <pre class="k-face-code">{data}</pre>
-                    </details>
-                )}
-            </Card>
-        </Section>
-    );
+// ─── The facts at the side ──────────────────────────────────────────────────────────────────
+
+/** What the task cost, in words: at home nothing, by a plan nothing more, by a key about so many dollars. */
+function costOf(deals: ModelDeal[]): string | null {
+    const t = tr.run;
+    if (deals.length === 0) return null;
+    const usd = deals.reduce((sum, deal) => sum + (deal.usdMicro ?? 0), 0);
+    if (deals.every((deal) => deal.billing === 'local')) return t.costHome;
+    if (deals.every((deal) => deal.billing === 'plan')) return usd > 0 ? t.costPlanUsd(dollars(usd)) : t.costPlan;
+    if (usd > 0) return t.costUsd(dollars(usd));
+    return deals.every((deal) => deal.usdMicro !== null) ? t.costFree : t.costUnknown;
 }
 
-// ─── «Сделки» ───────────────────────────────────────────────────────────────────────────────────────────────────
-
-/** Время сделки: сегодня — «14:05», раньше — «15 нояб., 14:05». */
-function dealTime(ms: number, skew: number): string {
-    const ours = ms - skew;
-    return new Date(ours).toDateString() === new Date().toDateString() ? at(ms, skew) : dayAt(ms, skew);
-}
-
-/** Сделка строкой: модель и место, причина и где думает, токены и время, деньги справа. */
-function DealLine({ deal, skew }: { deal: ModelDeal; skew: number }) {
-    const cache = deal.tokens.cacheRead + deal.tokens.cacheWrite;
-    // Дома — это скажут деньги справа («дома, бесплатно»): место не повторяем.
-    const notes = [seatWord(deal.seat), reasonWord(deal.reason), deal.billing === 'local' ? null : placeWord(deal.place), outcomeWord(deal.outcome, deal.ms)].filter(Boolean);
-    const money = moneyOf(deal.usdMicro, deal.billing);
-    return (
-        <Row
-            compact
-            title={deal.model}
-            sub={
-                <>
-                    {notes.join(' · ')}
-                    <br />
-                    {`${dealTime(deal.at, skew)} · ${tr.router.dealTokens(tokensShort(deal.tokens.input), tokensShort(deal.tokens.output), cache ? tokensShort(cache) : '')}`}
-                </>
-            }
-            value={
-                <span class="k-face-money">
-                    <span class="k-num">{money.main}</span>
-                    {money.sub && <span class="k-small">{money.sub}</span>}
-                </span>
-            }
-        />
-    );
-}
-
-function Deals({ work }: { work: WorkView }) {
+function Facts({ work, row, runs, deals, folder }: { work: WorkView; row?: TaskRow; runs: TaskRun[]; deals: ModelDeal[] | null; folder: FolderWorkView | null }) {
+    const t = tr.run;
     const panel = usePanel();
-    const [deals, setDeals] = useState<ModelDeal[] | null>(null);
-    const [problem, setProblem] = useState<string | null>(null);
-    usePoll({
-        version: panel.version,
-        settle: 1500,
-        deps: [work.id],
-        read: (signal) =>
-            api
-                .workDeals(work.id, signal)
-                .then((answer) => {
-                    if (signal.aborted) return;
-                    setDeals(answer.deals);
-                    setProblem(null);
-                })
-                .catch((e) => !signal.aborted && setProblem(problemOf(e))),
-    });
-    const skew = panel.feed.skew;
-    // On top, what it all came to (owner 18.12): how many answers, what they cost, the tokens, how many at home.
-    const sum = deals && deals.length > 0 ? deals.reduce((all, deal) => all + deal.tokens.input + deal.tokens.output, 0) : 0;
-    const home = deals ? deals.filter((deal) => deal.billing === 'local' || deal.place === 'home').length : 0;
-    const usd = deals ? deals.reduce((all, deal) => all + (deal.usdMicro ?? 0), 0) : 0;
+    const systems = useSystems(work.kind === 'system' ? (work.system ?? '') : '');
+    const { origin } = work;
+    const doer = row ? agentCalled(row.agent) : (work.kind === 'system' ? systemTitle(work.system, systems) : kindWord(work.kind));
+    const model = folder?.model ?? work.model?.model;
+    const station = panel.stations?.find((entry) => entry.device === origin.device);
+    const voice = origin.activator !== 'text' && origin.via === 'voice';
+    const how = row?.timer ? t.byTimer : origin.activator === 'text' ? t.byText : voice ? t.byVoice : t.byButton;
+    const where = voice && !row?.timer ? (station ? t.atStation(station.name) : origin.device === 'computer' ? t.here : null) : null;
+    const cost = deals && costOf(deals);
+    const project = row?.project;
+    const checks = folder?.checksSkipped ? t.checksSkipped : folder?.checks?.length ? (folder.checks.every((check) => check.ok) ? t.checksPassed : t.checksFailed) : null;
     return (
-        <Section label={tr.router.tabDeals}>
-            {deals && deals.length > 0 && (
-                <div class="k-work-stats">
-                    <span class="k-work-stat">
-                        <b class="k-num">{deals.length}</b>
-                        <small>{tr.router.tabDeals}</small>
-                    </span>
-                    <span class="k-work-stat" title={dealsMoney(deals)}>
-                        <b class="k-num">{usd === 0 ? tr.router.moneyFree : dollars(usd)}</b>
-                        <small>{tr.hub.workCost}</small>
-                    </span>
-                    <span class="k-work-stat">
-                        <b class="k-num">{tokensShort(sum)}</b>
-                        <small>{tr.hub.workTokens}</small>
-                    </span>
-                    <span class="k-work-stat">
-                        <b class="k-num">{`${home} / ${deals.length}`}</b>
-                        <small>{tr.hub.workAtHome}</small>
-                    </span>
-                </div>
-            )}
-            {problem && <Note tone="warn">{problem}</Note>}
-            {!deals ? (
-                !problem && <SkeletonRows rows={3} label={tr.router.reading} />
-            ) : deals.length === 0 ? (
-                <Note>{work.state === 'working' ? tr.router.noDealsGoing : tr.router.noDeals}</Note>
-            ) : (
-                <RowGroup>
-                    {deals.map((deal) => (
-                        <DealLine key={deal.id} deal={deal} skew={skew} />
-                    ))}
-                </RowGroup>
-            )}
-            <p class="k-small k-work-about">{tr.router.dealsAbout}</p>
-        </Section>
-    );
-}
-
-// ─── «Где» ──────────────────────────────────────────────────────────────────────────────────────────────────────
-
-/** «Скопировать» у пути и имени: путь черновика открывают в терминале или редакторе. */
-export function CopyButton({ text }: { text: string }) {
-    const [done, setDone] = useState(false);
-    const copy = () =>
-        void navigator.clipboard
-            ?.writeText(text)
-            .then(() => {
-                setDone(true);
-                window.setTimeout(() => setDone(false), 1500);
-            })
-            .catch(() => undefined);
-    return (
-        <Button size="sm" onClick={copy}>
-            {done ? tr.router.copied : tr.router.copy}
-        </Button>
-    );
-}
-
-/** A small copy button beside a path or a command: a tick for a moment once copied. */
-function CopyIcon({ text, name }: { text: string; name: string }) {
-    const [done, setDone] = useState(false);
-    const copy = () =>
-        void navigator.clipboard
-            ?.writeText(text)
-            .then(() => {
-                setDone(true);
-                window.setTimeout(() => setDone(false), 1500);
-            })
-            .catch(() => undefined);
-    return (
-        <button type="button" class="k-work-copy" aria-label={tr.hub.workCopy(name)} title={done ? tr.router.copied : tr.router.copy} onClick={copy}>
-            {done ? <KCheck size={14} /> : <KCopy size={14} />}
-        </button>
-    );
-}
-
-/** «Где» работы в папке: папка, ветка, откуда начата, рабочая копия, агент, сессия и команда для терминала. */
-function folderRows(folder: FolderWorkView): Array<[string, string, boolean?]> {
-    const rows: Array<[string, string, boolean?]> = [
-        [tr.router.whereFolder, folder.folderName],
-        [tr.router.whereBranch, folder.fetched ? folder.branch : `${folder.branch} · ${tr.router.whereBranchNotYet}`, true],
-    ];
-    if (folder.base) rows.push([tr.router.whereBase, folder.baseCommit ? `${folder.base} · ${folder.baseCommit.slice(0, 8)}` : folder.base]);
-    rows.push(folder.copy ? [tr.router.whereCopy, folder.copy, true] : [tr.router.whereCopy, tr.router.whereCopyGone]);
-    rows.push([tr.router.whereAgent, folder.agentTitle]);
-    if (folder.billing) rows.push([tr.router.wherePays, folder.billing === 'plan' ? tr.router.paysPlan : folder.billing === 'key' ? tr.router.paysKey : folder.billing]);
-    if (folder.session) rows.push([tr.router.whereSession, folder.session, true]);
-    if (folder.resumeCommand) rows.push([tr.router.whereResume, folder.resumeCommand, true]);
-    return rows;
-}
-
-function Where({ work }: { work: WorkView }) {
-    const panel = usePanel();
-    const { folder } = useFolderRuns(work);
-    const [draft, setDraft] = useState<DraftView | null>(null);
-    const [dir, setDir] = useState<string | null>(null);
-    const target = work.kind === 'app' ? work.target : undefined;
-    useEffect(() => {
-        if (!target) return;
-        let alive = true;
-        api.workshopDraft(target)
-            .then((view) => alive && setDraft(view))
-            .catch(() => undefined);
-        api.workshop()
-            .then((view) => alive && setDir(view.dir))
-            .catch(() => undefined);
-        return () => {
-            alive = false;
-        };
-    }, [target]);
-    const station = panel.health?.placement?.role === 'station';
-    const who =
-        work.kind === 'app'
-            ? tr.router.whoWorkshop
-            : work.kind === 'tool'
-              ? tr.router.whoTool
-              : work.kind === 'task'
-                ? tr.router.whoTask
-                : work.kind === 'folder'
-                  ? tr.router.whoFolder
-                  : work.executor;
-    const rows: Array<[string, string, boolean?]> = [
-        [tr.router.whereNumber, tr.router.whereNumberValue(work.id)],
-        [tr.router.whereGateway, station ? tr.router.whereGatewayStation : tr.router.whereGatewayPc],
-        [tr.router.whereAsked, askedWhere(work.origin.device, panel.stations)],
-        [tr.router.whereWho, who],
-    ];
-    if (work.kind === 'app' && target) {
-        rows.push([tr.router.whereDraft, target, true]);
-        if (dir) rows.push([tr.router.whereDraftDir, `${dir.replace(/\/$/, '')}/${target}`, true]);
-        if (draft) rows.push([tr.router.whereOnDesk, draft.installed ? tr.router.whereOnDeskYes(draft.installed) : tr.router.whereOnDeskNo]);
-    }
-    if (work.kind === 'folder' && folder) rows.push(...folderRows(folder));
-    if (work.kind === 'tool') rows.push([tr.router.whereService, work.brief]);
-    if (work.kind === 'task') {
-        rows.push([tr.router.whereApp, work.brief, true]);
-        if (work.target) rows.push([tr.router.whereTask, work.target, true]);
-    }
-    rows.push([tr.router.whereModel, work.model ? `${work.model.model} · ${work.model.provider}` : tr.router.whereModelNone]);
-    const place = placeWord(work.model?.place);
-    if (place) rows.push([tr.router.wherePlace, place]);
-    return (
-        <Section label={tr.router.tabWhere}>
-            {/* Name at the left, value at the right, as a sheet of facts (owner 18.12); a path or a command copies. */}
-            <dl class="k-work-facts">
-                {rows.map(([name, value, code]) => (
-                    <div key={name} class={`k-work-fact${code ? ' is-code' : ''}`}>
-                        <dt>{name}</dt>
-                        <dd>
-                            {code ? <code class="k-mono">{value}</code> : value}
-                            {code && <CopyIcon text={value} name={name} />}
-                        </dd>
-                    </div>
-                ))}
+        <aside class="k-run-facts" aria-label={t.about}>
+            <dl>
+                <Fact name={t.doer} sub={model && t.model(model)}>
+                    {row && <LeaderMark leader={row.agent} size={20} />}
+                    {doer}
+                </Fact>
+                <Fact name={t.asked} sub={[whenOf(runs[0]?.at ?? work.startedAt, panel.feed.skew), work.outside ? tr.router.beganOutside : null].filter(Boolean).join(', ')}>
+                    {row?.timer ? (
+                        <button type="button" class="k-tk-from" onClick={() => panel.openItem('tasks', 'timed', row.timer!)}>
+                            {how}
+                        </button>
+                    ) : (
+                        [origin.who, how, where].filter(Boolean).join(', ')
+                    )}
+                </Fact>
+                {row && (
+                    <Fact name={project ? t.project : t.chat}>
+                        <button type="button" class="k-tk-from" onClick={() => panel.go('chat', project?.id ?? '')}>
+                            {project ? <ProjectTile id={project.id} title={project.title} size={16} /> : <KChat size={14} />}
+                            {project?.title ?? tr.one.generalChat}
+                        </button>
+                    </Fact>
+                )}
+                {folder && (
+                    <Fact name={t.folder} sub={<code>{folder.branch}</code>}>
+                        {folder.folderName}
+                    </Fact>
+                )}
+                {checks && <Fact name={t.checks}>{checks}</Fact>}
+                {cost && <Fact name={t.cost}>{cost}</Fact>}
             </dl>
-            {work.kind === 'folder' && folder?.resumeCommand && <p class="k-small k-work-about">{tr.router.whereResumeHint}</p>}
-        </Section>
+        </aside>
+    );
+}
+
+function Fact({ name, sub, children }: { name: string; sub?: ComponentChildren; children: ComponentChildren }) {
+    return (
+        <div>
+            <dt>{name}</dt>
+            <dd>
+                <span>{children}</span>
+                {sub && <small>{sub}</small>}
+            </dd>
+        </div>
     );
 }

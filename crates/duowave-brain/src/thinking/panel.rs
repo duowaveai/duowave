@@ -46,6 +46,9 @@ pub fn phrase_of(principal: &Principal, turn: &Turn) -> Phrase {
             answer_to,
             fresh: turn.fresh,
             thread: turn.origin.thread.clone(),
+            task: turn.origin.task.clone(),
+            about: turn.origin.about.as_ref().map(|about| serde_json::json!(about)),
+            timed: turn.origin.timed.clone(),
             home: turn.origin.home,
             ..Context::default()
         },
@@ -111,6 +114,7 @@ fn through<T: door::Thinking + ?Sized + 'static>(
     if let Some(trip) = &trip {
         let _ = sender.send(TalkEvent::Start { request: trip.id(), by: "home" });
     }
+    let journalled = trip.clone();
     let ends = move |status: RequestStatus, said: &str, error: Option<&str>| {
         if let Some(trip) = &trip {
             trip.answered(said);
@@ -122,6 +126,8 @@ fn through<T: door::Thinking + ?Sized + 'static>(
         // The answer as written, when its pieces carry their text (`What::Say::written`): the screen shows it.
         let mut writing = crate::dialog::Writing::new(None);
         let mut written_any = false;
+        // The words are only said (`What::Private`): what stands for them is written down in their place.
+        let (mut private, mut shown) = (false, false);
         loop {
             let event = tokio::select! {
                 _ = stop.cancelled() => {
@@ -139,6 +145,19 @@ fn through<T: door::Thinking + ?Sized + 'static>(
                 What::Begun { request, by: place } => {
                     by = if place == "cloud" { "cloud" } else { "home" };
                     TalkEvent::Start { request, by }
+                }
+                What::Private { instead, home, shown: here } => {
+                    if let Some(trip) = &journalled {
+                        trip.private(&instead);
+                    }
+                    (writing, written_any, private, shown) = (crate::dialog::Writing::new(None), false, true, here);
+                    writing.piece(&instead);
+                    TalkEvent::Private { instead, home, shown }
+                }
+                // Read on the screen they were typed on, they come as written, and nothing here keeps them.
+                What::Say { aloud: false, written: Some(written), .. } if shown => TalkEvent::Details { written },
+                What::Say { text, written, .. } if private => {
+                    TalkEvent::Phrase { text, written: written.filter(|_| shown) }
                 }
                 // A piece only shown, with its text (a screen's details): the panel shows it and does not say it.
                 What::Say { aloud: false, written: Some(written), .. } => {
@@ -216,6 +235,7 @@ mod tests {
             voice: false,
             screen: true,
             fresh: false,
+            named: false,
             tools: crate::skills::tools::ToolsKind::Conversation,
             files: Vec::new(),
         }
@@ -248,6 +268,7 @@ mod tests {
                 partial: None,
                 answer: None,
                 voice: None,
+                private: false,
                 capability: None,
                 executor: None,
                 steps: vec![],

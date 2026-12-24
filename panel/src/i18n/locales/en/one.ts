@@ -48,6 +48,7 @@ const en: Translation<typeof ru> = {
         sense: { title: 'Sense', lead: 'Decides whether to answer itself or give the task to the agent, and learns from your corrections.' },
         devices: { title: 'Devices', lead: 'What there is in the home and what each one does.' },
         access: { title: 'People and access', lead: 'Who signs in to the panel and what they may do.' },
+        menu: { title: 'Menu', lead: 'Which apps you see on the left and at the bottom. Each place has its own apps and its own order.' },
         look: { title: 'Look', lead: 'Theme and the desk.' },
         privacy: { title: 'Privacy', lead: 'What leaves the home and how long the talk is kept.' },
         updates: { title: 'Updates and backups', lead: 'New versions and backups.' },

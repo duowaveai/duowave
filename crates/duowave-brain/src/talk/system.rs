@@ -240,10 +240,38 @@ pub struct Start {
     /// of 11.12, finding 29).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<StartProject>,
+    /// The task's own folder by its name in the home folder's `Agent`, for one in no project. Not made yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_folder: Option<String>,
+    /// What was said before the work: in the chat it was asked for in, and in its task.
+    #[serde(default, skip_serializing_if = "Memory::is_empty")]
+    pub memory: Memory,
     /// A build's way to the Workshop's bench: its address and the build's key. Never serialized, so never sent over
     /// the home link.
     #[serde(skip)]
     pub bench: Option<BenchLink>,
+}
+
+/// What a work's doer is told of what was said before it (talk/task_memory.rs): texts with their frames in English,
+/// the words as they were said. A doer takes the parts it lacks.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Memory {
+    /// The last words of the talk it was asked for in: what its own words may point at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+    /// The task's whole talk, for a doer that holds nothing of the work this one goes on from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub talk: Option<String>,
+    /// What was said in the task since that work, for a doer that holds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
+}
+
+impl Memory {
+    pub fn is_empty(&self) -> bool {
+        *self == Memory::default()
+    }
 }
 
 /// A work's project as its system is told it: its title, and its folder's name in the home folder's `Projects`.
@@ -256,6 +284,12 @@ pub struct StartProject {
     /// How things are made in it, when the person chose (docs/plans/agent-first.md, §11): `desk` or `program`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub way: Option<String>,
+    /// What its other tasks made, the newest first, a line each (docs/plans/task-threads.md, section 4).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub made: Vec<String>,
+    /// The folder the task had of its own in `Agent`: the task became this project, and its files are in the project's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
 }
 
 /// The Workshop's bench as a builder reaches it: the MCP server's address and the key it sends as `Bearer`.
@@ -378,6 +412,15 @@ pub struct Question {
     /// check of 11.12, finding 24). False: a permission, as before.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub own: bool,
+    /// How long the system itself waits for the answer, in ms: the person can give it this long. After it the system
+    /// asks in a place of its own (Claude Code, in its terminal), goes on without them, or the hub keeps the question
+    /// (`TalkLayer::hold_unanswered`). None: it did not say (`systems::ASK_FOR`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait_ms: Option<u64>,
+    /// The step it asks to let through, whole and word for word: a yes given after the wait lets the work's next try of
+    /// this very step through, and no other (`TalkLayer::let_through`). None: such a yes is told in words only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
 }
 
 /// The person's answer to a question.
@@ -432,6 +475,32 @@ pub struct OpenIn {
     pub url: Option<String>,
 }
 
+/// A tool a run used, in the words of the steps' journal (crates/duowave-pc/src/works/events.rs, `tool_name`): read,
+/// edit, search, execute, fetch, think, other.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolUse {
+    pub tool: String,
+    /// Its own name where the agent works: `web_search`.
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// What it was used for when that is no file and no command: the words looked for, an address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+impl ToolUse {
+    /// The step in a line, as the steps of a folder's work are written: `execute npm test`.
+    pub fn line(&self) -> String {
+        match self.command.as_ref().or(self.path.as_ref()).or(self.title.as_ref()) {
+            Some(what) => format!("{} {what}", self.tool),
+            None => self.tool.clone(),
+        }
+    }
+}
+
 /// What a system tells by itself about one of its works.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
@@ -476,6 +545,16 @@ pub enum SystemEvent {
     /// It took in the person's words added on the way: every one said so far was read (an agent's turn read them as
     /// its next message; docs/plans/continuous-talk-b9-fixes.md, layer 3). The work's plan then places them.
     Read { work: String },
+    /// Its run used a tool, or was not let to: a step for those who read how the work went. It says nothing of how
+    /// the work stands. `line`: what the work is at now, when the tool has a name for people.
+    Used {
+        work: String,
+        used: ToolUse,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        refused: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line: Option<String>,
+    },
     /// Anything else, as it came: counted, never acted on.
     Unknown { work: Option<String>, raw: String },
 }
@@ -498,6 +577,7 @@ impl SystemEvent {
             | SystemEvent::Ended { .. }
             | SystemEvent::Settled { .. }
             | SystemEvent::Read { .. }
+            | SystemEvent::Used { .. }
             | SystemEvent::Unknown { .. } => false,
         }
     }
@@ -517,6 +597,7 @@ impl SystemEvent {
             SystemEvent::Tail { .. } => "tail",
             SystemEvent::Plan { .. } => "plan",
             SystemEvent::Read { .. } => "read",
+            SystemEvent::Used { .. } => "used",
             SystemEvent::Unknown { .. } => "unknown",
         }
     }
@@ -535,6 +616,7 @@ impl SystemEvent {
             | SystemEvent::Settled { work, .. }
             | SystemEvent::Tail { work, .. }
             | SystemEvent::Plan { work, .. }
+            | SystemEvent::Used { work, .. }
             | SystemEvent::Read { work } => Some(work),
             SystemEvent::Unknown { work, .. } => work.as_deref(),
         }
@@ -720,6 +802,8 @@ pub mod stand_in {
 
     pub struct StandIn {
         pub id: String,
+        /// Its name for people; none: `Stand-in <id>`.
+        pub title: Option<String>,
         pub can: Can,
         pub ready: bool,
         /// Away for a while: not present, as a box whose machine stopped.
@@ -738,12 +822,15 @@ pub mod stand_in {
         tasks: Mutex<Vec<String>>,
         /// The whole starts, in their order.
         starts: Mutex<Vec<Start>>,
+        /// How long it takes to answer a start.
+        answers_in: Mutex<std::time::Duration>,
     }
 
     impl StandIn {
         pub fn new(id: &str, can: Can) -> StandIn {
             StandIn {
                 id: id.into(),
+                title: None,
                 can,
                 ready: true,
                 away: std::sync::atomic::AtomicBool::new(false),
@@ -756,7 +843,13 @@ pub mod stand_in {
                 replies: Mutex::new(Vec::new()),
                 tasks: Mutex::new(Vec::new()),
                 starts: Mutex::new(Vec::new()),
+                answers_in: Mutex::new(std::time::Duration::ZERO),
             }
+        }
+
+        /// It answers a start only after this long.
+        pub fn start_after(&self, wait: std::time::Duration) {
+            *self.answers_in.lock().unwrap() = wait;
         }
 
         /// Everything it can.
@@ -835,7 +928,12 @@ pub mod stand_in {
             self.tell_all(SystemEvent::Limit { work: work.into(), until });
         }
 
-        /// The system asks the person about a work: a question of rights, dangerous or not. Its id.
+        /// The system asks the person about a work.
+        pub fn asks(&self, work: &str, question: Question) {
+            self.tell_all(SystemEvent::Asks { work: work.into(), question });
+        }
+
+        /// The same, a question of rights, dangerous or not. Its id.
         pub fn ask(&self, work: &str, text: &str, dangerous: bool) -> String {
             let id = format!("q-{}", self.next_id());
             let question = Question {
@@ -845,18 +943,57 @@ pub mod stand_in {
                 dangerous,
                 sheet: None,
                 own: false,
+                wait_ms: None,
+                step: None,
             };
-            self.tell_all(SystemEvent::Asks { work: work.into(), question });
+            self.asks(work, question);
+            id
+        }
+
+        /// The system asks to let a step through and waits this long for the answer: a gate with the hub's sheet. Its
+        /// id.
+        pub fn ask_step(&self, work: &str, step: &str, wait: std::time::Duration) -> String {
+            let id = format!("q-{}", self.next_id());
+            let question = Question {
+                id: id.clone(),
+                text: step.into(),
+                expects: Expects::YesNo,
+                dangerous: true,
+                sheet: Some(serde_json::json!({ "head": step, "code": step })),
+                own: false,
+                wait_ms: Some(wait.as_millis() as u64),
+                step: Some(step.into()),
+            };
+            self.asks(work, question);
             id
         }
 
         /// The system asks its own question about its task: a choice or words (an agent's `ask_choice`). Its id.
         pub fn ask_own(&self, work: &str, text: &str, expects: Expects) -> String {
             let id = format!("q-{}", self.next_id());
-            let question =
-                Question { id: id.clone(), text: text.into(), expects, dangerous: false, sheet: None, own: true };
-            self.tell_all(SystemEvent::Asks { work: work.into(), question });
+            let question = Question {
+                id: id.clone(),
+                text: text.into(),
+                expects,
+                dangerous: false,
+                sheet: None,
+                own: true,
+                wait_ms: None,
+                step: None,
+            };
+            self.asks(work, question);
             id
+        }
+
+        /// A question's sheet ended in the system, with the word of how (`talk/sheet.rs`, `Word`).
+        pub fn settled(&self, work: &str, ask: &str, word: &str) {
+            let (work, ask, word) = (work.to_string(), ask.to_string(), word.to_string());
+            self.tell_all(SystemEvent::Settled { work, ask, word, error: None });
+        }
+
+        /// What came of the step its last answered sheet let through, in the agent's words.
+        pub fn tail(&self, work: &str, text: &str) {
+            self.tell_all(SystemEvent::Tail { work: work.into(), text: text.into() });
         }
 
         /// The answers it got, by question.
@@ -872,6 +1009,11 @@ pub mod stand_in {
         /// The starts its works began with, every field, in their order.
         pub fn starts(&self) -> Vec<Start> {
             self.starts.lock().unwrap().clone()
+        }
+
+        /// How a work of it stands.
+        pub fn state_of(&self, work: &str) -> Option<SystemState> {
+            self.works.lock().unwrap().get(work).map(|(seen, _)| seen.state)
         }
 
         /// What was told to a work.
@@ -895,7 +1037,7 @@ pub mod stand_in {
         fn about(&self) -> About {
             About {
                 id: self.id.clone(),
-                title: format!("Stand-in {}", self.id),
+                title: self.title.clone().unwrap_or_else(|| format!("Stand-in {}", self.id)),
                 names: vec![self.id.clone()],
                 to: self.to.clone(),
                 plug: "stand-in".into(),
@@ -931,6 +1073,10 @@ pub mod stand_in {
         async fn start(&self, start: Start) -> Result<Seen, Refusal> {
             if !self.can.start {
                 return Err(Refusal::cannot("start"));
+            }
+            let wait = *self.answers_in.lock().unwrap();
+            if !wait.is_zero() {
+                tokio::time::sleep(wait).await;
             }
             let id = self.next_id();
             self.tasks.lock().unwrap().push(start.task.clone());

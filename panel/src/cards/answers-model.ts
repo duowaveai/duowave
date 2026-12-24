@@ -39,6 +39,17 @@ export function answersOf(card: unknown): AnswersView {
 /** Whether there is anything to answer with. */
 export const answerable = (answers: AnswersView): boolean => answers.buttons.length > 0 || (answers.choice?.options.length ?? 0) > 0 || !!answers.input;
 
+/**
+ * What a question's card asks to allow, a line each: the command an agent wants to run, the sum of a purchase. Whoever
+ * allows in place shows what (the hand check of 23.12: «Разрешить» stood under «хочет выполнить команду» with no
+ * command): the pill, the desk's «Ждёт вашего «да»».
+ */
+export function cardRows(card: ClientCardView['card']): string[] {
+    const rows = Array.isArray(card.rows) ? (card.rows as Array<{ text?: unknown; value?: unknown }>) : [];
+    const words = (each: unknown) => (typeof each === 'string' ? each.trim() : '');
+    return rows.map((row) => [words(row?.text), words(row?.value)].filter(Boolean).join(' · ')).filter(Boolean);
+}
+
 /** The answer a button gives (`with.answer`): `yes`, `fit`, `no`, `later`… */
 export const answerOf = (button: CardButton): string | undefined => {
     const given = isObject(button.with) ? button.with.answer : undefined;

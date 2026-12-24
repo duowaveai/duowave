@@ -29,8 +29,6 @@ const words: PartialTranslation<typeof ru> = {
     connecting: 'Đang kết nối',
     connect: 'Kết nối',
 
-    aboutProgramMac: 'Một chương trình trên máy Mac này',
-    aboutServerInternet: 'Một máy chủ trên internet',
     aboutServerAddress: 'Một máy chủ tại một địa chỉ',
     aboutBuiltIn: 'Chạy bên trong DuoWave',
     haAddress: 'Địa chỉ Home Assistant',
@@ -42,7 +40,6 @@ const words: PartialTranslation<typeof ru> = {
     modelNoteField: 'Gợi ý cho mô hình: máy chủ này có gì trong ngôi nhà',
     secretsNote: 'Khóa API được lưu mã hóa. Bạn tự bật các công cụ thay đổi dữ liệu.',
     ownKey: 'Khóa của bạn',
-    ownKeyClose: 'Không dùng khóa của bạn',
     ownKeyOnly: 'Dịch vụ này chỉ cho các ứng dụng đã đăng ký.',
     ownKeyAbout: 'Tạo một ứng dụng trong tài khoản của bạn ở dịch vụ và dán thông tin của nó vào đây.',
     ownKeyWhere: 'Tạo ứng dụng ở đâu',

@@ -266,6 +266,7 @@ impl PlacementService {
                         | "talk.dropped"
                         | "desk.card"
                         | "works.run"
+                        | "work.path"
                         | "home.devices.changed"
                         | "router.deal"
                 );

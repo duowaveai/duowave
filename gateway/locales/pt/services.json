@@ -1,5 +1,8 @@
 {
   "apps_host_api": "Host API dos apps — só deste computador",
+  "app_is_not_personal": "Só um app em que cada pessoa tem o que é seu fica sabendo quem mora na casa: personal no manifesto dele.",
+  "private_needs_home_voice": "Só a voz da casa lê em voz alta o que é privado, e ela não está pronta agora.",
+  "private_not_aloud": "A resposta é privada e só pode ser ouvida, e as respostas em voz alta estão desligadas agora.",
   "no_such_app": "não há esse app: o token está errado",
   "value_is_json": "o valor é JSON",
   "task_title_started": "tarefa “{title}” iniciada",
@@ -1041,5 +1044,6 @@
   "linux_firewall_none": "Nenhum firewall bloqueia este computador, não há nada para abrir.",
   "linux_firewall_declined": "A janela de senha foi fechada. O firewall não foi alterado.",
   "linux_firewall_failed": "O firewall não aceitou a regra: {said}",
-  "linux_firewall_no_pkexec": "A janela de senha (pkexec) não abriu: {error}"
+  "linux_firewall_no_pkexec": "A janela de senha (pkexec) não abriu: {error}",
+  "window_not_again": "Não dá para atualizar esta janela: a ferramenta dela está desligada, é paga ou altera dados."
 }

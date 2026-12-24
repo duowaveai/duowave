@@ -73,6 +73,11 @@ export default defineConfig({
     build: {
         outDir: 'dist',
         target: 'es2022',
-        rollupOptions: { input: { main: resolve(here, 'index.html'), frame: resolve(here, 'frame.html') } },
+        rollupOptions: {
+            input: { main: resolve(here, 'index.html'), frame: resolve(here, 'frame.html') },
+            // pdf.js's worker (results/pdf.tsx) is a file of its own; as `.js` everyone who serves the panel, the
+            // phone's app too, knows that it is a script.
+            output: { assetFileNames: (file) => (file.names[0]?.endsWith('.mjs') ? 'assets/[name]-[hash].js' : 'assets/[name]-[hash][extname]') },
+        },
     },
 });

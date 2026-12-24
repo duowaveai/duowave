@@ -1562,6 +1562,9 @@ impl Workshop {
         // Its settings before it first starts: the plain ones among the settings, a key into the gateway's safe.
         self.host.keep_settings(id, &settings, actor.clone())?;
         self.host.note_installed(id, registry::SOURCE_LOCAL, actor.clone())?;
+        if installed.is_none() {
+            self.host.note_installer(id, actor.as_ref());
+        }
         if let Some(history) = self.history() {
             history.note_install(
                 id,

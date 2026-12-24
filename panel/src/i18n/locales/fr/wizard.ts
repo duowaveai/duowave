@@ -1,4 +1,5 @@
 // French: a draft by scripts/i18n/draft-panel.mjs from en/wizard.ts (a person who checked it writes «// checked» here).
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/wizard';
 
@@ -8,7 +9,6 @@ const fr: PartialTranslation<typeof ru> = {
     lead: 'J’installe tout ce qu’il faut et je vous dis quand vous pouvez l’appeler.',
     what: 'Ce qui sera installé',
     rights: 'Autoriser tout de suite',
-    rightsNote: '« Tout installer », c’est aussi votre « oui » à tout cela : on ne vous redemandera pas plus tard.',
     cancel: 'Pas maintenant',
     start: 'Tout installer',
     close: 'Fermer',
@@ -18,38 +18,17 @@ const fr: PartialTranslation<typeof ru> = {
     later: 'Reprenez depuis la carte de l’application — l’assistant montre où il s’est arrêté.',
     resume: 'Reprendre l’installation',
 
-    itemVoice: 'La voix du personnage — sur l’ordinateur',
-    itemVoiceSize: (mb: number) => `environ ${mb} Mo à télécharger`,
     sizeMb: (mb: number) => `${mb} Mo`,
 
-    stepPackage: (name: string) => `Installation de ${name}`,
     stepCharacter: (name: string) => `${name} répondra à la maison`,
     stepVoice: 'La voix sur l’ordinateur',
     stepApp: (name: string) => `${name} démarre`,
 
-    donePackage: 'installé',
-    donePackageRightsLater: 'installé. L’application demande ses autorisations au premier lancement, vous répondrez à la maison',
-    doneCharacter: 'répond maintenant',
-    doneVoice: (voice: string | null) => (voice ? `prêt : ${voice}` : 'prêt'),
-    doneApp: 'en marche',
-    runningVoice: 'installation sur l’ordinateur — cela peut prendre quelques minutes',
-    runningApp: 'démarrage',
-    laterVoice: 'encore en installation sur l’ordinateur. La voix de l’enceinte répond en attendant, la sienne arrivera toute seule',
-    waitingVoiceAway: 'l’ordinateur est hors ligne — la voix s’installera à son retour',
-    skipVoiceNoComputer: 'pas d’ordinateur avec une voix à la maison — une voix de secours parle',
-    failedApp: 'n’a pas démarré',
-    failedTimeout: 'trop attendu — réessayez',
 
     sayWord: (word: string) => `Dites : « ${word}, comment ça va ? »`,
     sayPhrase: (word: string, phrase: string) => `Dites : « ${word}, ${phrase} »`,
     vpnPhrase: 'allume le VPN',
-    useAirplay: (station: string) => `Choisissez « ${station} » dans AirPlay sur un iPhone ou un Mac — l’enceinte se met à jouer.`,
-    useAirplayAny: 'Choisissez l’enceinte dans AirPlay sur un iPhone ou un Mac — elle se met à jouer.',
-    sayAlice: (name: string) => `Dites : « Comment ça va ? » et ${name} répond`,
     readyApp: (name: string) => `C’est fait : ${name} est en marche`,
-    readyLater: 'Presque fini : la voix arrivera dès que l’ordinateur sera de retour.',
-    busyTitle: (name: string) => `Installation de ${name}`,
-    pill: (name: string, done: number, total: number) => `Installation de ${name} · ${done} sur ${total}`,
     settling: (name: string) => `${name} finit de s’installer`,
     settlingModel: (name: string, percent: number) => `${name} finit de s’installer · modèle ${percent} %`,
     settlingVoice: (name: string, percent: number) => `${name} finit de s’installer · voix ${percent} %`,
@@ -76,8 +55,10 @@ const fr: PartialTranslation<typeof ru> = {
     blockedAny: 'le flux ne répond pas',
     blockedDrop: 'Ne pas installer',
     blockedKeep: 'Attendre',
+    pillGoing: (name: string, percent: number) => `Installation de ${name}, ${percent} %`,
+    pillMany: (count: number, percent: number) => `Installation de ${count} ${plural(count, { one: 'application', other: 'applications' })}, ${percent} %`,
+    pillStopped: (how: string, name: string) => `${how} : ${name}`,
     pillDone: (name: string) => `C’est fait : ${name}`,
-    itemVoiceOn: (name: string, computer: string) => `Voix de « ${name} » — sur l’ordinateur « ${computer} »`,
     engineSection: 'Modèle de voix',
     engineOnReady: (engine: string) => `La voix sur ${engine} — déjà installée`,
     engineOther: 'En choisir une autre',
@@ -89,25 +70,13 @@ const fr: PartialTranslation<typeof ru> = {
     diskSome: (names: string[], free: string, fit: string, size: string | null) =>
         `${free} Go libres sur l’ordinateur : ${names.join(' et ')} ne ${names.length > 1 ? 'tiendront' : 'tiendra'} pas. ${fit} ${size ? `tient — ${size} Go` : 'est déjà installé'}.`,
     diskNone: (free: string, smallest: string, need: string, more: string) =>
-        `${free} Go libres sur l’ordinateur — aucun modèle ne tient. Le plus petit, ${smallest}, demande ${need} Go : libérez encore ${more} Go. Une voix de secours parle en attendant.`,
-    voiceNoRoom: (fallback: string | null) => (fallback ? `peu de place sur l’ordinateur — la voix de secours « ${fallback} » parle` : 'peu de place sur l’ordinateur, la voix de l’enceinte parle'),
+        `L’ordinateur a ${free} Go libres. Le plus petit modèle, ${smallest}, demande ${need} Go. Libérez encore ${more} Go.`,
     ramShort: (need: string, free: string) => `RAM juste juste : la voix demande environ ${need} Go, ${free} Go libres — cela peut ramer.`,
     turboAway: (computer: string) => `L’ordinateur « ${computer} » est hors ligne — la voix s’installera à son réveil. Le choix est gardé.`,
     stepModel: (engine: string, computer: string) => `Modèle ${engine} sur « ${computer} »`,
-    modelProgress: (percent: number, done: string, total: string) => `${percent} % · ${done} sur ${total} Go`,
-    modelPercent: (percent: number) => `${percent} %`,
     stepVoiceOn: (name: string, computer: string) => `Voix de « ${name} » sur « ${computer} »`,
-    meanwhile: (fallback: string | null) => (fallback ? `la voix de secours « ${fallback} » répond en attendant — la sienne s’activera toute seule` : 'la voix de l’enceinte répond en attendant, et la sienne s’activera toute seule'),
-    voiceOnDone: 'activée',
-    voiceSwitchFailed: (problem: string) => `l’enceinte n’est pas passée sur la voix de l’ordinateur : ${problem}`,
-    voiceNotOffered: 'l’ordinateur ne donne pas de voix à l’enceinte — activez « Voix » dans « Cet ordinateur » → « Donne », et elle s’installera toute seule',
-    voiceSwitching: 'bascule de l’enceinte sur la voix de l’ordinateur',
-    voiceNotSwitched: 'l’enceinte ne parle pas encore avec la voix de l’ordinateur — « Paramètres » → « Voix » → « Quelle voix répond »',
-    pillDetail: (name: string, detail: string) => `Installation de ${name} · ${detail}`,
-    pillModel: (percent: number) => `modèle ${percent} %`,
     doneTitle: 'Terminé',
     alice: 'Enceinte',
-    callAsBefore: (words: string[]) => `Le personnage n’a pas de mot qui lui est propre — appelez-le comme avant : ${words.map((word) => `« ${word} »`).join(' ou ')}.`,
 };
 
 export default fr;

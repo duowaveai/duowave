@@ -11,6 +11,7 @@ use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
 
 use super::capabilities::{CapabilityName, Intent};
+use crate::core::private::Private;
 use crate::ear::{Command, DeviceState};
 
 /// Speech that comes phrase by phrase (a tale the model tells, a game's move); it may fail on the way.
@@ -39,6 +40,9 @@ pub struct ExecutionContext {
     pub speaker: Option<crate::core::identity::Principal>,
     /// The language of the phrase (`locale::of_phrase`): the replies are said in it, a reminder fires in it.
     pub language: String,
+    /// The answer will be heard, not read (a phrase typed in the chat, a panel without a voice): an app with private
+    /// words has nobody to say them to otherwise.
+    pub aloud: bool,
 }
 
 impl ExecutionContext {
@@ -54,6 +58,7 @@ impl ExecutionContext {
             cancel: CancellationToken::new(),
             speaker: None,
             language: crate::locale::of_phrase(None, None, ""),
+            aloud: true,
         }
     }
 }
@@ -98,6 +103,9 @@ pub struct Outcome {
     /// and their doors»): the weather, a station's timer, the alarms. Whoever carries out the outcome hands it on
     /// with [`show_card`]; a model's own `show_card` takes its place.
     pub card: Option<Value>,
+    /// `speech` is only said, kept nowhere (an app's `private`): the talk's history, the journals and the model get
+    /// the line it carries. Such an answer has no `data`: the model never puts it into words.
+    pub private: Option<Private>,
 }
 
 /// Where a skill's card goes: the chat sets it (talk/chat.rs) and keeps the card for the line under the answer of the
@@ -137,8 +145,14 @@ impl Outcome {
     /// door: a lookup's data is the model's to put into words; a skill's speech without data is its act's own line, in
     /// the phrase's language, said as it is (`ToolOutcome::told`), the model reading what was done (`done`) or that
     /// line. Headlines are other people's text: after them the model is offered nothing that acts.
+    ///
+    /// Private speech stays out of a model's turn, which keeps all it says and may think in a cloud: the model gets the
+    /// line that stands for it.
     pub fn into_tool(self, capability: CapabilityName) -> crate::dialog::ToolOutcome {
         use crate::dialog::ToolOutcome;
+        if let Some(private) = self.private {
+            return ToolOutcome::from(private.instead);
+        }
         let speech = self.speech.filter(|speech| !speech.trim().is_empty());
         let outcome = match (self.data, speech) {
             (Some(data), _) => ToolOutcome::from(data),
@@ -167,8 +181,12 @@ impl Outcome {
 
 impl std::fmt::Debug for Outcome {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let speech = match &self.private {
+            Some(private) => self.speech.as_ref().map(|_| &private.instead),
+            None => self.speech.as_ref(),
+        };
         f.debug_struct("Outcome")
-            .field("speech", &self.speech)
+            .field("speech", &speech)
             .field("phrases", &self.phrases.as_ref().map(|_| "…"))
             .field("commands", &self.commands.iter().map(Command::name).collect::<Vec<_>>())
             .field("listen", &self.listen)
@@ -178,6 +196,7 @@ impl std::fmt::Debug for Outcome {
             .field("done", &self.done)
             .field("card", &self.card)
             .field("on_spoken", &self.on_spoken.as_ref().map(|_| "…"))
+            .field("private", &self.private)
             .finish()
     }
 }
@@ -242,5 +261,20 @@ mod tests {
         assert!(news.tainted && news.told.is_none());
         let quiet = Outcome::default().into_tool(CapabilityName::Timers);
         assert_eq!((quiet.content.as_str(), quiet.told), ("done", None));
+    }
+
+    /// Private speech is only said: a model's turn gets the line that stands for it, whatever else the outcome has,
+    /// and a debug print shows no word of it.
+    #[test]
+    fn private_speech_reaches_no_model_and_no_debug_print() {
+        let read = || Outcome {
+            private: Some(Private { instead: "Ответ личный.".into(), home: false }),
+            done: Some("Read: ключ под ковриком".into()),
+            ..Outcome::speech("Анна пишет: ключ под ковриком.")
+        };
+        let tool = read().into_tool(CapabilityName::Plugins);
+        assert_eq!((tool.content.as_str(), tool.told), ("Ответ личный.", None));
+        let shown = format!("{:?}", Outcome { done: None, ..read() });
+        assert!(shown.contains("Ответ личный.") && !shown.contains("ковриком"), "{shown}");
     }
 }

@@ -4,8 +4,6 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/kit';
 
 const things = (n: number) => `${n === 1 ? 'Una' : n} ${plural(n, { one: 'tarea', many: 'tareas', other: 'tareas' })}`;
-const waits = (n: number) => (n === 1 ? 'te espera' : 'te esperan');
-const runs = (n: number) => (n === 1 ? 'en curso' : 'en curso');
 
 const words: PartialTranslation<typeof ru> = {
     faceLabel: (name: string, waiting: number, running: number) => {
@@ -16,8 +14,6 @@ const words: PartialTranslation<typeof ru> = {
     },
     waitingWord: (n: number) => (n === 1 ? 'te espera' : 'te esperan'),
     runningWords: (n: number) => `${n} en curso`,
-    stepGo: (step: string) => `En curso: ${step} Ver en el chat`,
-    waitingGo: (n: number) => `${things(n)} ${waits(n)}. Ver en el chat`,
     backTo: (label: string) => `Atrás: ${label}`,
     close: 'Cerrar',
     more: 'Más',

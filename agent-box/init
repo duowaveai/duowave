@@ -15,17 +15,38 @@
 # TCP over an internal network with no way out: DuoWave (DUOWAVE_HUB, `gateway`) takes the door on 7791 (7781 is its
 # link's port on Linux) and the proxy on 3128, and this container opens 8642 and 1024 on its own addresses. The
 # container stays up; its agent runs only while DuoWave says so (`start`, `stop` in agent-box/control).
+#
+# And it runs as a container in a machine another system keeps, with no network at all (DUOWAVE_MACHINE=line, the image's
+# `line` stage; WSL container on Windows, docs/plans/own-agent/agent-on-windows-linux.md): the folders come from outside
+# as in a container, the agent starts at once and `stop` ends everything as in a machine, and the line's four ports go
+# over one pipe, the input and output of /duowave/line (crates/duowave-line), which DuoWave starts here.
+#
+# Held (`duowave.hold=1` on the kernel's line, DUOWAVE_HOLD=1): the folders are there and the control word answers, but
+# the agent does not start until `go`. A home moves between two machines so (`home-out`, `home-in`).
 set -u
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 container=0
-[ "${DUOWAVE_MACHINE:-}" = container ] && container=1
+line=0
+case "${DUOWAVE_MACHINE:-}" in
+    container) container=1 ;;
+    line) line=1 ;;
+esac
+# How the machine goes off: `power` (Virtualization.framework), or `reboot`, which libkrun takes as off.
+off=power
+hold="${DUOWAVE_HOLD:-0}"
 
 if [ "$container" = 1 ]; then
     hub="${DUOWAVE_HUB:-gateway}"
     # Who owns the shared files: the gateway's user (Dockerfile.prod), unless the compose file says another.
     export HERMES_UID="${HERMES_UID:-1000}" HERMES_GID="${HERMES_GID:-1000}"
     # What a container made again finds of the last run goes: its agent waits for DuoWave's word again.
+    mkdir -p /run/duowave
+    rm -f /run/duowave/*
+    echo $$ > /run/duowave/init.pid
+elif [ "$line" = 1 ]; then
+    # The person's folders keep Linux's owners and modes on a Windows disk; what Windows itself made there is open to all.
+    export HERMES_UID="${HERMES_UID:-1000}" HERMES_GID="${HERMES_GID:-1000}"
     mkdir -p /run/duowave
     rm -f /run/duowave/*
     echo $$ > /run/duowave/init.pid
@@ -52,6 +73,8 @@ else
         case "$word" in
             duowave.uid=*) export HERMES_UID="${word#*=}" ;;
             duowave.gid=*) export HERMES_GID="${word#*=}" ;;
+            duowave.off=*) off="${word#*=}" ;;
+            duowave.hold=*) hold="${word#*=}" ;;
         esac
     done
 fi
@@ -76,6 +99,8 @@ mkdir -p /duowave/policy /etc/duowave
 if [ "$container" = 1 ]; then
     # Docker mounts the folder read-only. DuoWave writes it just before its `start`: it is copied at each start below.
     [ -d /duowave/policy ] || echo "[duowave] no policy folder" >&2
+elif [ "$line" = 1 ]; then
+    copy_policy
 elif mount -t virtiofs -o ro duowave-policy /duowave/policy; then
     copy_policy
     umount /duowave/policy
@@ -85,7 +110,7 @@ fi
 
 # The folders DuoWave shares: Hermes's own home, and the two folders of the Mac inside it. Docker mounts them in a
 # container.
-if [ "$container" = 0 ]; then
+if [ "$container" = 0 ] && [ "$line" = 0 ]; then
     mount -t virtiofs hermes-home /opt/data || echo "[duowave] no hermes-home share" >&2
     mkdir -p /opt/data/DuoWave/Agent /opt/data/DuoWave/Projects
     mount -t virtiofs agent-folder /opt/data/DuoWave/Agent || echo "[duowave] no agent-folder share" >&2
@@ -110,6 +135,14 @@ if [ "$container" = 1 ]; then
     done
     # The control word: the agent in this container reaches the port too, so agent-box/control hears only DuoWave.
     relay socat TCP4-LISTEN:1024,fork,reuseaddr EXEC:/duowave/control
+elif [ "$line" = 1 ]; then
+    # DuoWave starts /duowave/line itself, with its own pipes. The agent looks for DuoWave's tools once, at its start: it
+    # waits for the line, not longer than a minute.
+    for _ in $(seq 1 120); do
+        [ -e /run/duowave/line ] && break
+        sleep 0.5
+    done
+    [ -e /run/duowave/line ] || echo "[duowave] no line to DuoWave yet" >&2
 else
     relay socat TCP-LISTEN:7781,bind=127.0.0.1,fork,reuseaddr VSOCK-CONNECT:2:7781
     relay socat TCP-LISTEN:3128,bind=127.0.0.1,fork,reuseaddr VSOCK-CONNECT:2:3128
@@ -181,16 +214,28 @@ if [ "$container" = 1 ]; then
     exit 0
 fi
 
+# Held: the mark stands until `go` (agent-box/control), which `hold` puts back.
+held=/run/duowave/held
+mkdir -p /run/duowave
+if [ "$hold" = 1 ]; then touch "$held"; else rm -f "$held"; fi
 trap 'stopping=1; end_hermes' TERM
 trap 'end_hermes' USR1
 while [ "$stopping" = 0 ]; do
+    if [ -e "$held" ]; then
+        # A signal's trap ends the wait at once.
+        sleep 1 &
+        wait $!
+        continue
+    fi
     # Not PID 1, the image's entrypoint runs its own bootstrap (stage2-hook) and then Hermes as its user.
     setsid "$@" &
     hermes=$!
+    echo "$hermes" > /run/duowave/agent.pid
     # A signal's trap ends `wait` early: it goes on until this Hermes has ended, unless the machine is stopping.
     while [ "$stopping" = 0 ] && kill -0 "$hermes" 2>/dev/null; do
         wait "$hermes"
     done
+    [ "$stopping" = 0 ] && rm -f /run/duowave/agent.pid
     [ "$stopping" = 0 ] && sleep 2
 done
 
@@ -201,5 +246,6 @@ for _ in $(seq 1 20); do
 done
 kill -KILL -1 2>/dev/null
 sync
-echo o > /proc/sysrq-trigger
+[ "$line" = 1 ] && exit 0
+if [ "$off" = reboot ]; then echo b > /proc/sysrq-trigger; else echo o > /proc/sysrq-trigger; fi
 sleep 5

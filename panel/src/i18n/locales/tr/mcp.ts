@@ -29,8 +29,6 @@ const tr: PartialTranslation<typeof ru> = {
     connecting: 'Bağlanıyor',
     connect: 'Bağlan',
 
-    aboutProgramMac: 'Bu Mac üzerindeki bir program',
-    aboutServerInternet: 'İnternetteki bir sunucu',
     aboutServerAddress: 'Bir adresteki sunucu',
     aboutBuiltIn: 'DuoWave’nin içinde çalışır',
     haAddress: 'Home Assistant adresi',
@@ -42,7 +40,6 @@ const tr: PartialTranslation<typeof ru> = {
     modelNoteField: 'Modele ipucu: bu sunucu evde neden var',
     secretsNote: 'Anahtarlar şifreli saklanır. Veri değiştiren araçları siz açarsınız.',
     ownKey: 'Kendi anahtarınız',
-    ownKeyClose: 'Kendi anahtarı olmadan',
     ownKeyOnly: 'Bu hizmet yalnızca kayıtlı uygulamaları içeri alır.',
     ownKeyAbout: 'Hizmetteki hesabınızda bir uygulama oluşturun ve bilgilerini buraya yapıştırın.',
     ownKeyWhere: 'Uygulama nerede oluşturulur',

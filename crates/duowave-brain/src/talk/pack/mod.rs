@@ -1497,6 +1497,13 @@ pub fn failed_words(pack: &Pack, spoken: Option<&str>) -> String {
     spoken.map(str::to_string).unwrap_or_else(|| pack.failed.to_string())
 }
 
+/// The chat's line of an answer that broke off, where the voice sends for the details: the failure's own words when it
+/// has them, else what went wrong.
+pub fn failed_line(pack: &Pack, spoken: Option<&str>, why: &str) -> String {
+    let said = || fill(pack.work.say.failed, &[("why", &super::work_tools::clause(why))]);
+    spoken.map(str::to_string).unwrap_or_else(said)
+}
+
 /// A template with its slots filled: `{name}` → its value; a slot without a value stays as it is. The one composer of
 /// lines (layer 5 of docs/plans/continuous-talk-b9-fixes.md): a value is a piece of the template's sentence, so where
 /// the sentence goes on right after it, the piece's own end goes (`piece`).
@@ -1522,11 +1529,37 @@ pub fn fill(template: &str, values: &[(&str, &str)]) -> String {
     text
 }
 
+/// What stands at `{name}` in a line this template was filled into: `fill` the other way round, for a record that keeps
+/// its line alone. None: the line is not of this template, or nothing stands there.
+pub fn unfill(template: &str, line: &str, name: &str) -> Option<String> {
+    // With nothing in the last slot the space before it is gone from the line.
+    let line = format!("{} ", line.trim_end());
+    let mut parts = template.split('{');
+    let mut rest = line.strip_prefix(parts.next()?)?;
+    let mut found = "";
+    for part in parts {
+        // A slot, and the template's words from it to the next one.
+        let (slot, after) = part.split_once('}')?;
+        let at = if after.is_empty() { rest.len() } else { rest.find(after)? };
+        if slot == name {
+            found = rest[..at].trim();
+        }
+        rest = &rest[at + after.len()..];
+    }
+    Some(found).filter(|found| !found.is_empty()).map(str::to_string)
+}
+
 /// The marks that end a sentence with a full stop, in the packs' scripts.
 const FULL_STOPS: &[char] = &['.', '。', '．', '।', '۔', '።'];
 /// The marks a question or an exclamation ends with: such a piece keeps its own, and the line's full stop after it
 /// goes.
 const ASKS: &[char] = &['?', '!', '？', '！', '؟', '…'];
+/// Whether a sentence ends at this mark, with a space or nothing after it (`next`). The wide marks need no space.
+pub fn ends_sentence(mark: char, next: Option<char>) -> bool {
+    let ends = FULL_STOPS.contains(&mark) || ASKS.contains(&mark);
+    ends && (matches!(mark, '。' | '．' | '？' | '！') || next.is_none_or(char::is_whitespace))
+}
+
 /// The marks that open something: a slot before one of them is not followed by the line's own mark.
 const OPENS: &[char] = &['(', '[', '«', '“', '„', '‘', '「', '『', '{'];
 
@@ -1598,6 +1631,21 @@ mod tests {
         assert_eq!(fill("已完成：{title}。", &[("title", "购物清单。")]), "已完成：购物清单。");
         assert_eq!(fill("{a} and {a}.", &[("a", "x.")]), "x and x.");
         assert_eq!(fill("{left}", &[]), "{left}");
+    }
+
+    /// What a slot held is read back from the line, whatever goes on after it; a line of another template has none.
+    #[test]
+    fn a_line_tells_what_its_slot_was_filled_with() {
+        let failed = "{title}: не получилось — {why}. Подробности в чате.";
+        let line = fill(failed, &[("title", "Отели: где жить?"), ("why", "нет связи. Совсем")]);
+        assert_eq!(unfill(failed, &line, "title").as_deref(), Some("Отели: где жить?"));
+        assert_eq!(unfill(failed, &line, "why").as_deref(), Some("нет связи. Совсем"));
+        assert_eq!(unfill(failed, "Отели: готово.", "why"), None);
+        let unfinished = "{title}: не доделано — {why}. {summary}";
+        let line = "Отели: не доделано — кончилось время.";
+        assert_eq!(unfill(unfinished, line, "why").as_deref(), Some("кончилось время"), "nothing in the last slot");
+        assert_eq!(unfill(unfinished, line, "summary"), None);
+        assert_eq!(unfill("{title}: готово.", "Отели: готово. Рассказать?", "title").as_deref(), Some("Отели"));
     }
 
     /// The pack's head word is not put before a part that begins with it, in any language.
@@ -1809,7 +1857,8 @@ mod tests {
         }
     }
 
-    /// A failure with its own words is said by them, any other by «подробности в пульте» (hand check 01.12).
+    /// A failure with its own words is said by them, any other by «подробности в чате» (hand check 01.12), and the chat
+    /// has them: what went wrong stands there.
     #[test]
     fn a_failure_with_its_words_is_said_by_them() {
         let pack = of(Lang::Ru);
@@ -1819,8 +1868,10 @@ mod tests {
         });
         let said = failed_words(pack, spoken_of(&spoken).as_deref());
         assert_eq!(said, "Модель на этом компьютере не отвечает, а запасной модели нет.");
+        assert_eq!(failed_line(pack, Some(&said), "no model"), said);
         let plain = anyhow::anyhow!("connection refused");
         assert_eq!(failed_words(pack, spoken_of(&plain).as_deref()), pack.failed);
+        assert_eq!(failed_line(pack, None, "connection refused"), "Не получилось: connection refused.");
     }
 
     /// The built-in packs pass the check a pack from the server passes: their examples, their forms.

@@ -20,6 +20,8 @@ const words: PartialTranslation<typeof ru> = {
     retry: 'Yeniden deneyin',
     empty: 'Bütün konuşma burada olacak: Hoparlöre ya da bilgisayara söyledikleriniz, buraya yazdıklarınız ve cevaplar. İşler buraya kart olarak gelir.',
     emptyTry: 'Örneğin söyleyin ya da yazın:',
+    /** Under the words of a private answer an app gave (chat/private.ts). */
+    onlyNow: 'Özel: bu sayfa açık olduğu sürece görünür. Sohbette yalnızca bir satır kalır.',
     notKept: 'Hafıza duraklatıldı: konuşmanın sözleri şu an saklanmıyor, yalnızca iş kartları kalıyor.',
     older: 'Daha eskisini göster',
     today: 'Bugün',
@@ -35,8 +37,8 @@ const words: PartialTranslation<typeof ru> = {
 
     lineLabel: 'Genel sohbete yazın',
     lineProjectLabel: (title: string) => `«${title}» projesine yazın`,
-    placeholder: 'Yazın ya da söyleyin…',
-    projectPlaceholder: 'Projeye yazın ya da söyleyin…',
+    placeholder: (name: string) => `${name}’ye yazın ya da söyleyin`,
+    projectPlaceholder: (title: string) => `“${title}” için mesaj`,
     message: 'Mesaj',
     projectMessage: (title: string) => `«${title}» projesine mesaj`,
     attach: 'Dosya ekleyin',
@@ -90,8 +92,6 @@ const words: PartialTranslation<typeof ru> = {
     stateStopped: 'durduruldu',
     statePaused: 'beklemede',
     stateUnfinished: 'bitirilmedi',
-    ranMinutes: (minutes: number) => (minutes < 1 ? 'bir dakikadan az' : `${minutes} dk`),
-    ranHours: (hours: number, minutes: number) => (minutes > 0 ? `${hours} sa ${minutes} dk` : `${hours} sa`),
     progressLabel: (title: string) => `«${title}» nasıl gidiyor`,
     foldedWorking: 'devredildi',
     foldedAsked: 'size soru',

@@ -148,7 +148,7 @@ async fn ready_is_said_where_it_was_asked_and_yes_puts_it_on_the_desk() {
     // A thing begun at the kitchen's station (the agent begins it since docs/plans/agent-first.md); the Workshop
     // finishes, the gateway checks it.
     let said = start(&app, "часы с секундами", "Часы с секундами");
-    assert_eq!(said, "Делаю: часы с секундами. Около минуты. Можно добавлять детали по ходу. Что-то ещё добавить?");
+    assert_eq!(said, "Делаю: Часы с секундами. Около минуты. Можно добавлять детали по ходу. Что-то ещё добавить?");
     let ready = heard(&station, 1).await;
     assert_eq!(ready, "Часы с секундами: готово. На стол или примерить?", "the gateway's line, not the agent's words");
     let work = app.talk.works().all(Some("kitchen"), None).remove(0);

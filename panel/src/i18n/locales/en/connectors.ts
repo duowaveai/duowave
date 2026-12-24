@@ -26,6 +26,8 @@ const en: Translation<typeof ru> = {
     tgToken: 'Bot key',
     tgTokenHintBefore: 'It is issued by',
     tgTokenHintAfter: 'in Telegram with the /newbot command.',
+    ownAccount: 'With your own account',
+    tgTwoWays: 'The bot writes in its own name and brings notifications, the app opens your own chats. You can have both.',
     tgTargetLabel: 'Chat',
     tgTargetPlaceholder: 'Chat number',
     lkAbout: 'Calls to the speaker from a browser and the app, at home and away. It needs your own LiveKit server, described in deploy/livekit.',

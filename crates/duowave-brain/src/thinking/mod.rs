@@ -326,16 +326,14 @@ impl OurThinking {
             timezone: crate::dialog::llm::limits::zone_at(
                 self.inner.deps.parts.skills.device_context(&device).timezone,
             ),
-            // In a project's chat: what its desk shows (docs/plans/widgets-apps.md, stage 2), as turn.rs says it.
-            desk: turn.origin.thread.as_deref().and_then(|thread| {
+            // What stands in front of the person, as turn.rs says it.
+            desk: {
                 let titles = self.inner.deps.titles.as_deref().map(|titles| titles as &dyn Fn(&str) -> Option<String>);
-                let talk = &self.inner.deps.parts.talk;
-                let desk = talk.chat().and_then(|chat| chat.desk_note(thread, titles));
-                turn::joined([desk, talk.timers_here(thread)])
-            }),
+                self.inner.deps.parts.talk.in_front(&turn.origin, titles)
+            },
             ..crate::dialog::DialogContext::default()
         };
-        let key = agent::history_key(&turn::history_key(phrase, &principal), &agent, &settings);
+        let key = agent::history_key(parts.talk.key_of(&turn, &principal), &agent, &settings);
         let (tools, run, card_words) = match made.toolbox {
             Some(toolbox) => (toolbox.tools.clone(), toolbox.run.clone(), toolbox.instructions.clone()),
             None => (
@@ -366,7 +364,8 @@ impl OurThinking {
             inner.deps.characters.as_ref(),
             &inner.talks,
         );
-        let key = agent::history_key(&turn::history_key(phrase, &principal), &agent, &settings);
+        let key = inner.deps.parts.talk.key_of(&turn_of(phrase), &principal);
+        let key = agent::history_key(key, &agent, &settings);
         inner.deps.parts.dialog.remember(&key, &phrase.text, said, crate::dialog::AnsweredBy::Model, None);
     }
 
@@ -680,7 +679,7 @@ impl Inner {
         }
         let devices: Vec<door::Device> =
             self.deps.devices.as_ref().map(|devices| devices.devices()).unwrap_or_default();
-        let ctx = fast::Ctx {
+        let mut ctx = fast::Ctx {
             parts,
             principal: &principal,
             turn: &turn,
@@ -699,6 +698,21 @@ impl Inner {
             let leaves = hands::Leaves { dialogs: &self.dialogs, spoken: &self.spoken };
             return hands::skill_turn(parts, &principal, &phrase, &turn, &out, &cancel, quick, leaves).await;
         }
+        // An app asked here by its tool («Отправить Анне: …?», `ToolOutcome::asks`): a yes or a no is its answer on any
+        // device, the computer and a phone too. Any other phrase lets the question go and is a phrase of its own.
+        if let Some(yes) = self.dialogs.asked(&phrase.place.device) {
+            let answer = hands::reply_to_app(&ctx, &yes).and_then(|reply| hands::answer_to_app(&ctx, reply));
+            self.dialogs.follow(&phrase.place.device, "", 0);
+            if let Some(quick) = answer {
+                tracing::info!(target: "thinking", "the answer to an app's question on {}", phrase.place.device);
+                record.with(|line| line.fast = Some("asked".into()));
+                fast::let_go_of_the_brain_s_question(parts, &turn.origin.device);
+                let leaves = hands::Leaves { dialogs: &self.dialogs, spoken: &self.spoken };
+                return hands::skill_turn(parts, &principal, &phrase, &turn, &out, &cancel, quick, leaves).await;
+            }
+            ctx.skill_dialog = None;
+            out.send(door::What::Follow { capability: String::new(), ttl_ms: 0 });
+        }
         if let Some(line) = fast::talk_begins(&ctx) {
             tracing::info!(target: "thinking", "«{}» begins «Разговор» on {}", turn.text, phrase.place.device);
             record.with(|line| line.fast = Some("talk".into()));
@@ -707,7 +721,7 @@ impl Inner {
             return Ended { outcome: door::Outcome::Answered, said: line, work: None, error: None };
         }
         // A yes to the face's open offer runs it (fix 3 of the recheck of 21.12): the offer's act, in code.
-        let key = agent::history_key(&turn::history_key(&phrase, &principal), &agent, &settings);
+        let key = agent::history_key(parts.talk.key_of(&turn, &principal), &agent, &settings);
         if let Some(ended) = aim::offer(&ctx, &out, &record, &key).await {
             return ended;
         }
@@ -763,6 +777,7 @@ impl Inner {
             expected: OurThinking { inner: self.clone() }.expected(&settings),
             agent: &agent,
             window,
+            dialogs: &self.dialogs,
             devices: &devices,
             place: (!phrase.hands.is_empty()).then(|| {
                 Arc::new(hands::Place {
@@ -969,8 +984,13 @@ impl door::Thinking for OurThinking {
                 ((mark.yes || mark.no) && parts.talk.asked.offer_open(&phrase.place.device).is_some())
                     .then_some("the answer to an offer")
             };
+            // A yes or a no to an app's question is the app's.
+            let asked = || {
+                ((mark.yes || mark.no) && inner.dialogs.asked(&phrase.place.device).is_some())
+                    .then_some("the answer to an app's question")
+            };
             let in_talk = parts.talk.talks_on(&phrase.place.device);
-            match not_beside(&phrase, in_talk).or(cut_reply).or_else(offer).or_else(reflex) {
+            match not_beside(&phrase, in_talk).or(cut_reply).or_else(offer).or_else(asked).or_else(reflex) {
                 None => beside(&phrase, &principal, true),
                 Some(why) => {
                     tracing::info!(target: "first", "{}: not decided, {why}", phrase.place.device);

@@ -1,11 +1,7 @@
 // Тексты: screens/catalog.tsx — окна каталога, пары, свои источники (их показывает «Каталог»).
 
 export default {
-    listenTitle: 'Послушать',
     needsTitle: 'Что понадобится',
-    licenseTitle: 'Лицензия',
-    authorTitle: 'Автор',
-    authorPage: 'Страница автора',
     authorUnknown: 'Не указан',
     kindCharacter: 'персонаж',
     kindPlugin: 'в DuoWave',
@@ -26,15 +22,7 @@ export default {
     pillUnverified: 'не проверен',
     pillNeedsModel: 'нужна модель',
     pillNeedsModelSize: (size: string) => `нужна модель · ${size}`,
-    needVoiceModel: (title: string) => `модель голоса ${title}`,
-    needFile: (title: string) => `файл ${title}`,
-    needLine: (what: string, size: string | null, optional: boolean) =>
-        `Понадобится ${what}${size ? ` — ~${size} на диске` : ''}${optional ? '; без неё говорит запасной голос' : ''}.`,
-    installedNote: 'Установлен.',
-    installedOnNote: 'Установлен и включён.',
-    installedRightsLaterNote: 'Установлен. Права приложение спросит при первом запуске, ответить можно дома.',
     switchedOnNote: 'Включён.',
-    updatedNote: 'Обновлён.',
     removedNote: 'Удалён.',
     removeCharacterWhat: 'Персонаж уйдёт вместе с его голосами.',
     removeWhat: 'Его файлы и настройки уйдут.',
@@ -45,8 +33,6 @@ export default {
     install: 'установить',
     phraseLabel: (title: string, n: number) => `${title}, фраза ${n}`,
     phrase: (n: number) => `фраза ${n}`,
-    builtByComputer: (node: boolean, signed: boolean) =>
-        `Собирает компьютер: своя программа${node ? ' на Node' : ''} работает на компьютере с правами пользователя${signed ? ' — код проверен и подписан DuoWave' : ''}.`,
     onlyCharacterEditor: 'Ставить персонажей может тот, кому можно менять характер.',
     onlyAdmin: 'Ставить такие приложения может администратор.',
     statusAbsent: 'Этот хаб пока без каталога — показаны установленные.',
@@ -79,24 +65,10 @@ export default {
     noCatalogTitle: 'Не загружать каталог',
     noCatalogNote: 'Запрос каталога сообщает нашему сайту адрес хаба. Выключите — хаб не будет ходить за ним.',
     openCharacter: 'Открыть персонажа',
-    // Пакеты-пара: персонаж и его слово (позже — голос).
-    pairTitle: (name: string) => `Установить и «${name}»?`,
     installTitle: (name: string) => `Установить «${name}»?`,
-    installRights: (list: string) => `Права: ${list}. «Установить» — это и ваше «да» на них: потом спрашивать не будет.`,
-    pairCost: (sizeMb: number | null, memoryMb: number | null, station: boolean) =>
-        [sizeMb ? `около ${sizeMb} МБ памяти` : null, memoryMb ? `до ${memoryMb} МБ ОЗУ${station ? ' колонки' : ''}` : null]
-            .filter(Boolean)
-            .join(' и ')
-            .replace(/^./, (first) => `Займёт ${first}`)
-            .concat(sizeMb || memoryMb ? '.' : ''),
-    pairOk: 'Установить',
     pairLater: 'Не сейчас',
-    pairCannot: (name: string, reason: string) => `«${name}» пока не установить: ${reason}`,
     pairRemoveTitle: (name: string) => `Убрать и «${name}»?`,
     pairRemoveText: 'Он шёл в паре с удалённым. Вернуть можно из каталога.',
-    pairHead: 'В паре',
     pairOn: 'стоит',
     pairOff: 'выключено',
-    pairAsleep: 'спит: не хватает ОЗУ — проснётся само',
-    pairMissing: 'не стоит',
 };

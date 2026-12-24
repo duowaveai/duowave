@@ -1,12 +1,13 @@
 // Чат пульта (docs/plans/own-agent/home-agent.md, этапы 6 и 8): три места — «Чат», «Проекты», «Стол» — и какой проект
 // открыт. Живой канал говорит `talk.changed` (строка в чате, проект завели или убрали) и перемены работ: открытый чат
-// перечитывается. Фраза микрофона пульта уходит в открытый проект (voice/speak.ts берёт его отсюда), и шлюз знает,
-// какой проект показан (`PUT /api/v1/talk/focus`): ухо приложения говорит его фразы туда же.
+// перечитывается. Фраза микрофона пульта уходит туда, что открыто (`talkAt`: проект, задача, результат), и шлюз знает
+// об этом (`PUT /api/v1/talk/focus`): ухо приложения говорит свои фразы туда же.
 
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { api } from '../api';
+import { api, type TalkAt } from '../api';
 import { runtimeOnly } from '../plugins/versions';
+import { appPlaceOf } from '../plugins/words';
 import { askTouchSetup } from '../voice/touch';
 import { seekInChat } from './focus';
 
@@ -146,13 +147,111 @@ export function usePlace(): { place: PlaceId | null; project: string | null } {
     return { place, project };
 }
 
+// ─── Where words go ──────────────────────────────────────────
+//
+// One answer for every way to say something: the panel's microphone, a call, the app's own ear (docs/plans/
+// task-threads.md, section 4). Every line to talk in says where its words go while it stands on screen: a chat, a task,
+// a result, a regular task; a desk says its project. The one opened or touched last is where words go now. Of two drawn at once, a chat
+// with its task open at its side, it is the narrower.
+
+interface Open {
+    by: object;
+    at: TalkAt;
+    since: number;
+}
+
+let open: Open[] = [];
+let moment = 0;
+let drawing = false;
+const openListeners = new Set<() => void>();
+
+/** What opens in one drawing opens at one moment, whatever order its effects run in. */
+function thisMoment(): number {
+    if (!drawing) {
+        drawing = true;
+        moment += 1;
+        window.setTimeout(() => (drawing = false), 0);
+    }
+    return moment;
+}
+
+/** The name of a place to talk in, for what belongs to its line alone: its files, its field. */
+export const placeKey = (at: TalkAt): string =>
+    at.about ? `result:${at.about.result}` : at.task ? `task:${at.task}` : at.timer ? `timer:${at.timer}` : (at.thread ?? '');
+
+const narrowness = (at: TalkAt): number => (at.about ? 2 : at.task || at.timer ? 1 : 0);
+
+function topOf(): Open | null {
+    let top: Open | null = null;
+    for (const one of open) if (!top || one.since > top.since || (one.since === top.since && narrowness(one.at) >= narrowness(top.at))) top = one;
+    return top;
+}
+
+/** What words said now belong to: the line opened or touched last; with none, the project whose desk is on screen. */
+export function talkAt(): TalkAt {
+    const top = topOf();
+    if (top) return top.at;
+    const thread = place === 'desk' ? deskProject : place === 'projects' ? project : null;
+    return thread ? { thread } : {};
+}
+
+/** What the gateway was told last: a chat that gives way to its own task is not said to be closed in between. */
+let told = '{}';
+let telling = 0;
+let again = 0;
+
+function tellFocus(): void {
+    const at = topOf()?.at ?? {};
+    const said = JSON.stringify(at);
+    if (said === told) return;
+    told = said;
+    window.clearInterval(again);
+    const say = () => void api.talkFocus(said === '{}' ? null : at).catch(() => undefined);
+    say();
+    if (said !== '{}') again = window.setInterval(say, FOCUS_AGAIN_MS);
+}
+
+function setOpen(next: Open[]): void {
+    open = next;
+    for (const listener of [...openListeners]) listener();
+    window.clearTimeout(telling);
+    telling = window.setTimeout(tellFocus, 0);
+}
+
+/** This place among the open ones: whether words said now come here, and a touch that brings them here. */
+export interface TalkPlace {
+    here: boolean;
+    touch: () => void;
+}
+
 /**
- * The chat a phrase of the panel's microphone goes to: the open project when it is on screen, the project whose desk
- * is on screen, else the general chat.
+ * Words may be said here for as long as it stands on screen (null: they may not). The gateway hears of the one they go
+ * to, and phrases of the app's ear go there too.
  */
-export function talkThread(): string | undefined {
-    if (place === 'desk') return deskProject ?? undefined;
-    return place === 'projects' && project ? project : undefined;
+export function useTalkAt(at: TalkAt | null): TalkPlace {
+    const by = useRef({}).current;
+    const said = JSON.stringify(at);
+    const [here, setHere] = useState(false);
+    useEffect(() => {
+        const look = () => setHere(topOf()?.by === by);
+        openListeners.add(look);
+        look();
+        return () => {
+            openListeners.delete(look);
+            setOpen(open.filter((one) => one.by !== by));
+        };
+    }, []);
+    useEffect(() => {
+        const next = JSON.parse(said) as TalkAt | null;
+        const known = open.find((one) => one.by === by);
+        const rest = open.filter((one) => one.by !== by);
+        setOpen(next ? [...rest, { by, at: next, since: known?.since ?? thisMoment() }] : rest);
+    }, [said]);
+    const touch = () => {
+        const known = open.find((one) => one.by === by);
+        if (known && topOf() !== known) setOpen([...open.filter((one) => one !== known), { ...known, since: (moment += 1) }]);
+    };
+    return { here, touch };
 }
 
 // ─── Живой канал ─────────────────────────────────────────────
@@ -170,6 +269,16 @@ export function noteTalkChange(name: string, change?: string | null): void {
     version += 1;
     for (const listener of [...versionListeners]) listener(version);
 }
+
+/** The person looked at a task: its end and what it made are no news for them. Whether the gateway heard it. */
+export const taskLooked = (task: string): Promise<boolean> =>
+    api.taskSeen(task).then(
+        () => {
+            noteTalkChange('talk.changed');
+            return true;
+        },
+        () => false,
+    );
 
 const askedListeners = new Set<(place: PlaceId, project?: string) => void>();
 
@@ -219,6 +328,12 @@ export function noteTalkPlace(name: string, subject?: string | null): void {
             .catch(() => undefined);
         return;
     }
+    // An app's answer asked for its own page (`open`, docs/plugins/AUTHORING.md): `app:<package>[/<tab>[/<item>]]`.
+    const page = appPlaceOf(asked);
+    if (page) {
+        for (const listener of [...appListeners]) listener(page.app, page.tab, page.item);
+        return;
+    }
     // The face's and the agents' `open_place` and `open_project` (docs/plans/agent-first.md, §1): a project's chat,
     // «Работы», «Мастерская», a settings page.
     if (asked.startsWith('project:')) {
@@ -247,6 +362,16 @@ const goListeners = new Set<(section: 'works' | 'workshop' | 'settings', tab?: s
 export function onGoAsked(listener: (section: 'works' | 'workshop' | 'settings', tab?: string) => void): () => void {
     goListeners.add(listener);
     return () => goListeners.delete(listener);
+}
+
+const appListeners = new Set<(app: string, tab?: string, item?: string) => void>();
+
+/** An app asked to be opened at its page, in the answer to a person's words; returns the way to stop listening. */
+export function onAppAsked(listener: (app: string, tab?: string, item?: string) => void): () => void {
+    appListeners.add(listener);
+    return () => {
+        appListeners.delete(listener);
+    };
 }
 
 /** Слушать просьбы голоса о месте; возвращает отписку. `project` — the project whose desk was asked. */
@@ -301,20 +426,6 @@ export function useWorksShown(): (id: string) => boolean {
         };
     }, []);
     return workShown;
-}
-
-/** Пока проект открыт, шлюз знает о нём: фразы уха приложения идут туда же. */
-export function useProjectFocus(id: string | null): void {
-    useEffect(() => {
-        if (!id) return;
-        const say = () => void api.talkFocus(id).catch(() => undefined);
-        say();
-        const timer = window.setInterval(say, FOCUS_AGAIN_MS);
-        return () => {
-            window.clearInterval(timer);
-            void api.talkFocus(null).catch(() => undefined);
-        };
-    }, [id]);
 }
 
 // ─── Ключ в строке ───────────────────────────────────────────

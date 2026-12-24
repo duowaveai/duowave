@@ -14,8 +14,6 @@ const id: PartialTranslation<typeof ru> = {
     },
     waitingWord: (n: number) => (n === 1 ? 'menunggu Anda' : 'menunggu Anda'),
     runningWords: (n: number) => `${n} berjalan`,
-    stepGo: (step: string) => `Berjalan: ${step} Lihat di obrolan`,
-    waitingGo: (n: number) => `${things(n)} menunggu Anda. Lihat di obrolan`,
     backTo: (label: string) => `Kembali: ${label}`,
     close: 'Tutup',
     more: 'Lainnya',

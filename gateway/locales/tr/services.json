@@ -1,5 +1,8 @@
 {
   "apps_host_api": "Uygulamaların Host API'si — yalnızca bu bilgisayardan",
+  "app_is_not_personal": "Evde kimlerin olduğu yalnızca herkesin kendine ait verisi olan bir uygulamaya söylenir: bildiriminde personal.",
+  "private_needs_home_voice": "Özel olanı yalnızca evin sesi sesli okur ve o şu an hazır değil.",
+  "private_not_aloud": "Yanıt özel ve yalnızca dinlenebilir, sesli yanıt ise şu an kapalı.",
   "no_such_app": "böyle bir uygulama yok: anahtar yanlış",
   "value_is_json": "değer JSON",
   "task_title_started": "“{title}” görevi başladı",
@@ -1041,5 +1044,6 @@
   "linux_firewall_none": "Bu bilgisayarı kapatan bir güvenlik duvarı yok, açılacak bir şey yok.",
   "linux_firewall_declined": "Parola penceresi kapatıldı. Güvenlik duvarı değişmedi.",
   "linux_firewall_failed": "Güvenlik duvarı kuralı kabul etmedi: {said}",
-  "linux_firewall_no_pkexec": "Parola penceresi (pkexec) açılmadı: {error}"
+  "linux_firewall_no_pkexec": "Parola penceresi (pkexec) açılmadı: {error}",
+  "window_not_again": "Bu pencere yenilenemez: aracı kapalı, ücretli veya verileri değiştiriyor."
 }

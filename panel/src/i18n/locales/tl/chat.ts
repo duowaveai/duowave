@@ -20,6 +20,8 @@ const tl: PartialTranslation<typeof ru> = {
     retry: 'Subukan ulit',
     empty: 'Dito lalabas ang buong usapan: ang sasabihin mo sa Speaker o sa computer, ang isi-write mo dito, at ang mga sagot. Dumating dito ang mga Trabaho bilang card.',
     emptyTry: 'Sabihin o i-type, halimbawa:',
+    /** Under the words of a private answer an app gave (chat/private.ts). */
+    onlyNow: 'Pribado: makikita habang bukas ang page na ito. Isang linya lang ang maiiwan sa chat.',
     notKept: 'Naka-pause ang Alaala: hindi sine-save ngayon ang mga salita, card ng Trabaho lang ang natitira.',
     older: 'Ipakita ang mas una',
     today: 'Ngayon',
@@ -35,8 +37,8 @@ const tl: PartialTranslation<typeof ru> = {
 
     lineLabel: 'Sumulat sa general chat',
     lineProjectLabel: (title: string) => `Sumulat sa proyekto «${title}»`,
-    placeholder: 'I-type o sabihin…',
-    projectPlaceholder: 'I-type o sabihin sa proyekto…',
+    placeholder: (name: string) => `Sumulat o magsalita kay ${name}`,
+    projectPlaceholder: (title: string) => `Mensahe sa “${title}”`,
     message: 'Message',
     projectMessage: (title: string) => `Message sa proyekto «${title}»`,
     attach: 'Magdagdag ng file',
@@ -90,8 +92,6 @@ const tl: PartialTranslation<typeof ru> = {
     stateStopped: 'hininto',
     statePaused: 'naka-pause',
     stateUnfinished: 'hindi natapos',
-    ranMinutes: (minutes: number) => (minutes < 1 ? 'wala pang isang minuto' : `${minutes} min`),
-    ranHours: (hours: number, minutes: number) => (minutes > 0 ? `${hours} oras ${minutes} min` : `${hours} oras`),
     progressLabel: (title: string) => `Takbo ng «${title}»`,
     foldedWorking: 'ipinasa na',
     foldedAsked: 'may tanong sa iyo',

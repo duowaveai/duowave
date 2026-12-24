@@ -1,4 +1,5 @@
 // Turkish: a draft by scripts/i18n/draft-panel.mjs from en/wizard.ts (a person who checked it writes «// checked» here).
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/wizard';
 
@@ -8,7 +9,6 @@ const tr: PartialTranslation<typeof ru> = {
     lead: 'Gerekli her şeyi kuracağım ve ne zaman çağırabileceğinizi söyleyeceğim.',
     what: 'Neler kurulacak',
     rights: 'Hepsine hemen izin verin',
-    rightsNote: '“Hepsini kur” demek bunlara da “evet” demeniz demektir: bir daha sorulmayacak.',
     cancel: 'Şimdi değil',
     start: 'Hepsini kur',
     close: 'Kapat',
@@ -18,38 +18,17 @@ const tr: PartialTranslation<typeof ru> = {
     later: 'Uygulamanın kartından devam edin — sihirbaz nerede kaldığını gösterir.',
     resume: 'Kuruluma devam et',
 
-    itemVoice: 'Karakterin sesi — bilgisayarda',
-    itemVoiceSize: (mb: number) => `yaklaşık ${mb} MB indirilecek`,
     sizeMb: (mb: number) => `${mb} MB`,
 
-    stepPackage: (name: string) => `${name} kuruluyor`,
     stepCharacter: (name: string) => `${name} evde cevap verecek`,
     stepVoice: 'Bilgisayardaki ses',
     stepApp: (name: string) => `${name} başlatılıyor`,
 
-    donePackage: 'kuruldu',
-    donePackageRightsLater: 'kuruldu. Uygulama izinlerini ilk açılışta sorar, evden yanıt verirsiniz',
-    doneCharacter: 'artık o cevap veriyor',
-    doneVoice: (voice: string | null) => (voice ? `hazır: ${voice}` : 'hazır'),
-    doneApp: 'çalışıyor',
-    runningVoice: 'bilgisayara kuruluyor — bu birkaç dakika sürebilir',
-    runningApp: 'başlatılıyor',
-    laterVoice: 'hâlâ bilgisayara kuruluyor. Bu arada Hoparlörün sesi cevap veriyor, kendi sesi kendiliğinden devreye girecek',
-    waitingVoiceAway: 'bilgisayar çevrimdışı — ses, bilgisayar geri gelince kurulacak',
-    skipVoiceNoComputer: 'evde sesli bir bilgisayar yok — yedek bir ses konuşuyor',
-    failedApp: 'başlatılamadı',
-    failedTimeout: 'çok bekledim — yeniden deneyin',
 
     sayWord: (word: string) => `Şöyle deyin: “${word}, nasılsın?”`,
     sayPhrase: (word: string, phrase: string) => `Şöyle deyin: “${word}, ${phrase}”`,
     vpnPhrase: 'VPN’i aç',
-    useAirplay: (station: string) => `iPhone veya Mac’te AirPlay’den “${station}” seçin — Hoparlör çalmaya başlar.`,
-    useAirplayAny: 'iPhone veya Mac’te AirPlay’den Hoparlörü seçin — çalmaya başlar.',
-    sayAlice: (name: string) => `Şöyle deyin: “Nasılsın?” — ${name} cevap verir`,
     readyApp: (name: string) => `Bitti: ${name} çalışıyor`,
-    readyLater: 'Neredeyse bitti: ses, bilgisayar geri gelir gelmez devreye girecek.',
-    busyTitle: (name: string) => `${name} kuruluyor`,
-    pill: (name: string, done: number, total: number) => `${name} kuruluyor · ${done}/${total}`,
     settling: (name: string) => `${name} henüz ayarlanıyor`,
     settlingModel: (name: string, percent: number) => `${name} ayarlanıyor · model ${percent} %`,
     settlingVoice: (name: string, percent: number) => `${name} ayarlanıyor · ses ${percent} %`,
@@ -76,8 +55,10 @@ const tr: PartialTranslation<typeof ru> = {
     blockedAny: 'akış cevap vermiyor',
     blockedDrop: 'Kurma',
     blockedKeep: 'Bekle',
+    pillGoing: (name: string, percent: number) => `${name} kuruluyor, %${percent}`,
+    pillMany: (count: number, percent: number) => `${count} ${plural(count, { one: 'uygulama', other: 'uygulama' })} kuruluyor, %${percent}`,
+    pillStopped: (how: string, name: string) => `${how}: ${name}`,
     pillDone: (name: string) => `Bitti: ${name}`,
-    itemVoiceOn: (name: string, computer: string) => `${name} sesi — “${computer}” bilgisayarında`,
     engineSection: 'Ses modeli',
     engineOnReady: (engine: string) => `${engine} üzerindeki ses — zaten kurulu`,
     engineOther: 'Başkasını seç',
@@ -89,25 +70,13 @@ const tr: PartialTranslation<typeof ru> = {
     diskSome: (names: string[], free: string, fit: string, size: string | null) =>
         `Bilgisayarda ${free} GB boş yer var: ${names.join(' ve ')} sığmıyor. ${fit} ${size ? `sığıyor — ${size} GB` : 'zaten kurulu'}.`,
     diskNone: (free: string, smallest: string, need: string, more: string) =>
-        `Bilgisayarda ${free} GB boş yer var — hiçbir model sığmıyor. En küçüğü olan ${smallest}, ${need} GB istiyor: ${more} GB daha yer açın. Bu arada yedek bir ses konuşuyor.`,
-    voiceNoRoom: (fallback: string | null) => (fallback ? `bilgisayarda az yer var — yedek ses “${fallback}” konuşuyor` : 'bilgisayarda az yer var, bu yüzden Hoparlörün sesi konuşuyor'),
+        `Bilgisayarda ${free} GB boş yer var. En küçük model olan ${smallest}, ${need} GB istiyor. ${more} GB daha yer açın.`,
     ramShort: (need: string, free: string) => `RAM dar: ses yaklaşık ${need} GB istiyor, ${free} GB boş — takılabılır.`,
     turboAway: (computer: string) => `“${computer}” bilgisayarı çevrimdışı — ses, uyandığında kurulacak. Seçim korunur.`,
     stepModel: (engine: string, computer: string) => `“${computer}” üzerinde ${engine} modeli`,
-    modelProgress: (percent: number, done: string, total: string) => `${percent} % · ${done}/${total} GB`,
-    modelPercent: (percent: number) => `${percent} %`,
     stepVoiceOn: (name: string, computer: string) => `“${computer}” üzerinde ${name} sesi`,
-    meanwhile: (fallback: string | null) => (fallback ? `bu arada yedek ses “${fallback}” cevap veriyor — kendi sesi kendiliğinden devreye girecek` : 'bu arada Hoparlörün sesi cevap veriyor, kendi sesi kendiliğinden devreye girecek'),
-    voiceOnDone: 'açık',
-    voiceSwitchFailed: (problem: string) => `Hoparlör bilgisayarın sesine geçemedi: ${problem}`,
-    voiceNotOffered: 'bilgisayar Hoparlöre ses vermiyor — “Bu bilgisayar” → “Verdikleri” içinde “Ses”i açın, kendiliğinden kurulur',
-    voiceSwitching: 'Hoparlör bilgisayarın sesine geçiriliyor',
-    voiceNotSwitched: 'Hoparlör henüz bilgisayarın sesiyle konuşmuyor — “Ayarlar” → “Ses” → “Hangi ses cevap verir”',
-    pillDetail: (name: string, detail: string) => `${name} kuruluyor · ${detail}`,
-    pillModel: (percent: number) => `model ${percent} %`,
     doneTitle: 'Bitti',
     alice: 'Hoparlör',
-    callAsBefore: (words: string[]) => `Karakterin kendi kelimesi yok — önceki gibi çağırın: ${words.map((word) => `“${word}”`).join(' veya ')}.`,
 };
 
 export default tr;

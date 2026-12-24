@@ -69,7 +69,6 @@ export default {
     apps: 'Applications',
     cloud: 'Nuages',
     yandex: 'Enceinte',
-    runsOn: (name: string) => `tourne sur : ${name}`,
     needsComputer: 'nécessite un ordinateur Turbo',
     needsStation: 'nécessite une enceinte',
     inNetwork: 'sur le réseau',

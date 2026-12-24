@@ -976,6 +976,7 @@ fn the_phone_reads_the_whole_panel_over_its_line() {
             "/media/packages/p-0123456789ab/avatar.png",
             "/mcp-view/v-1",
             "/app-window/p-0123456789ab/1.0.0",
+            "/app-window/result/0123456789abcdef0123456789abcdef/img/a.png",
         ] {
             assert!(up_path(path, &method), "{method} {path}");
         }

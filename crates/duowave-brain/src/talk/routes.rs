@@ -3,16 +3,19 @@
 //! - `GET /api/v1/talk/input` → `{input, before?}`, `PUT … {input}` — «Как говорить с DuoWave». Anyone who sees the
 //!   station reads the choice; whoever may switch the mode makes it — the choice switches the mode.
 //! - `POST /api/v1/talk {text, via?, heard?, voice?, fresh?}` — a phrase into the talk. With
-//!   `Accept: text/event-stream` the answer is a stream of events (`start`, `phrase`, `tool`, `done`, `error`), and
+//!   `Accept: text/event-stream` the answer is a stream of events (`start`, `phrase`, `tool`, `done`, `error`;
+//!   `private {instead, home?}` before phrases that are only said: the screen shows `instead`), and
 //!   closing it cancels the answer; without it — `{said, by}` once the answer is whole. `via` is what opened the
 //!   phrase (`button`, `answer`, `text`, or `call`: a call in the panel); `heard` says where it was recognized (`home`,
 //!   `cloud`, or `{by, ms?, what?}`); `voice` — the computer will say the answer aloud; `fresh` — the talk starts
 //!   over. The right is the one a conversation by voice needs (`use:chat`).
-//! - `POST /api/v1/talk/speech {text, voice?}` → `audio/wav`, 16-bit mono: one phrase of the answer in the household's
-//!   own voice, for the computer's speakers. Alice's voice cannot speak here — 409 in words; so does a voice server
-//!   that is not up yet. A phrase of up to 600 characters; the same right. `voice` asks another voice for the phrase
+//! - `POST /api/v1/talk/speech {text, voice?, private?}` → `audio/wav`, 16-bit mono: one phrase of the answer in the
+//!   household's own voice, for the computer's speakers. Alice's voice cannot speak here — 409 in words; so does a voice
+//!   server that is not up yet. A phrase of up to 600 characters; the same right. `voice` asks another voice for it
 //!   («Послушать», docs/plans/one-interface.md, stage 10): `{modelId, voiceId?}` of the computer's catalog, or
-//!   `{cloud}` — one of the cloud's voices; the household's choice stays.
+//!   `{cloud}` — one of the cloud's voices; the household's choice stays. `private: true` — a phrase that is only
+//!   said: a voice of the home first, and no word of it in an error; `"home"` — no other voice, 409 when it is not
+//!   ready.
 //! - `GET /api/v1/talk/now?device=` → `{device, text}`: what the brain knows now on a device (the computer without
 //!   one) — the block «Сейчас» as the model gets it; empty when nothing goes on. The right to talk (`use:chat`).
 //! - `GET /api/v1/works?device=&state=&group=` → the works, the newest first; `GET /api/v1/works/{id}` → one;
@@ -24,8 +27,8 @@
 //!   and what its deals spent (`spent`).
 //!   `?thread=` keeps a chat's works (a project's desk, docs/plans/widgets-apps.md, stage 2): 404 for a chat the
 //!   caller does not see.
-//! - `GET /api/v1/works/{id}/deals` → `{deals}`: the router's deals of the work, the newest first. The admin's
-//!   (`settings.edit`), as the router's own list.
+//! - `GET /api/v1/works/{id}/deals` → `{deals}`: the router's deals of the work, the newest first; `?whole=1`: of
+//!   every run of its task. The admin's (`settings.edit`), as the router's own list.
 //! - `POST /api/v1/works/{id}/said` — the computer said the work's line to its end (the panel's voice): its question
 //!   opens for the answer the panel listens for. `POST /api/v1/works/{id}/notes {text}` — words added to it («вдогонку»,
 //!   or its new version); `POST /api/v1/works/{id}/do {action}` — `status`, `details`, `show`, `desk`, `park`, `stop`,
@@ -42,6 +45,10 @@
 //! - `POST /api/v1/talk {…, why?}`: a phrase with `via: answer` is the closed window's — `why` the microphone opened
 //!   by itself (`question`, `work`, `ready`; docs/plans/audio-interface-2.md, «К2»); what the window does not take
 //!   answers `dropped`, and nothing keeps it.
+//! - `POST /api/v1/talk {…, thread?, task?, about?}`: where it is said (docs/plans/task-threads.md, sections 4 and 9):
+//!   the chat, the task whose talk is open, and the result it points at, `{result, version, place?: {text, path}}`.
+//!   `about` with neither of the others is said where the result was made. `timer`: said on the page of that regular
+//!   task (section 10), so the words are about it.
 //! - `POST /api/v1/talk` answers `{said, by, work?, asks?, remind?, dropped?}`: the work the phrase began or added to; whether
 //!   the answer asks (the device's question is open); a work's question nobody answered, asked once more.
 
@@ -61,12 +68,14 @@ use serde_json::Value;
 use tokio_stream::wrappers::UnboundedReceiverStream;
 
 use super::executor::Doing;
+use super::origin::About;
 use super::ready::Answer;
 use super::works::{Refused, Work, WorkState, APP};
 use super::OnStation;
 use super::{input, Activator, Heard, Origin, Parts, TalkEvent, Turn, Why, COMPUTER, MAX_TEXT};
 use crate::core::identity::permissions::{use_of, SETTINGS_EDIT, STATION_MODE, STATION_VIEW};
 use crate::core::identity::Principal;
+use crate::core::private::Private;
 use crate::core::requests::Place;
 use crate::ear::mode::ModeService;
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses};
@@ -74,7 +83,9 @@ use crate::router::deals::DealsQuery;
 use crate::settings::definitions::VoiceInput;
 use crate::settings::SettingsService;
 use crate::skills::capabilities::CapabilityName;
+use crate::speech::tts::own_speech::OwnSpeech;
 use crate::speech::voice_service::{AskedVoice, NotHere, Sampler};
+use crate::speech::VoiceService;
 use crate::talk::TalkLayer;
 use crate::utils::time::now_ms;
 
@@ -312,11 +323,12 @@ async fn work_notes(
     Body(body): Body<Value>,
 ) -> ApiResult<WorkSaid> {
     caller.permitted(&use_of(CapabilityName::Plugins))?;
-    talk.works().get(&id).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)))?;
+    let work = talk.works().get(&id).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)))?;
     let text = body.get("text").and_then(Value::as_str).unwrap_or_default();
     let pack = super::pack::of(talk.lang(COMPUTER));
-    let said =
-        talk.add(typed(&caller), text, Some(&id), false).await.unwrap_or_else(|refusal| refusal.for_person(pack));
+    // Typed at the task's own page: a line of its talk (docs/plans/task-threads.md, section 3).
+    let origin = typed(&caller).in_thread(work.origin.thread.clone()).in_task(Some(work.task.clone()));
+    let said = talk.add_written(origin, &work, text).await.unwrap_or_else(|refusal| refusal.for_person(pack));
     Ok(ok(WorkSaid { said, saved: None, name: None }))
 }
 
@@ -401,7 +413,12 @@ async fn work_do(
     }
     let origin = typed(&caller);
     // «Стоп» of the panel ends the work: its act is a cancel by the button (docs/plans/continuous-talk-b9.md, rule 4).
-    let said = talk.act_by_button(&origin, action, &id).await.unwrap_or_else(|refusal| refusal.for_person(pack));
+    // One that did not stop it is an error with the words why: the button is all the person sees of it.
+    let said = match talk.act_by_button(&origin, action, &id).await {
+        Ok(said) => said,
+        Err(refusal) if action == "stop" => return Err(ApiError::conflict(refusal.for_person(pack))),
+        Err(refusal) => refusal.for_person(pack),
+    };
     Ok(ok(WorkSaid { said, saved: None, name: None }))
 }
 
@@ -479,7 +496,8 @@ async fn work_hand(
     Ok(ok(WorkHanded { said, asks }))
 }
 
-/// The router's deals of a work, the newest first: those since it began — an older work with the same id is not it.
+/// The router's deals of a work or of its whole task, the newest first: those since each run began, for an older work
+/// with the same id is not it.
 #[derive(Debug, Serialize)]
 struct WorkDealList {
     deals: Vec<crate::router::Deal>,
@@ -490,16 +508,24 @@ async fn work_deals(
     Uses(router): Uses<Arc<crate::router::Router>>,
     caller: Caller,
     Path(id): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
 ) -> ApiResult<WorkDealList> {
     caller.permitted(SETTINGS_EDIT)?;
     let work = talk.works().get(&id).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)))?;
-    let asked = DealsQuery {
-        work: Some(work.id.clone()),
-        from: Some(work.started_at.saturating_sub(SINCE_SLACK_MS)),
-        limit: Some(crate::router::deals::LIST_MAX),
-        ..DealsQuery::default()
-    };
-    Ok(ok(WorkDealList { deals: router.deals.list(&asked)? }))
+    let runs = if query.contains_key("whole") { talk.works().in_task(&work.task) } else { vec![work] };
+    let mut deals = Vec::new();
+    // The runs of a task begin one after another, so the newest run's deals come first.
+    for run in runs.iter().rev() {
+        let asked = DealsQuery {
+            work: Some(run.id.clone()),
+            from: Some(run.started_at.saturating_sub(SINCE_SLACK_MS)),
+            limit: Some(crate::router::deals::LIST_MAX),
+            ..DealsQuery::default()
+        };
+        deals.extend(router.deals.list(&asked)?);
+    }
+    deals.truncate(crate::router::deals::LIST_MAX);
+    Ok(ok(WorkDealList { deals }))
 }
 
 /// The block «Сейчас» as a device's brain gets it.
@@ -809,6 +835,29 @@ fn not_here(why: NotHere) -> ApiError {
     }
 }
 
+/// A phrase that is only said (core/private.rs): by a voice of the home, else, unless only the home may say it, by the
+/// voice as set. No error of it has a word of what was asked for: a voice's own complaint may repeat it.
+async fn private_wav(
+    voices: &VoiceService,
+    text: &str,
+    only_home: bool,
+    cancel: &tokio_util::sync::CancellationToken,
+) -> Result<bytes::Bytes, ApiError> {
+    let at_home = voices.at_home();
+    let same = |voice: &Arc<OwnSpeech>| at_home.as_ref().is_some_and(|home| Arc::ptr_eq(home, voice));
+    let as_set = voices.for_computer().filter(|voice| !only_home && !same(voice));
+    for voice in at_home.iter().chain(&as_set) {
+        if let Ok(wav) = voice.synthesize_wav(text, cancel).await {
+            return Ok(wav);
+        }
+    }
+    Err(if only_home {
+        ApiError::conflict(crate::tr!(services::private_needs_home_voice))
+    } else {
+        ApiError::conflict(NO_VOICE)
+    })
+}
+
 /// A phrase said by the household's own voice, as a WAV the panel plays; with `voice`, by that voice
 /// (docs/plans/one-interface.md, stage 10: «Послушать» at a voice without a sample).
 async fn speech(Uses(parts): Uses<Parts>, caller: Caller, Body(body): Body<Value>) -> Result<Response, ApiError> {
@@ -820,20 +869,26 @@ async fn speech(Uses(parts): Uses<Parts>, caller: Caller, Body(body): Body<Value
     if text.chars().count() > MAX_PHRASE {
         return Err(ApiError::bad_request(crate::tr!(services::phrase_is_longer_than, max = MAX_PHRASE)));
     }
-    let voice = match asked_voice(body.get("voice"))? {
-        Some(asked) => parts.voice.sampler(&asked).map_err(not_here)?,
-        None => Sampler::Chosen(parts.voice.for_computer().ok_or_else(|| ApiError::conflict(NO_VOICE))?),
-    };
     // The panel going away (a new «Сказать», the × of the strip) drops the request, and that stops the synthesis.
     let cancel = tokio_util::sync::CancellationToken::new();
     let _guard = cancel.clone().drop_guard();
-    let wav = voice.wav(text, &cancel).await.map_err(|error| {
-        if crate::speech::tts::own_speech::is_unreachable(&error) {
-            return ApiError::conflict(VOICE_STARTING);
+    let private = Private::of(body.get("private"), String::new);
+    let wav = match private {
+        Some(private) => private_wav(&parts.voice, text, private.home, &cancel).await?,
+        None => {
+            let voice = match asked_voice(body.get("voice"))? {
+                Some(asked) => parts.voice.sampler(&asked).map_err(not_here)?,
+                None => Sampler::Chosen(parts.voice.for_computer().ok_or_else(|| ApiError::conflict(NO_VOICE))?),
+            };
+            voice.wav(text, &cancel).await.map_err(|error| {
+                if crate::speech::tts::own_speech::is_unreachable(&error) {
+                    return ApiError::conflict(VOICE_STARTING);
+                }
+                let why: String = parts.secrets.redact(&format!("{error:#}")).chars().take(200).collect();
+                ApiError::bad_gateway(crate::tr!(services::voice_did_not_answer, why = why))
+            })?
         }
-        let why: String = parts.secrets.redact(&format!("{error:#}")).chars().take(200).collect();
-        ApiError::bad_gateway(crate::tr!(services::voice_did_not_answer, why = why))
-    })?;
+    };
     let mut response = (StatusCode::OK, wav).into_response();
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("audio/wav"));
@@ -888,9 +943,7 @@ fn files_of(body: &Value) -> Result<(Vec<String>, Vec<String>), ApiError> {
             .unwrap_or_default()
     };
     let files = ids("files");
-    if files.len() > super::attach::MOST_FILES {
-        return Err(ApiError::field("files", crate::tr!(plugins::no_more_than_most, most = super::attach::MOST_FILES)));
-    }
+    super::attach::few_enough(&files)?;
     Ok((files, ids("given")))
 }
 
@@ -936,9 +989,18 @@ fn turn_of(body: &Value) -> Result<Turn, ApiError> {
         // The panel shows its answer: its voice says the first part.
         screen: true,
         fresh: body.get("fresh").and_then(Value::as_bool) == Some(true),
+        named: false,
         tools: crate::skills::tools::ToolsKind::Conversation,
         files: Vec::new(),
     })
+}
+
+/// `about` of a phrase (docs/plans/task-threads.md, section 9): the result it points at and the place in it. A result
+/// that is gone, or not this person's to see, is refused: the words would be about nothing.
+fn pointed_at(parts: &Parts, principal: &Principal, body: &Value) -> Result<Option<About>, ApiError> {
+    let Some(about) = body.get("about").filter(|about| !about.is_null()) else { return Ok(None) };
+    let about = serde_json::from_value(about.clone()).ok().and_then(|about| parts.talk.pointing(principal, about));
+    about.map(Some).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)))
 }
 
 async fn talk(
@@ -954,9 +1016,24 @@ async fn talk(
     let mut turn = turn_of(&body)?;
     // Said at home, or from outside: a new app's rights are agreed to at home only (docs/plans/self-host.md).
     turn.origin.home = caller.zone != crate::platform::http::Zone::Remote;
-    // The chat it is said in (docs/plans/own-agent/home-agent.md): the project the panel has open, else the person's
-    // general chat. The works it begins report there.
-    let thread = chat.thread_for(&principal, body.get("thread").and_then(Value::as_str))?;
+    // Where it is said (docs/plans/own-agent/home-agent.md; talk/place.rs): the task or the project the panel has open,
+    // else the project its words name, else the person's general chat. The works it begins report there.
+    let named = |field: &str| body.get(field).and_then(Value::as_str).map(str::to_string);
+    let about = pointed_at(&parts, &principal, &body)?;
+    // Words about a result with no place of their own are said where it was made: in its task, else its chat.
+    let of = about.as_ref().filter(|_| named("task").is_none() && named("thread").is_none());
+    let of = of.and_then(|about| parts.talk.results()?.get(&about.result));
+    let (of_task, of_thread) = of.map(|kept| (kept.task, kept.thread)).unwrap_or_default();
+    let thread = chat.thread_for(&principal, named("thread").or(of_thread).as_deref())?;
+    if let Some(task) = named("task").or(of_task) {
+        let known = chat.in_task(&principal, &task);
+        turn.origin.task = known.ok_or_else(|| ApiError::not_found(crate::tr!(works::there_is_no_such_chat)))?.task;
+    }
+    turn.origin.thread = Some(thread.id.clone());
+    turn.origin.about = about;
+    turn.origin.timed = named("timer").and_then(|timer| parts.talk.timed_of(&timer, &principal));
+    super::place::settle_turn(&chat, &principal, &mut turn);
+    let thread = chat.known(turn.origin.thread.as_deref()).unwrap_or(thread);
     // The files held for this message go to the chat's folder now and are read for the model
     // (docs/plans/chat-attach.md, 3.2): a guest may not attach, a station takes no files.
     let (ids, given) = files_of(&body)?;
@@ -967,7 +1044,6 @@ async fn talk(
         let files = chat.files().ok_or_else(|| ApiError::conflict(crate::tr!(plugins::files_cannot_be)))?;
         turn.files = files.take(&principal, &thread, &ids, &given)?;
     }
-    turn.origin.thread = Some(thread.id);
     // The panel on a phone says so: the chat signs the phrase «Телефон».
     let from_phone = body.get("from").and_then(Value::as_str) == Some(super::chat::PHONE);
     // The line's card: the files it carries, without their text.

@@ -3,11 +3,7 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/catalog';
 
 const tr: PartialTranslation<typeof ru> = {
-    listenTitle: 'Dinle',
     needsTitle: 'Neler gerekir',
-    licenseTitle: 'Lisans',
-    authorTitle: 'Yazar',
-    authorPage: 'Yazarın sayfası',
     authorUnknown: 'Belirtilmemiş',
     kindCharacter: 'karakter',
     kindPlugin: 'DuoWave içinde',
@@ -28,15 +24,7 @@ const tr: PartialTranslation<typeof ru> = {
     pillUnverified: 'doğrulanmadı',
     pillNeedsModel: 'model gerekir',
     pillNeedsModelSize: (size: string) => `model gerekir · ${size}`,
-    needVoiceModel: (title: string) => `${title} ses modeli`,
-    needFile: (title: string) => `${title} dosyası`,
-    needLine: (what: string, size: string | null, optional: boolean) =>
-        `${what} gerekecek${size ? ` — diskte ~${size}` : ''}${optional ? '; olmadan yedek ses konuşur' : ''}.`,
-    installedNote: 'Kuruldu.',
-    installedOnNote: 'Kuruldu ve açıldı.',
-    installedRightsLaterNote: 'Kuruldu. Uygulama haklarını ilk çalıştığında sorar, siz evde yanıtlarsınız.',
     switchedOnNote: 'Açıldı.',
-    updatedNote: 'Güncellendi.',
     removedNote: 'Kaldırıldı.',
     removeCharacterWhat: 'Karakter, sesleriyle birlikte gider.',
     removeWhat: 'Dosyaları ve ayarları gider.',
@@ -47,8 +35,6 @@ const tr: PartialTranslation<typeof ru> = {
     install: 'kur',
     phraseLabel: (title: string, n: number) => `${title}, ${n}. ifade`,
     phrase: (n: number) => `${n}. ifade`,
-    builtByComputer: (node: boolean, signed: boolean) =>
-        `Bilgisayar derler: kendi programı${node ? ' Node üzerinde' : ''} bilgisayarda kullanıcının haklarıyla çalışır${signed ? ' — kod DuoWave tarafından denetlenmiş ve imzalanmış' : ''}.`,
     onlyCharacterEditor: 'Karakterleri yalnızca kişiliği değiştirebilen kişi kurabilir.',
     onlyAdmin: 'Bu tür uygulamaları yalnızca bir yönetici kurabilir.',
     statusAbsent: 'Bu Hub’da henüz katalog yok: kurulu olanlar gösteriliyor.',
@@ -81,25 +67,12 @@ const tr: PartialTranslation<typeof ru> = {
     noCatalogTitle: 'Kataloğu yükleme',
     noCatalogNote: 'Katalog isteği sitemize Hub’ın adresini bildirir. Kapatırsanız Hub onu getirmez.',
     openCharacter: 'Karakteri aç',
-    pairTitle: (name: string) => `«${name}» da kurulsun mu?`,
     installTitle: (name: string) => `«${name}» kurulsun mu?`,
-    installRights: (list: string) => `Haklar: ${list}. «Kur» bunlara da evet demenizdir: sonradan sormaz.`,
-    pairCost: (sizeMb: number | null, memoryMb: number | null, station: boolean) =>
-        [sizeMb ? `yaklaşık ${sizeMb} MB depolama` : null, memoryMb ? `en fazla ${memoryMb} MB${station ? ' Hoparlör' : ''} RAM` : null]
-            .filter(Boolean)
-            .join(' ve ')
-            .replace(/^./, (first) => `${first}`)
-            .concat(sizeMb || memoryMb ? ' yer kaplar.' : ''),
-    pairOk: 'Kur',
     pairLater: 'Şimdi değil',
-    pairCannot: (name: string, reason: string) => `«${name}» henüz kurulamıyor: ${reason}`,
     pairRemoveTitle: (name: string) => `«${name}» da kaldırılsın mı?`,
     pairRemoveText: 'Kaldırılanla birlikte gelmişti. Katalogdan geri alabilirsiniz.',
-    pairHead: 'Birlikte gelir',
     pairOn: 'kurulu',
     pairOff: 'kapalı',
-    pairAsleep: 'uykuda: RAM yetersiz — kendi kendine uyanır',
-    pairMissing: 'kurulu değil',
 };
 
 export default tr;

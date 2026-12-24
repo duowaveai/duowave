@@ -1,4 +1,5 @@
 // Ukrainian: a draft by scripts/i18n/draft-panel.mjs from en/wizard.ts (a person who checked it writes «// checked» here).
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/wizard';
 
@@ -8,7 +9,6 @@ const uk: PartialTranslation<typeof ru> = {
     lead: 'Я встановлю все потрібне і скажу, коли його можна буде покликати.',
     what: 'Що буде встановлено',
     rights: 'Дозволити одразу',
-    rightsNote: '«Установити все» — це також ваше «так» на це: потім більше не спитаю.',
     cancel: 'Не зараз',
     start: 'Установити все',
     close: 'Закрити',
@@ -18,38 +18,17 @@ const uk: PartialTranslation<typeof ru> = {
     later: 'Продовжте з картки додатка — майстер покаже, де зупинилося.',
     resume: 'Продовжити встановлення',
 
-    itemVoice: 'Голос персонажа — на комп’ютері',
-    itemVoiceSize: (mb: number) => `завантажиться близько ${mb} МБ`,
     sizeMb: (mb: number) => `${mb} МБ`,
 
-    stepPackage: (name: string) => `Встановлюю ${name}`,
     stepCharacter: (name: string) => `${name} відповідатиме вдома`,
     stepVoice: 'Голос на комп’ютері',
     stepApp: (name: string) => `${name} запускається`,
 
-    donePackage: 'установлено',
-    donePackageRightsLater: 'установлено. Додаток попросить дозволи за першого запуску — відповісти можна вдома',
-    doneCharacter: 'тепер відповідає',
-    doneVoice: (voice: string | null) => (voice ? `готовий: ${voice}` : 'готовий'),
-    doneApp: 'працює',
-    runningVoice: 'встановлюю на комп’ютері — це може тривати кілька хвилин',
-    runningApp: 'запускаю',
-    laterVoice: 'ще встановлюється на комп’ютері — поки відповідає голос колонки, свій підключиться сам',
-    waitingVoiceAway: 'комп’ютер не на зв’язку — голос установиться, коли він повернеться',
-    skipVoiceNoComputer: 'у домі немає комп’ютера з голосом — говорить запасним голосом',
-    failedApp: 'не запустився',
-    failedTimeout: 'не дочекався — спробуйте ще раз',
 
     sayWord: (word: string) => `Скажіть: «${word}, як справи?»`,
     sayPhrase: (word: string, phrase: string) => `Скажіть: «${word}, ${phrase}»`,
     vpnPhrase: 'увімкни VPN',
-    useAirplay: (station: string) => `Виберіть «${station}» в AirPlay на iPhone або Mac — колонка заграє.`, 
-    useAirplayAny: 'Виберіть колонку в AirPlay на iPhone або Mac — вона заграє.',
-    sayAlice: (name: string) => `Скажіть: «Як справи?» — відповість ${name}`,
     readyApp: (name: string) => `Готово: ${name} працює`,
-    readyLater: 'Майже готово: голос підключиться, щойно комп’ютер повернеться.',
-    busyTitle: (name: string) => `Встановлюю ${name}`,
-    pill: (name: string, done: number, total: number) => `Встановлюю ${name} · ${done} з ${total}`,
     settling: (name: string) => `${name} ще налаштовується`,
     settlingModel: (name: string, percent: number) => `${name} налаштовується · модель ${percent} %`,
     settlingVoice: (name: string, percent: number) => `${name} налаштовується · голос ${percent} %`,
@@ -76,8 +55,10 @@ const uk: PartialTranslation<typeof ru> = {
     blockedAny: 'стрічка не відповідає',
     blockedDrop: 'Не встановлювати',
     blockedKeep: 'Чекати',
+    pillGoing: (name: string, percent: number) => `Встановлюю ${name}, ${percent} %`,
+    pillMany: (count: number, percent: number) => `Встановлюю ${count} ${plural(count, { one: 'додаток', few: 'додатки', many: 'додатків', other: 'додатка' })}, ${percent} %`,
+    pillStopped: (how: string, name: string) => `${how}: ${name}`,
     pillDone: (name: string) => `Готово: ${name}`,
-    itemVoiceOn: (name: string, computer: string) => `Голос «${name}» — на комп’ютері «${computer}»`,
     engineSection: 'Модель голосу',
     engineOnReady: (engine: string) => `Голос на ${engine} — її вже встановлено`,
     engineOther: 'Вибрати іншу',
@@ -89,25 +70,13 @@ const uk: PartialTranslation<typeof ru> = {
     diskSome: (names: string[], free: string, fit: string, size: string | null) =>
         `На комп’ютері вільно ${free} ГБ: ${names.join(' і ')} не ${names.length > 1 ? 'вмістяться' : 'вміститься'}. ${fit} ${size ? `вміститься — ${size} ГБ` : 'вже встановлено'}.`,
     diskNone: (free: string, smallest: string, need: string, more: string) =>
-        `На комп’ютері вільно ${free} ГБ — жодна модель не вміститься. Найменшій, ${smallest}, потрібно ${need} ГБ: звільніть ще ${more} ГБ. Поки говорить запасний голос.`,
-    voiceNoRoom: (fallback: string | null) => (fallback ? `мало місця на комп’ютері — говорить запасний голос «${fallback}»` : 'мало місця на комп’ютері — говорить голос колонки'), 
+        `На комп’ютері вільно ${free} ГБ. Найменшій моделі, ${smallest}, потрібно ${need} ГБ. Звільніть ще ${more} ГБ.`,
     ramShort: (need: string, free: string) => `Оперативної пам’яті впритул: голосу потрібно близько ${need} ГБ, вільно ${free} ГБ — може гальмувати.`,
     turboAway: (computer: string) => `Комп’ютер «${computer}» не на зв’язку — голос установиться, коли він прокинеться. Вибір збережеться.`,
     stepModel: (engine: string, computer: string) => `Модель ${engine} на «${computer}»`,
-    modelProgress: (percent: number, done: string, total: string) => `${percent} % · ${done} з ${total} ГБ`,
-    modelPercent: (percent: number) => `${percent} %`,
     stepVoiceOn: (name: string, computer: string) => `Голос «${name}» на «${computer}»`,
-    meanwhile: (fallback: string | null) => (fallback ? `поки відповідає запасний голос «${fallback}» — свій включиться сам` : 'поки відповідає голос колонки, а свій включиться сам'), 
-    voiceOnDone: 'увімкнено',
-    voiceSwitchFailed: (problem: string) => `колонка не перемкнулася на голос комп’ютера: ${problem}`, 
-    voiceNotOffered: 'комп’ютер не дає колонці голос — увімкніть «Голос» в «Цей комп’ютер» → «Дає», і він підключиться сам', 
-    voiceSwitching: 'перемикаю колонку на голос комп’ютера', 
-    voiceNotSwitched: 'колонка поки не говорить голосом комп’ютера — «Налаштування» → «Голос» → «Чий голос відповідає»', 
-    pillDetail: (name: string, detail: string) => `Встановлюю ${name} · ${detail}`,
-    pillModel: (percent: number) => `модель ${percent} %`,
     doneTitle: 'Готово',
     alice: 'Колонка', 
-    callAsBefore: (words: string[]) => `Свого слова в персонажа немає — кличте, як і раніше: ${words.map((word) => `«${word}»`).join(' або ')}.`,
 };
 
 export default uk;

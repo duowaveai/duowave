@@ -2,7 +2,7 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-6d9f10977863",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "title": "Неоновая змейка",
   "description": "Мини-игра в 3D: светящаяся змейка на доске — стрелками, свайпами или кнопками на экране",
   "api": "^2",
@@ -35,55 +35,94 @@
   "locales": {
     "en": {
       "title": "Neon Snake",
-      "description": "A 3D mini-game: a glowing snake on a board — arrow keys, swipes or on-screen buttons"
+      "description": "A 3D mini-game: a glowing snake on a board — arrow keys, swipes or on-screen buttons",
+      "menu": {
+        "short": "Snake"
+      }
     },
     "de": {
       "title": "Neon-Schlange",
-      "description": "Ein 3D-Minispiel: eine leuchtende Schlange auf einem Brett, mit Pfeiltasten, Wischen oder Knöpfen auf dem Bildschirm"
+      "description": "Ein 3D-Minispiel: eine leuchtende Schlange auf einem Brett, mit Pfeiltasten, Wischen oder Knöpfen auf dem Bildschirm",
+      "menu": {
+        "short": "Schlange"
+      }
     },
     "es": {
       "title": "Serpiente de neón",
-      "description": "Un minijuego en 3D: una serpiente luminosa en un tablero, con flechas, deslizando o con botones en pantalla"
+      "description": "Un minijuego en 3D: una serpiente luminosa en un tablero, con flechas, deslizando o con botones en pantalla",
+      "menu": {
+        "short": "Serpiente"
+      }
     },
     "fr": {
       "title": "Serpent néon",
-      "description": "Un mini-jeu en 3D : un serpent lumineux sur un plateau, aux flèches, en glissant ou avec les boutons à l’écran"
+      "description": "Un mini-jeu en 3D : un serpent lumineux sur un plateau, aux flèches, en glissant ou avec les boutons à l’écran",
+      "menu": {
+        "short": "Serpent"
+      }
     },
     "pt": {
       "title": "Cobra neon",
-      "description": "Um minijogo em 3D: uma cobra luminosa num tabuleiro, com as setas, deslizando ou com botões na tela"
+      "description": "Um minijogo em 3D: uma cobra luminosa num tabuleiro, com as setas, deslizando ou com botões na tela",
+      "menu": {
+        "short": "Cobra"
+      }
     },
     "uk": {
       "title": "Неонова змійка",
-      "description": "Мінігра в 3D: світна змійка на дошці, стрілками, свайпами або кнопками на екрані"
+      "description": "Мінігра в 3D: світна змійка на дошці, стрілками, свайпами або кнопками на екрані",
+      "menu": {
+        "short": "Змійка"
+      }
     },
     "tr": {
       "title": "Neon Yılan",
-      "description": "3D bir mini oyun: tahtada parlayan bir yılan; ok tuşları, kaydırma ya da ekrandaki düğmelerle"
+      "description": "3D bir mini oyun: tahtada parlayan bir yılan; ok tuşları, kaydırma ya da ekrandaki düğmelerle",
+      "menu": {
+        "short": "Yılan"
+      }
     },
     "bn": {
       "title": "নিয়ন সাপ",
-      "description": "৩ডি মিনি-গেম: বোর্ডে জ্বলজ্বলে একটা সাপ, তীরচিহ্ন বোতাম, সোয়াইপ বা স্ক্রিনের বোতাম দিয়ে"
+      "description": "৩ডি মিনি-গেম: বোর্ডে জ্বলজ্বলে একটা সাপ, তীরচিহ্ন বোতাম, সোয়াইপ বা স্ক্রিনের বোতাম দিয়ে",
+      "menu": {
+        "short": "সাপ"
+      }
     },
     "hi": {
       "title": "नियॉन साँप",
-      "description": "3D मिनी-गेम: बोर्ड पर चमकता साँप, ऐरो कुंजियों, स्वाइप या स्क्रीन के बटनों से"
+      "description": "3D मिनी-गेम: बोर्ड पर चमकता साँप, ऐरो कुंजियों, स्वाइप या स्क्रीन के बटनों से",
+      "menu": {
+        "short": "साँप"
+      }
     },
     "id": {
       "title": "Ular Neon",
-      "description": "Gim mini 3D: ular bercahaya di papan, dengan tombol panah, usapan, atau tombol di layar"
+      "description": "Gim mini 3D: ular bercahaya di papan, dengan tombol panah, usapan, atau tombol di layar",
+      "menu": {
+        "short": "Ular"
+      }
     },
     "tl": {
       "title": "Neon na Ahas",
-      "description": "Isang 3D na mini-game: kumikinang na ahas sa isang board, gamit ang arrow keys, pag-swipe o mga button sa screen"
+      "description": "Isang 3D na mini-game: kumikinang na ahas sa isang board, gamit ang arrow keys, pag-swipe o mga button sa screen",
+      "menu": {
+        "short": "Ahas"
+      }
     },
     "ur": {
       "title": "نیون سانپ",
-      "description": "3D منی گیم: بورڈ پر چمکتا سانپ، تیر والی کلیدوں، سوائپ یا اسکرین کے بٹنوں سے"
+      "description": "3D منی گیم: بورڈ پر چمکتا سانپ، تیر والی کلیدوں، سوائپ یا اسکرین کے بٹنوں سے",
+      "menu": {
+        "short": "سانپ"
+      }
     },
     "vi": {
       "title": "Rắn Neon",
-      "description": "Trò chơi nhỏ 3D: con rắn phát sáng trên bàn cờ, điều khiển bằng phím mũi tên, vuốt hoặc nút trên màn hình"
+      "description": "Trò chơi nhỏ 3D: con rắn phát sáng trên bàn cờ, điều khiển bằng phím mũi tên, vuốt hoặc nút trên màn hình",
+      "menu": {
+        "short": "Rắn"
+      }
     }
   },
   "contributes": {
@@ -97,6 +136,9 @@
           "title": "Неоновая змейка"
         }
       ],
+      "menu": {
+        "short": "Змейка"
+      },
       "calls": [
         "best",
         "score"

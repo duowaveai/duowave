@@ -73,7 +73,8 @@ fn homes(timer: &Timer) -> bool {
     timer.owner.starts_with(rows::APP_PREFIX) || timer.owner.starts_with(rows::DEVICE_PREFIX) || timer.owner == "system"
 }
 
-fn sees(timer: &Timer, principal: &Principal) -> bool {
+/// Whether the page shows this person the line.
+pub fn sees(timer: &Timer, principal: &Principal) -> bool {
     can(Some(principal), SETTINGS_EDIT)
         || own(timer, principal)
         || (homes(timer) && can(Some(principal), CONNECTORS_VIEW))

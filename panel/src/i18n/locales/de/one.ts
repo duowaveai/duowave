@@ -48,6 +48,7 @@ const de: PartialTranslation<typeof ru> = {
         sense: { title: 'Gespür', lead: 'Entscheidet, ob es selbst antwortet oder die Aufgabe dem Agenten gibt, und lernt aus Ihren Korrekturen.' },
         devices: { title: 'Geräte', lead: 'Was es im Zuhause gibt und was jedes davon tut.' },
         access: { title: 'Personen und Zugriff', lead: 'Wer sich an der Steuerzentrale anmeldet und was darf.' },
+        menu: { title: 'Menü', lead: 'Welche Apps links und unten zu sehen sind. Jeder Platz hat eigene Apps und eine eigene Reihenfolge.' },
         look: { title: 'Darstellung', lead: 'Design, Sprache und der Startbildschirm.' },
         privacy: { title: 'Datenschutz', lead: 'Was das Zuhause verlässt und wie lange das Gespräch aufbewahrt wird.' },
         updates: { title: 'Updates und Backups', lead: 'Neue Versionen und Backups.' },

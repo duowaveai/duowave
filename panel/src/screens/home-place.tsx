@@ -14,7 +14,7 @@ import { DevicesPage } from './devices';
 import { ConnectionsList } from './set/connections';
 import { OverviewPage } from './set/overview';
 import { ThisComputerSection } from './this-computer';
-import { useNow } from './now';
+import { useNow, useOpenCard } from './now';
 import '../kit/areas/home-place.css';
 
 export function HomePlace() {
@@ -75,7 +75,7 @@ function HubCard() {
                 <b>{title}</b>
                 <small>{sub}</small>
             </div>
-            <Button kind="dark" size="sm" icon={<KPlus size={16} />} onClick={() => panel.go('chat', '')}>
+            <Button kind="dark" size="sm" icon={<KPlus size={16} />} onClick={() => (can('settings.edit') ? panel.go('tasks', '', undefined, { give: '' }) : panel.go('chat', ''))}>
                 {tr.hub.giveTask}
             </Button>
         </div>
@@ -85,6 +85,7 @@ function HubCard() {
 /** What waits for the person, the first three, as in the sketch: a row each, and the way to all of them in «Задачи». */
 function WaitsHere() {
     const panel = usePanel();
+    const open = useOpenCard();
     const { now } = useNow();
     const asking = [...(now?.sections.find((section) => section.id === 'asking')?.cards ?? [])].sort((a, b) => a.updatedAt - b.updatedAt);
     if (asking.length === 0) return null;
@@ -96,7 +97,7 @@ function WaitsHere() {
                     icon={<span class="k-home-ring" aria-hidden="true" />}
                     title={item.title}
                     sub={<span class="k-home-asks">{item.thread ? `${tr.hub.needsAnswer} · ${item.thread.title}` : tr.hub.needsAnswer}</span>}
-                    onClick={() => panel.go('tasks', '')}
+                    onClick={() => open(item)}
                 />
             ))}
         </Section>

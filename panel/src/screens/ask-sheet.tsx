@@ -9,7 +9,7 @@
 
 import { useState } from 'preact/hooks';
 
-import { ChatSheetCard, api, problemOf } from '../api';
+import { ChatSheetCard, WorkView, api, problemOf } from '../api';
 import { openHomeFile } from '../cards/file-part';
 import { PeekParts } from '../cards/line-card';
 import { outcomeOf, type OutcomeView } from '../chat/lines';
@@ -28,6 +28,28 @@ const ICONS: Record<NonNullable<ChatSheetCard['sheet']['icon']>, KIcon> = {
 
 /** What the person did here, before the chat is read again: the capsule shows it at once. */
 type Done = { tone: OutcomeView['tone']; text: string; tail?: string };
+
+/** The sheet of a work's question where the work itself is at hand: the projects board, the work's own page. */
+export function sheetCardOf(work: WorkView, question: NonNullable<WorkView['question']>): ChatSheetCard | null {
+    const raw = question.sheet as Partial<ChatSheetCard['sheet']> & { ask?: string; always?: boolean };
+    if (!raw || typeof raw.head !== 'string') return null;
+    return {
+        kind: 'sheet',
+        work: work.id,
+        ask: typeof raw.ask === 'string' ? raw.ask : '',
+        state: 'waiting',
+        sheet: { ...raw, head: raw.head, yes: raw.yes === 'open' ? 'open' : 'allow', facts: Array.isArray(raw.facts) ? raw.facts : [] },
+        folded: false,
+        dangerous: !!question.dangerous,
+        always: !!raw.always,
+        later: !question.laterAt,
+        asks: true,
+    };
+}
+
+/** A work's question in one line, after the word that somebody waits: its sheet's head, else the question alone. Its `text` is said aloud. */
+export const askLine = (question: NonNullable<WorkView['question']>): string =>
+    typeof question.sheet?.head === 'string' ? question.sheet.head : (question.bare ?? question.text);
 
 export function AskSheet({ card, pinned }: { card: ChatSheetCard; pinned?: boolean }) {
     const t = tr.ask.sheet;
@@ -66,7 +88,7 @@ export function AskSheet({ card, pinned }: { card: ChatSheetCard; pinned?: boole
         // As a card's file opens (cards/file-part.tsx): the computer's own program, or a picture in the viewer. Then the
         // yes tells the hub it was opened: the capsule says «Открыто», as the card's file does (one file view).
         openHomeFile(file.path, sheet.head)
-            .then(() => answer(() => api.workAnswer(card.work, 'yes').catch(() => undefined), { tone: 'ok', text: tr.cards.fileOpened }))
+            .then((word) => answer(() => api.workAnswer(card.work, 'yes').catch(() => undefined), { tone: 'ok', text: word ?? tr.cards.fileOpened }))
             .catch((error: unknown) => setProblem(error instanceof Error ? error.message : problemOf(error)));
     };
     const keep = () => {

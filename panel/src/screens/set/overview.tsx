@@ -110,10 +110,10 @@ function modelValue(view: BrainView, status: HomeStatusView | null): ComponentCh
     return state('ok', t.works);
 }
 
-/** The built-in agent: in its own machine on this Mac; where it is now, as the gateway says. */
+/** The built-in agent: in its own machine on this computer; where it is now, as the gateway says. */
 export function agentSaid(agent: OwnAgentStatus): Said {
     const t = tr.setMain;
-    if (!agent.supported) return { sub: agent.whyNot ?? t.agentElsewhere, value: state('off', t.notHere) };
+    if (!agent.supported) return { sub: agent.whyNot ?? t.agentElsewhere, value: state('off', agent.setup?.length ? tr.setAgent.setupChip : t.notHere) };
     const share = agent.total > 0 ? Math.round((agent.bytes / agent.total) * 100) : null;
     const value = agent.paused
         ? state('danger', t.paused)

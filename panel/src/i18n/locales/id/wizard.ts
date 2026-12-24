@@ -1,4 +1,5 @@
 // Indonesian: a draft by scripts/i18n/draft-panel.mjs from en/wizard.ts (a person who checked it writes «// checked» here).
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/wizard';
 
@@ -8,7 +9,6 @@ const id: PartialTranslation<typeof ru> = {
     lead: 'Saya akan memasang semua yang diperlukan dan memberi tahu Anda saat bisa dipanggil.',
     what: 'Yang akan dipasang',
     rights: 'Izinkan sekaligus',
-    rightsNote: '“Pasang semua” juga berarti “ya” Anda untuk hal ini: tidak akan ditanyakan lagi nanti.',
     cancel: 'Jangan sekarang',
     start: 'Pasang semua',
     close: 'Tutup',
@@ -18,38 +18,17 @@ const id: PartialTranslation<typeof ru> = {
     later: 'Lanjutkan dari kartu aplikasi — wizard menunjukkan di mana ia berhenti.',
     resume: 'Lanjutkan pemasangan',
 
-    itemVoice: 'Suara karakter — di komputer',
-    itemVoiceSize: (mb: number) => `sekitar ${mb} MB untuk diunduh`,
     sizeMb: (mb: number) => `${mb} MB`,
 
-    stepPackage: (name: string) => `Memasang ${name}`,
     stepCharacter: (name: string) => `${name} akan menjawab di rumah`,
     stepVoice: 'Suara di komputer',
     stepApp: (name: string) => `${name} sedang dimulai`,
 
-    donePackage: 'terpasang',
-    donePackageRightsLater: 'terpasang. Aplikasi meminta izinnya saat pertama dijalankan, Anda menjawabnya di rumah',
-    doneCharacter: 'kini menjawab',
-    doneVoice: (voice: string | null) => (voice ? `siap: ${voice}` : 'siap'),
-    doneApp: 'berjalan',
-    runningVoice: 'memasang di komputer — ini bisa memakan beberapa menit',
-    runningApp: 'memulai',
-    laterVoice: 'masih dipasang di komputer. Sementara itu suara speaker yang menjawab, suaranya sendiri menyusul sendiri',
-    waitingVoiceAway: 'komputer sedang offline — suara dipasang saat komputer kembali',
-    skipVoiceNoComputer: 'tidak ada komputer dengan suara di rumah — suara cadangan yang bicara',
-    failedApp: 'gagal dimulai',
-    failedTimeout: 'menunggu terlalu lama — coba lagi',
 
     sayWord: (word: string) => `Ucapkan: “${word}, apa kabar?”`,
     sayPhrase: (word: string, phrase: string) => `Ucapkan: “${word}, ${phrase}”`,
     vpnPhrase: 'nyalakan VPN',
-    useAirplay: (station: string) => `Pilih “${station}” di AirPlay pada iPhone atau Mac — speaker mulai berbunyi.`,
-    useAirplayAny: 'Pilih speaker di AirPlay pada iPhone atau Mac — ia mulai berbunyi.',
-    sayAlice: (name: string) => `Ucapkan: “Apa kabar?” dan ${name} menjawab`,
     readyApp: (name: string) => `Selesai: ${name} berjalan`,
-    readyLater: 'Hampir selesai: suara menyusul begitu komputer kembali.',
-    busyTitle: (name: string) => `Memasang ${name}`,
-    pill: (name: string, done: number, total: number) => `Memasang ${name} · ${done} dari ${total}`,
     settling: (name: string) => `${name} masih menyesuaikan diri`,
     settlingModel: (name: string, percent: number) => `${name} menyesuaikan diri · model ${percent} %`,
     settlingVoice: (name: string, percent: number) => `${name} menyesuaikan diri · suara ${percent} %`,
@@ -76,8 +55,10 @@ const id: PartialTranslation<typeof ru> = {
     blockedAny: 'umpan tidak menjawab',
     blockedDrop: 'Jangan pasang',
     blockedKeep: 'Tunggu',
+    pillGoing: (name: string, percent: number) => `Memasang ${name}, ${percent}%`,
+    pillMany: (count: number, percent: number) => `Memasang ${count} ${plural(count, { other: 'aplikasi' })}, ${percent}%`,
+    pillStopped: (how: string, name: string) => `${how}: ${name}`,
     pillDone: (name: string) => `Selesai: ${name}`,
-    itemVoiceOn: (name: string, computer: string) => `Suara ${name} — di komputer “${computer}”`,
     engineSection: 'Model suara',
     engineOnReady: (engine: string) => `Suara di ${engine} — sudah terpasang`,
     engineOther: 'Pilih lainnya',
@@ -89,25 +70,13 @@ const id: PartialTranslation<typeof ru> = {
     diskSome: (names: string[], free: string, fit: string, size: string | null) =>
         `${free} GB tersedia di komputer: ${names.join(' dan ')} tidak muat. ${fit} ${size ? `muat — ${size} GB` : 'sudah terpasang'}.`,
     diskNone: (free: string, smallest: string, need: string, more: string) =>
-        `${free} GB tersedia di komputer — tidak ada model yang muat. Yang terkecil, ${smallest}, butuh ${need} GB: kosongkan lagi ${more} GB. Sementara itu suara cadangan yang bicara.`,
-    voiceNoRoom: (fallback: string | null) => (fallback ? `ruang di komputer kurang — suara cadangan “${fallback}” yang bicara` : 'ruang di komputer kurang, jadi suara speaker yang bicara'),
+        `Komputer punya ${free} GB kosong. Model terkecil, ${smallest}, butuh ${need} GB. Kosongkan ${more} GB lagi.`,
     ramShort: (need: string, free: string) => `RAM hampir habis: suara butuh sekitar ${need} GB, tersedia ${free} GB — mungkin agak lambat.`,
     turboAway: (computer: string) => `Komputer “${computer}” sedang offline — suara dipasang saat ia bangun. Pilihan Anda tetap disimpan.`,
     stepModel: (engine: string, computer: string) => `Model ${engine} di “${computer}”`,
-    modelProgress: (percent: number, done: string, total: string) => `${percent} % · ${done} dari ${total} GB`,
-    modelPercent: (percent: number) => `${percent} %`,
     stepVoiceOn: (name: string, computer: string) => `Suara ${name} di “${computer}”`,
-    meanwhile: (fallback: string | null) => (fallback ? `sementara itu suara cadangan “${fallback}” yang menjawab — suaranya sendiri menyala sendiri` : 'sementara itu suara speaker yang menjawab, suaranya sendiri menyala sendiri'),
-    voiceOnDone: 'aktif',
-    voiceSwitchFailed: (problem: string) => `speaker tidak beralih ke suara komputer: ${problem}`,
-    voiceNotOffered: 'komputer tidak memberi suara ke speaker — nyalakan “Suara” di “Komputer ini” → “Memberi”, dan suaranya menyusul sendiri',
-    voiceSwitching: 'mengalihkan speaker ke suara komputer',
-    voiceNotSwitched: 'speaker belum bicara dengan suara komputer — “Pengaturan” → “Suara” → “Suara siapa yang menjawab”',
-    pillDetail: (name: string, detail: string) => `Memasang ${name} · ${detail}`,
-    pillModel: (percent: number) => `model ${percent} %`,
     doneTitle: 'Selesai',
     alice: 'Speaker',
-    callAsBefore: (words: string[]) => `Karakter ini tidak punya kata sendiri — panggil seperti biasa: ${words.map((word) => `“${word}”`).join(' atau ')}.`,
 };
 
 export default id;

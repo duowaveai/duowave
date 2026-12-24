@@ -11,6 +11,11 @@
 //! The rule is `sense::pick`, the same «Чутьё»'s acts use: the work talked about within the channel's `near` window is
 //! meant — acted on and named, «нет, фильмы» fixes it —, of several the one being made now when only one is; else the
 //! only one that fits; several are asked about, three at most, the one talked about last first.
+//!
+//! **Inside a task** (docs/plans/task-threads.md, section 4, «Who answers inside a task»): a phrase said in a task's talk
+//! means that task's work, and «какую?» is never asked. The task is a part of the place a phrase is said in (`Spot`), so
+//! no picker asks for it. Typed there, the phrase means nothing else. Said aloud with the task open, an act that task
+//! has nothing for goes by the device's context, as with no task open: «стоп» still stops the work that goes.
 
 use std::collections::HashMap;
 
@@ -18,8 +23,43 @@ use crate::sense::{self, Act, Moment, Pick};
 use crate::utils::time::now_ms;
 
 use super::layer::TalkLayer;
+use super::origin::Origin;
 use super::windows::{self, Channel};
 use super::works::Work;
+
+/// Where a phrase that may name no work is said: its device, its channel, and the task whose talk it is said in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Spot<'a> {
+    pub device: &'a str,
+    pub channel: Channel,
+    pub task: Option<&'a str>,
+}
+
+impl<'a> Spot<'a> {
+    /// On a device, in no task's talk.
+    pub fn at(device: &'a str, channel: Channel) -> Spot<'a> {
+        Spot { device, channel, task: None }
+    }
+}
+
+impl<'a> From<&'a Origin> for Spot<'a> {
+    fn from(origin: &'a Origin) -> Spot<'a> {
+        Spot { device: &origin.device, channel: Channel::of(origin), task: origin.task.as_deref() }
+    }
+}
+
+/// A device alone: said there.
+impl<'a> From<&'a str> for Spot<'a> {
+    fn from(device: &'a str) -> Spot<'a> {
+        Spot::at(device, Channel::Voice)
+    }
+}
+
+impl<'a> From<&'a String> for Spot<'a> {
+    fn from(device: &'a String) -> Spot<'a> {
+        Spot::at(device, Channel::Voice)
+    }
+}
 
 /// The marks of what each device talked about: device → work → when (ms since the epoch).
 pub(super) type TalkedAbout = std::sync::Mutex<HashMap<String, HashMap<String, u64>>>;
@@ -74,15 +114,24 @@ impl TalkLayer {
             .collect()
     }
 
-    /// Which work a phrase on a device that names none means, by `sense::pick`: of the works `act` fits (as «Чутьё»'s
-    /// moment counts them: going, held, queued or asking), or with no act of every work of the context, an ended one
-    /// too — the face's «как там», «покажи», «подробнее» about the thing just made.
-    pub fn meant(&self, device: &str, channel: Channel, act: Option<Act>) -> Pick<Work> {
-        self.meant_at(device, channel, act, now_ms())
+    /// Which work a phrase that names none means, by `sense::pick`: of the works `act` fits (as «Чутьё»'s moment counts
+    /// them: going, held, queued or asking), or with no act of every work of the context, an ended one too — the face's
+    /// «как там», «покажи», «подробнее» about the thing just made. Inside a task, that task's.
+    pub fn meant<'a>(&self, at: impl Into<Spot<'a>>, act: Option<Act>) -> Pick<Work> {
+        self.meant_at(at, act, now_ms())
     }
 
     /// `meant` at a moment (ms since the epoch).
-    pub(super) fn meant_at(&self, device: &str, channel: Channel, act: Option<Act>, now: u64) -> Pick<Work> {
+    pub(super) fn meant_at<'a>(&self, at: impl Into<Spot<'a>>, act: Option<Act>, now: u64) -> Pick<Work> {
+        let Spot { device, channel, task } = at.into();
+        if let Some(task) = task {
+            if let Some(work) = self.meant_in(task, device, act) {
+                return Pick::Near(work);
+            }
+            if channel == Channel::Typed {
+                return Pick::None;
+            }
+        }
         let context = self.context_of(device, now);
         let fit: Vec<(Work, Option<u64>)> = match act {
             Some(act) => {
@@ -101,11 +150,43 @@ impl TalkLayer {
             .map(|(work, _)| work)
     }
 
+    /// The work of a task a phrase in its talk means: the one `act` fits — a task has one run at a time —, or with no
+    /// act its newest, ended or not.
+    fn meant_in(&self, task: &str, device: &str, act: Option<Act>) -> Option<Work> {
+        let Some(act) = act else { return self.works.in_task(task).pop().filter(|work| !work.removed()) };
+        let live = self.live_of_task(task)?;
+        let moment = Moment { works: vec![self.work_now_at(device, &live, true, Some(0))], ..Moment::default() };
+        (!moment.fit(act).is_empty()).then_some(live)
+    }
+
+    /// The run of a task that is not over: the one that goes, else the newest that waits — held, queued, or with its
+    /// question open. None — the task stands ended.
+    pub fn live_of_task(&self, task: &str) -> Option<Work> {
+        self.all_live_of_task(task).into_iter().next()
+    }
+
+    /// Every run of a task that is not over: the one that goes first, then the ones that wait, the newest first.
+    pub(super) fn all_live_of_task(&self, task: &str) -> Vec<Work> {
+        let mut live = self.works.in_task(task);
+        live.retain(|work| !work.ended() && !work.removed());
+        live.reverse();
+        live.sort_by_key(|work| !work.going());
+        live
+    }
+
+    /// The run a name means (docs/plans/task-threads.md, section 1): a name is its task's, whichever of its runs has it.
+    /// The run that goes stands for the task, else one that waits, else the newest whose thing is still there.
+    pub(super) fn stands_for(&self, work: Work) -> Work {
+        let runs = self.works.held_in_task(&work.task).into_iter().filter(|run| !run.removed());
+        let order = |run: &Work| (run.going(), !run.ended(), run.started_at, run.id.parse::<u64>().unwrap_or(0));
+        runs.max_by_key(order).unwrap_or(work)
+    }
+
     /// The work talked about on a device just now that takes words: the next phrase heard there goes on with it
     /// («вдогонку») — the open window never lets it go as noise (the owner's check 65 of 20.12: a correction 1.4 s after
     /// «Передаю агенту» was dropped).
-    pub fn near_work(&self, device: &str, channel: Channel) -> Option<Work> {
-        match self.meant(device, channel, Some(Act::Add)) {
+    pub fn near_work<'a>(&self, at: impl Into<Spot<'a>>) -> Option<Work> {
+        match self.meant(at, Some(Act::Add)) {
             Pick::Near(work) => Some(work),
             _ => None,
         }
@@ -147,18 +228,18 @@ mod tests {
         talked_at(&layer, &device, &flights.id, now - 10_000);
         talked_at(&layer, &device, &widget.id, now - 60_000);
         assert!(
-            matches!(layer.meant_at(&device, Channel::Voice, Some(Act::Cancel), now), Pick::Near(work) if work.id == flights.id),
+            matches!(layer.meant_at(Spot::at(&device, Channel::Voice), Some(Act::Cancel), now), Pick::Near(work) if work.id == flights.id),
             "talked about 10 s ago: meant"
         );
         // Typed, both are within its two minutes and both are being made: the person is asked, the one talked about
         // last first.
-        let Pick::Which(both) = layer.meant_at(&device, Channel::Typed, Some(Act::Cancel), now) else {
+        let Pick::Which(both) = layer.meant_at(Spot::at(&device, Channel::Typed), Some(Act::Cancel), now) else {
             panic!("asked")
         };
         let ids: Vec<String> = both.iter().map(|work| work.id.clone()).collect();
         assert_eq!(ids, [flights.id.clone(), widget.id.clone()]);
         talked_at(&layer, &device, &flights.id, now - 45_000);
-        let Pick::Which(both) = layer.meant_at(&device, Channel::Voice, Some(Act::Cancel), now) else {
+        let Pick::Which(both) = layer.meant_at(Spot::at(&device, Channel::Voice), Some(Act::Cancel), now) else {
             panic!("asked")
         };
         assert_eq!(both[0].id, flights.id, "neither near: asked, the one talked about last first");
@@ -172,7 +253,7 @@ mod tests {
         let old = held(&layer, "отели на Пхукете");
         let now = fresh.updated_at.max(old.updated_at) + windows::REMEMBERED + 60_000;
         talked_at(&layer, &device, &fresh.id, now - 5 * 60_000);
-        let Pick::Only(work) = layer.meant_at(&device, Channel::Voice, Some(Act::Resume), now) else {
+        let Pick::Only(work) = layer.meant_at(Spot::at(&device, Channel::Voice), Some(Act::Resume), now) else {
             panic!("one meant")
         };
         assert_eq!(work.id, fresh.id, "the old hold is out of the context");
@@ -180,7 +261,7 @@ mod tests {
         let going = going(&layer, "письмо Ане");
         assert_eq!(layer.works.get(&going.id).map(|work| work.state), Some(WorkState::Working));
         assert!(
-            matches!(layer.meant_at(&device, Channel::Voice, Some(Act::Resume), now), Pick::Only(work) if work.id == fresh.id)
+            matches!(layer.meant_at(Spot::at(&device, Channel::Voice), Some(Act::Resume), now), Pick::Only(work) if work.id == fresh.id)
         );
     }
 
@@ -189,17 +270,17 @@ mod tests {
         let (layer, _keeper) = layer();
         let device = voice().device;
         let work = going(&layer, "виджет погоды");
-        assert!(layer.near_work(&device, Channel::Voice).is_some_and(|near| near.id == work.id), "begun just now");
+        assert!(layer.near_work(&device).is_some_and(|near| near.id == work.id), "begun just now");
         let later = work.started_at + 60_000;
-        let add = |channel, now| layer.meant_at(&device, channel, Some(Act::Add), now);
+        let add = |channel, now| layer.meant_at(Spot::at(&device, channel), Some(Act::Add), now);
         assert!(matches!(add(Channel::Voice, later), Pick::Only(_)), "a minute ago is not near by voice");
         assert!(matches!(add(Channel::Typed, later), Pick::Near(_)), "typed, two minutes are");
         // Ended: no act of the moment fits it, «как там» and «покажи» still mean it.
         layer.works.update(&work.id, |work| work.state = WorkState::Done);
-        assert!(matches!(layer.meant(&device, Channel::Voice, Some(Act::Cancel)), Pick::None));
-        assert!(matches!(layer.meant(&device, Channel::Voice, None), Pick::Near(done) if done.id == work.id));
+        assert!(matches!(layer.meant(&device, Some(Act::Cancel)), Pick::None));
+        assert!(matches!(layer.meant(&device, None), Pick::Near(done) if done.id == work.id));
         // Another device has a context of its own.
         let phone = Origin { device: "phone-1".into(), ..voice() };
-        assert!(matches!(layer.meant(&phone.device, Channel::Voice, None), Pick::None));
+        assert!(matches!(layer.meant(&phone, None), Pick::None));
     }
 }

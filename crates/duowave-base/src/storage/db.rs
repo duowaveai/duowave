@@ -309,6 +309,8 @@ mod tests {
             "state",
             "stations",
             "talk_messages",
+            "talk_result_versions",
+            "talk_results",
             "talk_threads",
             "user_settings",
             "users",

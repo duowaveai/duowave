@@ -247,6 +247,10 @@ pub trait WorksPort: Send + Sync {
     fn folder_of(&self, _id: &str) -> Option<String> {
         None
     }
+    /// The coding agent that does a work, by its id and name, as `agents` lists them.
+    fn agent_of(&self, _id: &str) -> Option<(String, String)> {
+        None
+    }
     /// The files a work changed with their lines added and taken away, for the hub's card of a folder work
     /// (docs/plans/projects-board.md, §8). Blocking: it runs git. Empty when nothing is known.
     fn changed_counts(&self, _id: &str) -> Vec<(String, u32, u32)> {
@@ -692,6 +696,17 @@ pub fn summary_of(words: &FolderWords, told: &FolderTold) -> String {
     format!("{line}.")
 }
 
+/// The whole of what a run answered, in words: a system's answer as it came. A work in a folder keeps the helper's record
+/// there ([`FolderTold`]): its words are the agent's last message.
+pub fn answer_of(work: &Work) -> Option<String> {
+    let data = work.result.as_ref()?.data.as_deref()?;
+    let words = match work.executor == FOLDER_EXECUTOR {
+        true => last_of(&serde_json::from_str(data).ok()?)?,
+        false => data.to_string(),
+    };
+    Some(words.trim().to_string()).filter(|words| !words.is_empty())
+}
+
 /// The agent's last message as the person hears it. DuoWave commits the change on the work's branch after the agent,
 /// and the «готово» line names the branch: what the agent said of commits — «Изменение не закоммичено» — is not said
 /// again (the live check of 05.12).
@@ -1023,11 +1038,12 @@ impl Executor for FolderExecutor {
         let words = self.words(work);
         let port = self.port().ok_or_else(|| words.no_computer.to_string())?;
         if let (true, Some(target)) = (work.again, work.target.as_deref()) {
-            port.again(target, &work.brief, words.resume_prompt)?;
+            port.again(target, &work.brief_to_begin(), words.resume_prompt)?;
             return Ok(Started { target: target.to_string(), title: work.title.clone(), note: None });
         }
-        let start =
+        let mut start =
             locked(&self.staged).remove(&work.id).ok_or_else(|| "nothing to begin: the work was lost".to_string())?;
+        start.task = work.to_begin(&start.task);
         let target = port.start(start)?;
         Ok(Started { target, title: work.title.clone(), note: None })
     }
@@ -1928,7 +1944,7 @@ mod tests {
         let words = pack::of(Lang::Ru).work.folder.resume_prompt;
         assert_eq!(*locked(&port.again), [("w1".to_string(), words.to_string())], "on in its session");
         let next = layer.works.going_on(FOLDER_EXECUTOR, "w1").expect("goes on");
-        assert!(next.again && next.id != work.id, "a new record of the same work");
+        assert_eq!((next.id, layer.works.all(None, None).len()), (work.id, 1), "the same work, not another beside it");
         layer.restarted().await;
         assert_eq!(locked(&port.again).len(), 1, "once");
 

@@ -465,6 +465,12 @@ fn door_of_json(event: &Value, failed_line: &str) -> Vec<What> {
     match event.get("type").and_then(Value::as_str) {
         Some("start") => vec![What::Begun { request: text("request"), by: text("by") }],
         Some("phrase") => vec![What::say(text("text"))],
+        // The hub's words that are only said: this computer keeps the line too, not them.
+        Some("private") => vec![What::Private {
+            instead: text("instead"),
+            home: event.get("home").and_then(Value::as_bool).unwrap_or(false),
+            shown: event.get("shown").and_then(Value::as_bool).unwrap_or(false),
+        }],
         Some("tool") => {
             let name = event.get("name").and_then(Value::as_str).filter(|name| !name.trim().is_empty());
             vec![What::Wait { why: WaitWhy::Tool, expect_ms: None, name: name.map(str::to_string) }]
@@ -783,6 +789,16 @@ mod tests {
         );
         let reminded = door_of_json(&json!({"type": "done", "said": "", "remind": "Курс валют: на стол?"}), "—");
         assert!(matches!(&reminded[0], What::Say { text, .. } if text.starts_with("Курс валют")));
+        // The hub's private words come after their line, so this computer writes the line too.
+        let private = |event: Value| door_of_json(&event, "—");
+        assert_eq!(
+            private(json!({"type": "private", "instead": "Личное."})),
+            [What::Private { instead: "Личное.".into(), home: false, shown: false }]
+        );
+        assert_eq!(
+            private(json!({"type": "private", "instead": "Личное.", "home": true})),
+            [What::Private { instead: "Личное.".into(), home: true, shown: false }]
+        );
         let broke = door_of_json(&json!({"type": "error", "message": "boom"}), "Не получилось.");
         assert!(matches!(&broke[1], What::End { outcome: Outcome::Failed, error: Some(error), .. } if error == "boom"));
     }

@@ -5,6 +5,7 @@ import { tr } from '../i18n';
 import { Button, Chip, ChipButton, Chips, Input, Note, Row, Select, StatusDot, Toggle } from '../kit/parts';
 import { BrandMark } from '../ui/brand';
 import { CheckLine, EnvNote } from '../ui/fields';
+import { giveFile } from '../ui/give-file';
 import { Sheet, SkeletonRows, WinSection } from '../ui/sheet';
 import { byMode } from '../words';
 import '../kit/areas/windows.css';
@@ -112,14 +113,8 @@ export function NewsSheet({ onClose, onChanged }: { onClose: () => void; onChang
         );
     };
 
-    const exportOpml = () => {
-        const blob = new Blob([opmlOf(feeds)], { type: 'text/x-opml' });
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(blob);
-        link.download = 'news.opml';
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-    };
+    const exportOpml = () =>
+        void giveFile('news.opml', () => Promise.resolve(new File([opmlOf(feeds)], 'news.opml', { type: 'text/x-opml' }))).then(setError);
 
     const shown = catalog?.feeds.filter((feed) => feed.topic === topic) ?? [];
     // The kit's window (docs/plans/one-interface.md, stage 9): sections with grey captions, framed rows with a switch on

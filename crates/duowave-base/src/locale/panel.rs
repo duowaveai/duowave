@@ -4,8 +4,8 @@
 //! from `panel/src/i18n/locales/<code>/`). The panel imports it from here and lays it over English; ru and en are in
 //! the panel's own build.
 //!
-//! - `GET /api/v1/language/panel/<code>.js` — open (the sign-in screen speaks the language too): the module of the
-//!   pack in use, 404 while there is none.
+//! - `GET /api/v1/language/panel/<code>.js` — open (the sign-in screen speaks the language too, and so do the apps'
+//!   windows, frames of no origin): the module of the pack in use, 404 while there is none.
 //! - `POST /api/v1/language/hold {language}` — open: a language a person chose in the panel is held from now on and
 //!   its packs come at once. Only a language our server's index has panel words of: nothing else is fetched.
 
@@ -77,11 +77,18 @@ async fn module(Path(file): Path<String>) -> Response {
         return StatusCode::NOT_FOUND.into_response();
     };
     register();
-    let Some(module) = packs::current_static::<Module>(Kind::Panel, &code) else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
+    match packs::current_static::<Module>(Kind::Panel, &code) {
+        Some(module) => served(module),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// The words as a script: an app's window, a frame of no origin, takes them across origins as it takes the panel's
+/// own files (gateway/src/panel/controller.rs, `asset`).
+fn served(module: &Module) -> Response {
     (
         [
+            (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*".to_string()),
             (header::CONTENT_TYPE, "text/javascript; charset=utf-8".to_string()),
             // The panel asks with `?v=<version>`: a newer pack is a new address.
             (header::CACHE_CONTROL, "no-cache".to_string()),
@@ -133,5 +140,9 @@ mod tests {
             packs.of_kind(Kind::Panel),
             vec![Offered { code: "de".into(), status: packs::Status::Draft, here: true, version: Some(2) }]
         );
+        let answer = served(&module);
+        let header = |name| answer.headers()[name].to_str().unwrap().to_string();
+        assert_eq!(header(header::CONTENT_TYPE), "text/javascript; charset=utf-8");
+        assert_eq!(header(header::ACCESS_CONTROL_ALLOW_ORIGIN), "*", "an app's window has no origin");
     }
 }

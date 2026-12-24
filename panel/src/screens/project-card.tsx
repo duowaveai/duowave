@@ -10,12 +10,10 @@ import { Answers, useWorkCard } from '../cards/answers';
 import { PlacedParts, placesAny } from '../cards/line-card';
 import {
     api,
-    fetchFolderPreview,
     problemOf,
     type BoardCard,
     type BoardChip,
     type BoardLeader,
-    type BoardMade,
     type BoardRow,
     type BoardState,
     type ChatSheetCard,
@@ -24,15 +22,15 @@ import {
 import { noteTalkChange, useTalkVersion } from '../chat/state';
 import { tr } from '../i18n';
 import { Mark } from '../kit/frame';
-import { KAgent, KApps, KBranch, KCheck, KChevron, KCode, KDown, KFile, KFolder, KList, KShieldCheck, KSparkle, KStop, type KIcon } from '../kit/icons';
-import { Avatar, Button, ChipButton, IconButton, Plan, Progress, Section, StatusDot, Thumb, Toggle, type Tone } from '../kit/parts';
+import { KAgent, KApps, KCheck, KCode, KDown, KShieldCheck, KStop } from '../kit/icons';
+import { Avatar, Button, ChipButton, IconButton, Plan, Progress, StatusDot, Toggle, type Tone } from '../kit/parts';
+import { ScreenOrb } from '../kit/screen-orb';
 import { usePoll } from '../poll';
 import { usePanel } from '../shell/context';
-import { dayTitle } from '../time';
 import { BrandMark } from '../ui/brand';
 import { ask } from '../ui/confirm';
 import { MoreMenu } from '../ui/sheet';
-import { AskSheet } from './ask-sheet';
+import { AskSheet, askLine, sheetCardOf } from './ask-sheet';
 
 // ─── Words of a row ──────────────────────────────────────────
 
@@ -90,8 +88,9 @@ function countWords(row: BoardRow): string | null {
 
 /**
  * Who leads, as a mark (docs/plans/projects-board.md §7): a person's initial; the brand of a known system (Claude Code,
- * Codex); DuoWave's own mark for the home itself and for a row no one leads yet (its talk is the home's); the agent's
- * mark for an agent; code for any other system. The mark is the glyph alone, in the text's colour or the brand's.
+ * Codex) and of ScreenWave; DuoWave's own mark for the home itself and for a row no one leads yet (its talk is the
+ * home's); the agent's mark for an agent; the apps' for what the Workshop makes; code for any other system. The mark is
+ * the glyph alone, in the text's colour or the brand's.
  */
 export function LeaderMark({ leader, size = 26 }: { leader?: BoardLeader | null; size?: number }) {
     if (leader?.kind === 'person') return <Avatar title={leader.title} kind="person" size={size} />;
@@ -108,7 +107,8 @@ function glyphOf(leader: BoardLeader | null | undefined, size: number) {
     if (mark === 'duowave') return <Mark size={size} />;
     if (mark.startsWith('claude')) return <BrandMark id="claude" size={px} />;
     if (mark === 'codex' || mark.startsWith('openai')) return <BrandMark id="openai" size={px} />;
-    if (mark.startsWith('plugin:')) return <KApps size={px} />;
+    if (mark === 'touch') return <ScreenOrb size={px} />;
+    if (mark === 'workshop' || mark.startsWith('plugin:')) return <KApps size={px} />;
     if (leader?.kind === 'agent' || mark === 'system' || /^(agent|hermes|freehand|simple)/.test(mark)) return <KAgent size={px} />;
     return <KCode size={px} />;
 }
@@ -173,7 +173,7 @@ function currentEntry(card: BoardCard): string | null {
 }
 
 /** The entry the work's question holds (§4): its own `entry`, else the working one, else the first pending. */
-function heldEntry(card: BoardCard): number | undefined {
+export function heldEntry(card: BoardCard): number | undefined {
     if (card.row.state !== 'asking') return undefined;
     const entries = card.plan?.entries ?? [];
     const given = card.work?.question?.entry;
@@ -236,7 +236,7 @@ export function WorkPanel({
     const now = asking
         ? held !== undefined
             ? card.plan?.entries[held]?.text
-            : card.work?.question?.text
+            : card.work?.question && askLine(card.work.question)
         : quiet
           ? (row.sub ?? row.last)
           : row.state === 'done'
@@ -252,7 +252,6 @@ export function WorkPanel({
         </Button>
     ) : null;
     const question = card.work && asking ? <Question work={card.work} row={row} /> : null;
-    const soFar = card.work?.card && !card.work.card.view && placesAny(card.work.card.parts, 'work') ? card.work.card : null;
     // Nothing goes: no strip at all, the talk gets its room (owner 18.12). The plan and the results stay one tap away
     // in «План и результаты», whose plan row unfolds this card.
     if (quiet && !open && row.more === 0 && !problem) return null;
@@ -321,13 +320,7 @@ export function WorkPanel({
                             <PlacedParts parts={card.week} place="work" />
                         </div>
                     )}
-                    {soFar && (
-                        // «Что уже сделано» (C6, §8): the work's card at the place of a work's row; a window stays the work's.
-                        <div class="k-board-block">
-                            <p class="k-board-cap">{soFar.title ?? t.soFar}</p>
-                            <PlacedParts parts={soFar.parts} place="work" />
-                        </div>
-                    )}
+                    <SoFar card={card} />
                     <RuleLine card={card} onCard={onCard} />
                     {card.others.length > 0 && (
                         <div class="k-board-others">
@@ -343,24 +336,6 @@ export function WorkPanel({
             )}
         </section>
     );
-}
-
-/** The chat's sheet of a work's question (talk/sheet.rs `line_card`): the same look and buttons as in the chat. */
-function sheetCardOf(work: WorkView, question: NonNullable<WorkView['question']>): ChatSheetCard | null {
-    const raw = question.sheet as Partial<ChatSheetCard['sheet']> & { ask?: string; always?: boolean };
-    if (!raw || typeof raw.head !== 'string') return null;
-    return {
-        kind: 'sheet',
-        work: work.id,
-        ask: typeof raw.ask === 'string' ? raw.ask : '',
-        state: 'waiting',
-        sheet: { ...raw, head: raw.head, yes: raw.yes === 'open' ? 'open' : 'allow', facts: Array.isArray(raw.facts) ? raw.facts : [] },
-        folded: false,
-        dangerous: !!question.dangerous,
-        always: !!raw.always,
-        later: !question.laterAt,
-        asks: true,
-    };
 }
 
 /**
@@ -397,8 +372,20 @@ function Question({ work, row }: { work: WorkView; row: BoardRow }) {
     );
 }
 
+/** «Что уже сделано» (C6, §8): the work's card at the place of a work's row; a window stays the work's. */
+export function SoFar({ card }: { card: BoardCard }) {
+    const made = card.work?.card;
+    if (!made || made.view || !placesAny(made.parts, 'work')) return null;
+    return (
+        <div class="k-board-block">
+            <p class="k-board-cap">{made.title ?? tr.projects.soFar}</p>
+            <PlacedParts parts={made.parts} place="work" />
+        </div>
+    );
+}
+
 /** «Кто ведёт» (C3, §7): the chips in the home's order; a tap with a work under way asks before it hands it over. */
-function Leaders({ card, onCard }: { card: BoardCard; onCard: (card: BoardCard) => void }) {
+export function Leaders({ card, onCard }: { card: BoardCard; onCard: (card: BoardCard) => void }) {
     const t = tr.projects;
     const [problem, setProblem] = useState<string | null>(null);
     if (card.leaders.length === 0) return null;
@@ -449,7 +436,7 @@ function Leaders({ card, onCard }: { card: BoardCard; onCard: (card: BoardCard) 
  * The rule line (C7, §5): one switch. A project tied to a work folder asks before code is sent; the rest before
  * sending and paying. Off is an admin's tap after a sheet. With a person as the leader the line names them.
  */
-function RuleLine({ card, onCard }: { card: BoardCard; onCard: (card: BoardCard) => void }) {
+export function RuleLine({ card, onCard }: { card: BoardCard; onCard: (card: BoardCard) => void }) {
     const t = tr.projects;
     const [problem, setProblem] = useState<string | null>(null);
     const code = card.work?.kind === 'folder';
@@ -487,114 +474,5 @@ function RuleLine({ card, onCard }: { card: BoardCard; onCard: (card: BoardCard)
                 </p>
             )}
         </div>
-    );
-}
-
-// ─── «Результаты» (R1) ───────────────────────────────────────
-
-const PICTURE = /\.(jpe?g|png|webp|gif|heic|heif)$/i;
-const DOCUMENT = /\.(pdf|docx?|xlsx?|pptx|key|pages|numbers|rtf)$/i;
-
-/** A file thing's small view: a picture, or a document's first page from a Mac's Quick Look. */
-function useThumb(address: string | null): string | null {
-    const [url, setUrl] = useState<string | null>(null);
-    useEffect(() => {
-        if (!address) return;
-        let alive = true;
-        let made: string | null = null;
-        fetchFolderPreview(address, 96)
-            .then((blob) => {
-                if (!alive) return;
-                made = URL.createObjectURL(blob);
-                setUrl(made);
-            })
-            .catch(() => alive && setUrl(null));
-        return () => {
-            alive = false;
-            if (made) URL.revokeObjectURL(made);
-        };
-    }, [address]);
-    return url;
-}
-
-const CODE = /\.(tsx?|jsx?|mjs|cjs|rs|py|go|java|kt|swift|c|cc|cpp|h|hpp|rb|php|cs|css|scss|html?|vue|svelte|sh|sql|toml|ya?ml|json)$/i;
-const TEXT = /\.(md|markdown|txt|log|org)$/i;
-const TABLE = /\.(csv|tsv|xlsx?|numbers|ods)$/i;
-
-/** A thing's kind in a word and its icon: a branch, code, a text, a table, a picture, a document, any file. */
-function kindOf(thing: BoardMade, name: string): { word: string; icon: KIcon } {
-    const t = tr.projects;
-    if (thing.kind === 'branch') return { word: t.kindBranch, icon: KBranch };
-    if (thing.kind !== 'file') return { word: t.kindThing, icon: KSparkle };
-    if (PICTURE.test(name)) return { word: t.kindPicture, icon: KFile };
-    if (CODE.test(name)) return { word: t.kindCode, icon: KCode };
-    if (TABLE.test(name)) return { word: t.kindTable, icon: KList };
-    if (TEXT.test(name)) return { word: t.kindText, icon: KFile };
-    if (DOCUMENT.test(name)) return { word: t.kindDocument, icon: KFile };
-    return { word: t.kindFile, icon: KFile };
-}
-
-function ResultRow({ thing }: { thing: BoardMade }) {
-    const t = tr.projects;
-    const panel = usePanel();
-    const file = thing.kind === 'file';
-    const name = thing.title || thing.id.split('/').pop() || thing.id;
-    const previewed = file && (PICTURE.test(name) || DOCUMENT.test(name));
-    const url = useThumb(previewed ? thing.id : null);
-    const kind = kindOf(thing, name);
-    // The file's extension under the icon («TS», «PDF»); a branch has none.
-    const tag = file ? (/\.([^./]{1,5})$/.exec(name)?.[1].toUpperCase() ?? null) : null;
-    const open = () => {
-        if (file) {
-            const folder = thing.id.split('/').slice(0, -1).join('/');
-            panel.go('folders', folder);
-        } else panel.go('works', thing.work);
-    };
-    const Icon = kind.icon;
-    return (
-        <li>
-            <button type="button" class="k-board-result" onClick={open}>
-                <Thumb url={url} word={tag} icon={<Icon size={20} />} size={48} />
-                <span class="k-board-result-words">
-                    <span class="k-board-result-name">{name}</span>
-                    <span class="k-board-result-line">{t.resultLine(kind.word, thing.workTitle, dayTitle(thing.at).toLocaleLowerCase())}</span>
-                </span>
-            </button>
-        </li>
-    );
-}
-
-/** The things the works made, the newest first: six, then «Ещё N»; «Открыть папку · 14 файлов» opens `output`. */
-export function Results({ card }: { card: BoardCard }) {
-    const t = tr.projects;
-    const panel = usePanel();
-    const [all, setAll] = useState(false);
-    const shown = all ? card.results : card.results.slice(0, 6);
-    const rest = card.results.length - shown.length;
-    return (
-        <Section title={t.results} aside={card.results.length > 0 ? <span class="k-num">{card.results.length}</span> : undefined}>
-            <div class="k-board-results">
-                {card.results.length === 0 && <p class="k-sub k-board-results-none">{t.resultsEmpty}</p>}
-                {shown.length > 0 && (
-                    <ul class="k-board-things">
-                        {shown.map((thing) => (
-                            <ResultRow key={`${thing.work}:${thing.id}`} thing={thing} />
-                        ))}
-                    </ul>
-                )}
-                {rest > 0 && (
-                    <button type="button" class="k-board-more" onClick={() => setAll(true)}>
-                        {t.resultsMore(rest)}
-                    </button>
-                )}
-                {card.files && (
-                    <button type="button" class="k-board-folder" onClick={() => panel.go('folders', card.files!.address)}>
-                        <KFolder size={18} />
-                        <span>{t.openOutput(card.files.count)}</span>
-                        <KChevron size={16} />
-                    </button>
-                )}
-            </div>
-        </Section>
     );
 }

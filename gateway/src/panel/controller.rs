@@ -20,6 +20,7 @@ use base64::Engine as _;
 use sha2::{Digest, Sha256};
 
 use crate::app::App;
+use crate::mcp::mcp_views::{Fence, PHONE_PANEL};
 use crate::platform::http::ApiError;
 
 /// A debug build's panel: panel/dist as it is on the disk now (in a debug build rust-embed reads the folder at each
@@ -172,15 +173,12 @@ pub fn index(files: &dyn PanelFiles, request: &HeaderMap) -> Result<Response, Ap
 /// itself: everything goes through the panel's bridge, as the bus allows.
 pub fn frame(files: &dyn PanelFiles, request: &HeaderMap) -> Result<Response, ApiError> {
     let html = files.get("frame.html").ok_or_else(|| ApiError::not_found(NOT_BUILT))?;
-    let policy = frame_policy(&String::from_utf8_lossy(&html.plain()?));
+    let fence = Fence { policy: frame_policy(&String::from_utf8_lossy(&html.plain()?)), alone: true };
     let mut response = html.answer(request)?;
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-    if let Ok(policy) = HeaderValue::from_str(&policy) {
-        headers.insert(header::CONTENT_SECURITY_POLICY, policy);
-    }
-    Ok(response)
+    Ok(fence.around(response))
 }
 
 /// Built assets live under /panel/assets/*; anything else falls back to the app shell. They are public files: an
@@ -225,17 +223,19 @@ fn inline_hashes(html: &str) -> Vec<String> {
 
 /// The window's content policy: a sandbox of no origin (scripts only — no same origin, no forms, no popups, no
 /// navigation of the panel), the panel's own scripts and the app's module, pictures from memory, and no connection
-/// anywhere (`connect-src 'none'`): no fetch, no socket. Framed only by the panel.
+/// anywhere (`connect-src 'none'`): no fetch, no socket. Framed only by the panel. «Its own» is said twice, for an
+/// iPhone too (`PHONE_PANEL`).
 pub fn frame_policy(html: &str) -> String {
-    let scripts = format!("script-src 'self' {}", inline_hashes(html).join(" "));
+    let own = format!("'self' {PHONE_PANEL}");
+    let scripts = format!("script-src {own} {}", inline_hashes(html).join(" "));
     [
         "sandbox allow-scripts",
         "default-src 'none'",
         scripts.trim_end(),
-        "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data: blob:",
-        "media-src 'self' data: blob:",
-        "font-src 'self' data:",
+        &format!("style-src {own} 'unsafe-inline'"),
+        &format!("img-src {own} data: blob:"),
+        &format!("media-src {own} data: blob:"),
+        &format!("font-src {own} data:"),
         "connect-src 'none'",
         "object-src 'none'",
         "base-uri 'none'",
@@ -404,7 +404,12 @@ mod tests {
         let policy = frame_policy(&page);
         assert!(policy.starts_with("sandbox allow-scripts; default-src 'none'"), "{policy}");
         let hash = B64.encode(Sha256::digest(map.as_bytes()));
-        assert_eq!(directive(&policy, "script-src"), Some(format!("script-src 'self' 'sha256-{hash}'")));
+        // On an iPhone the panel has an address of the app's own, and `'self'` in this frame does not mean it.
+        let own = "'self' duowave-panel://panel";
+        assert_eq!(directive(&policy, "script-src"), Some(format!("script-src {own} 'sha256-{hash}'")));
+        for kind in ["style-src", "img-src", "media-src", "font-src"] {
+            assert!(directive(&policy, kind).unwrap().starts_with(&format!("{kind} {own} ")), "{policy}");
+        }
         assert_eq!(directive(&policy, "connect-src").as_deref(), Some("connect-src 'none'"));
         assert_eq!(directive(&policy, "form-action").as_deref(), Some("form-action 'none'"));
         let files = plain(&[("frame.html", "<html>окно</html>"), ("assets/frame.js", "x")]);
@@ -422,6 +427,7 @@ mod tests {
         assert_eq!(headers[header::CONTENT_ENCODING], "gzip");
         assert_eq!(headers[header::CACHE_CONTROL], "no-cache");
         assert_eq!(headers[header::CONTENT_SECURITY_POLICY], policy.as_str());
+        assert_eq!(headers["connection-allowlist"], "(response-origin)");
     }
 
     /// Review S3: code that got into the page (a draft's panel.js) sends no form with the session elsewhere.
@@ -587,8 +593,8 @@ mod tests {
         assert!(takes_gzip(&two), "Accept-Encoding said over two lines");
     }
 
-    /// What build.rs packed into the program is panel/dist itself: every file there and nothing else, each reading
-    /// back as exactly the file — scripts, styles and pages kept compressed, woff2 as it is. A panel not built packs to
+    /// What build.rs packed into the program is panel/dist itself: every file there and nothing else (a station's goes
+    /// without the PDF library and names it), each reading back as exactly the file — scripts, styles and pages kept compressed, woff2 as it is. A panel not built packs to
     /// nothing. (No .woff gets there: the panel's own build stops on one, panel/vite.config.ts.)
     #[test]
     fn the_program_keeps_exactly_the_built_panel_with_its_text_compressed() {
@@ -606,7 +612,11 @@ mod tests {
             }
         }
         on_disk.sort();
-        assert_eq!(packed::FILES.iter().map(|file| file.path).collect::<Vec<_>>(), on_disk);
+        let mut kept: Vec<&str> =
+            packed::FILES.iter().map(|file| file.path).chain(packed::LEFT_OUT.iter().copied()).collect();
+        kept.sort_unstable();
+        assert_eq!(kept, on_disk);
+        assert!(cfg!(feature = "station") || packed::LEFT_OUT.is_empty(), "a computer's program has all of it");
         for file in packed::FILES {
             let kept = packed::get(file.path).unwrap();
             let plain = std::fs::read(dist.join(file.path)).unwrap();

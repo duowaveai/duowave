@@ -276,15 +276,26 @@ pub const OUTSIDE_PANEL: SettingDefinition<bool> = SettingDefinition {
 
 /// The hidden developer option «Показывать скрытые пакеты» (src/plugins/catalog.rs): the feeds' `unlisted` packages are
 /// listed in MagicPlace, the characters' catalog and by voice too. Off unless the admin turns it on.
-/// Apps the hub switched off for a connection of their kind (docs/plans/connections.md, «Apps and connections of one
-/// kind»), by package id: `{"by": "<the connection's title>"}`, or `{"kept": true}` once the person switched it on again
-/// (it is never switched off for that again).
+/// Apps the hub switched off by itself, by package id. For a connection of their kind (docs/plans/connections.md, «Apps
+/// and connections of one kind»): `{"by": "<the connection's title>"}`, or `{"kept": true}` once the person switched it
+/// on again (it is never switched off for that again). An app with a word of its own, while another word listens
+/// (docs/plans/app-windows.md, «Characters»): `{"by": "<that word>", "word": true}`, gone once it listens again.
 pub const PACKAGES_OFF_FOR: SettingDefinition<BTreeMap<String, Value>> = SettingDefinition {
     key: "packages.off_for",
     scope: SettingScope::Global,
-    description: "Приложения, выключенные ради подключения",
+    description: "Приложения, которые хаб выключил сам",
     sensitive: false,
     parse: |value| serde_json::from_value(value.clone()).ok(),
+};
+
+/// The texts of apps that a person holds as they are, by the texts' package (docs/plugins/AUTHORING.md, «Тексты, которые
+/// обновляются сами»): the ones here stay, nothing newer comes.
+pub const PACKAGES_CONTENT_HELD: SettingDefinition<Vec<String>> = SettingDefinition {
+    key: "packages.content_held",
+    scope: SettingScope::Global,
+    description: "Тексты приложений, которые не обновляются сами",
+    sensitive: false,
+    parse: as_string_list,
 };
 
 pub const PACKAGES_SHOW_HIDDEN: SettingDefinition<bool> = SettingDefinition {

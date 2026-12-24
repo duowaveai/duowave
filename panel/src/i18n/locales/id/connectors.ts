@@ -26,6 +26,8 @@ const id: PartialTranslation<typeof ru> = {
     tgToken: 'Kunci bot',
     tgTokenHintBefore: 'Dikeluarkan oleh',
     tgTokenHintAfter: 'di Telegram dengan perintah /newbot.',
+    ownAccount: 'Dengan akun Anda sendiri',
+    tgTwoWays: 'Bot menulis atas namanya sendiri dan membawa notifikasi, aplikasi membuka obrolan Anda sendiri. Anda bisa memakai keduanya.',
     tgTargetLabel: 'Obrolan',
     tgTargetPlaceholder: 'Nomor obrolan',
     lkAbout: 'Panggilan ke speaker dari browser dan aplikasi, di rumah dan di luar rumah. Perlu server LiveKit Anda sendiri, dijelaskan di deploy/livekit.',

@@ -19,6 +19,9 @@
 //!   `{code, answer}`;
 //! - `POST /call/control` — the player's command it hears (the news `control` of `system/player`: «Алиса, пауза»), kept;
 //!   `POST /call/controls` — the commands it heard;
+//! - `POST /call/people` — whom the home has, as the Host API tells an app that keeps each person's own
+//!   (`"personal": true`), the gateway's answer back as `{code, answer}`; `POST /call/did` — it tells
+//!   the event log that it sent five characters by hand for whoever called;
 //! - `GET /stream/<name>` — its own sound (a few bytes of MP3 here), which the gateway gives on to the station at
 //!   `/media/apps/<id>/<name>`: an item `{ id, title, stream: "<name>" }` plays it.
 
@@ -183,6 +186,35 @@ fn serve(mut stream: TcpStream) {
                 format!("{{\"to\":\"system/player\",\"handle\":\"playing\",\"input\":{{\"state\":\"{state}\"}}}}");
             let (code, answer) =
                 host_answer("POST", "/api/v1/apps/host/call/bus.call", &letter).unwrap_or((0, String::new()));
+            let answer = if answer.trim().is_empty() { "null".to_string() } else { answer.trim().to_string() };
+            respond(&mut stream, "200 OK", &format!("{{\"code\":{code},\"answer\":{answer}}}"));
+        }
+        // A no in the app's own words, for a person.
+        ("POST", "/call/refuse") => respond(&mut stream, "400 Bad Request", "{\"error\":\"Аккаунт уже занят.\"}"),
+        ("POST", "/call/people") => {
+            let (code, answer) = host_answer("GET", "/api/v1/apps/host/people", "").unwrap_or((0, String::new()));
+            let answer = if answer.trim().is_empty() { "null".to_string() } else { answer.trim().to_string() };
+            respond(&mut stream, "200 OK", &format!("{{\"code\":{code},\"answer\":{answer}}}"));
+        }
+        ("POST", "/call/did") => {
+            let who = string(&body, "id").unwrap_or_default();
+            let did = format!(
+                "{{\"person\":{{\"kind\":\"person\",\"id\":\"{who}\"}},\"did\":{{\"sent\":{{\"by\":\"hand\",\"length\":5}}}}}}"
+            );
+            let (code, answer) = host_answer("POST", "/api/v1/apps/host/event", &did).unwrap_or((0, String::new()));
+            let answer = if answer.trim().is_empty() { "null".to_string() } else { answer.trim().to_string() };
+            respond(&mut stream, "200 OK", &format!("{{\"code\":{code},\"answer\":{answer}}}"));
+        }
+        // The count on its row in the panel's menu: the gateway's answer goes back as it is.
+        ("POST", "/call/badge") => {
+            let (code, answer) = host_answer("PUT", "/api/v1/apps/host/badge", &body).unwrap_or((0, String::new()));
+            let answer = if answer.trim().is_empty() { "null".to_string() } else { answer.trim().to_string() };
+            respond(&mut stream, "200 OK", &format!("{{\"code\":{code},\"answer\":{answer}}}"));
+        }
+        // The texts that update apart from it: where they lie, or the switch pressed on its own page (`{auto}`).
+        ("POST", "/call/content") => {
+            let method = if body.contains("\"auto\"") { "PUT" } else { "GET" };
+            let (code, answer) = host_answer(method, "/api/v1/apps/host/content", &body).unwrap_or((0, String::new()));
             let answer = if answer.trim().is_empty() { "null".to_string() } else { answer.trim().to_string() };
             respond(&mut stream, "200 OK", &format!("{{\"code\":{code},\"answer\":{answer}}}"));
         }

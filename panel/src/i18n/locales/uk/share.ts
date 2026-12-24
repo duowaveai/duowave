@@ -1,5 +1,5 @@
 // Ukrainian: a draft by scripts/i18n/draft-panel.mjs from en/share.ts (a person who checked it writes «// checked» here).
-// from an app's window); an app's rights in words.
+// from an app's window).
 
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/share';
@@ -53,19 +53,6 @@ const uk: PartialTranslation<typeof ru> = {
     allowAll: 'Дозволити все',
     notNow: 'Не зараз',
     leavesHouseShort: 'виходить із дому',
-    rightBrain: 'модель DuoWave: пише тексти',
-    rightVoice: 'голос: говорити й озвучувати у свою папку',
-    rightVoiceCloud: 'хмарні голоси (ElevenLabs): текст реплік іде постачальнику й витрачає ваш тариф',
-    rightNotify: 'повідомлення власнику',
-    rightSchedule: 'свій розклад',
-    rightMemory: 'інтереси дому з пам’яті, за вашим «так»',
-    rightPublish: 'публікація туди, що підключено в DuoWave: Telegram, посилання «дивись і обирай», сторінки майданчиків',
-    rightHearing: 'слух: розпізнати мову у своїх файлах, слова з часом',
-    rightSmartHome: 'розумний дім',
-    rightContent: 'музика й казки родини',
-    rightMic: 'мікрофон динамика: чує кімнату весь час',
-    rightActivator: 'будить колонку своїм словом',
-    rightNet: (host: string) => `мережа: ${host}`,
 };
 
 export default uk;

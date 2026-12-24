@@ -16,7 +16,6 @@ const bn: PartialTranslation<typeof ru> = {
     grantsMore: (n: number) => `আরও ${n}`,
     voiceDenied: 'ভয়েসে অনুমোদিত নয়',
     title: 'সেটিংস',
-    tabAccess: 'অ্যাক্সেস',
     tabLook: 'চেহারা',
     deskTitle: 'ডেস্ক',
     shortcutsBar: 'শর্টকাট বার',

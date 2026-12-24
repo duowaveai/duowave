@@ -15,7 +15,6 @@ export default {
     grantsMore: (n: number) => `ещё ${n}`,
     voiceDenied: 'Что нельзя голосом',
     title: 'Настройки',
-    tabAccess: 'Доступ',
     tabLook: 'Оформление',
 
     deskTitle: 'Стол',

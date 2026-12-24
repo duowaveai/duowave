@@ -9,7 +9,7 @@ const tr: PartialTranslation<typeof ru> = {
     count: (n: number, total: number) => `${total} içinde ${n}`,
     wake: { station: 'hoparlörün kelimesi', computer: 'Deevi' },
     readyTitle: 'Her şey henüz hazır değil',
-    setupInstalling: (title: string, done: number, total: number) => `${title} hâlâ kuruluyor: ${total} içinde ${done} tamam.`,
+    setupGoing: (title: string, percent: number) => `${title} hâlâ yükleniyor, %${percent} tamamlandı.`,
     setupWakeMeanwhile: (wake: string) => `Bu arada “${wake}” deyin.`,
     setupWordWaits: (word: string) => `“${word}” kelimesi Düşünme’yi seçtiğinizde çalışmaya başlar: yalnızca “Hoparlör + yapay zekânız” modunda duyulur.`,
     setupNoThinking: (name: string) => `“${name}” karakteri seçildi, ama şimdilik hoparlör cevap veriyor. Düşünme’yi seçtiğinizde konuşacak.`,

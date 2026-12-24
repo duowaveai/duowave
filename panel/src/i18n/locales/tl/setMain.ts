@@ -55,8 +55,8 @@ const tl: PartialTranslation<typeof ru> = {
     speakAlice: 'Sumasagot gamit ang Boses ng Speaker',
     speakNone: 'Walang sumasagot nang malakas ngayon',
     // Agent
-    agentBox: 'Sa sarili nitong Linux machine sa Mac na ito',
-    agentElsewhere: 'Sa Mac tumatakbo ang built-in na Agent. Pwede kang magkonekta ng sarili mong Agent sa page ng “Agent”.',
+    agentBox: 'Sa sarili nitong Linux machine sa computer na ito',
+    agentElsewhere: 'Wala pang built-in na agent para sa computer na ito. Pwede kang magkonekta ng sarili mong Agent sa page ng “Agent”.',
     // Connections
     connectedNone: 'Wala pang nakakonekta',
     connectedMore: (names: string, more: number) => `${names} at ${more} pa`,

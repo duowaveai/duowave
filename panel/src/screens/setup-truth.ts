@@ -1,14 +1,14 @@
 // Что ещё не готово сразу после выбора (замечание 17 после 0.18.1): владелец быстро прошёл первые шаги на колонке, выбрал
 // «Джарвиса» и не выбрал мышление — пульт говорил «скажите «Джарвис»», а персонаж ещё ставился, слово в режиме «Алиса»
 // не слышно (его ловит только «Алиса + ваш ИИ»), голоса Джарвиса без компьютера-Турбо нет — отвечала Алиса. Здесь —
-// то, что пульт уже знает: ход установки (мастер, magicplace/wizard-state.ts), слово (call-word.ts), режим колонки,
+// то, что пульт уже знает: ход установки (magicplace/install-state.ts), слово (call-word.ts), режим колонки,
 // выбранный персонаж и его голос, Турбо с голосом в доме (/health). Шаг «Попробуйте сказать» и витрина стола говорят это
 // честно и, пока что-то не готово, зовут прежним словом.
 
 import { useEffect, useState } from 'preact/hooks';
 
 import { CharactersView, ModeView, PanelMode, api, stationCall } from '../api';
-import { InstallProgress, installProgress, onInstallProgress } from '../magicplace/wizard-state';
+import { InstallProgress, installProgress, onInstallProgress } from '../magicplace/install-state';
 import { usePanel } from '../shell/context';
 import { plainName } from '../voice/pending-voice';
 import { useCallWord } from './call-word';

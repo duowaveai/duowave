@@ -80,7 +80,7 @@ export function useWord(): WordSwitch | null {
             });
         else if (installed)
             void run(async () => {
-                await chooseWord(undefined, words ?? [], installed.id);
+                await chooseWord(undefined, installed.id);
                 await api.setTalkVoice({ word: true });
                 notePick({ what: 'wake', picked: installed.id });
             });

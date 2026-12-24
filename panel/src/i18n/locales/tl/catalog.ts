@@ -3,11 +3,7 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/catalog';
 
 const tl: PartialTranslation<typeof ru> = {
-    listenTitle: 'Makinig',
     needsTitle: 'Kailangan',
-    licenseTitle: 'Lisensya',
-    authorTitle: 'May-akda',
-    authorPage: 'Pahina ng may-akda',
     authorUnknown: 'Hindi nakalagay',
     kindCharacter: 'character',
     kindPlugin: 'sa DuoWave',
@@ -28,15 +24,7 @@ const tl: PartialTranslation<typeof ru> = {
     pillUnverified: 'hindi pa na-verify',
     pillNeedsModel: 'kailangan ng Model',
     pillNeedsModelSize: (size: string) => `kailangan ng Model · ${size}`,
-    needVoiceModel: (title: string) => `ang voice model na ${title}`,
-    needFile: (title: string) => `ang file na ${title}`,
-    needLine: (what: string, size: string | null, optional: boolean) =>
-        `Kakailanganin nito ang ${what}${size ? ` — ~${size} sa disk` : ''}${optional ? '; kung wala ito, ang fallback voice ang magsasalita' : ''}.`,
-    installedNote: 'Na-install.',
-    installedOnNote: 'Na-install at naka-on.',
-    installedRightsLaterNote: 'Na-install. Hihingin muna ng App ang mga karapatan nito sa unang takbo nito, at sasagutin mo ito sa bahay.',
     switchedOnNote: 'Naka-on.',
-    updatedNote: 'Na-update.',
     removedNote: 'Na-remove.',
     removeCharacterWhat: 'Mawawala rin kasama ng character ang mga boses nito.',
     removeWhat: 'Mawawala ang mga file at setting nito.',
@@ -47,8 +35,6 @@ const tl: PartialTranslation<typeof ru> = {
     install: 'i-install',
     phraseLabel: (title: string, n: number) => `${title}, phrase ${n}`,
     phrase: (n: number) => `phrase ${n}`,
-    builtByComputer: (node: boolean, signed: boolean) =>
-        `Binuo ng computer: tumatakbo ang sariling programa nito${node ? ' sa Node' : ''} sa computer na may karapatan ng user${signed ? ' — na-check at pumirmahan ng DuoWave ang code' : ''}.`,
     onlyCharacterEditor: 'Ang mga character ay maaring i-install lamang ng pinapayagang baguhin ang personalidad.',
     onlyAdmin: 'Administrator lang ang makakapag-install ng ganitong mga App.',
     statusAbsent: 'Wala pang catalog ang Hub na ito: ang naka-install ang ipinapakita.',
@@ -81,25 +67,12 @@ const tl: PartialTranslation<typeof ru> = {
     noCatalogTitle: 'Hindi i-load ang catalog',
     noCatalogNote: 'Kapag hiniling ang catalog, nasasabi sa site namin ang address ng Hub. I-off ito at hindi na kukunin ng Hub iyon.',
     openCharacter: 'Buksan ang character',
-    pairTitle: (name: string) => `I-install din ang “${name}”?`,
     installTitle: (name: string) => `I-install ang “${name}”?`,
-    installRights: (list: string) => `Mga karapatan: ${list}. Ang “I-install” ay parang oo mo rin sa mga ito: hindi ka na tatanungin pagkatapos.`,
-    pairCost: (sizeMb: number | null, memoryMb: number | null, station: boolean) =>
-        [sizeMb ? `mga ${sizeMb} MB ng storage` : null, memoryMb ? `hanggang ${memoryMb} MB ng RAM${station ? ' ng Speaker' : ''}` : null]
-            .filter(Boolean)
-            .join(' at ')
-            .replace(/^./, (first) => `Kukunin nito ang ${first}`)
-            .concat(sizeMb || memoryMb ? '.' : ''),
-    pairOk: 'I-install',
     pairLater: 'Hindi ngayon',
-    pairCannot: (name: string, reason: string) => `Hindi pa mai-install ang “${name}”: ${reason}`,
     pairRemoveTitle: (name: string) => `I-remove din ang “${name}”?`,
     pairRemoveText: 'Kasama ito ng na-remove na. Mababalik ito mula sa catalog.',
-    pairHead: 'Kasama ng',
     pairOn: 'naka-install',
     pairOff: 'naka-off',
-    pairAsleep: 'tulog: kulang ang RAM — magigising ito mag-isa',
-    pairMissing: 'hindi naka-install',
 };
 
 export default tl;

@@ -2,9 +2,9 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-ad07a08e06e1",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "title": "Погода",
-  "description": "Погода голосом: сейчас, на завтра и на неделю — для обычного места дома или для названного города. Открытый API Open-Meteo, без ключа. Встроенное приложение: если оно выключено или не ответило, погоду говорит встроенный навык шлюза.",
+  "description": "Погода голосом: сейчас, завтра и на неделю. Спросите про дом или назовите город. Данные берутся у открытой службы Open-Meteo, ключ не нужен. Если приложение выключено или не ответило, погоду скажет сам хаб.",
   "api": "^2",
   "runs": [
     "pc",
@@ -59,7 +59,7 @@
   "locales": {
     "en": {
       "title": "Weather",
-      "description": "Weather by voice: now, tomorrow and for the week — for the usual place at home or for a named city. Open-Meteo’s open API, no key. A built-in app: when it is off or does not answer, the gateway’s built-in skill tells the weather.",
+      "description": "Weather by voice: now, tomorrow and for the week. Ask about home or name a city. The data comes from the open service Open-Meteo, no key needed. If the app is off or does not answer, the hub tells the weather itself.",
       "settings": {
         "place": {
           "title": "Where to get the weather for",
@@ -108,7 +108,7 @@
     },
     "de": {
       "title": "Wetter",
-      "description": "Wetter per Sprache: jetzt, morgen und für die Woche, für den üblichen Ort zu Hause oder eine genannte Stadt. Offene API von Open-Meteo, ohne Schlüssel. Eine eingebaute App: Ist sie aus oder antwortet nicht, sagt die eingebaute Fähigkeit des Gateways das Wetter.",
+      "description": "Wetter per Sprache: jetzt, morgen und für die Woche. Fragen Sie nach dem Wetter zu Hause oder nennen Sie eine Stadt. Die Daten kommen vom offenen Dienst Open-Meteo, ein Schlüssel ist nicht nötig. Ist die App aus oder antwortet sie nicht, sagt der Hub das Wetter selbst.",
       "settings": {
         "place": {
           "title": "Wo das Wetter abgefragt wird",
@@ -150,7 +150,7 @@
     },
     "es": {
       "title": "Tiempo",
-      "description": "El tiempo por voz: ahora, mañana y para la semana, del lugar habitual de casa o de una ciudad que digas. API abierta de Open-Meteo, sin clave. Una app integrada: si está apagada o no responde, el tiempo lo dice la habilidad integrada del gateway.",
+      "description": "El tiempo por voz: ahora, mañana y para la semana. Pregunta por tu casa o nombra una ciudad. Los datos vienen del servicio abierto Open-Meteo, no hace falta clave. Si la app está desactivada o no responde, el hub dice el tiempo por su cuenta.",
       "settings": {
         "place": {
           "title": "Dónde mirar el tiempo",
@@ -192,7 +192,7 @@
     },
     "fr": {
       "title": "Météo",
-      "description": "La météo à la voix : maintenant, demain et pour la semaine, pour le lieu habituel de la maison ou une ville nommée. API ouverte d'Open-Meteo, sans clé. Une app intégrée : si elle est éteinte ou ne répond pas, la compétence intégrée de la passerelle donne la météo.",
+      "description": "La météo à la voix : maintenant, demain et pour la semaine. Demandez-la pour la maison ou nommez une ville. Les données viennent du service ouvert Open-Meteo, sans clé. Si l’application est désactivée ou ne répond pas, le hub donne la météo lui-même.",
       "settings": {
         "place": {
           "title": "Où prendre la météo",
@@ -234,7 +234,7 @@
     },
     "pt": {
       "title": "Tempo",
-      "description": "O tempo por voz: agora, amanhã e para a semana, do lugar habitual da casa ou de uma cidade dita. API aberta do Open-Meteo, sem chave. Uma app integrada: se estiver desligada ou não responder, o tempo é dito pela habilidade integrada do gateway.",
+      "description": "O tempo por voz: agora, amanhã e para a semana. Pergunte sobre a sua casa ou diga uma cidade. Os dados vêm do serviço aberto Open-Meteo, não precisa de chave. Se o app estiver desligado ou não responder, o próprio hub diz o tempo.",
       "settings": {
         "place": {
           "title": "Onde ver o tempo",
@@ -275,7 +275,7 @@
     },
     "uk": {
       "title": "Погода",
-      "description": "Погода голосом: зараз, на завтра й на тиждень, для звичного місця дому або для названого міста. Відкритий API Open-Meteo, без ключа. Вбудований застосунок: якщо він вимкнений або не відповів, погоду каже вбудований навик шлюзу.",
+      "description": "Погода голосом: зараз, завтра й на тиждень. Запитайте про дім або назвіть місто. Дані надходять із відкритої служби Open-Meteo, ключ не потрібен. Якщо додаток вимкнено або він не відповів, погоду скаже сам хаб.",
       "settings": {
         "place": {
           "title": "Де дізнаватися погоду",
@@ -317,7 +317,7 @@
     },
     "tr": {
       "title": "Hava durumu",
-      "description": "Sesle hava durumu: şimdi, yarın ve hafta için, evin olağan yeri ya da söylenen bir şehir için. Open-Meteo'nun açık API'si, anahtarsız. Yerleşik bir uygulama: kapalıysa ya da yanıt vermezse hava durumunu ağ geçidinin yerleşik becerisi söyler.",
+      "description": "Sesle hava durumu: şimdi, yarın ve hafta boyunca. Eviniz için sorun ya da bir şehir adı söyleyin. Veriler açık Open-Meteo hizmetinden gelir, anahtar gerekmez. Uygulama kapalıysa ya da yanıt vermezse hava durumunu Hub kendisi söyler.",
       "settings": {
         "place": {
           "title": "Hava durumu nereden",
@@ -358,7 +358,7 @@
     },
     "bn": {
       "title": "আবহাওয়া",
-      "description": "কণ্ঠে আবহাওয়া: এখন, কাল আর পুরো সপ্তাহ, বাড়ির চেনা জায়গা বা বলা শহরের জন্য। Open-Meteo-র খোলা API, কোনো চাবি লাগে না। বিল্ট-ইন অ্যাপ: বন্ধ থাকলে বা উত্তর না দিলে গেটওয়ের নিজস্ব দক্ষতা আবহাওয়া বলে।",
+      "description": "ভয়েসে আবহাওয়া: এখনকার, কালকের আর পুরো সপ্তাহের। বাড়ির কথা জিজ্ঞেস করুন বা কোনো শহরের নাম বলুন। তথ্য আসে খোলা সার্ভিস Open-Meteo থেকে, কোনো কী লাগে না। অ্যাপটি বন্ধ থাকলে বা উত্তর না দিলে হাব নিজেই আবহাওয়া বলে।",
       "settings": {
         "place": {
           "title": "কোথাকার আবহাওয়া",
@@ -398,7 +398,7 @@
     },
     "hi": {
       "title": "मौसम",
-      "description": "आवाज़ से मौसम: अभी, कल और पूरे हफ़्ते का, घर की सामान्य जगह या बताए गए शहर के लिए। Open-Meteo का खुला API, बिना चाबी। बिल्ट-इन ऐप: बंद हो या जवाब न दे तो मौसम गेटवे की अपनी क्षमता बताती है।",
+      "description": "आवाज़ से मौसम: अभी का, कल का और पूरे हफ़्ते का। अपने घर के बारे में पूछें या किसी शहर का नाम लें। जानकारी खुली सर्विस Open-Meteo से आती है, कुंजी की ज़रूरत नहीं। अगर ऐप बंद हो या जवाब न दे, तो मौसम हब खुद बताता है।",
       "settings": {
         "place": {
           "title": "कहाँ का मौसम",
@@ -439,7 +439,7 @@
     },
     "id": {
       "title": "Cuaca",
-      "description": "Cuaca lewat suara: sekarang, besok, dan seminggu, untuk tempat biasa di rumah atau kota yang disebut. API terbuka Open-Meteo, tanpa kunci. Aplikasi bawaan: kalau mati atau tidak menjawab, cuaca disampaikan oleh kemampuan bawaan gateway.",
+      "description": "Cuaca lewat suara: sekarang, besok, dan untuk seminggu. Tanyakan cuaca di rumah atau sebut nama kota. Datanya dari layanan terbuka Open-Meteo, tidak perlu kunci. Jika aplikasi mati atau tidak menjawab, hub sendiri yang menyampaikan cuacanya.",
       "settings": {
         "place": {
           "title": "Cuaca di mana",
@@ -479,7 +479,7 @@
     },
     "tl": {
       "title": "Panahon",
-      "description": "Panahon sa boses: ngayon, bukas, at buong linggo, para sa karaniwang lugar ng bahay o sa lungsod na sinabi. Bukas na API ng Open-Meteo, walang susi. Built-in na app: kapag nakapatay o hindi sumagot, ang built-in na kakayahan ng gateway ang magsasabi ng panahon.",
+      "description": "Lagay ng panahon gamit ang boses: ngayon, bukas at sa buong linggo. Itanong ang panahon sa bahay o sa lungsod na babanggitin mo. Galing ang data sa bukas na serbisyong Open-Meteo, at hindi kailangan ng Key. Kapag naka-off o hindi sumagot ang App, ang Hub mismo ang magsasabi ng panahon.",
       "settings": {
         "place": {
           "title": "Saan titingnan ang panahon",
@@ -519,7 +519,7 @@
     },
     "ur": {
       "title": "موسم",
-      "description": "آواز سے موسم: ابھی، کل اور پورے ہفتے کا، گھر کی معمول کی جگہ یا بتائے گئے شہر کے لیے۔ Open-Meteo کا کھلا API، بغیر چابی۔ بلٹ اِن ایپ: بند ہو یا جواب نہ دے تو موسم گیٹ وے کی اپنی صلاحیت بتاتی ہے۔",
+      "description": "آواز سے موسم کا حال: ابھی، کل اور پورے ہفتے کا۔ اپنے گھر کا موسم پوچھیں یا کسی شہر کا نام لیں۔ معلومات کھلی سروس Open-Meteo سے آتی ہیں، کسی کلید کی ضرورت نہیں۔ اگر ایپ بند ہو یا جواب نہ دے تو موسم ہب خود بتاتا ہے۔",
       "settings": {
         "place": {
           "title": "کہاں کا موسم",
@@ -559,7 +559,7 @@
     },
     "vi": {
       "title": "Thời tiết",
-      "description": "Thời tiết bằng giọng nói: bây giờ, ngày mai và cả tuần, cho nơi quen thuộc của nhà hoặc thành phố được nói đến. API mở của Open-Meteo, không cần khóa. Ứng dụng có sẵn: khi tắt hoặc không trả lời, kỹ năng có sẵn của cổng sẽ báo thời tiết.",
+      "description": "Thời tiết bằng giọng nói: bây giờ, ngày mai và cả tuần. Hãy hỏi thời tiết ở nhà hoặc nói tên một thành phố. Dữ liệu lấy từ dịch vụ mở Open-Meteo, không cần khóa API. Nếu ứng dụng đang tắt hoặc không trả lời, Hub sẽ tự báo thời tiết.",
       "settings": {
         "place": {
           "title": "Xem thời tiết ở đâu",

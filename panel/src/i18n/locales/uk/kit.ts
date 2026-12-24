@@ -16,8 +16,6 @@ const uk: PartialTranslation<typeof ru> = {
     },
     waitingWord: (n: number) => `${waits(n)} на вас`,
     runningWords: (n: number) => `${n} ${runs(n)}`,
-    stepGo: (step: string) => `Йде: ${step} Показати в чаті`,
-    waitingGo: (n: number) => `${things(n)} ${waits(n)} на вас. Показати в чаті`,
     backTo: (label: string) => `Назад: ${label}`,
     close: 'Закрити',
     more: 'Ще',

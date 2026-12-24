@@ -25,9 +25,9 @@ async fn view(Uses(characters): Uses<Arc<CharactersService>>, caller: Caller) ->
     Ok(ok(characters.view().await?))
 }
 
-/// `{tones, install, anyway, voice}`: the character at once; its voice unless `voice` is false — 200 with what became
-/// of it (`needs` when its engine is not here: the panel asks and repeats with `install`), 428 on tight memory as for
-/// any voice (`anyway` starts it).
+/// `{tones, install, anyway, voice, word}`: the character at once; its own word with it unless `word` is false; its
+/// voice unless `voice` is false — 200 with what became of it (`needs` when its engine is not here: the panel asks and
+/// repeats with `install`), 428 on tight memory as for any voice (`anyway` starts it).
 async fn choose(
     Uses(characters): Uses<Arc<CharactersService>>,
     caller: Caller,

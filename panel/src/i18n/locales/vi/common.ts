@@ -29,6 +29,8 @@ const vi: PartialTranslation<typeof ru> = {
     errorCode: (status: number) => `Lỗi ${status}`,
     gatewayUnavailable: 'Không kết nối được với Hub — vui lòng thử lại.',
     notFromGateway: 'Tệp không đến từ Hub',
+    fileReady: 'Tệp đã sẵn sàng. Chạm lại.',
+    appSavesNothing: 'Để lưu tệp, hãy cập nhật ứng dụng DuoWave trên điện thoại.',
     stationAnswersAgain: 'Loa đang trả lời lại — vui lòng thử lại.',
     more: 'Thêm nữa',
     show: 'Hiện',

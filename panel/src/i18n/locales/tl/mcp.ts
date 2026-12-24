@@ -29,8 +29,6 @@ const tl: PartialTranslation<typeof ru> = {
     connecting: 'Kumokonekta',
     connect: 'I-konekta',
 
-    aboutProgramMac: 'Isang program sa Mac na ito',
-    aboutServerInternet: 'Isang server sa internet',
     aboutServerAddress: 'Isang server sa isang address',
     aboutBuiltIn: 'Tumatakbo sa loob ng DuoWave',
     haAddress: 'Address ng Home Assistant',
@@ -42,7 +40,6 @@ const tl: PartialTranslation<typeof ru> = {
     modelNoteField: 'Pahiwatig para sa Model: bakit nasa Home ang server na ito',
     secretsNote: 'Naka-encrypt ang mga Key. Ikaw mismo ang nag-o-on ng mga tool na nagbabago ng data.',
     ownKey: 'Sarili mong Key',
-    ownKeyClose: 'Walang sariling Key',
     ownKeyOnly: 'Mga nakarehistrong App lang ang pinapapasok ng serbisyong ito.',
     ownKeyAbout: 'Gumawa ng App sa account mo sa serbisyo at i-paste dito ang mga detalye nito.',
     ownKeyWhere: 'Saan gagawin ang App',

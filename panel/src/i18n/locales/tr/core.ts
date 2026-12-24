@@ -16,6 +16,9 @@ const tr: PartialTranslation<typeof ru> = {
     minutesAgo: (n: number) => `${n} dk önce`,
     yesterdayAt: (time: string) => `dün ${time}`,
     fromYesterday: (time: string) => `dün ${time}`,
+    todayAt: (time: string) => `bugün saat ${time}`,
+    tomorrowAt: (time: string) => `yarın saat ${time}`,
+    dayAt: (day: string, time: string) => `${day} saat ${time}`,
 
     // via.ts
     saveLabel: 'Kaydet',

@@ -27,6 +27,7 @@
     "come_back": "Buna {when} döneceğim.",
     "watching": "Takip edeceğim. İlk kontrol {when}.",
     "every": "Bunu düzenli yapacağım. İlk kez {when}.",
+    "changed": "Değiştirildi. Sıradaki {when}.",
     "cancelled": "İptal edildi."
   },
   "tools": {

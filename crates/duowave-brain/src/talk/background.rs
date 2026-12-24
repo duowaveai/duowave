@@ -20,7 +20,7 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use super::thinking::People;
-use crate::clock::{Clock, TimerKind};
+use crate::clock::{last, Clock, TimerKind};
 use crate::core::identity::principal::Principal;
 use crate::core::origin::{Activator, Origin};
 use crate::dialog::connectors::{ToolContext, ToolContribution};
@@ -62,7 +62,8 @@ fn nothing_tool() -> LlmTool {
             "type": "object",
             "required": ["why"],
             "properties": {
-                "why": { "type": "string", "description": "Why, in a few words, for the timer's last result." },
+                "why": { "type": "string", "description": "Why, in a few words, in the person's language: it is \
+                                                           shown as the timer's last result." },
                 "failed": { "type": "boolean", "description": "true: the check itself could not be done (a service \
                                                               did not answer, a page did not open)." }
             }
@@ -250,10 +251,7 @@ impl Executor for BackgroundThinking {
             return self.failed_check(&turn, why).await;
         }
         if quiet.is_some() || says_nothing(&said) {
-            let why = quiet.map(|(why, _)| why).filter(|why| !why.is_empty());
-            return Ended::Done(
-                why.map_or_else(|| "nothing to tell".to_string(), |why| format!("nothing to tell: {why}")),
-            );
+            return Ended::Done(last::nothing(quiet.as_ref().map(|(why, _)| why.as_str())));
         }
         let Some(outbox) = self.outbox.upgrade() else { return Ended::Retry("the outbox is not running".into()) };
         let (why, fuse) = self.why_of(&turn);
@@ -265,7 +263,7 @@ impl Executor for BackgroundThinking {
             item = item.fuse(fuse);
         }
         let outcome = outbox.send(item).await;
-        Ended::Done(crate::inbox::cut(&format!("{}: {said}", outcome_word(&outcome)), 300))
+        Ended::Done(crate::inbox::cut(&last::told(outcome_word(&outcome), &said), 300))
     }
 }
 
@@ -295,7 +293,7 @@ impl BackgroundThinking {
                 outbox.send(item).await;
             }
         }
-        Ended::Done(format!("{}{why}", crate::clock::CHECK_FAILED))
+        Ended::Done(format!("{}{why}", last::CHECK_FAILED))
     }
 }
 

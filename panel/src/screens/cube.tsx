@@ -30,7 +30,7 @@ export function CubeWindow() {
         ...(can('station.view') ? [{ id: 'catalog' as CubeTab, label: t.catalog }] : []),
     ];
     return (
-        <Sheet<CubeTab> title={t.cube} big tabs={tabs} tab={cube.tab} onTab={(id) => openCube(id)} onClose={closeCube}>
+        <Sheet<CubeTab> title={t.cube} place={cube.tab === 'catalog' ? t.catalog : t.mine} big tabs={tabs} tab={cube.tab} onTab={(id) => openCube(id)} onClose={closeCube}>
             <div class="k-cube">
                 <PanelContext.Provider value={inside}>
                     {cube.tab === 'catalog' ? (

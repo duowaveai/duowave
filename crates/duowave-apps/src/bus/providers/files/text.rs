@@ -1,10 +1,11 @@
 //! A document's text for «прочитай этот файл» (docs/plans/shared-folders.md, «Новые умения папки»): plain text and
-//! Markdown as they are, RTF without its control words, a Word document (`.docx`: a zip of XML) by its paragraphs,
-//! an Excel book (`.xlsx`, a zip of XML too) by its sheets, a row a line and its cells by tabs, a PDF by its text
-//! layer — a scan has none, and says so. An old `.xls` is not read. The text comes by parts, a paragraph never cut where it
-//! can be helped, so the voice reads on with «дальше».
-use std::io::Read;
+//! Markdown as they are, RTF without its control words, a Word document by its paragraphs, an Excel book by its sheets,
+//! a row a line and its cells by tabs (both read by document.rs), a PDF by its text layer — a scan has none, and says so.
+//! An old `.xls` is not read. The text comes by parts, a paragraph never cut where it can be helped, so the voice reads on
+//! with «дальше».
 use std::path::Path;
+
+use super::document;
 
 /// A part of the text at most, in letters.
 pub const PART: usize = 4_000;
@@ -16,7 +17,8 @@ pub const FILE_MOST: u64 = 32 * 1024 * 1024;
 /// The kinds of documents whose text is read.
 pub fn readable(name: &str) -> bool {
     let extension = name.rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase()).unwrap_or_default();
-    matches!(extension.as_str(), "txt" | "md" | "markdown" | "csv" | "log" | "json" | "rtf" | "docx" | "xlsx" | "pdf")
+    let plain = matches!(extension.as_str(), "txt" | "md" | "markdown" | "csv" | "log" | "json");
+    plain || matches!(extension.as_str(), "rtf" | "docx" | "xlsx" | "pdf" | "html" | "htm")
 }
 
 /// The document's text, as people read it.
@@ -33,6 +35,9 @@ pub fn text_of(path: &Path) -> Result<String, String> {
         "xls" => return Err(crate::tr!(plugins::old_excel_format)),
         "pdf" => pdf(path)?,
         "rtf" => rtf(&String::from_utf8_lossy(&std::fs::read(path).map_err(|error| error.to_string())?)),
+        "html" | "htm" => {
+            text_of_html(&String::from_utf8_lossy(&std::fs::read(path).map_err(|error| error.to_string())?))
+        }
         _ if readable(&name) => String::from_utf8_lossy(&std::fs::read(path).map_err(|error| error.to_string())?)
             .trim_start_matches('\u{feff}')
             .to_string(),
@@ -69,228 +74,20 @@ fn tidy(text: &str) -> String {
     out.join("\n").trim().to_string()
 }
 
-/// A Word document: the text runs of `word/document.xml`, a paragraph a line.
+/// A Word document: a heading, a paragraph, a list's item, a table's row a line each.
 fn docx(path: &Path) -> Result<String, String> {
-    let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|_| crate::tr!(plugins::word_file_cannot))?;
-    let mut document = archive.by_name("word/document.xml").map_err(|_| crate::tr!(plugins::word_file_has))?;
-    let mut xml = String::new();
-    document.by_ref().take(FILE_MOST).read_to_string(&mut xml).map_err(|_| crate::tr!(plugins::word_file_cannot))?;
-    Ok(word_text(&xml))
+    let blocks = document::word(path)?;
+    Ok(blocks.iter().map(document::Block::text).collect::<Vec<_>>().join("\n"))
 }
 
-/// The text of WordprocessingML: `<w:t>` runs, `<w:tab/>` and `<w:br/>`, a paragraph `</w:p>` a line.
-fn word_text(xml: &str) -> String {
-    let mut out = String::new();
-    let mut rest = xml;
-    while let Some(start) = rest.find('<') {
-        let Some(end) = rest[start..].find('>') else { break };
-        let tag = &rest[start + 1..start + end];
-        let after = &rest[start + end + 1..];
-        let name = tag.trim_start_matches('/').split([' ', '/']).next().unwrap_or_default();
-        match name {
-            "w:t" if !tag.starts_with('/') && !tag.ends_with('/') => {
-                let close = after.find("</w:t>").unwrap_or(after.len());
-                out.push_str(&unescape(&after[..close]));
-                rest = &after[close..];
-                continue;
-            }
-            "w:tab" => out.push('\t'),
-            "w:br" | "w:cr" => out.push('\n'),
-            "w:p" if tag.starts_with('/') => out.push('\n'),
-            _ => {}
-        }
-        rest = after;
-    }
-    out
-}
-
-/// An Excel book: each sheet under its name, a row a line, its cells by tabs. A formula gives its saved value.
+/// An Excel book: each sheet under its name, a row a line, its cells by tabs.
 fn xlsx(path: &Path) -> Result<String, String> {
-    let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|_| crate::tr!(plugins::excel_file_cannot))?;
-    let mut read = |name: &str| -> Option<String> {
-        let mut entry = archive.by_name(name).ok()?;
-        let mut xml = String::new();
-        entry.by_ref().take(FILE_MOST).read_to_string(&mut xml).ok()?;
-        Some(xml)
+    let sheets = document::excel(path)?;
+    let text = |sheet: &document::Sheet| {
+        let rows: Vec<String> = sheet.rows.iter().filter(|row| !row.is_empty()).map(|row| row.join("\t")).collect();
+        format!("{}:\n{}\n\n", sheet.name, rows.join("\n"))
     };
-    let shared = read("xl/sharedStrings.xml").map(|xml| shared_strings(&xml)).unwrap_or_default();
-    let workbook = read("xl/workbook.xml").ok_or_else(|| crate::tr!(plugins::excel_file_cannot))?;
-    let targets = read("xl/_rels/workbook.xml.rels").map(|xml| relations(&xml)).unwrap_or_default();
-    let mut out = String::new();
-    for (at, (name, relation)) in sheets(&workbook).into_iter().enumerate() {
-        let target = targets
-            .iter()
-            .find(|(id, _)| *id == relation)
-            .map(|(_, target)| target.trim_start_matches('/').trim_start_matches("xl/").to_string())
-            .unwrap_or_else(|| format!("worksheets/sheet{}.xml", at + 1));
-        let Some(xml) = read(&format!("xl/{target}")) else { continue };
-        let rows = sheet_rows(&xml, &shared);
-        if rows.is_empty() {
-            continue;
-        }
-        out.push_str(&format!("{name}:\n{}\n\n", rows.join("\n")));
-        if out.chars().count() > MOST {
-            break;
-        }
-    }
-    Ok(out)
-}
-
-/// The value of an attribute in a tag's text: `name="value"`.
-fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
-    let needle = format!(" {name}=\"");
-    let start = tag.find(&needle)? + needle.len();
-    let end = tag[start..].find('"')?;
-    Some(&tag[start..start + end])
-}
-
-/// The texts of every `<t>` run inside a piece of XML, one after another.
-fn runs(xml: &str) -> String {
-    let mut out = String::new();
-    let mut rest = xml;
-    while let Some(start) = rest.find("<t") {
-        let after = &rest[start + 2..];
-        // `<t>` or `<t xml:space="preserve">`, not `<tag>`.
-        if !(after.starts_with('>') || after.starts_with(' ')) {
-            rest = after;
-            continue;
-        }
-        let Some(open) = after.find('>') else { break };
-        if after[..open].ends_with('/') {
-            rest = &after[open + 1..];
-            continue;
-        }
-        let body = &after[open + 1..];
-        let close = body.find("</t>").unwrap_or(body.len());
-        out.push_str(&unescape(&body[..close]));
-        rest = &body[close..];
-    }
-    out
-}
-
-/// The book's shared strings, by their index.
-fn shared_strings(xml: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut rest = xml;
-    while let Some(start) = rest.find("<si") {
-        let after = &rest[start + 3..];
-        if !(after.starts_with('>') || after.starts_with(' ')) {
-            rest = after;
-            continue;
-        }
-        let close = after.find("</si>").unwrap_or(after.len());
-        out.push(runs(&after[..close]));
-        rest = &after[close..];
-    }
-    out
-}
-
-/// The sheets of a book in their order: the name and the relation that names its file.
-fn sheets(workbook: &str) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    let mut rest = workbook;
-    while let Some(start) = rest.find("<sheet ") {
-        let after = &rest[start..];
-        let end = after.find('>').unwrap_or(after.len());
-        let tag = &after[..end];
-        let name = attribute(tag, "name").map(unescape).unwrap_or_default();
-        out.push((name, attribute(tag, "r:id").unwrap_or_default().to_string()));
-        rest = &after[end..];
-    }
-    out
-}
-
-/// The relations of a book: their id and target file.
-fn relations(xml: &str) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    let mut rest = xml;
-    while let Some(start) = rest.find("<Relationship ") {
-        let after = &rest[start..];
-        let end = after.find('>').unwrap_or(after.len());
-        let tag = &after[..end];
-        if let (Some(id), Some(target)) = (attribute(tag, "Id"), attribute(tag, "Target")) {
-            out.push((id.to_string(), target.to_string()));
-        }
-        rest = &after[end..];
-    }
-    out
-}
-
-/// A cell's column from its reference: `A1` → 0, `C7` → 2, `AA3` → 26.
-fn column(reference: &str) -> usize {
-    reference
-        .chars()
-        .take_while(char::is_ascii_alphabetic)
-        .fold(0, |sum, letter| sum * 26 + (letter.to_ascii_uppercase() as usize - 'A' as usize + 1))
-        .saturating_sub(1)
-}
-
-/// A sheet's rows with something in them, their cells by tabs in their columns.
-fn sheet_rows(xml: &str, shared: &[String]) -> Vec<String> {
-    let mut rows = Vec::new();
-    let mut rest = xml;
-    while let Some(start) = rest.find("<row") {
-        let after = &rest[start + 4..];
-        let Some(open) = after.find('>') else { break };
-        if after[..open].ends_with('/') {
-            rest = &after[open + 1..];
-            continue;
-        }
-        let body = &after[open + 1..];
-        let close = body.find("</row>").unwrap_or(body.len());
-        let mut cells: Vec<String> = Vec::new();
-        let mut row = &body[..close];
-        while let Some(at) = row.find("<c") {
-            let cell = &row[at + 2..];
-            if !(cell.starts_with(' ') || cell.starts_with('>')) {
-                row = cell;
-                continue;
-            }
-            let Some(end) = cell.find('>') else { break };
-            let tag = &cell[..end];
-            let (inside, next) = if tag.ends_with('/') {
-                ("", &cell[end + 1..])
-            } else {
-                let inner = &cell[end + 1..];
-                let stop = inner.find("</c>").unwrap_or(inner.len());
-                (&inner[..stop], &inner[stop..])
-            };
-            let value = || {
-                let from = inside.find("<v>")? + 3;
-                let to = inside[from..].find("</v>")? + from;
-                Some(unescape(&inside[from..to]))
-            };
-            let text = match attribute(tag, "t") {
-                Some("s") => value()
-                    .and_then(|index| index.trim().parse::<usize>().ok())
-                    .and_then(|index| shared.get(index).cloned()),
-                Some("inlineStr") => Some(runs(inside)),
-                Some("b") => value().map(|value| if value.trim() == "1" { "TRUE".into() } else { "FALSE".into() }),
-                _ => value(),
-            }
-            .unwrap_or_default();
-            let text = text.replace(['\t', '\n', '\r'], " ");
-            let at = attribute(tag, "r").map(column).unwrap_or(cells.len());
-            if !text.trim().is_empty() {
-                if cells.len() <= at {
-                    cells.resize(at + 1, String::new());
-                }
-                cells[at] = text.trim().to_string();
-            }
-            row = next;
-        }
-        if cells.iter().any(|cell| !cell.is_empty()) {
-            rows.push(cells.join("\t"));
-        }
-        rest = &body[close..];
-    }
-    rows
-}
-
-fn unescape(text: &str) -> String {
-    text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+    Ok(sheets.iter().map(text).collect())
 }
 
 /// A PDF's text layer, page after page.
@@ -406,6 +203,44 @@ fn rtf(source: &str) -> String {
     out
 }
 
+/// A page's or a message's text: the tags taken away, line breaks where blocks end, the common entities read.
+pub fn text_of_html(html: &str) -> String {
+    let mut text = String::new();
+    let mut rest = html;
+    while let Some(open) = rest.find('<') {
+        text.push_str(&rest[..open]);
+        let Some(close) = rest[open..].find('>') else {
+            rest = "";
+            break;
+        };
+        let tag = rest[open + 1..open + close].trim_start_matches('/').to_ascii_lowercase();
+        let name: String = tag.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+        if matches!(name.as_str(), "br" | "p" | "div" | "li" | "tr" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
+            text.push('\n');
+        }
+        let after = &rest[open + close + 1..];
+        rest = if matches!(name.as_str(), "script" | "style") && !rest[open + 1..].starts_with('/') {
+            after.find(&format!("</{name}")).map(|end| &after[end..]).unwrap_or("")
+        } else {
+            after
+        };
+    }
+    text.push_str(rest);
+    let text = text
+        .replace("&nbsp;", " ")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&");
+    let lines: Vec<String> = text
+        .lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|line| !line.is_empty())
+        .collect();
+    lines.join("\n")
+}
+
 /// The `part`-th part of the text (from 0) and how many there are: about `PART` letters each, cut at a paragraph's
 /// end, else at a sentence's, else at a space.
 pub fn part(text: &str, part: usize) -> (String, usize) {
@@ -439,7 +274,6 @@ mod tests {
     #[test]
     fn a_word_document_reads_by_its_paragraphs() {
         let xml = r#"<w:document><w:body><w:p><w:r><w:t>Борщ</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">Свёкла, </w:t></w:r><w:r><w:t>капуста &amp; лук</w:t></w:r></w:p></w:body></w:document>"#;
-        assert_eq!(tidy(&word_text(xml)), "Борщ\nСвёкла, капуста & лук");
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("рецепт.docx");
         {
@@ -481,8 +315,6 @@ mod tests {
             text_of(&path).unwrap(),
             "Смета:\nПлитка\t\t1200\nКлей & затирка\t1200\t\tTRUE\n\nИтог & план:\n\tвсего"
         );
-        assert_eq!(column("A1"), 0);
-        assert_eq!(column("AA3"), 26);
         let old = dir.path().join("старое.xls");
         std::fs::write(&old, b"\xd0\xcf").unwrap();
         assert_eq!(text_of(&old).unwrap_err(), "старый формат Excel: сохраните его как .xlsx или CSV");
@@ -492,6 +324,12 @@ mod tests {
     fn rtf_loses_its_control_words_and_keeps_the_letters() {
         let source = r"{\rtf1\ansi\ansicpg1251{\fonttbl{\f0 Arial;}}\f0\fs24 \'c1\'ee\'f0\'f9\par \u1089?\u1074?\u1105?\u1082?\u1083?\u1072?}";
         assert_eq!(tidy(&rtf(source)), "Борщ\nсвёкла");
+    }
+
+    #[test]
+    fn a_page_reads_as_text() {
+        let html = "<html><head><style>p{}</style></head><body><h1>Plan</h1><p>One &amp; two</p><div>Three<br>Four</div></body></html>";
+        assert_eq!(text_of_html(html), "Plan\nOne & two\nThree\nFour");
     }
 
     #[test]

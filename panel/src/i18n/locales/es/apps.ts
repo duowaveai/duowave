@@ -77,7 +77,6 @@ const es: PartialTranslation<typeof ru> = {
     agentTitle: 'Cómo instalar el agente',
     catalogChecked: 'Revisión del catálogo',
     settingsAbout: 'De dónde toma el catálogo las apps, los personajes y los temas.',
-    turnOffRow: (title: string) => `Apagar «${title}»`,
     removeRow: (title: string) => `Quitar «${title}»`,
 };
 

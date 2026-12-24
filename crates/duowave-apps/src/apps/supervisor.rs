@@ -677,14 +677,14 @@ impl PluginInstance for Instance {
                         .ok()
                         .and_then(|value| value.get("error").and_then(Value::as_str).map(str::to_string))
                         .filter(|words| code == 400 && !words.trim().is_empty());
-                    Err(PluginError::Script(match words {
-                        Some(words) => words.chars().take(300).collect(),
-                        None => crate::tr!(
+                    Err(match words {
+                        Some(words) => PluginError::Refused(words.chars().take(300).collect()),
+                        None => PluginError::Script(crate::tr!(
                             services::app_http_code,
                             code = code,
                             text = text.chars().take(300).collect::<String>()
-                        ),
-                    }))
+                        )),
+                    })
                 }
                 _ => {
                     let bytes = answer.bytes().await.map_err(|error| PluginError::Script(error.to_string()))?;

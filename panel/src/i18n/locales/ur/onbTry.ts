@@ -9,7 +9,7 @@ const words: PartialTranslation<typeof ru> = {
     count: (n: number, total: number) => `${total} میں سے ${n}`,
     wake: { station: 'اسپیکر کا لفظ', computer: 'Deevi' },
     readyTitle: 'ابھی سب کچھ تیار نہیں',
-    setupInstalling: (title: string, done: number, total: number) => `${title} ابھی انسٹال ہو رہا ہے: ${total} میں سے ${done} ہو گئے۔`,
+    setupGoing: (title: string, percent: number) => `${title} ابھی انسٹال ہو رہا ہے، ${percent}% مکمل۔`,
     setupWakeMeanwhile: (wake: string) => `ابھی „${wake}“ کہیں۔`,
     setupWordWaits: (word: string) => `لفظ „${word}“ تب چلے گا جب آپ سوچنا منتخب کریں: یہ صرف „اسپیکر + آپ کا AI“ موڈ میں سنا جاتا ہے۔`,
     setupNoThinking: (name: string) => `کردار „${name}“ منتخب ہے، مگر ابھی اسپیکر جواب دیتا ہے۔ جب آپ سوچنا منتخب کریں گے تو یہ بولے گا۔`,

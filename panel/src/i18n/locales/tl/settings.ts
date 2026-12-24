@@ -16,7 +16,6 @@ const tl: PartialTranslation<typeof ru> = {
     grantsMore: (n: number) => `${n} pa`,
     voiceDenied: 'Hindi allowed sa boses',
     title: 'Mga Setting',
-    tabAccess: 'Access',
     tabLook: 'Itsura',
     deskTitle: 'Desk',
     shortcutsBar: 'Shortcuts bar',

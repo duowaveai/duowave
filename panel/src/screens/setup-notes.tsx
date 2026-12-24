@@ -10,8 +10,8 @@ export function setupLines(truth: SetupTruth, wake: string, thinks: boolean | un
     const t = tr.onbTry;
     const lines: string[] = [];
     if (truth.installing) {
-        const { title, done, total, detail } = truth.installing;
-        lines.push(`${t.setupInstalling(tr.wizard.quote(plainName(title)), done, total)}${detail ? ` ${detail}.` : ''} ${t.setupWakeMeanwhile(wake)}`);
+        const { title, percent } = truth.installing;
+        lines.push(`${t.setupGoing(tr.wizard.quote(plainName(title)), percent)} ${t.setupWakeMeanwhile(wake)}`);
     }
     // Слово слышно только в «Алиса + ваш ИИ»: в «Алисе» (мышления нет — режим не переключали) его не слышит никто.
     if (truth.word && !truth.installing && truth.mode === 'relay') lines.push(`${t.setupWordWaits(truth.word)} ${t.setupWakeMeanwhile(wake)}`);

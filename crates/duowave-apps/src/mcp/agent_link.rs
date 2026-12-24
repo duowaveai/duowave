@@ -15,8 +15,11 @@
 //!   in «Работы», and a line on the phone.
 //! - Words on the way wait for the end of the turn; words after the end are a new work with the earlier talk
 //!   (`Start::after`). «Стоп» closes the stream: both agents stop a run whose client left.
-//! - Hermes's `approval.request` is the work's question, allowed only by a tap. Hermes keeps its stream alive, so 15
-//!   minutes with not a byte end its work; OpenClaw is silent while its tools work, so only the 3 hours end its own.
+//! - Hermes's `approval.request` is the work's question, allowed only by a tap. The person has `APPROVAL_WAIT` for it,
+//!   a little less than Hermes waits itself: with no answer the question is kept and the work pauses, and a yes given
+//!   later lets that very command through when the work goes on (docs/plans/projects-board.md, §4, «The wait»).
+//! - Hermes keeps its stream alive, so 15 minutes with not a byte end its work; OpenClaw is silent while its tools
+//!   work, so only the 3 hours end its own.
 //! - Works stay in memory, as the home line's own do: a restart loses a going work's answer.
 
 use std::collections::{HashMap, VecDeque};
@@ -34,8 +37,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use tokio_util::sync::CancellationToken;
 
-use super::home_line::{AgentLine, Harness, HomeLine, Notify, AGENT_CALL, OURS, PATH as HOME_PATH};
+use super::home_line::{
+    AgentLine, Harness, HomeLine, Notify, AGENT_CALL, CALL_SLACK, ON_PERSON, OURS, PATH as HOME_PATH,
+};
 use crate::access::AccessService;
+use crate::agent_skills::SkillInfo;
 use crate::core::events::Actor;
 use crate::core::identity::permissions::{
     AGENT_APPS, AGENT_ASK, AGENT_BUILD, AGENT_DESK, AGENT_HOME, AGENT_MEMORY, AGENT_MODEL, AGENT_NOTIFY, AGENT_SAY,
@@ -50,7 +56,7 @@ use crate::settings::SettingsService;
 use crate::talk::plans::{added_words, ADDED};
 use crate::talk::system::{
     About, Can, Expects, Outcome, Question, Refusal, Reply, Seen, Start, Status, Steps, SystemEvent, SystemListener,
-    SystemReady, SystemState, When, WorkSystem,
+    SystemReady, SystemState, ToolUse, When, WorkSystem,
 };
 use crate::talk::TalkLayer;
 use crate::utils::time::{now_iso, now_ms};
@@ -108,6 +114,8 @@ const CHECKED_NOW: Duration = Duration::from_secs(5);
 const STEP_EVERY: Duration = Duration::from_secs(15);
 /// The most of a step, in characters.
 const STEP_MAX: usize = 120;
+/// The most of a refused command the log keeps, in characters.
+const USED_MAX: usize = 300;
 /// The most of a summary said aloud, in characters.
 const SUMMARY_MAX: usize = 300;
 /// A turn's time in all.
@@ -115,6 +123,10 @@ const ALL_TIME: Duration = Duration::from_secs(3 * 3600);
 /// Hermes writes `: keepalive` after 10 s with nothing else to send (checked 28.11 in its source): this long with not a
 /// byte, it is gone. OpenClaw sends nothing while its tools work, so it has no such limit.
 const SILENCE: Duration = Duration::from_secs(15 * 60);
+/// How long an approval of an agent's waits for the person: their time (`ON_PERSON`) less the slack. Hermes counts the
+/// same time by itself (`approvals.timeout`, 5 minutes unless set otherwise) and then denies and goes on without the
+/// step; the hub is first, so the question is kept and the work pauses instead (docs/plans/projects-board.md, §4).
+const APPROVAL_WAIT: Duration = Duration::from_secs(ON_PERSON.as_secs() - CALL_SLACK.as_secs());
 /// How much of the end of a text a step is looked for in.
 const TAIL: usize = 4096;
 /// The most of an answer, in bytes.
@@ -542,10 +554,15 @@ struct Asked {
     /// The project the work is in: its title, and its folder where the agent's machine sees it — None when the machine
     /// does not share the home's projects (the hand check of 11.12, finding 29).
     project: Option<ProjectNote>,
+    /// The task's own folder where the agent's machine sees it, for a task in no project; None — not on its machine.
+    own_folder: Option<String>,
     /// The ended task whose talk this one goes on (`Start::after`): this is a task of its own, with its own id.
     after: Option<String>,
     /// Where the person has the folders the agent's machine shares (`OwnRules::home`): the note gives both paths.
     home: Option<String>,
+    /// The chat's words just before the task (docs/plans/task-threads.md, section 4), for an agent that may read the
+    /// home's chats.
+    before: Option<String>,
 }
 
 /// A work's project as its agent is told it.
@@ -556,6 +573,10 @@ struct ProjectNote {
     place: Option<String>,
     /// How things are made in it, when the person chose (docs/plans/agent-first.md, §11): `desk` or `program`.
     way: Option<String>,
+    /// What its other tasks made, a line each, for an agent that may read the home's chats.
+    made: Vec<String>,
+    /// The folder the task had before it became this project, on the agent's machine: its files are in `place` now.
+    before: Option<String>,
 }
 
 impl Asked {
@@ -567,8 +588,10 @@ impl Asked {
             folder: start.folder.clone(),
             plan: start.plan.clone(),
             project: None,
+            own_folder: None,
             after: start.after.clone(),
             home: None,
+            before: start.memory.before.clone(),
         }
     }
 
@@ -576,13 +599,19 @@ impl Asked {
     /// `Projects` (`agent_media::SHARED_FOLDERS`), so a project's folder is there by its name; `home`, where the person
     /// has those folders.
     fn of_on(start: &Start, shares_projects: bool, home: Option<String>) -> Asked {
+        let own = |folder: &str| {
+            format!("{}/{}/{folder}", super::agent_media::MACHINE_HOME, super::agent_media::AGENT_FOLDER)
+        };
         let project = start.project.as_ref().map(|project| {
+            let before = project.before.as_deref().filter(|_| shares_projects).map(own);
             let place = project.folder.as_deref().filter(|_| shares_projects).map(|folder| {
                 format!("{}/{}/{folder}", super::agent_media::MACHINE_HOME, crate::bus::providers::files::PROJECTS)
             });
-            ProjectNote { title: project.title.clone(), place, way: project.way.clone() }
+            let (title, way, made) = (project.title.clone(), project.way.clone(), project.made.clone());
+            ProjectNote { title, place, way, made, before }
         });
-        Asked { project, home: home.filter(|_| shares_projects), ..Asked::of(start) }
+        let own_folder = start.own_folder.as_deref().filter(|_| shares_projects && project.is_none()).map(own);
+        Asked { project, own_folder, home: home.filter(|_| shares_projects), ..Asked::of(start) }
     }
 }
 
@@ -597,6 +626,11 @@ impl Asked {
 fn place_them(task: &str) -> String {
     format!("Put each request into the plan of task {task} with task_place, then go on with it.")
 }
+
+/// Over the chat's words said just before a task (`Asked::before`).
+const SAID_BEFORE: &str =
+    "Said in the chat just before this task was given. It is no part of the task and asks nothing \
+of you: read it only to understand what the task's words point at («it», «this», «there»).";
 
 /// The words of the task's note that name it: a model call of the agent whose talk holds them is a step of that task
 /// (М3 of docs/plans/continuous-talk-b9-fixes.md, `LinkedAgent::at_step`).
@@ -616,13 +650,51 @@ or its store. Before a new thing there, read the Workshop's docs «home»: it na
 does what is asked or is close, ask once with ask_choice whether to change it or make a new one beside it, and never \
 turn an app off or replace it yourself. \
 Everything else is yours to do: a site, a bot, a script, a program, a report, a one-off task. A question or a one-off \
-task: do it and answer. A list, ideas, a plan or a comparison asked for in passing is an answer, not a file: give it in \
-your answer (and a card), and write no file for it unless the person asks for a file, in a project too. A task that \
-leaves files (code, a site, a program): when it is in no project, call DuoWave's \
-project_start first and write the files to the folder it gives; at the end say how to open or run what you made. Ask \
-only when the person wants a thing to keep using, none of the Workshop's signs is there, and it is not plainly a \
-program of its own: ask once with ask_choice — on their DuoWave desk, or a separate program in a project — and once \
-the task is in a project, keep the answer with project_way.";
+task: do it and answer. A task that \
+leaves files (code, a site, a program): write them to the folder DuoWave names for this task, below. Start a project \
+with DuoWave's project_start only when the person asks for one, in any words of any language: a task in no project is \
+as good without. It takes the task's files along and gives their new folder. DuoWave shows the person what you made there, with a \
+way to open it: at the end name what you made, not where it lies or how to open it, and only for a program they must \
+start say how to start it. Ask only when the person wants a thing to keep using, none of the Workshop's signs is \
+there, and it is not plainly a program of its own: ask once with ask_choice — on their DuoWave desk, or a separate \
+program — and when the task is in a project, keep the answer with project_way.";
+
+/// What an answer is with no kind of answers switched on, and one that is said aloud.
+pub const IN_WORDS: &str =
+    "A list, ideas, a plan or a comparison asked for in passing is an answer, not a file: give it \
+in your answer (and a card), and write no file for it unless the person asks for a file, in a project too.";
+
+/// Which kind of answer a task gets (docs/plans/task-threads.md, section 16): the one the person named, else the one its
+/// skill says the answer is, else words. One rule names them all, so no two skills claim the same answer. `answers`:
+/// the kinds of the home, those switched off too.
+fn kind_of_answer(answers: &[SkillInfo]) -> String {
+    let named = |on: bool| {
+        answers.iter().filter(move |skill| skill.on == on).filter_map(|skill| Some((skill, skill.answer.as_ref()?)))
+    };
+    let on: Vec<String> = named(true)
+        .map(|(skill, answer)| format!("{} (skill {}), when {}", answer.kind, skill.name, answer.when))
+        .collect();
+    if on.is_empty() {
+        return IN_WORDS.to_string();
+    }
+    let mut rule = format!(
+        "What kind of answer: one kind for a task. The person named one (a page, a table, a PDF, a file of another kind, \
+         just words), in any words of any language: that one. Named none: go by what the answer is for. {}. Everything \
+         else, and any short answer, is words, with a card when it is things or numbers, and leaves no file; so is \
+         every answer when you have nothing to write files with. Read the skill first (skill_open, or your copy of it). \
+         Then the chat gets only the total in one to three sentences, and the thing itself is shown by show_card with \
+         its file: never tell in the chat what stands in it. Asked to change it, change the same file.",
+        on.join("; ")
+    );
+    let off: Vec<&str> = named(false).map(|(_, answer)| answer.kind.as_str()).collect();
+    if !off.is_empty() {
+        rule.push_str(&format!(
+            " The person switched these off, so make one only when they ask for it by name: {}.",
+            off.join(", ")
+        ));
+    }
+    rule
+}
 
 /// The line for the agent with each task, in English: the work's id, that DuoWave says the answer itself, and how the
 /// agent's own steps, questions and cards about it reach the same work (docs/plans/own-agent/result-cards.md,
@@ -632,8 +704,12 @@ the task is in a project, keep the answer with project_way.";
 /// tools (finding 21: an answer from memory passed for fresh facts): those DuoWave gives it, named, or none — it says it
 /// answers from memory; an agent whose own tools DuoWave does not see (`web` None) is told to look things up with
 /// whatever it has, and to say it answers from memory only when nothing it has reaches the web.
-fn note_for(work: &str, asked: &Asked, now: u64, web: Option<&[String]>) -> String {
+///
+/// `answers`: the kinds of answers of the home (`kind_of_answer`). What is said aloud has none.
+fn note_for(work: &str, asked: &Asked, now: u64, web: Option<&[String]>, answers: &[SkillInfo]) -> String {
     let desk = asked.show.as_deref() == Some("desk");
+    let aloud = asked.show.as_deref() == Some("speaker");
+    let answers = if aloud { IN_WORDS.to_string() } else { kind_of_answer(answers) };
     let no_desk = if desk { "" } else { ", and do not call desk_card for this task" };
     let mut note = format!(
         "DuoWave, the voice hub of this home, gives you this task. {named} DuoWave shows your \
@@ -643,7 +719,7 @@ fn note_for(work: &str, asked: &Asked, now: u64, web: Option<&[String]>) -> Stri
          is things, numbers or a file, show it with DuoWave's show_card for this task before your final answer. When \
          the person must choose before you go on, use DuoWave's ask_choice. After a step that sends, pays or books, tell \
          what came of it with task_step's outcome. A task of two steps or more: call task_plan first with its steps, \
-         and again when a step ends. {MAKE_TO_USE}",
+         and again when a step ends. {MAKE_TO_USE} {answers}",
         named = named_task(work),
     );
     // A follow-up goes on with the talk of a task that ended, whose id the agent saw there (and a harness that keeps
@@ -708,19 +784,43 @@ fn note_for(work: &str, asked: &Asked, now: u64, web: Option<&[String]>) -> Stri
         ));
     }
     match &asked.project {
-        Some(ProjectNote { title, place: Some(place), .. }) => {
+        Some(ProjectNote { title, place: Some(place), before, .. }) => {
             let theirs = asked.home.as_deref().map(|home| super::agent_media::person_paths(place, home));
             let theirs = theirs.map(|theirs| format!(" (the person's {theirs})")).unwrap_or_default();
             note.push_str(&format!(
                 " This task is in the project «{title}»: «the project» and «its folder» mean this one, no other. Its \
                  folder is {place}{theirs}: write the files the task makes there, not in a folder of your own."
-            ))
+            ));
+            if let Some(before) = before {
+                note.push_str(&format!(
+                    " The task became this project: what it made before is in the project's folder, and {before}, where \
+                     it was, is no more."
+                ));
+            }
         }
         Some(ProjectNote { title, place: None, .. }) => note.push_str(&format!(
             " This task is in the project «{title}»: «the project» means this one, no other. Its folder is not on your \
              machine: give a file the task makes with show_card, and DuoWave keeps it in the project's folder."
         )),
-        None => {}
+        None => {
+            if let Some(own) = &asked.own_folder {
+                let theirs = asked.home.as_deref().map(|home| super::agent_media::person_paths(own, home));
+                let theirs = theirs.map(|theirs| format!(" (the person's {theirs})")).unwrap_or_default();
+                note.push_str(&format!(
+                    " This task is in no project and has a folder of its own for its files: {own}{theirs}. Make it when \
+                     the first such file comes, and put none beside it: that place is every task's."
+                ));
+            }
+        }
+    }
+    // What the project has already (docs/plans/task-threads.md, section 4): «this table», «the plan» may mean it.
+    let made = asked.project.as_ref().map(|project| project.made.join("; ")).filter(|made| !made.is_empty());
+    if let Some(made) = made {
+        note.push_str(&format!(
+            " Made in this project before this task, the newest first: {made}. The task's words may mean one of these: \
+             read it before you use or change it, and DuoWave's open_found gives one whole by its ref in brackets, when \
+             you have that tool."
+        ));
     }
     // The person's answer to «where to make it», kept on the project (§11): no question again.
     match asked.project.as_ref().and_then(|project| project.way.as_deref()) {
@@ -939,8 +1039,54 @@ struct Approval {
     generation: Option<i64>,
 }
 
-/// The approval an event asks for, and what it is about in words.
-fn approval_of(event: Option<&str>, value: &Value) -> Option<(Approval, String)> {
+/// An approval asked of the person now.
+#[derive(Debug, Clone)]
+struct Pending {
+    work: String,
+    approval: Approval,
+    wanted: Wanted,
+    /// The agent wrote on since it asked: its own time for the answer was shorter, and nothing waits for it any more.
+    passed: bool,
+}
+
+/// Why the agent took no answer to an approval.
+#[derive(Debug, Clone)]
+struct NotTaken {
+    status: Option<u16>,
+    why: String,
+    /// It waits for this answer no longer: it denied by itself, or its run ended.
+    over: bool,
+}
+
+/// What an approval is about, as the agent says it: the command, and why it asks before this one. Outside text.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Wanted {
+    command: Option<String>,
+    why: Option<String>,
+}
+
+impl Wanted {
+    /// In a few words, for the work's line and the log: why it asks, else the command.
+    fn line(&self) -> String {
+        let said = self.why.as_deref().or(self.command.as_deref());
+        said.map(|said| cut(said, 200)).unwrap_or_else(|| crate::tr!(works::run_command))
+    }
+
+    /// The step itself, word for word: a yes given after the wait is for this one only.
+    fn step(&self) -> &str {
+        self.command.as_deref().or(self.why.as_deref()).unwrap_or_default()
+    }
+
+    /// It was not allowed: the step as the log keeps it.
+    fn refused(&self, work: &str) -> SystemEvent {
+        let command = Some(cut(self.step(), USED_MAX)).filter(|command| !command.is_empty());
+        let used = ToolUse { tool: "execute".into(), command, ..ToolUse::default() };
+        SystemEvent::Used { work: work.to_string(), used, refused: true, line: None }
+    }
+}
+
+/// The approval an event asks for, and what it is about.
+fn approval_of(event: Option<&str>, value: &Value) -> Option<(Approval, Wanted)> {
     let named = event == Some("approval.request");
     if !named && (value.get("run_id").is_none() || value.get("request_id").is_none()) {
         return None;
@@ -953,13 +1099,20 @@ fn approval_of(event: Option<&str>, value: &Value) -> Option<(Approval, String)>
     let request = value.get("request_id").and_then(Value::as_str).map(str::to_string);
     let choices = value.get("choices").and_then(Value::as_array).into_iter().flatten();
     let choices = choices.filter_map(Value::as_str).map(str::to_string).collect();
-    let what = ["description", "command"]
-        .iter()
-        .find_map(|key| value.get(*key).and_then(Value::as_str).map(str::trim).filter(|what| !what.is_empty()))
-        .map(|what| cut(what, 200))
-        .unwrap_or_else(|| crate::tr!(works::run_command));
+    let said = |key: &str| {
+        value.get(key).and_then(Value::as_str).map(str::trim).filter(|said| !said.is_empty()).map(str::to_string)
+    };
+    let wanted = Wanted { command: said("command"), why: said("description") };
     let generation = value.get("execution_generation").and_then(Value::as_i64);
-    Some((Approval { run, request, choices, generation }, what))
+    Some((Approval { run, request, choices, generation }, wanted))
+}
+
+/// Whether the agent's refusal of an answer says that nothing waits for it: Hermes's `approval_not_pending` (it denied
+/// by itself) and `approval_not_active` (the run ended), read in its code on 23.12.
+fn is_over(refusal: &str) -> bool {
+    let code = serde_json::from_str::<Value>(refusal).ok();
+    let code = code.as_ref().and_then(|value| value.pointer("/error/code")).and_then(Value::as_str);
+    matches!(code, Some("approval_not_pending" | "approval_not_active"))
 }
 
 /// An event of Hermes's tools (`hermes.tool.progress`), at work or done.
@@ -979,6 +1132,60 @@ fn tool_of(event: Option<&str>, value: &Value) -> Option<String> {
     (!label.is_empty()).then(|| cut(label, STEP_MAX))
 }
 
+/// What a tool of the agent's run is to a person who reads how the work went, by its name in the agent's harness.
+fn step_kind(name: &str) -> &'static str {
+    match name {
+        "read_file" | "read" | "vision_analyze" => "read",
+        "write_file" | "patch" | "write" | "edit" => "edit",
+        "search_files" | "grep" | "find" | "ls" => "search",
+        "terminal" | "execute_code" | "process_manage" | "bash" => "execute",
+        "web_search" | "web_extract" => "fetch",
+        // Its plan has events of its own; the rest is how it finds its way, not what it did for the task.
+        "todo_list" | "memory" | "session_search" | "skill_view" | "skills_list" | "skill_manage" | "tool_search"
+        | "tool_describe" | "clarify" => "think",
+        name if name.starts_with("browser_") => "fetch",
+        _ => "other",
+    }
+}
+
+/// The names of DuoWave's own doors where an agent's harness has them (crates/duowave-pc/src/own_agent/config.rs and
+/// the connection's snippet): what is called there, the home writes down itself.
+const OWN_DOORS: [&str; 2] = ["duowave", "workshop"];
+
+/// A tool at work in the agent's stream as a step for the log. None: not a tool's start, or a call at DuoWave's own
+/// door.
+fn used_of(event: Option<&str>, value: &Value) -> Option<ToolUse> {
+    let label = tool_of(event, value)?;
+    // The light box names the tool in the label alone: `bash: ls`.
+    let (name, what) = match value.get("tool").and_then(Value::as_str).map(str::trim).filter(|name| !name.is_empty()) {
+        Some(name) => (name.to_string(), Some(label).filter(|label| label != name)),
+        None => match label.split_once(": ") {
+            Some((name, what)) => (name.to_string(), Some(what.to_string())),
+            None => (label, None),
+        },
+    };
+    // A tool of a server: `mcp__duowave__show_card`, or called through the harness's own `tool_call`, whose label
+    // begins with the server's title: «Duowave · show card».
+    let server = match name.strip_prefix("mcp__") {
+        Some(rest) => rest.split_once("__").map(|(server, _)| server.to_lowercase()),
+        None if name == "tool_call" => {
+            what.as_deref().and_then(|what| what.split_once(" · ")).map(|(server, _)| server.to_lowercase())
+        }
+        None => None,
+    };
+    if server.is_some_and(|server| OWN_DOORS.contains(&server.as_str())) {
+        return None;
+    }
+    let tool = step_kind(&name);
+    let mut used = ToolUse { tool: tool.to_string(), name, ..ToolUse::default() };
+    match tool {
+        "read" | "edit" => used.path = what,
+        "execute" => used.command = what,
+        _ => used.title = what,
+    }
+    Some(used)
+}
+
 /// A turn's answer: the whole text, and what is said aloud of it.
 #[derive(Debug)]
 struct Answered {
@@ -990,13 +1197,14 @@ struct Answered {
 #[derive(Debug)]
 struct Unanswered {
     state: SystemState,
-    why: String,
+    /// None: it was stopped, and there is nothing more to say of it.
+    why: Option<String>,
     text: String,
 }
 
 impl Unanswered {
     fn failed(why: String, text: String) -> Unanswered {
-        Unanswered { state: SystemState::Failed, why, text }
+        Unanswered { state: SystemState::Failed, why: Some(why), text }
     }
 }
 
@@ -1023,6 +1231,15 @@ struct Turn {
     asked: Asked,
 }
 
+/// How long the hub waits in an agent's work.
+#[derive(Debug, Clone, Copy)]
+struct Waits {
+    /// This long with not a byte from the agent, the work ends (Hermes only).
+    silence: Option<Duration>,
+    /// This long for the person's answer to an approval of the agent's (`APPROVAL_WAIT`).
+    approval: Duration,
+}
+
 /// An agent connected by its address: its system in the registry, in front of its key's line.
 pub struct LinkedAgent {
     link: AgentLink,
@@ -1033,13 +1250,14 @@ pub struct LinkedAgent {
     turns: Mutex<HashMap<String, Turn>>,
     ended: Mutex<VecDeque<String>>,
     /// The approvals asked of the person now, by the question's id.
-    approvals: Mutex<HashMap<String, Approval>>,
-    /// This long with not a byte from the agent, the work ends (Hermes only).
-    silence: Option<Duration>,
+    approvals: Mutex<HashMap<String, Pending>>,
+    waits: Waits,
     /// The built-in agent's rights, for the own connection.
     own_rules: OwnRulesCell,
     me: Weak<LinkedAgent>,
     off: CancellationToken,
+    /// The hub stops (`leave`): its works here are cut, not over.
+    leaving: std::sync::atomic::AtomicBool,
     /// The last check of the agent's door: when, and whether it answered. None — not checked yet.
     seen: Mutex<Option<(Instant, bool)>>,
     /// A check of the door is running.
@@ -1072,7 +1290,8 @@ impl LinkedAgent {
         own_rules: OwnRulesCell,
     ) -> Arc<LinkedAgent> {
         let silence = (link.kind == AgentKind::Hermes).then_some(SILENCE);
-        LinkedAgent::made(link, key, line, client, phone, silence, own_rules)
+        let waits = Waits { silence, approval: APPROVAL_WAIT };
+        LinkedAgent::made(link, key, line, client, phone, waits, own_rules)
     }
 
     fn made(
@@ -1081,7 +1300,7 @@ impl LinkedAgent {
         line: Arc<AgentLine>,
         client: reqwest::Client,
         phone: Notify,
-        silence: Option<Duration>,
+        waits: Waits,
         own_rules: OwnRulesCell,
     ) -> Arc<LinkedAgent> {
         let takes = std::sync::atomic::AtomicBool::new(link.takes_tasks());
@@ -1097,10 +1316,11 @@ impl LinkedAgent {
             turns: Mutex::new(HashMap::new()),
             ended: Mutex::new(VecDeque::new()),
             approvals: Mutex::new(HashMap::new()),
-            silence,
+            waits,
             own_rules,
             me: me.clone(),
             off: CancellationToken::new(),
+            leaving: std::sync::atomic::AtomicBool::new(false),
             seen: Mutex::new(None),
             checking: std::sync::atomic::AtomicBool::new(false),
             web: OnceLock::new(),
@@ -1116,6 +1336,11 @@ impl LinkedAgent {
     /// The home line whose talk keeps the projects' rule lines.
     pub fn ruled_by(&self, home: &Arc<HomeLine>) {
         let _ = self.ruled.set(Arc::downgrade(home));
+    }
+
+    /// The home's talk, where its works stand.
+    fn talk(&self) -> Option<Arc<TalkLayer>> {
+        self.ruled.get().and_then(Weak::upgrade).and_then(|line| line.talk())
     }
 
     /// An approval of a work, decided (docs/plans/projects-board.md, §5): the home's «Никогда» wins; then the rule line
@@ -1134,10 +1359,7 @@ impl LinkedAgent {
     /// The home's decision with the work's rule line over it: the home's «Никогда» wins; then the rule line.
     fn ruled_over(&self, work: &str, home: Option<bool>) -> Option<bool> {
         let ruled = self
-            .ruled
-            .get()
-            .and_then(Weak::upgrade)
-            .and_then(|line| line.talk())
+            .talk()
             .and_then(|talk| talk.rules_of_system_task(&self.link.system(), work))
             .and_then(|(rules, _)| rules.ask_send);
         match (home, ruled) {
@@ -1153,6 +1375,13 @@ impl LinkedAgent {
         self.off.cancel();
     }
 
+    /// The hub stops: the agent's runs are closed now, before the doors it works through close under it, or it would
+    /// take their refusals for its answer. The works go on at the next start (`TalkLayer::close`).
+    fn leave(&self) {
+        self.leaving.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.off.cancel();
+    }
+
     /// Its going works end now, each with `why` in «Работы»; the connection stays. How many ended.
     pub fn interrupt(&self, why: &str) -> usize {
         let mut turns = locked(&self.turns);
@@ -1165,6 +1394,12 @@ impl LinkedAgent {
         ended
     }
 
+    /// Whether it may read the home's chats (`agent.threads`), as its key's grants say.
+    fn reads_chats(&self) -> bool {
+        let takes = self.takes.load(std::sync::atomic::Ordering::Relaxed);
+        grants_for(&AgentLink { takes, ..self.link.clone() }).contains(&AGENT_THREADS)
+    }
+
     /// The built-in agent's rights, on its own connection only.
     fn rules(&self) -> Option<Arc<dyn OwnRules>> {
         self.link.own.then(|| self.own_rules.get().cloned()).flatten()
@@ -1175,7 +1410,7 @@ impl LinkedAgent {
     fn messages(&self, work: &str) -> Vec<Value> {
         let asked = locked(&self.turns).get(work).map(|turn| turn.asked.clone()).unwrap_or_default();
         let web = self.web.get().map(|home| home.upgrade().map(|home| home.web_tools()).unwrap_or_default());
-        let mut note = note_for(work, &asked, now_ms(), web.as_deref());
+        let mut note = note_for(work, &asked, now_ms(), web.as_deref(), &self.line.answers());
         note.push(' ');
         note.push_str(&ask_first(self.sending_for(work)));
         if let Some(more) = self.rules().and_then(|rules| rules.note()) {
@@ -1186,6 +1421,9 @@ impl LinkedAgent {
         if let Some(passport) = self.line.passport() {
             note.push_str("\n\n");
             note.push_str(&passport);
+        }
+        if let Some(before) = &asked.before {
+            note.push_str(&format!("\n\n{SAID_BEFORE}\n{before}"));
         }
         let turns = locked(&self.turns);
         let mut messages = vec![json!({ "role": "system", "content": note })];
@@ -1222,6 +1460,16 @@ impl LinkedAgent {
                 turn.lines.push(label.to_string());
             }
         }
+    }
+
+    /// A tool its run used, for the log. The simple agent has DuoWave's own tools alone: they are written down where
+    /// they are called.
+    fn used(&self, work: &str, used: Option<ToolUse>) {
+        let Some(mut used) = used.filter(|_| self.link.kind != AgentKind::Simple) else { return };
+        for words in [&mut used.path, &mut used.command, &mut used.title].into_iter().flatten() {
+            *words = self.shown(words);
+        }
+        self.line.emit(SystemEvent::Used { work: work.to_string(), used, refused: false, line: None });
     }
 
     /// The person's words that wait for a going work, taken by its agent's step now (М3 of
@@ -1283,20 +1531,31 @@ impl LinkedAgent {
         first
     }
 
+    /// An approval answered with nobody asked: by the rights, or by the person's yes given after its wait. An answer
+    /// the agent did not take is the turn's end: the run would wait for an answer that never comes, and the person
+    /// would see nothing (the hand check of 05.12).
+    async fn answer_now(&self, work: &str, approval: &Approval, allowed: bool, what: &str) -> Result<(), Unanswered> {
+        let Err(not) = self.send_approval(approval, allowed).await else { return Ok(()) };
+        self.not_answered(work, &not);
+        Err(Unanswered::failed(crate::tr!(works::agent_asked_to, what = what, why = not.why), String::new()))
+    }
+
+    /// An approval's answer did not reach the agent: written down.
+    fn not_answered(&self, work: &str, not: &NotTaken) {
+        let title = &self.link.title;
+        tracing::warn!(target: "mcp", "agent {title}: work {work}: the approval was not answered: {}", not.why);
+    }
+
     /// Hermes asks to allow a command that the built-in agent's rights decide (docs/plans/one-interface.md, stage 10):
-    /// answered at once, nobody asked, and the work's line says so.
-    /// The rights answer an approval by themselves. An answer the agent did not take is the turn's end: the run would
-    /// wait for an answer that never comes, and the person would see nothing (the hand check of 05.12).
-    async fn answer_by_rights(&self, work: &str, approval: &Approval, allowed: bool, what: &str) -> Result<(), String> {
-        if let Err(refusal) = self.send_approval(approval, allowed).await {
-            tracing::warn!(
-                target: "mcp",
-                "agent {}: work {work}: the approval was not answered: {}",
-                self.link.title,
-                refusal.why
-            );
-            return Err(refusal.why);
-        }
+    /// answered at once, and the work's line says so.
+    async fn answer_by_rights(
+        &self,
+        work: &str,
+        approval: &Approval,
+        allowed: bool,
+        what: &str,
+    ) -> Result<(), Unanswered> {
+        self.answer_now(work, approval, allowed, what).await?;
         // The agent's own words for the call are outside text: in the work's language through layer 6's gate (fix 5
         // of docs/plans/continuous-talk-b9-fixes.md), the line without them when they cannot be said in it.
         let line = match (allowed, self.in_work_language(work, what).await) {
@@ -1312,8 +1571,7 @@ impl LinkedAgent {
     /// Words of the agent's own for a work's line, in the work's language (`TalkLayer::system_words`); as they came
     /// with no talk.
     async fn in_work_language(&self, work: &str, text: &str) -> Option<String> {
-        let talk = self.ruled.get().and_then(Weak::upgrade).and_then(|line| line.talk());
-        match talk {
+        match self.talk() {
             Some(talk) => talk.system_words(&self.link.system(), work, text).await,
             None => Some(text.to_string()),
         }
@@ -1321,7 +1579,7 @@ impl LinkedAgent {
 
     /// An approval's answer to Hermes: allowed — a person's yes or the rights' — the narrowest way its choices offer
     /// («once» first), else denied.
-    async fn send_approval(&self, approval: &Approval, allowed: bool) -> Result<(), Refusal> {
+    async fn send_approval(&self, approval: &Approval, allowed: bool) -> Result<(), NotTaken> {
         let choice = if allowed {
             ["once", "session", "always"]
                 .into_iter()
@@ -1334,26 +1592,18 @@ impl LinkedAgent {
             Ok(()) => Ok(()),
             // Hermes with its session authority wants the run's execution generation: asked of the run, then once
             // more.
-            Err((Some(400 | 409), why)) if approval.generation.is_none() => {
+            Err(not) if !not.over && matches!(not.status, Some(400 | 409)) && approval.generation.is_none() => {
                 match self.generation_of(&approval.run).await {
-                    Some(generation) => self
-                        .post_approval(approval, choice, Some(generation))
-                        .await
-                        .map_err(|(_, why)| Refusal::because(why)),
-                    None => Err(Refusal::because(why)),
+                    Some(generation) => self.post_approval(approval, choice, Some(generation)).await,
+                    None => Err(not),
                 }
             }
-            Err((_, why)) => Err(Refusal::because(why)),
+            Err(not) => Err(not),
         }
     }
 
     /// One answer to the run's approval: the status and the agent's words when it did not take it.
-    async fn post_approval(
-        &self,
-        approval: &Approval,
-        choice: &str,
-        generation: Option<i64>,
-    ) -> Result<(), (Option<u16>, String)> {
+    async fn post_approval(&self, approval: &Approval, choice: &str, generation: Option<i64>) -> Result<(), NotTaken> {
         let mut body = json!({ "choice": choice });
         if let Some(request) = &approval.request {
             body["request_id"] = json!(request);
@@ -1374,10 +1624,12 @@ impl LinkedAgent {
             Ok(answered) => {
                 let status = answered.status();
                 let words = answered.text().await.unwrap_or_default();
+                let over = is_over(&words);
                 let words: String = words.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect();
-                Err((Some(status.as_u16()), format!("the agent took no answer: {status} {words}").trim().to_string()))
+                let why = format!("the agent took no answer: {status} {words}").trim().to_string();
+                Err(NotTaken { status: Some(status.as_u16()), why, over })
             }
-            Err(error) => Err((None, crate::utils::http::why_failed(&error))),
+            Err(error) => Err(NotTaken { status: None, why: crate::utils::http::why_failed(&error), over: false }),
         }
     }
 
@@ -1396,25 +1648,82 @@ impl LinkedAgent {
         value.get("execution_generation").and_then(Value::as_i64)
     }
 
+    /// The person said yes to this very command after its wait (docs/plans/projects-board.md, §4): taken once.
+    fn let_through(&self, work: &str, wanted: &Wanted) -> bool {
+        self.talk().is_some_and(|talk| talk.let_through(&self.link.system(), work, wanted.step()).is_some())
+    }
+
     /// Hermes asks to allow a command: the work's question, allowed only by a tap (a command to allow, D3).
-    fn ask_approval(&self, work: &str, approval: Approval, what: &str) {
+    fn ask_approval(&self, work: &str, approval: Approval, wanted: &Wanted) {
         let id = format!("ap-{}", approval.request.clone().unwrap_or_else(|| approval.run.clone()));
-        locked(&self.approvals).insert(id.clone(), approval);
-        // The sheet before the command (docs/plans/landing-chat-tasks.md §5): no agent part, the command in mono.
-        let hub = super::sheet::Hub {
-            who: self.line.who(),
-            wants: crate::tr!(works::run_command),
-            peek: None,
-            code: Some(what.to_string()),
-            icon: Some("command"),
-            facts: vec![(crate::tr!(works::agent), self.link.title.clone())],
-            yes: super::sheet::Yes::Allow,
-            always: false,
+        locked(&self.approvals)
+            .insert(id.clone(), Pending { work: work.to_string(), approval, wanted: wanted.clone(), passed: false });
+        // The sheet before the command (docs/plans/landing-chat-tasks.md §5). Asked with no command, its reason stands in
+        // the command's place.
+        let what = wanted.line();
+        let (command, why) = match wanted.command.clone() {
+            Some(command) => (command, wanted.why.clone()),
+            None => (what.clone(), None),
         };
+        let hub = super::sheet::Hub::command(self.line.who(), Some(self.link.title.clone()), command, why);
         let sheet = Some(super::sheet::build(None, hub));
-        let question =
-            Question { id, text: what.to_string(), expects: Expects::YesNo, dangerous: true, sheet, own: false };
+        let wait = self.waits.approval;
+        let question = Question {
+            id: id.clone(),
+            text: what,
+            expects: Expects::YesNo,
+            dangerous: true,
+            sheet,
+            own: false,
+            wait_ms: Some(wait.as_millis() as u64),
+            step: Some(wanted.step().to_string()),
+        };
         self.line.emit(SystemEvent::Asks { work: work.to_string(), question });
+        let (me, work) = (self.me.clone(), work.to_string());
+        tokio::spawn(async move {
+            tokio::time::sleep(wait).await;
+            if let Some(me) = me.upgrade() {
+                me.unanswered(&work, &id).await;
+            }
+        });
+    }
+
+    /// An approval got no answer in the person's time: the question is kept and the work pauses, which closes the run
+    /// before the agent goes on without the step (docs/plans/projects-board.md, §4, «The wait»). One the agent waits
+    /// for no more, or of a work that cannot pause, ends with no answer, and the agent hears a no.
+    async fn unanswered(&self, work: &str, question: &str) {
+        // Taken first: an answer given from now on is the kept question's.
+        let Some(pending) = locked(&self.approvals).remove(question) else { return };
+        let held = || self.talk().is_some_and(|talk| talk.hold_unanswered(&self.link.system(), work));
+        if !pending.passed && held() {
+            return;
+        }
+        if let Err(not) = self.send_approval(&pending.approval, false).await {
+            tracing::info!(target: "mcp", "agent {}: work {work}: {}", self.link.title, not.why);
+        }
+        self.line.settle_ask(work, question, crate::talk::sheet::Word::None, None);
+    }
+
+    /// The agent wrote on: what it asked before this waits for no answer.
+    fn wrote_on(&self, work: &str) {
+        for pending in locked(&self.approvals).values_mut().filter(|pending| pending.work == work) {
+            pending.passed = true;
+        }
+    }
+
+    /// A run ended: nobody takes an answer to what it asked.
+    fn asks_no_more(&self, work: &str) {
+        let mut gone = Vec::new();
+        locked(&self.approvals).retain(|question, pending| {
+            let of_this = pending.work == work;
+            if of_this {
+                gone.push(question.clone());
+            }
+            !of_this
+        });
+        for question in gone {
+            self.line.settle_ask(work, &question, crate::talk::sheet::Word::None, None);
+        }
     }
 
     /// A work's turns until its answer: words told on the way that no step of the agent took make one more.
@@ -1428,18 +1737,22 @@ impl LinkedAgent {
             let messages = self.messages(&work);
             let answered = tokio::select! {
                 () = stop.cancelled() => Err(Unanswered {
-                    state: SystemState::Stopped,
-                    why: match locked(&self.turns).get(&work).and_then(|turn| turn.stopped.clone()) {
-                        Some(why) => why,
-                        None if self.off.is_cancelled() => crate::tr!(works::agent_was_disconnected),
-                        None => crate::tr!(services::stopped),
+                    state: if self.leaving.load(std::sync::atomic::Ordering::Relaxed) {
+                        SystemState::Interrupted
+                    } else {
+                        SystemState::Stopped
                     },
+                    why: locked(&self.turns)
+                        .get(&work)
+                        .and_then(|turn| turn.stopped.clone())
+                        .or_else(|| self.off.is_cancelled().then(|| crate::tr!(works::agent_was_disconnected))),
                     text: String::new(),
                 }),
                 answered = tokio::time::timeout(ALL_TIME, self.turn(&work, messages)) => answered.unwrap_or_else(|_| {
                     Err(Unanswered::failed(crate::tr!(works::agent_took_more), String::new()))
                 }),
             };
+            self.asks_no_more(&work);
             let answer = match answered {
                 Ok(answer) => answer,
                 Err(unanswered) => return self.end(&work, Err(unanswered)),
@@ -1547,7 +1860,7 @@ impl LinkedAgent {
         let (mut said_at, mut said) = (Instant::now(), None::<String>);
         let mut answer_from = 0;
         loop {
-            let next = match self.silence {
+            let next = match self.waits.silence {
                 Some(silence) => match tokio::time::timeout(silence, stream.next()).await {
                     Ok(next) => next,
                     Err(_) => return Err(Unanswered::failed(crate::tr!(works::agent_has_been), text)),
@@ -1561,27 +1874,40 @@ impl LinkedAgent {
                     return answer_of(text, answer_from);
                 }
                 let Ok(value) = serde_json::from_str::<Value>(&data) else { continue };
-                if let Some((approval, what)) = approval_of(event.as_deref(), &value) {
-                    match self.approval_for(work) {
+                if let Some((approval, wanted)) = approval_of(event.as_deref(), &value) {
+                    let what = wanted.line();
+                    let answered = match self.approval_for(work) {
                         Some(allowed) => {
-                            if let Err(why) = self.answer_by_rights(work, &approval, allowed, &what).await {
-                                let why = crate::tr!(works::agent_asked_to, what = what, why = why);
-                                return Err(Unanswered::failed(why, text));
+                            if !allowed {
+                                self.line.emit(wanted.refused(work));
                             }
+                            self.answer_by_rights(work, &approval, allowed, &what).await
                         }
-                        None => self.ask_approval(work, approval, &what),
+                        None if self.let_through(work, &wanted) => self.answer_now(work, &approval, true, &what).await,
+                        None => {
+                            self.ask_approval(work, approval, &wanted);
+                            Ok(())
+                        }
+                    };
+                    if let Err(unanswered) = answered {
+                        return Err(Unanswered { text, ..unanswered });
                     }
                 } else if is_tool(event.as_deref(), &value) {
                     answer_from = text.len();
                     if let Some(label) = tool_of(event.as_deref(), &value) {
                         self.note_tool(work, &label);
                     }
+                    self.used(work, used_of(event.as_deref(), &value));
                 } else {
+                    let before = text.len();
                     read_piece(&value, &mut text)?;
+                    if text.len() > before {
+                        self.wrote_on(work);
+                    }
                 }
             }
             if text.len() > TEXT_MAX || reader.buffer.len() > TEXT_MAX {
-                let why = crate::tr!(works::agent_s_answer);
+                let why = Some(crate::tr!(works::agent_s_answer));
                 return Err(Unanswered { state: SystemState::Unfinished, why, text: cut(&text, TEXT_MAX / 4) });
             }
             if said_at.elapsed() >= STEP_EVERY {
@@ -1611,7 +1937,7 @@ impl LinkedAgent {
             }
             Err(unanswered) => {
                 let more = shown(Some(unanswered.text).filter(|text| !text.trim().is_empty()));
-                (unanswered.state, Outcome { summary: Some(unanswered.why), more, ..Outcome::default() })
+                (unanswered.state, Outcome { summary: unanswered.why, more, ..Outcome::default() })
             }
         };
         let title = {
@@ -1635,8 +1961,8 @@ impl LinkedAgent {
         self.line.end_ours(work, state, outcome);
         let words = match state {
             SystemState::Ready => crate::tr!(works::agent_finished_title, agent = &self.link.title, title = &title),
-            // A stop the person asked for is no news for the phone.
-            SystemState::Stopped => return,
+            // A stop the person asked for is no news for the phone, nor is the hub's own.
+            SystemState::Stopped | SystemState::Interrupted => return,
             _ => {
                 crate::tr!(works::agent_did_not_finish, agent = &self.link.title, title = &title, why = &why)
             }
@@ -1763,7 +2089,11 @@ impl WorkSystem for LinkedAgent {
 
     /// A task: a work `dw-<id>`, its turn read in the background.
     async fn start(&self, start: Start) -> Result<Seen, Refusal> {
-        let asked = Asked::of_on(&start, self.link.own, self.rules().and_then(|rules| rules.home()));
+        let mut asked = Asked::of_on(&start, self.link.own, self.rules().and_then(|rules| rules.home()));
+        if !self.reads_chats() {
+            asked.before = None;
+            asked.project.iter_mut().for_each(|project| project.made.clear());
+        }
         let task = start.task.trim().to_string();
         if task.is_empty() {
             return Err(Refusal::because("no task"));
@@ -1786,22 +2116,31 @@ impl WorkSystem for LinkedAgent {
         let me = self.me.upgrade().ok_or_else(|| Refusal::because("the agent is gone"))?;
         let id = format!("{OURS}{}", &crate::utils::ids::uuid().replace('-', "")[..8]);
         let title = start.title.filter(|title| !title.trim().is_empty()).unwrap_or_else(|| cut(&task, 60));
-        let mut talk = start
-            .after
-            .as_deref()
-            .and_then(|after| {
-                locked(&self.turns).get(after).map(|turn| turn.talk.clone()).or_else(|| {
-                    // The hub stopped since: the simple agent's run kept the talk and the steps (migration 0028).
-                    let kept = crate::agents::runs::get()?.talk_to_go_on(after)?;
-                    tracing::info!(target: "agents", "{}: goes on with {after} from its kept run", self.link.title);
-                    Some(
-                        kept.into_iter()
-                            .map(|(role, text)| (if role == "assistant" { "assistant" } else { "user" }, text))
-                            .collect(),
-                    )
-                })
+        let held: Option<Vec<(&'static str, String)>> = start.after.as_deref().and_then(|after| {
+            locked(&self.turns).get(after).map(|turn| turn.talk.clone()).or_else(|| {
+                // The hub stopped since: the simple agent's run kept the talk and the steps (migration 0028).
+                let kept = crate::agents::runs::get()?.talk_to_go_on(after)?;
+                tracing::info!(target: "agents", "{}: goes on with {after} from its kept run", self.link.title);
+                Some(
+                    kept.into_iter()
+                        .map(|(role, text)| (if role == "assistant" { "assistant" } else { "user" }, text))
+                        .collect(),
+                )
             })
-            .unwrap_or_default();
+        });
+        // Its own talk of the task's last run and what came since; holding none (the hub stopped, another agent began
+        // it), the task's talk as the home keeps it (docs/plans/task-threads.md, section 4).
+        let memory = start.memory;
+        let mut talk = match held {
+            Some(mut talk) => {
+                talk.extend(memory.since.map(|since| ("user", since)));
+                talk
+            }
+            None => {
+                asked.after = None;
+                memory.talk.map(|talk| ("user", talk)).into_iter().collect()
+            }
+        };
         talk.push(("user", task));
         let turn = Turn {
             title: title.clone(),
@@ -1887,25 +2226,34 @@ impl WorkSystem for LinkedAgent {
 
     /// The person's answer: to an approval of Hermes, its `approval` call; else the line's own question.
     async fn answer(&self, work: &str, question: &str, reply: Reply) -> Result<(), Refusal> {
-        let approval = locked(&self.approvals).remove(question);
-        let Some(approval) = approval else { return self.line.answer(work, question, reply).await };
+        use crate::talk::sheet::Word;
+        let pending = locked(&self.approvals).remove(question);
+        let Some(Pending { approval, wanted, .. }) = pending else {
+            return self.line.answer(work, question, reply).await;
+        };
         let yes = matches!(reply, Reply::Yes);
         let sent = self.send_approval(&approval, yes).await;
         let word = match (&sent, yes) {
-            (Err(_), _) => crate::talk::sheet::Word::Failed,
-            (Ok(()), true) => crate::talk::sheet::Word::Allowed,
-            (Ok(()), false) => crate::talk::sheet::Word::Declined,
+            // It denied by itself a moment before and goes on: the same as a no, and a yes allowed nothing.
+            (Err(not), false) if not.over => Word::Declined,
+            (Err(_), _) => Word::Failed,
+            (Ok(()), true) => Word::Allowed,
+            (Ok(()), false) => Word::Declined,
         };
-        let error = sent.as_ref().err().map(|refusal| refusal.why.as_str());
+        let error = sent.as_ref().err().map(|not| not.why.as_str());
         self.line.settle_ask(work, question, word, error);
-        // An answer the agent did not take: the run would wait for it to its own end, so the work ends now.
-        if let Err(refusal) = &sent {
-            tracing::warn!(target: "mcp", "agent {}: work {work}: the approval was not answered: {}", self.link.title, refusal.why);
+        if word == Word::Declined {
+            self.line.emit(wanted.refused(work));
+        }
+        // An answer the agent did not take: the run would wait for it to its own end, so the work ends now. One that
+        // waits no more is left to go on.
+        if let Some(not) = sent.as_ref().err().filter(|not| !not.over) {
+            self.not_answered(work, not);
             if let Some(turn) = locked(&self.turns).get(work) {
                 turn.stop.cancel();
             }
         }
-        sent
+        sent.map_err(|not| Refusal::because(not.why))
     }
 
     async fn result(&self, work: &str) -> Option<Outcome> {
@@ -2014,6 +2362,11 @@ impl AgentLinks {
                 ..LinkView::from(link)
             })
             .collect()
+    }
+
+    /// The hub stops: the agents leave first (`LinkedAgent::leave`).
+    pub fn leave(&self) {
+        locked(&self.linked).values().for_each(|agent| agent.leave());
     }
 
     /// A model call of the agent of this key at DuoWave's door: a step of its going task takes the person's words
@@ -2601,6 +2954,8 @@ mod tests {
         pieces: Arc<Mutex<Vec<String>>>,
         /// `/v1/models`: none — 404.
         models: Arc<Mutex<Option<Value>>>,
+        /// The stream waits for this before its first event.
+        first: Arc<Mutex<Option<Arc<tokio::sync::Notify>>>>,
         /// The stream waits for this before its `[DONE]`.
         hold: Arc<Mutex<Option<Arc<tokio::sync::Notify>>>>,
         /// Raw events sent before the pieces.
@@ -2612,6 +2967,8 @@ mod tests {
         generation: Arc<Mutex<Option<i64>>>,
         /// Every answer is refused with 400.
         refuse: Arc<Mutex<bool>>,
+        /// Nothing waits for an answer any more: 409, as Hermes says it once it denied by itself.
+        over: Arc<Mutex<bool>>,
         key: String,
     }
 
@@ -2645,10 +3002,14 @@ mod tests {
                     locked(&pretend.asked).push(body);
                     let pieces = locked(&pretend.pieces).clone();
                     let hold = locked(&pretend.hold).clone();
+                    let first = locked(&pretend.first).clone();
                     let before = locked(&pretend.before).clone();
                     let (send, sent) = tokio::sync::mpsc::channel::<Result<String, std::convert::Infallible>>(16);
                     tokio::spawn(async move {
                         let _ = send.send(Ok(": keep-alive\n\n".into())).await;
+                        if let Some(first) = first {
+                            first.notified().await;
+                        }
                         for event in before {
                             let _ = send.send(Ok(event)).await;
                         }
@@ -2677,6 +3038,11 @@ mod tests {
                     if refused {
                         let error = json!({ "error": { "message": "invalid_params", "code": "invalid_params" } });
                         return (StatusCode::BAD_REQUEST, axum::Json(error)).into_response();
+                    }
+                    if *locked(&pretend.over) {
+                        let message = format!("Run has no pending approval: {run}");
+                        let error = json!({ "error": { "message": message, "code": "approval_not_pending" } });
+                        return (StatusCode::CONFLICT, axum::Json(error)).into_response();
                     }
                     locked(&pretend.approved).push((run, body));
                     axum::Json(json!({ "ok": true })).into_response()
@@ -2836,12 +3202,40 @@ mod tests {
         let done = json!({ "tool": "web_search", "toolCallId": "c1", "status": "completed" });
         assert_eq!(tool_of(Some("hermes.tool.progress"), &done), None);
         let asked = json!({ "run_id": "chatcmpl-1", "request_id": "r1", "command": "rm -rf build", "choices": ["once", "deny"] });
-        let (approval, what) = approval_of(Some("approval.request"), &asked).unwrap();
-        assert_eq!((approval.run.as_str(), what.as_str()), ("chatcmpl-1", "rm -rf build"));
+        let (approval, wanted) = approval_of(Some("approval.request"), &asked).unwrap();
+        assert_eq!((approval.run.as_str(), wanted.line().as_str()), ("chatcmpl-1", "rm -rf build"));
         let sneaky = json!({ "run_id": "../../v1/x", "request_id": "r1" });
         assert!(approval_of(Some("approval.request"), &sneaky).is_none(), "an id, never a path");
         let chunk = json!({ "id": "chatcmpl-1", "choices": [{ "delta": { "content": "Да" } }] });
         assert!(approval_of(None, &chunk).is_none() && tool_of(None, &chunk).is_none());
+    }
+
+    /// The hand check of 23.12: «Подробности» of a task told nothing of what the agent did. A tool of its run is a step
+    /// in the words of every other system's steps; what it called at DuoWave's own doors is written down there.
+    #[test]
+    fn a_tool_of_the_agents_run_is_a_step_in_the_logs_own_words() {
+        let used = |tool: &str, label: &str| {
+            let said = json!({ "tool": tool, "label": label, "toolCallId": "c1", "status": "running" });
+            used_of(Some("hermes.tool.progress"), &said).map(|used| used.line())
+        };
+        assert_eq!(used("web_search", "музеи Лиссабона").as_deref(), Some("fetch музеи Лиссабона"));
+        assert_eq!(
+            used("web_extract", "https://example.com/museums").as_deref(),
+            Some("fetch https://example.com/museums")
+        );
+        assert_eq!(used("terminal", "ls -la").as_deref(), Some("execute ls -la"));
+        assert_eq!(used("write_file", "/work/plan.md").as_deref(), Some("edit /work/plan.md"));
+        assert_eq!(used("read_file", "/work/plan.md").as_deref(), Some("read /work/plan.md"));
+        assert_eq!(used("memory", "remember").as_deref(), Some("think remember"));
+        assert_eq!(used("image_generate", "a boat").as_deref(), Some("other a boat"));
+        // A server the person connected to the agent themselves is a step, DuoWave's own doors are not.
+        assert_eq!(used("tool_call", "Notion · search").as_deref(), Some("other Notion · search"));
+        assert_eq!(used("tool_call", "Duowave · show card"), None);
+        assert_eq!(used("mcp__workshop__new_draft", "Лодка"), None);
+        let light = json!({ "label": "bash: npm test", "toolCallId": "c1", "status": "running" });
+        assert_eq!(used_of(None, &light).map(|used| used.line()).as_deref(), Some("execute npm test"));
+        let done = json!({ "tool": "terminal", "toolCallId": "c1", "status": "completed" });
+        assert_eq!(used_of(Some("hermes.tool.progress"), &done), None);
     }
 
     /// The check: the list of models names the agent; a wrong key and a door that is off give words.
@@ -2883,6 +3277,31 @@ mod tests {
 
     /// The bench whose works are kept in `db`: a chat on it has projects.
     async fn bench_on(own: bool, rules: Option<Arc<dyn OwnRules>>, db: Option<Arc<crate::storage::Db>>) -> Bench {
+        bench_of(own, rules, db, APPROVAL_WAIT).await
+    }
+
+    /// The bench whose person has this long for an approval; its works' talk is the home's.
+    async fn bench_in_a_hurry(approval: Duration) -> Bench {
+        let bench = bench_of(false, None, None, approval).await;
+        bench.home.set_talk(&bench.layer);
+        bench.agent.ruled_by(&bench.home);
+        *locked(&bench.pretend.hold) = Some(Arc::new(tokio::sync::Notify::new()));
+        bench
+    }
+
+    /// What Hermes sends when it asks to allow a command.
+    fn asks_to_run(request: &str, command: &str) -> String {
+        let asked = json!({ "run_id": format!("chatcmpl-{request}"), "request_id": request, "command": command,
+            "choices": ["once", "deny"] });
+        format!("event: approval.request\ndata: {asked}\n\n")
+    }
+
+    async fn bench_of(
+        own: bool,
+        rules: Option<Arc<dyn OwnRules>>,
+        db: Option<Arc<crate::storage::Db>>,
+        approval: Duration,
+    ) -> Bench {
         let pretend = Pretend { key: "k-1".into(), ..Pretend::default() };
         *locked(&pretend.pieces) = ["Смотрю цены. ", "Лучший — второй: ", "лёгкий и с долгой батареей."]
             .iter()
@@ -2920,7 +3339,8 @@ mod tests {
         if let Some(rules) = rules {
             let _ = cell.set(rules);
         }
-        let agent = LinkedAgent::new(link, "k-1".into(), line, client(), home.phone(), cell);
+        let waits = Waits { silence: Some(SILENCE), approval };
+        let agent = LinkedAgent::made(link, "k-1".into(), line, client(), home.phone(), waits, cell);
         home.front(agent.clone());
         Bench { layer, agent, home, sent, pretend }
     }
@@ -3088,47 +3508,140 @@ mod tests {
             &Asked { due_at: Some(now - 1000), language: Some("ru".into()), ..Asked::default() },
             now,
             None,
+            &[],
         );
         assert!(
             due.contains("that time has come: do it now, and set no timer for it.")
                 && due.contains("in Russian — your steps")
         );
-        let plain = note_for("dw-1", &Asked::default(), now, None);
-        // §11: the Workshop by its clear signs, the rest the agent's own in a project, one question when unclear.
+        let plain = note_for("dw-1", &Asked::default(), now, None, &[]);
+        // §11: the Workshop by its clear signs, the rest the agent's own in the task's folder, one question when unclear.
         assert!(
             plain.contains(MAKE_TO_USE)
                 && plain.contains("only when the person asks for a widget")
-                && plain.contains("project_start")
-                && plain.contains("project_way"),
+                && plain.contains("project_start only when the person asks for one")
+                && plain.contains("project_way")
+                && plain.contains("name what you made, not where it lies"),
             "{plain}"
         );
+        assert!(plain.contains(IN_WORDS) && !plain.contains("What kind of answer"), "no kinds of answers: {plain}");
         assert!(!plain.contains("In this project the person chose"), "no project, no way: {plain}");
         let project = |way: Option<&str>| Asked {
-            project: Some(ProjectNote { title: "Hetzner".into(), place: None, way: way.map(str::to_string) }),
+            project: Some(ProjectNote {
+                title: "Hetzner".into(),
+                way: way.map(str::to_string),
+                ..ProjectNote::default()
+            }),
             ..Asked::default()
         };
-        let chosen = note_for("dw-1", &project(Some("program")), now, None);
+        let chosen = note_for("dw-1", &project(Some("program")), now, None, &[]);
         assert!(chosen.contains("made as programs of their own, in its folder: do not ask"), "{chosen}");
-        let desk = note_for("dw-1", &project(Some("desk")), now, None);
+        let desk = note_for("dw-1", &project(Some("desk")), now, None, &[]);
         assert!(desk.contains("on their DuoWave desk, at the Workshop: do not ask"), "{desk}");
-        assert!(!note_for("dw-1", &project(None), now, None).contains("the person chose"));
+        assert!(!note_for("dw-1", &project(None), now, None, &[]).contains("the person chose"));
         assert!(plain.contains("do not call desk_card for this task") && !plain.contains(" in English"), "{plain}");
         assert!(!plain.contains("goes on with the talk"), "a task that follows none: {plain}");
         // The re-check of 11.12, N41: a follow-up is a task of its own, and the agent is told the ended one's id takes
         // no calls.
-        let follows = note_for("dw-2", &Asked { after: Some("dw-1".into()), ..Asked::default() }, now, None);
+        let follows = note_for("dw-2", &Asked { after: Some("dw-1".into()), ..Asked::default() }, now, None, &[]);
         assert!(
             follows.contains("goes on with the talk of the task dw-1, which has ended")
                 && follows.contains("Call DuoWave's tools with dw-2, never dw-1"),
             "{follows}"
         );
-        assert!(note_for("dw-1", &Asked { show: Some("speaker".into()), ..Asked::default() }, now, None)
+        assert!(note_for("dw-1", &Asked { show: Some("speaker".into()), ..Asked::default() }, now, None, &[])
             .contains("said aloud on the speaker"));
         // Finding 21: the simple agent's web tools are DuoWave's, named; with none it answers from memory, and says so.
-        let none = note_for("dw-1", &Asked::default(), now, Some(&[]));
+        let none = note_for("dw-1", &Asked::default(), now, Some(&[]), &[]);
         assert!(none.contains("You have no web search tool") && none.contains("answer from memory"), "{none}");
-        let some = note_for("dw-1", &Asked::default(), now, Some(&["tavily_tavily-search".to_string()]));
+        let some = note_for("dw-1", &Asked::default(), now, Some(&["tavily_tavily-search".to_string()]), &[]);
         assert!(some.ends_with("Your web tools: tavily_tavily-search; use them for fresh facts."), "{some}");
+    }
+
+    /// Section 16 of docs/plans/task-threads.md: one rule by the kinds of answers that are switched on, in every mix of
+    /// them. It names each once, tells which ones are off, and leaves no word of the rule without them.
+    #[test]
+    fn a_task_is_told_one_rule_for_the_kind_of_its_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::agent_skills::SkillStore::new(Some(dir.path().join("skills")), || None);
+        let note = |asked: &Asked| note_for("dw-1", asked, 0, None, &store.answers());
+        let kinds = ["page", "table", "pdf", "widget", "window"];
+        let names = ["duowave-pages", "duowave-tables", "duowave-pdf", "duowave-widgets", "duowave-windows"];
+        assert_eq!(store.answers().iter().map(|skill| skill.name.as_str()).collect::<Vec<_>>(), names);
+        for mix in 0..32_usize {
+            let on = |at: usize| mix & (1 << at) != 0;
+            for (at, name) in names.iter().enumerate() {
+                store.switch(name, on(at)).unwrap();
+            }
+            let note = note(&Asked::default());
+            for (at, name) in names.iter().enumerate() {
+                assert_eq!(note.matches(&format!("(skill {name})")).count(), usize::from(on(at)), "{mix}: {name}");
+            }
+            assert_eq!(note.contains(IN_WORDS), mix == 0, "{mix}: with none, as it was");
+            let off: Vec<&str> = (0..5).filter(|at| !on(*at)).map(|at| kinds[at]).collect();
+            let said =
+                note.split("only when they ask for it by name: ").nth(1).map(|rest| rest.split('.').next().unwrap());
+            assert_eq!(said, (mix != 0 && !off.is_empty()).then(|| off.join(", ")).as_deref(), "{mix}");
+        }
+        let aloud = note(&Asked { show: Some("speaker".into()), ..Asked::default() });
+        assert!(aloud.contains(IN_WORDS) && !aloud.contains("What kind of answer"), "it is said aloud: {aloud}");
+    }
+
+    /// A task's memory (docs/plans/task-threads.md, section 4): the chat's words before it go into the note of an agent
+    /// that may read the home's chats, and of no other; an agent that holds nothing of the task gets its talk, one that
+    /// holds its last run gets what came since.
+    #[tokio::test]
+    async fn a_task_comes_with_what_was_said_of_it() {
+        use crate::talk::system::Memory;
+        let memory = Memory {
+            before: Some("Person: какие музеи есть\nDuoWave: Музей плитки.".into()),
+            talk: Some("[This task began earlier] Person: сделай страницу".into()),
+            since: Some("[Said in this task after your last answer] Person: сколько разделов".into()),
+        };
+        let texts = |asked: &Value| -> Vec<(String, String)> {
+            let messages = asked["messages"].as_array().unwrap();
+            let of = |message: &Value, key: &str| message[key].as_str().unwrap_or_default().to_string();
+            messages.iter().map(|message| (of(message, "role"), of(message, "content"))).collect()
+        };
+        for own in [true, false] {
+            let bench = bench_with(own, None).await;
+            let project = crate::talk::system::StartProject {
+                title: "Поездка".into(),
+                made: vec!["«hotels», file, version 1 [results:r-1]".into()],
+                ..Default::default()
+            };
+            let start = |after: Option<String>| Start {
+                task: "крупнее заголовок".into(),
+                memory: memory.clone(),
+                project: Some(project.clone()),
+                after,
+                ..Start::default()
+            };
+            // A run it does not hold: the hub stopped since.
+            let seen = bench.agent.start(start(Some("dw-gone".into()))).await.unwrap();
+            until("asked", || locked(&bench.pretend.asked).len() == 1).await;
+            let first = texts(&locked(&bench.pretend.asked)[0]);
+            assert_eq!(first[0].1.contains("Person: какие музеи есть"), own, "the right to read the chats");
+            assert!(first[0].1.contains("in the project «Поездка»"), "{}", first[0].1);
+            let made =
+                "Made in this project before this task, the newest first: «hotels», file, version 1 [results:r-1].";
+            assert_eq!(first[0].1.contains(made), own, "the same right: {}", first[0].1);
+            assert!(!first[0].1.contains("dw-gone"), "it holds no such talk: {}", first[0].1);
+            let said: Vec<&str> = first[1..].iter().map(|(_, text)| text.as_str()).collect();
+            assert_eq!(said, [memory.talk.as_deref().unwrap(), "крупнее заголовок"]);
+
+            until("ended", || bench.agent.result(&seen.id).now_or_never().flatten().is_some()).await;
+            bench.agent.start(start(Some(seen.id.clone()))).await.unwrap();
+            until("asked again", || locked(&bench.pretend.asked).len() == 2).await;
+            let next = texts(&locked(&bench.pretend.asked)[1]);
+            assert!(next[0].1.contains(&seen.id), "it goes on with that talk");
+            let roles: Vec<&str> = next.iter().map(|(role, _)| role.as_str()).collect();
+            assert_eq!(roles, ["system", "user", "user", "assistant", "user", "user"]);
+            assert_eq!(
+                (next[4].1.as_str(), next[5].1.as_str()),
+                (memory.since.as_deref().unwrap(), "крупнее заголовок")
+            );
+        }
     }
 
     /// «Стоп» closes the stream: the work ends as stopped, and no line goes to the phone for it.
@@ -3141,10 +3654,28 @@ mod tests {
         bench.agent.stop(&seen.id).await.unwrap();
         until("stopped", || bench.agent.result(&seen.id).now_or_never().flatten().is_some()).await;
         let status = bench.agent.status(&seen.id).await.unwrap();
-        assert_eq!((status.state, status.line.as_deref()), (SystemState::Stopped, Some("Остановлено.")));
+        assert_eq!((status.state, status.line), (SystemState::Stopped, None), "nothing more to say of it");
         assert!(bench.agent.stop(&seen.id).await.is_err(), "an ended work does not stop again");
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert!(bench.sent.lock().unwrap().is_empty(), "no news for the phone");
+    }
+
+    /// The hub's own stop closes the runs at once: the talk has closed before it, so the work is not over, and no line
+    /// about a lost agent goes to the phone.
+    #[tokio::test]
+    async fn the_hubs_stop_cuts_a_run_and_ends_no_work() {
+        let bench = bench().await;
+        *locked(&bench.pretend.hold) = Some(Arc::new(tokio::sync::Notify::new()));
+        bench.layer.start_anywhere(admin(), "agent-a1b2c3d4e5f6", "найди билеты").unwrap();
+        until("the agent is asked", || locked(&bench.pretend.asked).len() == 1).await;
+        let task = locked(&bench.agent.turns).keys().next().cloned().unwrap();
+        bench.layer.close();
+        bench.agent.leave();
+        until("the run is closed", || bench.agent.result(&task).now_or_never().flatten().is_some()).await;
+        assert_eq!(bench.agent.status(&task).await.unwrap().state, SystemState::Interrupted);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(bench.sent.lock().unwrap().is_empty(), "no news for the phone");
+        assert!(bench.layer.works.all(None, None).iter().all(|work| work.going()));
     }
 
     /// «Пауза» stops the agent's turn; «Продолжить» gives the same work a new turn after it, with the talk so far and
@@ -3473,8 +4004,9 @@ mod tests {
         let mut link = bench.agent.link.clone();
         link.address = "http://127.0.0.1:9".into();
         let line = bench.home.line_for(&link.id, &link.title);
+        let waits = Waits { silence: None, approval: APPROVAL_WAIT };
         let gone =
-            LinkedAgent::made(link, "k-1".into(), line, client(), bench.home.phone(), None, OwnRulesCell::default());
+            LinkedAgent::made(link, "k-1".into(), line, client(), bench.home.phone(), waits, OwnRulesCell::default());
         assert!(gone.present(), "not checked yet: there");
         until("its check done", || locked(&gone.seen).is_some()).await;
         assert!(!gone.present());
@@ -3495,7 +4027,7 @@ mod tests {
             line,
             client(),
             bench.home.phone(),
-            Some(Duration::from_millis(300)),
+            Waits { silence: Some(Duration::from_millis(300)), approval: APPROVAL_WAIT },
             OwnRulesCell::default(),
         );
         let seen = quick.start(Start { task: "найди билеты".into(), ..Start::default() }).await.unwrap();
@@ -3627,7 +4159,8 @@ mod tests {
     async fn hermes_asks_to_allow_a_command_and_only_a_tap_allows_it() {
         let bench = bench().await;
         *locked(&bench.pretend.hold) = Some(Arc::new(tokio::sync::Notify::new()));
-        let asked = json!({ "run_id": "chatcmpl-9", "request_id": "r9", "command": "rm -rf build", "choices": ["once", "session", "deny"] });
+        let asked = json!({ "run_id": "chatcmpl-9", "request_id": "r9", "command": "rm -rf build",
+            "description": "recursive delete", "choices": ["once", "session", "deny"] });
         locked(&bench.pretend.before).push(format!("event: approval.request\ndata: {asked}\n\n"));
         bench.layer.start_anywhere(admin(), "agent-a1b2c3d4e5f6", "почисти сборку").unwrap();
         let layer = bench.layer.clone();
@@ -3642,7 +4175,8 @@ mod tests {
             (sheet["head"].as_str(), sheet["icon"].as_str()),
             (Some("Hermes хочет выполнить команду"), Some("command"))
         );
-        assert_eq!(sheet["code"], "rm -rf build", "{sheet}");
+        assert_eq!(sheet["code"], "rm -rf build", "the command itself, not the words about it: {sheet}");
+        assert_eq!(sheet["facts"], json!([["Агент", "Hermes"], ["Почему спрашивает", "recursive delete"]]));
         let id = work().unwrap().id;
         let mut by_voice = admin();
         by_voice.via = crate::talk::Via::Voice;
@@ -3656,6 +4190,165 @@ mod tests {
         until("the approval", || !locked(&bench.pretend.approved).is_empty()).await;
         let approved = locked(&bench.pretend.approved)[0].clone();
         assert_eq!(approved, ("chatcmpl-9".to_string(), json!({ "choice": "once", "request_id": "r9" })));
+    }
+
+    /// What the agent did on the way is in the work's course: the tools of its run, the command it asked about in the
+    /// question itself, and the refusal of it.
+    #[tokio::test]
+    async fn the_agents_steps_are_in_the_works_course_with_what_was_not_allowed() {
+        use crate::course::{self, kinds, Filter};
+        let db = Arc::new(crate::storage::Db::memory());
+        let bench = bench_on(false, None, Some(db.clone())).await;
+        let tool = json!({ "tool": "web_search", "label": "музеи Лиссабона", "toolCallId": "c1", "status": "running" });
+        *locked(&bench.pretend.before) =
+            vec![format!("event: hermes.tool.progress\ndata: {tool}\n\n"), asks_to_run("r1", "rm -rf build")];
+        *locked(&bench.pretend.hold) = Some(Arc::new(tokio::sync::Notify::new()));
+        bench.layer.start_anywhere(admin(), "agent-a1b2c3d4e5f6", "собери страницу").unwrap();
+        let layer = bench.layer.clone();
+        let work = move || layer.works.all(None, None).into_iter().next();
+        until("the question", || work().and_then(|work| work.question).is_some()).await;
+        let id = work().unwrap().id;
+        let kind = crate::talk::asked::Kind::Permission;
+        bench.layer.answer(admin(), &id, kind, false, crate::talk::ready::Answer::No).await;
+        let steps = || {
+            course::flush(&db);
+            let filter = Filter { work: Some(id.clone()), ..Filter::default() };
+            course::read(&db, &filter).unwrap().into_iter().map(|stored| stored.event).collect::<Vec<_>>()
+        };
+        until("the refusal", || steps().iter().any(|event| event.kind == kinds::STEP_DENIED)).await;
+        let steps = steps();
+        let of = |kind: &str| steps.iter().find(|event| event.kind == kind).unwrap();
+        assert_eq!(of(kinds::STEP_TOOL).text.as_deref(), Some("fetch музеи Лиссабона"));
+        assert_eq!(of(kinds::STEP_TOOL).field("name"), Some("web_search"));
+        assert_eq!(of(kinds::WORK_QUESTION).field("code"), Some("rm -rf build"));
+        assert_eq!(of(kinds::STEP_DENIED).field("command"), Some("rm -rf build"));
+    }
+
+    /// The hand check of 23.12: nobody answered the agent's question about its command, and after five minutes of its
+    /// own it went on without the step and ended «Готово». With no answer in the person's time the run is closed, the
+    /// question is kept and the work waits for them; a yes given later lets that very command through with no second
+    /// question, and another command asks.
+    #[tokio::test]
+    async fn an_approval_nobody_answered_waits_for_the_person_and_a_late_yes_allows_that_command() {
+        let bench = bench_in_a_hurry(Duration::from_millis(300)).await;
+        locked(&bench.pretend.pieces).clear();
+        *locked(&bench.pretend.before) = vec![asks_to_run("r1", "make deploy")];
+        bench.layer.start_anywhere(admin(), "agent-a1b2c3d4e5f6", "выложи сайт").unwrap();
+        let layer = bench.layer.clone();
+        let work = move || {
+            layer.works.all(None, None).into_iter().find(|work| work.system.as_deref() == Some("agent-a1b2c3d4e5f6"))
+        };
+        until("the question", || work().and_then(|work| work.question).is_some()).await;
+        until("the work waits", || work().is_some_and(|work| work.state.paused())).await;
+        let held = work().unwrap();
+        assert!(held.question.as_ref().is_some_and(crate::talk::works::Question::kept), "{:?}", held.question);
+        assert!(locked(&bench.pretend.approved).is_empty(), "its run was closed, not refused");
+        until("the run's end", || locked(&bench.agent.turns).values().all(|turn| !turn.going)).await;
+        assert!(work().unwrap().question.is_some(), "the end of the run that asked is not the question's");
+
+        // The next run asks once the hub knows it as this work's: a real agent thinks before its first command.
+        let first = Arc::new(tokio::sync::Notify::new());
+        *locked(&bench.pretend.first) = Some(first.clone());
+        *locked(&bench.pretend.before) = vec![asks_to_run("r2", "make deploy"), asks_to_run("r3", "make clean")];
+        let answered = bench.layer.answer_work(admin(), &held.id, crate::talk::ready::Answer::Yes).await;
+        assert!(answered.is_some());
+        until("the next run", || {
+            work().and_then(|work| work.target).is_some_and(|target| Some(&target) != held.target.as_ref())
+        })
+        .await;
+        first.notify_one();
+        until("the command goes through", || !locked(&bench.pretend.approved).is_empty()).await;
+        let once = json!({ "choice": "once", "request_id": "r2" });
+        assert_eq!(locked(&bench.pretend.approved)[0], ("chatcmpl-r2".to_string(), once));
+        let command = || work()?.question?.sheet?["code"].as_str().map(str::to_string);
+        until("another command asks", || command().as_deref() == Some("make clean")).await;
+        assert_eq!(locked(&bench.pretend.approved).len(), 1);
+    }
+
+    /// An agent set to a shorter time of its own denies by itself and goes on: its work is not paused over a question
+    /// nobody waits for, and a tap that comes too late ends nothing.
+    #[tokio::test]
+    async fn an_agent_that_went_on_without_the_answer_is_left_to_its_work() {
+        for tapped in [false, true] {
+            let wait = if tapped { APPROVAL_WAIT } else { Duration::from_millis(300) };
+            let bench = bench_in_a_hurry(wait).await;
+            *locked(&bench.pretend.over) = true;
+            *locked(&bench.pretend.before) = vec![asks_to_run("r1", "make deploy")];
+            let ends = Arc::new(Mutex::new(Vec::new()));
+            let into_ends = ends.clone();
+            bench.agent.listen(Arc::new(move |_, event| {
+                if let SystemEvent::Settled { word, .. } = event {
+                    locked(&into_ends).push(word);
+                }
+            }));
+            bench.layer.start_anywhere(admin(), "agent-a1b2c3d4e5f6", "выложи сайт").unwrap();
+            let layer = bench.layer.clone();
+            let work = move || {
+                layer
+                    .works
+                    .all(None, None)
+                    .into_iter()
+                    .find(|work| work.system.as_deref() == Some("agent-a1b2c3d4e5f6"))
+            };
+            until("the question", || work().and_then(|work| work.question).is_some()).await;
+            if tapped {
+                let id = work().unwrap().id;
+                assert!(bench.layer.answer_work(admin(), &id, crate::talk::ready::Answer::Yes).await.is_some());
+            }
+            until("the question ends", || !locked(&ends).is_empty()).await;
+            let end = if tapped { "failed" } else { "none" };
+            assert_eq!(*locked(&ends), [end], "its sheet says that nothing was allowed");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let left = work().unwrap();
+            assert!(left.going() && left.question.is_none(), "{left:?}");
+        }
+    }
+
+    /// A gate of the home line kept past its wait lets the same step through in the work's next run: the yes is the
+    /// work's, not the run's that asked, as a hold cuts the run and the work goes on in a new one.
+    #[tokio::test]
+    async fn a_late_yes_to_a_gate_of_the_line_is_heard_in_the_works_next_run() {
+        let bench = bench_in_a_hurry(APPROVAL_WAIT).await;
+        let key = crate::core::identity::Principal {
+            kind: crate::core::identity::PrincipalKind::ApiKey,
+            id: "a1b2c3d4e5f6".into(),
+            name: "Hermes".into(),
+            role: None,
+            grants: vec!["agent.*".into()],
+            denies: Vec::new(),
+        };
+        bench.layer.start_anywhere(admin(), "agent-a1b2c3d4e5f6", "забронируй столик").unwrap();
+        let layer = bench.layer.clone();
+        let work = move || {
+            layer.works.all(None, None).into_iter().find(|work| work.system.as_deref() == Some("agent-a1b2c3d4e5f6"))
+        };
+        let run = || {
+            let target = work()?.target?;
+            target.split_once('/').map(|(_, run)| run.to_string()).filter(|run| run.starts_with(OURS))
+        };
+        until("its run", || run().is_some()).await;
+        let first = run().unwrap();
+        let ask = |run: &str| {
+            let (home, key) = (bench.home.clone(), key.clone());
+            let arguments = json!({ "question": "Бронирую столик на семь?", "task": run, "wait": 5,
+                "sheet": { "title": "Столик на двоих", "facts": [["Когда", "Суббота, 19:00"]] } });
+            let arguments = arguments.as_object().unwrap().clone();
+            tokio::spawn(async move { home.call(&key, "ask_yes_no", &arguments).await })
+        };
+        let asked = ask(&first);
+        until("the gate", || work().and_then(|work| work.question).is_some()).await;
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(6)).await;
+        tokio::time::resume();
+        assert_ne!(asked.await.unwrap().as_deref(), Ok("yes"), "nobody answered");
+        let held = work().unwrap();
+        assert!(held.state.paused() && held.question.as_ref().is_some_and(crate::talk::works::Question::kept));
+
+        assert!(bench.layer.answer_work(admin(), &held.id, crate::talk::ready::Answer::Yes).await.is_some());
+        until("its next run", || run().is_some_and(|run| run != first)).await;
+        let heard = tokio::time::timeout(Duration::from_secs(4), ask(&run().unwrap())).await.expect("answered at once");
+        assert_eq!(heard.unwrap().as_deref(), Ok("yes"));
+        assert!(work().unwrap().question.is_none(), "with no second question");
     }
 
     /// The hand check of 11.12, finding 25: the rule «Спрашивать перед отправкой и оплатой» holds the act, not the
@@ -4135,6 +4828,32 @@ mod tests {
             talk.last().unwrap().1.contains("/opt/data/DuoWave/Projects/подарки/идеи.md"),
             "its own words: {talk:?}"
         );
+    }
+
+    /// A task in no project keeps its files in a folder of its own, not loose in every task's `Agent`; an agent whose
+    /// machine does not share the home's folders is told of none.
+    #[test]
+    fn a_task_in_no_project_is_told_its_own_folder() {
+        let start = Start { own_folder: Some("reysy_v_portu_w29".into()), ..Start::default() };
+        let note = |shares: bool, start: &Start| {
+            note_for("dw-1", &Asked::of_on(start, shares, Some("~/DuoWave".into())), now_ms(), None, &[])
+        };
+        let told = note(true, &start);
+        assert!(
+            told.contains(
+                "for its files: /opt/data/DuoWave/Agent/reysy_v_portu_w29 (the person's \
+                 ~/DuoWave/Agent/reysy_v_portu_w29)"
+            ),
+            "{told}"
+        );
+        assert!(!note(false, &start).contains("reysy_v_portu"));
+        let project = crate::talk::system::StartProject { title: "Отпуск".into(), ..Default::default() };
+        assert!(!note(true, &Start { project: Some(project.clone()), ..start.clone() }).contains("reysy_v_portu"));
+        // The task became the project: its agent may remember the folder it had.
+        let (folder, before) = (Some("otpusk_a1b2c3".into()), Some("reysy_v_portu_w29".into()));
+        let project = crate::talk::system::StartProject { folder, before, ..project };
+        let told = note(true, &Start { project: Some(project), ..start });
+        assert!(told.contains("/opt/data/DuoWave/Agent/reysy_v_portu_w29, where it was, is no more"), "{told}");
     }
 
     struct Rules {

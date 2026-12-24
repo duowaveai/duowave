@@ -108,6 +108,8 @@ pub struct Switch {
     notices: Arc<Mutex<HashMap<String, Whose>>>,
     /// «Чутьё» as the switch asks it: a test's, else the home's.
     sense: Option<Arc<Sense>>,
+    /// Where a phrase is said, settled as it comes in, before any Thinking or «Чутьё» reads it (talk/place.rs).
+    places: Option<crate::talk::place::Places>,
 }
 
 /// How many ended turns the switch remembers for their `said`.
@@ -149,7 +151,14 @@ impl Switch {
             calls: Arc::new(Mutex::new(HashMap::new())),
             notices: Arc::new(Mutex::new(HashMap::new())),
             sense: None,
+            places: None,
         }
+    }
+
+    /// The same, settling the place of each phrase first.
+    pub fn placing(mut self, places: crate::talk::place::Places) -> Switch {
+        self.places = Some(places);
+        self
     }
 
     /// The same, asking this «Чутьё» in place of the home's.
@@ -286,6 +295,10 @@ impl Switch {
 
 impl door::Thinking for Switch {
     fn phrase(&self, phrase: Phrase) -> Events {
+        let mut phrase = phrase;
+        if let Some(places) = &self.places {
+            places(&mut phrase);
+        }
         let whose = self.whose(&phrase);
         let chain = match &whose {
             Whose::Talk => "talk",

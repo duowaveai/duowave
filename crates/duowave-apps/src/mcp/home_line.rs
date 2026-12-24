@@ -5,9 +5,9 @@
 //! key (`agent.say`, `agent.ask`, `agent.notify`, `agent.desk`), checked in the gateway on every call; a refusal comes
 //! back in words.
 //!
-//! The clock's tools (docs/plans/always-on.md, section 4): `follow_up`, `watch`, `timers`, `cancel_timer` by
-//! `agent.timers`, for an agent that takes tasks (connected by its address): a timer that comes is its task
-//! (talk/agent_events.rs). It sees and cancels only its own timers.
+//! The clock's tools (docs/plans/always-on.md, section 4): `follow_up`, `watch`, `every`, `timers`, `change_timer`,
+//! `cancel_timer` by `agent.timers`, for an agent that takes tasks (connected by its address): a timer that comes is its
+//! task (talk/agent_events.rs). It sees, changes and cancels only its own timers.
 //!
 //! A card a person pinned to a desk (docs/plans/widgets-apps.md, §9) is the agent's to update with `card_update`, by
 //! `agent.desk`: only its own pinned cards, offered only while it has one; it never pins a card by itself.
@@ -52,7 +52,7 @@ use crate::outbox::{sources, Channel, NewItem, Outbox, Why};
 use crate::platform::http::{ApiError, Body, Caller, Provides, RouteState, Uses};
 use crate::talk::system::{
     About, Can, Expects, Outcome, Question, Refusal, Reply, Seen, Status, SystemEvent, SystemListener, SystemReady,
-    SystemState, WorkSystem,
+    SystemState, ToolUse, WorkSystem,
 };
 use crate::talk::systems::Systems;
 use crate::talk::TalkLayer;
@@ -64,10 +64,10 @@ pub const PATH: &str = "/mcp/home";
 /// How long one call of the line waits on the person at most: a question's call when the agent does not say, and a
 /// gate's «Разрешить?» before it counts as refused (the hand check of 11.12, finding 24: a minute was short for a typed
 /// chat). The hub's own choice; the time it gives a harness for a call follows from it (`AGENT_CALL`).
-const ON_PERSON: Duration = Duration::from_secs(300);
+pub(super) const ON_PERSON: Duration = Duration::from_secs(300);
 /// What a harness spends on one call beside the line's wait: starting its client (`freehand mcp call` is a process of
 /// its own), the MCP handshake, the answer's way back through the machine's door.
-const CALL_SLACK: Duration = Duration::from_secs(20);
+pub(super) const CALL_SLACK: Duration = Duration::from_secs(20);
 /// The time DuoWave gives one call of its line in the harness of an agent it runs, the built-in agent's boxes: the
 /// longest wait on the person and the slack. DuoWave writes it into that harness's settings — FreeHand's
 /// `bash_timeout_s` (agent-box/light/door.py, from `DUOWAVE_CALL_S` in the box's managed .env) and Hermes's `timeout`
@@ -245,7 +245,7 @@ pub struct HomeLine {
     /// `for_line` is offered by its grant and goes through the one control (`call_shared`). None: none are shared.
     connectors: OnceLock<Weak<dyn SharedTools>>,
     /// The home's skills (docs/plans/agent-first.md, §8).
-    skills: OnceLock<Weak<crate::agent_skills::SkillStore>>,
+    skills: Arc<OnceLock<Weak<crate::agent_skills::SkillStore>>>,
     /// The home's passport (docs/plans/agent-first.md, §9): its parts join at start; every line reads it.
     passport: Arc<crate::talk::passport::Passport>,
     /// The apps' own words for their tools. None: a sheet names an app by its id.
@@ -265,7 +265,7 @@ fn grant_of(tool: &str) -> Option<&'static str> {
         "desk_card" | "task_step" | "task_plan" | "task_place" | "show_card" | "card_update" => Some(AGENT_DESK),
         // A task's own project (docs/plans/agent-first.md, §11): the same grant as its steps and plan.
         "project_start" | "project_way" => Some(AGENT_DESK),
-        "follow_up" | "watch" | "every" | "timers" | "cancel_timer" => Some(AGENT_TIMERS),
+        "follow_up" | "watch" | "every" | "timers" | "change_timer" | "cancel_timer" => Some(AGENT_TIMERS),
         "recall" | "remember" | "forget" | "wishes" | "folder_lessons" | "propose_lesson" => Some(AGENT_MEMORY),
         "apps_list" | "app_call" => Some(AGENT_APPS),
         "skills_list" | "skill_open" | "skill_save" | "skill_remove" => Some(AGENT_SKILLS),
@@ -294,7 +294,7 @@ impl HomeLine {
             memory: Arc::new(OnceLock::new()),
             desk: OnceLock::new(),
             connectors: OnceLock::new(),
-            skills: OnceLock::new(),
+            skills: Arc::new(OnceLock::new()),
             passport: crate::talk::passport::Passport::new(),
             app_words: OnceLock::new(),
             shared_home: OnceLock::new(),
@@ -691,21 +691,37 @@ impl HomeLine {
             root: own.clone(),
             executor: Some(own),
             keys: Vec::new(),
+            reach: crate::clock::tools::Reach::Own,
             data: Value::Null,
         }
     }
 
-    /// What an agent's timer keeps of the task it was set in (docs/plans/projects-board.md, §9): the work, named or the
-    /// agent's only one going, and its project. Its runs then write to the project, and the task's rule line is it.
+    /// The agent asking inside a task (docs/plans/projects-board.md, §9): its timers keep the task and its project, so
+    /// their runs write there and the task's rule line is the timer. The person who gave the task asked for what is set
+    /// in it: they are the chain's root, so the timer is theirs to see, change and delete (the hand check of 23.12).
+    fn asker_in(&self, principal: &Principal, task: Option<&str>) -> Asker {
+        let mut asker = Self::asker_of(principal);
+        let Some(work) = self.timers_work(principal, task) else { return asker };
+        if let Some(person) = self.talk().and_then(|talk| talk.asked_by(&work)) {
+            asker.root = format!("person-{person}");
+        }
+        asker.data = match work.origin.thread {
+            Some(thread) => json!({ "work": work.id, "thread": thread }),
+            None => json!({ "work": work.id }),
+        };
+        asker
+    }
+
+    /// The task an agent's timer is set in: the one it names, or its only one going.
     ///
     /// Only this agent's own works, by its system's target (`agent-<key>/<task>`), and read from the talk alone: the
     /// agent's line is not made here, since an agent that takes tasks is its own system and the line would take its
     /// place in the registry.
-    fn timer_data(&self, principal: &Principal, task: Option<&str>) -> Value {
+    fn timers_work(&self, principal: &Principal, task: Option<&str>) -> Option<crate::talk::works::Work> {
         use crate::talk::systems::SYSTEM_EXECUTOR;
-        let Some(talk) = self.talk() else { return Value::Null };
+        let talk = self.talk()?;
         let system = crate::inbox::keys::agent(&principal.id);
-        let work = match task.map(str::trim).filter(|task| !task.is_empty()) {
+        match task.map(str::trim).filter(|task| !task.is_empty()) {
             Some(task) => talk.system_work(&format!("{system}/{task}")),
             None => {
                 let mine = format!("{system}/");
@@ -716,11 +732,6 @@ impl HomeLine {
                 });
                 going.next().filter(|_| going.next().is_none())
             }
-        };
-        let Some(work) = work else { return Value::Null };
-        match work.origin.thread {
-            Some(thread) => json!({ "work": work.id, "thread": thread }),
-            None => json!({ "work": work.id }),
         }
     }
 
@@ -778,7 +789,14 @@ impl HomeLine {
     pub fn line_for(&self, key_id: &str, title: &str) -> Arc<AgentLine> {
         let mut lines = locked(&self.lines);
         let line = lines.entry(key_id.to_string()).or_insert_with(|| {
-            Arc::new(AgentLine::new(&format!("agent-{key_id}"), title, &self.passport, &self.memory, &self.talk))
+            Arc::new(AgentLine::new(
+                &format!("agent-{key_id}"),
+                title,
+                &self.passport,
+                &self.memory,
+                &self.skills,
+                &self.talk,
+            ))
         });
         line.clone()
     }
@@ -811,6 +829,7 @@ impl HomeLine {
             title,
             &self.passport,
             &self.memory,
+            &self.skills,
             &self.talk,
         ));
         self.systems.add(line.clone());
@@ -866,7 +885,7 @@ it says so, and the answer comes to you in the task later. {ASK_FIRST}"),
                     "after": { "type": "integer", "minimum": 0 },
                     "change": { "type": "integer", "minimum": 1 },
                     "remove": { "type": "integer", "minimum": 1 } } } }),
-            json!({ "name": "project_start", "description": "Put a DuoWave task that leaves files (code, a site, a program) and is in no project into a new project of the person's, and get its folder to write the files to. A task already in a project gets that project.",
+            json!({ "name": "project_start", "description": "The person asked for a project: the DuoWave task you do becomes a new one of theirs, with its talk, its results and its files. The answer gives the folder the files are in from now on. Not asked for one: do not call it, the task has a folder of its own. A task already in a project gets that project.",
                 "inputSchema": { "type": "object", "required": ["task", "title"], "properties": {
                     "task": text("The task's id in DuoWave (dw-…)."),
                     "title": text(&format!("The project's title, a few words, as «Панель Hetzner». {PEOPLE_READ}")) } } }),
@@ -1020,8 +1039,7 @@ this timer belongs to: its runs go on in that task's project. None: your only ta
         if timed(tool) {
             let clock = self.clock_for(principal).ok_or_else(|| crate::tr!(always_on::only_agent_duowave))?;
             let input = Value::Object(args.clone());
-            let mut asker = Self::asker_of(principal);
-            asker.data = self.timer_data(principal, args.get("work").and_then(Value::as_str));
+            let asker = self.asker_in(principal, args.get("work").and_then(Value::as_str));
             let answer = crate::clock::tools::call(&clock, &asker, tool, &input)?;
             return Ok(answer.to_string());
         }
@@ -1338,8 +1356,9 @@ impl HomeLine {
                 hub.facts.push((crate::tr!(works::rule), crate::tr!(works::ask_in_this)));
             }
             let built = super::sheet::build(sheet.as_ref(), hub);
+            let step = step_of(&name, &arguments);
             let (allowed, answer) =
-                line.allow_tool(&request, task.as_deref(), ALLOW_WAIT, Some(built), !in_project).await;
+                line.allow_tool(&request, &step, task.as_deref(), ALLOW_WAIT, Some(built), !in_project).await;
             match allowed {
                 Allowed::No => {
                     line.settle(&answer, word_of(&answer.said), None);
@@ -1587,6 +1606,7 @@ impl HomeLine {
         let task = self.task_of_call(&line, passed.take_task(&mut arguments).as_deref());
         let (arguments, sheet) =
             if passed.asks { sheet_taken(&passed.tool.input_schema, arguments) } else { (arguments, None) };
+        let used = passed.used(&arguments);
         let mut heard = None;
         if passed.asks {
             // A server's words for people: its title, its tool's `title` (MCP's, or the annotations'), its fields' titles.
@@ -1601,15 +1621,19 @@ impl HomeLine {
             }
             let hub = self.tool_hub(&line, &named, &arguments, false);
             let built = super::sheet::build(sheet.as_ref(), hub);
-            let answer = line.allow(&request, task.as_deref(), ALLOW_WAIT, Some(built)).await;
+            let step = step_of(&passed.name, &arguments);
+            let answer = line.allow(&request, &step, task.as_deref(), ALLOW_WAIT, Some(built)).await;
             if answer.said != "yes" {
                 line.settle(&answer, word_of(&answer.said), None);
+                if let Some(task) = &task {
+                    line.used(task, used, None);
+                }
                 return Err("not called: the person did not allow it".into());
             }
             heard = Some(answer);
         }
         if let Some(task) = &task {
-            line.step(task, &passed.step(), SystemState::Working);
+            line.used(task, used, Some(passed.step()));
         }
         let called = servers.call(&passed, arguments, principal).await;
         if let Some(heard) = &heard {
@@ -1916,7 +1940,7 @@ flights: ringed, «выбрано». At most one." } } } },
                 "points": { "type": "array", "items": { "type": "number" } },
                 "labels": { "type": "array", "items": { "type": "string" } } } },
             "file": { "type": "object", "description": "A document, a table or a picture you made: PDF, pictures, CSV, \
-XLSX, DOCX, TXT or MD.", "properties": {
+XLSX, DOCX, TXT or MD; by its path also a page (HTML) with all it needs beside it, nothing from the network.", "properties": {
                 "url": text("Its https:// address."),
                 "path": text("The built-in agent only: its path in /opt/data/DuoWave/."),
                 "title": text("Its title.") } },
@@ -1996,13 +2020,10 @@ pub struct AgentLine {
     character: AtomicBool,
     /// The home's memory, as the home line holds it: the character's name now.
     memory: Arc<OnceLock<Weak<crate::memory::MemoryService>>>,
+    /// The home's skills, as the home line holds them: the kinds of answers a task's note names.
+    skills: Arc<OnceLock<Weak<crate::agent_skills::SkillStore>>>,
     /// The talk, as the home line holds it: a gate whose wait runs out is kept there (docs/plans/projects-board.md, §4).
     talk: Arc<OnceLock<Weak<TalkLayer>>>,
-    /// The questions kept past their wait, by id: the task and the question's words.
-    kept: Mutex<HashMap<String, (String, String)>>,
-    /// An approval given to a kept question: the agent's next try of the same request in the same task goes through
-    /// once, with no new question.
-    passes: Mutex<HashSet<(String, String)>>,
     /// The agent's own questions about a task, open with the person from their asking until answered or replaced (the
     /// hand check of 11.12, finding 24: past their call; the re-check N38: and while a call still waits, as a harness
     /// may give up on that call and ask again), by id.
@@ -2052,6 +2073,7 @@ impl AgentLine {
         title: &str,
         passport: &Arc<crate::talk::passport::Passport>,
         memory: &Arc<OnceLock<Weak<crate::memory::MemoryService>>>,
+        skills: &Arc<OnceLock<Weak<crate::agent_skills::SkillStore>>>,
         talk: &Arc<OnceLock<Weak<TalkLayer>>>,
     ) -> AgentLine {
         AgentLine {
@@ -2067,9 +2089,8 @@ impl AgentLine {
             passport: Arc::downgrade(passport),
             character: AtomicBool::new(false),
             memory: memory.clone(),
+            skills: skills.clone(),
             talk: talk.clone(),
-            kept: Mutex::new(HashMap::new()),
-            passes: Mutex::new(HashSet::new()),
             open: Mutex::new(HashMap::new()),
             answered: Mutex::new(HashMap::new()),
             harness: Mutex::new(Harness::Unknown),
@@ -2130,6 +2151,11 @@ impl AgentLine {
         let passport = self.passport.upgrade()?;
         let household = crate::core::identity::principal::household_principal(crate::core::identity::Role::Admin, None);
         Some(passport.text(&household)).filter(|text| !text.trim().is_empty())
+    }
+
+    /// The kinds of answers of this home, those switched off too (docs/plans/task-threads.md, section 16).
+    pub fn answers(&self) -> Vec<crate::agent_skills::SkillInfo> {
+        self.skills.get().and_then(Weak::upgrade).map(|skills| skills.answers()).unwrap_or_default()
     }
 
     /// The line of DuoWave's own agent, or of one connected by hand.
@@ -2298,6 +2324,20 @@ impl AgentLine {
         self.emit(SystemEvent::Began { seen });
     }
 
+    /// A tool of an outside server for a task: what the work is at now, in `line`. With none it was not let through.
+    fn used(&self, task: &str, used: ToolUse, line: Option<String>) {
+        if !locked(&self.works).contains_key(task) {
+            if ours(task) {
+                return;
+            }
+            self.card(task, task, None);
+        }
+        if let (Some(line), Some(seen)) = (&line, locked(&self.works).get_mut(task)) {
+            seen.line = Some(line.clone());
+        }
+        self.emit(SystemEvent::Used { work: task.to_string(), used, refused: line.is_none(), line });
+    }
+
     /// A step of DuoWave's own work, in a line.
     pub(super) fn step_ours(&self, work: &str, line: &str) {
         if let Some(seen) = locked(&self.works).get_mut(work) {
@@ -2317,7 +2357,7 @@ impl AgentLine {
         // Its own question, unless it carries the sheet before an action: that one is a gate of rights.
         let own = sheet.is_none();
         let heard = self
-            .asked(question, Expects::YesNo, false, own, task, wait, sheet, |reply| {
+            .asked(question, None, Expects::YesNo, false, own, task, wait, sheet, |reply| {
                 match reply {
                     Some(Reply::Yes) => "yes",
                     Some(Reply::No) => "no",
@@ -2350,7 +2390,7 @@ impl AgentLine {
         let expects = Expects::Choice { options: options.clone() };
         let own = sheet.is_none();
         let heard = self
-            .asked(question, expects, false, own, task, wait, sheet, move |reply| match reply {
+            .asked(question, None, expects, false, own, task, wait, sheet, move |reply| match reply {
                 Some(Reply::Choice(at)) => options.get(*at).cloned().unwrap_or_else(|| "silence".into()),
                 Some(Reply::Free(words)) => words.clone(),
                 Some(Reply::Yes) => "yes".into(),
@@ -2366,10 +2406,11 @@ impl AgentLine {
     }
 
     /// «Разрешить?» before a shared outward tool (docs/plans/agent-first.md, §7): «Да», «Всегда можно» or «Нет», only
-    /// by a tap. «Всегда можно» stops the asking for this agent and this tool.
+    /// by a tap. «Всегда можно» stops the asking for this agent and this tool. `step`: the call itself (`step_of`).
     async fn allow_tool(
         &self,
         request: &str,
+        step: &str,
         task: Option<&str>,
         wait: Duration,
         sheet: Option<Value>,
@@ -2383,7 +2424,7 @@ impl AgentLine {
         };
         let expects = Expects::Choice { options };
         let heard = self
-            .asked(request, expects, true, false, task, wait, sheet, move |reply| {
+            .asked(request, Some(step), expects, true, false, task, wait, sheet, move |reply| {
                 match reply {
                     Some(Reply::Yes | Reply::Choice(0)) => "yes",
                     Some(Reply::Choice(1)) if always => "always",
@@ -2402,8 +2443,15 @@ impl AgentLine {
     }
 
     /// «Разрешить?» before a request that may change something: allowed only by a tap (`dangerous`), never by voice.
-    async fn allow(&self, request: &str, task: Option<&str>, wait: Duration, sheet: Option<Value>) -> Heard {
-        self.asked(request, Expects::YesNo, true, false, task, wait, sheet, |reply| {
+    async fn allow(
+        &self,
+        request: &str,
+        step: &str,
+        task: Option<&str>,
+        wait: Duration,
+        sheet: Option<Value>,
+    ) -> Heard {
+        self.asked(request, Some(step), Expects::YesNo, true, false, task, wait, sheet, |reply| {
             match reply {
                 Some(Reply::Yes) => "yes",
                 None => "silence",
@@ -2419,11 +2467,12 @@ impl AgentLine {
     /// while it waits. A dangerous one is answered only by a tap. The agent's own question (`own`) about a task stays
     /// open with the person past `wait` (the hand check of 11.12, finding 24): the work keeps it, its answer comes into
     /// the work, and the same question asked again waits on it rather than asking anew; a question in other words
-    /// takes its place, so the work has one.
+    /// takes its place, so the work has one. `step`: the call a gate holds, whole; the question's words may shorten it.
     #[allow(clippy::too_many_arguments)]
     async fn asked(
         &self,
         question: &str,
+        step: Option<&str>,
         expects: Expects,
         dangerous: bool,
         own: bool,
@@ -2434,14 +2483,17 @@ impl AgentLine {
     ) -> Heard {
         let n = self.next.fetch_add(1, Ordering::Relaxed);
         let known = self.task_of(task);
-        // An approval given to the same request kept past its wait (docs/plans/projects-board.md, §4): it goes through.
+        let talk = || self.talk.get().and_then(Weak::upgrade);
+        let step = step.unwrap_or(question);
         if let Some(task) = known.as_deref() {
-            if locked(&self.passes).remove(&(task.to_string(), question.to_string())) {
+            // The person's yes to this very step, given after its wait (docs/plans/projects-board.md, §4): it goes
+            // through, and the sheet that asked takes the outcome.
+            if let Some(given) = talk().and_then(|talk| talk.let_through(&self.id, task, step)) {
                 return Heard {
-                    said: words(Some(&Reply::Yes)),
+                    said: words(Some(&given.reply)),
                     work: task.to_string(),
-                    ask: String::new(),
-                    sheet: false,
+                    sheet: given.ask.is_some(),
+                    ask: given.ask.unwrap_or_default(),
                     open: false,
                 };
             }
@@ -2490,7 +2542,16 @@ impl AgentLine {
                 let open = Open { work: work.clone(), text: question.to_string(), expects: expects.clone() };
                 locked(&self.open).insert(id.clone(), open);
             }
-            let asked = Question { id: id.clone(), text: question.to_string(), expects, dangerous, sheet, own };
+            let asked = Question {
+                id: id.clone(),
+                text: question.to_string(),
+                expects,
+                dangerous,
+                sheet,
+                own,
+                wait_ms: Some(wait.as_millis() as u64),
+                step: Some(step.to_string()),
+            };
             self.emit(SystemEvent::Asks { work: work.clone(), question: asked });
         }
         let reply = tokio::time::timeout(wait, answered).await.ok().and_then(Result::ok);
@@ -2509,12 +2570,9 @@ impl AgentLine {
         }
         // A gate of a work that can pause outlives its wait (docs/plans/projects-board.md, §4): the hub keeps the
         // question and pauses the work; its sheet still waits, so it is not settled here.
-        if reply.is_none() && !own_work && sheeted {
-            let talk = self.talk.get().and_then(Weak::upgrade);
-            if talk.is_some_and(|talk| talk.hold_unanswered(&self.id, &work)) {
-                locked(&self.kept).insert(id.clone(), (work.clone(), question.to_string()));
-                return Heard { said: words(None), work, ask: id, sheet: false, open: false };
-            }
+        let gate = !own_work && sheeted;
+        if reply.is_none() && gate && talk().is_some_and(|talk| talk.hold_unanswered(&self.id, &work)) {
+            return Heard { said: words(None), work, ask: id, sheet: false, open: false };
         }
         let said = words(reply.as_ref());
         if own_work {
@@ -2567,7 +2625,6 @@ impl WorkSystem for AgentLine {
         let waiting = locked(&self.waiting).remove(question).unwrap_or_default();
         let open = locked(&self.open).remove(question);
         // Every call still waiting on it hears the answer: the same question asked twice is answered once.
-        let calls = waiting.len();
         let heard = waiting.into_iter().map(|(_, call)| call.send(reply.clone()).is_ok()).filter(|sent| *sent).count();
         if heard > 0 {
             return Ok(());
@@ -2583,16 +2640,8 @@ impl WorkSystem for AgentLine {
             }
             return Ok(());
         }
-        if calls > 0 {
-            return Err(Refusal::because("the question no longer waits"));
-        }
-        // A question kept past its wait (docs/plans/projects-board.md, §4): a yes lets the agent's next try through.
-        let kept = locked(&self.kept).remove(question);
-        let kept = kept.ok_or_else(|| Refusal::because("the question no longer waits"))?;
-        if matches!(reply, Reply::Yes | Reply::Choice(0)) {
-            locked(&self.passes).insert(kept);
-        }
-        Ok(())
+        // A gate kept past its wait is answered in the talk, not here (`TalkLayer::answer_kept`).
+        Err(Refusal::because("the question no longer waits"))
     }
 
     fn listen(&self, events: SystemListener) {
@@ -2600,7 +2649,11 @@ impl WorkSystem for AgentLine {
     }
 }
 
-/// DuoWave's own work, a task given to an agent connected by its address: `dw-<id>`.
+/// A tool's call as the step a gate holds: the tool and all it is given, whole. The question's words shorten both.
+fn step_of(tool: &str, arguments: &Map<String, Value>) -> String {
+    format!("{tool} {}", Value::Object(arguments.clone()))
+}
+
 /// The hub's first word of a sheet's outcome from a question's answer (docs/plans/landing-chat-tasks.md §7).
 fn word_of(said: &str) -> crate::talk::sheet::Word {
     use crate::talk::sheet::Word;
@@ -2637,7 +2690,11 @@ fn with_sheet(mut schema: Value) -> Value {
 /// projects and for one whose does not (docs/plans/agent-first.md, §11).
 fn project_words(project: &crate::talk::threads::Thread, made: bool) -> String {
     let head = if made {
-        format!("The project «{}» is made and this task is in it.", project.title)
+        format!(
+            "The project «{}» is made and this task is in it, with the files it has made: they are in the project's \
+             folder now, not where they were.",
+            project.title
+        )
     } else {
         format!("This task is already in the project «{}».", project.title)
     };
@@ -3125,7 +3182,7 @@ mod tests {
         // Connected by its address: its system takes tasks.
         let can = Can { start: true, anywhere: true, ..Can::default() };
         bench.line.systems.add(Arc::new(StandIn::new("agent-a1b2c3d4e5f6", can.clone())));
-        assert_eq!(names(&agent), ["follow_up", "watch", "every", "timers", "cancel_timer"]);
+        assert_eq!(names(&agent), ["follow_up", "watch", "every", "timers", "change_timer", "cancel_timer"]);
         let set: Value = serde_json::from_str(&bench.line.call(&agent, "watch", &watch).await.unwrap()).unwrap();
         let id = set["id"].as_str().unwrap().to_string();
         let timer = clock.get(&id).unwrap();
@@ -3138,6 +3195,7 @@ mod tests {
         bench.line.systems.add(Arc::new(StandIn::new("agent-ffffffffffff", can)));
         assert!(!bench.line.call(&other, "timers", &Map::new()).await.unwrap().contains(&id));
         assert!(bench.line.call(&other, "cancel_timer", &args(json!({"id": id}))).await.is_err());
+        assert!(bench.line.call(&other, "change_timer", &args(json!({"id": id, "every": "2h"}))).await.is_err());
         assert!(clock.get(&id).is_some());
         // Without the grant: refused in words.
         assert!(bench.line.call(&key(&[AGENT_SAY]), "timers", &Map::new()).await.is_err());
@@ -3203,6 +3261,19 @@ mod tests {
         assert!(foreign.data.get("work").is_none(), "{:?}", foreign.data);
         // The agent is still its own system: its timers are still its.
         assert!(bench.line.call(&agent, "timers", &Map::new()).await.is_ok());
+
+        // In a person's task it is the person who asked for it: theirs to see, change and delete.
+        assert_ne!(named.root, "person-u1");
+        bench
+            .db
+            .with(|c| {
+                c.execute("INSERT INTO users (id, name, created_at, updated_at) VALUES ('u1', 'Аня', 'now', 'now')", [])
+            })
+            .unwrap();
+        let _chat = crate::talk::chat::Chat::new(bench.db.clone(), EventBus::new(), bench.layer.clone(), None);
+        bench.layer.works.update(&mine.id, |work| work.origin.who = Some("Аня".into())).unwrap();
+        let theirs = clock.get(&set(watch(json!({"work": "dw-1"}))).await).unwrap();
+        assert_eq!(theirs.root, "person-u1");
     }
 
     /// docs/plans/widgets-apps.md, §9: `card_update` is offered only while a person has pinned one of the agent's
@@ -3846,7 +3917,7 @@ mod tests {
         assert!(bench.line.call(&agent, "project_way", &way).await.is_err(), "no project yet");
         let start = args(json!({ "task": "t-5", "title": "Hetzner" }));
         let said = bench.line.call(&agent, "project_start", &start).await.unwrap();
-        assert!(said.starts_with("The project «Hetzner» is made and this task is in it."), "{said}");
+        assert!(said.starts_with("The project «Hetzner» is made and this task is in it, with the files"), "{said}");
         let project = bench.layer.project_of(&bench.layer.works.get(&work.id).unwrap()).expect("the work is in it");
         assert_eq!(project.title, "Hetzner");
         let again = bench.line.call(&agent, "project_start", &start).await.unwrap();

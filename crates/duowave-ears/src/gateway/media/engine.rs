@@ -188,10 +188,15 @@ impl MediaEngine {
         by_file.retain(|_, key| by_key.contains_key(key));
     }
 
-    /// A picture of it — a photo made small, a video's cover frame: a JPEG, its longer side `side` at most. One at a
-    /// time per core, off the async threads.
+    /// A turn at making a picture: one at a time per core, whoever makes it. It lasts while it is held.
+    pub async fn turn(&self) -> Result<tokio::sync::SemaphorePermit<'_>, String> {
+        self.making.acquire().await.map_err(|error| error.to_string())
+    }
+
+    /// A picture of it — a photo made small, a video's cover frame: a JPEG, its longer side `side` at most. In its turn,
+    /// off the async threads.
     pub async fn picture(&self, path: PathBuf, sniffed: Sniffed, side: u32) -> Result<Vec<u8>, String> {
-        let _turn = self.making.acquire().await.map_err(|error| error.to_string())?;
+        let _turn = self.turn().await?;
         let kept = self.previews.clone();
         tokio::task::spawn_blocking(move || picture_now(&path, sniffed, side, &kept))
             .await
@@ -268,15 +273,22 @@ pub async fn serve(path: PathBuf, allow: Allow, request: Request, cache: &'stati
     if refused {
         return Err(ApiError::not_found("Not Found"));
     }
-    let mut response = match ServeFile::new(&path).oneshot(request).await {
-        Ok(response) => response.into_response(),
-        Err(error) => return Err(ApiError::internal(format!("media: {error}"))),
-    };
+    let mut response = serve_whole(&path, request).await?;
     if let Some(sniffed) = sniffed.filter(|_| response.status().is_success()) {
         response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static(sniffed.mime));
     }
     safe(response.headers_mut(), cache);
     Ok(response)
+}
+
+/// A file of the disk as it is, with Range and its type by its name, whatever it is: a browser would run some of them,
+/// so whoever answers with it says by a policy what it may do (a result's page, client/result_pages.rs; a result's
+/// file, client/results.rs).
+pub async fn serve_whole(path: &Path, request: Request) -> Result<Response, ApiError> {
+    match ServeFile::new(path).oneshot(request).await {
+        Ok(response) => Ok(response.into_response()),
+        Err(error) => Err(ApiError::internal(format!("media: {error}"))),
+    }
 }
 
 /// A picture made as the answer.
@@ -288,7 +300,7 @@ pub fn jpeg(bytes: Vec<u8>, cache: &'static str) -> Response {
 }
 
 /// What every answer of the engine carries: its type is final, it runs nothing even opened as a page, its cache.
-fn safe(headers: &mut HeaderMap, cache: &'static str) {
+pub fn safe(headers: &mut HeaderMap, cache: &'static str) {
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("sandbox; default-src 'none'"));
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));

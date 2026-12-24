@@ -29,6 +29,8 @@ const bn: PartialTranslation<typeof ru> = {
     errorCode: (status: number) => `ত্রুটি ${status}`,
     gatewayUnavailable: 'হাবে পৌঁছানো যাচ্ছে না — আবার চেষ্টা করুন।',
     notFromGateway: 'ফাইলটি হাব থেকে নয়',
+    fileReady: 'ফাইল প্রস্তুত। আবার ট্যাপ করুন।',
+    appSavesNothing: 'ফাইল সেভ করতে ফোনে DuoWave অ্যাপ আপডেট করুন।',
     stationAnswersAgain: 'স্পিকার আবার উত্তর দিচ্ছে — আবার চেষ্টা করুন।',
     more: 'আরও',
     show: 'দেখান',

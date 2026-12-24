@@ -1,5 +1,8 @@
 {
   "apps_host_api": "Host API des applications — uniquement depuis cet ordinateur",
+  "app_is_not_personal": "Seule une application où chaque personne a ses propres données apprend qui vit dans la maison : personal dans son manifeste.",
+  "private_needs_home_voice": "Seule la voix de la maison lit à voix haute ce qui est privé, et elle n'est pas prête pour le moment.",
+  "private_not_aloud": "La réponse est privée et ne peut qu'être écoutée, et les réponses vocales sont désactivées pour le moment.",
   "no_such_app": "aucune application : le jeton est incorrect",
   "value_is_json": "la valeur est du JSON",
   "task_title_started": "tâche « {title} » commencée",
@@ -1041,5 +1044,6 @@
   "linux_firewall_none": "Aucun pare-feu ne protège cet ordinateur, il n'y a rien à ouvrir.",
   "linux_firewall_declined": "La fenêtre de mot de passe a été fermée. Le pare-feu est inchangé.",
   "linux_firewall_failed": "Le pare-feu n'a pas accepté la règle : {said}",
-  "linux_firewall_no_pkexec": "La fenêtre de mot de passe (pkexec) ne s'est pas ouverte : {error}"
+  "linux_firewall_no_pkexec": "La fenêtre de mot de passe (pkexec) ne s'est pas ouverte : {error}",
+  "window_not_again": "Impossible d’actualiser cette fenêtre : son outil est désactivé, payant ou modifie des données."
 }

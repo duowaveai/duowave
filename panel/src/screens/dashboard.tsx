@@ -999,7 +999,7 @@ function wordsSpec(words: CallWord[] | null, station: string | undefined, find: 
                 name: `«${word.word}»`,
                 sub: word.enabled ? t.wordListening : t.wordOff,
                 on: word.enabled,
-                apply: async () => (await chooseWord(station, list, word.id), t.wordChosen(word.word)),
+                apply: async () => (await chooseWord(station, word.id), t.wordChosen(word.word)),
             })),
             {
                 id: 'alice',

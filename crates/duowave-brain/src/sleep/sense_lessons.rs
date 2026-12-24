@@ -108,6 +108,8 @@ pub const UNDONE_MS: u64 = 60_000;
 pub const CORRECTED_MS: u64 = 60_000;
 /// The same words said again this soon after the window dropped them were said to the home.
 pub const AGAIN_MS: u64 = 60_000;
+/// «Передать агенту» stands under a quick answer this long: a tap on it names the very phrase.
+const TAPPED_MS: u64 = 24 * 3_600_000;
 /// A pick of «Чутьё» follows its answer this soon.
 const HANDED_MS: u64 = 30_000;
 /// What the night leaves to the next one: decisions this fresh may still be corrected.
@@ -426,6 +428,8 @@ pub enum After {
     GaveAway,
     /// Left to the face, the person asked an agent for it within a minute (named the agent).
     AskedAgent,
+    /// Answered by the face inside a task, the person gave the very words to the task's agent («Передать агенту»).
+    Given,
 }
 
 impl After {
@@ -436,7 +440,7 @@ impl After {
 
     /// A «self» the person corrected.
     fn corrected(self) -> bool {
-        matches!(self, After::GaveAway | After::AskedAgent)
+        matches!(self, After::GaveAway | After::AskedAgent | After::Given)
     }
 
     pub fn as_str(self) -> &'static str {
@@ -445,7 +449,7 @@ impl After {
             After::Undone => "undone",
             After::Moved { .. } => "moved",
             After::GaveAway => "gave_away",
-            After::AskedAgent => "asked_agent",
+            After::AskedAgent | After::Given => "asked_agent",
         }
     }
 }
@@ -634,7 +638,12 @@ pub fn judge(events: &[Stored]) -> Record {
                             && !stopped(pick)
                     })
                 };
-                if corrected("face") {
+                let tapped = |(one, pick): (&str, &Stored)| {
+                    one == key && pick.event.field("by") == Some(crate::talk::address::TAP) && !stopped(pick)
+                };
+                if picks.within(decision.at, decision.at + TAPPED_MS, device).any(tapped) {
+                    After::Given
+                } else if corrected("face") {
                     After::GaveAway
                 } else if corrected("rules") {
                     After::AskedAgent
@@ -676,7 +685,8 @@ pub struct Shown {
 }
 
 /// The examples the record shows, one per correction: a pick undone (`self` was right), words moved (a new task, or
-/// a work), a «self» the face gave away or the person asked an agent for (a new task); a phrase the window dropped
+/// a work), a «self» the face gave away or the person asked an agent for (a new task) or gave to the agent of the task
+/// they were in (that task's work); a phrase the window dropped
 /// as noise and the person said again (take).
 pub fn examples_of(record: &Record) -> Vec<Shown> {
     let cut = |text: &str| -> String {
@@ -695,7 +705,7 @@ pub fn examples_of(record: &Record) -> Vec<Shown> {
                 After::Fine => return None,
                 After::Undone => "self",
                 After::Moved { to_new: true } | After::GaveAway | After::AskedAgent => "new",
-                After::Moved { to_new: false } => "work",
+                After::Moved { to_new: false } | After::Given => "work",
             };
             Some(Shown {
                 part: Part::Sense,

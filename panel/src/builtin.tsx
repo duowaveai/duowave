@@ -24,6 +24,7 @@ import { HubIcon, HubWidget } from './screens/hub-widget';
 import { usePanel } from './shell/context';
 import { MusicWidget, TimersWidget } from './screens/station-widgets';
 import { ShowcaseWidget } from './screens/showcase';
+import { WidgetPlace } from './screens/widget-place';
 import { useOfferedVersion } from './updates';
 import { useVoiceAttention } from './voice/pending-voice';
 import { IconMagicPlace } from './magicplace/icon';
@@ -66,10 +67,12 @@ export default definePlugin({
         // round «Дом» beside them. «Настройки» open from the person at the top right. «Приложения» are link-only: the
         // workshop and the tabs apps put in; the list and the catalog are the cube's window.
         { id: 'chat', get title() { return tr.one.chat; }, icon: KChat, Screen: ChatsPlace, order: 5, mode: 'one' },
-        { id: 'tasks', get title() { return tr.hub.tasks; }, icon: KTasks, Screen: TasksPlace, order: 6, mode: 'one', permission: 'settings.edit' },
+        { id: 'tasks', get title() { return tr.hub.tasks; }, icon: KTasks, Screen: TasksPlace, order: 6, mode: 'one' },
         { id: 'desk', get title() { return tr.one.desk; }, icon: KApps, Screen: DeskPlace, order: 7, mode: 'one' },
         { id: 'home', get title() { return tr.hub.home; }, icon: KHome, Screen: HomePlace, order: 8, mode: 'one' },
         { id: 'apps', get title() { return tr.one.apps; }, icon: KApps, Screen: AppsPlace, order: 30, mode: 'one', nav: 'link', Badge: UpdatesBadge },
+        // One widget of the desk, by address only (`#/widget/<key>`): the phone apps open it from a tile.
+        { id: 'widget', get title() { return tr.one.desk; }, icon: KApps, Screen: WidgetPlace, order: 31, mode: 'one', nav: 'link', permission: 'station.view' },
         { id: 'settings', get title() { return tr.core.sectionSettings; }, icon: IconGear, Screen: SettingsScreen, order: 40, Badge: UpdateDot },
         // Домашняя папка DuoWave (docs/plans/shared-folders.md): что в ней, что подключено, кто что видит.
         // Ячейки в доке нет: «Папки» — приложение, открываются ярлыком со стола, плиткой и голосом.

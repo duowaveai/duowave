@@ -48,6 +48,7 @@ const tl: PartialTranslation<typeof ru> = {
         sense: { title: 'Instinct', lead: 'Nagpapasya kung sasagot ito nang mag-isa o ipapasa ang gawain sa Agent, at natututo sa mga correction mo.' },
         devices: { title: 'Mga Device', lead: 'Ano ang nasa Home at ano ang ginagawa ng bawat isa.' },
         access: { title: 'Mga tao at access', lead: 'Sino ang nagla-log in sa Panel at ano ang pwede nilang gawin.' },
+        menu: { title: 'Menu', lead: 'Aling mga App ang makikita sa kaliwa at sa ibaba. May sariling mga App at pagkakasunod ang bawat puwesto.' },
         look: { title: 'Itsura',
         lead: 'Tema at ang Desk.', },
         privacy: { title: 'Privacy', lead: 'Ano ang lumalabas ng Home at gaano katagal itinatago ang usapan.' },

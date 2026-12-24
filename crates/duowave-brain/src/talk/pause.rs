@@ -8,6 +8,9 @@
 //!   pause stopped gets a new run of the same work after the stopped one, its talk carried (talk/systems.rs).
 //! - **A project's pause** pauses its works that can pause and marks them `:project`; its «Продолжить» brings back
 //!   exactly those. A work paused on its own stays paused.
+//! - **The hub's own stop** (docs/plans/always-on.md, section 10) is a pause the hub makes and takes back: a work it cut
+//!   stands paused from the next start, marked `:stop` (`hold_cut`), and goes on by itself a minute later as the same
+//!   work (`go_on_cut`). One that waited for a yes keeps its question and waits on (`gates.rs`).
 //! - **Rule 4:** each pause and each going on is the event `work.state` of the work's course, `how = said`, by the
 //!   person who asked.
 
@@ -22,6 +25,8 @@ pub const QUEUED: &str = "queued";
 pub const WORKING: &str = "working";
 /// The mark of a work its project's pause paused.
 pub const BY_PROJECT: &str = ":project";
+/// The mark of a work the hub's own stop cut: the hub goes on with it at its next start.
+pub const BY_STOP: &str = ":stop";
 /// How long a hold not taken back stands before the work ends by itself: as long as a device's talk is remembered
 /// (`REMEMBERED_MS`; the table of windows, docs/plans/continuous-talk-b9-fixes.md, layer 2).
 pub const HELD_FOR: u64 = super::windows::REMEMBERED;
@@ -33,6 +38,15 @@ impl TalkLayer {
             return true;
         }
         work.going() && self.executor(&work.executor).is_some_and(|executor| executor.pausable(work))
+    }
+
+    /// Whether a work can be stopped from here: it waits, it is held, or it goes on with an executor that lets go of it.
+    /// One that cannot has no «Стоп»: a button that only says why it does not work is none.
+    pub fn can_stop(&self, work: &Work) -> bool {
+        if !work.going() {
+            return !work.ended();
+        }
+        self.executor(&work.executor).is_none_or(|executor| executor.stoppable(work))
     }
 
     /// Pauses a work (§6). `who` is the course's name of the person who asked (`course::person`); `by_project` marks
@@ -83,11 +97,18 @@ impl TalkLayer {
         self.resume_work_saying(id, who, None)
     }
 
-    /// The same; `text` — the words the agent goes on with (the answer to a question kept while it was paused).
+    /// The same; `text` — the words the agent goes on with (the answer to a question kept while it was paused). Without
+    /// them a work that waits for a yes to its step does not go on: why not is its question again (`gates.rs`).
     pub fn resume_work_saying(&self, id: &str, who: &str, text: Option<&str>) -> Result<Work, String> {
         let work = self.works.get(id).ok_or_else(|| crate::tr!(services::there_is_no_such))?;
         if !work.state.paused() {
             return Ok(work);
+        }
+        if let Some(question) = work.question.as_ref().filter(|_| Self::keeps_a_gate(&work)) {
+            if text.is_none() {
+                return Err(question.text.clone());
+            }
+            self.drop_gate(&work);
         }
         let from = work.paused_from.clone().unwrap_or_else(|| QUEUED.to_string());
         let resumed = if from.starts_with(WORKING) {
@@ -199,6 +220,46 @@ impl TalkLayer {
         }
     }
 
+    /// The works the hub's stop cut are held: from the start they stand paused, with nothing lost. One that waited for a
+    /// yes to its step keeps the question and stands in «Ждёт вас»; whatever else its run asked has nobody to take the
+    /// answer. A work whose executor is not here yet is left for the next look (`restarted`).
+    pub fn hold_cut(&self) {
+        let goes_on = |work: &Work| self.executor(&work.executor).is_some_and(|executor| executor.resumes(work));
+        for work in self.works.cut_where(goes_on) {
+            if work.question.is_some() && !super::gates::asks_to_let(&work) {
+                self.drop_gate(&work);
+            }
+            let (now, mark) = (now_ms(), format!("{WORKING}{BY_STOP}"));
+            let held = self.works.update(&work.id, |work| {
+                work.state = WorkState::Paused;
+                work.paused_from = Some(mark.clone());
+                work.ended_at = None;
+                if let Some(question) = work.question.as_mut() {
+                    question.held_at = Some(now);
+                }
+            });
+            let Some(held) = held else { continue };
+            tracing::info!(target: "talk", "work {}: cut by the stop, held", held.id);
+            self.state_said(&held, course::DUOWAVE, "paused", &mark);
+            self.told(&held, "paused");
+        }
+    }
+
+    /// The works the hub's stop held go on, unless the person said otherwise meanwhile. One that cannot stays paused, with
+    /// «Продолжить».
+    pub(super) fn go_on_cut(&self) {
+        for work in self.works.all(None, None) {
+            let by_stop = work.paused_from.as_deref().is_some_and(|from| from.ends_with(BY_STOP));
+            if !work.state.paused() || !by_stop || Self::keeps_a_gate(&work) {
+                continue;
+            }
+            match self.resume_work(&work.id, course::DUOWAVE) {
+                Ok(_) => tracing::info!(target: "talk", "work {}: cut by the stop, goes on in its session", work.id),
+                Err(why) => tracing::warn!(target: "talk", "work {}: cut by the stop, did not go on: {why}", work.id),
+            }
+        }
+    }
+
     /// The works of a project its pause holds: those under way that can pause.
     pub fn pause_project_works(&self, thread: &str, who: &str) -> Vec<Work> {
         let works: Vec<Work> = self
@@ -228,12 +289,15 @@ impl TalkLayer {
     /// `work.state`, said by the person who paused or went on.
     /// A hold not taken back ends by itself (variant А of 20.12, docs/plans/continuous-talk-b9-fixes.md, layer 1): a
     /// work held and untouched for `HELD_FOR` ends stopped, quietly, its steps and results kept. Named later, it
-    /// begins again as a follow-up. A project's pause is the project's to take back: its works stay held.
+    /// begins again as a follow-up. A project's pause is the project's to take back: its works stay held. So does a work
+    /// held over a question the person has not answered: it stands in «Ждёт вас».
     pub fn expire_held(&self, now: u64) {
         self.expire_waiting(now);
         for work in self.works.all(None, None) {
             let by_project = work.paused_from.as_deref().is_some_and(|from| from.ends_with(BY_PROJECT));
-            if !work.state.paused() || by_project || now.saturating_sub(work.updated_at) < HELD_FOR {
+            // Held over its own question, it waits for the person's answer, however long that takes (`gates.rs`).
+            let asks = work.question.as_ref().is_some_and(super::works::Question::kept);
+            if !work.state.paused() || by_project || asks || now.saturating_sub(work.updated_at) < HELD_FOR {
                 continue;
             }
             let from = work.paused_from.clone().unwrap_or_default();

@@ -42,6 +42,8 @@ pub enum PluginError {
     Memory(u64),
     /// It threw, or a Host API call it made was refused and it did not catch that.
     Script(String),
+    /// The app answered with a no, in its own words for a person (an app's `{"error": "…"}` with 400).
+    Refused(String),
     Missing(String),
     /// Its answer is not one the gateway takes (too big, not JSON).
     Answer(String),
@@ -60,6 +62,7 @@ impl std::fmt::Display for PluginError {
             PluginError::Memory(mb) => f.write_str(&crate::tr!(plugins::went_over_its, mb = mb)),
             PluginError::Missing(name) => f.write_str(&crate::tr!(plugins::there_is_no_function, name = name)),
             PluginError::Script(text)
+            | PluginError::Refused(text)
             | PluginError::Answer(text)
             | PluginError::Unavailable(text)
             | PluginError::NoRoom(text) => f.write_str(text),
@@ -133,6 +136,12 @@ pub trait HostApi: Send + Sync {
     fn kv_set(&self, key: &str, value: Value) -> Result<(), String>;
     fn kv_delete(&self, key: &str) -> Result<(), String>;
     fn kv_keys(&self, prefix: &str) -> Result<Vec<String>, String>;
+    /// `badge`: how many new things wait in it, the count on its row in the panel's menu (badges.rs). `person` as it was
+    /// given: a person's id, whose count it is alone; none, it is everyone's who sees the app.
+    fn badge(&self, count: Value, person: Option<Value>) -> Result<(), String> {
+        let _ = (count, person);
+        Err(crate::tr!(plugins::no_function_name_2, name = "badge"))
+    }
     /// `voice.say`: speech in Alice's voice on a station (`device`, any when none) without a request; whether it
     /// was said.
     fn say(&self, text: String, device: Option<String>) -> BoxFuture<'static, Result<bool, String>>;

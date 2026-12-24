@@ -1,0 +1,23 @@
+[package]
+name = "duowave-line"
+description = "The agent machine's line over one pipe: many connections, each named by its port, between DuoWave and a container that has no network"
+# Its own words here and not the workspace's: the box builds this one crate alone (agent-box/<box>/Dockerfile).
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[[bin]]
+name = "duowave-line"
+path = "src/main.rs"
+
+[dependencies]
+futures = { version = "0.3.34", default-features = false, features = ["std"] }
+tokio = { version = "1.54.1", features = ["io-std", "io-util", "macros", "net", "process", "rt", "sync", "time"] }
+tokio-util = { version = "0.7.20", features = ["compat"] }
+# Many streams over one connection, each with its own flow control, so one slow download holds back no other. From the
+# authors of libp2p. Apache-2.0 or MIT.
+yamux = "0.14.1"
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["rt-multi-thread"] }

@@ -456,8 +456,10 @@ impl OwnParts for BuiltinHelper {
             }
             None => {}
         }
-        if self.speech.is_some() {
+        if let Some(speech) = &self.speech {
             let mut state = AbilityState::new(Ability::Voice, !self.voice_kept_in() && !self.voice_closed());
+            // Whether its voice speaks here or at a cloud: a home's private words go only to the first.
+            state.details.insert("home".into(), json!(is_local_url(Some(&speech.base_url()))));
             if let Some(pair) = self.voice_choice() {
                 if let Some(language) = crate::home_server::serve::piper_language(&pair) {
                     state.details.insert("languages".into(), json!([language]));

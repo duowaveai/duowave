@@ -60,7 +60,7 @@ jobs:
       - name: The gateway's side
         if: ${{ !cancelled() && matrix.os == 'windows-latest' }}
         run: |
-          cargo test -p duowave-pc --features pc --lib --no-fail-fast -- touch:: mcp::programs voice_lab::platform the_voice_programs
+          cargo test -p duowave-pc --features pc --lib --no-fail-fast -- touch:: mcp::programs voice_lab::platform the_voice_programs own_agent::
 
   app:
     strategy:
@@ -97,6 +97,10 @@ jobs:
       - name: uv for the installer
         shell: bash
         run: $(command -v python3 || command -v python) scripts/release/fetch-uv.py
+      # The WSL container kit's library beside the program (tauri.windows.conf.json), pinned as uv is.
+      - name: The WSL container kit's library
+        if: runner.os == 'Windows'
+        run: python scripts/release/fetch-wslc.py
       # The bundlers fetch their own tools here, once each: when GitHub does not give one, run the job again.
       - name: Build
         shell: bash

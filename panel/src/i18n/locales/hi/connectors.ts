@@ -26,6 +26,8 @@ const hi: PartialTranslation<typeof ru> = {
     tgToken: 'बॉट की कुंजी',
     tgTokenHintBefore: 'इसे यह देता है:',
     tgTokenHintAfter: 'Telegram में /newbot कमांड से।',
+    ownAccount: 'आपके अपने अकाउंट से',
+    tgTwoWays: 'बॉट अपने नाम से लिखता है और सूचनाएँ लाता है, ऐप आपकी अपनी चैट खोलता है। आप दोनों रख सकते हैं।',
     tgTargetLabel: 'चैट',
     tgTargetPlaceholder: 'चैट नंबर',
     lkAbout: 'ब्राउज़र और ऐप से स्पीकर पर कॉल, घर पर और बाहर। इसके लिए अपना LiveKit सर्वर चाहिए, जो deploy/livekit में बताया है।',

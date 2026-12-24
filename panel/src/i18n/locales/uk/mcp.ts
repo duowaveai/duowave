@@ -29,8 +29,6 @@ const uk: PartialTranslation<typeof ru> = {
     connecting: 'Підключаю',
     connect: 'Підключити',
 
-    aboutProgramMac: 'Програма на цьому Mac',
-    aboutServerInternet: 'Сервер в інтернеті',
     aboutServerAddress: 'Сервер за адресою',
     aboutBuiltIn: 'Працює всередині DuoWave',
     haAddress: 'Адреса Home Assistant',
@@ -42,7 +40,6 @@ const uk: PartialTranslation<typeof ru> = {
     modelNoteField: 'Підказка моделі: навіщо цей сервер у домі',
     secretsNote: 'Ключі зберігаються зашифрованими. Інструменти, які змінюють дані, вмикаєте ви самі.',
     ownKey: 'Свій ключ',
-    ownKeyClose: 'Без свого ключа',
     ownKeyOnly: 'Цей сервіс пускає лише зареєстровані додатки.',
     ownKeyAbout: 'Створіть додаток у своєму акаунті сервісу й вставте сюди його дані.',
     ownKeyWhere: 'Де створити додаток',

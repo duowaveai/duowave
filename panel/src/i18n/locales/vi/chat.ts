@@ -20,6 +20,8 @@ const words: PartialTranslation<typeof ru> = {
     retry: 'Thử lại',
     empty: 'Toàn bộ cuộc trò chuyện sẽ ở đây: những gì bạn nói với Loa hoặc máy tính, những gì bạn gõ ở đây, và các câu trả lời. Công việc đến đây dưới dạng thẻ.',
     emptyTry: 'Nói hoặc gõ, ví dụ:',
+    /** Under the words of a private answer an app gave (chat/private.ts). */
+    onlyNow: 'Riêng tư: chỉ hiện khi trang này đang mở. Trong đoạn chat chỉ còn lại một dòng.',
     notKept: 'Bộ nhớ đang tạm dừng: lời nói hiện không được lưu, chỉ còn lại các thẻ công việc.',
     older: 'Xem trước đó',
     today: 'Hôm nay',
@@ -35,8 +37,8 @@ const words: PartialTranslation<typeof ru> = {
 
     lineLabel: 'Viết vào đoạn chat chung',
     lineProjectLabel: (title: string) => `Viết vào dự án «${title}»`,
-    placeholder: 'Gõ hoặc nói…',
-    projectPlaceholder: 'Gõ hoặc nói vào dự án…',
+    placeholder: (name: string) => `Nhắn hoặc nói với ${name}`,
+    projectPlaceholder: (title: string) => `Tin nhắn trong “${title}”`,
     message: 'Tin nhắn',
     projectMessage: (title: string) => `Tin nhắn vào dự án «${title}»`,
     attach: 'Thêm tệp',
@@ -90,8 +92,6 @@ const words: PartialTranslation<typeof ru> = {
     stateStopped: 'đã dừng',
     statePaused: 'tạm dừng',
     stateUnfinished: 'chưa xong',
-    ranMinutes: (minutes: number) => (minutes < 1 ? 'dưới một phút' : `${minutes} phút`),
-    ranHours: (hours: number, minutes: number) => (minutes > 0 ? `${hours} giờ ${minutes} phút` : `${hours} giờ`),
     progressLabel: (title: string) => `Diễn tiến của «${title}»`,
     foldedWorking: 'đã giao',
     foldedAsked: 'câu hỏi dành cho bạn',

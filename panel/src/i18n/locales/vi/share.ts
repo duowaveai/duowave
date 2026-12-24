@@ -1,5 +1,5 @@
 // Vietnamese: a draft by scripts/i18n/draft-panel.mjs from en/share.ts (a person who checked it writes «// checked» here).
-// from an app's window); an app's rights in words.
+// from an app's window).
 
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/share';
@@ -53,19 +53,6 @@ const vi: PartialTranslation<typeof ru> = {
     allowAll: 'Cho phép tất cả',
     notNow: 'Để sau',
     leavesHouseShort: 'rời khỏi nhà',
-    rightBrain: 'mô hình của DuoWave: viết văn bản',
-    rightVoice: 'giọng nói: nói và ghi lời thoại vào thư mục riêng của nó',
-    rightVoiceCloud: 'giọng nói đám mây (ElevenLabs): văn bản lời thoại gửi đến nhà cung cấp và tốn gói của bạn',
-    rightNotify: 'tin nhắn gửi chủ nhà',
-    rightSchedule: 'lịch riêng của nó',
-    rightMemory: 'sở thích của cả nhà từ Bộ nhớ, khi bạn nói “có”',
-    rightPublish: 'đăng lên những gì đã kết nối trong DuoWave: Telegram, liên kết “xem và chọn”, trang của các nền tảng',
-    rightHearing: 'thính giác: nhận dạng giọng nói trong tệp riêng của nó, từng từ kèm thời điểm',
-    rightSmartHome: 'nhà thông minh',
-    rightContent: 'nhạc và truyện của gia đình',
-    rightMic: 'micrô của Loa: nghe cả căn phòng suốt lúc đó',
-    rightActivator: 'đánh thức Loa bằng từ riêng của nó',
-    rightNet: (host: string) => `mạng: ${host}`,
 };
 
 export default vi;

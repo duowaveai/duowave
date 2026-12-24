@@ -1,42 +1,288 @@
-/* «Задачи» as in the sketch (owner 18.12): the project and «Поручить задачу» on one line, the three parts as framed
-   groups with lines between rows and a count beside the part's name, quiet words when a part is empty. */
+/* «Задачи» (docs/plans/task-threads.md, section 10; the look: the owner's drawing of 22.12): a task as a row with the
+   ring of its state, the open task with its question, its results and its talk, the row of a task in a chat, a task
+   beside a chat. `k-tk` is a task, `k-rs` a result (results.css). Only the theme's tokens. */
 
-.k-tasks-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.k-tasks-pick {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 36px;
-    padding: 0 4px 0 10px;
-    border-radius: 10px;
-    background: var(--k-surface);
-    box-shadow: var(--k-ring);
-    color: var(--k-sub);
+/* ─── Small parts ─── */
+.k-tk-tile { flex: none; display: inline-grid; place-items: center; width: var(--s); height: var(--s); border-radius: 5px; background: color-mix(in srgb, var(--tile) 24%, transparent); color: color-mix(in srgb, var(--tile) 80%, var(--k-text)); font-size: calc(var(--s) * 0.62); line-height: 1; font-weight: 700; }
+.k-tk-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--k-chip); color: var(--k-text); font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.k-tk-chip:hover { background: var(--k-chat-btn-hover); }
+.k-tk-chip.is-on { background: var(--k-ink); color: var(--k-on-ink); }
+/* On the ink a project's tile is a light one, as on a page. */
+.k-tk-chip.is-on .k-tk-tile { background: color-mix(in srgb, var(--tile) 24%, var(--k-on-ink)); color: color-mix(in srgb, var(--tile) 80%, var(--k-ink)); }
+.k-tk-go { flex: none; height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--k-chat-btn); color: var(--k-text); font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.k-tk-go:hover { background: var(--k-chat-btn-hover); }
+/* Inside a bubble it keeps to its words: the way to the project a task became. */
+.k-chat-bub > .k-tk-go { align-self: flex-start; }
+:is(.k-tk-chip, .k-tk-go, .k-tk-tab, .k-tk-cap, .k-tk-fold, .k-tk-back, .k-tk-from, .k-tk-about):focus-visible,
+.k-tk-pick:focus-within { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+
+.k-tk-ring { flex: none; display: block; }
+.k-tk-ring :is(circle, path) { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.k-tk-ring .track { stroke: color-mix(in srgb, var(--k-text) 16%, transparent); }
+.k-tk-ring .arc { stroke: var(--k-mark-ok); }
+.k-tk-ring.is-asks .arc { stroke: var(--k-mark-warn); }
+.k-tk-ring.is-asks .dot { fill: var(--k-mark-warn); stroke: none; }
+.k-tk-ring.is-paused .arc, .k-tk-ring.is-paused .mark { stroke: var(--k-sub); }
+.k-tk-ring.is-failed :is(.arc, .mark) { stroke: var(--k-mark-danger); }
+.k-tk-ring .mark { stroke-width: 1.7; stroke: var(--k-sub); }
+.k-tk-ring .full { fill: var(--k-mark-ok); stroke: var(--k-mark-ok); }
+.k-tk-ring.is-fresh .mark { stroke: var(--k-ground); stroke-width: 2; }
+.k-tk-ring.is-check .track { stroke: var(--k-mark-ok); }
+.k-tk-ring.is-check .mark { stroke: var(--k-mark-ok); stroke-width: 2; opacity: 0; }
+.k-tk-ring.is-stopped .mark { fill: var(--k-sub); stroke: none; }
+/* No plan to count by: the arc goes round. */
+.k-tk-ring.is-free .arc { transform-origin: 50% 50%; animation: k-tk-turn 2.4s linear infinite; }
+@keyframes k-tk-turn { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
+@media (prefers-reduced-motion: reduce) { .k-tk-ring.is-free .arc { animation: none; } }
+
+/* The ring as the box to tick off (screens/task-row.tsx, `CheckRing`): a finger's place around it, the tick under the pointer. */
+.k-tk-tick { position: relative; z-index: 1; flex: none; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
+.k-tk-tick::before { content: ''; position: absolute; inset: -12px; border-radius: 50%; }
+.k-tk-tick:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+.k-tk-tick:is(:hover, :focus-visible, [aria-busy='true']) .is-check .mark { opacity: 1; }
+.k-tk-tick:hover .is-check .track { fill: color-mix(in srgb, var(--k-mark-ok) 14%, transparent); }
+.k-tk-tick:hover .is-done :is(.track, .mark) { stroke: var(--k-text); }
+.k-tk-tick[aria-busy='true'] { cursor: default; }
+/* What waits for a look, over the line of its task and of an opened result. */
+.k-tk-strip { flex: none; display: flex; align-items: center; gap: 8px; width: calc(100% - 2 * var(--k-tk-strip-side, 28px)); max-width: 664px; box-sizing: border-box; margin: 6px auto 0; padding: 5px 6px 5px 14px; border-radius: 14px; background: color-mix(in srgb, var(--k-mark-ok) 10%, transparent); color: color-mix(in srgb, var(--k-mark-ok) 62%, var(--k-text)); font-size: 14px; line-height: 20px; font-weight: 500; }
+.k-tk-strip > span { flex: 1 1 auto; min-width: 0; }
+
+/* A chip that opens the system's own list: the list lies over it, unseen. */
+.k-tk-pick { position: relative; max-width: 220px; }
+.k-tk-pick > select { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; border: 0; opacity: 0; font: inherit; font-size: 16px; cursor: pointer; }
+.k-tk-pick-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.k-tk-pick > svg { flex: none; color: var(--k-sub); }
+.k-tk-pick.is-on > svg { color: inherit; }
+.k-tk-pick-sign { display: none; }
+
+/* ─── The place: the list and the open task ─── */
+/* The page measures itself, not the window: the ☰ list may stand at its side. */
+.k-tk-page { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; flex-direction: column; container: tasks / size; }
+.k-tk { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(330px, 384px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); padding-top: 10px; box-sizing: border-box; }
+.k-tk-list { min-height: 0; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--k-line); }
+/* It stands in a narrow column as well as over a whole page: it measures itself. */
+.k-tk-head { container: tkhead / inline-size; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 12px 8px 8px; }
+.k-tk-tabs { display: flex; align-items: center; gap: 2px; min-width: 0; min-height: 36px; overflow-x: auto; scrollbar-width: none; }
+.k-tk-tab { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 0; border-radius: 999px; background: none; color: var(--k-sub); font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; flex: none; }
+.k-top .k-tk-tab { font-size: 15px; }
+.k-tk-tab:hover { color: var(--k-text); }
+.k-tk-tab:is([aria-pressed='true'], [aria-selected='true'], [aria-current='page']) { background: var(--k-chip); color: var(--k-text); }
+.k-tk-tab em { font-style: normal; font-size: 12px; color: var(--k-sub); font-variant-numeric: tabular-nums; }
+
+.k-tk-ic { display: grid; place-items: center; width: 20px; color: var(--k-sub); }
+/* «Поручить задачу»: one line; in use, its row of pictures under the words. Over the list: its menus lie on it. */
+.k-tk-add { flex: none; position: relative; z-index: 3; container: tkadd / inline-size; display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: start; margin: 2px 12px 6px; padding: 4px; border-radius: 14px; background: var(--k-surface); box-shadow: var(--k-ring); transition: border-radius 0.15s ease, box-shadow 0.15s ease; }
+.k-tk-add.is-open { padding: 5px; border-radius: 20px; }
+.k-tk-add:is(:focus-within, .is-open:hover) { box-shadow: 0 0 0 2px var(--k-own), var(--k-shadow-dock); }
+.k-tk-add.is-drop { outline: 2px dashed var(--k-line); outline-offset: 2px; }
+.k-tk-add-sign, .k-tk-add > .k-icon-btn { width: 36px; height: 36px; border-radius: 50%; }
+.k-tk-add-sign { display: grid; place-items: center; color: var(--k-sub); cursor: text; }
+.k-tk-add .k-line-input { min-height: 36px; padding: 8px 10px 8px 4px; font-size: 15px; line-height: 20px; }
+/* The schedule's line: the words and the button that sends them, in one row. */
+.k-tk-add.is-line { grid-template-columns: 36px minmax(0, 1fr) 36px; }
+.k-tk-add.is-line > .k-send { align-self: end; justify-self: center; width: 32px; height: 32px; min-height: 0; margin-bottom: 2px; opacity: 0; }
+.k-tk-add.is-line:is(:focus-within, :has(textarea:not(:placeholder-shown))) > .k-send { opacity: 1; }
+.k-tk-add-files { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 5px 6px; }
+.k-tk-with { grid-column: 1 / -1; display: flex; align-items: flex-end; gap: 6px; padding: 5px 3px 3px; animation: k-tk-with 0.16s ease-out; }
+@keyframes k-tk-with { from { opacity: 0; transform: translateY(-4px); } }
+.k-tk-with .k-send { width: 32px; height: 32px; min-height: 0; }
+.k-tk-add-said { grid-column: 1 / -1; margin: 0; padding: 4px 9px 5px; color: color-mix(in srgb, var(--k-mark-danger) 82%, var(--k-text)); }
+@media (prefers-reduced-motion: reduce) { .k-tk-add { transition: none; } .k-tk-with { animation: none; } }
+@container tkadd (max-width: 330px) {
+    .k-picks > .k-pick:not(.is-chosen) { flex: none; }
+    .k-picks > .k-pick:not(.is-chosen) > .k-pick-face { width: 32px; padding: 0; }
+    .k-picks > .k-pick:not(.is-chosen) .k-pick-words { display: none; }
 }
-.k-tasks-pick > select { height: 34px; border: 0; background: none; outline: none; color: var(--k-text); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
-.k-tasks-pick:focus-within { box-shadow: 0 0 0 2px var(--k-ink); }
 
-.k-face-works.is-framed { gap: 4px; }
-.k-face-works.is-framed .k-face-part { gap: 6px; margin-top: 14px; }
-.k-face-works.is-framed .k-face-part-head { margin: 0 6px; gap: 6px; }
-.k-face-works.is-framed .k-face-part-title { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--k-sub); }
-.k-face-part-count { font-style: normal; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--k-sub); }
-
-.k-tasks-group { display: flex; flex-direction: column; min-width: 0; border-radius: var(--k-r-card); background: var(--k-surface); box-shadow: var(--k-ring); overflow: hidden; }
-.k-tasks-group > * + * { border-top: 1px solid var(--k-line-soft); }
-.k-tasks-group > .k-face-ask { border-radius: 0; box-shadow: none; background: transparent; padding: 12px 16px; gap: 6px; }
-.k-tasks-group > .k-face-ask .k-face-ask-head { align-items: center; gap: 10px; }
-/* What waits: an amber ring before its name, as in the sketch. */
-.k-tasks-group > .k-face-ask .k-face-ask-head::before { content: ''; flex: none; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 2.5px solid var(--k-mark-warn); }
-.k-tasks-group > .k-face-ask .k-face-ask-title { font-size: 15px; line-height: 22px; }
-.k-tasks-group > .k-face-ask :is(.k-face-ask-text, .k-face-ask-quote, .k-card-actions, .k-face-ask-field) { margin-left: 24px; }
-.k-tasks-group > .k-face-row { margin: 0; padding: 12px 16px; border-radius: 0; }
-.k-tasks-group > .k-face-row .k-face-row-icon { width: 32px; height: 32px; border-radius: 9px; }
-.k-tasks-empty { margin: 0; padding: 14px 16px; font-size: 14px; line-height: 20px; color: var(--k-sub); }
-
-.k-tasks-hints { display: flex; flex-direction: column; gap: 8px; margin: 18px 6px 0; }
+.k-tk-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 0 8px 24px; -webkit-mask-image: linear-gradient(#000 calc(100% - 24px), transparent); mask-image: linear-gradient(#000 calc(100% - 24px), transparent); }
+:is(.k-tk-group > ul, .k-tk-plain) { margin: 0; padding: 0; list-style: none; }
+.k-tk-caps { margin: 0; font: inherit; }
+.k-tk-cap { display: flex; align-items: center; gap: 6px; width: 100%; padding: 14px 12px 6px; border: 0; border-radius: 10px; background: none; color: var(--k-text); font: inherit; font-size: 13px; line-height: 18px; font-weight: 500; text-align: left; cursor: pointer; }
+.k-tk-cap em { font-style: normal; font-weight: 400; color: var(--k-sub); }
+.k-tk-cap svg { color: var(--k-sub); transition: transform 0.15s ease; }
+.k-tk-cap[aria-expanded='false'] svg { transform: rotate(-90deg); }
+.k-tk-row { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; column-gap: 12px; min-height: 62px; box-sizing: border-box; padding: 9px 12px; border-radius: 14px; scroll-margin-block: 30px 28px; }
+.k-tk-row > :is(.k-tk-ring, .k-tk-tick, .k-tk-ic) { align-self: start; margin-top: 1px; }
+.k-tk-row:hover { background: color-mix(in srgb, var(--k-text) 4%, transparent); }
+.k-tk-row.is-current { background: var(--k-surface); box-shadow: var(--k-ring), 0 6px 18px rgba(80, 60, 40, 0.07); }
+.k-tk-row.is-off :is(.k-tk-title, .k-tk-line) { color: var(--k-sub); }
+.k-tk-open { min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 0; border: 0; background: none; color: var(--k-text); font: inherit; text-align: left; cursor: pointer; outline: none; }
+/* The whole row opens the task; its other buttons stand over that. */
+.k-tk-open::after { content: ''; position: absolute; inset: 0; border-radius: 14px; }
+.k-tk-open:focus-visible::after { outline: 2px solid var(--k-ink); outline-offset: -2px; }
+.k-tk-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; line-height: 21px; font-weight: 500; }
+.k-tk-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 18px; color: var(--k-sub); }
+.k-tk-line b, .k-tk-name b { font-weight: 500; color: var(--k-sub); }
+.k-tk-line b.warn, .k-tk-name b.warn { color: color-mix(in srgb, var(--k-mark-warn) 78%, var(--k-text)); }
+.k-tk-line b.ok, .k-tk-name b.ok { color: color-mix(in srgb, var(--k-mark-ok) 82%, var(--k-text)); }
+.k-tk-line b.danger, .k-tk-name b.danger { color: color-mix(in srgb, var(--k-mark-danger) 82%, var(--k-text)); }
+.k-tk-new { display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--k-mark-ok); vertical-align: 2px; }
+.k-tk-end { position: relative; display: grid; justify-items: end; align-items: center; }
+.k-tk-end > * { grid-area: 1 / 1; }
+.k-tk-age { align-self: start; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 21px; color: var(--k-sub); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.k-tk-row > .k-tk-end:has(> .k-tk-age) { align-self: start; }
+.k-tk-acts { position: relative; z-index: 1; display: flex; opacity: 0; }
+.k-tk-acts .k-icon-btn { width: 32px; height: 32px; border-radius: 50%; }
+.k-tk-row.has-halt:is(:hover, :focus-within) .k-tk-acts { opacity: 1; }
+.k-tk-row.has-halt:is(:hover, :focus-within) :is(.k-tk-age, .k-tk-thumb) { opacity: 0; }
+/* A finger has no hover: pause and stop are inside the task. */
+@media (hover: none) { .k-tk-row .k-tk-acts { display: none; } .k-tk-row.has-halt :is(.k-tk-age, .k-tk-thumb).k-tk-age { opacity: 1; } }
+.k-tk-end .k-tk-go { position: relative; z-index: 1; }
+.k-tk-row.has-go > .k-tk-end.k-tk-end { align-self: center; }
+.k-tk-row.has-go :is(.k-tk-age, .k-tk-thumb) { display: none; }
+.k-tk-view { grid-column: 2 / -1; width: 100%; max-width: 300px; aspect-ratio: 300 / 128; margin: 9px 0 4px; border-radius: 12px; pointer-events: none; }
+.k-tk-later { display: flex; margin: 14px 12px 0; }
+.k-tk-none { padding: 26px 12px; font-size: 14px; line-height: 21px; color: var(--k-sub); }
+.k-tk-none > p { margin: 0; }
+.k-tk-scroll > .k-note { margin: 4px 4px 8px; }
+/* What is no task (a timer, an install, a question of the voice) stands in the list as a row of it. */
+.k-tk-else { padding: 2px 0; }
+.k-tk-else > .k-face-row { margin: 0; padding: 9px 12px; border-radius: 14px; background: none; box-shadow: none; }
+.k-tk-else > .k-face-row .k-face-row-icon { width: 20px; height: 20px; border-radius: 0; background: none; }
+.k-tk-else > .k-face-ask { margin: 4px; border-radius: 14px; }
+.k-tasks-hints { display: flex; flex-direction: column; gap: 8px; margin: 14px 0 0; }
 .k-tasks-link { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--k-text); font: inherit; font-size: 14px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--k-line); cursor: pointer; min-height: 32px; }
 .k-tasks-link:hover { text-decoration-color: currentColor; }
-html[data-material] body .k-tasks-group > .k-face-ask.k-face-ask,
-html body .k-tasks-group > .k-face-ask.k-face-ask { background: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
-html[data-material='glass'] .k-tasks-group { background: var(--glass-bg); box-shadow: 0 0 0 1px var(--glass-border), var(--glass-shadow); backdrop-filter: var(--glass-card); -webkit-backdrop-filter: var(--glass-card); }
+
+/* ─── An open task ─── */
+.k-tk-pane { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+/* The talk and its line, as one place to look at (screens/task-pane.tsx, `useSeen`). */
+.k-tk-said { display: contents; }
+.k-tk-pane.is-none, .k-tk-blank { align-items: center; justify-content: center; color: var(--k-sub); font-size: 15px; }
+.k-tk-blank { flex: 1 1 auto; display: flex; flex-direction: column; gap: 12px; padding: 24px; text-align: center; }
+.k-tk-blank > p { margin: 0; }
+.k-tk-bar1 { flex: none; display: flex; align-items: center; gap: 2px; min-height: 40px; padding: 2px 14px 0 20px; color: var(--k-sub); }
+.k-tk-gap { flex: 1 1 auto; }
+.k-tk-step { display: inline-flex; align-items: center; }
+.k-tk-bar1 .k-icon-btn, .k-rs-head .k-icon-btn { width: 34px; height: 34px; background: none; color: var(--k-text); }
+:is(.k-tk-bar1, .k-rs-head) .k-icon-btn:not(:disabled):hover { background: var(--k-chat-btn); }
+.k-tk-nth { margin: 0 4px 0 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.k-tk-back { display: none; align-items: center; gap: 4px; min-width: 0; height: 36px; padding: 0 12px 0 6px; border: 0; border-radius: 999px; background: none; color: var(--k-text); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
+.k-tk-back > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-tk-back:hover { background: var(--k-chat-btn); }
+.k-tk-in { -webkit-mask-image: linear-gradient(#000 calc(100% - 14px), transparent); mask-image: linear-gradient(#000 calc(100% - 14px), transparent); }
+.k-tk-col { width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 2px 28px 18px; }
+.k-tk-name h2 { margin: 0; overflow-wrap: anywhere; font-family: var(--k-font-head); font-weight: 500; font-size: 27px; line-height: 32px; letter-spacing: -0.015em; text-wrap: balance; }
+.k-tk-name p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 8px 0 0; font-size: 14px; line-height: 20px; color: var(--k-sub); }
+.k-tk-now { min-width: 0; display: inline-flex; align-items: flex-start; gap: 7px; overflow-wrap: anywhere; }
+.k-tk-now > .k-tk-ring { flex: none; margin-top: 2px; }
+.k-tk-from { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; font: inherit; font-size: 14px; color: var(--k-text); text-decoration: underline; text-decoration-color: var(--k-mark-ring); text-underline-offset: 4px; cursor: pointer; }
+.k-tk-why { margin: 16px 0 12px; font-size: 16px; line-height: 24px; max-width: 58ch; }
+.k-tk-quote { margin: 0; padding: 12px 16px; border-radius: 14px; background: var(--k-chip); font-size: 15px; line-height: 22px; max-width: 58ch; }
+/* What the assistant answered to words said from this page. */
+.k-tk-heard { grid-column: 2 / -1; padding: 2px 0 10px; font-size: 14px; line-height: 21px; }
+.k-tk-heard p { margin: 0; }
+.k-tk-col > .k-tk-heard { margin-top: 20px; padding: 12px 16px; border-radius: 14px; background: var(--k-chip); }
+.k-tk-verbs { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 6px; }
+.k-tk-h { margin: 22px 0 10px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--k-sub); }
+.k-tk-pane .k-plan-entry { padding-left: 0; padding-right: 0; background: none; }
+.k-tk-pane .k-plan { margin-inline: 0; }
+
+.k-tk-bar { flex: none; width: 34px; height: 4px; border-radius: 99px; background: color-mix(in srgb, var(--k-text) 16%, transparent); overflow: hidden; }
+.k-tk-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--k-mark-ok); }
+.k-tk-name .k-tk-chip { height: 26px; color: var(--k-text); font-variant-numeric: tabular-nums; }
+.k-tk-name .k-tk-chip > svg { transition: transform 0.15s ease; }
+.k-tk-name .k-tk-chip[aria-expanded='true'] > svg { transform: rotate(180deg); }
+.k-tk-steps1 { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; padding: 10px 14px; border-radius: 14px; background: var(--k-chip); }
+.k-tk-ask { margin-top: 18px; }
+.k-tk-ask > .k-ask { width: 100%; max-width: none; box-sizing: border-box; }
+.k-tk-ask .k-chat-under, .k-tk-ask .k-chat-work { max-width: none; }
+
+.k-tk-shelf { display: flex; gap: 14px; margin: 14px -28px 0; padding: 4px 28px 6px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; scroll-padding-left: 28px; }
+.k-rs-card { flex: 0 0 max(150px, calc((100% - 42px) / 4)); min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 0; border: 0; background: none; color: var(--k-text); font: inherit; text-align: left; cursor: pointer; scroll-snap-align: start; outline: none; }
+.k-rs-card:focus-visible > .k-rs-pic { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+.k-rs-card > b { margin-top: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 19px; font-weight: 500; }
+.k-rs-card > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 17px; color: var(--k-sub); }
+.k-rs-card:hover .k-rs-pic, .k-rs-chip:hover .k-rs-thumb { box-shadow: 0 0 0 1px var(--k-line), 0 8px 22px rgba(40, 30, 20, 0.18); }
+
+.k-tk-col > .k-chat-lines { min-height: 0; max-width: none; padding: 18px 0 0; }
+.k-tk-alone { margin-top: 24px; }
+.k-tk-fold { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px 0 4px; border: 0; border-radius: 999px; background: none; color: var(--k-sub); font: inherit; font-size: 14px; cursor: pointer; }
+.k-tk-fold:hover { color: var(--k-text); }
+/* «Ещё 7» under a group of the list: its words stand under the rows' names. */
+.k-tk-fold.is-more { margin-left: 30px; padding: 0 10px; }
+.k-tk-steps { display: flex; flex-direction: column; gap: 4px; padding: 0 0 0 36px; }
+.k-tk-steps p { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; color: var(--k-sub); }
+.k-tk-steps svg { flex: none; color: var(--k-mark-ok); }
+.k-tk-steps em { font-style: normal; opacity: 0.8; }
+.k-tk-about { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; max-width: 100%; padding: 3px 9px 3px 7px; border: 0; border-radius: 999px; background: color-mix(in srgb, currentColor 14%, transparent); color: inherit; font: inherit; font-size: 12px; line-height: 17px; text-align: left; }
+button.k-tk-about { cursor: pointer; }
+button.k-tk-about:hover { background: color-mix(in srgb, currentColor 22%, transparent); }
+.k-tk-about > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-tk-about svg { flex: none; }
+.k-tk-pane .k-line-wrap, .k-rs-side .k-line-wrap { max-width: 720px; padding: 6px 28px 0; }
+/* Under the bubble it belongs to: the character's face (26px and the gap) stays at its words. */
+.k-tk-give { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: -6px; padding-left: 38px; }
+.k-tk-give > p { margin: 0; }
+.k-chat-msg.is-person > .k-chat-more { margin: 0; align-self: center; }
+.k-chat-word { align-self: flex-end; margin: 0; color: var(--k-sub); }
+.k-tk-runs p { display: flex; align-items: center; gap: 10px; min-height: 40px; border-top: 1px solid var(--k-line-soft); font-size: 14px; }
+.k-tk-runs svg { color: var(--k-mark-ok); }
+.k-tk-runs b { font-weight: 500; }
+.k-tk-runs span { color: var(--k-sub); }
+.k-tk-runs em { margin-left: auto; font-style: normal; color: var(--k-sub); }
+
+/* ─── A chat, the thread at its side ─── */
+.k-tk-chat { flex: 1 1 auto; min-height: 0; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.k-tk-chat > .k-chat-projects { min-width: 0; }
+/* No room for both: the task has the place, the chat waits under it as it was left. */
+.k-tk-chat.is-alone > .k-chat-projects { display: none; }
+.k-tk-chat > .k-tk-pane { padding-top: 10px; }
+/* The person drags the task's edge (--k-tk-w, shell/edge.tsx); the chat keeps a column that can be read. */
+.k-tk-chat.has-side { grid-template-columns: minmax(0, 1fr) min(var(--k-tk-w, clamp(360px, 32%, 460px)), max(360px, 100% - 420px)); }
+.k-tk-chat.has-side > .k-tk-pane { border-left: 1px solid var(--k-line); }
+.k-tk-pane.is-side .k-tk-col { padding: 0 18px 12px; }
+.k-tk-pane.is-side .k-tk-name h2 { font-size: 22px; line-height: 27px; }
+.k-tk-pane.is-side .k-tk-shelf { margin-inline: -18px; padding-inline: 18px; scroll-padding-left: 18px; gap: 10px; }
+.k-tk-pane.is-side .k-tk-shelf .k-rs-card { flex-basis: 148px; }
+.k-tk-pane.is-side .k-line-wrap { padding-inline: 14px; }
+.k-tk-pane.is-side .k-tk-strip { --k-tk-strip-side: 14px; }
+.k-rs-side .k-tk-strip { --k-tk-strip-side: 12px; }
+.k-tk-pane.is-side .k-chat-msg-body { max-width: 88%; }
+.k-tk-ul { margin: 0 -10px; padding: 0; list-style: none; }
+.k-tk-inchat { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; padding: 10px 10px 10px 12px; border: 0; border-radius: var(--k-chat-r-in); background: var(--k-chat-in); text-align: left; }
+.k-tk-inchat:hover { background: var(--k-chat-btn-hover); }
+.k-tk-inchat.is-current { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--k-text) 34%, transparent); }
+.k-tk-inchat .k-tk-open { flex: 1 1 auto; }
+.k-tk-inchat .k-tk-open::after { border-radius: var(--k-chat-r-in); }
+.k-tk-inchat > .k-tk-go { position: relative; z-index: 1; }
+/* They lie over the count: the name loses no room to buttons nobody sees. */
+.k-tk-inchat.has-halt > .k-tk-acts { position: absolute; right: 6px; }
+@media (hover: hover) {
+    .k-tk-inchat.has-halt:is(:hover, :focus-within) > .k-tk-acts { opacity: 1; }
+    .k-tk-inchat.has-halt:is(:hover, :focus-within) > :is(.k-tk-count, svg:last-child) { opacity: 0; }
+}
+@media (hover: none) { .k-tk-inchat > .k-tk-acts { display: none; } }
+.k-tk-inchat > svg:last-child { flex: none; color: var(--k-sub); }
+.k-tk-count { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--k-sub); font-variant-numeric: tabular-nums; }
+
+/* ─── Narrow: one column, the list or the task ─── */
+@container tasks (max-width: 900px) {
+    .k-tk { grid-template-columns: minmax(0, 1fr); }
+    .k-tk.is-open > .k-tk-list, .k-tk:not(.is-open) > .k-tk-pane { display: none; }
+    .k-tk-list { border-right: 0; width: 100%; max-width: 680px; margin: 0 auto; }
+    .k-tk .k-tk-back { display: inline-flex; margin-left: -8px; }
+}
+@container tkhead (max-width: 470px) {
+    .k-tk-pick { width: 36px; height: 36px; padding: 0; justify-content: center; }
+    .k-tk-pick:not(.is-on) > .k-tk-pick-sign { display: block; }
+    .k-tk-pick > :is(.k-tk-pick-words, svg:last-of-type) { display: none; }
+}
+@container tasks (max-width: 620px) {
+    .k-tk-head { padding-inline: 10px; }
+    .k-tk-add { margin-inline: 10px; }
+    .k-tk-scroll { padding-inline: 4px; }
+    .k-tk-step .k-tk-nth { display: none; }
+}
+@media (max-width: 760px) {
+    .k-tk { padding-top: 4px; }
+    .k-tk-bar1 { padding: 0 8px 0 14px; }
+    .k-tk-col, .k-tk-pane.is-side .k-tk-col { padding-inline: 16px; }
+    .k-tk-name h2, .k-tk-pane.is-side .k-tk-name h2 { font-size: 23px; line-height: 28px; }
+    .k-tk-pane .k-tk-shelf.k-tk-shelf { margin-inline: -16px; padding-inline: 16px; scroll-padding-left: 16px; }
+    .k-tk-shelf .k-rs-card { flex-basis: 150px; }
+    .k-tk-pane .k-line-wrap, .k-tk-pane.is-side .k-line-wrap, .k-rs-side .k-line-wrap { padding-inline: 12px; }
+    .k-tk-pane .k-tk-strip.k-tk-strip { --k-tk-strip-side: 12px; }
+    .k-tk-add .k-line-input { font-size: 16px; }
+    .k-tk-back { margin-left: -8px; }
+}

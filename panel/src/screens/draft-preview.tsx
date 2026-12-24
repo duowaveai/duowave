@@ -47,18 +47,24 @@ export async function mayRunDraft(id: string, file?: WindowFile): Promise<string
     return panelCode(id, file);
 }
 
-/** A draft's HTML window: its manifest's field, its title and languages. */
-type DraftPage = { window: PanelWindow; title: string; languages?: string[] };
+/** A draft's HTML window: its manifest's field, its title and languages; `fill`: a page of the whole place. */
+type DraftPage = { window: PanelWindow; title: string; languages?: string[]; fill: boolean };
+
+type DraftManifest = { title?: unknown; languages?: unknown; contributes?: { panel?: { window?: unknown; menu?: { fill?: unknown } | false } } };
+
+const manifestOf = async (id: string): Promise<DraftManifest> => JSON.parse((await api.readDraftFile(id, 'manifest.json')).content) as DraftManifest;
+
+/** The draft's page is of the whole place (`contributes.panel.menu.fill`): shown in a box of its own height. */
+const fillsPlace = (manifest: DraftManifest): boolean => {
+    const menu = manifest.contributes?.panel?.menu;
+    return !!menu && menu.fill === true;
+};
 
 async function draftWindow(id: string, page: string): Promise<DraftPage> {
-    const manifest = JSON.parse((await api.readDraftFile(id, 'manifest.json')).content) as {
-        title?: unknown;
-        languages?: unknown;
-        contributes?: { panel?: { window?: unknown } };
-    };
+    const manifest = await manifestOf(id);
     const window = windowOfManifest(manifest.contributes?.panel?.window ?? true, id, page) ?? windowOfManifest(true, id, page)!;
     const languages = Array.isArray(manifest.languages) ? manifest.languages.filter((code): code is string => typeof code === 'string') : undefined;
-    return { window, title: typeof manifest.title === 'string' ? manifest.title : id, languages };
+    return { window, title: typeof manifest.title === 'string' ? manifest.title : id, languages, fill: fillsPlace(manifest) };
 }
 
 /** Функция черновика — в песочнице мастерской. */
@@ -90,7 +96,7 @@ function contributionOf(entry: FrameSlotEntry, Component: SlotContribution['Comp
  * просит «Показать заново». `trying` — на примере и с обычными настройками (плитка, «Примерка»). `bare` — без рамки
  * виджета: рамку даёт плитка. `onWidget` — какой вклад нашёлся (его id ставится на стол). `window` — вместо виджета окно
  * приложения (его первый раздел) на том же примере: «Развернуть» в «Примерке» (docs/plans/midi.md); `onWindow` — есть ли
- * у черновика окно.
+ * у черновика окно. `window: 'any'` — окно, если оно есть, иначе виджет: маленькая картинка результата (results/shot.tsx).
  */
 export function DraftWidgetPreview({
     id,
@@ -109,12 +115,12 @@ export function DraftWidgetPreview({
     trying?: Trying;
     bare?: boolean;
     onWidget?: (contribution: SlotContribution) => void;
-    window?: boolean;
+    window?: boolean | 'any';
     onWindow?: (has: boolean) => void;
     /** Drawn in this size's box, as on the desk's grid («Примерка», docs/plans/desk-widgets.md); none, as it draws. */
     size?: WidgetSize;
 }) {
-    const [found, setFound] = useState<{ module: string; styles: string | null; shape: FrameShape; widget: FrameSlotEntry } | null>(null);
+    const [found, setFound] = useState<{ module: string; styles: string | null; shape: FrameShape; widget?: FrameSlotEntry; fill: boolean } | null>(null);
     const [page, setPage] = useState<DraftPage | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [hidden, setHidden] = useState(false);
@@ -138,14 +144,15 @@ export function DraftWidgetPreview({
                     onWindow?.(next.window.screen);
                     setPage(next);
                     const tile = next.window.tile;
-                    onWidget?.({
+                    const shown = {
                         id: WINDOW_TILE,
                         title: next.title,
                         size: tileSize(tile?.size),
                         sizes: tileSizes(tile?.size, tile?.sizes),
                         initial: tile?.initial ?? false,
                         Component: () => <DraftAppWindow id={id} page={next} mode="tile" trying={trying} />,
-                    });
+                    };
+                    onWidget?.(shown);
                     return;
                 }
                 if (!module) throw new Error(tr.drafts.noDeskWidget);
@@ -157,10 +164,14 @@ export function DraftWidgetPreview({
                 if (!alive) return;
                 onWindow?.(shape.sections.length > 0);
                 const widget = shape.slots['desk.widgets']?.[0];
-                if (!widget) throw new Error(tr.drafts.noDeskWidget);
-                const next = { module: gw(module), styles: styles ? gw(styles) : null, shape, widget };
+                if (!widget && !(asWindow === 'any' && shape.sections.length > 0)) throw new Error(tr.drafts.noDeskWidget);
+                const fill = !!asWindow && fillsPlace(await manifestOf(id));
+                if (!alive) return;
+                const next = { module: gw(module), styles: styles ? gw(styles) : null, shape, widget, fill };
                 setFound(next);
-                onWidget?.(contributionOf(widget, () => <DraftFrame id={id} found={next} part={{ kind: 'slot', name: 'desk.widgets', id: widget.id }} trying={trying} />));
+                if (!widget) return;
+                const shown = contributionOf(widget, () => <DraftFrame id={id} found={next} part={{ kind: 'slot', name: 'desk.widgets', id: widget.id }} trying={trying} />);
+                onWidget?.(shown);
             } catch (e) {
                 if (alive) setError(e instanceof Error && !('status' in e) ? e.message : problemOf(e));
             }
@@ -172,9 +183,9 @@ export function DraftWidgetPreview({
     if (error) return <p class="t-caption c-dot-offline m-0">{error}</p>;
     if (page) {
         if (hidden) return null;
-        if (asWindow)
+        if (asWindow === 'any' ? page.window.screen : asWindow)
             return (
-                <div class="fitting-window">
+                <div class={`fitting-window${page.fill ? ' is-fill' : ''}`}>
                     <DraftAppWindow id={id} page={page} mode="screen" trying={trying} />
                 </div>
             );
@@ -203,11 +214,12 @@ export function DraftWidgetPreview({
     const section = found.shape.sections[0];
     if (asWindow && section) {
         return (
-            <div class="fitting-window">
-                <DraftFrame id={id} found={found} part={{ kind: 'section', id: section.id }} trying={trying} minHeight={320} />
+            <div class={`fitting-window${found.fill ? ' is-fill' : ''}`}>
+                <DraftFrame id={id} found={found} part={{ kind: 'section', id: section.id }} trying={trying} minHeight={320} fill={found.fill} />
             </div>
         );
     }
+    if (!found.widget) return null;
     const body = <DraftFrame id={id} found={found} part={{ kind: 'slot', name: 'desk.widgets', id: found.widget.id }} trying={trying} />;
     if (bare) return body;
     const widget: DeskWidget = {
@@ -235,6 +247,7 @@ function DraftAppWindow({ id, page, mode, trying }: { id: string; page: DraftPag
             page={page.window.page}
             title={page.title}
             mode={mode}
+            fill={page.fill}
             prefersBorder={page.window.prefersBorder}
             languages={page.languages}
             call={(fn, input) => callDraft(id, fn, input, trying ?? {})}
@@ -249,12 +262,14 @@ function DraftFrame({
     part,
     trying,
     minHeight,
+    fill,
 }: {
     id: string;
     found: { module: string; styles: string | null };
     part: { kind: 'section'; id: string } | { kind: 'slot'; name: string; id: string };
     trying?: Trying;
     minHeight?: number;
+    fill?: boolean;
 }) {
-    return <AppFrame id={id} module={found.module} styles={found.styles} part={part} draft call={(fn, input) => callDraft(id, fn, input, trying ?? {})} minHeight={minHeight} />;
+    return <AppFrame id={id} module={found.module} styles={found.styles} part={part} draft call={(fn, input) => callDraft(id, fn, input, trying ?? {})} minHeight={minHeight} fill={fill} />;
 }

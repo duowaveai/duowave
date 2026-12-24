@@ -29,8 +29,6 @@ const bn: PartialTranslation<typeof ru> = {
     connecting: 'সংযোগ হচ্ছে',
     connect: 'সংযোগ করুন',
 
-    aboutProgramMac: 'এই Mac-এর একটি প্রোগ্রাম',
-    aboutServerInternet: 'ইন্টারনেটের একটি সার্ভার',
     aboutServerAddress: 'একটি ঠিকানায় সার্ভার',
     aboutBuiltIn: 'DuoWave-এর ভেতরে চলে',
     haAddress: 'Home Assistant-এর ঠিকানা',
@@ -42,7 +40,6 @@ const bn: PartialTranslation<typeof ru> = {
     modelNoteField: 'মডেলের জন্য ইঙ্গিত: এই সার্ভারটি বাড়িতে কেন আছে',
     secretsNote: 'কীগুলো এনক্রিপ্ট করে রাখা হয়। যে টুল ডেটা বদলায়, সেগুলো আপনি নিজে চালু করবেন।',
     ownKey: 'আপনার নিজের কী',
-    ownKeyClose: 'নিজের কী ছাড়া',
     ownKeyOnly: 'এই পরিষেবা শুধু নিবন্ধিত অ্যাপকে ঢুকতে দেয়।',
     ownKeyAbout: 'পরিষেবার আপনার অ্যাকাউন্টে একটি অ্যাপ বানান আর তার তথ্য এখানে পেস্ট করুন।',
     ownKeyWhere: 'কোথায় অ্যাপ বানাবেন',

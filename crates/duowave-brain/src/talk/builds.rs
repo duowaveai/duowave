@@ -5,7 +5,7 @@
 
 use super::layer::TalkLayer;
 use super::pack::{self, fill};
-use super::work_tools::{in_sentence, Refusal};
+use super::work_tools::Refusal;
 use super::works::{Work, WorkState};
 
 impl TalkLayer {
@@ -18,7 +18,7 @@ impl TalkLayer {
     /// minutes' wait by voice, when the limits hold it.
     pub(super) fn place_build(&self, work: Work, wait: Option<u64>) -> Result<(Work, String, bool), Refusal> {
         let say = &pack::of(self.lang(work.device())).work.say;
-        let title = in_sentence(&work.title);
+        let title = self.works.name_of_task(&work);
         // Not going until it starts: a new record would hold a place of its own.
         let work = self.works.update(&work.id, |work| work.state = WorkState::Queued).unwrap_or(work);
         if let Some(wait) = wait {
@@ -30,7 +30,7 @@ impl TalkLayer {
             return Ok((work, fill(say.queued_next, &[("title", &title)]), false));
         }
         let work = self.launch(work)?;
-        let said = fill(self.started_words(work.device()), &[("title", &in_sentence(&work.title))]);
+        let said = fill(self.started_words(work.device()), &[("title", &self.works.name_of_task(&work))]);
         Ok((work, said, true))
     }
 }

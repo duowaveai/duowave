@@ -26,6 +26,8 @@ const bn: PartialTranslation<typeof ru> = {
     tgToken: 'বটের কী',
     tgTokenHintBefore: 'এটি দেয়',
     tgTokenHintAfter: 'Telegram-এ, /newbot কমান্ড দিয়ে।',
+    ownAccount: 'আপনার নিজের অ্যাকাউন্ট দিয়ে',
+    tgTwoWays: 'বট নিজের নামে লেখে আর নোটিফিকেশন আনে, অ্যাপ আপনার নিজের চ্যাট খোলে। দুটোই রাখতে পারেন।',
     tgTargetLabel: 'চ্যাট',
     tgTargetPlaceholder: 'চ্যাট নম্বর',
     lkAbout: 'ব্রাউজার আর অ্যাপ থেকে স্পিকারে কল, বাড়িতে আর বাইরে। নিজের LiveKit সার্ভার লাগবে, বর্ণনা আছে deploy/livekit-এ।',

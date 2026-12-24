@@ -120,6 +120,7 @@ export function searchPlaces(helper: boolean, onStation: boolean): SearchPlace[]
             when: () => helper && !TOP_VIA,
         },
         { title: s.access.title, path: s.access.path, words: s.access.words, place: { section: 'settings', tab: 'access' } },
+        { title: s.menu.title, path: s.menu.path, words: s.menu.words, place: { section: 'settings', tab: 'menu' }, when: () => can('station.view') },
         { title: s.look.title, path: s.look.path, words: s.look.words, place: { section: 'settings', tab: 'look' } },
         { title: s.darkLight.title, path: s.darkLight.path, words: s.darkLight.words, act: 'theme' },
         { title: s.updates.title, path: s.updates.path, words: s.updates.words, place: { section: 'settings', tab: 'updates' }, when: () => can('station.view') },

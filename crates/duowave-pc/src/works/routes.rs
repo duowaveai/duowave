@@ -5,8 +5,9 @@
 //!   folder `{name?, path, agent?, model?, maxUsd?, prepare?, checks?, allow?}` (a folder with git, none of the
 //!   gateway's); `PUT /api/v1/work-folders/{id}` — the same without the path; `DELETE` — the folder goes (its works'
 //!   branches stay in it).
-//! - `POST /api/v1/work-folders/{id}/start {task, agent?, model?}` → `{said, work}`: «Новая работа» — a work of the
-//!   kind `folder`, at once or in the queue.
+//! - `POST /api/v1/work-folders/{id}/start {task, thread?, agent?, model?, set?, way?}` → `{said, work}`: «Поручить
+//!   задачу» with the folder chosen — a work of the kind `folder`, at once or in the queue. Its words stand in the
+//!   chat named, the person's general one with none.
 //! - `GET /api/v1/harnesses` → `{harnesses}`: the agents — Claude Code built in — found, version, signed in, how it
 //!   pays and why not; a card's agent with its card (what to install, how to sign in, its terms, whether it asks before
 //!   commands). `PUT /api/v1/harnesses/claude-code {path?, auth?, key?, keyFrom?}` — where its program is, how it pays
@@ -43,6 +44,7 @@ use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses};
 use crate::secrets::SecretsService;
 use crate::settings::definitions::{WorkFolder, HARNESS_CLAUDE_AUTH, HARNESS_CLAUDE_PATH, HARNESS_PATHS};
 use crate::settings::SettingsService;
+use crate::talk::chat::Chat;
 use crate::talk::folder::{FolderAsk, FOLDER_EXECUTOR};
 use crate::talk::system::BenchLink;
 use crate::talk::{Activator, Origin, TalkLayer};
@@ -351,6 +353,9 @@ async fn remove_folder(
 #[serde(rename_all = "camelCase")]
 struct StartAsked {
     task: String,
+    /// The chat it belongs to: a project's; none — the general chat of whoever gives it.
+    #[serde(default)]
+    thread: Option<String>,
     #[serde(default)]
     agent: Option<String>,
     #[serde(default)]
@@ -373,19 +378,21 @@ async fn start(
     Uses(works_service): Uses<Option<Arc<crate::works::FolderWorks>>>,
     Uses(settings): Uses<Arc<SettingsService>>,
     Uses(talk): Uses<Arc<TalkLayer>>,
+    Uses(chat): Uses<Arc<Chat>>,
     caller: Caller,
     Path(id): Path<String>,
     Body(asked): Body<StartAsked>,
 ) -> ApiResult<Begun> {
-    caller.permitted(SETTINGS_EDIT)?;
+    let principal = caller.permitted(SETTINGS_EDIT)?;
     let works = helper(&works_service)?;
     folders::get(&settings, &id).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such_work)))?;
     if asked.task.trim().is_empty() {
         return Err(ApiError::field("task", crate::tr!(plugins::write_what_to)));
     }
     check_agent(&works, asked.agent.as_deref())?;
+    let thread = chat.thread_for(principal, asked.thread.as_deref())?;
     // Typed in the panel: no limit of the works by voice holds it.
-    let origin = Origin::computer(Activator::Text).by(caller.principal().map(|principal| principal.name.clone()));
+    let origin = Origin::computer(Activator::Text).of(principal).in_thread(Some(thread.id));
     let lang = talk.lang(crate::talk::COMPUTER);
     let set = asked.set.map(|set| set.trim().to_string()).filter(|set| !set.is_empty());
     if let Some(set) = &set {
@@ -396,7 +403,7 @@ async fn start(
     let way = super::ways::parse(asked.way.as_deref()).map(str::to_string);
     let ask = FolderAsk { folder: id, task: asked.task, agent: asked.agent, model: asked.model, set, way };
     let (said, work) = talk
-        .start_folder(origin, ask)
+        .new_task_in_folder(origin, ask)
         .map_err(|refusal| ApiError::conflict(refusal.for_person(crate::talk::pack::of(lang))))?;
     Ok(ok(Begun { said, work }))
 }

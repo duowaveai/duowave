@@ -114,7 +114,7 @@ pub struct CanDo {
 /// The card of a row (§12).
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Card {
+pub(super) struct Card {
     row: Row,
     #[serde(skip_serializing_if = "Option::is_none")]
     plan: Option<super::plans::Plan>,
@@ -138,11 +138,11 @@ struct Card {
     can: CanDo,
 }
 
-fn signed_in(caller: &Caller) -> Result<Principal, ApiError> {
+pub(super) fn signed_in(caller: &Caller) -> Result<Principal, ApiError> {
     Ok(caller.permitted(&use_of(CapabilityName::Chat))?.clone())
 }
 
-fn reader_of(principal: &Principal) -> Reader {
+pub(super) fn reader_of(principal: &Principal) -> Reader {
     Reader { id: owner_of(principal), name: principal.name.clone(), admin: principal.role == Some(Role::Admin) }
 }
 
@@ -178,7 +178,8 @@ enum Found {
 
 fn found(talk: &TalkLayer, chat: &Chat, principal: &Principal, row: &str) -> Result<Found, ApiError> {
     if let Some(id) = board::task_work(row) {
-        let work = talk.works().get(id).filter(|work| board::sees_task(work, &reader_of(principal)));
+        let asking: Vec<String> = talk.waiting().into_iter().map(|work| work.id).collect();
+        let work = board::work_of_row(talk, id, &asking).filter(|work| board::sees_task(work, &reader_of(principal)));
         return work.map(Found::Task).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)));
     }
     Ok(Found::Project(chat.own_project(principal, row)?))
@@ -193,6 +194,11 @@ async fn board_card(
     let principal = signed_in(&caller)?;
     let found = found(&parts.talk, &chat, &principal, &row)?;
     Ok(ok(card(&parts, &chat, &caller, &principal, found)))
+}
+
+/// The card of a task's run, for the task's own page (talk/task_routes.rs).
+pub(super) fn card_of_run(parts: &Parts, chat: &Chat, caller: &Caller, principal: &Principal, run: Work) -> Card {
+    card(parts, chat, caller, principal, Found::Task(run))
 }
 
 fn card(parts: &Parts, chat: &Chat, caller: &Caller, principal: &Principal, found: Found) -> Card {
@@ -228,7 +234,8 @@ fn card(parts: &Parts, chat: &Chat, caller: &Caller, principal: &Principal, foun
         Some(thread) => thread.rules.clone(),
         None => current.as_ref().and_then(|work| work.rules.clone()),
     };
-    let can = can_do(talk, &reader, thread.as_ref(), current.as_ref(), &row, people.len() > 1);
+    let in_project = thread.is_none() && works.iter().any(|work| talk.project_of(work).is_some());
+    let can = can_do(talk, &reader, thread.as_ref(), current.as_ref(), &row, people.len() > 1, in_project);
     let own = current.as_ref().and_then(|work| talk.work_timer(&work.id));
     let every = thread.as_ref().and_then(|thread| talk.thread_timer(&thread.id));
     let week =
@@ -378,7 +385,7 @@ fn results(works: &[Work]) -> Vec<Made> {
 
 /// Who may pause and change the leader (§12): who began the work, the leader when a person, the one who made the
 /// project, the owner of a project of one's own, or an admin.
-fn may_lead(reader: &Reader, thread: Option<&Thread>, current: Option<&Work>) -> bool {
+pub(super) fn may_lead(reader: &Reader, thread: Option<&Thread>, current: Option<&Work>) -> bool {
     if reader.admin {
         return true;
     }
@@ -392,6 +399,7 @@ fn may_lead(reader: &Reader, thread: Option<&Thread>, current: Option<&Work>) ->
 }
 
 /// What the reader may do with the row. `many`: the home has several people; with one, sharing does not show (§10).
+/// `in_project`: a task that is in a project already, so none is made of it.
 fn can_do(
     talk: &TalkLayer,
     reader: &Reader,
@@ -399,6 +407,7 @@ fn can_do(
     current: Option<&Work>,
     row: &Row,
     many: bool,
+    in_project: bool,
 ) -> CanDo {
     let lead = may_lead(reader, thread, current);
     let paused = row.paused || current.is_some_and(|work| work.state.paused());
@@ -409,12 +418,13 @@ fn can_do(
     let shared = thread.is_some_and(Thread::shared);
     CanDo {
         pause: lead && pausable,
-        resume: lead && paused,
-        stop: lead && current.is_some_and(|work| work.going() || work.state.queued()),
+        resume: lead
+            && (row.paused || current.is_some_and(|work| work.state.paused() && !TalkLayer::keeps_a_gate(work))),
+        stop: lead && current.is_some_and(|work| (work.going() || work.state.queued()) && talk.can_stop(work)),
         lead,
         rule_on: lead,
         rule_off: reader.admin,
-        promote: lead && row.kind == RowKind::Task,
+        promote: lead && row.kind == RowKind::Task && !in_project,
         share: many && thread.is_some_and(|thread| !shared && thread.owner == reader.id),
         unshare: shared
             && (reader.admin || thread.and_then(|thread| thread.made_by.as_deref()) == Some(reader.id.as_str())),
@@ -627,7 +637,7 @@ mod tests {
     /// «хаб». The chips name the agents as «Кто берёт задачи» does, never the character.
     #[test]
     fn the_leader_chips_name_the_agents_not_the_character() {
-        use super::super::systems::ListedAgent;
+        use super::super::systems::{called_aside, ListedAgent};
         let agent = |id: &str, title: &str, kind: &'static str| ListedAgent {
             id: id.into(),
             title: title.into(),
@@ -639,5 +649,10 @@ mod tests {
         assert_eq!(agent_titles(&listed), ["Агент", "Простой агент"]);
         let twins = [agent("agent-a", "Агент", "box"), agent("agent-t", "Агент", "turbo")];
         assert_eq!(agent_titles(&twins), ["Агент · этот компьютер", "Агент · Турбо"], "one name, told apart by place");
+        // One the home has no more is named too, by the word for it: an id is no name.
+        assert_eq!(called_aside("agent-0123456789ab").as_deref(), Some("Агент"));
+        assert_eq!(called_aside("workshop").as_deref(), Some("Мастерская"));
+        assert_eq!(called_aside("touch").as_deref(), Some("ScreenWave"));
+        assert_eq!(called_aside("bb"), None);
     }
 }

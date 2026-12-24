@@ -93,6 +93,11 @@ export function offeredUpdate(status: UpdateStatus | null): Offered | null {
     return { version, critical: !!status.available.critical, auto: !!status.autoCritical };
 }
 
+/** What the panel's own hub is offered: in a speaker's window the speaker's version, never this computer's. */
+export function useHubOffered(): string | null {
+    return offeredVersion(pult.use());
+}
+
 /** Есть ли что поставить — у шлюза пульта или, в окне колонки, у самого компьютера: для точек на «Дом» и «Шлюз». */
 export function useOfferedVersion(): string | null {
     // Оба хука — всегда, в одном порядке: `??` пропустил бы второй.

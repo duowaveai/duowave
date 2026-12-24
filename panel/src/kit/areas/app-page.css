@@ -1,0 +1,243 @@
+/* An app's page (docs/plans/app-windows.md, variant «А» of the owner's choice, 23.12): the picture, the name and one
+   button on top, what matters before the press under them, everything rare folded at the end. It stands in the same big
+   window in place of the catalog (ui/page-sheet.tsx). The kit's groups, rows and buttons; its tokens only. */
+
+/* ─── The window ───────────────────────────────────────────────── */
+.k-scrim.is-inside, .k-win.is-page.is-inside { animation: none; }
+.k-win.is-page { position: relative; }
+.k-ap-bar {
+    position: relative;
+    z-index: 3;
+    flex: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    height: 56px;
+    box-sizing: border-box;
+    padding-inline: 14px 12px;
+    transition: background-color 0.18s, box-shadow 0.18s;
+}
+.k-ap-bar.is-under { background: color-mix(in srgb, var(--k-ground) 84%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.k-ap-bar.is-scrolled { background: var(--k-ground); box-shadow: 0 1px 0 var(--k-line); }
+.k-ap-back {
+    justify-self: start;
+    max-width: 100%;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 34px;
+    padding-block: 0;
+    padding-inline: 6px 11px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: var(--k-sub);
+    font-family: inherit;
+    font-size: 14px;
+    cursor: pointer;
+}
+.k-ap-back > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-ap-back:hover { background: var(--k-hover); color: var(--k-text); }
+.k-ap-back:focus-visible, .k-ap-asks:focus-visible, .k-ap-fold > summary:focus-visible { outline: 2px solid var(--k-text); outline-offset: 2px; }
+html[dir='rtl'] .k-ap-back > svg { transform: scaleX(-1); }
+.k-ap-tools { justify-self: end; display: flex; align-items: center; gap: 2px; }
+.k-ap-tools .k-icon-btn { width: 36px; height: 36px; border-radius: 10px; background: none; box-shadow: none; }
+.k-ap-tools .k-icon-btn:hover { background: var(--k-hover); }
+.k-ap-mini { display: flex; align-items: center; gap: 9px; min-width: 0; font-size: 15px; line-height: 20px; opacity: 0; translate: 0 6px; transition: opacity 0.18s, translate 0.18s; }
+.k-ap-mini b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.k-ap-mini-go { min-width: 0; margin-inline-end: 6px; opacity: 0; transition: opacity 0.18s; }
+.is-scrolled > .k-ap-mini, .is-scrolled .k-ap-mini-go { opacity: 1; translate: 0 0; }
+.k-ap-mini-go .k-btn.k-ap-go { min-width: 0; max-width: 100%; height: 32px; padding: 0 14px; font-size: 13.5px; border-radius: 10px; }
+.k-ap-mini-go .k-ap-go:not(.is-run) > span { overflow: hidden; text-overflow: ellipsis; }
+.k-ap-scroll { flex: 1 1 auto; min-height: 0; overflow: hidden auto; margin-top: -56px; position: relative; scrollbar-gutter: stable; }
+.k-ap-tint { position: absolute; inset: 0 0 auto; height: 330px; background: radial-gradient(62% 100% at 32% 0%, color-mix(in srgb, var(--tint, transparent) 24%, transparent), transparent 74%); pointer-events: none; }
+html[data-theme='dark'] .k-ap-tint { background: radial-gradient(62% 100% at 32% 0%, color-mix(in srgb, var(--tint, transparent) 20%, transparent), transparent 74%); }
+.k-ap-col { position: relative; display: flex; flex-direction: column; gap: 22px; max-width: 760px; margin: 0 auto; padding: 84px 24px 44px; box-sizing: border-box; animation: k-ap-in 0.28s cubic-bezier(0.2, 0.7, 0.2, 1); }
+@keyframes k-ap-in { from { opacity: 0; transform: translateX(22px); } }
+
+/* ─── The head ─────────────────────────────────────────────────── */
+.k-ap-ico { flex: none; display: grid; place-items: center; width: var(--s); height: var(--s); border-radius: calc(var(--s) * 0.225); overflow: hidden; background: var(--k-surface); box-shadow: var(--k-ring); color: var(--k-text); }
+.k-ap-ico.is-round { border-radius: 50%; }
+.k-ap-ico.is-full { background: none; box-shadow: none; }
+.k-ap-ico > img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.k-ap-ico > svg { width: 60%; height: 60%; }
+.k-ap-ico.is-mark { background: #fff; color: #111; }
+.k-ap-ico.is-mark > :is(svg, img) { width: 56%; height: 56%; object-fit: contain; }
+.k-ap-ico-letter, .k-ap-ico.is-mark > .k-set-agent-mark { font-size: calc(var(--s) * 0.42); line-height: 1; font-weight: 500; }
+.k-ap-ico-pal { display: flex; align-items: flex-end; gap: 6%; width: 100%; height: 100%; padding: 20%; box-sizing: border-box; }
+.k-ap-ico-pal > b { flex: 1; border-radius: 99px; height: 46%; }
+.k-ap-ico-pal > b:nth-child(2) { height: 100%; }
+.k-ap-ico-pal > b:nth-child(3) { height: 68%; }
+.k-ap-hero { display: flex; align-items: center; gap: 24px; }
+.k-ap-hero > .k-ap-ico { --s: 104px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1), 0 14px 34px color-mix(in srgb, var(--k-text) 16%, transparent); }
+html[data-theme='dark'] .k-ap-hero > .k-ap-ico { box-shadow: 0 0 0 1px var(--k-line), 0 14px 34px rgba(0, 0, 0, 0.4); }
+.k-ap-hero-main { min-width: 0; flex: 1 1 0; }
+.k-ap-name { margin: 0; font: 650 28px/34px var(--k-font); letter-spacing: -0.02em; text-wrap: balance; overflow-wrap: anywhere; color: var(--k-text); }
+.k-ap-tagline { margin: 0; font-size: 15.5px; line-height: 22px; color: var(--k-sub); text-wrap: pretty; }
+.k-ap-act { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 14px; min-height: 42px; }
+.k-ap-act > .k-btn-outline { height: 42px; border-radius: 12px; }
+
+/* The one button of the whole way. While the app is on its way it fills up. */
+.k-btn.k-ap-go { min-width: 132px; height: 42px; padding: 0 24px; font-size: 15px; font-weight: 600; border-radius: 12px; }
+.k-btn.k-ap-go.is-run { position: relative; overflow: hidden; background: var(--k-chip); color: var(--k-text); opacity: 1; cursor: default; font-variant-numeric: tabular-nums; }
+.k-ap-go.is-run > i { position: absolute; inset: 0; display: grid; place-items: center; background: var(--k-ink); color: var(--k-on-ink); font-style: normal; clip-path: inset(0 calc(100% - var(--p)) 0 0); transition: clip-path 0.18s linear; }
+html[dir='rtl'] .k-ap-go.is-run > i { clip-path: inset(0 0 0 calc(100% - var(--p))); }
+
+.k-ap-under { flex: 1 1 220px; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; color: var(--k-sub); font-variant-numeric: tabular-nums; }
+.k-ap-two { display: flex; flex-direction: column; min-width: 0; }
+.k-ap-two b { font-weight: 500; font-size: 14.5px; line-height: 21px; color: var(--k-text); }
+.k-ap-two small { font-size: 13.5px; line-height: 19px; text-wrap: pretty; }
+.k-ap-tick { flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin-inline-end: 3px; border-radius: 50%; background: var(--k-mark-ok, var(--k-ok)); color: #fff; animation: k-ap-tick 0.35s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
+.k-ap-tick.is-sm { width: 20px; height: 20px; margin: 0; }
+@keyframes k-ap-tick { from { scale: 0; } }
+.k-ap-asks { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-align: start; text-decoration: underline; text-decoration-color: var(--k-line); text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.k-ap-asks:hover { color: var(--k-text); text-decoration-color: currentColor; }
+
+/* ─── What matters ─────────────────────────────────────────────── */
+.k-ap-col .k-group { overflow: hidden; }
+.k-ap-col .k-section { gap: 9px; }
+.k-ap-col .k-section-head { margin: 0; }
+.k-ap-col .k-section-title { font-size: 15px; line-height: 21px; font-weight: 600; color: var(--k-text); }
+.k-ap-facts { margin: 0; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); padding: 14px 0; border-block: 1px solid var(--k-line); }
+.k-ap-facts > div { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 0 8px; text-align: center; min-width: 0; }
+.k-ap-facts > div + div { border-inline-start: 1px solid var(--k-line); }
+.k-ap-facts dt { font-size: 12.5px; line-height: 17px; color: var(--k-sub); }
+.k-ap-facts dd { margin: 0; display: grid; justify-items: center; gap: 6px; font-size: 14px; line-height: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.k-ap-text { margin: 0; font-size: 15.5px; line-height: 24px; max-width: 68ch; text-wrap: pretty; color: var(--k-text); white-space: pre-line; }
+.k-ap-small { margin: 0; font-size: 14px; line-height: 20px; color: var(--k-sub); text-wrap: pretty; }
+.k-ap-foot { margin: -12px 0 0; padding: 0 4px; font-size: 13px; line-height: 19px; color: var(--k-sub); scroll-margin-block: 24px; }
+
+/* A line with its own small picture: a right, what is worth knowing, a part of a character. */
+.k-ap-line-i { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--k-chip); color: var(--k-text); overflow: hidden; }
+.k-ap-line-i.is-pic { background: none; }
+.k-ap-col .k-row.k-ap-line { min-height: 56px; gap: 14px; }
+.k-ap-col .k-ap-line .k-row-t, .k-ap-col .k-ap-fold > summary .k-row-t { font-size: 14.5px; line-height: 20px; font-weight: 500; }
+.k-ap-col .k-row.k-ap-line.is-warn { background: color-mix(in srgb, var(--k-warn) 11%, transparent); }
+.k-ap-line.is-warn > .k-ap-line-i { background: color-mix(in srgb, var(--k-warn) 22%, transparent); color: color-mix(in srgb, var(--k-warn) 70%, var(--k-text)); }
+.k-ap-line-end { flex: none; margin-inline-start: auto; display: inline-flex; align-items: center; gap: 8px; }
+.k-ap-act-row { min-height: 50px; gap: 12px; }
+.k-ap-col .k-ap-act-row .k-row-t { font-size: 14.5px; line-height: 20px; font-weight: 500; }
+.k-ap-col .k-ap-act-row.is-danger, .k-ap-col .k-ap-act-row.is-danger .k-row-t { color: var(--k-danger); }
+
+/* What to say, as it is said. */
+.k-ap-say { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 8px; }
+.k-ap-say > li { padding: 10px 15px; border-radius: 18px 18px 18px 6px; background: var(--k-surface); box-shadow: var(--k-ring); font-size: 14.5px; line-height: 20px; }
+html[dir='rtl'] .k-ap-say > li { border-radius: 18px 18px 6px 18px; }
+.k-ap-say > li.is-more { padding: 0; background: none; box-shadow: none; }
+.k-ap-say > li.is-more > button { height: 40px; padding: 0 10px; border: 0; background: none; color: var(--k-sub); font: inherit; font-size: 14px; cursor: pointer; }
+.k-ap-say > li.is-more > button:hover { color: var(--k-text); }
+
+/* The page asks for something: it stands first and in a warm frame. */
+.k-ap-call { display: flex; flex-direction: column; gap: 4px; padding: 16px 18px; border-radius: var(--k-r-card); background: var(--k-surface); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--k-warn) 55%, transparent); }
+.k-ap-call.is-calm { box-shadow: var(--k-ring); }
+.k-ap-call h3, .k-ap-news h3 { margin: 0; font-size: 15.5px; line-height: 21px; font-weight: 600; color: var(--k-text); }
+.k-ap-call > p, .k-ap-news > p { margin: 0; font-size: 14px; line-height: 20px; color: var(--k-sub); text-wrap: pretty; }
+.k-ap-call-form { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; }
+.k-ap-call-end { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
+.k-ap-call-end:empty, .k-ap-line-end:empty { display: none; }
+.k-ap-call-end > .k-btn, .k-ap-news > .k-btn { height: 40px; }
+.k-ap-news { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px 18px; border-radius: var(--k-r-card); background: var(--k-surface); box-shadow: var(--k-ring); }
+.k-ap-news > ul { margin: 0; padding: 0; list-style: none; }
+.k-ap-news li { position: relative; padding-inline-start: 16px; font-size: 14.5px; line-height: 22px; }
+.k-ap-news li::before { content: ''; position: absolute; inset-inline-start: 2px; top: 9px; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: 0.45; }
+.k-ap-calm { margin: 0; display: flex; align-items: flex-start; gap: 9px; font-size: 14px; line-height: 20px; color: var(--k-accent-text); }
+.k-ap-calm > svg { flex: none; margin-top: 1px; }
+
+/* A command or an address to copy. */
+.k-ap-copy { display: flex; align-items: center; gap: 4px; max-width: 100%; margin-top: 8px; padding-block: 3px; padding-inline: 12px 4px; box-sizing: border-box; border-radius: 10px; background: var(--k-chip); }
+.k-ap-copy > code { flex: 1 1 0; min-width: 0; font: 12.5px/19px var(--k-font-mono); overflow-wrap: anywhere; }
+.k-ap-copy > .k-icon-btn { width: 32px; height: 32px; }
+
+/* Steps to do by hand, numbered. */
+.k-ap-steps { counter-reset: k-ap; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; border-radius: var(--k-r-card); background: var(--k-surface); box-shadow: var(--k-ring); }
+.k-ap-steps > li { counter-increment: k-ap; position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding-block: 14px 15px; padding-inline: 58px 18px; }
+.k-ap-steps > li + li { border-top: 1px solid var(--k-line-soft); }
+.k-ap-steps > li::before { content: counter(k-ap); position: absolute; inset-inline-start: 16px; top: 13px; display: grid; place-items: center; width: 27px; height: 27px; border-radius: 50%; background: var(--k-chip); font-size: 13.5px; font-weight: 600; }
+.k-ap-steps b { font-size: 15px; line-height: 21px; font-weight: 600; }
+.k-ap-steps p { margin: 0; font-size: 14px; line-height: 20px; color: var(--k-sub); }
+.k-ap-steps .k-ap-step { font-size: 14.5px; line-height: 21px; color: var(--k-text); }
+.k-ap-steps > li > .k-btn { margin-top: 8px; }
+.k-ap-steps > li > :is(.k-ap-fields, .k-ap-end) { margin-top: 12px; }
+.k-ap-end { display: flex; justify-content: flex-end; }
+/* Its button names a service, and that may be long: on a phone the words go on in a second line. */
+.k-ap-end > .k-btn { flex: 0 1 auto; max-width: 100%; height: auto; min-height: 44px; padding-block: 8px; white-space: normal; text-align: center; }
+/* The fields of a service's own key or address, one under another. */
+.k-ap-fields { display: flex; flex-direction: column; gap: 14px; width: 100%; }
+
+/* The services it works with, as small round pills by what they are for. */
+.k-ap-works { display: flex; flex-wrap: wrap; gap: 14px 26px; }
+.k-ap-works > div { display: flex; flex-direction: column; gap: 7px; }
+.k-ap-works > div > :is(span, small) { font-size: 13px; line-height: 18px; color: var(--k-sub); }
+.k-ap-works > div > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.k-ap-service { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 36px; padding-block: 4px; padding-inline: 5px 13px; border: 0; border-radius: 99px; background: var(--k-surface); box-shadow: var(--k-ring); color: var(--k-text); font: inherit; font-size: 13.5px; line-height: 18px; text-align: start; cursor: pointer; }
+.k-ap-service:hover { background: var(--k-hover); }
+.k-ap-service:focus-visible { outline: 2px solid var(--k-text); outline-offset: 2px; }
+.k-ap-service > i { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; overflow: hidden; background: #fff; color: #111; font-style: normal; }
+.k-ap-service > i :is(svg, img) { width: 15px; height: 15px; object-fit: contain; }
+.k-ap-service > svg { flex: none; color: var(--k-ok); }
+
+/* ─── What is folded ───────────────────────────────────────────── */
+.k-ap-fold > summary { list-style: none; cursor: pointer; min-height: 60px; gap: 14px; }
+.k-ap-fold > summary::-webkit-details-marker { display: none; }
+.k-ap-fold > summary:hover { background: var(--k-hover); }
+.k-ap-fold > summary > .k-ap-chev { flex: none; color: var(--k-sub); transition: transform 0.18s ease; }
+.k-ap-fold[open] > summary > .k-ap-chev { transform: rotate(180deg); }
+.k-ap-fold-in { display: flex; flex-direction: column; gap: 14px; padding: 2px 16px 16px; }
+.k-ap-fold-in .k-group { box-shadow: none; background: var(--k-chip); border-radius: 12px; }
+.k-ap-fold-in .k-group .k-ap-line-i { background: var(--k-surface); }
+.k-ap-fold-in .k-section-title { font-size: 13px; line-height: 18px; color: var(--k-sub); }
+.k-ap-raw { padding: 0 4px; }
+.k-ap-raw > p { margin: 0; font-size: 12.5px; line-height: 18px; color: var(--k-sub); }
+.k-ap-codes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.k-ap-codes > code { padding: 2px 8px; border-radius: 6px; background: var(--k-chip); font: 12px/19px var(--k-font-mono); overflow-wrap: anywhere; }
+.k-ap-table { margin: 0; }
+.k-ap-table > div { display: flex; justify-content: space-between; gap: 20px; padding: 9px 2px; font-size: 14px; line-height: 20px; border-bottom: 1px solid var(--k-line-soft); }
+.k-ap-table > div:last-child { border-bottom: 0; }
+.k-ap-table dt { flex: none; color: var(--k-sub); }
+.k-ap-table dd { margin: 0; min-width: 0; text-align: end; overflow-wrap: anywhere; }
+.k-ap-table small { display: block; font-size: 12.5px; line-height: 17px; color: var(--k-sub); }
+.k-ap-more { min-height: 46px; }
+.k-ap-fold.is-skill > summary { min-height: 56px; }
+.k-ap-skill { margin: 0; padding-block: 0 16px; padding-inline: 64px 16px; font-size: 14px; line-height: 21px; color: var(--k-sub); white-space: pre-line; overflow-wrap: anywhere; }
+
+/* What comes to the page after the install grows in its place. */
+.k-ap-grow { animation: k-ap-grow 0.32s cubic-bezier(0.2, 0.7, 0.2, 1); }
+@keyframes k-ap-grow { from { opacity: 0; transform: translateY(-10px); } }
+/* An app with no window and no widget is shown nowhere: no part, no gap. */
+.k-ap-grow:empty, .k-ap-keep:empty { display: none; }
+
+/* ─── A phone ──────────────────────────────────────────────────── */
+@media (max-width: 760px) {
+    .k-ap-bar { grid-template-columns: auto minmax(0, 1fr) auto; height: 52px; padding-inline: 8px; }
+    /* The way back keeps its name until the page is scrolled: then the app's own name needs the room. */
+    .k-ap-bar.is-scrolled > .k-ap-back > span { display: none; }
+    .k-ap-mini { justify-self: center; max-width: 100%; }
+    .k-ap-scroll { margin-top: -52px; scrollbar-width: none; }
+    .k-ap-scroll::-webkit-scrollbar { display: none; }
+    .k-ap-tint { height: 250px; }
+    .k-ap-col { gap: 20px; padding: 66px 16px 34px; }
+    .k-ap-hero { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 3px 16px; }
+    .k-ap-hero > .k-ap-ico { --s: 84px; grid-row: 1 / span 2; }
+    .k-ap-hero-main { display: contents; }
+    .k-ap-name { align-self: end; font-size: 22px; line-height: 26px; }
+    .k-ap-name:last-of-type:not(:has(+ .k-ap-tagline)) { grid-row: 1 / span 2; align-self: center; }
+    .k-ap-tagline { align-self: start; font-size: 14.5px; line-height: 19px; }
+    .k-ap-act { grid-column: 1 / -1; margin-top: 14px; gap: 6px 10px; }
+    .k-ap-act > .k-btn, .k-ap-act > .k-btn.k-ap-go { flex: 1 1 auto; height: auto; min-height: 46px; padding-block: 8px; white-space: normal; }
+    .k-ap-under { flex: 1 0 100%; justify-content: center; min-height: 40px; text-align: center; }
+    .k-ap-under:has(> .k-ap-tick), .k-ap-under:has(> .k-dot) { text-align: start; }
+    .k-ap-asks { text-align: inherit; }
+    /* The strip of facts goes sideways, as in a phone's store. */
+    .k-ap-facts { display: flex; margin-inline: -16px; padding-inline: 8px; overflow-x: auto; scrollbar-width: none; }
+    .k-ap-facts::-webkit-scrollbar { display: none; }
+    .k-ap-facts > div { flex: 1 0 auto; min-width: 96px; }
+    .k-ap-facts dd { white-space: nowrap; }
+    .k-ap-mini-go { display: none; max-width: 42vw; }
+    .is-scrolled .k-ap-mini-go { display: block; }
+    .k-ap-steps > li { padding-inline-end: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .k-ap-col, .k-ap-grow, .k-ap-tick { animation: none; }
+    .k-ap-go.is-run > i, .k-ap-mini, .k-ap-mini-go, .k-ap-chev { transition: none; }
+}

@@ -16,7 +16,7 @@ import { noteTalkChange, usePlace } from '../chat/state';
 import { tr } from '../i18n';
 import { Button, Card, CardHead } from '../kit/parts';
 import { PanelContext, type PanelState } from '../shell/context';
-import { registeredPlugins } from '../shell/registry';
+import { appPageOf } from '../shell/sections';
 import { deskActions, deskKeyOf, deskLayout, onDesk, useWidgets } from '../shell/widgets';
 import { panelMedia } from './media';
 import { CardMediaContext, CardParts, CardSettingContext, CardSizeContext, clockOf, drawable, type CardData, type CardMedia, type Tap } from './parts';
@@ -80,9 +80,8 @@ function useNarrow(): [{ current: HTMLDivElement | null }, boolean] {
 
 /** The section of an app's window in the panel; none, its page in «Навыки». */
 function openApp(app: string, panel: PanelState): void {
-    const plugin = registeredPlugins().find((entry) => entry.id === app || entry.id === `package.${app}`);
-    const section = plugin?.sections?.find((entry) => entry.nav !== 'link') ?? plugin?.sections?.[0];
-    if (section) panel.go(section.id);
+    const page = appPageOf(app);
+    if (page) panel.go(page.id);
     else panel.go('skills', 'installed', app);
 }
 

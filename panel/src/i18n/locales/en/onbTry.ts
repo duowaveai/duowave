@@ -9,7 +9,7 @@ const en: Translation<typeof ru> = {
     count: (n: number, total: number) => `${n} of ${total}`,
     wake: { station: 'the speaker’s word', computer: 'Deevi' },
     readyTitle: 'Not everything is ready yet',
-    setupInstalling: (title: string, done: number, total: number) => `${title} is still installing: ${done} of ${total} done.`,
+    setupGoing: (title: string, percent: number) => `${title} is still installing, ${percent}% done.`,
     setupWakeMeanwhile: (wake: string) => `Meanwhile, say “${wake}”.`,
     setupWordWaits: (word: string) => `The word “${word}” starts working once you choose Thinking: it is heard only in “Speaker + your AI” mode.`,
     setupNoThinking: (name: string) => `The character “${name}” is chosen, but the speaker answers for now. It speaks once you choose Thinking.`,

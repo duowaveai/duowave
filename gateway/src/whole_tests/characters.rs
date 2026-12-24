@@ -9,6 +9,7 @@ use crate::app::App;
 use crate::characters::*;
 use crate::config::{Config, Env};
 use crate::dialog::system_prompt::{wake_word_line, ALICE};
+use crate::plugins::registry::tests::write_package;
 use crate::whole_tests::characters_contributes::{arthur_manifest, write_arthur};
 
 /// A gateway with its packages in a folder of the test's own.
@@ -62,6 +63,55 @@ async fn keeps_the_packages_characters_in_the_table_beside_the_built_in_ones_and
     std::fs::remove_dir_all(dir.path().join("packages/arthur")).unwrap();
     app.characters.sync();
     assert_eq!(rows(&app).len(), 1, "a package gone takes its characters' rows");
+}
+
+/// The owner's wish of 23.12 (docs/plans/app-windows.md, «Characters»): a character, its voice and its word work
+/// together. Its own word, at rest while another one listened, listens again with the choice; `word: false` leaves the
+/// words as they are, and so does a character without a word of its own.
+#[tokio::test]
+async fn a_characters_own_word_listens_again_with_the_choice() {
+    let dir = tempfile::tempdir().unwrap();
+    let packages = dir.path().join("packages");
+    for (id, title, character) in [("word-arthur", "Артур", "arthur:arthur"), ("word-otto", "Отто", "otto:otto")]
+    {
+        let manifest = json!({
+            "schema": 1, "id": id, "version": "1.0.0", "title": format!("Слово «{title}»"), "api": "^2",
+            "runs": ["pc", "station", "stationServer"], "permissions": ["call:system/activator"],
+            "contributes": { "activators": [{ "id": id, "title": title, "character": character }] }
+        });
+        write_package(&packages, &manifest, Some("export function f() { return 1; }"));
+    }
+    write_arthur(&packages, &arthur_manifest("1.2.0"));
+    let app = app(dir.path());
+    app.plugins.enable("word-arthur", None).await.unwrap();
+    app.plugins.enable("word-otto", None).await.unwrap();
+    let listens = || ["word-arthur", "word-otto"].map(|id| app.plugins.is_switched_on(id));
+    assert_eq!(listens(), [false, true]);
+
+    let body = |word| ChooseBody { voice: Some(false), word, ..ChooseBody::default() };
+    let answer = app.characters.choose("arthur:arthur", body(Some(false)), false, None).await.unwrap();
+    assert_eq!((answer.word, listens()), (None, [false, true]));
+    let answer = app.characters.choose("arthur:arthur", body(None), false, None).await.unwrap();
+    assert_eq!((answer.word.as_deref(), listens()), (Some("Артур"), [true, false]));
+    let answer = app.characters.choose("alice", ChooseBody::default(), false, None).await.unwrap();
+    assert_eq!((answer.word, listens()), (None, [true, false]));
+}
+
+/// A hub on a home server has no voice server of ours: neither a character's own voice nor a fallback one sounds there,
+/// and the hub says so instead of refusing the choice when the character answers already.
+#[cfg(feature = "pc")]
+#[tokio::test]
+async fn without_a_voice_server_of_ours_a_character_answers_in_the_voice_there_is() {
+    let dir = tempfile::tempdir().unwrap();
+    write_arthur(&dir.path().join("packages"), &arthur_manifest("1.2.0"));
+    let app = app(dir.path());
+    let view = app.characters.view().await.unwrap();
+    let arthur = view.characters.iter().find(|character| character.id == "arthur:arthur").unwrap();
+    assert_eq!((arthur.voice.state, arthur.voice.fallback.is_none()), (VoiceState::Unsupported, true));
+    let body = ChooseBody { install: true, ..ChooseBody::default() };
+    let answer = app.characters.choose("arthur:arthur", body, true, None).await.unwrap();
+    assert_eq!(answer.voice.state, VoiceState::Unsupported);
+    assert_eq!(app.personas.chosen().unwrap().preset_id.as_deref(), Some("arthur:arthur"));
 }
 
 /// The list read again and again writes nothing: the row keeps its time and the settings revision stays, so the

@@ -27,6 +27,7 @@ use super::origin::COMPUTER;
 use super::ready::touched_on;
 use super::works::{brief_of_person, Work, SYSTEM};
 use crate::core::capabilities::CAPABILITY_NAMES;
+use crate::dialog::TalkOf;
 
 /// The block at most this long, in tokens, the hot result apart.
 pub const BUDGET: usize = 320;
@@ -127,6 +128,56 @@ pub struct Sources<'a> {
     /// docs/plans/continuous-talk-b9-fixes.md): its held works are named with their age, and every work with when it
     /// was talked about here, so a work held now is told from one held long ago.
     pub talks: Vec<(String, u64)>,
+    /// The project's or the task's talk the phrase is said in; none — a general chat or a speaker, where what is
+    /// lately on the device is all there is to go by.
+    pub within: Option<Within<'a>>,
+    /// What was asked inside the home's tasks lately, a line each: the chat's face knows of it, though the chat does
+    /// not show it (docs/plans/task-threads.md, section 4).
+    pub inside: Vec<String>,
+}
+
+/// A talk about one matter (docs/plans/task-threads.md, section 4): its own works stand first, whatever device they
+/// were touched on, and its newest result is the hot one.
+pub struct Within<'a> {
+    /// Its own line, before the rest: a task says itself.
+    pub head: Option<String>,
+    /// Whether a work is of it.
+    pub ours: &'a dyn Fn(&Work) -> bool,
+    /// Its newest result stands whole however long ago it was: a task is about it.
+    pub always: bool,
+}
+
+impl Sources<'_> {
+    fn ours(&self, work: &Work) -> bool {
+        self.within.as_ref().is_some_and(|within| (within.ours)(work))
+    }
+
+    /// When a work's result was said or shown last in the talk the picture is for: here on the device, or, of the
+    /// talk's own works, where its lines stand.
+    fn said(&self, work: &Work) -> Option<u64> {
+        let here = said_here(work, self.device);
+        let there = || work.result.as_ref().filter(|result| !result.line.trim().is_empty()).and(work.ended_at);
+        here.or_else(|| self.ours(work).then(there).flatten())
+    }
+
+    /// The work whose result is given whole: the last said while it is hot; in a talk about one matter its own newest.
+    fn hot(&self) -> Option<&Work> {
+        let newest = |own: bool, lasts: u64| {
+            self.works
+                .iter()
+                .filter(|work| !own || self.ours(work))
+                .filter_map(|work| self.said(work).map(|at| (work, at)))
+                .filter(|(_, at)| self.now.saturating_sub(*at) < lasts)
+                .max_by_key(|(_, at)| *at)
+                .map(|(work, _)| work)
+        };
+        match &self.within {
+            Some(within) => {
+                newest(true, if within.always { u64::MAX } else { SAID_MS }).or_else(|| newest(false, HOT_MS))
+            }
+            None => newest(false, HOT_MS),
+        }
+    }
 }
 
 /// The home's speakers that can do what `device` cannot (`group`: the hands' group asked for; none — any of a
@@ -182,11 +233,10 @@ fn span(ms: u64) -> String {
 
 /// A text's first phrase: up to the end of its first sentence, at most `FIRST` characters. «Три рецепта: готово. Паста,
 /// …» is «Три рецепта: готово.»; the rest is `work_open`'s.
-fn first_phrase(text: &str) -> String {
+pub(super) fn first_phrase(text: &str) -> String {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let chars: Vec<char> = text.chars().collect();
-    let end = (0..chars.len())
-        .find(|at| matches!(chars[*at], '.' | '!' | '?' | '…') && chars.get(at + 1).is_none_or(|next| *next == ' '));
+    let end = (0..chars.len()).find(|at| super::pack::ends_sentence(chars[*at], chars.get(at + 1).copied()));
     let phrase: String = match end {
         Some(at) => chars[..=at].iter().collect(),
         None => text,
@@ -201,7 +251,7 @@ fn result_first(work: &Work) -> Option<String> {
 }
 
 /// How long ago, in English: «just now», «40 s ago».
-fn ago(ms: u64) -> String {
+pub(super) fn ago(ms: u64) -> String {
     if ms < 5_000 {
         return "just now".to_string();
     }
@@ -303,18 +353,34 @@ pub fn whole(work: &Work, label: &str, chars: usize) -> String {
     kept
 }
 
-/// What a device said or showed after `since` (ms since the epoch), the oldest first, as its conversations' history
-/// keeps it after the answer it came after (dialog/dialog_history.rs, `weave`; the re-check of 11.12, N48): each result
-/// with its label, title, state, first phrase and its items in their order, so «расскажи о второй» reads the list the
-/// person saw last. A short line: the whole is the picture's hot result, or `work_open`'s.
-pub fn said_since(works: &[Work], device: &str, since: u64, label: &str) -> Vec<crate::dialog::dialog_history::Shown> {
+/// What was said or shown in a talk after `since` (ms since the epoch), the oldest first, as its history keeps it after
+/// the answer it came after (dialog/dialog_history.rs, `weave`; the re-check of 11.12, N48): of the works it shows
+/// (`TalkLayer::shown_in`), those said here on the device; a project's or a task's own stand in it wherever they were
+/// touched. Each result with its label, title, state, first phrase and its items in their order, so «расскажи о второй»
+/// reads the list the person saw last. A short line: the whole is the picture's hot result, or `work_open`'s.
+pub fn said_since(
+    works: &[Work],
+    talk: &TalkOf,
+    device: &str,
+    since: u64,
+    label: &str,
+) -> Vec<crate::dialog::dialog_history::Shown> {
+    let ended = |work: &Work| {
+        let told = work.result.as_ref().filter(|result| !result.line.trim().is_empty());
+        told.filter(|_| talk.stays()).and(work.ended_at)
+    };
     let mut said: Vec<(&Work, u64)> = works
         .iter()
-        .filter_map(|work| said_here(work, device).map(|at| (work, at)))
+        .filter_map(|work| ended(work).or_else(|| said_here(work, device)).map(|at| (work, at)))
         .filter(|(_, at)| *at > since)
         .collect();
     said.sort_by_key(|(_, at)| *at);
-    let place = if device == COMPUTER { "shown in the chat" } else { "said on this speaker" };
+    let place = match talk {
+        TalkOf::Project(_) => "shown in this project",
+        TalkOf::Task(_) => "shown in this task",
+        _ if device == COMPUTER => "shown in the chat",
+        _ => "said on this speaker",
+    };
     said.into_iter()
         .map(|(work, at)| {
             let mut text = format!(
@@ -359,10 +425,12 @@ pub fn block(reader: Reader, sources: &Sources) -> String {
     // The works going on, each in one short line whatever it has (the hand check of 11.12, finding 10): its title and
     // state, the agent's last step or its plan, its result's first phrase. «Чутьё» gets how long it goes too.
     let mut going: Vec<&Work> = sources.works.iter().filter(|work| work.going() || work.state.queued()).collect();
-    going.sort_by_key(|work| std::cmp::Reverse(work.updated_at));
+    going.sort_by_key(|work| (!sources.ours(work), std::cmp::Reverse(work.updated_at)));
     // How much each line matters, the lower the more: the first going work and the newest result most of all. Every
     // work going ranks above the older results and the phrases: those go first when the block is too long.
-    let rank_of_going = |n: usize| match n {
+    // In a talk about one matter the works of others matter less than anything of its own.
+    let rank_of_going = |n: usize, work: &Work| match n {
+        _ if sources.within.is_some() && !sources.ours(work) => 5,
         0 => 0,
         1 => 2,
         _ => 4,
@@ -399,7 +467,7 @@ pub fn block(reader: Reader, sources: &Sources) -> String {
             text.push_str(&format!("; talked about here {}", ago(now.saturating_sub(at))));
         }
         text.push('.');
-        lines.push(Line { text, rank: rank_of_going(n) });
+        lines.push(Line { text, rank: rank_of_going(n, work) });
     }
 
     // The works held here, with how long they have been held and when they were talked about: «продолжай» is about one
@@ -427,13 +495,16 @@ pub fn block(reader: Reader, sources: &Sources) -> String {
     let mut said: Vec<(&Work, u64)> = sources
         .works
         .iter()
-        .filter_map(|work| said_here(work, device).map(|at| (work, at)))
+        .filter_map(|work| sources.said(work).map(|at| (work, at)))
         .filter(|(_, at)| now.saturating_sub(*at) < SAID_MS)
         .collect();
-    said.sort_by_key(|(_, at)| std::cmp::Reverse(*at));
+    said.sort_by_key(|(work, at)| (!sources.ours(work), std::cmp::Reverse(*at)));
     for (n, (work, at)) in said.into_iter().take(SAID).enumerate() {
+        // In a talk about one matter another's result was said on this device, and not there.
+        let elsewhere = sources.within.is_some() && !sources.ours(work);
         let mut text = format!(
-            "- Said here {}: {} «{}», {}",
+            "- Said {} {}: {} «{}», {}",
+            if elsewhere { "outside this talk" } else { "here" },
             ago(now.saturating_sub(at)),
             label(work),
             short(&work.title, TITLE),
@@ -450,7 +521,7 @@ pub fn block(reader: Reader, sources: &Sources) -> String {
             text.push_str(&format!(". Items: {}{more}", named.join(", ")));
         }
         text.push('.');
-        lines.push(Line { text, rank: [1, 3, 6][n.min(2)] });
+        lines.push(Line { text, rank: if elsewhere { 6 } else { [1, 3, 6][n.min(2)] } });
     }
     // A work named here: what a phrase asks of its thing is read by its sense, in any language, not by a word (the hand
     // check of 12.12: «запусти его» of an app the agent had made was taken for «show», which an agent's work cannot).
@@ -468,6 +539,9 @@ pub fn block(reader: Reader, sources: &Sources) -> String {
         // Below what is open here: in a full picture a rule of reading gives way to the open question and the offer.
         lines.push(Line { text, rank: 1 });
     }
+
+    // What was said inside the tasks, which this talk does not show.
+    lines.extend(sources.inside.iter().map(|text| Line { text: text.clone(), rank: 4 }));
 
     // The question open here, and its age.
     if let Some(question) = &sources.question {
@@ -611,6 +685,10 @@ pub fn block(reader: Reader, sources: &Sources) -> String {
     if let Some((_, line)) = sources.quick.as_ref().filter(|_| reader == Reader::Face) {
         lines.insert(0, Line { text: format!("- {line}"), rank: 0 });
     }
+    // The task the phrase is said in says itself first: what «it» and «this» are about.
+    if let Some(head) = sources.within.as_ref().and_then(|within| within.head.clone()) {
+        lines.insert(0, Line { text: head, rank: 0 });
+    }
     // A phrase heard by ear is a recognition's result (the hand check of 11.12, V2: «Сделай гиджет. Цитата дня»,
     // «угу» heard as «Кефир»): read by its sense against the home's names, passed on in clean words, asked back with
     // a guess when unsure. Nothing is matched on its words here: the models read it.
@@ -670,8 +748,8 @@ pub fn block(reader: Reader, sources: &Sources) -> String {
     }
     if reader == Reader::Face {
         let given_back = |work: &&Work| sources.quick.as_ref().is_none_or(|(id, _)| *id != work.id);
-        if let Some(work) = hot(sources.works, device, now).filter(given_back) {
-            let at = said_here(work, device).unwrap_or(now);
+        if let Some(work) = sources.hot().filter(given_back) {
+            let at = sources.said(work).unwrap_or(now);
             text.push_str(&format!(
                 "\nThe result said here last ({}), whole: answer questions about it from this; work_open opens a work \
                  whole.\n{}",
@@ -693,7 +771,7 @@ pub fn ids(sources: &Sources) -> Vec<String> {
         }
     };
     let mut going: Vec<&Work> = sources.works.iter().filter(|work| work.going() || work.state.queued()).collect();
-    going.sort_by_key(|work| std::cmp::Reverse(work.updated_at));
+    going.sort_by_key(|work| (!sources.ours(work), std::cmp::Reverse(work.updated_at)));
     for work in going {
         add(&work.id);
     }
@@ -705,11 +783,15 @@ pub fn ids(sources: &Sources) -> Vec<String> {
     let mut said: Vec<(&Work, u64)> = sources
         .works
         .iter()
-        .filter_map(|work| said_here(work, sources.device).map(|at| (work, at)))
+        .filter_map(|work| sources.said(work).map(|at| (work, at)))
         .filter(|(_, at)| sources.now.saturating_sub(*at) < SAID_MS)
         .collect();
-    said.sort_by_key(|(_, at)| std::cmp::Reverse(*at));
+    said.sort_by_key(|(work, at)| (!sources.ours(work), std::cmp::Reverse(*at)));
     for (work, _) in said.into_iter().take(SAID) {
+        add(&work.id);
+    }
+    // The result given whole, however long ago it was.
+    if let Some(work) = sources.hot() {
         add(&work.id);
     }
     if let Some(work) = sources.question.as_ref().and_then(|question| question.work.as_deref()) {
@@ -777,6 +859,7 @@ mod tests {
             ended_at: None,
             course: None,
             from_work: None,
+            task: id.into(),
             said: Some(title.into()),
             language: "ru".into(),
             due_at: None,
@@ -842,6 +925,8 @@ mod tests {
             ear: None,
             agents: Vec::new(),
             talks: Vec::new(),
+            within: None,
+            inside: Vec::new(),
         }
     }
 
@@ -991,7 +1076,8 @@ mod tests {
         older.result = Some(WorkResult { line: "Три цвета: готово.".into(), ..WorkResult::default() });
         older.ended_at = Some(now - 8 * MIN);
         let works = vec![games, older, comedies(now)];
-        let said = said_since(&works, COMPUTER, now - 10 * MIN, "р");
+        let chat = TalkOf::Person("p-1".into());
+        let said = said_since(&works, &chat, COMPUTER, now - 10 * MIN, "р");
         let texts: Vec<&str> = said.iter().map(|shown| shown.text.as_str()).collect();
         assert_eq!(
             texts,
@@ -1004,8 +1090,9 @@ mod tests {
             ]
         );
         assert_eq!(said[1].at, now - MIN);
-        assert_eq!(said_since(&works, COMPUTER, now - 5 * MIN, "р").len(), 1, "only what came after the time");
-        let kitchen = said_since(&works, KITCHEN, 0, "р");
+        let later = said_since(&works, &chat, COMPUTER, now - 5 * MIN, "р");
+        assert_eq!(later.len(), 1, "only what came after the time");
+        let kitchen = said_since(&works, &TalkOf::Device(KITCHEN.into()), KITCHEN, 0, "р");
         assert!(kitchen.len() == 1 && kitchen[0].text.starts_with("(After this answer, said on this speaker: [р337]"));
     }
 
@@ -1237,6 +1324,9 @@ mod tests {
         assert_eq!(first_phrase("Три рецепта: готово. Паста, суп."), "Три рецепта: готово.");
         assert_eq!(first_phrase("Готово!  Всё в   карточке."), "Готово!");
         assert_eq!(first_phrase("Цена 3.5 тысячи, всё в карточке"), "Цена 3.5 тысячи, всё в карточке");
+        assert_eq!(first_phrase("तीन होटल मिले। सब नदी के पास।"), "तीन होटल मिले।");
+        assert_eq!(first_phrase("تین ہوٹل ملے۔ سب دریا کے پاس۔"), "تین ہوٹل ملے۔");
+        assert_eq!(first_phrase("找到三家酒店。都在河边。"), "找到三家酒店。");
         assert!(first_phrase(&"слово ".repeat(60)).chars().count() <= FIRST);
     }
 

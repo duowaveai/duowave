@@ -992,7 +992,7 @@ impl TouchExecutor {
                     Err(error) => Ok(Step::error(call, error)),
                 }
             }
-            "open_app" => self.open_app(call, service, target, run, rights, allowed).await,
+            "open_app" => self.open_app(call, service, target, work, run, rights, allowed).await,
             "type_text" => self.type_text(call, session, service, target, work, run, rights, allowed).await,
             "ask_person" => {
                 let question = text_of(input, "question");
@@ -1192,7 +1192,8 @@ impl TouchExecutor {
         };
         sized(run, &frame);
         if !too_early {
-            self.course(run, work, &line, app.as_ref(), effect, count, frame.failed, began.elapsed());
+            let what = if count > 0 { "act" } else { "look" };
+            self.course(run, work, what, &line, app.as_ref(), effect, count, frame.failed, began.elapsed());
         }
         // The person took the mouse, by any sign (Dexter's words, its session's end and the pointer moved): the work is
         // held as a «стоп» holds it, with its line («На паузе: …»), and goes on from its next step by «продолжай» or the
@@ -1293,11 +1294,13 @@ impl TouchExecutor {
     }
 
     /// `open_app`: the app by its name, its rule, then the system opens it.
+    #[allow(clippy::too_many_arguments)]
     async fn open_app(
         &self,
         call: &ToolCall,
         service: &TouchService,
         target: &str,
+        work: &Work,
         run: &Run,
         rights: &mut TouchRights,
         allowed: &mut Allowed,
@@ -1321,8 +1324,12 @@ impl TouchExecutor {
             }
         }
         let _ = service;
-        self.line(run, fill(pack::of(run.lang).screen.opening, &[("app", &app.name)]), Doing::Trying);
-        if let Err(why) = front::open(&app).await {
+        let opening = fill(pack::of(run.lang).screen.opening, &[("app", &app.name)]);
+        self.line(run, opening.clone(), Doing::Trying);
+        let began = Instant::now();
+        let opened = front::open(&app).await;
+        self.course(run, work, "open", &opening, Some(&app), Effect::None, 0, opened.is_err(), began.elapsed());
+        if let Err(why) = opened {
             return Ok(Step::error(call, format!("error: {why}")));
         }
         run.acts.fetch_add(1, Ordering::Relaxed);
@@ -1367,7 +1374,7 @@ impl TouchExecutor {
             }
             Err(why) => Err(why),
         };
-        self.course(run, work, typing, app.as_ref(), Effect::None, 0, typed.is_err(), began.elapsed());
+        self.course(run, work, "type", typing, app.as_ref(), Effect::None, 0, typed.is_err(), began.elapsed());
         match typed {
             Ok(()) => {
                 run.acts.fetch_add(1, Ordering::Relaxed);
@@ -1406,8 +1413,8 @@ impl TouchExecutor {
             let word = pack::of(run.lang).screen.badge_waiting.into();
             port.layer(Some(layer_of(run, "waiting", word, self.count_of(run), marks_left(run).0)));
         }
-        layer.ask_on(TOUCH_EXECUTOR, target, pack::of(run.lang).screen.title, text, Some(expects), dangerous);
         let wait = if dangerous { DANGEROUS_WAIT } else { ASK_WAIT };
+        layer.ask_on(TOUCH_EXECUTOR, target, pack::of(run.lang).screen.title, text, Some(expects), dangerous, wait);
         let asked = Instant::now();
         let reply = tokio::select! {
             reply = tokio::time::timeout(wait, answered) => reply.ok().and_then(Result::ok),
@@ -1427,6 +1434,9 @@ impl TouchExecutor {
         *locked(&run.line) = Some(line);
         *locked(&run.doing) = doing;
         self.badge(run);
+        if let Some(layer) = self.layer.upgrade() {
+            layer.path_moved(&run.work);
+        }
     }
 
     /// Marks go up on the layer for `MARK_LAST`, the newest `show::MARKS_MAX` of them.
@@ -1570,13 +1580,14 @@ impl TouchExecutor {
         );
     }
 
-    /// `touch.step` in the course (rule 4): the app, the effect, how many actions, whether Dexter refused; and the
-    /// step with its time in the trail.
+    /// `touch.step` in the course (rule 4): what was done, the app, the effect, how many actions, whether Dexter
+    /// refused; and the step with its time in the trail.
     #[allow(clippy::too_many_arguments)]
     fn course(
         &self,
         run: &Run,
         work: &Work,
+        what: &str,
         line: &str,
         app: Option<&App>,
         effect: Effect,
@@ -1592,7 +1603,9 @@ impl TouchExecutor {
         let Some(db) = layer.works.db() else { return };
         let course = work.course.clone().unwrap_or_else(|| course::NONE.into());
         let data = json!({
+            "what": what,
             "app": app.map(|app| app.bundle.clone()),
+            "name": app.map(|app| app.name.clone()),
             "effect": effect.as_str(),
             "actions": actions,
             "failed": failed,
@@ -1604,6 +1617,7 @@ impl TouchExecutor {
                 .text(line.chars().take(200).collect::<String>())
                 .data(data),
         );
+        layer.path_moved(&work.id);
     }
 }
 
@@ -1878,6 +1892,10 @@ impl Executor for TouchExecutor {
         }
         let told = locked(&self.told).get(target).cloned()?;
         told.error.or(told.summary)
+    }
+
+    fn says(&self, work: &Work) -> Option<String> {
+        locked(&locked(&self.runs).get(work.target.as_deref()?)?.line).clone()
     }
 
     fn facts<'a>(&'a self, _work: &'a Work) -> BoxFuture<'a, Facts> {
@@ -2190,7 +2208,7 @@ mod tests {
         executor.keep_held(&target, &work, "ответь Ане", &run, None, None, HeldBy::Mouse);
         let held = layer.works.get(&work.id).unwrap();
         assert_eq!(held.state, WorkState::Paused);
-        assert_eq!(held.result.as_ref().map(|result| result.line.as_str()), Some("На паузе: ответить Ане."));
+        assert_eq!(held.result.as_ref().map(|result| result.line.as_str()), Some("На паузе: Ответить Ане."));
         assert_eq!(locked(&executor.kept).get(&target).map(|kept| kept.steps), Some(2));
         assert_eq!(executor.held_now().and_then(|now| now.work).as_deref(), Some(work.id.as_str()));
         // «Отмени»: it ends, and what it kept to go on is let go.

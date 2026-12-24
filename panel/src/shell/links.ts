@@ -43,6 +43,9 @@ function moved(section: string, tab: string | undefined, item: string | undefine
             return tab === 'devices' ? ['home', 'devices', item] : ['home', undefined, undefined];
         case 'desk':
             return ['desk', tab, undefined];
+        case 'widget':
+            // One widget by its key; an address with none is the desk.
+            return tab ? ['widget', tab, undefined] : ['desk', undefined, undefined];
         case 'apps':
             // «Приложения» before the cube: the desk is a place of its own, the list and the catalog open the cube.
             if (!tab || tab === 'desk') return ['desk', tab === 'desk' ? item : undefined, undefined];

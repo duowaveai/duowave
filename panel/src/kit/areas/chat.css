@@ -151,6 +151,16 @@
 .k-md code { padding: 1px 5px; border-radius: 5px; background: var(--k-chip); font-family: var(--k-font-mono); font-size: 0.9em; overflow-wrap: anywhere; }
 .k-md pre { box-sizing: border-box; max-width: 100%; padding: 8px 10px; border-radius: var(--k-r-inner); background: var(--k-chip); overflow-x: auto; }
 /* A fenced block: framed, «Копировать» at its top right corner. */
+.k-md .k-md-table { max-width: 100%; overflow-x: auto; }
+.k-md .k-md-table:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; border-radius: 6px; }
+.k-md table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.k-md :is(th, td) { padding: 6px 18px 6px 0; border-bottom: 1px solid var(--k-line); text-align: left; vertical-align: top; }
+.k-md :is(th, td):last-child { padding-right: 0; }
+.k-md tbody tr:last-child > td { border-bottom: 0; }
+.k-md th { font-weight: 500; color: var(--k-sub); white-space: nowrap; }
+.k-md td.is-amount { white-space: nowrap; }
+.k-md :is(th, td).is-right { text-align: right; }
+.k-md :is(th, td).is-center { text-align: center; }
 .k-md .k-md-code { position: relative; min-width: 0; }
 .k-md .k-md-code > pre { padding-right: 40px; box-shadow: inset 0 0 0 1px var(--k-line-soft); }
 .k-md-copy {
@@ -191,11 +201,11 @@
 }
 @keyframes k-md-caret { 50% { opacity: 0.15; } }
 /* What came while the chat is open and is not typed (a card, a picture, a work's row) fades in. */
-.k-chat-msg.is-fresh :is(.k-card, .k-cards-at, .k-cards-inline, .k-chat-work, .k-chat-folded, img) { animation: k-chat-fade-in 0.24s ease-out both; }
+.k-chat-msg.is-fresh :is(.k-card, .k-cards-at, .k-cards-inline, .k-chat-work, .k-tk-inchat, .k-path, .k-rs-chips, .k-chat-folded, img) { animation: k-chat-fade-in 0.24s ease-out both; }
 @keyframes k-chat-fade-in { from { opacity: 0; transform: translateY(4px); } }
 @media (prefers-reduced-motion: reduce) {
     .k-md.is-typing *::after { animation: none; }
-    .k-chat-msg.is-fresh :is(.k-card, .k-cards-at, .k-cards-inline, .k-chat-work, .k-chat-folded, img) { animation: none; }
+    .k-chat-msg.is-fresh :is(.k-card, .k-cards-at, .k-cards-inline, .k-chat-work, .k-tk-inchat, .k-path, .k-rs-chips, .k-chat-folded, img) { animation: none; }
 }
 
 /* «↓» to the end: it stands over the talk's bottom while the person reads higher up (chat.tsx `Conversation`). */
@@ -246,6 +256,8 @@
 .k-chat-meta-words.is-press:hover { color: var(--k-text); }
 .k-chat-meta-words.is-press:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
 .k-chat-meta-alone { padding: 0 4px; }
+/* Under the words of a private answer: the page shows them, the chat has only their line. */
+.k-chat-only { margin: 6px 0 0; font-size: 12px; line-height: 16px; opacity: 0.7; }
 .k-chat-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--k-off); }
 .k-chat-dot.is-own { background: var(--k-own); }
 .k-chat-dot.is-out { background: var(--k-out); }
@@ -469,7 +481,6 @@
 
 /* ─── The sheet that asks before a step (screens/ask-sheet.tsx) ─
    In the bubbles' look and column (D4): their surface, their corner, the blocks on the inset. */
-.k-chat-msg.is-ask { align-items: flex-start; }
 .k-chat-msg.is-ask > .k-ask { width: min(78%, var(--k-bubble-max)); }
 .k-chat-msg-gap { flex: none; width: 26px; }
 .k-ask {
@@ -746,7 +757,7 @@
     .k-chat-msg-body { max-width: 86%; }
     .k-chat-msg-body.is-wide { width: 86%; }
     .k-ask { max-width: none; }
-    .k-chat-msg.is-ask .k-chat-msg-gap { display: none; }
+    .k-chat-msg.is-ask > :is(.k-chat-msg-gap, .k-mark, .k-char-mark) { display: none; }
     .k-chat-msg.is-ask > .k-ask { width: 100%; }
     .k-chat-msg-body > .k-card { padding: 12px 12px 14px 16px; gap: 10px; }
     /* The title gives way in its row: «Стоп», a time or a mark stay at its right. */

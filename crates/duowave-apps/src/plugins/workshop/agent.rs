@@ -59,9 +59,10 @@ pub fn game_doc() -> String {
 - Размеры плитки на сетке стола (клетка 76 точек, зазор 16): small 168 × 168, wide 352 × 168, tall 168 × 352, \
 large 352 × 352. `size` в `desk.widgets` — в каком она встаёт, `sizes` — какие берёт (без него small, wide и large). \
 Стол говорит плитке её размер и коробку. Коробка не растёт, что выше, листается внутри. Рисуйте под каждый размер.\n\
-- Сама игра — раздел `sections: [{{ id, title, icon, Screen, nav: \"link\" }}]`, его открывает `go`.\n\
-- Холст в разделе по ширине окошка (высоту окошко берёт по содержимому): ширина × доля, с пределами; на плитке по \
-её коробке; `devicePixelRatio`.\n\
+- Сама игра — раздел `sections: [{{ id, title, icon, Screen, nav: \"link\" }}]`, его открывает `go`. Человек может \
+поставить его и в меню пульта: короткое имя для кнопки внизу — `contributes.panel.menu.short`.\n\
+- Холст в разделе по ширине окошка (высоту окошко берёт по содержимому, а с `contributes.panel.menu.fill` она равна \
+месту страницы): ширина × доля, с пределами; на плитке по её коробке; `devicePixelRatio`.\n\
 - Один цикл `requestAnimationFrame` (60 кадров в игре, 30 на плитке), стоп при `document.hidden`.\n\
 - Сети у окошка нет (`connect-src 'none'`): 3D и эффекты — своим кодом на canvas, без библиотек.\n\
 - Управление: стрелки и WASD (окошко слышит клавиши в фокусе — подсказка «нажмите на поле»), свайпы, кнопки на \
@@ -197,7 +198,8 @@ pub(crate) fn skills_line(workshop: &Workshop) -> String {
     let named: Vec<String> = store
         .on()
         .into_iter()
-        .filter(|skill| !SKILLS_UNLISTED.contains(&skill.name.as_str()))
+        // Which kind of answer a task gets is not the builder's to choose: it was given a thing to build.
+        .filter(|skill| skill.answer.is_none() && !SKILLS_UNLISTED.contains(&skill.name.as_str()))
         .map(|skill| format!("`{}` ({})", skill.name, skill.description))
         .collect();
     if named.is_empty() {

@@ -12,6 +12,7 @@ pub mod identity;
 pub mod llm;
 pub mod notices;
 pub mod origin;
+pub mod private;
 pub mod requests;
 pub mod settings;
 pub mod stations;

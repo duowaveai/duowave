@@ -77,7 +77,6 @@ const tl: PartialTranslation<typeof ru> = {
     agentTitle: 'Paano i-install ang Agent',
     catalogChecked: 'Sinusuri ang catalog',
     settingsAbout: 'Kung saan kumukuha ang catalog ng mga App, character at theme.',
-    turnOffRow: (title: string) => `I-off ang “${title}”`,
     removeRow: (title: string) => `Alisin ang “${title}”`,
 };
 

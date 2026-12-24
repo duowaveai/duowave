@@ -212,6 +212,47 @@ async fn a_work_in_a_folder_goes_from_the_panel_to_its_branch_deal_and_journal()
     assert!(raw.text().await.unwrap().contains("\"subtype\":\"init\""));
 }
 
+/// «Поручить задачу» with the folder chosen (docs/plans/task-threads.md, section 10): its words and our answer with the
+/// task's row stand in the chat named, in the general one with none named, and the page «Задачи» has the task under its
+/// project. A chat that is not there begins nothing.
+#[tokio::test]
+async fn a_task_given_with_a_folder_stands_in_its_chat() {
+    let bench = Bench::new().await;
+    bench.agent_and_folder().await;
+    let made = bench.gateway.post("/api/v1/talk/threads").signed(&bench.admin).json(&json!({ "title": "Студия" }));
+    let project = message(made, StatusCode::OK).await["id"].as_str().expect("a project").to_string();
+    let main = bench.get("/api/v1/talk/threads").await["main"]["id"].as_str().expect("a general chat").to_string();
+    let start = "/api/v1/work-folders/sayt/start";
+    for (named, thread, asked) in
+        [(json!(project), &project, "сделай страницу контактов с формой"), (Value::Null, &main, "поправь подвал")]
+    {
+        let begun = bench.post(start, json!({ "task": asked, "thread": named })).await;
+        let task = begun["work"]["id"].as_str().expect("a work").to_string();
+        bench.work_until(&task, "done", |work| work["state"] == "done").await;
+        let page = bench.get(&format!("/api/v1/talk/threads/{thread}/messages")).await;
+        let lines = page["lines"].as_array().unwrap();
+        let said: Vec<&str> = lines.iter().take(2).filter_map(|line| line["text"].as_str()).collect();
+        assert_eq!(said, [asked, begun["said"].as_str().unwrap()], "{page}");
+        assert!(lines.iter().take(2).all(|line| line["task"] == task.as_str()), "{page}");
+        let row = bench.get(&format!("/api/v1/talk/tasks/{task}")).await["row"].clone();
+        let its = (named != Value::Null).then_some(project.as_str());
+        assert_eq!((row["project"]["id"].as_str(), row["state"].as_str()), (its, Some("done")), "{row}");
+        // Who does it is the coding agent, and at the end stand its words, not the helper's record.
+        let agent =
+            json!({ "id": "system:claude-code", "kind": "system", "title": "Claude Code", "mark": "claude-code" });
+        assert_eq!(row["agent"], agent, "{row}");
+        let talk = bench.get(&format!("/api/v1/talk/tasks/{task}/messages")).await;
+        let end = talk["lines"].as_array().unwrap().last().unwrap();
+        let card = &end["card"];
+        let told = (card["kind"].as_str(), card["agent"].as_str(), card["answer"].as_str());
+        assert_eq!(told, (Some("run"), Some("Claude Code"), Some("Done: the contacts page.")), "{talk}");
+    }
+    let before = bench.get("/api/v1/works").await.as_array().unwrap().len();
+    let nowhere = json!({ "task": "ещё страница", "thread": "nowhere" });
+    message(bench.gateway.post(start).signed(&bench.admin).json(&nowhere), StatusCode::NOT_FOUND).await;
+    assert_eq!(bench.get("/api/v1/works").await.as_array().unwrap().len(), before);
+}
+
 /// One work in folders at a time: the next waits in the queue and starts by itself; a plan's limit asks from the
 /// page, «подождать» waits and it goes on in the same session.
 #[tokio::test]

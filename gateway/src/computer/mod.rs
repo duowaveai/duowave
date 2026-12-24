@@ -39,6 +39,18 @@ pub mod voice;
 #[cfg(test)]
 mod tests;
 
+/// This program started as the worker of the agent's Linux machine (own_agent/machine_krun.rs): it becomes the machine,
+/// and the answer is its exit code. None is an ordinary start. Asked first thing in `main`, before any thread.
+#[cfg(feature = "agent-machine")]
+pub fn agent_machine_worker() -> Option<i32> {
+    let mut arguments = std::env::args_os().skip(1);
+    if arguments.next()? != own_agent::machine_krun::WORKER_FLAG {
+        return None;
+    }
+    let file = arguments.next()?;
+    Some(own_agent::worker::run(std::path::Path::new(&file)))
+}
+
 /// What the computer's floor says at the program's start, before the configuration is read (`duowave_pc::install`).
 pub fn install() {
     duowave_pc::install();
@@ -632,8 +644,7 @@ impl Building {
         skills.calls.attach_relay(placement::messages::StationMessages::new(station_gateway));
     }
 
-    /// The built-in agent (own_agent): on a Mac in the desktop app, Hermes in its own Linux machine, connected as one
-    /// of «Свой агент»'s connections. AGENT_BOX_FILE runs boxes built here (agent-box/build.sh), `:` between files.
+    /// The built-in agent (own_agent) in a Linux machine of its own, connected as one of «Свой агент»'s connections. AGENT_BOX_FILE runs boxes built here (agent-box/build.sh), `:` between files.
     /// Beside a gateway in Docker the same box runs as a container (AGENT_MACHINE=container).
     pub fn own_agent(
         &mut self,
@@ -665,6 +676,7 @@ impl Building {
             links.clone(),
         );
         agent.tell_to(base.events);
+        agent.log_to(base.db);
         self.own_agent = Some(agent);
     }
 

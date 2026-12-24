@@ -1,5 +1,5 @@
 // Tagalog (Filipino): a draft by scripts/i18n/draft-panel.mjs from en/share.ts (a person who checked it writes «// checked» here).
-// from an app's window); an app's rights in words.
+// from an app's window).
 
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/share';
@@ -53,19 +53,6 @@ const tl: PartialTranslation<typeof ru> = {
     allowAll: 'Payagan lahat',
     notNow: 'Hindi ngayon',
     leavesHouseShort: 'lumalabas ng bahay',
-    rightBrain: 'ang Model ng DuoWave: sumusulat ng mga text',
-    rightVoice: 'boses: magsalita at mag-voice lines sa sariling folder',
-    rightVoiceCloud: 'mga cloud voice (ElevenLabs): napupunta sa provider ang text ng mga line at gumagamit ng iyong plan',
-    rightNotify: 'mga mensahe sa may-ari',
-    rightSchedule: 'sariling iskedyul',
-    rightMemory: 'mga interes ng sambahayan mula sa Alaala, kapag sinabi mong “oo”',
-    rightPublish: 'pag-publish sa mga konektado sa DuoWave: Telegram, ang link na “manood at pumili”, mga page ng platforms',
-    rightHearing: 'pakikinig: kilalanin ang speech sa sariling mga file, mga salita kasama ang oras',
-    rightSmartHome: 'smart home',
-    rightContent: 'musika at mga kwento ng pamilya',
-    rightMic: 'mikropono ng Speaker: nakakarinig sa kwarto all the time',
-    rightActivator: 'ginigising ang Speaker sa sariling salita',
-    rightNet: (host: string) => `network: ${host}`,
 };
 
 export default tl;

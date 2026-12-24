@@ -31,7 +31,7 @@ import { TurboStep } from './onb/turbo';
 import { StatusStep } from './onb/status';
 import { actionable, usePermissions } from '../ui/permissions';
 import { ONBOARDING, TOP_VIA, VIA } from '../via';
-import { InstallPill } from '../magicplace/wizard';
+import { InstallPill } from '../magicplace/pill';
 import '../ui/onboarding-canvas.css';
 
 /**

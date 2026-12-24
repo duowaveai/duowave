@@ -16,7 +16,7 @@ import { sizeText } from '../../ui/needs';
 import { Sheet } from '../../ui/sheet';
 import { AgentConnectSheet, type OwnAgentRead, ownAgentLine } from '../agent-connect';
 import { boxName, boxSub, boxesOf, chosenBox, useSmartModel } from '../agent-boxes';
-import { connectedApart, ownAgentPercent } from '../own-agent-model';
+import { connectedApart, ownAgentInFirstSteps, ownAgentPercent } from '../own-agent-model';
 import { notePick } from './record';
 
 /** The machine advised here: Hermes on a strong computer, the light agent on the others, when it is out. */
@@ -37,7 +37,7 @@ export function agentDone(own: OwnAgentRead, links: AgentLinkView[] | null): boo
 export function AgentWindow({ machine, own, onLinked, onClose }: { machine: MachineView | null; own: OwnAgentRead; onLinked: () => void; onClose: () => void }) {
     const t = tr.onbHub.more;
     const { status, set } = own;
-    const boxes = status?.supported ? boxesOf(status).filter((box) => box.available) : [];
+    const boxes = ownAgentInFirstSteps(status) ? boxesOf(status).filter((box) => box.available) : [];
     const tier = machine?.kind === 'computer' ? machine.tier : null;
     const advised = advisedBox(boxes, tier);
     const smart = useSmartModel(advised === 'light');

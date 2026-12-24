@@ -67,13 +67,14 @@ export function useMcpTitles(rights: readonly string[]): void {
  * A right to call an MCP connection in words, or null for any other right. `out`: something leaves the home, drawn
  * amber like the cloud voice: a connection over the internet, or one the panel does not know yet.
  */
-export function mcpRightWords(right: string): { title: string; out: boolean } | null {
+export function mcpRightWords(right: string): { title: string; name: string; out: boolean } | null {
     const address = mcpAddressOf(right);
     if (!address) return null;
     const entry = known?.get(address.server);
     const title = entry?.title || address.server;
     return {
         title: address.tool ? tr.bus.mcpToolRight(address.tool, title) : tr.bus.mcpRight(title),
+        name: title,
         out: entry ? entry.cloud : true,
     };
 }

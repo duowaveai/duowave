@@ -77,7 +77,6 @@ const tr: PartialTranslation<typeof ru> = {
     agentTitle: 'Ajan nasıl kurulur',
     catalogChecked: 'Katalog kontrol ediliyor',
     settingsAbout: 'Katalogun Uygulamaları, karakterleri ve temaları nereden aldığı.',
-    turnOffRow: (title: string) => `“${title}” öğesini kapat`,
     removeRow: (title: string) => `“${title}” öğesini kaldır`,
 };
 

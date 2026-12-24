@@ -261,7 +261,8 @@ pub struct AbilityState {
     pub id: Ability,
     /// It can give it now; declared and not ready — not yet (its model still loading, no bot set up).
     pub ready: bool,
-    /// Per ability, what the helper knows for sure: hearing `{model?, languages?}`, voice `{voice?, languages?}`,
+    /// Per ability, what the helper knows for sure: hearing `{model?, languages?}`, voice `{voice?, languages?, home?}`
+    /// (`home`: it speaks at home, not at a cloud),
     /// model `{languages?}`; empty when nothing is known. Later: `room` for long tasks.
     pub details: Map<String, Value>,
 }

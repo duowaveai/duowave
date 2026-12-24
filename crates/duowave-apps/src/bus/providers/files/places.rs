@@ -7,7 +7,7 @@
 //! ├── Photos/ Documents/ Videos/ Downloads/ Pictures/   files/home/<folder>
 //! ├── Chat/                                              files/home/Chat — the general chat's attached files
 //! ├── Music/ Stories/                                    files/home/Music — links to CONTENT_DIR's music and tales
-//! ├── Projects/<id>/                                     files/project/<id>
+//! ├── Projects/<title>_<piece of the id>/                files/project/<that name> (talk::folder_names)
 //! └── Connected/<name>                                   files/home/Connected/<name> — a link to what a person attached
 //! ```
 //!

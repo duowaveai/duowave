@@ -9,7 +9,7 @@ const es: PartialTranslation<typeof ru> = {
     count: (n: number, total: number) => `${n} de ${total}`,
     wake: { station: 'la palabra del altavoz', computer: 'Deevi' },
     readyTitle: 'Todavía no todo está listo',
-    setupInstalling: (title: string, done: number, total: number) => `${title} todavía se está instalando: ${done} de ${total} listos.`,
+    setupGoing: (title: string, percent: number) => `${title} todavía se está instalando, va por el ${percent} %.`,
     setupWakeMeanwhile: (wake: string) => `Mientras tanto, di «${wake}».`,
     setupWordWaits: (word: string) => `La palabra «${word}» empieza a funcionar cuando eliges Pensamiento: solo se oye en el modo «Altavoz + tu IA».`,
     setupNoThinking: (name: string) => `El personaje «${name}» está elegido, pero por ahora responde el altavoz. Hablará cuando eliges Pensamiento.`,

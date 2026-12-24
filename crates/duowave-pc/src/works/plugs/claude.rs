@@ -284,6 +284,8 @@ impl ClaudeByHand {
                     dangerous: dangerous(&tool_input),
                     sheet: None,
                     own: false,
+                    wait_ms: Some(wait.as_millis() as u64),
+                    step: None,
                 };
                 let (answer, answered) = oneshot::channel();
                 locked(&self.asked).insert(id.clone(), (session.clone(), question.clone(), answer));

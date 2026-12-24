@@ -26,13 +26,18 @@ use axum::routing::get;
 use axum::Router;
 use serde::{Deserialize, Serialize};
 
+use crate::bus::address::Address;
 use crate::bus::providers::files::{find, places, text, Places};
-use crate::bus::{Bus, BusFolders};
+use crate::bus::{Bus, BusFolders, Trail};
 use crate::core::identity::permissions::use_of;
+use crate::core::identity::principal::household_principal;
 use crate::core::identity::{Principal, Role};
+use crate::mcp::agent_media::AGENT_FOLDER;
 use crate::platform::http::{ok, ApiError, ApiResult, Caller, Uses};
 use crate::skills::capabilities::CapabilityName;
-use crate::talk::attach::{AttachedFile, Content, Held, Kind, Output, Snapshot, Stamp, TalkFiles, MOST_BYTES};
+use crate::talk::attach::{
+    AttachedFile, Content, Goes, Held, Kind, Output, Place, Snapshot, Stamp, Taken, TalkFiles, MOST_BYTES,
+};
 use crate::talk::chat::{Chat, PROJECTS};
 use crate::talk::threads::{Thread, ThreadKind};
 use crate::utils::time::now_ms;
@@ -261,6 +266,19 @@ impl TalkFiles for HomeTalkFiles {
         held.into_iter().map(|(id, dir, meta)| self.place(&files, &folder, &id, given, &dir, meta)).collect()
     }
 
+    fn file_at(&self, address: &str) -> Option<PathBuf> {
+        let files = self.files().ok()?;
+        let parsed = crate::bus::address::Address::parse(address).ok()?;
+        let spot = files.places().spot(&parsed)?;
+        // Inside its folder after every link: an agent that may write there must not name a file of the computer by one.
+        crate::bus::providers::files::path::existing(&spot.root, &spot.rest).ok().filter(|real| real.is_file())
+    }
+
+    fn text_at(&self, file: &Path) -> Option<String> {
+        let name = file.file_name()?.to_string_lossy();
+        text::readable(&name).then(|| text::text_of(file).ok()).flatten()
+    }
+
     fn glance(&self, address: &str) -> Option<crate::talk::attach::Glance> {
         let path = self.file_at(address)?;
         let name = path.file_name()?.to_string_lossy().to_string();
@@ -276,7 +294,7 @@ impl TalkFiles for HomeTalkFiles {
         let Ok(entries) = std::fs::read_dir(&folder) else { return Vec::new() };
         let mut found: Vec<(String, String)> = entries
             .filter_map(Result::ok)
-            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+            .filter(|entry| entry.metadata().is_ok_and(|meta| meta.is_file() && meta.len() > 0))
             .map(|entry| entry.file_name().to_string_lossy().to_string())
             // A card's pictures are copied here too: they are the card's, not things the work made.
             .filter(|name| !name.starts_with('.') && kind_of(name) != Kind::Picture)
@@ -286,9 +304,30 @@ impl TalkFiles for HomeTalkFiles {
         found
     }
 
-    fn snapshot(&self, project: &str) -> Option<Snapshot> {
+    fn snapshot(&self, place: &Place) -> Option<Snapshot> {
         let files = self.files().ok()?;
-        snapshot_of(&project_folder(files.places(), project)?)
+        snapshot_of(&folder_of(files.places(), place)?)
+    }
+
+    fn take_to_project(&self, goes: &Goes) -> Result<Taken, String> {
+        let files = self.files().map_err(|error| error.message)?;
+        let taken = super::task_files::take(files.places(), goes)?;
+        // «Папки» and whoever listens hear of them, as of any files put there.
+        if let (false, Ok(folder)) =
+            (taken.steps.is_empty(), Address::parse(&format!("files/project/{}", goes.project)))
+        {
+            self.bus.tell(
+                Trail::principal(&household_principal(Role::Member, None)),
+                folder,
+                "file.added",
+                serde_json::json!({ "files": taken.steps.len() }),
+            );
+        }
+        Ok(taken)
+    }
+
+    fn put_back(&self, taken: &Taken) {
+        super::task_files::put_back(taken);
     }
 
     fn output_count(&self, project: &str) -> Option<usize> {
@@ -318,38 +357,52 @@ impl TalkFiles for HomeTalkFiles {
     }
 }
 
-/// What a project's work made (docs/plans/projects-board.md, decision 10): the files new or changed in the project's
+/// What a work made in a folder (docs/plans/projects-board.md, decision 10): the files new or changed in the project's
 /// folder from the work's start to its end, in its subfolders too — `output`, where a card's file lands, and wherever
 /// the agent wrote with its own shell (the hand check of 11.12, N34: «коробки.md» in the project's folder itself) —, by
 /// the folder as the work found it (`Output::before`) and as it is now. A work with no start to compare with — begun
 /// before a restart, or in a folder too big to see whole — keeps the earlier rule: the files of `output` written while
-/// it ran.
+/// it ran. A task's own folder in `Agent` has no `output`: there the files at its top. An empty file is no thing made: an
+/// agent leaves one where it meant to write (the hand check of 24.12).
 fn made_in_output(places: &Places, output: &Output) -> Vec<(String, String)> {
-    let Some(project) = project_folder(places, &output.project) else { return Vec::new() };
-    let prefix = format!("files/project/{}", output.project);
-    let now = output.before.as_ref().and_then(|_| snapshot_of(&project));
+    let Some(folder) = folder_of(places, &output.place) else { return Vec::new() };
+    let (prefix, top) = match &output.place {
+        Place::Project(name) => (format!("files/project/{name}"), Some(places::OUTPUT)),
+        Place::Task(name) => (format!("files/home/{AGENT_FOLDER}/{name}"), None),
+    };
+    let now = output.before.as_ref().and_then(|_| snapshot_of(&folder));
     let mut found: Vec<(String, String)> = match (&output.before, now) {
         (Some(before), Some(now)) => now
             .files
             .into_iter()
-            .filter(|(path, stamp)| before.files.get(path) != Some(stamp))
+            .filter(|(path, stamp)| stamp.size > 0 && before.files.get(path) != Some(stamp))
             .map(|(path, _)| {
                 let name = path.rsplit('/').next().unwrap_or(&path).to_string();
                 (format!("{prefix}/{path}"), name)
             })
             .collect(),
-        _ => written_while(&project.join(places::OUTPUT), output)
-            .into_iter()
-            .map(|name| (format!("{prefix}/{}/{name}", places::OUTPUT), name))
-            .collect(),
+        _ => {
+            let (folder, prefix) = match top {
+                Some(top) => (folder.join(top), format!("{prefix}/{top}")),
+                None => (folder, prefix),
+            };
+            written_while(&folder, output).into_iter().map(|name| (format!("{prefix}/{name}"), name)).collect()
+        }
     };
     found.sort();
     found
 }
 
-/// A project's folder by its name, `Projects/<name>`; none for a name that is not one folder.
-fn project_folder(places: &Places, project: &str) -> Option<PathBuf> {
-    places.output(project)?.parent().map(Path::to_path_buf)
+/// A folder a work writes to: a project's, `Projects/<name>`, or a task's own, `Agent/<name>`; none for a name that is
+/// not one folder.
+pub(super) fn folder_of(places: &Places, place: &Place) -> Option<PathBuf> {
+    match place {
+        Place::Project(name) => places.output(name)?.parent().map(Path::to_path_buf),
+        Place::Task(name) => {
+            let plain = !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\']);
+            plain.then(|| places.home.join(AGENT_FOLDER).join(name))
+        }
+    }
 }
 
 /// What a project's folder holds now (`TalkFiles::snapshot`): its files as the folder shows them, walked as «найди»
@@ -374,7 +427,8 @@ fn written_while(folder: &Path, output: &Output) -> Vec<String> {
         .filter_map(Result::ok)
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
         .filter(|entry| {
-            let changed = entry.metadata().ok().and_then(|meta| meta.modified().ok());
+            let written = entry.metadata().ok().filter(|meta| meta.len() > 0);
+            let changed = written.and_then(|meta| meta.modified().ok());
             let at =
                 changed.and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok()).map(|at| at.as_millis() as u64);
             at.is_some_and(|at| at + LEEWAY >= output.from && at <= output.to + LEEWAY)
@@ -389,16 +443,6 @@ const DOCUMENTS: &str = "Documents";
 /// The first lines a file's sheet shows, at most.
 const GLANCE_LINES: usize = 3;
 const GLANCE_LINE: usize = 80;
-
-impl HomeTalkFiles {
-    /// The file at a bus address, when one lies there.
-    fn file_at(&self, address: &str) -> Option<PathBuf> {
-        let files = self.files().ok()?;
-        let parsed = crate::bus::address::Address::parse(address).ok()?;
-        let path = files.places().spot(&parsed)?.path();
-        path.is_file().then_some(path)
-    }
-}
 
 /// A text file's first lines, for its sheet (§8 of docs/plans/landing-chat-tasks.md); none for other files.
 fn first_lines(path: &Path, name: &str) -> Vec<String> {
@@ -434,8 +478,8 @@ fn folder_shown(address: &str) -> String {
 fn chat_folder(places: &Places, thread: &Thread) -> PathBuf {
     match thread.kind {
         ThreadKind::Project => {
-            let name = thread.folder.clone().unwrap_or_else(|| super::chat::folder_name(&thread.title));
-            places.home.join(PROJECTS).join(name)
+            let named = || crate::talk::folder_names::of_project(&thread.title, &thread.id)[0].clone();
+            places.projects().join(thread.folder_name().unwrap_or_else(named))
         }
         _ => places.home.join(CHAT_FOLDER),
     }
@@ -447,7 +491,7 @@ fn valid_id(id: &str) -> bool {
 }
 
 /// A file's own name, safe for any disk: no folders in it, no control characters; «file» when nothing is left.
-fn file_name(name: &str) -> String {
+pub(super) fn file_name(name: &str) -> String {
     let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
     let cleaned: String = last
         .chars()
@@ -676,6 +720,21 @@ mod tests {
         assert!(talk.keep(&guest, address, false).is_err());
     }
 
+    /// A project's folder is kept as `Projects/<name>`, and `Projects` was put before it once more.
+    #[test]
+    fn a_file_given_in_a_projects_chat_lies_in_its_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let places = Places::new(&dir.path().join("data"), &dir.path().join("content"), false);
+        let db = crate::storage::Db::memory();
+        let project = |folder| crate::talk::threads::create_project(&db, "u-1", "Поездка", folder, 1).unwrap();
+        assert_eq!(
+            chat_folder(&places, &project(Some("Projects/poezdka_a1b2c3"))),
+            places.projects().join("poezdka_a1b2c3")
+        );
+        let nameless = chat_folder(&places, &project(None));
+        assert!(nameless.parent() == Some(places.projects().as_path()));
+    }
+
     /// The hand check of 11.12, N34, again: what a project's work made is a record, not a guess from the clock. The
     /// project's folder as the work found it is compared with the folder at its end: a new file in a subfolder and a
     /// file changed while it ran are the work's, `output`'s too; a file there before and left alone is not, though it
@@ -689,7 +748,12 @@ mod tests {
         let files = Arc::new(crate::bus::providers::files::Files::new(places.clone(), Arc::new(|_| 64)));
         bus.set_files(files);
         let talk = HomeTalkFiles::new(bus, Arc::new(|| false));
-        assert_eq!(talk.snapshot("Новый проект"), Some(Snapshot::default()), "a folder not made yet holds nothing");
+        let at = |project: &str| Place::Project(project.to_string());
+        assert_eq!(
+            talk.snapshot(&at("Новый проект")),
+            Some(Snapshot::default()),
+            "a folder not made yet holds nothing"
+        );
         let output = places.output("Проверка доски").unwrap();
         let project = output.parent().unwrap().to_path_buf();
         std::fs::create_dir_all(&output).unwrap();
@@ -700,7 +764,7 @@ mod tests {
         std::fs::File::options().write(true).open(&old).unwrap().set_modified(long_ago).unwrap();
         std::fs::write(project.join("план.md"), "# План").unwrap();
         std::fs::write(project.join("смета.csv"), "a;b").unwrap();
-        let before = talk.snapshot("Проверка доски").expect("the folder seen whole");
+        let before = talk.snapshot(&at("Проверка доски")).expect("the folder seen whole");
         assert_eq!(before.files.len(), 3, "{before:?}");
 
         let from = crate::utils::time::now_ms();
@@ -708,12 +772,12 @@ mod tests {
         std::fs::write(output.join("постер.png"), [0x89]).unwrap();
         std::fs::write(project.join("смета.csv"), "a;b;c").unwrap();
         std::fs::write(project.join(".DS_Store"), "").unwrap();
+        std::fs::write(project.join("игроки.json"), "").unwrap();
         std::fs::create_dir_all(project.join(".git")).unwrap();
         std::fs::write(project.join(".git/HEAD"), "ref: main").unwrap();
-        let ran =
-            Output {
-                project: "Проверка доски".into(), from, to: crate::utils::time::now_ms(), before: Some(before)
-            };
+        let ran = Output {
+            place: at("Проверка доски"), from, to: crate::utils::time::now_ms(), before: Some(before)
+        };
         let made = |path: &str| {
             let name = path.rsplit('/').next().unwrap().to_string();
             (format!("files/project/Проверка доски/{path}"), name)
@@ -728,6 +792,20 @@ mod tests {
 
         let restarted = Output { before: None, ..ran };
         assert_eq!(talk.made_in("dw-1a2b3c4d", Some(&restarted)), [made("output/постер.png")]);
+
+        // A task's own folder in `Agent`, not made yet when its run began: what it holds at the end.
+        let own = Place::Task("trip_w7".into());
+        let before = talk.snapshot(&own);
+        assert_eq!(before, Some(Snapshot::default()));
+        std::fs::create_dir_all(places.home.join("Agent/trip_w7/img")).unwrap();
+        std::fs::write(places.home.join("Agent/trip_w7/trip.html"), "<p>").unwrap();
+        std::fs::write(places.home.join("Agent/trip_w7/img/a.svg"), "<svg>").unwrap();
+        let ran = Output { place: own, from, to: crate::utils::time::now_ms(), before };
+        let found = |talk: &HomeTalkFiles, ran: &Output| -> Vec<String> {
+            talk.made_in("7", Some(ran)).into_iter().map(|(address, _)| address).collect()
+        };
+        assert_eq!(found(&talk, &ran), ["files/home/Agent/trip_w7/img/a.svg", "files/home/Agent/trip_w7/trip.html"]);
+        assert_eq!(found(&talk, &Output { before: None, ..ran }), ["files/home/Agent/trip_w7/trip.html"]);
     }
 
     #[test]

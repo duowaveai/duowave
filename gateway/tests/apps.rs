@@ -29,6 +29,8 @@ fn install_app(data: &Path, version: &str, hash: Option<&str>) {
         "health": { "path": "/health", "intervalS": 5 },
         "contributes": { "tools": [
             { "name": "echo_app", "description": "Повторяет вход", "handler": "echo" },
+            { "name": "echo_badge", "description": "Ставит число на свою строку", "handler": "badge" },
+            { "name": "echo_content", "description": "Свои тексты", "handler": "content" },
             { "name": "echo_crash", "description": "Падает", "handler": "crash" },
             { "name": "echo_count", "description": "Долго считает", "handler": "count" }
         ] }
@@ -73,6 +75,21 @@ async fn runs_an_app_under_the_supervisor_calls_it_and_starts_it_again_after_a_f
     assert!(view["storageUsed"].as_u64().unwrap() > 0, "{view}");
     assert!(view["memory"]["allocated"].as_u64().unwrap() > 0, "its memory is counted for real: {view}");
 
+    // The count on its row in the panel's menu: everyone's, one person's, a wrong one refused in words; by its token alone.
+    let counted = tool_content(&gateway, &admin, "echo_badge", json!({ "count": 5 })).await;
+    assert_eq!(counted["code"], json!(204), "{counted}");
+    let household =
+        duowave::core::identity::principal::household_principal(duowave::core::identity::Role::Member, None);
+    assert_eq!(gateway.app.plugins.badge_of("echo-app", &household), Some(5));
+    let nobody = tool_content(&gateway, &admin, "echo_badge", json!({ "count": 5, "person": "nobody" })).await;
+    assert_eq!(nobody["code"], json!(400), "{nobody}");
+    let wrong = tool_content(&gateway, &admin, "echo_badge", json!({ "count": "пять" })).await;
+    assert_eq!(wrong["code"], json!(400), "{wrong}");
+    assert!(wrong["answer"].to_string().contains("пять"), "{wrong}");
+    let stranger = gateway.request(reqwest::Method::PUT, "/api/v1/apps/host/badge").json(&json!({ "count": 1 }));
+    assert_eq!(stranger.send().await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(gateway.app.plugins.badge_of("echo-app", &household), Some(5));
+
     // Its own sound reaches the station through our /media: its /stream/…, nothing else of its server.
     let sound = gateway.get("/media/apps/echo-app/song.mp3").send().await.unwrap();
     assert_eq!(sound.status(), StatusCode::OK);
@@ -115,6 +132,69 @@ async fn runs_an_app_under_the_supervisor_calls_it_and_starts_it_again_after_a_f
     assert_eq!(code, StatusCode::OK);
     let gone = gateway.get("/media/apps/echo-app/song.mp3").send().await.unwrap();
     assert_eq!(gone.status(), StatusCode::NOT_FOUND, "an app that is off has no sound");
+    gateway.stop().await;
+}
+
+/// The texts of an app that update apart from it (src/plugins/content.rs): its program asks where they lie, its own
+/// page turns their updates off, and an app that names none hears so in words.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_reads_its_texts_where_the_catalog_laid_them() {
+    use duowave::plugins::registry;
+    const TEXTS: &str = "p-0123456789ab";
+    let gateway = Gateway::start(&[]).await;
+    let packages = gateway.dir.path().join("packages");
+    install_app(gateway.dir.path(), "1.0.0", None);
+    let setup = message(
+        gateway.post("/api/v1/auth/setup").json(&json!({"password": "apps-admin-password"})),
+        StatusCode::CREATED,
+    );
+    let admin = setup.await["token"].as_str().unwrap().to_string();
+    let (name, value) = bearer(&admin);
+    let on = gateway.post("/api/v1/packages/echo-app/enable").header(name.clone(), value.clone());
+    assert_eq!(send(on).await.0, StatusCode::OK);
+    let none = tool_content(&gateway, &admin, "echo_content", json!({})).await;
+    assert_eq!(none["code"], json!(404), "{none}");
+    assert!(none["answer"]["error"].as_str().is_some_and(|words| words.contains("нет текстов")), "{none}");
+
+    // Its next version names them, and the catalog has laid them.
+    let path = packages.join("echo-app/1.0.0/manifest.json");
+    let mut manifest: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    manifest["content"] = json!({ "id": TEXTS, "version": "^1" });
+    std::fs::write(&path, manifest.to_string()).unwrap();
+    let content = packages.join(TEXTS).join("1.2.0/content");
+    std::fs::create_dir_all(&content).unwrap();
+    std::fs::write(content.join("rules.md"), "# Rules").unwrap();
+    let texts = json!({ "schema": 1, "kind": "content", "id": TEXTS, "version": "1.2.0", "title": "Stories",
+        "api": "^2", "runs": ["pc", "station", "stationServer"] });
+    std::fs::write(content.with_file_name("manifest.json"), texts.to_string()).unwrap();
+    registry::set_installed(gateway.app.plugins.db(), TEXTS, registry::SOURCE_CATALOG, true, None).unwrap();
+    gateway.app.plugins.rescan();
+    let here = tool_content(&gateway, &admin, "echo_content", json!({})).await;
+    assert_eq!(here["code"], json!(200), "{here}");
+    let answer = &here["answer"];
+    assert_eq!((&answer["id"], &answer["auto"]), (&json!(TEXTS), &json!(true)), "{here}");
+    assert_eq!((&answer["version"], &answer["before"]), (&json!("1.2.0"), &Value::Null), "{here}");
+    let dir = Path::new(answer["dir"].as_str().unwrap());
+    assert_eq!(std::fs::read_to_string(dir.join("rules.md")).unwrap(), "# Rules");
+
+    // The switch of its own page, the same as the panel's; a stranger has neither.
+    let held = tool_content(&gateway, &admin, "echo_content", json!({ "auto": false })).await;
+    assert_eq!((&held["code"], &held["answer"]["auto"]), (&json!(200), &json!(false)), "{held}");
+    let wrong = tool_content(&gateway, &admin, "echo_content", json!({ "auto": "нет" })).await;
+    assert_eq!(wrong["code"], json!(400), "{wrong}");
+    let one = gateway.get("/api/v1/packages/echo-app").header(name.clone(), value.clone());
+    let view = message(one, StatusCode::OK).await;
+    assert_eq!(view["content"], json!({ "version": "1.2.0", "auto": false }), "{view}");
+    let press = gateway.request(reqwest::Method::PUT, "/api/v1/packages/echo-app/content");
+    let view = message(press.header(name, value).json(&json!({ "auto": true })), StatusCode::OK).await;
+    assert_eq!(view["content"], json!({ "version": "1.2.0", "auto": true }), "{view}");
+    for method in [reqwest::Method::GET, reqwest::Method::PUT] {
+        let stranger = gateway.request(method.clone(), "/api/v1/apps/host/content").json(&json!({ "auto": false }));
+        assert_eq!(stranger.send().await.unwrap().status(), StatusCode::UNAUTHORIZED, "{method}");
+    }
+    let nobody = gateway.request(reqwest::Method::PUT, "/api/v1/packages/echo-app/content");
+    let refused = nobody.json(&json!({ "auto": false })).send().await.unwrap().status();
+    assert!(refused == StatusCode::UNAUTHORIZED || refused == StatusCode::FORBIDDEN, "{refused}");
     gateway.stop().await;
 }
 
@@ -692,6 +772,137 @@ async fn an_apps_window_shares_a_file_into_videos_and_records_a_voice_into_its_f
     assert!(lines.iter().any(|line| line.contains("отправлено: episodes/01.mp4 → в «Видео»")), "{lines:?}");
     assert!(lines.iter().any(|line| line.contains("отправлено: текст → Telegram")), "{lines:?}");
     assert!(lines.iter().any(|line| line.contains("запись своим голосом")), "{lines:?}");
+    gateway.stop().await;
+}
+
+/// An app that keeps each person's own (`"personal": true`; docs/plugins/AUTHORING.md, «Своё у каждого»): the hub tells
+/// it who opened it, over whatever a window wrote; what its folder keeps for a person is given to that person alone;
+/// it learns whom the home still has. An app that does not say so is told none of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_personal_app_knows_who_opened_it_and_gives_each_person_only_their_own() {
+    let gateway = Gateway::start(&[]).await;
+    install_app(gateway.dir.path(), "1.0.0", None);
+    let manifest = gateway.dir.path().join("packages/echo-app/1.0.0/manifest.json");
+    let personal = |personal: bool| {
+        let mut value: Value = serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
+        value["personal"] = json!(personal);
+        value["contributes"]["panel"] =
+            json!({ "calls": ["echo", "people", "did", "refuse"], "cards": [{ "id": "who", "function": "echo" }] });
+        std::fs::write(&manifest, value.to_string()).unwrap();
+    };
+    personal(false);
+    let setup = message(
+        gateway.post("/api/v1/auth/setup").json(&json!({"password": "personal-admin-password"})),
+        StatusCode::CREATED,
+    );
+    let admin = setup.await["token"].as_str().unwrap().to_string();
+    let mut signed = Vec::new();
+    for (who, password) in [("Аня", "anya-password"), ("Борис", "boris-password")] {
+        let (name, value) = bearer(&admin);
+        let added = json!({ "name": who, "password": password, "role": "member" });
+        message(gateway.post("/api/v1/users").header(name, value).json(&added), StatusCode::CREATED).await;
+        let login = gateway.post("/api/v1/auth/login").json(&json!({ "name": who, "password": password }));
+        let token = message(login, StatusCode::OK).await["token"].as_str().unwrap().to_string();
+        let (name, value) = bearer(&token);
+        let me = message(gateway.get("/api/v1/auth/me").header(name, value), StatusCode::OK).await;
+        signed.push((token, me["id"].as_str().unwrap().to_string()));
+    }
+    let [(anna, anna_id), (boris, boris_id)] = &signed[..] else { unreachable!() };
+    let post = |path: &str, token: &str| {
+        let (name, value) = bearer(token);
+        gateway.post(&format!("/api/v1/packages/echo-app/{path}")).header(name, value)
+    };
+    let get = |path: &str, token: &str| {
+        let (name, value) = bearer(token);
+        gateway.get(&format!("/api/v1/packages/echo-app/{path}")).header(name, value)
+    };
+    let call = |function: &str, token: &str, input: Value| {
+        let request = post(&format!("call/{function}"), token).json(&input);
+        async move { message(request, StatusCode::OK).await["result"].clone() }
+    };
+
+    // An ordinary app: nothing about who looks at it, nobody of the home.
+    assert_eq!(send(post("enable", &admin)).await.0, StatusCode::OK);
+    assert_eq!(call("echo", anna, json!({ "word": "привет" })).await["echo"], json!({ "word": "привет" }));
+    assert_eq!(call("people", anna, json!({})).await["code"], json!(403));
+    assert_eq!(call("did", anna, json!({ "id": anna_id })).await["code"], json!(403));
+
+    // A personal one: who opened it, and a window that says it is somebody else is not believed.
+    personal(true);
+    assert_eq!(send(post("reload", &admin)).await.0, StatusCode::OK);
+    let forged = json!({ "word": "привет", "request": { "person": { "kind": "person", "id": anna_id } } });
+    let opened = call("echo", boris, forged).await;
+    assert_eq!(opened["echo"]["word"], json!("привет"), "{opened}");
+    assert_eq!(opened["echo"]["request"]["person"], json!({ "kind": "person", "id": boris_id }), "{opened}");
+    let people = call("people", anna, json!({})).await;
+    assert_eq!(people["code"], json!(200), "{people}");
+    let ids: Vec<&str> = people["answer"]["people"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    assert_eq!(ids.len(), 3, "the admin, Аня and Борис, their ids alone: {people}");
+    assert!(ids.contains(&anna_id.as_str()) && ids.contains(&boris_id.as_str()), "{people}");
+
+    // Its no stands in its window in its own words, not as an app that did not answer.
+    let (code, refused) = send(post("call/refuse", boris).json(&json!({}))).await;
+    assert_eq!((code, &refused["message"]), (StatusCode::BAD_REQUEST, &json!("Аккаунт уже занят.")), "{refused}");
+    // Nor is it a failure of the app, which its card would show to the whole home.
+    assert!(gateway.app.plugins.view_one("echo-app").await.unwrap().last_error.is_none());
+
+    // What it did for Аня is in the home's event log, by the hub's word of who she is.
+    assert_eq!(call("did", anna, json!({})).await["code"], json!(204));
+    let db = &gateway.app.db;
+    duowave::course::flush(db);
+    let sent = duowave::course::Filter {
+        kinds: vec![duowave::course::kinds::APP_SENT.into()],
+        limit: 10,
+        ..Default::default()
+    };
+    let events = duowave::course::read(db, &sent).unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].event.who, format!("person-{anna_id}"));
+    assert_eq!(events[0].event.data, Some(json!({ "app": "echo-app", "by": "hand", "length": 5 })));
+
+    // What it keeps for Аня: her picture, by its name; nobody else's, the admin's neither.
+    let folder = gateway.dir.path().join("plugin-files/echo-app");
+    std::fs::create_dir_all(folder.join("people").join(anna_id)).unwrap();
+    let photo: &[u8] = b"\x89PNG\r\n\x1a\nher photo";
+    std::fs::write(folder.join("people").join(anna_id).join("photo.png"), photo).unwrap();
+    std::fs::write(folder.join("common.png"), b"\x89PNG\r\n\x1a\nthe app's").unwrap();
+    assert_eq!(get("files/photo.png", anna).send().await.unwrap().bytes().await.unwrap().as_ref(), photo);
+    for (path, token) in [
+        ("files/photo.png", boris),
+        ("files/photo.png", &admin),
+        ("files/common.png", boris),
+        (&*format!("files/..%2F{anna_id}%2Fphoto.png"), boris),
+        (&*format!("files/people%2F{anna_id}%2Fphoto.png"), &admin),
+    ] {
+        assert_eq!(get(path, token).send().await.unwrap().status(), StatusCode::NOT_FOUND, "{path}");
+    }
+
+    // A voice said into its window is the speaker's own, and only they send their files out.
+    let wav = duowave::speech::audio::pcm::encode_wav(&vec![0i16; 8_000], 16_000);
+    let recorded = message(post("recordings", anna).body(wav), StatusCode::CREATED).await;
+    let recorded = recorded["file"].as_str().unwrap().to_string();
+    assert!(recorded.starts_with(&format!("people/{anna_id}/recordings/")), "{recorded}");
+    assert!(folder.join(&recorded).is_file());
+    let share = |token: &str| post("share", token).json(&json!({ "file": recorded, "where": "download" }));
+    assert_eq!(send(share(boris)).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(send(share(&admin)).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(send(share(anna)).await.0, StatusCode::OK);
+
+    // Борис left the home: the app learns it, and may let go of what it kept for them.
+    let (name, value) = bearer(&admin);
+    let left = send(gateway.delete(&format!("/api/v1/users/{boris_id}")).header(name, value)).await;
+    assert!(left.0.is_success(), "{left:?}");
+    let people = call("people", anna, json!({})).await["answer"]["people"].to_string();
+    assert!(!people.contains(boris_id.as_str()) && people.contains(anna_id.as_str()), "{people}");
+
+    // The hub moved to another device: whom this one has written down is not the home any more, and it says it cannot
+    // tell. An app that took an empty list for an answer would sign everybody out.
+    let moved: duowave::home::hub_install::Moved = serde_json::from_value(json!({
+        "home": "home-1", "epoch": 2, "to": "gateway-new", "to_name": "Новый хаб", "at": "2026-12-23T10:00:00Z",
+    }))
+    .unwrap();
+    gateway.app.settings.set(&duowave::home::hub_install::HUB_MOVED, &moved, None).unwrap();
+    assert_eq!(call("people", anna, json!({})).await, json!({ "code": 200, "answer": { "people": null } }));
     gateway.stop().await;
 }
 

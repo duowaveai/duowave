@@ -16,6 +16,9 @@ const en: Translation<typeof ru> = {
     minutesAgo: (n: number) => `${n} min ago`,
     yesterdayAt: (time: string) => `yesterday ${time}`,
     fromYesterday: (time: string) => `${time} yesterday`,
+    todayAt: (time: string) => `today at ${time}`,
+    tomorrowAt: (time: string) => `tomorrow at ${time}`,
+    dayAt: (day: string, time: string) => `${day} at ${time}`,
 
     // via.ts
     saveLabel: 'Save',

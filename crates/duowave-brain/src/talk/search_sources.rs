@@ -13,6 +13,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 
 use super::layer::TalkLayer;
+use super::results::{self, Results};
 use super::works::Work;
 use crate::core::identity::permissions::use_of;
 use crate::dialog::connectors::{
@@ -27,6 +28,8 @@ use crate::storage::Db;
 pub const WORKS: &str = "works";
 /// The chat's kind in the search.
 pub const CHAT: &str = "chat";
+/// The results' kind in the search (docs/plans/task-threads.md, section 5).
+pub const RESULTS: &str = "results";
 /// Lines before and after a found one that `open` gives with it.
 const AROUND: i64 = 3;
 
@@ -76,7 +79,7 @@ pub fn index_work(conn: &Connection, work: &Work) {
     }
 }
 
-/// The works' rows whose works are gone (ended more than a month ago): out with them.
+/// The works' rows whose works are gone (deleted, or a station's that ended over a month ago): out with them.
 pub fn prune_works(conn: &Connection) {
     if let Err(error) = index::keep_only(conn, WORKS, "SELECT id FROM works") {
         tracing::warn!(target: "search", "the search keeps works that are gone: {error}");
@@ -152,14 +155,15 @@ impl SearchSource for WorksSource {
 
     fn rows(&self, from: usize, count: usize) -> Vec<Row> {
         let Some(layer) = self.layer.upgrade() else { return Vec::new() };
-        layer.works.all(None, None).iter().skip(from).take(count).map(work_row).collect()
+        layer.works.page(from, count).iter().map(work_row).collect()
     }
 }
 
 // ───────── The chat ─────────
 
-const LINE: &str = "SELECT m.id, m.at, m.text, t.owner, t.kind, t.title, m.thread_id, m.who, m.card
-                    FROM talk_messages m JOIN talk_threads t ON t.id = m.thread_id";
+const LINE: &str = "SELECT m.id, m.at, m.text, t.owner, t.kind, t.title, m.thread_id, m.who, m.card,
+                        CASE m.side WHEN 1 THEN m.task END, w.title
+                    FROM talk_messages m JOIN talk_threads t ON t.id = m.thread_id LEFT JOIN works w ON w.id = m.task";
 /// The lines the search keeps: those with words, and those with files (their names are found:
 /// docs/plans/chat-attach.md, 3.3).
 const FOUND_LINES: &str = "m.text != '' OR m.card LIKE '%\"kind\":\"files\"%'";
@@ -175,6 +179,9 @@ struct Line {
     who: String,
     /// The names of its files: «найди договор, что я присылал» finds the line with `Договор.docx`.
     files: Vec<String>,
+    /// The task it was said inside of, and its title: the chat's column does not show it, and the lines around it are
+    /// the task's (docs/plans/task-threads.md, section 2).
+    inside: Option<(String, String)>,
 }
 
 fn line_of(row: &rusqlite::Row) -> rusqlite::Result<Line> {
@@ -193,6 +200,10 @@ fn line_of(row: &rusqlite::Row) -> rusqlite::Result<Line> {
             .and_then(|card| serde_json::from_str::<serde_json::Value>(&card).ok())
             .map(|card| super::attach::names_of(&card))
             .unwrap_or_default(),
+        inside: row
+            .get::<_, Option<String>>(9)?
+            .map(|task| Ok::<_, rusqlite::Error>((task, row.get::<_, Option<String>>(10)?.unwrap_or_default())))
+            .transpose()?,
     })
 }
 
@@ -266,23 +277,25 @@ impl ChatSource {
         Arc::new(ChatSource { db })
     }
 
-    /// A line and the lines around it in its thread, in time order, and where the line stands among them.
+    /// A line and the lines around it where it was said, its task or its chat, in time order, and where the line stands
+    /// among them.
     fn around(&self, id: i64) -> rusqlite::Result<Option<(usize, Vec<Line>)>> {
         self.db.with(|c| {
             let Some(line) = c.query_row(&format!("{LINE} WHERE m.id = ?1"), [id], line_of).optional()? else {
                 return Ok(None);
             };
+            let (place, whose) = match &line.inside {
+                Some((task, _)) => ("m.task = ?1", task),
+                None => ("m.thread_id = ?1 AND m.side = 0", &line.thread),
+            };
             let lines = |sql: &str| -> rusqlite::Result<Vec<Line>> {
-                let mut statement = c.prepare(&format!("{LINE} {sql}"))?;
-                let rows = statement.query_map(params![line.thread, line.at as i64, line.id, AROUND], line_of)?;
+                let mut statement = c.prepare(&format!("{LINE} WHERE {place} AND {sql} LIMIT ?4"))?;
+                let rows = statement.query_map(params![whose, line.at as i64, line.id, AROUND], line_of)?;
                 rows.collect()
             };
-            let mut all = lines(
-                "WHERE m.thread_id = ?1 AND (m.at < ?2 OR (m.at = ?2 AND m.id < ?3)) ORDER BY m.at DESC, m.id DESC LIMIT ?4",
-            )?;
+            let mut all = lines("(m.at < ?2 OR (m.at = ?2 AND m.id < ?3)) ORDER BY m.at DESC, m.id DESC")?;
             all.reverse();
-            let after =
-                lines("WHERE m.thread_id = ?1 AND (m.at > ?2 OR (m.at = ?2 AND m.id > ?3)) ORDER BY m.at, m.id LIMIT ?4")?;
+            let after = lines("(m.at > ?2 OR (m.at = ?2 AND m.id > ?3)) ORDER BY m.at, m.id")?;
             let at = all.len();
             all.push(line);
             all.extend(after);
@@ -313,6 +326,9 @@ impl SearchSource for ChatSource {
             None => "The person's own chat.".to_string(),
         };
         let mut text = vec![place];
+        if let Some((task, title)) = &line.inside {
+            text.push(format!("Said inside the task [{task}] «{title}»."));
+        }
         for (index, each) in all.iter().enumerate() {
             let words = words_of(each);
             if words.is_empty() {
@@ -343,6 +359,57 @@ impl SearchSource for ChatSource {
                 Vec::new()
             }
         }
+    }
+}
+
+// ───────── The results ─────────
+
+/// The results as the search sees them (talk/results.rs): what tasks made and what a person kept of a chat.
+pub struct ResultsSource {
+    results: Arc<Results>,
+}
+
+impl ResultsSource {
+    pub fn new(results: Arc<Results>) -> Arc<ResultsSource> {
+        Arc::new(ResultsSource { results })
+    }
+}
+
+impl SearchSource for ResultsSource {
+    fn kind(&self) -> &'static str {
+        RESULTS
+    }
+
+    fn about(&self) -> &'static str {
+        "the files, pages, cards and answers the tasks made or a person kept"
+    }
+
+    fn open(&self, id: &str, who: &Seeker) -> Option<Found> {
+        let kept = self.results.get(id).filter(|kept| kept.removed_at.is_none() && who.sees(&kept.owner))?;
+        let versions = self.results.versions(&kept.id);
+        let mut lines = vec![format!("A {}, version {}.", kept.kind, kept.version)];
+        if results::is_file(&kept.kind) {
+            lines.push(format!("Its file: {}.", kept.of.id));
+        }
+        lines.extend(kept.task.as_ref().map(|task| format!("Made in the task of the work {task}.")));
+        for version in versions.iter().rev() {
+            if let Some(words) = &version.words {
+                lines.push(format!("Version {}, {}, asked for: {words}", version.version, when(version.at)));
+            }
+        }
+        let text = versions.first().and_then(|newest| self.results.text_of(&kept, newest));
+        lines.extend(text.map(|text| format!("What it says:\n{text}")));
+        Some(Found {
+            kind: RESULTS.into(),
+            title: kept.title,
+            at: kept.updated_at,
+            state: None,
+            text: lines.join("\n"),
+        })
+    }
+
+    fn rows(&self, from: usize, count: usize) -> Vec<Row> {
+        self.results.all(from, count).iter().map(|kept| self.results.found_by(kept)).collect()
     }
 }
 
@@ -624,15 +691,62 @@ mod tests {
     }
 
     #[test]
-    fn a_work_dropped_after_a_month_leaves_the_search() {
+    fn a_work_stays_and_is_found_for_good_and_a_station_drops_it_after_a_month() {
         let (db, layer, search) = home();
         let work = agent_work(&layer);
         layer.works.update(&work.id, |work| work.ended_at = Some(1));
-        // The next start drops the works ended more than a month ago, and their rows.
+        // The next start holds only the last month's works, and reads an older one when it is asked for: its words
+        // stay, the long answer goes.
         let layer = TalkLayer::new(Some(db.clone()), EventBus::new());
+        search.add(WorksSource::new(&layer));
+        assert!(layer.works.all(None, None).is_empty());
+        let result = layer.works.get(&work.id).unwrap().result.unwrap();
+        assert_eq!((result.line.as_str(), result.data), ("Готово: нашёл три платы.", None));
+        let found = search.find(&words(&["лазада"]), &Seeker::Household);
+        assert_eq!(found.hits.len(), 1);
+        assert!(search.open(&found.hits[0].reference, &Seeker::Household).unwrap().text.contains("нашёл три платы"));
+        assert_eq!(WorksSource::new(&layer).rows(0, 10).len(), 1, "the search written again knows it too");
+        // A station has little room.
+        let layer = TalkLayer::keeping(Some(db.clone()), EventBus::new(), crate::talk::works::Kept::Month);
         search.add(WorksSource::new(&layer));
         assert!(layer.works.get(&work.id).is_none());
         assert!(search.find(&words(&["лазада"]), &Seeker::Household).hits.is_empty());
+    }
+
+    /// docs/plans/task-threads.md, section 2: words said inside a task are found, and opened with the task's own lines
+    /// around them; a line of the chat has only the chat's around it.
+    #[test]
+    fn a_line_said_inside_a_task_opens_among_the_tasks_lines() {
+        let (db, layer, search) = home();
+        let work = agent_work(&layer);
+        let now = now_ms();
+        let anna = threads::main_of(&db, "p-anna", now).unwrap();
+        let said = |at: u64, text: &str, side: bool, task: bool| {
+            let new = NewMessage {
+                thread: anna.id.clone(),
+                at,
+                who: Some(Who::Person),
+                text: text.into(),
+                task: task.then(|| work.task.clone()),
+                side,
+                ..NewMessage::default()
+            };
+            threads::append(&db, new).unwrap().unwrap()
+        };
+        said(now - 9000, "Найди платы на Лазаде", false, true);
+        said(now - 8000, "Только с доставкой до пятницы", true, true);
+        said(now - 7000, "Какая сегодня погода?", false, false);
+        let who = Seeker::Person("p-anna".into());
+        let opened = |word: &str| {
+            let query = Query { kinds: vec![CHAT.into()], ..words(&[word]) };
+            let found = search.find(&query, &who);
+            search.open(&found.hits[0].reference, &who).unwrap().text
+        };
+        let inside = opened("пятницы");
+        assert!(inside.contains("Said inside the task") && inside.contains("Найди платы"), "{inside}");
+        assert!(!inside.contains("погода"), "{inside}");
+        let chat = opened("погода");
+        assert!(chat.contains("Найди платы") && !chat.contains("пятницы"), "{chat}");
     }
 
     fn line(db: &Db, thread: &str, at: u64, who: Who, text: &str, episode: Option<&str>) -> i64 {

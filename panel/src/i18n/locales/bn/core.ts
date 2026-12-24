@@ -16,6 +16,9 @@ const bn: PartialTranslation<typeof ru> = {
     minutesAgo: (n: number) => `${n} মিনিট আগে`,
     yesterdayAt: (time: string) => `গতকাল ${time}`,
     fromYesterday: (time: string) => `গতকাল ${time}`,
+    todayAt: (time: string) => `আজ ${time}-এ`,
+    tomorrowAt: (time: string) => `আগামীকাল ${time}-এ`,
+    dayAt: (day: string, time: string) => `${day} ${time}-এ`,
 
     // via.ts
     saveLabel: 'সংরক্ষণ করুন',

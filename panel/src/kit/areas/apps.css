@@ -66,76 +66,12 @@ html[data-backdrop='on'] .k-apps-desk-scroll { background-color: transparent; ba
 
 /* ─── Windows: words of the code, rows with buttons, a press's result ─── */
 .k-apps-stack { display: flex; flex-direction: column; gap: 12px; }
-.k-apps-code {
-    display: inline-flex;
-    align-items: center;
-    max-width: 100%;
-    box-sizing: border-box;
-    padding: 2px 8px;
-    border-radius: 6px;
-    background: var(--k-chip);
-    color: var(--k-text);
-    font-family: var(--k-font-mono);
-    font-size: 12px;
-    line-height: 18px;
-    overflow-wrap: anywhere;
-}
-.k-apps-codes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .k-apps-said { display: block; margin-top: 2px; }
 .k-apps-said.is-warn { color: var(--k-warn); }
 .k-apps-thumb { width: 100%; height: 100%; object-fit: cover; display: block; }
-.k-apps-sample {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    height: 44px;
-    box-sizing: border-box;
-    padding: 0 14px 0 4px;
-    border-radius: var(--k-r-pill);
-    background: var(--k-chip);
-    font-size: 14px;
-    line-height: 20px;
-    color: var(--k-text);
-}
-.k-apps-play {
-    width: 36px;
-    height: 36px;
-    flex: none;
-    padding: 0;
-    border: 0;
-    border-radius: var(--k-r-pill);
-    background: var(--k-surface);
-    box-shadow: var(--k-ring);
-    color: var(--k-text);
-    font-family: inherit;
-    font-size: 12px;
-    cursor: pointer;
-}
-.k-apps-play[aria-pressed='true'] { background: var(--k-ink); color: var(--k-on-ink); box-shadow: none; }
-.k-apps-play:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
 .k-apps-url { display: block; font-family: var(--k-font-mono); font-size: 12px; overflow-wrap: anywhere; }
 .k-apps-inline-form { display: flex; align-items: center; gap: 8px; }
 .k-apps-inline-form > .k-input { flex: 1 1 auto; }
-.k-apps-command {
-    display: block;
-    padding: 8px 12px;
-    border-radius: var(--k-r-inner);
-    background: var(--k-card);
-    color: var(--k-text);
-    font-family: var(--k-font-mono);
-    font-size: 12px;
-    line-height: 1.5;
-    overflow-wrap: anywhere;
-}
-
-/* The steps of the install window (magicplace/wizard.tsx) and its last line «Скажите: …». */
-.k-apps-rights { margin: 0; padding: 0 0 0 22px; font-size: 14px; line-height: 20px; color: var(--k-text); }
-.k-apps-rights li + li { margin-top: 4px; }
-.k-apps-step { width: 18px; height: 18px; flex: none; box-sizing: border-box; border-radius: var(--k-r-pill); box-shadow: inset 0 0 0 1.5px var(--k-line); display: inline-flex; align-items: center; justify-content: center; }
-.k-apps-step.is-done { background: var(--k-ink); color: var(--k-on-ink); box-shadow: none; }
-.k-apps-step.is-fail { box-shadow: inset 0 0 0 5px var(--k-danger); }
-.k-apps-step.is-skip, .k-apps-step.is-later { box-shadow: inset 0 0 0 1.5px var(--k-sub); opacity: 0.5; }
-.k-apps-say { margin: 4px 0 0; font-family: var(--k-font-head); font-weight: 300; font-size: 24px; line-height: 30px; letter-spacing: -0.01em; color: var(--k-text); }
 
 /* ─── «Каталог» (board `PcCatalog`) ────────────────────────────── */
 .k-apps-catalog-top { display: flex; align-items: center; gap: 8px; }
@@ -213,7 +149,7 @@ html[data-backdrop='on'] .k-apps-desk-scroll { background-color: transparent; ba
 .k-apps-part { margin: 0 4px; font-size: 16px; line-height: 24px; font-weight: 500; color: var(--k-text); }
 .k-apps-cells { display: flex; flex-wrap: wrap; border-radius: var(--k-r-card); background: var(--k-surface); box-shadow: var(--k-ring); }
 .k-apps-cell { flex: 1 1 280px; min-width: 0; display: flex; align-items: center; gap: 12px; box-sizing: border-box; padding: 12px 14px; }
-.k-apps-cell.is-dim .k-apps-cell-open { opacity: 0.55; }
+.k-apps-cell.is-dim .k-apps-cell-open, .k-apps-pick.is-dim .k-apps-pick-open { opacity: 0.55; }
 .k-apps-cell-open {
     flex: 1 1 0;
     min-width: 0;
@@ -231,25 +167,21 @@ html[data-backdrop='on'] .k-apps-desk-scroll { background-color: transparent; ba
 }
 .k-apps-cell-open:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 4px; }
 .k-apps-cell-open:hover .k-row-t { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--k-line); }
+/* A card with no page of its own (one for a newer DuoWave) has nothing to press. */
+div.k-apps-cell-open { cursor: default; }
+div.k-apps-cell-open:hover .k-row-t { text-decoration: none; }
 .k-apps-cell-end { flex: none; display: inline-flex; align-items: center; }
+.k-apps-cell-end:empty { display: none; }
+/* What does not go in here stands after a shelf's cards, as a part of its own (`NotHere`). */
+.k-section > .k-apps-nothere { margin-top: 14px; }
 .k-apps-done { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: 13px; line-height: 18px; color: var(--k-sub); white-space: nowrap; }
 .k-apps-done > svg { stroke-width: 2; }
 .k-apps-clamp { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .k-apps-line { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* A set's skill on its page: one line, on a press the whole of it in the line's place. */
-.k-apps-skill > summary { list-style: none; cursor: pointer; }
-.k-apps-skill > summary::-webkit-details-marker { display: none; }
-.k-apps-skill > summary:focus-visible { outline: 2px solid var(--k-ink); outline-offset: -2px; }
-.k-apps-skill > summary > svg { flex: none; color: var(--k-sub); transition: transform 0.15s ease; }
-.k-apps-skill[open] > summary > svg { transform: rotate(180deg); }
-.k-apps-skill[open] .k-apps-line { display: none; }
-.k-apps-skill-about { margin: 0; padding: 0 16px 14px; }
-@media (prefers-reduced-motion: reduce) { .k-apps-skill > summary > svg { transition: none; } }
 
 /* ─── The catalog's shelves (magicplace/shelves.tsx; docs/plans/connections.md, §6) ─── */
 /* A shelf's heading with «Все N» at its end; a row that opens nothing (a card the person may not add); a filter row. */
 .k-apps-part-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; }
-.k-apps-cell-main { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 12px; }
 .k-apps-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .k-apps-filter-label { margin-right: 4px; font-size: 13px; line-height: 18px; color: var(--k-sub); }
 /* A set's card: the marks of the services it works with, in one row. */
@@ -343,6 +275,16 @@ html[data-backdrop='on'] .k-apps-desk-scroll { background-color: transparent; ba
 }
 @media (max-width: 1100px) and (min-width: 761px) {
     .k-apps-fit { grid-template-columns: minmax(0, 1fr); }
+}
+/* On a phone what an app waits for stands under its name: beside it the name had no room left. */
+@media (max-width: 560px) {
+    .k-row:has(> .k-row-value):has(> .k-row-end > .k-apps-chev) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-content: center; row-gap: 2px; }
+    .k-row:has(> .k-row-end > .k-apps-chev) > :is(.k-apps-tile, .k-row-end) { grid-row: 1 / span 2; }
+    .k-row:has(> .k-row-end > .k-apps-chev) > .k-row-value { grid-area: 2 / 2; white-space: normal; }
+    /* «Обновить DuoWave» stands under a pale card's words, for the same reason. */
+    .k-apps-cell.is-dim { flex-wrap: wrap; row-gap: 8px; }
+    .k-apps-cell.is-dim > .k-apps-cell-open { flex-basis: 100%; }
+    .k-apps-cell.is-dim > .k-apps-cell-end { margin-left: 46px; }
 }
 
 /* What is done by the clock (screens/plugins.tsx, TimedRow): the next time as a calendar leaf, the row, its buttons. */

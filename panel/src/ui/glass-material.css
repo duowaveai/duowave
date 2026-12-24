@@ -195,6 +195,8 @@ html[data-material='glass'] .k-chip-btn[aria-pressed='true'] {
     box-shadow: var(--seg-shadow);
 }
 html[data-material='glass'] .k-dock-cell { border-radius: 24px; }
+/* A number in ink would melt into the capsule: on it the two colours change places. */
+html[data-material='glass'] .k-dock-cell[aria-current='page'] .k-badge { background: var(--seg-on-fg); color: var(--seg-on-bg); }
 /* The capsule inside a segmented track follows the track's corner: its radius is the track's less the gap. */
 html[data-material='glass'] .k-seg { --k-r-seg: calc(var(--k-r-inner) - 3px); }
 html[data-material='glass'] .k-seg.is-sm { --k-r-seg: calc(var(--k-r-inner) - 4px); }

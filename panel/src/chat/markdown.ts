@@ -2,7 +2,7 @@
 // write their answers in Markdown, and the chat showed its marks as they are: «**Суббота, 19 декабря**», «1. …».
 //
 // A narrow reader of our own, not a package: the panel had none, and the chat needs only the common part — bold,
-// italic, struck, headings, lists, links, code, quotes, paragraphs and line breaks. It gives a tree, never HTML: the
+// italic, struck, headings, lists, tables, links, code, quotes, paragraphs and line breaks. It gives a tree, never HTML: the
 // view (markdown-view.tsx) draws it as Preact elements, so every word reaches the page as text and a tag in an
 // answer is shown, not run. A link is kept only for http, https and mailto addresses; anything else is its words.
 //
@@ -24,7 +24,11 @@ export type Block =
     | { t: 'list'; ordered: boolean; start: number; items: Block[][] }
     | { t: 'quote'; blocks: Block[] }
     | { t: 'code'; lang: string; text: string }
+    // `sides`: where each column's words stand, as its rule says; every row has as many cells as the head.
+    | { t: 'table'; sides: Side[]; head: Inline[][]; rows: Inline[][][] }
     | { t: 'hr' };
+
+export type Side = 'left' | 'center' | 'right';
 
 /** The address a link may open, or null: only the web and mail, written whole. */
 export function safeHref(raw: string): string | null {
@@ -48,6 +52,9 @@ const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
 const QUOTE = /^ {0,3}>\s?/;
 // At most three digits: «2026. год» is not a list.
 const ITEM = /^( *)([-*+]|\d{1,3}[.)])(\s+|$)(.*)$/;
+
+// The rule under a table's head: «|---|:---:|».
+const TABLE_RULE = /^ {0,3}\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
 
 const blank = (line: string) => line.trim() === '';
 const indentOf = (line: string) => line.length - line.trimStart().length;
@@ -110,8 +117,12 @@ function blocksOf(lines: string[], live: boolean): Block[] {
             i = listAt(lines, i, live, out);
             continue;
         }
+        if (heads(lines, i, live)) {
+            i = tableAt(lines, i, live, out);
+            continue;
+        }
         const body: string[] = [];
-        while (i < lines.length && !blank(lines[i]) && (body.length === 0 || !starts(lines[i]))) body.push(lines[i++].trim());
+        while (i < lines.length && !blank(lines[i]) && (body.length === 0 || !(starts(lines[i]) || heads(lines, i, live)))) body.push(lines[i++].trim());
         out.push({ t: 'p', inline: parseInline(body.join('\n'), live) });
     }
     return out;
@@ -158,6 +169,41 @@ function listAt(lines: string[], at: number, live: boolean, out: Block[]): numbe
         else break;
     }
     out.push({ t: 'list', ordered, start: ordered ? parseInt(first[2], 10) : 1, items });
+    return i;
+}
+
+/** The cells of a table's line, without the bars at its ends; «\\|» is a bar of the words. */
+function cellsOf(line: string): string[] {
+    const cells = [''];
+    const row = line.trim();
+    for (let i = 0; i < row.length; i++) {
+        if (row[i] === '|') cells.push('');
+        else if (row[i] === '\\' && row[i + 1] === '|') cells[cells.length - 1] += row[++i];
+        else cells[cells.length - 1] += row[i];
+    }
+    if (row.startsWith('|')) cells.shift();
+    if (cells.length > 1 && blank(cells[cells.length - 1])) cells.pop();
+    return cells.map((cell) => cell.trim());
+}
+
+/** Whether a table begins at this line: a rule of as many columns stands under it, or is still to come in a stream. */
+function heads(lines: string[], at: number, live: boolean): boolean {
+    if (!lines[at].includes('|')) return false;
+    const rule = lines[at + 1];
+    if (live && lines[at].trim().startsWith('|') && (rule === undefined || (at + 2 === lines.length && /^[\s|:-]*$/.test(rule)))) return true;
+    return rule !== undefined && TABLE_RULE.test(rule) && cellsOf(rule).length === cellsOf(lines[at]).length;
+}
+
+/** A table from its head's line `at` to the first line that is none of its own. Returns that line. */
+function tableAt(lines: string[], at: number, live: boolean, out: Block[]): number {
+    const head = cellsOf(lines[at]);
+    const rule = cellsOf(lines[at + 1] ?? '');
+    const sides = head.map((_, n): Side => (/^:-+:$/.test(rule[n] ?? '') ? 'center' : /-:$/.test(rule[n] ?? '') ? 'right' : 'left'));
+    const read = (cells: string[]) => head.map((_, n) => parseInline(cells[n] ?? '', live));
+    const rows: Inline[][][] = [];
+    let i = at + 2;
+    while (i < lines.length && !blank(lines[i]) && !starts(lines[i])) rows.push(read(cellsOf(lines[i++])));
+    out.push({ t: 'table', sides, head: read(head), rows });
     return i;
 }
 
@@ -393,13 +439,21 @@ function wrap(c: string, size: number, children: Inline[]): Inline {
     return { t: size === 2 ? 'strong' : 'em', children };
 }
 
+/** The plain words of a line, without its marks. */
+export const wordsIn = (nodes: Inline[]): string =>
+    nodes.map((node) => (node.t === 'text' || node.t === 'code' ? node.text : node.t === 'br' ? '\n' : wordsIn(node.children))).join('');
+
+/** A table's cell with one amount in it («118 €», «2 h 30 min»): it is read whole, so it never breaks in two lines. */
+export function isAmount(cell: Inline[]): boolean {
+    const words = wordsIn(cell).trim();
+    return words.length <= 14 && /\d/.test(words);
+}
+
 /** The plain words of a tree: what an answer says, without its marks. */
 export function plainOf(blocks: Block[]): string {
-    const inline = (nodes: Inline[]): string =>
-        nodes.map((node) => (node.t === 'text' || node.t === 'code' ? node.text : node.t === 'br' ? '\n' : inline(node.children))).join('');
     return blocks
         .map((block) => {
-            if (block.t === 'p' || block.t === 'h') return inline(block.inline);
+            if (block.t === 'p' || block.t === 'h') return wordsIn(block.inline);
             if (block.t === 'code') return block.text;
             if (block.t === 'quote') return plainOf(block.blocks);
             if (block.t === 'list') return block.items.map((item) => plainOf(item)).join('\n');

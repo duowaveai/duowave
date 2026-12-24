@@ -55,8 +55,8 @@ const vi: PartialTranslation<typeof ru> = {
     speakAlice: 'Đáp lời bằng giọng của Loa',
     speakNone: 'Hiện không ai đáp lời thành tiếng',
     // Agent
-    agentBox: 'Trong máy Linux riêng của nó trên máy Mac này',
-    agentElsewhere: 'Agent tích hợp chạy trên máy Mac. Bạn có thể kết nối Agent của riêng mình tại trang “Agent”.',
+    agentBox: 'Trong máy Linux riêng của nó trên máy tính này',
+    agentElsewhere: 'Chưa có Agent tích hợp cho máy tính này. Bạn có thể kết nối Agent của riêng mình tại trang “Agent”.',
     // Connections
     connectedNone: 'Chưa kết nối gì',
     connectedMore: (names: string, more: number) => `${names} và ${more} nữa`,

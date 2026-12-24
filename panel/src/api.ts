@@ -62,6 +62,9 @@ const SESSION_KEY = 'glass-session';
  */
 let viaSession: Omit<PanelSession, 'token'> | null = null;
 
+/** The session of this page alone, never written down: the window that takes a result's small picture (results/shot.tsx). */
+let pageSession: PanelSession | null = null;
+
 function storedSession(): PanelSession | null {
     try {
         const raw = localStorage.getItem(SESSION_KEY);
@@ -72,7 +75,12 @@ function storedSession(): PanelSession | null {
 }
 
 export const sessionStore = {
+    /** From now on this page asks with this key and no other. */
+    only: (token: string): void => {
+        pageSession = { token, name: '' };
+    },
     get: (): PanelSession | null => {
+        if (pageSession) return pageSession;
         const stored = storedSession();
         if (!VIA || !stored) return stored;
         return viaSession ? { ...stored, ...viaSession, token: stored.token } : stored;
@@ -408,11 +416,74 @@ export async function fetchBusPreview(app: string, address: string, size = 640):
     return fetchAudio(`/api/v1/bus/preview?${query}`);
 }
 
+/**
+ * A small picture of a result at one of its versions: a picture, a film's cover, a document's first page on a Mac. `at`:
+ * when the version was made; the same run may write it anew, and the browser keeps an address for a day.
+ */
+export async function fetchResultSmall(id: string, version: number, size: number, at: number): Promise<Blob> {
+    return fetchAudio(`${resultPath(id)}/small?${new URLSearchParams({ version: String(version), size: String(size), at: String(at) })}`);
+}
+
+/** A result's file as it is, of a page its first one alone. */
+export async function fetchResultBytes(id: string, version: number): Promise<Blob> {
+    return fetchAudio(`${resultPath(id)}/bytes?${new URLSearchParams({ version: String(version) })}`);
+}
+
+/** What the app's hidden window draws for a small picture (docs/plans/task-threads.md, section 17). */
+export interface ShotGiven {
+    key: string;
+    result: ResultView;
+    /** Of a page and of a connection's window. */
+    page?: ResultPlace;
+}
+
+/** It is drawn, so many px high; there is nothing in it to look at; neither: it could not be drawn, and why. */
+export interface ShotSaid {
+    height?: number;
+    nothing?: boolean;
+    why?: string;
+}
+
+const shotPath = (key: string): string => `/api/v1/talk/shot/${encodeURIComponent(key)}`;
+
+/** The file of the result being drawn. */
+export const fetchShotBytes = (key: string): Promise<Blob> => fetchAudio(`${shotPath(key)}/bytes`);
+
+/** A result to keep: a page of several files is one zip. */
+export async function fetchResultFile(id: string, version: number): Promise<File> {
+    return fetchToKeep(`${resultPath(id)}/bytes?${new URLSearchParams({ version: String(version), save: 'true' })}`);
+}
+
+/** A file of the home's folders, for this device to keep and to open with its own programs. */
+export async function fetchHomeFile(address: string): Promise<File> {
+    return fetchToKeep(`/api/v1/cards/file/bytes?${new URLSearchParams({ address })}`);
+}
+
+const taskPath = (id: string): string => `/api/v1/talk/tasks/${encodeURIComponent(id)}`;
+const resultPath = (id: string): string => `/api/v1/talk/results/${encodeURIComponent(id)}`;
+/** `?a=…&b=…` of what is given; nothing given: nothing. */
+const queryOf = (given: Record<string, string | number | boolean | null | undefined>): string => {
+    const query = new URLSearchParams();
+    for (const [name, value] of Object.entries(given)) if (value !== undefined && value !== null && value !== '' && value !== false) query.set(name, String(value));
+    const text = query.toString();
+    return text ? `?${text}` : '';
+};
+
 /** Звук и картинки из шлюза с ключом входа: `<audio src>` и `<img src>` ключ не передают, поэтому — fetch в blob. */
 async function fetchAudio(path: string): Promise<Blob> {
     const response = await fetch(gw(path), { headers: authHeaders() });
     if (!response.ok) throw new ApiError(response.status, await response.text().catch(() => ''));
     return response.blob();
+}
+
+/** A file the hub gives to keep, under the name the hub gives it. */
+async function fetchToKeep(path: string): Promise<File> {
+    const response = await fetch(gw(path), { headers: authHeaders() });
+    if (!response.ok) throw new ApiError(response.status, await response.text().catch(() => ''));
+    const bytes = await response.blob();
+    const said = response.headers.get('content-disposition') ?? '';
+    const name = /filename\*=UTF-8''([^;]+)/i.exec(said)?.[1] ?? /filename="([^"]+)"/i.exec(said)?.[1] ?? 'duowave';
+    return new File([bytes], decodeURIComponent(name), { type: bytes.type });
 }
 
 const get = <T>(path: string, signal?: AbortSignal) => call<T>('GET', path, undefined, signal);
@@ -721,6 +792,11 @@ export interface McpPreset {
     why?: string;
 }
 
+/** A card for a newer DuoWave than the hub's: what it is and the version it needs, nothing of how it connects. */
+export interface McpLater extends Pick<McpPreset, 'id' | 'version' | 'title' | 'description' | 'category' | 'brand' | 'icon' | 'source'> {
+    needsGateway: string;
+}
+
 /** How a server signs in: as it did, or as its next sign-in will; `needs_own_key` — only with «Свой ключ». */
 export type McpSignIn = 'self' | 'ours' | 'exchange' | 'own_key' | 'needs_own_key';
 
@@ -805,6 +881,8 @@ export interface McpServer {
 
 export interface McpView {
     presets: McpPreset[];
+    /** The catalog's cards for a newer DuoWave than this hub's: shown, never added. */
+    later?: McpLater[];
     /** This hub's OAuth return address: «Свой ключ» asks the person to paste it into their app at the service. */
     callback: string;
     /** DuoWave's sign-in exchange is on in this release (decision 18). */
@@ -1200,8 +1278,12 @@ export type HomeVoiceAnswer = 'anyway' | 'retry' | 'cancel';
 export interface HomeVoicePlan {
     turbo: { id: string; name: string; up: boolean } | null;
     plan: VoicePlan | null;
+    /** Модель, названная хозяином, или WITHOUT_VOICE: персонажа выбрали без его голоса. */
     chosen: string | null;
 }
+
+/** Вместо модели голоса персонажа: свой голос ему не нужен, компьютер ничего не скачивает (home/character.rs). */
+export const WITHOUT_VOICE = 'none';
 
 export interface HomeVoice {
     /** Компьютер помогает колонке, и голос он даёт («Этот компьютер» → «Даю»). */
@@ -1214,6 +1296,8 @@ export interface HomeVoice {
     voice?: string;
     /** Облачный голос колонки настроен (`/api/v1/speech/cloud`): без компьютера говорит он. */
     cloud?: boolean;
+    /** У хаба есть свой голосовой сервер: свой голос персонажа зазвучит и без помощника. Хаб постарше не говорит. */
+    own?: boolean;
     chosen: 'computer' | 'cloud' | 'alice';
     /** Как говорит голос компьютера: own — и ответы Яндекса им, mixed — только наши. */
     provider: 'own' | 'mixed' | 'yandex' | 'none';
@@ -2267,6 +2351,13 @@ export type TalkEvent =
      */
     | { type: 'details'; written: string }
     /**
+     * The phrases from here on are only said (docs/plugins/AUTHORING.md, «Личные слова»): the screen shows `instead` in
+     * their place, and their voice is asked for with `private`. `home`: only a voice of the home may say them. `shown`:
+     * the phrase was typed and nobody hears its answer, so this screen shows the words while it is open; the hub keeps
+     * only `instead`.
+     */
+    | { type: 'private'; instead: string; home?: boolean; shown?: boolean }
+    /**
      * A tool works: its short name for people in the talk's language (an app's, a connection's, or the language pack's
      * word for one of ours); none when it has none, and the panel says a plain «Смотрю…». Never the tool's id.
      */
@@ -2372,6 +2463,8 @@ export interface WorkView {
     /** Вопрос работы: когда спрошен вслух и чем кончился — ответили, отказались, промолчали; напомнили ли. */
     question?: {
         text: string;
+        /** What is asked, alone: `text` says before it who asks. None: `text` names nobody. */
+        bare?: string;
         until: number;
         /** `wait` — работу в рабочей папке держит лимит подписки: подождать или остановить. */
         kind?: 'ready' | 'unfinished' | 'apply' | 'delete' | 'more' | 'wait' | 'budget' | 'permission' | 'plan' | 'hand' | 'cloud' | 'question';
@@ -2398,6 +2491,8 @@ export interface WorkView {
     origin: TalkOrigin;
     /** The work it continues (a handoff, a reply after its end). */
     fromWork?: string;
+    /** The task it is a part of (docs/plans/task-threads.md): its first work's id. A hub before the tasks names none. */
+    task?: string;
     /** The person's own phrase, as said; `brief` is what the executor got. */
     said?: string;
     /** The language it is asked, done and answered in: the phrase's, else the talk's. Empty for old works. */
@@ -2791,18 +2886,8 @@ export interface RunLogView {
 }
 
 /** «Скачать как есть»: сырой файл запуска — что агент печатал, строка за строкой. */
-export async function downloadRunRaw(work: string, n: number): Promise<void> {
-    const response = await fetch(gw(`/api/v1/works/${encodeURIComponent(work)}/runs/${n}/raw`), { headers: authHeaders() });
-    if (!response.ok) throw new ApiError(response.status, await response.text().catch(() => ''));
-    const blob = await response.blob();
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `duowave-work-${work}-run-${n}.jsonl`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+export async function fetchRunRaw(work: string, n: number): Promise<File> {
+    return fetchToKeep(`/api/v1/works/${encodeURIComponent(work)}/runs/${n}/raw`);
 }
 
 /**
@@ -2907,6 +2992,12 @@ export interface TalkTurn {
     via?: 'button' | 'answer' | 'text' | 'call';
     /** Чат, в который сказано: открытый проект; нет — общий чат (docs/plans/own-agent/home-agent.md). */
     thread?: string;
+    /** The task said to: its chat goes with it (docs/plans/task-threads.md, section 4). */
+    task?: string;
+    /** The result the words are about. */
+    about?: TalkAbout;
+    /** The regular task whose page they were said on. */
+    timer?: string;
     /** Пульт на телефоне: фраза в чате подписана «Телефон». */
     from?: 'phone';
     /** Для `answer` — почему микрофон слушал сам: фраза закрытого окна. */
@@ -3039,12 +3130,18 @@ export async function talk(turn: TalkTurn, onEvent: (event: TalkEvent) => void, 
  */
 export type SpeechVoice = { modelId: string; voiceId?: string } | { cloud: string };
 
-/** Фраза ответа своим голосом дома: WAV для динамиков компьютера; with `voice`, in that voice. */
-export async function talkSpeech(text: string, signal?: AbortSignal, voice?: SpeechVoice): Promise<Blob> {
+/** Words that are only said: by the home's voice first (`true`), or by no other (`'home'`). */
+export type PrivateWords = true | 'home';
+
+/**
+ * Фраза ответа своим голосом дома: WAV для динамиков компьютера; with `voice`, in that voice; `private`, a phrase that
+ * is only said.
+ */
+export async function talkSpeech(text: string, signal?: AbortSignal, voice?: SpeechVoice, privately?: PrivateWords): Promise<Blob> {
     const response = await homeFetch('/api/v1/talk/speech', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify(voice ? { text, voice } : { text }),
+        body: JSON.stringify({ text, voice, private: privately }),
         signal,
     });
     if (!response.ok) throw new ApiError(response.status, await response.text().catch(() => ''));
@@ -3628,12 +3725,19 @@ export interface ClientCardView {
     state: 'asking' | 'going' | 'queued' | 'paused' | 'done' | 'unfinished' | 'failed' | 'stopped';
     card: Record<string, unknown>;
     updatedAt: number;
-    /** Одна кнопка строки «Сейчас» (docs/plans/own-agent/home-agent.md, этап 11): первый ответ вопроса, «Стоп», «Открыть». */
+    /**
+     * Одна кнопка строки «Сейчас» (docs/plans/own-agent/home-agent.md, этап 11): первый ответ вопроса, «Стоп»,
+     * «Продолжить» на паузе, «Открыть».
+     */
     verb?: { text: string; tap: string; with?: unknown };
+    /** The task whose run a work is (docs/plans/task-threads.md); a hub before it says none. */
+    task?: string;
     /** Проект, в котором попросили; нет — общий чат. */
     thread?: { id: string; title: string };
     /** В чате есть строка этого дела: «Открыть» ведёт в чат (или в проект), иначе — на страницу дела. */
     chat?: boolean;
+    /** DuoWave only watches it: it stops in its own window, not from here. */
+    watched?: boolean;
     /**
      * How an ended work ended, when a person ended it: the work's `result.end`. The chat says it in the work's head
      * (chat/work.ts): «Ответить быстро» (`handback`) is a quick answer, not a stop (the stage's hand check of 11.12,
@@ -3705,9 +3809,11 @@ export interface BoardLeader {
     title: string;
     /** The system's id for its mark; a person's initial. */
     mark: string;
+    /** Where a home's own agent stands: the panel names it in its own words (`chat/who.ts`). */
+    place?: ChatThought['place'];
 }
 
-/** A row of the board: a project, or a task begun outside any project (`w-<work>`). */
+/** A row of the board: a project, or a task begun outside any project (`w-<task>`, the whole chain of its runs). */
 export interface BoardRow {
     id: string;
     kind: 'project' | 'task';
@@ -3791,6 +3897,315 @@ export type BoardAction =
     | { action: 'lead'; to: string }
     | { action: 'rule'; rule: string; on: boolean };
 
+/** A thing by its id and its name. */
+export interface NamedView {
+    id: string;
+    title: string;
+}
+
+/** How a task stands, as its row says it (docs/plans/task-threads.md, section 14). */
+export type TaskState = 'asking' | 'going' | 'queued' | 'paused' | 'done' | 'failed' | 'stopped' | 'unfinished';
+
+/** What the reader may do with a task from its row. */
+export interface TaskCan {
+    pause: boolean;
+    resume: boolean;
+    stop: boolean;
+    /** «Ещё раз»: it failed, was stopped or left unfinished. */
+    again: boolean;
+    /** «Выполнено», and back: what it made is looked over by its person. An older gateway says nothing. */
+    check?: boolean;
+}
+
+/** A task: the whole chain of its runs as one row, with what it made and how much was said about it. */
+export interface TaskRow {
+    id: string;
+    title: string;
+    project?: NamedView;
+    state: TaskState;
+    /** Of a done one: what it made waits for «Выполнено», or it was said. None: it made nothing to look over. */
+    check?: 'waits' | 'passed';
+    /** What it asks, is at or ended with; the state's own word is the panel's. */
+    line?: string;
+    plan?: { done: number; total: number };
+    /** What the order goes by: the start of the run that goes now while it is open, its end after. */
+    at: number;
+    /** The start of its first run: how long it goes is counted from `at`. */
+    startedAt: number;
+    endedAt?: number;
+    /** The run that stands for it. */
+    work: string;
+    agent: BoardLeader;
+    /** The timer that began it. */
+    timer?: string;
+    /** Its newest results, and how many there are. */
+    results: ResultView[];
+    made: number;
+    /** New to this person: it ended, or made a thing, and they have not looked at it since. */
+    fresh: boolean;
+    /** The lines of its talk. */
+    said: number;
+    /** The reader may open its talk. */
+    talk: boolean;
+    can: TaskCan;
+}
+
+export interface TaskPage {
+    tasks: TaskRow[];
+    /** The `before` of the next page; none: this is the last. */
+    next?: number;
+}
+
+/** One run of a task. */
+export interface TaskRun {
+    work: string;
+    at: number;
+    endedAt?: number;
+    state: TaskState;
+    agent: string;
+    /** As `BoardLeader.place`. */
+    place?: ChatThought['place'];
+    /** What was asked of it. */
+    words: string;
+}
+
+/** A step done on the way: an entry of a run's plan. It stands between the lines by its time. */
+export interface TaskStep {
+    work: string;
+    at: number;
+    text: string;
+    /** How long it took, ms. */
+    took: number;
+}
+
+/** What a step of a screen run was; `think` is only of what it does now. */
+export type PathKind = 'think' | 'look' | 'act' | 'type' | 'open' | 'guard' | 'ask' | 'said' | 'pause' | 'resume';
+
+export interface PathStep {
+    id: number;
+    at: number;
+    kind: PathKind;
+    /** None: the panel's own word for the kind. */
+    text?: string;
+    /** The app in front, for people. */
+    app?: string;
+    took?: number;
+    state: 'done' | 'failed' | 'waits';
+    /** What cannot be undone: `send`, `pay`, `publish`, `delete`. */
+    effect?: string;
+    reply?: 'yes' | 'no' | 'choice' | 'words';
+    answer?: string;
+    by?: 'mouse';
+}
+
+/** An entry of the plan with what was done in it; with no `text`, what was done before the plan or without one. */
+export interface PathStage {
+    text?: string;
+    state: 'pending' | 'working' | 'done' | 'skipped' | 'left';
+    yours?: boolean;
+    took?: number;
+    count: number;
+    /** Only in a path read whole (`api.runPath`). */
+    steps?: PathStep[];
+}
+
+/** The path of a screen run (docs/plans/screen-path.md): ScreenWave's card in the chat, the phones' too. */
+export interface RunPath {
+    v: number;
+    work: string;
+    task: string;
+    system: string;
+    name: string;
+    title: string;
+    state: TaskState;
+    startedAt: number;
+    endedAt?: number;
+    /** How long it worked, ms, without the time it stood, at the gateway's moment `asOf`. */
+    took: number;
+    asOf: number;
+    acts: number;
+    plan?: { done: number; total: number };
+    now?: { kind: PathKind; text?: string };
+    stages: PathStage[];
+    end?: string;
+    /** The steps of a long run that are not kept. */
+    cut?: number;
+}
+
+/** A task's page: its row, its runs, everything it made, the card of its last run. */
+export interface TaskView {
+    row: TaskRow;
+    runs: TaskRun[];
+    results: ResultView[];
+    card: BoardCard;
+}
+
+/** A task's talk: the lines of the chat and those said inside it, one page, the newest first. */
+export interface TaskTalkView {
+    lines: ChatLineView[];
+    steps: TaskStep[];
+    more: boolean;
+    kept: boolean;
+    /** Its last run as «Сейчас» draws it, with the question it asks. */
+    card: ClientCardView;
+    /** The Workshop's thing that run makes, and where it stands now: as at a work's card in the chat. */
+    draft?: ChatDraft;
+    placed?: 'desk' | 'draft' | 'gone' | 'off';
+    /** The sheet of that question while it waits; it is not among the lines. */
+    sheet?: ChatLineView;
+}
+
+/** How a result's file opens in DuoWave, by its name (docs/plans/task-threads.md, section 6). */
+export type ResultLook = 'picture' | 'pdf' | 'text' | 'markdown' | 'document' | 'table' | 'sound' | 'film' | 'first' | 'none';
+
+export type ResultKind = 'file' | 'page' | 'card' | 'window' | 'message' | 'widget' | 'game' | 'theme' | 'app' | 'draft' | 'skill' | 'branch';
+
+/** A thing DuoWave made: a file, a page, a card, a connection's window, an answer, a thing of the Workshop. */
+export interface ResultView {
+    id: string;
+    kind: ResultKind;
+    title: string;
+    /** When the version shown was made. */
+    at: number;
+    madeBy?: string;
+    /** Where a card or a window came from. */
+    from?: string;
+    project?: NamedView;
+    task?: NamedView;
+    /** The run that made the version shown. */
+    work?: string;
+    version: number;
+    newest: number;
+    /** The reader has not opened it since it changed. */
+    fresh: boolean;
+    /** The gateway has a small picture of the version shown: of a file, or of a page or a widget as the app took it. */
+    small?: boolean;
+    /** «Убрать» was tapped: it can still be brought back. */
+    removed?: boolean;
+    file?: {
+        name: string;
+        ext: string;
+        size: number;
+        look: ResultLook;
+        /** The gateway makes a small picture of it. */
+        small: boolean;
+        /** Where it lies in the home's folders; none: only our copy is there. */
+        address?: string;
+        there: boolean;
+    };
+    card?: { title?: string; parts: CardData; text?: string };
+    /** `reads`: the server says that the tool only reads, so «Обновить» may call it again. */
+    window?: { server?: string; tool?: string; at: number; reads: boolean };
+    /** The beginning of what it says. */
+    text?: string;
+    /** The Workshop's draft, or the skill's file. */
+    draft?: string;
+}
+
+export interface ResultPage {
+    results: ResultView[];
+    next?: number;
+}
+
+/** The sorts of «Результаты». */
+export type ResultSort = 'page' | 'file' | 'plug' | 'chat' | 'apps';
+
+/** A version of a result: what was asked for it. `name` none: our copy of it is gone. */
+export interface ResultVersion {
+    version: number;
+    at: number;
+    words?: string;
+    work?: string;
+    task?: string;
+    name?: string;
+    bytes: number;
+}
+
+/** One result opened, at one of its versions. */
+export interface ResultOpened {
+    result: ResultView;
+    /** The newest first. */
+    versions: ResultVersion[];
+    task?: TaskRow;
+    can: {
+        /** «Открыть в…»: this computer's own program takes it. */
+        open: boolean;
+        /** «Показать в папке»: it lies in a home's folder on this computer. */
+        reveal: boolean;
+        save: boolean;
+        refresh: boolean;
+        /** «Вернуть эту». */
+        restore: boolean;
+        /** «Переименовать», «Убрать», «Вернуть»: whoever leads its task or project, or kept it there. */
+        change: boolean;
+    };
+}
+
+/** Words of one look in a document. */
+export interface ReadRun {
+    text: string;
+    bold?: boolean;
+    italic?: boolean;
+}
+
+export type ReadBlock =
+    | { is: 'heading'; level: number; runs: ReadRun[] }
+    | { is: 'paragraph'; runs: ReadRun[] }
+    | { is: 'item'; level: number; number?: number; runs: ReadRun[] }
+    | { is: 'table'; rows: string[][] };
+
+/** A file read for the screen; `cut`: only its beginning. */
+export type ReadView =
+    | { kind: 'text' | 'markdown'; text: string; cut: boolean }
+    | { kind: 'document'; blocks: ReadBlock[]; cut: boolean }
+    | { kind: 'table'; sheets: Array<{ name: string; rows: string[][] }>; cut: boolean };
+
+/** Where a page stands for a while, and what a connection's window is opened with. */
+export interface ResultPlace {
+    address: string;
+    /** Till when, if nobody asks for it again. */
+    until: number;
+    window?: McpWindowView;
+}
+
+/** What words point at, for their bubble. No title: the thing is gone. */
+export interface AboutView {
+    result: string;
+    version: number;
+    title?: string;
+    kind?: ResultKind;
+    /** The words of the place shown in it. */
+    place?: string;
+}
+
+/** What a phrase is about, as it is sent: a result at a version, and a place in it. */
+export interface TalkAbout {
+    result: string;
+    version: number;
+    place?: { text: string; path?: string };
+}
+
+/** Where words are said: a chat (none: the general one), a task in it, what they point at. */
+export interface TalkAt {
+    thread?: string;
+    task?: string;
+    about?: TalkAbout;
+    /** The regular task whose page is open: the words change that one (docs/plans/task-threads.md, section 10). */
+    timer?: string;
+}
+
+/** A task given on the page «Задачи». */
+export interface NewTask {
+    text: string;
+    /** The chat it belongs to: a project's; none — the general one. */
+    thread?: string;
+    /** Who takes it; none: the agent the home's tasks go to. */
+    agent?: string;
+    files?: string[];
+    /** Files of a closed home folder given to the model in the cloud, as in a message. */
+    given?: string[];
+}
+
 /**
  * То, чего ждёт вещь мастерской: ключ или обычная настройка, отмеченная обязательной (`required` манифеста). Поле формы
  * в карточке; значения шлюз не отдаёт.
@@ -3841,6 +4256,33 @@ export type ChatCardView =
           sheet?: boolean;
           /** The line was the work's question to the person: folded, it says the work asked then. */
           asked?: boolean;
+          /**
+           * The task's row as it stands now, on the last line of the chat that says a run of it began: it changes in
+           * place, whatever is said inside the task (docs/plans/task-threads.md, section 3).
+           */
+          row?: TaskRow;
+          /** At a run's end: what it made, as each thing is now. */
+          results?: ResultView[];
+          /** The path of a screen run, without its steps, on the line that tells of it first. */
+          path?: RunPath;
+      }
+    /** A run of a task in the task's own talk: its beginning, its question or its end. */
+    | {
+          kind: 'run';
+          work: string;
+          /** Its state when the line was written. */
+          then: string;
+          asked?: boolean;
+          /** Who leads it, for people. */
+          agent: string;
+          /** As `BoardLeader.place`. */
+          place?: ChatThought['place'];
+          /** At its end: its whole answer, when the line says less. */
+          answer?: string;
+          /** At its end: what it made, at the version it left. */
+          results?: ResultView[];
+          /** As the chat's. */
+          path?: RunPath;
       }
     | { kind: 'day'; day: string }
     /** Сохранено из формы: названия и слова шлюза (`said`); значения — никогда. */
@@ -3868,6 +4310,8 @@ export type ChatCardView =
     | { kind: 'view'; view: string; server: string; tool: string; text: string; alive: boolean }
     /** The sentence that took back what the answer above said was done (docs/plans/agent-first-decisions.md, stage 6). */
     | { kind: 'correction' }
+    /** A task of this chat became a project: its talk went there, and the line has the way to it. */
+    | { kind: 'promoted'; project: string; title: string }
     /**
      * A line of the outbox (docs/plans/always-on.md, section 5): what an agent, an app or a watch said. `quiet`:
      * «Чутьё» kept it quiet, in the chat with no sound, with «Это надо было сказать». With `card.wish`, a suggested wish
@@ -4046,6 +4490,16 @@ export interface ChatLineView {
     went?: 'accepted' | 'placed' | 'done';
     /** The request of a phrase or its answer: «Шаги ответа» read it (`api.request`), «Все шаги» its course. */
     request?: string;
+    /** The task it belongs to (docs/plans/task-threads.md, section 2). */
+    task?: string;
+    /** Said inside the task: the chat's own column does not show it. */
+    side?: boolean;
+    /** The result the words are about. */
+    about?: AboutView;
+    /** The result this line was kept as («В результаты»). */
+    kept?: string;
+    /** This quick answer may go to the task's agent instead: «Передать агенту». */
+    give?: boolean;
 }
 
 export interface ChatPageView {
@@ -4376,6 +4830,10 @@ export interface PackageView {
     loaded: boolean;
     problem?: string | null;
     permissions: string[];
+    /** У каждого в нём своё: ему говорят, кто из дома его открыл (`personal`, plugins/person.rs). */
+    personal?: boolean;
+    /** The services of «Подключения» it signs in to with the person's own account: `telegram`. */
+    connects?: string[];
     runs: string[];
     /** Где работает для этого шлюза: приложение и для колонки, и для компьютера на шлюзе колонки — `station`. */
     place?: CatalogPlace | null;
@@ -4431,10 +4889,12 @@ export interface PackageView {
     memory?: { allocated: number; used: number; limit: number } | null;
     /** Его хранилище kv, байты. */
     storageUsed?: number;
-    /** Обязательные личные настройки, которые ещё не вписаны (ключ): плитка — «ждёт ключ». */
+    /** Обязательные личные настройки, которые ещё не вписаны (ключ), их названия (`title`): плитка — «ждёт ключ». */
     waits?: string[];
-    /** Выключено хабом ради подключения того же вида: его название. Только пока выключено. */
+    /** Выключено хабом ради другого того же рода (подключения, слова-активатора): его название. Только пока выключено. */
     offFor?: string;
+    /** Тексты, которые приходят отдельно от приложения: какие здесь (`null` — ещё не пришли) и обновляются ли сами. */
+    content?: { version: string | null; auto: boolean } | null;
 }
 
 /** Вид пакета по тому, откуда он: системный, встроенный (в сборке шлюза), свой, из каталога. Ставит шлюз. */
@@ -4445,6 +4905,16 @@ export interface PanelPart {
     id: string;
     title: string;
     version: string;
+    /** Where it came from: a built-in app waits in the menu's setup (shell/app-places.ts). None: an older hub. */
+    origin?: PackageOrigin;
+    /** What it says of its place in the menu (`contributes.panel.menu`); `false`, never offered. */
+    menu?: false | PartMenu;
+    /** Its picture from the catalog, for its row and its cell. */
+    picture?: string;
+    /** How many new things wait in it for whoever asks. Zero: it counts, nothing waits; none: it does not count. */
+    badge?: number;
+    /** A personal app that somebody else installed: it takes no place in this person's menu by itself. */
+    others?: boolean;
     module?: string | null;
     styles?: string | null;
     settings?: Record<string, unknown>;
@@ -4457,6 +4927,18 @@ export interface PanelPart {
     window?: PanelWindow;
     /** The languages the app speaks (its manifest's `languages`), for its window's `duowave_language`. */
     languages?: string[];
+}
+
+/** What an app says of its place in the menu (docs/plans/app-places.md, «The model»). */
+export interface PartMenu {
+    /** A short name for the dock. */
+    short?: string;
+    /** Its page takes the whole place between the top bar and the dock and scrolls itself. */
+    fill?: boolean;
+    /** It asks for the bottom at its install; the hub says it only of an app of the signed catalog. */
+    dock?: boolean;
+    /** The tab of its page that holds its settings. */
+    settings?: string;
 }
 
 /** An app's HTML window as the gateway offers it: the page's path, its icon, a screen, a tile. */
@@ -5391,6 +5873,8 @@ export interface ClockTimerView {
     next: string | null;
     last: string | null;
     lastAt: number | null;
+    /** The last run as a person's screen tells it; none: it has not run yet. `last` is its line of the log. */
+    ran?: ClockRun;
     untilAt: number | null;
     enabled: boolean;
     failures: number;
@@ -5398,6 +5882,17 @@ export interface ClockTimerView {
     thread?: string;
     /** May the caller switch it: only in the list of a project (`?thread=`). */
     mayChange?: boolean;
+}
+
+/**
+ * What a run came to. `told`: the assistant did it itself, `words` are in the chat. `nothing`: nothing worth telling,
+ * `words` say why. `task`: an agent took it, and the run is a task of the timer. `note`: it failed or did not come,
+ * `words` are a sentence that says why.
+ */
+export interface ClockRun {
+    at?: number;
+    how: 'told' | 'nothing' | 'task' | 'note';
+    words?: string;
 }
 
 /** A task offered and not yet taken («Утренняя сводка»): «Включить» writes it, on. */
@@ -5493,6 +5988,8 @@ export interface CatalogEntry {
     state: CatalogState;
     /** Почему нельзя поставить. */
     reason?: string | null;
+    /** The DuoWave it needs to come in here, when only the hub's version is in the way. */
+    needsGateway?: string;
     /** Кто выпускает пакет: издатель дополнительной ленты или поле самого пакета. */
     publisher?: string | null;
     /** Название дополнительной ленты, откуда пакет; у пакета главной ленты — нет. */
@@ -5511,6 +6008,10 @@ export interface CatalogEntry {
     place?: CatalogPlace | null;
     /** `prefer: home` в ленте: на колонке с Турбо работает у Турбо (docs/plans/home-and-devices.md, этап 5б). */
     preferHome?: boolean;
+    /** У каждого в нём своё: ему говорят, кто из дома его открыл (`personal`, plugins/person.rs). */
+    personal?: boolean;
+    /** The services of «Подключения» it signs in to with the person's own account: `telegram`. */
+    connects?: string[];
     /** Рекомендуем мы (только главная лента и наши). */
     recommended?: boolean;
     /** Когда появился в каталоге (ISO): ряд «Новое». */
@@ -5534,6 +6035,10 @@ export interface CatalogEntry {
     sizeMb?: number | null;
     /** Стоит, включён и спит: не хватило ОЗУ, проснётся сам. */
     asleep?: boolean;
+    /** What to say to it, as its manifest has it: shown before the install (docs/plans/app-windows.md, stage 8). */
+    phrases?: string[];
+    /** «Что нового» of this version, a sentence each, in the panel's language. */
+    news?: string[];
     /** A set's list as its feed entry gives it (docs/plans/connections.md, §4): its skills, apps, «Работает с». */
     set?: CatalogSetList | null;
 }
@@ -5621,12 +6126,16 @@ export interface CharacterVoice {
     engine?: string | null;
     /** Карточка голоса в «Голосе». */
     cardId?: string | null;
-    /** Запасной голос: им персонаж говорит, пока своего нет. */
-    fallback?: { cardId: string; title: string } | null;
+    /** Запасной голос: им персонаж говорит, пока своего нет. `installed` — его файл здесь. */
+    fallback?: { cardId: string; title: string; installed?: boolean } | null;
     needs?: VoiceNeeds | null;
     /** Ход установки модели, 0–100 (если шлюз его знает). */
     progress?: number;
     reason?: string | null;
+    /** Дом говорит именно этим голосом. Хаб колонки не знает (скажет план её компьютера), хаб постарше не говорит. */
+    speaks?: boolean;
+    /** Каким голосом дом говорит вместо него, по названию. */
+    instead?: string;
 }
 
 /** Регулятор тона: каждое положение подставляет в промт одну строку. */
@@ -5683,11 +6192,17 @@ export interface ChooseInput {
     anyway?: boolean;
     /** false — только характер, голос остаётся прежним. */
     voice?: boolean;
+    /** false: the words stay as they are; without it the character's own word listens and the others go to rest. */
+    word?: boolean;
 }
 
-/** Ответ выбора: характер уже стоит; голос — готов, нужна модель (state: needs) или ждёт её (pending). */
+/**
+ * Ответ выбора: характер уже стоит; голос — готов, нужна модель (state: needs) или ждёт её (pending). `word` — его
+ * слово, которое слушает теперь (прежнее отдыхает); null — слова у персонажа нет или его выключили сами.
+ */
 export interface ChooseResult {
     character?: CharacterView | string | null;
+    word?: string | null;
     voice?: { state: string; needs?: VoiceNeeds | null; pending?: TtsPending | null } | null;
 }
 
@@ -6028,6 +6543,8 @@ export interface SkillView {
     on: boolean;
     /** The set that brought it: it goes with the set. */
     set?: string;
+    /** A kind of answer the agent picks by itself while it is on: page, table, pdf, widget, window. */
+    answer?: string;
 }
 
 /** A «Свой сервер» a set offers (a Claude plugin's `.mcp.json`, §5): an address or a program, never both. */
@@ -6345,12 +6862,35 @@ export interface OwnAgentBox {
     needsStrongModel: boolean;
 }
 
-/** Встроенный агент на Mac: агент в своей машине с Linux, одно из подключений «Свой агент». */
+/**
+ * Something the computer lacks before the agent's machine can run (crates/duowave-pc/src/own_agent/setup.rs): WSL and a
+ * restart on Windows, the right to the virtualization on Linux.
+ */
+export interface OwnAgentStep {
+    id: string;
+    /** In the gateway's words. */
+    text: string;
+    /** The button that starts the system's own installer; none: the person does it themselves. */
+    button?: string;
+    /** A command to copy into a terminal. */
+    command?: string;
+    /** Its installer is at work. */
+    running: boolean;
+}
+
+/** Встроенный агент: агент в своей машине с Linux, одно из подключений «Свой агент». */
 export interface OwnAgentStatus {
-    /** Здесь он может работать: Mac в приложении DuoWave. */
+    /** Здесь он может работать и ничего готовить не надо. */
     supported: boolean;
     /** Почему здесь нет, словами шлюза. */
     whyNot?: string;
+    /** What to do once before it can run, in order; absent when nothing. */
+    setup?: OwnAgentStep[];
+    /**
+     * What runs the machine: `vm` a Mac's own, `krun` Linux's (libkrun), `wslc` a WSL container on Windows, `container`
+     * DuoWave on a server, `none`. An older gateway says nothing: a Mac.
+     */
+    machine?: 'vm' | 'krun' | 'wslc' | 'container' | 'none' | string;
     /** Человек включил его. */
     on: boolean;
     phase: OwnAgentPhase;
@@ -7537,17 +8077,19 @@ export const api = {
     setRouterBudgets: (budgets: RouterBudgets) => put<RouterBudgets>('/api/v1/router/budgets', budgets),
     /** What an agent spent today against «Агент». */
     agentDay: (id: string, signal?: AbortSignal) => get<AgentDay>(`/api/v1/router/day?key=${encodeURIComponent(`agent:${id}`)}`, signal),
-    // Встроенный агент на Mac (docs/plans/own-agent/home-agent.md, этап 1). Читать — право настраивать подключения;
+    // Встроенный агент (docs/plans/own-agent/home-agent.md, этап 1). Читать — право настраивать подключения;
     // включить, выключить, повторить и удалить — ещё и давать ключи доступа, как подключить агента. Шлюз постарше
     // отвечает 404: тогда «Подключения» прежние.
     /** Где он: скачивание, запуск, работа, сбой; сколько займёт. */
     ownAgent: (signal?: AbortSignal) => get<OwnAgentStatus>('/api/v1/own-agent', signal),
-    /** «Включить агента на этом Mac»: машина скачивается и запускается в фоне, ответ — сразу. */
+    /** «Включить»: машина скачивается и запускается в фоне, ответ — сразу. */
     ownAgentOn: () => post<OwnAgentStatus>('/api/v1/own-agent/on'),
     /** «Выключить»: машина останавливается, её файлы остаются. */
     ownAgentOff: () => post<OwnAgentStatus>('/api/v1/own-agent/off'),
     /** «Повторить» после трёх сбоев. */
     ownAgentRetry: () => post<OwnAgentStatus>('/api/v1/own-agent/retry'),
+    /** A step's button: the system's own installer starts, `running` says it is at work. */
+    ownAgentSetup: (step: string) => post<OwnAgentStatus>('/api/v1/own-agent/setup', { step }),
     /** «Удалить»: машина, её файлы и подключение; заметки Hermes — тоже, если не `keepNotes`. */
     ownAgentRemove: (keepNotes: boolean, box?: string) => {
         const query = new URLSearchParams({ ...(keepNotes ? { notes: 'keep' } : {}), ...(box ? { box } : {}) }).toString();
@@ -7609,7 +8151,10 @@ export const api = {
     /** План голоса персонажа на Турбо (центр спрашивает его по связи дома); старый центр — 404. */
     homeVoicePlan: (of: { character?: string; package?: string }) =>
         get<HomeVoicePlan>(`/api/v1/home/voice?${new URLSearchParams(of.character ? { character: of.character } : { package: of.package ?? '' })}`),
-    /** Выбрать модель голоса персонажа на Турбо (по персонажу или по пакету, пока он не встал): центр помнит выбор. */
+    /**
+     * Выбрать модель голоса персонажа на Турбо (по персонажу или по пакету, пока он не встал): центр помнит выбор.
+     * WITHOUT_VOICE — без своего голоса; пустая строка — забыть выбор, модель возьмёт сам Турбо.
+     */
     setHomeVoiceEngine: (of: { character?: string; package?: string }, engine: string) => put<HomeVoicePlan>('/api/v1/home/voice', { ...of, engine }),
     setHomeVoice: (voice: HomeVoice['chosen']) => post<HomeVoice>('/api/v1/models/home-voice', { voice }),
     /** Голос, который ждёт: у центра или у Турбо, что даёт голос (центр спрашивает его сам). Старый центр — 404. */
@@ -7633,9 +8178,6 @@ export const api = {
     createProject: (title: string, shared?: boolean) => post<ThreadView>('/api/v1/talk/threads', shared ? { title, shared } : { title }),
     updateProject: (id: string, change: { title?: string; archived?: boolean; sub?: string; workFolder?: string; shared?: boolean }) =>
         patch<ThreadView>(`/api/v1/talk/threads/${encodeURIComponent(id)}`, change),
-    /** The lines of one work in a chat: a task's page (docs/plans/projects-board.md §12). */
-    talkWorkLines: (thread: string, work: string, before?: number, signal?: AbortSignal) =>
-        get<ChatPageView>(`/api/v1/talk/threads/${encodeURIComponent(thread)}/messages?${new URLSearchParams({ work, ...(before ? { before: String(before) } : {}) })}`, signal),
     /** The board of «Проекты» (docs/plans/projects-board.md §3, §12): a row for every piece of work under way. */
     /** `many`: the home has several people (docs/plans/projects-board.md, §10); with one, sharing does not show. */
     board: (signal?: AbortSignal) => get<{ rows: BoardRow[]; many?: boolean }>('/api/v1/board', signal),
@@ -7644,6 +8186,54 @@ export const api = {
     /** `pause`, `resume`, `lead {to}`, `rule {rule, on}`, `promote`: the card again. */
     boardDo: (row: string, action: BoardAction) => post<BoardCard>(`/api/v1/board/${encodeURIComponent(row)}/do`, action),
     deleteProject: (id: string) => del<{ deleted: boolean }>(`/api/v1/talk/threads/${encodeURIComponent(id)}`),
+    /** How many tasks and results go with a project: asked before it is deleted. */
+    threadHolds: (id: string) => get<{ tasks: number; results: number }>(`/api/v1/talk/threads/${encodeURIComponent(id)}/holds`),
+    // Tasks and what they made (docs/plans/task-threads.md, section 14).
+    /** A page of tasks: the open ones first, then by their end. `timer`: those a timer began. */
+    talkTasks: (asked: { project?: string | null; timer?: string; before?: number; limit?: number } = {}, signal?: AbortSignal) =>
+        get<TaskPage>(`/api/v1/talk/tasks${queryOf(asked)}`, signal),
+    talkTask: (id: string, signal?: AbortSignal) => get<TaskView>(taskPath(id), signal),
+    /** «Поручить задачу»: a new task in these words, in the chat and by the agent chosen (none: whoever takes tasks). */
+    newTask: (task: NewTask) => post<{ said: string; work: string }>('/api/v1/talk/tasks', task),
+    /** «Сделать задачей»: the phrase behind a line of a chat as a task of its own. */
+    taskOfLine: (line: number) => post<{ said: string; work: string }>('/api/v1/talk/tasks', { line }),
+    taskTalk: (id: string, before?: number, signal?: AbortSignal) => get<TaskTalkView>(`${taskPath(id)}/messages${queryOf({ before })}`, signal),
+    /** The path of a screen run with its steps. */
+    runPath: (work: string, signal?: AbortSignal) => get<RunPath>(`/api/v1/talk/works/${encodeURIComponent(work)}/path`, signal),
+    /** «Передать агенту»: the words of a quick answer go to the task's agent. */
+    taskGive: (id: string, line: number) => post<{ said: string; work: string }>(`${taskPath(id)}/give`, { line }),
+    taskAgain: (id: string) => post<{ said: string; work: string }>(`${taskPath(id)}/again`),
+    /** Into a project's chat; null: into the general one. */
+    taskMove: (id: string, thread: string | null) => post<TaskRow>(`${taskPath(id)}/move`, { thread }),
+    taskSeen: (id: string) => post<TaskRow>(`${taskPath(id)}/seen`),
+    /** «Выполнено»; false: back to what waits for a check. */
+    taskCheck: (id: string, passed: boolean) => post<TaskRow>(`${taskPath(id)}/check`, { passed }),
+    taskRename: (id: string, title: string) => patch<TaskRow>(taskPath(id), { title }),
+    taskDelete: (id: string) => del<{ deleted: boolean; results: number }>(taskPath(id)),
+    results: (asked: { sort?: ResultSort; project?: string | null; before?: number; limit?: number } = {}, signal?: AbortSignal) =>
+        get<ResultPage>(`/api/v1/talk/results${queryOf(asked)}`, signal),
+    result: (id: string, version?: number, signal?: AbortSignal) => get<ResultOpened>(`${resultPath(id)}${queryOf({ version })}`, signal),
+    /** «В результаты»: a line of a chat kept as a result. */
+    keepResult: (line: number) => post<ResultView>('/api/v1/talk/results', { line }),
+    resultRename: (id: string, title: string) => patch<ResultView>(resultPath(id), { title }),
+    resultRemove: (id: string) => del<ResultView>(resultPath(id)),
+    resultBack: (id: string) => post<ResultView>(`${resultPath(id)}/back`),
+    resultSeen: (id: string) => post<ResultView>(`${resultPath(id)}/seen`),
+    /** «Обновить»: the tool of a connection's window is asked again; a fresh answer is a new version. */
+    resultRefresh: (id: string) => post<ResultView>(`${resultPath(id)}/refresh`),
+    resultRestore: (id: string, version: number) => post<ResultView>(`${resultPath(id)}/restore`, { version }),
+    resultText: (id: string, version: number, head: boolean, signal?: AbortSignal) => get<ReadView>(`${resultPath(id)}/text${queryOf({ version, head })}`, signal),
+    resultMedia: (id: string, version: number, signal?: AbortSignal) => get<MediaLink>(`${resultPath(id)}/media${queryOf({ version })}`, signal),
+    /**
+     * The page's address for a while; asked again, the same one lives on. `at`: where this panel is, for the page's own
+     * data. `browser`: for a browser of the person's own, a page of the gateway's with this one in its frame.
+     */
+    resultPage: (id: string, version: number, at: string, browser?: boolean) => post<ResultPlace>(`${resultPath(id)}/page`, { version, at, browser }),
+    /** The window's ticket for what it draws, once. */
+    shotOpen: (ticket: string, at: string) => post<ShotGiven>('/api/v1/talk/shot', { ticket, at }),
+    shotSaid: (key: string, said: ShotSaid) => post<unknown>(shotPath(key), said),
+    /** A copy in «Документы». */
+    resultSave: (id: string, version: number) => post<{ address: string; name: string }>(`${resultPath(id)}/save`, { version }),
     /** Ключ вещи мастерской — сразу в хранилище секретов: в слова чата и в модель он не попадает. */
     /** Ключи и поля, которых ждёт вещь мастерской, разом: ключи — в хранилище секретов. `waits` — сколько ещё ждёт. */
     saveChatFields: (thread: string, draft: string, values: Record<string, unknown>) =>
@@ -7655,8 +8245,9 @@ export const api = {
     heldFiles: (ids: string[]) => get<HeldFile[]>(`/api/v1/talk/files?${new URLSearchParams({ ids: ids.join(',') })}`),
     /** Крестик значка: файл уходит из места ожидания. */
     forgetHeldFile: (id: string) => del<{ removed: string }>(`/api/v1/talk/files/${encodeURIComponent(id)}`),
-    /** Проект, который пульт показывает: ухо приложения говорит его фразы туда. */
-    talkFocus: (thread: string | null) => put<{ ok: boolean }>('/api/v1/talk/focus', { thread }),
+    /** What the panel shows now, a project, a task, a result, a regular task: the app's ear says its phrases there. */
+    talkFocus: (shown: TalkAt | null) =>
+        put<{ ok: boolean }>('/api/v1/talk/focus', { thread: shown?.thread ?? null, task: shown?.task, about: shown?.about, timer: shown?.timer }),
     clientTap: (card: string, tap: string, input?: unknown) => post<ClientTapped>('/api/v1/client/tap', { card, tap, with: input ?? {}, value: input ?? {} }),
     /**
      * Лента и нажатие от имени другого клиента (`X-DuoWave-Client`): полоса поверх окон рисует не все детали, и её
@@ -7899,9 +8490,9 @@ export const api = {
     /** «Что было»: a course's events by time (`after` pages on). */
     course: (id: string, after?: number, signal?: AbortSignal) =>
         get<CourseView>(`/api/v1/courses/${encodeURIComponent(id)}${after ? `?after=${after}` : ''}`, signal),
-    /** The course of a work or a request, a folder's last events. */
-    courseOf: (of: { work?: string; request?: string; folder?: string }, signal?: AbortSignal) =>
-        get<CourseView>(`/api/v1/courses?${new URLSearchParams(Object.entries(of).filter(([, value]) => value) as Array<[string, string]>)}`, signal),
+    /** The course of a work or a request, the steps of a task's own runs (`after` pages on), a folder's last events. */
+    courseOf: (of: { work?: string; request?: string; task?: string; after?: number; folder?: string }, signal?: AbortSignal) =>
+        get<CourseView>(`/api/v1/courses?${new URLSearchParams(Object.entries(of).flatMap(([name, value]) => (value ? [[name, String(value)]] : [])))}`, signal),
     /** «Ждёт вас»: работы, чей вопрос ждёт человека. */
     waitingWorks: () => get<WorkView[]>('/api/v1/works?waiting=1'),
     /** Компьютер договорил строку итога работы: открывается её вопрос — пульт слушает ответ. */
@@ -7962,8 +8553,8 @@ export const api = {
     /** Вписать цену модели руками; null — убрать вписанную (снова считается цена провайдера или снимка). */
     writePrice: (provider: string, model: string, price: PriceWrite | null) =>
         put<PriceNow>(`/api/v1/router/prices/${encodeURIComponent(provider)}/${model.split('/').map(encodeURIComponent).join('/')}`, price ?? {}),
-    /** Сделки роутера этой работы, новые первыми. Только администратору. */
-    workDeals: (id: string, signal?: AbortSignal) => get<{ deals: ModelDeal[] }>(`/api/v1/works/${encodeURIComponent(id)}/deals`, signal),
+    /** The router's deals of every run of a work's task, the newest first. The admin's. */
+    workDeals: (id: string, signal?: AbortSignal) => get<{ deals: ModelDeal[] }>(`/api/v1/works/${encodeURIComponent(id)}/deals?whole=1`, signal),
     /** Рабочие папки (этап 3 роутера): с веткой, выбранной сейчас. Только администратору. */
     workFolders: (signal?: AbortSignal) => get<{ folders: WorkFolderView[] }>('/api/v1/work-folders', signal),
     addWorkFolder: (folder: WorkFolderInput) => post<WorkFolderView>('/api/v1/work-folders', folder),
@@ -7971,8 +8562,9 @@ export const api = {
     removeWorkFolder: (id: string) => del<{ ok: boolean }>(`/api/v1/work-folders/${encodeURIComponent(id)}`),
     /** «Новая работа» в папке: сразу или в очереди — одна работа в папках за раз. */
     /** `way`: как делать (этап 6) — `review` с проверкой, `plan` с планом; нет — сразу. */
-    startFolderWork: (folder: string, task: string, agent?: string, model?: string, set?: string, way?: WorkWay) =>
-        post<{ said: string; work: WorkView }>(`/api/v1/work-folders/${encodeURIComponent(folder)}/start`, { task, agent, model, set, way }),
+    /** «Поручить задачу» with a work folder: the words stand in `thread`, none is the general chat; `agent`, `set` and `way` are the folder's own unless given. */
+    startFolderWork: (folder: string, work: { task: string; thread?: string; agent?: string; set?: string; way?: WorkWay }) =>
+        post<{ said: string; work: WorkView }>(`/api/v1/work-folders/${encodeURIComponent(folder)}/start`, work),
     /** Агенты: Claude Code и поставленные карточки — найден ли, версия, вошёл ли. */
     harnesses: (signal?: AbortSignal) => get<{ harnesses: HarnessView[] }>('/api/v1/harnesses', signal),
     /** Плагин DuoWave для Claude Code: записан заново, с командами поставить и убрать. */
@@ -8051,6 +8643,8 @@ export const api = {
     workshopAgent: () => get<WorkshopAgentModel>('/api/v1/workshop/agent'),
     setWorkshopAgent: (choice: BrainPick | null) => put<WorkshopAgentModel>('/api/v1/workshop/agent', { choice }),
     setPackageSettings: (id: string, values: Record<string, unknown>) => put<PackageView>(`/api/v1/packages/${encodeURIComponent(id)}/settings`, values),
+    /** Обновлять ли тексты приложения самим (`PackageView.content`). */
+    setPackageTexts: (id: string, auto: boolean) => put<PackageView>(`/api/v1/packages/${encodeURIComponent(id)}/content`, { auto }),
     packageSchedule: (id: string) => get<ScheduleView>(`/api/v1/packages/${encodeURIComponent(id)}/schedule`),
     runScheduleJob: (id: string, job: string) => post<{ outcome: string }>(`/api/v1/packages/${encodeURIComponent(id)}/schedule/${encodeURIComponent(job)}/run`),
     pauseScheduleJob: (id: string, job: string, paused: boolean) => put<ScheduleView>(`/api/v1/packages/${encodeURIComponent(id)}/schedule/${encodeURIComponent(job)}`, { paused }),
@@ -8126,7 +8720,8 @@ export const api = {
             ...(on ? { on } : {}),
             ...(rights ? { rights } : {}),
         }),
-    updatePackage: (id: string) => post<PackageView>(`/api/v1/packages/${encodeURIComponent(id)}/update`),
+    /** `rights`: the person saw what the new version asks for besides, in words, and pressed «Обновить» there. */
+    updatePackage: (id: string, rights = false) => post<InstalledPackage>(`/api/v1/packages/${encodeURIComponent(id)}/update`, { rights }),
     /** Удалить пакет; у карточки агента шлюз говорит, из каких рабочих папок он ушёл (`said`). */
     removePackage: (id: string) => del<{ deleted?: boolean; said?: string }>(`/api/v1/packages/${encodeURIComponent(id)}`),
     // Память персонажей: окно «Память», виджет, строка «Запомнено» под ответом.
@@ -8206,8 +8801,9 @@ export function stationPath(station: string, path: string): string {
 
 /**
  * Вызовы установки пакета — у своего шлюза или, на компьютере-помощнике, у центра дома через проход (проверка начисто
- * 18.11, п. 42): персонаж из приглашения ставится у центра, а Турбо берёт его у центра сам (п. 40–41). Мастер установки
- * (magicplace/wizard.tsx) и приглашение первых шагов (screens/onb/invite.tsx) зовут только эти; остальное — свой шлюз.
+ * 18.11, п. 42): персонаж из приглашения ставится у центра, а Турбо берёт его у центра сам (п. 40–41). Страница
+ * приложения (apppage/model.ts), её установка (magicplace/plan.ts) и приглашение первых шагов (screens/onb/invite.tsx)
+ * зовут только эти; остальное — свой шлюз.
  */
 export function installApi(station?: string | null) {
     if (!station) return { ...api, mediaPath: (path: string) => path };
@@ -8221,8 +8817,9 @@ export function installApi(station?: string | null) {
         packagesResources: () => at<PackagesResources>('GET', '/api/v1/packages/resources'),
         enablePackage: (id: string) => at<PackageView>('POST', `/api/v1/packages/${encodeURIComponent(id)}/enable`),
         disablePackage: (id: string) => at<PackageView>('POST', `/api/v1/packages/${encodeURIComponent(id)}/disable`),
-        updatePackage: (id: string) => at<PackageView>('POST', `/api/v1/packages/${encodeURIComponent(id)}/update`),
+        updatePackage: (id: string, rights = false) => at<InstalledPackage>('POST', `/api/v1/packages/${encodeURIComponent(id)}/update`, { rights }),
         removePackage: (id: string) => at<{ deleted?: boolean; said?: string }>('DELETE', `/api/v1/packages/${encodeURIComponent(id)}`),
+        setPackageTexts: (id: string, auto: boolean) => at<PackageView>('PUT', `/api/v1/packages/${encodeURIComponent(id)}/content`, { auto }),
         packagesCatalog: (refresh = false) => at<CatalogView>('GET', `/api/v1/packages/catalog${refresh ? '?refresh=1' : ''}`),
         // Колонка не на связи — проход помощника не отказывает, а кладёт правку в очередь дома (202, «дойдёт до центра»)
         // и отправит её сам (п. 58): это не «добавлено» — `{ queued: true }`, и повторять самим не надо.

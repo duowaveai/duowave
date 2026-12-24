@@ -7,13 +7,16 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { MediaLink } from '../api';
 import { tr } from '../i18n';
-import { IconDownload, IconMusic } from '../icons';
+import { IconMusic } from '../icons';
 import { mediaSrc, photoSide } from './links';
 import { Model3D } from './model3d';
+import { Original } from './original';
 import '../kit/areas/windows.css';
 
 export interface StageProps {
     link: MediaLink;
+    /** A film's picture until it plays: a phone's web view and Safari draw none of their own. */
+    poster?: string | null;
     /** Видео и звук начинают сами. */
     autoPlay?: boolean;
     /** С какой секунды играть. */
@@ -29,20 +32,29 @@ export interface StageProps {
     onStale?: () => boolean;
 }
 
-/** Имя файла для «Скачать»: из адреса, с расширением. */
-export function fileName(link: MediaLink): string {
-    return link.name ?? link.address.split('/').pop() ?? link.title ?? 'file';
+/** One address, one stage: what went wrong with the last one is forgotten with a new one. */
+export function MediaStage(props: StageProps) {
+    return <Stage key={props.link.url} {...props} />;
 }
 
-export function MediaStage(props: StageProps) {
+function Stage(props: StageProps) {
     const { link } = props;
     const [failed, setFailed] = useState(false);
-    useEffect(() => setFailed(false), [link.url]);
+    // The hub gives a file the same address for hours, and a tag does not load the same one twice: the link that came for
+    // a broken one draws the tag anew.
+    const broken = useRef<MediaLink | null>(null);
+    const [tries, setTries] = useState(0);
+    useEffect(() => {
+        if (!broken.current || broken.current === link) return;
+        broken.current = null;
+        setTries((now) => now + 1);
+    }, [link]);
     const broke = (): void => {
-        if (!props.onStale?.()) setFailed(true);
+        if (props.onStale?.()) broken.current = link;
+        else setFailed(true);
     };
     if (failed) return <Unplayable link={link} />;
-    if (link.kind === 'image') return <Photo link={link} onError={broke} />;
+    if (link.kind === 'image') return <Photo key={tries} link={link} onError={broke} />;
     // A 3D file: a `.glb` turns; a file to print (3MF, STL, STEP, OBJ) is only downloaded.
     if (link.kind === 'model' && link.mime && link.mime !== 'model/gltf-binary') return <Unplayable link={link} />;
     if (link.kind === 'model')
@@ -51,17 +63,16 @@ export function MediaStage(props: StageProps) {
                 <Model3D src={mediaSrc(link)} caption={link.title} height="min(92vw, 80vh)" />
             </div>
         );
-    return <Player {...props} onError={broke} />;
+    return <Player key={tries} {...props} onError={broke} />;
 }
 
 /** Фото: большой снимок камеры и HEIC — уменьшенным шлюзом; не нарисовалось как есть — ещё раз уменьшенным. */
 function Photo({ link, onError }: { link: MediaLink; onError: () => void }) {
     const [side, setSide] = useState(photoSide(link));
-    useEffect(() => setSide(photoSide(link)), [link.url]);
     return <img class="k-win-x-media-photo" src={mediaSrc(link, side)} alt={link.title ?? ''} draggable={false} onError={() => (side ? onError() : setSide(2048))} />;
 }
 
-function Player({ link, autoPlay, at, paused, onPause, onPlay, onEnded, onTime, onError }: StageProps & { onError: () => void }) {
+function Player({ link, poster, autoPlay, at, paused, onPause, onPlay, onEnded, onTime, onError }: StageProps & { onError: () => void }) {
     const media = useRef<HTMLVideoElement & HTMLAudioElement>(null);
     useEffect(() => {
         const element = media.current;
@@ -87,7 +98,7 @@ function Player({ link, autoPlay, at, paused, onPause, onPlay, onEnded, onTime, 
         onEnded: () => onEnded?.(),
         onError,
     };
-    if (link.kind === 'video') return <video class="k-win-x-media-video" {...own} playsInline />;
+    if (link.kind === 'video') return <video class="k-win-x-media-video" {...own} poster={poster ?? undefined} playsInline />;
     return (
         <div class="k-win-x-media-audio">
             <div class="k-win-x-media-art" aria-hidden="true">
@@ -100,13 +111,14 @@ function Player({ link, autoPlay, at, paused, onPause, onPlay, onEnded, onTime, 
 }
 
 function Unplayable({ link }: { link: MediaLink }) {
+    const [said, setSaid] = useState<string | null>(null);
     return (
         <div class="k-win-x-media-none" role="status">
             <p>{link.kind === 'image' ? tr.media.notShown : link.kind === 'model' ? tr.media.model3dFile : tr.media.notPlayed}</p>
-            <a class="k-win-x-media-btn is-text" href={mediaSrc(link)} download={fileName(link)}>
-                <IconDownload size={18} />
+            <Original link={link} look="k-win-x-media-btn is-text" say={setSaid}>
                 <span>{tr.media.original}</span>
-            </a>
+            </Original>
+            {said && <p>{said}</p>}
         </div>
     );
 }

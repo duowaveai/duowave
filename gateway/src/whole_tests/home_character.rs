@@ -218,6 +218,17 @@ async fn the_centre_asks_the_turbos_plan_and_names_the_chosen_model_to_it() {
     tell(&crate::platform::http::Provides::provide(&app)).await.unwrap();
     assert_eq!(told(&turbo, 2).await["engine"], "voxcpm");
 
+    // Its voice left out: kept and named the same way, whatever fits; no name forgets it, and the Турбо picks itself.
+    let choice = |engine: &str| json!({ "character": "arthur:arthur", "engine": engine });
+    let (status, view) = send(&app, "PUT", "/api/v1/home/voice", &owner, choice(WITHOUT_VOICE)).await;
+    assert_eq!((status, &view["chosen"]), (StatusCode::OK, &json!(WITHOUT_VOICE)), "{view}");
+    assert_eq!(told(&turbo, 3).await["engine"], WITHOUT_VOICE);
+    let (status, view) = send(&app, "PUT", "/api/v1/home/voice", &owner, choice("")).await;
+    assert_eq!((status, &view["chosen"]), (StatusCode::OK, &Value::Null), "{view}");
+    assert!(told(&turbo, 4).await.get("engine").is_none());
+    let (_, view) = send(&app, "PUT", "/api/v1/home/voice", &owner, choice("voxcpm")).await;
+    assert_eq!(view["chosen"], "voxcpm");
+
     // An older Турбо: no plan, the panel goes as before.
     turbo.old.store(true, std::sync::atomic::Ordering::SeqCst);
     let (_, view) = send(&app, "GET", "/api/v1/home/voice?character=arthur:arthur", &viewer, Value::Null).await;

@@ -20,6 +20,8 @@ const en: Translation<typeof ru> = {
     retry: 'Try again',
     empty: 'The whole talk will be here: what you say to the speaker or the computer, what you type here, and the answers. Tasks come here as cards.',
     emptyTry: 'Say or type, for example:',
+    /** Under the words of a private answer an app gave (chat/private.ts). */
+    onlyNow: 'Private: shown while this page is open. The chat keeps only a line.',
     notKept: 'Memory is paused: the words are not kept now, only the cards of tasks.',
     older: 'Show earlier',
     today: 'Today',
@@ -35,8 +37,8 @@ const en: Translation<typeof ru> = {
 
     lineLabel: 'Write to the general chat',
     lineProjectLabel: (title: string) => `Write to the project «${title}»`,
-    placeholder: 'Type or say…',
-    projectPlaceholder: 'Type or say into the project…',
+    placeholder: (name: string) => `Write or talk to ${name}`,
+    projectPlaceholder: (title: string) => `Message “${title}”`,
     message: 'Message',
     projectMessage: (title: string) => `Message to the project «${title}»`,
     attach: 'Add a file',
@@ -90,8 +92,6 @@ const en: Translation<typeof ru> = {
     stateStopped: 'stopped',
     statePaused: 'on hold',
     stateUnfinished: 'not finished',
-    ranMinutes: (minutes: number) => (minutes < 1 ? 'under a minute' : `${minutes} min`),
-    ranHours: (hours: number, minutes: number) => (minutes > 0 ? `${hours} h ${minutes} min` : `${hours} h`),
     progressLabel: (title: string) => `How «${title}» goes`,
     foldedWorking: 'handed over',
     foldedAsked: 'asked you',

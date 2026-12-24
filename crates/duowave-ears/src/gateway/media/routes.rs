@@ -48,19 +48,24 @@ pub struct LinksBody {
 /// works' place of the files provider, bus/providers/files/places.rs, a floor above); the apps' for anything else. The
 /// bus checks the chat's right again on each letter to a work's folder.
 fn right_for(body: &LinksBody) -> String {
-    let work = |address: &str| {
+    let asked = match body.folder.as_deref() {
+        Some(folder) => vec![folder.to_string()],
+        None => body.addresses.clone(),
+    };
+    right_to(body.app.as_deref(), &asked)
+}
+
+/// The same of these addresses: the chat's right for a work's files alone, the apps' for anything else.
+pub fn right_to(app: Option<&str>, addresses: &[String]) -> String {
+    let work = |address: &String| {
         Address::parse(address).is_ok_and(|address| address.kind() == FILES && address.name() == Some("work"))
     };
-    let only_work = body.app.as_deref().is_none_or(str::is_empty)
-        && match body.folder.as_deref() {
-            Some(folder) => work(folder),
-            None => !body.addresses.is_empty() && body.addresses.iter().all(|address| work(address)),
-        };
+    let only_work = app.is_none_or(str::is_empty) && !addresses.is_empty() && addresses.iter().all(work);
     use_of(if only_work { CapabilityName::Chat } else { CapabilityName::Plugins })
 }
 
 /// The person's chain and their letters' sender: themself, or the app whose face asks.
-fn sender(caller: &Caller, app: Option<&str>, right: &str) -> Result<(Trail, Address), ApiError> {
+pub fn sender(caller: &Caller, app: Option<&str>, right: &str) -> Result<(Trail, Address), ApiError> {
     let principal = caller.permitted(right)?;
     let trail = Trail::principal(principal).from_afar(caller.zone == Zone::Remote);
     match app {

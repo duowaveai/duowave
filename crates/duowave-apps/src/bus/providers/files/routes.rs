@@ -2,6 +2,7 @@
 //! the folders their role sees; the admin also where each is and changes their ticks. Attaching a folder of the disk —
 //! picked in the system's window, typed, or dropped on the app's window — is the admin's, from this computer only:
 //! only it knows its disk. A drive offered is opened by anyone of the family (a press here, or «да» to the station).
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
@@ -256,7 +257,8 @@ fn folder_views(plugins: &PluginHost, bus: &Bus, files: &Files, role: Role, admi
         let path = admin.then(|| spot.root.to_string_lossy().to_string());
         let rule = if admin { rule } else { Rule { path: None, volume: None, ..rule } };
         let apps = if admin { reach(plugins, bus, &spot.folder) } else { Vec::new() };
-        views.push(FolderView { name: rule.name(), address: spot.folder, kind, here, path, rule, apps });
+        let name = if kind == "project" { files.project_title(&rule.name()) } else { rule.name() };
+        views.push(FolderView { name, address: spot.folder, kind, here, path, rule, apps });
     };
     let mut names: Vec<String> = std::fs::read_dir(&places.home)
         .into_iter()
@@ -425,42 +427,89 @@ struct RevealBody {
     address: String,
 }
 
-/// «Показать в Finder»: the folder opens in the system's file manager on this computer. A work's folder (the pictures
-/// and files of an agent's card) is not shown: the card opens its file itself, and only of the kinds a card takes
-/// (`/api/v1/cards/file/open`, client/files.rs).
+/// «Показать в Finder», «Показать в папке»: the folder opens in the system's file manager on this computer, a file is
+/// shown in the folder it lies in.
 async fn reveal(Uses(bus): Uses<Arc<Bus>>, caller: Caller, Body(body): Body<RevealBody>) -> ApiResult<Value> {
     let principal = caller.permitted(&use_of(CapabilityName::Plugins))?.clone();
     caller.zone_at_least(Zone::Local)?;
     let files = files(&bus)?;
     let address = Address::parse(&body.address).map_err(ApiError::bad_request)?;
-    let spot = files.places().spot(&address).ok_or_else(|| ApiError::not_found(crate::tr!(plugins::no_such_folder)))?;
-    if matches!(spot.kind, Kind::App | Kind::Person | Kind::Work) {
-        return Err(ApiError::forbidden(crate::tr!(plugins::this_folder_cannot)));
-    }
-    if let Some(folders) = files.folders() {
-        if !folders.rule(&spot.folder).sees(role_of(&principal)) {
-            return Err(ApiError::not_found(crate::tr!(plugins::no_such_folder)));
-        }
-    }
-    let shown =
-        path::existing(&spot.root, &spot.rest).map_err(|_| ApiError::not_found(crate::tr!(plugins::this_folder_is)))?;
-    open_in_files(&shown).map_err(|error| ApiError::internal(crate::tr!(plugins::did_not_open, error = error)))?;
+    let shown = shown_to(&files, &principal, &address)?;
+    show_in_files(&shown).map_err(|error| ApiError::internal(crate::tr!(plugins::did_not_open, error = error)))?;
     Ok(ok(json!({ "shown": address })))
 }
 
-/// The system's file manager at a folder: Finder, Explorer, the desktop's own on Linux.
-fn open_in_files(path: &std::path::Path) -> std::io::Result<()> {
-    let mut command = if cfg!(target_os = "macos") {
-        std::process::Command::new("open")
-    } else if cfg!(windows) {
-        std::process::Command::new("explorer")
-    } else {
-        std::process::Command::new("xdg-open")
-    };
-    command
-        .arg(path)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
+/// The place on the disk that may be shown to this person in the file manager: a home's folder their role sees, or
+/// what lies in one. A work's folder (the pictures and files of an agent's card) is not shown: the card opens its file
+/// itself, and only of the kinds a card takes (`/api/v1/cards/file/open`, client/files.rs).
+pub(crate) fn shown_to(files: &Files, principal: &Principal, address: &Address) -> Result<PathBuf, ApiError> {
+    let none = || ApiError::not_found(crate::tr!(plugins::no_such_folder));
+    let spot = files.places().spot(address).ok_or_else(none)?;
+    if matches!(spot.kind, Kind::App | Kind::Person | Kind::Work) {
+        return Err(ApiError::forbidden(crate::tr!(plugins::this_folder_cannot)));
+    }
+    if files.folders().is_some_and(|folders| !folders.rule(&spot.folder).sees(role_of(principal))) {
+        return Err(none());
+    }
+    path::existing(&spot.root, &spot.rest).map_err(|_| ApiError::not_found(crate::tr!(plugins::this_folder_is)))
+}
+
+/// Shows a place in the system's file manager: Finder, Explorer, the desktop's own on Linux.
+pub(crate) fn show_in_files(path: &std::path::Path) -> std::io::Result<()> {
+    let path = crate::utils::files::plain(path.to_path_buf());
+    let (program, words) = file_manager(std::env::consts::OS, &path, path.is_dir());
+    let mut command = crate::utils::process::quiet_std(program);
+    #[cfg(windows)]
+    for word in words {
+        use std::os::windows::process::CommandExt;
+        command.raw_arg(word);
+    }
+    #[cfg(not(windows))]
+    command.args(words);
+    command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     command.spawn().map(|_| ())
+}
+
+/// The file manager's program and its words for a place. A file is shown in its folder and never handed over itself:
+/// `open` and `xdg-open` would start it, a script too, past the kinds «Открыть в…» takes (client/files.rs,
+/// `openable`). On a Mac a folder with an extension may be a program (`.app`, `.workflow`), so it is shown the same way.
+fn file_manager(os: &str, path: &std::path::Path, folder: bool) -> (&'static str, Vec<OsString>) {
+    let itself = || path.as_os_str().to_owned();
+    match os {
+        "macos" if folder && path.extension().is_none() => ("open", vec![itself()]),
+        "macos" => ("open", vec!["-R".into(), itself()]),
+        // Explorer reads its line by itself, so the place is quoted here; a name on Windows has no quotes in it.
+        "windows" if folder => ("explorer", vec![format!("\"{}\"", path.display()).into()]),
+        "windows" => ("explorer", vec![format!("/select,\"{}\"", path.display()).into()]),
+        _ if folder => ("xdg-open", vec![itself()]),
+        _ => ("xdg-open", vec![path.parent().unwrap_or(path).as_os_str().to_owned()]),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Found in the checks of 23.12: «Показать в папке» gave the file itself to `open`, so a script in a project's
+    /// folder would have started.
+    #[test]
+    fn a_file_is_shown_in_its_folder_and_never_started() {
+        let words = |os: &str, path: &str, folder: bool| {
+            let (program, words) = file_manager(os, std::path::Path::new(path), folder);
+            let words: Vec<String> = words.iter().map(|word| word.to_string_lossy().into_owned()).collect();
+            format!("{program} {}", words.join(" "))
+        };
+        assert_eq!(words("macos", "/data/trip/run.command", false), "open -R /data/trip/run.command");
+        assert_eq!(words("macos", "/data/trip", true), "open /data/trip");
+        assert_eq!(
+            words("macos", "/data/trip/Map.app", true),
+            "open -R /data/trip/Map.app",
+            "a program is a folder too"
+        );
+        assert_eq!(words("windows", "C:\\my trip\\run.bat", false), "explorer /select,\"C:\\my trip\\run.bat\"");
+        assert_eq!(words("windows", "C:\\my trip", true), "explorer \"C:\\my trip\"");
+        assert_eq!(words("linux", "/data/trip", true), "xdg-open /data/trip");
+        #[cfg(unix)]
+        assert_eq!(words("linux", "/data/trip/run.sh", false), "xdg-open /data/trip");
+    }
 }

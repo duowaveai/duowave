@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'preact/hooks';
 
-import { api } from '../api';
+import { ApiError, api, sessionStore } from '../api';
 import { VIA } from '../via';
 
 /**
@@ -28,9 +28,9 @@ type Memory = Record<string, unknown>;
 
 /**
  * Ключи, которые копия этого браузера не несёт на шлюз сама: у разных людей они разные. Вошёл другой человек, а его тема
- * ещё не записана, — тема прежнего из копии ему не достаётся (shell/theme.ts).
+ * ещё не записана, — тема прежнего из копии ему не достаётся (shell/theme.ts). The menu's apps too (shell/app-places.ts).
  */
-const OWN_TO_PERSON = new Set(['theme', 'theme-look']);
+const OWN_TO_PERSON = new Set(['theme', 'theme-look', 'app-places']);
 
 let memory: Memory = (() => {
     try {
@@ -40,6 +40,20 @@ let memory: Memory = (() => {
         return {};
     }
 })();
+
+/** Who is signed in, as the memory tells people apart: a sign-in without a name is one of its own. */
+export const whoIsIn = (): string => sessionStore.get()?.name ?? '';
+
+/** Whose memory the hub gave last; null — it has not answered since the panel opened. */
+let readFor: string | null = null;
+
+/**
+ * Whether what is remembered is the hub's word for whoever is signed in now, not only this browser's copy: the copy may
+ * be old, or another person's. A hub that keeps nothing for this sign-in (a key) said so: then the copy is all there is.
+ */
+export function memoryRead(): boolean {
+    return readFor === whoIsIn();
+}
 
 const listeners = new Set<() => void>();
 /** Ключи, что ждут отправки на шлюз: значение или null («забыть»). */
@@ -122,22 +136,28 @@ export function remember(key: string, value: unknown): void {
 /**
  * После входа: память со шлюза — главная. Ключи, которых шлюз ещё не знает (помнилось только в этом браузере, до этой
  * версии), уходят на шлюз, чтобы и другие устройства их узнали, — только из копии этого же дома. Копия другого дома, без
- * номера (пульт постарше) или когда номер не узнать, на шлюз не идёт и уступает его памяти целиком.
+ * номера (пульт постарше) или когда номер не узнать, на шлюз не идёт и уступает его памяти целиком. False: the hub did not
+ * answer, the copy stands in for it.
  */
-export async function loadPanelMemory(): Promise<void> {
+export async function loadPanelMemory(): Promise<boolean> {
+    const who = whoIsIn();
     let kept: Memory;
     let home: string | undefined;
     try {
         const [state, health] = await Promise.all([api.panelMemory(), api.health().catch(() => undefined)]);
         kept = state.state ?? {};
         home = health?.home?.id;
-    } catch {
-        return;
+    } catch (error) {
+        if (!(error instanceof ApiError) || (error.status !== 403 && error.status !== 404)) return false;
+        readFor = who;
+        notify();
+        return true;
     }
     const mine = !!home && copyHome() === home;
     const onlyHere = mine ? Object.fromEntries(Object.entries(memory).filter(([key]) => !(key in kept) && !OWN_TO_PERSON.has(key))) : {};
     memory = { ...kept, ...onlyHere, ...pending };
     if (home) stampCopy(home);
+    readFor = who;
     keepCopy();
     notify();
     if (Object.keys(onlyHere).length > 0) {
@@ -145,6 +165,7 @@ export async function loadPanelMemory(): Promise<void> {
         window.clearTimeout(timer);
         timer = window.setTimeout(send, SAVE_AFTER);
     }
+    return true;
 }
 
 /** Перечитать с шлюза, когда другой браузер что-то поменял — или просто при возвращении на вкладку. */

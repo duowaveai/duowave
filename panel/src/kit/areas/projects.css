@@ -193,32 +193,8 @@
 
 /* ─── «Результаты» (R1): at the talk's right from 1360, else a sheet ─── */
 .k-chat-folder.k-board-side { max-width: 340px; padding-right: 16px; padding-left: 16px; }
-.k-board-results { display: flex; flex-direction: column; gap: 2px; }
-.k-board-results-none { margin: 4px 4px 8px; }
-.k-board-things { list-style: none; margin: 0 -6px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.k-board-result {
-    width: 100%;
-    display: grid;
-    grid-template-columns: 48px minmax(0, 1fr);
-    align-items: center;
-    column-gap: 12px;
-    box-sizing: border-box;
-    padding: 6px;
-    border: 0;
-    border-radius: var(--k-r-inner);
-    background: transparent;
-    color: var(--k-text);
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-}
-.k-board-result:hover { background: var(--k-hover); }
-.k-board-result:focus-visible { outline: 2px solid var(--k-ink); outline-offset: -2px; }
-.k-board-result-words { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.k-board-result-name { font-size: 14px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.k-board-result-line { font-size: 12px; line-height: 16px; color: var(--k-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.k-board-more { align-self: flex-start; min-height: 32px; padding: 0 4px; border: 0; background: none; color: var(--k-sub); font: inherit; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-.k-board-more:hover { color: var(--k-text); }
+.k-board-side > section { min-width: 0; }
+.k-board-part { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .k-board-folder {
     display: flex;
     align-items: center;

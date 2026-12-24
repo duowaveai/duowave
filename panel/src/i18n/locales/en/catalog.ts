@@ -3,11 +3,7 @@ import type { Translation } from '../../types';
 import type ru from '../ru/catalog';
 
 const en: Translation<typeof ru> = {
-    listenTitle: 'Listen',
     needsTitle: 'What it needs',
-    licenseTitle: 'Licence',
-    authorTitle: 'Author',
-    authorPage: 'Author’s page',
     authorUnknown: 'Not named',
     kindCharacter: 'character',
     kindPlugin: 'in DuoWave',
@@ -28,15 +24,7 @@ const en: Translation<typeof ru> = {
     pillUnverified: 'not verified',
     pillNeedsModel: 'needs a model',
     pillNeedsModelSize: (size: string) => `needs a model · ${size}`,
-    needVoiceModel: (title: string) => `the ${title} voice model`,
-    needFile: (title: string) => `the ${title} file`,
-    needLine: (what: string, size: string | null, optional: boolean) =>
-        `It will need ${what}${size ? ` — ~${size} on disk` : ''}${optional ? '; without it, a fallback voice speaks' : ''}.`,
-    installedNote: 'Installed.',
-    installedOnNote: 'Installed and turned on.',
-    installedRightsLaterNote: 'Installed. The app asks for its rights the first time it runs, and you answer at home.',
     switchedOnNote: 'Turned on.',
-    updatedNote: 'Updated.',
     removedNote: 'Removed.',
     removeCharacterWhat: 'The character will go together with its voices.',
     removeWhat: 'Its files and settings will go.',
@@ -47,8 +35,6 @@ const en: Translation<typeof ru> = {
     install: 'install',
     phraseLabel: (title: string, n: number) => `${title}, phrase ${n}`,
     phrase: (n: number) => `phrase ${n}`,
-    builtByComputer: (node: boolean, signed: boolean) =>
-        `Built by the computer: its own program${node ? ' on Node' : ''} runs on the computer with the user’s rights${signed ? ' — the code is checked and signed by DuoWave' : ''}.`,
     onlyCharacterEditor: 'Characters can be installed by whoever is allowed to change the personality.',
     onlyAdmin: 'Only an administrator can install such apps.',
     statusAbsent: 'This hub has no catalog yet: showing what is installed.',
@@ -81,25 +67,12 @@ const en: Translation<typeof ru> = {
     noCatalogTitle: 'Do not load the catalog',
     noCatalogNote: 'Requesting the catalog tells our site the hub’s address. Turn it off and the hub will not fetch it.',
     openCharacter: 'Open the character',
-    pairTitle: (name: string) => `Install “${name}” too?`,
     installTitle: (name: string) => `Install “${name}”?`,
-    installRights: (list: string) => `Rights: ${list}. “Install” is your yes to them as well: it won’t ask later.`,
-    pairCost: (sizeMb: number | null, memoryMb: number | null, station: boolean) =>
-        [sizeMb ? `about ${sizeMb} MB of storage` : null, memoryMb ? `up to ${memoryMb} MB of${station ? ' the speaker’s' : ''} RAM` : null]
-            .filter(Boolean)
-            .join(' and ')
-            .replace(/^./, (first) => `Takes ${first}`)
-            .concat(sizeMb || memoryMb ? '.' : ''),
-    pairOk: 'Install',
     pairLater: 'Not now',
-    pairCannot: (name: string, reason: string) => `“${name}” cannot be installed yet: ${reason}`,
     pairRemoveTitle: (name: string) => `Remove “${name}” too?`,
     pairRemoveText: 'It went together with the one removed. It can come back from the catalog.',
-    pairHead: 'Goes with',
     pairOn: 'installed',
     pairOff: 'turned off',
-    pairAsleep: 'asleep: not enough RAM — it wakes by itself',
-    pairMissing: 'not installed',
 };
 
 export default en;

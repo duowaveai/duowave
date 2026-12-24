@@ -26,6 +26,7 @@
     "come_back": "Babalikan ko ito {when}.",
     "watching": "Babantayan ko. Ang unang check ay {when}.",
     "every": "Gagawin ko ito nang regular. Ang unang beses ay {when}.",
+    "changed": "Binago na. Ang susunod ay {when}.",
     "cancelled": "Kinansela na."
   },
   "tools": {

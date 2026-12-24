@@ -28,9 +28,9 @@ export default {
     saveToDocuments: 'Сохранить в «Документы»',
     // One file view (the hand check of 11.12, finding 23): a card's file and a work's file sheet say the same words.
     fileOpened: 'Открыто',
+    fileShown: 'Показан в папке',
     fileSaved: (name: string) => `Сохранено в «Документы» как «${name}»`,
     fileGone: 'Файла уже нет',
-    fileOpensHere: 'Этот файл открывается на компьютере, где стоит DuoWave.',
     fileKinds: {
         pdf: 'PDF',
         table: 'таблица',

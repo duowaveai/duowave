@@ -16,7 +16,6 @@ const vi: PartialTranslation<typeof ru> = {
     grantsMore: (n: number) => `thêm ${n}`,
     voiceDenied: 'Không cho phép bằng giọng nói',
     title: 'Cài đặt',
-    tabAccess: 'Truy cập',
     tabLook: 'Giao diện',
 
     deskTitle: 'Màn hình chính',

@@ -516,6 +516,14 @@ fn centre_here(parts: &Parts) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// The ids of everyone in the home, for the apps that keep each person's own (plugins/person.rs). None where this
+/// gateway is not the home's hub: the people it has written down are not the home's then.
+pub fn people(parts: &Parts) -> Option<Vec<String>> {
+    centre_here(parts).ok()?;
+    let people = crate::access::users_repository::UsersRepository::new(parts.db.clone()).list().ok()?;
+    Some(people.into_iter().map(|person| person.id).collect())
+}
+
 /// The admins only: a person with the right to manage people, never a key (as the pair's key is given, routes.rs).
 fn admin(caller: &Caller) -> Result<(), ApiError> {
     use crate::core::identity::principal::PrincipalKind;

@@ -44,6 +44,8 @@ interface Run {
     texts: string[];
     state: FieldDictationState;
     tell: (state: FieldDictationState) => void;
+    /** Another field took the microphone. */
+    taken?: () => void;
 }
 
 let run: Run | null = null;
@@ -58,9 +60,16 @@ function show(current: Run, change: Partial<FieldDictationState>): void {
     if (!current.ended || change.phase === 'failed') current.tell(current.state);
 }
 
-/** Start listening; `tell` gets every change of the card. A dictation already running is dropped first. */
-export async function startFieldDictation(tell: (state: FieldDictationState) => void): Promise<void> {
-    if (run) dropRun(run);
+/**
+ * Start listening; `tell` gets every change of the card. A dictation already running is dropped first, and its field
+ * hears of it by `taken`: two lines may stand on the screen, a chat's and its task's.
+ */
+export async function startFieldDictation(tell: (state: FieldDictationState) => void, taken?: () => void): Promise<void> {
+    const before = run;
+    if (before) {
+        dropRun(before);
+        before.taken?.();
+    }
     const current: Run = {
         recorder: null,
         ended: false,
@@ -72,6 +81,7 @@ export async function startFieldDictation(tell: (state: FieldDictationState) => 
         texts: [],
         state: { phase: 'starting', level: 0, text: '', pending: 0 },
         tell,
+        taken,
     };
     run = current;
     if (micHeld()) return show(current, { phase: 'failed', problem: tr.voice.micOffText });

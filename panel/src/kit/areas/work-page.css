@@ -1,64 +1,110 @@
-/* A work's page in the sketch's look (owner 18.12): the column of «Задачи», a quiet link back, the name with its state
-   under it, small actions, captions over framed groups as on «Задачи». */
+/* «Подробности» of a task (screens/work.tsx; docs/plans/task-threads.md, section 10): the name and the state on top, what
+   came of it and how it went in the wide column, the few facts at the right, the technical part folded at the end. The
+   name, the ring and the shelf of results are the task's own page's (tasks.css). */
 
-.k-work-page { width: 100%; max-width: 760px; margin: 0 auto; box-sizing: border-box; padding: 12px 24px 32px; gap: 16px; }
-.k-work-back {
-    align-self: flex-start;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    min-height: 32px;
-    margin-left: -6px;
-    padding: 0 8px 0 4px;
-    border: 0;
-    border-radius: var(--k-r-btn-sm);
-    background: none;
-    color: var(--k-sub);
-    font: inherit;
-    font-size: 14px;
-    cursor: pointer;
-}
+/* The quiet way back; «Приложения» has it too. */
+.k-work-back { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; margin-left: -6px; padding: 0 8px 0 4px; border: 0; border-radius: var(--k-r-btn-sm); background: none; color: var(--k-sub); font: inherit; font-size: 14px; cursor: pointer; }
 .k-work-back:hover { background: var(--k-hover); color: var(--k-text); }
 
-/* The head: the name, the state line, who and the model as quiet words, then small actions. */
-.k-work-page .k-face-work-head { display: flex; flex-direction: column; gap: 10px; }
-.k-work-page .k-page-head .k-h1, .k-work-page .k-page-head h1 { font-size: 24px; line-height: 30px; }
-.k-work-page .k-face-work-head > .k-chips { gap: 6px; }
-.k-work-page .k-face-work-head > .k-chips .k-chip { height: 24px; padding: 0 8px; border-radius: 7px; font-size: 12px; background: var(--k-chip); box-shadow: none; color: var(--k-sub); }
-.k-work-page .k-face-work-head > .k-card-actions { gap: 8px; }
+.k-run { width: 100%; max-width: 1096px; margin: 0 auto; box-sizing: border-box; padding: 6px 28px 40px; gap: 0; container: run / inline-size; }
+.k-run-head { display: flex; flex-direction: column; gap: 14px; }
+.k-run-bar { display: flex; align-items: center; gap: 2px; min-height: 40px; }
+.k-run-bar > .k-work-back { align-self: center; }
+.k-run-bar .k-icon-btn { width: 34px; height: 34px; background: none; color: var(--k-text); }
+.k-run-bar .k-icon-btn:not(:disabled):hover { background: var(--k-chat-btn); }
+.k-run-head .k-tk-name { max-width: 720px; }
+.k-run-head .k-tk-name .k-run-why { margin-top: 10px; font-size: 15px; line-height: 22px; color: var(--k-text); max-width: 68ch; }
+.k-run-ask { max-width: 640px; }
+.k-run-ask > .k-ask { width: 100%; max-width: none; box-sizing: border-box; }
+.k-run-ask > .k-card { border-radius: var(--k-r-card); padding: 14px 16px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--k-mark-warn) 45%, transparent); background: color-mix(in srgb, var(--k-mark-warn) 9%, var(--k-surface)); }
 
-/* The tabs: a small track at the left, not the page's width. */
-.k-work-page > .k-seg { align-self: flex-start; }
+/* The facts stand beside the name and stay in sight while the story is read. */
+.k-run-cols { display: grid; grid-template-columns: minmax(0, 1fr) 272px; grid-template-rows: auto auto auto 1fr; column-gap: 56px; row-gap: 32px; margin-top: 4px; }
+.k-run-cols > * { grid-column: 1; min-width: 0; }
+.k-run-cols > .k-run-facts { grid-column: 2; grid-row: 1 / span 4; align-self: start; position: sticky; top: 12px; }
+.k-run-cap { margin: 0 0 12px; font-family: var(--k-font-head); font-size: 17px; line-height: 22px; font-weight: 500; letter-spacing: -0.01em; }
 
-/* Sections: a small grey caption over a framed group, as «Ждёт вас», «Идёт», «Готово» on «Задачи». */
-.k-work-page .k-section { gap: 6px; }
-.k-work-page .k-section-head { margin: 0 6px; }
-.k-work-page .k-section-title { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--k-sub); }
-.k-work-page .k-section-aside { font-size: 13px; color: var(--k-sub); }
-.k-work-page .k-section > .k-card,
-.k-work-page .k-section > .k-group { border-radius: var(--k-r-card); background: var(--k-surface); box-shadow: var(--k-ring); padding: 14px 16px; }
-.k-work-page .k-section > .k-group { padding: 0; }
-.k-work-page .k-section > .k-card > .k-plan { margin: 0; }
-.k-work-page .k-face-work-head > .k-card { border-radius: var(--k-r-card); padding: 14px 16px; }
-/* The question waiting: an amber ring before its words and an amber edge, as «Ждёт вас» on «Задачи». */
-html .k-work-page .k-face-work-head > .k-card.k-card { box-shadow: 0 0 0 1px color-mix(in srgb, var(--k-mark-warn) 45%, transparent); background-image: linear-gradient(var(--k-tint-warn), var(--k-tint-warn)); }
-.k-work-page .k-face-work-head > .k-card > .k-text:first-child { display: flex; gap: 10px; align-items: baseline; margin: 0; font-weight: 500; }
-.k-work-page .k-face-work-head > .k-card > .k-text:first-child::before { content: ''; flex: none; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; border: 2.5px solid var(--k-mark-warn); translate: 0 1px; }
+/* What came of it */
+.k-run-got .k-tk-shelf { margin: 0 -28px; padding: 2px 28px 8px; scroll-padding-left: 28px; }
+.k-run-got .k-tk-shelf .k-rs-card { flex-basis: 176px; }
+.k-run-got .k-tk-shelf + .k-run-long { margin-top: 16px; }
+.k-run-long { max-height: 340px; overflow: hidden; font-size: 15px; line-height: 23px; }
+.k-run-long .k-chat-words { max-width: 68ch; }
+.k-run-long.is-cut { -webkit-mask-image: linear-gradient(#000 calc(100% - 64px), transparent); mask-image: linear-gradient(#000 calc(100% - 64px), transparent); }
+.k-run-long.is-open { max-height: none; }
+.k-run-whole { margin-top: 10px; }
+.k-run-failed { margin-top: 12px; font-size: 14px; line-height: 20px; }
+.k-run-failed > summary { cursor: pointer; color: color-mix(in srgb, var(--k-mark-danger) 82%, var(--k-text)); }
+.k-run-failed code { font-family: var(--k-font-mono); font-size: 0.9em; color: var(--k-text); }
+.k-run-failed > .k-face-code { margin-top: 8px; }
 
-@media (max-width: 760px) {
-    .k-work-page { padding: 22px 12px 24px; }
-    .k-work-page .k-page-head .k-h1, .k-work-page .k-page-head h1 { font-size: 22px; line-height: 28px; }
-}
+/* The facts: the name small over its value */
+.k-run-facts { padding: 18px 20px 20px; border-radius: var(--k-r-card); background: var(--k-surface); box-shadow: var(--k-ring); }
+.k-run-facts dl { display: flex; flex-direction: column; gap: 16px; margin: 0; }
+.k-run-facts dt { font-size: 13px; line-height: 18px; color: var(--k-sub); }
+.k-run-facts dd { margin: 2px 0 0; display: flex; flex-direction: column; gap: 1px; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.k-run-facts dd > span { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.k-run-facts dd > small { font-size: 13px; line-height: 18px; color: var(--k-sub); }
+.k-run-facts code { font-family: var(--k-font-mono); font-size: 12px; }
+.k-run-facts .k-tk-from { min-width: 0; text-align: left; }
 
-/* «Сделки»: what it all came to, four small tiles on top. */
-.k-work-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.k-work-stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 12px 14px; border-radius: var(--k-r-card); background: var(--k-surface); box-shadow: var(--k-ring); }
-.k-work-stat > b { font-size: 18px; line-height: 24px; font-weight: 600; color: var(--k-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.k-work-stat > small { font-size: 12px; line-height: 16px; color: var(--k-sub); }
+/* The steps: one thin line down through the marks, the words, the time at the right */
+.k-story { margin: 0; padding: 0; list-style: none; }
+.k-story-line { position: relative; display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; column-gap: 12px; padding-bottom: 18px; }
+.k-story-line::before { content: ''; position: absolute; left: 11.5px; top: 28px; bottom: 4px; width: 1px; background: var(--k-line); }
+.k-story-line:last-child { padding-bottom: 0; }
+.k-story-line:last-child::before { display: none; }
+.k-story-mark { display: grid; place-items: center; width: 24px; height: 24px; color: var(--k-sub); }
+.k-story-mark .is-ok { color: var(--k-mark-ok); }
+.k-story-body { min-width: 0; padding-top: 2px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; font-size: 14px; line-height: 20px; }
+.k-story-body p { margin: 0; overflow-wrap: anywhere; }
+.k-story-line.is-strong .k-story-t { font-weight: 500; }
+.k-story-line.is-quiet { color: var(--k-sub); }
+.k-story-ahead { width: 9px; height: 9px; box-sizing: border-box; border: 1.5px solid var(--k-mark-ring); border-radius: 50%; }
+.k-story-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+.k-story-s { font-size: 13px; line-height: 18px; color: var(--k-sub); }
+.k-story-s.is-warn { color: color-mix(in srgb, var(--k-mark-warn) 78%, var(--k-text)); }
+.k-story-words { white-space: pre-wrap; max-width: 64ch; color: var(--k-text); }
+.k-story-at { padding-top: 3px; font-size: 13px; line-height: 18px; color: var(--k-sub); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.k-story-code { display: block; max-width: 100%; box-sizing: border-box; max-height: 132px; overflow: auto; padding: 7px 10px; border-radius: 10px; background: var(--k-chip); font-family: var(--k-font-mono); font-size: 12.5px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* What was done on the way: counts that open in place */
+.k-story-fold { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; margin: 0; padding: 0; border: 0; background: none; color: var(--k-text); font: inherit; text-align: left; cursor: pointer; }
+.k-story-fold.is-quiet { font-size: 13px; line-height: 18px; color: var(--k-sub); }
+.k-story-fold:hover { color: var(--k-text); text-decoration: underline; text-decoration-color: var(--k-mark-ring); text-underline-offset: 4px; }
+.k-story-fold > svg { flex: none; color: var(--k-sub); transition: transform 0.15s ease; }
+.k-story-fold[aria-expanded='true'] > svg { transform: rotate(180deg); }
+.k-story-uses { width: 100%; margin: 2px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px; font-size: 13px; line-height: 18px; color: var(--k-sub); }
+.k-story-uses > li { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.k-story-uses > li > svg { flex: none; translate: 0 2px; }
+.k-story-uses > li > :is(a, span, code) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-story-uses > li > a { color: var(--k-text); text-decoration-color: var(--k-mark-ring); text-underline-offset: 3px; }
+.k-story-uses > li > code { font-family: var(--k-font-mono); font-size: 12px; color: var(--k-text); }
+.k-story-uses > li > em { flex: none; font-style: normal; color: color-mix(in srgb, var(--k-mark-danger) 82%, var(--k-text)); }
+.k-story-uses > li.is-said { display: block; white-space: pre-wrap; color: var(--k-text); overflow-wrap: anywhere; }
+
+/* A thing made on the way: the same plate as in the talk */
+.k-story-body > .k-rs-chip { max-width: 380px; margin-top: -4px; }
+
+:is(.k-work-back, .k-run-tech-head, .k-story-fold, .k-run-failed > summary):focus-visible { outline: 2px solid var(--k-ink); outline-offset: 3px; border-radius: 8px; }
+
+/* The technical part */
+.k-run-tech { border-top: 1px solid var(--k-line); padding-top: 14px; }
+.k-run-tech-head { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; margin-left: -4px; padding: 0; border: 0; background: none; color: var(--k-sub); font: inherit; font-size: 14px; cursor: pointer; }
+.k-run-tech-head:hover { color: var(--k-text); }
+.k-run-tech-head > svg { transition: transform 0.15s ease; }
+.k-run-tech-head[aria-expanded='true'] > svg { transform: rotate(90deg); }
+.k-run-tech-in { display: flex; flex-direction: column; gap: 22px; margin-top: 14px; }
+.k-run-part { display: flex; flex-direction: column; gap: 8px; min-width: 0; scroll-margin-top: 12px; }
+.k-run-part-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; margin: 0; font-size: 14px; line-height: 20px; }
+.k-run-part-head > b { font-weight: 500; }
+.k-run-part-head > span { font-size: 13px; color: var(--k-sub); font-variant-numeric: tabular-nums; }
+.k-run-part > .k-btn { align-self: flex-start; }
+.k-run-runs { display: flex; flex-wrap: wrap; gap: 6px; }
+.k-run-tech .k-face-money { align-items: flex-end; }
 .k-work-about { margin: 2px 6px 0; color: var(--k-sub); }
-.k-work-page .k-face-money { align-items: flex-end; }
 
-/* «Где»: a sheet of facts, the name at the left, the value at the right; paths and commands in mono with a copy. */
+/* Where it stood: the name at the left, the value at the right; paths and commands in mono with a copy */
 .k-work-facts { margin: 0; border-radius: var(--k-r-card); background: var(--k-surface); box-shadow: var(--k-ring); overflow: hidden; }
 .k-work-fact { display: grid; grid-template-columns: minmax(120px, 34%) minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 11px 16px; }
 .k-work-fact + .k-work-fact { border-top: 1px solid var(--k-line-soft); }
@@ -68,8 +114,22 @@ html .k-work-page .k-face-work-head > .k-card.k-card { box-shadow: 0 0 0 1px col
 .k-work-copy { flex: none; align-self: center; display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--k-sub); cursor: pointer; }
 .k-work-copy:hover { background: var(--k-hover); color: var(--k-text); }
 
-@media (max-width: 760px) {
-    .k-work-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* One column: the facts stand between the answer and the story, two in a row where they fit */
+@container run (max-width: 860px) {
+    .k-run-cols { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; row-gap: 30px; }
+    .k-run-cols > .k-run-facts { grid-column: 1; grid-row: auto; position: static; }
+    .k-run-facts dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; }
+}
+@container run (max-width: 480px) {
+    .k-run-facts dl { grid-template-columns: minmax(0, 1fr); gap: 12px; }
     .k-work-fact { grid-template-columns: 1fr; gap: 2px; }
     .k-work-fact > dd { justify-content: flex-start; text-align: left; }
+}
+@media (max-width: 760px) {
+    .k-run { padding: 6px 16px 28px; }
+    .k-run-got .k-tk-shelf { margin-inline: -16px; padding-inline: 16px; scroll-padding-left: 16px; }
+    .k-run-got .k-tk-shelf .k-rs-card { flex-basis: 150px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .k-story-fold > svg, .k-run-tech-head > svg { transition: none; }
 }

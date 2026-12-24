@@ -100,6 +100,13 @@ pub struct VoiceView {
     pub needs: Option<Value>,
     pub progress: Option<u32>,
     pub reason: Option<String>,
+    /// Whether the home speaks with this very voice now: its engine being here says only that it could. None where this
+    /// gateway cannot tell (a station: the plan of the computer that helps it says so).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speaks: Option<bool>,
+    /// The voice the home speaks with instead, by its title; none when it is Alice's, or nobody can tell.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instead: Option<String>,
 }
 
 impl VoiceView {
@@ -112,6 +119,8 @@ impl VoiceView {
             needs: None,
             progress: None,
             reason: None,
+            speaks: None,
+            instead: None,
         }
     }
 }
@@ -171,10 +180,14 @@ pub struct ChosenVoice {
 pub struct ChooseAnswer {
     pub character: CharacterView,
     pub voice: ChosenVoice,
+    /// The word this character is called by now, when its own one listens.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub word: Option<String>,
 }
 
 /// What a choice asks: the tones' positions, and for the voice — whether to touch it at all (`voice`), download its
-/// engine (`install`), start it on tight memory (`anyway`).
+/// engine (`install`), start it on tight memory (`anyway`). `word: false` leaves the words that wake the home as they
+/// are; otherwise the character's own one follows it (`CharacterPackages::word_follows`).
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 pub struct ChooseBody {
     #[serde(default)]
@@ -185,6 +198,8 @@ pub struct ChooseBody {
     pub anyway: bool,
     #[serde(default)]
     pub voice: Option<bool>,
+    #[serde(default)]
+    pub word: Option<bool>,
 }
 
 /// The characters' voices on a computer (crates/duowave-pc, `characters::voices`: the voice lab and the model shop) —
@@ -577,7 +592,8 @@ impl CharactersService {
 
     /// The character from the next answer on — at once — and its voice: switched on when it is here; what it needs
     /// when its engine is not (`install` downloads it and switches it on then); the fallback voice where it cannot
-    /// be. `voice_allowed`: the caller may change the voice (`models.manage`).
+    /// be. Its own word listens again if another one had put it to rest. `voice_allowed`: the caller may change the
+    /// voice (`models.manage`).
     pub async fn choose(
         &self,
         id: &str,
@@ -596,12 +612,14 @@ impl CharactersService {
             }
             self.personas.choose(persona_of(&character, body.tones.as_ref()), actor.clone())?;
             tracing::info!(target: "characters", "{} answers now", character.id);
+            // Before the voice: that one may ask for a download or for memory, and the character answers already.
+            let word = if body.word == Some(false) { None } else { self.host.word_follows(&character.id).await };
             let voice = if wants_voice {
                 self.choose_voice(&character, &body, actor).await?
             } else {
                 self.voice_left(&character).await
             };
-            return Ok(ChooseAnswer { character: self.view_of(&character).await, voice });
+            return Ok(ChooseAnswer { character: self.view_of(&character).await, voice, word });
         }
         let card = persona_presets().into_iter().find(|preset| preset.id == id);
         let Some(card) = card else {
@@ -617,7 +635,8 @@ impl CharactersService {
         };
         self.personas.choose(persona, actor)?;
         let character = self.builtin_views().into_iter().find(|view| view.id == id).unwrap_or_else(|| unreachable!());
-        Ok(ChooseAnswer { character, voice: ChosenVoice { state: VoiceState::None, needs: None, pending: None } })
+        let voice = ChosenVoice { state: VoiceState::None, needs: None, pending: None };
+        Ok(ChooseAnswer { character, voice, word: None })
     }
 
     /// A character's words as a room's «Кто отвечает здесь» keeps them (docs/plans/home-and-devices.md, «Комнаты»):
@@ -718,12 +737,9 @@ fn station_voice(character: &Character) -> VoiceView {
         character.fallback_voice.clone().or_else(|| fallback_cards(character.gender).first().map(|id| id.to_string()));
     VoiceView {
         state: VoiceState::Fallback,
-        engine: None,
-        card_id: None,
         fallback: card.map(|card| FallbackView { title: card.clone(), card_id: card, installed: false }),
-        needs: None,
-        progress: None,
         reason: Some(crate::tr!(services::character_voices_sound)),
+        ..VoiceView::none()
     }
 }
 

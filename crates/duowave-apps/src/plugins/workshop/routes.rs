@@ -28,6 +28,7 @@ use crate::secrets::SecretsService;
 use crate::settings::definitions::{BrainPick, WORKSHOP_AGENT};
 use crate::settings::SettingsService;
 use crate::talk::handover::Why as HandWhy;
+use crate::talk::result_shots::looks_at;
 use crate::talk::{Activator, Origin, TalkLayer};
 use crate::utils::time::now_ms;
 
@@ -103,8 +104,18 @@ async fn open(Uses(workshop): Uses<Arc<Workshop>>, caller: Caller, Path(id): Pat
     Ok(ok(workshop.open(&id)?))
 }
 
+/// Who may look at a draft's example: the administrator, and the app's window that takes a small picture of this very
+/// draft (talk/result_shots.rs), on this computer. True: it is that window.
+fn may_look(caller: &Caller, id: &str) -> Result<bool, ApiError> {
+    let window = caller.zone == Zone::Local && caller.principal().is_some_and(|who| who.grants == [looks_at(id)]);
+    if !window {
+        admin_anywhere(caller)?;
+    }
+    Ok(window)
+}
+
 pub async fn one(Uses(workshop): Uses<Arc<Workshop>>, caller: Caller, Path(id): Path<String>) -> ApiResult<DraftView> {
-    admin_anywhere(&caller)?;
+    may_look(&caller, &id)?;
     Ok(ok(workshop.draft(&id)?))
 }
 
@@ -139,7 +150,7 @@ pub async fn look(
 
 /// The draft's panel part to look at before installing (docs/plans/desk.md, stage 5): an address with a token.
 async fn preview(Uses(workshop): Uses<Arc<Workshop>>, caller: Caller, Path(id): Path<String>) -> ApiResult<Value> {
-    admin_anywhere(&caller)?;
+    may_look(&caller, &id)?;
     let preview = workshop.preview(&id)?;
     Ok(ok(json!({ "module": preview.module, "styles": preview.styles, "window": preview.window })))
 }
@@ -152,21 +163,11 @@ pub async fn preview_file(
     use axum::response::IntoResponse;
     let (id, text) = workshop.preview_file(&token, &file).ok_or_else(|| ApiError::not_found("Not Found"))?;
     use axum::http::header;
-    // A draft's HTML window: served as an installed app's (plugins/routes.rs, `app_window_page`), its policy of no
+    // A draft's HTML window: served as an installed app's (plugins/routes.rs, `app_window_page`), its fence of no
     // network on it, never across origins.
     if file == crate::plugins::app_window::FILE {
-        let (page, policy) = crate::plugins::app_window::served(&text, &id, "draft");
-        let policy = axum::http::HeaderValue::from_str(&policy).map_err(ApiError::internal)?;
-        return Ok((
-            [
-                (header::CONTENT_TYPE, axum::http::HeaderValue::from_static("text/html; charset=utf-8")),
-                (header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store")),
-                (header::X_CONTENT_TYPE_OPTIONS, axum::http::HeaderValue::from_static("nosniff")),
-                (header::CONTENT_SECURITY_POLICY, policy),
-            ],
-            page,
-        )
-            .into_response());
+        let (page, fence) = crate::plugins::app_window::served(&text, &id, "draft");
+        return Ok(fence.page(page));
     }
     let kind = if file.ends_with(".css") { "text/css; charset=utf-8" } else { "text/javascript; charset=utf-8" };
     // An app's window is a sandboxed frame of no origin (docs/plans/bus.md, «Окошки»): it imports the draft's part
@@ -189,7 +190,7 @@ async fn read(
     caller: Caller,
     Path((id, path)): Path<(String, String)>,
 ) -> ApiResult<Value> {
-    admin_anywhere(&caller)?;
+    may_look(&caller, &id)?;
     let content = workshop.read(&id, &path)?;
     Ok(ok(json!({ "path": path, "content": content })))
 }
@@ -250,7 +251,9 @@ pub async fn run(
     Path(id): Path<String>,
     Body(body): Body<RunBody>,
 ) -> ApiResult<RunReport> {
-    admin_anywhere(&caller)?;
+    if may_look(&caller, &id)? && !(body.example && body.settings.is_empty()) {
+        return Err(ApiError::forbidden("example only"));
+    }
     let trying = Trying { example: body.example, settings: workshop.plain_settings(&id, &body.settings)? };
     Ok(ok(workshop.run(&id, &body.function, body.input.unwrap_or_else(|| json!({})), &trying).await?))
 }
@@ -432,9 +435,9 @@ async fn to_agent(
     let origin = origin_of(caller);
     let lang = talk.lang_of_origin(&origin);
     // The agent works on this draft already: the words go to that work, not to a second one beside it.
-    if let Some(work) = draft.and_then(|draft| agent_work_on(talk, draft)) {
+    if let Some(work) = draft.and_then(|draft| agent_work_on(talk, draft)).and_then(|id| talk.works().get(&id)) {
         return talk
-            .add(origin, words.trim(), Some(&work), false)
+            .add_written(origin.in_thread(work.origin.thread.clone()).in_task(Some(work.task.clone())), &work, words)
             .await
             .map(Some)
             .map_err(|refusal| ApiError::conflict(refusal.for_person(crate::talk::pack::of(lang))));

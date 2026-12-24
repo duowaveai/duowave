@@ -69,7 +69,6 @@ export default {
     apps: 'Ứng dụng',
     cloud: 'Đám mây',
     yandex: 'Loa',
-    runsOn: (name: string) => `chạy trên: ${name}`,
     needsComputer: 'cần máy tính Turbo',
     needsStation: 'cần Loa',
     inNetwork: 'trong mạng',

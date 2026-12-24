@@ -16,7 +16,9 @@ use std::collections::BTreeSet;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 
-use crate::course::How;
+use crate::core::identity::principal::{Principal, PrincipalKind};
+use crate::course::{self, kinds, Event, How};
+use crate::platform::http::ApiError;
 use crate::storage::Db;
 
 /// The rows' kind in the `state` table.
@@ -29,6 +31,50 @@ pub const APPS_MAX: usize = 12;
 pub const PROJECT: &str = "project:";
 /// A widget's sizes on the grid, as the panel writes them: small 2×2 cells, wide 4×2, tall 2×4, large 4×4.
 pub const SIZES: [&str; 4] = ["small", "wide", "tall", "large"];
+
+/// A desk asked for: its row, its key as the panel names it, who asks (for the events), and its project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    pub row: String,
+    pub desk: String,
+    pub who: String,
+    pub project: Option<String>,
+}
+
+impl Row {
+    /// The row of the desk a key names, for this person: their own (or the household's, without people) per role, or a
+    /// project's they see; never a key's.
+    pub fn of(chat: &super::chat::Chat, principal: &Principal, key: &str) -> Result<Row, ApiError> {
+        let project = key.strip_prefix(PROJECT);
+        let personal = key == "gateway" || key == "helper";
+        if !personal && project.is_none_or(str::is_empty) {
+            return Err(ApiError::not_found(crate::tr!(services::desk_exists_for)));
+        }
+        let who = match principal.kind {
+            PrincipalKind::User => course::person(&principal.id),
+            PrincipalKind::Household => course::HOUSEHOLD.to_string(),
+            PrincipalKind::ApiKey | PrincipalKind::System => {
+                return Err(ApiError::forbidden(crate::tr!(services::desk_exists_for_people)));
+            }
+        };
+        match project {
+            Some(thread) => {
+                let thread = chat.own_project(principal, thread)?;
+                Ok(Row { row: project_row(&thread.id), desk: key.to_string(), who, project: Some(thread.id) })
+            }
+            None => Ok(Row { row: format!("{key}:{}", principal.id), desk: key.to_string(), who, project: None }),
+        }
+    }
+}
+
+/// The changes a person made to a desk, as events of the log (rule 4).
+pub fn told(db: &Db, row: &Row, old: Option<&Value>, new: Option<&Value>, why: Option<Why>, named: &[String]) {
+    for change in changes(old, new, why, named) {
+        let event = Event::new(course::current().unwrap_or_default(), kinds::DESK_CHANGE, row.who.clone(), change.how)
+            .data(change.data(&row.desk));
+        db.course().write(event);
+    }
+}
 
 /// The row of a project's desk.
 pub fn project_row(thread: &str) -> String {
@@ -186,6 +232,16 @@ fn listed(layout: Option<&Value>, field: &str) -> Vec<String> {
         .filter_map(Value::as_str)
         .map(str::to_string)
         .collect()
+}
+
+/// The widgets people put on a desk, in the order they came.
+pub fn added(layout: &Value) -> Vec<String> {
+    listed(Some(layout), "added")
+}
+
+/// The widgets people took off a desk.
+pub fn hidden(layout: &Value) -> Vec<String> {
+    listed(Some(layout), "hidden")
 }
 
 fn places(layout: Option<&Value>) -> Map<String, Value> {

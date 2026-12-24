@@ -69,7 +69,6 @@ export default {
     apps: 'ایپس',
     cloud: 'بادل',
     yandex: 'اسپیکر',
-    runsOn: (name: string) => `چلتا ہے: ${name}`,
     needsComputer: 'کو Turbo کمپیوٹر چاہیے',
     needsStation: 'کو اسپیکر چاہیے',
     inNetwork: 'نیٹ ورک پر',

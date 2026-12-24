@@ -2,9 +2,9 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-f6139e89b6b5",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "title": "Сказки",
-  "description": "Сказки и аудиокниги из папки дома (content/tales), а без готовой — сказка, которую сочинит модель шлюза. Встроенное приложение: если оно выключено, сказки рассказывает встроенный навык.",
+  "description": "Сказки и аудиокниги из домашней папки. Если нужной сказки там нет, её сочинит модель дома. Файлы кладут в папку content/tales. Если приложение выключить, сказки расскажет сам хаб.",
   "api": "^2",
   "runs": [
     "pc",
@@ -38,7 +38,7 @@
   "locales": {
     "en": {
       "title": "Fairy tales",
-      "description": "Fairy tales and audiobooks from the home folder (content/tales), and without a ready one — a tale the gateway’s model makes up. A built-in app: when it is off, the built-in skill tells the tales.",
+      "description": "Fairy tales and audiobooks from your home folder. If the tale is not there, the home’s model makes one up. The files go into the folder content/tales. If you turn the app off, the hub tells the tales itself.",
       "intents": {
         "playTale": [
           "play a fairy tale",
@@ -60,7 +60,7 @@
     },
     "de": {
       "title": "Märchen",
-      "description": "Märchen und Hörbücher aus dem Ordner des Zuhauses (content/tales), und ohne passendes eines, das sich das Modell des Gateways ausdenkt. Märchen in der Sprache des Zuhauses kommen zuerst (content/tales/de). Eine eingebaute App: Ist sie aus, erzählt der eingebaute Skill.",
+      "description": "Märchen und Hörbücher aus dem Ordner Ihres Zuhauses. Fehlt das gewünschte Märchen, denkt sich das Modell des Zuhauses eines aus. Märchen in der Sprache des Zuhauses kommen zuerst (content/tales/de). Die Dateien kommen in den Ordner content/tales. Wenn Sie die App ausschalten, erzählt der Hub die Märchen selbst.",
       "intents": {
         "playTale": [
           "spiel ein märchen",
@@ -82,7 +82,7 @@
     },
     "es": {
       "title": "Cuentos",
-      "description": "Cuentos y audiolibros de la carpeta de casa (content/tales) y, si no hay ninguno, un cuento que inventa el modelo del gateway. Primero van los cuentos en el idioma de la casa (content/tales/es). Una app integrada: si está apagada, los cuenta la habilidad integrada.",
+      "description": "Cuentos y audiolibros de tu carpeta de casa. Si el cuento no está ahí, lo inventa el modelo del hogar. Primero van los cuentos en el idioma de la casa (content/tales/es). Los archivos van en la carpeta content/tales. Si desactivas la app, el hub cuenta los cuentos por su cuenta.",
       "intents": {
         "playTale": [
           "pon un cuento",
@@ -104,7 +104,7 @@
     },
     "fr": {
       "title": "Contes",
-      "description": "Contes et livres audio du dossier de la maison (content/tales) et, sans conte prêt, un conte inventé par le modèle de la passerelle. Les contes dans la langue de la maison passent en premier (content/tales/fr). Une app intégrée : éteinte, c’est la compétence intégrée qui raconte.",
+      "description": "Des contes et des livres audio du dossier de votre maison. Si le conte n’y est pas, le modèle de la maison en invente un. Les contes dans la langue de la maison passent en premier (content/tales/fr). Les fichiers vont dans le dossier content/tales. Si vous désactivez l’application, le hub raconte les contes lui-même.",
       "intents": {
         "playTale": [
           "mets un conte",
@@ -126,7 +126,7 @@
     },
     "pt": {
       "title": "Histórias",
-      "description": "Histórias e audiolivros da pasta da casa (content/tales) e, sem uma pronta, uma história que o modelo do gateway inventa. As histórias no idioma da casa vêm primeiro (content/tales/pt). Um app integrado: quando está desligado, a habilidade integrada conta as histórias.",
+      "description": "Histórias e audiolivros da pasta da sua casa. Se a história não estiver lá, o modelo da casa inventa uma. As histórias no idioma da casa vêm primeiro (content/tales/pt). Os arquivos ficam na pasta content/tales. Se você desligar o app, o próprio hub conta as histórias.",
       "intents": {
         "playTale": [
           "toca uma história",
@@ -148,7 +148,7 @@
     },
     "uk": {
       "title": "Казки",
-      "description": "Казки та аудіокниги з папки дому (content/tales), а без готової — казка, яку складе модель шлюзу. Казки мовою дому йдуть першими (content/tales/uk). Вбудований застосунок: якщо його вимкнено, казки розповідає вбудована навичка.",
+      "description": "Казки й аудіокниги з домашньої папки. Якщо потрібної казки там немає, її придумає модель дому. Файли кладуть у папку content/tales. Казки мовою дому йдуть першими (content/tales/uk). Якщо вимкнути додаток, казки розповість сам хаб.",
       "intents": {
         "playTale": [
           "увімкни казку",
@@ -168,7 +168,7 @@
     },
     "tr": {
       "title": "Masallar",
-      "description": "Evin klasöründeki masallar ve sesli kitaplar (content/tales); hazır yoksa ağ geçidinin modelinin uydurduğu bir masal. Evin dilindeki masallar önce gelir (content/tales/tr). Yerleşik bir uygulama: kapalıyken masalları yerleşik beceri anlatır.",
+      "description": "Ev klasörünüzdeki masallar ve sesli kitaplar. Aradığınız masal orada yoksa evin modeli bir tane uydurur. Dosyalar content/tales klasörüne konur. Evin dilindeki masallar önce gelir (content/tales/tr). Uygulamayı kapatırsanız masalları Hub kendisi anlatır.",
       "intents": {
         "playTale": [
           "masal aç",
@@ -190,7 +190,7 @@
     },
     "bn": {
       "title": "রূপকথা",
-      "description": "বাড়ির ফোল্ডারের রূপকথা আর অডিওবুক (content/tales), আর তৈরি না থাকলে গেটওয়ের মডেলের বানানো একটা গল্প। বাড়ির ভাষার গল্প আগে আসে (content/tales/bn)। এটি বিল্ট-ইন অ্যাপ: বন্ধ থাকলে বিল্ট-ইন স্কিল গল্প বলে।",
+      "description": "আপনার বাড়ির ফোল্ডারের রূপকথা আর অডিওবুক। গল্পটি সেখানে না থাকলে বাড়ির মডেল নিজেই একটি বানিয়ে দেয়। বাড়ির ভাষার গল্প আগে আসে (content/tales/bn)। ফাইলগুলো content/tales ফোল্ডারে রাখুন। অ্যাপটি বন্ধ করলে হাব নিজেই গল্প বলে।",
       "intents": {
         "playTale": [
           "একটা রূপকথা চালাও",
@@ -210,7 +210,7 @@
     },
     "hi": {
       "title": "परी कथाएँ",
-      "description": "घर के फ़ोल्डर की परी कथाएँ और ऑडियोबुक (content/tales), और तैयार न हो तो गेटवे के मॉडल की गढ़ी कहानी। घर की भाषा की कहानियाँ पहले आती हैं (content/tales/hi)। यह बिल्ट-इन ऐप है: बंद होने पर कहानियाँ बिल्ट-इन स्किल सुनाती है।",
+      "description": "आपके घर के फ़ोल्डर की परी कथाएँ और ऑडियोबुक। अगर कहानी वहाँ न हो, तो घर का मॉडल उसे खुद गढ़ता है। घर की भाषा की कहानियाँ पहले आती हैं (content/tales/hi)। फ़ाइलें content/tales फ़ोल्डर में रखें। अगर आप ऐप बंद कर दें, तो कहानियाँ हब खुद सुनाता है।",
       "intents": {
         "playTale": [
           "कहानी चलाओ",
@@ -232,7 +232,7 @@
     },
     "id": {
       "title": "Dongeng",
-      "description": "Dongeng dan buku audio dari folder rumah (content/tales), dan bila tak ada yang siap, dongeng karangan model gateway. Dongeng dalam bahasa rumah didahulukan (content/tales/id). Aplikasi bawaan: saat dimatikan, keterampilan bawaan yang bercerita.",
+      "description": "Dongeng dan buku audio dari folder rumah Anda. Jika dongengnya tidak ada di sana, model di rumah yang mengarangnya. File disimpan di folder content/tales. Dongeng dalam bahasa rumah didahulukan (content/tales/id). Jika Anda mematikan aplikasi ini, hub sendiri yang bercerita.",
       "intents": {
         "playTale": [
           "putar dongeng",
@@ -252,7 +252,7 @@
     },
     "tl": {
       "title": "Mga kuwento",
-      "description": "Mga kuwento at audiobook mula sa folder ng bahay (content/tales), at kung wala, kuwentong gawa ng model ng gateway. Nauuna ang mga kuwento sa wika ng bahay (content/tales/tl). Built-in na app: kapag naka-off, ang built-in na skill ang nagkukuwento.",
+      "description": "Mga kuwento at audiobook mula sa home folder mo. Kung wala roon ang hanap mong kuwento, gagawa ng bago ang Model ng Home. Ilagay ang mga file sa folder na content/tales. Nauuna ang mga kuwento sa wika ng bahay (content/tales/tl). Kapag in-off mo ang App, ang Hub mismo ang magkukuwento.",
       "intents": {
         "playTale": [
           "magpatugtog ng kuwento",
@@ -272,7 +272,7 @@
     },
     "ur": {
       "title": "کہانیاں",
-      "description": "گھر کے فولڈر کی کہانیاں اور آڈیو بکس (content/tales)، اور تیار نہ ہو تو گیٹ وے کے ماڈل کی بنائی ہوئی کہانی۔ گھر کی زبان کی کہانیاں پہلے آتی ہیں (content/tales/ur)۔ یہ بلٹ اِن ایپ ہے: بند ہو تو کہانیاں بلٹ اِن اسکل سناتی ہے۔",
+      "description": "آپ کے گھر کے فولڈر کی کہانیاں اور آڈیو بکس۔ اگر کوئی کہانی وہاں نہ ہو تو گھر کا ماڈل اسے خود بنا دیتا ہے۔ فائلیں فولڈر content/tales میں رکھی جاتی ہیں۔ گھر کی زبان کی کہانیاں پہلے آتی ہیں (content/tales/ur)۔ اگر آپ ایپ بند کر دیں تو کہانیاں ہب خود سناتا ہے۔",
       "intents": {
         "playTale": [
           "کہانی چلاؤ",
@@ -294,7 +294,7 @@
     },
     "vi": {
       "title": "Truyện cổ tích",
-      "description": "Truyện cổ tích và sách nói từ thư mục của nhà (content/tales), nếu không có sẵn thì là truyện do mô hình của gateway sáng tác. Truyện bằng ngôn ngữ của nhà được ưu tiên (content/tales/vi). Ứng dụng có sẵn: khi tắt, kỹ năng có sẵn sẽ kể.",
+      "description": "Truyện cổ tích và sách nói từ thư mục của nhà bạn. Nếu không có truyện bạn cần, mô hình của nhà sẽ tự sáng tác. Đặt các tệp vào thư mục content/tales. Truyện bằng ngôn ngữ của nhà được ưu tiên (content/tales/vi). Nếu bạn tắt ứng dụng, Hub sẽ tự kể truyện.",
       "intents": {
         "playTale": [
           "mở truyện cổ tích",

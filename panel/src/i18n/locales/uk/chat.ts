@@ -26,6 +26,8 @@ const words: PartialTranslation<typeof ru> = {
     retry: 'Ще раз',
     empty: 'Тут буде вся розмова: що ви скажете колонці чи комп’ютеру, що напишете тут, і відповіді. Завдання приходять сюди картками.',
     emptyTry: 'Скажіть або напишіть, наприклад:',
+    /** Under the words of a private answer an app gave (chat/private.ts). */
+    onlyNow: 'Особисте: видно, поки відкрита ця сторінка. У чаті залишиться лише рядок.',
     notKept: 'Пам’ять на паузі: слова розмови зараз не зберігаються, лишаються тільки картки завдань.',
     older: 'Показати раніше',
     today: 'Сьогодні',
@@ -41,8 +43,8 @@ const words: PartialTranslation<typeof ru> = {
 
     lineLabel: 'Написати в загальний чат',
     lineProjectLabel: (title: string) => `Написати в проєкт «${title}»`,
-    placeholder: 'Напишіть або скажіть…',
-    projectPlaceholder: 'Напишіть або скажіть у проєкт…',
+    placeholder: (name: string) => `Напишіть або скажіть ${name}`,
+    projectPlaceholder: (title: string) => `Повідомлення в «${title}»`,
     message: 'Повідомлення',
     projectMessage: (title: string) => `Повідомлення в проєкт «${title}»`,
     attach: 'Додати файл',
@@ -96,8 +98,6 @@ const words: PartialTranslation<typeof ru> = {
     stateStopped: 'зупинено',
     statePaused: 'на паузі',
     stateUnfinished: 'не доведено до кінця',
-    ranMinutes: (minutes: number) => (minutes < 1 ? 'менше хвилини' : `${minutes} хв`),
-    ranHours: (hours: number, minutes: number) => (minutes > 0 ? `${hours} год ${minutes} хв` : `${hours} год`),
     progressLabel: (title: string) => `Як іде «${title}»`,
     foldedWorking: 'передано',
     foldedAsked: 'питання до вас',

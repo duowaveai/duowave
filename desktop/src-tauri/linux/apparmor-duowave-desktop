@@ -1,0 +1,11 @@
+# DuoWave's agent runs in a small Linux machine, and the process that holds the machine shuts itself in a user
+# namespace of its own (crates/duowave-pc/src/own_agent/fence_linux.rs). Ubuntu 24.04 and newer allow that only to a
+# program with a profile. This one allows it and holds the program back in nothing else.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile duowave-desktop /usr/bin/duowave-desktop flags=(unconfined) {
+  userns,
+
+  include if exists <local/duowave-desktop>
+}

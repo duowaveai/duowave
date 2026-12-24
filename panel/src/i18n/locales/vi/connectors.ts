@@ -26,6 +26,8 @@ const vi: PartialTranslation<typeof ru> = {
     tgToken: 'Khóa của bot',
     tgTokenHintBefore: 'Nó được cấp bởi',
     tgTokenHintAfter: 'trong Telegram bằng lệnh /newbot.',
+    ownAccount: 'Bằng tài khoản của chính bạn',
+    tgTwoWays: 'Bot viết bằng tên của nó và gửi thông báo, còn ứng dụng mở các đoạn chat của chính bạn. Bạn có thể dùng cả hai.',
     tgTargetLabel: 'Đoạn chat',
     tgTargetPlaceholder: 'Số đoạn chat',
     lkAbout: 'Gọi tới Loa từ trình duyệt và Ứng dụng, ở nhà và đi vắng. Cần máy chủ LiveKit của riêng bạn, mô tả trong deploy/livekit.',

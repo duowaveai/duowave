@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 
 use super::mcp_tools::{fingerprint, normalize_schema, ListedTool};
 use crate::core::identity::Principal;
+use crate::talk::system::ToolUse;
 
 /// The field a passed tool gets for DuoWave's task, and the one it gets when the tool's own input has a `task`.
 pub const TASK: &str = "task";
@@ -140,6 +141,18 @@ impl Passed {
     /// The call as a step of the work.
     pub fn step(&self) -> String {
         format!("{}: {}", self.server_title, self.tool.title.as_deref().unwrap_or(&self.tool.name))
+    }
+
+    /// The same as the event log keeps it: of a search or a page of the web, what was looked for.
+    pub fn used(&self, arguments: &Map<String, Value>) -> ToolUse {
+        let asked = || ["query", "q", "url"].iter().find_map(|name| arguments.get(*name)?.as_str());
+        let title = self.web.then(asked).flatten().map(str::to_string);
+        ToolUse {
+            tool: if self.web { "fetch" } else { "other" }.into(),
+            name: self.name.clone(),
+            title: Some(title.unwrap_or_else(|| self.step())),
+            ..ToolUse::default()
+        }
     }
 }
 

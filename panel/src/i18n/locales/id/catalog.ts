@@ -3,11 +3,7 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/catalog';
 
 const id: PartialTranslation<typeof ru> = {
-    listenTitle: 'Dengarkan',
     needsTitle: 'Yang dibutuhkan',
-    licenseTitle: 'Lisensi',
-    authorTitle: 'Pembuat',
-    authorPage: 'Halaman pembuat',
     authorUnknown: 'Tidak disebutkan',
     kindCharacter: 'karakter',
     kindPlugin: 'di DuoWave',
@@ -28,15 +24,7 @@ const id: PartialTranslation<typeof ru> = {
     pillUnverified: 'belum diverifikasi',
     pillNeedsModel: 'butuh model',
     pillNeedsModelSize: (size: string) => `butuh model · ${size}`,
-    needVoiceModel: (title: string) => `model suara ${title}`,
-    needFile: (title: string) => `file ${title}`,
-    needLine: (what: string, size: string | null, optional: boolean) =>
-        `Akan membutuhkan ${what}${size ? ` — ~${size} di penyimpanan` : ''}${optional ? '; tanpa itu, suara cadangan yang bicara' : ''}.`,
-    installedNote: 'Terpasang.',
-    installedOnNote: 'Terpasang dan diaktifkan.',
-    installedRightsLaterNote: 'Terpasang. Aplikasinya meminta hak aksesnya saat pertama kali dijalankan, dan Anda menjawabnya di rumah.',
     switchedOnNote: 'Diaktifkan.',
-    updatedNote: 'Diperbarui.',
     removedNote: 'Dihapus.',
     removeCharacterWhat: 'Karakter akan ikut terhapus bersama suaranya.',
     removeWhat: 'File dan pengaturannya akan ikut terhapus.',
@@ -47,8 +35,6 @@ const id: PartialTranslation<typeof ru> = {
     install: 'pasang',
     phraseLabel: (title: string, n: number) => `${title}, frasa ${n}`,
     phrase: (n: number) => `frasa ${n}`,
-    builtByComputer: (node: boolean, signed: boolean) =>
-        `Dibuat oleh komputer: programnya sendiri${node ? ' di Node' : ''} berjalan di komputer dengan hak pengguna${signed ? ' — kodenya diperiksa dan ditandatangani DuoWave' : ''}.`,
     onlyCharacterEditor: 'Karakter hanya bisa dipasang oleh yang boleh mengubah kepribadian.',
     onlyAdmin: 'Hanya administrator yang bisa memasang aplikasi seperti ini.',
     statusAbsent: 'Hub ini belum punya katalog: yang terpasang saja yang ditampilkan.',
@@ -81,25 +67,12 @@ const id: PartialTranslation<typeof ru> = {
     noCatalogTitle: 'Jangan muat katalog',
     noCatalogNote: 'Meminta katalog memberi tahu alamat hub ke situs kami. Matikan, dan hub tidak akan mengambilnya.',
     openCharacter: 'Buka karakter',
-    pairTitle: (name: string) => `Pasang “${name}” juga?`,
     installTitle: (name: string) => `Pasang “${name}”?`,
-    installRights: (list: string) => `Hak akses: ${list}. “Pasang” juga berarti Anda menyetujuinya: tidak akan ditanya lagi nanti.`,
-    pairCost: (sizeMb: number | null, memoryMb: number | null, station: boolean) =>
-        [sizeMb ? `sekitar ${sizeMb} MB penyimpanan` : null, memoryMb ? `hingga ${memoryMb} MB RAM${station ? ' speaker' : ''}` : null]
-            .filter(Boolean)
-            .join(' dan ')
-            .replace(/^./, (first) => `Memakai ${first}`)
-            .concat(sizeMb || memoryMb ? '.' : ''),
-    pairOk: 'Pasang',
     pairLater: 'Nanti saja',
-    pairCannot: (name: string, reason: string) => `“${name}” belum bisa dipasang: ${reason}`,
     pairRemoveTitle: (name: string) => `Hapus “${name}” juga?`,
     pairRemoveText: 'Ini ikut dengan yang dihapus. Bisa diambil kembali dari katalog.',
-    pairHead: 'Sepasang dengan',
     pairOn: 'terpasang',
     pairOff: 'dimatikan',
-    pairAsleep: 'tidur: RAM kurang — akan bangun sendiri',
-    pairMissing: 'belum terpasang',
 };
 
 export default id;

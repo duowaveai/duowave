@@ -139,6 +139,8 @@ enum Kind {
     Docx,
     Txt,
     Md,
+    /// A page the agent made itself, never one of an address: that one is its site's, and a card links to it.
+    Html,
 }
 
 impl Kind {
@@ -155,6 +157,7 @@ impl Kind {
             Kind::Docx => "docx",
             Kind::Txt => "txt",
             Kind::Md => "md",
+            Kind::Html => "html",
         }
     }
 
@@ -177,6 +180,11 @@ impl Kind {
             "md" => Kind::Md,
             _ => return None,
         })
+    }
+
+    /// The kind of a file of the agent's own folder: any taken, and a page (docs/plans/task-threads.md, section 7).
+    fn of_own(extension: &str) -> Option<Kind> {
+        Kind::by_extension(extension).or_else(|| matches!(extension, "html" | "htm").then_some(Kind::Html))
     }
 
     /// The picture the first bytes are, whatever a name or a server says. No SVG: it is a text that can run a script.
@@ -206,7 +214,7 @@ impl Kind {
             Kind::Jpeg | Kind::Png | Kind::Webp | Kind::Gif => Kind::picture_of(head).is_some(),
             Kind::Pdf => head.windows(5).any(|window| window == b"%PDF-"),
             Kind::Xlsx | Kind::Docx => head.starts_with(b"PK\x03\x04"),
-            Kind::Csv | Kind::Txt | Kind::Md => !head.contains(&0),
+            Kind::Csv | Kind::Txt | Kind::Md | Kind::Html => !head.contains(&0),
         }
     }
 }
@@ -636,7 +644,7 @@ impl AgentMedia {
         let mut head = Vec::with_capacity(HEAD);
         Read::by_ref(&mut file).take(HEAD as u64).read_to_end(&mut head).map_err(|_| not_in_folders(given))?;
         let name = spot.rest.last().cloned().unwrap_or_default();
-        let kind = split(&name).1.as_deref().and_then(Kind::by_extension).ok_or_else(not_taken_kind)?;
+        let kind = split(&name).1.as_deref().and_then(Kind::of_own).ok_or_else(not_taken_kind)?;
         if !kind.fits(&head) {
             return Err(not_inside(&name, kind));
         }

@@ -15,8 +15,8 @@ use std::sync::Mutex;
 
 use duowave_base::course;
 
+use super::address::More;
 use super::due;
-use super::layer::AgentReach;
 use super::systems::Begin;
 use super::work_tools::Refusal;
 use super::works::{Asked, End, Work, WorkResult, SHOWS};
@@ -39,6 +39,9 @@ pub enum Why {
     Named,
     /// A batch of the background (the inbox's Picker).
     Background,
+    /// The person gave it by a tap: «Передать агенту» under a quick answer, «Сделать задачей», «Поручить задачу»
+    /// (docs/plans/task-threads.md, sections 1, 4 and 10).
+    Tap,
 }
 
 impl Why {
@@ -48,6 +51,7 @@ impl Why {
             Why::Face => "face",
             Why::Named => "named",
             Why::Background => "background",
+            Why::Tap => "tap",
         }
     }
 }
@@ -62,6 +66,15 @@ pub struct Handover {
     pub at: u64,
 }
 
+/// What a phrase was said with, for one given to an agent later than it was said («Сделать задачей», «Передать агенту»)
+/// or apart from any talk («Поручить задачу»): by then the device's last files and the talk may be of something else.
+#[derive(Debug, Clone, Default)]
+pub struct SaidWith {
+    pub files: Vec<super::attach::ChatFile>,
+    /// What was said in the chat before it, as its agent reads it.
+    pub before: Option<String>,
+}
+
 /// What the hand-over did.
 #[derive(Debug, Clone)]
 pub struct Handed {
@@ -70,6 +83,8 @@ pub struct Handed {
     pub said: String,
     /// The first agent was away: another took it.
     pub away: bool,
+    /// A run began with it; false: the words went into a run there was.
+    pub began: bool,
 }
 
 /// The hand-overs whose buttons still stand, and the phrases given back to the face.
@@ -188,35 +203,51 @@ impl TalkLayer {
         about: Option<String>,
         asked: Asked,
     ) -> Result<Handed, Refusal> {
+        self.give(origin, task, More { title, named, why, about, asked, said: None })
+    }
+
+    /// The hand-over with all that came with the words.
+    pub fn give(&self, origin: Origin, task: &str, more: More<'_>) -> Result<Handed, Refusal> {
+        let More { title, named, why, about, asked, said: with } = more;
         let said_in = pack::of(self.lang_of_origin(&origin));
         let words = &said_in.work.system;
-        if let Some(refused) = self.agent_refused(&origin, AgentReach::NoFolder, words.agent_admin_only) {
+        if let Some(refused) = self.may_not_give(&origin) {
             return Err(Refusal::Said(refused));
         }
         let executor = self.systems().ok_or_else(|| Refusal::Failed("no work systems".into()))?;
         let home = executor.home_agent();
-        // A project's leader takes its new tasks (docs/plans/projects-board.md, §7), while it is there.
-        let leader = named.is_none().then(|| self.project_leader(&origin)).flatten();
-        let system = match (named, &leader) {
-            (Some(named), _) => named.to_string(),
-            (None, Some(leader)) => leader.clone(),
-            (None, None) => {
-                home.agent.as_ref().map(|agent| agent.id.clone()).ok_or_else(|| Refusal::Failed("no agent".into()))?
+        let mut asked = self.asked_fields(asked);
+        // A task that goes on goes on with its own agent, while it is there; a project's leader takes its new tasks
+        // (docs/plans/projects-board.md, §7), while it is there.
+        let continued = asked.continues.as_deref().and_then(|id| self.works.get(id));
+        let own = continued.filter(|_| named.is_none()).filter(|work| executor.takes_on(work));
+        let own = own.and_then(|work| work.system);
+        let leader = (named.is_none() && own.is_none()).then(|| self.project_leader(&origin)).flatten();
+        let (system, how) = match (named, &own, &leader) {
+            (Some(named), _, _) => (named.to_string(), "named"),
+            (None, Some(own), _) => (own.clone(), "continues"),
+            (None, None, Some(leader)) => (leader.clone(), "leader"),
+            (None, None, None) => {
+                let first = home.agent.as_ref().map(|agent| agent.id.clone());
+                (first.ok_or_else(|| Refusal::Failed("no agent".into()))?, "first")
             }
         };
-        let away = named.is_none() && leader.is_none() && !home.skipped.is_empty();
+        let away = how == "first" && !home.skipped.is_empty();
         // The files of the message it was given from: their places, the agent reads them whole
-        // (docs/plans/chat-attach.md, 3.4).
-        let files = self.files_for_work(&origin.device);
+        // (docs/plans/chat-attach.md, 3.4). And what its words may point at: the talk just before them. Nobody spoke
+        // before a start of the agent's own.
+        let SaidWith { files, before } = with.unwrap_or_else(|| SaidWith {
+            files: self.files_for_work(&origin.device),
+            before: (why != Why::Background).then(|| self.said_before(&origin)).flatten(),
+        });
         let brief = super::attach::brief_with(task, &files, said_in);
         // The person's own phrase, as said (stage 1 of docs/plans/agent-first-decisions.md): «Чутьё» and a name hand
         // the phrase itself; the face hands its own brief, and the device's phrase is the person's.
         let said = match why {
-            Why::Sense | Why::Named => Some(task.trim().to_string()),
+            Why::Sense | Why::Named | Why::Tap => Some(task.trim().to_string()),
             Why::Face => self.works.phrase_now(&origin.device).or_else(|| Some(task.trim().to_string())),
             Why::Background => None,
         };
-        let mut asked = self.asked_fields(asked);
         // A project tied to a work folder (docs/plans/projects-board.md, §11): its tasks get that folder.
         if asked.folder.is_none() {
             asked.folder = self.project_work_folder(&origin);
@@ -248,15 +279,11 @@ impl TalkLayer {
             asked,
             due,
             heard: ear.as_deref(),
+            before,
             ..Begin::default()
         };
         let work = self.begin_anywhere(origin.clone(), &system, &brief, begin)?;
         if !away {
-            let how = match (named, &leader) {
-                (Some(_), _) => "named",
-                (None, Some(_)) => "leader",
-                (None, None) => "first",
-            };
             self.write_route(&work, &system, how, why);
         }
         // «Ответить быстро» gives back the person's phrase, not the brief (the hand check of 09.12, finding 8).
@@ -269,9 +296,11 @@ impl TalkLayer {
                 pack::fill(words.handed_at, &[("when", &when)])
             }
             None if away => words.handed_away.to_string(),
+            // Another run of its task goes: this one waits for its end.
+            None if work.state.queued() => pack::fill(said_in.work.say.queued_next, &[("title", &work.title)]),
             None => words.handed.to_string(),
         };
-        Ok(Handed { work, said, away })
+        Ok(Handed { work, said, away, began: true })
     }
 
     /// The face's fields as the work keeps them: `show` one of `SHOWS`, `continues` a work there is (its id, from

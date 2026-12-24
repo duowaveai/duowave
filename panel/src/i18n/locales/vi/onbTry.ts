@@ -9,7 +9,7 @@ const words: PartialTranslation<typeof ru> = {
     count: (n: number, total: number) => `${n} trên ${total}`,
     wake: { station: 'từ của Loa', computer: 'Deevi' },
     readyTitle: 'Vẫn chưa sẵn sàng hết',
-    setupInstalling: (title: string, done: number, total: number) => `${title} vẫn đang cài: xong ${done} trên ${total}.`,
+    setupGoing: (title: string, percent: number) => `${title} vẫn đang cài, đã xong ${percent}%.`,
     setupWakeMeanwhile: (wake: string) => `Trong lúc đó, hãy nói “${wake}”.`,
     setupWordWaits: (word: string) => `Từ “${word}” bắt đầu hoạt động khi bạn chọn Suy nghĩ: nó chỉ được nghe trong chế độ “Loa + AI của bạn”.`,
     setupNoThinking: (name: string) => `Đã chọn nhân vật “${name}”, nhưng tạm thời Loa vẫn trả lời. Nhân vật sẽ nói khi bạn chọn Suy nghĩ.`,

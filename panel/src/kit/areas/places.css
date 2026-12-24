@@ -1,0 +1,108 @@
+/* The setup of the apps' places (docs/plans/app-places.md; shell/places-menu.tsx): a small window beside the list or over
+   the dock, the same rows in a sheet on a phone and on the page «Меню» of the settings. */
+
+/* Nothing under it is dimmed: the menu is seen changing. It is placed by the list it stands beside, or by the dock's row.
+   Its ground is a window's and opaque in every theme: the list may be of glass, and a blur inside glass draws nothing. */
+.k-places {
+    position: absolute;
+    z-index: 30;
+    width: 320px;
+    box-sizing: border-box;
+    padding: 10px;
+    border-radius: var(--k-r-card);
+    background: var(--k-ground);
+    box-shadow: var(--k-shadow-window);
+    color: var(--k-text);
+    font-family: var(--k-font);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    animation: k-rise 0.18s ease-out;
+}
+.k-places.is-list { top: 12px; inset-inline-start: calc(100% + 10px); max-height: min(640px, calc(100dvh - 24px)); }
+/* The drawer comes from the left in every language. */
+.k-drawer.is-left .k-places.is-list { left: calc(100% + 10px); right: auto; }
+.k-places.is-dock { bottom: calc(100% + 10px); inset-inline-end: calc(var(--dock-h) + 8px); max-height: min(640px, calc(100dvh - var(--k-dock-zone) - 24px)); }
+@media (prefers-reduced-motion: reduce) { .k-places { animation: none; } }
+
+.k-places-head { flex: none; display: flex; align-items: center; gap: 6px; }
+.k-places-head > .k-seg { flex: 1 1 auto; min-width: 0; }
+.k-places-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.k-places-note { margin: 0; padding: 0 6px 2px; font-size: 13px; line-height: 18px; color: var(--k-sub); }
+.k-places-none { margin: 0; min-height: 46px; padding: 8px 6px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-size: 13px; line-height: 18px; color: var(--k-sub); }
+/* What the arrows did, for a screen reader only. */
+.k-places-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ─── The rows ─────────────────────────────────────────────────── */
+/* All of one height: a held row counts its slots by it. */
+.k-places-list { list-style: none; margin: 0; padding: 0; position: relative; display: flex; flex-direction: column; }
+.k-place-row {
+    flex: none;
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 46px;
+    box-sizing: border-box;
+    padding-inline: 0 6px;
+    border-radius: var(--k-r-btn-sm);
+    -webkit-user-select: none;
+    user-select: none;
+}
+.k-place-row > .app-icon, .k-place-row > svg, .k-place-row > img { flex: none; }
+.k-place-grip {
+    flex: none;
+    width: 30px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--k-r-btn-sm);
+    background: transparent;
+    color: var(--k-sub);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: grab;
+    /* The finger drags the row, not the list under it. */
+    touch-action: none;
+}
+.k-place-grip:hover { color: var(--k-text); background: var(--k-hover); }
+.k-place-grip:focus-visible { outline: 2px solid var(--k-ink); outline-offset: -2px; }
+.k-place-words { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.k-place-name { font-size: 14px; line-height: 19px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-place-under { font-size: 12px; line-height: 15px; color: var(--k-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-place-row.is-off > .k-place-words { color: var(--k-sub); }
+.k-place-row.is-off > :is(.app-icon, img, svg) { opacity: 0.5; }
+.k-place-row.is-meant { background: var(--k-chip); }
+
+/* In the hand: over the others, which give way to it. */
+.k-places-list.is-held { cursor: grabbing; }
+.k-places-list.is-held .k-place-grip { cursor: grabbing; }
+.k-places-list.is-held > .k-place-row { transition: transform 0.16s ease; }
+.k-places-list.is-held > .k-place-row.is-held { z-index: 1; transition: none; background: var(--k-chip); box-shadow: var(--k-shadow-window); }
+@media (prefers-reduced-motion: reduce) { .k-places-list.is-held > .k-place-row { transition: none; } }
+
+/* ─── A sheet on a phone, the page of the settings ─────────────── */
+.k-places-sheet { display: flex; flex-direction: column; gap: 8px; }
+/* The dots stand under the first letter of the title. */
+.k-places-sheet > .k-places-list { margin-inline-start: -12px; }
+.k-places-sheet .k-place-row { height: 54px; }
+.k-places-sheet .k-place-grip { width: 40px; height: 48px; }
+.k-places-sheet .k-place-name { font-size: 15px; line-height: 20px; }
+.k-places-sheet > .k-places-note { padding: 0 4px; }
+
+.k-places-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 20px 24px; align-items: start; }
+.k-places-two .k-group { padding: 6px 10px 6px 4px; }
+.k-places-two .k-section > .k-places-note { padding: 0 4px; }
+.k-row.k-places-after { flex-wrap: wrap; gap: 8px 12px; }
+.k-places-after > .k-row-main { flex: 1 1 200px; }
+.k-places-after > .k-row-end { flex: 0 1 auto; max-width: 100%; }
+@media (max-width: 760px) {
+    .k-places-two .k-place-row { height: 54px; }
+    .k-places-two .k-place-grip { width: 40px; height: 48px; }
+}
+/* On a phone the three words do not fit in a line, and the last one would be out of sight: one under another. */
+@media (max-width: 520px) {
+    .k-places-after > .k-row-end { flex: 1 1 100%; }
+    .k-places-after .k-seg { display: flex; flex: 1 1 auto; flex-direction: column; }
+}

@@ -28,6 +28,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::config::ListenMode;
+use crate::core::private::Private;
 use crate::core::requests::{new_owner, Owner};
 use crate::gateway::observability::timeline::Timeline;
 use crate::gateway::protocol::ids::new_message_id;
@@ -343,6 +344,24 @@ struct State {
     cancel_reason: Option<String>,
     /// Told when the speech ends on the station, once the answer was spoken to its end (the turn timer).
     after_spoken: Option<SpokenHook>,
+    /// Its words are only said (`make_private`): the line that stands for them, and who says them.
+    private: Option<(Private, Synthesize)>,
+}
+
+impl State {
+    /// Its words as they are written down anywhere: of private ones, the line kept for them.
+    fn noted(&self) -> &str {
+        self.private.as_ref().map_or(self.text.as_str(), |(private, _)| private.instead.as_str())
+    }
+
+    /// A phrase as an error names it; a private one without its words, and without the voice's own message, which may
+    /// repeat what it was asked to say.
+    fn failure(&self, what: &str, phrase: &str, error: &str) -> String {
+        match self.private {
+            Some(_) => format!("{what} private words: failed"),
+            None => format!("{what} \"{}\": {error}", head(phrase, 40)),
+        }
+    }
 }
 
 pub struct SpokenAnswer {
@@ -398,6 +417,7 @@ impl SpokenAnswer {
             ended: false,
             cancel_reason: None,
             after_spoken: None,
+            private: None,
         };
         Arc::new(SpokenAnswer {
             options,
@@ -441,6 +461,23 @@ impl SpokenAnswer {
 
     pub fn text(&self) -> String {
         self.lock().text.clone()
+    }
+
+    /// Its text for a log, a journal, the request: of private words, the line kept for them.
+    pub fn noted_text(&self) -> String {
+        self.lock().noted().to_string()
+    }
+
+    /// The words from here on are only said (core/private.rs): `synthesize` says them, and everything that writes this
+    /// answer down gets their line, the text the station has beside the sound too (a station with a screen would show
+    /// it to the whole room). Before their first phrase.
+    pub fn make_private(&self, private: Private, synthesize: Synthesize) {
+        self.lock().private = Some((private, synthesize));
+    }
+
+    /// Its mark, when its words are private: said later (a deferred answer), they are private still.
+    pub fn private(&self) -> Option<Private> {
+        self.lock().private.as_ref().map(|(private, _)| private.clone())
     }
 
     pub fn phrases(&self) -> u32 {
@@ -678,7 +715,8 @@ impl SpokenAnswer {
                     }
                     let mut state = self.lock();
                     state.failed_phrases += 1;
-                    state.errors.push(format!("speech for \"{}\": {error}", head(&phrase.text, 40)));
+                    let failure = state.failure("speech for", &phrase.text, &error);
+                    state.errors.push(failure);
                     // Never to be heard: not said later either.
                     state.played += 1;
                     continue;
@@ -962,12 +1000,14 @@ impl SpokenAnswer {
                     let _ = queue.send(QueuedPhrase { text: format!("[{}]", clip.label), synthesis });
                 }
                 AnswerPart::Text(text) => {
-                    let (observer, so_far, deferred) = {
+                    let (observer, so_far, deferred, synthesize) = {
                         let mut state = self.lock();
                         state.text =
                             if state.text.is_empty() { text.clone() } else { format!("{} {text}", state.text) };
                         state.parts.push(Some(text.clone()));
-                        (state.observer.clone(), without_markup(&state.text), state.deferred.is_some())
+                        let synthesize = state.private.as_ref().map_or(&self.synthesize, |(_, synthesize)| synthesize);
+                        let synthesize = synthesize.clone();
+                        (state.observer.clone(), without_markup(state.noted()), state.deferred.is_some(), synthesize)
                     };
                     if let Some(observer) = observer {
                         observer.text(&so_far);
@@ -977,7 +1017,7 @@ impl SpokenAnswer {
                         continue;
                     }
                     let speech = self.speech_of(&text);
-                    let synthesis = tokio::spawn((self.synthesize)(speech, self.cancel.clone()));
+                    let synthesis = tokio::spawn(synthesize(speech, self.cancel.clone()));
                     let _ = queue.send(QueuedPhrase { text, synthesis });
                 }
             }
@@ -1036,8 +1076,10 @@ impl SpokenAnswer {
                 listen == ListenMode::Always
                     || (listen == ListenMode::Question && state.text_complete && ends_with_question(&state.text))
             };
-        let text = without_markup(&state.text);
-        let speech = (voiced && !state.text.is_empty()).then(|| self.speech_of(&state.text));
+        // The sound comes on the stream whatever these say (an early response has no text at all).
+        let written = if state.text.is_empty() { "" } else { state.noted() };
+        let text = without_markup(written);
+        let speech = (voiced && !written.is_empty()).then(|| self.speech_of(written));
         let directives = self.directives(state, voiced);
         self.output.send(ServerMessage::AliceResponse {
             r#ref: self.options.r#ref.clone(),
@@ -1090,7 +1132,8 @@ impl SpokenAnswer {
                 return;
             }
             if let Err(error) = self.catch_up(&mut state, Instant::now()) {
-                state.errors.push(format!("catching up before \"{}\": {}", head(text, 40), describe(&error)));
+                let failure = state.failure("catching up before", text, &describe(&error));
+                state.errors.push(failure);
             }
             let _ = state.joiner.begin_segment();
             if let Some(recorder) = state.recorder.as_mut() {
@@ -1129,7 +1172,8 @@ impl SpokenAnswer {
                 }
                 Err(error) => {
                     state.failed_phrases += 1;
-                    state.errors.push(format!("audio for \"{}\": {}", head(text, 40), describe(&error)));
+                    let failure = state.failure("audio for", text, &describe(&error));
+                    state.errors.push(failure);
                     break;
                 }
             }
@@ -1703,6 +1747,57 @@ mod tests {
         assert_eq!(answer.deferred_text().await.as_deref(), Some("Нашлось вот что."));
         assert_eq!(output.len(), sent, "nothing more goes to the station");
         assert!(!answer.expects_follow_up());
+    }
+
+    /// Private words (core/private.rs): said by the voice given for them, and the text beside the sound, the request
+    /// that follows the answer, its errors and its text for a journal have the line in their place.
+    #[tokio::test]
+    async fn private_words_are_said_and_everything_written_has_their_line() {
+        struct Follows(Mutex<Vec<String>>);
+        impl AnswerObserver for Follows {
+            fn text(&self, text: &str) {
+                self.0.lock().unwrap().push(text.to_string());
+            }
+            fn speaking(&self) {}
+        }
+        let output = Output::new();
+        let as_set = Arc::new(Mutex::new(Vec::new()));
+        let answer = SpokenAnswer::new(options(), output.clone(), spoken_into(as_set.clone()));
+        let follows = Arc::new(Follows(Mutex::new(Vec::new())));
+        answer.observe(follows.clone());
+        let said = Arc::new(Mutex::new(Vec::new()));
+        let mark = Private { instead: "Ответ личный.".into(), home: false };
+        // Its second phrase the voice refuses, repeating what it was asked to say.
+        let voice: Synthesize = {
+            let said = said.clone();
+            Arc::new(move |text, _cancel| {
+                said.lock().unwrap().push(text.clone());
+                async move {
+                    if text.contains("ковриком") {
+                        anyhow::bail!("HTTP 422 input: {text}");
+                    }
+                    Ok(Synthesis { format: "audio/opus".into(), audio: phrase_audio(200.0, 2) })
+                }
+                .boxed()
+            })
+        };
+        answer.make_private(mark.clone(), voice);
+        let outcome = answer.play(phrases(&["Анна пишет.", "Ключ под ковриком.", "Ты где?"])).await;
+        assert_eq!(outcome, AnswerOutcome::Spoken);
+        assert_eq!(*said.lock().unwrap(), ["Анна пишет.", "Ключ под ковриком.", "Ты где?"]);
+        assert!(as_set.lock().unwrap().is_empty(), "the voice as set got none of them");
+        let response = output.response();
+        assert_eq!(
+            (response.text.as_deref(), response.speech.as_deref()),
+            (Some("Ответ личный."), Some("Ответ личный."))
+        );
+        assert_eq!(response.should_listen, Some(true), "a question at their end is still one");
+        assert!(follows.0.lock().unwrap().iter().all(|text| text == "Ответ личный."));
+        assert_eq!((answer.noted_text().as_str(), answer.private()), ("Ответ личный.", Some(mark)));
+        assert_eq!(
+            (answer.failed_phrases(), answer.errors()),
+            (1, vec!["speech for private words: failed".to_string()])
+        );
     }
 
     #[tokio::test(start_paused = true)]

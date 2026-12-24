@@ -30,6 +30,8 @@ const en: Translation<typeof ru> = {
     errorCode: (status: number) => `Error ${status}`,
     gatewayUnavailable: 'The hub is unreachable — please try again.',
     notFromGateway: 'The file is not from the hub',
+    fileReady: 'The file is ready. Tap again.',
+    appSavesNothing: 'To save files, update the DuoWave app on your phone.',
     stationAnswersAgain: 'The speaker is answering again — please try again.',
     more: 'More',
     show: 'Show',

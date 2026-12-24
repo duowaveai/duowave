@@ -27,9 +27,9 @@ const id: PartialTranslation<typeof ru> = {
     open: 'Buka',
     saveToDocuments: 'Simpan ke “Documents”',
     fileOpened: 'Dibuka',
+    fileShown: 'Ditampilkan di foldernya',
     fileSaved: (name: string) => `Disimpan ke “Documents” sebagai “${name}”`,
     fileGone: 'File sudah tidak ada',
-    fileOpensHere: 'File ini dibuka di komputer tempat DuoWave berjalan.',
     fileKinds: {
         pdf: 'PDF',
         table: 'spreadsheet',

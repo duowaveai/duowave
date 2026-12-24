@@ -1,6 +1,7 @@
-// Тексты мастера установки (magicplace/wizard.tsx; проверка начисто 18.11, п. 15, вариант А «Один мастер»): что
-// поставится и какие права — одним вопросом, потом шаги с галочками, в конце — что сказать. Русский — исходный
-// словарь; английский — тот же набор ключей. «Шлюз» людям не говорим: хаб, компьютер, колонка.
+// Слова плашки установки и выбора голоса (magicplace/pill.tsx, ui/voice-plan.tsx, apppage/character.tsx). Русский —
+// исходный словарь; английский — тот же набор ключей. «Шлюз» людям не говорим: хаб, компьютер, колонка.
+
+import { plural } from '../../format';
 
 export default {
     quote: (name: string) => (/[«“]/.test(name) ? name : `«${name}»`),
@@ -8,7 +9,6 @@ export default {
     lead: 'Установлю всё, что нужно, и скажу, когда можно звать.',
     what: 'Что установится',
     rights: 'Разрешите сразу',
-    rightsNote: '«Установить всё» — это и ваше «да» на них: потом спрашивать не будет.',
     cancel: 'Не сейчас',
     start: 'Установить всё',
     close: 'Закрыть',
@@ -18,38 +18,20 @@ export default {
     later: 'Продолжите с карточки приложения — мастер покажет, где остановились.',
     resume: 'Продолжить установку',
 
-    itemVoice: 'Голос персонажа — на компьютере',
-    itemVoiceSize: (mb: number) => `скачается около ${mb} МБ`,
     sizeMb: (mb: number) => `${mb} МБ`,
 
-    stepPackage: (name: string) => `Ставлю ${name}`,
     stepCharacter: (name: string) => `${name} будет отвечать дома`,
     stepVoice: 'Голос на компьютере',
     stepApp: (name: string) => `${name} запускается`,
 
-    donePackage: 'установлено',
-    donePackageRightsLater: 'установлено. Права приложение спросит при первом запуске, ответить можно дома',
-    doneCharacter: 'теперь отвечает он',
-    doneVoice: (voice: string | null) => (voice ? `готов: ${voice}` : 'готов'),
-    doneApp: 'работает',
-    runningVoice: 'ставлю на компьютере — это может занять несколько минут',
-    runningApp: 'запускаю',
-    laterVoice: 'ещё ставится на компьютере — пока отвечает голос Алисы, свой догонит сам',
-    waitingVoiceAway: 'компьютер не на связи — голос установится, когда он вернётся',
-    skipVoiceNoComputer: 'компьютера с голосом в доме нет — говорит запасным голосом',
-    failedApp: 'не запустилось',
-    failedTimeout: 'не дождался — попробуйте ещё раз',
 
     sayWord: (word: string) => `Скажите: «${word}, как дела?»`,
     sayPhrase: (word: string, phrase: string) => `Скажите: «${word}, ${phrase}»`,
     vpnPhrase: 'включи VPN',
-    useAirplay: (station: string) => `Выберите «${station}» в AirPlay на iPhone или Mac — колонка заиграет.`,
-    useAirplayAny: 'Выберите колонку в AirPlay на iPhone или Mac — она заиграет.',
-    sayAlice: (name: string) => `Скажите: «Алиса, как дела?» — ответит ${name}`,
     readyApp: (name: string) => `Готово: ${name} работает`,
-    readyLater: 'Почти готово: голос догонит, как только компьютер вернётся.',
-    busyTitle: (name: string) => `Ставлю ${name}`,
-    pill: (name: string, done: number, total: number) => `Ставлю ${name} · ${done} из ${total}`,
+    pillGoing: (name: string, percent: number) => `Ставлю ${name}, ${percent} %`,
+    pillMany: (count: number, percent: number) => `Ставлю ${count} ${plural(count, { one: 'приложение', few: 'приложения', many: 'приложений', other: 'приложения' })}, ${percent} %`,
+    pillStopped: (how: string, name: string) => `${how}: ${name}`,
     pillDone: (name: string) => `Готово: ${name}`,
     settling: (name: string) => `${name} донастраивается`,
     settlingModel: (name: string, percent: number) => `${name} донастраивается · модель ${percent} %`,
@@ -77,7 +59,6 @@ export default {
     blockedAny: 'лента не отвечает',
     blockedDrop: 'Не ставить',
     blockedKeep: 'Ждать',
-    itemVoiceOn: (name: string, computer: string) => `Голос «${name}» — на компьютере «${computer}»`,
     engineSection: 'Модель голоса',
     engineOnReady: (engine: string) => `Голос на ${engine} — она уже стоит`,
     engineOther: 'Выбрать другую',
@@ -89,23 +70,11 @@ export default {
     diskSome: (names: string[], free: string, fit: string, size: string | null) =>
         `На компьютере свободно ${free} ГБ: ${names.join(' и ')} не ${names.length > 1 ? 'поместятся' : 'поместится'}. ${fit} ${size ? `поместится — ${size} ГБ` : 'уже стоит'}.`,
     diskNone: (free: string, smallest: string, need: string, more: string) =>
-        `На компьютере свободно ${free} ГБ — ни одна модель не поместится. Самой маленькой, ${smallest}, нужно ${need} ГБ: освободите ещё ${more} ГБ. Пока говорит запасной голос.`,
-    voiceNoRoom: (fallback: string | null) => (fallback ? `мало места на компьютере — говорит запасной голос «${fallback}»` : 'мало места на компьютере — говорит голос Алисы'),
+        `На компьютере свободно ${free} ГБ. Самой маленькой модели, ${smallest}, нужно ${need} ГБ. Освободите ещё ${more} ГБ.`,
     ramShort: (need: string, free: string) => `ОЗУ впритык: голосу нужно около ${need} ГБ, свободно ${free} ГБ — может подтормаживать.`,
     turboAway: (computer: string) => `Компьютер «${computer}» не на связи — голос установится, когда он проснётся. Выбор сохранится.`,
     stepModel: (engine: string, computer: string) => `Модель ${engine} на «${computer}»`,
-    modelProgress: (percent: number, done: string, total: string) => `${percent} % · ${done} из ${total} ГБ`,
-    modelPercent: (percent: number) => `${percent} %`,
     stepVoiceOn: (name: string, computer: string) => `Голос «${name}» на «${computer}»`,
-    meanwhile: (fallback: string | null) => (fallback ? `пока отвечает запасной голос «${fallback}» — свой включится сам` : 'пока отвечает голос Алисы — свой включится сам'),
-    voiceOnDone: 'включён',
-    voiceSwitchFailed: (problem: string) => `колонка не переключилась на голос компьютера: ${problem}`,
-    voiceNotOffered: 'компьютер не даёт колонке голос — включите «Голос» в «Этот компьютер» → «Даю», и он встанет сам',
-    voiceSwitching: 'переключаю колонку на голос компьютера',
-    voiceNotSwitched: 'колонка пока не говорит голосом компьютера — «Настройки» → «Голос» → «Чей голос отвечает»',
-    pillDetail: (name: string, detail: string) => `Ставлю ${name} · ${detail}`,
-    pillModel: (percent: number) => `модель ${percent} %`,
     doneTitle: 'Готово',
     alice: 'Алиса',
-    callAsBefore: (words: string[]) => `Своего слова у персонажа нет — звать как прежде: ${words.map((word) => `«${word}»`).join(' или ')}.`,
 };

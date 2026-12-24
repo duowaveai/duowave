@@ -22,6 +22,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use super::asked::Kind;
+use super::origin::Origin;
 use super::reader::Verdict;
 use super::rules::{Heard, TalkRules};
 use super::works::Outcome;
@@ -30,7 +31,7 @@ use crate::config::ModelProfile;
 use crate::core::identity::Principal;
 use crate::core::requests::{Place, RequestPhase};
 use crate::course;
-use crate::dialog::DialogContext;
+use crate::dialog::{DialogContext, TalkKey};
 use crate::utils::time::now_ms;
 
 /// What the window does with a phrase.
@@ -54,8 +55,9 @@ fn of_the_work(heard: &Heard) -> bool {
 }
 
 /// What the window does with a phrase heard without the button on a device.
-pub fn sift(parts: &Parts, text: &str, device: &str) -> Sift {
+pub fn sift(parts: &Parts, text: &str, origin: &Origin) -> Sift {
     let layer = &parts.talk;
+    let device = origin.device.as_str();
     let rules = TalkRules::new(layer);
     let normalized = crate::skills::text::normalize(text);
     let reads = layer.reader().is_some_and(|reader| reader.ready());
@@ -74,7 +76,7 @@ pub fn sift(parts: &Parts, text: &str, device: &str) -> Sift {
     // An act on a work when several fit («стоп» with two works going) is not the window's to close: the face asks
     // which one (Б4; the owner's check 68 of 19.12 — said right after the second «Передаю агенту», it only closed the
     // window). «Чутьё»'s `act` by its words, against the device's moment (Б9, step 2).
-    let moment = layer.moment(device, super::windows::Channel::Voice, false, false);
+    let moment = layer.moment(origin, false, false);
     if moment.works.len() > 1 {
         let (_, answer) = crate::sense::home().act(text, Some(layer.lang(device)), &moment, false);
         if matches!(crate::sense::act::read(&answer, &moment), crate::sense::Choice::Which(..)) {
@@ -88,25 +90,24 @@ pub fn sift(parts: &Parts, text: &str, device: &str) -> Sift {
         return Sift::Brain;
     }
     // The rules' own words about the work in focus or the question open: «и ещё…», «как там», «подробнее».
-    let focus = layer.asked.open(device).is_some()
-        || !matches!(layer.meant(device, super::windows::Channel::Voice, None), crate::sense::Pick::None);
-    if let Some(heard) = rules.hear(&normalized, device).filter(|heard| focus && of_the_work(heard)) {
+    let focus = layer.asked.open(device).is_some() || !matches!(layer.meant(origin, None), crate::sense::Pick::None);
+    if let Some(heard) = rules.hear(&normalized, origin).filter(|heard| focus && of_the_work(heard)) {
         return Sift::Rules(heard);
     }
     if reads {
         Sift::Read
     } else {
-        unread(layer, text, device)
+        unread(layer, text, origin)
     }
 }
 
 /// A phrase of the window no model can read: a work talked about here just now takes it «вдогонку», never let go (the
 /// focus, talk/focus.rs; the owner's check 65 of 20.12: a correction 1.4 s after «Передаю агенту» was dropped); else
 /// it is let go.
-fn unread(layer: &super::layer::TalkLayer, text: &str, device: &str) -> Sift {
-    match layer.near_work(device, super::windows::Channel::Voice) {
+fn unread(layer: &super::layer::TalkLayer, text: &str, origin: &Origin) -> Sift {
+    match layer.near_work(origin) {
         Some(work) => {
-            let label = format!("{}{}", super::pack::of(layer.lang(device)).work.label, work.id);
+            let label = format!("{}{}", super::pack::of(layer.lang(&origin.device)).work.label, work.id);
             Sift::Rules(Heard::Add { text: text.trim().to_string(), thing: Some(label) })
         }
         None => Sift::Drop,
@@ -119,7 +120,7 @@ pub fn begin(parts: &Parts, principal: &Principal, turn: &Turn) -> Option<Talk> 
         return None;
     }
     let device = turn.origin.device.clone();
-    match sift(parts, &turn.text, &device) {
+    match sift(parts, &turn.text, &turn.origin) {
         Sift::Brain => {
             decided(parts, principal, turn, Decision::Taken { to: "brain", act: None }, course::How::Seen);
             None
@@ -174,13 +175,13 @@ enum Decision {
 }
 
 /// `window.taken` or `window.dropped` in the course (rule 4): the phrase, the device, the work whose result was said
-/// last there (its course, when it has one — the window is that talk's), and what was decided.
+/// last there (`TalkLayer::hot_on`; its course, when it has one — the window is that talk's), and what was decided.
 fn decided(parts: &Parts, principal: &Principal, turn: &Turn, decision: Decision, how: course::How) {
     let Some(db) = parts.talk.works().db() else { return };
     let device = &turn.origin.device;
-    let works = parts.talk.works().all(None, None);
-    let hot = super::recent::hot(&works, device, now_ms());
+    let hot = parts.talk.hot_on(device);
     let course = hot
+        .as_ref()
         .and_then(|work| work.course.clone())
         .or_else(|| db.course().now_of(device))
         .unwrap_or_else(|| course::NONE.into());
@@ -210,7 +211,7 @@ pub async fn judge(
     parts: &Parts,
     principal: &Principal,
     turn: &Turn,
-    key: &str,
+    key: &TalkKey,
     context: DialogContext,
     cancel: CancellationToken,
 ) -> Verdict {
@@ -251,7 +252,7 @@ fn read(parts: &Parts, principal: &Principal, turn: &Turn) -> Talk {
     let (events, receiver) = mpsc::unbounded_channel();
     let cancel = CancellationToken::new();
     let (parts, principal, turn, answering) = (parts.clone(), principal.clone(), turn.clone(), cancel.clone());
-    let key = format!("panel:{}", principal.id);
+    let key = parts.talk.key_of(&turn, &principal);
     tokio::spawn(async move {
         let started = Instant::now();
         let since = now_ms();
@@ -337,17 +338,16 @@ mod tests {
     #[test]
     fn a_phrase_right_after_a_work_began_goes_to_it_and_later_one_is_let_go() {
         let (layer, _keeper) = layer();
-        let device = voice().device;
         let work = going(&layer, "Отели на Пхукете");
         let label = format!("р{}", work.id);
         assert_eq!(
-            unread(&layer, " только с бассейном ", &device),
+            unread(&layer, " только с бассейном ", &voice()),
             Sift::Rules(Heard::Add { text: "только с бассейном".into(), thing: Some(label) })
         );
         layer.works.rewrite(&work.id, |work| {
             work.started_at = now_ms() - 60_000;
             work.updated_at = now_ms() - 60_000;
         });
-        assert_eq!(unread(&layer, "ну что, пойдём обедать", &device), Sift::Drop);
+        assert_eq!(unread(&layer, "ну что, пойдём обедать", &voice()), Sift::Drop);
     }
 }

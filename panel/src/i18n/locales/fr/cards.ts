@@ -27,9 +27,9 @@ const words: PartialTranslation<typeof ru> = {
     open: 'Ouvrir',
     saveToDocuments: 'Enregistrer dans « Documents »',
     fileOpened: 'Ouvert',
+    fileShown: 'Affiché dans son dossier',
     fileSaved: (name: string) => `Enregistré dans « Documents » sous « ${name} »`,
     fileGone: 'Le fichier n’existe plus',
-    fileOpensHere: 'Ce fichier s’ouvre sur l’ordinateur où DuoWave est installé.',
     fileKinds: {
         pdf: 'PDF',
         table: 'tableur',

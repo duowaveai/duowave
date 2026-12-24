@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { ApiError, DraftView, PlacementView, RequestView, WorkView, api, can, problemOf } from '../api';
 import { CAPABILITY_TITLES } from '../capabilities';
+import { useOpenTask } from '../chat/open';
 import { SETTLE_MS, usePoll } from '../poll';
 import { useSettledVersion } from '../shell/agent-plaque';
 import { usePanel } from '../shell/context';
@@ -438,11 +439,13 @@ export function WorkshopWidget() {
 
 /**
  * «Работы» на столе (docs/plans/router-and-works.md, решение 17): «Идёт 2, ждёт ответа 1» и по строке на работу — что
- * идёт (чем занят агент, где фоновое дело), что ждёт в очереди и что спрашивает. Нажатие на строку — эта работа,
- * «Все работы» — страница. Ничего не идёт — последняя законченная.
+ * идёт (чем занят агент, где фоновое дело), что ждёт в очереди и что спрашивает. A press on a row opens its task with
+ * its talk (docs/plans/task-threads.md), «Все задачи» — the page. Ничего не идёт — последняя законченная.
  */
 export function WorksWidget() {
     const panel = usePanel();
+    const openTask = useOpenTask();
+    const open = (work: WorkView) => (work.task ? openTask(work.task) : panel.go('works', work.id));
     const most = useRowsFor(4, { wide: 2, tall: 6, large: 7 });
     const { works, problem } = useWorks(['going', 'queued', 'asking']);
     const [last, setLast] = useState<WorkView | null>(null);
@@ -476,7 +479,7 @@ export function WorksWidget() {
             <div class="flex flex-col gap-8">
                 <p class="w-cap m-0">{tr.router.widgetNothing}</p>
                 {last && (
-                    <button class="w-row w-row-btn" onClick={() => panel.go('works', last.id)}>
+                    <button class="w-row w-row-btn" onClick={() => open(last)}>
                         <span class={dotOf(last)} aria-hidden="true" />
                         <span class="w-text">{tr.router.widgetLast(last.title, endWord(last))}</span>
                     </button>
@@ -499,7 +502,7 @@ export function WorksWidget() {
             </div>
             <div class="w-rows">
                 {shown.map((work) => (
-                    <button key={work.id} class="w-row w-row-btn wk-widget-row" onClick={() => panel.go('works', work.id)}>
+                    <button key={work.id} class="w-row w-row-btn wk-widget-row" onClick={() => open(work)}>
                         <span class={dotOf(work)} aria-hidden="true" />
                         <span class="wk-widget-lines">
                             <span class="w-text">{work.title}</span>

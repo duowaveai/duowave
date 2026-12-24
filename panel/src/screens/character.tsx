@@ -207,7 +207,7 @@ export function CharacterPage({ onAll, onCard }: { onAll: () => void; onCard: (i
     const setWord = (on: boolean) =>
         word &&
         void act(`word:${word.id}`, 'word', async () => {
-            if (on) await chooseWord(callWords.station, callWords.words ?? [], word.id);
+            if (on) await chooseWord(callWords.station, word.id);
             else await aliceOnly(callWords.station, [word]);
             callWords.reload();
             return on ? t.wordOnNow(word.word) : t.wordOffNow;

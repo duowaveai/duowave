@@ -69,7 +69,6 @@ export default {
     apps: 'Uygulamalar',
     cloud: 'Bulutlar',
     yandex: 'Hoparlör',
-    runsOn: (name: string) => `şurada çalışıyor: ${name}`,
     needsComputer: 'Turbo bilgisayar gerekir',
     needsStation: 'hoparlör gerekir',
     inNetwork: 'ağda',

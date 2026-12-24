@@ -16,6 +16,9 @@ const pt: PartialTranslation<typeof ru> = {
     minutesAgo: (n: number) => `${n} min atrás`,
     yesterdayAt: (time: string) => `ontem ${time}`,
     fromYesterday: (time: string) => `${time} de ontem`,
+    todayAt: (time: string) => `hoje às ${time}`,
+    tomorrowAt: (time: string) => `amanhã às ${time}`,
+    dayAt: (day: string, time: string) => `${day} às ${time}`,
 
     // via.ts
     saveLabel: 'Salvar',

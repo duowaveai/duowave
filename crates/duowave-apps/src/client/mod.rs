@@ -3,13 +3,16 @@
 //! phone always show the same: that is their sync.
 //!
 //! - `GET /api/v1/client/hello` — the hub (its id, name and version), the protocol's number, what it can, who answers.
-//! - `GET /api/v1/client/now` — the sections «Ждёт вас», «Идёт», «Готово» with their cards; a card has its id and
-//!   where it comes from (a work today; the desk's apps later). Each person reads the works they have a claim on
-//!   (`TalkLayer::claims`) and the computer's timers when they may use timers; their taps reach only those.
+//! - `GET /api/v1/client/now` — the sections «Ждёт вас», «Идёт» (what waits for its turn and what is on pause too),
+//!   «Готово» with their cards; a card has its id and where it comes from (a work today; the desk's apps later). Each
+//!   person reads the works they have a claim on (`TalkLayer::claims`) and the computer's timers when they may use
+//!   timers; their taps reach only those.
 //! - `POST /api/v1/client/tap {card, tap, with?, value?}` — a card's button, choice or field: the answer in words and
 //!   the card again, or «read again» when it moved to another section. A button of an agent's card (`reply`) sends
 //!   the agent the button's own words, read from the card kept (docs/plans/own-agent/result-cards.md).
 //! - The live channel's change `client.now` says the feed changed.
+//! - The desk's widgets, for a phone that draws them itself: `GET /api/v1/client/desk…` (desk.rs), their taps here
+//!   (`desk:<key>`).
 //!
 //! The computer's timers stand in the feed beside the works (stage 6 of docs/plans/agent-first-decisions.md): the
 //! gateway keeps and rings them, so a ringing one waits in «Ждёт вас» with «Стоп», a going one counts down in «Идёт»
@@ -23,8 +26,18 @@
 pub mod app_cards;
 pub mod attach;
 pub mod chat;
+pub mod desk;
+mod desk_own;
+mod desk_rules;
 pub mod files;
+pub mod pictures;
+pub mod result_pages;
+pub mod result_shots;
+pub mod results;
+mod task_files;
+pub mod tasks;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::http::HeaderMap;
@@ -33,6 +46,7 @@ use axum::Router;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
+use crate::bus::{cards, Bus};
 use crate::core::identity::home::Identity;
 use crate::core::identity::permissions::{use_of, STATION_VIEW};
 use crate::core::identity::{can, Principal};
@@ -42,12 +56,13 @@ use crate::skills::capabilities::CapabilityName;
 use crate::skills::own::timers_skill::{TimerView, TimersSkill};
 use crate::skills::SkillsService;
 use crate::talk::asked::{offer_tap, Answers, ByTap};
+use crate::talk::board;
 use crate::talk::ready::Answer;
 use crate::talk::system::{Expects, Reply};
 use crate::talk::works::{End, Face, Question, Work, WorkState};
-use crate::talk::{Activator, Origin, TalkLayer};
+use crate::talk::{Activator, Origin, TalkLayer, WorkNotes};
 
-crate::route_needs!(Arc<TalkLayer>, Arc<Identity>, Arc<BrainService>, Arc<SkillsService>);
+crate::route_needs!(Arc<TalkLayer>, Arc<Identity>, Arc<BrainService>, Arc<SkillsService>, Arc<Bus>, desk::Parts);
 
 pub fn routes<S: RouteNeeds>() -> Router<S> {
     Router::new()
@@ -80,20 +95,30 @@ pub fn in_phone_app(caller: &Caller) -> bool {
 pub struct Client {
     pub name: String,
     pub parts: Option<Vec<String>>,
+    /// Where its cards' pictures get their addresses (client/pictures.rs); none for the panel, which asks for keys.
+    pub pictures: Option<pictures::Pictures>,
 }
 
 impl Client {
+    /// Who asks, with the addresses of its cards' pictures.
+    pub fn of(headers: &HeaderMap, bus: &Bus) -> Client {
+        let client = Client::from_headers(headers);
+        let pictures = if client.panel() { None } else { pictures::Pictures::of(bus) };
+        Client { pictures, ..client }
+    }
+
     /// `ios/1.0; parts=big,cap,rows` → the client and its parts; no header — the panel.
     pub fn from_headers(headers: &HeaderMap) -> Client {
         let Some(value) = headers.get(CLIENT_HEADER).and_then(|value| value.to_str().ok()) else {
-            return Client { name: "panel".into(), parts: None };
+            return Client { name: "panel".into(), parts: None, pictures: None };
         };
         let mut pieces = value.split(';').map(str::trim);
         let name = pieces.next().unwrap_or_default().split('/').next().unwrap_or_default().trim().to_lowercase();
         let parts = pieces
             .find_map(|piece| piece.strip_prefix("parts="))
             .map(|parts| parts.split(',').map(str::trim).filter(|part| !part.is_empty()).map(str::to_string).collect());
-        Client { name: if name.is_empty() { "unknown".into() } else { name }, parts: parts.or(Some(Vec::new())) }
+        let name = if name.is_empty() { "unknown".into() } else { name };
+        Client { name, parts: parts.or(Some(Vec::new())), pictures: None }
     }
 
     fn panel(&self) -> bool {
@@ -129,21 +154,28 @@ pub struct ClientCard {
     pub id: String,
     pub from: From,
     pub title: String,
-    /// `asking`, `going`, `queued`, `done`, `failed`.
+    /// `asking`, `going`, `queued`, `paused`, `done`, `failed`, `stopped`, `unfinished`.
     pub state: &'static str,
     /// The card itself: parts of `bus/cards.rs`.
     pub card: Value,
     pub updated_at: u64,
     /// The one button a row of «Сейчас» shows (docs/plans/own-agent/home-agent.md, stage 11): the question's first
-    /// answer, «Стоп» while it goes, «Открыть» once it ended; `{text, tap, with}` as a card's button.
+    /// answer, «Стоп» while it goes, «Продолжить» on pause, «Открыть» once it ended; `{text, tap, with}` as a card's
+    /// button.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verb: Option<Value>,
+    /// The task whose run a work is (docs/plans/task-threads.md): opening the card opens the task.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
     /// The chat it was asked in: a project's id and name; none — the general chat.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thread: Option<CardThread>,
     /// The chat has a line of it: «Открыть» opens the chat (or the project) there; else the work's page.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub chat: bool,
+    /// DuoWave only watches this work: it stops in its own window, not from here (docs/plans/task-threads-fixes.md, 32).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub watched: bool,
     /// How an ended work ended, when a person ended it: the work's `result.end` — «Ответить быстро» is `handback`, a
     /// quick answer, not a stop (the hand check of 11.12, finding 15). None while it goes or asks.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -204,13 +236,15 @@ pub struct CardThread {
     pub title: String,
 }
 
-/// The one button of a row: the first of the card's buttons while it asks (a choice or words open the chat),
-/// «Стоп» while it goes, «Открыть» once it ended.
+/// The one button of a row: the first of the card's buttons while it asks (a choice or words open the chat, with
+/// «Не сейчас» beside them or not), «Стоп» while it goes, «Продолжить» on pause, «Открыть» once it ended.
 fn verb_of(state: &str, card: &Value) -> Option<Value> {
-    let first = card.get("buttons").and_then(Value::as_array).and_then(|buttons| buttons.first()).cloned();
+    let mut buttons = card.get("buttons").and_then(Value::as_array).into_iter().flatten();
+    let first = buttons.find(|button| button["with"]["answer"] != "later").cloned();
     match state {
         "asking" => Some(first.unwrap_or_else(|| button(crate::tr!(works::answer), "panel", json!({})))),
         "going" | "queued" => Some(button(crate::tr!(works::stop), "stop", json!({}))),
+        "paused" => Some(button(crate::tr!(works::continue_text), "resume", json!({}))),
         _ => Some(button(crate::tr!(works::open), "panel", json!({}))),
     }
 }
@@ -218,7 +252,7 @@ fn verb_of(state: &str, card: &Value) -> Option<Value> {
 /// The project a work was asked in (by its origin's thread), and whether the chat has a line of it.
 fn thread_of(talk: &TalkLayer, work: &Work) -> (Option<CardThread>, bool) {
     let Some(chat) = talk.chat() else { return (None, false) };
-    let lines = crate::talk::threads::work_lines(chat.db(), &work.id).map(|lines| !lines.is_empty()).unwrap_or(false);
+    let lines = crate::talk::threads::work_lines(chat.db(), &work.id).unwrap_or_default();
     let project = work
         .origin
         .thread
@@ -226,7 +260,7 @@ fn thread_of(talk: &TalkLayer, work: &Work) -> (Option<CardThread>, bool) {
         .and_then(|id| crate::talk::threads::thread(chat.db(), id).ok().flatten())
         .filter(|thread| thread.kind == crate::talk::threads::ThreadKind::Project)
         .map(|thread| CardThread { id: thread.id, title: thread.title });
-    (project, lines)
+    (project, lines.iter().any(|line| !line.side))
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -347,25 +381,43 @@ fn answered_by(text: String, given: &Answer) -> Option<Value> {
     Some(button(text, "answer", with))
 }
 
+/// The most of a command a card's row holds; a longer one is read, and allowed, where the whole sheet stands.
+const COMMAND_ROW: usize = 200;
+
 /// A question with a sheet before the action (docs/plans/landing-chat-tasks.md §6): «Сейчас» and the pill «Ждёт вас»
-/// show its head and its total; the button is the sheet's yes — «Подтвердить на компьютере» off the panel for a
-/// dangerous one, as today — and «Отклонить». The sheet itself stands in the chat.
+/// show its head, the command it asks to run and its total; the button is the sheet's yes — «Подтвердить на
+/// компьютере» off the panel for a dangerous one, as today — and «Отклонить». The sheet itself stands in the chat.
 fn sheet_parts(question: &Question, sheet: &Value, client: &Client, card: &mut Map<String, Value>) {
     let head = sheet.get("head").and_then(Value::as_str).unwrap_or(&question.text);
     card.insert("cap".into(), Value::String(head.to_string()));
+    let mut rows = Vec::new();
+    // Nobody allows a command unseen (the hand check of 23.12): it stands over the buttons.
+    let command = sheet.get("code").and_then(Value::as_str).map(str::trim).filter(|command| !command.is_empty());
+    let whole = command.is_none_or(|command| command.chars().count() <= COMMAND_ROW);
+    if let Some(command) = command {
+        let shown: String = command.chars().take(COMMAND_ROW).collect();
+        rows.push(json!({ "text": if whole { shown } else { format!("{}…", shown.trim_end()) } }));
+    }
     if let Some(total) = sheet.get("total").filter(|total| total.get("sum").is_some_and(Value::is_string)) {
         let label = total.get("label").and_then(Value::as_str).filter(|label| !label.is_empty());
         let label = label.map(str::to_string).unwrap_or_else(|| crate::tr!(works::total));
-        card.insert("rows".into(), json!([{ "text": label, "value": total["sum"] }]));
+        rows.push(json!({ "text": label, "value": total["sum"] }));
+    }
+    if !rows.is_empty() {
+        card.insert("rows".into(), Value::Array(rows));
     }
     let yes = if sheet.get("yes").and_then(Value::as_str) == Some("open") {
         crate::tr!(works::open)
     } else {
         crate::tr!(works::allow)
     };
-    // A sheet's yes (a sum, a contract) stays the panel's, where the whole sheet is read: the pill shows its head only.
-    let first = if question.dangerous && !client.panel() {
+    // The yes is given where what it allows is read: a sheet (a sum, a contract) in the panel, and a command shown whole
+    // on the pill too (16.12, the owner: the pill allows in place). Else the button opens the sheet.
+    let read = whole && (client.panel() || command.is_some() && sheet.get("total").is_none());
+    let first = if question.dangerous && !client.at_home_screen() {
         button(crate::tr!(works::confirm_on_computer), "panel", json!({}))
+    } else if question.dangerous && !read {
+        button(crate::tr!(works::show), "panel", json!({}))
     } else {
         answer(yes, "yes")
     };
@@ -391,22 +443,15 @@ fn stops(handed: bool) -> Vec<Value> {
     }
 }
 
-/// A work as a card of its section. `opens`: the work system that shows the work in its own window, when there is one.
-pub fn card_of(work: &Work, asking: bool, step: Option<String>, opens: Option<String>, client: &Client) -> ClientCard {
-    card_handed(work, asking, step, opens, client, false)
+/// A work as a card of its section, with what the talk says of it beside its record (`TalkLayer::work_notes`).
+pub fn card_of(work: &Work, asking: bool, notes: WorkNotes, client: &Client) -> ClientCard {
+    card_handed(work, asking, notes, client, false)
 }
 
 /// The same in the chat, under a fresh hand-over (docs/plans/agent-first.md, decision 9): a going work has «Ответить
 /// быстро» (the work stops, and the face answers the phrase) and «Отменить» (the work stops) in place of «Остановить».
 /// «Работы» keeps «Остановить» alone.
-pub fn card_handed(
-    work: &Work,
-    asking: bool,
-    step: Option<String>,
-    opens: Option<String>,
-    client: &Client,
-    handed: bool,
-) -> ClientCard {
+pub fn card_handed(work: &Work, asking: bool, notes: WorkNotes, client: &Client, handed: bool) -> ClientCard {
     let mut card = Map::new();
     let state = if asking {
         "asking"
@@ -428,7 +473,8 @@ pub fn card_handed(
     } else {
         "done"
     };
-    let open = opens
+    let open = notes
+        .opens
         .as_ref()
         .filter(|_| work.system.is_some())
         .map(|who| button(crate::tr!(works::open_in_system, system = who), "open", json!({})));
@@ -457,18 +503,20 @@ pub fn card_handed(
                 None => {
                     card.insert(
                         "cap".into(),
-                        Value::String(step.clone().unwrap_or_else(|| crate::tr!(works::working))),
+                        Value::String(notes.step.clone().unwrap_or_else(|| crate::tr!(works::working))),
                     );
                 }
             }
             // The person's words only: DuoWave's notes for the agent under them are not theirs (the hand check of 05.12).
             let brief = crate::talk::works::brief_of_person(&work.brief).trim();
-            if !brief.is_empty() && brief != work.title.trim() {
+            if !brief.is_empty() && brief != notes.name.trim() {
                 card.insert("rows".into(), json!([{ "text": brief.chars().take(200).collect::<String>() }]));
             }
-            let mut buttons = stops(handed);
+            let mut buttons = if notes.stops { stops(handed) } else { Vec::new() };
             buttons.extend(open);
-            card.insert("buttons".into(), Value::Array(buttons));
+            if !buttons.is_empty() {
+                card.insert("buttons".into(), Value::Array(buttons));
+            }
         }
         "paused" => {
             // Where it stands: «На паузе · 1 из 3», and «Продолжить» beside «Остановить».
@@ -493,8 +541,7 @@ pub fn card_handed(
         }
         _ => {
             let result = work.result.as_ref();
-            let line = result.and_then(|result| result.summary.clone().or_else(|| Some(result.line.clone())));
-            let line = line.filter(|line| !line.trim().is_empty()).unwrap_or_else(|| {
+            let line = notes.came_to.unwrap_or_else(|| {
                 if state == "failed" {
                     crate::tr!(works::it_did_not)
                 } else if state == "stopped" {
@@ -524,43 +571,75 @@ pub fn card_handed(
     ClientCard {
         id: format!("work:{}", work.id),
         from: From { kind: "work", id: work.id.clone(), system: work.system.clone() },
-        title: work.title.clone(),
+        title: notes.name,
         state,
         verb: verb_of(state, &card),
         card,
         updated_at: work.updated_at,
+        task: Some(work.task.clone()),
         thread: None,
         chat: false,
-        end: (!matches!(state, "going" | "queued" | "asking")).then(|| work.result.as_ref()?.end).flatten(),
+        watched: !notes.stops && !work.ended(),
+        end: (!asking && work.ended()).then(|| work.result.as_ref()?.end).flatten(),
         shown: shown_of(work, client),
     }
 }
 
-/// A card as this client draws it: a part it does not know gives way to a caption and «Открыть в пульте».
+/// A card as this client draws it, of no app: `drawn_of`.
 pub fn drawn_for(card: Value, client: &Client) -> Value {
+    drawn_of(card, client, None)
+}
+
+/// What says nothing to the eye by itself: the words for the voice and the background. Left out without a word when a
+/// client does not name them, as is a field that is no part of the kit (`v`, the card's version).
+fn silent(part: &str) -> bool {
+    matches!(part, "say" | "look") || !cards::is_part(part)
+}
+
+/// A card as this client draws it (docs/plans/phone-cards/README.md): a part it does not know gives way to a caption
+/// and «Открыть в пульте», a 3D model to its poster, and each picture gets its address. `app`: whose card it is.
+pub fn drawn_of(card: Value, client: &Client, app: Option<&str>) -> Value {
     let Value::Object(mut parts) = card else { return card };
     if client.panel() {
         return Value::Object(parts);
     }
-    let unknown: Vec<String> = parts.keys().filter(|part| !client.draws(part)).cloned().collect();
-    if unknown.is_empty() {
-        return Value::Object(parts);
+    if !client.draws("model3d") && client.draws("picture") && !parts.contains_key("picture") {
+        if let Some(poster) = poster_of(&parts) {
+            parts.remove("model3d");
+            parts.insert("picture".into(), poster);
+        }
     }
+    let unknown: Vec<String> = parts.keys().filter(|part| !client.draws(part)).cloned().collect();
     for part in &unknown {
         parts.remove(part);
     }
-    if client.draws("cap") && !parts.contains_key("cap") {
-        parts.insert("cap".into(), Value::String(crate::tr!(works::panel_shows_this)));
-    }
-    if client.draws("buttons") {
-        let buttons = parts.entry("buttons").or_insert_with(|| Value::Array(Vec::new()));
-        if let Value::Array(buttons) = buttons {
-            if buttons.len() < BUTTONS {
-                buttons.push(button(crate::tr!(works::open_in_panel), "panel", json!({})));
+    if unknown.iter().any(|part| !silent(part)) {
+        if client.draws("cap") && !parts.contains_key("cap") {
+            parts.insert("cap".into(), Value::String(crate::tr!(works::panel_shows_this)));
+        }
+        if client.draws("buttons") {
+            let buttons = parts.entry("buttons").or_insert_with(|| Value::Array(Vec::new()));
+            if let Value::Array(buttons) = buttons {
+                if buttons.len() < BUTTONS {
+                    buttons.push(button(crate::tr!(works::open_in_panel), "panel", json!({})));
+                }
             }
         }
     }
+    if let Some(pictures) = &client.pictures {
+        pictures.give(&mut parts, app);
+    }
     Value::Object(parts)
+}
+
+/// The poster of a card's 3D model as a picture under the model's caption.
+fn poster_of(parts: &Map<String, Value>) -> Option<Value> {
+    let model = parts.get("model3d")?;
+    let mut poster = model.get("poster").filter(|poster| poster.is_object())?.clone();
+    if let Some(caption) = model.get("caption") {
+        poster["caption"] = caption.clone();
+    }
+    Some(poster)
 }
 
 /// A timer the gateway keeps on the computer as a card: ringing, it waits for its «Стоп»; going, a ring counts it
@@ -605,8 +684,10 @@ pub(crate) fn timer_card(timer: &TimerView, client: &Client) -> ClientCard {
         } else {
             timer.ends_at.saturating_sub(timer.seconds.saturating_mul(1000))
         },
+        task: None,
         thread: None,
         chat: false,
+        watched: false,
         end: None,
         shown: None,
     }
@@ -638,17 +719,30 @@ pub fn feed(talk: &TalkLayer, timers: &TimersSkill, client: &Client, reader: Opt
     let held = if client.strip() { talk.held_works() } else { Default::default() };
     let mut waiting = Vec::new();
     let mut going = Vec::new();
-    let mut done = Vec::new();
-    for work in talk.works().all(None, None).into_iter().filter(|work| talk.claims(reader, work)) {
-        let is_asking = asking.contains(&work.id);
-        let (step, opens) = talk.work_notes(&work);
-        let mut card = card_of(&work, is_asking, step, opens, client);
-        (card.thread, card.chat) = thread_of(talk, &work);
-        match card.state {
-            "asking" => waiting.push(card),
-            "going" | "queued" => going.push(card),
-            _ if held.contains(&work.id) => {}
-            _ => done.push((work.ended_at.unwrap_or(work.updated_at), card)),
+    let mut done: Vec<&Work> = Vec::new();
+    let works: Vec<Work> = talk.works().all(None, None).into_iter().filter(|work| talk.claims(reader, work)).collect();
+    // A task is ready once, by the run that stands for it now: what its earlier runs ended with is in its talk.
+    let mut runs: HashMap<&str, Vec<&Work>> = HashMap::new();
+    for work in &works {
+        runs.entry(work.task.as_str()).or_default().push(work);
+    }
+    let stands = |work: &Work| {
+        let runs = runs.get(work.task.as_str()).into_iter().flatten().copied();
+        board::current(runs, &asking).is_some_and(|current| current.id == work.id)
+    };
+    let drawn = |work: &Work, is_asking: bool| {
+        let mut card = card_of(work, is_asking, talk.work_notes(work), client);
+        (card.thread, card.chat) = thread_of(talk, work);
+        card
+    };
+    for work in &works {
+        // Whether it is over the work says itself: one on pause is held, and stands with those that go.
+        if asking.contains(&work.id) {
+            waiting.push(drawn(work, true));
+        } else if !work.ended() {
+            going.push(drawn(work, false));
+        } else if stands(work) && !held.contains(&work.id) {
+            done.push(work);
         }
     }
     let shown = if may_use_timers(reader) {
@@ -666,8 +760,9 @@ pub fn feed(talk: &TalkLayer, timers: &TimersSkill, client: &Client, reader: Opt
     }
     waiting.sort_by_key(|card| std::cmp::Reverse(card.updated_at));
     going.sort_by_key(|card| std::cmp::Reverse(card.updated_at));
-    done.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
-    let done = done.into_iter().take(DONE_SHOWN).map(|(_, card)| card).collect();
+    // Only what is shown is drawn: a card reads the talk, and a home keeps the works of a month.
+    done.sort_by_key(|work| std::cmp::Reverse(work.ended_at.unwrap_or(work.updated_at)));
+    let done = done.into_iter().take(DONE_SHOWN).map(|work| drawn(work, false)).collect();
     NowView {
         protocol: PROTOCOL,
         sections: vec![
@@ -709,6 +804,9 @@ pub struct Tapped {
     pub said: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub card: Option<ClientCard>,
+    /// The widget's card after a tap on the desk (desk.rs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub widget: Option<desk::CardView>,
     /// The client opens the panel (at this work): a part or an answer only the panel gives.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub open: Option<&'static str>,
@@ -751,7 +849,7 @@ fn tap_timer(timers: &TimersSkill, caller: &Caller, id: &str, tap: &str) -> Resu
         "stop" | "cancel" => return Err(ApiError::not_found(crate::tr!(works::that_timer_is))),
         other => return Err(ApiError::field("tap", crate::tr!(works::no_such_tap, tap = other))),
     };
-    Ok(Tapped { said, card: None, open: None, again: None })
+    Ok(Tapped { said, card: None, widget: None, open: None, again: None })
 }
 
 pub async fn tap_card(
@@ -816,17 +914,14 @@ pub async fn tap_card(
         // Under a fresh hand-over (docs/plans/agent-first.md, decision 9).
         "fast" | "cancel" => match talk.take_back(&origin, id, tap.tap == "fast").await {
             Ok((said, again)) => {
-                let card = talk.works().get(id).map(|work| {
-                    let (step, opens) = talk.work_notes(&work);
-                    card_of(&work, false, step, opens, client)
-                });
-                return Ok(Tapped { said, card, open: None, again });
+                let card = talk.works().get(id).map(|work| card_of(&work, false, talk.work_notes(&work), client));
+                return Ok(Tapped { said, card, widget: None, open: None, again });
             }
             Err(refusal) => refusal.for_person(pack),
         },
         "open" => talk.act(&origin, "show", Some(id)).await.unwrap_or_else(|refusal| refusal.for_person(pack)),
         "panel" => {
-            return Ok(Tapped { said: String::new(), card: None, open: Some("panel"), again: None });
+            return Ok(Tapped { said: String::new(), card: None, widget: None, open: Some("panel"), again: None });
         }
         // A button of an agent's card: its own words, read from the card kept, go to the agent.
         "reply" => {
@@ -844,11 +939,9 @@ pub async fn tap_card(
         other => return Err(ApiError::field("tap", crate::tr!(works::no_such_tap, tap = other))),
     };
     let asking = talk.waiting().iter().any(|work| work.id == id);
-    let card = talk.works().get(id).map(|work| {
-        let (step, opens) = talk.work_notes(&work);
-        card_handed(&work, asking, step, opens, client, talk.handover_of(id).is_some())
-    });
-    Ok(Tapped { said, card, open: None, again: None })
+    let handed = talk.handover_of(id).is_some();
+    let card = talk.works().get(id).map(|work| card_handed(&work, asking, talk.work_notes(&work), client, handed));
+    Ok(Tapped { said, card, widget: None, open: None, again: None })
 }
 
 /// Who answers the questions now: the fast model and its provider, as the brain chose them.
@@ -869,7 +962,7 @@ async fn hello(
     Ok(ok(json!({
         "protocol": PROTOCOL,
         "hub": { "id": hub.id, "name": hub.name, "version": crate::VERSION },
-        "can": ["now", "talk", "panel"],
+        "can": ["now", "talk", "panel", "desk"],
         "answers": answers_of(&brain),
     })))
 }
@@ -877,23 +970,30 @@ async fn hello(
 async fn now(
     Uses(talk): Uses<Arc<TalkLayer>>,
     Uses(skills): Uses<Arc<SkillsService>>,
+    Uses(bus): Uses<Arc<Bus>>,
     caller: Caller,
     headers: HeaderMap,
 ) -> ApiResult<NowView> {
     let reader = caller.signed_in()?;
-    Ok(ok(feed(&talk, &skills.timers, &Client::from_headers(&headers), Some(reader))))
+    Ok(ok(feed(&talk, &skills.timers, &Client::of(&headers, &bus), Some(reader))))
 }
 
 async fn tap(
     Uses(talk): Uses<Arc<TalkLayer>>,
     Uses(skills): Uses<Arc<SkillsService>>,
+    Uses(bus): Uses<Arc<Bus>>,
+    Uses(desk): Uses<desk::Parts>,
     caller: Caller,
     headers: HeaderMap,
     Body(body): Body<Value>,
 ) -> ApiResult<Tapped> {
     caller.signed_in()?;
     let tap: Tap = serde_json::from_value(body).map_err(|error| ApiError::bad_request(error.to_string()))?;
-    Ok(ok(tap_card(&talk, &skills.timers, &caller, &Client::from_headers(&headers), tap).await?))
+    let client = Client::of(&headers, &bus);
+    if let Some(key) = tap.card.strip_prefix(desk::CARD) {
+        return Ok(ok(desk.tap(&caller, &client, key, &tap).await?));
+    }
+    Ok(ok(tap_card(&talk, &skills.timers, &caller, &client, tap).await?))
 }
 
 #[cfg(test)]
@@ -932,6 +1032,18 @@ mod tests {
         assert_eq!(drawn_for(card.clone(), &knows), card, "nothing to replace");
     }
 
+    #[test]
+    fn the_background_and_the_words_for_the_voice_go_without_a_word() {
+        let phone = Client::from_headers(&headers("ios/1.0; parts=big,cap,buttons,picture"));
+        let sky = json!({ "big": "+7°", "look": { "scene": "rain" }, "say": "Семь градусов", "v": 1 });
+        assert_eq!(drawn_for(sky, &phone), json!({ "big": "+7°" }));
+        // A model gives way to its poster under the model's caption; with no poster, to the panel.
+        let model = json!({ "model3d": { "name": "ваза.glb", "poster": { "name": "ваза.jpg" }, "caption": "Ваза" } });
+        assert_eq!(drawn_for(model, &phone), json!({ "picture": { "name": "ваза.jpg", "caption": "Ваза" } }));
+        let bare = drawn_for(json!({ "model3d": { "name": "ваза.glb" } }), &phone);
+        assert_eq!(bare["buttons"][0]["tap"], "panel");
+    }
+
     fn question(kind: Kind, expects: Option<Expects>, dangerous: bool) -> Question {
         let mut question = Question::new("Claude Code спрашивает: что делать?".into(), 0, kind);
         question.expects = expects;
@@ -942,6 +1054,49 @@ mod tests {
     fn texts(card: &Map<String, Value>) -> Vec<String> {
         let buttons = card.get("buttons").and_then(Value::as_array).cloned().unwrap_or_default();
         buttons.iter().map(|button| button["text"].as_str().unwrap_or_default().to_string()).collect()
+    }
+
+    /// The hand check of 23.12: «ДиВи хочет выполнить команду» with «Разрешить» under it, and no command. It stands over
+    /// the buttons; its yes is given where it is read whole.
+    #[test]
+    fn a_command_is_read_where_it_is_allowed() {
+        let panel = Client::from_headers(&HeaderMap::new());
+        let strip = Client::from_headers(&headers("strip/1.0; parts=cap,rows,buttons,choice,empty"));
+        let phone = Client::from_headers(&headers("ios/1.0; parts=cap,rows,buttons"));
+        let drawn = |sheet: Value, client: &Client| {
+            let mut asked = question(Kind::Permission, None, true);
+            asked.sheet = Some(sheet);
+            let mut card = Map::new();
+            question_parts(&asked, None, client, &mut card);
+            card
+        };
+        let short = json!({ "head": "ДиВи хочет выполнить команду", "code": "rm -rf build", "yes": "allow" });
+        for client in [&panel, &strip] {
+            let card = drawn(short.clone(), client);
+            assert_eq!(card["rows"], json!([{ "text": "rm -rf build" }]));
+            assert_eq!(texts(&card), ["Разрешить", "Отклонить"]);
+        }
+        let card = drawn(short, &phone);
+        assert_eq!(
+            (card["rows"][0]["text"].as_str(), &card["buttons"][0]["tap"]),
+            (Some("rm -rf build"), &json!("panel"))
+        );
+
+        let long = json!({ "head": "ДиВи хочет выполнить команду", "code": "x".repeat(900), "yes": "allow" });
+        for client in [&panel, &strip] {
+            let card = drawn(long.clone(), client);
+            assert!(card["rows"][0]["text"].as_str().is_some_and(|row| row.ends_with('…')), "{card:?}");
+            assert_eq!(texts(&card), ["Показать", "Отклонить"]);
+            assert_eq!(card["buttons"][0]["tap"], "panel");
+        }
+        let sum =
+            json!({ "head": "ДиВи хочет оплатить", "total": { "label": "Два места", "sum": "24 $" }, "yes": "allow" });
+        assert_eq!(texts(&drawn(sum.clone(), &panel)), ["Разрешить", "Отклонить"]);
+        let card = drawn(sum, &strip);
+        assert_eq!(
+            (texts(&card)[0].as_str(), &card["rows"]),
+            ("Показать", &json!([{ "text": "Два места", "value": "24 $" }]))
+        );
     }
 
     #[test]
@@ -971,6 +1126,13 @@ mod tests {
         assert_eq!(card["choice"]["options"][1]["id"], "1");
         assert_eq!(card["choice"]["tap"], "answer");
         assert!(card.get("buttons").is_none(), "a choice is the answer: no yes and no beside it");
+        let mut put_off = question(Kind::Permission, Some(Expects::Free), false);
+        put_off.gate = Some("permission".into());
+        let mut card = Map::new();
+        question_parts(&put_off, None, &panel, &mut card);
+        assert_eq!(texts(&card), ["Не сейчас"]);
+        let verb = verb_of("asking", &Value::Object(card)).unwrap();
+        assert_eq!(verb["tap"], "panel", "a row's one button opens the chat: «Не сейчас» is no answer");
         let mut card = Map::new();
         question_parts(&question(Kind::Permission, Some(Expects::Free), false), None, &panel, &mut card);
         assert_eq!(card["input"]["submit"], "answer");
@@ -1172,6 +1334,52 @@ mod tests {
         assert!(all.contains(&led) && all.contains(&anyones), "an admin sees all: {all:?}");
     }
 
+    /// A work on pause stood in «Готово», on the desk and on a phone, as if it were ready (the phone apps, 23.12). It is
+    /// held: it stands in «Идёт» with «Продолжить», as in the list of tasks. Only what is over is in «Готово».
+    #[test]
+    fn a_work_on_pause_stands_with_those_that_go_and_only_what_is_over_is_done() {
+        use crate::core::identity::principal::user_principal;
+        use crate::core::identity::Role;
+        let db = Arc::new(crate::storage::Db::memory());
+        let talk = TalkLayer::new(Some(db.clone()), crate::core::events::EventBus::new());
+        let timers = TimersSkill::new(crate::storage::StateStore::open(db, "timers"));
+        let admin = user_principal("u-admin", "Аня", Role::Admin, None);
+        let stands = |state: WorkState| match state {
+            WorkState::Queued => ("going", "queued", "stop"),
+            WorkState::Working => ("going", "going", "stop"),
+            WorkState::Paused => ("going", "paused", "resume"),
+            WorkState::Ready | WorkState::Done => ("done", "done", "panel"),
+            WorkState::Unfinished => ("done", "unfinished", "panel"),
+            WorkState::Failed | WorkState::Interrupted => ("done", "failed", "panel"),
+            WorkState::Stopped => ("done", "stopped", "panel"),
+        };
+        for state in ["queued", "working", "paused", "ready", "unfinished", "failed", "stopped", "interrupted", "done"]
+        {
+            let state = WorkState::parse(state).unwrap();
+            let work = talk.works().create(crate::talk::works::NewWork {
+                kind: crate::talk::works::SYSTEM,
+                face: None,
+                executor: "system".into(),
+                target: None,
+                title: "Рейсы в Порту".into(),
+                brief: "Сравни рейсы в Порту".into(),
+                origin: Origin::computer(Activator::Text).of(&admin),
+                again: false,
+            });
+            talk.works().update(&work.id, |work| work.state = state).unwrap();
+            let view = feed(&talk, &timers, &Client::from_headers(&HeaderMap::new()), Some(&admin));
+            let id = format!("work:{}", work.id);
+            let found: Vec<_> = view
+                .sections
+                .iter()
+                .flat_map(|section| section.cards.iter().map(move |card| (section.id, card)))
+                .filter(|(_, card)| card.id == id)
+                .map(|(section, card)| (section, card.state, card.verb.as_ref().unwrap()["tap"].as_str().unwrap()))
+                .collect();
+            assert_eq!(found, [stands(state)], "{state:?}");
+        }
+    }
+
     /// Hand check 30.11: an agent's done work offered «Открыть в Hermes» it could not do, and no way to its answer.
     #[test]
     fn an_agents_done_card_offers_its_whole_answer_and_no_window_it_has_not() {
@@ -1206,6 +1414,7 @@ mod tests {
             ended_at: Some(2),
             course: None,
             from_work: None,
+            task: "1".into(),
             said: None,
             language: "ru".into(),
             due_at: None,
@@ -1216,17 +1425,20 @@ mod tests {
             rules: None,
             paused_from: None,
         };
-        let card = card_of(&work, false, None, None, &panel);
+        let named = |notes: WorkNotes| WorkNotes { name: work.title.clone(), ..notes };
+        let card = card_of(&work, false, named(WorkNotes::default()), &panel);
         let buttons = card.card["buttons"].as_array().expect("buttons");
         assert_eq!(buttons.len(), 1, "no «Открыть в …» for a system that does not open its works");
         assert_eq!((buttons[0]["text"].as_str(), buttons[0]["tap"].as_str()), (Some("Весь ответ"), Some("panel")));
-        let card = card_of(&work, false, None, Some("Claude Code".into()), &panel);
+        let opened = named(WorkNotes { opens: Some("Claude Code".into()), ..WorkNotes::default() });
+        let card = card_of(&work, false, opened, &panel);
         assert_eq!(
             (card.card["buttons"][0]["tap"].as_str(), card.card["buttons"][1]["tap"].as_str()),
             (Some("open"), Some("panel"))
         );
         let without = Work { result: Some(crate::talk::works::WorkResult::default()), ..work };
-        assert!(card_of(&without, false, None, None, &panel).card.get("buttons").is_none(), "nothing more to show");
+        let card = card_of(&without, false, WorkNotes::default(), &panel).card;
+        assert!(card.get("buttons").is_none(), "nothing more to show");
     }
 
     #[test]

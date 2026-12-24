@@ -1,5 +1,8 @@
 {
   "apps_host_api": "Host API de las apps: solo desde esta computadora",
+  "app_is_not_personal": "Quién vive en el hogar solo se le dice a una app donde cada persona tiene lo suyo: personal en su manifiesto.",
+  "private_needs_home_voice": "Solo la voz del hogar lee lo privado en voz alta, y ahora no está lista.",
+  "private_not_aloud": "La respuesta es privada y solo se puede escuchar, y las respuestas en voz alta están desactivadas.",
   "no_such_app": "no hay tal app: el token no es correcto",
   "value_is_json": "el valor es JSON",
   "task_title_started": "tarea «{title}» iniciada",
@@ -1041,5 +1044,6 @@
   "linux_firewall_none": "Ningún firewall bloquea este equipo, no hay nada que abrir.",
   "linux_firewall_declined": "Se cerró la ventana de contraseña. El firewall no cambió.",
   "linux_firewall_failed": "El firewall no aceptó la regla: {said}",
-  "linux_firewall_no_pkexec": "No se abrió la ventana de contraseña (pkexec): {error}"
+  "linux_firewall_no_pkexec": "No se abrió la ventana de contraseña (pkexec): {error}",
+  "window_not_again": "Esta ventana no se puede actualizar: su herramienta está desactivada, cuesta dinero o cambia datos."
 }

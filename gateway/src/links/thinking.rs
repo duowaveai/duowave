@@ -110,6 +110,16 @@ pub fn people(access: &Arc<AccessService>) -> People {
     })
 }
 
+/// Where a phrase of a door is said (talk/place.rs): by the chat and whoever speaks there.
+pub fn places(chat: &Arc<crate::talk::chat::Chat>, access: &Arc<AccessService>) -> crate::talk::place::Places {
+    let (chat, people) = (Arc::downgrade(chat), people(access));
+    Arc::new(move |phrase| {
+        let Some(chat) = chat.upgrade() else { return };
+        let principal = people(phrase.who.person.as_deref());
+        crate::talk::place::settle(&chat, &principal, phrase);
+    })
+}
+
 /// Our Thinking, made once for the gateway.
 #[allow(clippy::too_many_arguments)]
 pub fn ours(
@@ -137,5 +147,6 @@ pub fn ours(
 /// The door for an audio side: the switch in front of ours and the talk layer's stand-in, with the computer's own parts
 /// («Управление экраном» hears what its own key opened, and «На компьютере …», docs/plans/touch.md, touch-voice.md).
 pub fn door(app: &App, talk: Arc<dyn Thinking>) -> Arc<Switch> {
-    Arc::new(Switch::with_parts(talk, app.thinking.clone(), app.settings.clone(), app.own_parts.clone()))
+    let switch = Switch::with_parts(talk, app.thinking.clone(), app.settings.clone(), app.own_parts.clone());
+    Arc::new(switch.placing(places(&app.chat, &app.access)))
 }

@@ -1,13 +1,10 @@
 // «Все персонажи» (docs/plans/one-interface.md, stage 6; page «Персонаж», `#/settings/character/all`): the installed
 // characters, those of the catalog not installed yet, and «Собрать своего» at the end. A character is a manner (its
 // text and regulators), a voice and a look (docs/plans/characters.md). The catalog here is the one of «Приложения» →
-// «Каталог», cut to characters (screens/catalog.tsx). A row opens the character's card as a window
-// (`#/settings/character/<id>`): the greeting, the manner, the voice, «Выбрать», the update, the text and «Удалить».
-// A voice without its model opens the window «нужна модель». A link with `?install` opens the catalog's card of a
-// character not installed yet; after the install, the character and the window of the model.
+// «Каталог», cut to characters (screens/catalog.tsx). A row opens the character's page (apppage/character.tsx,
+// `#/settings/character/<id>`), the same before and after it is installed: its manner, its voice and its word together.
 
-import type { ComponentChildren } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 
 import {
     ActiveCharacter,
@@ -25,6 +22,7 @@ import {
     needsOf,
     problemOf,
 } from '../api';
+import { AppPage } from '../apppage/page';
 import { useAudio } from '../audio';
 import { tr } from '../i18n';
 import { Mark } from '../kit/frame';
@@ -35,10 +33,8 @@ import {
     Chip,
     ChipButton,
     Chips,
-    DangerRow,
     IconButton,
     Note,
-    Progress,
     Row,
     RowGroup,
     Section,
@@ -48,27 +44,13 @@ import {
     Tile,
 } from '../kit/parts';
 import { useLinkedItem, usePanel } from '../shell/context';
-import { diffText } from '../ui/diff';
 import { Avatar, VoiceMark, safeColor, useMediaUrl } from '../ui/media';
 import { useNeedsFlow, voicePill } from '../ui/needs';
 import { Sheet } from '../ui/sheet';
 import { WidgetProblem, WidgetSkeleton } from '../ui/widget';
 import { byMode } from '../words';
-import {
-    CatalogEntrySheet,
-    PackageActions,
-    canManage,
-    catalogOpen,
-    catalogStatus,
-    entryPills,
-    feedLines,
-    isInstalled,
-    isBlocked,
-    useCatalog,
-    useEngines,
-    usePackageActions,
-} from './catalog';
-import { MANNERS, hasManners, mannerOf, mannerTitle, withManner } from './manners';
+import { catalogOpen, catalogStatus, entryPills, feedLines, isInstalled, useCatalog, useEngines } from './catalog';
+import { MANNERS, mannerOf, mannerTitle, withManner } from './manners';
 import { type CharNote, NoteLine, PersonaEditor, PersonaTab } from './persona';
 import { OwnVoiceRows, VoiceWizard } from './voice-lab';
 import '../kit/areas/set-char.css';
@@ -96,14 +78,6 @@ function tagOf(pill: { text: string; cls: string }): Tag {
 /** A character by the id in the address: its own id (`p-0a1b2c3d4e5f:arthur`, `alice`) or its package's (the site leads so). */
 function findCharacter(list: CharacterView[], item: string): CharacterView | undefined {
     return list.find((entry) => entry.id === item) ?? list.find((entry) => entry.package?.id === item);
-}
-
-/** The package's new text of the character, if the gateway sent it; else the text of its card (persona.presets). */
-function updateText(active: ActiveCharacter | null, persona: PersonaInfo | null, id: string): string | null {
-    const update = active?.update;
-    if (typeof update === 'string') return update;
-    if (update && typeof update === 'object' && update.text) return update.text;
-    return persona?.presets.find((preset) => preset.id === id)?.text ?? null;
 }
 
 /** The words under a character's row: needs a model, downloads, does not go here, a new version, not from the catalog. */
@@ -272,8 +246,6 @@ export function CharactersTab({ back = null, windowsOnly = false }: { back?: str
     const [absent, setAbsent] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [persona, setPersona] = useState<PersonaInfo | null>(null);
-    /** The link came with `?install`: after the package is installed, open the character and the window of the model. */
-    const [intent, setIntent] = useState<string | null>(null);
     const [otherShown, setOtherShown] = useState(false);
     const mayEdit = can('persona.edit');
 
@@ -296,7 +268,6 @@ export function CharactersTab({ back = null, windowsOnly = false }: { back?: str
         void readPersona();
         void catalog.reload();
     };
-    const actions = usePackageActions(changed, station);
 
     useEffect(() => {
         void read();
@@ -310,14 +281,6 @@ export function CharactersTab({ back = null, windowsOnly = false }: { back?: str
         const id = setInterval(() => void read(), 2000);
         return () => clearInterval(id);
     }, [installing]);
-
-    // `?install` happens once: the wish is kept and the address loses it (a reload does not open the window again).
-    const wantsInstall = 'install' in linked.query;
-    useEffect(() => {
-        if (!linked.item || !wantsInstall) return;
-        setIntent(linked.item);
-        linked.settle();
-    }, [linked.item, wantsInstall]);
 
     const open = (id: string) => linked.open(id);
     const close = () => (back ? linked.open(back) : linked.close());
@@ -347,30 +310,23 @@ export function CharactersTab({ back = null, windowsOnly = false }: { back?: str
     const item = linked.item && linked.item !== ALL ? linked.item : null;
     const opened = item && item !== OWN ? findCharacter(view.characters, item) : undefined;
     const openedEntry = item && item !== OWN && !opened ? entries.find((entry) => entry.id === item) : undefined;
+    // Its page goes by the package; a package that brings several characters has a page for each by its own id.
+    const alone = !!opened?.package && view.characters.filter((character) => character.package?.id === opened.package?.id).length === 1;
+    const pageId = (alone ? opened?.package?.id : opened?.id) ?? openedEntry?.id ?? '';
     const lost = !!item && item !== OWN && !opened && !openedEntry && (!!catalog.view || catalog.absent || !!catalog.error);
 
     const windows = (
         <>
-            {opened && (
-                <CharacterSheet
-                    key={opened.id}
-                    character={opened}
-                    active={active}
-                    persona={persona}
-                    entry={entryOf(opened)}
-                    all={catalog.view?.packages}
-                    actions={actions}
-                    askNeeds={intent !== null && (intent === opened.id || intent === opened.package?.id)}
-                    onAsked={() => setIntent(null)}
-                    onPersona={setPersona}
-                    onChanged={changed}
+            {(opened || openedEntry) && (
+                <AppPage
+                    key={item}
+                    id={pageId}
+                    station={station}
+                    title={opened?.title}
+                    given={{ character: true, entry: opened ? entryOf(opened) : openedEntry, all: catalog.view?.packages, onChanged: changed }}
                     onClose={close}
+                    onRemoved={close}
                 />
-            )}
-            {openedEntry && (
-                <CatalogEntrySheet entry={openedEntry} actions={actions} engines={engines} all={catalog.view?.packages} onClose={close}>
-                    {intent === openedEntry.id && !isInstalled(openedEntry) && <p class="k-sub">{tr.characters.afterInstall}</p>}
-                </CatalogEntrySheet>
             )}
             {item === OWN && <OwnSheet active={active} persona={persona} onPersona={setPersona} onChanged={changed} onClose={close} />}
             {lost && (
@@ -482,435 +438,6 @@ export function CharactersTab({ back = null, windowsOnly = false }: { back?: str
             {!mayEdit && <p class="k-small">{tr.characters.onlyEditors}</p>}
             {windows}
         </>
-    );
-}
-
-/** The character's own voice: ready, sounds alike (a spare one) and why, installs. */
-function VoiceLine({ character, onInstall }: { character: CharacterView; onInstall?: () => void }) {
-    const voice = character.voice;
-    const fallback = voice.fallback?.title;
-    const similar = fallback ? tr.characters.voiceFallbackSimilar(fallback) : tr.characters.voiceFallbackReserve;
-    let title: string;
-    let sub: string | null = null;
-    switch (voice.state) {
-        case 'ready':
-            title = tr.characters.voiceReady;
-            break;
-        case 'needs':
-            title = tr.characters.voiceNeeds;
-            sub = similar;
-            break;
-        case 'installing':
-            title = tr.characters.voiceInstalling;
-            sub = similar;
-            break;
-        case 'unsupported':
-            title = tr.characters.voiceUnsupported;
-            sub = [voice.reason, similar].filter(Boolean).join('. ');
-            break;
-        case 'fallback':
-            title = tr.characters.voiceFallback;
-            sub = [similar, voice.reason].filter(Boolean).join('. ');
-            break;
-        default:
-            title = tr.characters.voiceNone;
-            sub = tr.characters.voiceNoneSub;
-    }
-    return (
-        <Section title={tr.characters.voice} group>
-            <div class="k-row k-set-char-wrap">
-                <span class="k-row-main">
-                    <span class="k-row-t">{title}</span>
-                    {sub && <span class="k-row-s">{sub}</span>}
-                    {voice.state === 'installing' && voice.progress !== undefined && (
-                        <span class="k-set-char-progress">
-                            <Progress value={voice.progress} label={tr.characters.installingModel} />
-                        </span>
-                    )}
-                </span>
-                {voice.state === 'needs' && onInstall && (
-                    <Button size="sm" onClick={onInstall}>
-                        {tr.characters.installReal}
-                    </Button>
-                )}
-            </div>
-        </Section>
-    );
-}
-
-/** The character's pair in the catalog (`companions`): its word, later its voice; installing one offers the other. */
-function Pairs({ entry, all, actions }: { entry?: CatalogEntry; all?: CatalogEntry[]; actions: PackageActions }) {
-    const pairs = (entry?.companions ?? []).flatMap((pair) => {
-        const other = all?.find((item) => item.id === pair.id);
-        return other ? [{ pair, other }] : [];
-    });
-    if (pairs.length === 0) return null;
-    return (
-        <Section title={tr.characters.pairTitle}>
-            <RowGroup>
-                {pairs.map(({ pair, other }) => {
-                    const installed = isInstalled(other);
-                    const status = !installed
-                        ? tr.characters.pairMissing
-                        : other.asleep
-                          ? tr.characters.pairAsleep
-                          : other.on === false
-                            ? tr.characters.pairOff
-                            : tr.characters.pairOn;
-                    const busy = actions.busy[other.id];
-                    const reason = !installed && isBlocked(other) ? other.reason : null;
-                    return (
-                        <div key={other.id} class="k-set-char-item">
-                            <Row
-                                title={other.title}
-                                sub={pair.why ?? undefined}
-                                value={status}
-                                end={
-                                    !installed && !isBlocked(other) && canManage(other.kind) ? (
-                                        <Button
-                                            size="sm"
-                                            busy={busy === 'install'}
-                                            disabled={!!busy}
-                                            onClick={() => void actions.install(other)}
-                                        >
-                                            {tr.characters.pairInstall}
-                                        </Button>
-                                    ) : undefined
-                                }
-                            />
-                            {(reason || actions.notes[other.id]) && (
-                                <div class="k-set-char-item-note">
-                                    {reason && <p class="k-small k-set-char-warn">{reason}</p>}
-                                    <NoteLine note={actions.notes[other.id]} />
-                                </div>
-                            )}
-                        </div>
-                    );
-                })}
-            </RowGroup>
-        </Section>
-    );
-}
-
-/** The card of a character: its face and greeting, the manner, the voice, «Выбрать», the update, the text, «Удалить». */
-function CharacterSheet({
-    character,
-    active,
-    persona,
-    entry,
-    all,
-    actions,
-    askNeeds,
-    onAsked,
-    onPersona,
-    onChanged,
-    onClose,
-}: {
-    character: CharacterView;
-    active: ActiveCharacter | null;
-    persona: PersonaInfo | null;
-    entry?: CatalogEntry;
-    /** The whole catalog: the pair of the character (its word) is found in it. */
-    all?: CatalogEntry[];
-    actions: PackageActions;
-    /** Came by an «install» link: the voice needs a model, so its window opens at once. */
-    askNeeds: boolean;
-    onAsked: () => void;
-    onPersona: (persona: PersonaInfo) => void;
-    onChanged: () => void;
-    onClose: () => void;
-}) {
-    const speaking = active?.id === character.id;
-    const mayEdit = can('persona.edit');
-    const mayVoice = can('models.manage');
-    const initialTones = (): Record<string, number> =>
-        Object.fromEntries(character.tones.map((tone) => [tone.id, (speaking ? active?.tones?.[tone.id] : undefined) ?? tone.default]));
-    const [tones, setTones] = useState<Record<string, number>>(initialTones);
-    const [busy, setBusy] = useState<'choose' | 'tones' | 'update' | 'text' | null>(null);
-    const [note, setNote] = useState<CharNote>({});
-    /** Memory is tight (428): the gateway's words, and the next «Выбрать» goes anyway. */
-    const [tight, setTight] = useState<string | null>(null);
-    const [tuning, setTuning] = useState(false);
-    const [draft, setDraft] = useState('');
-    const editor = useRef<HTMLTextAreaElement | null>(null);
-    const needs = useNeedsFlow((message) => {
-        setNote({ notice: message });
-        onChanged();
-    });
-
-    const tonesChanged = speaking && character.tones.some((tone) => (active?.tones?.[tone.id] ?? tone.default) !== tones[tone.id]);
-
-    /** The window «нужна модель»: «Скачать и включить» chooses with the install; the spare voice chooses without the model. */
-    const askModel = (chosen: boolean): void => {
-        const wanted = character.voice.needs;
-        if (!wanted) return;
-        needs.open({
-            who: character.title,
-            homeVoice: { character: character.id },
-            needs: wanted,
-            fallback: character.voice.fallback?.title,
-            retry: ({ install, anyway }) => api.chooseCharacter(character.id, { tones, install, anyway }),
-            onFallback: chosen ? undefined : () => api.chooseCharacter(character.id, { tones }),
-        });
-    };
-
-    // By a link with `?install`: a voice that needs a model opens its window at once; otherwise the card with «Выбрать».
-    useEffect(() => {
-        if (!askNeeds) return;
-        onAsked();
-        if (character.voice.state === 'needs' && mayEdit && mayVoice) askModel(speaking);
-    }, [askNeeds]);
-
-    const choose = async (what: 'choose' | 'tones' | 'update', voice = true): Promise<void> => {
-        if (!mayEdit) return;
-        setBusy(what);
-        setNote({});
-        try {
-            const result = await api.chooseCharacter(character.id, {
-                tones,
-                ...(tight !== null ? { anyway: true } : {}),
-                ...(voice ? {} : { voice: false }),
-            });
-            setTight(null);
-            const state = result.voice?.state;
-            const wanted = result.voice?.needs ?? character.voice.needs;
-            if (voice && state === 'needs' && wanted && !mayVoice) setNote({ notice: tr.characters.spokenReserveRestricted });
-            else if (voice && state === 'needs' && wanted) {
-                setNote({ notice: tr.characters.spokenReserveNeeds });
-                needs.open({
-                    who: character.title,
-                    homeVoice: { character: character.id },
-                    needs: wanted,
-                    fallback: character.voice.fallback?.title,
-                    retry: ({ install, anyway }) => api.chooseCharacter(character.id, { tones, install, anyway }),
-                });
-            } else if (what === 'update') setNote({ notice: tr.characters.updated });
-            else if (what === 'tones') setNote({ notice: tr.characters.toneApplied });
-            else setNote({ notice: result.voice?.pending ? tr.characters.chosenModelInstalling : tr.characters.chosen });
-            onChanged();
-        } catch (e) {
-            const wanted = needsOf(e);
-            if (isTight(e)) setTight(problemOf(e));
-            else if (wanted && mayVoice)
-                needs.open({
-                    who: character.title,
-                    homeVoice: { character: character.id },
-                    needs: wanted,
-                    fallback: character.voice.fallback?.title,
-                    retry: ({ install, anyway }) => api.chooseCharacter(character.id, { tones, install, anyway }),
-                });
-            else setNote({ error: problemOf(e) });
-        } finally {
-            setBusy(null);
-        }
-    };
-
-    const saveText = async (): Promise<void> => {
-        setBusy('text');
-        setNote({});
-        try {
-            // A text edits this character (it stays chosen); an empty one returns to the standard.
-            onPersona(draft.trim() ? await api.setCharacterText(character.id, draft.trim()) : await api.setPersonaText(''));
-            setNote({ notice: draft.trim() ? tr.characters.savedSpeaks(character.title) : tr.characters.textCleared });
-            onChanged();
-        } catch (e) {
-            setNote({ error: problemOf(e) });
-        } finally {
-            setBusy(null);
-        }
-    };
-
-    const openTuning = (): void => {
-        setTuning((open) => !open);
-        setDraft(speaking ? (persona?.persona ?? '') : (persona?.presets.find((preset) => preset.id === character.id)?.text ?? ''));
-    };
-
-    // The window of the model stands instead of the card, not over it: Esc and a press outside close one window.
-    if (needs.dialog) return needs.dialog;
-
-    const greeting = character.samples[0];
-    const fresh = speaking && active?.update ? updateText(active, persona, character.id) : null;
-    const diff = fresh && persona ? diffText(persona.persona, fresh) : null;
-    const removing = actions.busy[character.package?.id ?? ''];
-    const removable = !!character.package && canManage('character');
-
-    // The main button below: the one who answers gets «Применить манеру» once the regulators moved; another one gets «Выбрать».
-    // The one dark button stands on the right of the window's bottom line.
-    const footer = speaking ? (
-        tonesChanged && mayEdit ? (
-            <>
-                <span class="k-win-grow" />
-                <Button kind="dark" busy={busy === 'tones'} onClick={() => void choose('tones', false)}>
-                    {tr.characters.applyTone}
-                </Button>
-            </>
-        ) : undefined
-    ) : mayEdit ? (
-        <>
-            <span class="k-win-grow" />
-            <Button kind="dark" busy={busy === 'choose'} disabled={!!character.problem} onClick={() => void choose('choose')}>
-                {tight !== null ? tr.characters.chooseAnyway : tr.characters.choose}
-            </Button>
-        </>
-    ) : undefined;
-
-    const tags: ComponentChildren[] = [];
-    if (speaking)
-        tags.push(
-            <Chip key="speaks" tone="ok">
-                {tr.characters.speaks}
-            </Chip>,
-        );
-    if (character.voiceOrigin === 'unknown')
-        tags.push(
-            <Chip key="voice" tone="warn">
-                {tr.characters.voiceNotChecked}
-            </Chip>,
-        );
-    if (character.package && !character.package.verified) tags.push(<Chip key="source">{tr.characters.notFromCatalog}</Chip>);
-    if (character.builtin) tags.push(<Chip key="builtin">{tr.characters.builtin}</Chip>);
-    if (character.package) tags.push(<Chip key="version">{tr.characters.versionMeta(character.package.version)}</Chip>);
-    if (character.package?.license) tags.push(<Chip key="license">{character.package.license}</Chip>);
-
-    return (
-        <Sheet
-            title={character.title}
-            icon={<CharAvatar character={character} title={character.title} src={character.avatar} color={character.color} size={44} />}
-            meta={tags.length ? <>{tags}</> : undefined}
-            onClose={onClose}
-            footer={footer}
-        >
-            {character.problem && <Note tone="danger">{character.problem}</Note>}
-            {character.voiceOrigin === 'unknown' && <Note tone="warn">{tr.characters.unknownVoiceOwner}</Note>}
-            {character.description && <p class="k-text">{character.description}</p>}
-            {greeting && (
-                <div class="k-set-char-greeting">
-                    <PlaySample id={`sheet:${character.id}`} url={greeting.url} label={character.title} />
-                    <p class="k-text">{tr.characters.quoted(greeting.text)}</p>
-                </div>
-            )}
-            {tight && <Note tone="warn">{tight}</Note>}
-            <NoteLine note={note} />
-            <NoteLine note={character.package ? actions.notes[character.package.id] : undefined} />
-
-            {character.tones.length > 0 && (
-                <Section title={tr.characters.manner}>
-                    {hasManners(character.tones) && <MannerChips positions={tones} disabled={!mayEdit} onPick={setTones} />}
-                    <RowGroup>
-                        <Regulators
-                            tones={character.tones}
-                            positions={tones}
-                            disabled={!mayEdit}
-                            onPick={(id, at) => setTones((now) => ({ ...now, [id]: at }))}
-                        />
-                    </RowGroup>
-                    {!speaking && mayEdit && <p class="k-small">{tr.characters.mannerWithChoice}</p>}
-                </Section>
-            )}
-
-            <VoiceLine
-                character={character}
-                onInstall={mayEdit && mayVoice && character.voice.needs ? () => askModel(speaking) : undefined}
-            />
-
-            <Pairs entry={entry} all={all} actions={actions} />
-
-            {entry?.state === 'update' && (
-                <Section title={tr.characters.inCatalogVersion(entry.version)} group>
-                    <Row
-                        title={tr.characters.downloadNewTitle}
-                        sub={tr.characters.downloadsNew}
-                        end={
-                            canManage('character') ? (
-                                <Button
-                                    size="sm"
-                                    busy={actions.busy[entry.id] === 'update'}
-                                    disabled={!!actions.busy[entry.id]}
-                                    onClick={() => void actions.update(entry.id, entry.title)}
-                                >
-                                    {tr.characters.downloadNew}
-                                </Button>
-                            ) : undefined
-                        }
-                    />
-                </Section>
-            )}
-
-            {speaking && active?.update && (
-                <Section title={tr.characters.newVersionOtherCharacter}>
-                    {diff ? (
-                        <div class="k-set-char-diff" aria-label={tr.characters.whatChanges}>
-                            {diff.map((part, at) => (
-                                <span key={at} class={`is-${part.op}`}>
-                                    {part.op === 'del' ? '− ' : part.op === 'add' ? '+ ' : ''}
-                                    {part.text}
-                                </span>
-                            ))}
-                        </div>
-                    ) : (
-                        <p class="k-sub">{tr.characters.readingChanges}</p>
-                    )}
-                    <p class="k-small">
-                        {active.edited ? tr.characters.editedKept : ''}
-                        {tr.characters.untilUpdate}
-                    </p>
-                    {mayEdit && (
-                        <div>
-                            <Button size="sm" busy={busy === 'update'} onClick={() => void choose('update', false)}>
-                                {tr.characters.update}
-                            </Button>
-                        </div>
-                    )}
-                </Section>
-            )}
-
-            <Section
-                title={tr.characters.textTitle}
-                aside={
-                    <Button size="sm" kind="ghost" aria-expanded={tuning} disabled={!persona} onClick={openTuning}>
-                        {tuning ? tr.characters.hideText : tr.characters.showText}
-                    </Button>
-                }
-            >
-                {!tuning && <p class="k-sub">{tr.characters.textAbout}</p>}
-                {tuning &&
-                    (speaking && mayEdit ? (
-                        <>
-                            {active?.edited && <p class="k-small">{tr.characters.editedByHand}</p>}
-                            <PersonaEditor
-                                editorRef={editor}
-                                label={tr.characters.characterText(character.title)}
-                                draft={draft}
-                                onDraft={setDraft}
-                                busy={busy === 'text'}
-                                onSave={() => void saveText()}
-                            />
-                        </>
-                    ) : draft ? (
-                        <>
-                            <pre class="k-set-char-pre">{draft}</pre>
-                            <p class="k-small">{mayEdit ? tr.characters.editOnlySpeaking : tr.characters.adminChangesCharacter}</p>
-                        </>
-                    ) : (
-                        <p class="k-small">{tr.characters.fullTextLater}</p>
-                    ))}
-            </Section>
-
-            {removable && (
-                <div class="k-group k-set-char-danger">
-                    <DangerRow
-                        disabled={!!removing}
-                        onClick={() =>
-                            void actions.remove(character.package!.id, character.title, 'character').then((done) => {
-                                if (done) onClose();
-                            })
-                        }
-                    >
-                        {tr.characters.remove}
-                    </DangerRow>
-                </div>
-            )}
-        </Sheet>
     );
 }
 

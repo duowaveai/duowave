@@ -24,7 +24,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 
-import { type ClientCardView, type LiveVoice, type StripFit, type TimerView, api } from '../api';
+import { api, problemOf, type ClientCardView, type LiveVoice, type StripFit, type TimerView } from '../api';
+import { cardRows } from '../cards/answers-model';
 import { tr } from '../i18n';
 import { onAppVoice, useLive } from '../live';
 import {
@@ -200,7 +201,8 @@ export function VoiceStripPage() {
     const [tappedUntil, setTappedUntil] = useState(0);
     const [index, setIndex] = useState(0);
     const [busy, setBusy] = useState(false);
-    const [said, setSaid] = useState<{ text: string; agent?: PillAgent; until: number } | null>(null);
+    // What a press came to, in the hub's words: «Разрешаю.», «Остановила…», or why it could not be done (`wrong`).
+    const [said, setSaid] = useState<{ text: string; agent?: PillAgent; wrong?: boolean; until: number } | null>(null);
     const [answered, setAnswered] = useState<Answered | null>(null);
     // Сбой уха приходит один раз, в момент сбоя: страница держит его сама.
     const [problem, setProblem] = useState<{ code: NonNullable<Voice['problem']>; until: number } | null>(null);
@@ -449,13 +451,15 @@ export function VoiceStripPage() {
     };
     // «Стоп» of the island while ScreenWave acts: the work stops (`POST /api/v1/touch/stop`).
     const stopScreen = () => void api.stopTouch().catch(() => undefined);
+    // A press that could not be done says why.
+    const refused = (error: unknown) => ({ text: problemOf(error), wrong: true });
     // «Продолжить» and «Стоп» of a held ScreenWave work: the works' own acts, by the button (continuous-talk-b9.md, rule
     // 4); what DuoWave says to them stands on the island for a while, as `stopWork`'s does.
     const actOnHeld = (work: string, action: 'resume' | 'stop') => {
         setBusy(true);
         api.workDo(work, action)
-            .then((done) => setSaid({ text: done.said, until: Date.now() + SAID_FOR_MS }))
-            .catch(() => undefined)
+            .then(({ said: text }) => ({ text }), refused)
+            .then((came) => setSaid({ ...came, until: Date.now() + SAID_FOR_MS }))
             .finally(() => {
                 setBusy(false);
                 setVersion((n) => n + 1);
@@ -494,7 +498,7 @@ export function VoiceStripPage() {
                 if (tapped.said) setSaid({ text: tapped.said, agent: agentOf(card, systems), until: Date.now() + SAID_FOR_MS });
                 setVersion((n) => n + 1);
             })
-            .catch(() => undefined)
+            .catch((error) => setSaid({ ...refused(error), agent: agentOf(card, systems), until: Date.now() + SAID_FOR_MS }))
             .finally(() => setBusy(false));
     };
 
@@ -504,8 +508,8 @@ export function VoiceStripPage() {
         if (card.from.kind !== 'work') return;
         setBusy(true);
         api.workDo(card.from.id, 'stop')
-            .then((done) => setSaid({ text: done.said, agent: agentOf(card, systems), until: Date.now() + SAID_FOR_MS }))
-            .catch(() => undefined)
+            .then(({ said: text }) => ({ text }), refused)
+            .then((came) => setSaid({ ...came, agent: agentOf(card, systems), until: Date.now() + SAID_FOR_MS }))
             .finally(() => {
                 setBusy(false);
                 setVersion((n) => n + 1);
@@ -532,7 +536,9 @@ export function VoiceStripPage() {
 
     let view: PillView | null = null;
     if (said && said.until > now && look.kind !== 'voice') {
-        view = { agent: said.agent, face: said.agent ? undefined : 'success', check: tr.voice.pillDone, rows: [{ t: 'sub', text: said.text }] };
+        // The press's words alone: «Готово» would say that the work is done (the hand check of 23.12: «Агент · готово»
+        // over «Не разрешаю.», and the work went on).
+        view = { agent: said.agent, face: said.agent ? undefined : said.wrong ? 'sad' : 'success', alert: said.wrong, rows: [{ t: 'text', text: said.text }] };
     } else if (look.kind === 'voice') {
         const talking = voice.state === 'quiet' ? { ...voice, state: 'listening' as const, level: 0 } : voice;
         view = voiceView(talking, notice ? '' : (request?.text ?? lastTurn.current.you), request?.answer?.trim() || spoken.current.join(' '), request?.steps, {
@@ -601,6 +607,8 @@ export function VoiceStripPage() {
             const rows: PillRow[] = [{ t: 'title', text: question }];
             if (question !== card.title) rows.push({ t: 'sub', text: card.title });
             if (typeof card.card.empty === 'string') rows.push({ t: 'sub', text: card.card.empty });
+            // What it asks to allow: the command, the sum.
+            for (const row of cardRows(card.card)) rows.push({ t: 'text', text: row });
             const items: PillButton[] = buttons.map((button) => ({
                 label: button.label,
                 tone: button.main ? ('lime' as const) : ('dark' as const),
@@ -611,7 +619,7 @@ export function VoiceStripPage() {
             // A question of ScreenWave's work (that work waits on it): amber, its own mark. A held work asks nothing: its
             // pause stands on the island's line, below.
             const screenAsks = card.from.kind === 'work' && screenWork && screenWork.work === card.from.id && ['waiting', 'held'].includes(screenWork.tone) ? screenWork : null;
-            if (card.from.kind === 'work') items.push({ label: tr.voice.pillStop, tone: 'stop', act: () => stopWork(card), disabled: busy });
+            if (card.from.kind === 'work' && !card.watched) items.push({ label: tr.voice.pillStop, tone: 'stop', act: () => stopWork(card), disabled: busy });
             if (items.length) rows.push({ t: 'buttons', items });
             const agent = agentOf(card, systems);
             view = {

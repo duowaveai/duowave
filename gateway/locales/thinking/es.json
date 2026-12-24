@@ -27,6 +27,7 @@
     "come_back": "Volveré a esto {when}.",
     "watching": "Seguiré pendiente. La primera comprobación es {when}.",
     "every": "Lo haré con regularidad. La primera vez es {when}.",
+    "changed": "Cambiado. La próxima vez es {when}.",
     "cancelled": "Cancelado."
   },
   "tools": {

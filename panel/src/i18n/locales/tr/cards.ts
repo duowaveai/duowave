@@ -27,9 +27,9 @@ const tr: PartialTranslation<typeof ru> = {
     open: 'Aç',
     saveToDocuments: '“Belgeler”e kaydet',
     fileOpened: 'Açıldı',
+    fileShown: 'Klasöründe gösterildi',
     fileSaved: (name: string) => `“Belgeler”e “${name}” olarak kaydedildi`,
     fileGone: 'Dosya artık yok',
-    fileOpensHere: 'Bu dosya, DuoWave’in kurulu olduğu bilgisayarda açılır.',
     fileKinds: {
         pdf: 'PDF',
         table: 'tablo',

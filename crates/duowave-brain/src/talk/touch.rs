@@ -46,6 +46,9 @@ const READ_MS: u64 = 4_000;
 /// The part's name in `to.part`.
 pub const PART: &str = "touch";
 
+/// Its name for people, the same in every language.
+pub const NAME: &str = "ScreenWave";
+
 /// What the act model is told of a phrase for the screen (М1 and М2 of docs/plans/continuous-talk-b9-fixes.md, fixes
 /// 25, 28, 9 and 6 of the recheck of 21.12): its work, the question it asked, that nothing but words for that work goes
 /// into it, and — said in the session — the session's acts as a mode (talk/modes.rs).
@@ -371,7 +374,7 @@ impl TouchThinking {
             timezone: crate::dialog::llm::limits::home_timezone(),
             ..crate::dialog::DialogContext::default()
         };
-        let key = format!("touch:{}", phrase.place.device);
+        let key = crate::dialog::TalkKey::from(format!("touch:{}", phrase.place.device));
         let cancel = tokio_util::sync::CancellationToken::new();
         let aside = super::reader::Aside { told: &told, modes };
         let reading = reader.reading(&key, origin, text, context, cancel.clone(), aside);
@@ -411,9 +414,10 @@ impl TouchThinking {
         let meant = self.talk.upgrade().is_some_and(|talk| {
             let id = held.work.as_deref();
             let device = phrase.place.device.as_str();
-            let other =
-                matches!(talk.meant(device, channel, None), sense::Pick::Near(work) if Some(work.id.as_str()) != id);
-            let fits = talk.meant(device, channel, Some(Act::Correct)).one();
+            // The screen's phrases are about the screen's work, whichever task the panel has open.
+            let at = super::focus::Spot::at(device, channel);
+            let other = matches!(talk.meant(at, None), sense::Pick::Near(work) if Some(work.id.as_str()) != id);
+            let fits = talk.meant(at, Some(Act::Correct)).one();
             !other && fits.is_some_and(|work| Some(work.id.as_str()) == id)
         });
         let (choice, steering) = Steering::ask(phrase, text, lang, &moment, origin.via == Via::Text).await;
@@ -1007,7 +1011,7 @@ mod tests {
         assert_eq!(*floor.got.lock().unwrap(), ["открой почту"], "the words of «потом» are cut");
 
         let stop = thinking.said(&phrase(Kind::Computer, "стоп"));
-        assert!(says(&stop, "На паузе: письмо Ане."), "{stop:?}");
+        assert!(says(&stop, "На паузе: Письмо Ане."), "{stop:?}");
         assert_eq!(layer.works.get(&id).unwrap().state, WorkState::Paused);
         assert_eq!(listened(&floor), 1, "only the queued command listens on");
     }
@@ -1134,14 +1138,14 @@ mod tests {
     fn a_stop_holds_the_screen_work_and_a_cancel_ends_it() {
         let (thinking, _floor, layer, keeper, id) = with_layer(false);
         let whats = thinking.said(&phrase(Kind::Computer, "стоп"));
-        assert!(says(&whats, "На паузе: письмо Ане."), "{whats:?}");
+        assert!(says(&whats, "На паузе: Письмо Ане."), "{whats:?}");
         assert!(matches!(&whats[1], What::Went { to } if to == "stopped"));
         assert_eq!(layer.works.get(&id).unwrap().state, WorkState::Paused, "held, not ended");
         assert_eq!(*keeper.paused.lock().unwrap(), std::slice::from_ref(&id));
 
         let (thinking, _floor, layer, keeper, id) = with_layer(false);
         let whats = thinking.said(&phrase(Kind::Computer, "отмени"));
-        assert!(says(&whats, "Отменено: письмо Ане."), "{whats:?}");
+        assert!(says(&whats, "Отменено: Письмо Ане."), "{whats:?}");
         assert_eq!(layer.works.get(&id).unwrap().state, WorkState::Stopped);
         assert!(keeper.paused.lock().unwrap().is_empty());
     }
@@ -1151,7 +1155,7 @@ mod tests {
     fn in_the_session_a_held_screen_work_takes_the_phrases() {
         let (thinking, floor, layer, keeper, id) = with_layer(true);
         // «Как там?»: it is held.
-        assert!(says(&thinking.said(&in_session("как там")), "На паузе: письмо Ане."));
+        assert!(says(&thinking.said(&in_session("как там")), "На паузе: Письмо Ане."));
         // A nod, a sound, one unknown word: let go.
         for text in ["угу", "э-э", "абракадабра"] {
             let whats = thinking.said(&in_session(text));
@@ -1159,7 +1163,7 @@ mod tests {
         }
         // Words that change it: it goes on with them, and the session waits for it again.
         let whats = thinking.said(&in_session("нет, на последнее письмо"));
-        assert!(says(&whats, "Продолжаю: письмо Ане."), "{whats:?}");
+        assert!(says(&whats, "Продолжаю: Письмо Ане."), "{whats:?}");
         assert!(matches!(&whats[1], What::Work { work, .. } if *work == id));
         assert_eq!(*keeper.went_on.lock().unwrap(), [(id.clone(), Some("нет, на последнее письмо".to_string()))]);
         assert_eq!(layer.works.get(&id).unwrap().state, WorkState::Working);
@@ -1173,14 +1177,14 @@ mod tests {
     async fn a_stop_said_to_a_held_screen_work_ends_it() {
         let (thinking, floor, layer, keeper, id) = with_layer(true);
         let whats = thinking.answer(&in_session("стоп")).await;
-        assert!(says(&whats, "Отменено: письмо Ане."), "{whats:?}");
+        assert!(says(&whats, "Отменено: Письмо Ане."), "{whats:?}");
         assert_eq!(layer.works.get(&id).unwrap().state, WorkState::Stopped);
         assert!(keeper.went_on.lock().unwrap().is_empty() && floor.got.lock().unwrap().is_empty());
 
         let (thinking, floor, layer, keeper, id) = with_layer(true);
         let _model = with_reader(&layer, json!({ "act": "stop" }));
         let whats = thinking.answer(&in_session("останови работу")).await;
-        assert!(says(&whats, "Отменено: письмо Ане."), "{whats:?}");
+        assert!(says(&whats, "Отменено: Письмо Ане."), "{whats:?}");
         assert_eq!(layer.works.get(&id).unwrap().state, WorkState::Stopped, "ended, never resumed");
         assert!(keeper.went_on.lock().unwrap().is_empty(), "no words went on with it");
         assert!(floor.got.lock().unwrap().is_empty(), "no new work");
@@ -1304,10 +1308,10 @@ mod tests {
         let ends = |whats: &[What]| whats.iter().any(|what| matches!(what, What::Talk { on: false }));
         let off = pack::of("ru").talk.off;
         for (held, act, state, said) in [
-            (false, "stop", WorkState::Paused, "На паузе: письмо Ане."),
-            (false, "cancel", WorkState::Stopped, "Отменено: письмо Ане."),
+            (false, "stop", WorkState::Paused, "На паузе: Письмо Ане."),
+            (false, "cancel", WorkState::Stopped, "Отменено: Письмо Ане."),
             (true, "stop", WorkState::Paused, off),
-            (true, "cancel", WorkState::Stopped, "Отменено: письмо Ане."),
+            (true, "cancel", WorkState::Stopped, "Отменено: Письмо Ане."),
         ] {
             let (thinking, floor, layer, _keeper, id) = with_layer(held);
             let _model = with_reader(&layer, json!({ "act": act, "leave": true }));
@@ -1379,7 +1383,7 @@ mod tests {
         });
         layer.talked_about.lock().unwrap().clear();
         let whats = thinking.said(&in_session("нет, на последнее письмо"));
-        assert!(says(&whats, "Продолжаю: письмо Ане."), "{whats:?}");
+        assert!(says(&whats, "Продолжаю: Письмо Ане."), "{whats:?}");
         assert!(floor.got.lock().unwrap().is_empty());
         let _ = keeper;
         // ... but not when another screen work ended a moment ago: the words were for that one.
@@ -1402,13 +1406,13 @@ mod tests {
     fn a_held_screen_work_goes_on_or_is_cancelled_by_any_opening_and_the_key_begins_a_new_command() {
         let (thinking, floor, layer, keeper, id) = with_layer(true);
         let whats = thinking.said(&phrase(Kind::Computer, "продолжай"));
-        assert!(says(&whats, "Продолжаю: письмо Ане."), "{whats:?}");
+        assert!(says(&whats, "Продолжаю: Письмо Ане."), "{whats:?}");
         assert_eq!(*keeper.went_on.lock().unwrap(), [(id.clone(), None)]);
         assert_eq!(layer.works.get(&id).unwrap().state, WorkState::Working);
 
         let (thinking, floor_two, layer, _keeper, id) = with_layer(true);
         let whats = thinking.said(&phrase(Kind::Computer, "отмени"));
-        assert!(says(&whats, "Отменено: письмо Ане."), "{whats:?}");
+        assert!(says(&whats, "Отменено: Письмо Ане."), "{whats:?}");
         assert_eq!(layer.works.get(&id).unwrap().state, WorkState::Stopped);
         // By the key, other words are a new command: the held one waits.
         let (thinking, floor_three, layer, _keeper, id) = with_layer(true);
@@ -1429,7 +1433,7 @@ mod tests {
         };
         let (thinking, floor, layer, keeper, id) = with_layer(true);
         let whats = thinking.said(&tapped("нет, на второе письмо"));
-        assert!(says(&whats, "Продолжаю: письмо Ане."), "{whats:?}");
+        assert!(says(&whats, "Продолжаю: Письмо Ане."), "{whats:?}");
         assert_eq!(*keeper.went_on.lock().unwrap(), [(id.clone(), Some("нет, на второе письмо".to_string()))]);
         assert_eq!(layer.works.get(&id).unwrap().state, WorkState::Working);
         assert!(floor.got.lock().unwrap().is_empty(), "no new work began");

@@ -1,5 +1,5 @@
 // Texts: frame/share.tsx — the «Share», «Record in your own voice» and «Allow all» sheets (from any panel screen and
-// from an app's window); an app's rights in words.
+// from an app's window).
 
 import type { Translation } from '../../types';
 import type ru from '../ru/share';
@@ -53,19 +53,6 @@ const en: Translation<typeof ru> = {
     allowAll: 'Allow all',
     notNow: 'Not now',
     leavesHouseShort: 'leaves the house',
-    rightBrain: 'the model of DuoWave: writes texts',
-    rightVoice: 'voice: speak and voice lines into its own folder',
-    rightVoiceCloud: 'cloud voices (ElevenLabs): the lines’ text goes to the provider and spends your plan',
-    rightNotify: 'messages to the owner',
-    rightSchedule: 'its own schedule',
-    rightMemory: 'the household’s interests from memory, on your “yes”',
-    rightPublish: 'publishing to what is connected in DuoWave: Telegram, the “watch and choose” link, platforms’ pages',
-    rightHearing: 'hearing: recognize speech in its own files, words with their times',
-    rightSmartHome: 'smart home',
-    rightContent: 'the family’s music and tales',
-    rightMic: 'the speaker’s microphone: hears the room all the time',
-    rightActivator: 'wakes the speaker by its own word',
-    rightNet: (host: string) => `network: ${host}`,
 };
 
 export default en;

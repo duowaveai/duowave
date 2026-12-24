@@ -39,6 +39,7 @@ use crate::clock::rhythm::{moment, when_of};
 pub use crate::clock::rhythm::{next_after, Days, When};
 use crate::clock::rows::{self, Face, OnClock, TimerRows};
 use crate::clock::{Nudge, Rider, Timer as ClockTimer, TimerKind};
+use crate::core::private::Private;
 use crate::skills::own::alarms_skill::DEFAULT_TIMEZONE;
 use crate::storage::{Db, StateStore};
 use crate::utils::time::now_ms;
@@ -1071,6 +1072,7 @@ impl Scheduler {
             *late_said += 1;
         }
         let began = Instant::now();
+        let mut private = false;
         let said = match job.then.handler.clone() {
             Some(handler) => {
                 let mut schedule = json!({ "id": job.id, "title": job.title, "due": due, "late": late / 1000 });
@@ -1083,7 +1085,15 @@ impl Scheduler {
                     Ok(answer) => {
                         job.failures = 0;
                         job.problem = None;
-                        (speech_of(&answer), notice_of(&answer))
+                        let words = (speech_of(&answer), notice_of(&answer));
+                        // Private words are only said, and a schedule keeps its own: the job until a station is free,
+                        // the app's journal, the message for the phone.
+                        private = Private::of(answer.get("private"), String::new).is_some() && words != (None, None);
+                        if private {
+                            (None, None)
+                        } else {
+                            words
+                        }
                     }
                     Err(error) => {
                         job.failures += 1;
@@ -1105,7 +1115,10 @@ impl Scheduler {
         if warm {
             outcome.insert(0, crate::tr!(plugins::first_run_after));
         }
-        let mut warn = false;
+        let mut warn = private;
+        if private {
+            outcome.push(crate::tr!(plugins::private_not_scheduled));
+        }
         // A message to the owner first: it goes now whatever the station does.
         if let Some(notice) = notice {
             outcome.push(match self.may(plugin, permissions, "system/notify", "send") {
@@ -1362,6 +1375,7 @@ mod tests {
         export function brief({ schedule }) { return { say: `Сводка: ${schedule.id}${schedule.hand ? " вручную" : ""}` }; }
         export function broken() { throw new Error("сломалось"); }
         export function both() { return { say: "Сводка готова", notify: "Сводка: всё спокойно" }; }
+        export function mine() { return { say: "Пароль семь", notify: "Пароль восемь", private: true }; }
         export async function ping() { await host.bus.call("system/notify", "send", { text: "Привет из кода" }); return null; }
         export async function add({ text }) {
             const parsed = await host.bus.call("system/schedule", "parse", { text });
@@ -1665,6 +1679,28 @@ mod tests {
         scheduler.jobs.db().hold(false);
         scheduler.tick().await;
         assert_eq!(station.said.lock().unwrap().len(), 4, "after the hold the due job runs");
+    }
+
+    /// A schedule keeps what it will say: words marked private are neither said, nor sent, nor written anywhere.
+    #[tokio::test]
+    async fn words_marked_private_are_not_a_schedules() {
+        let dir = tempfile::tempdir().unwrap();
+        let manifest = json!({
+            "schema": 1, "id": "repeat", "version": "1.0.0", "title": "Повторы", "api": "^2", "runs": ["pc"],
+            "permissions": ["call:system/schedule", "call:system/voice", "call:system/notify"],
+            "contributes": { "schedules": [{ "id": "mine", "every": "1h", "handler": "mine" }] }
+        });
+        let (scheduler, station, host, owner) = with_manifest(dir.path(), &manifest).await;
+        scheduler.tick().await;
+        station.busy.store(true, Ordering::Relaxed);
+        due(&scheduler, &["mine"], 1_000);
+        scheduler.tick().await;
+        station.busy.store(false, Ordering::Relaxed);
+        scheduler.tick().await;
+        assert!(station.said.lock().unwrap().is_empty() && owner.told.lock().unwrap().is_empty());
+        let mine = job(&scheduler, "mine");
+        assert!(mine.pending.is_none() && mine.last.unwrap().outcome.contains("private"));
+        assert!(host.journal("repeat").iter().all(|line| !line.message.contains("Пароль")));
     }
 
     #[tokio::test]

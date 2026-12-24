@@ -25,6 +25,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use super::focus::Spot;
 use super::layer::TalkLayer;
 use super::origin::Origin;
 use super::pack::{self, Pack};
@@ -73,6 +74,14 @@ pub enum Heard {
     /// «Отмени поиск», as the reader reads it (М1): a work ends for good. None named — the pick's.
     Cancel {
         thing: Option<String>,
+    },
+    /// «Сделай из этого проект», as the reader reads it, or «заведи проект» said inside a task: the task becomes a
+    /// project. None named and a title — a new empty one.
+    Project {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thing: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
     },
     /// «Можешь больше не слушать», as the reader reads it while a mode is on (talk/modes.rs, М2 of
     /// docs/plans/continuous-talk-b9-fixes.md): the mode ends.
@@ -201,9 +210,9 @@ pub fn names_a_thing(word: &str, rest: &str) -> bool {
 /// «Следи» and «не следи» are about a work still going on: a work that ended has nothing left to watch, and the words
 /// go on to Thinking, where they are about the home's watches (the hand check of 05.12: «хватит следить» unwatched a
 /// finished work of the agent and left the chat's watch on).
-fn watchable(layer: &TalkLayer, device: &str, thing: Option<&str>) -> bool {
+fn watchable(layer: &TalkLayer, at: Spot<'_>, thing: Option<&str>) -> bool {
     let live = |work: &super::works::Work| work.going() || work.state.queued() || work.awaiting();
-    match layer.find(device, thing) {
+    match layer.find(at, thing) {
         Found::One(work) => live(&work),
         Found::Many(works) => works.iter().any(live),
         Found::Gone(_) | Found::Thing(..) | Found::None => false,
@@ -213,6 +222,18 @@ fn watchable(layer: &TalkLayer, device: &str, thing: Option<&str>) -> bool {
 /// The layer's rules over the layer.
 pub struct TalkRules {
     layer: Weak<TalkLayer>,
+}
+
+/// «Заведи проект …» where a task is open or was talked about just now: the pack's words cannot tell a new empty project
+/// from «заведи проект из этой задачи», which they would name «Из этой задачи». A model that reads tells them apart,
+/// in any words; with none it is a new project, as said. With no name inside a task, it is the task's.
+fn new_or_of_this(layer: &TalkLayer, at: Spot<'_>, name: Option<String>) -> Option<Heard> {
+    if name.is_none() && at.task.is_some() {
+        return Some(Heard::Project { thing: None, title: None });
+    }
+    let near = at.task.is_some() || matches!(layer.meant(at, None), crate::sense::Pick::Near(_));
+    let read = near && layer.reader().is_some_and(|reader| reader.ready());
+    (!read).then_some(Heard::ProjectNew { name })
 }
 
 impl TalkRules {
@@ -225,7 +246,7 @@ impl TalkRules {
     /// about in the last half hour, or gone lately. An app on the desk no such work is about is not: «останови
     /// музыку», «поставь радио», «покажи новости» are the apps' own words, and the layer once took them (15.11). The
     /// rest the reader reads. None — the words are not about a thing of ours: the rule lets them go.
-    fn ours(&self, layer: &TalkLayer, pack: &Pack, device: &str, thing: Option<&str>) -> Option<Option<String>> {
+    fn ours(&self, layer: &TalkLayer, pack: &Pack, at: Spot<'_>, thing: Option<&str>) -> Option<Option<String>> {
         let Some(thing) = thing else { return Some(None) };
         let words: Vec<&str> = thing.split_whitespace().collect();
         if words.iter().all(|word| face_of(pack, word).is_some() || pack.work.rules.for_us.contains(word)) {
@@ -238,7 +259,7 @@ impl TalkRules {
                 || work.awaiting()
                 || now.saturating_sub(work.updated_at) < super::windows::REMEMBERED
         };
-        let ours = match layer.find(device, Some(thing)) {
+        let ours = match layer.find(at, Some(thing)) {
             Found::One(work) | Found::Gone(work) => in_play(&work),
             Found::Many(works) => works.iter().any(in_play),
             Found::Thing(..) | Found::None => false,
@@ -267,8 +288,10 @@ impl TalkRules {
         first(&rules.status, text, "thing").map(|_| "status")
     }
 
-    /// What the layer's rules hear in a phrase (normalized) on a device; None — not the layer's.
-    pub fn hear(&self, normalized: &str, device: &str) -> Option<Heard> {
+    /// What the layer's rules hear in a phrase (normalized) said here; None — not the layer's.
+    pub fn hear<'a>(&self, normalized: &str, at: impl Into<Spot<'a>>) -> Option<Heard> {
+        let at = at.into();
+        let device = at.device;
         let layer = self.layer.upgrade()?;
         let lang = layer.lang(device);
         let pack = pack::of(lang);
@@ -287,10 +310,10 @@ impl TalkRules {
             return Some(Heard::Learn { words: learned.as_str().to_string(), meaning: meaning.as_str().to_string() });
         }
         if let Some((action, rest)) = super::own_words::heard(&layer.own_words(), text) {
-            let thing = self.ours(&layer, pack, device, rest.as_deref()).flatten();
+            let thing = self.ours(&layer, pack, at, rest.as_deref()).flatten();
             // Watching is about a work still going on: with none, one's words go on to Thinking, where they are about
             // the home's watches (the hand check of 05.12).
-            if matches!(action.as_str(), "watch" | "unwatch") && !watchable(&layer, device, thing.as_deref()) {
+            if matches!(action.as_str(), "watch" | "unwatch") && !watchable(&layer, at, thing.as_deref()) {
                 return None;
             }
             return Some(match action.as_str() {
@@ -303,7 +326,10 @@ impl TalkRules {
         }
         // Projects (chat.rs): «заведи проект …», «что в проекте …» — before the works' «сделай …» and «как там …».
         if let Some(heard) = layer.chat().and_then(|chat| chat.hear(pack, text)) {
-            return Some(heard);
+            return match heard {
+                Heard::ProjectNew { name } => new_or_of_this(&layer, at, name),
+                heard => Some(heard),
+            };
         }
         // MagicPlace before «покажи …» and «поставь …» of the works: those let go of what is not theirs, and «покажи
         // магазин», «поставь ленту» would end there. A thing of the layer in play named after «поставь» stays the
@@ -311,7 +337,7 @@ impl TalkRules {
         if let Some(store) = layer.store.hear(lang, text) {
             let desk = match &store {
                 super::store::StoreHeard::Install { name, .. } => {
-                    matches!(self.ours(&layer, pack, device, Some(name.as_str())), Some(Some(_)))
+                    matches!(self.ours(&layer, pack, at, Some(name.as_str())), Some(Some(_)))
                 }
                 _ => false,
             };
@@ -438,6 +464,7 @@ impl TalkRules {
             Heard::Cancel { thing } => {
                 layer.act_by(&origin, "cancel", thing.as_deref(), super::acts::ActBy::Reader).await
             }
+            Heard::Project { thing, title } => layer.make_project(&origin, thing.as_deref(), title.as_deref()).await,
             Heard::End => layer.end_mode(&origin),
             Heard::Watch { thing } => layer.act(&origin, "watch", thing.as_deref()).await,
             Heard::Unwatch { thing } => layer.act(&origin, "unwatch", thing.as_deref()).await,
@@ -642,6 +669,19 @@ mod tests {
         assert_eq!(hear("поставь будильник на семь"), None);
         assert_eq!(hear("сделай виджет мои дела"), None, "a wish is the agent's (docs/plans/agent-first.md)");
         assert_eq!(hear("какая погода"), None);
+    }
+
+    /// Item 72 of docs/plans/task-threads-fixes.md: with no model to read it, «заведи проект …» is a new project, as said;
+    /// inside a task and with no name it is the task's.
+    #[test]
+    fn a_new_project_or_the_tasks_own() {
+        let (layer, _rules) = layer_with("Испанский: слова дня");
+        let at = |task| Spot { device: "kitchen", channel: crate::talk::windows::Channel::Voice, task };
+        let named = || Some("Ремонт".to_string());
+        assert_eq!(new_or_of_this(&layer, at(None), named()), Some(Heard::ProjectNew { name: named() }));
+        assert_eq!(new_or_of_this(&layer, at(Some("w-1")), named()), Some(Heard::ProjectNew { name: named() }));
+        let own = Some(Heard::Project { thing: None, title: None });
+        assert_eq!(new_or_of_this(&layer, at(Some("w-1")), None), own);
     }
 
     #[test]

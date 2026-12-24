@@ -55,8 +55,8 @@ const uk: PartialTranslation<typeof ru> = {
     speakAlice: 'Відповідає голосом колонки',
     speakNone: 'Зараз ніхто не відповідає вголос',
     // Agent
-    agentBox: 'У власній машині з Linux на цьому Mac',
-    agentElsewhere: 'Вбудований агент працює на Mac. Свого агента можна підключити на сторінці «Агент».',
+    agentBox: 'У власній машині з Linux на цьому комп’ютері',
+    agentElsewhere: 'Для цього комп’ютера вбудованого агента поки немає. Свого агента можна підключити на сторінці «Агент».',
     // Connections
     connectedNone: 'Поки нічого не підключено',
     connectedMore: (names: string, more: number) => `${names} і ще ${more}`,

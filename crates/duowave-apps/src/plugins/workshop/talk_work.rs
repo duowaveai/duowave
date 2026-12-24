@@ -201,6 +201,7 @@ impl Executor for WorkshopExecutor {
         // What «Чутьё» `shape` decided rides under the brief (docs/plans/widgets-apps.md, stage 3): the builder gets
         // the person's words, the card the shape.
         let (brief, shaped) = crate::talk::shape::note_of(&work.brief);
+        let brief = work.to_begin(&brief);
         if let Some(draft) = work.target.as_deref() {
             let made =
                 self.workshop.make_for(&brief, Some(draft), by, who, Some(&work.id)).map_err(|error| error.message)?;

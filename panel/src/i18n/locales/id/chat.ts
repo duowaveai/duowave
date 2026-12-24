@@ -20,6 +20,8 @@ const id: PartialTranslation<typeof ru> = {
     retry: 'Coba lagi',
     empty: 'Seluruh percakapan akan ada di sini: apa yang Anda katakan ke speaker atau komputer, apa yang Anda ketik di sini, dan jawabannya. Pekerjaan datang ke sini sebagai kartu.',
     emptyTry: 'Katakan atau ketik, misalnya:',
+    /** Under the words of a private answer an app gave (chat/private.ts). */
+    onlyNow: 'Pribadi: terlihat selama halaman ini terbuka. Di obrolan hanya tersisa satu baris.',
     notKept: 'Ingatan dijeda: kata-kata tidak disimpan sekarang, hanya kartu pekerjaan.',
     older: 'Tampilkan sebelumnya',
     today: 'Hari ini',
@@ -35,8 +37,8 @@ const id: PartialTranslation<typeof ru> = {
 
     lineLabel: 'Tulis ke obrolan umum',
     lineProjectLabel: (title: string) => `Tulis ke proyek «${title}»`,
-    placeholder: 'Ketik atau ucapkan…',
-    projectPlaceholder: 'Ketik atau ucapkan ke proyek…',
+    placeholder: (name: string) => `Tulis atau bicara ke ${name}`,
+    projectPlaceholder: (title: string) => `Pesan di “${title}”`,
     message: 'Pesan',
     projectMessage: (title: string) => `Pesan ke proyek «${title}»`,
     attach: 'Tambah berkas',
@@ -90,8 +92,6 @@ const id: PartialTranslation<typeof ru> = {
     stateStopped: 'dihentikan',
     statePaused: 'dijeda',
     stateUnfinished: 'belum selesai',
-    ranMinutes: (minutes: number) => (minutes < 1 ? 'kurang dari semenit' : `${minutes} mnt`),
-    ranHours: (hours: number, minutes: number) => (minutes > 0 ? `${hours} jam ${minutes} mnt` : `${hours} jam`),
     progressLabel: (title: string) => `Bagaimana «${title}» berjalan`,
     foldedWorking: 'diserahkan',
     foldedAsked: 'bertanya kepada Anda',

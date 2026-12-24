@@ -27,9 +27,9 @@ const hi: PartialTranslation<typeof ru> = {
     open: 'खोलें',
     saveToDocuments: '‘डॉक्यूमेंट्स’ में सेव करें',
     fileOpened: 'खुल गया',
+    fileShown: 'फ़ोल्डर में दिखाई गई',
     fileSaved: (name: string) => `‘डॉक्यूमेंट्स’ में ‘${name}’ के नाम से सेव हुआ`,
     fileGone: 'फ़ाइल अब नहीं है',
-    fileOpensHere: 'यह फ़ाइल उस कंप्यूटर पर खुलती है जिस पर DuoWave चलता है।',
     fileKinds: {
         pdf: 'PDF',
         table: 'स्प्रेडशीट',

@@ -171,10 +171,6 @@
 .k-set-char-hint {
     margin: 0 4px;
 }
-.k-set-char-progress {
-    display: block;
-    padding-top: 8px;
-}
 
 /* What the last press said: amber when something needs a look, red when it failed. */
 .k-set-char-warn {
@@ -219,22 +215,7 @@
     border-radius: 4px;
 }
 
-/* A red row alone in its frame: «Удалить». */
-.k-set-char-danger > .k-row-danger {
-    border-radius: var(--k-r-card);
-}
-
 /* ─── The character's card ──────────────────────────────────────── */
-.k-set-char-greeting {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-}
-.k-set-char-greeting > .k-text {
-    flex: 1 1 0;
-    min-width: 0;
-    font-weight: 500;
-}
 
 /* The editor of a character's text. */
 .k-set-char-editor {

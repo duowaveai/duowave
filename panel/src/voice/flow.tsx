@@ -132,8 +132,8 @@ export function CreationFlow() {
         const answers = answersOf(card?.card);
         const tap = (fn: string, input: unknown) => () => card && answered(api.clientTap(card.id, fn, input));
         const chips = [
-            ...answers.buttons.map((button) => ({ label: button.text, act: tap(button.tap, button.with ?? {}) })),
             ...(answers.choice?.options ?? []).map((option) => ({ label: option.text, act: tap(answers.choice!.tap, { id: option.id }) })),
+            ...answers.buttons.map((button) => ({ label: button.text, act: tap(button.tap, button.with ?? {}) })),
         ];
         showStrip({ kind: 'ready', head: work.title, text: question.text, chips, work: work.id }, Math.min(left, 150_000));
         if (quiet || !speaksHere(work) || appVoiceHere()) return;

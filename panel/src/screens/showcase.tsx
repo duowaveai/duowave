@@ -16,6 +16,7 @@ import { PanelMode, api, can, problemOf } from '../api';
 import { tr } from '../i18n';
 import { usePanel } from '../shell/context';
 import { recalled, remember, useRecalled } from '../shell/memory';
+import { appPageOf } from '../shell/sections';
 import { useSlot } from '../shell/slot';
 import { deskActions, useDeskLayout } from '../shell/widgets';
 import { useWidgetEmpty } from '../ui/widget';
@@ -23,11 +24,10 @@ import { onComputer } from '../voice-input';
 import { useDeskDrafts } from '../voice/drafts';
 import { answerTo } from '../voice/speak';
 import { Path, SignInPath, useBrainConnect } from './brain-connect';
-import { appSectionOf } from './plugins';
 import { useCallWord } from './call-word';
 import { setupLines, wakeNow } from './setup-notes';
 import { useSetupTruth } from './setup-truth';
-import { installProgress, onInstallProgress } from '../magicplace/wizard-state';
+import { installProgress, onInstallProgress } from '../magicplace/install-state';
 import '../ui/showcase.css';
 
 type Card = 'talk' | 'play' | 'make';
@@ -104,7 +104,7 @@ export function ShowcaseWidget() {
     const [inviteDraft, setInviteDraft] = useState('');
     // Приложения пульта приходят позже стола: перерисоваться, когда змейка появится или уйдёт.
     useSlot('desk.widgets');
-    const snake = appSectionOf(SNAKE);
+    const snake = appPageOf(SNAKE)?.id ?? null;
     const { tile: draft, landed } = useDeskDrafts();
     const [layout, actions] = useDeskLayout(panel.role.role);
     /**

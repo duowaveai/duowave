@@ -127,6 +127,10 @@ pub struct RequestView {
     /// line and the event log keep it. None — a station's, an older one's, or nothing said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice: Option<String>,
+    /// The answer's words are only said (core/private.rs): `answer` has the line kept for them. Not in the journal's
+    /// table, whoever follows the request while it goes reads it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capability: Option<String>,
     /// Who answered: our skill (own), the model, Yandex, nobody yet (unsupported).
@@ -285,6 +289,8 @@ pub fn monotonic_clock() -> Clock {
 struct State {
     view: RequestView,
     owner: Option<Owner>,
+    /// The line kept in place of the answer, whose words are only said (`private`).
+    private: Option<String>,
 }
 
 /// One request as it goes. A new step ends the one before; the end closes the last. Whoever answers claims the
@@ -300,7 +306,7 @@ pub struct RequestHandle {
 impl RequestHandle {
     pub fn new(view: RequestView, hooks: Arc<dyn RequestHooks>, clock: Clock) -> RequestHandle {
         let origin = clock();
-        RequestHandle { state: Mutex::new(State { view, owner: None }), hooks, clock, origin }
+        RequestHandle { state: Mutex::new(State { view, owner: None, private: None }), hooks, clock, origin }
     }
 
     pub fn id(&self) -> String {
@@ -499,11 +505,30 @@ impl RequestHandle {
         });
     }
 
-    /// What the voice has said of the answer so far (`RequestView::voice`).
+    /// The answer's words are only said (core/private.rs): from here on the trip keeps `instead` for them, so the
+    /// journal, the event log and every screen that follows it do; what it kept of them already goes. Our own speech
+    /// has the words as its text too.
+    pub fn private(&self, instead: &str) {
+        self.change(|state, _| {
+            let line = clip(instead);
+            if state.view.kind == RequestKind::Say {
+                state.view.text = Some(line.clone());
+            }
+            if state.view.answer.is_some() {
+                state.view.answer = Some(line.clone());
+            }
+            state.view.voice = None;
+            state.view.private = true;
+            state.private = Some(line);
+            true
+        });
+    }
+
+    /// What the voice has said of the answer so far (`RequestView::voice`); nothing of private words.
     pub fn voiced(&self, text: &str) {
         let trimmed = text.trim();
         self.change(|state, _| {
-            if trimmed.is_empty() || state.view.voice.as_deref() == Some(trimmed) {
+            if trimmed.is_empty() || state.private.is_some() || state.view.voice.as_deref() == Some(trimmed) {
                 return false;
             }
             state.view.voice = Some(clip(trimmed));
@@ -511,14 +536,18 @@ impl RequestHandle {
         });
     }
 
-    /// The answer's text as far as it is said.
+    /// The answer's text as far as it is said; of private words, the line kept for them.
     pub fn answered(&self, text: &str) {
         let trimmed = text.trim();
         self.change(|state, _| {
-            if trimmed.is_empty() || state.view.answer.as_deref() == Some(trimmed) {
+            if trimmed.is_empty() {
                 return false;
             }
-            state.view.answer = Some(clip(trimmed));
+            let kept = state.private.clone().unwrap_or_else(|| clip(trimmed));
+            if state.view.answer.as_ref() == Some(&kept) {
+                return false;
+            }
+            state.view.answer = Some(kept);
             true
         });
     }
@@ -650,6 +679,7 @@ mod tests {
             partial: None,
             answer: None,
             voice: None,
+            private: false,
             capability: None,
             executor: None,
             steps: vec![],
@@ -835,6 +865,32 @@ mod tests {
         let t = trip(None);
         t.handle.answered(&"слово ".repeat(1000));
         assert_eq!(t.handle.snapshot().answer.unwrap().chars().count(), 2000);
+    }
+
+    /// Private words are only said: the trip keeps the line in their place, whatever was written of them before and
+    /// whatever comes after, and tells each change with the line already in it.
+    #[test]
+    fn private_words_leave_the_trip_only_the_line_kept_for_them() {
+        let t = trip(Some("прочитай от Анны"));
+        t.handle.answered("Анна пишет: ключ под ковриком.");
+        t.handle.voiced("Анна пишет:");
+        t.handle.private("Ответ личный.");
+        t.handle.voiced("Ключ под ковриком.");
+        t.handle.answered("Анна пишет: ключ под ковриком. Это всё.");
+        t.handle.finish(RequestStatus::Answered, None, None);
+        let view = t.handle.snapshot();
+        assert_eq!(view.answer.as_deref(), Some("Ответ личный."));
+        assert_eq!(view.voice, None);
+        assert_eq!(view.text.as_deref(), Some("прочитай от Анны"), "the person's own phrase is kept as every one");
+        assert!(!format!("{view:?}").contains("ковриком"), "{view:?}");
+
+        // Our own speech has the words as its text.
+        let mut view = trip(Some("Анна пишет: ключ под ковриком.")).handle.snapshot();
+        view.kind = RequestKind::Say;
+        let said = RequestHandle::new(view, Arc::new(Hooks::default()), Arc::new(|| 0.0));
+        said.private("Личное.");
+        assert_eq!(said.snapshot().text.as_deref(), Some("Личное."));
+        assert_eq!(said.snapshot().answer, None, "nothing was answered: nothing is written for it");
     }
 
     #[test]

@@ -176,7 +176,7 @@ async function waitForPack(code: string): Promise<boolean> {
  * а пульт до тех пор говорит, как говорил, и показывает «Загружаю язык…».
  */
 export async function setLanguage(code: string, remember = true): Promise<void> {
-    // A language of the list the gateway was not asked about yet (an app's window starts here): ask it first.
+    // A language of the list the gateway has not named yet (its packs had not come at the start): ask it again.
     if (!isSupported(code) && languageInfo(code) && !languageInfo(code)?.hidden) await languageAnswer();
     const next = isSupported(code) ? code : FALLBACK_LANGUAGE;
     if (remember) writeChoice(next);
@@ -184,6 +184,17 @@ export async function setLanguage(code: string, remember = true): Promise<void> 
     if (next === language()) return;
     if (!isBuiltIn(next) && !offeredLanguage(next)?.here && !(await waitForPack(next))) return;
     apply(next, await dictionary(next));
+}
+
+/**
+ * The language of an app's window: the panel's, and the pack it comes from as the panel knows it. The window has no
+ * network to ask the gateway which packs it has, and spoke English in the twelve languages of the packs (24.12). The app
+ * speaks the panel's language even where the panel's own words are not to be had: only those are English then.
+ */
+export async function setWindowLanguage(code: string, pack?: OfferedLanguage | null): Promise<void> {
+    if (pack) setOffered([pack]);
+    const next = languageInfo(code) ? code : FALLBACK_LANGUAGE;
+    if (next !== language()) apply(next, await dictionary(next));
 }
 
 /** Язык, который сейчас загружается, как состояние компонента. */

@@ -231,7 +231,10 @@ impl History {
                 Err(why) => return Err(ApiError::conflict(crate::tr!(plugins::data_did_not, why = why))),
             }
             if let Some(events) = self.events.get() {
-                events.emit(crate::core::events::GatewayEvent::PackageDataChanged { package: app.to_string() });
+                events.emit(crate::core::events::GatewayEvent::PackageDataChanged {
+                    package: app.to_string(),
+                    badge: false,
+                });
             }
         }
         let tree = match tree {

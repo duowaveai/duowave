@@ -41,6 +41,8 @@
 .k-cube .k-apps-cell { flex: none; padding: 10px 12px 10px 14px; }
 .k-cube .k-apps-cell + .k-apps-cell { border-top: 1px solid var(--k-line-soft); }
 .k-cube .k-apps-cell .k-apps-clamp { -webkit-line-clamp: 1; }
+/* A card with no page of its own (one for a newer DuoWave) says a little more in place. */
+.k-cube div.k-apps-cell-open .k-apps-clamp { -webkit-line-clamp: 2; }
 .k-cube .k-apps-cell-end:empty { display: none; }
 
 @media (max-width: 760px) {

@@ -45,6 +45,7 @@ import { saveLabel } from '../via';
 import { onComputer } from '../voice-input';
 import { byMode } from '../words';
 import { usePanel } from '../shell/context';
+import { AccountApps } from './account-apps';
 import { NewsSheet } from './news';
 import '../kit/areas/set-agent.css';
 
@@ -609,6 +610,7 @@ function ConnectorForm({
                 }
             >
                 <p class="k-lead">{aboutWithoutStation(id) ?? spec.about}</p>
+                <AccountApps service={id} note={id === 'telegram' ? t.tgTwoWays : undefined} />
                 {!view.available ? (
                     <Note>{t.noCallsOnStation}</Note>
                 ) : (

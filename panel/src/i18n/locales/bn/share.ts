@@ -1,5 +1,5 @@
 // Bengali: a draft by scripts/i18n/draft-panel.mjs from en/share.ts (a person who checked it writes «// checked» here).
-// from an app's window); an app's rights in words.
+// from an app's window).
 
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/share';
@@ -53,19 +53,6 @@ const bn: PartialTranslation<typeof ru> = {
     allowAll: 'সব অনুমতি দিন',
     notNow: 'এখন নয়',
     leavesHouseShort: 'বাড়ি থেকে বেরিয়ে যায়',
-    rightBrain: 'DuoWave-এর মডেল: টেক্সট লেখে',
-    rightVoice: 'ভয়েস: বলা ও নিজের ফোল্ডারে ভয়েস লাইন রাখা',
-    rightVoiceCloud: 'ক্লাউড ভয়েস (ElevenLabs): লাইনের টেক্সট প্রোভাইডারে যায় ও আপনার প্ল্যান খরচ করে',
-    rightNotify: 'মালিককে মেসেজ',
-    rightSchedule: 'নিজের সময়সূচি',
-    rightMemory: 'স্মৃতি থেকে পরিবারের আগ্রহ, আপনার “হ্যাঁ”-তে',
-    rightPublish: 'DuoWave-এ যা যুক্ত, সেখানে প্রকাশ: Telegram, “দেখুন ও বাছুন” লিংক, প্ল্যাটফর্মের পৃষ্ঠা',
-    rightHearing: 'শোনা: নিজের ফাইলে কথা চেনা, সময়সহ শব্দ',
-    rightSmartHome: 'স্মার্ট হোম',
-    rightContent: 'পরিবারের গান ও গল্প',
-    rightMic: 'স্পিকারের মাইক্রোফোন: সব সময় ঘর শোনে',
-    rightActivator: 'নিজের শব্দে স্পিকার জাগায়',
-    rightNet: (host: string) => `নেটওয়ার্ক: ${host}`,
 };
 
 export default bn;

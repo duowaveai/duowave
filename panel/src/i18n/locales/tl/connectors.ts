@@ -26,6 +26,8 @@ const tl: PartialTranslation<typeof ru> = {
     tgToken: 'Bot key',
     tgTokenHintBefore: 'Ibinibigay ito ng',
     tgTokenHintAfter: 'sa Telegram gamit ang command na /newbot.',
+    ownAccount: 'Gamit ang sarili mong account',
+    tgTwoWays: 'Sumusulat ang bot sa sarili nitong pangalan at nagdadala ng mga notification, binubuksan naman ng app ang sarili mong mga chat. Puwede mong gamitin ang dalawa.',
     tgTargetLabel: 'Chat',
     tgTargetPlaceholder: 'Numero ng chat',
     lkAbout: 'Mga tawag sa Speaker mula sa browser at App, sa bahay at labas. Kailangan ng sarili mong LiveKit server, na inilarawan sa deploy/livekit.',

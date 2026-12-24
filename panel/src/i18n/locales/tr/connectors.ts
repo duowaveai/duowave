@@ -26,6 +26,8 @@ const tr: PartialTranslation<typeof ru> = {
     tgToken: 'Bot anahtarı',
     tgTokenHintBefore: 'Anahtarı şunu verir:',
     tgTokenHintAfter: ', Telegram’da /newbot komutuyla.',
+    ownAccount: 'Kendi hesabınızla',
+    tgTwoWays: 'Bot kendi adına yazar ve bildirim getirir, uygulama ise kendi sohbetlerinizi açar. İkisini birden kullanabilirsiniz.',
     tgTargetLabel: 'Sohbet',
     tgTargetPlaceholder: 'Sohbet numarası',
     lkAbout: 'Evde ve dışarıdan, tarayıcıdan ve Uygulamadan Hoparlöre aramalar. Deploy/livekit içinde anlatıldığı gibi kendi LiveKit sunucunuz gerekir.',

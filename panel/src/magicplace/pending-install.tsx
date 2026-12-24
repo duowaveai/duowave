@@ -11,7 +11,7 @@ import { ApiError, CatalogEntry, installApi, problemOf } from '../api';
 import { tr } from '../i18n';
 import { usePanel } from '../shell/context';
 import { blockedOf } from './pending-feed';
-import { openInstallWizard } from './wizard-state';
+import { openInstallPage } from './install-state';
 
 /** Что выбрано и где оно сейчас. */
 export interface PendingInstall {
@@ -194,7 +194,7 @@ async function land(station: string | undefined): Promise<void> {
         // Уже стоит у центра (перенос взял его с собой) — ставить нечего.
         keep(null);
         if (entry.installed) return;
-        void openInstallWizard(entry, undefined, false, station, true);
+        void openInstallPage(entry, { station, auto: true });
     } finally {
         running = false;
     }

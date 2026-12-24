@@ -20,6 +20,8 @@ const bn: PartialTranslation<typeof ru> = {
     retry: 'আবার চেষ্টা করুন',
     empty: 'পুরো কথাবার্তা এখানে থাকবে: স্পিকার বা কম্পিউটারকে আপনি যা বলবেন, এখানে যা লিখবেন, আর উত্তরগুলো। কাজ এখানে কার্ড হিসেবে আসে।',
     emptyTry: 'বলুন বা লিখুন, যেমন:',
+    /** Under the words of a private answer an app gave (chat/private.ts). */
+    onlyNow: 'ব্যক্তিগত: এই পাতা খোলা থাকা পর্যন্ত দেখা যায়। চ্যাটে শুধু একটি লাইন থাকে।',
     notKept: 'স্মৃতি বিরতিতে আছে: কথাগুলো এখন রাখা হচ্ছে না, শুধু কাজের কার্ড থাকছে।',
     older: 'আগেরটা দেখান',
     today: 'আজ',
@@ -35,8 +37,8 @@ const bn: PartialTranslation<typeof ru> = {
 
     lineLabel: 'সাধারণ চ্যাটে লিখুন',
     lineProjectLabel: (title: string) => `প্রজেক্ট «${title}»-এ লিখুন`,
-    placeholder: 'লিখুন বা বলুন…',
-    projectPlaceholder: 'প্রজেক্টে লিখুন বা বলুন…',
+    placeholder: (name: string) => `${name}-কে লিখুন বা বলুন`,
+    projectPlaceholder: (title: string) => `“${title}”-এ মেসেজ`,
     message: 'মেসেজ',
     projectMessage: (title: string) => `প্রজেক্ট «${title}»-এ মেসেজ`,
     attach: 'ফাইল যোগ করুন',
@@ -90,8 +92,6 @@ const bn: PartialTranslation<typeof ru> = {
     stateStopped: 'থামানো হয়েছে',
     statePaused: 'বিরতিতে আছে',
     stateUnfinished: 'শেষ হয়নি',
-    ranMinutes: (minutes: number) => (minutes < 1 ? 'এক মিনিটের কম' : `${minutes} মিনিট`),
-    ranHours: (hours: number, minutes: number) => (minutes > 0 ? `${hours} ঘণ্টা ${minutes} মিনিট` : `${hours} ঘণ্টা`),
     progressLabel: (title: string) => `«${title}» কীভাবে এগোচ্ছে`,
     foldedWorking: 'দিয়ে দেওয়া হয়েছে',
     foldedAsked: 'আপনাকে জিজ্ঞেস করেছে',

@@ -108,6 +108,8 @@ station = ["yandex-station", "duowave-base/station", "duowave-rights/station", "
 # transcribe.cpp, in a worker process of this same program. The desktop app's build; transcribe.cpp compiles from C++
 # source, so the build needs cmake and a C++ toolchain (docs/plans/speech-servers.md).
 local-asr = ["pc", "duowave-pc/local-asr"]
+# The built-in agent's own Linux machine, on Linux (duowave-pc, own_agent/worker.rs).
+agent-machine = ["pc", "duowave-pc/agent-machine"]
 # Plugins in WebAssembly (`"runtime": "wasm"`, src/plugins/wasm.rs): wasmi, an interpreter in pure Rust. In the
 # computer's build; the station's adds it with `--features station,wasm` when one is needed there.
 wasm = ["duowave-apps/wasm"]
@@ -195,6 +197,8 @@ minisign.workspace = true
 tokio-rustls.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
+# The whole log of a test, where a private word must not be (tests/plugins.rs).
+tracing-subscriber.workspace = true
 
 [target."cfg(unix)".dependencies]
 libc.workspace = true

@@ -3,11 +3,7 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/catalog';
 
 const fr: PartialTranslation<typeof ru> = {
-    listenTitle: 'Écouter',
     needsTitle: 'Ce qu’il faut',
-    licenseTitle: 'Licence',
-    authorTitle: 'Auteur',
-    authorPage: 'Page de l’auteur',
     authorUnknown: 'Non nommé',
     kindCharacter: 'personnage',
     kindPlugin: 'dans DuoWave',
@@ -28,15 +24,7 @@ const fr: PartialTranslation<typeof ru> = {
     pillUnverified: 'non vérifié',
     pillNeedsModel: 'nécessite un modèle',
     pillNeedsModelSize: (size: string) => `nécessite un modèle · ${size}`,
-    needVoiceModel: (title: string) => `le modèle de voix ${title}`,
-    needFile: (title: string) => `le fichier ${title}`,
-    needLine: (what: string, size: string | null, optional: boolean) =>
-        `Il faudra ${what}${size ? ` — ~${size} sur le disque` : ''}${optional ? '; sans elle, une voix de secours parle' : ''}.`,
-    installedNote: 'Installé.',
-    installedOnNote: 'Installé et activé.',
-    installedRightsLaterNote: 'Installé. L’application demande ses droits à son premier lancement, et vous répondez à la maison.',
     switchedOnNote: 'Activé.',
-    updatedNote: 'Mis à jour.',
     removedNote: 'Supprimé.',
     removeCharacterWhat: 'Le personnage partira avec ses voix.',
     removeWhat: 'Ses fichiers et ses paramètres partiront.',
@@ -47,8 +35,6 @@ const fr: PartialTranslation<typeof ru> = {
     install: 'installer',
     phraseLabel: (title: string, n: number) => `${title}, phrase ${n}`,
     phrase: (n: number) => `phrase ${n}`,
-    builtByComputer: (node: boolean, signed: boolean) =>
-        `Compilé par l’ordinateur : son propre programme${node ? ' sur Node' : ''} tourne sur l’ordinateur avec les droits de l’utilisateur${signed ? ' — le code est vérifié et signé par DuoWave' : ''}.`,
     onlyCharacterEditor: 'Seuls ceux qui peuvent changer la personnalité peuvent installer des personnages.',
     onlyAdmin: 'Seul un administrateur peut installer de telles applications.',
     statusAbsent: 'Ce hub n’a pas encore de catalogue : affichage de ce qui est installé.',
@@ -81,25 +67,12 @@ const fr: PartialTranslation<typeof ru> = {
     noCatalogTitle: 'Ne pas charger le catalogue',
     noCatalogNote: 'Demander le catalogue communique l’adresse du hub à notre site. Désactivez-le et le hub n’ira plus le chercher.',
     openCharacter: 'Ouvrir le personnage',
-    pairTitle: (name: string) => `Installer aussi « ${name} » ?`,
     installTitle: (name: string) => `Installer « ${name} » ?`,
-    installRights: (list: string) => `Droits : ${list}. « Installer » vaut aussi votre accord : il ne redemandera pas ensuite.`,
-    pairCost: (sizeMb: number | null, memoryMb: number | null, station: boolean) =>
-        [sizeMb ? `environ ${sizeMb} Mo de stockage` : null, memoryMb ? `jusqu’à ${memoryMb} Mo de RAM${station ? ' de l’enceinte' : ''}` : null]
-            .filter(Boolean)
-            .join(' et ')
-            .replace(/^./, (first) => `Occupera ${first}`)
-            .concat(sizeMb || memoryMb ? '.' : ''),
-    pairOk: 'Installer',
     pairLater: 'Pas maintenant',
-    pairCannot: (name: string, reason: string) => `« ${name} » ne peut pas encore être installé : ${reason}`,
     pairRemoveTitle: (name: string) => `Retirer aussi « ${name} » ?`,
     pairRemoveText: 'Il allait avec celui qui a été retiré. Il peut revenir du catalogue.',
-    pairHead: 'Va avec',
     pairOn: 'installé',
     pairOff: 'désactivé',
-    pairAsleep: 'endormi : pas assez de RAM — il se réveillera tout seul',
-    pairMissing: 'non installé',
 };
 
 export default fr;

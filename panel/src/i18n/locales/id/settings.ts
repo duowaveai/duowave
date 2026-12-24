@@ -16,7 +16,6 @@ const id: PartialTranslation<typeof ru> = {
     grantsMore: (n: number) => `${n} lagi`,
     voiceDenied: 'Tidak diizinkan lewat suara',
     title: 'Pengaturan',
-    tabAccess: 'Akses',
     tabLook: 'Tampilan',
 
     deskTitle: 'Layar utama',

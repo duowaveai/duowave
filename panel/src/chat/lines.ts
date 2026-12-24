@@ -115,10 +115,10 @@ export function saidOf(line: Pick<ChatLineView, 'who' | 'via' | 'channel' | 'pla
 
 type CardOf<K extends ChatCardView['kind']> = Extract<ChatCardView, { kind: K }>;
 
-/** Whether a line is the character's answer: words, maybe with its work's card. */
+/** Whether a line is the character's answer: words, maybe with its work's card or with a run of the task it is in. */
 export function isAnswer(line: ChatLineView): boolean {
     if (line.who !== 'character') return false;
-    return !line.card || line.card.kind === 'work';
+    return !line.card || line.card.kind === 'work' || line.card.kind === 'run';
 }
 
 /**
@@ -133,9 +133,17 @@ export interface AnswerGroup {
     inline?: ChatLineView;
     correction?: ChatLineView;
     under: ChatLineView[];
+    /** The line is a question that this sheet, right after it, says whole: the line itself says nothing, now or later. */
+    sheet?: ChatLineView;
 }
 
 export type ColumnItem = AnswerGroup | { kind: 'line'; line: ChatLineView };
+
+/** A question before an action is two lines of a chat: the work's, with the words for the voice, and right after it its sheet. */
+function saidBySheet(group: AnswerGroup, line: ChatLineView): boolean {
+    const [asks, sheet] = [group.line.card, line.card];
+    return asks?.kind === 'work' && !!asks.asked && sheet?.kind === 'sheet' && sheet.work === asks.work;
+}
 
 /**
  * The lines of a page as the column draws them, in order. `fits` says whether a result card goes inside a bubble
@@ -146,8 +154,12 @@ export function columnOf(lines: ChatLineView[], fits: (card: CardOf<'result'>) =
     const items: ColumnItem[] = [];
     for (const line of lines) {
         const last = items[items.length - 1];
-        const group = last?.kind === 'answer' ? last : null;
+        const group = last?.kind === 'answer' && !last.sheet ? last : null;
         const kind = line.card?.kind;
+        if (group && saidBySheet(group, line)) {
+            group.sheet = line;
+            continue;
+        }
         if (line.who === 'character' && kind === 'correction') {
             if (group && !group.correction && group.under.length === 0 && group.line.card?.kind !== 'result') {
                 group.correction = line;

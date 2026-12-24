@@ -48,6 +48,7 @@ const fr: PartialTranslation<typeof ru> = {
         sense: { title: 'Flair', lead: 'Décide de répondre lui-même ou de donner la tâche à l’agent, et apprend de vos corrections.' },
         devices: { title: 'Appareils', lead: 'Ce qu’il y a dans la maison et ce que fait chacun.' },
         access: { title: 'Personnes et accès', lead: 'Qui se connecte au tableau de bord et ce qu’il peut faire.' },
+        menu: { title: 'Menu', lead: 'Quelles applications s’affichent à gauche et en bas. Chaque place a ses applications et son ordre.' },
         look: { title: 'Apparence',
         lead: 'Le thème et le Desk.', },
         privacy: { title: 'Confidentialité', lead: 'Ce qui quitte la maison et combien de temps la conversation est gardée.' },

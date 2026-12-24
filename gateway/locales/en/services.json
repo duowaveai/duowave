@@ -1,5 +1,8 @@
 {
   "apps_host_api": "The apps' Host API — only from this computer",
+  "app_is_not_personal": "Who is in the home is told only to an app where each person has their own: personal in its manifest.",
+  "private_needs_home_voice": "Only the voice of the home reads private words aloud, and it is not ready now.",
+  "private_not_aloud": "The answer is private and can only be heard, and answering aloud is off now.",
   "no_such_app": "no such app: the token is wrong",
   "value_is_json": "the value is JSON",
   "task_title_started": "task “{title}” started",
@@ -1041,5 +1044,6 @@
   "linux_firewall_none": "No firewall closes this computer, there is nothing to open.",
   "linux_firewall_declined": "The password window was closed. The firewall is unchanged.",
   "linux_firewall_failed": "The firewall did not take the rule: {said}",
-  "linux_firewall_no_pkexec": "The password window (pkexec) did not open: {error}"
+  "linux_firewall_no_pkexec": "The password window (pkexec) did not open: {error}",
+  "window_not_again": "This window can't be refreshed: its tool is off, costs money or changes data."
 }

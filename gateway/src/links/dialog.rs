@@ -9,7 +9,7 @@ use futures::stream::BoxStream;
 use tokio_util::sync::CancellationToken;
 
 use crate::config::ModelProfile;
-use crate::dialog::{DialogContext, DialogService, PhraseStream, ToolBox};
+use crate::dialog::{DialogContext, DialogService, PhraseStream, TalkKey, ToolBox};
 use crate::mcp::{AskDialog, AskModel, AskToolbox};
 use crate::skills::DialogAccess;
 
@@ -61,13 +61,13 @@ impl AskDialog for AskBrain {
             .unwrap_or_default()
     }
 
-    fn forget(&self, key: &str) {
+    fn forget(&self, key: &TalkKey) {
         self.0.forget(key);
     }
 
     fn answer(
         &self,
-        key: &str,
+        key: &TalkKey,
         question: &str,
         toolbox: Option<AskToolbox>,
         cancel: CancellationToken,
@@ -120,7 +120,7 @@ mod tests {
         let fast = chat.fast_model();
         assert_eq!(fast.model, echo.dialog.brain().profiles.fast.unwrap().model);
         let said: Vec<String> = chat
-            .answer("panel:u1", "Ты здесь?", None, CancellationToken::new())
+            .answer(&"panel:u1".into(), "Ты здесь?", None, CancellationToken::new())
             .map(|phrase| phrase.unwrap())
             .collect()
             .await;

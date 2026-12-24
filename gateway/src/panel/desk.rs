@@ -4,8 +4,9 @@
 //! one. The panel owns what is inside (shell/widgets.ts); the gateway keeps it whole, up to 64 KB.
 //!
 //! A project has a desk of its own, shared by everyone who sees the project (docs/plans/widgets-apps.md, stage 2):
-//! the key `project:<thread>`. Its writes are told to the open panels (`desk.changed`), and every desk's changes a
-//! person made go into the event log (`desk.change`, rule 4). The rows' shape is talk/desks.rs's.
+//! the key `project:<thread>`. Every desk's writes are told to the open panels and phones (`desk.changed`), and the
+//! changes a person made go into the event log (`desk.change`, rule 4). The rows' shape is talk/desks.rs's. A phone
+//! that draws the widgets itself reads and changes the same rows (client/desk.rs).
 //!
 //! An agent's card a person pinned (docs/plans/widgets-apps.md, §9) stands on a desk as the widget `pinned.<id>`; the
 //! card is kept beside the desk (talk/pinned.rs), seen by whoever sees that desk:
@@ -31,13 +32,11 @@ use rusqlite::params;
 use serde_json::{json, Value};
 
 use crate::app::App;
-use crate::core::events::GatewayEvent;
-use crate::core::identity::principal::PrincipalKind;
 use crate::course::{self, kinds, Event, How};
 use crate::platform::http::{created, ok, ApiError, ApiResult, Body, Caller};
 use crate::screen::floats::Float;
 use crate::storage::Db;
-use crate::talk::desks::{self, Why, KIND};
+use crate::talk::desks::{self, Row, Why, KIND};
 use crate::talk::pinned::{self, NewPinned, Pinned};
 use crate::utils::time::now_iso;
 
@@ -53,38 +52,9 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/api/v1/desk/{key}", get(read).put(write).delete(reset))
 }
 
-/// A desk asked for: its row, its key as given (for the events), who asks, and its project.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Row {
-    row: String,
-    desk: String,
-    who: String,
-    project: Option<String>,
-}
-
-/// The row of the desk a key names, for this caller: a person's own (or the household's, without people) per role,
-/// or a project's they see; never a key's.
+/// The row of the desk a key names, for this caller (`Row::of`).
 fn row_of(app: &App, caller: &Caller, key: &str) -> Result<Row, ApiError> {
-    let project = key.strip_prefix(desks::PROJECT);
-    let personal = key == "gateway" || key == "helper";
-    if !personal && project.is_none_or(str::is_empty) {
-        return Err(ApiError::not_found(crate::tr!(services::desk_exists_for)));
-    }
-    let principal = caller.signed_in()?;
-    let who = match principal.kind {
-        PrincipalKind::User => course::person(&principal.id),
-        PrincipalKind::Household => course::HOUSEHOLD.to_string(),
-        PrincipalKind::ApiKey | PrincipalKind::System => {
-            return Err(ApiError::forbidden(crate::tr!(services::desk_exists_for_people)));
-        }
-    };
-    match project {
-        Some(thread) => {
-            let thread = app.chat.own_project(principal, thread)?;
-            Ok(Row { row: desks::project_row(&thread.id), desk: key.to_string(), who, project: Some(thread.id) })
-        }
-        None => Ok(Row { row: format!("{key}:{}", principal.id), desk: key.to_string(), who, project: None }),
-    }
+    Row::of(&app.chat, caller.signed_in()?, key)
 }
 
 /// The layout kept in a row (`<role>:<person>`), when there is one: the last of the stored list.
@@ -146,18 +116,13 @@ fn why_of(query: &HashMap<String, String>) -> (Option<Why>, Vec<String>) {
 /// The changes a person made, as events of the log (rule 4).
 fn told(app: &App, row: &Row, old: Option<&Value>, new: Option<&Value>, query: &HashMap<String, String>) {
     let (why, named) = why_of(query);
-    for change in desks::changes(old, new, why, &named) {
-        let event = Event::new(course::current().unwrap_or_default(), kinds::DESK_CHANGE, row.who.clone(), change.how)
-            .data(change.data(&row.desk));
-        app.db.course().write(event);
-    }
+    desks::told(&app.db, row, old, new, why, &named);
 }
 
-/// A project's desk was written: the panels showing it read it again (`at` empty — taken away).
+/// A desk was written: the panels and the phones showing it read it again (`at` empty — taken away). A person's own is
+/// told by its role alone, never whose.
 fn changed(app: &App, row: &Row, at: &str) {
-    if row.project.is_some() {
-        app.events.emit(GatewayEvent::DeskChanged { desk: row.desk.clone(), at: at.to_string() });
-    }
+    app.chat.desk_written(&row.desk, at);
 }
 
 /// The desk as it was kept, and when; `layout: null` — the panel lays out its starting desk.
@@ -311,15 +276,7 @@ async fn card(State(app): State<Arc<App>>, caller: Caller, Path(id): Path<String
 async fn unpin(State(app): State<Arc<App>>, caller: Caller, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
     let card = pinned_or_gone(&app, &id)?;
     let row = row_of_pinned(&app, &caller, &card)?;
-    let at = pinned::unpin(&app.db, &card.id)?
-        .ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such_card)))?;
-    let data = json!({ "desk": row.desk, "what": "unpin", "widget": card.key(), "agent": card.agent });
-    let event = Event::new(course::current().unwrap_or_default(), kinds::DESK_CHANGE, row.who.clone(), How::Said);
-    app.db.course().write(event.data(data));
-    for float in app.screen.forget(&card.key()) {
-        app.screen.note(row.who.clone(), "off_screen", &float);
-    }
-    changed(&app, &row, &at);
+    crate::client::desk::take_off(&app.db, &app.chat, &app.screen, &row, &card)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -337,6 +294,7 @@ pub fn still_there(db: &Db, saved: Vec<Float>) -> Vec<Float> {
 mod tests {
     use super::*;
     use crate::config::{Config, Env};
+    use crate::core::events::GatewayEvent;
     use crate::core::identity::principal::{api_key_principal, household_principal, user_principal};
     use crate::core::identity::Role;
 
@@ -411,7 +369,8 @@ mod tests {
         assert_eq!(get(barista(), "gateway".into()).await.unwrap().1["layout"], Value::Null);
         // The project goes, its desk with it.
         let household = crate::core::identity::principal::household_principal(Role::Admin, None);
-        app.chat.delete_project(&household, &cafe).unwrap();
+        let typed = crate::talk::Origin::computer(crate::talk::Activator::Text);
+        app.chat.delete_project(&household, &typed, &cafe).await.unwrap();
         assert_eq!(status(get(barista(), cafe_key).await), 404);
         assert_eq!(desks::kept(&app.db, &desks::project_row(&cafe)).unwrap(), None);
     }
@@ -568,14 +527,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_project_desk_write_is_told_to_the_panels() {
+    async fn a_desk_write_is_told_to_the_panels_and_the_phones() {
         let dir = tempfile::tempdir().unwrap();
         let app = app_in(dir.path());
         let (cafe, _) = projects(&app);
         let key = format!("project:{cafe}");
         let mut events = app.events.subscribe();
         let barista = || person(&app, "u-barista", "Бариста", Role::Member);
-        write(State(app.clone()), barista(), Path("gateway".into()), no_why(), Body(json!({ "v": 1 }))).await.unwrap();
+        let own = Path("gateway".to_string());
+        let mine = write(State(app.clone()), barista(), own, no_why(), Body(json!({ "v": 1 }))).await.unwrap().1;
         let at =
             write(State(app.clone()), barista(), Path(key.clone()), no_why(), Body(json!({ "v": 1 }))).await.unwrap().1;
         reset(State(app.clone()), barista(), Path(key.clone()), no_why()).await.unwrap();
@@ -585,8 +545,9 @@ mod tests {
                 _ => None,
             })
             .collect();
-        let at = at["at"].as_str().unwrap().to_string();
-        assert_eq!(told, [(key.clone(), at), (key, String::new())], "the project's desk only, never the layout");
+        let when = |kept: &Value| kept["at"].as_str().unwrap().to_string();
+        let own = ("gateway".to_string(), when(&mine));
+        assert_eq!(told, [own, (key.clone(), when(&at)), (key, String::new())], "never whose desk, never the layout");
     }
 
     fn pin_body(desk: &str, card: Value) -> Body<PinBody> {
@@ -695,7 +656,9 @@ mod tests {
         assert_eq!(layout["layout"]["added"], json!([]));
 
         // The project goes, its pinned cards with it.
-        app.chat.delete_project(&user_principal("u-barista", "Бариста", Role::Member, None), &own).unwrap();
+        let barista = user_principal("u-barista", "Бариста", Role::Member, None);
+        let typed = crate::talk::Origin::computer(crate::talk::Activator::Text);
+        app.chat.delete_project(&barista, &typed, &own).await.unwrap();
         assert_eq!(pinned::pinned(&app.db, &in_own).unwrap(), None);
         assert!(pinned::pinned(&app.db, &mine).unwrap().is_some(), "a personal desk's stays");
 

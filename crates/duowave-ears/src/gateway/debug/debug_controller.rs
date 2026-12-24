@@ -19,8 +19,9 @@ use crate::gateway::observability::session_recorder::SessionEventRecord;
 use crate::gateway::uniproxy::session_registry::{AnySession, SessionRegistry};
 use crate::gateway::uniproxy::station_session::{SayVoice, SessionSnapshot, StationSession};
 use crate::platform::http::{created, ok, ApiError, ApiResult, Body, Caller, Uses, Zone};
+use crate::skills::own::timers_skill::TimerView;
 use crate::skills::skill_stats::UnsupportedEntry;
-use crate::skills::skills_service::{RoutesSetting, RoutesUpdate};
+use crate::skills::skills_service::{NowPlaying, RoutesSetting, RoutesUpdate};
 use crate::skills::SkillsService;
 
 pub fn router<S: crate::gateway::RouteNeeds>() -> Router<S> {
@@ -223,7 +224,7 @@ struct Said {
 #[serde(rename_all = "camelCase")]
 struct TimersView {
     device: Option<String>,
-    timers: Vec<crate::skills::own::timers_skill::TimerView>,
+    timers: Vec<TimerView>,
 }
 
 /// The device a widget means when it names none (the helper's pass does not): the one heard from last, else the
@@ -238,9 +239,26 @@ fn widget_device(
     skills.device_for_panel(query.get("device").map(String::as_str), live, crate::utils::time::now_ms())
 }
 
-/// The station's timers for the panel's widget: ours with their names, and the station's own it reported. A widget
-/// that names no device sees the computer's beside them, which the gateway keeps and rings itself (stage 6 of
-/// docs/plans/agent-first-decisions.md; `source: computer`).
+/// The timers a widget shows that names no device: the station's, and the computer's beside them, which the gateway
+/// keeps and rings itself (stage 6 of docs/plans/agent-first-decisions.md; `source: computer`).
+pub fn widget_timers(sessions: &SessionRegistry, skills: &SkillsService) -> (Option<String>, Vec<TimerView>) {
+    let device = widget_device(sessions, skills, &HashMap::new());
+    let now = crate::utils::time::now_ms();
+    let mut timers = device.as_deref().map(|device| skills.timer_views(device, now)).unwrap_or_default();
+    let computer = crate::core::origin::COMPUTER;
+    if device.as_deref() != Some(computer) {
+        timers.extend(skills.timer_views(computer, now));
+    }
+    (device, timers)
+}
+
+/// What plays, for a widget that names no device.
+pub fn widget_playing(sessions: &SessionRegistry, skills: &SkillsService) -> NowPlaying {
+    let device = widget_device(sessions, skills, &HashMap::new());
+    skills.now_playing(device.as_deref().unwrap_or_default(), crate::utils::time::now_ms())
+}
+
+/// The station's timers for the panel's widget: ours with their names, and the station's own it reported.
 async fn timers(
     Uses(config): Uses<Arc<Config>>,
     Uses(sessions): Uses<Arc<SessionRegistry>>,
@@ -251,13 +269,13 @@ async fn timers(
 ) -> ApiResult<TimersView> {
     gate(&config, &caller, &uri)?;
     caller.permitted(STATION_VIEW)?;
+    if !query.contains_key("device") {
+        let (device, timers) = widget_timers(&sessions, &skills);
+        return Ok(ok(TimersView { device, timers }));
+    }
     let device = widget_device(&sessions, &skills, &query);
     let now = crate::utils::time::now_ms();
-    let mut timers = device.as_deref().map(|device| skills.timer_views(device, now)).unwrap_or_default();
-    let computer = crate::core::origin::COMPUTER;
-    if !query.contains_key("device") && device.as_deref() != Some(computer) {
-        timers.extend(skills.timer_views(computer, now));
-    }
+    let timers = device.as_deref().map(|device| skills.timer_views(device, now)).unwrap_or_default();
     Ok(ok(TimersView { device, timers }))
 }
 
@@ -266,7 +284,7 @@ async fn timers(
 struct PlayerView {
     device: Option<String>,
     #[serde(flatten)]
-    now: crate::skills::skills_service::NowPlaying,
+    now: NowPlaying,
 }
 
 /// What plays on the station, for the panel's widget.
@@ -289,11 +307,11 @@ async fn player(
 }
 
 #[derive(Serialize)]
-struct Pushed {
+pub struct Pushed {
     pushed: usize,
     /// What Yandex plays: the words its button was said to Alice as («пауза»).
     #[serde(skip_serializing_if = "Option::is_none")]
-    said: Option<&'static str>,
+    pub said: Option<&'static str>,
 }
 
 /// How long a button said to Yandex waits for the station to call back with it.
@@ -316,28 +334,39 @@ async fn player_command(
 ) -> ApiResult<Pushed> {
     gate(&config, &caller, &uri)?;
     caller.permitted(STATION_SAY)?;
-    if !matches!(action.as_str(), "pause" | "resume" | "next" | "previous" | "stop" | "like" | "dislike") {
+    Ok(ok(press(&skills, &sessions, &modes, query.get("device").map(String::as_str), &action).await?))
+}
+
+/// A button of the player pressed on a screen: the panel's, or a phone's own card (client/desk.rs of the apps).
+pub async fn press(
+    skills: &SkillsService,
+    sessions: &SessionRegistry,
+    modes: &ModeService,
+    device: Option<&str>,
+    action: &str,
+) -> Result<Pushed, ApiError> {
+    if !matches!(action, "pause" | "resume" | "next" | "previous" | "stop" | "like" | "dislike") {
         return Err(ApiError::bad_request(crate::tr!(placement::action_pause_resume)));
     }
-    let device = skills.device_or_latest(query.get("device").map(String::as_str)).unwrap_or_else(|| "*".into());
+    let device = skills.device_or_latest(device).unwrap_or_else(|| "*".into());
     let Some(session) = sessions.speaking_on(&device) else {
         return Err(ApiError::conflict(crate::tr!(placement::speaker_is_offline)));
     };
     let yandex = modes.yandex_allowed() && session.yandex_connected();
-    if let Some(words) = skills.yandex_words(&session.device_tag, &action, yandex) {
+    if let Some(words) = skills.yandex_words(&session.device_tag, action, yandex) {
         let done = tokio::time::timeout(SAID_WAIT, session.run_words(words.to_string())).await.unwrap_or(false);
         if !done {
             return Err(ApiError::conflict(crate::tr!(services::speaker_did_not_answer, words = words)));
         }
-        return Ok(ok(Pushed { pushed: 0, said: Some(words) }));
+        return Ok(Pushed { pushed: 0, said: Some(words) });
     }
-    let commands = skills.player_command(&session.device_tag, &action, yandex).await?;
+    let commands = skills.player_command(&session.device_tag, action, yandex).await?;
     let directives = crate::gateway::commands::directives_of(&commands);
     let pushed = directives.len();
     for directive in directives {
         session.push(directive);
     }
-    Ok(ok(Pushed { pushed, said: None }))
+    Ok(Pushed { pushed, said: None })
 }
 
 /// Speaks `text` on the station; `latest` picks the station's main connection.

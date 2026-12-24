@@ -7,12 +7,15 @@
 // попрошенный у колонки, тоже. Сказанное по ходу («вдогонку», docs/plans/audio-interface.md) — строками с галочкой,
 // когда агент его прочёл; не доделано или прервано — «Продолжить».
 
+import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { AgentStep, DraftView, api, problemOf } from '../api';
 import { IconCheck, IconPlus, IconSparkle } from '../icons';
 import { doingWords, elapsed, toolWords, useSecondTick } from '../shell/agent-plaque';
 import { usePanel } from '../shell/context';
+import { draftTheme } from '../shell/theme-apply';
+import type { Anchors } from '../shell/theme-colors';
 import { flyComet } from '../ui/comet';
 import { askToMake, failed } from '../voice/creation';
 import { useAgentPlace } from '../voice/drafts';
@@ -91,9 +94,9 @@ function Outline({ drawing, working }: { drawing: boolean; working: boolean }) {
     );
 }
 
-/** Внутри готовой плитки — пример: виджет черновика на примере данных; черновик колонки — после вопроса. */
-/** Пример черновика, как он встанет на стол: и в плитке стола, и в карточке чата (screens/chat.tsx). */
-export function Example({ draft, onLarge }: { draft: DraftView; onLarge?: (large: boolean) => void }) {
+/** Пример черновика, как он встанет на стол: и в плитке стола, и в карточке чата (screens/chat.tsx). `bare` — что стоит
+ *  за вещь без окошка и без карточки; без него — её фразы. */
+export function Example({ draft, onLarge, bare }: { draft: DraftView; onLarge?: (large: boolean) => void; bare?: ComponentChildren }) {
     const [code, setCode] = useState<string | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const voice = madeByVoice(draft.id) || draft.meta.by === 'voice';
@@ -111,6 +114,7 @@ export function Example({ draft, onLarge }: { draft: DraftView; onLarge?: (large
             .then(setCode)
             .catch((e) => setProblem(problemOf(e)));
     }, [draft.id, draft.version, draft.meta.updated, file]);
+    if (draft.meta.kind === 'theme') return <ThemeSample draft={draft} />;
     // Без окошка — карточка, если она есть (её рисует пульт), иначе фразы навыка.
     if (!hasPanel)
         return (
@@ -119,12 +123,38 @@ export function Example({ draft, onLarge }: { draft: DraftView; onLarge?: (large
                 nonce={draft.meta.updated}
                 trying={{ example: true }}
                 onWidget={onLarge && ((widget) => onLarge(widget.size === 'large'))}
-                fallback={<Phrases draft={draft} />}
+                fallback={bare ?? <Phrases draft={draft} />}
             />
         );
     if (problem) return <p class="w-cap m-0">{problem}</p>;
     if (!code) return <p class="w-cap m-0">{voice ? byMode(tr.drafts.askedSpeakerLoading, tr.drafts.askedVoiceLoading) : tr.drafts.loadingExample}</p>;
     return <DraftWidgetPreview id={draft.id} nonce={draft.meta.updated} code={code} trying={{ example: true }} bare />;
+}
+
+/** A theme by its own colours, light and dark: the ground, the letters and the accent. None in its file: a line of words. */
+function ThemeSample({ draft }: { draft: DraftView }) {
+    const [modes, setModes] = useState<Anchors[] | null>(null);
+    useEffect(() => {
+        let alive = true;
+        draftTheme(draft.id)
+            .then((theme) => alive && setModes([theme?.colors?.light, theme?.colors?.dark].filter((one) => one !== undefined)))
+            .catch(() => alive && setModes([]));
+        return () => {
+            alive = false;
+        };
+    }, [draft.id, draft.meta.updated]);
+    if (modes === null) return <p class="w-cap m-0">{tr.drafts.reading}</p>;
+    if (modes.length === 0) return <p class="w-cap m-0">{tr.drafts.themeExample}</p>;
+    return (
+        <div class="draft-theme" role="img" aria-label={tr.drafts.themeExample}>
+            {modes.map((one, at) => (
+                <span key={at} style={{ background: one.bg, color: one.text }}>
+                    Aa
+                    <i style={{ background: one.accent }} />
+                </span>
+            ))}
+        </div>
+    );
 }
 
 /** Навык и игра: фразы для колонки — что он слышит. */
@@ -140,7 +170,7 @@ function Phrases({ draft }: { draft: DraftView }) {
             .catch(() => setPhrases([]));
     }, [draft.id, draft.meta.updated]);
     if (phrases === null) return <p class="w-cap m-0">{tr.drafts.reading}</p>;
-    if (phrases.length === 0) return <p class="w-cap m-0">{draft.meta.kind === 'theme' ? tr.drafts.themeExample : tr.drafts.noPhrases}</p>;
+    if (phrases.length === 0) return <p class="w-cap m-0">{tr.drafts.noPhrases}</p>;
     return (
         <div class="draft-rows">
             {phrases.map((phrase) => (

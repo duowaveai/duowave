@@ -9,7 +9,7 @@ const tl: PartialTranslation<typeof ru> = {
     count: (n: number, total: number) => `${n} sa ${total}`,
     wake: { station: 'ang wake word ng Speaker', computer: 'Deevi' },
     readyTitle: 'Hindi pa lahat ay handa',
-    setupInstalling: (title: string, done: number, total: number) => `Ini-install pa ang ${title}: ${done} sa ${total} ang tapos.`,
+    setupGoing: (title: string, percent: number) => `Ini-install pa ang ${title}, ${percent}% na ang tapos.`,
     setupWakeMeanwhile: (wake: string) => `Samantala, sabihin mo ang “${wake}”.`,
     setupWordWaits: (word: string) => `Gagana ang wake word na “${word}” kapag pumili ka ng Thinking: naririnig lang ito sa mode na “Speaker + ang AI mo”.`,
     setupNoThinking: (name: string) => `Napili na ang character na “${name}”, pero Speaker muna ang sumasagpat. Magsasalita ito kapag pumili ka ng Thinking.`,

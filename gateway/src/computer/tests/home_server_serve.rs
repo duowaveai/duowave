@@ -513,6 +513,35 @@ async fn the_turbo_answers_the_plan_of_the_characters_voice_and_keeps_the_model_
     assert_eq!(plan["chosen"], "omnivoice", "{plan}");
 }
 
+/// The owner chose the character at the centre without its voice: this computer takes the character, its own voice
+/// stays, nothing is downloaded; told again with no such word, the character's voice speaks.
+#[tokio::test]
+async fn a_character_named_without_its_voice_leaves_the_voice_here_as_it_is() {
+    use crate::home::character::WITHOUT_VOICE;
+    let lab = crate::computer::tests::voice_lab_testing::lab().await;
+    let app = &lab.app;
+    crate::whole_tests::characters_contributes::write_arthur(
+        &app.config.plugins.packages_dir,
+        &crate::whole_tests::characters_contributes::arthur_manifest("1.2.0"),
+    );
+    app.characters.sync();
+    let own = client(app, true);
+    let named = json!({ "id": "arthur:arthur", "engine": WITHOUT_VOICE });
+    let (status, body) = over_link(app, "POST", "/home/v1/character", &own, true, named).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(app.personas.chosen().unwrap().preset_id.as_deref(), Some("arthur:arthur"));
+    let theirs = |app: &App| {
+        app.pc.models.chosen_voice().is_some_and(|voice| voice.model_id.starts_with("own:c-arthur-arthur-"))
+    };
+    assert!(!theirs(app), "its voice is not taken");
+    assert!(app.pc.models.pending().is_none() && app.pc.voice_lab.job().is_none(), "nothing comes");
+    assert!(app.settings.get(&crate::settings::definitions::TURBO_VOICE_ENGINES, None).is_none());
+
+    // Tight memory in the tests' lab would hold the voice back: only that it is asked for matters here.
+    let (_, body) = over_link(app, "POST", "/home/v1/character", &own, true, json!({ "id": "arthur:arthur" })).await;
+    assert!(theirs(app) || app.pc.models.pending().is_some() || body["code"] != Value::Null, "{body}");
+}
+
 /// A model that does not fit on this computer's disk is never downloaded: the plan does not choose it (none at all
 /// when nothing fits), the centre naming it is refused and nothing kept, and a character whose models do not fit
 /// gets its fallback voice with no install started.
@@ -715,6 +744,41 @@ async fn only_the_computers_own_home_installs_an_apps_code_here() {
     assert_ne!(status, StatusCode::FORBIDDEN, "{body}");
     let (status, _) = over_link(&app, "POST", "/home/v1/plugins/install", &own, true, json!({})).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+/// An app that keeps each person's own (`"personal": true`) at the home's Турбо: who asked is the word of the
+/// computer's own home. Another home with the right to the apps cannot name one of ours, and a person's own sign-in is
+/// that person, whatever the input says.
+#[tokio::test]
+async fn only_the_computers_own_home_says_who_asked_an_app_here() {
+    let dir = tempfile::tempdir().unwrap();
+    let package = dir.path().join("packages/whose/1.0.0");
+    std::fs::create_dir_all(&package).unwrap();
+    let manifest = json!({
+        "schema": 1, "kind": "plugin", "id": "whose", "version": "1.0.0", "title": "Чьё", "api": "^2",
+        "runs": ["pc"], "permissions": [], "personal": true,
+        "contributes": { "intents": [{ "phrases": ["чьё это"], "handler": "whose" }] }
+    });
+    std::fs::write(package.join("manifest.json"), manifest.to_string()).unwrap();
+    std::fs::write(package.join("backend.js"), "export function whose({ request }) { return request.person; }")
+        .unwrap();
+    let app = computer(&[("DATA_DIR", dir.path().to_str().unwrap()), ("PLUGINS_BUNDLED", "false")]);
+    app.plugins.enable("whose", None).await.unwrap();
+    let anna = json!({ "kind": "person", "id": "anna-id" });
+    let ask = json!({ "function": "whose", "input": { "request": { "person": anna.clone() } }, "kind": "tool" });
+    const CALL: &str = "/home/v1/plugins/whose/call";
+
+    let own = client(&app, true);
+    let (status, body) = over_link(&app, "POST", CALL, &own, true, ask.clone()).await;
+    assert_eq!((status, &body["result"]), (StatusCode::OK, &anna), "{body}");
+    let hub = key(&app, &["home.models"]);
+    let (status, body) = send(&app, "POST", CALL, Some(&hub), ask.clone()).await;
+    assert_eq!((status, &body["result"]), (StatusCode::OK, &anna), "the hub's own key: {body}");
+
+    let other = client(&app, false);
+    app.pc.clients.set_gives(&other, vec![Ability::Apps], None).unwrap();
+    let (status, body) = over_link(&app, "POST", CALL, &other, false, ask).await;
+    assert_eq!((status, &body["result"]), (StatusCode::OK, &json!({ "kind": "none" })), "another home: {body}");
 }
 
 /// The clean-path check of 19.11: the station asked the Mac for YouTube's code by id, YouTube came from a demo feed

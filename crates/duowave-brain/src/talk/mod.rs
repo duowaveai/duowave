@@ -41,6 +41,10 @@ pub mod focus;
 pub mod folder;
 /// The hub's card of a folder work and its branch among the things made (docs/plans/projects-board.md, §8).
 pub mod folder_card;
+/// The folders of before those names, named anew with what the base holds of them (docs/plans/task-threads-fixes.md, 71).
+pub mod folder_moves;
+/// The names of the folders made for projects and tasks (docs/plans/task-threads-fixes.md, 71).
+pub mod folder_names;
 /// A Турбо's works in folders behind the folder executor's port (docs/plans/self-host.md, stage 2, 2.2).
 pub mod folder_route;
 /// The gates of a work's plan and «Не сейчас» (docs/plans/projects-board.md, §4).
@@ -54,11 +58,15 @@ pub mod on_time;
 /// One's own words for the actions on works (docs/plans/work-systems.md, stage 7).
 pub mod own_words;
 pub mod passport;
+/// The path of a screen run: ScreenWave's card in the chat (docs/plans/screen-path.md).
+pub mod path;
 /// Pause and go on (docs/plans/projects-board.md, §6).
 pub mod pause;
 /// Who answers a work's question in a project of several people (docs/plans/projects-board.md, §10).
 pub mod people;
 pub mod pinned;
+/// Where a phrase is said and whose short memory it goes to (docs/plans/task-threads.md, section 4).
+pub mod place;
 pub mod places;
 /// The plan of a work: the agent's entries and their states (docs/plans/projects-board.md, §1).
 pub mod plans;
@@ -80,12 +88,23 @@ pub mod modes;
 pub mod news;
 pub mod now;
 pub mod offers;
+/// The works an older version began while the base had the tasks already (docs/plans/task-threads.md, section 13).
+mod older;
 /// Where a phrase came from is the base floor's (core/origin.rs): the request journal keeps it.
 pub use crate::core::origin;
 pub mod pack;
 pub mod reader;
 pub mod ready;
 pub mod recent;
+/// What tasks made and a person kept, with its versions (docs/plans/task-threads.md, section 5).
+/// Small pictures of the results only a browser can draw, taken by the DuoWave app (section 17).
+pub mod result_shots;
+#[cfg(test)]
+mod result_shots_tests;
+pub mod result_view;
+pub mod results;
+#[cfg(test)]
+mod results_tests;
 mod retold;
 pub mod routes;
 pub mod rules;
@@ -96,7 +115,14 @@ pub mod sheet;
 pub mod store;
 pub mod system;
 pub mod systems;
+pub mod task_files;
+pub mod task_memory;
+pub mod task_routes;
+#[cfg(test)]
+mod task_tests;
 pub mod task_work;
+/// A task as its row and its page show it, and what is done with a whole one (docs/plans/task-threads.md, 10 and 14).
+pub mod tasks;
 /// The talk layer behind the door to the audio side (docs/plans/audio-thinking-contract.md).
 pub mod thinking;
 /// The chat's store: threads and their lines (migration 0021).
@@ -121,7 +147,7 @@ use serde::Serialize;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-pub use layer::{Beside, BesideOf, TalkLayer, AGAIN, NOT_STARTED};
+pub use layer::{Beside, BesideOf, TalkLayer, WorkNotes, AGAIN, NOT_STARTED};
 
 /// Whether this gateway runs on the station itself — the voice input is chosen there differently (ear/input.rs): the
 /// gateway gives it per request from its placement (src/links/http.rs).
@@ -222,6 +248,9 @@ pub struct Turn {
     pub screen: bool,
     /// Start the talk over.
     pub fresh: bool,
+    /// Its own words named the project it is in («в проекте переезд …», talk/place.rs): the talk it was said at
+    /// remembers it too.
+    pub named: bool,
     /// Which tools the brain is offered: what can be done where the phrase was said (the door's `hands`). A phrase
     /// of the computer has no hands: the conversation's tools.
     pub tools: crate::skills::tools::ToolsKind,
@@ -246,6 +275,17 @@ pub enum TalkEvent {
     /// A piece of the answer only shown, not said: a screen's details (dialog/voice_part.rs), as the model wrote them.
     /// A panel before it ignores it, and the chat's line brings the whole answer.
     Details { written: String },
+    /// The phrases from here on are only said (core/private.rs; the door's `private`): whoever shows or keeps the
+    /// answer has `instead` in their place. `home`: only a voice of the home may say them. `shown`: the phrase was
+    /// typed, and the screen it was typed on shows them while it is open. A panel before it shows them as they come,
+    /// and `done` brings the line.
+    Private {
+        instead: String,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        home: bool,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        shown: bool,
+    },
     /// A tool works: its short name for people in the talk's language (thinking/words.rs `tool`, an app's or a
     /// connection's own title); none when it has none, and the screen says a plain «Смотрю…» (the hand check of
     /// 11.12, finding 20). Never the tool's id.
@@ -405,7 +445,7 @@ pub(crate) fn answer(parts: &Parts, principal: &Principal, turn: Turn, read: boo
     if !parts.dialog.enabled() {
         return Err(ApiError::conflict(NO_MODEL));
     }
-    let key = format!("panel:{}", principal.id);
+    let key = parts.talk.key_of(&turn, principal);
     if turn.fresh {
         parts.dialog.forget(&key);
     }
@@ -416,7 +456,8 @@ pub(crate) fn answer(parts: &Parts, principal: &Principal, turn: Turn, read: boo
     let said = attach::said_of(&turn.text, &turn.files);
     let pack = pack::of(parts.talk.lang(&turn.origin.device));
     // As a model that does not see pictures gets it; a seeing one gets the pictures with their own question (below).
-    let to_model = if with_files { attach::question(&turn.text, &turn.files, pack, &[]) } else { turn.text.clone() };
+    let words = turn.origin.told(&turn.text);
+    let to_model = if with_files { attach::question(&words, &turn.files, pack, &[]) } else { words.clone() };
     if with_files {
         parts.talk.attached(&turn.origin.device, &turn.files);
     }
@@ -452,8 +493,9 @@ pub(crate) fn answer(parts: &Parts, principal: &Principal, turn: Turn, read: boo
         speakers: parts.talk.home_devices(),
         titles: None,
     });
-    // In a project's chat: what its desk shows, by the apps' ids (docs/plans/widgets-apps.md, stage 2).
-    let desk = turn.origin.thread.as_deref().and_then(|thread| parts.talk.chat()?.desk_note(thread, None));
+    // What stands in front of the person: a project's desk by the apps' ids (docs/plans/widgets-apps.md, stage 2), the
+    // result their words point at.
+    let desk = parts.talk.in_front(&turn.origin, None);
     // The answer as the model writes it goes to the screen and the chat; its phrases, cleaned, to the voice.
     let written = crate::dialog::AsWritten::new();
     // On a screen the voice says the answer's first part, the rest is only shown (dialog/voice_part.rs).
@@ -516,7 +558,7 @@ pub(crate) fn answer(parts: &Parts, principal: &Principal, turn: Turn, read: boo
                 (to_model, context)
             } else {
                 let seen: Vec<String> = pictures.iter().map(|(id, _)| id.clone()).collect();
-                let seeing = attach::question(&turn.text, &turn.files, pack, &seen);
+                let seeing = attach::question(&words, &turn.files, pack, &seen);
                 let pictures = pictures.into_iter().map(|(_, picture)| picture).collect();
                 let given = crate::dialog::Pictures { pictures, blind: to_model };
                 (seeing, DialogContext { pictures: Some(given), ..context })
@@ -559,8 +601,9 @@ pub(crate) fn answer(parts: &Parts, principal: &Principal, turn: Turn, read: boo
                         return;
                     }
                     let message: String = parts.secrets.redact(&format!("{error:#}")).chars().take(300).collect();
-                    trip.finish_unclaimed(RequestStatus::Failed, Some(&message));
                     let spoken = crate::talk::pack::spoken_of(&error);
+                    let pack = pack::of(parts.talk.lang(&turn.origin.device));
+                    broke_off(&trip, pack, writing.text(), spoken.as_deref(), &message);
                     let _ = events.send(TalkEvent::Error { message, spoken });
                     return;
                 }
@@ -613,7 +656,7 @@ fn by_rules(parts: &Parts, principal: &Principal, turn: &Turn) -> Option<Talk> {
     let device = turn.origin.device.clone();
     let normalized = crate::skills::text::normalize(&turn.text);
     let answer = (turn.origin.activator == Activator::Answer).then(|| rules.answer_on(&normalized, &device)).flatten();
-    let heard = answer.or_else(|| rules.hear(&normalized, &device))?;
+    let heard = answer.or_else(|| rules.hear(&normalized, &turn.origin))?;
     Some(by_heard(parts, principal, turn, rules, heard))
 }
 
@@ -661,7 +704,7 @@ pub(crate) fn by_heard(
     let _ = events.send(TalkEvent::Start { request: trip.id(), by: "home" });
     let cancel = CancellationToken::new();
     let (parts, started, since, voice) = (parts.clone(), Instant::now(), crate::utils::time::now_ms(), turn.voice);
-    let (key, text) = (format!("panel:{}", principal.id), turn.text.clone());
+    let (key, text) = (parts.talk.key_of(turn, principal), turn.origin.told(&turn.text));
     // Words given to a work go as said, with their dots and case (the hand check of 27.11: «numbers.txt» reached
     // Claude Code as «numbers txt»); the rules read the normalized phrase.
     let heard = match heard {
@@ -715,6 +758,23 @@ pub(crate) fn journal(
     trip
 }
 
+/// An answer that broke off ends its request: the journal keeps what went wrong, and the chat says it after what was
+/// written so far, in words for people where the failure is of a known kind. The voice says «Подробности в чате.», and
+/// a phrase never stands there with silence under it.
+pub(crate) fn broke_off(
+    trip: &crate::core::requests::RequestHandle,
+    pack: &pack::Pack,
+    written: &str,
+    spoken: Option<&str>,
+    message: &str,
+) {
+    let known = crate::dialog::brain::known_problem(message);
+    let why = pack::failed_line(pack, spoken, known.as_deref().unwrap_or(message));
+    let line = if written.trim().is_empty() { why } else { format!("{}\n\n{why}", written.trim()) };
+    trip.answered(&line);
+    trip.finish_unclaimed(RequestStatus::Failed, Some(message));
+}
+
 /// The layer's phrase is said: the voice's step when the computer says it, the answer in the journal.
 pub(crate) fn spoken(parts: &Parts, trip: &crate::core::requests::RequestHandle, voice: bool, said: &str) {
     if voice {
@@ -751,6 +811,7 @@ mod ear_tests {
             voice: false,
             screen: true,
             fresh: false,
+            named: false,
             tools: crate::skills::tools::ToolsKind::Conversation,
             files: Vec::new(),
         }

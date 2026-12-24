@@ -149,12 +149,37 @@ impl PluginsConfig {
 /// are). The station dials whatever port its uniProxyUrl names, so nothing needs 80.
 pub const DEFAULT_PORT: u16 = 7780;
 
+/// Which machine runs the built-in agent, as AGENT_MACHINE names it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AgentMachineKind {
+    /// Unset or `vm`: the one this system has by default.
+    #[default]
+    System,
+    /// `container`: a sibling container on an internal network (deploy/server/agent.yaml).
+    Container,
+    /// `krun`: a machine of our own through libkrun, whichever the system's default is.
+    Krun,
+    /// `wslc`: a WSL container session, on Windows.
+    Wslc,
+}
+
+impl AgentMachineKind {
+    fn parse(text: &str) -> Option<AgentMachineKind> {
+        match text {
+            "" | "vm" => Some(AgentMachineKind::System),
+            "container" => Some(AgentMachineKind::Container),
+            "krun" => Some(AgentMachineKind::Krun),
+            "wslc" => Some(AgentMachineKind::Wslc),
+            _ => None,
+        }
+    }
+}
+
 /// Where the built-in agent's machine runs (crates/duowave-pc/src/own_agent; docs/plans/self-host.md, stage 1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentMachineConfig {
-    /// AGENT_MACHINE=container: a sibling container on an internal network (deploy/server/agent.yaml), on the same
-    /// contract as the Linux machine on a Mac. Unset or `vm`: this computer's own machine, which only the Mac app has.
-    pub container: bool,
+    /// AGENT_MACHINE. Every kind keeps the same contract (agent-box/README.md, «The machine's line»).
+    pub kind: AgentMachineKind,
     /// AGENT_ADDRESS: the agent container's host name on that network; `agent` by default.
     pub address: String,
     /// AGENT_LISTEN: the one address the gateway takes the agent's door and proxy on. Unset: every address, and only
@@ -164,7 +189,7 @@ pub struct AgentMachineConfig {
 
 impl Default for AgentMachineConfig {
     fn default() -> Self {
-        AgentMachineConfig { container: false, address: "agent".into(), listen: None }
+        AgentMachineConfig { kind: AgentMachineKind::System, address: "agent".into(), listen: None }
     }
 }
 
@@ -172,7 +197,7 @@ impl AgentMachineConfig {
     fn of(env: &Env) -> AgentMachineConfig {
         let address = env.get("AGENT_ADDRESS").map(str::trim).filter(|name| !name.is_empty());
         AgentMachineConfig {
-            container: env.get("AGENT_MACHINE").map(str::trim) == Some("container"),
+            kind: env.get("AGENT_MACHINE").and_then(|kind| AgentMachineKind::parse(kind.trim())).unwrap_or_default(),
             address: address.unwrap_or("agent").to_string(),
             listen: env.get("AGENT_LISTEN").and_then(|address| address.trim().parse().ok()),
         }
@@ -181,8 +206,8 @@ impl AgentMachineConfig {
     /// What is wrong in its variables: a typo must not leave the agent off without a word.
     fn problems(env: &Env) -> Vec<String> {
         let mut problems = Vec::new();
-        if !matches!(env.get("AGENT_MACHINE").map(str::trim), None | Some("" | "vm" | "container")) {
-            problems.push("AGENT_MACHINE must be vm or container".into());
+        if env.get("AGENT_MACHINE").is_some_and(|kind| AgentMachineKind::parse(kind.trim()).is_none()) {
+            problems.push("AGENT_MACHINE must be vm, container, krun or wslc".into());
         }
         let listen = env.get("AGENT_LISTEN").map(str::trim).filter(|address| !address.is_empty());
         if listen.is_some_and(|address| address.parse::<std::net::IpAddr>().is_err()) {
@@ -203,11 +228,18 @@ mod agent_machine_tests {
         assert_eq!(of(&[]).unwrap(), AgentMachineConfig::default());
         assert_eq!(of(&[("AGENT_MACHINE", "vm")]).unwrap(), AgentMachineConfig::default());
         let container = of(&[("AGENT_MACHINE", "container")]).unwrap();
-        assert_eq!(container, AgentMachineConfig { container: true, address: "agent".into(), listen: None });
+        assert_eq!(container, AgentMachineConfig { kind: AgentMachineKind::Container, ..Default::default() });
+        for (word, kind) in [("krun", AgentMachineKind::Krun), (" wslc ", AgentMachineKind::Wslc)] {
+            assert_eq!(of(&[("AGENT_MACHINE", word)]).unwrap().kind, kind);
+        }
         let named = of(&[("AGENT_MACHINE", "container"), ("AGENT_ADDRESS", " box "), ("AGENT_LISTEN", "172.30.0.2")]);
         assert_eq!(
             named.unwrap(),
-            AgentMachineConfig { container: true, address: "box".into(), listen: Some("172.30.0.2".parse().unwrap()) }
+            AgentMachineConfig {
+                kind: AgentMachineKind::Container,
+                address: "box".into(),
+                listen: Some("172.30.0.2".parse().unwrap())
+            }
         );
         let wrong = of(&[("AGENT_MACHINE", "contianer"), ("AGENT_LISTEN", "gateway")]).unwrap_err();
         assert!(wrong.problems.iter().any(|problem| problem.contains("AGENT_MACHINE")), "{:?}", wrong.problems);

@@ -28,6 +28,7 @@ use crate::core::identity::permissions::MCP_USE;
 use crate::core::identity::Principal;
 use crate::dialog::connectors::ContributedOffer;
 use crate::dialog::llm::{LlmTool, ToolCall};
+use crate::dialog::{TalkKey, TalkOf};
 use crate::platform::http::{ApiError, Body, Caller, Uses};
 use crate::secrets::SecretsService;
 
@@ -43,12 +44,12 @@ pub trait AskDialog: Send + Sync {
     /// The fast profile's model and its provider's title, for the chat's first event.
     fn fast_model(&self) -> AskModel;
     /// Forgets a conversation's history.
-    fn forget(&self, key: &str);
+    fn forget(&self, key: &TalkKey);
     /// The answer in phrases as the fast profile writes them, with the toolbox's tools when there are any;
     /// `cancel` stops it (the panel closed the chat).
     fn answer(
         &self,
-        key: &str,
+        key: &TalkKey,
         question: &str,
         toolbox: Option<AskToolbox>,
         cancel: CancellationToken,
@@ -211,7 +212,7 @@ pub async fn ask(
         .dialog()
         .filter(|dialog| dialog.enabled())
         .ok_or_else(|| ApiError::conflict(crate::tr!(plugins::no_model_chosen)))?;
-    let key = format!("panel:{}", principal.id);
+    let key = TalkKey::new(TalkOf::Person(principal.id.clone()));
     if body.fresh.as_ref().and_then(Json::as_bool) == Some(true) {
         dialog.forget(&key);
     }

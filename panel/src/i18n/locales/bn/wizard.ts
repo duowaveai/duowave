@@ -1,4 +1,5 @@
 // Bengali: a draft by scripts/i18n/draft-panel.mjs from en/wizard.ts (a person who checked it writes «// checked» here).
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/wizard';
 
@@ -8,7 +9,6 @@ const bn: PartialTranslation<typeof ru> = {
     lead: 'যা যা দরকার সব আমি ইনস্টল করব এবং কখন ডাকতে পারবেন বলে দেব।',
     what: 'কী কী ইনস্টল হবে',
     rights: 'একসঙ্গে অনুমতি দিন',
-    rightsNote: '“সব ইনস্টল করুন” মানে এগুলোতেও আপনার “হ্যাঁ” — পরে আর জিজ্ঞেস করা হবে না।',
     cancel: 'এখন নয়',
     start: 'সব ইনস্টল করুন',
     close: 'বন্ধ করুন',
@@ -18,38 +18,17 @@ const bn: PartialTranslation<typeof ru> = {
     later: 'অ্যাপের কার্ড থেকে চালিয়ে যান — উইজার্ড দেখাবে কোথায় থেমেছিল।',
     resume: 'ইনস্টল চালিয়ে যান',
 
-    itemVoice: 'ক্যারেক্টারের ভয়েস — কম্পিউটারে',
-    itemVoiceSize: (mb: number) => `প্রায় ${mb} মেগাবাইট ডাউনলোড হবে`,
     sizeMb: (mb: number) => `${mb} মেগাবাইট`,
 
-    stepPackage: (name: string) => `${name} ইনস্টল হচ্ছে`,
     stepCharacter: (name: string) => `${name} বাড়িতে উত্তর দেবে`,
     stepVoice: 'কম্পিউটারের ভয়েস',
     stepApp: (name: string) => `${name} চালু হচ্ছে`,
 
-    donePackage: 'ইনস্টল হয়েছে',
-    donePackageRightsLater: 'ইনস্টল হয়েছে। অ্যাপ প্রথম চালু হলে নিজের অনুমতি চাইবে — বাড়িতে উত্তর দিতে পারবেন',
-    doneCharacter: 'এখন উত্তর দেয়',
-    doneVoice: (voice: string | null) => (voice ? `প্রস্তুত: ${voice}` : 'প্রস্তুত'),
-    doneApp: 'চলছে',
-    runningVoice: 'কম্পিউটারে ইনস্টল হচ্ছে — কয়েক মিনিট লাগতে পারে',
-    runningApp: 'চালু হচ্ছে',
-    laterVoice: 'কম্পিউটারে এখনো ইনস্টল হচ্ছে। ততক্ষণে স্পিকারের ভয়েস উত্তর দেয়, নিজের ভয়েস নিজেই চালু হবে',
-    waitingVoiceAway: 'কম্পিউটার অফলাইনে আছে — ফিরলেই ভয়েস ইনস্টল হবে',
-    skipVoiceNoComputer: 'বাড়িতে ভয়েসওয়ালা কম্পিউটার নেই — বিকল্প ভয়েস কথা বলবে',
-    failedApp: 'চালু হয়নি',
-    failedTimeout: 'অনেক অপেক্ষা করেছি — আবার চেষ্টা করুন',
 
     sayWord: (word: string) => `বলুন: “${word}, কেমন আছো?”`,
     sayPhrase: (word: string, phrase: string) => `বলুন: “${word}, ${phrase}”`,
     vpnPhrase: 'VPN চালু করো',
-    useAirplay: (station: string) => `iPhone বা Mac-এ AirPlay-তে “${station}” বেছে নিন — স্পিকার বাজানো শুরু করবে।`,
-    useAirplayAny: 'iPhone বা Mac-এ AirPlay-তে স্পিকার বেছে নিন — বাজানো শুরু হবে।',
-    sayAlice: (name: string) => `বলুন: “কেমন আছো?” — ${name} উত্তর দেবে`,
     readyApp: (name: string) => `হয়ে গেছে: ${name} চলছে`,
-    readyLater: 'প্রায় হয়ে গেছে: কম্পিউটার ফিরলেই ভয়েস এসে যাবে।',
-    busyTitle: (name: string) => `${name} ইনস্টল হচ্ছে`,
-    pill: (name: string, done: number, total: number) => `${name} ইনস্টল হচ্ছে · ${total}-এর মধ্যে ${done}`,
     settling: (name: string) => `${name} এখনো সেট হচ্ছে`,
     settlingModel: (name: string, percent: number) => `${name} সেট হচ্ছে · মডেল ${percent} %`,
     settlingVoice: (name: string, percent: number) => `${name} সেট হচ্ছে · ভয়েস ${percent} %`,
@@ -76,8 +55,10 @@ const bn: PartialTranslation<typeof ru> = {
     blockedAny: 'ফিড সাড়া দিচ্ছে না',
     blockedDrop: 'ইনস্টল করবেন না',
     blockedKeep: 'অপেক্ষা করুন',
+    pillGoing: (name: string, percent: number) => `${name} ইনস্টল হচ্ছে, ${percent}%`,
+    pillMany: (count: number, percent: number) => `${count}${plural(count, { one: 'টি অ্যাপ', other: 'টি অ্যাপ' })} ইনস্টল হচ্ছে, ${percent}%`,
+    pillStopped: (how: string, name: string) => `${how}: ${name}`,
     pillDone: (name: string) => `হয়ে গেছে: ${name}`,
-    itemVoiceOn: (name: string, computer: string) => `${name}-এর ভয়েস — “${computer}” কম্পিউটারে`,
     engineSection: 'ভয়েস মডেল',
     engineOnReady: (engine: string) => `${engine}-এর ভয়েস — আগেই ইনস্টল আছে`,
     engineOther: 'অন্যটা বেছে নিন',
@@ -89,25 +70,13 @@ const bn: PartialTranslation<typeof ru> = {
     diskSome: (names: string[], free: string, fit: string, size: string | null) =>
         `কম্পিউটারে ${free} গিগাবাইট খালি: ${names.join(' এবং ')} ধরবে না। ${fit} ${size ? `ধরবে — ${size} গিগাবাইট` : 'আগেই ইনস্টল আছে'}।`,
     diskNone: (free: string, smallest: string, need: string, more: string) =>
-        `কম্পিউটারে ${free} গিগাবাইট খালি — কোনো মডেলই ধরবে না। সবচেয়ে ছোট, ${smallest}, দরকার ${need} গিগাবাইট: আরও ${more} গিগাবাইট খালি করুন। ততক্ষণে বিকল্প ভয়েস কথা বলবে।`,
-    voiceNoRoom: (fallback: string | null) => (fallback ? `কম্পিউটারে জায়গা কম — বিকল্প ভয়েস “${fallback}” কথা বলছে` : 'কম্পিউটারে জায়গা কম, তাই স্পিকারের ভয়েস কথা বলছে'),
+        `কম্পিউটারে ${free} গিগাবাইট খালি আছে। সবচেয়ে ছোট মডেল, ${smallest}-এর দরকার ${need} গিগাবাইট। আরও ${more} গিগাবাইট খালি করুন।`,
     ramShort: (need: string, free: string) => `RAM টানাটানি: ভয়েসের দরকার প্রায় ${need} গিগাবাইট, খালি ${free} গিগাবাইট — আটকে যেতে পারে।`,
     turboAway: (computer: string) => `“${computer}” কম্পিউটার অফলাইনে আছে — জাগলেই ভয়েস ইনস্টল হবে। আপনার পছন্দ রাখা থাকবে।`,
     stepModel: (engine: string, computer: string) => `“${computer}”-এ ${engine} মডেল`,
-    modelProgress: (percent: number, done: string, total: string) => `${percent} % · ${total}-এর মধ্যে ${done} গিগাবাইট`,
-    modelPercent: (percent: number) => `${percent} %`,
     stepVoiceOn: (name: string, computer: string) => `“${computer}”-এ ${name}-এর ভয়েস`,
-    meanwhile: (fallback: string | null) => (fallback ? `ততক্ষণে বিকল্প ভয়েস “${fallback}” উত্তর দেয় — নিজের ভয়েস নিজেই চালু হবে` : 'ততক্ষণে স্পিকারের ভয়েস উত্তর দেয়, নিজের ভয়েস নিজেই চালু হবে'),
-    voiceOnDone: 'চালু',
-    voiceSwitchFailed: (problem: string) => `স্পিকার কম্পিউটারের ভয়েসে যায়নি: ${problem}`,
-    voiceNotOffered: 'কম্পিউটার স্পিকারকে ভয়েস দিচ্ছে না — “এই কম্পিউটার” → “দেয়”-এ “ভয়েস” চালু করুন, নিজেই হয়ে যাবে',
-    voiceSwitching: 'স্পিকারকে কম্পিউটারের ভয়েসে নেওয়া হচ্ছে',
-    voiceNotSwitched: 'স্পিকার এখনো কম্পিউটারের ভয়েসে কথা বলছে না — “সেটিংস” → “ভয়েস” → “কার ভয়েস উত্তর দেয়”',
-    pillDetail: (name: string, detail: string) => `${name} ইনস্টল হচ্ছে · ${detail}`,
-    pillModel: (percent: number) => `মডেল ${percent} %`,
     doneTitle: 'হয়ে গেছে',
     alice: 'স্পিকার',
-    callAsBefore: (words: string[]) => `ক্যারেক্টারের নিজের ওয়েক ওয়ার্ড নেই — আগের মতোই ডাকুন: ${words.map((word) => `“${word}”`).join(' বা ')}।`,
 };
 
 export default bn;

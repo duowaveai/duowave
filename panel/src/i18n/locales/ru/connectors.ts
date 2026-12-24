@@ -26,6 +26,8 @@ export default {
     tgToken: 'Ключ бота',
     tgTokenHintBefore: 'Его выдаёт',
     tgTokenHintAfter: 'в Telegram по команде /newbot.',
+    ownAccount: 'Со своим аккаунтом',
+    tgTwoWays: 'Бот пишет от своего имени и присылает уведомления, приложение открывает ваши собственные чаты. Можно держать оба.',
     tgTargetLabel: 'Чат',
     tgTargetPlaceholder: 'Номер чата',
     // LiveKit

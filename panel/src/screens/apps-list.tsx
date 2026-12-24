@@ -2,7 +2,7 @@
 // and «Наборы». Earlier «Приложения» → «Список» (docs/plans/one-interface.md, stage 5; board `PcList`): everything installed, without the
 // characters and the themes (they are chosen in «Персонаж» and «Оформление»). A search and the filters «Все · На столе ·
 // Сделано вами»; the update on top; each app with «на столе», «На стол» (its widget goes onto the desk) or «Открыть»
-// (its own window), and the chevron to its window with the tabs «Обзор · Доступ · Настройки · Версии». Below: what the
+// (its own window), and the chevron to its page (apppage/, docs/plans/app-windows.md). Below: what the
 // apps do by themselves (schedules, delayed commands), «Пока не умеем» with «Научить», the tabs apps put into
 // «Приложения», and what the home's other devices run. The table «Что умеет колонка» stands on the speaker's page.
 
@@ -10,24 +10,26 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { api, can, problemOf, sessionStore } from '../api';
 import type { CatalogEntry, HomeApp, HomeAppPlace, PackageKind, PackageView, PackagesView } from '../api';
+import { AppPage } from '../apppage/page';
 import { useHomeDevices } from '../home-devices';
 import { locale, tr } from '../i18n';
 import { KAgent, KCharacter, KChevron, KPalette, KPlus, type KIcon } from '../kit/icons';
 import { Button, ChipButton, Empty, IconButton, Note, Row, RowGroup, SearchField, Section, SkeletonRows, State, Tile, type Tone } from '../kit/parts';
+import { failNote, startUpdate, useCardRun, useGoing } from '../magicplace/runs';
 import { panelSafeMode } from '../plugins/loader';
 import { usePoll } from '../poll';
 import { useLinkedItem, usePanel } from '../shell/context';
 import { openCube } from '../shell/cube';
+import { appPageOf } from '../shell/sections';
 import { DeskWidget, onDesk, useDeskLayout, useWidgets } from '../shell/widgets';
 import { appIconOf } from '../ui/app-icon';
 import { BuiltinGlyph, hasBuiltinLogo } from '../ui/builtin-logos';
 import { useMediaUrl } from '../ui/media';
-import { Sheet } from '../ui/sheet';
 import { onComputer } from '../voice-input';
-import { CatalogEntrySheet, canManage, isInstalled, placeOf, useCatalog, useEngines, usePackageActions } from './catalog';
+import { NoteLine, canManage, placeOf, useCatalog } from './catalog';
 import { ConnectionsList } from './set/connections';
 import { SetsSection } from './set/agent-sets';
-import { InstalledPackageSheet, appSectionOf, scheduleWords, useClockSchedule, useLaterCommands } from './plugins';
+import { scheduleWords, useClockSchedule, useLaterCommands } from './plugins';
 import { isTimed } from './schedule';
 import '../kit/areas/apps.css';
 
@@ -88,7 +90,6 @@ export function AppsList({ extra }: { extra: Array<{ key: string; title: string 
     const panel = usePanel();
     const t = tr.apps;
     const catalog = useCatalog();
-    const engines = useEngines();
     const linked = useLinkedItem('skills', 'installed');
     const role = panel.role.role;
     const widgets = useWidgets(role, panel.health);
@@ -99,7 +100,6 @@ export function AppsList({ extra }: { extra: Array<{ key: string; title: string 
     const [error, setError] = useState<string | null>(null);
     const [query, setQuery] = useState('');
     const [filter, setFilter] = useState<Filter>('all');
-    const [updatingAll, setUpdatingAll] = useState(false);
     const admin = isAdmin();
     const viewing = can('connectors.view');
 
@@ -118,7 +118,6 @@ export function AppsList({ extra }: { extra: Array<{ key: string; title: string 
         void catalog.reload();
         if (viewing) void read();
     };
-    const actions = usePackageActions(changed);
 
     const entries = catalog.view?.packages ?? [];
     const byId = new Map(entries.map((entry) => [entry.id, entry]));
@@ -140,36 +139,29 @@ export function AppsList({ extra }: { extra: Array<{ key: string; title: string 
     const timed = all.filter(isTimed);
     const unsupported = !onComputer() && can('journal.view') ? panel.debug.unsupported : [];
     const opened = linked.item ? installed?.packages.find((entry) => entry.id === linked.item) : undefined;
-    // Ссылка вела на ещё не поставленный пакет: его окно каталога.
+    // A link to a package that is not here yet: its page of the catalog.
     const linkedEntry = linked.item && installed && !opened ? byId.get(linked.item) : undefined;
     const browsing = !asked && filter === 'all';
+    const going = useGoing();
+    // On its way and not among the hub's packages yet: «Мои» shows it from the press on.
+    const coming = browsing ? going.map((run) => run.entry).filter((entry) => isApp(entry.kind) && entry.kind !== 'set' && !all.some((one) => one.id === entry.id)) : [];
 
-    const updateAll = async () => {
-        setUpdatingAll(true);
-        try {
-            for (const entry of manageable) await actions.update(entry.id, entry.title);
-        } finally {
-            setUpdatingAll(false);
-        }
+    const update = (entry: PackageView) => {
+        const fresh = byId.get(entry.id);
+        if (fresh) startUpdate({ entry: fresh, on: entry.enabled, onChanged: changed });
     };
 
     /** «на столе», «На стол», «Открыть» or what is wrong: the right end of an app's row. */
     const endOf = (entry: PackageView) => {
+        if (going.some((run) => run.entry.id === entry.id)) return { value: <State tone="run">{tr.appPage.mineGoing}</State> };
         const wrong = trouble(entry, station);
         if (wrong) return { value: <State tone={wrong.tone}>{wrong.text}</State> };
         if (onDeskOf(entry.id)) return { value: <State tone="ok">{t.onDesk}</State> };
         const widget = widgetsOf(entry.id)[0];
         if (widget) return { button: <Button aria-label={t.toDeskLabel(entry.title)} onClick={() => deskDo.add(widget.key)}>{t.toDesk}</Button> };
-        const section = appSectionOf(entry.id);
-        if (section) return { button: <Button onClick={() => panel.go(section)}>{tr.magicplace.open}</Button> };
+        const page = appPageOf(entry.id);
+        if (page) return { button: <Button onClick={() => panel.go(page.id)}>{tr.magicplace.open}</Button> };
         return {};
-    };
-
-    const noteOf = (id: string): preact.ComponentChildren => {
-        const note = actions.notes[id];
-        if (!note) return null;
-        if (note.error) return <span class="k-apps-bad">{note.error}</span>;
-        return note.warning ?? note.notice ?? null;
     };
 
     return (
@@ -209,31 +201,16 @@ export function AppsList({ extra }: { extra: Array<{ key: string; title: string 
                     title={t.updatesTitle(updates.length)}
                     aside={
                         manageable.length > 1 ? (
-                            <Button size="sm" kind="accent" busy={updatingAll} disabled={updatingAll || Object.keys(actions.busy).length > 0} onClick={() => void updateAll()}>
+                            <Button size="sm" kind="accent" onClick={() => manageable.forEach(update)}>
                                 {tr.magicplace.updateAll}
                             </Button>
                         ) : undefined
                     }
                     group
                 >
-                    {updates.map((entry) => {
-                        const fresh = byId.get(entry.id);
-                        return (
-                            <Row
-                                key={entry.id}
-                                icon={<AppTile id={entry.id} title={entry.title} image={fresh?.preview?.image} kind={entry.kind} />}
-                                title={entry.title}
-                                sub={noteOf(entry.id) ?? t.updateLine(entry.version ?? null, fresh?.version ?? '')}
-                                end={
-                                    canManage(entry.kind) && (
-                                        <Button kind="accent" busy={actions.busy[entry.id] === 'update'} disabled={!!actions.busy[entry.id]} onClick={() => void actions.update(entry.id, entry.title)}>
-                                            {tr.magicplace.update}
-                                        </Button>
-                                    )
-                                }
-                            />
-                        );
-                    })}
+                    {updates.map((entry) => (
+                        <UpdateRow key={entry.id} entry={entry} fresh={byId.get(entry.id)} onUpdate={() => update(entry)} onOpen={() => linked.open(entry.id)} />
+                    ))}
                     {waiting.map((entry) => (
                         <Row key={`wait:${entry.id}`} icon={<AppTile id={entry.id} title={entry.title} image={entry.preview?.image} kind={entry.kind} />} title={entry.title} sub={t.waitsGateway(entry.waits ?? '')} />
                     ))}
@@ -243,12 +220,22 @@ export function AppsList({ extra }: { extra: Array<{ key: string; title: string 
             {viewing && (
                 <Section title={tr.hub.mineApps}>
                     {!installed && !error && <SkeletonRows rows={4} icon label={tr.ui.loading} />}
-                    {installed && all.length === 0 && (
+                    {installed && all.length + coming.length === 0 && (
                         <Empty title={t.nothingInstalled} text={t.nothingInstalledText} action={<Button kind="dark" onClick={() => openCube('catalog')}>{t.openCatalog}</Button>} />
                     )}
                     {installed && all.length > 0 && listed.length === 0 && <p class="k-sub k-apps-pad">{t.nothingFound}</p>}
-                    {listed.length > 0 && (
+                    {listed.length + coming.length > 0 && (
                         <RowGroup>
+                            {coming.map((entry) => (
+                                <Row
+                                    key={entry.id}
+                                    icon={<AppTile id={entry.id} title={entry.title} image={entry.preview?.image} kind={entry.kind} />}
+                                    title={entry.title}
+                                    sub={<span class="k-apps-desc">{entry.description}</span>}
+                                    value={<State tone="run">{tr.appPage.mineGoing}</State>}
+                                    end={<IconButton kind="plain" size={16} icon={KChevron} label={t.openWindow(entry.title)} class="k-apps-chev" onClick={() => linked.open(entry.id)} />}
+                                />
+                            ))}
                             {listed.map((entry) => {
                                 const end = endOf(entry);
                                 return (
@@ -256,7 +243,7 @@ export function AppsList({ extra }: { extra: Array<{ key: string; title: string 
                                         key={entry.id}
                                         icon={<AppTile id={entry.id} title={entry.title} image={byId.get(entry.id)?.preview?.image} kind={entry.kind} />}
                                         title={entry.title}
-                                        sub={noteOf(entry.id) ?? (entry.description ? <span class="k-apps-desc">{entry.description}</span> : placeOf(entry.kind, entry.runtime, entry.runs, entry.place))}
+                                        sub={entry.description ? <span class="k-apps-desc">{entry.description}</span> : placeOf(entry.kind, entry.runtime, entry.runs, entry.place)}
                                         value={end.value}
                                         end={
                                             <>
@@ -319,34 +306,36 @@ export function AppsList({ extra }: { extra: Array<{ key: string; title: string 
 
             {browsing && can('station.view') && <OtherDevices />}
 
-            {opened && (
-                <InstalledPackageSheet
-                    entry={opened}
+            {(opened || linkedEntry) && linked.item && (
+                <AppPage
+                    key={linked.item}
+                    id={linked.item}
+                    given={{ view: opened, entry: byId.get(linked.item), all: catalog.view?.packages, onChanged: changed }}
                     onClose={linked.close}
-                    onChanged={changed}
-                    update={
-                        byId.get(opened.id)?.state === 'update' && canManage(byId.get(opened.id)?.kind)
-                            ? { busy: actions.busy[opened.id] === 'update', run: () => void actions.update(opened.id, byId.get(opened.id)?.title ?? opened.id) }
-                            : undefined
-                    }
-                    onRemove={(entry) =>
-                        void actions.remove(entry.id, entry.title, entry.kind).then((removed) => {
-                            if (removed) linked.close();
-                        })
-                    }
-                />
-            )}
-            {linkedEntry && (
-                <CatalogEntrySheet
-                    entry={linkedEntry}
-                    actions={actions}
-                    engines={engines}
-                    all={catalog.view?.packages}
-                    onClose={linked.close}
-                    open={linkedEntry.kind === 'character' && isInstalled(linkedEntry) ? { label: tr.catalog.openCharacter, go: () => panel.go('character', 'characters', linkedEntry.id) } : null}
+                    onRemoved={linked.close}
                 />
             )}
         </>
+    );
+}
+
+/** An app with a newer version: from which to which, how far the update is, why it did not go through. */
+function UpdateRow({ entry, fresh, onUpdate, onOpen }: { entry: PackageView; fresh?: CatalogEntry; onUpdate: () => void; onOpen: () => void }) {
+    const run = useCardRun(entry.id);
+    const going = run?.state === 'run';
+    return (
+        <Row
+            icon={<AppTile id={entry.id} title={entry.title} image={fresh?.preview?.image} kind={entry.kind} />}
+            title={entry.title}
+            sub={run?.state === 'failed' ? <NoteLine note={{ error: failNote(run) ?? tr.appPage.notUpdated }} /> : tr.apps.updateLine(entry.version ?? null, fresh?.version ?? '')}
+            end={
+                canManage(entry.kind) && (
+                    <Button kind={going ? 'outline' : 'accent'} onClick={going || run?.state === 'failed' ? onOpen : onUpdate}>
+                        {going ? tr.appPage.cardGoing(run.percent) : tr.magicplace.update}
+                    </Button>
+                )
+            }
+        />
     );
 }
 

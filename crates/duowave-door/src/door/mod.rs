@@ -186,6 +186,19 @@ pub struct Context {
     /// phrase named it. None — the general chat of whoever said it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread: Option<String>,
+    /// The task it was said in (docs/plans/task-threads.md, section 4): typed in the open task, or heard while the
+    /// task was open on this computer. None — said in the chat itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    /// The result it points at (docs/plans/task-threads.md, section 9): `{result, version, place?}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<serde_json::Value>,
+    /// The regular task whose page it was said on (section 10 there), by its timer: the words are about it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timed: Option<String>,
+    /// Its own words named the project (`thread`) it goes to: the talk it was said at remembers it too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub named: bool,
     /// Said inside the home: the panel at home or this computer (docs/plans/self-host.md, stage 1). A station's room
     /// is home by its kind.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -295,6 +308,19 @@ pub enum What {
         /// piece with no text behind it (a peer from before it sends none): a screen joins `text` with a space.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         written: Option<String>,
+    },
+    /// The words of the turn's next `say`s are only said, kept nowhere (an app read aloud what somebody wrote to a
+    /// person of the home): whoever writes the turn down — a journal, a log, a screen's history — writes `instead`.
+    /// `home`: only a voice of the home may say them, a cloud's would get the text. It comes before them, and `end`'s
+    /// `said` has the line already. A peer from before it passes it by and keeps the words as any others.
+    /// `shown`: the phrase was typed and nobody hears the answer, so the screen it was typed on shows the words, and
+    /// only while it is open; everything written down still has `instead`.
+    Private {
+        instead: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        home: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        shown: bool,
     },
     /// The next `say` will be late.
     Wait {
@@ -715,6 +741,16 @@ mod tests {
         let went = serde_json::to_value(Event::new("t-1", None, What::Went { to: "added".into() })).unwrap();
         assert_eq!(went, json!({"v": 1, "turn": "t-1", "type": "went", "to": "added"}));
         assert_eq!(serde_json::from_value::<Event>(went).unwrap().what, What::Went { to: "added".into() });
+        // Private words: the event before them, the voice named only when the clouds may not say them.
+        let private = |home| {
+            let what = What::Private { instead: "Личное.".into(), home, shown: home };
+            serde_json::to_value(Event::new("t-1", None, what)).unwrap()
+        };
+        assert_eq!(private(false), json!({"v": 1, "turn": "t-1", "type": "private", "instead": "Личное."}));
+        assert_eq!(
+            serde_json::from_value::<Event>(private(true)).unwrap().what,
+            What::Private { instead: "Личное.".into(), home: true, shown: true }
+        );
     }
 
     #[test]

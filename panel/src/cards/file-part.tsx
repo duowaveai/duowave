@@ -1,20 +1,21 @@
 // The cards' part `file` (bus/cards.rs; docs/plans/own-agent/result-cards.md, «New card parts»): a file of the home's
 // folders, drawn as the chat draws a file (kit/file-thumb.tsx), so a file looks the same both ways. A picture shows
 // small; any other file shows its sheet, its name, its size and its kind in a word. «Открыть»: the computer opens it
-// with its own program; where it cannot (a phone, the panel far from the computer) a picture opens in the panel's
-// viewer. «Сохранить в «Документы»»: a copy in the home folder's `Documents`. The gateway checks both
+// with its own program; on another device (a phone, the panel far from the computer) a picture opens in the panel's
+// viewer and any other file goes to that device. «Сохранить в «Документы»»: a copy in the home folder's `Documents`. The gateway checks both
 // (client/files.rs): which files open, who may have them. A work's file sheet (screens/ask-sheet.tsx) is the same file
 // view: it opens a file as this part does and says the same «Открыто» and «Сохранено в «Документы» как «…»» (the hand
 // check of 11.12, finding 23).
 
 import { useEffect, useState } from 'preact/hooks';
 
-import { ApiError, type FileKindView, liveHeaders, problemOf } from '../api';
+import { ApiError, type FileKindView, fetchHomeFile, liveHeaders, problemOf } from '../api';
 import { tr } from '../i18n';
 import { FileThumb } from '../kit/file-thumb';
 import { Button, CardActions } from '../kit/parts';
 import { useMediaSrc } from '../media/links';
 import { openMedia } from '../media/viewer';
+import { giveFile } from '../ui/give-file';
 import { gw } from '../via';
 
 /** A card's file as the part gives it. */
@@ -28,7 +29,10 @@ export interface CardFile {
 interface FileFacts {
     name: string;
     size: number;
+    /** The computer's own program opens it for this person. */
     open: boolean;
+    /** The panel is on the computer the file is on. */
+    here: boolean;
 }
 
 /** A file in «Документы» already is not offered a copy there. */
@@ -80,17 +84,20 @@ async function ask<T>(method: 'GET' | 'POST', path: string, body?: unknown): Pro
 }
 
 /**
- * «Открыть» a file of the home's folders as a card's file opens: the computer's own program when the panel is on it, a
- * picture in the panel's viewer from afar. A document from afar cannot open: said in words.
+ * «Открыть» a file of the home's folders: the panel shows what is worth showing, the rest is the device's own (the
+ * owner's word of 24.12). On the hub's computer its program opens the file, and one that may run is shown in its folder.
+ * On another device a picture opens in the panel's viewer, any other file goes to the device. What to say then; null:
+ * the device has shown it itself.
  */
-export async function openHomeFile(address: string, title?: string): Promise<void> {
+export async function openHomeFile(address: string, title?: string, asker?: string): Promise<string | null> {
     const facts = await ask<FileFacts>('GET', `/api/v1/cards/file?${new URLSearchParams({ address })}`);
-    if (facts.open) {
-        await ask('POST', '/api/v1/cards/file/open', { address });
-        return;
+    if (facts.here) {
+        const { shown } = await ask<{ shown: boolean }>('POST', '/api/v1/cards/file/open', { address });
+        return shown ? tr.cards.fileShown : tr.cards.fileOpened;
     }
-    if (kindOf(facts.name) !== 'picture') throw new Error(tr.cards.fileOpensHere);
-    await openMedia([{ address, title }]);
+    if (kindOf(facts.name) !== 'picture') return giveFile(address, () => fetchHomeFile(address));
+    await openMedia([{ address, title }], { app: asker });
+    return null;
 }
 
 /**
@@ -104,14 +111,14 @@ export function FilePart({ file, asker }: { file: CardFile; asker?: string }) {
     const [problem, setProblem] = useState<string | null>(null);
     const [busy, setBusy] = useState<'open' | 'save' | null>(null);
     const [saved, setSaved] = useState<string | null>(null);
-    const [opened, setOpened] = useState(false);
+    const [opened, setOpened] = useState<string | null>(null);
     useEffect(() => {
         let alive = true;
         setFacts(null);
         setGone(false);
         setProblem(null);
         setSaved(null);
-        setOpened(false);
+        setOpened(null);
         ask<FileFacts>('GET', `/api/v1/cards/file?${new URLSearchParams({ address: file.address })}`)
             .then((found) => alive && setFacts(found))
             .catch((error) => {
@@ -128,15 +135,10 @@ export function FilePart({ file, asker }: { file: CardFile; asker?: string }) {
     const { src } = useMediaSrc(kind === 'picture' && !gone ? file.address : null, { app: asker, size: 160 });
     const open = (): void => {
         setProblem(null);
-        if (!facts?.open) {
-            // Not this computer, or a picture asked from afar: the panel's own viewer shows it.
-            openMedia([{ address: file.address, title: file.title }], { app: asker }).catch((error: unknown) => setProblem(error instanceof Error ? error.message : problemOf(error)));
-            return;
-        }
         setBusy('open');
-        ask('POST', '/api/v1/cards/file/open', { address: file.address })
-            .then(() => setOpened(true))
-            .catch((error: unknown) => setProblem(problemOf(error)))
+        openHomeFile(file.address, file.title, asker)
+            .then(setOpened)
+            .catch((error: unknown) => setProblem(error instanceof Error ? error.message : problemOf(error)))
             .finally(() => setBusy(null));
     };
     const save = (): void => {
@@ -147,7 +149,7 @@ export function FilePart({ file, asker }: { file: CardFile; asker?: string }) {
             .catch((error: unknown) => setProblem(problemOf(error)))
             .finally(() => setBusy(null));
     };
-    const opens = !!facts && (facts.open || kind === 'picture');
+    const opens = !!facts;
     const saves = !!facts && !saved && !file.address.startsWith(DOCUMENTS);
     const note = gone ? tr.cards.fileGone : kind === 'picture' ? undefined : tr.cards.fileKinds[kindWordOf(shownName)];
     return (
@@ -170,7 +172,7 @@ export function FilePart({ file, asker }: { file: CardFile; asker?: string }) {
             )}
             {(saved || opened) && (
                 <p class="k-small" role="status">
-                    {saved ? tr.cards.fileSaved(saved) : tr.cards.fileOpened}
+                    {saved ? tr.cards.fileSaved(saved) : opened}
                 </p>
             )}
             {problem && (

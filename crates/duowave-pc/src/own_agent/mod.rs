@@ -1,14 +1,17 @@
-//! The built-in agent (docs/plans/own-agent/home-agent.md, decisions 12–14, stage 1). On a Mac DuoWave runs an agent in
-//! its own Linux machine and connects it as one of «Свой агент»'s connections (crates/duowave-apps/src/mcp/
-//! agent_link.rs), so the chat, works, questions and «Стоп» do not tell it from an agent the person connected. On
-//! Windows and Linux the person connects their own for now. A gateway in Docker runs the same box as a sibling container
-//! (AGENT_MACHINE=container, deploy/server/agent.yaml; docs/plans/self-host.md, stage 1), on the same contract.
+//! The built-in agent (docs/plans/own-agent/home-agent.md, decisions 12–14, stage 1). DuoWave runs an agent in a Linux
+//! machine of its own and connects it as one of «Свой агент»'s connections (crates/duowave-apps/src/mcp/
+//! agent_link.rs), so the chat, works, questions and «Стоп» do not tell it from an agent the person connected. Which
+//! machine it is depends on the computer (docs/plans/own-agent/agent-on-windows-linux.md): Virtualization.framework on
+//! a Mac, libkrun on Linux, a WSL container session on Windows, and a sibling container beside a gateway in Docker
+//! (AGENT_MACHINE=container, deploy/server/agent.yaml; docs/plans/self-host.md, stage 1). All keep one contract.
 //!
 //! The machine is one of the boxes (`boxes.rs`, docs/plans/own-agent/light-box-build.md): Hermes by default, or the
 //! light box with FreeHand. One runs at a time, under the same connection «Агент», key and loopback port.
 //!
-//! - the boxes: `boxes.rs`; the machine: `machine.rs`, which is `machine_macos.rs` on a Mac or `machine_container.rs`
-//!   beside a gateway in Docker; its files on a Mac: `install.rs`; where they come from: `release.rs`;
+//! - the boxes: `boxes.rs`; the machine: `machine.rs`, the one file that knows the kinds (`machine_macos.rs`,
+//!   `machine_krun.rs` with its worker `worker.rs` and fence `fence_linux.rs`, `machine_wslc.rs`,
+//!   `machine_container.rs`); what the computer lacks for it: `setup.rs`; its files: `install.rs`; where they come
+//!   from: `release.rs`; what each kind must pass: `machine_check.rs`;
 //! - DuoWave's settings for the agent: `config.rs`;
 //! - the door to the model and the home line: `door.rs`; the internet: `proxy.rs`;
 //! - the panel's routes: `routes.rs`.
@@ -21,16 +24,28 @@
 pub mod boxes;
 pub mod config;
 pub mod door;
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "linux", feature = "agent-machine"))]
+mod fence_linux;
 pub mod install;
 pub mod machine;
+#[cfg(test)]
+mod machine_check;
 pub mod machine_container;
+#[cfg(unix)]
+pub mod machine_krun;
 #[cfg(target_os = "macos")]
 pub mod machine_macos;
+#[cfg(windows)]
+pub mod machine_wslc;
 pub mod proxy;
 pub mod release;
 pub mod rights;
 pub mod routes;
+pub mod setup;
+#[cfg(all(unix, feature = "agent-machine"))]
+pub mod worker;
+#[cfg(windows)]
+pub mod wslc_sys;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -46,6 +61,9 @@ use crate::core::settings::{SettingDefinition, SettingScope};
 use crate::mcp::agent_link::AgentLinks;
 use crate::secrets::SecretsService;
 use crate::settings::SettingsService;
+
+use machine::{Around, Backend};
+use setup::Standing;
 
 /// What the person chose, and what keeps the connection the same across starts.
 pub const OWN_AGENT: SettingDefinition<OwnAgentSetting> = SettingDefinition {
@@ -70,11 +88,21 @@ pub struct OwnAgentSetting {
     pub link: Option<String>,
 }
 
+/// The kind of machine the agent was last brought up on (`Backend::name`): another kind on Windows may not open its
+/// home in place, as each keeps Linux's file modes on a Windows disk in its own way.
+pub const OWN_AGENT_MACHINE: SettingDefinition<String> = SettingDefinition {
+    key: "own_agent_machine",
+    scope: SettingScope::Global,
+    description: "На какой машине работал встроенный агент",
+    sensitive: false,
+    parse: |value| value.as_str().map(str::to_string),
+};
+
 /// Where it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Phase {
-    /// Not on this computer: Windows, Linux without the agent's container, or a gateway without the desktop app.
+    /// Not on this computer, or not until its set-up steps are done (`OwnAgentStatus::setup`).
     Unsupported,
     Off,
     Downloading,
@@ -93,6 +121,11 @@ pub struct OwnAgentStatus {
     /// Why not here, in words.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why_not: Option<String>,
+    /// What the person does once before it can run (setup.rs), in order; empty when nothing.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub setup: Vec<setup::StepView>,
+    /// The kind of machine: `vm`, `krun`, `wslc`, `container`, `none`.
+    pub machine: &'static str,
     pub on: bool,
     pub phase: Phase,
     pub bytes: u64,
@@ -291,7 +324,6 @@ struct State {
     failures: Vec<Instant>,
     next_try: Option<Instant>,
     /// When the download's or the unpacking's progress was last told (`own-agent.changed`).
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     progress_told: Option<Instant>,
 }
 
@@ -338,7 +370,6 @@ const HOME_KEY: &str = "own-agent:home-key";
 const FAILURES: usize = 3;
 const FAILURE_WINDOW: Duration = Duration::from_secs(300);
 /// How often a download's or an unpacking's progress is told at most (`own-agent.changed`).
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 const PROGRESS_TOLD: Duration = Duration::from_secs(2);
 /// How long the agent may take to answer after the machine started (Hermes's first start seeds its home).
 const AGENT_READY: Duration = Duration::from_secs(240);
@@ -350,53 +381,16 @@ const CLOCK_EVERY: Duration = Duration::from_secs(300);
 fn switched_line() -> String {
     crate::tr!(own_agent::agent_s_machine)
 }
+/// What this computer lacks is asked again no sooner than this.
+const LOOKED_FRESH: Duration = Duration::from_secs(3);
+/// The mark that the system's installer ran, in the agent's folder (setup.rs).
+const SETUP_MARK: &str = "setup-restart";
 /// The line's ports (agent-box/README.md): vsock on a Mac; over TCP in a container but DuoWave's door, which is
 /// `machine_container::DOOR_TCP` there.
 pub const DOOR_PORT: u32 = 7781;
 pub const PROXY_PORT: u32 = 3128;
 pub const API_PORT: u32 = 8642;
 pub const CONTROL_PORT: u32 = 1024;
-
-/// Which machine runs the agent here (AGENT_MACHINE).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Backend {
-    /// A Linux machine on this Mac (machine_macos.rs).
-    Vm,
-    /// A sibling container on an internal network (machine_container.rs): its host name, and the one address DuoWave
-    /// listens on for it (every address when none).
-    Container { address: String, listen: Option<std::net::IpAddr> },
-    /// None here.
-    None,
-}
-
-impl Backend {
-    /// As the config says: a container when it is named (on Unix), else this Mac's own machine, else none.
-    pub fn of(config: &crate::config::AgentMachineConfig) -> Backend {
-        if config.container && cfg!(unix) {
-            Backend::Container { address: config.address.clone(), listen: config.listen }
-        } else if cfg!(target_os = "macos") {
-            Backend::Vm
-        } else {
-            Backend::None
-        }
-    }
-
-    fn is_container(&self) -> bool {
-        matches!(self, Backend::Container { .. })
-    }
-}
-
-/// Why the agent cannot run here; Ok when it can. `managed`: the desktop app runs this gateway; `local_boxes`:
-/// AGENT_BOX_FILE is set; `in_container`: the gateway runs in Docker.
-fn supported_of(backend: &Backend, managed: bool, local_boxes: bool, in_container: bool) -> Result<(), String> {
-    match backend {
-        Backend::Container { .. } => Ok(()),
-        Backend::Vm if !managed && !local_boxes => Err(crate::tr!(own_agent::built_in_agent)),
-        Backend::Vm => Ok(()),
-        Backend::None if in_container => Err(crate::tr!(own_agent::on_server_built)),
-        Backend::None => Err(crate::tr!(own_agent::built_in_agent_is)),
-    }
-}
 
 /// The built-in agent's service.
 pub struct OwnAgent {
@@ -411,10 +405,14 @@ pub struct OwnAgent {
     backend: Backend,
     /// The agent container's addresses, the only ones let in to its door and proxy (a container only).
     peers: Arc<machine_container::Peers>,
-    /// Why it cannot run here; Ok when it can.
-    supported: Result<(), String>,
+    managed: bool,
+    /// Whether it can run here and what the computer lacks, as last looked at and when.
+    standing: Mutex<(Standing, Option<Instant>)>,
+    /// The set-up step whose installer is at work.
+    installing: Mutex<Option<setup::Lack>>,
+    /// The event log's database (`agent.machine`).
+    log: OnceLock<Arc<crate::storage::Db>>,
     /// AGENT_BOX_FILE: boxes built here, instead of the releases' (each file says its box).
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     local_boxes: Vec<PathBuf>,
     state: Mutex<State>,
     wake: Notify,
@@ -433,11 +431,10 @@ pub struct OwnAgent {
     events: OnceLock<EventBus>,
 }
 
-/// The box ready to start: on a Mac its files unpacked, beside a gateway in Docker the container that runs it.
+/// The box ready to start: its files unpacked, or beside a gateway in Docker the container that runs it.
 enum Ready {
     // Boxed: the files' paths and box info are many times the container's name and ports.
-    #[cfg(target_os = "macos")]
-    Vm(Box<install::BoxFiles>),
+    Files(Box<install::BoxFiles>),
     Container(machine_container::Spec),
 }
 
@@ -468,8 +465,6 @@ impl OwnAgent {
         links: Arc<AgentLinks>,
     ) -> Arc<OwnAgent> {
         let backend = Backend::of(machine);
-        let in_container = crate::stations::connect::station_connect::in_container();
-        let supported = supported_of(&backend, managed, !local_boxes.is_empty(), in_container);
         if backend.is_container() {
             // The agent's container mounts these (deploy/server/agent.yaml): Docker needs them there before it starts
             // the container, which waits for this gateway's health. The places of `Agent` and `Projects` in each home
@@ -487,7 +482,7 @@ impl OwnAgent {
         // A task's chat files are given at the machine's places (docs/plans/chat-attach.md, 3.4).
         let rules = MachineRules { rules: rights::StoredRules(settings.clone()), home: paths.home_files.clone() };
         links.set_own_rules(Arc::new(rules));
-        Arc::new(OwnAgent {
+        let agent = Arc::new(OwnAgent {
             paths,
             settings,
             secrets,
@@ -496,8 +491,12 @@ impl OwnAgent {
             door: door::Door::new(gateway_port),
             net,
             peers: Arc::new(machine_container::Peers::new(&machine.address)),
+            // Until it is looked at: on Windows that asks WSL, so it is done in the background (`start`).
+            standing: Mutex::new((Standing::No(crate::tr!(own_agent::built_in_agent_is)), None)),
             backend,
-            supported,
+            managed,
+            installing: Mutex::new(None),
+            log: OnceLock::new(),
             local_boxes,
             state: Mutex::new(State::default()),
             wake: Notify::new(),
@@ -508,7 +507,114 @@ impl OwnAgent {
             packages_dir: Mutex::new(None),
             skills: Mutex::new(None),
             events: OnceLock::new(),
-        })
+        });
+        if agent.backend != Backend::Wslc {
+            agent.look();
+        }
+        agent
+    }
+
+    /// The machine's history goes to the event log of `db` from now on.
+    pub fn log_to(&self, db: &Arc<crate::storage::Db>) {
+        let _ = self.log.set(db.clone());
+    }
+
+    /// `agent.machine` in the event log (course/kinds.rs).
+    fn note(&self, what: &str, why: Option<&str>, mut data: serde_json::Value) {
+        self.note_by(crate::course::DUOWAVE.to_string(), what, why, &mut data);
+    }
+
+    fn note_by(&self, who: String, what: &str, why: Option<&str>, data: &mut serde_json::Value) {
+        use crate::course::{self, kinds, Event, How};
+        let Some(db) = self.log.get() else { return };
+        data["what"] = what.into();
+        data["machine"] = self.backend.name().into();
+        let mut event = Event::new(course::NONE, kinds::AGENT_MACHINE, who, How::Seen).data(data.take());
+        if let Some(why) = why {
+            event = event.text(why);
+        }
+        db.course().write(event);
+    }
+
+    /// What this computer lacks, looked at now. It may ask the system and wait for it.
+    fn look(&self) {
+        let standing = self.backend.standing(&Around {
+            managed: self.managed,
+            local_boxes: boxes::ALL.iter().any(|kind| self.local_for(kind).is_some()),
+            in_container: crate::stations::connect::station_connect::in_container(),
+            released: boxes::ALL.iter().any(|kind| self.file_here(kind).is_some()),
+            installed_since_start: setup::installed_since_start(&self.paths.agent.join(SETUP_MARK)),
+        });
+        let changed = {
+            let mut held = locked(&self.standing);
+            let changed = held.0 != standing;
+            *held = (standing, Some(Instant::now()));
+            changed
+        };
+        if changed {
+            self.tell(&locked(&self.state));
+        }
+    }
+
+    /// The same for the routes and the supervisor: not on the runtime's own threads, and not again right after a look.
+    /// A look that runs is not waited for long, so a slow system does not hold the page.
+    pub async fn looked(self: &Arc<Self>) {
+        const WAITS: Duration = Duration::from_secs(5);
+        let fresh = locked(&self.standing).1.is_some_and(|at| at.elapsed() < LOOKED_FRESH);
+        if fresh || self.backend.is_container() || self.backend == Backend::None {
+            return;
+        }
+        let this = self.clone();
+        let _ = tokio::time::timeout(WAITS, tokio::task::spawn_blocking(move || this.look())).await;
+    }
+
+    fn standing(&self) -> Standing {
+        locked(&self.standing).0.clone()
+    }
+
+    /// A set-up step's own installer (`POST /api/v1/own-agent/setup`), started in the background; the step shows it at
+    /// work.
+    pub fn set_up(
+        self: &Arc<Self>,
+        step: &str,
+        actor: Option<crate::core::events::Actor>,
+    ) -> Result<(), crate::platform::http::ApiError> {
+        let step = setup::by_id(step)
+            .filter(|step| self.standing().steps().contains(step) && step.installer().is_some())
+            .ok_or_else(|| crate::platform::http::ApiError::bad_request(crate::tr!(own_agent::no_such_step)))?;
+        {
+            let mut installing = locked(&self.installing);
+            if installing.is_some() {
+                return Ok(());
+            }
+            *installing = Some(step);
+        }
+        let who = course_who(actor.as_ref());
+        self.note_by(who, "setup", None, &mut serde_json::json!({ "step": step.id() }));
+        self.tell(&locked(&self.state));
+        let this = self.clone();
+        tokio::spawn(async move {
+            let done = tokio::task::spawn_blocking(move || setup::install(step)).await;
+            let done = done.unwrap_or_else(|error| Err(error.to_string()));
+            this.note(
+                "setup.end",
+                done.as_ref().err().map(String::as_str),
+                serde_json::json!({ "step": step.id(), "ok": done.is_ok() }),
+            );
+            match &done {
+                Ok(()) => {
+                    let _ = std::fs::create_dir_all(&this.paths.agent);
+                    setup::leave_mark(&this.paths.agent.join(SETUP_MARK));
+                }
+                Err(why) => tracing::warn!(target: "own_agent", "the step {} is not done: {why}", step.id()),
+            }
+            let look = this.clone();
+            let _ = tokio::task::spawn_blocking(move || look.look()).await;
+            *locked(&this.installing) = None;
+            this.tell(&locked(&this.state));
+            this.wake.notify_one();
+        });
+        Ok(())
     }
 
     /// Where the packages lie (PACKAGES_DIR): the skill's «Рецепты» are read from there.
@@ -565,30 +671,35 @@ impl OwnAgent {
         boxes::chosen(&self.settings)
     }
 
-    /// The file built here for a box (AGENT_BOX_FILE), when one of them is that box.
-    #[cfg(target_os = "macos")]
+    /// The file built here for a box (AGENT_BOX_FILE), when one of them is that box in the form this machine takes.
     fn local_for(&self, kind: &boxes::BoxKind) -> Option<PathBuf> {
-        self.local_boxes.iter().find(|path| install::box_of(path).as_deref() == Some(kind.id)).cloned()
+        let wanted = (kind.id.to_string(), self.backend.form()?);
+        self.local_boxes.iter().find(|path| install::box_of(path).as_ref() == Some(&wanted)).cloned()
     }
 
-    #[cfg(not(target_os = "macos"))]
-    fn local_for(&self, _kind: &boxes::BoxKind) -> Option<PathBuf> {
-        None
+    /// The release's file for this computer and this machine.
+    fn file_here(&self, kind: &boxes::BoxKind) -> Option<&'static release::BoxFile> {
+        // A kernel from before libkrun's devices does not start there.
+        if self.backend == Backend::Krun && kind.number.parse::<u32>().is_ok_and(|number| number < kind.krun_from) {
+            return None;
+        }
+        kind.file_here(self.backend.form()?)
     }
 
-    /// The box unpacked on this Mac, for its source: the release's number, or the file built here.
-    #[cfg(target_os = "macos")]
+    /// Where a box's files are; none for a machine DuoWave gives no files to.
+    fn place(&self, kind: &boxes::BoxKind) -> Option<install::Place> {
+        let form = self.backend.form()?;
+        Some(install::Place { boxes: self.paths.boxes(kind), machine: self.paths.machine(kind), form })
+    }
+
+    /// The box unpacked here, for its source: the release's number, or the file built here.
     fn unpacked(&self, kind: &boxes::BoxKind, local: bool) -> Option<install::BoxInfo> {
-        install::downloaded(&self.paths.boxes(kind), kind, local).map(|files| files.info)
+        install::downloaded(&self.place(kind)?, kind, local).map(|files| files.info)
     }
 
     /// What a box takes on the disk: a container's image is built on the server, so the descriptor's guess there.
     fn disk_mb(&self, kind: &boxes::BoxKind) -> u64 {
-        if self.backend.is_container() {
-            kind.disk_mb
-        } else {
-            kind.disk_mb_here()
-        }
+        self.backend.form().map(|form| kind.disk_mb_here(form)).unwrap_or(kind.disk_mb)
     }
 
     /// A box as the panel shows it for the choice.
@@ -608,22 +719,16 @@ impl OwnAgent {
             };
         }
         let local = self.local_for(kind).is_some();
-        #[cfg(target_os = "macos")]
         let unpacked = self.unpacked(kind, local);
-        #[cfg(not(target_os = "macos"))]
-        let unpacked: Option<()> = None;
-        #[cfg(target_os = "macos")]
         let version = unpacked.as_ref().and_then(|info| info.agent_version()).unwrap_or(kind.agent_version);
-        #[cfg(not(target_os = "macos"))]
-        let version = kind.agent_version;
-        let file = kind.file_here();
+        let file = self.file_here(kind);
         boxes::BoxView {
             id: kind.id.into(),
             agent: kind.agent.into(),
             version: version.into(),
             // A file built here downloads nothing.
             download_mb: file.filter(|_| !local).map(|file| file.size.div_ceil(1024 * 1024)).unwrap_or(0),
-            disk_mb: kind.disk_mb_here(),
+            disk_mb: self.disk_mb(kind),
             ram_mb: kind.ram_mb,
             downloaded: unpacked.is_some(),
             available: file.is_some() || local,
@@ -641,17 +746,16 @@ impl OwnAgent {
             .map(|each| self.view(each))
             .collect();
         let version = boxes.iter().find(|view| view.id == kind.id).map(|view| view.version.clone()).unwrap_or_default();
+        let standing = self.standing();
+        let installing = *locked(&self.installing);
         let state = locked(&self.state);
-        let phase = match (&self.supported, state.phase) {
-            (Err(_), _) => Phase::Unsupported,
-            (Ok(()), Some(phase)) => phase,
-            (Ok(()), None) => Phase::Off,
-        };
         OwnAgentStatus {
-            supported: self.supported.is_ok(),
-            why_not: self.supported.clone().err(),
+            supported: standing.is_ready(),
+            why_not: standing.why(),
+            setup: standing.steps().iter().map(|step| step.view(installing == Some(*step))).collect(),
+            machine: self.backend.name(),
             on: setting.on,
-            phase,
+            phase: phase_of(&standing, &state),
             bytes: state.bytes,
             total: state.total,
             error: state.error.clone(),
@@ -686,11 +790,7 @@ impl OwnAgent {
     /// `own-agent.changed` with where it is now: a new phase, «Включить» and «Выключить», a failure, the progress.
     fn tell(&self, state: &State) {
         let Some(events) = self.events.get() else { return };
-        let phase = match (&self.supported, state.phase) {
-            (Err(_), _) => Phase::Unsupported,
-            (Ok(()), Some(phase)) => phase,
-            (Ok(()), None) => Phase::Off,
-        };
+        let phase = phase_of(&self.standing(), state);
         let phase = serde_json::to_value(phase).ok().and_then(|phase| phase.as_str().map(str::to_string));
         events.emit(GatewayEvent::OwnAgentChanged {
             phase: phase.unwrap_or_default(),
@@ -700,7 +800,6 @@ impl OwnAgent {
     }
 
     /// The download's or the unpacking's progress, told at most each `PROGRESS_TOLD`; a new phase at once.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn progress(&self, phase: Phase, bytes: u64, total: u64) {
         let mut state = locked(&self.state);
         let changed = state.phase != Some(phase);
@@ -714,9 +813,11 @@ impl OwnAgent {
         }
     }
 
-    /// «Включить агента на этом Mac».
+    /// «Включить агента на этом компьютере».
     pub fn turn_on(&self) -> Result<(), String> {
-        self.supported.clone()?;
+        if let Some(why) = self.standing().why() {
+            return Err(why);
+        }
         let mut setting = self.setting();
         setting.on = true;
         self.keep(&setting);
@@ -786,7 +887,7 @@ impl OwnAgent {
                 crate::tr!(own_agent::on_this_server),
             ));
         }
-        if self.local_for(kind).is_none() && kind.file_here().is_none() {
+        if self.local_for(kind).is_none() && self.file_here(kind).is_none() {
             return Err(crate::platform::http::ApiError::new(
                 axum::http::StatusCode::CONFLICT,
                 crate::tr!(own_agent::this_machine_is),
@@ -829,6 +930,7 @@ impl OwnAgent {
             *locked(&self.state) = State::default();
         }
         self.remove_files(kind, keep_notes)?;
+        self.note("removed", None, serde_json::json!({ "box": kind.id }));
         tracing::info!(target: "own_agent", "the box {} is removed{}", kind.id, if keep_notes { ", its notes kept" } else { "" });
         Ok(())
     }
@@ -897,13 +999,18 @@ impl OwnAgent {
             }
         }
         *locked(&self.state) = State::default();
+        if !keep_notes {
+            // No home is left that another kind of machine could not open.
+            let _ = self.settings.set(&OWN_AGENT_MACHINE, &String::new(), None);
+        }
+        self.note("removed", None, serde_json::json!({}));
         tracing::info!(target: "own_agent", "the built-in agent is removed{}", if keep_notes { ", its notes kept" } else { "" });
         Ok(())
     }
 
     /// At the gateway's start: it runs again when it was on.
     pub fn start(self: &Arc<Self>) {
-        if self.supported.is_err() {
+        if self.backend == Backend::None {
             return;
         }
         if self.backend.is_container() {
@@ -959,6 +1066,13 @@ impl OwnAgent {
     /// a failure.
     async fn settle(self: &Arc<Self>) {
         let wanted = self.setting().on;
+        if self.running.lock().await.is_none() {
+            // What a person did outside DuoWave (a restart, the virtualization on) is seen here too.
+            self.looked().await;
+            if !self.standing().is_ready() {
+                return;
+            }
+        }
         let (paused, next_try) = {
             let state = locked(&self.state);
             (state.paused, state.next_try)
@@ -1006,6 +1120,7 @@ impl OwnAgent {
                 self.phase(Phase::Off);
                 self.wake.notify_one();
             } else if self.setting().on && !self.stop.is_cancelled() {
+                self.note("failed", Some(&why), serde_json::json!({ "box": kind.id }));
                 self.failed(why);
             } else {
                 // Turned off while it came up: not a failure.
@@ -1063,9 +1178,18 @@ impl OwnAgent {
         kind: &'static boxes::BoxKind,
     ) -> Result<(&'static boxes::BoxKind, Ready, CancellationToken), String> {
         match &self.backend {
-            #[cfg(target_os = "macos")]
-            Backend::Vm => {
-                let source = match (self.local_for(kind), kind.file_here()) {
+            Backend::Container { address, listen } => {
+                let cancel = self.stop.child_token();
+                *locked(&self.bringing) = Some(cancel.clone());
+                // Docker may still be starting the container: the panel says «Запускается» while it is asked.
+                self.phase(Phase::Starting);
+                let spec = machine_container::Spec::new(address, *listen, self.peers.clone());
+                let kind = self.container_box(&spec, kind, &cancel).await?;
+                Ok((kind, Ready::Container(spec), cancel))
+            }
+            _ => {
+                let place = self.place(kind).ok_or_else(|| self.standing().why().unwrap_or_default())?;
+                let source = match (self.local_for(kind), self.file_here(kind)) {
                     (Some(path), _) => install::Source::Local(path),
                     (None, Some(file)) => install::Source::Release(*file),
                     (None, None) => {
@@ -1079,20 +1203,21 @@ impl OwnAgent {
                 };
                 let cancel = self.stop.child_token();
                 *locked(&self.bringing) = Some(cancel.clone());
-                let files = install::prepare(&self.paths.boxes(kind), kind, source, &step, &cancel).await?;
-                Ok((kind, Ready::Vm(Box::new(files)), cancel))
+                let files = install::prepare(&place, kind, source, &step, &cancel).await?;
+                Ok((kind, Ready::Files(Box::new(files)), cancel))
             }
-            Backend::Container { address, listen } => {
-                let cancel = self.stop.child_token();
-                *locked(&self.bringing) = Some(cancel.clone());
-                // Docker may still be starting the container: the panel says «Запускается» while it is asked.
-                self.phase(Phase::Starting);
-                let spec = machine_container::Spec::new(address, *listen, self.peers.clone());
-                let kind = self.container_box(&spec, kind, &cancel).await?;
-                Ok((kind, Ready::Container(spec), cancel))
-            }
-            _ => Err(self.supported.clone().err().unwrap_or_default()),
         }
+    }
+
+    /// Another kind of machine finds this home: on Unix all kinds see the same files the same way, on Windows each
+    /// kind keeps Linux's modes and owners its own way, and carrying a home over is not built
+    /// (docs/plans/own-agent/agent-on-windows-linux.md, «The seam», 7).
+    fn home_fits(&self, home: &Path) -> Result<(), String> {
+        let kept = self.settings.get(&OWN_AGENT_MACHINE, None).unwrap_or_default();
+        if cfg!(unix) || kept.is_empty() || kept == self.backend.name() || !home.is_dir() {
+            return Ok(());
+        }
+        Err(crate::tr!(own_agent::home_of_another_machine, machine = &kept))
     }
 
     /// The box the agent's container runs (agent-box/control `box`). The container is chosen where it is started, not
@@ -1129,18 +1254,18 @@ impl OwnAgent {
         };
         config::write(&self.paths.policy(), &api_key).map_err(|error| format!("the agent's settings: {error}"))?;
         let home = self.paths.home(kind);
+        self.home_fits(&home)?;
         for folder in [home.clone(), self.paths.agent_folder(), self.paths.projects_folder(), self.paths.logs()] {
             std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
         }
         // The home's skills (docs/plans/agent-first.md, §8): the cards, «Рецепты» and the rest, anew before each start.
         self.write_skills(&home, kind).map_err(|error| format!("the agent's skills: {error}"))?;
         let (launch, box_number, version) = match ready {
-            #[cfg(target_os = "macos")]
-            Ready::Vm(files) => {
-                let root = install::root_disk(&self.paths.machine(kind), &files)?;
+            Ready::Files(files) => {
                 let version = files.info.agent_version().unwrap_or(kind.agent_version).to_string();
-                let spec = vm_spec(&files, &root, &home, &self.paths, kind.ram_mb);
-                (machine::Launch::Vm(spec), files.info.version.clone(), version)
+                let number = files.info.version.clone();
+                let made = machine::Made { machine: self.paths.machine(kind), home: home.clone(), ram_mb: kind.ram_mb };
+                (self.backend.launch(*files, &made, &self.paths)?, number, version)
             }
             Ready::Container(spec) => {
                 (machine::Launch::Container(spec), kind.number.to_string(), kind.agent_version.to_string())
@@ -1169,6 +1294,10 @@ impl OwnAgent {
             },
         })
         .await?;
+        if self.settings.get(&OWN_AGENT_MACHINE, None).as_deref() != Some(self.backend.name()) {
+            let _ = self.settings.set(&OWN_AGENT_MACHINE, &self.backend.name().to_string(), None);
+        }
+        let fences = run.machine.fences().to_vec();
         let address = format!("http://127.0.0.1:{}", run.port);
         if setting.port != Some(run.port) {
             setting.port = Some(run.port);
@@ -1193,6 +1322,8 @@ impl OwnAgent {
         state.phase = Some(Phase::Running);
         state.error = None;
         state.failures.clear();
+        drop(state);
+        self.note("started", None, serde_json::json!({ "box": kind.id, "number": box_number, "fences": fences }));
         tracing::info!(target: "own_agent", "the built-in agent runs: {} {version} (box {} {box_number}) at {address}", kind.agent, kind.id);
         Ok(())
     }
@@ -1414,35 +1545,20 @@ fn remove_tree(folder: &Path, kept: &[PathBuf]) -> std::io::Result<()> {
     Ok(())
 }
 
-/// The Linux machine of a box on this Mac: its kernel and disk, the shared folders, the line's ports.
-#[cfg(target_os = "macos")]
-fn vm_spec(
-    files: &install::BoxFiles,
-    root: &Path,
-    home: &Path,
-    paths: &Paths,
-    ram_mb: u64,
-) -> machine_macos::MachineSpec {
-    let cpus = std::thread::available_parallelism().map(|cpus| cpus.get()).unwrap_or(4).clamp(2, 4);
-    // SAFETY: plain getters.
-    let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
-    machine_macos::MachineSpec {
-        kernel: files.kernel.clone(),
-        disk: root.to_path_buf(),
-        console: paths.logs().join("console.log"),
-        shares: vec![
-            ("duowave-policy".into(), paths.policy(), true),
-            // The agent's home, shared as `hermes-home` (/opt/data inside, agent-box/init).
-            ("hermes-home".into(), home.to_path_buf(), false),
-            ("agent-folder".into(), paths.agent_folder(), false),
-            ("projects-folder".into(), paths.projects_folder(), false),
-        ],
-        cpus,
-        memory_mb: ram_mb,
-        command_line: format!(
-            "console=hvc0 root=/dev/vda rw rootfstype=ext4 init=/duowave/init loglevel=4 duowave.uid={uid} duowave.gid={gid}"
-        ),
-        listen: vec![DOOR_PORT, PROXY_PORT],
+/// Who began it, for the event log.
+fn course_who(actor: Option<&crate::core::events::Actor>) -> String {
+    match actor {
+        Some(actor) => crate::course::person(&actor.id),
+        None => crate::course::DUOWAVE.to_string(),
+    }
+}
+
+/// Where it is: nowhere while the computer lacks something for it.
+fn phase_of(standing: &Standing, state: &State) -> Phase {
+    if standing.is_ready() {
+        state.phase.unwrap_or(Phase::Off)
+    } else {
+        Phase::Unsupported
     }
 }
 
@@ -1730,7 +1846,10 @@ mod tests {
 
     /// The same beside a gateway in Docker, its agent in a sibling container.
     fn in_container(agent: &Path) -> Arc<OwnAgent> {
-        let machine = crate::config::AgentMachineConfig { container: true, ..Default::default() };
+        let machine = crate::config::AgentMachineConfig {
+            kind: crate::config::AgentMachineKind::Container,
+            ..Default::default()
+        };
         service_with(agent, Vec::new(), &machine)
     }
 
@@ -1753,29 +1872,6 @@ mod tests {
         let links = AgentLinks::new(home, settings.clone(), secrets.clone(), 7780);
         let paths = Paths { agent: agent.to_path_buf(), home_files: agent.join("home") };
         OwnAgent::new(paths, 7780, false, machine, local_boxes, settings, secrets, access, links)
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn the_machine_is_this_macs_own_or_the_container_named() {
-        let mut config = crate::config::AgentMachineConfig::default();
-        let own = Backend::of(&config);
-        assert_eq!(own, if cfg!(target_os = "macos") { Backend::Vm } else { Backend::None });
-        config.container = true;
-        config.listen = Some("172.30.0.2".parse().unwrap());
-        let container = Backend::Container { address: "agent".into(), listen: config.listen };
-        assert_eq!(Backend::of(&config), container, "named: a container, on a Mac too");
-
-        // A container runs anywhere it is named; this Mac's own machine only in the app or with a box built here.
-        assert!(supported_of(&container, false, false, true).is_ok());
-        assert!(supported_of(&Backend::Vm, true, false, false).is_ok());
-        assert!(supported_of(&Backend::Vm, false, true, false).is_ok());
-        let not_app = supported_of(&Backend::Vm, false, false, false).unwrap_err();
-        assert!(not_app.contains("приложении DuoWave для Mac"), "{not_app}");
-        let docker = supported_of(&Backend::None, false, false, true).unwrap_err();
-        assert!(docker.contains("deploy/server/agent.yaml"), "a gateway in Docker is told how: {docker}");
-        let elsewhere = supported_of(&Backend::None, false, false, false).unwrap_err();
-        assert!(elsewhere.contains("только на Mac"), "{elsewhere}");
     }
 
     /// Beside a gateway in Docker: the agent may be turned on, the folders the container mounts are there from the

@@ -14,8 +14,6 @@ const tl: PartialTranslation<typeof ru> = {
     },
     waitingWord: (n: number) => (n === 1 ? 'naghihintay sa iyo' : 'naghihintay sa iyo'),
     runningWords: (n: number) => `${n} tumatakbo`,
-    stepGo: (step: string) => `Tumatakbo: ${step} Ipakita sa chat`,
-    waitingGo: (n: number) => `${things(n)} ${n === 1 ? 'naghihintay' : 'naghihintay'} sa iyo. Ipakita sa chat`,
     backTo: (label: string) => `Bumalik: ${label}`,
     close: 'Isara',
     more: 'Pa',
