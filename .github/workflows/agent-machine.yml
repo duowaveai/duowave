@@ -74,14 +74,36 @@ jobs:
           export AGENT_MACHINE=krun AGENT_MACHINE_WORKER="$PWD/target/debug/examples/agent_machine_worker"
           export AGENT_BOX_FILE="$(ls "$PWD"/agent-box/dist/*.tar | grep -v -- -image)"
           cargo test -p duowave-pc --features agent-machine --lib -- --ignored --nocapture this_computers_machine
+      # What people download: the files boxes.rs names, by their release, with their sha256.
+      - name: The released boxes
+        if: ${{ !cancelled() }}
+        run: |
+          df -h /
+          export AGENT_MACHINE=krun AGENT_MACHINE_WORKER="$PWD/target/debug/examples/agent_machine_worker"
+          mkdir released && cd released
+          for file in "agent-box-light-$(cat ../agent-box/light/VERSION)/duowave-agent-box-light-$(cat ../agent-box/light/VERSION)" \
+                      "agent-box-$(cat ../agent-box/hermes/VERSION)/duowave-agent-box-$(cat ../agent-box/hermes/VERSION)"; do
+            curl -sSfLO --retry 3 "https://github.com/duowaveai/duowave/releases/download/$file-x86_64.tar"
+            name="$(basename "$file")-x86_64.tar"
+            grep -q "$(sha256sum "$name" | cut -d' ' -f1)" ../crates/duowave-pc/src/own_agent/boxes.rs
+            ( cd .. && AGENT_BOX_FILE="$PWD/released/$name" \
+                cargo test -p duowave-pc --features agent-machine --lib -- --ignored --nocapture this_computers_machine )
+            rm "$name"
+          done
+      # As root: Docker on Linux gives the person's folders the container's own owners, and the list asks that who
+      # started the machine owns what it made. On Windows and on a Mac the shared folder sees to that.
       - name: The image over one pipe
         if: ${{ !cancelled() }}
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
         run: |
           export AGENT_BOX_FILE="$(ls "$PWD"/agent-box/dist/*-image.tar)"
           cargo test -p duowave-pc --features agent-machine --lib -- --ignored --nocapture the_image_over_one_pipe
 
   windows:
+    # It takes the light box's image from there, and tries it whatever else that job found.
     needs: linux
+    if: ${{ !cancelled() }}
     runs-on: windows-2025
     timeout-minutes: 90
     continue-on-error: true
@@ -114,6 +136,7 @@ jobs:
         run: 'cargo test -p duowave-pc --features pc --lib -- own_agent::'
       # The library lies beside the program that asks for it: here the tests' own.
       - name: The machine
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           python scripts/release/fetch-wslc.py
