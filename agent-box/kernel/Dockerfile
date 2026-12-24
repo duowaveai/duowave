@@ -21,12 +21,13 @@ RUN curl -fsSL --retry 3 -o linux.tar.xz \
         "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-${KERNEL_VERSION}.tar.xz" && \
     echo "${KERNEL_SHA256}  linux.tar.xz" | sha256sum -c - && \
     tar -xJf linux.tar.xz && rm linux.tar.xz
-COPY kernel.config /build/kernel.config
+COPY kernel.config kernel.x86_64.config /build/
 RUN set -eu; \
     cd "linux-${KERNEL_VERSION}"; \
     case "${TARGETARCH}" in \
         arm64) arch=arm64; target=Image; image=arch/arm64/boot/Image; defconfig=defconfig ;; \
-        amd64) arch=x86_64; target=bzImage; image=arch/x86/boot/bzImage; defconfig=x86_64_defconfig ;; \
+        amd64) arch=x86_64; target=bzImage; image=arch/x86/boot/bzImage; defconfig=x86_64_defconfig; \
+            cat /build/kernel.x86_64.config >> /build/kernel.config ;; \
         *) echo "no kernel for ${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
     make ARCH="$arch" "$defconfig"; \

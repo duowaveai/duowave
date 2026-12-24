@@ -8,6 +8,11 @@
 #                        (the panel's «Память и диск машины», docs/plans/one-interface.md, stage 10)
 #   box                  the box's name (/duowave/box.json): `hermes`, `light`
 #   state                «running» (a machine that answers runs)
+#   hold                 its agent stops and waits for `go`: «holding», then «held»
+#   go                   its agent starts: «starting»
+#   home-out             held only: the agent's home as a tar.gz, whole when its end is there. The two folders of the
+#                        person inside it stay out
+#   home-in <bytes>      held only: that archive, <bytes> long, into the home: «ok»
 #
 # In a container (DUOWAVE_MACHINE=container) the words come over TCP port 1024 and the container stays up:
 #   start                its agent starts, or starts again when it runs: «starting»
@@ -17,10 +22,24 @@
 #   state                «running» while it is wanted, «stopping» while it ends, else «stopped»
 #   time                 «ok»: the container's clock is the server's
 #   stats                its memory as its cgroup counts it, and the disk of its root
+#
+# In a container whose line is one pipe (DUOWAVE_MACHINE=line) /duowave/line starts this for each word, and the words are
+# a machine's.
 read -r word rest
 
 container=0
-[ "${DUOWAVE_MACHINE:-}" = container ] && container=1
+line=0
+case "${DUOWAVE_MACHINE:-}" in
+    container) container=1 ;;
+    line) line=1 ;;
+esac
+agent_alive() {
+    local pid
+    pid=$(cat /run/duowave/agent.pid 2> /dev/null) || return 1
+    [ -n "$pid" ] && kill -0 "$pid" 2> /dev/null
+}
+# The home can be carried: the agent is held and has ended.
+may_carry() { [ "$container" = 0 ] && [ -e /run/duowave/held ] && ! agent_alive; }
 
 if [ "$container" = 1 ]; then
     # The agent in this container reaches the port too: only DuoWave's word counts, by its address on the network.
@@ -36,11 +55,6 @@ if [ "$container" = 1 ]; then
     fi
     init_pid=$(cat /run/duowave/init.pid 2> /dev/null || echo 1)
     want=/run/duowave/want
-    agent_alive() {
-        local pid
-        pid=$(cat /run/duowave/agent.pid 2> /dev/null) || return 1
-        [ -n "$pid" ] && kill -0 "$pid" 2> /dev/null
-    }
 fi
 
 case "$word" in
@@ -53,7 +67,7 @@ case "$word" in
                 MemAvailable:) available=$value ;;
             esac
         done < /proc/meminfo
-        if [ "$container" = 1 ] && [ -r /sys/fs/cgroup/memory.current ]; then
+        if [ "$((container + line))" -gt 0 ] && [ -r /sys/fs/cgroup/memory.current ]; then
             # The container's own: its limit (the server's memory without one), and what it uses but the page cache
             # it may drop, as `docker stats` counts it.
             limit=$(cat /sys/fs/cgroup/memory.max 2> /dev/null)
@@ -120,9 +134,51 @@ case "$word" in
         fi
         ;;
     time)
-        if [ "$container" = 1 ]; then
+        if [ "$((container + line))" -gt 0 ]; then
             echo ok
         elif date -s "@${rest%%[!0-9]*}" > /dev/null 2>&1; then echo ok; else echo "bad time"; fi
+        ;;
+    hold)
+        if [ "$container" = 1 ]; then
+            echo "unknown: $word"
+        elif [ -e /run/duowave/held ] && ! agent_alive; then
+            echo held
+        else
+            touch /run/duowave/held
+            agent_alive && kill -USR1 1
+            echo holding
+        fi
+        ;;
+    go)
+        if [ "$container" = 1 ]; then
+            echo "unknown: $word"
+        else
+            rm -f /run/duowave/held
+            echo starting
+        fi
+        ;;
+    home-out)
+        if ! may_carry; then
+            echo "not held"
+        else
+            # What is in the home, without the home folder itself: a Mac does not let the machine change a shared
+            # folder's own mode, and home-in would fail on it.
+            cd /opt/data || exit 1
+            find . -mindepth 1 -maxdepth 1 -print0 \
+                | tar --numeric-owner --exclude=./DuoWave/Agent --exclude=./DuoWave/Projects --null -T - -czf -
+        fi
+        ;;
+    home-in)
+        size="${rest%%[!0-9]*}"
+        if ! may_carry; then
+            echo "not held"
+        elif [ -z "$size" ]; then
+            echo "bad size"
+        elif head -c "$size" | tar -C /opt/data --numeric-owner -xzpf - 2> /tmp/home-in.log; then
+            echo ok
+        else
+            echo "failed: $(tail -n 1 /tmp/home-in.log)"
+        fi
         ;;
     ping)
         echo pong

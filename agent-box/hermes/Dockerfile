@@ -13,6 +13,8 @@ ARG AGENT_VERSION=0.23.5
 ARG AGENT_SOURCE=nousresearch/hermes-agent@sha256:bc79a80fc9cb97521f4380c5d5b2ad88e2469e50fc1d5027339bbb42cc206854
 # The same Debian as Hermes's own image.
 ARG DEBIAN=debian:trixie-20261020@sha256:4c25275446ca371766b8b093c696782eabce06263fccacb8d5d813b3dc44b308
+# Builds the line's program only (the stage `line-build`).
+ARG RUST=rust:1.90-bookworm
 
 # ---------- The machine's files: Hermes's image, the line to DuoWave, our first process ----------
 FROM ${AGENT_SOURCE} AS machine
@@ -40,6 +42,22 @@ RUN env | grep -v -E '^(HOSTNAME|HOME|PWD|SHLVL|OLDPWD|TERM|_)=' | sort | \
 # network. Not part of the release's file: build.sh takes `--target box`.
 FROM machine AS container
 ENV DUOWAVE_MACHINE=container
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["/duowave/init"]
+CMD []
+
+# ---------- Or as a container in a machine another system keeps, with no network at all (WSL container, Windows) ----------
+# docs/plans/own-agent/agent-on-windows-linux.md: the line to DuoWave is the input and output of /duowave/line, which
+# DuoWave starts here. The release's file `…-image.tar` carries this stage (`build.sh`). The program's crate is
+# crates/duowave-line, given as the build context `line-crate` with the repository's Cargo.lock.
+FROM ${RUST} AS line-build
+WORKDIR /build
+COPY --from=line-crate . ./
+RUN cargo build --release --bin duowave-line
+
+FROM machine AS line
+COPY --from=line-build --chmod=0755 /build/target/release/duowave-line /duowave/line
+ENV DUOWAVE_MACHINE=line
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/duowave/init"]
 CMD []

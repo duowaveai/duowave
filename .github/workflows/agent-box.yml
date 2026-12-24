@@ -1,6 +1,6 @@
-# The agent's machines for a Mac (agent-box/, docs/plans/own-agent/home-agent.md, stage 1): a Linux kernel of our own
-# and a box's disk (Hermes's pinned image, or the light box with FreeHand), for Apple Silicon (arm64) and Intel (amd64),
-# each built on its own processor. Run by hand for a look at the files, or by a tag: `agent-box-<n>` builds the box
+# The agent's machines (agent-box/, docs/plans/own-agent/): a box (Hermes's pinned image, or the light one with
+# FreeHand) as a disk with a Linux kernel of our own, for a Mac and Linux, and as an image, for a WSL container session
+# on Windows. For arm64 and amd64, each built on its own processor. Run by hand for a look at the files, or by a tag: `agent-box-<n>` builds the box
 # «hermes» (the number in agent-box/hermes/VERSION), `agent-box-<box>-<n>` the box named (agent-box/<box>/VERSION).
 # Then the files go to that tag's release, where the desktop app downloads them and checks their sha256 against
 # crates/duowave-pc/src/own_agent/release.rs.
@@ -82,7 +82,7 @@ jobs:
           if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --prerelease \
               --title "Agent machine ${GITHUB_REF_NAME#agent-box-}" \
-              --notes "A built-in agent's Linux machine for a Mac (agent-box/ in the repository). Downloaded by the DuoWave app, which checks each file's sha256."
+              --notes "A built-in agent's Linux machine (agent-box/ in the repository): a disk for a Mac and Linux, an image for Windows. Downloaded by the DuoWave app, which checks each file's sha256."
           fi
           gh release upload "$GITHUB_REF_NAME" dist/* --clobber --repo "$GITHUB_REPOSITORY"
           cat dist/*.sha256
