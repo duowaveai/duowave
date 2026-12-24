@@ -3,6 +3,11 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## Unreleased
+
+- **Apps on a busy computer are not shown as failing.** "Connections" could say that the apps did not answer in time
+  when the computer had a lot to do, though all of them worked.
+
 ## 0.43.0 — 24.12.2026
 
 - **A talk inside every task.** A task given to an agent opens beside the list with all that was said about it: your

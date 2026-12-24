@@ -291,7 +291,12 @@ async fn lets_only_the_admin_switch_plugins_and_shows_them_to_whoever_sees_the_c
     let plugins =
         connectors["connectors"].as_array().unwrap().iter().find(|c| c["manifest"]["id"] == "plugins").cloned();
     let plugins = plugins.expect("the plugins' connector");
-    assert_eq!((&plugins["manifest"]["kind"], &plugins["status"]["state"]), (&json!("plugins"), &json!("ready")));
+    assert_eq!(
+        (&plugins["manifest"]["kind"], &plugins["status"]["state"]),
+        (&json!("plugins"), &json!("ready")),
+        "{}",
+        plugins["status"]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

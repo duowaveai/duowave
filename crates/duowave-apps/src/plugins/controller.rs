@@ -388,6 +388,14 @@ fn choose(found: &[Candidate], placement: Placement) -> (Option<Arc<Package>>, O
     (None, Some(problem.unwrap_or_else(|| crate::tr!(plugins::no_versions_in))))
 }
 
+/// The packages in numbers (`PluginHost::counts`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PackageCounts {
+    pub all: usize,
+    pub on: usize,
+    pub failing: usize,
+}
+
 pub struct PluginHost {
     config: PluginsConfig,
     db: Arc<Db>,
@@ -4031,6 +4039,33 @@ with `{ROOM}` set to its name.",
         }
     }
 
+    /// How many packages `view` shows, how many of them are on and how many of those have nothing to run: from what is
+    /// known already. The connectors' page asks this often and waits 2 s: reading every package's folder for it told a
+    /// busy computer's apps «did not answer in time» (CI, 24.12).
+    pub fn counts(&self) -> PackageCounts {
+        let mut counts = PackageCounts::default();
+        for plugin in self.list() {
+            let state = plugin.state();
+            let newest = state.found.iter().find_map(|candidate| match candidate {
+                Candidate::Ready(package) => Some(package),
+                Candidate::Broken { .. } => None,
+            });
+            let kind = state.active.as_ref().or(newest).map(|package| package.manifest.kind);
+            if state.hidden || kind == Some(PackageKind::Content) {
+                continue;
+            }
+            counts.all += 1;
+            if state.enabled {
+                counts.on += 1;
+                // A package of data never starts: that is no fault (`view_of`).
+                if state.active.is_none() && !kind.is_some_and(|kind| kind.is_data()) {
+                    counts.failing += 1;
+                }
+            }
+        }
+        counts
+    }
+
     pub async fn view_one(&self, id: &str) -> Result<PackageView, ApiError> {
         let plugin = self.known(id)?;
         Ok(self.view_of(&plugin).await)
@@ -5150,6 +5185,35 @@ mod tests {
         assert!(matches!(answer, Err(PluginError::Unavailable(text)) if text.contains("безопасный режим")));
         assert_eq!(host.enable("echo", None).await.unwrap_err().status, axum::http::StatusCode::CONFLICT);
         assert!(!host.is_active("echo"));
+    }
+
+    /// The numbers the connectors' page tells are those of the packages' own page.
+    #[tokio::test]
+    async fn counts_the_packages_as_their_page_shows_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let named = |id: &str| {
+            let mut manifest = echo("1.0.0");
+            manifest["id"] = json!(id);
+            manifest
+        };
+        write_package(dir.path(), &named("off"), Some(CODE));
+        write_package(dir.path(), &named("on"), Some(CODE));
+        let mut elsewhere = named("elsewhere");
+        elsewhere["runs"] = json!(["pc"]);
+        write_package(dir.path(), &elsewhere, Some(CODE));
+        let db = Arc::new(Db::memory());
+        for id in ["on", "elsewhere"] {
+            registry::set_enabled(&db, id, true, Some("1.0.0"), None).unwrap();
+        }
+        let host = host_on(dir.path(), db, false, Placement::Station).host;
+        let packages = host.view().await.packages;
+        let shown = PackageCounts {
+            all: packages.len(),
+            on: packages.iter().filter(|package| package.enabled).count(),
+            failing: packages.iter().filter(|package| package.state == "error").count(),
+        };
+        assert_eq!(shown, PackageCounts { all: 3, on: 2, failing: 1 });
+        assert_eq!(host.counts(), shown);
     }
 
     #[tokio::test]

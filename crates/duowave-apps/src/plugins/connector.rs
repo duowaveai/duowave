@@ -4,7 +4,7 @@ use std::sync::Weak;
 
 use futures::future::BoxFuture;
 
-use super::controller::PluginHost;
+use super::controller::{PackageCounts, PluginHost};
 use crate::dialog::connectors::{Connector, ConnectorKind, ConnectorManifest, ConnectorStatus, ToolContribution};
 
 pub struct PluginsConnector {
@@ -40,12 +40,10 @@ impl Connector for PluginsConnector {
             if host.safe_mode() {
                 return ConnectorStatus::off(crate::tr!(plugins::safe_mode_plugins));
             }
-            let view = host.view().await;
-            let on = view.packages.iter().filter(|package| package.enabled).count();
-            let failing = view.packages.iter().filter(|package| package.state == "error").count();
+            let PackageCounts { all, on, failing } = host.counts();
             match (on, failing) {
-                (0, _) => ConnectorStatus::unset(crate::tr!(plugins::found_found_none, found = view.packages.len())),
-                (_, 0) => ConnectorStatus::ready(crate::tr!(plugins::on_of_all, on = on, all = view.packages.len())),
+                (0, _) => ConnectorStatus::unset(crate::tr!(plugins::found_found_none, found = all)),
+                (_, 0) => ConnectorStatus::ready(crate::tr!(plugins::on_of_all, on = on, all = all)),
                 (_, failing) => ConnectorStatus::error(crate::tr!(plugins::on_turned_on, on = on, failing = failing)),
             }
         })
