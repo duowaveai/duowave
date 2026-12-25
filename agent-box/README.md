@@ -22,7 +22,8 @@ KVM, on Windows as a WSL container session. Two boxes today: `hermes`, the defau
   - `box`: the kernel (the build context `kernel`) and the disk.
 - `hermes/`: Hermes's image (`nousresearch/hermes-agent`, pinned by its digest), without what the machine never uses
   (docs/plans/own-agent/hermes-slim.md).
-- `light/`: Debian with Python and FreeHand, `door.py` (FreeHand behind an OpenAI-compatible chat) and `start`.
+- `light/`: Debian with Python, ffmpeg and FreeHand, `door.py` (FreeHand behind an OpenAI-compatible chat) and `start`,
+  which also gives a machine a swap file of 1 GB: its 0.7 GB of memory is too little for ffmpeg alone.
 - `init`: the machine's first process. It mounts what Linux needs and the folders DuoWave shares, copies DuoWave's
   settings into `/etc/duowave` (and `/etc/hermes` for Hermes), opens the line to DuoWave over vsock and keeps the
   agent running: the box's `/duowave/start`, else Hermes.

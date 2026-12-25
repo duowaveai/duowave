@@ -5,6 +5,16 @@ set -u
 export HOME=/opt/data
 export FREEHAND_HOME=/opt/data/.freehand
 cd /opt/data || exit 2
+# Room beside the machine's 0.7 GB of memory. With none the kernel killed ffmpeg, without a word, on 42 seconds of film
+# at 1280×720 (tried 26.12.2026). A file on the machine's own disk, touched only when the memory is full. In a container
+# the memory is the affair of the system that keeps it.
+if [ -z "${DUOWAVE_MACHINE:-}" ] && ! grep -q '^/swapfile ' /proc/swaps; then
+    swapon /swapfile 2> /dev/null || {
+        rm -f /swapfile
+        fallocate -l 1G /swapfile && chmod 0600 /swapfile && mkswap /swapfile > /dev/null && swapon /swapfile
+    } || { rm -f /swapfile; echo "[duowave] no room beside the memory: the swap file is not there" >&2; }
+    echo 10 > /proc/sys/vm/swappiness
+fi
 if [ "${DUOWAVE_MACHINE:-}" = container ] && [ "$(id -u)" = 0 ]; then
     # In a container the shared folders are the gateway's own files: the agent writes them as the gateway's user
     # (HERMES_UID, HERMES_GID), not as root. On a Mac the machine's share makes them the person's whatever writes.

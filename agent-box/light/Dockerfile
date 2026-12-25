@@ -20,11 +20,14 @@ FROM ${DEBIAN} AS machine
 ARG AGENT_SOURCE
 # The agent installs what it needs with apt and pip, and no question may stop it: there is no one to answer.
 ENV DEBIAN_FRONTEND=noninteractive PIP_DISABLE_PIP_VERSION_CHECK=1
-# What FreeHand's commands need first; the model installs the rest (the box's sites are open, light-box.md).
+# What FreeHand's commands need first; the model installs the rest (the box's sites are open, light-box.md). ffmpeg is
+# here because the skill `duowave-media` counts on it: installed by the agent it takes over a minute, and goes with each
+# new machine. A font with Cyrillic for the words on a film comes with it (fonts-dejavu-core).
 RUN apt-get -o Acquire::Retries=3 update && \
     apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
-        python3 python3-venv bash git curl ca-certificates socat iproute2 procps && \
-    rm -rf /var/lib/apt/lists/*
+        python3 python3-venv bash git curl ca-certificates socat iproute2 procps ffmpeg && \
+    rm -rf /var/lib/apt/lists/* && \
+    ffmpeg -hide_banner -version | head -n 1
 RUN python3 -m venv /opt/freehand && \
     /opt/freehand/bin/pip install --no-cache-dir \
         "${AGENT_SOURCE}" && \
